@@ -437,6 +437,7 @@ async fn an_import_asking_one_episode_leaves_the_held_ones_in_the_library() {
                 episodes: (1..=4).map(episode).collect(),
             }],
             follow: false,
+            ended: false,
         }),
         files: Vec::new(),
         tags: Vec::new(),

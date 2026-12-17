@@ -434,9 +434,17 @@ impl Scope {
 
     /// Narrowed to nothing: the Want is canceled.
     pub fn is_empty(&self) -> bool {
-        !self.future
-            && matches!(&self.selection, Selection::Chosen { seasons, parts, seasonless }
-                if seasons.is_empty() && parts.is_empty() && !seasonless)
+        !self.future && self.names_no_known_part()
+    }
+
+    /// Covers Parts announced later and none known now.
+    pub fn only_later(&self) -> bool {
+        self.future && self.names_no_known_part()
+    }
+
+    fn names_no_known_part(&self) -> bool {
+        matches!(&self.selection, Selection::Chosen { seasons, parts, seasonless }
+            if seasons.is_empty() && parts.is_empty() && !seasonless)
     }
 
     /// The Scope a canceled Want has.

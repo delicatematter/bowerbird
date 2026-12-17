@@ -397,6 +397,7 @@ const SKIP_LABEL: Record<SkipReason, string> = {
   files_elsewhere: "Skipped, files elsewhere",
   unmonitored: "Skipped, unmonitored",
   nothing_wanted: "Skipped, nothing wanted",
+  ended: "Skipped, ended",
   never_upgrade: "Skipped, never upgrade here",
 };
 

@@ -68,6 +68,8 @@ pub struct ShowMonitoring {
     pub seasons: Vec<SeasonMonitoring>,
     /// Sonarr's "monitor new items": seasons announced later are monitored.
     pub follow: bool,
+    /// Sonarr's status reads ended: no episode is to come.
+    pub ended: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -169,7 +171,11 @@ mod tests {
 
     #[test]
     fn sonarr_monitoring_maps_to_a_scope() {
-        let show = |seasons: Vec<SeasonMonitoring>, follow| ShowMonitoring { seasons, follow };
+        let show = |seasons: Vec<SeasonMonitoring>, follow| ShowMonitoring {
+            seasons,
+            follow,
+            ended: false,
+        };
         let cases = [
             (
                 "every season whole",
@@ -263,6 +269,7 @@ mod tests {
                 season(2, true, &[true, true]),
             ],
             follow: true,
+            ended: false,
         };
         let outside =
             [(0, 1), (1, 1), (1, 2), (2, 1)].map(|(season, number)| PartNumber { season, number });

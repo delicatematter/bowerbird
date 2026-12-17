@@ -90,6 +90,7 @@ fn sonarr_item(held: &[u32]) -> SourceItem {
                 episodes: episodes.collect(),
             }],
             follow: true,
+            ended: false,
         }),
         files: Vec::new(),
         tags: Vec::new(),

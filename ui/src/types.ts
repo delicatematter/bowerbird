@@ -3446,7 +3446,7 @@ export type SiteText = string | number;
 export type Size = string;
 
 /** Why a run left a film or show out. */
-export type SkipReason = "no_ids" | "removed" | "files_elsewhere" | "unmonitored" | "nothing_wanted" | "never_upgrade";
+export type SkipReason = "no_ids" | "removed" | "files_elsewhere" | "unmonitored" | "nothing_wanted" | "ended" | "never_upgrade";
 
 /** A film or show a run left out. */
 export type SkippedItem = {

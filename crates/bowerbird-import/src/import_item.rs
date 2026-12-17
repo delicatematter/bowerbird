@@ -81,6 +81,8 @@ bowerbird_core::text_enum! {
         Unmonitored = "unmonitored",
         /// Monitored with nothing to ask for: a show with no season, episode or new season.
         NothingWanted = "nothing_wanted",
+        /// A show that has ended, monitored for no episode it has, and no file of it here.
+        Ended = "ended",
         /// Monitored, but set never to upgrade here: no Want. The Title still takes the
         /// item's files and tags.
         NeverUpgrade = "never_upgrade",
@@ -224,8 +226,9 @@ pub fn find_files(
 }
 
 /// The Scope of the item's one Want; `None` when unmonitored, a show with nothing left once
-/// the episodes of `left_out` are left out, or a film held only where Bowerbird cannot see
-/// ([`Located::left_out`]). `held_inside`: some of its files are on disk under a Media path.
+/// the episodes of `left_out` are left out, an ended show asking only for new episodes with
+/// no file here, or a film held only where Bowerbird cannot see ([`Located::left_out`]).
+/// `held_inside`: some of its files are on disk under a Media path.
 pub fn want_scope(item: &SourceItem, left_out: &[SourceFile], held_inside: bool) -> Option<Scope> {
     if !item.monitored {
         return None;
@@ -237,7 +240,11 @@ pub fn want_scope(item: &SourceItem, left_out: &[SourceFile], held_inside: bool)
     let left_out = left_out
         .iter()
         .flat_map(|file| file.episodes.iter().copied());
-    Some(show.scope(&left_out.collect())).filter(|scope| !scope.is_empty())
+    let scope = show.scope(&left_out.collect());
+    // #2367: an ended show's new episodes never come. One holding a file here keeps
+    // its Want, which reads done.
+    let asks_nothing = show.ended && scope.only_later() && !held_inside;
+    (!scope.is_empty() && !asks_nothing).then_some(scope)
 }
 
 /// Brings one item in, in the caller's transaction; a second run changes nothing but what is
@@ -296,6 +303,12 @@ pub fn import_item(
         return Ok(Brought::skipped(SkipReason::FilesElsewhere));
     } else if !item.monitored {
         return Ok(Brought::skipped(SkipReason::Unmonitored));
+    } else if item
+        .show
+        .as_ref()
+        .is_some_and(|show| show.ended && show.scope(&BTreeSet::new()).only_later())
+    {
+        return Ok(Brought::skipped(SkipReason::Ended));
     } else {
         return Ok(Brought::skipped(SkipReason::NothingWanted));
     };
@@ -338,6 +351,7 @@ pub fn import_item(
     let title = want::title(connection, &title_id)?;
     let held = want::of_title(connection, &title_id)?;
     let Some(scope) = scope else {
+        // #2582: a Want an earlier run made for an ended show asking nothing stays as it is.
         // Never-upgrade stands for good, so only what the source wants decides it. A Scope
         // left empty by files this run cannot see stays undecided until a run that can.
         let wants_nothing = want_scope(item, &[], true).is_none();
@@ -692,6 +706,7 @@ mod tests {
             show: Some(ShowMonitoring {
                 seasons,
                 follow: true,
+                ended: false,
             }),
             files: Vec::new(),
             tags: Vec::new(),
@@ -898,6 +913,7 @@ mod tests {
                     episodes,
                 }],
                 follow: false,
+                ended: false,
             }),
             files: Vec::new(),
             tags: Vec::new(),
@@ -1629,6 +1645,87 @@ mod tests {
             want::cancel(connection, &bus, &held.id, "local")?;
             run(connection, &items);
             assert_eq!(state(connection, &title.id), WantState::Canceled);
+            Ok(())
+        })
+        .await;
+    }
+
+    /// Copper Street as Sonarr's "future episodes only": no episode monitored, new ones are.
+    fn new_episodes_only(ended: bool) -> SourceItem {
+        let mut item = copper_street();
+        let show = item.show.as_mut().unwrap();
+        for episode in &mut show.seasons[0].episodes {
+            episode.monitored = false;
+        }
+        show.follow = true;
+        show.ended = ended;
+        item
+    }
+
+    /// #2367: no new episode will come, so nothing is asked and nothing is made.
+    #[tokio::test]
+    async fn an_ended_show_asking_only_new_episodes_with_no_file_is_skipped() {
+        with_store(|connection| {
+            let item = new_episodes_only(true);
+            let counts = run(connection, &[(item.clone(), Vec::new())]);
+            assert_eq!(
+                (counts.titles_added, counts.wants_added, &counts.skipped_by),
+                (0, 0, &BTreeMap::from([(SkipReason::Ended, 1)])),
+                "{counts:?}"
+            );
+            let title = want::find(connection, item.kind, &item.name, item.year, &item.ids)?;
+            assert!(title.is_none());
+            Ok(())
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn an_ended_show_asking_nothing_reads_nothing_wanted() {
+        with_store(|connection| {
+            let mut item = new_episodes_only(true);
+            item.show.as_mut().unwrap().follow = false;
+            let counts = run(connection, &[(item, Vec::new())]);
+            assert_eq!(
+                counts.skipped_by,
+                BTreeMap::from([(SkipReason::NothingWanted, 1)])
+            );
+            Ok(())
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn an_ended_show_asking_only_new_episodes_holding_files_reads_done() {
+        with_store(|connection| {
+            let counts = run(
+                connection,
+                &[(new_episodes_only(true), copper_street_files())],
+            );
+            assert_eq!(
+                (counts.wants_added, counts.files_adopted),
+                (1, 2),
+                "{counts:?}"
+            );
+            let title = by_tvdb(connection, COPPER_STREET);
+            ended(connection, &title.id)?;
+            assert_eq!(state(connection, &title.id), WantState::Available);
+            Ok(())
+        })
+        .await;
+    }
+
+    /// A show still running may return, so its new episodes are asked for.
+    #[tokio::test]
+    async fn a_running_show_asking_only_new_episodes_with_no_file_is_imported() {
+        with_store(|connection| {
+            let counts = run(connection, &[(new_episodes_only(false), Vec::new())]);
+            assert_eq!(
+                (counts.titles_added, counts.wants_added),
+                (1, 1),
+                "{counts:?}"
+            );
+            assert!(counts.skipped_by.is_empty());
             Ok(())
         })
         .await;

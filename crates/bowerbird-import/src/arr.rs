@@ -408,7 +408,11 @@ fn show(
             tvdb_id: series.tvdb_id.filter(|id| *id > 0),
         },
         monitored: series.monitored,
-        show: Some(ShowMonitoring { seasons, follow }),
+        show: Some(ShowMonitoring {
+            seasons,
+            follow,
+            ended: series.status.as_deref() == Some("ended"),
+        }),
         files,
         tags,
         root_folder: root_folder(series.root_folder_path),
@@ -484,6 +488,8 @@ struct Series {
     monitored: bool,
     series_type: Option<String>,
     monitor_new_items: Option<String>,
+    /// `continuing`, `ended`, `upcoming` or `deleted`.
+    status: Option<String>,
     root_folder_path: Option<String>,
     quality_profile_id: Option<u64>,
     #[serde(default)]
@@ -839,6 +845,10 @@ mod tests {
         // Flatmates: not monitored; two files each hold two episodes.
         let flatmates = &shows[&224];
         assert!(!flatmates.monitored);
+        assert!(
+            monitoring(224).ended && !paper_town.ended,
+            "Sonarr's status"
+        );
         assert_eq!(flatmates.files.len(), 7);
         assert_eq!(count(&flatmates.files, |f| f.episodes.len() == 2), 2);
         // #1772: their word on each file, the episodes it holds sharing it.

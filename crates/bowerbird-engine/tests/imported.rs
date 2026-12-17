@@ -77,6 +77,7 @@ fn sonarr_item() -> SourceItem {
         show: Some(ShowMonitoring {
             seasons: vec![season(1), season(2)],
             follow: true,
+            ended: false,
         }),
         files: Vec::new(),
         tags: Vec::new(),

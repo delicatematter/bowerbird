@@ -84,3 +84,9 @@
 **Over:** scanning first.
 **Because:** the import adopts what Radarr and Sonarr know with their ids; the scan then finds those files known and adopts the rest by name. The other way round, each such Title is matched by name first, at the metadata source's pace, some needing a match.
 **Revisit if:** the scan learns to read Radarr's and Sonarr's own files (`.nfo`) as well as the import does.
+
+### An ended show is read as ended from Sonarr's status
+**Chose:** Sonarr's series `status` decides that a show has ended, for the skip of an ended show asking only for new episodes with no file here (#2367).
+**Over:** the show's status from Bowerbird's own metadata.
+**Because:** an Import comes before Bowerbird looks the show up; a new Title has no status yet. Once matched, Bowerbird's status alone decides whether a Want is Closed.
+**Revisit if:** the two disagree on a real show, such as one Sonarr reads ended that came back.
