@@ -125,10 +125,16 @@ What goes, daily unless said; a setting of `0s` keeps for ever:
 **Revisit if:** the Wants page gets slow on a large library.
 
 ### Best seen is read from the last search, not kept
-**Chose:** `best_seen` is the `best` of the `missed` a Want already serves, per season with nothing held, and its Trackers come from that Job's `rule chain` steps (#1825). `last_attempt` reads the newest Job not canceled, or the `match_attempt` row while unmatched. Both read the engine's tables directly, like Compare.
+**Chose:** `best_seen` is the `best` of the `missed` a Want already serves, per season with nothing held, and its Trackers come from that Job's `rule chain` steps (#1825). `last_attempt` reads its word from the newest Job not canceled, or the `match_attempt` row while unmatched. Both read the engine's tables directly, like Compare.
 **Over:** a stored best per Part; the Feed rejects, which keep Releases but no verdict.
 **Because:** the store keeps every fact already, so nothing new is written and the store stays frozen. The cost: past `retention.jobs` a Part's latest Job loses its `rule chain` steps, so its Trackers read empty while the rest stays.
 **Revisit if:** a missing film's latest Job routinely outlives `retention.jobs`.
+
+### A last search is dated when the Trackers were asked
+**Chose:** a matched Want's `last_attempt.at` is its `searched_at`; only a first search not sent yet reads its Job's `updated_at` (#2224).
+**Over:** the newest Job's `updated_at`.
+**Because:** `updated_at` moves until the Job ends, so the card read when a search failed and the page when it began. The cost: the time is any Part's newest search, a skipped Part's or a canceled Job's included, while the word is the newest Job not canceled, so the two can come from different Jobs.
+**Revisit if:** a card's word does not fit its time.
 
 ### The next search is foreseen at each read
 **Chose:** `Engine::search_starts` runs the search pacer and the backlog search's queue (`BacklogSearch::starts`) forward from now on each `want_list` and `want_get`, a season of one state as one search (#1825). It reads what the backlog search reads, so it judges the held files of open Wants, and of done ones for a file off target (#2142).

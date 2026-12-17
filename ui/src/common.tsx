@@ -437,6 +437,44 @@ export function ItemTrouble({ file }: { file: Pick<Item, "item" | "errors"> }) {
   );
 }
 
+/**
+ * A Want's last and next search, or match while unmatched, as `dt`/`dd` rows: its card and its
+ * page both draw them here, so they read one time (#2224).
+ */
+export function AttemptFacts({ want }: { want: WantDetail }) {
+  const tried = want.matched ? "search" : "match";
+  const attempt = want.last_attempt;
+  // The server dates a matched attempt at `searched_at`; a canceled Want has `searched_at` and no attempt.
+  const last = attempt?.at ?? want.searched_at;
+  const next = want.matched ? want.search_at : want.match_at;
+  return (
+    <>
+      {(last || want.matched) && (
+        <>
+          <dt>Last {tried}</dt>
+          <dd>
+            {last ? <When at={last} /> : "Never"}
+            {attempt && (
+              <>
+                {" · "}
+                <AttemptWord outcome={attempt.outcome} />
+              </>
+            )}
+          </dd>
+        </>
+      )}
+      {next && (
+        <>
+          <dt>Next {tried}</dt>
+          <dd>
+            <When at={next} due />
+          </dd>
+        </>
+      )}
+    </>
+  );
+}
+
 /** A last search's or match try's word, with its tip when it has one. */
 export function AttemptWord({ outcome }: { outcome: AttemptOutcome }) {
   const word = ATTEMPT_OUTCOME_LABEL[outcome];

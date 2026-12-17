@@ -885,12 +885,21 @@ pub fn searched_at(connection: &Connection, ids: &[PartId]) -> Result<Option<i64
 /// Fills `searched_at` from every Part, a skipped one included: a canceled Want's last
 /// search still happened (#1902).
 pub fn with_searched_at(connection: &Connection, want: &mut WantDetail) -> Result<(), StoreError> {
-    want.searched_at = connection.query_row(
-        "SELECT max(json_extract(body, '$.searched_at')) FROM part WHERE title_id = ?1",
-        [&want.want.title.id],
-        |row| row.get(0),
-    )?;
+    want.searched_at = title_searched_at(connection, &want.want.title.id)?;
     Ok(())
+}
+
+/// When a Title was last searched: `searched_at` and a matched Want's `last_attempt` both
+/// read it here, so a card and a page agree (#2224).
+fn title_searched_at(
+    connection: &Connection,
+    title_id: &TitleId,
+) -> Result<Option<String>, StoreError> {
+    Ok(connection.query_row(
+        "SELECT max(json_extract(body, '$.searched_at')) FROM part WHERE title_id = ?1",
+        [title_id],
+        |row| row.get(0),
+    )?)
 }
 
 /// Fills `picked`.
@@ -1116,8 +1125,10 @@ pub fn with_best_seen(connection: &Connection, wants: &mut [WantDetail]) -> Resu
     Ok(())
 }
 
-/// Fills `last_attempt`: a matched Want's from its last updated Job that was not canceled,
-/// at that Job's time; an unmatched one's from its Title's match try.
+/// Fills `last_attempt`: a matched Want's outcome from its last updated Job that was not
+/// canceled, at its `searched_at`; an unmatched one's from its Title's match try. A Job's
+/// `updated_at` is when it last changed, often its end, not when it searched (#2224): it
+/// dates only a first search not yet sent, which has no `searched_at`.
 pub fn with_last_attempt(
     connection: &Connection,
     wants: &mut [WantDetail],
@@ -1138,22 +1149,23 @@ pub fn with_last_attempt(
     )?;
     for want in wants {
         want.last_attempt = if want.want.matched {
+            let searched = title_searched_at(connection, &want.want.title.id)?;
             let newest = job
                 .query_row((&want.want.title.id, PartState::Skipped.as_str()), |row| {
                     let (state, stage): (String, String) = (row.get(0)?, row.get(1)?);
-                    let (choosing, id, at): (bool, JobId, String) =
+                    let (choosing, id, updated): (bool, JobId, String) =
                         (row.get(2)?, row.get(3)?, row.get(4)?);
-                    Ok((state, stage, choosing, id, at))
+                    Ok((state, stage, choosing, id, updated))
                 })
                 .optional()?;
             match newest {
-                Some((state, stage, choosing, id, at)) => {
+                Some((state, stage, choosing, id, updated)) => {
                     let ended = match state.as_str() {
                         "failed" => Some(ended_outcome(connection, &id)?),
                         _ => None,
                     };
                     Some(Attempt {
-                        at,
+                        at: searched.unwrap_or(updated),
                         outcome: job_outcome(&state, &stage, choosing, ended),
                     })
                 }
@@ -8142,9 +8154,9 @@ mod tests {
                 next.wants[0].search_at.as_deref(),
                 Some("2026-12-12T08:00:00Z")
             );
-            for (want, at) in [
-                (&ember, "2026-12-10T10:00:00Z"),
-                (&lantern, "2026-12-11T10:00:00Z"),
+            for (want, at, searched) in [
+                (&ember, "2026-12-10T10:00:00Z", 1_796_896_800),
+                (&lantern, "2026-12-11T10:00:00Z", 1_796_983_200),
             ] {
                 let part_id = parts(connection, &want.title.id)?[0].id.clone();
                 let title_id = &want.title.id;
@@ -8157,6 +8169,7 @@ mod tests {
                     at,
                     true,
                 )?;
+                set_searched(connection, std::slice::from_ref(&part_id), searched)?;
             }
             let last = list(
                 connection,
@@ -8260,21 +8273,33 @@ mod tests {
                     false,
                 )
             };
-            job(connection, ("running", "search"), "2026-12-10T10:00:00Z")?;
+            const DAY: i64 = 86_400;
+            let dec_10 = 1_796_896_800;
+            job(connection, ("running", "search"), "2026-12-10T09:00:00Z")?;
+            assert_eq!(
+                attempt(connection)?,
+                at("2026-12-10T09:00:00Z", AttemptOutcome::Searching),
+                "a first search not sent yet: its Job's time"
+            );
+            set_searched(connection, std::slice::from_ref(&part_id), dec_10)?;
             assert_eq!(
                 attempt(connection)?,
                 at("2026-12-10T10:00:00Z", AttemptOutcome::Searching),
-                "a first search, running: its own time"
             );
             job(connection, ("succeeded", "place"), "2026-12-11T10:00:00Z")?;
-            let taken = at("2026-12-11T10:00:00Z", AttemptOutcome::Taken);
-            assert_eq!(attempt(connection)?, taken);
+            let taken = at("2026-12-10T10:00:00Z", AttemptOutcome::Taken);
+            assert_eq!(attempt(connection)?, taken, "when it searched, not ended");
             job(connection, ("canceled", "search"), "2026-12-12T10:00:00Z")?;
             assert_eq!(attempt(connection)?, taken, "canceled skipped");
+            // #2224: searched on the 12th, failed on the 13th; the Want page reads the 12th.
             job(connection, ("failed", "fetch"), "2026-12-13T10:00:00Z")?;
+            set_searched(connection, std::slice::from_ref(&part_id), dec_10 + 2 * DAY)?;
+            let mut want = WantDetail::from(get(connection, &ember.id)?);
+            with_searched_at(connection, &mut want)?;
+            assert_eq!(want.searched_at.as_deref(), Some("2026-12-12T10:00:00Z"));
             assert_eq!(
                 attempt(connection)?,
-                at("2026-12-13T10:00:00Z", AttemptOutcome::Failed)
+                at("2026-12-12T10:00:00Z", AttemptOutcome::Failed)
             );
 
             let bus = EventBus::default();

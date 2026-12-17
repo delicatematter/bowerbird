@@ -4,6 +4,7 @@ import { RunningDownload } from "../cancel-download";
 import { ChoosingTable } from "../choosing";
 import { Confirm, useConfirm } from "../confirm";
 import {
+  AttemptFacts,
   When,
   ErrorBox,
   Loading,
@@ -251,24 +252,7 @@ function Facts(props: { want: WantDetail; files: number; minutes?: number | null
       </dd>
       <dt>Added</dt>
       <dd><When at={want.added_at} /></dd>
-      {want.matched && (
-        <>
-          <dt>Last search</dt>
-          <dd>{want.searched_at ? <When at={want.searched_at} /> : "never"}</dd>
-        </>
-      )}
-      {want.match_at && (
-        <>
-          <dt>Matches</dt>
-          <dd><When at={want.match_at} due /></dd>
-        </>
-      )}
-      {want.search_at && (
-        <>
-          <dt>Next search</dt>
-          <dd><When at={want.search_at} due /></dd>
-        </>
-      )}
+      <AttemptFacts want={want} />
       {choosing && (
         <>
           <dt>Chooses</dt>

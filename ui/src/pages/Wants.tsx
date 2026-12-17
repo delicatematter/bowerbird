@@ -1,6 +1,6 @@
 import { Fragment } from "react";
 import { call } from "../api";
-import { AttemptWord, Empty, ErrorBox, Loading, NoMatches, WantLine, When, mediaPathPage, remember, remembered } from "../common";
+import { AttemptFacts, Empty, ErrorBox, Loading, NoMatches, WantLine, When, mediaPathPage, remember, remembered } from "../common";
 import { type LiveMessage, wordChanged } from "../live";
 import { FilterChips, MoreOnScroll, TextFilter, usePagedList } from "../paged-list";
 import { Link, redirect, useLocation } from "../router";
@@ -174,9 +174,6 @@ function WantCard({ want }: { want: ListedWant }) {
 
 /** Each value with its label: Profile, dates, the last and next search or match, and the best Release seen. */
 function WantFacts({ want }: { want: WantDetail }) {
-  const tried = want.matched ? "search" : "match";
-  const next = want.matched ? want.search_at : want.match_at;
-  const attempt = want.last_attempt;
   const readOnly = want.read_only_media_path;
   // A line above that names the same date stands for it (#1907).
   const out = linesOutDate(want) && want.released === want.out_date ? null : want.released;
@@ -202,28 +199,7 @@ function WantFacts({ want }: { want: WantDetail }) {
           <dd>{dateLabel(out)}</dd>
         </>
       )}
-      {(attempt || want.matched) && (
-        <>
-          <dt>Last {tried}</dt>
-          <dd>
-            {attempt ? (
-              <>
-                <When at={attempt.at} /> · <AttemptWord outcome={attempt.outcome} />
-              </>
-            ) : (
-              "Never"
-            )}
-          </dd>
-        </>
-      )}
-      {next && (
-        <>
-          <dt>Next {tried}</dt>
-          <dd>
-            <When at={next} due />
-          </dd>
-        </>
-      )}
+      <AttemptFacts want={want} />
       {want.best_seen.map((seen) => (
         <Fragment key={seen.season ?? "film"}>
           <dt>{seen.season == null ? "Best seen" : `Best seen, ${seasonLabel(seen.season)}`}</dt>
