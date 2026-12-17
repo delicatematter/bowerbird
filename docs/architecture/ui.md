@@ -550,13 +550,13 @@ A list of things (Media paths, Profiles, Compare connections, Jellyfin servers, 
 **Because:** #1885: the panel opened far from the row, sometimes below the fold, and a pick took two clicks under two names. A Take starts a Download a person can cancel, so it asks nothing.
 
 ### A Level is a bar on one fixed log scale
-**Chose:** a log scale from 250MB/h to 250GB/h, widened only by a value outside it, shared by every bar on a page (a page shows at most one Profile select, so `ProfileLevels` scaling its own bars keeps this). The target's number sits above the bar and the ends' below, pointing apart. `LevelAxis` labels the decades, its GB/h help mark after the last (#2199). `LevelLine` is the one way a page shows a Level's range: on the Profiles page and under every Profile select (`ProfileLevels`); `levelWords` is only for a reason line.
+**Chose:** a log scale from 250MB/h to 250GB/h, widened only by a value outside it, shared by every bar on a page (a page shows at most one Profile select, so `ProfileLevels` scaling its own bars keeps this). The target's number sits above the bar, clear of its taller mark (#2456), and the ends' below, pointing apart. `LevelAxis` labels the decades, its GB/h help mark after the last (#2199). `LevelLine` is the one way a page shows a Level's range: on the Profiles page and under every Profile select (`ProfileLevels`); `levelWords` is only for a reason line.
 **Over:** a linear scale; a scale fitted to the page's values; all three numbers under the bar; the Profile select's Levels as a line of text (#1851).
 **Because:** linear squeezes a 700MB/h Level into a few pixels beside 200GB/h. A fitted scale moves under a dragged handle and differs page to page. Under the bar, a narrow Level's numbers (11, 16, 28GB/h) overlap on a phone. An arrow key moves a handle one two-digit value, since one step of the 1000 rounds back to where it was.
 **Revisit if:** Levels past 1TB/h become common.
 
 ### The Levels editor moves its bars under the inputs when its box is narrow
-**Chose:** in a box under 50rem, each Level's bar takes a line under its four inputs, and the axis a line under the keys; every row shares the same tracks. Below 40rem the table stacks like every `.stack` table.
+**Chose:** in a box under 50rem, each Level's bar takes a line under its four inputs, and the axis a line under the keys; every row shares the same tracks. Below 40rem the table stacks like every `.stack` table. In the wide table every cell sits at the top of its row, centered on an input's line, so a refusal under one input grows the row downward and moves no other (#2457).
 **Over:** a narrower bar beside the inputs; scrolling inside the box.
 **Because:** #2305: at 1024 the Settings side list and the key column leave the editor about 530 px. The four inputs need most of it, so the box scrolled and cut the bars.
 

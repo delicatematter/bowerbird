@@ -1321,6 +1321,8 @@ export const TAKEN_LEVEL_LABEL = "Taken, Level";
 export const NOT_TAKEN_LABEL = "Not taken";
 /** Its Title field holds text no Title in the Library answers to. */
 export const NO_SUCH_TITLE = "No such Title";
+/** Its Size field holds a size below zero. */
+export const SIZE_IN_GB = "A size in GB, at least 0";
 
 /** A Test whose call failed. */
 export const TEST_FAILED = "Failed";

@@ -10,7 +10,7 @@ import type { LiveMessage } from "../live";
 import { Link, navigate } from "../router";
 import { TestButton } from "../test-button";
 import type { ConfigListOutput, Item, NewWantProfileSetOutput, ProfileCheckOutput, ProfileSummary, Title, TitleListOutput } from "../types";
-import { choiceWords, countOf, DEFAULT_PROFILE_LABEL, nameAndYear, qualityLabel, spanLabel, NO_SUCH_TITLE, NOT_TAKEN_LABEL, TAKEN_LEVEL_LABEL, TEST_FAILED } from "../words";
+import { choiceWords, countOf, DEFAULT_PROFILE_LABEL, nameAndYear, qualityLabel, spanLabel, NO_SUCH_TITLE, NOT_TAKEN_LABEL, SIZE_IN_GB, TAKEN_LEVEL_LABEL, TEST_FAILED } from "../words";
 import { ConfigItemForm, hasBuiltin, saveItems, type Seed } from "./SettingsBlocks";
 
 const PROFILES = "/settings/profiles";
@@ -239,8 +239,13 @@ function Check({ profile }: { profile: string }) {
   const [result, setResult] = useState<ProfileCheckOutput>();
   const [error, setError] = useState<OperationError>();
   const button = useRef<HTMLButtonElement>(null);
+  const sizeRefused = Number(gb) < 0;
   const check = () => {
     setError(undefined);
+    if (sizeRefused) {
+      setResult(undefined);
+      return Promise.resolve(undefined);
+    }
     if (titleTyped.trim() && !picked) {
       setResult(undefined);
       setTitleRefused(true);
@@ -264,7 +269,7 @@ function Check({ profile }: { profile: string }) {
       },
     );
   };
-  // Only `running` (a Span) can be refused at a field: the name is any text and the size is computed here.
+  // Of the server's refusals only `running` (a Span) is at a field: the name is any text and the size is checked here.
   const at = error?.kind === "invalid_input" ? fieldOf(error) : undefined;
   const runningRefused = at?.[0] === "running" ? at[1] : undefined;
   const field = (id: string, label: string, input: ReactNode, refused?: string) => (
@@ -295,7 +300,12 @@ function Check({ profile }: { profile: string }) {
         }}
       >
         {field("check-name", "Release name", <input id="check-name" type="text" placeholder="Film.2020.1080p.WEB-DL-GRP" value={name} onChange={edit(setName)} />)}
-        {field("check-size", "Size", <input id="check-size" type="number" min="0" step="any" placeholder="GB" value={gb} onChange={edit(setGb)} />)}
+        {field(
+          "check-size",
+          "Size",
+          <input id="check-size" type="number" min="0" step="any" placeholder="GB" value={gb} onChange={edit(setGb)} />,
+          sizeRefused ? SIZE_IN_GB : undefined,
+        )}
         {field(
           "check-running",
           "Running time",

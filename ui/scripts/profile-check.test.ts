@@ -147,6 +147,19 @@ test("a Title no suggestion names is refused at its field, and nothing is checke
   assert.equal(calls.some((call) => call.name === "profile_check"), false);
 });
 
+// #2458: Size -5 went unsent and the answer blamed the Release: "Not taken: of unknown size".
+// Mutation: the Check goes with a size below zero: `profile_check` is called.
+test("a size below zero is refused at its field, and nothing is checked", async () => {
+  const page = await open(CHECKED);
+  await page.type(labeled(page, "Release name"), "Film.2020.1080p.WEB-DL-A");
+  await page.type(labeled(page, "Size"), "-5");
+  await page.click(page.find("Check", "button"));
+  assert.equal(shownAt(page, "Size"), "A size in GB, at least 0");
+  assert.equal(calls.some((call) => call.name === "profile_check"), false);
+  await page.type(labeled(page, "Size"), "5");
+  assert.equal(shownAt(page, "Size"), undefined);
+});
+
 test("a refusal of no field stays in the box below", async () => {
   const page = await open(() => refusal("not_found", "no profile made-up", 404));
   await page.type(labeled(page, "Release name"), "Film.2020.1080p.WEB-DL-A");

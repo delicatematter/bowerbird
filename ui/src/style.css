@@ -4372,9 +4372,9 @@ td.row-actions {
   padding: 7px 0;
 }
 
-/* Room for the target's number above and the ends' below. */
+/* Room for the target's number above, clear of its mark and its ring (#2456), and the ends' below. */
 .level-bar.labeled {
-  padding: 17px 0;
+  padding: 22px 0 17px;
 }
 
 .level-track {
@@ -4559,6 +4559,28 @@ td.row-actions {
 
 .level-rows input.span {
   width: 6.5rem;
+}
+
+/* A refusal grows its row downward only, so no input moves (#2457): each cell's content sits on a 40px input's
+   line. */
+@media (min-width: 40.01rem) {
+  @container (min-width: 50.01rem) {
+    .level-rows td {
+      vertical-align: top;
+    }
+
+    .level-rows td:has(> button.switch) {
+      padding-top: calc(4px + (40px - 26px) / 2);
+    }
+
+    .level-rows td.level-bar-cell {
+      padding-top: calc(4px + (40px - 22px) / 2);
+    }
+
+    .level-rows td.row-end {
+      padding-top: calc(4px + (40px - 30px) / 2);
+    }
+  }
 }
 
 /* A narrow box puts each bar under its inputs (ui.md, #2305). The last track is fixed so the header's empty cell
