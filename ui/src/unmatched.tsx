@@ -3,6 +3,7 @@ import { call, type OperationError } from "./api";
 import { Empty, ErrorBox, Loading, announceChange, toOperationError, useAction, useLoad } from "./common";
 import { type LiveMessage } from "./live";
 import { MoreOnScroll, ScrollBox, usePagedList } from "./paged-list";
+import { useFocusBack } from "./panel";
 import { Candidates } from "./pick";
 import { Link, navigate, useLocation } from "./router";
 import type {
@@ -462,6 +463,7 @@ export function TitleSearch(props: {
   const [searching, setSearching] = useState(false);
   const [error, setError] = useState<OperationError>();
   const typedYear = /^\d{4}$/.test(year.trim()) ? Number(year.trim()) : undefined;
+  const panel = useFocusBack<HTMLDivElement>();
 
   const search = (event?: FormEvent) => {
     event?.preventDefault();
@@ -477,7 +479,7 @@ export function TitleSearch(props: {
   useEffect(() => search(), []);
 
   return (
-    <div className="identify">
+    <div ref={panel} className="identify">
       <form className="toolbar" onSubmit={search}>
         {kinds.length > 1 && (
           <div className="segmented" role="group" aria-label="Kind">

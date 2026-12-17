@@ -12,6 +12,7 @@ import { DraftProvider, FieldEditor, FieldError, FieldKey, HelpMark, type InForc
 import { defaults, same } from "../draft";
 import { AddButton, DraftDialog, DraftPage } from "../form";
 import { ListHead } from "../page-head";
+import { useFocusBack } from "../panel";
 import { ReachedState, askRow, useReachTest } from "../reach";
 import { TestButton } from "../test-button";
 import { at, withAt } from "../tree";
@@ -1043,9 +1044,11 @@ export function Rules(props: {
 function RuleForm(props: { id: string; tags: string[]; onAdd: (rule: PlacementRule) => void; onCancel: () => void }) {
   const [kind, setKind] = useState<RuleKind>("film");
   const [typed, setTyped] = useState("");
+  const panel = useFocusBack<HTMLDivElement>();
   const list = `rule-tags-${props.id}`;
   return (
     <div
+      ref={panel}
       className="rule-form"
       onKeyDown={(event) => {
         if (event.key === "Enter" && !(event.target instanceof HTMLButtonElement)) {

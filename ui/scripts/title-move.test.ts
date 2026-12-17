@@ -89,13 +89,17 @@ test("the Media path select has a name", async () => {
 test("Move to opens a panel of the page, under the head, and Keep closes it", async () => {
   const page = await open();
   const opener = page.find<HTMLButtonElement>("Move to…", "button");
+  opener.focus();
   await page.click(opener);
   assert.equal(opener.getAttribute("aria-pressed"), "true");
   const panel = select(page).closest("section.panel");
   assert.ok(panel && panel.parentElement?.tagName === "ARTICLE", "the panel sits in the page, not in the head");
-  await page.click(page.find("Keep", "button"));
+  const keep = page.find<HTMLButtonElement>("Keep", "button");
+  keep.focus();
+  await page.click(keep);
   assert.equal(page.findAll((element) => element.matches(".panel select")).length, 0);
   assert.equal(opener.getAttribute("aria-pressed"), "false");
+  assert.equal(document.activeElement, opener, "focus back on Move to…");
 });
 
 // Mutation: `apply` sending no `files`: the apply's args lack the plan's files.

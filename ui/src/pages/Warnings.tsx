@@ -22,6 +22,7 @@ import { COMPARE_PATH, COMPARE_SIDE_WORDS } from "../compare";
 import { Confirm, useConfirm } from "../confirm";
 import type { LiveMessage } from "../live";
 import { MoreOnScroll, usePagedList } from "../paged-list";
+import { useFocusBack } from "../panel";
 import { ProfileSelect } from "../profile-select";
 import { pickAtParts } from "../release-pick";
 import { isWantable } from "../rematch";
@@ -447,20 +448,26 @@ export function wantableAgain(warnings: Warning[] | undefined): Map<string, Warn
 function ProfilePick({ onPick, onCancel }: { onPick: (profileId: string) => void; onCancel: () => void }) {
   const choices = useChoices();
   const [picked, setPicked] = useState<string>();
-  if (choices.status === "loading") return <Loading />;
-  if (choices.status === "failed") return <ErrorBox error={choices.error} />;
-  const chosen = picked ?? choices.value.new_want_profile_id;
+  const panel = useFocusBack<HTMLDivElement>();
+  const chosen = choices.status === "ready" ? (picked ?? choices.value.new_want_profile_id) : undefined;
+  // One root through loading, so `useFocusBack` finds the panel's parent: no early returns.
   return (
-    <div className="profile-pick">
-      <ProfileSelect value={chosen} onChange={setPicked} />
-      <div className="actions">
-        <button type="button" className="primary" onClick={() => onPick(chosen)}>
-          {WARNING_ANSWER_LABEL.want}
-        </button>
-        <button type="button" onClick={onCancel}>
-          Back
-        </button>
-      </div>
+    <div ref={panel} className="profile-pick">
+      {choices.status === "loading" && <Loading />}
+      {choices.status === "failed" && <ErrorBox error={choices.error} />}
+      {chosen !== undefined && (
+        <>
+          <ProfileSelect value={chosen} onChange={setPicked} />
+          <div className="actions">
+            <button type="button" className="primary" onClick={() => onPick(chosen)}>
+              {WARNING_ANSWER_LABEL.want}
+            </button>
+            <button type="button" onClick={onCancel}>
+              Back
+            </button>
+          </div>
+        </>
+      )}
     </div>
   );
 }

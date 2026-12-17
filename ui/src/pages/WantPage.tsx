@@ -18,6 +18,7 @@ import {
 } from "../common";
 import { named } from "../live";
 import { Candidates } from "../pick";
+import { useFocusBack } from "../panel";
 import { ProfileSetting } from "../profile-select";
 import { TitlePick } from "../title-pick";
 import { Link, navigate, redirect, useLocation } from "../router";
@@ -313,6 +314,7 @@ function ScopeEditor(props: { want: Want; episodes: Episode[]; onDone: () => voi
   const [plan, setPlan] = useState<WantRescopeOutput>();
   const [error, setError] = useState<OperationError>();
   const [saving, setSaving] = useState(false);
+  const panel = useFocusBack<HTMLDivElement>();
   // want_rescope refuses an empty Scope (#1950).
   const none = scopeIsEmpty(scope);
 
@@ -354,7 +356,7 @@ function ScopeEditor(props: { want: Want; episodes: Episode[]; onDone: () => voi
   };
 
   return (
-    <div className="scope-editor">
+    <div ref={panel} className="scope-editor">
       <ScopePicker episodes={episodes} scope={scope} onChange={setScope} status={want.title.status} />
       {none ? (
         <ScopePreview wanted={[]} skipped={[]} />

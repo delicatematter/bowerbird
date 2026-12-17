@@ -651,6 +651,7 @@ Compare: in Shadow, Bowerbird's Shadow choices set against what Sonarr and Radar
 | Item form | `Dialog`, `DraftDialog`, `FormPage`, `DraftPage` (UI) | `/settings/profiles/<id>` | What a list's Add and Edit open: a dialog for a few fields, or a page for a thing with sections; never a form on the list. |
 | Modal | `Modal`, `ui/src/modal.tsx` (UI) | | The one shell over the page that every dialog opens in; it holds the keyboard until it closes. |
 | Confirm | `Confirm`, `useConfirm`, `KEEP_LABEL` (UI) | | The question a destructive action asks in place: the action, then Keep. |
+| Panel | `useFocusBack`, `ui/src/panel.ts`, `PickPanel`, `TitleSearch`, `ScopeEditor`, `RuleForm` (UI) | | What a button opens in the page, under it or in its place, not over it. Closing it gives focus back to its opener. Not a Modal. |
 | Store | `Store` | `store` | The one SQLite file holding state and the event log. |
 | Tables | `Tables`, `TABLES`, `Tables::at_open` | `tables.sql` | One area's `CREATE ... IF NOT EXISTS` statements, run at every open. `at_open` then rewrites what an older build stored, in the same transaction. |
 | Document | | `body` | A table whose row is an id, a few fixed columns and `body`, its Record as JSON. |

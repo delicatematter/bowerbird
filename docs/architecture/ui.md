@@ -452,6 +452,12 @@ A list of things (Media paths, Profiles, Compare connections, Jellyfin servers, 
 **Because:** #1890: Tab reached the page behind once a cycle, Back left the page, and 1,400 buttons on one show were all named Want.
 **Revisit if:** two dialogs ever stack.
 
+### Closing a panel gives focus back to its opener
+**Chose:** every panel a button opens in the page calls `useFocusBack` (`ui/src/panel.ts`). On close, focus goes back to the opener only if it was lost with the panel. A panel drawn in place of its opener focuses the button of the same name drawn back. `ui/scripts/panel-focus.test.ts` walks the panels; Move to's is in `title-move.test.ts` (#2322).
+**Over:** focusing the opener on every close; a ref on each opener, as `useConfirm` takes.
+**Because:** focus fell to the page body, so a keyboard user lost their place. Opening a second panel moves focus on purpose, and the first one's close must not take it back. A ref per opener would be one more wire per page.
+**Revisit if:** two buttons beside one panel share a name.
+
 ### A dialog opens once what it shows is read
 **Chose:** `Dialog`'s `loading`: until its reads answer, its `Modal` is busy and shows only the backdrop and a Loading line (`.dialog-waiting`); then the dialog opens whole.
 **Over:** a Loading line inside the open dialog; a placeholder of its final layout.

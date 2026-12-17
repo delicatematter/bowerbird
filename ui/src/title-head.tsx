@@ -11,6 +11,7 @@ import { MissedWords, missedMore } from "./missed-words";
 import { say, titleNamed } from "./notice";
 import { TAG_MAX_CHARS, tagOf, tagSuggestions, tagTooLong } from "./placement-rules";
 import type { PickAt } from "./release-pick";
+import { useFocusBack } from "./panel";
 import { heldRunningSeconds, offersRematch, rematchInput } from "./rematch";
 import { Link, navigate } from "./router";
 import type {
@@ -246,11 +247,7 @@ function ChangeMatch({ title, open, onToggle }: { title: Title; open: boolean; o
 export function Rematch({ title, files, onDone }: { title: Title; files: TitleFile[]; onDone: () => void }) {
   const pick = useAction();
   const panel = useRef<HTMLElement>(null);
-  const opener = useRef<Element | null>(null);
-  useEffect(() => {
-    opener.current = document.activeElement;
-    panel.current?.querySelector("input")?.focus();
-  }, []);
+  useEffect(() => panel.current?.querySelector("input")?.focus(), []);
   const choose = (picked: TitleMetadata) => pick.run(() => call<TitleRefreshOutput>("title_refresh", rematchInput(title, picked)), onDone);
   return (
     <section
@@ -259,7 +256,6 @@ export function Rematch({ title, files, onDone }: { title: Title; files: TitleFi
       onKeyDown={(event) => {
         if (event.key !== "Escape" || event.defaultPrevented) return;
         onDone();
-        if (opener.current instanceof HTMLElement) opener.current.focus();
       }}
     >
       <h2>Change match</h2>
@@ -286,18 +282,13 @@ export function MoveTo({ title, onDone }: { title: Title; onDone: () => void }) 
   const planning = useAction();
   const moving = useAction();
   const busy = planning.pending || moving.pending;
-  const opener = useRef<Element | null>(null);
+  const panel = useFocusBack<HTMLElement>();
   const select = useId();
   const preview = (to?: string) =>
     planning.run(() => call<TitleMoveOutput>("title_move", { title_id: title.id, plan: true, ...(to ? { media_path_id: to } : {}) }), setPlan);
   useEffect(() => {
-    opener.current = document.activeElement;
     void preview();
   }, []);
-  const close = () => {
-    onDone();
-    if (opener.current instanceof HTMLElement) opener.current.focus();
-  };
   // A refused apply plans the pick again, so Move applies only what is shown.
   const apply = (shown: TitleMoveOutput) =>
     moving
@@ -314,7 +305,7 @@ export function MoveTo({ title, onDone }: { title: Title; onDone: () => void }) 
   // The plan for the pick only: the one before it, or a failed re-plan's, is for another Media path.
   const shown = chosen !== undefined && plan?.to === chosen ? plan : undefined;
   return (
-    <section className="panel">
+    <section ref={panel} className="panel">
       <h2>Move to</h2>
       {!plan && planning.pending && <Loading />}
       {plan && (
@@ -324,7 +315,7 @@ export function MoveTo({ title, onDone }: { title: Title; onDone: () => void }) 
           busy={busy}
           refused={!shown || shown.refused.length > 0}
           onConfirm={() => shown && apply(shown)}
-          onBack={close}
+          onBack={onDone}
         >
           <div className="move-to">
             <span>

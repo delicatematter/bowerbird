@@ -1,9 +1,10 @@
 // Pick Release's list: what every Tracker has, best first; a row picked for Add, or taken at once.
-import { Fragment, type ReactNode, type Ref, useEffect, useRef, useState } from "react";
+import { Fragment, type ReactNode, type Ref, useEffect, useState } from "react";
 import { call } from "./api";
 import { ErrorBox, Loading, StatePill, useAction, useLoad, type Loaded, ReleaseName } from "./common";
 import { Confirm, useConfirm } from "./confirm";
 import { Help } from "./help";
+import { useFocusBack } from "./panel";
 import { AskedTerms, TrackerName, TrackerNames } from "./tracker-names";
 import type { ExternalIds, Kind, ListedRelease, NotSearched, ReleaseListOutput, Tag, WantSearchOutput } from "./types";
 import { JOB_OUTCOME_LABEL, PART_STATE_LABEL, RELEASE_CHOICE_LABEL, RULED_OUT_LABEL, WANT_STATE_LABEL, qualityLeadAndHdr, sizeTextLabel } from "./words";
@@ -149,7 +150,7 @@ export function PickPanel(props: {
   const { heading, list, take, onTaken, onClose, children } = props;
   const { pending: busy, error, run } = useAction();
   const [refused, setRefused] = useState<NotSearched>();
-  const panel = useRef<HTMLElement>(null);
+  const panel = useFocusBack<HTMLElement>();
   const status = list.loaded.status;
   useEffect(() => {
     panel.current?.scrollIntoView({ block: "nearest" });
