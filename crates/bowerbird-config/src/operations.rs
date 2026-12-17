@@ -1,4 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::future::Future;
+use std::pin::Pin;
 use std::sync::Arc;
 
 use bowerbird_core::id::ConfigItemId;
@@ -23,14 +25,51 @@ pub fn register(registry: &mut Registry, config: &Config) -> Result<(), Registry
     Ok(())
 }
 
-/// A rule across settings and Config items, which neither side's own check sees whole. Given
-/// every section before and after a save, and its Config changes; run by every save that
-/// changes either. Blocks on file I/O.
+/// A rule across settings and Config items, which neither side's own check sees whole; run
+/// by every save that changes either.
 pub type JointCheck = Arc<
-    dyn Fn(&Map<String, Value>, &Map<String, Value>, &[Change]) -> Vec<SaveFieldError>
+    dyn Fn(JointSave) -> Pin<Box<dyn Future<Output = Result<Joint, OperationError>> + Send>>
         + Send
         + Sync,
 >;
+
+/// What a save would change, for a [`JointCheck`].
+#[derive(Clone)]
+pub struct JointSave {
+    /// Every settings section before the save.
+    pub before: Map<String, Value>,
+    /// And after it.
+    pub after: Map<String, Value>,
+    pub changes: Vec<Change>,
+}
+
+/// What a [`JointCheck`] says of a save.
+#[derive(Default)]
+pub struct Joint {
+    /// Any refuses the whole save. One for a Config item its own check already refused only
+    /// lends its `problems` to that refusal, so a mistake is named once.
+    pub refused: Vec<SaveFieldError>,
+    /// Told beside an item the save writes.
+    pub notes: Vec<ItemNote>,
+}
+
+pub struct ItemNote {
+    pub kind: String,
+    pub id: ConfigItemId,
+    pub note: SaveNote,
+}
+
+/// What a save says of an item it wrote, past the write itself.
+#[derive(Debug, Clone, Default, Serialize, JsonSchema)]
+pub struct SaveNote {
+    /// An Adapter's hosts this save added: Trackers using it may now send their keys there.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub hosts_added: Vec<String>,
+    /// An Adapter saved though `adapter_check` fails, as it answers them: no Tracker that is
+    /// on uses it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub problems: Vec<Value>,
+}
 
 /// After [`register`] and once the settings are finished: one save covers both, and a
 /// Secret's uses span both. `own` are the Secrets Bowerbird keeps for itself, each with
@@ -40,13 +79,13 @@ pub fn register_save(
     config: &Config,
     settings: &Arc<SavedSettings>,
     own: Vec<(SecretName, &'static str)>,
-    joint: JointCheck,
+    joints: Vec<JointCheck>,
 ) -> Result<(), RegistryError> {
     let uses = Uses {
         config: config.clone(),
         settings: Arc::clone(settings),
         own,
-        joint,
+        joints,
     };
     registry
         .register(SettingsSave(uses.clone()))?
@@ -188,6 +227,27 @@ pub struct SaveFieldError {
     /// Dotted path, or a Secret's name; empty for the whole item.
     pub field: String,
     pub message: String,
+    /// An Adapter refused for its check: `adapter_check`'s problems.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub problems: Vec<Value>,
+}
+
+impl SaveFieldError {
+    /// Refuses a setting, or a whole Config item when `field` is empty.
+    pub fn new(
+        kind: Option<String>,
+        id: Option<ConfigItemId>,
+        field: impl Into<String>,
+        message: impl Into<String>,
+    ) -> Self {
+        Self {
+            kind,
+            id,
+            field: field.into(),
+            message: message.into(),
+            problems: Vec::new(),
+        }
+    }
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -231,11 +291,13 @@ fn foreign_setting_secret((field, name): &(String, SecretName)) -> Option<SaveFi
         .split_once('.')
         .map_or(field.as_str(), |(section, _)| section);
     let own = format!("{section}.");
-    (!name.as_str().starts_with(&own)).then(|| SaveFieldError {
-        kind: None,
-        id: None,
-        field: field.clone(),
-        message: format!("Secret {name} is not this setting's: name one under {own}"),
+    (!name.as_str().starts_with(&own)).then(|| {
+        SaveFieldError::new(
+            None,
+            None,
+            field.clone(),
+            format!("Secret {name} is not this setting's: name one under {own}"),
+        )
     })
 }
 
@@ -282,7 +344,7 @@ impl Operation for SettingsSave {
             config,
             settings,
             own,
-            joint,
+            joints,
         } = &self.0;
         let mut errors = Vec::new();
         let schema = Value::Object(settings.running().schema.clone());
@@ -316,21 +378,16 @@ impl Operation for SettingsSave {
                     let (unset, set): (Vec<_>, Vec<_>) = next
                         .difference(&named)
                         .partition(|(_, name)| !setting.contains(name) && !secrets.is_set(name));
-                    errors.extend(unset.into_iter().map(|(field, _)| SaveFieldError {
-                        kind: None,
-                        id: None,
-                        field: field.clone(),
-                        message: UNSET_SECRET.to_owned(),
+                    errors.extend(unset.into_iter().map(|(field, _)| {
+                        SaveFieldError::new(None, None, field.clone(), UNSET_SECRET)
                     }));
                     errors.extend(set.into_iter().filter_map(foreign_setting_secret));
                     Some(prepared)
                 }
                 Err(refused) => {
-                    errors.extend(refused.into_iter().map(|error| SaveFieldError {
-                        message: config_item_words(config, &error.field, error.message),
-                        kind: None,
-                        id: None,
-                        field: error.field,
+                    errors.extend(refused.into_iter().map(|error| {
+                        let message = config_item_words(config, &error.field, error.message);
+                        SaveFieldError::new(None, None, error.field, message)
                     }));
                     None
                 }
@@ -339,23 +396,39 @@ impl Operation for SettingsSave {
         if !input.config.is_empty() {
             let refused = (config.refusals(input.config.clone(), setting.clone()).await)
                 .map_err(OperationError::from)?;
-            errors.extend(refused.into_iter().map(|error| SaveFieldError {
-                kind: Some(error.kind),
-                id: Some(error.id),
-                field: error.field,
-                message: error.message,
+            errors.extend(refused.into_iter().map(|error| {
+                SaveFieldError::new(Some(error.kind), Some(error.id), error.field, error.message)
             }));
         }
+        let mut notes = Vec::new();
         if prepared.is_some() || !input.config.is_empty() {
             let after = prepared.as_ref().map_or(&view.values, Prepared::values);
-            let (joint, before, after) = (Arc::clone(joint), view.values.clone(), after.clone());
-            let changes = input.config.clone();
-            let refused =
-                tokio::task::spawn_blocking(move || joint(&before, &after, &changes)).await;
-            errors
-                .extend(refused.map_err(|error| {
-                    OperationError::new(ErrorKind::Internal, error.to_string())
-                })?);
+            let save = JointSave {
+                before: view.values.clone(),
+                after: after.clone(),
+                changes: input.config.clone(),
+            };
+            for joint in joints {
+                let Joint {
+                    refused,
+                    notes: said,
+                } = joint(save.clone()).await?;
+                for refusal in refused {
+                    let item = refusal
+                        .kind
+                        .is_some()
+                        .then_some((&refusal.kind, &refusal.id));
+                    let already =
+                        (errors.iter_mut()).find(|error| item == Some((&error.kind, &error.id)));
+                    match already {
+                        Some(error) if error.problems.is_empty() => {
+                            error.problems = refusal.problems;
+                        }
+                        _ => errors.push(refusal),
+                    }
+                }
+                notes.extend(said);
+            }
         }
         // What no save may change, the Secret it names included: the OIDC client secret while
         // `auth.oidc` is locked.
@@ -374,12 +447,7 @@ impl Operation for SettingsSave {
                     None => continue,
                 },
             };
-            errors.push(SaveFieldError {
-                kind: None,
-                id: None,
-                field: name.to_string(),
-                message,
-            });
+            errors.push(SaveFieldError::new(None, None, name.to_string(), message));
         }
         if !errors.is_empty() {
             return Ok(SettingsSaveOutput {
@@ -400,17 +468,20 @@ impl Operation for SettingsSave {
                 &context.caller,
             )
             .await?;
+        let mut written = saved.config;
+        for ItemNote { kind, id, note } in notes {
+            if let Some(item) = (written.iter_mut()).find(|item| item.kind == kind && item.id == id)
+            {
+                item.note = note;
+            }
+        }
         Ok(SettingsSaveOutput {
-            change: saved_words(
-                saved.settings.len(),
-                saved.config.len(),
-                saved.secrets.len(),
-            ),
+            change: saved_words(saved.settings.len(), written.len(), saved.secrets.len()),
             errors,
             settings: saved.settings,
             restarting: settings.restarting(),
             restart_in: settings.restart_in(),
-            config: saved.config,
+            config: written,
             secrets: saved.secrets,
         })
     }
@@ -539,7 +610,7 @@ mod tests {
             config: config.clone(),
             settings,
             own,
-            joint: Arc::new(|_, _, _| Vec::new()),
+            joints: Vec::new(),
         });
         Fixture { dir, save, config }
     }

@@ -1,5 +1,5 @@
-//! An Adapter run on Site responses it is handed, with no network: what
-//! `indexer_test` answers for `responses`, and what `tests/fixtures.rs` holds each fixture
+//! An Adapter run on Site responses it is handed, with no network: what `adapter_check`
+//! runs each fixture and response through, and what `tests/fixtures.rs` holds each fixture
 //! to.
 
 use bowerbird_core::id::IndexerId;

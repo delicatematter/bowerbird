@@ -128,6 +128,11 @@ pub struct Contract<'a> {
 /// site wrong and what passed is likely garbage too.
 pub const MOSTLY_DROPPED: f64 = 0.5;
 
+/// More than [`MOSTLY_DROPPED`] of a page's Listings dropped.
+pub(crate) fn mostly_dropped(dropped: u32, kept: u32) -> bool {
+    f64::from(dropped) > MOSTLY_DROPPED * f64::from(dropped.saturating_add(kept))
+}
+
 /// A page's Releases, in site order, and what the check dropped.
 #[derive(Debug, Default)]
 pub struct Checked {
@@ -140,9 +145,8 @@ pub struct Checked {
 impl Checked {
     /// More than [`MOSTLY_DROPPED`] of its Listings dropped.
     pub fn mostly_dropped(&self) -> bool {
-        let dropped: u32 = self.dropped.values().sum();
         let kept = u32::try_from(self.releases.len()).unwrap_or(u32::MAX);
-        f64::from(dropped) > MOSTLY_DROPPED * f64::from(dropped.saturating_add(kept))
+        mostly_dropped(self.dropped.values().sum(), kept)
     }
 
     /// The first dropped Listing's reason, field and value, for an error message.

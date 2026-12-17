@@ -87,11 +87,11 @@ What is easy to miss:
 - A Category that states the audio language, such as a dubbed one, sets the Listing's `language`. A language the name states wins over it.
 - Throw a failure when the page is not a list of torrents. Bowerbird reads each one differently: the contract says how.
 
-## 3. Test on a recorded answer
+## 3. Check on a recorded answer
 
-`indexer_test` with `adapter` and `responses` runs `parse` on answers you hand it. It calls no site. An Adapter that would not save comes back in `errors`, and nothing runs.
+`adapter_check` with `adapter` and `responses` runs `parse` on answers you hand it. It calls no site. First it checks the header as a save does, and that the source compiles and defines the functions the header calls for. A problem there runs nothing.
 
-<!-- example: indexer_test recorded -->
+<!-- example: adapter_check -->
 ```json
 {
   "adapter": ADAPTER,
@@ -110,9 +110,12 @@ What is easy to miss:
 
 The answer, cut to what matters here:
 
-<!-- example: indexer_test recorded answer -->
+<!-- example: adapter_check answer -->
 ```json
 {
+  "passes": true,
+  "problems": [],
+  "total": 0,
   "responses": [{
     "function": "feed_request",
     "yields": {
@@ -137,6 +140,8 @@ The answer, cut to what matters here:
 ```
 
 `:pct` on a marker means the key goes in percent-encoded. A thrown failure comes back as `{"failure": "changed"}`. The Script's own error comes back as `error`, with its line.
+
+Each answer should yield a page with at most half its Listings dropped, or for `login` no failure. One that does not is a problem, and `passes` is false. A problem says where it is: `source:41:17` with the `line` as written, `header.hosts.0`, or `response 0`. It says what was expected and what came back, and the first dropped Listing's field. The first 20 are listed; `total` counts them all.
 
 ## 4. Set the Secrets
 
@@ -200,7 +205,7 @@ An Adapter states no seeding rule. A Listing that fills `seed_rule` fails the pa
 
 ### Keep fixtures
 
-`adapter_fixture_keep` keeps a Site response with a saved Adapter: an entry of `indexer_response`, one written by hand, or another Adapter's fixture. `expect` says what it should yield: a `failure`, or `at_least` so many Listings. Without it, no error and no failure; from a Listing page, at most half its Listings dropped. adapter_check (#1817) judges it.
+`adapter_fixture_keep` keeps a Site response with a saved Adapter: an entry of `indexer_response`, one written by hand, or another Adapter's fixture. `expect` says what it should yield: a `failure`, or `at_least` so many Listings. Without it, no error and no failure; from a Listing page, at most half its Listings dropped.
 
 <!-- example: adapter_fixture_keep -->
 ```json
@@ -213,6 +218,19 @@ An Adapter states no seeding rule. A Listing that fills `seed_rule` fails the pa
 ```
 
 A cookie refuses the keep. So does a run of 16 or more letters and digits, unless it is a 40-digit hex info hash or the value of a parameter `plain_params` names. The refusal says where the run is, never what it is: replace it with `SCRUBBED`. `adapter_fixture_list` reads the fixtures back. A built-in Adapter's are read only. A copy takes them with `from.fixture`.
+
+`adapter_check` with the Adapter's `id` runs every fixture. A problem at `fixture feed` says what it expected and what came back. With `adapter` as well, it checks an edit on the saved Adapter's fixtures.
+
+<!-- example: adapter_check saved -->
+```json
+{"id": "example"}
+```
+
+### What a save checks
+
+A save of an Adapter runs `adapter_check` on its fixtures. A header or source problem refuses the save. A fixture that fails refuses it while a Tracker that is on uses the Adapter. Otherwise the Adapter saves, and the answer lists its `problems`. A refusal carries the same `problems`.
+
+A save that adds a host answers `hosts_added`. A Tracker's key can be sent to those hosts, so Activity names them, with who saved.
 
 ## 7. Watch the first Feed poll
 
@@ -230,7 +248,7 @@ It answers as the poll starts. Once `schedule_list` shows the run ended, `feed_l
 {"feeds": [{"indexer_id": "example", "error": null, "failing": null, "seen": 2, "dropped": {}}]}
 ```
 
-If `failing` is set, `warning_list` has an `indexer_failing` Warning that says why. Read the answer with `indexer_response`, fix the Adapter, test it as in step 3, and save it again. A good poll or search clears it.
+If `failing` is set, `warning_list` has an `indexer_failing` Warning that says why. Read the answer with `indexer_response`, fix the Adapter, check it as in step 3, and save it again. A good poll or search clears it.
 
 ## What Bowerbird holds every Adapter to
 
@@ -274,7 +292,7 @@ fn login(sign_in) {
 }
 ```
 
-With `session_cookie: sid`, the `()` signs in only if the site set `sid`. Test it on recorded answers as in step 3, with `"function": "login"`. On a page with a CAPTCHA it yields `{"failure": "challenge"}`.
+With `session_cookie: sid`, the `()` signs in only if the site set `sid`. Check it on recorded answers as in step 3, with `"function": "login"`. On a page with a CAPTCHA it yields `{"failure": "challenge"}`.
 
 ### When the site asks for a CAPTCHA or a second factor
 

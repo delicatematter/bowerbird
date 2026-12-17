@@ -2,6 +2,7 @@
 //! Listing page).
 
 mod adapter;
+mod adapter_check;
 mod adapter_contract;
 mod adapter_fixture;
 mod gauges;
@@ -24,6 +25,10 @@ mod tracker;
 
 pub use adapter::{
     Adapter, AdapterOrigin, Adapters, SignIn, built_in, check_source, validate_adapter,
+};
+pub use adapter_check::{
+    AdapterCheck, AdapterCheckInput, AdapterCheckOutput, AdapterProblem, AdapterProblemKind,
+    SaveChecked,
 };
 pub use adapter_contract::{
     AdapterContract, AdapterContractBuiltIn, AdapterContractFailure, AdapterContractFunction,

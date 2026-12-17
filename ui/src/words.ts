@@ -1031,6 +1031,9 @@ export const CONFIG_ACTION_LABEL: Record<ConfigAction, string> = {
   reset: "reset",
 };
 
+/** Activity's words before the hosts a save added to an Adapter. */
+export const HOSTS_ADDED_LABEL = "hosts added";
+
 /**
  * A changed setting's or Config field's value as Activity tells it: "on", "unset", "english, german".
  * Undefined for a group or a list of groups, which a line names by key alone.

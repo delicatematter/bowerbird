@@ -31,6 +31,7 @@ import { WarningPill, WarningSubject } from "./Warnings";
 import {
   BOWERBIRD,
   CONFIG_ACTION_LABEL,
+  HOSTS_ADDED_LABEL,
   NOT_READ_LABEL,
   FEED_GAP_HELP,
   FEED_GAP_LABEL,
@@ -946,17 +947,43 @@ function describe(event: LoggedEvent, who: Who) {
 /** "added Tracker Juniper Bay · changed Library: `adopted_follow` off → on". */
 function ConfigChanges({ changes }: { changes: ConfigChange[] }) {
   const names = useNames();
-  return changes.map((change, index) => (
-    <span key={`${change.kind} ${change.id}`}>
-      {index > 0 && " · "}
-      {CONFIG_ACTION_LABEL[change.action]} {configItemWords(change.kind, change.id, names.item(change.kind, change.id))}
-      {change.changed && change.changed.length > 0 && (
-        <>
-          : <ChangedValues keys={change.changed} values={change.values} />
-        </>
-      )}
-    </span>
-  ));
+  return changes.map((change, index) => {
+    const added = hostsAdded(change);
+    return (
+      <span key={`${change.kind} ${change.id}`}>
+        {index > 0 && " · "}
+        {CONFIG_ACTION_LABEL[change.action]} {configItemWords(change.kind, change.id, names.item(change.kind, change.id))}
+        {change.changed && change.changed.length > 0 && (
+          <>
+            : <ChangedValues keys={change.changed} values={change.values} />
+          </>
+        )}
+        {added.length > 0 && (
+          <>
+            {" · "}
+            {HOSTS_ADDED_LABEL}{" "}
+            {added.map((host, at) => (
+              <span key={host}>
+                {at > 0 && ", "}
+                <code>{host}</code>
+              </span>
+            ))}
+          </>
+        )}
+      </span>
+    );
+  });
+}
+
+/** An Adapter's hosts a save added: where its Trackers may now send their keys. */
+function hostsAdded(change: ConfigChange): string[] {
+  if (change.kind !== "adapter") return [];
+  const hosts = (value: unknown) => (Array.isArray(value) ? value.filter((host) => typeof host === "string") : []);
+  if (change.action === "create") return hosts((change.item as { hosts?: unknown } | null)?.hosts);
+  const value = change.values.find((value) => value.key === "hosts");
+  if (!value) return [];
+  const before = hosts(value.from);
+  return hosts(value.to).filter((host) => !before.includes(host));
 }
 
 /**

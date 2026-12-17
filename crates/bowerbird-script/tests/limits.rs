@@ -1,7 +1,7 @@
 use std::time::{Duration, Instant};
 
-use bowerbird_core::{CallContext, Caller, Operation, Registry, Size, Span};
-use bowerbird_script::{ScriptCheck, ScriptError, ScriptErrorKind, ScriptHost, ScriptLimits};
+use bowerbird_core::{Size, Span};
+use bowerbird_script::{ScriptError, ScriptErrorKind, ScriptHost, ScriptLimits};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -197,38 +197,6 @@ fn no_eval() {
     host()
         .compile(r#"fn main(x) { eval("1") }"#)
         .expect_err("eval is disabled");
-}
-
-#[tokio::test]
-async fn script_check_reports_instead_of_failing() {
-    let mut registry = Registry::default();
-    bowerbird_script::register(&mut registry, &std::sync::Arc::new(host())).unwrap();
-
-    let context = CallContext {
-        caller: Caller::User(bowerbird_core::id::UserId::generate()),
-    };
-    let ok = registry
-        .call(
-            context.clone(),
-            ScriptCheck::NAME,
-            json!({"source": "fn main(x) { x + 1 }", "call": {"function": "main", "input": 41}}),
-        )
-        .await
-        .unwrap();
-    assert!(ok.get("error").is_none(), "{ok}");
-    assert_eq!(ok["output"], json!(42), "{ok}");
-    assert_eq!(ok["functions"][0]["name"], json!("main"), "{ok}");
-
-    let broken = registry
-        .call(
-            context,
-            ScriptCheck::NAME,
-            json!({"source": "fn main(x) {"}),
-        )
-        .await
-        .unwrap();
-    assert_eq!(broken["error"]["kind"], json!("syntax"), "{broken}");
-    assert!(broken["error"]["line"].is_number(), "{broken}");
 }
 
 #[test]

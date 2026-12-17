@@ -26,6 +26,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use tokio::sync::watch;
 
+use crate::operations::SaveNote;
 use crate::secret_fields::secret_fields;
 
 const EXTENSION: &str = "yaml";
@@ -133,6 +134,8 @@ pub struct Written {
     text: Option<String>,
     #[serde(skip)]
     changed: Option<Vec<ChangedValue>>,
+    #[serde(flatten)]
+    pub note: SaveNote,
 }
 
 /// What [`Config::save`] wrote.
@@ -575,6 +578,7 @@ impl Config {
                 item: change.item,
                 text,
                 changed,
+                note: SaveNote::default(),
             });
         }
         // An item the save leaves alone may name one it changes (#1177).

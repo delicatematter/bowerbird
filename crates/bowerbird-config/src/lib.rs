@@ -14,5 +14,7 @@ pub use config::{
     Change, Config, ConfigError, Item, ItemError, ItemSecret, KindItems, KindReceiver, Saved,
     Written, move_before_load, rewrite_before_load, rewrite_each_before_load,
 };
-pub use operations::{JointCheck, SaveFieldError, register, register_save};
+pub use operations::{
+    ItemNote, Joint, JointCheck, JointSave, SaveFieldError, SaveNote, register, register_save,
+};
 pub use secret_operations::{SecretEntry, SecretListOutput, SecretUse};

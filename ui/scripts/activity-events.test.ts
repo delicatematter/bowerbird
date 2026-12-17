@@ -65,6 +65,33 @@ test("a Config change names the fields it changed", async () => {
   assert.match(shown.text(), /Ada changed Profile hd: cutoff, levels · added Profile sd/);
 });
 
+/** Mutation: `hostsAdded` compares against the new hosts: no line names one. */
+test("a save that adds an Adapter's hosts names them", async () => {
+  const hosts = (from: string[] | null, to: string[]) => ({ key: "hosts", from, to });
+  const applied = (id: string, change: object) => ({ id, happened_at: AT, name: "config_applied", by: "user_ada", changes: [change] });
+  const shown = await mount(
+    Activity,
+    "/activity",
+    page(
+      [
+        applied("e2", {
+          kind: "adapter",
+          id: "example",
+          action: "update",
+          item: {},
+          changed: ["hosts"],
+          values: [hosts(["api.tracker.example"], ["api.tracker.example", "cdn.tracker.example"])],
+        }),
+        applied("e1", { kind: "adapter", id: "example", action: "create", item: { hosts: ["api.tracker.example"] }, changed: [], values: [] }),
+      ],
+      { user_ada: { name: "Ada", removed: false } },
+    ),
+  );
+  const lines = shown.findAll((element) => element.tagName === "TR").map((row) => words(row));
+  assert.match(lines[0] ?? "", /Ada changed Adapter example: .* · hosts added cdn\.tracker\.example$/);
+  assert.match(lines[1] ?? "", /Ada added Adapter example · hosts added api\.tracker\.example$/);
+});
+
 /** Mutation: `release_refused` drops its `lead`: neither line names who refused. */
 test("a refusal says who refused it", async () => {
   const shown = await mount(

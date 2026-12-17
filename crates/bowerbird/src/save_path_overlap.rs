@@ -6,9 +6,11 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use bowerbird_config::{Change, JointCheck, SaveFieldError};
+use bowerbird_config::{Change, Joint, JointCheck, JointSave, SaveFieldError};
 use bowerbird_core::id::MediaPathId;
-use bowerbird_core::{ConfigKind, Event, EventBus, Library, LoggedEvent};
+use bowerbird_core::{
+    ConfigKind, ErrorKind, Event, EventBus, Library, LoggedEvent, OperationError,
+};
 use bowerbird_library::{LibraryConfig, Overlap};
 use bowerbird_qbittorrent::QbittorrentSettings;
 use bowerbird_settings::{Live, SettingsSection};
@@ -27,53 +29,73 @@ fn save_path_in(values: &Map<String, Value>) -> Option<PathBuf> {
 /// Refuses a save that moves the save path, or adds or moves a Media path, into an
 /// overlap; each under the key the save changed. One already there is the Warning's.
 pub(crate) fn joint_check(library: LibraryConfig) -> JointCheck {
-    Arc::new(move |before, after, changes: &[Change]| {
-        let Some(folder) = save_path_in(after) else {
-            return Vec::new();
-        };
-        let current = library.library();
-        let saved = changes
-            .iter()
-            .find(|change| change.kind == Library::KEY && change.id.as_str() == Library::ID);
-        let next = match saved {
-            Some(change) => {
-                (change.item.clone()).and_then(|item| serde_json::from_value(item).ok())
-            }
-            None => current.clone(),
-        };
-        let Some(next) = next else {
-            return Vec::new();
-        };
-        let folder_moved = save_path_in(before).as_ref() != Some(&folder);
-        let mut errors = Vec::new();
-        for (id, overlap) in bowerbird_library::save_path_overlaps(&next, &folder) {
-            let path = next
-                .media_path(&id)
-                .map(|media_path| media_path.path.as_path());
-            let was = (current.as_ref()).and_then(|library| library.media_path(&id));
-            let moved = was.map(|media_path| media_path.path.as_path()) != path;
-            if folder_moved {
-                let media_path = format!("Media path {id}{}", shown(path.filter(|_| !moved)));
-                errors.push(SaveFieldError {
-                    kind: None,
-                    id: None,
-                    field: "qbittorrent.save_path".to_owned(),
-                    message: overlap.turned().takes(&media_path),
-                });
-            }
-            if let Some(change) = saved.filter(|_| moved) {
-                let folder = (!folder_moved).then_some(folder.as_path());
-                let save_path = format!("the save path{}", shown(folder));
-                errors.push(SaveFieldError {
-                    kind: Some(change.kind.clone()),
-                    id: Some(change.id.clone()),
-                    field: format!("media_paths.{id}.path"),
-                    message: overlap.takes(&save_path),
-                });
-            }
-        }
-        errors
+    Arc::new(move |save: JointSave| {
+        let library = library.clone();
+        Box::pin(async move {
+            // Blocks on file I/O.
+            let refused = tokio::task::spawn_blocking(move || {
+                overlaps(&library, &save.before, &save.after, &save.changes)
+            })
+            .await
+            .map_err(|error| OperationError::new(ErrorKind::Internal, error.to_string()))?;
+            Ok(Joint {
+                refused,
+                notes: Vec::new(),
+            })
+        })
     })
+}
+
+fn overlaps(
+    library: &LibraryConfig,
+    before: &Map<String, Value>,
+    after: &Map<String, Value>,
+    changes: &[Change],
+) -> Vec<SaveFieldError> {
+    let Some(folder) = save_path_in(after) else {
+        return Vec::new();
+    };
+    let current = library.library();
+    let saved = changes
+        .iter()
+        .find(|change| change.kind == Library::KEY && change.id.as_str() == Library::ID);
+    let next = match saved {
+        Some(change) => (change.item.clone()).and_then(|item| serde_json::from_value(item).ok()),
+        None => current.clone(),
+    };
+    let Some(next) = next else {
+        return Vec::new();
+    };
+    let folder_moved = save_path_in(before).as_ref() != Some(&folder);
+    let mut errors = Vec::new();
+    for (id, overlap) in bowerbird_library::save_path_overlaps(&next, &folder) {
+        let path = next
+            .media_path(&id)
+            .map(|media_path| media_path.path.as_path());
+        let was = (current.as_ref()).and_then(|library| library.media_path(&id));
+        let moved = was.map(|media_path| media_path.path.as_path()) != path;
+        if folder_moved {
+            let media_path = format!("Media path {id}{}", shown(path.filter(|_| !moved)));
+            let field = "qbittorrent.save_path";
+            errors.push(SaveFieldError::new(
+                None,
+                None,
+                field,
+                overlap.turned().takes(&media_path),
+            ));
+        }
+        if let Some(change) = saved.filter(|_| moved) {
+            let folder = (!folder_moved).then_some(folder.as_path());
+            let save_path = format!("the save path{}", shown(folder));
+            errors.push(SaveFieldError::new(
+                Some(change.kind.clone()),
+                Some(change.id.clone()),
+                format!("media_paths.{id}.path"),
+                overlap.takes(&save_path),
+            ));
+        }
+    }
+    errors
 }
 
 /// `None` for a path this save typed: a refusal never shows one back (invariant 6).

@@ -4,7 +4,7 @@ use std::sync::Arc;
 use bowerbird_core::id::{AdapterId, ConfigItemId};
 use bowerbird_core::{ConfigKind, Kind, KindReceiver, SaveItems, ValidationError, url_field};
 use bowerbird_http::RateLimit;
-use bowerbird_script::ScriptHost;
+use bowerbird_script::{ScriptFunction, ScriptHost};
 use schemars::JsonSchema;
 use schemars::generate::SchemaSettings;
 use serde::{Deserialize, Serialize};
@@ -286,12 +286,19 @@ fn schema<T: JsonSchema>(settings: SchemaSettings) -> serde_json::Value {
 
 /// The source compiles and defines each function the header calls for, with one parameter.
 pub fn check_source(scripts: &ScriptHost, adapter: &Adapter) -> Vec<ValidationError> {
-    let compiled = match scripts.compile(&adapter.source) {
-        Ok(compiled) => compiled,
-        Err(error) => return vec![ValidationError::new("source", error.to_string())],
+    let messages = match scripts.compile(&adapter.source) {
+        Ok(compiled) => missing_functions(&compiled.functions(), adapter),
+        Err(error) => vec![error.to_string()],
     };
-    let defined = compiled.functions();
-    let mut errors = Vec::new();
+    (messages.into_iter())
+        .map(|message| ValidationError::new("source", message))
+        .collect()
+}
+
+/// What `defined` lacks of the functions the header calls for, or defines with other than
+/// one parameter.
+pub(crate) fn missing_functions(defined: &[ScriptFunction], adapter: &Adapter) -> Vec<String> {
+    let mut missing = Vec::new();
     for &ProtocolFunction {
         name,
         required: need,
@@ -309,22 +316,16 @@ pub fn check_source(scripts: &ScriptHost, adapter: &Adapter) -> Vec<ValidationEr
             .map(|function| function.params.len())
             .collect();
         if found.iter().any(|&params| params != 1) {
-            errors.push(ValidationError::new(
-                "source",
-                format!("{name} takes exactly one parameter"),
-            ));
+            missing.push(format!("{name} takes exactly one parameter"));
         } else if required && found.is_empty() {
             let reason = match need {
                 Required::Always => "",
                 Required::WithSearch | Required::WithForm => ": the header calls for it",
             };
-            errors.push(ValidationError::new(
-                "source",
-                format!("define fn {name}(input){reason}"),
-            ));
+            missing.push(format!("define fn {name}(input){reason}"));
         }
     }
-    errors
+    missing
 }
 
 /// For `Config::kind_validated`.

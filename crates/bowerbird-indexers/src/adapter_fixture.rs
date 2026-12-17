@@ -72,9 +72,8 @@ impl JsonSchema for FixtureName {
     }
 }
 
-/// What a fixture should yield. Unset: no error and no failure thrown, and from a Listing
-/// page at most half its Listings dropped.
-// #1817: adapter_check judges a fixture against it.
+/// What a fixture should yield, as `adapter_check` judges it. Unset: no error and no failure
+/// thrown, and from a Listing page at most half its Listings dropped.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum FixtureExpect {
@@ -366,10 +365,21 @@ async fn fixtures_of(
     indexers: &Indexers,
     adapter: &AdapterId,
 ) -> Result<Vec<AdapterFixture>, OperationError> {
-    let (_, origin) =
-        (indexers.adapters().all().remove(adapter)).ok_or_else(|| no_adapter(adapter))?;
+    fixtures(indexers, adapter)
+        .await?
+        .ok_or_else(|| no_adapter(adapter))
+}
+
+/// [`fixtures_of`]; `None` for an id no Adapter has.
+pub(crate) async fn fixtures(
+    indexers: &Indexers,
+    adapter: &AdapterId,
+) -> Result<Option<Vec<AdapterFixture>>, OperationError> {
+    let Some((_, origin)) = indexers.adapters().all().remove(adapter) else {
+        return Ok(None);
+    };
     if origin == AdapterOrigin::Builtin {
-        return Ok(built_in(adapter));
+        return Ok(Some(built_in(adapter)));
     }
     let id = adapter.clone();
     let (records, callers) = (indexers.store())
@@ -380,17 +390,19 @@ async fn fixtures_of(
             Ok((records, callers))
         })
         .await?;
-    Ok(records
-        .into_iter()
-        .map(|kept| AdapterFixture {
-            by: callers.get(&kept.by).cloned(),
-            name: kept.name,
-            function: kept.function,
-            response: kept.response,
-            expect: kept.expect,
-            kept_at: Some(date::timestamp(kept.kept_at)),
-        })
-        .collect())
+    Ok(Some(
+        records
+            .into_iter()
+            .map(|kept| AdapterFixture {
+                by: callers.get(&kept.by).cloned(),
+                name: kept.name,
+                function: kept.function,
+                response: kept.response,
+                expect: kept.expect,
+                kept_at: Some(date::timestamp(kept.kept_at)),
+            })
+            .collect(),
+    ))
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]

@@ -13,13 +13,13 @@ use bowerbird_store::event_log;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::adapter::{Adapter, AdapterOrigin, SignIn, check_source};
+use crate::adapter::{Adapter, AdapterOrigin, SignIn};
+use crate::adapter_check::AdapterCheck;
 use crate::adapter_contract::AdapterContract;
 use crate::adapter_fixture::{AdapterFixtureKeep, AdapterFixtureList, AdapterFixtureRemove};
 use crate::indexers::Indexers;
 use crate::listing::ListingReport;
 use crate::recent_responses::RecentResponse;
-use crate::recorded::{RecordedResponse, TestedResponse, run_recorded};
 use crate::sign_in::{Standing, StandingDetail};
 use crate::sign_in_hold::SignInHold;
 use crate::tracker::{Tracker, kinds_used_for};
@@ -34,6 +34,9 @@ pub fn register(
     registry.register(AdapterContract {
         script_limits: indexers.script_limits().clone(),
         feed_pages,
+    })?;
+    registry.register(AdapterCheck {
+        indexers: Arc::clone(indexers),
     })?;
     registry.register(IndexerTest {
         indexers: Arc::clone(indexers),
@@ -234,10 +237,8 @@ impl Operation for AdapterList {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct IndexerTestInput {
-    /// Saved, or the unsaved `tracker`. With `responses`, a saved one's Adapter runs unless
-    /// `adapter` is given, and `login` is handed its `url`.
-    #[serde(default)]
-    pub indexer_id: Option<IndexerId>,
+    /// Saved, or the unsaved `tracker`.
+    pub indexer_id: IndexerId,
     /// What a live search looks for.
     #[serde(default)]
     pub query: Option<SearchQuery>,
@@ -252,30 +253,22 @@ pub struct IndexerTestInput {
     /// and `source`.
     #[serde(default)]
     pub adapter: Option<Adapter>,
-    /// An unsaved `tracker` Config item for `indexer_id`, called live; not with `responses`.
+    /// An unsaved `tracker` Config item for `indexer_id`.
     #[serde(default)]
     pub tracker: Option<Tracker>,
-    /// Site responses to run the Adapter on instead of calling the site: entries of
-    /// `indexer_response`, or fixtures, each a `function` and its `response`.
-    #[serde(default)]
-    pub responses: Option<Vec<RecordedResponse>>,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct IndexerTestOutput {
-    /// Empty with `responses`.
     pub releases: Vec<Release>,
-    /// Listings a live call's pages gave that the contract check dropped, by reason.
+    /// Listings the pages gave that the contract check dropped, by reason.
     pub dropped: Dropped,
-    /// A live call's Listings in site order: the fields each gave, and for a dropped
-    /// one the reason, field and value.
+    /// The Listings in site order: the fields each gave, and for a dropped one the reason,
+    /// field and value.
     pub listings: Vec<ListingReport>,
     /// Why `adapter` or `tracker` would not save; when any, nothing ran.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub errors: Vec<ValidationError>,
-    /// What the Adapter made of each of `responses`, in order.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub responses: Vec<TestedResponse>,
 }
 
 pub struct IndexerTest {
@@ -284,19 +277,16 @@ pub struct IndexerTest {
 
 impl Operation for IndexerTest {
     const NAME: &'static str = "indexer_test";
-    const DESCRIPTION: &'static str = "Test an Adapter under a saved one's limits, \
-        saving nothing. Live: with `indexer_id` and `query` (a search) or `feed: true` (the \
-        first Feed page), call its site and answer the Releases found and each Listing, with \
-        why the contract check dropped any; secrets show as markers. A live call waits under \
-        the Tracker's Rate limit and counts against its quota and sign-ins; indexer_response \
-        then shows the request and response, to save as `responses`. To try one before saving, \
-        give `adapter`, `tracker` or both in place of the saved ones; an unsaved Tracker reads \
-        one page, reaches only its Adapter's `hosts` and its `site.url`, and names only Secrets \
-        already set under `tracker.<indexer_id>.`. Recorded, with no network: with \
-        `responses`, run `parse` on each, or `login` for a login one, and answer what each \
-        `yields`: a Listing page, the typed failure, login's next Site request, or the \
-        Adapter's `error`. An unsaved `adapter` or `tracker` is first checked as settings_save \
-        would; its `errors` come back and nothing runs.";
+    const DESCRIPTION: &'static str = "Call a Tracker's site live, under its Rate limit and \
+        quota, saving nothing: with `indexer_id` and `query` (a search) or `feed: true` (the \
+        first Feed page), answer the Releases found and each Listing, with why the contract \
+        check dropped any; secrets show as markers. It counts against the Tracker's quota and \
+        sign-ins; indexer_response then shows the request and response. To try one before \
+        saving, give `adapter`, `tracker` or both in place of the saved ones; an unsaved \
+        Tracker reads one page, reaches only its Adapter's `hosts` and its `site.url`, and \
+        names only Secrets already set under `tracker.<indexer_id>.`. An unsaved `adapter` or \
+        `tracker` is first checked as settings_save would; its `errors` come back and nothing \
+        runs. adapter_check tries an Adapter with no network.";
     const READ_ONLY: bool = true;
     type Input = IndexerTestInput;
     type Output = IndexerTestOutput;
@@ -313,73 +303,7 @@ impl Operation for IndexerTest {
             every_category,
             adapter,
             tracker: unsaved,
-            responses,
         } = input;
-        let saved = |id: &IndexerId| {
-            self.indexers.get(id).ok_or_else(|| {
-                OperationError::new(ErrorKind::NotFound, format!("no Tracker {id}"))
-                    .with_hint("config_list with kind tracker shows them")
-            })
-        };
-        if let Some(responses) = responses {
-            if unsaved.is_some() || feed {
-                return Err(OperationError::new(
-                    ErrorKind::InvalidInput,
-                    "tracker and feed are for a live call, not with responses",
-                )
-                .with_hint("each response's function says which request it answered"));
-            }
-            let indexer = indexer_id.as_ref().map(saved).transpose()?;
-            let adapter = match (adapter, &indexer) {
-                (Some(adapter), _) => {
-                    let mut errors = adapter.validate();
-                    errors.extend(check_source(self.indexers.host(), &adapter));
-                    if !errors.is_empty() {
-                        return Ok(IndexerTestOutput::recorded(errors, Vec::new()));
-                    }
-                    adapter
-                }
-                (None, Some(indexer)) => self
-                    .indexers
-                    .adapters()
-                    .get(&indexer.adapter)
-                    .ok_or_else(|| {
-                        OperationError::new(
-                            ErrorKind::NotFound,
-                            format!("no Adapter {}", indexer.adapter),
-                        )
-                    })?,
-                (None, None) => {
-                    return Err(OperationError::new(
-                        ErrorKind::InvalidInput,
-                        "responses need an Adapter: give adapter or indexer_id",
-                    ));
-                }
-            };
-            let url = indexer.map(|indexer| indexer.site.url);
-            let host = Arc::clone(self.indexers.host());
-            let tested = tokio::task::spawn_blocking(move || {
-                let compiled = host.compile(&adapter.source).map_err(|error| {
-                    OperationError::new(ErrorKind::InvalidInput, format!("its Adapter: {error}"))
-                })?;
-                Ok::<_, OperationError>(
-                    (responses.iter())
-                        .map(|recorded| {
-                            run_recorded(&host, &compiled, &adapter, url.as_deref(), recorded)
-                        })
-                        .collect(),
-                )
-            })
-            .await
-            .map_err(|error| OperationError::new(ErrorKind::Internal, error.to_string()))??;
-            return Ok(IndexerTestOutput::recorded(Vec::new(), tested));
-        }
-        let Some(indexer_id) = indexer_id else {
-            return Err(OperationError::new(
-                ErrorKind::InvalidInput,
-                "a live call needs indexer_id; without it, give responses",
-            ));
-        };
         if feed == query.is_some() {
             return Err(OperationError::new(
                 ErrorKind::InvalidInput,
@@ -389,11 +313,21 @@ impl Operation for IndexerTest {
         let built = if unsaved.is_some() || adapter.is_some() {
             match self.indexers.unsaved(&indexer_id, unsaved, adapter)? {
                 Ok(built) => built,
-                Err(errors) => return Ok(IndexerTestOutput::recorded(errors, Vec::new())),
+                Err(errors) => {
+                    return Ok(IndexerTestOutput {
+                        releases: Vec::new(),
+                        dropped: Dropped::new(),
+                        listings: Vec::new(),
+                        errors,
+                    });
+                }
             }
         } else {
-            self.indexers
-                .adapter_indexer(&indexer_id, &saved(&indexer_id)?)?
+            let saved = self.indexers.get(&indexer_id).ok_or_else(|| {
+                OperationError::new(ErrorKind::NotFound, format!("no Tracker {indexer_id}"))
+                    .with_hint("config_list with kind tracker shows them")
+            })?;
+            self.indexers.adapter_indexer(&indexer_id, &saved)?
         };
         let checked = match query {
             Some(query) => built.search_releases(&query, every_category).await?,
@@ -404,20 +338,7 @@ impl Operation for IndexerTest {
             dropped: checked.dropped,
             listings: checked.listings,
             errors: Vec::new(),
-            responses: Vec::new(),
         })
-    }
-}
-
-impl IndexerTestOutput {
-    fn recorded(errors: Vec<ValidationError>, responses: Vec<TestedResponse>) -> Self {
-        Self {
-            releases: Vec::new(),
-            dropped: Dropped::new(),
-            listings: Vec::new(),
-            errors,
-            responses,
-        }
     }
 }
 

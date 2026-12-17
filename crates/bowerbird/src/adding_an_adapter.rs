@@ -79,9 +79,9 @@ async fn the_page_adds_a_working_tracker() {
 
     // 2. and 3. The Adapter on step 3's Feed page.
     let adapter: Value = serde_saphyr::from_str(block("adapter")).expect("the Adapter is YAML");
-    let recorded = input("indexer_test recorded", &adapter, SITE);
-    let answer = call(&app, "indexer_test", recorded.clone()).await;
-    let shown = input("indexer_test recorded answer", &adapter, SITE);
+    let recorded = input("adapter_check", &adapter, SITE);
+    let answer = call(&app, "adapter_check", recorded.clone()).await;
+    let shown = input("adapter_check answer", &adapter, SITE);
     assert!(holds(&answer, &shown), "{answer:#}");
 
     // 4. The Secret, before the live test can name it.
@@ -135,6 +135,13 @@ async fn the_page_adds_a_working_tracker() {
     )
     .await;
     assert_eq!(fixture["expect"], json!({"at_least": 2}), "{fixture}");
+    let checked = call(
+        &app,
+        "adapter_check",
+        input("adapter_check saved", &adapter, &url),
+    )
+    .await;
+    assert_eq!(checked["passes"], true, "{checked}");
 
     // 7. The first Feed poll.
     let started = call(&app, "schedule_run", input("schedule_run", &adapter, &url)).await;
@@ -152,7 +159,7 @@ async fn a_tracker_switched_off_is_never_called_and_on_again_is() {
     let dir = tempfile::tempdir().expect("temp dir");
     let app = crate::app_in(dir.path());
     let adapter: Value = serde_saphyr::from_str(block("adapter")).expect("the Adapter is YAML");
-    let recorded = input("indexer_test recorded", &adapter, SITE);
+    let recorded = input("adapter_check", &adapter, SITE);
     let secrets = input("settings_save secrets", &adapter, SITE);
     let saved = call(&app, "settings_save", secrets.clone()).await;
     assert_eq!(saved["errors"], json!([]), "{saved}");
@@ -213,14 +220,13 @@ async fn the_pages_login_throws_challenge_on_a_captcha() {
     };
     let tested = call(
         &app,
-        "indexer_test",
+        "adapter_check",
         json!({"adapter": adapter, "responses": [
             answer(200, r#"<form><div id="captcha"></div></form>"#),
             answer(302, ""),
         ]}),
     )
     .await;
-    assert!(tested.get("errors").is_none(), "{tested}");
     assert_eq!(
         tested["responses"][0]["yields"],
         json!({"failure": "challenge"})
@@ -295,9 +301,9 @@ async fn an_agent_adds_a_tracker_through_mcp_and_a_want_is_searched_on_it() {
         assert!(functions.contains(function), "{function}: {functions}");
     }
     let adapter: Value = serde_saphyr::from_str(block("adapter")).expect("the Adapter is YAML");
-    let recorded = input("indexer_test recorded", &adapter, SITE);
-    let tested = mcp("indexer_test", recorded.clone()).await;
-    let shown = input("indexer_test recorded answer", &adapter, SITE);
+    let recorded = input("adapter_check", &adapter, SITE);
+    let tested = mcp("adapter_check", recorded.clone()).await;
+    let shown = input("adapter_check answer", &adapter, SITE);
     assert!(holds(&tested, &shown), "{tested:#}");
     let secrets = input("settings_save secrets", &adapter, SITE);
     let saved = mcp("settings_save", secrets.clone()).await;

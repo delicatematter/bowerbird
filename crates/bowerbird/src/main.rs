@@ -1,3 +1,4 @@
+mod adapter_save;
 #[cfg(test)]
 mod adding_an_adapter;
 #[cfg(test)]
@@ -127,7 +128,6 @@ fn app(
     let mut script_host = ScriptHost::new(bowerbird_script::ScriptLimits::default());
     bowerbird_indexers::register_host_functions(script_host.engine_mut());
     let scripts = Arc::new(script_host);
-    bowerbird_script::register(&mut registry, &scripts)?;
     let database = folders.state.join("bowerbird.db");
     let config_dir = folders.state.join("config");
     let own_folders = bowerbird_library::OwnFolders::state(&folders.state)
@@ -267,6 +267,7 @@ fn app(
         &bus,
         indexer_settings.get().feed_max_pages,
     )?;
+    let saving = Arc::clone(&built);
     let gauged = Arc::clone(&built);
     let rules_of = Arc::clone(&built);
     let seeding_rules: Arc<SeedingRules> = Arc::new(move |id| {
@@ -386,7 +387,10 @@ fn app(
         &config,
         &saved,
         own_secrets,
-        save_path_overlap::joint_check(library_config.clone()),
+        vec![
+            save_path_overlap::joint_check(library_config.clone()),
+            adapter_save::joint_check(saving),
+        ],
     )?;
     let config_pointers = config.config_schema_pointers();
     let save_path_overlap = save_path_overlap::SavePathOverlap {

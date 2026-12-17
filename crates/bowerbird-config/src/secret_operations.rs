@@ -49,7 +49,7 @@ pub(crate) struct Uses {
     pub(crate) config: Config,
     pub(crate) settings: Arc<SavedSettings>,
     pub(crate) own: Vec<(SecretName, &'static str)>,
-    pub(crate) joint: crate::operations::JointCheck,
+    pub(crate) joints: Vec<crate::operations::JointCheck>,
 }
 
 impl Uses {

@@ -25,7 +25,7 @@
 **Revisit if:** a contract change must break Adapters. Then Bowerbird has to tell the operator which saved Adapters it breaks.
 
 ### Agents add Adapters ([#917](https://github.com/delicatematter/bowerbird/issues/917))
-**Chose:** an agent adds an Adapter for any site through operations alone: it reads `adapter_contract`, tests with `indexer_test` on recorded answers and then live for one page, and saves a `adapter` Config item. It runs on the same host and under the same limits as a built-in. No fixtures are stored for an added Adapter: `indexer_response` gives the answers to test on. [`docs/adapters.md`](../adapters.md) walks it with a made-up site, and a test runs every block on that page.
+**Chose:** an agent adds an Adapter for any site through operations alone: it reads `adapter_contract`, checks with `adapter_check` on recorded answers, tests with `indexer_test` live for one page, and saves an `adapter` Config item. It runs on the same host and under the same limits as a built-in. [`docs/adapters.md`](../adapters.md) walks it with a made-up site, and a test runs every block on that page.
 **Over:** built-in Adapters only, so each new site waits for a new Bowerbird; a store or folder of its own for added Adapters; a version field.
 **Because:** a product decision. Config already has one write path that logs its Caller, and the contract only grows, so there is no version to check. The guide's site is made up, as #434 ruled out for shipped Adapters: it proves nothing about a real site, only that the page matches the operations.
 **Revisit if:** a site needs what the contract lacks (a host function, a sign-in `login` cannot describe). Add it; the contract only grows.
@@ -162,11 +162,17 @@
 **Over:** raw bodies beside hand-written expectations.
 **Because:** the answer is already marked by Bowerbird, so a fixture taken from `indexer_response` holds markers, never values; an expectation the Adapter writes and a person reads is quicker than one typed by hand.
 
-### `indexer_test` on recorded responses runs the fixture harness's code ([#925](https://github.com/delicatematter/bowerbird/issues/925))
-**Chose:** `run_recorded` runs `parse` (or `login`) on a Site response on the production Script host, and both `indexer_test`'s `responses` and `tests/fixtures.rs` call it. Its Hosts are the header's plus the response's own host; its drops are not counted in `bowerbird_indexer_listings_dropped_total`; an Adapter error is the answer, not an `OperationError`.
+### `adapter_check` runs the fixture harness's code ([#925](https://github.com/delicatematter/bowerbird/issues/925))
+**Chose:** `run_recorded` runs `parse` (or `login`) on a Site response on the production Script host, and both `adapter_check` and `tests/fixtures.rs` call it. Its Hosts are the header's plus the response's own host; its drops are not counted in `bowerbird_indexer_listings_dropped_total`; an Adapter error is the answer, not an `OperationError`.
 **Over:** adding the `url` host too; counting drops under the Tracker.
-**Because:** a recording names the host it was made against, a mirror's included. A test of a draft must not read on the dashboards as the site changing. An agent repairing an Adapter needs the error and its line, as `script_check` gives them.
+**Because:** a recording names the host it was made against, a mirror's included. A test of a draft must not read on the dashboards as the site changing. An agent repairing an Adapter needs the error and its line.
 **Revisit if:** a recorded test must prove a host the Tracker's `site.url` alone allows.
+
+### A save runs `adapter_check` before the store's write ([#1817](https://github.com/delicatematter/bowerbird/issues/1817))
+**Chose:** settings_save's joint checks are async, and the Adapter's runs its fixtures before `Config::save` takes the store's one connection. It refuses on a header or source problem always, and on a failing fixture only while a Tracker that is on uses the Adapter, as the same save leaves the Trackers. Activity names the hosts a save added from `config_applied`'s `values`; nothing new is stored.
+**Over:** running fixtures inside the save's store call; a field for added hosts on the stored Event.
+**Because:** fixtures run Rhai for up to the Script limits each, and the store has one connection every page waits on. A fixture kept between the check and the write is the only race, and the next check sees it. The Event already holds `hosts` before and after.
+**Revisit if:** a Tracker switched to a failing draft must be refused too (#2477): only a save of the Adapter runs the check.
 
 ### `indexer_test` calls a site live for an unsaved Tracker under its id's limits ([#918](https://github.com/delicatematter/bowerbird/issues/918))
 **Chose:** an unsaved `tracker` or `adapter` runs under `indexer_id`'s Rate limit, quota and Sign-in hold, and names only Secrets under `tracker.<indexer_id>.`. With no saved Tracker of that id, its `rate_limit`, else the Adapter's, stays set on the id.

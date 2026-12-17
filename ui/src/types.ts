@@ -162,6 +162,32 @@ export type AdapterId = string;
  */
 export type AdapterOrigin = "builtin" | "added";
 
+/** One thing wrong with an Adapter. */
+export type AdapterProblem = {
+  /** `source:41:17`, `source`, `header.hosts.0`, `fixture feed` or `response 0`. */
+  at: string;
+  /** Its Listings the Contract check dropped, by reason. */
+  dropped?: Record<string, number>;
+  /** What a fixture or response should yield. */
+  expected?: string | null;
+  /** The first of them: its field, and why. */
+  first_dropped?: ListingDrop | null;
+  /** What it yielded. */
+  got?: string | null;
+  /** The likely fix. */
+  hint?: string | null;
+  kind: AdapterProblemKind;
+  /** The source line `at` names, as written. */
+  line?: string | null;
+  message: string;
+};
+
+/**
+ * What a problem is: a header field's, the source's as Rhai reports it, or what a
+ * fixture or response yielded.
+ */
+export type AdapterProblemKind = "header" | "syntax" | "runtime" | "limit" | "missing_function" | "input" | "output" | "expect";
+
 /** A file the scan recorded as a media file. */
 export type Adopted = {
   media_file_id: MediaFileId;
@@ -937,8 +963,8 @@ export type FilesystemPreset = "btrfs" | "xfs" | "zfs" | "plain";
 export type FilmSource = "tmdb" | "radarr_metadata" | "relay";
 
 /**
- * What a fixture should yield. Unset: no error and no failure thrown, and from a Listing
- * page at most half its Listings dropped.
+ * What a fixture should yield, as `adapter_check` judges it. Unset: no error and no failure
+ * thrown, and from a Listing page at most half its Listings dropped.
  */
 export type FixtureExpect = {
   failure: string;
@@ -2818,6 +2844,8 @@ export type SaveFieldError = {
   /** Set for a Config item. */
   kind: string | null;
   message: string;
+  /** An Adapter refused for its check: `adapter_check`'s problems. */
+  problems?: unknown[];
 };
 
 /** Why a scan refused a Media path, changing nothing in it. */
@@ -2922,12 +2950,6 @@ export type ScopeInput = {
   specials?: boolean;
 };
 
-export type ScriptCheckCall = {
-  /** A function defined in the script with one parameter. */
-  function: string;
-  input: unknown;
-};
-
 /** A script failure, located in the source where Rhai knows the spot. */
 export type ScriptError = {
   /** 1-based. */
@@ -2941,11 +2963,6 @@ export type ScriptError = {
 };
 
 export type ScriptErrorKind = "syntax" | "runtime" | "limit" | "missing_function" | "input" | "output";
-
-export type ScriptFunction = {
-  name: string;
-  params: string[];
-};
 
 /** Limits every Script runs under. */
 export type ScriptLimits = {
@@ -4090,8 +4107,15 @@ export type WarningKind = "still_wanted" | "file_gone" | "videos_beside" | "scan
 /** An item a save wrote. */
 export type Written = {
   action: ConfigAction;
+  /** An Adapter's hosts this save added: Trackers using it may now send their keys there. */
+  hosts_added?: string[];
   id: ConfigItemId;
   kind: string;
+  /**
+   * An Adapter saved though `adapter_check` fails, as it answers them: no Tracker that is
+   * on uses it.
+   */
+  problems?: unknown[];
 };
 
 /** What the Adapter made of one Site response. */
@@ -4105,6 +4129,22 @@ export type Yield = {
   request: unknown;
 } | {
   error: ScriptError;
+};
+
+export type AdapterCheckOutput = {
+  passes: boolean;
+  /**
+   * The first 20, in the order found: header, source, each fixture by name, each
+   * response.
+   */
+  problems: AdapterProblem[];
+  /**
+   * What the Adapter made of each of `responses`, in order: a Listing page with each
+   * Listing's report, the typed failure, login's next Site request, or the Adapter's
+   * `error`. Empty when a header or source problem kept them from running.
+   */
+  responses?: TestedResponse[];
+  total: number;
 };
 
 export type AdapterContractOutput = {
@@ -4276,19 +4316,16 @@ export type IndexerResponseOutput = {
 };
 
 export type IndexerTestOutput = {
-  /** Listings a live call's pages gave that the contract check dropped, by reason. */
+  /** Listings the pages gave that the contract check dropped, by reason. */
   dropped: Record<string, number>;
   /** Why `adapter` or `tracker` would not save; when any, nothing ran. */
   errors?: ValidationError[];
   /**
-   * A live call's Listings in site order: the fields each gave, and for a dropped
-   * one the reason, field and value.
+   * The Listings in site order: the fields each gave, and for a dropped one the reason,
+   * field and value.
    */
   listings: ListingReport[];
-  /** Empty with `responses`. */
   releases: Release[];
-  /** What the Adapter made of each of `responses`, in order. */
-  responses?: TestedResponse[];
 };
 
 export type JellyfinTestOutput = {
@@ -4588,14 +4625,6 @@ export type ScheduleSetOutput = {
   /** The last few, newest first; the first may still be running. */
   runs: ScheduleRun[];
   when: Span;
-};
-
-export type ScriptCheckOutput = {
-  /** Absent: the script compiled and any `call` returned. */
-  error?: ScriptError | null;
-  functions: ScriptFunction[];
-  /** What `call.function` returned. */
-  output?: unknown;
 };
 
 export type SecretListOutput = {
@@ -5294,6 +5323,21 @@ export type WarningListOutput = {
   total: number;
 };
 
+export type AdapterCheckInput = {
+  /**
+   * An unsaved Adapter, header and `source`. With `id`, it runs on that Adapter's
+   * fixtures in its place.
+   */
+  adapter?: Adapter | null;
+  /** A saved Adapter, built in or added: it runs on its fixtures. */
+  id?: AdapterId | null;
+  /**
+   * Site responses to run it on as well: entries of `indexer_response`, or fixtures, each
+   * a `function` and its `response`. Each should yield as a fixture with no `expect`.
+   */
+  responses?: RecordedResponse[];
+};
+
 export type AdapterContractInput = {
   /** A built-in Adapter whose YAML to include in `built_in`, e.g. `tracker_three`. Unset: none. */
   adapter?: AdapterId | null;
@@ -5455,19 +5499,11 @@ export type IndexerTestInput = {
   every_category?: boolean;
   /** Read the first Feed page instead of searching. */
   feed?: boolean;
-  /**
-   * Saved, or the unsaved `tracker`. With `responses`, a saved one's Adapter runs unless
-   * `adapter` is given, and `login` is handed its `url`.
-   */
-  indexer_id?: IndexerId | null;
+  /** Saved, or the unsaved `tracker`. */
+  indexer_id: IndexerId;
   /** What a live search looks for. */
   query?: SearchQuery | null;
-  /**
-   * Site responses to run the Adapter on instead of calling the site: entries of
-   * `indexer_response`, or fixtures, each a `function` and its `response`.
-   */
-  responses?: RecordedResponse[] | null;
-  /** An unsaved `tracker` Config item for `indexer_id`, called live; not with `responses`. */
+  /** An unsaved `tracker` Config item for `indexer_id`. */
   tracker?: Tracker | null;
 };
 
@@ -5701,13 +5737,6 @@ export type ScheduleSetInput = {
   schedule_id: ScheduleRef;
   /** How often it runs, at least `1m`: like `15m`, `6h` or `1d`. */
   when?: Span | null;
-};
-
-export type ScriptCheckInput = {
-  /** Run one function on sample input under the same limits as production. */
-  call?: ScriptCheckCall | null;
-  /** Rhai source. */
-  source: string;
 };
 
 export type SecretListInput = Record<string, never>;

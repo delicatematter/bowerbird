@@ -13,9 +13,9 @@
 **Revisit if:** a host function can block: the deadline cannot interrupt it, so it needs its own timeout.
 
 ### Host functions are pure and shared by every Script
-**Chose:** the host functions Adapters call (JSON, HTML, dates, sizes, numbers, regex with cached patterns, URLs that keep Secret markers whole, `episode_tag`, `access(name)`) are registered on the one Engine, so `script_check` sees them too.
+**Chose:** the host functions Adapters call (JSON, HTML, dates, sizes, numbers, regex with cached patterns, URLs that keep Secret markers whole, `episode_tag`, `access(name)`) are registered on the one Engine, so `adapter_check` sees them too.
 **Over:** a second Engine for Adapters.
-**Because:** none reads a file, the network, the clock or a secret (`access` returns a marker; the zone database is compiled in), so sharing them costs nothing and `script_check` tries an Adapter under production's limits as is.
+**Because:** none reads a file, the network, the clock or a secret (`access` returns a marker; the zone database is compiled in), so sharing them costs nothing and `adapter_check` tries an Adapter under production's limits as is.
 **Revisit if:** a host function needs state or I/O: it then belongs to one caller, not the shared Engine.
 
 ### A site's local time is read in its zone, from a zone database compiled in ([#496](https://github.com/delicatematter/bowerbird/issues/496))

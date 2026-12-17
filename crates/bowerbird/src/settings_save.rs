@@ -1139,6 +1139,129 @@ async fn an_adapter_change_is_checked_against_its_saved_trackers() {
     assert_eq!(errors_after("example", save).await, none);
 }
 
+/// An Adapter whose `parse` gives `listings` Listings on any page.
+fn giving(listings: usize) -> Value {
+    let listing = "#{ name: \"Lantern.Harbor.2022.1080p.WEB-DL-GRP\", \
+        link: \"https://tracker.example/dl/1\", published_at: \"2024-12-06T18:43:40Z\" }";
+    let source = format!(
+        "fn feed_request(feed) {{ #{{ url: url(feed.url, \"rss\") }} }}\n\
+         fn parse(response) {{ #{{ listings: [{}] }} }}\n",
+        vec![listing; listings].join(", ")
+    );
+    json!({"name": "Example", "url": "https://tracker.example/", "source": source})
+}
+
+/// #1817: a save runs `adapter_check`. A failing fixture refuses the save while a Tracker that
+/// is on uses the Adapter, with the check's problems; one no Tracker that is on uses saves, its
+/// problems told. A source problem is refused either way.
+#[tokio::test]
+async fn a_failing_adapter_is_refused_over_one_an_on_tracker_uses_and_saved_when_unused() {
+    let adapter = |item: &Value| json!({"kind": "adapter", "id": "example", "item": item});
+    let tracker = |on: bool| {
+        json!({"kind": "tracker", "id": "mine", "item": {
+            "adapter": "example", "site": {"on": on, "url": "http://127.0.0.1:1/"},
+        }})
+    };
+    // Saves the Adapter with a fixture that wants a Listing, and `first`; answers the save of
+    // an Adapter that gives none.
+    let broken_after = async |first: Value| {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let app = start(dir.path());
+        let mut saved = vec![adapter(&giving(1))];
+        saved.extend(first.as_array().cloned().unwrap_or_default());
+        let answer = call(&app, "settings_save", json!({"config": saved})).await;
+        assert_eq!(answer["errors"], json!([]), "{answer}");
+        let page = json!({"function": "feed_request", "response": {
+            "status": 200, "url": "https://tracker.example/rss", "headers": {}, "body": "",
+        }});
+        let kept = json!({"adapter": "example", "name": "feed", "expect": {"at_least": 1},
+            "from": {"response": page}});
+        call(&app, "adapter_fixture_keep", kept).await;
+        call(
+            &app,
+            "settings_save",
+            json!({"config": [adapter(&giving(0))]}),
+        )
+        .await
+    };
+
+    let refused = broken_after(json!([tracker(true)])).await;
+    let error = &refused["errors"][0];
+    assert_eq!(
+        [&error["kind"], &error["id"], &error["field"]],
+        [&json!("adapter"), &json!("example"), &json!("")],
+        "{refused}"
+    );
+    assert_eq!(
+        error["message"], "fixture feed: 0 Listings, expected at least 1 Listing",
+        "{refused}"
+    );
+    assert_eq!(error["problems"][0]["got"], "0 Listings", "{refused}");
+    assert_eq!(refused["config"], json!([]), "{refused}");
+
+    for first in [json!([tracker(false)]), json!([])] {
+        let saved = broken_after(first).await;
+        assert_eq!(saved["errors"], json!([]), "{saved}");
+        let written = &saved["config"][0];
+        assert_eq!(written["action"], "update", "{saved}");
+        assert_eq!(written["problems"][0]["at"], "fixture feed", "{saved}");
+    }
+
+    let dir = tempfile::tempdir().expect("temp dir");
+    let app = start(dir.path());
+    let mut broken = giving(1);
+    broken["source"] = json!("fn parse(response) {");
+    let answer = call(&app, "settings_save", json!({"config": [adapter(&broken)]})).await;
+    let problems = (answer["errors"].as_array().expect("errors").iter())
+        .flat_map(|error| error["problems"].as_array().cloned().unwrap_or_default())
+        .collect::<Vec<_>>();
+    assert_eq!(problems[0]["kind"], "syntax", "{answer}");
+    assert_eq!(problems[0]["line"], "fn parse(response) {", "{answer}");
+}
+
+/// #1817: a save that adds a host to an Adapter answers `hosts_added`; its `config_applied`
+/// names the Caller and the hosts before and after, which Activity reads.
+#[tokio::test]
+async fn a_save_that_adds_a_host_names_it_and_activity_shows_it() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let app = start(dir.path());
+    let caller = Caller::User(bowerbird_core::id::UserId::generate());
+    let save = async |hosts: &[&str]| {
+        let mut item = giving(0);
+        item["hosts"] = json!(hosts);
+        let input = json!({"config": [{"kind": "adapter", "id": "example", "item": item}]});
+        let context = CallContext {
+            caller: caller.clone(),
+        };
+        let answer =
+            (app.registry.call(context, "settings_save", input).await).expect("operation answers");
+        assert_eq!(answer["errors"], json!([]), "{answer}");
+        answer["config"][0]["hosts_added"].clone()
+    };
+
+    assert_eq!(
+        save(&["api.tracker.example"]).await,
+        json!(["api.tracker.example"])
+    );
+    let added = save(&["api.tracker.example", "cdn.tracker.example"]).await;
+    assert_eq!(added, json!(["cdn.tracker.example"]));
+    assert_eq!(
+        save(&["cdn.tracker.example"]).await,
+        Value::Null,
+        "none added"
+    );
+
+    let events = call(&app, "event_list", json!({"names": ["config_applied"]})).await;
+    let applied = &events["items"][1];
+    assert_eq!(applied["by"], caller.to_string(), "{applied}");
+    assert_eq!(
+        applied["changes"][0]["values"],
+        json!([{"key": "hosts", "from": ["api.tracker.example"],
+            "to": ["api.tracker.example", "cdn.tracker.example"]}]),
+        "{applied}"
+    );
+}
+
 /// #923, #1815: `adapter_list` says which Adapters a Caller added and who saved them; a copy of
 /// a built-in is listed beside it.
 #[tokio::test]
