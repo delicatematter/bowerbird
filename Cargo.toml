@@ -63,6 +63,9 @@ hmac = "0.13"
 html5ever = "0.40"
 markup5ever_rcdom = "0.40"
 http = "1"
+http-body-util = "0.1"
+hyper = { version = "1", features = ["server", "http1"] }
+hyper-util = { version = "0.1", features = ["tokio", "server-graceful"] }
 # Script dates; bowerbird-indexers bundles the zone database (script.md).
 jiff = { version = "1", default-features = false, features = ["std"] }
 metrics = "0.25"
@@ -74,12 +77,17 @@ protox = "0.10"
 # Pure Rust RAR 2.9-5 reader, libarchive lineage; see process.md.
 rar-reader = "0.1"
 regex = "1"
-# gzip: Tracker Two answers gzip even to a request that never offered it (#469).
-reqwest = { version = "0.13", default-features = false, features = ["rustls", "http2", "json", "gzip"] }
+# Members add http2, json and gzip; the relay leaves them out to keep its binary small.
+reqwest = { version = "0.13", default-features = false, features = ["rustls"] }
 # Pure Rust. Never enable `unchecked`: it compiles the limits out.
 rhai = { version = "1.27", default-features = false, features = ["std", "sync", "serde"] }
 rmcp = { version = "3.13", default-features = false, features = ["server", "transport-streamable-http-server"] }
+# Tests only: the relay's TLS certificates.
+rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs", "pem"] }
 rusqlite = { version = "0.44", default-features = false, features = ["bundled", "functions", "trace"] }
+# The relay ends TLS itself where no tunnel does. aws-lc-rs as reqwest uses it: rustls
+# deprecates ring for lacking post-quantum key exchange.
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "std", "tls12"] }
 rustix = { version = "1", features = ["fs", "process", "termios"] }
 schemars = "1.2"
 # No default transport: it links native-tls (hard rule 1).
@@ -92,6 +100,8 @@ sha2 = "0.11"
 tempfile = "3"
 thiserror = "2"
 tokio = { version = "1.54", features = ["rt-multi-thread", "macros", "net", "signal", "fs", "time", "sync"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["aws_lc_rs", "tls12"] }
+toml = { version = "0.9", default-features = false, features = ["std", "serde", "parse"] }
 tower = { version = "0.5", default-features = false, features = ["util"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
@@ -129,3 +139,9 @@ opt-level = 3
 [profile.release]
 strip = true
 lto = "thin"
+
+# Why: docs/architecture/build.md, "The relay's own release profile".
+[profile.relay]
+inherits = "release"
+lto = true
+codegen-units = 1

@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use bowerbird_core::plugin::MetadataSourceName;
 use bowerbird_core::{Frequency, Kind, Span};
+use bowerbird_upstream::relay::{OWN_FILM_PATHS, OWN_SHOW_PATHS};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -51,11 +52,6 @@ impl RelayCall {
         }
     }
 }
-
-/// The relay's own paths for films and for shows (bowerbird-relay#16), as `/about` lists
-/// them: their answers are the relay's format, not an upstream's.
-const OWN_FILM_PATHS: [&str; 3] = ["/search/film", "/film/tmdb/", "/film/imdb/"];
-const OWN_SHOW_PATHS: [&str; 4] = ["/search/show", "/show/tvdb/", "/show/tmdb/", "/show/imdb/"];
 
 /// The shortest `keep_secs` taken: the document is fetched outside the Rate limit.
 const MIN_KEEP: i64 = 60;

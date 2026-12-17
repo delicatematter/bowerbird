@@ -9,11 +9,12 @@ publish.workspace = true
 axum = { workspace = true, optional = true }
 bowerbird-cache.workspace = true
 bowerbird-core.workspace = true
+bowerbird-upstream.workspace = true
 futures.workspace = true
 jiff.workspace = true
 metrics.workspace = true
 regex.workspace = true
-reqwest.workspace = true
+reqwest = { workspace = true, features = ["http2", "json", "gzip"] }
 schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true

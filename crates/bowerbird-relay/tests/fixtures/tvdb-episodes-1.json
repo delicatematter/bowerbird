@@ -1,0 +1,4 @@
+{"status":"success","data":{"series":{"id":81001},"episodes":[
+ {"id":9100201,"seasonNumber":2,"number":1,"name":"Storm","aired":"2020-03-02","runtime":51,"absoluteNumber":3},
+ {"id":9100202,"seasonNumber":2,"number":2,"name":"TBA","aired":null,"runtime":null,"absoluteNumber":null}
+]},"links":{"prev":"https://api.example.org/v4/series/81001/episodes/official/eng?page=0","self":"https://api.example.org/v4/series/81001/episodes/official/eng?page=1","next":null}}

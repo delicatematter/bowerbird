@@ -41,3 +41,15 @@
 **Over:** auditing dev dependencies too; one issue per failure.
 **Because:** only production packages ship in the embedded UI; an advisory against a build tool would block every PR. An issue per run would add one a day until the fix lands.
 **Revisit if:** a dev dependency gets access to something beyond the build.
+
+### The relay is a second binary in this workspace
+**Chose:** crate `bowerbird-relay`, its own binary. Of Bowerbird's crates it links only `bowerbird-upstream` and `bowerbird-metadata-types`, which hold everything the relay and Bowerbird's relay client must agree on. Its deploy files are in `deploy/relay/`.
+**Over:** its own repository, depending on Bowerbird's by git revision and copying the client's paths and spelling.
+**Because:** the project's ruling. A copy drifts with nothing failing, and CI could not fetch a private git dependency. Here the contract test drives `RelayFormat` itself against the relay. Bowerbird's binary is unchanged: no Bowerbird crate depends on the relay.
+**Revisit if:** the relay needs a crate of Bowerbird's beyond those two.
+
+### The relay's own release profile
+**Chose:** `[profile.relay]`: release with fat LTO and one codegen unit. `deploy/relay/Dockerfile` builds with it.
+**Over:** the workspace's release profile (thin LTO).
+**Because:** the relay is small, so its slower link costs little. Fat LTO makes it 5.5 MB, not 7.4 MB. Bowerbird, ten times larger, keeps thin LTO for its link time.
+**Revisit if:** the relay's link time matters.

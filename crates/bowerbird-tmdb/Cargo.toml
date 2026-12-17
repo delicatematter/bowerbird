@@ -29,7 +29,7 @@ bowerbird-store.workspace = true
 bowerbird-wants = { workspace = true, features = ["testing"] }
 bowerbird-rules.workspace = true
 axum.workspace = true
-reqwest.workspace = true
+reqwest = { workspace = true, features = ["http2", "json", "gzip"] }
 tempfile.workspace = true
 
 [lints]

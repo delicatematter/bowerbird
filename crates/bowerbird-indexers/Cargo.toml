@@ -21,7 +21,8 @@ jiff = { workspace = true, features = ["tzdb-bundle-always"] }
 markup5ever_rcdom.workspace = true
 metrics.workspace = true
 regex.workspace = true
-reqwest.workspace = true
+# gzip: Tracker Two answers gzip even to a request that never offered it (#469).
+reqwest = { workspace = true, features = ["http2", "json", "gzip"] }
 rhai.workspace = true
 rusqlite.workspace = true
 schemars.workspace = true

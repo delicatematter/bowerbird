@@ -107,18 +107,20 @@ jobs:
       # --all-targets reuses the test build (why: docs/architecture/build.md, "Small dev
       # profile"), so this debug binary carries tokio test-util and is not what ships; fine
       # for a linkage check. Release builds belong to the image.
-      - name: the binary is statically linked
+      - name: the binaries are statically linked
         if: ${{ !cancelled() }}
         run: |
           cargo build --locked --all-features --all-targets
-          bin=target/$CARGO_BUILD_TARGET/debug/bowerbird
-          file -b "$bin"
-          # Positive match, so a missing tool fails closed. static-pie keeps a PT_DYNAMIC
-          # segment for self-relocation, hence checking INTERP/NEEDED, not DYNAMIC.
-          file -b "$bin" | grep -Eq 'static(-pie)? linked'
-          if readelf -lW "$bin" | grep -q INTERP || readelf -dW "$bin" | grep -q '(NEEDED)'; then
-            echo "::error::$bin links a shared library"; exit 1
-          fi
+          for name in bowerbird bowerbird-relay; do
+            bin=target/$CARGO_BUILD_TARGET/debug/$name
+            file -b "$bin"
+            # Positive match, so a missing tool fails closed. static-pie keeps a PT_DYNAMIC
+            # segment for self-relocation, hence checking INTERP/NEEDED, not DYNAMIC.
+            file -b "$bin" | grep -Eq 'static(-pie)? linked'
+            if readelf -lW "$bin" | grep -q INTERP || readelf -dW "$bin" | grep -q '(NEEDED)'; then
+              echo "::error::$bin links a shared library"; exit 1
+            fi
+          done
 
       - name: the CI image matches its inputs
         if: ${{ !cancelled() }}

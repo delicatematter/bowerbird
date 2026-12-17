@@ -11,9 +11,6 @@ pub struct RelayFormat {
     client: MetadataClient,
 }
 
-/// The longest search text the relay takes, in characters.
-const MAX_SEARCH: usize = 200;
-
 impl RelayFormat {
     /// `client` asks the relay's own paths: `MetadataClient::relayed` with no upstream.
     pub fn new(client: MetadataClient) -> Self {
@@ -40,11 +37,12 @@ impl RelayFormat {
     }
 }
 
-/// As the relay keys a search: lower case, spaces trimmed and collapsed, at most
-/// [`MAX_SEARCH`] characters. Its edge caches by the literal URL.
+/// As the relay keys a search, cut to the most it takes. Its edge caches by the literal URL.
 fn searched(name: &str) -> String {
-    let words = name.split_whitespace().collect::<Vec<_>>().join(" ");
-    let cut: String = words.to_lowercase().chars().take(MAX_SEARCH).collect();
+    let cut: String = relay::spelled(name)
+        .chars()
+        .take(relay::MAX_SEARCH)
+        .collect();
     cut.trim_end().to_owned()
 }
 

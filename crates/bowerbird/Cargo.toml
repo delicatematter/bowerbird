@@ -63,7 +63,7 @@ bowerbird-upstream.workspace = true
 bowerbird-wants = { workspace = true, features = ["testing"] }
 flate2.workspace = true
 futures.workspace = true
-reqwest.workspace = true
+reqwest = { workspace = true, features = ["http2", "json", "gzip"] }
 rusqlite.workspace = true
 serde-saphyr.workspace = true
 sha2.workspace = true

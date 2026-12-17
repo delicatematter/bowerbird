@@ -1,0 +1,47 @@
+# One relay on one server, as a systemd service.
+#   /usr/local/bin/bowerbird-relay              the static binary
+#   /etc/bowerbird-relay/relay.toml             from relay.example.toml, with the paths below
+#   /etc/bowerbird-relay/secrets/, tls/         keys and certificates, readable by root only
+# systemd hands each file to the service under /run/credentials/bowerbird-relay.service/.
+# After a certificate renewal: systemctl restart bowerbird-relay.
+
+[Unit]
+Description=bowerbird-relay, a cache relay for TMDB and TheTVDB
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+ExecStart=/usr/local/bin/bowerbird-relay /etc/bowerbird-relay/relay.toml
+DynamicUser=yes
+# cache_dir = "/var/cache/bowerbird-relay"
+CacheDirectory=bowerbird-relay
+# key_file = "/run/credentials/bowerbird-relay.service/tmdb.token", and so on.
+LoadCredential=tmdb.token:/etc/bowerbird-relay/secrets/tmdb.token
+LoadCredential=tvdb.key:/etc/bowerbird-relay/secrets/tvdb.key
+LoadCredential=fullchain.pem:/etc/bowerbird-relay/tls/fullchain.pem
+LoadCredential=privkey.pem:/etc/bowerbird-relay/tls/privkey.pem
+# listen = "0.0.0.0:443"
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+# Longer than request_timeout_secs, so answers in flight finish on a stop.
+TimeoutStopSec=40
+# The relay's connection bound assumes this; systemd's default of 1024 runs out first.
+LimitNOFILE=65536
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

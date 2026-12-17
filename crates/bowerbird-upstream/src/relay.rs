@@ -14,6 +14,23 @@ pub mod proto {
     include!(concat!(env!("OUT_DIR"), "/bowerbird.relay.rs"));
 }
 
+/// The relay's own paths, whose answers are this format, as `/about` lists them. A prefix
+/// ending in `/` takes an id after it.
+pub const OWN_FILM_PATHS: [&str; 3] = ["/search/film", "/film/tmdb/", "/film/imdb/"];
+pub const OWN_SHOW_PATHS: [&str; 4] = ["/search/show", "/show/tvdb/", "/show/tmdb/", "/show/imdb/"];
+
+/// The longest search text the relay takes, in characters, once [`spelled`].
+pub const MAX_SEARCH: usize = 200;
+
+/// A search's one spelling, which the relay keys its cache by: words split on any space,
+/// joined by one, in lower case. Both upstreams search without regard to case or spacing.
+pub fn spelled(text: &str) -> String {
+    text.split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_lowercase()
+}
+
 /// An answer that is not a relay Title or Titles.
 #[derive(Debug, thiserror::Error)]
 pub enum FormatError {

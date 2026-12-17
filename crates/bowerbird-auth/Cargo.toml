@@ -17,7 +17,7 @@ bowerbird-settings.workspace = true
 bowerbird-store.workspace = true
 getrandom.workspace = true
 hmac.workspace = true
-reqwest.workspace = true
+reqwest = { workspace = true, features = ["http2", "json", "gzip"] }
 rusqlite.workspace = true
 schemars.workspace = true
 serde.workspace = true

@@ -1,0 +1,5 @@
+{"status":"success","data":[
+ {"tvdb_id":"81001","name":"Les Hirondelles","year":"2019","first_air_time":"2019-03-04","overview":"Une famille.","overviews":{"eng":"A family keeps a lighthouse on a windy coast.","fra":"Une famille."},"translations":{"eng":"The Swallows","fra":"Les Hirondelles"},"aliases":["Swallows"],"image_url":"https://artworks.example.org/posters/81001.jpg","status":"Continuing","network":"Canal Exemple","genres":["Drama"],"primary_language":"fra","country":"fra","remote_ids":[{"id":"tt0810010","sourceName":"IMDB"},{"id":"91001","sourceName":"TheMovieDB.com"},{"id":"x1","sourceName":"Other"}]},
+ {"tvdb_id":"81002","name":"Swallow Street","year":"2021","overview":"Neighbors argue.","image_url":"https://artworks.example.org/posters/81002.jpg","status":"Ended","network":"Example One","genres":["Comedy"],"primary_language":"eng","country":"gbr"},
+ {"tvdb_id":"81003","name":"Swallows Tonight","first_air_time":"2023-09-01","status":"Upcoming","genres":["Talk Show"],"primary_language":"eng","country":"usa"}
+]}

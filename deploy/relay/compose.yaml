@@ -1,0 +1,33 @@
+# One relay on one server. Next to this file:
+#   relay.toml   from relay.example.toml, with the container paths below, and
+#                listen = "0.0.0.0:8080" and metrics_listen = "0.0.0.0:9090" inside the
+#                container. Publishing 443 opens a port: leave it out behind a tunnel.
+#   secrets/     tmdb.token, tvdb.key: one key per file, readable by uid 65534
+#   tls/         fullchain.pem, privkey.pem from your ACME client, readable by uid 65534
+services:
+  relay:
+    # No published image (#2504): built from this repository.
+    build:
+      context: ../..
+      dockerfile: deploy/relay/Dockerfile
+    restart: unless-stopped
+    ports:
+      - "443:8080"
+      # /metrics on the host's loopback only.
+      - "127.0.0.1:9090:9090"
+    volumes:
+      - ./relay.toml:/config/relay.toml:ro
+      - ./secrets:/secrets:ro
+      - ./tls:/tls:ro
+      - cache:/cache
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    # Longer than request_timeout_secs, so answers in flight finish on a stop.
+    stop_grace_period: 40s
+    # The relay's connection bound assumes this; Docker's default of 1024 runs out first.
+    ulimits:
+      nofile: 65536
+
+volumes:
+  cache:

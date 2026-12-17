@@ -1,0 +1,64 @@
+# bowerbird-relay sample config. Keys come from files, never from here.
+
+listen = "127.0.0.1:8080"         # behind a tunnel: no open port
+# /metrics answers only here. Keep it off the public network.
+metrics_listen = "127.0.0.1:9090"
+cache_dir = "/cache"
+cache_max_bytes = 1073741824   # 1 GiB on disk
+max_body_bytes = 8388608       # 8 MiB per upstream answer
+request_timeout_secs = 30
+min_version = "0.1.0"          # older Bowerbird, or none named, gets 426
+# keep_secs = 3600             # how long a client keeps /about
+# [pace]                       # served at /about; Bowerbird's own pace by default
+# per_second = 2.0
+# burst = 20
+# per_day = 50000
+# Bytes in and out. These fit a 2 TB allowance; set them from the host's plan.
+monthly_egress_soft_bytes = 1500000000000   # 1.5 TB: cache only past it
+monthly_egress_hard_bytes = 1800000000000   # 1.8 TB: 503 until the month ends
+daily_egress_soft_bytes = 50000000000       # 50 GB: cache only until 00:00 UTC
+
+# PEM files from an ACME client. Leave out for plain HTTP.
+# [tls]
+# cert_file = "/tls/fullchain.pem"
+# key_file = "/tls/privkey.pem"
+
+# The paths and query Bowerbird sends.
+[[upstream]]
+name = "tmdb"
+base = "https://api.themoviedb.org/3"
+key_file = "/secrets/tmdb.token"   # TMDB's v4 read access token, not the short v3 key
+attach = { mode = "bearer" }
+paths = [
+  { prefix = "/search/movie", query = ["query", "year"], search = true },
+  { prefix = "/search/tv", query = ["query", "first_air_date_year"], search = true },
+  { prefix = "/movie/", query = ["append_to_response"], values = { append_to_response = ["release_dates", "external_ids", "alternative_titles", "keywords"] } },
+  { prefix = "/tv/", query = ["append_to_response"], values = { append_to_response = ["external_ids", "alternative_titles", "keywords", "season/*"] } },
+  { prefix = "/find/", query = ["external_source"], values = { external_source = ["imdb_id", "tvdb_id"] } },
+]
+lifetime_secs = 86400
+max_stale_secs = 604800
+calls_per_second = 20.0
+burst = 20
+timeout_secs = 10
+attribution = "This product uses the TMDB API but is not endorsed or certified by TMDB."
+terms = "https://www.themoviedb.org/api-terms-of-use"
+link = "https://www.themoviedb.org"
+
+[[upstream]]
+name = "tvdb"
+base = "https://api4.thetvdb.com/v4"
+key_file = "/secrets/tvdb.key"
+attach = { mode = "login", path = "/login", pin_file = "/secrets/tvdb.pin" }
+paths = [
+  { prefix = "/search", query = ["query", "type", "year"], values = { type = ["series"] }, search = true },
+  { prefix = "/search/remoteid/" },
+  { prefix = "/series/", query = ["meta", "short", "page"], values = { meta = ["translations"], short = ["true"] } },
+]
+lifetime_secs = 86400
+max_stale_secs = 604800
+calls_per_second = 10.0
+burst = 10
+attribution = "Metadata provided by TheTVDB."
+terms = "https://thetvdb.com/tos"
+link = "https://thetvdb.com"
