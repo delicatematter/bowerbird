@@ -150,6 +150,68 @@ async fn a_scan_takes_an_episodes_hdr_from_its_headers_else_from_its_name() {
     assert_eq!(served(&world, &engine, &want.title.id).await, want_served);
 }
 
+/// #2267: episodes held before scans read HDR, named with none, gain their headers' HDR at
+/// the next scan.
+#[tokio::test(start_paused = true)]
+async fn episodes_held_before_scans_read_hdr_gain_it_at_the_next_scan() {
+    let world = World::new();
+    let plugins = Plugins {
+        profiles: common::profiles(uhd()),
+        container_reader: Arc::new(bowerbird_process::HeaderReader),
+        ..world.plugins()
+    };
+    let engine = world.engine(world.settings(), plugins);
+    let want = world
+        .matched_show("Copper Kettle", 2024, "uhd", &[(1, 1), (1, 2)], Some(50))
+        .await;
+    let video = |transfer, dolby_vision| Video {
+        seconds: 50 * 60,
+        transfer,
+        dolby_vision,
+        ..Video::uhd()
+    };
+    let files = [
+        (
+            "S01E01 WEBDL-2160p.mkv",
+            testing::matroska(video(Some(16), None)),
+        ),
+        (
+            "S01E02 WEBDL-2160p.mp4",
+            testing::mp4(video(Some(16), Some(1))),
+        ),
+    ];
+    for (name, bytes) in &files {
+        let path = world.path("films").join(format!(
+            "Copper Kettle (2024)/Season 01/Copper Kettle - {name}"
+        ));
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, bytes).unwrap();
+    }
+    scan(&engine).await;
+    // As held before #2250: a Header, the name's HDR, no mark of an HDR read.
+    world
+        .store
+        .call(|c| {
+            c.execute(
+                "UPDATE media_file SET body = json_remove(body, '$.color_read', '$.quality.hdr')",
+                [],
+            )?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+    let names = |hdr: [Value; 2]| {
+        let names = ["S01E01 WEBDL-2160p.mkv", "S01E02 WEBDL-2160p.mp4"];
+        let named = names.map(|name| format!("Copper Kettle - {name}"));
+        named.into_iter().zip(hdr).collect::<Vec<_>>()
+    };
+    let before = names([Value::Null, Value::Null]);
+    assert_eq!(served(&world, &engine, &want.title.id).await, before);
+    scan(&engine).await;
+    let after = names([json!("hdr10"), json!("dolby_vision_hdr10")]);
+    assert_eq!(served(&world, &engine, &want.title.id).await, after);
+}
+
 /// A film taken as a Dolby Vision web Release, whose headers carry no color: it is placed
 /// under a name that says DV, records Dolby Vision, and still does after a scan.
 #[tokio::test(start_paused = true)]

@@ -675,6 +675,7 @@ pub fn replace_in_place(
             replaced_by: None,
             gone_at: None,
             header: Header::default(),
+            color_read: false,
             judged_bytes: None,
             declared_bytes: None,
             not_found: false,
@@ -1052,18 +1053,28 @@ pub fn replaced_paths(
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
-/// Live paths of the Media path a scan opens again: for their unknown resolution, or for a
-/// [`Header`] they lack, in a container Bowerbird reads. A file that could not be opened or
-/// parsed is tried again, as is one in a container Bowerbird has since learned to read.
+/// Live paths of the Media path a scan opens again: for their unknown resolution, for a
+/// [`Header`] they lack, or for an HDR never read, in a container Bowerbird reads. A file
+/// that could not be opened or parsed is tried again, as is one in a container Bowerbird has
+/// since learned to read.
 #[derive(Debug, Default)]
 pub struct ToReadAgain {
     pub unknown_resolution: HashSet<LibraryPath>,
     pub no_header: HashSet<LibraryPath>,
+    /// At most [`COLOR_READS`] files with a Header but no `color_read`. A file a Job placed
+    /// keeps its Release's HDR (BEHAVIORS 8.1), so it is not read for it.
+    pub no_color: HashSet<LibraryPath>,
 }
+
+/// Files a scan opens per Media path for an HDR never read: 5,000 held files take 10 scans,
+/// and a scan that runs late at start opens at most this many more.
+pub const COLOR_READS: usize = 500;
 
 impl ToReadAgain {
     pub fn contains(&self, path: &LibraryPath) -> bool {
-        self.unknown_resolution.contains(path) || self.no_header.contains(path)
+        self.unknown_resolution.contains(path)
+            || self.no_header.contains(path)
+            || self.no_color.contains(path)
     }
 }
 
@@ -1075,10 +1086,13 @@ pub fn to_read_again(
         "SELECT path, json_extract(body, '$.quality.resolution') IS NULL,
              json_extract(body, '$.running_seconds') IS NULL
                  AND json_extract(body, '$.width') IS NULL,
-             json_extract(body, '$.unchecked')
+             json_extract(body, '$.unchecked'),
+             json_extract(body, '$.color_read') IS NULL
+                 AND json_extract(body, '$.release_name') IS NULL
          FROM media_file
          WHERE media_path_id = ?1 AND json_extract(body, '$.replaced_by') IS NULL
-             AND json_extract(body, '$.gone_at') IS NULL",
+             AND json_extract(body, '$.gone_at') IS NULL
+         ORDER BY path",
     )?;
     let rows = statement.query_map([media_path_id.as_str()], |row| {
         Ok((
@@ -1086,11 +1100,12 @@ pub fn to_read_again(
             row.get::<_, bool>(1)?,
             row.get::<_, bool>(2)?,
             row.get::<_, Option<String>>(3)?,
+            row.get::<_, bool>(4)?,
         ))
     })?;
     let mut to_read = ToReadAgain::default();
     for row in rows {
-        let (path, unknown_resolution, no_header, why) = row?;
+        let (path, unknown_resolution, no_header, why, no_color) = row?;
         if let Some(why) = why
             && !read_again(why.parse().ok(), &path)
         {
@@ -1101,6 +1116,8 @@ pub fn to_read_again(
         }
         if no_header {
             to_read.no_header.insert(path);
+        } else if no_color && to_read.no_color.len() < COLOR_READS {
+            to_read.no_color.insert(path);
         }
     }
     Ok(to_read)
@@ -1141,7 +1158,8 @@ pub fn fill_resolution(
 /// Gives the live files at `path` what reading them found: a [`Header`] to those that have
 /// none, the HDR the headers say over the name's (BEHAVIORS 8.1), clearing a reason
 /// [`read_again`] retries; or why they could not be read, to those with no Header and no
-/// other reason.
+/// other reason. Either way it is `color_read`: a file that fails is not opened for its
+/// color at every scan.
 pub fn fill_read(
     connection: &Connection,
     media_path_id: &MediaPathId,
@@ -1157,6 +1175,7 @@ pub fn fill_read(
     )? {
         let before = file.clone();
         let retried = read_again(file.unchecked, path);
+        file.color_read = true;
         match found {
             Ok(container) => {
                 if file.header == Header::default() {
@@ -1178,6 +1197,28 @@ pub fn fill_read(
             }
         }
         if file != before {
+            write(connection, &file)?;
+        }
+    }
+    Ok(())
+}
+
+/// Marks the live files at `paths` `color_read`.
+pub fn mark_color_read(
+    connection: &Connection,
+    media_path_id: &MediaPathId,
+    paths: &HashSet<LibraryPath>,
+) -> Result<(), StoreError> {
+    for path in paths {
+        for mut file in read(
+            connection,
+            "SELECT id, body FROM media_file
+             WHERE media_path_id = ?1 AND path = ?2 AND json_extract(body, '$.replaced_by') IS NULL
+                 AND json_extract(body, '$.gone_at') IS NULL
+                 AND json_extract(body, '$.color_read') IS NULL",
+            (media_path_id.as_str(), path.as_str()),
+        )? {
+            file.color_read = true;
             write(connection, &file)?;
         }
     }
@@ -1441,6 +1482,10 @@ pub struct MediaFile {
     pub piece: Option<u32>,
     #[serde(flatten)]
     pub header: Header,
+    /// A scan has read, or tried to read, its headers' HDR (#2267).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[schemars(skip)]
+    pub color_read: bool,
     /// What a Level measures a file a Job placed by: its share, by running time, of the
     /// size its Release was judged at, so a sample left out of the Library does not move it
     /// out of the Level that took it (#873). None: its own `bytes`, as for an adopted file.
@@ -1535,6 +1580,7 @@ fn record_with(
         gone_at: None,
         piece: file.piece,
         header: file.header,
+        color_read: false,
         judged_bytes: file.judged_bytes,
         declared_bytes: None,
         not_found: false,

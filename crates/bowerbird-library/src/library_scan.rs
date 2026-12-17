@@ -573,6 +573,7 @@ impl LibraryScan {
             &mut walked,
         )
         .await;
+        walked.color_unread = to_read_again.no_color;
         let resolutions_found = walked.resolutions_found.len();
         let headers_read = walked.reads.iter().filter(|(_, read)| read.is_ok()).count();
         let walk_ms = started.elapsed().as_millis();
@@ -1153,6 +1154,7 @@ fn record_scan(
     for (path, read) in reads {
         media_file::fill_read(&transaction, media_path_id, &path, &read)?;
     }
+    media_file::mark_color_read(&transaction, media_path_id, &walked.color_unread)?;
     // Every Media path's Titles, not just this one's: Titles adopted before the setting was.
     let profiled = match &options.adopted_profile {
         Some(profile_id) => {
@@ -1602,6 +1604,9 @@ struct Walked {
     /// What reading the files found, new ones and those `to_read_again` holds: their
     /// Header, or why they could not be read.
     reads: Vec<(LibraryPath, Result<Container, ReadFailure>)>,
+    /// [`ToReadAgain::no_color`]: marked `color_read` whether or not the walk opened them,
+    /// so a file never opened holds no slot for good.
+    color_unread: HashSet<LibraryPath>,
     /// Recorded paths whose file is now another size, and that size: each is a new file.
     resized: HashMap<LibraryPath, u64>,
 }
@@ -3932,6 +3937,115 @@ mod tests {
                 )
             ]
         );
+    }
+
+    /// Reads every file as a 1080p picture, or as nothing once `.1` is set, and counts the
+    /// opens.
+    #[derive(Clone, Default)]
+    struct Counted(Arc<Mutex<usize>>, Arc<Mutex<bool>>);
+
+    impl ContainerReader for Counted {
+        fn read<'a>(
+            &'a self,
+            _: &'a Path,
+        ) -> std::pin::Pin<
+            Box<dyn Future<Output = Result<Option<Container>, ReadFailure>> + Send + 'a>,
+        > {
+            *self.0.lock().unwrap() += 1;
+            let finds_nothing = *self.1.lock().unwrap();
+            let picture = Picture {
+                width: 1920,
+                height: 1080,
+            };
+            Box::pin(async move {
+                Ok((!finds_nothing).then(|| Container {
+                    picture: Some(picture),
+                    ..Default::default()
+                }))
+            })
+        }
+    }
+
+    /// #2267: files held before scans read HDR are opened for it at most `COLOR_READS` a
+    /// scan, once each. A file a Job placed is not: it keeps its Release's HDR.
+    #[tokio::test]
+    async fn held_files_are_read_for_their_hdr_a_few_hundred_a_scan_once_each() {
+        let dir = tempfile::tempdir().unwrap();
+        let media_path = dir.path().join("media");
+        let held = media_file::COLOR_READS + 2;
+        for (season, episode) in (1..=99)
+            .flat_map(|s| (1..=24).map(move |e| (s, e)))
+            .take(held)
+        {
+            touch(
+                &media_path,
+                &format!(
+                    "Made Up Show/Season {season:02}/Made Up Show S{season:02}E{episode:02}.mkv"
+                ),
+                900,
+            );
+        }
+        let store = store_in(dir.path());
+        let reader = Counted::default();
+        let opens = || async {
+            let scanner = scanner(&store, &[("media", media_path.clone())], reader.clone());
+            scanner.scan(LibraryScanInput::default()).await.unwrap();
+            std::mem::take(&mut *reader.0.lock().unwrap())
+        };
+        assert_eq!(opens().await, held, "a new file is opened once");
+        assert_eq!(opens().await, 0, "a file read since is not opened again");
+        // As stored before scans read HDR; the first file as a Job placed it.
+        store
+            .call(|connection| {
+                connection.execute(
+                    "UPDATE media_file SET body = json_remove(body, '$.color_read')",
+                    [],
+                )?;
+                connection.execute(
+                    "UPDATE media_file SET body = json_set(body, '$.release_name', 'R')
+                     WHERE path = (SELECT MIN(path) FROM media_file)",
+                    [],
+                )?;
+                Ok(())
+            })
+            .await
+            .unwrap();
+        assert_eq!(opens().await, media_file::COLOR_READS);
+        assert_eq!(opens().await, 1);
+        assert_eq!(opens().await, 0);
+    }
+
+    /// #2267: a held file whose read finds nothing is not opened for its HDR again.
+    #[tokio::test]
+    async fn a_held_file_read_for_hdr_is_not_opened_again_whatever_the_read_found() {
+        let dir = tempfile::tempdir().unwrap();
+        let media_path = dir.path().join("media");
+        touch(
+            &media_path,
+            "Made Up Show/Season 01/Made Up Show S01E01.mkv",
+            900,
+        );
+        let store = store_in(dir.path());
+        let reader = Counted::default();
+        let opens = || async {
+            let scanner = scanner(&store, &[("media", media_path.clone())], reader.clone());
+            scanner.scan(LibraryScanInput::default()).await.unwrap();
+            std::mem::take(&mut *reader.0.lock().unwrap())
+        };
+        assert_eq!(opens().await, 1);
+        store
+            .call(|connection| {
+                connection.execute(
+                    "UPDATE media_file SET body = json_remove(body, '$.color_read')",
+                    [],
+                )?;
+                Ok(())
+            })
+            .await
+            .unwrap();
+        *reader.1.lock().unwrap() = true;
+        assert_eq!(opens().await, 1);
+        assert_eq!(opens().await, 0);
     }
 
     /// #1037: a Blu-ray remux in M2TS takes its picture's resolution.

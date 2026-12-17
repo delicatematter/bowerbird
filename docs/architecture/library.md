@@ -317,8 +317,8 @@
 **Because:** the moved-files scan runs inside a Job's round, which would then wait minutes behind a full scan. Two scans already ran side by side before.
 **Revisit if:** two scans at once are seen to adopt or mark gone the same file twice.
 
-### A held file's HDR: headers over name, read only when a scan reads anyway
-**Chose:** when a scan reads a file's headers, the HDR they state replaces the name's; HDR10+ on a PQ picture stays, since only frames carry it. A placed file keeps its Release's HDR and its name carries it (`[WEBDL-2160p][DV]`). Files already held with a stored Header are not read again for it (#2250).
-**Over:** the name alone; or one pass reading every held file's headers again.
-**Because:** a name written by another tool often drops the HDR word, while the headers are what a player reads. A full pass costs one open and a few small reads per file, every file of every Library at once, for a fact no rule ranks yet (#2252).
-**Revisit if:** a rule ranks HDR and held files named without it must be read again (#2267).
+### A held file's HDR: headers over name, held files read 500 a scan
+**Chose:** when a scan reads a file's headers, the HDR they state replaces the name's; HDR10+ on a PQ picture stays, since only frames carry it. A placed file keeps its Release's HDR and its name carries it (`[WEBDL-2160p][DV]`) (#2250). A held file never read for HDR (`color_read`) is read by the scheduled scan, at most `COLOR_READS` (500) per Media path per scan, once each; a file a Job placed is left out (#2267).
+**Over:** the name alone; one pass at start over every held file; reading them on a refresh or an upgrade decision, which open no file.
+**Because:** a name written by another tool often drops the HDR word, while the headers are what a player reads. Each read is one open and tens of KB, no frame. 5,000 held files take 10 scans, about 2.5 days at the 6-hour default, and a scan that runs late at start opens at most 500 more files.
+**Revisit if:** a scan's 500 extra opens are seen to slow it on a spinning disk, or HDR is wanted sooner than days after an upgrade.
