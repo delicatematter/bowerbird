@@ -2,6 +2,7 @@
 import { type ReactNode, type RefObject, useEffect, useId, useRef, useState } from "react";
 import { MAX_PAGE, type OperationError } from "./api";
 import { remember, remembered, rereader, toOperationError } from "./common";
+import { FieldError } from "./fields";
 import type { LiveMessage } from "./live";
 import { onChange } from "./live";
 
@@ -199,25 +200,33 @@ const PAUSE = 250;
 
 /**
  * Every typed filter's one rule. The box keeps what is typed. The filter follows once the text
- * reads as a value: after a pause, or at once on Enter or when the box is emptied. Text that
- * reads as none applies nothing and is marked. A change from elsewhere (a chip, Clear, Back)
- * shows in the box.
+ * reads as a value: after a pause, or at once on Enter or when the box is emptied. Text judged
+ * to read as none takes the box's filter off, and `takes` shows under the box, so the box and
+ * the chips agree (#2320). A change from elsewhere (a chip, Clear, Back) shows in the box.
  */
 export function TextFilter(props: {
   label: string;
   /** The applied filter, as `read` writes it. */
   value: string;
   onChange: (value: string) => void;
-  /** The value the text reads as, or undefined for none. Default: the text trimmed. */
-  read?: (text: string) => string | undefined;
   /** Text the box does not take at all. */
   refuses?: (text: string) => boolean;
   /** Offered under the box for what is typed so far. */
   suggest?: (typed: string) => string[];
   className?: string;
-}) {
+} & (
+  | { read?: never; takes?: never }
+  | {
+      /** The value the text reads as, or undefined for none. Default: the text trimmed. */
+      read: (text: string) => string | undefined;
+      /** What the box takes, shown under it for text that reads as none. */
+      takes: string;
+    }
+)) {
   const { value } = props;
   const [typed, setTyped] = useState(value);
+  // The text last judged: a refusal shows for it alone, not at every key on the way to a value.
+  const [judged, setJudged] = useState<string>();
   // The value the box last showed or applied: the address coming back with it keeps the typing.
   const applied = useRef(value);
   useEffect(() => {
@@ -229,8 +238,9 @@ export function TextFilter(props: {
   latest.current = props;
   const readOf = (text: string) => (latest.current.read ? latest.current.read(text) : text.trim());
   const apply = (text: string) => {
-    const next = readOf(text);
-    if (next === undefined || next === latest.current.value) return;
+    setJudged(text);
+    const next = readOf(text) ?? "";
+    if (next === latest.current.value) return;
     applied.current = next;
     latest.current.onChange(next);
   };
@@ -241,16 +251,16 @@ export function TextFilter(props: {
   }, [typed]);
   const list = useId();
   const offered = props.suggest?.(typed) ?? [];
+  const refused = judged === typed && readOf(typed) === undefined;
   return (
-    <>
+    <span className={props.className ? `text-filter ${props.className}` : "text-filter"}>
       <input
         type="search"
-        className={props.className}
         aria-label={props.label}
         placeholder={props.label}
         list={props.suggest ? list : undefined}
         value={typed}
-        aria-invalid={readOf(typed) === undefined || undefined}
+        aria-invalid={refused || undefined}
         onChange={(event) => {
           if (!props.refuses?.(event.target.value)) setTyped(event.target.value);
         }}
@@ -267,7 +277,8 @@ export function TextFilter(props: {
           ))}
         </datalist>
       )}
-    </>
+      {refused && <FieldError>{props.takes}</FieldError>}
+    </span>
   );
 }
 

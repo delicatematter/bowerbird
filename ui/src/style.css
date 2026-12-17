@@ -1077,7 +1077,7 @@ td .field-error {
   margin: -8px 0 20px;
 }
 
-.toolbar input.year-filter {
+.toolbar .text-filter.year-filter {
   flex: 0 0 8rem;
   min-width: 0;
 }
@@ -1548,8 +1548,26 @@ td .field-error {
   color: var(--dim);
 }
 
-.toolbar input.tag-filter {
+.toolbar .text-filter.tag-filter {
   flex-basis: 200px;
+}
+
+/* `TextFilter`: the box, and what it takes under it (#2320). While one shows, the row aligns to the tops of its boxes. */
+.toolbar .text-filter {
+  display: flex;
+  flex-direction: column;
+  flex: 0 1 280px;
+  min-width: 10rem;
+}
+
+/* Undoes `.toolbar input`: the span above sizes the box. */
+.toolbar .text-filter input {
+  flex: none;
+  min-width: 0;
+}
+
+.toolbar:has(.text-filter .field-error) {
+  align-items: flex-start;
 }
 
 /* `FilterBar`: on a desktop its filters sit in the toolbar's own row. */

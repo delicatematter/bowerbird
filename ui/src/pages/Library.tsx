@@ -167,6 +167,7 @@ export function Library() {
             read={(text) =>
               mediaPaths.status === "ready" ? knownTagsOf(text, knownTags) : tagsOf(text).join(" ")
             }
+            takes="a Tag some Title has"
             suggest={(typed) => tagSuggestions(typed, knownTags)}
           />
           <Choice
@@ -187,6 +188,7 @@ export function Library() {
             value={filters.year}
             onChange={(year) => setFilters({ year })}
             read={(text) => (text.trim() === "" || yearsOf(text.trim()) ? text.trim() : undefined)}
+            takes="a year or a decade"
             refuses={(text) => !YEAR_TYPING.test(text.trim())}
             suggest={(typed) => DECADES.filter((decade) => decade.startsWith(typed.trim()))}
           />

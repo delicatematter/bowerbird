@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import type { ComponentType } from "react";
-import { calls, done, load, mount, type Page } from "./page.ts";
+import { calls, done, load, mount, words, type Page } from "./page.ts";
 
 after(done);
 
@@ -86,6 +86,34 @@ test("the Year box takes no letters", async () => {
   assert.equal(box(page, "Year").value, "");
   await enter(page, "Year", "1990s");
   assert.equal(page.address(), "/?year=1990s");
+});
+
+const chips = (page: Page) =>
+  page.findAll((element) => element.getAttribute("role") === "group" && element.getAttribute("aria-label") === "Filters").map(words);
+const refusals = (page: Page) => page.findAll((element) => element.classList.contains("field-error")).map(words);
+
+// #2320: "20" left the "2004" chip filtering beside a box marked with no message. Mutations: text
+// read as none leaving the filter as it was: both fail on the address; no `FieldError`: both fail on it.
+test("a Year that reads as none takes the Year filter off and says what the box takes", async () => {
+  const page = await mount(Library, "/?year=2004", library);
+  assert.deepEqual(chips(page), ["2004×"]);
+  await enter(page, "Year", "20");
+  assert.equal(page.address(), "/");
+  assert.deepEqual(chips(page), [], "no chip beside a box that applies nothing");
+  assert.equal(box(page, "Year").value, "20", "the text stays");
+  assert.equal(box(page, "Year").getAttribute("aria-invalid"), "true");
+  assert.deepEqual(refusals(page), ["A year or a decade"]);
+  await enter(page, "Year", "2010");
+  assert.equal(page.address(), "/?year=2010");
+  assert.deepEqual(refusals(page), []);
+});
+
+test("a Tag no Title shows takes the Tag filter off and says what the box takes", async () => {
+  const page = await mount(Library, "/?tag=horror", library);
+  await enter(page, "Tag", "horror bogus");
+  assert.equal(page.address(), "/");
+  assert.deepEqual(chips(page), []);
+  assert.deepEqual(refusals(page), ["A Tag some Title has"]);
 });
 
 test("the Library filtered to nothing reads the count of the whole", async () => {
