@@ -198,6 +198,12 @@ fn app(
         bowerbird_library::LibraryConfig::new(libraries.clone()).with_own_folders(own_folders);
     let profiles = Profiles::new(config.kind()?);
     config.builtins::<bowerbird_core::Profile>(bowerbird_rules::builtin_profiles().into_keys());
+    config.refuse_delete_in_use::<bowerbird_core::Profile>(|connection, id| {
+        bowerbird_wants::want::profile_in_use(
+            connection,
+            &bowerbird_core::id::ProfileId::new(id.as_str()),
+        )
+    });
     let wants = settings.section::<bowerbird_wants::WantSettings>()?;
     let languages_of = bowerbird_engine::languages_of(engine_settings.clone());
     bowerbird_rules::register(&mut registry, &profiles, languages_of.clone())?;

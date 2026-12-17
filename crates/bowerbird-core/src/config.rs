@@ -39,7 +39,8 @@ pub trait ConfigKind: Serialize + DeserializeOwned + JsonSchema + Send + Sync + 
         None
     }
 
-    /// Why no item of this kind may be deleted; `None` allows it.
+    /// Why no item of this kind may be deleted; `None` allows it. A refusal that reads the
+    /// store is `Config::refuse_delete_in_use`, registered where the store's readers live.
     fn refuse_delete() -> Option<String> {
         None
     }

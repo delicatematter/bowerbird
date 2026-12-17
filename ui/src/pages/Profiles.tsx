@@ -1,6 +1,7 @@
 import { useRef, useState, type ChangeEvent, type ReactNode } from "react";
 import { call, type OperationError } from "../api";
 import { PageHead } from "../page-head";
+import { Confirm, useConfirm } from "../confirm";
 import { ErrorBox, fieldOf, ItemTrouble, Loading, toOperationError, useAction, useChoices, useLoad } from "../common";
 import { FieldError, type InputProps } from "../fields";
 import { AddButton } from "../form";
@@ -11,7 +12,7 @@ import { Link, navigate } from "../router";
 import { TestButton } from "../test-button";
 import type { ConfigListOutput, Item, NewWantProfileSetOutput, ProfileCheckOutput, ProfileSummary } from "../types";
 import { choiceWords, countOf, DEFAULT_PROFILE_LABEL, qualityLabel, spanLabel, NOT_TAKEN_LABEL, TAKEN_LEVEL_LABEL, TEST_FAILED } from "../words";
-import { ConfigItemForm, hasBuiltin, RemoveItem, type Seed } from "./SettingsBlocks";
+import { ConfigItemForm, hasBuiltin, saveItems, type Seed } from "./SettingsBlocks";
 
 const PROFILES = "/settings/profiles";
 /** The add page's address; a Profile of that name would hide behind it, so the add form refuses it. */
@@ -94,48 +95,71 @@ export function Profiles() {
 }
 
 function ProfileRow(props: { id: string; profile?: ProfileSummary; reset: boolean; file?: Item; titles?: number; isDefault: boolean; scale: Scale }) {
-  const { id, profile, file } = props;
+  const { id, profile, file, reset } = props;
   const action = useAction();
+  const confirm = useConfirm();
+  const remove = useAction();
+  const verb = reset ? "Reset" : "Remove";
+  const used = props.titles ? countOf(props.titles, "Title") : undefined;
+  // The save refuses it: its Titles would be left on a Profile that is gone. A reset leaves the built-in.
+  const refused = !reset && used !== undefined;
   return (
-    <tr data-item={`profile/${id}`}>
-      <td className="row-name">
-        <span className="profile-name">
-          {id}
-          {props.isDefault && <span className="badge">{DEFAULT_PROFILE_LABEL}</span>}
-        </span>
-        {file && <ItemTrouble file={file} />}
-      </td>
-      <td className="level-bar-cell">
-        {profile?.levels.map((level, index) => (
-          <LevelLine key={index} level={level} scale={props.scale} />
-        ))}
-      </td>
-      <td className="profile-titles">{props.titles ? countOf(props.titles, "Title") : null}</td>
-      <td className="row-actions">
-        {!props.isDefault && profile && (
-          <button
-            type="button"
-            aria-label={`Make ${id} default`}
-            disabled={action.pending}
-            onClick={() => action.run(() => call<NewWantProfileSetOutput>("new_want_profile_set", { profile_id: id }))}
-          >
-            Make default
-          </button>
-        )}
-        <Link to={profilePage(id)} className="button">
-          Edit
-        </Link>
-        {file && (
-          <RemoveItem
-            kind="profile"
-            id={id}
-            reset={props.reset}
-            usedBy={props.titles ? countOf(props.titles, "Title") : undefined}
-          />
-        )}
-        {action.error && <ErrorBox error={action.error} />}
-      </td>
-    </tr>
+    <>
+      <tr data-item={`profile/${id}`}>
+        <td className="row-name">
+          <span className="profile-name">
+            {id}
+            {props.isDefault && <span className="badge">{DEFAULT_PROFILE_LABEL}</span>}
+          </span>
+          {file && <ItemTrouble file={file} />}
+        </td>
+        <td className="level-bar-cell">
+          {profile?.levels.map((level, index) => (
+            <LevelLine key={index} level={level} scale={props.scale} />
+          ))}
+        </td>
+        <td className="profile-titles">{used ?? null}</td>
+        {/* The confirm opens in a row of its own: in this cell it squeezed the bars (#2219). */}
+        <td className={confirm.asking ? "row-actions asking" : "row-actions"}>
+          {!props.isDefault && profile && (
+            <button
+              type="button"
+              aria-label={`Make ${id} default`}
+              disabled={action.pending}
+              onClick={() => action.run(() => call<NewWantProfileSetOutput>("new_want_profile_set", { profile_id: id }))}
+            >
+              Make default
+            </button>
+          )}
+          <Link to={profilePage(id)} className="button">
+            Edit
+          </Link>
+          {file && (
+            <button ref={confirm.opener} type="button" aria-label={`${verb} ${id}`} onClick={() => confirm.ask(true)}>
+              {verb}
+            </button>
+          )}
+          {action.error && <ErrorBox error={action.error} />}
+        </td>
+      </tr>
+      {file && confirm.asking && (
+        <tr className="confirm-row">
+          <td colSpan={4}>
+            <Confirm
+              as="span"
+              action={verb}
+              busy={remove.pending}
+              refused={refused}
+              onConfirm={() => remove.run(() => saveItems([{ kind: "profile", id, item: null }]), confirm.done)}
+              onBack={confirm.back}
+            >
+              {refused ? `Used by ${used}` : `${verb} ${id}${reset ? " to built-in" : ""}?${used ? ` Used by ${used}` : ""}`}
+            </Confirm>
+            {remove.error && <ErrorBox error={remove.error} />}
+          </td>
+        </tr>
+      )}
+    </>
   );
 }
 

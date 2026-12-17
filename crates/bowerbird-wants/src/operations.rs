@@ -1179,6 +1179,7 @@ impl Operation for WarningDismiss {
 
 /// A typo would otherwise surface only later, as a failed Job.
 /// `invalid_input` for a Profile that is not configured.
+/// #2293: runs outside the Title write's store call, so a save can remove the Profile between.
 pub fn check_profile(profiles: &Profiles, profile_id: &ProfileId) -> Result<(), OperationError> {
     match profiles.get(profile_id) {
         Ok(_) => Ok(()),

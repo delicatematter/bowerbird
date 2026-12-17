@@ -178,7 +178,12 @@ pub struct Config {
     kinds: Vec<(&'static str, Arc<dyn AnyKind>)>,
     /// (kind, id) of each item Bowerbird ships, which a Config item of that id replaces.
     builtins: BTreeSet<(&'static str, ConfigItemId)>,
+    /// By kind: why the store keeps an item from being deleted, if it does.
+    in_use: BTreeMap<&'static str, InUse>,
 }
+
+type InUse =
+    Arc<dyn Fn(&Connection, &ConfigItemId) -> Result<Option<String>, StoreError> + Send + Sync>;
 
 /// Where a Config item names a Secret.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -199,7 +204,22 @@ impl Config {
             secrets,
             kinds: Vec::new(),
             builtins: BTreeSet::new(),
+            in_use: BTreeMap::new(),
         }
+    }
+
+    /// Refuses deleting a `K` item while `in_use` says why, such as a Profile Titles have.
+    /// A built-in's delete is a reset, which leaves the item, so it is never refused here.
+    /// [`ConfigKind::refuse_delete`] refuses every item of a kind; this one asks the store,
+    /// whose readers (such as bowerbird-wants) this crate cannot depend on.
+    pub fn refuse_delete_in_use<K: ConfigKind>(
+        &mut self,
+        in_use: impl Fn(&Connection, &ConfigItemId) -> Result<Option<String>, StoreError>
+        + Send
+        + Sync
+        + 'static,
+    ) {
+        self.in_use.insert(K::KEY, Arc::new(in_use));
     }
 
     /// Names the `K` items Bowerbird ships, so a save over one logs `update` and its delete
@@ -559,6 +579,53 @@ impl Config {
         Ok((writes, errors))
     }
 
+    /// [`Self::check`], and each delete [`Self::refuse_delete_in_use`] refuses. Run where
+    /// the save runs, inside the store's call, so nothing starts using an item in between.
+    pub(crate) fn check_stored(
+        &self,
+        connection: &Connection,
+        changes: Vec<Change>,
+        setting: &BTreeSet<SecretName>,
+    ) -> Result<(Vec<Written>, Vec<ItemError>), ConfigError> {
+        let deletes: Vec<(String, ConfigItemId)> = (changes.iter())
+            .filter(|change| change.item.is_none())
+            .map(|change| (change.kind.clone(), change.id.clone()))
+            .collect();
+        let (writes, mut errors) = self.check(changes, setting)?;
+        for (kind, id) in deletes {
+            let Some((key, in_use)) = self.in_use.get_key_value(kind.as_str()) else {
+                continue;
+            };
+            let refused = |error: &ItemError| error.kind == kind && error.id == id;
+            if self.builtins.contains(&(*key, id.clone())) || errors.iter().any(refused) {
+                continue;
+            }
+            if let Some(message) = in_use(connection, &id)? {
+                errors.push(ItemError {
+                    kind,
+                    id,
+                    field: String::new(),
+                    message,
+                });
+            }
+        }
+        Ok((writes, errors))
+    }
+
+    /// [`Self::check_stored`] on the store's connection: what a save of `changes` refuses.
+    pub(crate) async fn refusals(
+        &self,
+        changes: Vec<Change>,
+        setting: BTreeSet<SecretName>,
+    ) -> Result<Vec<ItemError>, ConfigError> {
+        let config = self.clone();
+        let checked = self
+            .store
+            .call(move |connection| Ok(config.check_stored(connection, changes, &setting)))
+            .await?;
+        Ok(checked?.1)
+    }
+
     /// Sets `secrets`, then writes `changes`, then the settings `prepared` checked, inside
     /// the store's call so saves run one at a time. Refuses the whole save, writing nothing,
     /// if any change has an error. Changes are checked, answered and logged in claim order,
@@ -591,7 +658,8 @@ impl Config {
         if let Some((settings, prepared)) = &settings {
             settings.can_commit(prepared)?;
         }
-        let (writes, errors) = self.check(changes, &secrets.keys().cloned().collect())?;
+        let setting = secrets.keys().cloned().collect();
+        let (writes, errors) = self.check_stored(connection, changes, &setting)?;
         if !errors.is_empty() {
             return Err(ConfigError::Invalid(errors));
         }

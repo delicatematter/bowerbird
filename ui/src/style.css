@@ -4174,6 +4174,17 @@ td.row-actions {
   white-space: nowrap;
 }
 
+/* Between the phone's stacked rows and a wide page the actions break onto lines, so a row fits its card (#2219). */
+@media (max-width: 72rem) {
+  .profile-rows td.row-actions {
+    white-space: normal;
+  }
+
+  .profile-rows td.level-bar-cell {
+    min-width: 12rem;
+  }
+}
+
 .level-line {
   display: grid;
   grid-template-columns: 3.5rem minmax(0, 1fr);

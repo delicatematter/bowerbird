@@ -1168,6 +1168,52 @@ async fn a_save_over_a_built_in_logs_a_change_and_its_delete_a_reset() {
     );
 }
 
+/// #2219: no Title, and so no Want, is left on a Profile that is gone; once none has it, the
+/// Profile is removed.
+#[tokio::test]
+async fn removing_a_profile_a_title_has_is_refused_and_the_title_keeps_it() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let app = start(dir.path());
+    let profile = json!({"levels": [{"resolution": "1080p", "target": "5GB/h"}]});
+    let save = async |item: Value| {
+        let change = json!({"kind": "profile", "id": "kept", "item": item});
+        call(&app, "settings_save", json!({"config": [change]})).await
+    };
+    assert_eq!(save(profile).await["errors"], json!([]));
+    let ask = async |name: &str, profile: &str| {
+        let input = json!({"kind": "film", "name": name, "year": 2001, "profile_id": profile});
+        call(&app, "want_add", input).await
+    };
+    let first = ask("A Film", "kept").await;
+    ask("Another Film", "kept").await;
+
+    let answer = save(Value::Null).await;
+    assert_eq!(
+        answer["errors"],
+        json!([{"kind": "profile", "id": "kept", "field": "",
+            "message": "used by 2 Titles: A Film (2001), Another Film (2001)"}]),
+        "{answer}"
+    );
+    let listed = call(&app, "profile_list", json!({})).await;
+    assert_eq!(listed["titles"]["kept"], 2, "{listed}");
+    let id = &first["title"]["id"];
+    let title = call(&app, "title_get", json!({"title_id": id})).await;
+    assert_eq!(title["title"]["profile_id"], "kept", "{title}");
+
+    ask("A Film", "1080p").await;
+    ask("Another Film", "1080p").await;
+    let answer = save(Value::Null).await;
+    assert_eq!(answer["errors"], json!([]), "{answer}");
+    assert_eq!(answer["config"][0]["action"], "delete", "{answer}");
+
+    // A reset leaves the built-in in force, so its Titles keep a Profile.
+    let edit = |item: Value| json!({"config": [{"kind": "profile", "id": "1080p", "item": item}]});
+    let profile = json!({"levels": [{"resolution": "1080p", "target": "5GB/h"}]});
+    call(&app, "settings_save", edit(profile)).await;
+    let answer = call(&app, "settings_save", edit(Value::Null)).await;
+    assert_eq!(answer["config"][0]["action"], "reset", "{answer}");
+}
+
 /// #2092: a file at a built-in Profile's id that is refused at load leaves the built-in in
 /// force as the binary holds it; deleting the file is a reset.
 #[tokio::test]

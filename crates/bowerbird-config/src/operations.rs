@@ -325,10 +325,8 @@ impl Operation for SettingsSave {
             }
         };
         if !input.config.is_empty() {
-            let config = config.clone();
-            let changes = input.config.clone();
-            let setting = setting.clone();
-            let (_, refused) = blocking(move || config.check(changes, &setting)).await?;
+            let refused = (config.refusals(input.config.clone(), setting.clone()).await)
+                .map_err(OperationError::from)?;
             errors.extend(refused.into_iter().map(|error| SaveFieldError {
                 kind: Some(error.kind),
                 id: Some(error.id),

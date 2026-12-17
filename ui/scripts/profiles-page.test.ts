@@ -100,6 +100,39 @@ test("Make default saves at once and moves the badge", async () => {
   assert.doesNotMatch(words(row(page, "made-up-hd")), /Default/);
 });
 
+/** The Profiles page with `made-up-small`, a file of its own, had by `titles` Titles. */
+const removable = (titles: number) =>
+  mount(Profiles, "/settings/profiles", {
+    profile_list: { profiles: PROFILES, new_want_profile_id: "made-up-hd", titles: titles ? { "made-up-small": titles } : {} },
+    config_list: { kinds: [{ kind: "profile", folder: "profiles", items: [{ id: "made-up-small", errors: [], item: { levels: [] } }] }] },
+    settings_save: { errors: [], config: [], settings: [], secrets: [], restarting: false, change: "1 Config item" },
+  });
+
+const saves = () => calls.filter((call) => call.name === "settings_save").map((call) => call.args.config);
+
+// #2219: the save refuses it, as its Titles would be left on a Profile that is gone.
+test("Remove on a Profile Titles have states how many and removes nothing", async () => {
+  const page = await removable(2);
+  await page.click(page.find("Remove made-up-small", "button"));
+  const confirm = page.findAll((element) => element.classList.contains("confirm"))[0];
+  assert.ok(confirm);
+  assert.match(words(confirm), /^Used by 2 Titles Remove Keep$/);
+  const remove = page.find<HTMLButtonElement>("Remove", "button");
+  assert.ok(remove.disabled);
+  await page.click(remove);
+  assert.deepEqual(saves(), []);
+});
+
+// The confirm in the actions cell squeezed the bars: it opens in a row of its own.
+test("Remove on a Profile no Title has asks in a row of its own, then removes it", async () => {
+  const page = await removable(0);
+  await page.click(page.find("Remove made-up-small", "button"));
+  assert.equal(row(page, "made-up-small").querySelector(".confirm"), null);
+  assert.match(page.text(), /Remove made-up-small\?/);
+  await page.click(page.find("Remove", "button"));
+  assert.deepEqual(saves(), [[{ kind: "profile", id: "made-up-small", item: null }]]);
+});
+
 const field = (key: string, shape: Field["shape"], more: Partial<Field> = {}): Field =>
   ({ key, shape, nullable: false, required: false, default: null, choices: [], fields: [], item: null, locked: null, restarts: null, ...more }) as Field;
 const rate = (key: string) => field(key, "rate", { nullable: true });
@@ -155,29 +188,29 @@ test("an arrow key moves a handle one two-digit value", async () => {
   assert.equal(await press("ArrowLeft"), "22GB/h");
 });
 
-// #2018: a saved built-in Profile puts the built-in back with Reset; a Profile of a new id goes with Remove. Each
-// confirm names the Titles that use it.
-test("a saved built-in reads Reset, one of a new id Remove, and each confirm names its Titles", async () => {
+// #2018: a saved built-in Profile puts the built-in back with Reset; a Profile of a new id goes with Remove. A reset's
+// confirm names the Titles that use it; #2219: a Profile Titles use is never removed.
+test("a saved built-in reads Reset, one of a new id Remove, and a reset's confirm names its Titles", async () => {
   const item = (id: string) => ({ id, errors: [], item: { levels: [] } });
   const page = await mount(Profiles, "/settings/profiles", {
     profile_list: {
       profiles: [profile("made-up-hd", [], "replaces_builtin"), profile("made-up-small", [], "added")],
       new_want_profile_id: "made-up-hd",
-      titles: { "made-up-hd": 3, "made-up-small": 1 },
+      titles: { "made-up-hd": 3 },
     },
     config_list: { kinds: [{ kind: "profile", folder: "profiles", items: [item("made-up-hd"), item("made-up-small")] }] },
     settings_save: { change: "1 Config item", config: [], errors: [], restarts: [], secrets: [], settings: [] },
   });
   assert.equal(row(page, "made-up-hd").querySelector("[aria-label='Remove made-up-hd']"), null);
   await page.click(page.find("Reset made-up-hd", "button"));
-  assert.match(words(row(page, "made-up-hd")), /Reset made-up-hd to built-in\? Used by 3 Titles Reset Keep/);
+  const confirm = () => words(page.findAll((element) => element.classList.contains("confirm"))[0]!);
+  assert.match(confirm(), /^Reset made-up-hd to built-in\? Used by 3 Titles Reset Keep$/);
   await page.click(page.find("Keep", "button"));
 
   assert.equal(row(page, "made-up-small").querySelector("[aria-label='Reset made-up-small']"), null);
   await page.click(page.find("Remove made-up-small", "button"));
-  assert.match(words(row(page, "made-up-small")), /Remove made-up-small\? Used by 1 Title Remove Keep/);
-  const [confirmed] = [...row(page, "made-up-small").querySelectorAll<HTMLElement>("button.danger")];
-  await page.click(confirmed);
+  assert.match(confirm(), /^Remove made-up-small\? Remove Keep$/);
+  await page.click(page.find("Remove", "button"));
   assert.deepEqual(
     calls.filter((call) => call.name === "settings_save").map((call) => call.args.config),
     [[{ kind: "profile", id: "made-up-small", item: null }]],

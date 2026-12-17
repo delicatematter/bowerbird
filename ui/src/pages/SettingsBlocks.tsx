@@ -368,10 +368,9 @@ export const hasBuiltin = (listed: { id: string; origin: ItemOrigin }[], id: str
 
 /**
  * Remove, confirmed, for a Config item on disk. `reset`: it replaces a built-in item, which a delete brings back.
- * `usedBy`: what holds it, as "3 Titles".
  */
-export function RemoveItem(props: { kind: string; id: string; name?: string; reset?: boolean; usedBy?: string }) {
-  const { kind, id, reset, usedBy } = props;
+export function RemoveItem(props: { kind: string; id: string; name?: string; reset?: boolean }) {
+  const { kind, id, reset } = props;
   const name = props.name ?? id;
   const verb = reset ? "Reset" : "Remove";
   const confirm = useConfirm();
@@ -387,7 +386,7 @@ export function RemoveItem(props: { kind: string; id: string; name?: string; res
           onBack={confirm.back}
         >
           {verb} {name}
-          {reset && " to built-in"}?{usedBy && ` Used by ${usedBy}`}
+          {reset && " to built-in"}?
         </Confirm>
       ) : (
         <button ref={confirm.opener} type="button" aria-label={`${verb} ${name}`} onClick={() => confirm.ask(true)}>

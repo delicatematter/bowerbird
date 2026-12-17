@@ -3746,7 +3746,8 @@ pub fn same_named(connection: &Connection, title: &Title) -> Result<Vec<Title>, 
     same.iter().map(|id| self::title(connection, id)).collect()
 }
 
-/// Titles (not removed) per Profile; a Profile no Title has is absent.
+/// Titles (not removed) per Profile; a Profile no Title has is absent. [`profile_in_use`]
+/// repeats this WHERE: change both together.
 pub fn titles_by_profile(connection: &Connection) -> Result<BTreeMap<ProfileId, u32>, StoreError> {
     let mut statement = connection.prepare(
         "SELECT json_extract(body, '$.profile_id'), count(*) FROM title
@@ -3758,6 +3759,38 @@ pub fn titles_by_profile(connection: &Connection) -> Result<BTreeMap<ProfileId, 
         Ok((ProfileId::new(row.get::<_, String>(0)?), row.get(1)?))
     })?;
     Ok(rows.collect::<Result<_, _>>()?)
+}
+
+/// How many Titles [`profile_in_use`] names; the count covers the rest.
+const NAMED: usize = 5;
+
+/// Why removing Profile `profile_id` is refused: the Titles [`titles_by_profile`] counts for
+/// it, by name. A Want's Profile is its Title's, so this covers Wants too (#2219).
+pub fn profile_in_use(
+    connection: &Connection,
+    profile_id: &ProfileId,
+) -> Result<Option<String>, StoreError> {
+    let mut statement = connection.prepare(
+        "SELECT json_extract(body, '$.name'), json_extract(body, '$.year') FROM title
+         WHERE json_extract(body, '$.removed_at') IS NULL
+           AND json_extract(body, '$.profile_id') = ?1
+         ORDER BY 1 COLLATE NOCASE, 2",
+    )?;
+    let rows = statement.query_map([profile_id.as_str()], |row| {
+        let name: String = row.get(0)?;
+        Ok(bowerbird_core::title::name_and_year(&name, row.get(1)?))
+    })?;
+    let names = rows.collect::<Result<Vec<_>, _>>()?;
+    let shown = names[..names.len().min(NAMED)].join(", ");
+    let more = match names.len().saturating_sub(NAMED) {
+        0 => String::new(),
+        more => format!(" and {more} more"),
+    };
+    Ok(match names.len() {
+        0 => None,
+        1 => Some(format!("used by 1 Title: {shown}")),
+        n => Some(format!("used by {n} Titles: {shown}{more}")),
+    })
 }
 
 /// The Title [`ask_in`] with no `title_id` would ask for, removed ones included.
