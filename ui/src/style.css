@@ -30,6 +30,8 @@
   --graphite: #111215;
   --raised: #1a1b1f;
   --field: #0c0c0e;
+  /* Shared icon: the select arrow, also on datalist boxes. */
+  --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23a3a5ad' stroke-width='1.6'/%3E%3C/svg%3E");
   --hover: #15161a;
   --line: #26272c;
   --slate: #2a2b30;
@@ -369,9 +371,18 @@ textarea:disabled {
 select {
   appearance: none;
   padding-right: 34px;
-  background: var(--field)
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23a3a5ad' stroke-width='1.6'/%3E%3C/svg%3E")
-    right 12px center no-repeat;
+  background: var(--field) var(--chevron) right 12px center no-repeat;
+  cursor: pointer;
+}
+
+/* A box with suggestions (`<datalist>`) opens them by the select's chevron, not Chrome's filled triangle (#2451). */
+input[list]::-webkit-calendar-picker-indicator {
+  width: 10px;
+  height: 6px;
+  padding: 0;
+  background: var(--chevron) center / 10px 6px no-repeat;
+  color: transparent;
+  opacity: 1;
   cursor: pointer;
 }
 
@@ -675,6 +686,19 @@ main {
 .head-tabs > .segmented {
   flex-wrap: wrap;
   max-width: 100%;
+}
+
+/* A long name ellipsizes and keeps its count; the whole name is its `title` (#2452). */
+.head-tabs > .segmented > button {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.tab-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .section-title {
@@ -1674,9 +1698,11 @@ td .field-error {
   mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill-rule='evenodd' d='M1 3.5A1.5 1.5 0 0 1 2.5 2h11A1.5 1.5 0 0 1 15 3.5v7a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 1 10.5v-7Zm2 .5v6h10V4H3Zm1.5 9.5h7v1.5h-7z'/%3E%3C/svg%3E");
 }
 
+/* One line. The gaps are tight so a short genre ("Adventure") stays whole beside a rating and year on
+   the narrowest card, 165 px at 768 (#2464); only a long one ellipsizes. */
 .card .card-meta {
   flex-wrap: nowrap;
-  gap: 8px;
+  gap: 5px;
   white-space: nowrap;
 }
 

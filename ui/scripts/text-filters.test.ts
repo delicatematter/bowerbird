@@ -80,17 +80,22 @@ test("a chip taken off empties its box", async () => {
   assert.equal(box(page, "Filter by name").value, "");
 });
 
-test("the Year box takes no letters", async () => {
-  const page = await mount(Library, "/", library);
-  await page.type(box(page, "Year"), "abc");
-  assert.equal(box(page, "Year").value, "");
-  await enter(page, "Year", "1990s");
-  assert.equal(page.address(), "/?year=1990s");
-});
-
 const chips = (page: Page) =>
   page.findAll((element) => element.getAttribute("role") === "group" && element.getAttribute("aria-label") === "Filters").map(words);
 const refusals = (page: Page) => page.findAll((element) => element.classList.contains("field-error")).map(words);
+
+// #2451: the box dropped each key it did not take, so `1990-2010` read `1990` with no mark. Mutation: the
+// keystroke filter back on the box: the text reads `1990` and nothing is marked.
+test("a Year range stays in the box, marked, with what the box takes under it", async () => {
+  const page = await mount(Library, "/", library);
+  await enter(page, "Year", "1990-2010");
+  assert.equal(box(page, "Year").value, "1990-2010");
+  assert.equal(box(page, "Year").getAttribute("aria-invalid"), "true");
+  assert.deepEqual(refusals(page), ["A year or a decade"]);
+  assert.equal(page.address(), "/");
+  await enter(page, "Year", "1990s");
+  assert.equal(page.address(), "/?year=1990s");
+});
 
 // #2320: "20" left the "2004" chip filtering beside a box marked with no message. Mutations: text
 // read as none leaving the filter as it was: both fail on the address; no `FieldError`: both fail on it.

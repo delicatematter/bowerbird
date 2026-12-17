@@ -44,7 +44,10 @@ export function Library() {
   const { query } = useLocation();
   const filters = filterOf(query);
   const address = addressOf(filters);
-  const filtered = chipsOf(filters).length > 0 || !!filters.mediaPath;
+  // A Media path's tab narrows the list but is no filter: an empty one reads Empty (#2454).
+  const chipped = chipsOf(filters).length > 0;
+  // Chips or a tab: only decides whether the summary counts against the whole Library.
+  const filtered = chipped || !!filters.mediaPath;
   const setFilters = (next: Partial<LibraryFilter>) => redirect(addressOf({ ...filters, ...next }));
 
   const list = usePagedList<TitleSummary, Answer>({
@@ -106,7 +109,9 @@ export function Library() {
             aria-pressed={on}
             onClick={() => setFilters({ mediaPath: tab.id })}
           >
-            {tab.label}
+            <span className="tab-name" title={tab.id || undefined}>
+              {tab.label}
+            </span>
             {tab.titles !== undefined && <span className="figure tab-count">{tab.titles}</span>}
           </button>
         );
@@ -144,7 +149,7 @@ export function Library() {
   const profiles = new Set(choices.status === "ready" ? choices.value.profiles.map((profile) => profile.id) : []);
   if (filters.profile) profiles.add(filters.profile);
   // With no Title at all there is nothing to filter or sort (#2204).
-  const none = total === 0 && !filtered;
+  const none = total === 0 && !chipped;
   return (
     <section>
       <PageHead
@@ -189,7 +194,6 @@ export function Library() {
             onChange={(year) => setFilters({ year })}
             read={(text) => (text.trim() === "" || yearsOf(text.trim()) ? text.trim() : undefined)}
             takes="a year or a decade"
-            refuses={(text) => !YEAR_TYPING.test(text.trim())}
             suggest={(typed) => DECADES.filter((decade) => decade.startsWith(typed.trim()))}
           />
           <div className="segmented" role="group" aria-label="Only">
@@ -211,7 +215,7 @@ export function Library() {
       <FilterChips chips={chips} clear={total ? clear : undefined} />
       {list.error && <ErrorBox error={list.error} />}
       {!list.error && total === 0 && !list.loading && (
-        filtered ? <NoMatches clear={clear} /> : <Empty title="No Titles" />
+        chipped ? <NoMatches clear={clear} /> : <Empty title="No Titles" />
       )}
       <ul className="grid">
         {titles.map((summary) => (
@@ -253,9 +257,6 @@ function Toggle(props: { label: string; on: boolean; onChange: (on: boolean) => 
     </button>
   );
 }
-
-/** What a year box takes while typed: `1994`, `1990s`, or the start of one. */
-const YEAR_TYPING = /^(\d{0,4}|\d{3}0s)$/;
 
 /** Typed Tags, each one some Title shows, as the address holds them; undefined when one is not. */
 function knownTagsOf(text: string, known: string[]): string | undefined {

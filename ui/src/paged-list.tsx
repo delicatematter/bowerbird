@@ -209,8 +209,6 @@ export function TextFilter(props: {
   /** The applied filter, as `read` writes it. */
   value: string;
   onChange: (value: string) => void;
-  /** Text the box does not take at all. */
-  refuses?: (text: string) => boolean;
   /** Offered under the box for what is typed so far. */
   suggest?: (typed: string) => string[];
   className?: string;
@@ -261,9 +259,7 @@ export function TextFilter(props: {
         list={props.suggest ? list : undefined}
         value={typed}
         aria-invalid={refused || undefined}
-        onChange={(event) => {
-          if (!props.refuses?.(event.target.value)) setTyped(event.target.value);
-        }}
+        onChange={(event) => setTyped(event.target.value)}
         onKeyDown={(event) => {
           if (event.key !== "Enter") return;
           event.preventDefault();

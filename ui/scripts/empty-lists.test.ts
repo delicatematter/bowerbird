@@ -90,6 +90,16 @@ test("the Library with no Title reads No Titles with no filter or sort", async (
   assert.equal(page.findAll((element) => element.getAttribute("aria-label") === "Sort").length, 0);
 });
 
+// #2454: a Media path's tab is no filter. Mutation: the empty line chosen by `filtered`, which counts the tab:
+// Nothing matches and Clear filters show.
+test("an empty Media path's tab with no filter reads No Titles with no Clear filters", async () => {
+  const tabs = { ...library.title_list, media_paths: [{ media_path_id: "films", titles: 4 }, { media_path_id: "stage", titles: 0 }] };
+  const page = await mount(Library, "/?media_path=stage", { ...library, title_list: tabs });
+  assert.match(page.text(), /No Titles/);
+  assert.doesNotMatch(page.text(), /Nothing matches/);
+  assert.equal(clears(page).length, 0);
+});
+
 function sources(folder: string): string[] {
   return readdirSync(folder, { withFileTypes: true }).flatMap((entry) => {
     const path = join(folder, entry.name);
