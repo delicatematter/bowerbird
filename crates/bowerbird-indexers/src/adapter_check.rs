@@ -381,11 +381,9 @@ impl Operation for AdapterCheck {
                 (adapter, kept.unwrap_or_default())
             }
         };
-        let host = Arc::clone(self.indexers.host());
-        let found =
-            tokio::task::spawn_blocking(move || check(&host, &adapter, &fixtures, &responses))
-                .await
-                .map_err(|error| OperationError::new(ErrorKind::Internal, error.to_string()))?;
+        let found = (self.indexers)
+            .run_check(adapter, fixtures, responses)
+            .await?;
         Ok(AdapterCheckOutput::new(found))
     }
 }
@@ -418,10 +416,7 @@ impl Indexers {
         };
         let mut names: Vec<FixtureName> = kept.iter().map(|fixture| fixture.name.clone()).collect();
         names.sort();
-        let host = Arc::clone(self.host());
-        let found = tokio::task::spawn_blocking(move || check(&host, &adapter, &kept, &[]))
-            .await
-            .map_err(|error| OperationError::new(ErrorKind::Internal, error.to_string()))?;
+        let found = self.run_check(adapter, kept, Vec::new()).await?;
         Ok(Some((names, AdapterCheckOutput::new(found))))
     }
 
@@ -500,8 +495,18 @@ impl Indexers {
     /// `adapter` run on the fixtures kept for `id`.
     async fn check_kept(&self, id: &AdapterId, adapter: Adapter) -> Result<Found, OperationError> {
         let kept = fixtures(self, id).await?.unwrap_or_default();
+        self.run_check(adapter, kept, Vec::new()).await
+    }
+
+    /// `check` off the async runtime: a script runs under a wall-time limit.
+    async fn run_check(
+        &self,
+        adapter: Adapter,
+        fixtures: Vec<AdapterFixture>,
+        responses: Vec<RecordedResponse>,
+    ) -> Result<Found, OperationError> {
         let host = Arc::clone(self.host());
-        tokio::task::spawn_blocking(move || check(&host, &adapter, &kept, &[]))
+        tokio::task::spawn_blocking(move || check(&host, &adapter, &fixtures, &responses))
             .await
             .map_err(|error| OperationError::new(ErrorKind::Internal, error.to_string()))
     }
