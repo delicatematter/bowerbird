@@ -1525,10 +1525,7 @@ fn warn_incomplete(
             // The file stays and is whole: the Part its Warning made missing is held again.
             for part_id in &part_ids {
                 let missing = want::part(connection, part_id)?.state == PartState::Missing;
-                if missing
-                    && !media_file::live(connection, part_id)?.is_empty()
-                    && !media_file::part_incomplete(connection, part_id)?
-                {
+                if missing && media_file::holds_whole(connection, part_id)? {
                     want::set_part_state(connection, part_id, PartState::Available)?;
                     changed.insert(title.id.clone());
                 }

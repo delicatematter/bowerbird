@@ -125,12 +125,13 @@ test("an incomplete file's row shows its Want and picks a Release for its episod
 const ANSWERS: Record<string, string[]> = {
   still_wanted: ["keep", "cancel"],
   file_gone: ["want", "remove"],
+  file_incomplete: ["want"],
   videos_beside: ["keep"],
   parts_unlisted: ["keep"],
   read_only: ["keep"],
 };
 
-/** Kinds that take no answer but act through another operation. */
+/** Kinds whose row also acts through another operation, with or without an answer. */
 const ACTS = ["scan_refused", "file_incomplete"];
 
 test("every Warning kind that can be acted on has its action on its row, and no row claims an answer it lacks", async () => {

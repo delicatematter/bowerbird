@@ -102,6 +102,7 @@ import { type Frame, framesOf, LABELED_FRAMES } from "../frames";
 import { AttemptPick } from "../unmatched";
 import { isWantable } from "../rematch";
 import { History } from "./TitleHistory";
+import { WantFileAgain, wantableAgain } from "./Warnings";
 import { Help } from "../help";
 import { Switch } from "../switch";
 import { ColumnTable, type Columns } from "../columns";
@@ -146,9 +147,10 @@ export function TitlePage(props: { titleId: string; onTab: (lit: LitTab) => void
     if (loaded.error.kind === "not_found") return <NotFound />;
     return <ErrorBox error={loaded.error} />;
   }
-  const { title, seasons, media_files: files, want, downloads, jobs, upgrades: upgraded, file_gone: fileGone } = loaded.value;
+  const { title, seasons, media_files: files, want, downloads, jobs, upgrades: upgraded, file_gone: fileGone, file_incomplete: fileIncomplete } = loaded.value;
   const show = isShow(title.kind);
   const gone = goneParts(fileGone);
+  const again = wantableAgain(fileIncomplete);
   const parts = seasons.flatMap((group) => group.parts ?? []);
   const held = parts.flatMap(({ season, number, state }) =>
     season != null && number != null && state === "available" ? [{ season, number }] : [],
@@ -278,6 +280,7 @@ export function TitlePage(props: { titleId: string; onTab: (lit: LitTab) => void
             parts={parts}
             files={files}
             gone={gone}
+            again={again}
             upgrades={upgrades}
             onWant={askable ? () => setAsking({}) : undefined}
             onAsk={askable ? (scope) => setAsking({ scope }) : undefined}
@@ -319,6 +322,7 @@ export function TitlePage(props: { titleId: string; onTab: (lit: LitTab) => void
                   filesByPart={filesByPart}
                   downloadByPart={downloadByPart}
                   gone={gone}
+                  again={again}
                   upgrades={upgrades}
                   wantAsks={asks(want)}
                   open={group === opened}
@@ -340,6 +344,7 @@ export function TitlePage(props: { titleId: string; onTab: (lit: LitTab) => void
                     filesByPart={filesByPart}
                     downloadByPart={downloadByPart}
                     gone={gone}
+                    again={again}
                     upgrades={upgrades}
                     wantAsks={asks(want)}
                     open={false}
@@ -426,11 +431,12 @@ function Facts(props: {
   parts: DatedPart[];
   files: TitleFile[];
   gone: Map<string, string>;
+  again: Map<string, Warning>;
   upgrades: Map<string, Job>;
   onWant?: () => void;
   onAsk?: (scope: Scope) => void;
 }) {
-  const { summary, parts, files, gone, upgrades, onWant, onAsk } = props;
+  const { summary, parts, files, gone, again, upgrades, onWant, onAsk } = props;
   const { title, downloads } = summary;
   // BEHAVIORS 1.29.
   const headWant = summary.want_state == null ? undefined : props.want;
@@ -451,6 +457,7 @@ function Facts(props: {
             {/* Not out yet, a Want's line that names the out date stands for it. */}
             {part && (part.out || !linesOutDate(headWant)) && <ReleaseDate part={part} />}
             <FilesNotFound summary={summary} />
+            <FilmWantAgain part={part} again={again} />
             {part?.state === "skipped" && onWant && (
               <button type="button" onClick={onWant}>
                 {wantLabel(true)}
@@ -481,6 +488,7 @@ function Facts(props: {
               <ReleaseDate part={part} />
               <UpgradeRelease upgrade={upgrades.get(part.id)} />
               <FilesNotFound summary={summary} />
+              <FilmWantAgain part={part} again={again} />
               {part.state === "skipped" && onWant && (
                 <button type="button" onClick={onWant}>
                   {wantLabel(true)}
@@ -748,6 +756,7 @@ type EpisodeProps = {
   filesByPart: Map<string, TitleFile[]>;
   downloadByPart: Map<string, DownloadProgress>;
   gone: Map<string, string>;
+  again: Map<string, Warning>;
   upgrades: Map<string, Job>;
   /** An episode's Want opens the add dialog: the show has no open Want. */
   wantAsks: boolean;
@@ -907,7 +916,7 @@ function byPart(files: TitleFile[]): Map<string, TitleFile[]> {
 }
 
 function Episodes(props: EpisodeProps & { parts: DatedPart[]; want?: WantPart }) {
-  const { parts, filesByPart, downloadByPart, gone, upgrades, wantAsks, want, onPick, picking, pickPanel } = props;
+  const { parts, filesByPart, downloadByPart, gone, again, upgrades, wantAsks, want, onPick, picking, pickPanel } = props;
   const action = useAction();
   const ask = (number: number) => {
     const asking = want?.(number);
@@ -972,6 +981,7 @@ function Episodes(props: EpisodeProps & { parts: DatedPart[]; want?: WantPart })
                           </span>
                         ))}
                         <UpgradeRelease upgrade={upgrades.get(part.id)} />
+                        <EpisodeWantAgain part={part} again={again} />
                       </>
                     ) : (
                       <ReleaseDate part={part} />
@@ -1006,6 +1016,18 @@ const FRAME_OF: Record<PartState, Frame> = {
   unreleased: "upcoming",
   skipped: "off",
 };
+
+/** Want it again, beside a film's file that never finished. */
+function FilmWantAgain({ part, again }: { part?: DatedPart; again: Map<string, Warning> }) {
+  const warning = part && again.get(part.id);
+  return warning ? <WantFileAgain warning={warning} /> : null;
+}
+
+/** Want it again, beside an episode's file that never finished. */
+function EpisodeWantAgain({ part, again }: { part: DatedPart; again: Map<string, Warning> }) {
+  const warning = again.get(part.id);
+  return warning ? <WantFileAgain warning={warning} about={episodeCode(part.season, part.number)} /> : null;
+}
 
 /** Each Part whose file went, to its `file_gone` Warning. */
 function goneParts(warnings: Warning[]): Map<string, string> {

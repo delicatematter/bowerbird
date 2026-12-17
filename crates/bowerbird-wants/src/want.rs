@@ -3240,9 +3240,9 @@ pub fn set_never_upgrade_in(
 }
 
 /// Takes the Title out of the Library: hidden from lists, no longer refreshed, and a scan
-/// leaves its files alone. Its Want is canceled and its `file_gone` Warnings close: a
-/// removed Title's files are not asked about. A `not_merged` about or naming it closes:
-/// removing one of the two settles it. Run in the caller's transaction, which
+/// leaves its files alone. Its Want is canceled and its `file_gone` and `file_incomplete`
+/// Warnings close: a removed Title's files are not asked about. A `not_merged` about or naming
+/// it closes: removing one of the two settles it. Run in the caller's transaction, which
 /// deletes files when settings permit; the returned Events are logged, to publish after
 /// commit.
 pub fn remove_title(
@@ -3252,8 +3252,10 @@ pub fn remove_title(
 ) -> Result<(Title, Vec<LoggedEvent>), StoreError> {
     let mut logged = Vec::new();
     let subject = warning::Subject::Title(id.clone());
-    for open in warning::open_about(connection, &subject, WarningKind::FileGone)? {
-        logged.push(warning::close(connection, &open.id)?);
+    for kind in [WarningKind::FileGone, WarningKind::FileIncomplete] {
+        for open in warning::open_about(connection, &subject, kind)? {
+            logged.push(warning::close(connection, &open.id)?);
+        }
     }
     logged.extend(warning::close_not_merged_of(connection, id)?);
     if let Some(want_id) = held_by(connection, id, None)? {
@@ -7581,28 +7583,15 @@ mod tests {
                 Ok::<_, StoreError>((title_id, part_id, id))
             };
             let (dune, part, asked) = gone(connection, "Dune")?;
-            let refused = warning::answer(
-                connection,
-                &bus,
-                &asked,
-                WarningAnswer::Want,
-                None,
-                &all_placeable(),
-                &testing::keep_nowhere(),
-                "local",
-            );
-            assert!(
-                matches!(refused, Err(StoreError::Conflict(_))),
-                "no Profile: {refused:?}"
-            );
-            let profile = Some(ProfileId::new("hd"));
             let before = event_names(connection).len();
+            // No Profile given and none on the Title: the asker's.
             let answered = warning::answer(
                 connection,
                 &bus,
                 &asked,
                 WarningAnswer::Want,
-                profile,
+                None,
+                ProfileId::new("hd"),
                 &all_placeable(),
                 &testing::keep_nowhere(),
                 "user_ada",
@@ -7628,6 +7617,7 @@ mod tests {
                 &removed,
                 WarningAnswer::Remove,
                 None,
+                bowerbird_rules::default_profile(),
                 &all_placeable(),
                 &testing::keep_nowhere(),
                 "user_ada",
@@ -7706,6 +7696,7 @@ mod tests {
                 &open[0].id,
                 WarningAnswer::Keep,
                 None,
+                bowerbird_rules::default_profile(),
                 &all_placeable(),
                 &testing::keep_nowhere(),
                 "local",
@@ -7734,6 +7725,7 @@ mod tests {
                 &open[0].id,
                 WarningAnswer::Cancel,
                 None,
+                bowerbird_rules::default_profile(),
                 &all_placeable(),
                 &testing::keep_nowhere(),
                 "local",

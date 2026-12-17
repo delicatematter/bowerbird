@@ -72,6 +72,12 @@
 **Because:** a refused download has a next Release, so nobody needs telling. A held file has none: without the Warning it reads In Library while no player can open it. The scan reads it again each time, so a reader fixed later closes the Warning.
 **Revisit if:** a file players open reads unreadable to the header reader.
 
+### Want it again on an incomplete file leaves its Warning open
+**Chose:** `want` on a scan's `file_incomplete` makes or widens a Want for its Parts alone and makes them `missing`. The Warning stays open under that Want, and the placement closes it. It takes `want` only while a Part is held unwanted. A Job's Part with only an incomplete file is not held, so never upgrade does not stop its Job (#2251).
+**Over:** closing it on the answer, as other answers do; turning never upgrade off for the Title.
+**Because:** the broken file stays until the new one is placed, so the next scan would raise the Warning again. Never upgrade guards files worth keeping, and only a person's ask for that one file overrides it.
+**Revisit if:** a person needs to set an incomplete file aside without a fetch.
+
 ### A Processor or Verify refusal is a Refusal
 **Chose:** a `rejected` step result, then the Refusal path: the Release is recorded as refused and the Job searches again at once.
 **Over:** `needs_help` on the first one.

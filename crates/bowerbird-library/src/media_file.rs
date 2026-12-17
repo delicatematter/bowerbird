@@ -770,6 +770,12 @@ pub fn part_incomplete(connection: &Connection, part_id: &PartId) -> Result<bool
         .any(|file| file.part_ids.contains(part_id)))
 }
 
+/// Whether the Part is held: it has a live file and none is [`Incomplete`]. An incomplete file
+/// holds nothing, never upgrade or not (#2251).
+pub fn holds_whole(connection: &Connection, part_id: &PartId) -> Result<bool, StoreError> {
+    Ok(!live(connection, part_id)?.is_empty() && !part_incomplete(connection, part_id)?)
+}
+
 /// [`incomplete`] over `files`, ordered by path.
 fn incomplete_among(
     connection: &Connection,

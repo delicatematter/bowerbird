@@ -231,6 +231,7 @@ async fn switching_friends_between_sources_keeps_its_title_and_says_what_it_cann
                 &id,
                 WarningAnswer::Keep,
                 None,
+                ProfileId::new("any"),
                 &want::all_placeable(),
                 &bowerbird_wants::testing::keep_nowhere(),
                 "local",

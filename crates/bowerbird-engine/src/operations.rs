@@ -781,7 +781,8 @@ pub struct WarningAnswerInput {
     pub warning_id: WarningId,
     /// One of the Warning's `answers`.
     pub answer: WarningAnswer,
-    /// For `want` on a Title with no Profile yet, such as one only a scan adopted.
+    /// For `want`: the Profile to look with. A Title with no Profile yet, such as one only a
+    /// scan adopted, takes the caller's New Want Profile without it.
     #[serde(default)]
     pub profile_id: Option<ProfileId>,
 }
@@ -790,9 +791,9 @@ pub struct WarningAnswerInput {
 pub struct WarningAnswerOutput {
     #[serde(flatten)]
     pub answered: warning::Answered,
-    /// `want` on a `file_gone`: the Jobs started for its Parts.
+    /// `want`: the Jobs started for its Parts.
     pub jobs: Vec<Job>,
-    /// `want` on a `file_gone` that searched nothing: why.
+    /// `want` that searched nothing: why.
     pub not_searched: Option<NotSearched>,
 }
 
@@ -803,12 +804,13 @@ pub struct WarningAnswerOp {
 impl Operation for WarningAnswerOp {
     const NAME: &'static str = "warning_answer";
     const DESCRIPTION: &'static str = "Answer a Warning with one of its `answers`, which closes \
-        it. `want` on a Title with no Profile yet needs profile_id. `want` on a `file_gone` \
-        wants the Parts again in the Media path their files were in and searches for them now, \
-        and is refused (a conflict, as want_add's) while that Media path is read-only. Answers \
-        the Warning as it was, the `want_id` its Parts are now under, `title_removed` for a \
-        `remove` that took the Title out of the Library, and for `want` on a `file_gone` the \
-        Jobs started, or `not_searched` (`no_tracker`, `read_only`, `no_place`) when none was.";
+        it; a `file_incomplete` closes once the new file is placed. `want` wants the Parts \
+        again and searches for them now, under the Title's Profile, else the caller's New Want \
+        Profile; a `file_gone`'s in the Media path their files were in. It is refused (a \
+        conflict, as want_add's) while that Media path is read-only. Answers the Warning as it \
+        was, the `want_id` its Parts are now under, `title_removed` for a `remove` that took \
+        the Title out of the Library, and for `want` the Jobs started, or `not_searched` \
+        (`no_tracker`, `read_only`, `no_place`) when none was.";
     type Input = WarningAnswerInput;
     type Output = WarningAnswerOutput;
 
@@ -825,23 +827,27 @@ impl Operation for WarningAnswerOp {
         let by = context.caller.to_string();
         let unplaceable_of = unplaceable_of(inner.library_config.clone(), inner.mode);
         let answer = input.answer;
+        let profiles = inner.plugins.profiles.clone();
+        let caller = context.caller.clone();
         let answered = inner
             .store
             .call(move |connection| {
+                let fallback = want::new_want_profile(connection, &profiles, &caller)?;
                 warning::answer(
                     connection,
                     &bus,
                     &input.warning_id,
                     input.answer,
                     input.profile_id,
+                    fallback,
                     &unplaceable_of,
                     &media_path_storage::keep_read_only(),
                     &by,
                 )
             })
             .await?;
-        let wanted = match (&answered.warning.title, answered.warning.kind, answer) {
-            (Some(title), WarningKind::FileGone, WarningAnswer::Want) => Some(title.id.clone()),
+        let wanted = match (&answered.warning.title, answer) {
+            (Some(title), WarningAnswer::Want) => Some(title.id.clone()),
             _ => None,
         };
         let (jobs, not_searched) = match wanted {
@@ -1139,6 +1145,10 @@ pub struct TitleGetOutput {
     pub upgrades: Vec<want::PartUpgrade>,
     /// Its open `file_gone` Warnings: the Parts whose file went, until someone answers.
     pub file_gone: Vec<Warning>,
+    /// Its open `file_incomplete` Warnings: the Parts whose file never finished, until a
+    /// new one is placed.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub file_incomplete: Vec<Warning>,
     /// A show's other Episode orders, each episode by its `tvdb_id`.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub orders: Vec<EpisodeOrder>,
@@ -1222,12 +1232,12 @@ pub struct TitleGet {
 impl Operation for TitleGet {
     const NAME: &'static str = "title_get";
     const DESCRIPTION: &'static str = "Get one Title with each season's counts, its open \
-        Want, its running Jobs and Downloads and its `file_gone` Warnings. A season's Parts \
-        and their media files are served only when asked: `seasons` names the seasons, \
-        `held_or_wanted` serves every season with a Part not `skipped`; a film's one Part is \
-        always served. Each media file has what its headers say, why it was not read, and how \
-        the Title's Profile judges it. A show read from TheTVDB has its other episode \
-        `orders`.";
+        Want, its running Jobs and Downloads and its `file_gone` and `file_incomplete` \
+        Warnings. A season's Parts and their media files are served only when asked: \
+        `seasons` names the seasons, `held_or_wanted` serves every season with a Part not \
+        `skipped`; a film's one Part is always served. Each media file has what its headers \
+        say, why it was not read, and how the Title's Profile judges it. A show read from \
+        TheTVDB has its other episode `orders`.";
     const READ_ONLY: bool = true;
     type Input = TitleGetInput;
     type Output = TitleGetOutput;
@@ -1333,6 +1343,11 @@ impl Operation for TitleGet {
                         connection,
                         &warning::Subject::Title(id.clone()),
                         WarningKind::FileGone,
+                    )?,
+                    file_incomplete: warning::open_about(
+                        connection,
+                        &warning::Subject::Title(id.clone()),
+                        WarningKind::FileIncomplete,
                     )?,
                     orders: want::orders(connection, &id)?,
                 })

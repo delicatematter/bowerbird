@@ -340,12 +340,12 @@ export function WarningItem({ warning, compact, control }: { warning: WarningDet
 function WarningAnswers({ warning }: { warning: WarningDetail }) {
   const action = useAction();
   const [sent, setSent] = useState<WarningAnswer>();
-  // Wanting again a Title only a scan adopted needs a Profile to look for.
+  // Wanting a gone file again on a Title only a scan adopted asks for a Profile; an incomplete one takes the asker's.
   const [choosing, setChoosing] = useState(false);
   const confirm = useConfirm();
   const removing = confirm.asking === true;
   const want = warning.title_want;
-  const needsProfile = !want && warning.title?.profile_id == null;
+  const needsProfile = warning.kind === "file_gone" && !want && warning.title?.profile_id == null;
   const answer = (choice: WarningAnswer, profile_id?: string) => {
     if (choice === "want" && needsProfile && !profile_id) {
       setChoosing(true);
@@ -367,8 +367,8 @@ function WarningAnswers({ warning }: { warning: WarningDetail }) {
   const [picking, setPicking] = useState(false);
   const refusedPath = warning.kind === "scan_refused" ? warning.media_path_id : undefined;
   const pickable = warning.kind === "file_incomplete" && warning.title && isWantable(warning.title) ? warning.title : undefined;
-  // Failed: the answers come back, with the error beside them.
-  const answered = action.error ? undefined : sent;
+  // Failed: the answers come back, with the error beside them. One the Warning no longer takes was settled.
+  const answered = action.error || !sent || !warning.answers.includes(sent) ? undefined : sent;
   if (!want && warning.answers.length === 0 && !refusedPath && !pickable) return null;
   const episodes = episodesLabel(partNumbers(warning.parts));
   return (
@@ -412,6 +412,33 @@ function WarningAnswers({ warning }: { warning: WarningDetail }) {
       {action.error && <ErrorBox error={action.error} />}
     </div>
   );
+}
+
+/** `want` on a `file_incomplete`, beside its file on the Title page. */
+export function WantFileAgain({ warning, about }: { warning: Warning; about?: string }) {
+  const action = useAction();
+  return (
+    <>
+      <button
+        type="button"
+        aria-label={about && `${WARNING_ANSWER_LABEL.want} ${about}`}
+        disabled={action.pending}
+        onClick={() => action.run(() => call("warning_answer", { warning_id: warning.id, answer: "want" }))}
+      >
+        {WARNING_ANSWER_LABEL.want}
+      </button>
+      {action.error && <ErrorBox error={action.error} />}
+    </>
+  );
+}
+
+/** Each Part whose file never finished, to the `file_incomplete` that takes `want` for it. */
+export function wantableAgain(warnings: Warning[] | undefined): Map<string, Warning> {
+  const again = new Map<string, Warning>();
+  for (const warning of warnings ?? []) {
+    if (warning.answers.includes("want")) for (const part of warning.parts) again.set(part.id, warning);
+  }
+  return again;
 }
 
 function ProfilePick({ onPick, onCancel }: { onPick: (profileId: string) => void; onCancel: () => void }) {

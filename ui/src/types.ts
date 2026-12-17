@@ -4647,6 +4647,11 @@ export type TitleGetOutput = {
   /** Its open `file_gone` Warnings: the Parts whose file went, until someone answers. */
   file_gone: Warning[];
   /**
+   * Its open `file_incomplete` Warnings: the Parts whose file never finished, until a
+   * new one is placed.
+   */
+  file_incomplete?: Warning[];
+  /**
    * In the Library: at least one of its files is on disk. A Title wanted with nothing
    * held yet is only a Want.
    */
@@ -5059,9 +5064,9 @@ export type WantSetOutput = {
 };
 
 export type WarningAnswerOutput = {
-  /** `want` on a `file_gone`: the Jobs started for its Parts. */
+  /** `want`: the Jobs started for its Parts. */
   jobs: Job[];
-  /** `want` on a `file_gone` that searched nothing: why. */
+  /** `want` that searched nothing: why. */
   not_searched: NotSearched | null;
   /**
    * `remove` on a `file_gone` took the Title out of the Library; false when other files of
@@ -5902,7 +5907,10 @@ export type WantSetInput = {
 export type WarningAnswerInput = {
   /** One of the Warning's `answers`. */
   answer: WarningAnswer;
-  /** For `want` on a Title with no Profile yet, such as one only a scan adopted. */
+  /**
+   * For `want`: the Profile to look with. A Title with no Profile yet, such as one only a
+   * scan adopted, takes the caller's New Want Profile without it.
+   */
   profile_id?: ProfileId | null;
   warning_id: WarningId;
 };

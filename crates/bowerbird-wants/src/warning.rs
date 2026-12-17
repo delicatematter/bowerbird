@@ -1,4 +1,5 @@
-//! Warning rows: open ones only. Answering deletes the row; the event log keeps it.
+//! Warning rows: open ones only. Answering deletes the row, the event log keeping it, except
+//! `want` on a `file_incomplete`: its file stays until the new one is placed.
 //!
 //! Raised again: a new Warning of the same kind about the same Title or Media path while one is
 //! open (more files of a Title gone), or a raiser that finds its own Warning still open
@@ -246,6 +247,7 @@ pub fn get(connection: &Connection, id: &WarningId) -> Result<Warning, StoreErro
             Err(error) => return Err(error),
         }
     }
+    let answers = offered(warning.kind, warning.release_id.is_some(), &parts);
     Ok(Warning {
         id: warning.id,
         kind: warning.kind,
@@ -264,11 +266,21 @@ pub fn get(connection: &Connection, id: &WarningId) -> Result<Warning, StoreErro
         release_id: warning.release_id,
         release_name: warning.release_name,
         message: warning.message,
-        answers: warning.kind.answers().to_vec(),
+        answers,
         raised_at: warning.raised_at,
         dismissed: warning.dismissed,
         titles,
     })
+}
+
+/// A `file_incomplete` takes `want` only for a file a scan found, while one of its Parts is
+/// held unwanted: a refused Release's Parts are wanted already.
+fn offered(kind: WarningKind, refused: bool, parts: &[Part]) -> Vec<WarningAnswer> {
+    let held_unwanted = || parts.iter().any(|part| part.state == PartState::Available);
+    if kind == WarningKind::FileIncomplete && (refused || !held_unwanted()) {
+        return Vec::new();
+    }
+    kind.answers().to_vec()
 }
 
 /// Sets a Warning aside, or every open one when `id` is `None`, recording who and when; they
@@ -342,6 +354,7 @@ pub fn close(connection: &Connection, id: &WarningId) -> Result<LoggedEvent, Sto
 }
 
 /// Closes every open Warning about the Want, which is going.
+// #2273: a `file_incomplete` answered `want` should stay open, its file still there.
 pub fn close_of_want(
     connection: &Connection,
     want_id: &WantId,
@@ -1003,8 +1016,9 @@ fn indexers_warned(
 pub type KeepReadOnly =
     Arc<dyn Fn(&Connection, &MediaPathId) -> Result<(), StoreError> + Send + Sync>;
 
-/// Acts on the answer and closes the Warning, logging `warning_answered`. `profile_id`
-/// is for `want` on a Title that has no Profile yet, as one only a scan adopted.
+/// Acts on the answer and closes the Warning, logging `warning_answered`; a `file_incomplete`
+/// answered `want` stays open until its new file is placed. `want` looks with `profile_id`,
+/// else the Title's Profile, else `fallback`, the asker's New Want Profile.
 #[expect(
     clippy::too_many_arguments,
     reason = "the handles other areas give it, beside the answer"
@@ -1015,6 +1029,7 @@ pub fn answer(
     id: &WarningId,
     answer: WarningAnswer,
     profile_id: Option<ProfileId>,
+    fallback: ProfileId,
     unplaceable_of: &want::UnplaceableOf,
     keep_read_only: &KeepReadOnly,
     by: &str,
@@ -1035,7 +1050,11 @@ pub fn answer(
             answers.join(" or ")
         )));
     }
-    transaction.execute("DELETE FROM warning WHERE id = ?1", [id])?;
+    // Its file stays until the new one is placed, which closes it.
+    let stays = warning.kind == WarningKind::FileIncomplete;
+    if !stays {
+        transaction.execute("DELETE FROM warning WHERE id = ?1", [id])?;
+    }
     let mut logged = vec![event_log::append(
         &transaction,
         &Event::WarningAnswered {
@@ -1065,8 +1084,29 @@ pub fn answer(
             }
         }
         (WarningKind::FileGone, WarningAnswer::Want, _) => {
-            let (wanted, events) =
-                want_again(&transaction, &warning, profile_id, unplaceable_of, by)?;
+            let (wanted, events) = want_again(
+                &transaction,
+                &warning,
+                profile_id,
+                fallback,
+                unplaceable_of,
+                by,
+            )?;
+            want_id = Some(wanted);
+            logged.extend(events);
+        }
+        (WarningKind::FileIncomplete, WarningAnswer::Want, _) => {
+            let (wanted, events) = want_file_again(
+                &transaction,
+                &warning,
+                profile_id,
+                fallback,
+                unplaceable_of,
+                by,
+            )?;
+            let mut open = read(&transaction, id)?;
+            open.want_id = Some(wanted.clone());
+            write(&transaction, &open)?;
             want_id = Some(wanted);
             logged.extend(events);
         }
@@ -1123,12 +1163,13 @@ pub struct Answered {
 }
 
 /// The gone Parts are wanted again, into the Media path their files were in: `missing`, the
-/// Title's Want widened to them, or a new Want for just them, with the Title's Profile (or
-/// `profile_id`). Refused when that Media path is read-only.
+/// Title's Want widened to them, or a new Want for just them. Refused when that Media path is
+/// read-only.
 fn want_again(
     connection: &Connection,
     warning: &Warning,
     profile_id: Option<ProfileId>,
+    fallback: ProfileId,
     unplaceable_of: &want::UnplaceableOf,
     by: &str,
 ) -> Result<(WantId, Vec<LoggedEvent>), StoreError> {
@@ -1147,12 +1188,43 @@ fn want_again(
             want::set_part_state(connection, &part.id, PartState::Missing)?;
         }
     }
-    let Some(profile_id) = profile_id.or_else(|| title.profile_id.clone()) else {
-        return Err(StoreError::Conflict(format!(
-            "{} has no Profile yet: answer want with a profile_id",
-            title.name
-        )));
-    };
+    ask_for_parts(connection, warning, profile_id, fallback, by)
+}
+
+/// The incomplete file's Parts are wanted again where it is: `missing`, so its Want, made or
+/// reopened, searches for them and any Release that fits replaces the file. Never upgrade
+/// stays on: an incomplete file is no copy to better, so it does not hold the swap back.
+fn want_file_again(
+    connection: &Connection,
+    warning: &Warning,
+    profile_id: Option<ProfileId>,
+    fallback: ProfileId,
+    unplaceable_of: &want::UnplaceableOf,
+    by: &str,
+) -> Result<(WantId, Vec<LoggedEvent>), StoreError> {
+    want::refuse_unplaceable(connection, unplaceable_of, titled(warning)?)?;
+    // Missing before the Want is made, so it does not read done.
+    for part in &warning.parts {
+        if want::part(connection, &part.id)?.state == PartState::Available {
+            want::set_part_state(connection, &part.id, PartState::Missing)?;
+        }
+    }
+    ask_for_parts(connection, warning, profile_id, fallback, by)
+}
+
+/// A new Want for just the Warning's Parts, or the Title's Want widened to them, with
+/// `profile_id`, else the Title's Profile, else `fallback` (BEHAVIORS 1.9).
+fn ask_for_parts(
+    connection: &Connection,
+    warning: &Warning,
+    profile_id: Option<ProfileId>,
+    fallback: ProfileId,
+    by: &str,
+) -> Result<(WantId, Vec<LoggedEvent>), StoreError> {
+    let title = titled(warning)?;
+    let profile_id = profile_id
+        .or_else(|| title.profile_id.clone())
+        .unwrap_or(fallback);
     let parts: BTreeSet<PartNumber> = warning
         .parts
         .iter()
@@ -1190,14 +1262,14 @@ fn want_again(
         input,
         Some(title.id.clone()),
         &[],
-        // `want::remove_title` closes a Title's `file_gone` Warnings, so no answer brings a
-        // removed Title back: nothing kept to adopt.
+        // `want::remove_title` closes a Title's `file_gone` and `file_incomplete`
+        // Warnings, so no answer brings a removed Title back: nothing kept to adopt.
         &want::adopts_nothing(),
         Some(by),
     )
 }
 
-/// A `file_gone` always names its Title.
+/// A `file_gone` and a `file_incomplete` always name their Title.
 fn titled(warning: &Warning) -> Result<&bowerbird_core::Title, StoreError> {
     warning
         .title

@@ -128,9 +128,10 @@ text_enum! {
         /// for them: one for films and one for shows, naming the Titles. It takes no answer: a
         /// rule, Tag or pick that places them, or their Wants ending, closes it.
         NoMediaPath = "no_media_path",
-        /// A video too short or empty (`Incomplete`): a Release refused for it, or a file a
-        /// scan found in the Library. It takes no answer: a file placed for its Parts closes
-        /// it, or for a scan's, the file gone or no longer incomplete.
+        /// A video too short, empty or unreadable (`Incomplete`): a Release refused for it, or a
+        /// file a scan found in the Library. A file placed for its Parts closes it, or for a
+        /// scan's, the file gone or no longer incomplete. A scan's takes `want` while one of its
+        /// Parts is held unwanted; it stays open, under that Want, until the new file is placed.
         FileIncomplete = "file_incomplete",
         /// A match or refresh found another Title holding one of this Title's ids, and the two
         /// could not merge without losing something (`reason`). The other keeps the id and is
@@ -163,7 +164,8 @@ text_enum! {
         Keep = "keep",
         /// Cancel the Want.
         Cancel = "cancel",
-        /// Want it again: its Parts go missing under the Title's Want, or a new Want.
+        /// Want it again: its Parts go missing under the Title's Want, or a new Want. On a
+        /// `file_incomplete`, the file stays until the new one is placed, never upgrade or not.
         Want = "want",
         /// Remove the Title from the Library, or for a show with other files on disk, leave
         /// these Parts unwanted.
@@ -177,17 +179,18 @@ impl WarningKind {
         matches!(self, Self::FileGone | Self::FileIncomplete)
     }
 
+    /// What one of this kind may take; a `file_incomplete` takes it only as `warning::get` says.
     pub fn answers(self) -> &'static [WarningAnswer] {
         match self {
             Self::StillWanted => &[WarningAnswer::Keep, WarningAnswer::Cancel],
             Self::FileGone => &[WarningAnswer::Want, WarningAnswer::Remove],
+            Self::FileIncomplete => &[WarningAnswer::Want],
             Self::VideosBeside | Self::PartsUnlisted | Self::ReadOnly => &[WarningAnswer::Keep],
             Self::ScanRefused
             | Self::MetadataUnavailable
             | Self::IndexerFailing
             | Self::ClientUnavailable
             | Self::NoMediaPath
-            | Self::FileIncomplete
             | Self::NotMerged
             | Self::TrackerUnavailable
             | Self::HistoryUnreadable

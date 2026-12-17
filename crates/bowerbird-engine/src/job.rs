@@ -1787,8 +1787,8 @@ fn any_needs_help<'a>(
     Ok(false)
 }
 
-/// A Part skipped mid-Job stays skipped, its stopping Download let go, and one with a live
-/// media file stays available.
+/// A Part skipped mid-Job stays skipped, its stopping Download let go, and one
+/// [`media_file::holds_whole`] stays available.
 pub(crate) fn settle(
     connection: &Connection,
     part_id: &PartId,
@@ -1797,11 +1797,8 @@ pub(crate) fn settle(
     if want::part(connection, part_id)?.state == PartState::Skipped {
         return want::forget_download(connection, part_id);
     }
-    let state = if media_file::live(connection, part_id)?.is_empty() {
-        state
-    } else {
-        PartState::Available
-    };
+    let held = media_file::holds_whole(connection, part_id)?;
+    let state = if held { PartState::Available } else { state };
     want::set_part_state(connection, part_id, state)
 }
 
