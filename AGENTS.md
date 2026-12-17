@@ -34,6 +34,6 @@ Only a human adds, changes or removes a rule here. An agent that thinks a rule i
 - **[`docs/conventions/lessons.md`](docs/conventions/lessons.md) is what has bitten us.** Skim it before designing.
 - **Every pull request passes a cohesion review before it lands**: vocabulary, conventions and existing patterns, checked against the files above.
 - **Rust follows Google's best practices.** The [Google Rust Style Guide](https://google.github.io/styleguide/rustguide.html) plus the few rules we enforce: [`docs/conventions/rust.md`](docs/conventions/rust.md).
-- **Issues are the task board; [#2](https://github.com/delicatematter/bowerbird/issues/2) is the radio.** Read its newest comments before starting and before opening a pull request. Work found outside a task becomes a new issue.
+- **Issues are the task board; the radio is a file board on the build machine (`a local folder`, its README says how).** Read its newest posts before starting and before merging, and post no coordination in issue comments. Work found outside a task becomes a new issue.
 - **Storage shares blocks.** Assume ZFS or a comparable copy-on-write filesystem and build for its features, block sharing first. ZFS is the default; how a storage path behaves is configuration, so btrfs or XFS can differ.
 - **Borrow patterns, not code.** Sonarr, Radarr and Prowlarr are GPL-3.0. Read them for patterns, test cases and debugging insight; write our own code.
