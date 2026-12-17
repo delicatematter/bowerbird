@@ -307,7 +307,7 @@ export const WANT_STATE_HELP: Record<WantState, string> = {
 
 /** A Want state's help for its Kind: a film not out yet waits for one date, not for more episodes. */
 export function wantStateHelp(state: WantState, kind: Kind | undefined): string {
-  return state === "unreleased" && kind === "film" ? "Waits for its digital or disc release" : WANT_STATE_HELP[state];
+  return state === "unreleased" && kind === "film" ? "Waits for its first cinema, digital or disc date" : WANT_STATE_HELP[state];
 }
 
 /** What a failed Job came to (vocabulary.md, Job outcome). */

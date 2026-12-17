@@ -1,6 +1,6 @@
 // pnpm test
-// #1907: a film not out yet reads a film's help, shows its out date once, and says where that
-// date comes from; a show not out yet keeps the show's help.
+// #1907: a film not out yet reads a film's help and shows its out date once beside its release
+// dates; a show not out yet keeps the show's help.
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { createElement, type ComponentType } from "react";
@@ -62,31 +62,25 @@ const times = (text: string, date: string) => text.split(date).length - 1;
 
 // Mutation: `wantStateHelp` returning WANT_STATE_HELP for a film: it reads the show's help.
 test("a film not out yet reads a film's help; a show keeps the show's", async () => {
-  const film = await titlePage("film", { cinema: "2026-12-15" });
+  const film = await titlePage("film", { cinema: "2027-03-15" });
   const filmHelp = help(film, "Not out yet");
-  assert.match(filmHelp, /digital or disc/);
+  assert.match(filmHelp, /first cinema, digital or disc date/);
   const show = await titlePage("show");
   assert.equal(help(show, "Not out yet"), WANT_STATE_HELP.unreleased);
 });
 
-// Mutation: the Title page's ReleaseDate shown under a Want not out yet: State reads 15 Mar 2027 twice.
-test("a film not out yet shows its out date once, and Released says where it comes from", async () => {
-  const film = await titlePage("film", { cinema: "2026-12-15" });
-  assert.equal(times(film.text(), "15 Mar 2027"), 1, film.text());
-  assert.equal(fact(film, "Released"), "Cinema 15 Dec 2026 ?", "the mark, no second date");
-  assert.match(help(film, "Released"), /from cinema/);
-});
-
-// Mutation: OutFromCinema ignoring the digital date: a film with one reads the cinema help too.
-test("a film with a digital date names it in Released, with no cinema help", async () => {
-  const film = await titlePage("film", { cinema: "2026-12-15", digital: "2027-03-15" });
-  assert.equal(fact(film, "Released"), "Cinema 15 Dec 2026 · Digital 15 Mar 2027");
+// #2516: a film is out on its first date, so Released names the out date too.
+// Mutation: the Title page's ReleaseDate shown under a Want not out yet: the page reads 15 Mar 2027 three times.
+test("a film not out yet shows its out date under State once, besides Released", async () => {
+  const film = await titlePage("film", { cinema: "2027-03-15", digital: "2027-06-01" });
+  assert.equal(times(film.text(), "15 Mar 2027"), 2, film.text());
+  assert.equal(fact(film, "Released"), "Cinema 15 Mar 2027 · Digital 1 Jun 2027");
   assert.throws(() => film.find("About Released"));
 });
 
 // Mutation: the card's fact shown whenever `released` is set: the card reads 15 Mar 2027 twice.
 test("a Wants card of a film not out yet shows its out date once", async () => {
-  const page = await mount(Wants, "/wants", answers("film", { cinema: "2026-12-15" }));
+  const page = await mount(Wants, "/wants", answers("film", { cinema: "2027-03-15" }));
   const card = page.findAll((element) => element.classList.contains("card-facts"))[0]?.closest("li");
   assert.ok(card);
   assert.equal(times(words(card), "15 Mar 2027"), 1, words(card));
@@ -94,10 +88,10 @@ test("a Wants card of a film not out yet shows its out date once", async () => {
 });
 
 // Mutation: hiding the date whenever a Want is not out yet: a canceled Want's empty line leaves it nowhere.
-test("a canceled film not out yet shows its out date once, on its page and its card", async () => {
-  const film = await titlePage("film", { cinema: "2026-12-15" }, "canceled");
-  assert.equal(times(film.text(), "15 Mar 2027"), 1, film.text());
-  const page = await mount(Wants, "/wants", answers("film", { cinema: "2026-12-15" }, "canceled"));
+test("a canceled film not out yet shows its out date under State and Released on its page, and once on its card", async () => {
+  const film = await titlePage("film", { cinema: "2027-03-15" }, "canceled");
+  assert.equal(times(film.text(), "15 Mar 2027"), 2, "State and Released: " + film.text());
+  const page = await mount(Wants, "/wants", answers("film", { cinema: "2027-03-15" }, "canceled"));
   const card = page.findAll((element) => element.classList.contains("card-facts"))[0]?.closest("li");
   assert.ok(card);
   assert.equal(times(words(card), "15 Mar 2027"), 1, words(card));

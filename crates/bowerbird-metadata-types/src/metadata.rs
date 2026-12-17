@@ -249,8 +249,7 @@ pub struct PartMetadata {
     pub tvdb_id: Option<u64>,
 }
 
-/// `YYYY-MM-DD`, `None` when not announced. A fresh cinema date alone means only cams
-/// exist; see [`ReleaseDates::out_day`].
+/// `YYYY-MM-DD`, `None` when not announced.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 pub struct ReleaseDates {
@@ -261,12 +260,9 @@ pub struct ReleaseDates {
     pub air: Option<String>,
 }
 
-/// With neither a digital nor a physical date on record, a film counts as out this long
-/// after its cinema date: older films often have only that one.
-const CINEMA_ONLY_OUT_AFTER_DAYS: i64 = 90;
-
 impl ReleaseDates {
-    /// The first UTC day, in days since 1970-01-01, on which the Part is out.
+    /// The first UTC day, in days since 1970-01-01, on which the Part is out: its earliest
+    /// date (#2516).
     ///
     /// An air date alone counts from the end of that day in UTC, the next day's start: it
     /// is the broadcaster's local day with no time, and most broadcasts are in the
@@ -278,15 +274,13 @@ impl ReleaseDates {
     pub fn out_day(&self, film_year: Option<u16>) -> Option<i64> {
         let day = |date: &Option<String>| date.as_deref().and_then(date::days);
         let announced = [
+            day(&self.cinema),
             day(&self.digital),
             day(&self.physical),
             day(&self.air).map(|day| day + 1),
         ];
         if let Some(first) = announced.into_iter().flatten().min() {
             return Some(first);
-        }
-        if let Some(cinema) = day(&self.cinema) {
-            return Some(cinema + CINEMA_ONLY_OUT_AFTER_DAYS);
         }
         film_year.and_then(|year| date::days(&format!("{:04}-01-01", u32::from(year) + 1)))
     }
@@ -315,24 +309,13 @@ mod tests {
         }
     }
 
+    /// 6.1 (#2516). Mutation: cinema left out of the earliest: the digital day decides.
     #[test]
-    fn out_at_the_digital_or_physical_date() {
+    fn a_film_is_out_at_its_earliest_date() {
         let film = dates(Some("2021-09-15"), Some("2021-11-23"), Some("2022-01-11"));
-        assert_eq!(film.out_day(None), date::days("2021-11-23"), "digital day");
-        let physical_only = dates(Some("2021-09-15"), None, Some("2022-01-11"));
+        assert_eq!(film.out_day(None), date::days("2021-09-15"), "cinema day");
+        let physical_only = dates(None, None, Some("2022-01-11"));
         assert_eq!(physical_only.out_day(None), date::days("2022-01-11"));
-    }
-
-    #[test]
-    fn an_announced_date_beats_the_cinema_rule() {
-        let film = dates(Some("2020-01-01"), Some("2030-01-01"), None);
-        assert_eq!(film.out_day(None), date::days("2030-01-01"));
-    }
-
-    #[test]
-    fn cinema_only_is_out_after_ninety_days() {
-        let film = dates(Some("2021-01-01"), None, None);
-        assert_eq!(film.out_day(None), date::days("2021-04-01"), "day 90");
     }
 
     #[test]

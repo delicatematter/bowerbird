@@ -631,8 +631,8 @@ fn cinema_only(name: &str, cinema: &str) -> TitleMetadata {
     }
 }
 
-/// BEHAVIORS.md 6.9: a film with only a premiere is searched once its cinema wait is over,
-/// and reads Missing until found. One premiering next year reads Unreleased.
+/// BEHAVIORS.md 6.9: a film with only a premiere is searched once that day has come, and
+/// reads Missing until found. One premiering next year reads Unreleased.
 #[tokio::test(start_paused = true)]
 async fn a_film_with_only_a_premiere_is_searched_once_out() {
     let next_year = date::year(&date::today()).unwrap() + 1;
@@ -647,6 +647,33 @@ async fn a_film_with_only_a_premiere_is_searched_once_out() {
         assert_eq!(life.word().await, word, "{cinema}");
         assert_eq!(life.feed.searches() > 0, searched, "{cinema}");
     }
+}
+
+/// BEHAVIORS.md 6.1, 3.2 (#2516): a film in cinemas since yesterday, with only a cam on the
+/// Tracker, is searched once as it comes out, then only after the backlog search's minimum
+/// interval, a day by default.
+/// Mutation: the backlog rest set to an hour: the second search comes within the day.
+#[tokio::test(start_paused = true)]
+async fn a_film_out_since_yesterday_with_nothing_acceptable_is_searched_once_a_day() {
+    let yesterday = date::date(date::days(&date::today()).unwrap() - 1);
+    let asked = json!({"profile_id": "hd", "kind": "film", "name": "Saltmere"});
+    let mut life = Life::new(asked).await;
+    life.feed
+        .find(vec![release("Saltmere.2019.1080p.HDCAM-GRP")]);
+    life.source.lists(cinema_only("Saltmere", &yesterday));
+    life.run().await;
+    assert_eq!(life.word().await, "missing");
+    assert_eq!(life.feed.searches(), 1, "searched as it comes out");
+    assert!(life.added().is_empty(), "the cam is refused");
+
+    for _ in 0..23 {
+        life.now += 3600;
+        life.run().await;
+    }
+    assert_eq!(life.feed.searches(), 1, "rests within the day");
+    life.now += 3600;
+    life.run().await;
+    assert_eq!(life.feed.searches(), 2, "the backlog search a day on");
 }
 
 /// BEHAVIORS.md 6.1 (#2360): a film with no date at all and a past year is out and searched.

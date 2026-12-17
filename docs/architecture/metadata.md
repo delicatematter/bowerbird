@@ -6,11 +6,11 @@
 **Because:** Trackers are global: a digital release in one country puts WEB rips everywhere. Premieres are festival screenings that produce no Releases.
 **Revisit if:** Profiles need to wait for a local release, e.g. for dubbed audio.
 
-### Out 90 days after cinema when nothing else is known
-**Chose:** a Part with no digital or physical date is out 90 days after its cinema date.
-**Over:** waiting for a digital or physical date to appear.
-**Because:** TMDB often has only a cinema date for older films, which would otherwise stay `unreleased` forever. An announced digital or physical date always wins over the 90 days.
-**Revisit if:** the Search stage wastes much time on films that are not out yet.
+### A film is out at its earliest date ([#2516](https://github.com/delicatematter/bowerbird/issues/2516))
+**Chose:** a film is out on the first of its cinema, digital and physical dates. The project ruled it.
+**Over:** waiting 90 days after a lone cinema date; counting a Release seen on a Tracker as out (#2366).
+**Because:** the wait kept films Not out yet while WEB Releases were already on Trackers. A film in cinemas with only cams finds nothing acceptable, and the backlog search's minimum interval (a day by default) bounds what that costs. A film whose only date is a premiere, through the primary-date fallback, is out on that day; we accept that cost too.
+**Revisit if:** the backlog search spends much of its day on films in cinemas.
 
 ### A film with no date is out once its year ends ([#2360](https://github.com/delicatematter/bowerbird/issues/2360))
 **Chose:** a film with no cinema, digital or physical date is out from 1 January after its year. The year is read from the Title each time, not stored in the Part's dates. With no year, it stays `unreleased`.

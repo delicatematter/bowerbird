@@ -91,11 +91,6 @@
   },
   {
     "file": "src/words.ts",
-    "text": "Waits for its digital or disc release",
-    "reason": "A film coming out, not a Release."
-  },
-  {
-    "file": "src/words.ts",
     "text": "No title",
     "reason": "The file's name holds no title, not a Title."
   },

@@ -2805,10 +2805,7 @@ export type Release = {
   seeders: number | null;
 };
 
-/**
- * `YYYY-MM-DD`, `None` when not announced. A fresh cinema date alone means only cams
- * exist; see [`ReleaseDates::out_day`].
- */
+/** `YYYY-MM-DD`, `None` when not announced. */
 export type ReleaseDates = {
   /** An episode's first broadcast or stream: rips appear that day. */
   air: string | null;

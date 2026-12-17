@@ -529,7 +529,6 @@ function Facts(props: {
           <dt>Released</dt>
           <dd>
             {released.join(" · ")}
-            {part && <OutFromCinema part={part} />}
           </dd>
         </>
       )}
@@ -1183,18 +1182,6 @@ const RELEASES: [keyof DatedPart["release_dates"], string][] = [
   ["digital", "Digital"],
   ["physical", "Disc"],
 ];
-
-/** With only a cinema date, the out date under State is counted from it (`ReleaseDates::out_day`); unsaid, the film reads released and not out at once (#1907). */
-function OutFromCinema({ part }: { part: DatedPart }) {
-  const { cinema, digital, physical } = part.release_dates;
-  if (part.out || !cinema || digital || physical) return null;
-  return (
-    <>
-      {" "}
-      <Help text="No digital or disc date yet: out date set from cinema" about="Released" />
-    </>
-  );
-}
 
 /** A film's release dates, as "Cinema 26 Jun 2019". */
 function releaseDates(part: DatedPart): string[] {
