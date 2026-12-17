@@ -25,9 +25,12 @@ export function TitlePick(props: { title: Title; parts: (Part | DatedPart)[]; at
   const opening = at.season ?? openingSeason(seasons, wanted);
   const [season, setSeason] = useState<number | undefined>(opening);
   const [episode, setEpisode] = useState<number | undefined>(at.season != null ? at.episode : ownEpisode(opening));
+  // Every episode of the season in `parts` (a Warning passes only its own), Not wanted too: a pick may take a
+  // Release of one the Want leaves out (BEHAVIORS 1.13).
+  // #2522: a season the Title page reads only on opening is not in `parts`.
   const numbers = [
     ...new Set([
-      ...wanted.flatMap((part) => (part.season === season && part.number != null ? [part.number] : [])),
+      ...parts.flatMap((part) => (part.season === season && part.number != null ? [part.number] : [])),
       ...(at.season === season && at.episode != null ? [at.episode] : []),
     ]),
   ].sort((a, b) => a - b);

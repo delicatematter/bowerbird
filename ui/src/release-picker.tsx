@@ -137,7 +137,8 @@ const COLUMNS = 6;
 
 /**
  * Pick Release on a stored Title: the list for `at`, each row taking its Release in one click. The panel comes
- * into view as it opens and again once its list is in, moving the page only as far as it must.
+ * into view as it opens and again once its list is in, moving the page only as far as it must. Its root takes focus
+ * as it opens, not its first control: on a Want or a Warning with no children that control would be Close.
  */
 export function PickPanel(props: {
   heading: ReactNode;
@@ -152,6 +153,7 @@ export function PickPanel(props: {
   const [refused, setRefused] = useState<NotSearched>();
   const panel = useFocusBack<HTMLElement>();
   const status = list.loaded.status;
+  useEffect(() => panel.current?.focus({ preventScroll: true }), []);
   useEffect(() => {
     panel.current?.scrollIntoView({ block: "nearest" });
   }, [status]);
@@ -164,7 +166,7 @@ export function PickPanel(props: {
     );
   };
   return (
-    <section className="panel pick-panel" ref={panel}>
+    <section className="panel pick-panel" ref={panel} tabIndex={-1}>
       <h2>{heading}</h2>
       {children}
       {list.loaded.status === "loading" && <Loading />}

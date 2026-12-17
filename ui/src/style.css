@@ -144,21 +144,24 @@ h3 {
   outline-offset: 2px;
 }
 
-main:focus {
+main:focus,
+.pick-panel:focus {
   outline: none;
 }
 
-/* First in the page: hidden until a keyboard reaches it. */
+/* First in the page: hidden until a keyboard reaches it. Transparent too: a full-page capture draws what is above the window (#2446). */
 a.skip-link {
   position: fixed;
   top: 8px;
   left: 8px;
   z-index: 70;
   transform: translateY(-200%);
+  opacity: 0;
 }
 
 a.skip-link:focus-visible {
   transform: none;
+  opacity: 1;
 }
 
 .muted,

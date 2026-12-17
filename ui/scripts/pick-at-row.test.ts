@@ -169,3 +169,29 @@ test("Pick Release from the head opens on the first season with an episode out a
   assert.equal((shown.findAll((element) => element.id === "pick-season")[0] as HTMLSelectElement).value, "3");
   assert.deepEqual(calls.filter((call) => call.name === "release_list").map((call) => [call.args.season, call.args.episode]), [[3, undefined]]);
 });
+
+// #2446. Mutation: PickPanel's focus effect dropped: focus stays on the opener.
+test("Pick Release takes focus into its panel, from an episode's row and from the head", async () => {
+  const openers = [
+    (shown: Shown) => shown.find("Pick Release S02E08", "button"),
+    (shown: Shown) => shown.findAll((element) => element.classList.contains("head-actions"))[0].querySelector("button[aria-pressed]") as HTMLElement,
+  ];
+  for (const openerOf of openers) {
+    const shown = await page();
+    const opener = openerOf(shown);
+    opener.focus();
+    await shown.click(opener);
+    assert.ok(panelOf(shown).contains(document.activeElement), `focus inside the panel, not on ${words(document.activeElement ?? document.body)}`);
+  }
+});
+
+// #2449. Mutation: the Episode select's numbers read from the wanted Parts: S01E03 and S01E05 are left out.
+test("Pick Release on a Not wanted episode lists every episode of its season, wanted or not", async () => {
+  const mixed = season(1, 6);
+  mixed.parts = mixed.parts.map((one) => ([2, 3, 5].includes(one.number) ? { ...one, state: "skipped" } : one));
+  const shown = await page({ ...title_get, seasons: [mixed] });
+  await shown.click(shown.find("Pick Release S01E02", "button"));
+  const episode = shown.findAll((element) => element.id === "pick-episode")[0] as HTMLSelectElement;
+  assert.deepEqual([...episode.options].map((option) => words(option)), ["Whole season", "S01E01", "S01E02", "S01E03", "S01E04", "S01E05", "S01E06"]);
+  assert.equal(episode.value, "2");
+});
