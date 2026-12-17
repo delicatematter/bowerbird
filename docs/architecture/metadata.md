@@ -332,14 +332,20 @@ Neither Skyhook nor Radarr's metadata service publishes terms for other apps. Bo
 **Because:** at a host's start the network comes up a moment after Bowerbird, and the first `pace` raised a Warning that was no fault (#1739). Nothing marks the start but the first call. Mid-run, a source that does not answer is news, and the pacer tries again.
 **Revisit if:** a person's add-dialog search, as a source's first call, waits on a source that is down: 75 seconds plus each try's own HTTP timeout.
 
-### `relay` is one more Metadata source over the existing clients ([#2133](https://github.com/delicatematter/bowerbird/issues/2133))
-**Chose:** `metadata.films: relay` and `metadata.shows: relay` route to `Relay`, which holds a TMDB and a TheTVDB client per address in `relay.addresses` (`Tmdb::relayed`, `Tvdb::relayed`: no key, no sign-in) and asks them in order. A refusal or no answer goes on to the next address, then to the own source for that Kind if its key is set: TMDB for films, TheTVDB for shows. Each address is its own Rate limit, so its Retry-After pauses it alone. A failed connection pauses nothing. One `relay` File cache holds every address's answers, by URL, 24 hours as direct ones. With no address, `relay` is `unusable`, like TMDB without a key.
-**Over:** a base-address setting on each source; one Rate limit for all addresses; TMDB as the own fallback for shows; refusing the save of `relay` with no address.
-**Because:** the relay answers in each upstream's own format, so the clients and their parsing are reused whole. One limit would let a 429 from one address refuse the next. TheTVDB keeps the episode numbering the relay gave. Settings are checked per section, and an unusable source already raises its Warning. A refused connection reaches no relay, and the pacer spaces the next lookup.
-**Revisit if:** the relay's 401 needs handling (#2134), or a relay that hangs makes every lookup wait its timeout.
+### `relay` is one more Metadata source over the existing clients ([#2133](https://github.com/delicatematter/bowerbird/issues/2133), [#2502](https://github.com/delicatematter/bowerbird/issues/2502))
+**Chose:** `metadata.films: relay` and `metadata.shows: relay` route to `Relay`, which holds a TMDB and a TheTVDB client for the one address in `relay.address` (`Tmdb::relayed`, `Tvdb::relayed`: no key, no sign-in). Its default is `PROJECT_RELAY`, the project's relay, and Reset puts it back. A refusal or no answer goes on to the own source for that Kind if its key is set: TMDB for films, TheTVDB for shows. The address is its own Rate limit. A failed connection pauses nothing. One `relay` File cache holds the answers, by URL, 24 hours as direct ones. An empty address makes `relay` `unusable`, like TMDB without a key.
+**Over:** a list of addresses tried in order; the project's relay as a fallback behind an own one; a base-address setting on each source; TMDB as the own fallback for shows; refusing the save of `relay` with no address.
+**Because:** a product decision. The relay answers in each upstream's own format, so the clients and their parsing are reused whole. TheTVDB keeps the episode numbering the relay gave. Settings are checked per section, and an unusable source already raises its Warning. A refused connection reaches no relay, and the pacer spaces the next lookup.
+**Revisit if:** a relay that hangs makes every lookup wait its timeout.
+
+### Every relay call names the version and a random install id ([#2567](https://github.com/delicatematter/bowerbird/issues/2567))
+**Chose:** `bowerbird-version` and `bowerbird-install` headers on every call to a relay, `/about` included (`RelayAddress::marked`). `InstallId` is 16 random bytes in hex, made at the first start and kept in `install_id` in the state folder. A direct call carries neither. Settings > Metadata shows the id.
+**Over:** a signed id per install with enrollment (#2134); the id in `User-Agent`; making the id at the first relay call.
+**Because:** a product decision. The relay only counts installs, so nothing needs signing. `User-Agent` is the edge cache's `Vary`, and an id there would give every install its own copies. A first relay call runs inside an async call, where a file write would block; the start is sync.
+**Revisit if:** the relay ever paces or refuses by the id.
 
 ### A relay's own refusal is told by its body ([#2152](https://github.com/delicatematter/bowerbird/issues/2152))
-**Chose:** a relayed 4xx whose whole body is `{"error": "<reason>"}` is the relay refusing, `forbidden`: the next address is asked. The relay's own 404 `not_found` (#2303) is the Title's absence, not a refusal. Any other 4xx body is the upstream's, passed through. A refused path is asked again at each call.
+**Chose:** a relayed 4xx whose whole body is `{"error": "<reason>"}` is the relay refusing, `forbidden`: the own key is asked. The relay's own 404 `not_found` (#2303) is the Title's absence, not a refusal. Any other 4xx body is the upstream's, passed through. A refused path is asked again at each call.
 **Over:** asking the relay for a marker header; remembering per address which upstream it does not serve.
 **Because:** the relay already answers every refusal in that shape, and neither TMDB's nor TheTVDB's error body is one field alone. A refusal costs the relay no upstream call, and a relay's config can change under us. `forbidden` keeps the first call after a start from its retries: waiting does not fix a refusal.
 **Revisit if:** an upstream answers a lone `error` field, or the refusals crowd a relay's client limit.
@@ -366,7 +372,7 @@ Neither Skyhook nor Radarr's metadata service publishes terms for other apps. Bo
 **Chose:** `/about` is fetched outside the Rate limit and kept in the `relay` File cache; when the relay does not answer, the kept one holds. Its `per_day` and a 426 are held in memory.
 **Over:** a store table for the document, the 426 mark and the day's count; the document under the Rate limit.
 **Because:** the store is frozen, and the File cache already survives a restart for the 24 hours a document is worth keeping. The relay calls its pace what an honest client keeps, not a limit it enforces, so a restart granting a fresh day costs the relay nothing it refuses. A spent day must not hide a new `min_version`.
-**Revisit if:** the relay enforces `per_day`, or a per-install id (#2134) gives it one to count against.
+**Revisit if:** the relay enforces `per_day`.
 
 ### A TheTVDB slug is read by the show source, one call, before the number path ([#2217](https://github.com/delicatematter/bowerbird/issues/2217))
 **Chose:** `MetadataSource::tvdb_id_by_slug` turns the slug into TheTVDB's number: TheTVDB, keyed or through the relay, at `/series/slug/{slug}`; Skyhook by one search of the slug's words, kept only when a result's `slug` is exactly it. Then the search goes on as for a number link. A held show costs that one call; TMDB reads no slug and finds nothing.

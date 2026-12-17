@@ -89,6 +89,21 @@ function Build() {
   );
 }
 
+/** The id this install sends to its relay. */
+function InstallId() {
+  const info = useLoad("system_info", () => call<SystemInfoOutput>("system_info", {}), false);
+  if (info.status === "loading") return <Loading />;
+  if (info.status === "failed") return <ErrorBox error={info.error} />;
+  return (
+    <dl className="fields">
+      <dt>Install id</dt>
+      <dd>
+        <code>{info.value.install_id}</code>
+      </dd>
+    </dl>
+  );
+}
+
 function Subpage(props: { page: SettingsPage; head: ReactNode; children?: ReactNode }) {
   return (
     <section>
@@ -137,6 +152,7 @@ function Blocks({ page, user, onChanged }: { page: SettingsPage; user: User; onC
       return (
         <Subpage page={page} head={<PageHead title="Metadata" />}>
           <MetadataNotice />
+          <InstallId />
         </Subpage>
       );
     case "account":

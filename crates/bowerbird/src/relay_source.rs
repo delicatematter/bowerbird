@@ -429,7 +429,24 @@ pub(crate) async fn app(dir: &std::path::Path, tmdb: &str, tvdb: &str) -> crate:
     crate::app_with_sources(dir, sources)
 }
 
-/// [`app`] whose relay addresses read the time off `clock`, Unix seconds.
+/// [`app`] whose project relay is `project`, as if it were the project's address.
+async fn app_with_project_relay(
+    dir: &std::path::Path,
+    tmdb: &str,
+    tvdb: &str,
+    project: &str,
+) -> crate::App {
+    crate::folders::Folders::under(dir);
+    let sources = crate::SourceConstants {
+        tmdb_url: Some(tmdb.to_owned()),
+        tvdb_url: Some(tvdb.to_owned()),
+        project_relay: Some(project.to_owned()),
+        ..Default::default()
+    };
+    crate::app_with_sources(dir, sources)
+}
+
+/// [`app`] whose relay address reads the time off `clock`, Unix seconds.
 pub(crate) async fn app_at(
     dir: &std::path::Path,
     tmdb: &str,
@@ -475,11 +492,8 @@ async fn a_film_and_a_show_through_the_relay_read_as_direct_and_no_key_reaches_i
     let direct_film = ok(&app, "title_lookup", FILM()).await;
     let direct_show = ok(&app, "title_lookup", SHOW()).await;
     assert!(relay.seen().is_empty(), "{:?}", relay.seen());
-
-    let about = ok(&app, "relay_about", json!({})).await;
-    assert_eq!(about["upstreams"], json!([]), "no address, no call");
     let relayed = json!({"values": {"metadata.films": "relay", "metadata.shows": "relay",
-        "relay.addresses": [relay.url]}});
+        "relay.address": relay.url}});
     save(&app, relayed).await;
     let film = ok(&app, "title_lookup", FILM()).await;
     let show = ok(&app, "title_lookup", SHOW()).await;
@@ -512,13 +526,13 @@ async fn a_film_and_a_show_through_the_relay_read_as_direct_and_no_key_reaches_i
 const SPENT: &str = "/film/tmdb/900500";
 
 #[tokio::test]
-async fn a_refusing_relay_waits_its_retry_after_then_the_next_then_the_own_key() {
+async fn a_refusing_relay_waits_its_retry_after_then_the_own_key() {
     let dir = tempfile::tempdir().expect("temp dir");
     let (tmdb, tmdb_keys) = tmdb().await;
     let tvdb = bowerbird_tvdb::testing::serve().await;
-    let first = relay_with(&tmdb, &tvdb, |config| tmdb_budget(config, 0.001, 1)).await;
-    first.spend(SPENT).await;
-    let second = relay(&tmdb, &tvdb).await;
+    let refusing = relay_with(&tmdb, &tvdb, |config| tmdb_budget(config, 0.001, 1)).await;
+    refusing.spend(SPENT).await;
+    let serving = relay(&tmdb, &tvdb).await;
     let app = app(dir.path(), &tmdb, &tvdb).await;
     let films = dir.path().join("films");
     std::fs::create_dir_all(&films).expect("folder");
@@ -527,14 +541,17 @@ async fn a_refusing_relay_waits_its_retry_after_then_the_next_then_the_own_key()
     ], "default_for_films": "films", "default_for_shows": "films"}});
     save(&app, json!({"config": [library]})).await;
 
-    save(&app, json!({"values": {"metadata.films": "relay"}})).await;
+    save(
+        &app,
+        json!({"values": {"metadata.films": "relay", "relay.address": ""}}),
+    )
+    .await;
     let unset = call(&app, "title_lookup", FILM())
         .await
         .expect_err("no address");
-    assert!(unset.contains("relay.addresses"), "{unset}");
+    assert!(unset.contains("relay.address"), "{unset}");
 
-    let addresses = json!({"values": {"relay.addresses": [first.url, second.url]}});
-    save(&app, addresses).await;
+    save(&app, json!({"values": {"relay.address": serving.url}})).await;
     let looked = ok(&app, "title_lookup", FILM()).await;
     let added = ok(
         &app,
@@ -546,19 +563,8 @@ async fn a_refusing_relay_waits_its_retry_after_then_the_next_then_the_own_key()
     let matched = json!({"want_id": added["id"], "tmdb_id": 438631});
     let matched = ok(&app, "want_match", matched).await;
     assert_eq!(matched["want"]["matched"], true, "{matched}");
-    // A 503 pauses that kind of call alone: the Want's search is asked too.
-    let lookups = || {
-        (first.seen().iter())
-            .filter(|request| !request.contains("search"))
-            .count()
-    };
-    assert_eq!(lookups(), 1, "asked once, then left for its Retry-After");
-    assert!(!second.seen().is_empty(), "the second address answered");
 
-    // The month's traffic is spent.
-    second
-        .restart(|config| config.monthly_egress_hard_bytes = Some(1))
-        .await;
+    save(&app, json!({"values": {"relay.address": refusing.url}})).await;
     let title_id = matched["want"]["title"]["id"].clone();
     let name = matched["want"]["title"]["name"].clone();
     for _ in 0..2 {
@@ -572,7 +578,11 @@ async fn a_refusing_relay_waits_its_retry_after_then_the_next_then_the_own_key()
     let warnings = metadata_unavailable(&ok(&app, "warning_list", json!({})).await);
     assert_eq!(warnings.len(), 1, "{warnings:?}");
     assert_eq!(warnings[0]["metadata_source"], "relay");
-    assert_eq!(lookups(), 1, "still waiting out its Retry-After");
+    assert_eq!(
+        refusing.seen().len(),
+        1,
+        "asked once, then left for its Retry-After"
+    );
     assert!(
         tmdb_keys
             .lock()
@@ -588,7 +598,7 @@ async fn a_refusing_relay_waits_its_retry_after_then_the_next_then_the_own_key()
     assert_eq!(
         tmdb_keys.lock().expect("keys").last().map(String::as_str),
         Some(OWN_TMDB_KEY),
-        "the own key is used while no relay answers"
+        "the own key is used while the relay does not answer"
     );
     let warnings = metadata_unavailable(&ok(&app, "warning_list", json!({})).await);
     assert!(warnings.is_empty(), "an answer closes it: {warnings:?}");
@@ -643,8 +653,8 @@ async fn refusing(tmdb: &str, tvdb: &str, how: Refusing) -> TestRelay {
 }
 
 #[tokio::test]
-async fn each_refusal_of_the_relays_own_goes_on_to_the_next_address() {
-    let (tmdb, _) = tmdb().await;
+async fn each_refusal_of_the_relays_own_goes_on_to_the_own_key() {
+    let (tmdb, tmdb_keys) = tmdb().await;
     let tvdb = bowerbird_tvdb::testing::serve().await;
     for how in [
         Refusing::TooLarge,
@@ -654,20 +664,118 @@ async fn each_refusal_of_the_relays_own_goes_on_to_the_next_address() {
         Refusing::HardCap,
     ] {
         let dir = tempfile::tempdir().expect("temp dir");
-        let first = refusing(&tmdb, &tvdb, how).await;
-        let second = relay(&tmdb, &tvdb).await;
+        let refusing = refusing(&tmdb, &tvdb, how).await;
         let app = app(dir.path(), &tmdb, &tvdb).await;
         let relayed = json!({"values": {"metadata.films": "relay",
-            "relay.addresses": [first.url, second.url]}});
+            "relay.address": refusing.url, "tmdb.api_key": "tmdb.api_key"},
+            "secrets": {"tmdb.api_key": OWN_TMDB_KEY}});
         save(&app, relayed).await;
         let film = call(&app, "title_lookup", FILM())
             .await
             .unwrap_or_else(|error| panic!("{how:?}: {error}"));
         assert_eq!(film["title"]["ids"]["tmdb_id"], 438631, "{how:?}");
-        assert_eq!(first.seen().len(), 1, "{how:?}: asked once");
-        assert!(!second.seen().is_empty(), "{how:?}: the second answered");
+        assert_eq!(refusing.seen().len(), 1, "{how:?}: asked once");
+        let last_key = tmdb_keys.lock().expect("keys").last().cloned();
+        assert_eq!(last_key.as_deref(), Some(OWN_TMDB_KEY), "{how:?}");
         let warnings = metadata_unavailable(&ok(&app, "warning_list", json!({})).await);
         assert!(warnings.is_empty(), "{how:?}: {warnings:?}");
+    }
+}
+
+/// #2502: one address. An own relay that refuses goes on to the own key, never to the
+/// project's relay.
+#[tokio::test]
+async fn a_refused_relay_falls_back_to_the_own_key_not_to_another_address() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let (tmdb, tmdb_keys) = tmdb().await;
+    let tvdb = bowerbird_tvdb::testing::serve().await;
+    let project = relay(&tmdb, &tvdb).await;
+    let own = refusing(&tmdb, &tvdb, Refusing::HardCap).await;
+    let app = app_with_project_relay(dir.path(), &tmdb, &tvdb, &project.url).await;
+    let relayed = json!({"values": {"metadata.films": "relay",
+        "relay.address": own.url, "tmdb.api_key": "tmdb.api_key"},
+        "secrets": {"tmdb.api_key": OWN_TMDB_KEY}});
+    save(&app, relayed).await;
+
+    ok(&app, "title_lookup", FILM()).await;
+
+    assert_eq!(own.seen().len(), 1, "the own relay was asked");
+    assert!(project.seen().is_empty(), "{:?}", project.seen());
+    assert_eq!(project.documents_asked(), 0);
+    let last_key = tmdb_keys.lock().expect("keys").last().cloned();
+    assert_eq!(last_key.as_deref(), Some(OWN_TMDB_KEY));
+}
+
+/// #2502: with nothing set, `relay` asks the project's relay.
+#[tokio::test]
+async fn a_fresh_instance_uses_the_project_relay_address() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let (tmdb, _) = tmdb().await;
+    let tvdb = bowerbird_tvdb::testing::serve().await;
+    let project = relay(&tmdb, &tvdb).await;
+    let app = app_with_project_relay(dir.path(), &tmdb, &tvdb, &project.url).await;
+    save(&app, json!({"values": {"metadata.films": "relay"}})).await;
+
+    let film = ok(&app, "title_lookup", FILM()).await;
+
+    assert_eq!(film["title"]["ids"]["tmdb_id"], 438631);
+    assert_eq!(project.seen().len(), 1, "{:?}", project.seen());
+    let settings = ok(&app, "settings_get", json!({})).await;
+    let address = &settings["values"]["relay"]["address"];
+    assert_eq!(address, bowerbird_metadata::PROJECT_RELAY, "{settings}");
+}
+
+/// #2502: an own relay's address is asked as the project's is: its `/about`, then the lookup.
+#[tokio::test]
+async fn an_own_relay_address_is_asked_like_the_project_one() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let (tmdb, _) = tmdb().await;
+    let tvdb = bowerbird_tvdb::testing::serve().await;
+    let own = relay(&tmdb, &tvdb).await;
+    let app = app(dir.path(), &tmdb, &tvdb).await;
+    let relayed = json!({"values": {"metadata.films": "relay", "metadata.shows": "relay",
+        "relay.address": own.url}});
+    save(&app, relayed).await;
+
+    ok(&app, "title_lookup", FILM()).await;
+    ok(&app, "title_lookup", SHOW()).await;
+
+    assert_eq!(own.documents_asked(), 1);
+    let seen = own.seen();
+    for id in ["438631", "900001"] {
+        assert!(seen.iter().any(|request| request.contains(id)), "{seen:?}");
+    }
+}
+
+/// #2567: every call to a relay names the install; the id is the same on each and survives a
+/// restart.
+#[tokio::test]
+async fn the_install_id_is_the_same_on_every_relay_call_and_survives_a_restart() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let (tmdb, _) = tmdb().await;
+    let tvdb = bowerbird_tvdb::testing::serve().await;
+    let relay = relay(&tmdb, &tvdb).await;
+    let relayed = json!({"values": {"metadata.films": "relay", "metadata.shows": "relay",
+        "relay.address": relay.url}});
+    let first = app(dir.path(), &tmdb, &tvdb).await;
+    save(&first, relayed).await;
+    ok(&first, "title_lookup", FILM()).await;
+    let shown = ok(&first, "system_info", json!({})).await["install_id"].clone();
+    drop(first);
+    let restarted = app(dir.path(), &tmdb, &tvdb).await;
+    ok(&restarted, "title_lookup", SHOW()).await;
+
+    let id = shown.as_str().expect("an install id");
+    assert!(id.len() >= 16, "{id}");
+    let again = ok(&restarted, "system_info", json!({})).await["install_id"].clone();
+    assert_eq!(again, shown);
+    let calls = relay.door.seen.lock().expect("seen").clone();
+    assert!(calls.len() >= 4, "two documents and two lookups: {calls:?}");
+    let install = format!("\"bowerbird-install\": \"{id}\"");
+    let version = format!("\"bowerbird-version\": \"{}\"", env!("CARGO_PKG_VERSION"));
+    for (_, call) in &calls {
+        assert!(call.contains(&install), "{call}");
+        assert!(call.contains(&version), "{call}");
     }
 }
 
@@ -683,7 +791,7 @@ async fn a_relay_that_does_not_serve_tmdb_is_unavailable_never_not_found() {
     let serving = relay(&tmdb, &tvdb).await;
     let app = app(dir.path(), &tmdb, &tvdb).await;
     let relayed = json!({"values": {"metadata.films": "relay",
-        "relay.addresses": [refusing.url]}});
+        "relay.address": refusing.url}});
     save(&app, relayed).await;
 
     let search = json!({"kind": "film", "name": "Made Up Film", "year": 2001});
@@ -717,13 +825,12 @@ async fn a_relay_that_does_not_serve_tmdb_is_unavailable_never_not_found() {
     let warnings = metadata_unavailable(&ok(&app, "warning_list", json!({})).await);
     assert!(warnings.is_empty(), "an answer closes it: {warnings:?}");
 
-    let addresses = json!({"values": {"relay.addresses": [refusing.url, serving.url]}});
-    save(&app, addresses).await;
+    save(&app, json!({"values": {"relay.address": serving.url}})).await;
     ok(&app, "title_lookup", FILM()).await;
     assert_eq!(
         last_key().as_deref(),
         Some(RELAY_TMDB_KEY),
-        "the second address"
+        "the serving relay"
     );
 
     let missing = json!({"kind": "film", "tmdb_id": 900002});
@@ -748,7 +855,7 @@ async fn films_through(
     own_key: bool,
 ) -> crate::App {
     let app = app_at(dir, tmdb, tvdb, clock).await;
-    let mut values = json!({"metadata.films": "relay", "relay.addresses": [relay.url]});
+    let mut values = json!({"metadata.films": "relay", "relay.address": relay.url});
     let mut input = json!({});
     if own_key {
         values["tmdb.api_key"] = json!("tmdb.api_key");
@@ -1039,7 +1146,7 @@ async fn a_refused_own_key_raises_its_own_warning_beside_too_old() {
     let relay = relay_with(&tmdb, &tvdb, |config| min_version(config, "999.0.0")).await;
     let app = app_at(dir.path(), &tmdb, &tvdb, &clock()).await;
     let input = json!({
-        "values": {"metadata.films": "relay", "relay.addresses": [relay.url],
+        "values": {"metadata.films": "relay", "relay.address": relay.url,
             "tmdb.api_key": "tmdb.api_key"},
         "secrets": {"tmdb.api_key": REFUSED_TMDB_KEY},
     });
@@ -1056,8 +1163,7 @@ async fn a_refused_own_key_raises_its_own_warning_beside_too_old() {
     assert!(message.contains("check tmdb.api_key"), "{message}");
 }
 
-/// A 503 with Retry-After pauses lookups at that address alone: the Retry-After stands even when a
-/// later address refuses for good, so the caller asks again then, not tomorrow.
+/// A 503 with Retry-After pauses lookups at the relay: the caller asks again then, not tomorrow.
 #[tokio::test]
 async fn a_503_with_retry_after_pauses_lookups_and_says_when_to_ask_again() {
     let dir = tempfile::tempdir().expect("temp dir");
@@ -1066,11 +1172,9 @@ async fn a_503_with_retry_after_pauses_lookups_and_says_when_to_ask_again() {
     // One call each 30 seconds, and that one spent.
     let busy = relay_with(&tmdb, &tvdb, |config| tmdb_budget(config, 1.0 / 30.0, 1)).await;
     busy.spend(SPENT).await;
-    let refusing = relay_with(&tmdb, &tvdb, without_tmdb).await;
-    refusing.without_document();
     let app = app_at(dir.path(), &tmdb, &tvdb, &clock()).await;
     let relayed = json!({"values": {"metadata.films": "relay",
-        "relay.addresses": [busy.url, refusing.url]}});
+        "relay.address": busy.url}});
     save(&app, relayed).await;
 
     let context = CallContext {
@@ -1089,7 +1193,6 @@ async fn a_503_with_retry_after_pauses_lookups_and_says_when_to_ask_again() {
         );
     }
     assert_eq!(busy.seen().len(), 1, "left alone for its Retry-After");
-    assert!(!refusing.seen().is_empty(), "it answered 404 unknown_path");
     let warnings = ok(&app, "warning_list", json!({})).await;
     assert!(too_old(&warnings).is_empty(), "{warnings}");
 }
@@ -1239,4 +1342,51 @@ async fn a_first_search_at_a_busy_relay_is_refused_at_once() {
         .expect("refused before the first start wait");
     assert_eq!(paused, Some(Duration::from_secs(300)));
     assert_eq!(relay.seen().len(), 1, "asked once");
+}
+
+/// #2502: Reset puts the project's relay back.
+#[tokio::test]
+async fn reset_sets_the_relay_address_back_to_the_project_one() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let app = crate::app_in(dir.path());
+    let address = async |app: &crate::App| {
+        let settings = ok(app, "settings_get", json!({})).await;
+        settings["values"]["relay"]["address"].clone()
+    };
+    save(
+        &app,
+        json!({"values": {"relay.address": "https://relay.example.org"}}),
+    )
+    .await;
+    assert_eq!(address(&app).await, "https://relay.example.org");
+
+    save(&app, json!({"reset": ["relay.address"]})).await;
+
+    assert_eq!(address(&app).await, bowerbird_metadata::PROJECT_RELAY);
+}
+
+/// #2502: an empty address is no relay at all; the project's is not asked in its place.
+#[tokio::test]
+async fn an_empty_relay_address_asks_no_relay() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let (tmdb, _) = tmdb().await;
+    let tvdb = bowerbird_tvdb::testing::serve().await;
+    let project = relay(&tmdb, &tvdb).await;
+    let app = app_with_project_relay(dir.path(), &tmdb, &tvdb, &project.url).await;
+    save(
+        &app,
+        json!({"values": {"metadata.films": "relay", "relay.address": ""}}),
+    )
+    .await;
+
+    let refused = call(&app, "title_lookup", FILM())
+        .await
+        .expect_err("no relay");
+
+    assert!(refused.contains("no relay address is set"), "{refused}");
+    assert!(project.seen().is_empty(), "{:?}", project.seen());
+    assert_eq!(project.documents_asked(), 0);
+    let about = ok(&app, "relay_about", json!({})).await;
+    assert_eq!(about["upstreams"], json!([]), "no address, no call");
+    assert_eq!(project.documents_asked(), 0);
 }

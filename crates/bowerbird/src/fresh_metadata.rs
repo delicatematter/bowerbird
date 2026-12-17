@@ -30,6 +30,7 @@ async fn a_fresh_instance_looks_films_and_shows_up() {
         &EventBus::default(),
         &secrets,
         sources,
+        bowerbird_http::InstallId::parse("made-up-install").unwrap(),
     )
     .unwrap();
 

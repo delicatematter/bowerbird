@@ -17,6 +17,7 @@ mod frequency_rewrite;
 mod fresh_metadata;
 #[cfg(test)]
 mod import;
+mod install_id;
 #[cfg(test)]
 mod lists;
 #[cfg(test)]
@@ -152,6 +153,7 @@ fn app(
     http.keep_rate_limits(Arc::new(bowerbird_indexers::StoredRateLimits::new(
         store.clone(),
     )));
+    let install = install_id::kept(&folders.state)?;
     let (metadata_source, relay, routing) = metadata_source(
         &mut settings,
         &http,
@@ -160,6 +162,7 @@ fn app(
         &bus,
         &secrets,
         sources,
+        install.clone(),
     )?;
     registry.register(bowerbird_metadata::RelayAbout { relay })?;
     let auth = Auth::new(
@@ -384,6 +387,7 @@ fn app(
         &library_config,
         &indexers,
         routing,
+        install,
     )?;
     // Last: it rejects any section no crate claimed above.
     let saved = Arc::new(bowerbird_settings::SavedSettings::new(settings.finish()?));
@@ -482,6 +486,7 @@ fn media_path_remove_refused_of(
 /// TMDB's, TheTVDB's and the relay's sections are claimed, chosen or not. Every source but
 /// TMDB raises a `metadata_unavailable` Warning through `Watched` while it refuses or is
 /// down, and `Routing::follow` closes it once no call goes there.
+#[allow(clippy::too_many_arguments, reason = "what `app` built, passed once")]
 fn metadata_source(
     settings: &mut Settings,
     http: &HttpClient,
@@ -490,6 +495,7 @@ fn metadata_source(
     bus: &EventBus,
     secrets: &Secrets,
     sources: SourceConstants,
+    install: bowerbird_http::InstallId,
 ) -> anyhow::Result<(
     Arc<dyn MetadataSource>,
     Arc<bowerbird_metadata::Relay>,
@@ -502,6 +508,7 @@ fn metadata_source(
         tmdb_url,
         tvdb_url,
         relay_clock,
+        project_relay,
     } = sources;
     let tmdb = Arc::new(bowerbird_tmdb::Tmdb::new(
         settings.section()?,
@@ -547,11 +554,16 @@ fn metadata_source(
     let relay_http = http.clone();
     let relay_clock = relay_clock.unwrap_or_else(|| Arc::new(bowerbird_core::date::now_seconds));
     let connect = move |address: &str| {
+        let address = match &project_relay {
+            Some(stand_in) if address == bowerbird_metadata::PROJECT_RELAY => stand_in,
+            _ => address,
+        };
         let address = Arc::new(bowerbird_http::RelayAddress::new(
             address,
             &relay_http,
             RELAY_READ_DEADLINE,
             relay_clock.clone(),
+            install.clone(),
         )?);
         let cache = || relay_cache.clone();
         Ok(Through {
@@ -597,6 +609,8 @@ struct SourceConstants {
     tvdb_url: Option<String>,
     /// In place of the wall clock, for when a relay's config document is due.
     relay_clock: Option<bowerbird_http::Clock>,
+    /// In place of [`bowerbird_metadata::PROJECT_RELAY`]: no test reaches the real relay.
+    project_relay: Option<String>,
 }
 
 /// A relay answer that sends nothing this long went silent, and is asked again on a new
@@ -794,7 +808,12 @@ pub(crate) fn app_with_sources(dir: &std::path::Path, sources: SourceConstants) 
 
 /// [`app_with_sources`], or why the start refused.
 #[cfg(test)]
-pub(crate) fn try_app_in(dir: &std::path::Path, sources: SourceConstants) -> anyhow::Result<App> {
+pub(crate) fn try_app_in(
+    dir: &std::path::Path,
+    mut sources: SourceConstants,
+) -> anyhow::Result<App> {
+    // The discard port: nothing listens, so a call is refused at once.
+    (sources.project_relay).get_or_insert_with(|| "http://127.0.0.1:9".to_owned());
     logs::install();
     let folders = Folders::under(dir);
     let secrets = Secrets::open(&folders.key, &folders.secrets)?;

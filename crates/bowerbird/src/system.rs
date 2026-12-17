@@ -16,6 +16,7 @@ use bowerbird_store::Store;
 use schemars::JsonSchema;
 use serde::Serialize;
 
+#[allow(clippy::too_many_arguments, reason = "what `app` built, passed once")]
 pub fn register(
     registry: &mut Registry,
     mode: Mode,
@@ -24,10 +25,12 @@ pub fn register(
     library: &LibraryConfig,
     indexers: &Arc<Indexers>,
     routing: bowerbird_metadata::Routing,
+    install: bowerbird_http::InstallId,
 ) -> Result<(), RegistryError> {
     registry.register(SystemInfo {
         mode,
         started_at,
+        install,
         store: store.clone(),
         library: library.clone(),
         indexers: Arc::clone(indexers),
@@ -55,6 +58,8 @@ pub struct SystemInfoOutput {
     /// The Metadata source shows are asked now: `skyhook` with `tvdb.api_key` set is
     /// `tvdb`.
     pub shows_source: MetadataSourceName,
+    /// This install's random id, sent to a relay with every call and to nothing else.
+    pub install_id: String,
 }
 
 bowerbird_core::text_enum! {
@@ -89,6 +94,7 @@ pub struct HardError {
 pub struct SystemInfo {
     mode: Mode,
     started_at: i64,
+    install: bowerbird_http::InstallId,
     store: Store,
     library: LibraryConfig,
     indexers: Arc<Indexers>,
@@ -132,6 +138,7 @@ impl Operation for SystemInfo {
             hard_errors,
             films_source: self.routing.films(),
             shows_source: self.routing.shows(),
+            install_id: self.install.as_str().to_owned(),
         })
     }
 }

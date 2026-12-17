@@ -9,7 +9,7 @@ text_enum! {
         Tmdb = "tmdb",
         /// Radarr's metadata service: no key; TMDB's data as Radarr reads it.
         RadarrMetadata = "radarr_metadata",
-        /// TMDB through `relay.addresses`, with no key.
+        /// TMDB through `relay.address`, with no key.
         Relay = "relay",
     }
 }
@@ -21,7 +21,7 @@ text_enum! {
         /// TheTVDB's data and numbering, which release names follow: from TheTVDB itself
         /// with `tvdb.api_key`, else from Sonarr's Skyhook, which needs no key.
         Skyhook = "skyhook",
-        /// TheTVDB through `relay.addresses`, with no key.
+        /// TheTVDB through `relay.address`, with no key.
         Relay = "relay",
     }
 }
@@ -59,24 +59,39 @@ impl SettingsSection for MetadataSettings {
     const KEY: &'static str = "metadata";
 }
 
+/// The project's relay: `relay.address` by default, and where Reset puts it back. The one place
+/// the address is spelled.
+pub const PROJECT_RELAY: &str = "https://relay.bowerbird.sh";
+
 /// Where `metadata.films` and `metadata.shows` set to `relay` are read.
-#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct RelaySettings {
-    /// Relay addresses, tried in order.
+    /// Where a source set to `relay` is asked.
     ///
-    /// Like `https://relay.example.org`. The next is asked when one refuses or does not
-    /// answer. With none, `relay` cannot be used.
-    #[schemars(example = ["https://relay.example.org"])]
-    pub addresses: Vec<String>,
+    /// The project's relay by default; your own relay's works the same. Empty, `relay` cannot
+    /// be used.
+    #[schemars(example = "https://relay.example.org")]
+    pub address: String,
+}
+
+impl Default for RelaySettings {
+    fn default() -> Self {
+        Self {
+            address: PROJECT_RELAY.to_owned(),
+        }
+    }
 }
 
 impl SettingsSection for RelaySettings {
     const KEY: &'static str = "relay";
 
     fn validate(&self) -> Vec<ValidationError> {
-        (self.addresses.iter())
-            .filter_map(|address| url_field::check("relay.addresses", address, None))
+        if self.address.is_empty() {
+            return Vec::new();
+        }
+        url_field::check("relay.address", &self.address, None)
+            .into_iter()
             .collect()
     }
 }

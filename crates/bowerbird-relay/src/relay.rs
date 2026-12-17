@@ -257,11 +257,9 @@ impl Relay {
         }
         if parts.uri.path() == "/about" {
             let mut response = json(StatusCode::OK, self.about.clone());
-            // An edge may hold it this long, on top of the client's `keep_secs`.
-            response.headers_mut().insert(
-                CACHE_CONTROL,
-                HeaderValue::from_static("public, max-age=300"),
-            );
+            // No edge copy: each install's fetch reaches the hosted relay's Worker, which counts
+            // installs by it (#2567).
+            (response.headers_mut()).insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
             return response;
         }
         if version.is_none() {

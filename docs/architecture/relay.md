@@ -35,3 +35,9 @@
 **Over:** `wrangler deploy` building from the `Dockerfile`, or `wrangler containers push`.
 **Because:** both need a Docker daemon, which the self-hosted runner lacks. One recipe in both places means the first deploy by hand proves the workflow's path. Cloudflare documents only `wrangler containers push`; that pushing with `crane` and `wrangler containers registries credentials` works is proved by the first deploy by hand.
 **Revisit if:** Cloudflare's registry refuses crane's push; then this one job runs where Docker is.
+
+### Installs that used the relay are counted in the Durable Object's storage ([#2567](https://github.com/delicatematter/bowerbird/issues/2567))
+**Chose:** the Durable Object `Relay` counts distinct `bowerbird-install` ids per UTC day, and per `bowerbird-version`, in its SQLite storage. It serves the counts at `/stats` and strips the id before a request reaches the container. Only the current day's ids are kept; a past day keeps its counts alone. `/about` is `no-store`.
+**Over:** the relay container counting into its cache folder; Workers Analytics Engine.
+**Because:** the container loses its disk when it sleeps, and the Durable Object's storage survives sleep and deploys. Analytics Engine would keep each id beside its time and needs an API token to read. Workers Cache answers a repeat before the Worker runs, so an edge copy of `/about` would hide an install whose other calls all hit the edge; an install that calls the relay fetches `/about` again once its `keep_secs` (3600 by default) runs out. An install whose sources do not use the relay, or that is idle, calls nothing and is not counted. A relay on one server counts nothing.
+**Revisit if:** a relay on one server needs its own counts, or `/about` traffic keeps the container from sleeping.

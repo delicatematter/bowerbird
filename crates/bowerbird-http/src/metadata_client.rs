@@ -121,11 +121,11 @@ impl MetadataClient {
     pub async fn relay_document(&self) -> Result<RelayConfig, OperationError> {
         let url = self.url(DOCUMENT, &[])?;
         self.sent.fetch_add(1, Ordering::Relaxed);
-        let fetched = match self
-            .http
-            .send(self.http.request(Method::GET, url.as_str()))
-            .await
-        {
+        let mut request = self.http.request(Method::GET, url.as_str());
+        if let Via::Relay(address, _) = &self.via {
+            request = address.marked(request);
+        }
+        let fetched = match self.http.send(request).await {
             Ok(response) if response.status().is_success() => {
                 read_body(response, MAX_BODY_BYTES).await
             }
@@ -298,7 +298,6 @@ impl MetadataClient {
     ) -> Result<Vec<u8>, OperationError> {
         self.may_ask(path, params)?;
         // No key of Bowerbird's ever reaches a relay.
-        // #2134: the relay token header is attached here.
         let source_key = match self.via {
             Via::Direct => source_key,
             Via::Relay(..) => None,
@@ -331,11 +330,15 @@ impl MetadataClient {
     ) -> Result<Vec<u8>, OperationError> {
         let sent = match &self.via {
             Via::Direct => self.send_on(path, request(&self.http)).await,
-            Via::Relay(address, _) => match self.send_on(path, request(address.http())).await {
+            Via::Relay(address, _) => match self
+                .send_on(path, address.marked(request(address.http())))
+                .await
+            {
                 Err(Failed::Silent(error)) => {
                     tracing::warn!(%error, address = address.address(), "a relay answer went silent");
                     address.went_silent();
-                    self.send_on(path, request(&address.one_use)).await
+                    let request = address.marked(request(&address.one_use));
+                    self.send_on(path, request).await
                 }
                 sent => sent,
             },
@@ -458,7 +461,7 @@ impl MetadataClient {
                         "set metadata.films to tmdb while it refuses"
                     }
                     MetadataSourceName::Tvdb => "check tvdb.api_key and tvdb.pin",
-                    MetadataSourceName::Relay => "check relay.addresses",
+                    MetadataSourceName::Relay => "check relay.address",
                 })
             }
             _ => error.into(),
@@ -524,8 +527,8 @@ fn busy(host: &str, call: RelayCall, wait: Duration) -> OperationError {
 
 fn relay_hint(upstream: Option<MetadataSourceName>) -> String {
     match upstream {
-        Some(upstream) => format!("check relay.addresses, or set {upstream}.api_key"),
-        None => "check relay.addresses".to_owned(),
+        Some(upstream) => format!("check relay.address, or set {upstream}.api_key"),
+        None => "check relay.address".to_owned(),
     }
 }
 
@@ -539,7 +542,7 @@ fn too_old(host: &str) -> OperationError {
 }
 
 /// The relay turned the call down without asking `upstream`, or would by its document
-/// (no `status`): never a Title's absence, so the next address or the own key is asked. Its
+/// (no `status`): never a Title's absence, so the own key is asked. Its
 /// 429 and 5xx pause, or hold the address, instead: they get here only with a zero Retry-After.
 fn relay_refused(
     upstream: Option<MetadataSourceName>,
@@ -572,6 +575,9 @@ mod tests {
 
     use axum::Router;
     use axum::routing::get;
+    use serde_json::json;
+
+    use crate::{INSTALL_HEADER, VERSION_HEADER};
 
     use super::*;
 
@@ -752,7 +758,8 @@ mod tests {
         let (url, connections) = freezing_edge(300).await;
         let http = HttpClient::new().unwrap();
         let clock: crate::Clock = Arc::new(|| 0);
-        let address = RelayAddress::new(&url, &http, Duration::from_secs(2), clock).unwrap();
+        let address =
+            RelayAddress::new(&url, &http, Duration::from_secs(2), clock, install()).unwrap();
         let client =
             MetadataClient::relayed(cache, Arc::new(address), Some(MetadataSourceName::Tmdb));
 
@@ -799,7 +806,8 @@ mod tests {
         let cache = caches.file_cache("relay", Duration::from_secs(60)).unwrap();
         let clock: crate::Clock = Arc::new(|| 0);
         let http = HttpClient::new().unwrap();
-        let address = RelayAddress::new(&url, &http, Duration::from_secs(2), clock).unwrap();
+        let address =
+            RelayAddress::new(&url, &http, Duration::from_secs(2), clock, install()).unwrap();
         let client =
             MetadataClient::relayed(cache, Arc::new(address), Some(MetadataSourceName::Tmdb));
 
@@ -814,6 +822,66 @@ mod tests {
             queries,
             ["query=Made+Up&year=2001"],
             "one URL, then its cache"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn install() -> crate::InstallId {
+        crate::InstallId::parse("made-up-install").unwrap()
+    }
+
+    /// #2567: the relay counts installs by these two headers; a source asked directly never
+    /// learns the install's id.
+    #[tokio::test]
+    async fn a_relay_call_names_the_version_and_install_and_a_direct_call_names_no_install() {
+        let headers = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let seen = Arc::clone(&headers);
+        let app =
+            Router::new().fallback(move |uri: axum::http::Uri, sent: axum::http::HeaderMap| {
+                let seen = Arc::clone(&seen);
+                async move {
+                    let named = |name: &str| {
+                        sent.get(name)
+                            .and_then(|v| v.to_str().ok())
+                            .map(str::to_owned)
+                    };
+                    let call = (
+                        uri.path().to_owned(),
+                        named(VERSION_HEADER),
+                        named(INSTALL_HEADER),
+                    );
+                    seen.lock().unwrap().push(call);
+                    axum::Json(json!({"upstreams": []}))
+                }
+            });
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, app).await });
+        let dir = tempfile_dir("bowerbird-relay-headers");
+        let caches = Caches::new(dir.clone());
+        let http = HttpClient::new().unwrap();
+        let clock: crate::Clock = Arc::new(|| 0);
+        let address = RelayAddress::new(&url, &http, Duration::from_secs(2), clock, install());
+        let cache = caches.file_cache("relay", Duration::from_secs(60)).unwrap();
+        let relayed = MetadataClient::relayed(cache, Arc::new(address.unwrap()), None);
+        let rate = RateLimit::per_minute(60, 10);
+        let direct =
+            MetadataClient::new(MetadataSourceName::Tmdb, http, &caches, &url, 1, rate).unwrap();
+
+        relayed.relay_document().await.unwrap();
+        let _: serde_json::Value = relayed.get("/film/tmdb/1", &[], None).await.unwrap();
+        let _: serde_json::Value = direct.get("/movie/1", &[], None).await.unwrap();
+
+        let version = Some(env!("CARGO_PKG_VERSION").to_owned());
+        let id = Some("made-up-install".to_owned());
+        let calls = headers.lock().unwrap().clone();
+        assert_eq!(
+            calls,
+            [
+                ("/about".to_owned(), version.clone(), id.clone()),
+                ("/film/tmdb/1".to_owned(), version, id),
+                ("/movie/1".to_owned(), None, None),
+            ]
         );
         let _ = std::fs::remove_dir_all(&dir);
     }

@@ -40,7 +40,7 @@ async fn a_tmdb_link_finds_its_film_with_one_lookup_direct_and_through_the_relay
 
     let dir = tempfile::tempdir().expect("temp dir");
     let relayed = app(dir.path(), &tmdb, &tvdb).await;
-    let through = json!({"values": {"metadata.films": "relay", "relay.addresses": [relay.url]}});
+    let through = json!({"values": {"metadata.films": "relay", "relay.address": relay.url}});
     save(&relayed, through).await;
     let found = ok(&relayed, "title_search", json!({"name": LINK})).await;
     assert_eq!(only(&found)["title"]["ids"]["tmdb_id"], 438631);
@@ -146,7 +146,7 @@ fn asked(relay: &TestRelay) -> Vec<String> {
 }
 
 fn through(relay: &TestRelay) -> Value {
-    json!({"values": {"metadata.shows": "relay", "relay.addresses": [relay.url]}})
+    json!({"values": {"metadata.shows": "relay", "relay.address": relay.url}})
 }
 
 /// #2217: a slug costs one call for the show's id, then the lookup a number link costs.

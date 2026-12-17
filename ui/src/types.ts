@@ -4965,6 +4965,8 @@ export type SystemInfoOutput = {
    * While Onboarding is unfinished, only those with a Warning behind them.
    */
   hard_errors: HardError[];
+  /** This install's random id, sent to a relay with every call and to nothing else. */
+  install_id: string;
   /** The mode this process started in; a saved change applies at the restart it causes. */
   mode: Mode;
   /**

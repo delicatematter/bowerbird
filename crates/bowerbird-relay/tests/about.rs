@@ -46,8 +46,8 @@ async fn about_serves_the_pace_paths_minimum_version_and_how_long_to_keep_it() {
 
     assert_eq!(
         got.header("cache-control"),
-        Some("public, max-age=300"),
-        "an edge may hold it 5 minutes"
+        Some("no-store"),
+        "every fetch reaches the Worker that counts installs"
     );
     assert_eq!(
         document["pace"],
@@ -345,7 +345,8 @@ async fn only_the_own_paths_are_marked_as_called_at_the_root() {
 fn bowerbird_client(relay: &common::TestRelay, cache_dir: PathBuf) -> RelayFormat {
     let http = HttpClient::new().unwrap();
     let now: Clock = Arc::new(bowerbird_core::date::now_seconds);
-    let address = RelayAddress::new(&relay.url(""), &http, Duration::from_secs(10), now);
+    let install = bowerbird_http::InstallId::parse("made-up-install").unwrap();
+    let address = RelayAddress::new(&relay.url(""), &http, Duration::from_secs(10), now, install);
     let cache = Caches::new(cache_dir).file_cache("relay", Duration::from_secs(3600));
     RelayFormat::new(MetadataClient::relayed(
         cache.unwrap(),

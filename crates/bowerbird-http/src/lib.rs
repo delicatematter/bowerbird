@@ -21,7 +21,10 @@ pub use rate_limiter::{
     Clock, Quota, RateLimit, RateLimitError, RateLimitKey, RateLimitState, RateLimitStore,
 };
 pub use redact::{redact, redact_error, redact_names};
-pub use relay::{RelayAddress, RelayConfig, ServedUpstream, TOO_OLD_HINT};
+pub use relay::{
+    INSTALL_HEADER, InstallId, RelayAddress, RelayConfig, ServedUpstream, TOO_OLD_HINT,
+    VERSION_HEADER,
+};
 
 /// Locks `mutex`, emptying it if a panic poisoned it. Only for state whose loss costs
 /// little: a limiter's timestamps let one burst through, a relay address's state is

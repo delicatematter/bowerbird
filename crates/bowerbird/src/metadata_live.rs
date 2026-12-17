@@ -65,6 +65,7 @@ async fn the_source_choice_and_tmdb_apply_at_the_next_call() {
         &EventBus::default(),
         &secrets,
         sources,
+        bowerbird_http::InstallId::parse("made-up-install").unwrap(),
     )
     .unwrap();
     let saved = SavedSettings::new(settings.finish().unwrap());

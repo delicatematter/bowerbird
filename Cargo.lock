@@ -513,6 +513,7 @@ dependencies = [
  "bowerbird-upstream",
  "flate2",
  "futures",
+ "getrandom 0.4.4",
  "jiff",
  "metrics",
  "regex",

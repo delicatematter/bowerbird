@@ -16,7 +16,7 @@ fn own_keys() -> Value {
 
 fn through(relay: &TestRelay) -> Value {
     json!({"values": {"metadata.films": "relay", "metadata.shows": "relay",
-        "relay.addresses": [relay.url]}})
+        "relay.address": relay.url}})
 }
 
 /// Every call the relay saw was to one of its own paths.

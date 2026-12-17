@@ -1,5 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 import type { Env as Forward } from "./forward.ts";
+import { forwarded, prepare, record, stats } from "./installs.ts";
 
 export { default } from "./forward.ts";
 
@@ -20,6 +21,7 @@ export class Relay extends DurableObject<Env> {
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
+    prepare(ctx.storage.sql);
     // A Durable Object restarted by a deploy starts without the timeout.
     if (ctx.container.running) {
       void ctx.blockConcurrencyWhile(() => ctx.container.setInactivityTimeout(IDLE_MS));
@@ -27,11 +29,13 @@ export class Relay extends DurableObject<Env> {
   }
 
   async fetch(request: Request): Promise<Response> {
+    const url = new URL(request.url);
+    if (url.pathname === "/stats") return stats(this.ctx.storage.sql, Date.now());
+    record(this.ctx.storage.sql, request.headers, Date.now());
     // Concurrent misses share one start.
     this.#starting ??= this.#start().finally(() => (this.#starting = undefined));
     await this.#starting;
-    const url = new URL(request.url);
-    return this.ctx.container.getTcpPort(PORT).fetch(new Request(`http://relay${url.pathname}${url.search}`, request));
+    return this.ctx.container.getTcpPort(PORT).fetch(forwarded(request, `http://relay${url.pathname}${url.search}`));
   }
 
   async #start(): Promise<void> {

@@ -43,14 +43,14 @@ impl Through {
 /// Makes an address's clients.
 type Connect = dyn Fn(&str) -> Result<Through, HttpError> + Send + Sync;
 
-/// Films from TMDB and shows from TheTVDB through `relay.addresses`, in order. When every
-/// address refuses or does not answer, the own key for that Kind is used if set; else the
-/// last refusal stands, which `Watched` raises as one `metadata_unavailable`.
+/// Films from TMDB and shows from TheTVDB through `relay.address`. When the relay refuses or
+/// does not answer, the own key for that Kind is used if set; else the refusal stands, which
+/// `Watched` raises as one `metadata_unavailable`.
 pub struct Relay {
     settings: Live<RelaySettings>,
     connect: Box<Connect>,
-    /// Clients per address, made at its first call: addresses change with a save.
-    connected: Mutex<Vec<(String, Arc<Through>)>>,
+    /// The address's clients, made at its first call: a save may change the address.
+    connected: Mutex<Option<(String, Arc<Through>)>>,
     /// TMDB with `tmdb.api_key`.
     own_films: Arc<dyn MetadataSource>,
     /// TheTVDB with `tvdb.api_key`.
@@ -76,28 +76,27 @@ impl Relay {
         }
     }
 
-    fn through(&self, address: &str) -> Result<Arc<Through>, OperationError> {
+    /// The clients of `relay.address`; refused while it is empty.
+    fn through(&self) -> Result<Arc<Through>, OperationError> {
+        let address = self.settings.get().address.clone();
+        if address.is_empty() {
+            return Err(
+                OperationError::new(ErrorKind::Unavailable, "no relay address is set")
+                    .with_hint("set relay.address, or another metadata.films or metadata.shows"),
+            );
+        }
         let mut connected = self
             .connected
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
-        if let Some((_, through)) = connected.iter().find(|(known, _)| known == address) {
+        if let Some((known, through)) = connected.as_ref()
+            && *known == address
+        {
             return Ok(Arc::clone(through));
         }
-        let through = Arc::new((self.connect)(address)?);
-        connected.push((address.to_owned(), Arc::clone(&through)));
+        let through = Arc::new((self.connect)(&address)?);
+        *connected = Some((address, Arc::clone(&through)));
         Ok(through)
-    }
-
-    fn addresses(&self) -> Result<Vec<String>, OperationError> {
-        let addresses = self.settings.get().addresses.clone();
-        if addresses.is_empty() {
-            return Err(
-                OperationError::new(ErrorKind::Unavailable, "no relay address is set")
-                    .with_hint("set relay.addresses, or another metadata.films or metadata.shows"),
-            );
-        }
-        Ok(addresses)
     }
 
     fn own(&self, kind: Kind) -> &Arc<dyn MetadataSource> {
@@ -129,9 +128,8 @@ impl Relay {
         fetched
     }
 
-    /// The first answer: not found is one. A refusal or no answer goes on to the next, and
-    /// the soonest Retry-After among them stands. An address's document is read when it is
-    /// reached.
+    /// The relay's answer, not found included. A refusal or no answer goes on to the own key,
+    /// and the sooner Retry-After of the two stands. The document is read when due.
     /// `in_format`: the relay's own paths take the call.
     async fn first_answer<T, F, Fut>(
         &self,
@@ -143,66 +141,59 @@ impl Relay {
         F: Fn(Arc<dyn MetadataSource>) -> Fut,
         Fut: Future<Output = Result<T, OperationError>>,
     {
-        let addresses = self.addresses()?;
-        let own = self.own(kind);
-        let own = own.unusable().is_none().then(|| Arc::clone(own));
-        let mut refused: Option<OperationError> = None;
-        for at in 0..=addresses.len() {
-            let source = match addresses.get(at) {
-                Some(address) => {
-                    let through = self.through(address)?;
-                    if let Err(error) = self.follow(&through).await {
-                        tracing::debug!(%address, %error, "the relay's config document was not fetched");
-                    }
-                    Arc::clone(through.source(kind, in_format))
-                }
-                None => match &own {
-                    Some(own) => Arc::clone(own),
-                    None => break,
-                },
-            };
-            match call(source).await {
-                // Any refusal, a 400 included: the next address or the own key may answer.
-                Err(error)
-                    if matches!(error.kind, ErrorKind::Unavailable | ErrorKind::Forbidden) =>
-                {
-                    let sooner = (refused.as_ref()).and_then(|earlier| earlier.retry_after);
-                    let retry_after = sooner.into_iter().chain(error.retry_after).min();
-                    refused = Some(OperationError {
-                        retry_after,
-                        ..error
-                    });
-                }
-                answer => return answer,
-            }
+        let through = self.through()?;
+        if let Err(error) = self.follow(&through).await {
+            let address = through.address.address();
+            tracing::debug!(%address, %error, "the relay's config document was not fetched");
         }
-        Err(refused.unwrap_or_else(|| {
-            OperationError::new(ErrorKind::Unavailable, "no relay address is set")
-        }))
+        let refused = match call(Arc::clone(through.source(kind, in_format))).await {
+            // Any refusal, a 400 included: the own key may answer.
+            Err(error) if refusal(&error) => error,
+            answer => return answer,
+        };
+        let own = self.own(kind);
+        if own.unusable().is_some() {
+            return Err(refused);
+        }
+        match call(Arc::clone(own)).await {
+            Err(error) if refusal(&error) => {
+                let retry_after = refused
+                    .retry_after
+                    .into_iter()
+                    .chain(error.retry_after)
+                    .min();
+                Err(OperationError {
+                    retry_after,
+                    ..error
+                })
+            }
+            answer => answer,
+        }
     }
 
-    /// What the first address that answers says to credit; empty with no address.
+    /// What the relay says to credit; empty with no address.
     pub async fn about(&self) -> Result<RelayConfig, OperationError> {
-        let addresses = self.settings.get().addresses.clone();
-        let mut refused = None;
-        for address in addresses {
-            let through = self.through(&address)?;
-            if let Err(error) = self.follow(&through).await {
-                refused = Some(error);
-            }
-            if let Some(document) = through.address.document() {
-                return Ok(document);
-            }
-            // Not due again yet, and nothing held from before.
-            refused.get_or_insert_with(|| {
+        if self.settings.get().address.is_empty() {
+            return Ok(RelayConfig::default());
+        }
+        let through = self.through()?;
+        let fetched = self.follow(&through).await;
+        match through.address.document() {
+            Some(document) => Ok(document),
+            None => Err(fetched.err().unwrap_or_else(|| {
+                // Not due again yet, and nothing held from before.
+                let address = through.address.address();
                 OperationError::new(
                     ErrorKind::Unavailable,
                     format!("{address} served no /about"),
                 )
-            });
+            })),
         }
-        refused.map_or_else(|| Ok(RelayConfig::default()), Err)
     }
+}
+
+fn refusal(error: &OperationError) -> bool {
+    matches!(error.kind, ErrorKind::Unavailable | ErrorKind::Forbidden)
 }
 
 impl MetadataSource for Relay {
@@ -257,23 +248,16 @@ impl MetadataSource for Relay {
     }
 
     fn unusable(&self) -> Option<OperationError> {
-        self.addresses().err()
+        self.through().err()
     }
 
-    /// The first address's, which is asked first.
     fn calls_allowed(&self) -> Option<Frequency> {
-        let address = self.addresses().ok()?.into_iter().next()?;
-        self.through(&address).ok()?.films.calls_allowed()
+        self.through().ok()?.films.calls_allowed()
     }
 
     fn too_old(&self) -> bool {
-        let Ok(addresses) = self.addresses() else {
-            return false;
-        };
-        (addresses.iter()).all(|address| {
-            self.through(address)
-                .is_ok_and(|through| through.address.too_old())
-        })
+        self.through()
+            .is_ok_and(|through| through.address.too_old())
     }
 }
 

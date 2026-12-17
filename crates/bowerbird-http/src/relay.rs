@@ -167,6 +167,38 @@ fn parsed(version: &str) -> Option<(u64, u64, u64)> {
     Some((major.ok()?, minor.ok()?, patch.ok()?))
 }
 
+/// The header that carries this Bowerbird's version on every call to a relay.
+pub const VERSION_HEADER: &str = "bowerbird-version";
+/// The header that carries the [`InstallId`] on every call to a relay, and to nothing else.
+pub const INSTALL_HEADER: &str = "bowerbird-install";
+
+/// An install's random id, tied to nothing about the machine, the person or the Library. A
+/// relay counts installs by it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InstallId(String);
+
+impl InstallId {
+    /// 1 to 64 letters, digits, `-` and `_`: what goes in a header as it is.
+    pub fn parse(text: &str) -> Option<Self> {
+        let fits = (1..=64).contains(&text.len())
+            && text
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
+        fits.then(|| Self(text.to_owned()))
+    }
+
+    /// 16 random bytes in hex.
+    pub fn random() -> Result<Self, getrandom::Error> {
+        let mut bytes = [0u8; 16];
+        getrandom::fill(&mut bytes)?;
+        Ok(Self(bytes.iter().map(|b| format!("{b:02x}")).collect()))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
 /// One relay address, shared by its clients: the document it served, and whether it
 /// refused this Bowerbird as too old or went silent mid-answer.
 pub struct RelayAddress {
@@ -176,6 +208,7 @@ pub struct RelayAddress {
     /// One answer per connection.
     pub(crate) one_use: HttpClient,
     version: String,
+    install: InstallId,
     clock: Clock,
     state: Mutex<State>,
 }
@@ -215,19 +248,21 @@ struct Refused {
 }
 
 impl RelayAddress {
-    /// Calls to `address` through `http`'s Rate limits; an answer that sends nothing for
-    /// `read_deadline` went silent.
+    /// Calls to `address` through `http`'s Rate limits, each naming `install`; an answer that
+    /// sends nothing for `read_deadline` went silent.
     pub fn new(
         address: &str,
         http: &HttpClient,
         read_deadline: Duration,
         clock: Clock,
+        install: InstallId,
     ) -> Result<Self, HttpError> {
         Ok(Self {
             address: address.trim_end_matches('/').to_owned(),
             pooled: http.reading_within(read_deadline, Connections::Pooled)?,
             one_use: http.reading_within(read_deadline, Connections::OneUse)?,
             version: env!("CARGO_PKG_VERSION").to_owned(),
+            install,
             clock,
             state: Mutex::default(),
         })
@@ -239,6 +274,13 @@ impl RelayAddress {
     pub fn at_version(mut self, version: &str) -> Self {
         version.clone_into(&mut self.version);
         self
+    }
+
+    /// `request` with this Bowerbird's version and install id.
+    pub(crate) fn marked(&self, request: reqwest::RequestBuilder) -> reqwest::RequestBuilder {
+        request
+            .header(VERSION_HEADER, &self.version)
+            .header(INSTALL_HEADER, self.install.as_str())
     }
 
     pub fn address(&self) -> &str {
@@ -436,10 +478,15 @@ mod tests {
         }
         let http = HttpClient::new().unwrap();
         let clock: Clock = std::sync::Arc::new(|| 0);
-        let address =
-            RelayAddress::new("http://relay.example", &http, Duration::from_secs(1), clock)
-                .unwrap()
-                .at_version("1.4.0");
+        let address = RelayAddress::new(
+            "http://relay.example",
+            &http,
+            Duration::from_secs(1),
+            clock,
+            InstallId::parse("made-up-install").unwrap(),
+        )
+        .unwrap()
+        .at_version("1.4.0");
         address.follow_fetched(serde_json::from_value(document).unwrap());
         address
     }

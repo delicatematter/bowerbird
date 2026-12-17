@@ -23,6 +23,7 @@ fn offline(dir: &Path) -> App {
         },
         tmdb_url: Some(closed.clone()),
         tvdb_url: Some(closed),
+        project_relay: None,
         relay_clock: None,
     };
     crate::app_with_sources(dir, sources)
