@@ -3816,7 +3816,7 @@ export type ValidationError = {
   field: string;
   /**
    * What the field takes, with its bound, as its form says it: "an absolute path, like
-   * /library/movies", "at least one Level". Never "must": a page shows it beside the
+   * /media/films", "at least one Level". Never "must": a page shows it beside the
    * form's own refusals (#2102).
    */
   message: string;

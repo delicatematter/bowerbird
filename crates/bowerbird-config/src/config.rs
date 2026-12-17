@@ -1419,7 +1419,7 @@ mod tests {
             } else {
                 vec![ValidationError::new(
                     "path",
-                    "an absolute path, like /library/movies",
+                    "an absolute path, like /media/films",
                 )]
             }
         }
@@ -1994,5 +1994,25 @@ mod tests {
             "bad YAML listed without errors"
         );
         assert!(items[1].errors.is_empty(), "{:?}", items[1].errors);
+    }
+
+    /// #2436: a refused Media path names the example its empty field shows.
+    #[test]
+    fn a_refused_media_path_names_the_example_its_field_shows() {
+        let fields = fields_of_kind(&schema_for::<bowerbird_core::Library>());
+        let media_paths = fields.iter().find(|f| f.key == "media_paths").unwrap();
+        let item = media_paths.item.as_ref().unwrap();
+        let path = item.fields.iter().find(|f| f.key == "path").unwrap();
+        let example = path.example.as_deref().unwrap();
+
+        let library: bowerbird_core::Library =
+            serde_json::from_value(json!({"media_paths": [{"id": "films", "path": "films"}]}))
+                .unwrap();
+        let errors = library.validate();
+        let refusal = errors
+            .iter()
+            .find(|error| error.field == "media_paths.films.path")
+            .unwrap();
+        assert_eq!(refusal.message, format!("an absolute path, like {example}"));
     }
 }

@@ -10,7 +10,7 @@ use std::time::Duration;
 use bowerbird_core::id::{EventId, JellyfinSinkId};
 use bowerbird_core::path_mapping;
 use bowerbird_core::{
-    ConfigKind, Event, EventBus, LoggedEvent, Reached, ValidationError, url_field,
+    ConfigKind, Event, EventBus, LoggedEvent, MediaPath, Reached, ValidationError, url_field,
 };
 use bowerbird_http::{HttpClient, MAX_BODY_BYTES, read_body, refuses_the_key};
 use bowerbird_secrets::{SecretName, Secrets};
@@ -52,11 +52,16 @@ pub struct JellyfinSink {
 #[schemars(extend("x-order" = ["local", "jellyfin"]))]
 pub struct PathMapping {
     /// A path as Bowerbird sees it, like a Media path's.
-    #[schemars(example = "/media/films")]
+    #[schemars(example = MediaPath::EXAMPLE)]
     pub local: PathBuf,
     /// The same place as Jellyfin sees it.
-    #[schemars(example = "/data/films")]
+    #[schemars(example = PathMapping::JELLYFIN_EXAMPLE)]
     pub jellyfin: PathBuf,
+}
+
+impl PathMapping {
+    /// A `jellyfin` its empty field shows, and its refusal names.
+    const JELLYFIN_EXAMPLE: &'static str = "/data/films";
 }
 
 impl ConfigKind for JellyfinSink {
@@ -71,13 +76,13 @@ impl ConfigKind for JellyfinSink {
             if !mapping.local.is_absolute() {
                 errors.push(ValidationError::new(
                     format!("path_mappings.{index}.local"),
-                    "an absolute path, like /data/movies",
+                    format!("an absolute path, like {}", MediaPath::EXAMPLE),
                 ));
             }
             if !mapping.jellyfin.is_absolute() {
                 errors.push(ValidationError::new(
                     format!("path_mappings.{index}.jellyfin"),
-                    "an absolute path, like /data/movies",
+                    format!("an absolute path, like {}", PathMapping::JELLYFIN_EXAMPLE),
                 ));
             }
         }
@@ -411,6 +416,32 @@ mod tests {
         assert_eq!(keys(&fields), ["url", "api_key", "path_mappings"]);
         let mapping = fields[2].item.as_ref().unwrap();
         assert_eq!(keys(&mapping.fields), ["local", "jellyfin"]);
+    }
+
+    /// #2436: a refused path names the example its empty field shows.
+    #[test]
+    fn a_refused_path_names_the_example_its_field_shows() {
+        let schema = schemars::schema_for!(JellyfinSink).to_value();
+        let definitions = schema["$defs"].as_object().cloned().unwrap_or_default();
+        let fields = bowerbird_settings::fields_of(&schema, &definitions, "", None);
+        let mapping = fields.iter().find(|f| f.key == "path_mappings").unwrap();
+        let mapping = mapping.item.as_ref().unwrap();
+        assert_eq!(mapping.fields.len(), 2);
+        let sink: JellyfinSink = serde_json::from_value(serde_json::json!({
+            "url": "http://jellyfin:8096",
+            "api_key": "jellyfin",
+            "path_mappings": [{"local": "films", "jellyfin": "films"}],
+        }))
+        .unwrap();
+        let errors = sink.validate();
+        for field in &mapping.fields {
+            let example = field.example.as_deref().unwrap();
+            let refusal = errors
+                .iter()
+                .find(|error| error.field == format!("path_mappings.0.{}", field.key))
+                .unwrap();
+            assert_eq!(refusal.message, format!("an absolute path, like {example}"));
+        }
     }
 
     fn title() -> Title {

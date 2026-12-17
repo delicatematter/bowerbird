@@ -93,7 +93,7 @@ pub struct MediaPath {
     /// Where it is on disk, as Bowerbird sees it.
     ///
     /// Starts with `/`.
-    #[schemars(example = "/media/films")]
+    #[schemars(example = MediaPath::EXAMPLE)]
     pub path: PathBuf,
     /// How files are put here.
     #[serde(default)]
@@ -131,6 +131,9 @@ impl PlacementRule {
 }
 
 impl MediaPath {
+    /// A `path` its empty field shows, and its refusal names (#2436).
+    pub const EXAMPLE: &'static str = "/media/films";
+
     /// The first of its rules `title` matches.
     pub fn rule_for(&self, title: &Title) -> Option<&PlacementRule> {
         self.placement.iter().find(|rule| rule.matches(title))
@@ -347,7 +350,7 @@ impl ConfigKind for Library {
             if !media_path.path.is_absolute() {
                 errors.push(ValidationError::new(
                     format!("{field}.path"),
-                    "an absolute path, like /library/movies",
+                    format!("an absolute path, like {}", MediaPath::EXAMPLE),
                 ));
             }
         }

@@ -66,7 +66,7 @@ test("a refusal on a Settings page and one in a dialog have one markup and one c
     config_list: { kinds: [{ kind: "library", folder: "library", items: [] }] },
     config_schema: { fields: { library: [MEDIA_PATHS] }, kinds: {} },
     settings_get: { fields: [], values: {}, origins: {} },
-    settings_save: { ...SAVED, errors: [{ kind: "library", id: "library", field: "media_paths.films.path", message: "an absolute path, like /library/movies" }] },
+    settings_save: { ...SAVED, errors: [{ kind: "library", id: "library", field: "media_paths.films.path", message: "an absolute path, like /media/films" }] },
   });
   await library.click(library.find("Add Media path", "button"));
   const dialog = document.querySelector("[role=dialog]");
@@ -77,7 +77,7 @@ test("a refusal on a Settings page and one in a dialog have one markup and one c
   await library.click([...dialog.querySelectorAll("button")].find((button) => words(button) === "Add") as HTMLElement);
   const [inDialog] = refusals(dialog);
   assert.ok(inDialog, "the dialog shows the save's refusal");
-  assert.equal(words(inDialog), "An absolute path, like /library/movies");
+  assert.equal(words(inDialog), "An absolute path, like /media/films");
   assert.deepEqual(shape(inDialog), page);
   assert.deepEqual(page, { tag: "SPAN", className: "field-error", parent: "field-value", row: "field invalid", last: true });
 });

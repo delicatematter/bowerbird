@@ -641,7 +641,7 @@ fn a_refusal_says_what_its_field_takes() {
     }
     assert!(
         found.is_empty(),
-        "say what the field takes, like \"an absolute path, like /library/movies\": {found:#?}"
+        "say what the field takes, like \"an absolute path, like /media/films\": {found:#?}"
     );
 }
 
@@ -650,7 +650,7 @@ fn commanding_refusals_are_found() {
     let code = r#"ValidationError::new("path", "must be absolute");
         format!("must be from 1 to {MAX_PAGES}"),
         // "must be" in a comment
-        ValidationError::new("path", "an absolute path, like /library/movies");"#;
+        ValidationError::new("path", "an absolute path, like /media/films");"#;
     assert_eq!(
         commanding(code),
         [
