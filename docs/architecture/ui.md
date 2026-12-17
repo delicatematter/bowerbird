@@ -245,6 +245,11 @@ A list of things (Media paths, Profiles, Compare connections, Jellyfin servers, 
 **Because:** a product decision.
 **Revisit if:** the operator starts using Bowerbird mostly from a phone.
 
+### A list's columns read the same labels at every width
+**Chose:** the Media path table heads each column with its cells' `data-label`, the word a phone shows beside each value. #2371: the other `.stack` tables that label cells for a phone get the same header row. The name column reads Name; on a phone the name heads the card. `ui/scripts/column-labels.test.ts` holds it on Media paths.
+**Over:** labels on a phone only.
+**Because:** #1946: Media path rows read Order, Placement and Method at 390 px and had no labels on a desktop.
+
 ### Only `main` caps a page's width
 **Chose:** `main` stops at `--max` (120rem); a page's content fills it. A cap no wider than a dialog (40rem) is a form's own, as on sign-in. `ui/scripts/page-width.test.ts` fails on a wider cap anywhere else.
 **Over:** a cap per page (a Tracker's or Profile's form stopped at 72rem).

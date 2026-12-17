@@ -14,7 +14,7 @@
   "library: max_gone": "Ask first if a scan finds over this share of files gone.",
   "library: media_paths": "Where the Library lives on disk, top first.",
   "library: path": "Where it is on disk, as Bowerbird sees it.",
-  "library: placement": "If empty, it takes only picks, defaults and what is here.",
+  "library: placement": "Add a rule to take new Titles by Kind and Tags.",
   "library: storage": "How files are put here.",
   "library: storage.filesystem": "The filesystem this path is on, or Probe to check.",
   "library: tags": "The Title must have all these Tags.",

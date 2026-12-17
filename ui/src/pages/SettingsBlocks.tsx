@@ -640,6 +640,15 @@ export function MediaPaths(props: { titled?: boolean }) {
         ) : (
           <div className="media-paths-fit">
             <table className="list stack media-paths">
+              <thead>
+                <tr>
+                  <th>Order</th>
+                  <th>Name</th>
+                  <th>Placement</th>
+                  <th>Method</th>
+                  <th />
+                </tr>
+              </thead>
               <tbody>
                 {ids.map((id) => {
                   const status = statuses.find((s) => s.media_path_id === id);

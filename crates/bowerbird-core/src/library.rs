@@ -98,11 +98,12 @@ pub struct MediaPath {
     /// How files are put here.
     #[serde(default)]
     pub storage: Storage,
-    /// If empty, it takes only picks, defaults and what is here.
+    /// Add a rule to take new Titles by Kind and Tags.
     ///
-    /// The first Media path with a matching rule gets the Title. Media paths are tried top to
-    /// bottom. A rule matches when the Title is that Kind and has all of the rule's Tags. A
-    /// Title no rule takes goes to its Kind's default.
+    /// With no rules it takes only picks, defaults and what is here. The first Media path with a
+    /// matching rule gets the Title. Media paths are tried top to bottom. A rule matches when the
+    /// Title is that Kind and has all of the rule's Tags. A Title no rule takes goes to its Kind's
+    /// default.
     #[serde(default)]
     pub placement: Vec<PlacementRule>,
 }
