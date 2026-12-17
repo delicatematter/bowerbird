@@ -183,10 +183,10 @@ impl MetadataSource for Sources {
 /// A source whose refusal or outage raises a `metadata_unavailable` Warning, closed by
 /// its next answer. Not found, or a bad question, is an answer. A refusal that ends after
 /// `routing` moved off the source raises nothing. Calls made before the first one after
-/// a start ended are tried again while Unavailable, after each of `START_WAITS`: at a
-/// host's start the network comes up a moment after Bowerbird (#1739). A source that is
-/// `unusable`, like one with no key set, is tried once: waiting cannot fix it. A call
-/// cancelled mid-wait leaves the next call to wait again.
+/// a start ended are tried again while Unavailable with no Retry-After, after each of
+/// `START_WAITS`: at a host's start the network comes up a moment after Bowerbird
+/// (#1739). A source that is `unusable`, like one with no key set, is tried once: waiting
+/// cannot fix it. A call cancelled mid-wait leaves the next call to wait again.
 pub struct Watched {
     name: MetadataSourceName,
     source: Arc<dyn MetadataSource>,
@@ -289,8 +289,10 @@ impl Watched {
 /// What `relay_too_old` asks of the person, with the keys as Settings shows them.
 const TOO_OLD_REASON: &str = "Update Bowerbird, or set `tmdb.api_key` and `tvdb.api_key`.";
 
+/// Unavailable with no Rate limit wait, as the engine's `unanswered`. #2311: waiting out
+/// the start cannot clear a refusal that says when to ask again.
 fn unanswered<T>(result: &Result<T, OperationError>) -> bool {
-    matches!(result, Err(error) if error.kind == ErrorKind::Unavailable)
+    matches!(result, Err(error) if error.kind == ErrorKind::Unavailable && error.retry_after.is_none())
 }
 
 impl MetadataSource for Watched {

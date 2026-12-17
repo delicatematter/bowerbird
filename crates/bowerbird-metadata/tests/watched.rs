@@ -4,6 +4,7 @@
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::time::Duration;
 
 use bowerbird_core::plugin::{MetadataSource, MetadataSourceName, TitleMetadata, TitleQuery};
 use bowerbird_core::{ErrorKind, EventBus, ExternalIds, Kind, OperationError, WarningKind};
@@ -134,9 +135,9 @@ async fn a_warning_closes_once_no_call_goes_to_its_source() {
     assert!(open.is_empty(), "raises nothing once moved off: {open:#?}");
 }
 
-/// Answers every call with an error of `kind`, and counts the calls; `unusable` when set.
+/// Answers every call with `error`, and counts the calls; `unusable` when set.
 struct Failing {
-    kind: ErrorKind,
+    error: OperationError,
     calls: AtomicUsize,
     unusable: bool,
 }
@@ -147,7 +148,7 @@ impl MetadataSource for Failing {
         _: &'a TitleQuery,
     ) -> BoxFuture<'a, Result<Vec<TitleMetadata>, OperationError>> {
         self.calls.fetch_add(1, Ordering::Relaxed);
-        future::ready(Err(OperationError::new(self.kind, "no"))).boxed()
+        future::ready(Err(self.error.clone())).boxed()
     }
 
     fn lookup<'a>(
@@ -156,7 +157,7 @@ impl MetadataSource for Failing {
         _: &'a ExternalIds,
     ) -> BoxFuture<'a, Result<TitleMetadata, OperationError>> {
         self.calls.fetch_add(1, Ordering::Relaxed);
-        future::ready(Err(OperationError::new(self.kind, "no"))).boxed()
+        future::ready(Err(self.error.clone())).boxed()
     }
 
     fn requests_sent(&self) -> u64 {
@@ -169,12 +170,16 @@ impl MetadataSource for Failing {
     }
 }
 
-/// The Warnings open after `searches` searches of a source failing with `kind`, and its calls.
-async fn after_searches(kind: ErrorKind, unusable: bool, searches: usize) -> (usize, usize) {
+fn no(kind: ErrorKind) -> OperationError {
+    OperationError::new(kind, "no")
+}
+
+/// The Warnings open after `searches` searches of a source failing with `error`, and its calls.
+async fn after_searches(error: OperationError, unusable: bool, searches: usize) -> (usize, usize) {
     let dir = tempfile::tempdir().unwrap();
     let store = Store::open(dir.path().join("bowerbird.db"), &[bowerbird_wants::TABLES]).unwrap();
     let failing = Arc::new(Failing {
-        kind,
+        error,
         calls: AtomicUsize::new(0),
         unusable,
     });
@@ -199,17 +204,20 @@ async fn after_searches(kind: ErrorKind, unusable: bool, searches: usize) -> (us
 
 #[tokio::test(start_paused = true)]
 async fn a_refusal_at_start_is_a_warning_at_once() {
-    assert_eq!(after_searches(ErrorKind::Forbidden, false, 1).await, (1, 1));
+    assert_eq!(
+        after_searches(no(ErrorKind::Forbidden), false, 1).await,
+        (1, 1)
+    );
 }
 
 #[tokio::test(start_paused = true)]
 async fn only_the_first_call_after_a_start_is_tried_again() {
     assert_eq!(
-        after_searches(ErrorKind::Unavailable, false, 1).await,
+        after_searches(no(ErrorKind::Unavailable), false, 1).await,
         (1, 5)
     );
     assert_eq!(
-        after_searches(ErrorKind::Unavailable, false, 2).await,
+        after_searches(no(ErrorKind::Unavailable), false, 2).await,
         (1, 6),
         "the second call is tried once"
     );
@@ -218,7 +226,15 @@ async fn only_the_first_call_after_a_start_is_tried_again() {
 #[tokio::test(start_paused = true)]
 async fn an_unusable_source_at_start_is_tried_once() {
     assert_eq!(
-        after_searches(ErrorKind::Unavailable, true, 1).await,
+        after_searches(no(ErrorKind::Unavailable), true, 1).await,
         (1, 1)
     );
+}
+
+/// #2311: a source that says when to ask again is up; a try before then is refused unasked.
+#[tokio::test(start_paused = true)]
+async fn a_source_asking_to_wait_at_start_is_a_warning_at_once() {
+    let mut busy = no(ErrorKind::Unavailable);
+    busy.retry_after = Some(Duration::from_secs(300));
+    assert_eq!(after_searches(busy, false, 1).await, (1, 1));
 }

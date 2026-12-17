@@ -1025,3 +1025,27 @@ async fn a_search_503_pauses_searches_alone_and_at_most_five_minutes() {
     let _ = call(&app, "title_search", search()).await;
     assert_eq!(relay.seen().len(), 4, "asked again after five minutes");
 }
+
+/// #2311: the first call after a start, refused as busy, is not tried again through the start
+/// waits.
+#[tokio::test]
+async fn a_first_search_at_a_busy_relay_is_refused_at_once() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let (tmdb, _) = tmdb().await;
+    let tvdb = bowerbird_tvdb::testing::serve().await;
+    let relay = relay(&tmdb, &tvdb).await;
+    let app = films_through(dir.path(), &tmdb, &tvdb, &relay, &clock(), false).await;
+    relay.refuse(RelayRefusal(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "search_budget",
+        Some("3600"),
+    ));
+
+    let search = json!({"kind": "film", "name": "Made Up Film", "year": 2001});
+    let first_wait = bowerbird_core::start::START_WAITS[0];
+    let paused = tokio::time::timeout(first_wait, retry_after_of(&app, "title_search", search))
+        .await
+        .expect("refused before the first start wait");
+    assert_eq!(paused, Some(Duration::from_secs(300)));
+    assert_eq!(relay.seen().len(), 1, "asked once");
+}
