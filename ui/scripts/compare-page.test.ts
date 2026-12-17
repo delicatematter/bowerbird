@@ -337,3 +337,15 @@ test("#2488: a row Bowerbird chose nothing on shows what is held", async () => {
   const rows = [...held.querySelectorAll("tbody tr")].map((row) => [...row.children].map(words));
   assert.deepEqual(rows[2], ["HDR", "unread"]);
 });
+
+test("#2543: the Bowerbird line names its Tracker, never by id", async () => {
+  const named: CompareRow = { ...alone, bowerbird: { ...alone.bowerbird, lines: [{ ...alone.bowerbird.lines[0], indexer_id: "juniperbay" }] } };
+  const page = await mount(Compare, "/compare", {
+    compare_list: { ...list(0), items: [named], total: 1 },
+    tracker_list: { trackers: [{ id: "juniperbay", name: "Juniper Bay" }] },
+  });
+  const [row] = page.findAll((e) => e.classList.contains("compare-row") && !e.classList.contains("compare-heads"));
+  const line = row.querySelector(".compare-detail")!;
+  assert.match(words(line), /HDR10 · Juniper Bay · 21.4GB/);
+  assert.doesNotMatch(words(line), /juniperbay/);
+});

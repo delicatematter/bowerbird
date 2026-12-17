@@ -35,6 +35,7 @@ import { Comparisons, HeldFacts } from "../comparison";
 import { Help } from "../help";
 import { JobStory } from "../job-story";
 import { Link, navigate, redirect, useLocation } from "../router";
+import { TrackerName } from "../tracker-names";
 import type {
   BowerbirdLine,
   BowerbirdNothing,
@@ -390,7 +391,11 @@ function Bowerbirds({ line, differs, now }: { line: BowerbirdLine; differs: Set<
             choiceLevels(line),
             <Part on={differs.has("quality")}>{line.quality}</Part>,
             hdrPart(line.hdr, differs),
-            line.indexer_id && <Part on={differs.has("tracker")}>{line.indexer_id}</Part>,
+            line.indexer_id && (
+              <Part on={differs.has("tracker")}>
+                <TrackerName id={line.indexer_id} />
+              </Part>
+            ),
             line.bytes != null && <Part on={differs.has("size")}>{sizeLabel(line.bytes)}</Part>,
             momentLabel(line.at, now),
           ]}
