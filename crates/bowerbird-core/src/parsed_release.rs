@@ -84,6 +84,9 @@ pub struct Quality {
     /// Full 3D, side-by-side or over-under.
     #[serde(default)]
     pub three_d: bool,
+    /// Named with an `i` height, as `1080i`. No Level reads it.
+    #[serde(default)]
+    pub interlaced: bool,
     /// Bytes per Part: the film, or one episode of a pack (its size over the Parts it
     /// holds). A name never gives it; Decide takes it from the Release and the Library from
     /// the file. Levels read it per hour of running time.

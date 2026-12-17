@@ -2465,6 +2465,8 @@ export type Quality = {
   audio: Audio | null;
   codec: Codec | null;
   hdr: Hdr | null;
+  /** Named with an `i` height, as `1080i`. No Level reads it. */
+  interlaced: boolean;
   modifier: Modifier | null;
   resolution: Resolution | null;
   /**
@@ -2486,6 +2488,8 @@ export type QualityInput = {
   audio?: Audio | null;
   codec?: Codec | null;
   hdr?: Hdr | null;
+  /** Named with an `i` height, as `1080i`. No Level reads it. */
+  interlaced?: boolean;
   modifier?: Modifier | null;
   resolution?: Resolution | null;
   /**

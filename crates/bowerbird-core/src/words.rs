@@ -180,6 +180,7 @@ mod tests {
             hdr: Some(Hdr::Hdr10),
             audio: Some(Audio::TrueHd),
             three_d: false,
+            interlaced: false,
             size: Some(65_820_373_811),
         };
         assert_eq!(

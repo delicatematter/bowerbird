@@ -476,8 +476,9 @@ What the Parser reads from a Release name.
 | Season pack | | | A Release of whole seasons (`ParsedRelease::is_season_pack()`); not chosen for one missing episode unless taken by hand. |
 | Batch | | | An anime Release of a range of Absolute numbers, `(01-12)`; not a Season pack. |
 | Season part | | `season_part` | The `2` of `S03 Part 2`: some of a season's Parts, not saying which. |
-| Quality | `Quality` | `quality` | What a Release or media file has: source, resolution, modifier, codec, HDR, audio, 3D, and size per Part. No ranking in it. |
+| Quality | `Quality` | `quality` | What a Release or media file has: source, resolution, modifier, codec, HDR, audio, 3D, interlaced, and size per Part. No ranking in it. |
 | 3D | `Quality::three_d` | `three_d` | A stereoscopic picture: full 3D, side-by-side or over-under. Written `3D` in one word. No Profile takes it. |
+| Interlaced | `Quality::interlaced` | `interlaced` | Named with an `i` height, as `1080i`. No Level reads it. |
 | Quality words | `bowerbird_core::words`, `qualityLabel` (UI) | | The one way a Quality is written for people: `Blu-ray 2160p remux, HEVC, HDR10, TrueHD, 65.8GB`. |
 | Source | `Source` | `source` | Where the video came from: `cam` … `blu_ray`. |
 | Resolution | `Resolution` | `resolution` | `480p` (all SD below 576), `576p`, `720p`, `1080p`, `2160p`. |
