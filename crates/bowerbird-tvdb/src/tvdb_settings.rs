@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
+#[schemars(extend("x-order" = ["api_key", "pin"]))]
 pub struct TvdbSettings {
     /// Your TheTVDB API key, from your TheTVDB account.
     ///

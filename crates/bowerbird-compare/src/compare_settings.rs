@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 /// reads them again every few minutes.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
+#[schemars(extend("x-order" = ["sonarr", "radarr"]))]
 pub struct CompareSettings {
     /// The Sonarr whose shows Shadow compares.
     pub sonarr: Connection,
@@ -19,6 +20,7 @@ pub struct CompareSettings {
 /// Both set or both empty.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
+#[schemars(extend("x-order" = ["url", "api_key"]))]
 pub struct Connection {
     /// Its web address, with its port.
     #[schemars(example = "http://127.0.0.1:8989")]

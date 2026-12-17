@@ -229,11 +229,11 @@ async fn a_refused_value_says_what_its_field_takes() {
             ("engine.place_unchecked", "on or off"),
             ("retention.jobs", bowerbird_core::Span::EXPECTS),
             ("wants.ask_after", bowerbird_core::Span::EXPECTS),
-            ("max_gone", bowerbird_core::Percent::EXPECTS),
             (
                 "media_paths.movies.storage.filesystem",
                 "one of btrfs, xfs, zfs, plain"
             ),
+            ("max_gone", bowerbird_core::Percent::EXPECTS),
         ],
         "{answer}"
     );

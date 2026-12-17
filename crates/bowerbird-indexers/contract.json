@@ -686,7 +686,12 @@
               "calls",
               "burst"
             ],
-            "type": "object"
+            "type": "object",
+            "x-order": [
+              "calls",
+              "burst",
+              "quota"
+            ]
           },
           {
             "type": "null"
@@ -735,7 +740,21 @@
     "required": [
       "source"
     ],
-    "type": "object"
+    "type": "object",
+    "x-order": [
+      "name",
+      "url",
+      "rate_limit",
+      "hosts",
+      "access",
+      "link_access",
+      "plain_params",
+      "search",
+      "sign_in",
+      "session_cookie",
+      "categories",
+      "source"
+    ]
   },
   "host_functions": [
     "json(response: SiteResponse) -> map | array",

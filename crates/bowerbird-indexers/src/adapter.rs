@@ -40,6 +40,7 @@ impl SignIn {
 // #1919: its keys are bare under the item until the project rules on a prefix.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+#[schemars(extend("x-order" = ["name", "url", "rate_limit", "hosts", "access", "link_access", "plain_params", "search", "sign_in", "session_cookie", "categories", "source"]))]
 pub struct Adapter {
     /// The site's name as pages show it, like `Tracker One`.
     ///

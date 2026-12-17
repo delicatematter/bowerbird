@@ -29,6 +29,7 @@ use tokio::time::Instant;
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
+#[schemars(extend("x-order" = ["listen", "mode"]))]
 pub struct ServeSettings {
     /// The address and port to serve pages, REST and MCP on.
     #[schemars(example = "127.0.0.1:7979")]

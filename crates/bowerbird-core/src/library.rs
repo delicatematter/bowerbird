@@ -40,6 +40,7 @@ impl fmt::Display for LibraryPath {
 // #1919: its keys are bare under the item until the project rules on a prefix.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+#[schemars(extend("x-order" = ["media_paths", "default_for_films", "default_for_shows", "auto_adopt", "adopted_profile", "adopted_follow", "max_gone"]))]
 pub struct Library {
     /// Where the Library lives on disk, top first.
     ///
@@ -85,6 +86,7 @@ pub struct Library {
 /// A place on disk the Library spans.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+#[schemars(extend("x-order" = ["id", "path", "storage", "placement"]))]
 pub struct MediaPath {
     /// Its name: letters, digits, `.`, `_` and `-`.
     pub id: MediaPathId,
@@ -108,6 +110,7 @@ pub struct MediaPath {
 /// A Kind and the Tags a Title needs to match it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+#[schemars(extend("x-order" = ["kind", "tags"]))]
 pub struct PlacementRule {
     /// Film or show.
     pub kind: Kind,

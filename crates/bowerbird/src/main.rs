@@ -9,6 +9,8 @@ mod debug_budget;
 #[cfg(test)]
 mod described;
 mod folders;
+#[cfg(test)]
+mod form_order;
 mod frequency_rewrite;
 #[cfg(test)]
 mod fresh_metadata;

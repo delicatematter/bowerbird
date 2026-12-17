@@ -88,6 +88,7 @@ pub struct QbittorrentLogin {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+#[schemars(extend("x-order" = ["client", "local"]))]
 pub struct PathMapping {
     /// A path as qBittorrent shows it, like `/downloads`.
     #[schemars(example = "/downloads")]

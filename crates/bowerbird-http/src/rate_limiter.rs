@@ -28,6 +28,7 @@ const WRITE_AHEAD: u32 = 5;
 /// How often one service may be called. A count of 0 counts as 1.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+#[schemars(extend("x-order" = ["calls", "burst", "quota"]))]
 pub struct RateLimit {
     /// How many calls on average, like 10/m.
     ///

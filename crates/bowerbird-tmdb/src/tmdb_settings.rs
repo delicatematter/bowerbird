@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
+#[schemars(extend("x-order" = ["api_key", "rate_limit"]))]
 pub struct TmdbSettings {
     /// Your TMDB API key, from your TMDB account settings.
     ///

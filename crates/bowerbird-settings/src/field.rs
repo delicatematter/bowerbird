@@ -535,7 +535,7 @@ impl Walker<'_> {
             .and_then(Value::as_array)
             .map(|r| r.iter().filter_map(Value::as_str).collect())
             .unwrap_or_default();
-        // serde_json's map sorts keys; a type may name its order in `x-order`.
+        // serde_json's map sorts keys; a type names its order in `x-order`.
         let order: Vec<&str> = schema
             .get("x-order")
             .and_then(Value::as_array)

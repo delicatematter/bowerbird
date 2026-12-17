@@ -8,6 +8,7 @@ use crate::stall::Limits;
 /// Bowerbird only ever removes a Download it added, in its own client category.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
+#[schemars(extend("x-order" = ["replace_not_started_after", "replace_stalled_after"]))]
 pub struct DownloadSettings {
     /// How long with no byte before looking for another Release.
     pub replace_not_started_after: Span,

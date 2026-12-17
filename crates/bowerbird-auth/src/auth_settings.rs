@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
+#[schemars(extend("x-order" = ["public_url", "oidc", "token_lifetime"]))]
 pub struct AuthSettings {
     /// How long an agent stays signed in after MCP login.
     pub token_lifetime: Span,
@@ -58,6 +59,7 @@ impl SettingsSection for AuthSettings {
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+#[schemars(extend("x-order" = ["issuer", "client_id", "client_secret", "provider_name", "allowed_domains"]))]
 pub struct OidcSettings {
     /// The provider's issuer URL, like `https://accounts.google.com`.
     ///

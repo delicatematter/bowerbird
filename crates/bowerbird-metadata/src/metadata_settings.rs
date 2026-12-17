@@ -31,6 +31,7 @@ text_enum! {
 /// new source by number (docs/architecture/metadata.md).
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
+#[schemars(extend("x-order" = ["films", "shows"]))]
 pub struct MetadataSettings {
     /// Where to look up films.
     ///

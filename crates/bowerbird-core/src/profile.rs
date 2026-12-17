@@ -13,6 +13,7 @@ use crate::text_enum;
 // #1919: its keys are bare under the item until the project rules on a prefix.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+#[schemars(extend("x-order" = ["description", "levels", "choose_after", "tolerance"]))]
 pub struct Profile {
     /// A note for people, shown but never acted on.
     ///

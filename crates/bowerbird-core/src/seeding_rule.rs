@@ -7,6 +7,7 @@ use crate::{Span, ValidationError};
 // The type has no doc, to keep `tools/list` small; the field docs are for agents.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+#[schemars(extend("x-order" = ["managed", "ratio", "seed_time", "remove_when"]))]
 pub struct SeedingRule {
     /// Bowerbird removes this Tracker's downloads.
     ///

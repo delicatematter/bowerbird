@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
+#[schemars(extend("x-order" = ["events", "jobs"]))]
 pub struct RetentionSettings {
     /// How long to keep Activity, or 0s to keep it forever.
     ///

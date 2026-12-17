@@ -5,6 +5,7 @@ use tracing_subscriber::filter::LevelFilter;
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
+#[schemars(extend("x-order" = ["log_level", "metrics"]))]
 pub struct ObservabilitySettings {
     /// The lowest level of Bowerbird's own lines to write.
     pub log_level: LogLevel,
