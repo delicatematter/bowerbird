@@ -10,7 +10,9 @@ import { done, load, mount, type Answers } from "./page.ts";
 
 after(done);
 
+// Every load before the first test: a skipped test ends at once, and `done` closes Vite under a later load.
 const { WantPage } = await load<{ WantPage: ComponentType<{ wantId: string }> }>("pages/WantPage.tsx");
+const { TitlePage } = await load<{ TitlePage: ComponentType<{ titleId: string; onTab: () => void }> }>("pages/TitlePage.tsx");
 
 const TITLE_ID = "title_wrenfield00000000";
 const WANT_ID = "want_wrenfield000000000";
@@ -99,8 +101,6 @@ test("a Want page's five head actions sit in one row from 901 px up, and its fac
 
 // #2191: a show's Title page, with Move to… as a sixth action.
 {
-  const { TitlePage } = await load<{ TitlePage: ComponentType<{ titleId: string; onTab: () => void }> }>("pages/TitlePage.tsx");
-
   const TITLE_ID = "title_lighthouse0000000";
   const NAME = "The Lighthouse Keepers of the Far Northern Islands";
 
