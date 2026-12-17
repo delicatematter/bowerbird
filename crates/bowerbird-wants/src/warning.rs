@@ -247,7 +247,7 @@ pub fn get(connection: &Connection, id: &WarningId) -> Result<Warning, StoreErro
             Err(error) => return Err(error),
         }
     }
-    let answers = offered(warning.kind, warning.release_id.is_some(), &parts);
+    let answers = offered(warning.kind, warning.release_id.as_ref(), &parts);
     Ok(Warning {
         id: warning.id,
         kind: warning.kind,
@@ -275,9 +275,15 @@ pub fn get(connection: &Connection, id: &WarningId) -> Result<Warning, StoreErro
 
 /// A `file_incomplete` takes `want` only for a file a scan found, while one of its Parts is
 /// held unwanted: a refused Release's Parts are wanted already.
-fn offered(kind: WarningKind, refused: bool, parts: &[Part]) -> Vec<WarningAnswer> {
+fn offered(
+    kind: WarningKind,
+    release_id: Option<&ReleaseId>,
+    parts: &[Part],
+) -> Vec<WarningAnswer> {
     let held_unwanted = || parts.iter().any(|part| part.state == PartState::Available);
-    if kind == WarningKind::FileIncomplete && (refused || !held_unwanted()) {
+    if kind == WarningKind::FileIncomplete
+        && !(about_held_file(kind, release_id) && held_unwanted())
+    {
         return Vec::new();
     }
     kind.answers().to_vec()
@@ -353,8 +359,14 @@ pub fn close(connection: &Connection, id: &WarningId) -> Result<LoggedEvent, Sto
     event_log::append(connection, &Event::WarningClosed { warning })
 }
 
-/// Closes every open Warning about the Want, which is going.
-// #2273: a `file_incomplete` answered `want` should stay open, its file still there.
+/// A scan's `file_incomplete` is about a held file, not a Want: it closes only when the file
+/// is replaced, gone or reads whole, or its Title leaves the Library.
+pub fn about_held_file(kind: WarningKind, release_id: Option<&ReleaseId>) -> bool {
+    kind == WarningKind::FileIncomplete && release_id.is_none()
+}
+
+/// Closes every open Warning about the Want, which is going. One about a held file stays
+/// open and no longer names the Want.
 pub fn close_of_want(
     connection: &Connection,
     want_id: &WantId,
@@ -363,7 +375,17 @@ pub fn close_of_want(
     let ids = statement
         .query_map([want_id], |row| row.get::<_, WarningId>(0))?
         .collect::<Result<Vec<_>, _>>()?;
-    ids.iter().map(|id| close(connection, id)).collect()
+    let mut logged = Vec::new();
+    for id in &ids {
+        let mut open = read(connection, id)?;
+        if about_held_file(open.kind, open.release_id.as_ref()) {
+            open.want_id = None;
+            write(connection, &open)?;
+        } else {
+            logged.push(close(connection, id)?);
+        }
+    }
+    Ok(logged)
 }
 
 /// Closes each `still_wanted` Warning about the Title none of whose Parts is still

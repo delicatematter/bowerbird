@@ -19,11 +19,13 @@ use bowerbird_core::id::{MediaPathId, TitleId};
 use bowerbird_core::plugin::{ClientDownloadId, DownloadFile};
 use bowerbird_core::{CallContext, Caller, ExternalIds, Kind, PartState, Release, WarningKind};
 use bowerbird_engine::{Engine, Plugins};
+use bowerbird_library::LibraryConfig;
 use bowerbird_placer::FilePlacer;
 use bowerbird_rules::Profiles;
 use bowerbird_wants::want;
 use common::World;
 use serde_json::{Value, json};
+use tokio::sync::watch;
 
 const GB: u64 = 1_000_000_000;
 const MINUTE: u32 = 60;
@@ -78,7 +80,13 @@ struct Library {
 impl Library {
     /// `films` holds `files` (relative path, bytes); a Tracker finds `releases`.
     async fn new(files: &[(&str, Vec<u8>)], releases: Vec<Release>) -> Self {
-        let world = World::new();
+        let mut world = World::new();
+        // A scan may find the one broken file gone.
+        let mut libraries = (*common::library(&[("films", world.path("films"))])).clone();
+        for library in libraries.values_mut() {
+            library.max_gone = bowerbird_core::Percent::whole(100);
+        }
+        world.library_config = LibraryConfig::new(watch::channel(Arc::new(libraries)).1);
         let plugins = Plugins {
             indexers: common::indexers(vec![("tracker", FakeFeed::finding(releases))]),
             profiles: profiles(),
@@ -164,19 +172,36 @@ impl Library {
         open[0].clone()
     }
 
-    /// Answers the open `file_incomplete` with `want`.
+    /// Cancels the Want the answer made, as a person does on its page.
+    async fn cancel(&self, answered: &Value) {
+        let input = json!({ "want_id": answered["want_id"] });
+        self.call("want_cancel", input).await;
+    }
+
+    /// The open `file_incomplete`'s answers, its own Want and its Title's Want's state.
+    async fn offered(&self) -> (Value, Value, Value) {
+        let warning = self.incomplete().await;
+        (
+            warning["answers"].clone(),
+            warning["want_id"].clone(),
+            warning["title_want"]["state"].clone(),
+        )
+    }
+
+    /// Answers the open `file_incomplete` with `want`, which adds the Title's Want.
     async fn want_it_again(&self) -> Value {
+        self.answer_want("want_added").await
+    }
+
+    /// Answers the open `file_incomplete` with `want`, logging `want_event` for the Want.
+    async fn answer_want(&self, want_event: &str) -> Value {
         let warning = self.incomplete().await;
         assert_eq!(warning["answers"], json!(["want"]), "{warning:#}");
         let before = self.event_names().await.len();
         let input = json!({ "warning_id": warning["id"], "answer": "want" });
         let answered = self.call("warning_answer", input).await;
         let logged = self.event_names().await.split_off(before);
-        assert_eq!(
-            logged[..2],
-            ["warning_answered", "want_added"],
-            "{logged:?}"
-        );
+        assert_eq!(logged[..2], ["warning_answered", want_event], "{logged:?}");
         assert!(
             !logged.iter().any(|name| name == "want_fulfilled"),
             "nothing is fulfilled yet: {logged:?}"
@@ -398,4 +423,89 @@ async fn one_broken_episode_of_a_never_upgrade_show_is_fetched_again_alone() {
         .unwrap()
         .state;
     assert_eq!(second_state, PartState::Available, "{parts:?}");
+}
+
+/// #2273: a canceled Want leaves its broken file's Warning open, offering `want` again at
+/// once; wanting it again fetches the file, and the placement closes the Warning.
+///
+/// Mutations: `close_of_want` closing every Warning of the Want (no Warning is open), or
+/// keeping its `want_id` (the Warning still names the canceled Want).
+#[tokio::test(start_paused = true)]
+async fn a_canceled_want_leaves_the_broken_files_warning_to_want_again() {
+    let library = Library::new(
+        &[(SHORT_FILM, cut_short(98 * MINUTE))],
+        vec![release("Paper.Lantern.2011.1080p.WEB-DL-GROUP")],
+    )
+    .await;
+    library
+        .imported(Kind::Film, "Paper Lantern", 2011, Some("hd"))
+        .await;
+    let first = library.want_it_again().await;
+    library.cancel(&first).await;
+    assert_eq!(
+        library.offered().await,
+        (json!(["want"]), Value::Null, json!("canceled")),
+        "open with no Want, want offered"
+    );
+    library.scan().await;
+    assert_eq!(library.offered().await.0, json!(["want"]), "raised once");
+
+    // The canceled Want reopens.
+    library.answer_want("want_changed").await;
+    library
+        .download(
+            0,
+            "Paper.Lantern.2011.1080p.WEB-DL-GROUP.mkv",
+            mkv(98 * MINUTE),
+        )
+        .await;
+    assert_eq!(
+        library.world.live().await,
+        ["films:Paper Lantern (2011)/Paper Lantern (2011) [WEBDL-1080p].mkv"]
+    );
+    assert!(
+        library
+            .world
+            .open_warnings(WarningKind::FileIncomplete)
+            .await
+            .is_empty(),
+        "the placement closed it"
+    );
+}
+
+/// #2273: after a canceled Want, the Warning closes at the next scan once its file is gone
+/// or reads whole.
+///
+/// Mutation: `close_of_want` closing every Warning of the Want (none is open after the
+/// cancel).
+#[tokio::test(start_paused = true)]
+async fn a_canceled_wants_broken_file_warning_closes_once_the_file_is_gone_or_whole() {
+    for gone in [true, false] {
+        let library = Library::new(
+            &[(SHORT_FILM, cut_short(98 * MINUTE))],
+            vec![release("Paper.Lantern.2011.1080p.WEB-DL-GROUP")],
+        )
+        .await;
+        library
+            .imported(Kind::Film, "Paper Lantern", 2011, Some("hd"))
+            .await;
+        let answered = library.want_it_again().await;
+        library.cancel(&answered).await;
+        library.incomplete().await;
+        let short = library.world.path("films").join(SHORT_FILM);
+        if gone {
+            std::fs::remove_file(&short).unwrap();
+        } else {
+            std::fs::write(&short, mkv(98 * MINUTE)).unwrap();
+        }
+        library.scan().await;
+        assert!(
+            library
+                .world
+                .open_warnings(WarningKind::FileIncomplete)
+                .await
+                .is_empty(),
+            "gone: {gone}"
+        );
+    }
 }

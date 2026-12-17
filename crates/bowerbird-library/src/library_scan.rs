@@ -1514,7 +1514,7 @@ fn warn_incomplete(
         let Some(title) = &warning.title else {
             continue;
         };
-        if warning.kind != WarningKind::FileIncomplete || warning.release_id.is_some() {
+        if !warning::about_held_file(warning.kind, warning.release_id.as_ref()) {
             continue;
         }
         let part_ids: Vec<PartId> = warning.parts.iter().map(|part| part.id.clone()).collect();

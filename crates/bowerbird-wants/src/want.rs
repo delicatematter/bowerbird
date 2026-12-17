@@ -3164,7 +3164,8 @@ pub fn fulfill_all(connection: &mut Connection, bus: &EventBus) -> Result<u32, S
 /// Narrows the Want's Scope to nothing. A Part with a live file is `available`, whatever
 /// the Scope said, as for a Title nobody asked for; any other Part is `skipped`. A running
 /// Job for any of them, an upgrade included, stops at its next Step, its Download stopping
-/// until then. Its open Warnings close.
+/// until then. Its open Warnings close, except one about a held file
+/// (`warning::close_of_want`).
 pub(crate) fn let_go(
     connection: &Connection,
     id: &WantId,
