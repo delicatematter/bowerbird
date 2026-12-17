@@ -136,7 +136,7 @@ const times = (text: string, pattern: string) => text.toLowerCase().split(patter
 test("a Want's card that still looks reads Missing and Nothing found yet once each", async () => {
   const page = await mount(Wants, "/wants", {
     want_list: { items: [want], total: 1, next_offset: null, by_state: [{ state: "missing", wants: 1 }] },
-    tracker_list: { trackers: [], scripts: [] },
+    adapter_list: { adapters: [] }, tracker_list: { trackers: [] },
   });
   const card = words(page.findAll((element) => element.classList.contains("card-facts"))[0]!.parentElement!);
   assert.match(card, /Last search2 h ago · Nothing found yet\?/);
@@ -167,7 +167,7 @@ test("a Missing film's page that still looks reads Missing and Nothing found onc
     title_get: { ...want.summary, file_gone: [], jobs: [], media_files: [], seasons: [], upgrades: [], want: null },
     warning_list: { items: [], total: 0, next_offset: null },
     refusal_list: { refusals: [], seeding: [] },
-    tracker_list: { trackers: [{ id: "juniperbay", name: "Juniper Bay" }], scripts: [] },
+    adapter_list: { adapters: [] }, tracker_list: { trackers: [{ id: "juniperbay", name: "Juniper Bay" }] },
   });
   const facts = words(page.findAll((element) => element.classList.contains("facts"))[0]!);
   assert.equal(times(facts, "Nothing found"), 1, facts);

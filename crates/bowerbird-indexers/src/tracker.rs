@@ -13,19 +13,18 @@ use bowerbird_core::{PlacementRule, SeedingRule};
 /// page shows it in (#1805).
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-#[schemars(extend("x-order" = ["site", "script", "rate_limit", "seeding", "searching"]))]
+#[schemars(extend("x-order" = ["site", "adapter", "rate_limit", "seeding", "searching"]))]
 pub struct Tracker {
     /// The site and how to reach it.
     pub site: Site,
-    /// The script that talks to this site.
+    /// The Adapter that talks to this site.
     ///
     /// A built-in one or one of your own.
-    // #1810: named under a section with the Adapter rename.
     #[schemars(example = "tracker_three".to_owned())]
-    pub script: AdapterId,
+    pub adapter: AdapterId,
     /// How often to call this site.
     ///
-    /// If empty, the limit its script sets, or else 10 requests a minute with at most 5 at once.
+    /// If empty, the limit its Adapter sets, or else 10 requests a minute with at most 5 at once.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rate_limit: Option<RateLimit>,
     /// When Bowerbird removes this Tracker's downloads.
@@ -50,7 +49,7 @@ pub struct Site {
     pub on: bool,
     /// The site's address.
     ///
-    /// Bowerbird may always reach this host, as well as the hosts its script lists.
+    /// Bowerbird may always reach this host, as well as the hosts its Adapter lists.
     #[schemars(example = "https://tracker.example/")]
     pub url: String,
     /// An HTTP proxy every call to this site goes through.
@@ -61,8 +60,8 @@ pub struct Site {
     pub proxy: Option<String>,
     /// The keys or passwords this site needs.
     ///
-    /// Each under the name its script gives it, like `api_key`. Each is kept as a Secret, and the
-    /// script never sees its value.
+    /// Each under the name its Adapter gives it, like `api_key`. Each is kept as a Secret, and the
+    /// Adapter never sees its value.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub access: BTreeMap<String, SecretName>,
 }
@@ -91,7 +90,7 @@ pub struct Searching {
     pub priority: Option<u32>,
     /// The films and shows it is searched for.
     ///
-    /// Its Feed's Releases count only for these too. Narrows the Kinds its script searches; if
+    /// Its Feed's Releases count only for these too. Narrows the Kinds its Adapter searches; if
     /// empty, every one of them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub used_for: Vec<PlacementRule>,
@@ -124,7 +123,7 @@ impl Tracker {
             .unwrap_or(SeedingRule::UNMANAGED)
     }
 
-    /// Whether it is searched for `title`, and its Feed counts for it. The script's `search`
+    /// Whether it is searched for `title`, and its Feed counts for it. The Adapter's `search`
     /// Kinds bound it (Tracker One's lists only `show`, see [`kinds_used_for`]) and
     /// `searching.used_for` narrows them.
     pub fn used_for(&self, title: &Title, searches: &[Kind]) -> bool {
@@ -138,8 +137,8 @@ impl Tracker {
     }
 }
 
-/// The Kinds a Tracker on a script searching `searches` is used for while its
-/// `searching.used_for` is empty: a script that lists none has a Feed alone, which counts
+/// The Kinds a Tracker on an Adapter searching `searches` is used for while its
+/// `searching.used_for` is empty: an Adapter that lists none has a Feed alone, which counts
 /// for every Kind.
 pub fn kinds_used_for(searches: &[Kind]) -> &[Kind] {
     if searches.is_empty() {
@@ -194,7 +193,8 @@ mod tests {
     use super::*;
 
     fn tracker(rules: serde_json::Value) -> Tracker {
-        let mut body = json!({"site": {"url": "https://tracker.example/"}, "script": "tracker_two"});
+        let mut body =
+            json!({"site": {"url": "https://tracker.example/"}, "adapter": "tracker_two"});
         if let (Some(body), Some(rules)) = (body.as_object_mut(), rules.as_object()) {
             body.extend(rules.clone());
         }
@@ -281,17 +281,17 @@ mod tests {
     }
 
     #[test]
-    fn the_scripts_search_kinds_bound_it_and_a_rule_only_narrows() {
+    fn the_adapters_search_kinds_bound_it_and_a_rule_only_narrows() {
         let film = title(Kind::Film, &[]);
         let show = title(Kind::Show, &[]);
         let plain = tracker(json!({}));
         assert!(!plain.used_for(&film, &[Kind::Show]));
         assert!(plain.used_for(&show, &[Kind::Show]));
-        assert!(plain.used_for(&film, &[]), "a Feed-only script");
+        assert!(plain.used_for(&film, &[]), "a Feed-only adapter");
         let films = tracker(json!({"searching": {"used_for": [{"kind": "film"}]}}));
         assert!(!films.used_for(&film, &[Kind::Show]));
         assert!(!films.used_for(&show, &[Kind::Show]));
-        assert!(films.used_for(&film, &[]), "a Feed-only script");
+        assert!(films.used_for(&film, &[]), "a Feed-only adapter");
     }
 
     /// BEHAVIORS.md 5.8: Unmanaged is the default, and a ratio or seed time saved under it is

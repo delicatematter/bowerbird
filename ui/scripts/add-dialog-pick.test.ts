@@ -42,7 +42,7 @@ async function open(release_list: unknown) {
         adding: false,
       }),
     "/",
-    { title_lookup, release_list, tracker_list: { scripts: [], trackers: [] }, profile_list: { profiles: [], new_want_profile_id: "hd", titles: {} } },
+    { title_lookup, release_list, adapter_list: { adapters: [] }, tracker_list: { trackers: [] }, profile_list: { profiles: [], new_want_profile_id: "hd", titles: {} } },
   );
   const dialog = () => document.querySelector<HTMLElement>("[role=dialog]")!;
   const button = (name: string) =>
@@ -136,7 +136,7 @@ const datesIn = (text: string) => [...text.matchAll(/(Out|Airs) \d+ \w+ \d{4}/g)
 test("an episode's date reads the same in the episode chooser as on the Title page", async () => {
   const shown = await mount(() => createElement(TitlePage, { titleId: SHOW_ID, onTab: () => {} }), `/titles/${SHOW_ID}`, {
     title_get,
-    tracker_list: { scripts: [], trackers: [] },
+    adapter_list: { adapters: [] }, tracker_list: { trackers: [] },
     profile_list: { new_want_profile_id: "hd", new_want_users: {}, profiles: [], titles: {} },
   });
   const onTitlePage = datesIn(shown.text());

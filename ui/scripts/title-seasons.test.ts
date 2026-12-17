@@ -91,7 +91,7 @@ const title_get = {
 const page = () =>
   mount(() => createElement(TitlePage, { titleId: TITLE_ID, onTab: () => {} }), `/titles/${TITLE_ID}`, {
     title_get,
-    tracker_list: { scripts: [], trackers: [] },
+    adapter_list: { adapters: [] }, tracker_list: { trackers: [] },
     profile_list: { new_want_profile_id: "any", new_want_users: {}, profiles: [], titles: {} },
   });
 
@@ -174,7 +174,7 @@ test("on a held show with no Want, a season's switch asks for its unheld episode
   const held = { ...title_get, seasons: title_get.seasons.map((s) => (s.season === 1 ? { ...s, parts: seasonOne.slice(0, 9) } : s)) };
   const shown = await mount(() => createElement(TitlePage, { titleId: TITLE_ID, onTab: () => {} }), `/titles/${TITLE_ID}`, {
     title_get: held,
-    tracker_list: { scripts: [], trackers: [] },
+    adapter_list: { adapters: [] }, tracker_list: { trackers: [] },
     profile_list: { new_want_profile_id: "any", new_want_users: {}, profiles: [], titles: {} },
     title_lookup: { known: null, media_path_choice: null, media_paths: [], out: [], out_dates: [], suggested_tags: [], tags: ["show"], title: { ...held.title, parts: [] } },
     release_list: { out: true, unsearched: [], releases: [] },
@@ -220,7 +220,7 @@ test("an episode's Want ends in … only where it opens the add dialog, and no s
   const want = { id: "want_1", matched: true, state: "missing", scope: { selection: { seasons: [2], parts: [], seasonless: false }, future: false, specials: false } };
   const open = await mount(() => createElement(TitlePage, { titleId: TITLE_ID, onTab: () => {} }), `/titles/${TITLE_ID}`, {
     title_get: { ...title_get, want },
-    tracker_list: { scripts: [], trackers: [] },
+    adapter_list: { adapters: [] }, tracker_list: { trackers: [] },
     profile_list: { new_want_profile_id: "any", new_want_users: {}, profiles: [], titles: {} },
   });
   assert.equal(visible(open, "S01E10"), "Want");

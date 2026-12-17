@@ -1,5 +1,5 @@
 //! A site's links hold keys under names no list foresees. Against a site of our own: a key
-//! in a query parameter the script's `plain_params` lacks drops its Listing, so no Release
+//! in a query parameter the Adapter's `plain_params` lacks drops its Listing, so no Release
 //! or answer carries it; the Indexer's own key in a path segment stands as its marker, and
 //! the link is still fetched after a restart.
 #![allow(clippy::unwrap_used, reason = "test helpers; a failure should be loud")]
@@ -24,7 +24,7 @@ use tokio::sync::watch;
 
 /// The Indexer's own key, which the site puts in a path segment.
 const KEY: &str = "made-up-path-key-0001";
-/// A key the site puts under a name the script does not list.
+/// A key the site puts under a name the Adapter does not list.
 const TOKEN: &str = "made-up-token-feedface";
 
 const SCRIPT: &str = r#"
@@ -90,19 +90,23 @@ async fn a_key_under_an_unlisted_name_is_never_stored_and_a_path_key_is_marked()
         .await
         .unwrap();
     let indexer: Tracker = serde_json::from_value(json!({
-        "script": "site", "site": {"url": url, "access": {"api_key": "key"}},
+        "adapter": "site", "site": {"url": url, "access": {"api_key": "key"}},
         "searching": {"max_pages": 1},
         "rate_limit": {"calls": "6000/m", "burst": 100},
     }))
     .unwrap();
-    let script: Adapter = serde_saphyr::from_str(SCRIPT).unwrap();
+    let adapter: Adapter = serde_saphyr::from_str(SCRIPT).unwrap();
     let config = watch::channel(Arc::new(BTreeMap::from([(
         IndexerId::new("site"),
         indexer,
     )])))
     .1;
-    let scripts = Adapters::new(
-        watch::channel(Arc::new(BTreeMap::from([(AdapterId::new("site"), script)]))).1,
+    let adapters = Adapters::new(
+        watch::channel(Arc::new(BTreeMap::from([(
+            AdapterId::new("site"),
+            adapter,
+        )])))
+        .1,
     );
     let mut host = ScriptHost::new(ScriptLimits::default());
     bowerbird_indexers::register_host_functions(host.engine_mut());
@@ -111,7 +115,7 @@ async fn a_key_under_an_unlisted_name_is_never_stored_and_a_path_key_is_marked()
     let start = || {
         Arc::new(Indexers::new(
             config.clone(),
-            scripts.clone(),
+            adapters.clone(),
             Arc::clone(&host),
             http.clone(),
             secrets.clone(),
@@ -122,7 +126,7 @@ async fn a_key_under_an_unlisted_name_is_never_stored_and_a_path_key_is_marked()
     let id = IndexerId::new("site");
     let indexers = start();
     let built = indexers
-        .script_indexer(&id, &indexers.get(&id).unwrap())
+        .adapter_indexer(&id, &indexers.get(&id).unwrap())
         .unwrap();
 
     let page = built.feed_page(None).await.unwrap();
@@ -161,7 +165,7 @@ async fn a_key_under_an_unlisted_name_is_never_stored_and_a_path_key_is_marked()
     // After a restart the Indexer's own key fills the path again.
     let restarted = start();
     let built = restarted
-        .script_indexer(&id, &restarted.get(&id).unwrap())
+        .adapter_indexer(&id, &restarted.get(&id).unwrap())
         .unwrap();
     let file = built.fetch_link(a).await.unwrap();
     assert!(matches!(file, FetchedLink::Torrent(_)));

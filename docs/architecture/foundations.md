@@ -3,7 +3,7 @@
 Decisions taken before any code, 2026-12-11.
 
 ### Rhai for scripting
-**Chose:** Rhai for Tracker scripts.
+**Chose:** Rhai for Adapters.
 **Over:** Luau through `mlua`.
 **Because:** Rhai is pure Rust, so no C++ is compiled into the binary, and it has no I/O of its own to sandbox away. The project picked it.
 **Revisit if:** agents write Rhai noticeably worse than they would Lua.

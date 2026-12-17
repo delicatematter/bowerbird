@@ -1,10 +1,10 @@
-//! The fixture harness: every built-in Indexer script against its Site responses, in
-//! `scripts/<id>/fixtures/<case>.json`; the README beside them says which were recorded
+//! The fixture harness: every built-in Adapter against its Site responses, in
+//! `Adapters/<id>/fixtures/<case>.json`; the README beside them says which were recorded
 //! from the real site and which were written by hand. A fixture is a Site response as
 //! `indexer_response` returns one (`function`, `response`) and what `parse` must yield:
 //! its Listings, `next` and what the contract check dropped, or a typed failure. A
 //! `login` fixture yields the next Site request of the sign-in, `null` once signed in.
-//! `BOWERBIRD_WRITE_FIXTURES=1` rewrites each `yields` from the script as it is.
+//! `BOWERBIRD_WRITE_FIXTURES=1` rewrites each `yields` from the Adapter as it is.
 //!
 //! For a new site: call `indexer_response`, save `function` and `response` as a case, put
 //! it through the Fixture scrubber (`examples/scrub.rs` in `bowerbird-http`), run
@@ -24,8 +24,8 @@ use bowerbird_script::{Script, ScriptHost, ScriptLimits};
 use serde_json::{Value, json};
 use url::Url;
 
-fn folder(script: &str) -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("scripts/{script}/fixtures"))
+fn folder(adapter: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("adapters/{adapter}/fixtures"))
 }
 
 fn host() -> ScriptHost {
@@ -34,19 +34,19 @@ fn host() -> ScriptHost {
     host
 }
 
-/// What the script makes of a fixture's response, as `run_recorded` says.
-fn yields(host: &ScriptHost, script: &Adapter, fixture: &Value) -> Value {
-    let compiled = host.compile(&script.source).unwrap();
+/// What the Adapter makes of a fixture's response, as `run_recorded` says.
+fn yields(host: &ScriptHost, adapter: &Adapter, fixture: &Value) -> Value {
+    let compiled = host.compile(&adapter.source).unwrap();
     let recorded: RecordedResponse = serde_json::from_value(fixture.clone()).unwrap();
-    serde_json::to_value(run_recorded(host, &compiled, script, None, &recorded).yields).unwrap()
+    serde_json::to_value(run_recorded(host, &compiled, adapter, None, &recorded).yields).unwrap()
 }
 
-/// Hosts of the response and its Listings' links that are not the script's own: a
+/// Hosts of the response and its Listings' links that are not the Adapter's own: a
 /// recording keeps whatever host it was made against, such as a mirror's.
-fn foreign_hosts(script: &Adapter, url: &Value, yields: &Value) -> Vec<String> {
-    let own: Vec<String> = (script.url.iter())
+fn foreign_hosts(adapter: &Adapter, url: &Value, yields: &Value) -> Vec<String> {
+    let own: Vec<String> = (adapter.url.iter())
         .filter_map(|url| Url::parse(url).ok()?.host_str().map(str::to_owned))
-        .chain(script.hosts.iter().cloned())
+        .chain(adapter.hosts.iter().cloned())
         .collect();
     let listings = yields["listings"].as_array().cloned().unwrap_or_default();
     let urls = listings
@@ -60,11 +60,11 @@ fn foreign_hosts(script: &Adapter, url: &Value, yields: &Value) -> Vec<String> {
 }
 
 #[test]
-fn every_built_in_script_yields_its_fixtures_listings() {
+fn every_built_in_adapter_yields_its_fixtures_listings() {
     let host = host();
     let write = std::env::var_os("BOWERBIRD_WRITE_FIXTURES").is_some();
     let mut failures = Vec::new();
-    for (id, script) in built_in() {
+    for (id, adapter) in built_in() {
         let mut cases: Vec<PathBuf> = std::fs::read_dir(folder(id.as_str()))
             .map(|entries| entries.map(|entry| entry.unwrap().path()).collect())
             .unwrap_or_default();
@@ -80,9 +80,9 @@ fn every_built_in_script_yields_its_fixtures_listings() {
             let case = format!("{id}/{}", path.file_name().unwrap().to_string_lossy());
             let text = std::fs::read_to_string(&path).unwrap();
             let mut fixture: Value = serde_json::from_str(&text).unwrap();
-            let got = yields(&host, &script, &fixture);
-            for found in foreign_hosts(&script, &fixture["response"]["url"], &got) {
-                failures.push(format!("{case}: names a host not the script's: {found}"));
+            let got = yields(&host, &adapter, &fixture);
+            for found in foreign_hosts(&adapter, &fixture["response"]["url"], &got) {
+                failures.push(format!("{case}: names a host not the Adapter's: {found}"));
             }
             if write {
                 fixture["yields"] = got;
@@ -102,8 +102,8 @@ fn every_built_in_script_yields_its_fixtures_listings() {
 #[test]
 fn tracker_three_asks_for_the_next_page_by_number() {
     let host = host();
-    let script = &built_in()[&AdapterId::new("tracker_three")];
-    let compiled = host.compile(&script.source).unwrap();
+    let adapter = &built_in()[&AdapterId::new("tracker_three")];
+    let compiled = host.compile(&adapter.source).unwrap();
     let feed = json!({ "url": "https://tracker-three.example/", "next": 2, "categories": ["hd"] });
     let request: Value = host.call(&compiled, "feed_request", &feed).unwrap();
     let url = Url::parse(request["url"].as_str().unwrap()).unwrap();
@@ -117,8 +117,8 @@ fn tracker_three_asks_for_the_next_page_by_number() {
 /// `categories`.
 fn tracker_three_search(categories: &[&str]) -> (Vec<String>, String) {
     let host = host();
-    let script = &built_in()[&AdapterId::new("tracker_three")];
-    let compiled = host.compile(&script.source).unwrap();
+    let adapter = &built_in()[&AdapterId::new("tracker_three")];
+    let compiled = host.compile(&adapter.source).unwrap();
     let query = json!({
         "kind": "film", "name": "Oppenheimer", "ids": { "imdb_id": "tt15398776" },
         "url": "https://tracker-three.example/", "next": null,
@@ -150,8 +150,8 @@ fn tracker_three_searches_the_categories_handed_or_every_one() {
 #[test]
 fn tracker_three_finds_one_episode_by_its_name_and_tag() {
     let host = host();
-    let script = &built_in()[&AdapterId::new("tracker_three")];
-    let compiled = host.compile(&script.source).unwrap();
+    let adapter = &built_in()[&AdapterId::new("tracker_three")];
+    let compiled = host.compile(&adapter.source).unwrap();
     let query = json!({
         "kind": "show", "name": "Made Up Show", "ids": { "tvdb_id": 1 },
         "season": 1, "number": 7, "url": "https://tracker-three.example/", "next": null,
@@ -173,7 +173,7 @@ fn tracker_three_finds_one_episode_by_its_name_and_tag() {
     let path = folder("tracker_three").join("search-episode.json");
     let fixture: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
     assert_eq!(fixture["response"]["url"], request["url"]);
-    let names: Vec<String> = (yields(&host, script, &fixture)["listings"].as_array())
+    let names: Vec<String> = (yields(&host, adapter, &fixture)["listings"].as_array())
         .unwrap()
         .iter()
         .map(|listing| listing["name"].as_str().unwrap().to_owned())
@@ -191,7 +191,7 @@ fn tracker_three_finds_one_episode_by_its_name_and_tag() {
 /// The filter tracker_one's `search_request` sends for Ludwig, and the request's state.
 fn ludwig_filter(
     host: &ScriptHost,
-    script: &Script,
+    adapter: &Script,
     season: u32,
     number: Option<u32>,
     next: Value,
@@ -200,7 +200,7 @@ fn ludwig_filter(
         "kind": "show", "name": "Ludwig", "ids": { "tvdb_id": 435298 },
         "season": season, "number": number, "url": "https://tracker-one.example/", "next": next,
     });
-    let request: Value = host.call(script, "search_request", &query).unwrap();
+    let request: Value = host.call(adapter, "search_request", &query).unwrap();
     (
         request["json"]["params"][1].clone(),
         request["state"].clone(),
@@ -208,15 +208,15 @@ fn ludwig_filter(
 }
 
 fn tracker_one(host: &ScriptHost) -> Script {
-    let script = &built_in()[&AdapterId::new("tracker_one")];
-    host.compile(&script.source).unwrap()
+    let adapter = &built_in()[&AdapterId::new("tracker_one")];
+    host.compile(&adapter.source).unwrap()
 }
 
 #[test]
 fn tracker_one_finds_an_episode_by_its_own_torrents() {
     let host = host();
-    let script = tracker_one(&host);
-    let (filter, _) = ludwig_filter(&host, &script, 1, Some(1), Value::Null);
+    let adapter = tracker_one(&host);
+    let (filter, _) = ludwig_filter(&host, &adapter, 1, Some(1), Value::Null);
     assert_eq!(
         filter,
         json!({ "tvdb": "435298", "category": "Episode", "name": "S01E%01%" })
@@ -225,7 +225,7 @@ fn tracker_one_finds_an_episode_by_its_own_torrents() {
         "kind": "show", "name": "Ludwig", "ids": { "tvdb_id": 435298 },
         "season": 1, "number": 1, "url": "https://tracker-one.example/", "next": null,
     });
-    let request: Value = host.call(&script, "search_request", &query).unwrap();
+    let request: Value = host.call(&adapter, "search_request", &query).unwrap();
     assert_eq!(
         request["terms"],
         "category=Episode name=S01E%01% tvdb=435298"
@@ -235,14 +235,14 @@ fn tracker_one_finds_an_episode_by_its_own_torrents() {
 #[test]
 fn tracker_one_searches_a_season_s_packs_then_its_episodes() {
     let host = host();
-    let script = tracker_one(&host);
-    let (filter, _) = ludwig_filter(&host, &script, 2, None, Value::Null);
+    let adapter = tracker_one(&host);
+    let (filter, _) = ludwig_filter(&host, &adapter, 2, None, Value::Null);
     assert_eq!(
         filter,
         json!({ "tvdb": "435298", "category": "Season", "name": "Season 2%" })
     );
     // {episodes: 0} is recorded-season's `next`.
-    let (filter, state) = ludwig_filter(&host, &script, 2, None, json!({ "episodes": 0 }));
+    let (filter, state) = ludwig_filter(&host, &adapter, 2, None, json!({ "episodes": 0 }));
     assert_eq!(
         filter,
         json!({ "tvdb": "435298", "category": "Episode", "name": "S02E%" })
@@ -252,6 +252,6 @@ fn tracker_one_searches_a_season_s_packs_then_its_episodes() {
     let fixture: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
     let mut response = fixture["response"].clone();
     response["state"] = state;
-    let page: Value = host.call(&script, "parse", &response).unwrap();
+    let page: Value = host.call(&adapter, "parse", &response).unwrap();
     assert_eq!(page["next"], Value::Null);
 }

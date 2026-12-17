@@ -238,9 +238,10 @@ fn screens(title_id: &str, event_id: &str) -> Vec<Screen> {
             run: Run::Operation("media_path_list", json!({})),
             walks: MEDIA_PATHS,
         },
+        // With no Tracker saved, `tracker_list` reads nothing from the Store.
         Screen {
             name: "Trackers",
-            run: Run::Operation("tracker_list", json!({})),
+            run: Run::Operation("adapter_list", json!({})),
             walks: &[],
         },
         Screen {

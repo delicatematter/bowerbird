@@ -47,9 +47,9 @@ const answers: Answers = {
   download_list: { client: "ready", error: null, items: [], total: 0, next_offset: null },
   event_list: { callers: {}, items: [], next_offset: null, oldest_at: null, total: 0 },
   title_get: { title: TITLE },
-  tracker_list: { scripts: [], trackers: [{ id: "lanternhall", name: "Lantern Hall", rate_limit: { calls: "10/m", burst: 5 }, seeding: { managed: false } }] },
+  adapter_list: { adapters: [] }, tracker_list: { trackers: [{ id: "lanternhall", name: "Lantern Hall", rate_limit: { calls: "10/m", burst: 5 }, seeding: { managed: false } }] },
   config_list: (args: Record<string, unknown>) => ({
-    kinds: [{ kind: args.kind, folder: "x", items: args.kind === "tracker" ? [{ id: "lanternhall", errors: [], item: { script: "x", site: { on: false } } }] : [] }],
+    kinds: [{ kind: args.kind, folder: "x", items: args.kind === "tracker" ? [{ id: "lanternhall", errors: [], item: { adapter: "x", site: { on: false } } }] : [] }],
   }),
   feed_list: { feeds: [] },
   config_schema: { fields: { jellyfin_sink: [field("url", "text")] }, kinds: {} },

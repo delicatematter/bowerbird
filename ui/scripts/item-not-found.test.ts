@@ -43,7 +43,7 @@ const ANSWERS: Answers = {
   },
   config_list: (args: Record<string, unknown>) => ({ kinds: [{ kind: args.kind, folder: `${String(args.kind)}s`, items: [] }] }),
   config_schema: { fields: {} },
-  tracker_list: { scripts: [], trackers: [] },
+  adapter_list: { adapters: [] }, tracker_list: { trackers: [] },
   feed_list: { feeds: [] },
   title_get: get("title_id"),
   want_get: get("want_id"),

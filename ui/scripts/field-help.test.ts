@@ -26,12 +26,12 @@ const SEEDING = field("seeding", "group", {
 
 const page = (seeding: unknown) =>
   mount(() => createElement(TrackerPage, { id: "lanternhall" }), "/settings/trackers/lanternhall", {
+    adapter_list: { adapters: [{ id: "lanternhall", name: "Lantern Hall", origin: "builtin", access: [], sign_in: [], url: null, rate_limit: { calls: "10/m", burst: 5 } }] },
     tracker_list: {
-      scripts: [{ id: "lanternhall", name: "Lantern Hall", origin: "builtin", access: [], sign_in: [], url: null, rate_limit: { calls: "10/m", burst: 5 } }],
       trackers: [{ id: "lanternhall", rate_limit: { calls: "10/m", burst: 5 }, seeding: { managed: true }, standing: "none" }],
     },
     config_list: {
-      kinds: [{ kind: "tracker", folder: "trackers", items: [{ id: "lanternhall", errors: [], item: { script: "lanternhall", site: { url: "https://lanternhall.example/" }, seeding } }] }],
+      kinds: [{ kind: "tracker", folder: "trackers", items: [{ id: "lanternhall", errors: [], item: { adapter: "lanternhall", site: { url: "https://lanternhall.example/" }, seeding } }] }],
     },
     config_schema: {
       fields: {

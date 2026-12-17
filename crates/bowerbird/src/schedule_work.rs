@@ -255,7 +255,7 @@ mod tests {
             "settings_save",
             json!({
                 "config": [{"kind": "tracker", "id": id, "item": {
-                    "script": "tracker_three",
+                    "adapter": "tracker_three",
                     "site": {"url": "http://127.0.0.1:9/", "access": {
                         "username": secret("username"), "password": secret("password"),
                     }},

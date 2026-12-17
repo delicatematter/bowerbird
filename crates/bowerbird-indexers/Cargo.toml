@@ -15,7 +15,7 @@ bowerbird-secrets.workspace = true
 bowerbird-store.workspace = true
 futures.workspace = true
 html5ever.workspace = true
-# A script reads a site's local time in its zone (`date` with a zone); the binary has no
+# An Adapter reads a site's local time in its zone (`date` with a zone); the binary has no
 # system zoneinfo to fall back on.
 jiff = { workspace = true, features = ["tzdb-bundle-always"] }
 markup5ever_rcdom.workspace = true

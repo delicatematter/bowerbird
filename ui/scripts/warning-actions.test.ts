@@ -52,7 +52,7 @@ const answers = (warnings: object[], refused?: object, more: Answers = {}): Answ
   media_path_list: { held: { bytes: 0, files: 10, titles: 10 }, media_paths: [mediaPath(refused)], tags: [] },
   library_scan: { started_at: "2026-01-01T00:00:00Z", media_paths: [] },
   config_list: { kinds: [{ kind: "tracker", folder: "config/trackers", items: [] }] },
-  tracker_list: { scripts: [], trackers: [] },
+  adapter_list: { adapters: [] }, tracker_list: { trackers: [] },
   ...more,
 });
 

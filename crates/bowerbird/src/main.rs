@@ -1,5 +1,5 @@
 #[cfg(test)]
-mod adding_a_tracker_script;
+mod adding_an_adapter;
 #[cfg(test)]
 mod asking;
 #[cfg(test)]
@@ -878,7 +878,7 @@ mod tests {
         assert_eq!(tables(bowerbird_wants::testing::AREAS), tables(AREAS));
     }
 
-    /// Others' numbers: the metadata sources', and a site's as its Indexer script gives
+    /// Others' numbers: the metadata sources', and a site's as its Adapter gives
     /// them in a Listing.
     const EXTERNAL: [&str; 4] = [
         ".tmdb_id",

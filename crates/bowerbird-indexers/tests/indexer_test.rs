@@ -1,4 +1,4 @@
-//! `indexer_test` on recorded responses: an unsaved script runs on the host every saved
+//! `indexer_test` on recorded responses: an unsaved Adapter runs on the host every saved
 //! one runs on, under its limits, with no network.
 #![allow(clippy::unwrap_used, reason = "test helpers; a failure should be loud")]
 #![allow(clippy::disallowed_methods, reason = "the test reads the fixtures")]
@@ -17,12 +17,12 @@ use serde_json::{Value, json};
 use tempfile::TempDir;
 use tokio::sync::watch;
 
-/// The operations over Indexer `alpha` (built-in `tracker_three`) and no saved script, and the bus
+/// The operations over Indexer `alpha` (built-in `tracker_three`) and no saved Adapter, and the bus
 /// they publish on.
 fn registry() -> (Registry, EventBus, TempDir) {
     let dir = tempfile::tempdir().unwrap();
     let indexer: Tracker = serde_json::from_value(json!({
-        "script": "tracker_three", "site": {"url": "https://tracker-three.example/"},
+        "adapter": "tracker_three", "site": {"url": "https://tracker-three.example/"},
     }))
     .unwrap();
     let mut host = ScriptHost::new(ScriptLimits::default());
@@ -53,8 +53,8 @@ async fn call(registry: &Registry, input: Value) -> Value {
     }
 }
 
-fn fixtures(script: &str) -> Vec<(String, Value)> {
-    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("scripts/{script}/fixtures"));
+fn fixtures(adapter: &str) -> Vec<(String, Value)> {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("adapters/{adapter}/fixtures"));
     let mut cases: Vec<_> = std::fs::read_dir(folder)
         .unwrap()
         .map(|entry| entry.unwrap().path())
@@ -71,12 +71,12 @@ fn fixtures(script: &str) -> Vec<(String, Value)> {
         .collect()
 }
 
-/// `parse` of a script with no header but `parse` and `feed_request`, on one made-up page.
+/// `parse` of an Adapter with no header but `parse` and `feed_request`, on one made-up page.
 async fn parse_with(registry: &Registry, source: &str) -> Value {
     let answer = call(
         registry,
         json!({
-            "script": { "source": format!("fn feed_request(feed) {{ () }}\n{source}") },
+            "adapter": { "source": format!("fn feed_request(feed) {{ () }}\n{source}") },
             "responses": [{ "function": "feed_request", "response": {
                 "status": 200, "url": "https://site.example/feed", "headers": {},
                 "body": "{}", "state": null,
@@ -88,14 +88,14 @@ async fn parse_with(registry: &Registry, source: &str) -> Value {
 }
 
 #[tokio::test]
-async fn an_unsaved_script_yields_every_built_in_fixture() {
+async fn an_unsaved_adapter_yields_every_built_in_fixture() {
     let (registry, _bus, _dir) = registry();
-    for (id, script) in built_in() {
+    for (id, adapter) in built_in() {
         let cases = fixtures(id.as_str());
         let responses: Vec<&Value> = cases.iter().map(|(_, fixture)| fixture).collect();
         let answer = call(
             &registry,
-            json!({ "script": script, "responses": responses }),
+            json!({ "adapter": adapter, "responses": responses }),
         )
         .await;
         assert!(answer.get("errors").is_none(), "{id}: {answer}");
@@ -105,7 +105,7 @@ async fn an_unsaved_script_yields_every_built_in_fixture() {
             assert_eq!(tested["yields"], fixture["yields"], "{id}/{name}");
         }
     }
-    // A saved script, through the Indexer using it.
+    // A saved Adapter, through the Indexer using it.
     let cases = fixtures("tracker_three");
     let responses: Vec<&Value> = cases.iter().map(|(_, fixture)| fixture).collect();
     let answer = call(
@@ -122,12 +122,12 @@ async fn an_unsaved_script_yields_every_built_in_fixture() {
 }
 
 #[tokio::test]
-async fn a_script_missing_parse_answers_why_and_runs_nothing() {
+async fn an_adapter_missing_parse_answers_why_and_runs_nothing() {
     let (registry, _bus, _dir) = registry();
     let answer = call(
         &registry,
         json!({
-            "script": { "hosts": ["https://site.example"], "source": "fn feed_request(feed) { () }" },
+            "adapter": { "hosts": ["https://site.example"], "source": "fn feed_request(feed) { () }" },
             "responses": [{ "function": "feed_request", "response": {
                 "status": 200, "url": "https://site.example/", "headers": {}, "body": "",
             }}],
@@ -145,7 +145,7 @@ async fn a_script_missing_parse_answers_why_and_runs_nothing() {
 }
 
 #[tokio::test]
-async fn a_script_s_own_error_comes_back_with_its_line() {
+async fn an_adapter_s_own_error_comes_back_with_its_line() {
     let (registry, _bus, _dir) = registry();
     let thrown = parse_with(
         &registry,
@@ -172,7 +172,7 @@ async fn a_script_s_own_error_comes_back_with_its_line() {
 }
 
 #[tokio::test]
-async fn an_unsaved_script_stops_at_the_operation_limit() {
+async fn an_unsaved_adapter_stops_at_the_operation_limit() {
     let (registry, _bus, _dir) = registry();
     let yields = parse_with(&registry, "fn parse(response) { loop { } }").await;
     assert_eq!(yields["error"]["kind"], "limit", "{yields}");
@@ -186,7 +186,7 @@ async fn a_login_request_off_the_hosts_is_an_error() {
     let answer = call(
         &registry,
         json!({
-            "script": { "sign_in": ["form"], "hosts": ["site.example"], "source": source },
+            "adapter": { "sign_in": ["form"], "hosts": ["site.example"], "source": source },
             "responses": [{ "function": "login", "response": {
                 "status": 200, "url": "https://site.example/", "headers": {}, "body": "",
             }}],
@@ -195,7 +195,7 @@ async fn a_login_request_off_the_hosts_is_an_error() {
     .await;
     let error = &answer["responses"][0]["yields"]["error"];
     assert_eq!(
-        error["message"], "the script asked for elsewhere.example, which is not one of its hosts",
+        error["message"], "the Adapter asked for elsewhere.example, which is not one of its hosts",
         "{answer}"
     );
 }

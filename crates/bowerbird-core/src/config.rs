@@ -168,7 +168,7 @@ text_enum! {
 }
 
 text_enum! {
-    /// Where a Profile or Tracker script comes from. A Config script runs with the operator's
+    /// Where a Profile or Adapter comes from. A Config one runs with the operator's
     /// tracker credentials, so Settings says which ones are not shipped.
     pub enum ItemOrigin ("item origin") {
         /// Shipped in the binary.

@@ -43,7 +43,7 @@ function answers(kind: "film" | "show", dates: object, state = "unreleased") {
     want_get: { seasons, want },
     want_list: { items: [{ ...want, summary }], total: 1, next_offset: null, by_state: [{ state, wants: 1 }] },
     job_list: { items: [], total: 0, next_offset: null },
-    tracker_list: { scripts: [], trackers: [] },
+    adapter_list: { adapters: [] }, tracker_list: { trackers: [] },
     profile_list: { new_want_profile_id: "1080p", new_want_users: {}, profiles: [], titles: {} },
     placement_explain: { choice: null },
   };

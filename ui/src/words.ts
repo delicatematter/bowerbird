@@ -33,7 +33,7 @@ import type {
   Kind,
   LevelSummary,
   ListedTracker,
-  ListedScript,
+  ListedAdapter,
   MetadataSourceName,
   MoveMethod,
   MoveRefused,
@@ -959,7 +959,7 @@ export const groupWords = (key: string) => choiceWords(key.slice(key.lastIndexOf
  */
 const CONFIG_KIND_WORDS: Record<string, string> = {
   tracker: "Tracker",
-  tracker_script: "Tracker script",
+  adapter: "Adapter",
   profile: "Profile",
   library: "Library",
   jellyfin_sink: "Jellyfin server",
@@ -1260,10 +1260,10 @@ export function itemTroubleWord(file: Pick<Item, "item" | "errors">): string | n
 
 export const NOT_VALID_YAML = "Not valid YAML";
 
-/** Who saved a Config script and when; null for a built-in one, or once its Event is pruned. */
-export function scriptSavedWords(script: Pick<ListedScript, "by" | "saved_at">, now: number): string | null {
-  if (!script.by || !script.saved_at) return null;
-  return `${script.by.name} · ${momentLabel(script.saved_at, now)}`;
+/** Who saved an Adapter in Config and when; null for a built-in one, or once its Event is pruned. */
+export function adapterSavedWords(adapter: Pick<ListedAdapter, "by" | "saved_at">, now: number): string | null {
+  if (!adapter.by || !adapter.saved_at) return null;
+  return `${adapter.by.name} · ${momentLabel(adapter.saved_at, now)}`;
 }
 
 /** Behind Unmanaged's mark: BEHAVIORS.md 5.8. */

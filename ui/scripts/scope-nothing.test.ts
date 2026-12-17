@@ -127,7 +127,7 @@ test("New episodes off when it is all the Want asks cancels the Want after the c
   const future = { selection: { seasons: [], parts: [] }, specials: false, future: true };
   const page = await mount(() => createElement(TitlePage, { titleId: TITLE_ID, onTab: () => {} }), `/titles/${TITLE_ID}`, {
     title_get: title_get(future),
-    tracker_list: { scripts: [], trackers: [] },
+    adapter_list: { adapters: [] }, tracker_list: { trackers: [] },
     profile_list: { new_want_profile_id: "hd", new_want_users: {}, profiles: [], titles: {} },
     want_cancel: want({ selection: { seasons: [], parts: [] }, specials: false, future: false }),
   });

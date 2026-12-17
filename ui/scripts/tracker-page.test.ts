@@ -32,7 +32,7 @@ const SCHEMA: ConfigSchemaOutput = {
   kinds: {},
 } as unknown as ConfigSchemaOutput;
 
-const SCRIPT = {
+const ADAPTER = {
   id: "quietarchive",
   name: "Quiet Archive",
   origin: "builtin",
@@ -46,7 +46,7 @@ const ACCESS = { username: "tracker.quietarchive.site.access.username", password
 const tracker = (standing: ListedTracker["standing"]): ListedTracker => ({
   id: "quietarchive",
   name: "Quiet Archive",
-  rate_limit: SCRIPT.rate_limit,
+  rate_limit: ADAPTER.rate_limit,
   seeding: { managed: false },
   standing,
 });
@@ -56,7 +56,8 @@ const FEED = { worked_at: "2026-12-13T04:00:00Z", dropped: {}, error: null, fail
 /** One saved Tracker; `standing` is read at each `tracker_list` call, so a test can move it. */
 function answers(state: { standing: ListedTracker["standing"]; on?: boolean; access?: Record<string, string>; polled?: boolean; feed?: Record<string, unknown> }): Answers {
   return {
-    tracker_list: (): TrackerListOutput => ({ scripts: [SCRIPT], trackers: [tracker(state.standing)] }),
+    tracker_list: (): TrackerListOutput => ({ trackers: [tracker(state.standing)] }),
+    adapter_list: { adapters: [ADAPTER] },
     config_list: ({ kind }: Record<string, unknown>) => ({
       kinds: [
         {
@@ -64,7 +65,7 @@ function answers(state: { standing: ListedTracker["standing"]; on?: boolean; acc
           folder: `${kind}s`,
           items:
             kind === "tracker"
-              ? [{ id: "quietarchive", errors: [], item: { script: "quietarchive", site: { url: SCRIPT.url, on: state.on ?? true, access: state.access ?? ACCESS } } }]
+              ? [{ id: "quietarchive", errors: [], item: { adapter: "quietarchive", site: { url: ADAPTER.url, on: state.on ?? true, access: state.access ?? ACCESS } } }]
               : [],
         },
       ],
@@ -135,13 +136,13 @@ test("the list and the page read one state word, and a poll's Nudge moves the op
   assert.match(head(shown), /^Working/);
 });
 
-test("access names are the script's, as text, each on one row with its one Secret field", async () => {
+test("access names are the Adapter's, as text, each on one row with its one Secret field", async () => {
   const shown = await page(answers({ standing: "none", access: { ...ACCESS, spare: "tracker.quietarchive.site.access.spare" } }));
   const rows = shown.findAll((element) => element.classList.contains("access-row"));
   assert.deepEqual(rows.map((row) => row.querySelector("code")?.textContent), ["username", "password", "spare"]);
   for (const row of rows) assert.equal(row.querySelectorAll("input:not([type=password])").length, 0, "no name box");
   assert.equal(shown.findAll((element) => element.tagName === "BUTTON" && /^Add key/.test(words(element))).length, 0);
-  // Only a name the script does not give can go.
+  // Only a name the Adapter does not give can go.
   const removes = rows.map((row) => row.querySelectorAll('button[aria-label^="Remove site.access."]').length);
   assert.deepEqual(removes, [0, 0, 1]);
 });
@@ -174,7 +175,7 @@ test("an empty used_for reads what the Tracker is searched for; an empty preferr
 
 const noTracker = (given: Answers): Answers => ({
   ...given,
-  tracker_list: { scripts: [SCRIPT], trackers: [] },
+  adapter_list: { adapters: [ADAPTER] }, tracker_list: { trackers: [] },
   config_list: ({ kind }: Record<string, unknown>) => ({ kinds: [{ kind, folder: `${kind}s`, items: [] }] }),
 });
 

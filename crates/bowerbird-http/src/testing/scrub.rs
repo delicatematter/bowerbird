@@ -255,7 +255,7 @@ pub const SCRUB_RULES: &[ScrubRules] = &[
         as_is: &["infohash_v2", "xt", "dn", "xl"],
     },
     ScrubRules {
-        folder: "crates/bowerbird-indexers/scripts/tracker_one/fixtures",
+        folder: "crates/bowerbird-indexers/adapters/tracker_one/fixtures",
         keep: &[
             "body",
             "bytes",
@@ -299,7 +299,7 @@ pub const SCRUB_RULES: &[ScrubRules] = &[
         ],
     },
     ScrubRules {
-        folder: "crates/bowerbird-indexers/scripts/tracker_three/fixtures",
+        folder: "crates/bowerbird-indexers/adapters/tracker_three/fixtures",
         keep: &[
             "body",
             "bytes",
@@ -361,7 +361,7 @@ pub const SCRUB_RULES: &[ScrubRules] = &[
         ],
     },
     ScrubRules {
-        folder: "crates/bowerbird-indexers/scripts/tracker_two/fixtures",
+        folder: "crates/bowerbird-indexers/adapters/tracker_two/fixtures",
         keep: &[
             "accept-ranges",
             "body",
@@ -711,12 +711,12 @@ mod tests {
     fn every_recorded_fixture_is_as_the_scrubber_leaves_it() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let mut failures = Vec::new();
-        // Every built-in Indexer script records from a real tracker.
-        let scripts = std::fs::read_dir(root.join("crates/bowerbird-indexers/scripts")).unwrap();
-        for script in scripts {
-            let name = script.unwrap().file_name();
+        // Every built-in Adapter records from a real tracker.
+        let adapters = std::fs::read_dir(root.join("crates/bowerbird-indexers/adapters")).unwrap();
+        for adapter in adapters {
+            let name = adapter.unwrap().file_name();
             let folder = format!(
-                "crates/bowerbird-indexers/scripts/{}/fixtures",
+                "crates/bowerbird-indexers/adapters/{}/fixtures",
                 name.to_string_lossy()
             );
             if root.join(&folder).is_dir() && rules_for(&folder).is_none() {

@@ -112,7 +112,7 @@ text_enum! {
         /// as after switching sources. Their files stay with them. `keep` stops refreshes
         /// asking about them again.
         PartsUnlisted = "parts_unlisted",
-        /// An Indexer refused a Feed poll or search, turned down a link, or its script is
+        /// An Indexer refused a Feed poll or search, turned down a link, or its Adapter is
         /// out of step with its site: one per Indexer, since it first failed. It takes no
         /// answer: what clears the cause closes it (indexers.md).
         IndexerFailing = "indexer_failing",

@@ -43,7 +43,7 @@ const notice = (page: Page) => {
 async function chose(title: ReturnType<typeof titleGet>, to: string, answer: object) {
   const page = await mount(withNotice, `/titles/${TITLE_ID}`, {
     title_get: title,
-    tracker_list: { scripts: [], trackers: [] },
+    adapter_list: { adapters: [] }, tracker_list: { trackers: [] },
     profile_list,
     title_set: { title: { ...title.title, profile_id: to }, change: `profile → ${to}`, jobs: [], not_searched: null, searching: false, want_added: null, ...answer },
   });
@@ -73,7 +73,7 @@ test("a season pack taken for one episode names the episodes it widened the Want
   const widened = [2, 3, 4, 5, 6, 7, 8].map((number) => ({ season: 1, number }));
   const page = await mount(withNotice, `/titles/${TITLE_ID}`, {
     title_get: titleGet("missing", { profile_id: "hd" }),
-    tracker_list: { scripts: [], trackers: [] },
+    adapter_list: { adapters: [] }, tracker_list: { trackers: [] },
     release_list: {
       out: true, terms: [], unsearched: [], running_release: null,
       releases: [{ best: true, held: false, indexer_id: "juniperbay", name: PACK, pickable: true, per_hour: null, quality: { resolution: "1080p", source: "web_dl", modifier: null }, ruled_out: null, reason: null, seeders: 9, size: "24GB" }],

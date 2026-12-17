@@ -22,7 +22,7 @@ test("Advanced names a setting keyed as its Secret by its page, not the same nam
         { name: "tvdb.spare", set: true, used_by: [use("tvdb.api_key")] },
       ],
     },
-    tracker_list: { scripts: [], trackers: [] },
+    adapter_list: { adapters: [] }, tracker_list: { trackers: [] },
     config_list: { kinds: [] },
   });
   const usedBy = (name: string) => page.findAll((element) => element.tagName === "TR" && element.textContent?.startsWith(name) === true)[0]?.lastElementChild?.previousElementSibling?.textContent;
@@ -45,8 +45,8 @@ const set = (name: string) => ({ name, set: true, used_by: [] });
 
 test("Add Tracker shows Secrets set under its own names as stored and saves with them left empty", async () => {
   const page = await mount(() => createElement(TrackerPage, { id: "new" }), "/settings/trackers/new", {
+    adapter_list: { adapters: [{ id: "quietarchive", name: "Quiet Archive", origin: "added", access: ["username", "password"], sign_in: [], url: "https://quietarchive.example/", rate_limit: { calls: "10/m", burst: 5 }, used_for: ["film", "show"] }] },
     tracker_list: {
-      scripts: [{ id: "quietarchive", name: "Quiet Archive", origin: "added", access: ["username", "password"], sign_in: [], url: "https://quietarchive.example/", rate_limit: { calls: "10/m", burst: 5 }, used_for: ["film", "show"] }],
       trackers: [],
     },
     config_list: { kinds: [{ kind: "tracker", folder: "trackers", items: [] }] },

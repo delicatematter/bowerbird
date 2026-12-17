@@ -34,7 +34,7 @@ async function picked(running: string | null) {
   const page = await mount(() => createElement(TitlePage, { titleId: TITLE_ID, onTab: () => {} }), `/titles/${TITLE_ID}`, {
     title_get,
     release_list: { out: true, releases: [row(RUNNING, true), row(PICK, false)], unsearched: [], terms: [], running_release: running },
-    tracker_list: { scripts: [], trackers: [] },
+    adapter_list: { adapters: [] }, tracker_list: { trackers: [] },
     want_search: { jobs: [{ id: "job_1" }], part_ids: [part.id], not_searched: null, widened: [] },
   });
   await page.click(page.find("Pick Release", "button"));

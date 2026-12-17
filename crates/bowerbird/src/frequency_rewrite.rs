@@ -1,6 +1,6 @@
 //! #1281: no key names a unit of time. A start rewrites what an older build wrote, before
 //! settings and Config load it: a Rate limit's `per_minute` and `per_day` as `calls` and
-//! `quota`, in `tmdb.rate_limit` and in each Tracker and Tracker script. A number that is not 0
+//! `quota`, in `tmdb.rate_limit` and in each Tracker and Adapter. A number that is not 0
 //! or more is left as written, so the load refuses it by its key.
 
 use bowerbird_core::{Frequency, Span};
@@ -13,7 +13,7 @@ use crate::folders::Folders;
 pub(crate) struct Rewritten {
     settings: bool,
     trackers: Vec<String>,
-    scripts: Vec<String>,
+    adapters: Vec<String>,
 }
 
 impl Rewritten {
@@ -22,7 +22,7 @@ impl Rewritten {
             tracing::info!(
                 settings = self.settings,
                 trackers = ?self.trackers,
-                scripts = ?self.scripts,
+                adapters = ?self.adapters,
                 "counts per time rewritten: their keys name no unit"
             );
         }
@@ -36,7 +36,7 @@ pub(crate) fn run(folders: &Folders) -> anyhow::Result<Rewritten> {
     Ok(Rewritten {
         settings: bowerbird_settings::rewrite_section_before_load(&folders.state, "tmdb", item)?,
         trackers: bowerbird_config::rewrite_each_before_load::<Tracker>(&config, item)?,
-        scripts: bowerbird_config::rewrite_each_before_load::<Adapter>(&config, item)?,
+        adapters: bowerbird_config::rewrite_each_before_load::<Adapter>(&config, item)?,
     })
 }
 
@@ -74,10 +74,10 @@ mod tests {
     fn an_old_rate_limit_reads_as_calls_and_a_daily_quota() {
         assert_eq!(
             item(
-                &json!({"script": "x", "rate_limit": {"per_minute": 6, "burst": 1, "per_day": 100}})
+                &json!({"adapter": "x", "rate_limit": {"per_minute": 6, "burst": 1, "per_day": 100}})
             ),
             Some(
-                json!({"script": "x", "rate_limit": {"calls": "6/m", "burst": 1, "quota": "100/d"}})
+                json!({"adapter": "x", "rate_limit": {"calls": "6/m", "burst": 1, "quota": "100/d"}})
             )
         );
         assert_eq!(

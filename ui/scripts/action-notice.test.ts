@@ -134,7 +134,7 @@ const titleGet = {
 test("Add on a Title's page says Added with the Want's link", async () => {
   const page = await mount(withNotice(() => createElement(TitlePage, { titleId: TITLE_ID, onTab: () => {} })), `/titles/${TITLE_ID}`, {
     title_get: titleGet,
-    tracker_list: { scripts: [], trackers: [] },
+    adapter_list: { adapters: [] }, tracker_list: { trackers: [] },
     profile_list,
     title_lookup,
     want_add,

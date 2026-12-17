@@ -12,8 +12,8 @@ const { Trackers } = await load<{ Trackers: ComponentType }>("pages/Trackers.tsx
 const REFUSED = [{ field: "site.access.username", message: "the script lanternhall needs it: name a Secret" }];
 
 const answers = (item: object | null) => ({
+  adapter_list: { adapters: [{ id: "lanternhall", name: "Lantern Hall", origin: "builtin", access: [], sign_in: [], url: null, rate_limit: { calls: "10/m", burst: 5 } }] },
   tracker_list: {
-    scripts: [{ id: "lanternhall", name: "Lantern Hall", origin: "builtin", access: [], sign_in: [], url: null, rate_limit: { calls: "10/m", burst: 5 } }],
     trackers: [],
   },
   config_list: (args: Record<string, unknown>) => ({
@@ -26,7 +26,7 @@ const stateCell = () => document.querySelector("[data-item='tracker/lanternhall'
 
 // Mutation: `ItemTrouble` without its leading space: the cell reads "Not set upIgnored".
 test("a Tracker the process leaves out reads its state, a space, then Ignored", async () => {
-  await mount(Trackers, "/settings/trackers", answers({ script: "lanternhall", site: { url: "https://lanternhall.example/", on: false } }));
+  await mount(Trackers, "/settings/trackers", answers({ adapter: "lanternhall", site: { url: "https://lanternhall.example/", on: false } }));
   assert.equal(stateCell(), "Not set up Ignored");
 });
 

@@ -122,9 +122,9 @@
 
 ### The Classifier is a pure function in core
 **Chose:** `tag::classify(kind, year, &TitleFacts)`, called by the wants crate at insert (Kind and decade only), match and refresh.
-**Over:** a plugin point, or a script.
+**Over:** a plugin point, or an Adapter.
 **Because:** the wants crate writes Titles and cannot depend on the library crate; the rules are a table over metadata words, tested in one place.
-**Revisit if:** people want their own Tag rules; then a script over `TitleFacts`.
+**Revisit if:** people want their own Tag rules; then an Adapter over `TitleFacts`.
 
 ### A field a Title gains from the source fills at its next refresh
 **Chose:** a new `TitleRecord` field the source serves, such as `genre` (#1874), is empty on stored Titles until their next match or refresh (#2016). A released film, or a show whose Want is done with `future` off, is refreshed only when a person asks.
@@ -153,7 +153,7 @@
 ### A moved file's record follows it
 **Chose:** before any Media path's walk, a recorded file off its path (`NotFound` only) follows an unrecorded video, at any depth outside a recycle bin: in its own Media path first, then in the others only for a file nothing there fit. Same byte size, and the same running seconds, width and height wherever both have one; with no header on either side it follows only when the new name gives the record's Title and Parts (a film's year included, so a yearless Title's header-less film never follows). Several fitting on either side: the name decides, else none follows and the file is gone plus new. Following moves the same rows (`media_path_id` and `path` only), so id, Part, quality, revision, judged size and header stay. A gone row may follow unless its Title was removed or its Part holds another live file; following brings it back and closes its `file_gone`. An absent or overlapping Media path takes no part, an empty one only under `confirm_gone`. Without it, an unrecorded video that fits a record of the empty Media path is neither adopted nor listed: it is left alone until `confirm_gone` lets the record follow it (#1253).
 **Over:** a content hash; re-adopting at the new path, as before; a grace period before a missing file is gone.
-**Because:** a tidy script renames and moves (#1219). Re-adopting lost the download's quality words and judged size, and a film moved into a subfolder read as deleted. Size and header are already known or cheap: listing is a stat, and only same-size candidates are opened. A hash reads whole files. Gone rows as candidates catch a script that runs after the scan, so no grace period is needed. An empty Media path stays refused because an unmounted disk with copies elsewhere looks the same; adopting the moved files meanwhile gave each Title its file twice, and `confirm_gone` then found nothing to pair.
+**Because:** a tidy script renames and moves (#1219). Re-adopting lost the download's quality words and judged size, and a film moved into a subfolder read as deleted. Size and header are already known or cheap: listing is a stat, and only same-size candidates are opened. A hash reads whole files. Gone rows as candidates catch an Adapter that runs after the scan, so no grace period is needed. An empty Media path stays refused because an unmounted disk with copies elsewhere looks the same; adopting the moved files meanwhile gave each Title its file twice, and `confirm_gone` then found nothing to pair.
 **Revisit if:** two distinct files of one size and one header turn up often enough that names keep refusing to decide.
 
 ### A folder added again under a new id takes over the old id's rows
@@ -326,5 +326,5 @@
 ### An `adopted_profile` naming no Profile refuses the Library
 **Chose:** refusing the whole Library at start when a hand-edited `adopted_profile` names no Profile (#2286).
 **Over:** dropping the key at start and keeping the rest.
-**Because:** this is how every Config item's reference to another reads, like a Tracker's `script`. A Profile that is gone would fail every adopted Title's search as a Job. Only a hand-edited file can reach start this way, and its page says why.
+**Because:** this is how every Config item's reference to another reads, like a Tracker's `adapter`. A Profile that is gone would fail every adopted Title's search as a Job. Only a hand-edited file can reach start this way, and its page says why.
 **Revisit if:** a Library ignored at start for this costs a scan people needed.

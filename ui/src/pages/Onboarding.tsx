@@ -13,7 +13,7 @@ import { say, sayDone } from "../notice";
 import { SaveCancel } from "../save-cancel";
 import { Switch } from "../switch";
 import { TestButton } from "../test-button";
-import { Named, namesOf, useTrackerList } from "../tracker-names";
+import { Named, useNames, useTrackerList } from "../tracker-names";
 import type {
   ImportCheckOutput,
   ImportCounts,
@@ -168,7 +168,7 @@ function TrackerStep({ onNext, skip }: { onNext: () => void; skip: SkipButton })
   const [round, setRound] = useState(0);
   const thenNext = useRef(false);
   const saved = configured.status === "ready" ? (configured.value.kinds[0]?.items ?? []) : [];
-  const names = namesOf(listed.status === "ready" ? listed.value : undefined);
+  const names = useNames();
   return (
     <>
       {saved.length > 0 && (

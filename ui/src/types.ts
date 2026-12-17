@@ -2,21 +2,21 @@
 // Do not edit: change the Rust type and rerun the test.
 
 /**
- * A script per site: a header of data and the Rhai functions of the script protocol, in
- * `config/tracker_scripts/<id>.yaml` or built in. The header is data so it can be checked
+ * An Adapter per site: a header of data and the Rhai functions of the Adapter protocol, in
+ * `config/adapters/<id>.yaml` or built in. The header is data so it can be checked
  * before anything runs.
  */
 export type Adapter = {
   /**
-   * Other keys or passwords the script needs, by name.
+   * Other keys or passwords the Adapter needs, by name.
    * 
-   * Those for `sign_in` are not listed here. Each Tracker that uses this script fills them in.
+   * Those for `sign_in` are not listed here. Each Tracker that uses this Adapter fills them in.
    */
   access?: string[];
   /** The site's own categories, each for films or shows. */
   categories?: Record<string, Kind>;
   /**
-   * The only other hosts the script may reach.
+   * The only other hosts the Adapter may reach.
    * 
    * It may contact or link to these and the host of the Tracker's `site.url`. Write each name in
    * full, like `api.tracker.example`.
@@ -32,13 +32,13 @@ export type Adapter = {
   /**
    * The site's name as pages show it, like `Tracker One`.
    * 
-   * A script with a name is offered under Trackers. One without is not.
+   * An Adapter with a name is offered under Trackers. One without is not.
    */
   name?: string | null;
   /** Non-secret query values in links and pages, like `id`. */
   plain_params?: string[];
   /**
-   * The default limit for Trackers that use this script.
+   * The default limit for Trackers that use this Adapter.
    * 
    * If empty, 10 requests a minute with at most 5 at once.
    */
@@ -54,7 +54,7 @@ export type Adapter = {
   /** `[form]` when the site wants a user name and password. */
   sign_in?: SignIn[];
   /**
-   * The script itself, in Rhai.
+   * The Script itself, in Rhai.
    * 
    * `feed_request`, `search_request` and `login` build the requests to the site, and `parse`
    * reads its answers.
@@ -63,9 +63,83 @@ export type Adapter = {
   /**
    * The site's address, filled in for each new Tracker.
    * 
-   * It becomes the `site.url` of each new Tracker that uses this script.
+   * It becomes the `site.url` of each new Tracker that uses this Adapter.
    */
   url?: string | null;
+};
+
+export type AdapterContractBuiltIn = {
+  id: AdapterId;
+  name: string | null;
+  /** Of `yaml`. */
+  size: Size;
+  /**
+   * As shipped, an `adapter` Config item; only for the one asked for in
+   * `built_in`.
+   */
+  yaml?: string | null;
+};
+
+export type AdapterContractFailure = {
+  name: string;
+  /** What Bowerbird does on it. */
+  reads: string;
+  signature: string;
+  /** What the Adapter says by throwing it. */
+  when: string;
+};
+
+export type AdapterContractFunction = {
+  called: string;
+  /** The JSON Schema of its one input. */
+  input: unknown;
+  name: string;
+  /** The JSON Schema of what it returns. */
+  output: unknown;
+  required: string;
+};
+
+export type AdapterContractHostFunction = {
+  meaning: string;
+  name: string;
+  signature: string;
+};
+
+/** Every Adapter runs under these alike, built in or from Config. */
+export type AdapterContractLimits = {
+  /**
+   * The most Feed pages one poll reads, while paging back to the newest Release the
+   * last poll saw. A first poll reads one.
+   */
+  feed_pages: number;
+  /** Elements nested deeper are left out of `html`. */
+  html_depth: number;
+  /** A page nested deeper by its tags fails `html`. */
+  html_nesting: number;
+  /** Each call of an Adapter function. */
+  per_call: ScriptLimits;
+  /**
+   * A Tracker's Rate limit when neither it nor its Adapter sets one. Every Site
+   * request, sign-in included, goes under the Tracker's Rate limit.
+   */
+  rate_limit: RateLimit;
+  /** The most a regex may take compiled. */
+  regex: Size;
+  /** The largest Site response body; a larger one fails the request. */
+  response_body: Size;
+  /** The most pages one search reads, unless the Tracker's `searching.max_pages` says otherwise. */
+  search_pages: number;
+  /** The most a Tracker's `searching.max_pages` may be. */
+  search_pages_max: number;
+  /** The longest selector. */
+  selector: Size;
+  /**
+   * Site requests one form sign-in may take; `login` is called once more to read the
+   * last answer.
+   */
+  sign_in_requests: number;
+  /** Form sign-ins a Tracker starts in a UTC day. */
+  sign_ins: Frequency;
 };
 
 /** An Adapter's id: its Config item's name, or a built-in Adapter's. */
@@ -757,7 +831,7 @@ export type Fallback = {
 /** An Indexer's Feed in `feed_list`. */
 export type Feed = {
   /**
-   * Listings the last poll's contract check dropped, by reason; a script that drops
+   * Listings the last poll's contract check dropped, by reason; an Adapter that drops
    * many is out of step with its site.
    */
   dropped: Record<string, number>;
@@ -962,7 +1036,7 @@ export type Item = {
 };
 
 /**
- * Where a Profile or Tracker script comes from. A Config script runs with the operator's
+ * Where a Profile or Adapter comes from. A Config one runs with the operator's
  * tracker credentials, so Settings says which ones are not shipped.
  */
 export type ItemOrigin = "builtin" | "added" | "replaces_builtin";
@@ -1249,6 +1323,28 @@ export type LevelSummary = {
 /** A path in the Library, relative to its Media path, with `/` between components. */
 export type LibraryPath = string;
 
+/** What a new Tracker using the Adapter starts from. */
+export type ListedAdapter = {
+  /** The Access names a Tracker using it gives. */
+  access: string[];
+  /**
+   * Who saved the Config item: the Caller of the newest `config_applied` that wrote it.
+   * Absent for a built-in Adapter, and once Retention pruned that Event.
+   */
+  by?: CallerName | null;
+  id: AdapterId;
+  name: string | null;
+  origin: ItemOrigin;
+  /** What a new Tracker using it is held to: the Adapter's, else 10 a minute, 5 at once. */
+  rate_limit: RateLimit;
+  /** RFC 3339, UTC: when `by` saved it. */
+  saved_at?: string | null;
+  sign_in: SignIn[];
+  url: string | null;
+  /** What a Tracker using it is searched for while its `searching.used_for` is empty. */
+  used_for: Kind[];
+};
+
 export type ListedRelease = {
   /** The one Best Release would take. */
   best: boolean;
@@ -1290,35 +1386,13 @@ export type ListedRelease = {
   size: Size | null;
 };
 
-/** What a new Tracker using the script starts from. */
-export type ListedScript = {
-  /** The Access names a Tracker using it gives. */
-  access: string[];
-  /**
-   * Who saved the Config item: the Caller of the newest `config_applied` that wrote it.
-   * Absent for a built-in script, and once Retention pruned that Event.
-   */
-  by?: CallerName | null;
-  id: AdapterId;
-  name: string | null;
-  origin: ItemOrigin;
-  /** What a new Tracker using it is held to: the script's, else 10 a minute, 5 at once. */
-  rate_limit: RateLimit;
-  /** RFC 3339, UTC: when `by` saved it. */
-  saved_at?: string | null;
-  sign_in: SignIn[];
-  url: string | null;
-  /** What a Tracker using it is searched for while its `searching.used_for` is empty. */
-  used_for: Kind[];
-};
-
 export type ListedTracker = {
   id: IndexerId;
-  /** What a page calls it: its script's site `name`, else its id. */
+  /** What a page calls it: its Adapter's site `name`, else its id. */
   name: string;
   /** Only with a `quota`. */
   quota?: QuotaToday | null;
-  /** Its own, else its script's, else 10 a minute, 5 at once. */
+  /** Its own, else its Adapter's, else 10 a minute, 5 at once. */
   rate_limit: RateLimit;
   /**
    * Its Rate limit refuses every call until then: a pause after a 429 or a 503's
@@ -1455,7 +1529,7 @@ export type ListingIds = {
 export type ListingReport = {
   dropped?: ListingDrop | null;
   name: string | null;
-  /** The Listing fields the script filled, e.g. `ids.imdb_id`. */
+  /** The Listing fields the Adapter filled, e.g. `ids.imdb_id`. */
   read: string[];
 };
 
@@ -2471,7 +2545,7 @@ export type RateLimit = {
 export type Reached = "ready" | "down" | "refused" | "wrong_app";
 
 /**
- * One Site request and what came back, as the script wrote and saw them: markers, never
+ * One Site request and what came back, as the Adapter wrote and saw them: markers, never
  * values.
  */
 export type RecentResponse = {
@@ -2617,7 +2691,7 @@ export type ReplacedFile = {
   quality: Quality;
 };
 
-/** The script function whose Site request a response answered. */
+/** The Adapter function whose Site request a response answered. */
 export type RequestFunction = "feed_request" | "search_request" | "login";
 
 /** Standard-definition heights below 576 (360, 480, 540) all count as 480p. */
@@ -2801,80 +2875,6 @@ export type ScriptCheckCall = {
   input: unknown;
 };
 
-export type ScriptContractBuiltIn = {
-  id: AdapterId;
-  name: string | null;
-  /** Of `yaml`. */
-  size: Size;
-  /**
-   * As shipped, a `tracker_script` Config item; only for the one asked for in
-   * `built_in`.
-   */
-  yaml?: string | null;
-};
-
-export type ScriptContractFailure = {
-  name: string;
-  /** What Bowerbird does on it. */
-  reads: string;
-  signature: string;
-  /** What the script says by throwing it. */
-  when: string;
-};
-
-export type ScriptContractFunction = {
-  called: string;
-  /** The JSON Schema of its one input. */
-  input: unknown;
-  name: string;
-  /** The JSON Schema of what it returns. */
-  output: unknown;
-  required: string;
-};
-
-export type ScriptContractHostFunction = {
-  meaning: string;
-  name: string;
-  signature: string;
-};
-
-/** Every script runs under these alike, built in or from Config. */
-export type ScriptContractLimits = {
-  /**
-   * The most Feed pages one poll reads, while paging back to the newest Release the
-   * last poll saw. A first poll reads one.
-   */
-  feed_pages: number;
-  /** Elements nested deeper are left out of `html`. */
-  html_depth: number;
-  /** A page nested deeper by its tags fails `html`. */
-  html_nesting: number;
-  /** Each call of a script function. */
-  per_call: ScriptLimits;
-  /**
-   * A Tracker's Rate limit when neither it nor its script sets one. Every Site
-   * request, sign-in included, goes under the Tracker's Rate limit.
-   */
-  rate_limit: RateLimit;
-  /** The most a regex may take compiled. */
-  regex: Size;
-  /** The largest Site response body; a larger one fails the request. */
-  response_body: Size;
-  /** The most pages one search reads, unless the Tracker's `searching.max_pages` says otherwise. */
-  search_pages: number;
-  /** The most a Tracker's `searching.max_pages` may be. */
-  search_pages_max: number;
-  /** The longest selector. */
-  selector: Size;
-  /**
-   * Site requests one form sign-in may take; `login` is called once more to read the
-   * last answer.
-   */
-  sign_in_requests: number;
-  /** Form sign-ins a Tracker starts in a UTC day. */
-  sign_ins: Frequency;
-};
-
 /** A script failure, located in the source where Rhai knows the spot. */
 export type ScriptError = {
   /** 1-based. */
@@ -2970,7 +2970,7 @@ export type Searching = {
   /**
    * The films and shows it is searched for.
    * 
-   * Its Feed's Releases count only for these too. Narrows the Kinds its script searches; if
+   * Its Feed's Releases count only for these too. Narrows the Kinds its Adapter searches; if
    * empty, every one of them.
    */
   used_for?: PlacementRule[];
@@ -3042,7 +3042,7 @@ export type ShowStatus = "continuing" | "ended";
 export type ShowType = "scripted" | "miniseries" | "talk_show" | "news" | "reality" | "documentary";
 
 /**
- * How a script's site knows who is asking, besides a key its requests carry as a
+ * How an Adapter's site knows who is asking, besides a key its requests carry as a
  * marker.
  */
 export type SignIn = "form";
@@ -3074,8 +3074,8 @@ export type Site = {
   /**
    * The keys or passwords this site needs.
    * 
-   * Each under the name its script gives it, like `api_key`. Each is kept as a Secret, and the
-   * script never sees its value.
+   * Each under the name its Adapter gives it, like `api_key`. Each is kept as a Secret, and the
+   * Adapter never sees its value.
    */
   access?: Record<string, SecretName>;
   /**
@@ -3094,7 +3094,7 @@ export type Site = {
   /**
    * The site's address.
    * 
-   * Bowerbird may always reach this host, as well as the hosts its script lists.
+   * Bowerbird may always reach this host, as well as the hosts its Adapter lists.
    */
   url: string;
 };
@@ -3102,7 +3102,7 @@ export type Site = {
 export type SiteMethod = "GET" | "POST";
 
 /**
- * What a script asks Bowerbird to send. Secret markers stand wherever a value goes;
+ * What an Adapter asks Bowerbird to send. Secret markers stand wherever a value goes;
  * Bowerbird fills them as the request leaves.
  */
 export type SiteRequest = {
@@ -3126,7 +3126,7 @@ export type SiteRequest = {
 
 /**
  * What came back, with every Secret value the Indexer holds swapped back to its marker
- * before the script sees it.
+ * before the Adapter sees it.
  */
 export type SiteResponse = {
   body: string;
@@ -3139,7 +3139,7 @@ export type SiteResponse = {
 
 /**
  * What came back, with every Secret value the Indexer holds swapped back to its marker
- * before the script sees it.
+ * before the Adapter sees it.
  */
 export type SiteResponseInput = {
   body: string;
@@ -3680,17 +3680,17 @@ export type TokenId = string;
  */
 export type Tracker = {
   /**
-   * How often to call this site.
-   * 
-   * If empty, the limit its script sets, or else 10 requests a minute with at most 5 at once.
-   */
-  rate_limit?: RateLimit | null;
-  /**
-   * The script that talks to this site.
+   * The Adapter that talks to this site.
    * 
    * A built-in one or one of your own.
    */
-  script: AdapterId;
+  adapter: AdapterId;
+  /**
+   * How often to call this site.
+   * 
+   * If empty, the limit its Adapter sets, or else 10 requests a minute with at most 5 at once.
+   */
+  rate_limit?: RateLimit | null;
   /** What it is searched for, and how. */
   searching?: Searching;
   /**
@@ -4036,7 +4036,7 @@ export type Written = {
   kind: string;
 };
 
-/** What the script made of one Site response. */
+/** What the Adapter made of one Site response. */
 export type Yield = {
   dropped: Record<string, number>;
   listings: Listing[];
@@ -4047,6 +4047,36 @@ export type Yield = {
   request: unknown;
 } | {
   error: ScriptError;
+};
+
+export type AdapterContractOutput = {
+  /** The Adapters Bowerbird ships, as worked examples. */
+  built_in: AdapterContractBuiltIn[];
+  /**
+   * What an Adapter throws to say why a page or sign-in failed, e.g.
+   * `throw changed("no torrent table")`.
+   */
+  failures: AdapterContractFailure[];
+  /** The functions an Adapter defines, each taking one input. */
+  functions: AdapterContractFunction[];
+  /**
+   * The JSON Schema of an `adapter` Config item: the header, and the Rhai
+   * `source` defining the functions.
+   */
+  header: unknown;
+  /**
+   * Everything an Adapter can call besides Rhai's own functions. None reads a file, the
+   * network, the clock or a Secret.
+   */
+  host_functions: AdapterContractHostFunction[];
+  limits: AdapterContractLimits;
+  /** What any other error makes the Tracker read. */
+  other_errors: string;
+};
+
+export type AdapterListOutput = {
+  /** Built in or from Config, by id. */
+  adapters: ListedAdapter[];
 };
 
 export type CacheClearOutput = {
@@ -4166,7 +4196,7 @@ export type IndexerResponseOutput = {
 export type IndexerTestOutput = {
   /** Listings a live call's pages gave that the contract check dropped, by reason. */
   dropped: Record<string, number>;
-  /** Why `script` or `tracker` would not save; when any, nothing ran. */
+  /** Why `adapter` or `tracker` would not save; when any, nothing ran. */
   errors?: ValidationError[];
   /**
    * A live call's Listings in site order: the fields each gave, and for a dropped
@@ -4175,7 +4205,7 @@ export type IndexerTestOutput = {
   listings: ListingReport[];
   /** Empty with `responses`. */
   releases: Release[];
-  /** What the script made of each of `responses`, in order. */
+  /** What the Adapter made of each of `responses`, in order. */
   responses?: TestedResponse[];
 };
 
@@ -4920,34 +4950,7 @@ export type TokenRemoveOutput = {
 };
 
 export type TrackerListOutput = {
-  /** Every Tracker script, built in or from Config, by id. */
-  scripts: ListedScript[];
   trackers: ListedTracker[];
-};
-
-export type TrackerScriptContractOutput = {
-  /** The scripts Bowerbird ships, as worked examples. */
-  built_in: ScriptContractBuiltIn[];
-  /**
-   * What a script throws to say why a page or sign-in failed, e.g.
-   * `throw changed("no torrent table")`.
-   */
-  failures: ScriptContractFailure[];
-  /** The functions a script defines, each taking one input. */
-  functions: ScriptContractFunction[];
-  /**
-   * The JSON Schema of a `tracker_script` Config item: the header, and the Rhai
-   * `source` defining the functions.
-   */
-  header: unknown;
-  /**
-   * Everything a script can call besides Rhai's own functions. None reads a file, the
-   * network, the clock or a Secret.
-   */
-  host_functions: ScriptContractHostFunction[];
-  limits: ScriptContractLimits;
-  /** What any other error makes the Tracker read. */
-  other_errors: string;
 };
 
 export type UserAddOutput = {
@@ -5207,6 +5210,13 @@ export type WarningListOutput = {
   total: number;
 };
 
+export type AdapterContractInput = {
+  /** A built-in Adapter whose YAML to include in `built_in`, e.g. `tracker_three`. Unset: none. */
+  adapter?: AdapterId | null;
+};
+
+export type AdapterListInput = Record<string, never>;
+
 export type CacheClearInput = {
   /** The cache to empty, as `cache_stats` names it. Omit to empty every cache. */
   name?: string | null;
@@ -5330,29 +5340,29 @@ export type IndexerResponseInput = {
 
 export type IndexerTestInput = {
   /**
-   * Hands the script no categories in `query.categories`, not those it maps to the
+   * An unsaved Adapter, as an `adapter` Config item holds it: the header
+   * and `source`.
+   */
+  adapter?: Adapter | null;
+  /**
+   * Hands the Adapter no categories in `query.categories`, not those it maps to the
    * query's Kind: to find where a site files a Title its Kind's search misses.
    */
   every_category?: boolean;
   /** Read the first Feed page instead of searching. */
   feed?: boolean;
   /**
-   * Saved, or the unsaved `tracker`. With `responses`, a saved one's script runs unless
-   * `script` is given, and `login` is handed its `url`.
+   * Saved, or the unsaved `tracker`. With `responses`, a saved one's Adapter runs unless
+   * `adapter` is given, and `login` is handed its `url`.
    */
   indexer_id?: IndexerId | null;
   /** What a live search looks for. */
   query?: SearchQuery | null;
   /**
-   * Site responses to run the script on instead of calling the site: entries of
+   * Site responses to run the Adapter on instead of calling the site: entries of
    * `indexer_response`, or fixtures, each a `function` and its `response`.
    */
   responses?: RecordedResponse[] | null;
-  /**
-   * An unsaved Tracker script, as a `tracker_script` Config item holds it: the header
-   * and `source`.
-   */
-  script?: Adapter | null;
   /** An unsaved `tracker` Config item for `indexer_id`, called live; not with `responses`. */
   tracker?: Tracker | null;
 };
@@ -5807,11 +5817,6 @@ export type TokenRemoveInput = {
 };
 
 export type TrackerListInput = Record<string, never>;
-
-export type TrackerScriptContractInput = {
-  /** A built-in script whose YAML to include in `built_in`, e.g. `tracker_three`. Unset: none. */
-  built_in?: AdapterId | null;
-};
 
 export type UserAddInput = {
   /** Asked for at their first sign-in when left out. */

@@ -351,7 +351,7 @@
 ### Only the Tracker states a seeding rule ([#699](https://github.com/delicatematter/bowerbird/issues/699), [#1228](https://github.com/delicatematter/bowerbird/issues/1228))
 **Chose:** no rule from a site's Listings; a stored `seed_rule` key is ignored.
 **Over:** a Listing's `seed_rule` that every removal waited for.
-**Because:** see indexers.md, [A seeding rule lives only on its Tracker](indexers.md#a-seeding-rule-lives-only-on-its-tracker-1217). No built-in script filled `seed_rule`.
+**Because:** see indexers.md, [A seeding rule lives only on its Tracker](indexers.md#a-seeding-rule-lives-only-on-its-tracker-1217). No built-in Adapter filled `seed_rule`.
 **Revisit if:** a site states its rule in its answers and the project wants it read.
 
 ### One list of the category every round

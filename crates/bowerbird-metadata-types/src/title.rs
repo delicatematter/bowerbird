@@ -116,7 +116,7 @@ pub fn original_name(name: &str, original: Option<&str>) -> Option<String> {
 
 /// The names besides `name` a release could carry: Latin script only, as release names
 /// are, and one per spelling [`comparable`] tells apart. Sources list dozens per film,
-/// mostly other scripts and spellings that differ only in punctuation.
+/// mostly other Adapters and spellings that differ only in punctuation.
 pub fn aliases(name: &str, others: impl IntoIterator<Item = String>) -> Vec<String> {
     let mut seen = vec![comparable(name)];
     let mut aliases = Vec::new();

@@ -190,8 +190,44 @@ fn count(store: &rusqlite::Connection, table: &str) -> usize {
     usize::try_from(rows).unwrap()
 }
 
-/// The fixture's folders and store, as the older build left them.
+/// The fixture's folders and store, as the older build left them, with the hand edits of
+/// [`hand_edited`].
 fn fixture_copy() -> tempfile::TempDir {
+    let dir = old_names_copy();
+    hand_edited(dir.path());
+    dir
+}
+
+/// The hand edits an operator makes at the deploy that renames a Tracker script to an
+/// Adapter (#1812, which has no migration): a Tracker's `script:` is `adapter:`, and
+/// `config/tracker_scripts/` is `config/adapters/`. A Tracker still in `config/indexers/`
+/// (#1217 moves it at the start) takes the same edit.
+fn hand_edited(dir: &Path) {
+    let config = dir.join("state/config");
+    for folder in ["indexers", "trackers"] {
+        let Ok(entries) = std::fs::read_dir(config.join(folder)) else {
+            continue;
+        };
+        for entry in entries {
+            let path = entry.unwrap().path();
+            let yaml = std::fs::read_to_string(&path).unwrap();
+            let edited: Vec<String> = (yaml.lines())
+                .map(|line| match line.strip_prefix("script:") {
+                    Some(id) => format!("adapter:{id}"),
+                    None => line.to_owned(),
+                })
+                .collect();
+            std::fs::write(&path, edited.join("\n") + "\n").unwrap();
+        }
+    }
+    let old = config.join("tracker_scripts");
+    if old.exists() {
+        std::fs::rename(old, config.join("adapters")).unwrap();
+    }
+}
+
+/// The fixture's folders and store, as the older build left them.
+fn old_names_copy() -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
     for folder in ["state", "secrets", "key"] {
         copy(&fixture().join(folder), &dir.path().join(folder));
@@ -897,12 +933,12 @@ async fn a_newer_build_reads_every_kept_row() {
     assert_eq!(
         items,
         [
+            "adapter/example",
             "jellyfin_sink/home",
             "library/library",
             "profile/kept-hd",
             "tracker/one",
             "tracker/example",
-            "tracker_script/example",
         ],
         "Config items; the old build's webhook_sinks/hook.yaml is dropped at load (#915)"
     );
@@ -1090,7 +1126,7 @@ async fn shadow_picks_wait_across_restarts_and_active_decides_afresh() {
 }
 
 /// The copy with counts per time as the old build wrote them (#1281): `settings.yaml`'s
-/// `indexers` and `tmdb` sections, and a `rate_limit` on the old Tracker and its script.
+/// `indexers` and `tmdb` sections, and a `rate_limit` on the old Tracker and its Adapter.
 fn with_old_counts(dir: &Path) {
     let append = |path: &str, text: &str| {
         let path = dir.join(path);
@@ -1139,8 +1175,7 @@ async fn starts_with_trackers(dir: &Path) {
     for old in ["state/config/indexers", "state/config/indexer_scripts"] {
         assert!(!dir.join(old).exists(), "{old} is left");
     }
-    // Stores already hold these folders; a renamed Config kind would lose them (#1812).
-    for kept in ["trackers/example.yaml", "tracker_scripts/example.yaml"] {
+    for kept in ["trackers/example.yaml", "adapters/example.yaml"] {
         assert!(
             dir.join("state/config").join(kept).exists(),
             "{kept} is gone"
@@ -1158,7 +1193,7 @@ async fn starts_with_trackers(dir: &Path) {
     for kind in config["kinds"].as_array().unwrap() {
         let name = kind["kind"].as_str().unwrap();
         for item in kind["items"].as_array().unwrap() {
-            if name.starts_with("tracker") {
+            if name == "tracker" || name == "adapter" {
                 assert_eq!(item["errors"], json!([]), "Config: {item}");
                 trackers.push(format!("{name}/{}", item["id"].as_str().unwrap()));
             }
@@ -1167,7 +1202,7 @@ async fn starts_with_trackers(dir: &Path) {
     trackers.sort();
     assert_eq!(
         trackers,
-        ["tracker/one", "tracker/example", "tracker_script/example"],
+        ["adapter/example", "tracker/one", "tracker/example"],
         "Trackers in Config"
     );
 
@@ -1198,7 +1233,7 @@ async fn starts_with_trackers(dir: &Path) {
         "{config}"
     );
     assert_eq!(
-        item("tracker_script")["rate_limit"],
+        item("adapter")["rate_limit"],
         json!({"calls": "12/m", "burst": 3}),
         "{config}"
     );
@@ -1250,13 +1285,149 @@ async fn an_old_and_a_new_tracker_of_one_id_stop_the_start_naming_both() {
     std::fs::create_dir_all(&trackers).unwrap();
     std::fs::write(
         trackers.join("one.yaml"),
-        "script: tracker_one\nurl: http://127.0.0.1:9/\n",
+        "adapter: tracker_one\nurl: http://127.0.0.1:9/\n",
     )
     .unwrap();
     let stderr = refused_start(dir.path(), &[]);
     for path in ["config/indexers/one.yaml", "config/trackers/one.yaml"] {
         assert!(stderr.contains(path), "{path} named in: {stderr}");
     }
+}
+
+/// The fixture as a build between #1217 and #1812 leaves it: Trackers in `config/trackers/`
+/// naming their `script`, Adapters in `config/tracker_scripts/`, Secrets under `tracker.`.
+fn tracker_script_copy() -> tempfile::TempDir {
+    let dir = old_names_copy();
+    let config = dir.path().join("state/config");
+    std::fs::rename(config.join("indexers"), config.join("trackers")).unwrap();
+    for entry in std::fs::read_dir(config.join("trackers")).unwrap() {
+        let path = entry.unwrap().path();
+        let yaml = std::fs::read_to_string(&path).unwrap();
+        std::fs::write(&path, yaml.replace(": indexer.", ": tracker.")).unwrap();
+    }
+    std::fs::rename(
+        config.join("indexer_scripts"),
+        config.join("tracker_scripts"),
+    )
+    .unwrap();
+    // `seal_moved_secrets` wrote each under its `tracker.` name.
+    for entry in std::fs::read_dir(dir.path().join("secrets")).unwrap() {
+        let path = entry.unwrap().path();
+        if path
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .starts_with("indexer.")
+        {
+            std::fs::remove_file(path).unwrap();
+        }
+    }
+    dir
+}
+
+/// Each Config item of a kind, by id, with its refusals.
+fn config_items(config: &Value, kind: &str) -> Vec<(String, Value)> {
+    let kinds = config["kinds"].as_array().unwrap();
+    let Some(kind) = kinds.iter().find(|each| each["kind"] == kind) else {
+        return Vec::new();
+    };
+    (kind["items"].as_array().unwrap().iter())
+        .map(|item| {
+            (
+                item["id"].as_str().unwrap().to_owned(),
+                item["errors"].clone(),
+            )
+        })
+        .collect()
+}
+
+/// #1812: a store with the names before the Adapter rename starts and refuses each Tracker
+/// by the key it lacks, with a Warning naming the key it no longer reads.
+#[tokio::test]
+async fn a_store_with_tracker_script_names_refuses_its_trackers_by_key() {
+    let dir = tracker_script_copy();
+    let log = Arc::new(Mutex::new(Vec::new()));
+    let bowerbird = started(dir.path(), &log).await;
+    let config = bowerbird.call("config_list", json!({})).await;
+    assert_eq!(config_items(&config, "adapter"), [], "{config}");
+    let trackers = config_items(&config, "tracker");
+    assert_eq!(trackers.len(), 2, "{config}");
+    for (id, errors) in trackers {
+        let fields: Vec<&Value> = errors
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|e| &e["field"])
+            .collect();
+        assert_eq!(fields, ["adapter"], "{id}: {errors}");
+    }
+    let warnings = bowerbird.call("warning_list", json!({})).await;
+    let mut dropped: Vec<&str> = (warnings["items"].as_array().unwrap().iter())
+        .filter(|warning| warning["kind"] == "unknown_key")
+        .map(|warning| warning["reason"].as_str().unwrap())
+        .collect();
+    dropped.sort_unstable();
+    assert_eq!(
+        dropped,
+        [
+            "settings.yaml: downloads.give_up_after_minutes",
+            "trackers/one.yaml: script",
+            "trackers/example.yaml: script",
+        ]
+    );
+}
+
+/// #1812: the same store after [`hand_edited`] keeps its Trackers, their Adapter,
+/// Secrets and Site session. The fixture's Sign-in hold is for the old password, which
+/// [`seal_moved_secrets`] replaces, so it reads cleared.
+#[tokio::test]
+async fn the_hand_edits_keep_the_trackers_secrets_and_sessions() {
+    let dir = tracker_script_copy();
+    hand_edited(dir.path());
+    let log = Arc::new(Mutex::new(Vec::new()));
+    let bowerbird = started(dir.path(), &log).await;
+    let config = bowerbird.call("config_list", json!({})).await;
+    let clean = |kind| {
+        let items = config_items(&config, kind);
+        assert!(
+            items.iter().all(|(_, errors)| errors == &json!([])),
+            "{config}"
+        );
+        items.into_iter().map(|(id, _)| id).collect::<Vec<_>>()
+    };
+    assert_eq!(clean("adapter"), ["example"]);
+    assert_eq!(clean("tracker"), ["one", "example"]);
+
+    let secrets = bowerbird.call("secret_list", json!({})).await;
+    let names: BTreeSet<&str> = (secrets["secrets"].as_array().unwrap().iter())
+        .map(|secret| secret["name"].as_str().unwrap())
+        .collect();
+    for name in [
+        "tracker.one.access.api_key",
+        "tracker.example.access.username",
+        "tracker.example.access.password",
+    ] {
+        assert!(names.contains(name), "{name} in {secrets}");
+    }
+
+    let listed = bowerbird.call("tracker_list", json!({})).await;
+    let standings: Vec<&Value> = (listed["trackers"].as_array().unwrap().iter())
+        .map(|tracker| &tracker["standing"])
+        .collect();
+    assert_eq!(standings, ["none", "none"], "{listed}");
+
+    // Its only save is an `indexer_script` Event, which no build reads as an Adapter's.
+    let adapters = bowerbird.call("adapter_list", json!({})).await;
+    let example = (adapters["adapters"].as_array().unwrap().iter())
+        .find(|adapter| adapter["id"] == "example")
+        .unwrap();
+    assert_eq!(example["origin"], "added", "{adapters}");
+    assert!(example.get("by").is_none(), "{adapters}");
+    assert!(example.get("saved_at").is_none(), "{adapters}");
+    drop(bowerbird);
+
+    let store = rusqlite::Connection::open(dir.path().join("state/bowerbird.db")).unwrap();
+    assert_eq!(count(&store, "indexer_site_session"), 1, "the Site session");
 }
 
 /// #1227: what each mix of the old `downloads` seeding settings becomes on every Tracker, as

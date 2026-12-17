@@ -249,7 +249,7 @@ async fn a_season_of_single_episodes_takes_each_from_one_search() {
     assert_eq!(state, WantState::MayReturn);
 }
 
-/// A site's word search, asked as a script asks with `episode_tag`: the Absolute number
+/// A site's word search, asked as an Adapter asks with `episode_tag`: the Absolute number
 /// when the query has one, else `SxxEyy`, else the name alone. It finds a Release when a
 /// word of its name is that tag. A tag shorter than `shortest` is dropped, as some sites'
 /// full-text search does, so the name alone is searched.

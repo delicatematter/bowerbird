@@ -113,10 +113,10 @@ test("Back with a dialog open closes the dialog and keeps the page", async () =>
   assert.equal(address, "/settings/connections");
 });
 
-const TRACKER = { script: "lanternhall", site: { url: "https://lanternhall.example/" } };
+const TRACKER = { adapter: "lanternhall", site: { url: "https://lanternhall.example/" } };
 const tracker = (): Answers => ({
+  adapter_list: { adapters: [{ id: "lanternhall", name: "Lantern Hall", origin: "builtin", access: [], sign_in: [], url: null, rate_limit: { calls: "10/m", burst: 5 } }] },
   tracker_list: {
-    scripts: [{ id: "lanternhall", name: "Lantern Hall", origin: "builtin", access: [], sign_in: [], url: null, rate_limit: { calls: "10/m", burst: 5 } }],
     trackers: [{ id: "lanternhall", rate_limit: { calls: "10/m", burst: 5 }, seeding: { managed: false }, standing: "none" }],
   },
   config_list: { kinds: [{ kind: "tracker", folder: "trackers", items: [{ id: "lanternhall", errors: [], item: TRACKER }] }] },

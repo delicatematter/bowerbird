@@ -11,7 +11,7 @@ import { done, load, mount, settle, words, type Page } from "./page.ts";
 const { Stats } = await load<{ Stats: ComponentType }>("pages/Stats.tsx");
 const { POINTS, POLL_SECONDS, METRICS_SWITCH } = await load<typeof import("../src/stats.ts")>("stats.ts");
 
-const TRACKERS = { scripts: [], trackers: [{ id: "lanternhall", name: "Lantern Hall" }] };
+const TRACKERS = { trackers: [{ id: "lanternhall", name: "Lantern Hall" }] };
 
 let fetches = 0;
 let visibility: DocumentVisibilityState = "visible";

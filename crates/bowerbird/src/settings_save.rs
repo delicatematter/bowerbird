@@ -17,11 +17,11 @@ fn start(dir: &Path) -> crate::App {
     crate::app_in(dir)
 }
 
-/// An Indexer on the built-in `tracker_three` script, and the Secrets it names, to save with it.
+/// An Indexer on the built-in `tracker_three` Adapter, and the Secrets it names, to save with it.
 fn tracker_three() -> (Value, Value) {
     let access =
         json!({"username": "tracker.ok.access.username", "password": "tracker.ok.access.password"});
-    let indexer = json!({"kind": "tracker", "id": "ok", "item": {"script": "tracker_three", "site": {"url": "http://127.0.0.1:1/", "access": access}}});
+    let indexer = json!({"kind": "tracker", "id": "ok", "item": {"adapter": "tracker_three", "site": {"url": "http://127.0.0.1:1/", "access": access}}});
     let secrets = json!({"tracker.ok.access.username": "x", "tracker.ok.access.password": "x"});
     (indexer, secrets)
 }
@@ -246,27 +246,27 @@ async fn an_empty_tracker_field_is_refused_as_required() {
     let app = start(dir.path());
     for (item, field, message) in [
         (
-            json!({"script": "tracker_three", "site": {"url": null}}),
+            json!({"adapter": "tracker_three", "site": {"url": null}}),
             "site.url",
             "required",
         ),
         (
-            json!({"script": "tracker_three", "site": {"url": ""}}),
+            json!({"adapter": "tracker_three", "site": {"url": ""}}),
             "site.url",
             "required",
         ),
         (
-            json!({"script": "tracker_three", "site": {"url": "tracker.example"}}),
+            json!({"adapter": "tracker_three", "site": {"url": "tracker.example"}}),
             "site.url",
             "an address starting http:// or https://",
         ),
         (
-            json!({"script": null, "site": {"url": "https://tracker.example/"}}),
-            "script",
+            json!({"adapter": null, "site": {"url": "https://tracker.example/"}}),
+            "adapter",
             "required",
         ),
         (
-            json!({"script": "tracker_three", "site": {"url": "https://tracker.example/", "access": {"username": ""}}}),
+            json!({"adapter": "tracker_three", "site": {"url": "https://tracker.example/", "access": {"username": ""}}}),
             "site.access.username",
             "required",
         ),
@@ -637,7 +637,7 @@ async fn a_secret_value_typed_as_its_name_is_refused_unechoed() {
     let dir = tempfile::tempdir().expect("temp dir");
     let app = start(dir.path());
     let indexer = json!({"kind": "tracker", "id": "one", "item": {
-        "script": "tracker_one",
+        "adapter": "tracker_one",
         "site": {"url": "http://127.0.0.1:1/", "access": {"api_key": VALUE}},
     }});
     let typed = json!({"config": [indexer], "values": {"tmdb.api_key": VALUE}});
@@ -661,7 +661,7 @@ async fn a_secret_saved_later_is_in_force_at_once_and_never_echoed() {
         dir.path(),
         "trackers",
         "one",
-        "script: tracker_one\nsite:\n  url: http://127.0.0.1:1/\n  access:\n    api_key: tracker.one.access.api_key\n",
+        "adapter: tracker_one\nsite:\n  url: http://127.0.0.1:1/\n  access:\n    api_key: tracker.one.access.api_key\n",
     );
     let app = start(dir.path());
     let listed = call(&app, "config_list", json!({"kind": "tracker"})).await;
@@ -694,7 +694,7 @@ async fn an_indexer_without_its_secret_is_off_and_with_it_ready() {
         dir.path(),
         "trackers",
         "ok",
-        "script: tracker_three\nsite:\n  url: http://127.0.0.1:1/\n  access:\n    username: tracker.ok.access.username\n    password: tracker.ok.access.password\n",
+        "adapter: tracker_three\nsite:\n  url: http://127.0.0.1:1/\n  access:\n    username: tracker.ok.access.username\n    password: tracker.ok.access.password\n",
     );
     let app = start(dir.path());
     let (_, secrets) = tracker_three();
@@ -1022,24 +1022,24 @@ async fn the_only_media_path_is_replaced_by_two_inside_it_in_one_save() {
     );
 }
 
-/// A made-up Indexer script: no site is called.
-fn script(name: &str) -> Value {
+/// A made-up Adapter: no site is called.
+fn adapter(name: &str) -> Value {
     let source = "fn feed_request(feed) { #{ url: url(feed.url, \"rss\") } }\n\
         fn search_request(query) { #{ url: url(query.url, \"search\", #{ q: query.name }) } }\n\
         fn parse(response) { #{ listings: [] } }\n";
     json!({"name": name, "url": "https://tracker.example/", "search": ["film"], "source": source})
 }
 
-/// #1163: a script and the Indexer using it save in one call, in either order, and the Indexer
-/// is checked against that script. A refused script refuses both, naming only its own fault.
+/// #1163: an Adapter and the Indexer using it save in one call, in either order, and the Indexer
+/// is checked against that Adapter. A refused Adapter refuses both, naming only its own fault.
 #[tokio::test]
-async fn a_script_and_its_indexer_save_in_one_call() {
-    let plain = script("Example");
+async fn an_adapter_and_its_tracker_save_in_one_call() {
+    let plain = adapter("Example");
     let mut needs_key = plain.clone();
     needs_key["access"] = json!(["api_key"]);
-    let script = |item: &Value| json!({"kind": "tracker_script", "id": "example", "item": item});
+    let adapter = |item: &Value| json!({"kind": "adapter", "id": "example", "item": item});
     let indexer = json!({"kind": "tracker", "id": "example", "item": {
-        "script": "example", "site": {"url": "http://127.0.0.1:1/"},
+        "adapter": "example", "site": {"url": "http://127.0.0.1:1/"},
     }});
     // No Secrets: setting one reloads every kind, which would hide the order they load in.
     let saved = async |changes: Value| {
@@ -1051,15 +1051,15 @@ async fn a_script_and_its_indexer_save_in_one_call() {
     };
 
     for changes in [
-        json!([script(&plain), indexer]),
-        json!([indexer, script(&plain)]),
+        json!([adapter(&plain), indexer]),
+        json!([indexer, adapter(&plain)]),
     ] {
         let (answer, indexers) = saved(changes).await;
         assert_eq!(answer["errors"], json!([]), "{answer}");
         assert_eq!(indexers[0]["id"], "example", "{indexers}");
     }
 
-    let (answer, _) = saved(json!([indexer, script(&needs_key)])).await;
+    let (answer, _) = saved(json!([indexer, adapter(&needs_key)])).await;
     assert_eq!(
         answer["errors"][0]["field"], "site.access.api_key",
         "{answer}"
@@ -1068,36 +1068,36 @@ async fn a_script_and_its_indexer_save_in_one_call() {
     let mut broken = plain.clone();
     broken["source"] = json!("");
     for changes in [
-        json!([script(&broken), indexer]),
-        json!([indexer, script(&broken)]),
+        json!([adapter(&broken), indexer]),
+        json!([indexer, adapter(&broken)]),
     ] {
         let (answer, indexers) = saved(changes).await;
         let errors = answer["errors"].as_array().expect("errors");
         assert!(
-            !errors.is_empty() && errors.iter().all(|e| e["kind"] == "tracker_script"),
+            !errors.is_empty() && errors.iter().all(|e| e["kind"] == "adapter"),
             "{answer}"
         );
         assert_eq!(indexers, json!([]), "{indexers}");
     }
 }
 
-/// #1177: a save that deletes or changes a script is refused while a saved Indexer no longer
-/// fits it, naming that Indexer, unless the save changes the Indexer too. A deleted script that
+/// #1177: a save that deletes or changes an Adapter is refused while a saved Indexer no longer
+/// fits it, naming that Indexer, unless the save changes the Indexer too. A deleted Adapter that
 /// replaced a built-in leaves its Indexers checked against the built-in.
 #[tokio::test]
-async fn a_script_change_is_checked_against_its_saved_indexers() {
-    let plain = script("Example");
+async fn an_adapter_change_is_checked_against_its_saved_trackers() {
+    let plain = adapter("Example");
     let mut needs_key = plain.clone();
     needs_key["access"] = json!(["api_key"]);
-    let script = |id: &str, item: &Value| json!({"kind": "tracker_script", "id": id, "item": item});
+    let adapter = |id: &str, item: &Value| json!({"kind": "adapter", "id": id, "item": item});
     let indexer = |item: Value| json!({"kind": "tracker", "id": "mine", "item": item});
-    let using = |id: &str| json!({"script": id, "site": {"url": "http://127.0.0.1:1/"}});
-    // Saves the script `id` and the Indexer `mine` using it, then sends `save`; answers each
+    let using = |id: &str| json!({"adapter": id, "site": {"url": "http://127.0.0.1:1/"}});
+    // Saves the Adapter `id` and the Indexer `mine` using it, then sends `save`; answers each
     // refusal as "kind id field".
     let errors_after = async |id: &str, save: Value| {
         let dir = tempfile::tempdir().expect("temp dir");
         let app = start(dir.path());
-        let first = json!([script(id, &plain), indexer(using(id))]);
+        let first = json!([adapter(id, &plain), indexer(using(id))]);
         let answer = call(&app, "settings_save", json!({"config": first})).await;
         assert_eq!(answer["errors"], json!([]), "{answer}");
         let answer = call(&app, "settings_save", save).await;
@@ -1106,12 +1106,15 @@ async fn a_script_change_is_checked_against_its_saved_indexers() {
             .map(|e| e.join(" "))
             .collect::<Vec<_>>()
     };
-    let deleted = script("example", &Value::Null);
-    let changed = script("example", &needs_key);
+    let deleted = adapter("example", &Value::Null);
+    let changed = adapter("example", &needs_key);
     let none = Vec::<String>::new();
 
     let save = json!({"config": [deleted]});
-    assert_eq!(errors_after("example", save).await, ["tracker mine script"]);
+    assert_eq!(
+        errors_after("example", save).await,
+        ["tracker mine adapter"]
+    );
     let save = json!({"config": [changed]});
     assert_eq!(
         errors_after("example", save).await,
@@ -1137,7 +1140,7 @@ async fn a_script_change_is_checked_against_its_saved_indexers() {
     assert_eq!(errors_after("example", save).await, none);
 
     // The built-in tracker_three signs in with a form, for which `mine` gives no Access.
-    let save = json!({"config": [script("tracker_three", &Value::Null)]});
+    let save = json!({"config": [adapter("tracker_three", &Value::Null)]});
     assert_eq!(
         errors_after("tracker_three", save).await,
         [
@@ -1147,10 +1150,10 @@ async fn a_script_change_is_checked_against_its_saved_indexers() {
     );
 }
 
-/// #923: `tracker_list` says which scripts a Caller added, which replace a built-in, and who
+/// #923: `adapter_list` says which Adapters a Caller added, which replace a built-in, and who
 /// saved them; deleting a replacement brings the built-in back.
 #[tokio::test]
-async fn an_added_script_names_its_saver_and_a_removed_replacement_restores_the_built_in() {
+async fn an_added_adapter_names_its_saver_and_a_removed_replacement_restores_the_built_in() {
     let dir = tempfile::tempdir().expect("temp dir");
     let app = start(dir.path());
     let email = "ada@example.com".parse().expect("email");
@@ -1172,33 +1175,33 @@ async fn an_added_script_names_its_saver_and_a_removed_replacement_restores_the_
             .expect("settings_save answers");
         assert_eq!(answer["errors"], json!([]), "{answer}");
     };
-    let scripts = async || {
-        let listed = call(&app, "tracker_list", json!({})).await;
-        (listed["scripts"].as_array().expect("scripts").iter())
-            .map(|script| {
+    let adapters = async || {
+        let listed = call(&app, "adapter_list", json!({})).await;
+        (listed["adapters"].as_array().expect("adapters").iter())
+            .map(|adapter| {
                 (
-                    script["id"].as_str().expect("id").to_owned(),
-                    script.clone(),
+                    adapter["id"].as_str().expect("id").to_owned(),
+                    adapter.clone(),
                 )
             })
             .collect::<std::collections::BTreeMap<String, Value>>()
     };
 
     save(json!([
-        {"kind": "tracker_script", "id": "example-tracker", "item": script("Example Tracker")},
-        {"kind": "tracker_script", "id": "tracker_three", "item": script("Not Tracker Three")},
+        {"kind": "adapter", "id": "example-tracker", "item": adapter("Example Tracker")},
+        {"kind": "adapter", "id": "tracker_three", "item": adapter("Not Tracker Three")},
     ]))
     .await;
-    let listed = scripts().await;
+    let listed = adapters().await;
     for (id, origin) in [("example-tracker", "added"), ("tracker_three", "replaces_builtin")] {
-        let script = &listed[id];
-        assert_eq!(script["origin"], origin, "{script}");
+        let adapter = &listed[id];
+        assert_eq!(adapter["origin"], origin, "{adapter}");
         assert_eq!(
-            script["by"],
+            adapter["by"],
             json!({"name": "Ada", "removed": false}),
-            "{script}"
+            "{adapter}"
         );
-        assert!(script["saved_at"].is_string(), "{script}");
+        assert!(adapter["saved_at"].is_string(), "{adapter}");
     }
     assert_eq!(listed["tracker_three"]["name"], "Not Tracker Three");
     let built_in = &listed["tracker_two"];
@@ -1208,11 +1211,20 @@ async fn an_added_script_names_its_saver_and_a_removed_replacement_restores_the_
         "{built_in}"
     );
 
-    save(json!([{"kind": "tracker_script", "id": "tracker_three", "item": null}])).await;
-    let tracker_three = &scripts().await["tracker_three"];
+    save(json!([{"kind": "adapter", "id": "tracker_three", "item": null}])).await;
+    let tracker_three = &adapters().await["tracker_three"];
     assert_eq!(tracker_three["origin"], "builtin", "{tracker_three}");
     assert_eq!(tracker_three["name"], "Tracker Three", "{tracker_three}");
     assert!(tracker_three.get("by").is_none(), "{tracker_three}");
+    // #1813: the Adapters moved to `adapter_list`.
+    let trackers = call(&app, "tracker_list", json!({})).await;
+    assert_eq!(
+        trackers
+            .as_object()
+            .map(|output| output.keys().collect::<Vec<_>>()),
+        Some(vec![&"trackers".to_owned()]),
+        "{trackers}"
+    );
 }
 
 /// #2018: a built-in Profile never stops existing, so a first save over it is a change and
@@ -1245,7 +1257,7 @@ async fn a_save_over_a_built_in_logs_a_change_and_its_delete_a_reset() {
     let saved = logged(json!([
         {"kind": "profile", "id": "1080p", "item": profile},
         {"kind": "profile", "id": "made-up", "item": profile},
-        {"kind": "tracker_script", "id": "tracker_three", "item": script("Not Tracker Three")},
+        {"kind": "adapter", "id": "tracker_three", "item": adapter("Not Tracker Three")},
     ]))
     .await;
     assert_eq!(
@@ -1259,7 +1271,7 @@ async fn a_save_over_a_built_in_logs_a_change_and_its_delete_a_reset() {
     let removed = logged(json!([
         {"kind": "profile", "id": "1080p", "item": null},
         {"kind": "profile", "id": "made-up", "item": null},
-        {"kind": "tracker_script", "id": "tracker_three", "item": null},
+        {"kind": "adapter", "id": "tracker_three", "item": null},
     ]))
     .await;
     assert_eq!(
@@ -1475,11 +1487,11 @@ async fn a_url_carrying_a_credential_is_refused_unechoed() {
             (
                 "tracker",
                 "trackers",
-                json!({"script": "tracker_three", "site": {"url": url}}),
+                json!({"adapter": "tracker_three", "site": {"url": url}}),
             ),
             (
-                "tracker_script",
-                "tracker_scripts",
+                "adapter",
+                "adapters",
                 json!({"url": url, "source": "return {}"}),
             ),
             (
@@ -2323,7 +2335,7 @@ async fn a_new_tracker_takes_the_secrets_set_under_its_own_names() {
     );
     let app = start(dir.path());
     let tracker = json!({"kind": "tracker", "id": "x", "item": {
-        "script": "tracker_three",
+        "adapter": "tracker_three",
         "site": {"url": "http://127.0.0.1:1/", "access": {"username": "", "password": null}},
     }});
     let answer = call(&app, "settings_save", json!({"config": [tracker]})).await;

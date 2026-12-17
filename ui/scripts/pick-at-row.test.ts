@@ -93,7 +93,7 @@ async function page(answer: Record<string, unknown> = title_get) {
   scrolled.length = 0;
   return mount(() => createElement(TitlePage, { titleId: TITLE_ID, onTab: () => {} }), `/titles/${TITLE_ID}`, {
     title_get: answer,
-    tracker_list: { scripts: [], trackers: [] },
+    adapter_list: { adapters: [] }, tracker_list: { trackers: [] },
     release_list: { out: true, releases: [PACK, TOO_BIG, OTHER], unsearched: [], terms: [], running_release: null },
     want_search: { jobs: [{ id: "job_1" }], part_ids: [], not_searched: null, widened: [] },
   });

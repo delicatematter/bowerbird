@@ -11,36 +11,36 @@ import { redirect } from "../router";
 import { TestButton } from "../test-button";
 import { CONDITIONS, type Condition, checked, managed, needsCondition, withChecked, withManaged } from "../seeding-rule";
 import { ruleWords } from "../placement-rule-list";
-import { newTracker, offeredScripts } from "../tracker-add";
+import { newTracker, offeredAdapters } from "../tracker-add";
 import COLUMNS from "../tracker-sections.json";
 import { at } from "../tree";
-import type { ConfigSchemaOutput, Field, IndexerTestOutput, ListedScript, OperationError, PlacementRule, RateLimit, SignInHold } from "../types";
+import type { ConfigSchemaOutput, Field, IndexerTestOutput, ListedAdapter, OperationError, PlacementRule, RateLimit, SignInHold } from "../types";
 import {
   HOLD_WHY_WORDS,
   ITEM_ORIGIN_WORDS,
   countOf,
   pillClass,
-  scriptSavedWords,
+  adapterSavedWords,
   TEST_FAILED,
   trackerOn,
   trackerState,
 } from "../words";
 import { ItemErrors, Rules, saveItems, useItemAccess } from "./SettingsBlocks";
-import { useTrackerList } from "../tracker-names";
+import { useAdapterList, useTrackerList } from "../tracker-names";
 import { NEW_TRACKER, StateWord, TRACKERS, switchedOn, trackerPage, useConfigList, useFeeds } from "./Trackers";
 
-type Section = "site" | "script" | "rate_limit" | "seeding" | "searching";
+type Section = "site" | "adapter" | "rate_limit" | "seeding" | "searching";
 
 const TITLES: Record<Section, string> = {
   site: "Site",
-  script: "Script",
+  adapter: "Adapter",
   rate_limit: "Rate limit",
   seeding: "Seeding",
   searching: "Searching",
 };
 
 export function TrackerPage({ id }: { id: string }) {
-  // The add page's Tracker takes its script's id once a site is picked. Kept across the redirect after its first
+  // The add page's Tracker takes its Adapter's id once a site is picked. Kept across the redirect after its first
   // save: until config_list re-reads, the new Tracker's page loads instead of reading Not found.
   const [picked, setPicked] = useState<string>();
   return (
@@ -50,8 +50,9 @@ export function TrackerPage({ id }: { id: string }) {
   );
 }
 
-function TrackerForm({ id: address, picked, setPicked }: { id: string; picked?: string; setPicked: (script: string) => void }) {
+function TrackerForm({ id: address, picked, setPicked }: { id: string; picked?: string; setPicked: (adapter: string) => void }) {
   const listed = useTrackerList();
+  const adapterList = useAdapterList();
   const configured = useConfigList("tracker");
   const schema = useLoad("config_schema", () => call<ConfigSchemaOutput>("config_schema", {}), false);
   const feeds = useFeeds();
@@ -61,28 +62,28 @@ function TrackerForm({ id: address, picked, setPicked }: { id: string; picked?: 
   const id = adding ? (picked ?? "") : address;
   const saved = configured.status === "ready" ? (configured.value.kinds[0]?.items ?? []) : [];
   const file = adding ? undefined : saved.find((item) => item.id === id);
-  const scripts = listed.status === "ready" ? listed.value.scripts : [];
+  const adapters = adapterList.status === "ready" ? adapterList.value.adapters : [];
   const tracker = listed.status === "ready" ? listed.value.trackers.find((t) => t.id === id) : undefined;
   const { access, item, errors } = useItemAccess({
     kind: "tracker",
     id,
     file,
-    input: trackerInputs(scripts, scripts.find((script) => script.id === at(file?.item, "script"))),
+    input: trackerInputs(adapters, adapters.find((adapter) => adapter.id === at(file?.item, "adapter"))),
     inForce: (item, field) => {
       if (field.key !== "rate_limit") return undefined;
-      const limit = tracker?.rate_limit ?? scripts.find((script) => script.id === at(item, "script"))?.rate_limit;
+      const limit = tracker?.rate_limit ?? adapters.find((adapter) => adapter.id === at(item, "adapter"))?.rate_limit;
       // Edit starts from the limit in force, not from zero (#2007).
       return limit && { words: rateLimitWords(limit), value: limit };
     },
   });
-  const failed = [listed, configured, schema].find((load) => load.status === "failed");
+  const failed = [listed, adapterList, configured, schema].find((load) => load.status === "failed");
   if (failed?.status === "failed") return <ErrorBox error={failed.error} />;
-  if (listed.status !== "ready" || configured.status !== "ready" || schema.status !== "ready") return <Loading />;
+  if (listed.status !== "ready" || adapterList.status !== "ready" || configured.status !== "ready" || schema.status !== "ready") return <Loading />;
   if (!adding && !file) return id === picked ? <Loading /> : <NotFound back={{ to: TRACKERS, label: "Trackers" }} />;
   const fields = schema.value.fields.tracker ?? [];
   const seedingField = fields.find((field) => field.key === "seeding");
   const tags = mediaPaths.status === "ready" ? mediaPaths.value.tags : [];
-  const script = scripts.find((s) => s.id === at(item, "script"));
+  const adapter = adapters.find((a) => a.id === at(item, "adapter"));
   const feed = feeds.status === "ready" ? feeds.value.feeds.find((f) => f.indexer_id === id) : undefined;
   const extra: Partial<Record<Section, ReactNode>> = {
     site: tracker?.sign_in_hold && <Held id={id} name={tracker.name} hold={tracker.sign_in_hold} />,
@@ -96,8 +97,8 @@ function TrackerForm({ id: address, picked, setPicked }: { id: string; picked?: 
     ),
   };
   const ready = id !== "" && draft.changes > 0;
-  // An unsaved Tracker is not listed yet: its picked script names it.
-  const title = adding ? (script?.name ?? (id || "Add Tracker")) : (tracker?.name ?? id);
+  // An unsaved Tracker is not listed yet: its picked Adapter names it.
+  const title = adding ? (adapter?.name ?? (id || "Add Tracker")) : (tracker?.name ?? id);
   const summary = !adding && (
     <>
       <StateWord listed={tracker} feed={feed} on={switchedOn(file?.item)} />
@@ -144,7 +145,7 @@ function TrackerForm({ id: address, picked, setPicked }: { id: string; picked?: 
                     <Panel key={section} section={section}>
                       {sectionFields(fields, section).map((field) =>
                         RULE_KEYS.includes(field.key) ? (
-                          <RuleRows key={field.key} field={field} access={access} tags={tags} empty={field.key === USED_FOR ? script && usedForWords(script) : undefined} />
+                          <RuleRows key={field.key} field={field} access={access} tags={tags} empty={field.key === USED_FOR ? adapter && usedForWords(adapter) : undefined} />
                         ) : (
                           <FieldEditor key={field.key} field={field} access={access} />
                         ),
@@ -162,54 +163,54 @@ function TrackerForm({ id: address, picked, setPicked }: { id: string; picked?: 
   );
 }
 
-// `site` and `searching` hold their keys; `script` and `rate_limit` are one each.
+// `site` and `searching` hold their keys; `adapter` and `rate_limit` are one each.
 const sectionFields = (fields: Field[], section: Section) =>
   fields.filter((field) => field.key === section).flatMap((field) => (section === "site" || section === "searching" ? field.fields : [field]));
 
-/** A new Tracker's Site: a named script no Tracker uses yet, then its address and Access. */
-export function NewSite({ picked, onPick }: { picked?: string; onPick: (script: string) => void }) {
-  const listed = useTrackerList();
+/** A new Tracker's Site: a named Adapter no Tracker uses yet, then its address and Access. */
+export function NewSite({ picked, onPick }: { picked?: string; onPick: (adapter: string) => void }) {
+  const listed = useAdapterList();
   const configured = useConfigList("tracker");
   const schema = useLoad("config_schema", () => call<ConfigSchemaOutput>("config_schema", {}), false);
   const draft = useDraft();
-  const scripts = listed.status === "ready" ? listed.value.scripts : [];
-  const { access } = useItemAccess({ kind: "tracker", id: picked ?? "", input: trackerInputs(scripts, scripts.find((script) => script.id === picked)) });
+  const adapters = listed.status === "ready" ? listed.value.adapters : [];
+  const { access } = useItemAccess({ kind: "tracker", id: picked ?? "", input: trackerInputs(adapters, adapters.find((adapter) => adapter.id === picked)) });
   const failed = [listed, configured, schema].find((load) => load.status === "failed");
   if (failed?.status === "failed") return <ErrorBox error={failed.error} />;
   if (listed.status !== "ready" || configured.status !== "ready" || schema.status !== "ready") return <Loading />;
-  const pick = (next: ListedScript) => {
+  const pick = (next: ListedAdapter) => {
     if (picked) draft.setItem("tracker", picked, null, null);
     draft.setItem("tracker", next.id, newTracker(next), undefined);
     onPick(next.id);
   };
   return (
     <>
-      <SitePick scripts={offeredScripts(listed.value.scripts, configured.value.kinds[0]?.items ?? [])} picked={picked} onPick={pick} />
+      <SitePick adapters={offeredAdapters(listed.value.adapters, configured.value.kinds[0]?.items ?? [])} picked={picked} onPick={pick} />
       {picked && sectionFields(schema.value.fields.tracker ?? [], "site").map((field) => <FieldEditor key={field.key} field={field} access={access} />)}
     </>
   );
 }
 
 /**
- * `site.access` with its script's names fixed, as text: the script reads only those. `script` with its origin on
+ * `site.access` with its Adapter's names fixed, as text: the Adapter reads only those. `adapter` with its origin on
  * its own row, as every other fact on the page sits on its key's row (#1810).
  */
 const trackerInputs =
-  (scripts: ListedScript[], saved: ListedScript | undefined): Access["input"] =>
+  (adapters: ListedAdapter[], saved: ListedAdapter | undefined): Access["input"] =>
   (props) => {
     const { field } = props;
     if (field.key === "site.access") return saved && field.item ? <AccessRows {...props} item={field.item} names={saved.access} /> : undefined;
-    if (field.key !== "script") return undefined;
-    const named = scripts.find((script) => script.id === props.value);
+    if (field.key !== "adapter") return undefined;
+    const named = adapters.find((adapter) => adapter.id === props.value);
     return (
       <>
         <Input {...props} label={field.key} />
-        {named && <ScriptOrigin script={named} />}
+        {named && <AdapterOrigin adapter={named} />}
       </>
     );
   };
 
-/** One line per name: the name, its Secret field, and × for a name the script does not give. */
+/** One line per name: the name, its Secret field, and × for a name the Adapter does not give. */
 function AccessRows({ field, item, names, value, disabled, errors, onChange }: InputProps & { item: Field; names: string[] }) {
   const map = value !== null && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
   const shown = [...names, ...Object.keys(map).filter((name) => !names.includes(name))];
@@ -240,8 +241,8 @@ const USED_FOR = "searching.used_for";
 /** Keys whose value is a list of placement rules: a Kind and the Tags a Title needs. */
 const RULE_KEYS = [USED_FOR, "searching.preferred_for"];
 
-/** An empty `used_for` is not None: it is every Kind the script's `used_for` serves (#2208). */
-const usedForWords = (script: Pick<ListedScript, "used_for">) => script.used_for.map((kind) => ruleWords({ kind })).join(", ");
+/** An empty `used_for` is not None: it is every Kind the Adapter's `used_for` serves (#2208). */
+const usedForWords = (adapter: Pick<ListedAdapter, "used_for">) => adapter.used_for.map((kind) => ruleWords({ kind })).join(", ");
 
 /** A list of placement rules, edited as a Media path's are. */
 function RuleRows({ field, access, tags, empty }: { field: Field; access: Access; tags: string[]; empty?: string }) {
@@ -310,8 +311,8 @@ function Seeding({ field, access }: { field: Field; access: Access }) {
   );
 }
 
-/** The add page's first field: a named script no Tracker uses yet. */
-function SitePick({ scripts, picked, onPick }: { scripts: ListedScript[]; picked?: string; onPick: (script: ListedScript) => void }) {
+/** The add page's first field: a named Adapter no Tracker uses yet. */
+function SitePick({ adapters, picked, onPick }: { adapters: ListedAdapter[]; picked?: string; onPick: (adapter: ListedAdapter) => void }) {
   return (
     <div className="tracker-site-pick">
       <select
@@ -319,16 +320,16 @@ function SitePick({ scripts, picked, onPick }: { scripts: ListedScript[]; picked
           autoFocus
           value={picked ?? ""}
           onChange={(event) => {
-            const script = scripts.find((s) => s.id === event.target.value);
-            if (script) onPick(script);
+            const adapter = adapters.find((s) => s.id === event.target.value);
+            if (adapter) onPick(adapter);
           }}
         >
           <option value="" disabled>
-            {scripts.length === 0 ? "Every site added" : "Pick a site"}
+            {adapters.length === 0 ? "Every site added" : "Pick a site"}
           </option>
-          {scripts.map((script) => (
-            <option key={script.id} value={script.id}>
-              {script.name}
+          {adapters.map((adapter) => (
+            <option key={adapter.id} value={adapter.id}>
+              {adapter.name}
             </option>
           ))}
       </select>
@@ -336,12 +337,12 @@ function SitePick({ scripts, picked, onPick }: { scripts: ListedScript[]; picked
   );
 }
 
-/** The script's origin, and who saved it when. */
-function ScriptOrigin({ script }: { script: ListedScript }) {
-  const saved = scriptSavedWords(script, Date.now());
+/** The Adapter's origin, and who saved it when. */
+function AdapterOrigin({ adapter }: { adapter: ListedAdapter }) {
+  const saved = adapterSavedWords(adapter, Date.now());
   return (
-    <span className="tracker-script-origin">
-      <span className="pill">{ITEM_ORIGIN_WORDS[script.origin]}</span>
+    <span className="adapter-origin">
+      <span className="pill">{ITEM_ORIGIN_WORDS[adapter.origin]}</span>
       {saved && <span className="muted">{saved}</span>}
     </span>
   );

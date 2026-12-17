@@ -133,7 +133,7 @@ pub struct FakeFeed {
     pub found: Mutex<Vec<Release>>,
     pub down: Mutex<bool>,
     pub priority: Option<u32>,
-    /// Empty: used for every Title, as no script bounds it by Kind.
+    /// Empty: used for every Title, as no Adapter bounds it by Kind.
     pub used_for: Vec<PlacementRule>,
     pub preferred_for: Vec<PlacementRule>,
     pub torrents: Mutex<HashMap<String, TorrentFile>>,

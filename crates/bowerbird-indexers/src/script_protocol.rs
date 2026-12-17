@@ -1,5 +1,5 @@
-//! The script protocol: Bowerbird owns the loop, the network, the Secrets and the Rate
-//! limit; the script only describes a request and reads a response.
+//! The Adapter protocol: Bowerbird owns the loop, the network, the Secrets and the Rate
+//! limit; the Adapter only describes a request and reads a response.
 
 use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
@@ -32,13 +32,13 @@ use crate::sign_in_hold::{Hold, HoldWhy};
 use crate::site_request::{SiteMethod, SiteRequest, SiteResponse};
 use crate::tracker::Tracker;
 
-const REPAIR: &str = "the Tracker script is out of step with its site: check it with indexer_test";
+const REPAIR: &str = "the Adapter is out of step with its site: check it with indexer_test";
 
-/// One configured Indexer, built with its script.
+/// One configured Indexer, built with its Adapter.
 pub struct AdapterIndexer {
     indexer_id: IndexerId,
     indexer: Tracker,
-    script: Adapter,
+    adapter: Adapter,
     compiled: Arc<Script>,
     host: Arc<ScriptHost>,
     http: HttpClient,
@@ -59,7 +59,7 @@ pub struct WithAccess {
     pub values: BTreeMap<String, Plaintext>,
 }
 
-/// The Access an Indexer's Secrets give its script: what a Site session is made with.
+/// The Access an Indexer's Secrets give its Adapter: what a Site session is made with.
 pub(crate) fn config_access(values: &BTreeMap<String, Plaintext>) -> Access {
     (values.iter()).fold(Access::default(), |access, (name, value)| {
         access.with(name, value.expose())
@@ -73,19 +73,19 @@ impl AdapterIndexer {
             indexer,
             values,
         }: WithAccess,
-        script: Adapter,
+        adapter: Adapter,
         host: Arc<ScriptHost>,
         http: HttpClient,
         responses: RecentResponses,
         sessions: SiteSessions,
     ) -> Result<Self, OperationError> {
-        let compiled = host.compile(&script.source).map_err(|error| {
-            OperationError::new(ErrorKind::InvalidInput, format!("its script: {error}"))
+        let compiled = host.compile(&adapter.source).map_err(|error| {
+            OperationError::new(ErrorKind::InvalidInput, format!("its Adapter: {error}"))
         })?;
         let url = Url::parse(&indexer.site.url)
             .map_err(|error| OperationError::new(ErrorKind::InvalidInput, error.to_string()))?;
         let hosts = Hosts::new(
-            script
+            adapter
                 .hosts
                 .iter()
                 .cloned()
@@ -93,11 +93,11 @@ impl AdapterIndexer {
         );
         let access = config_access(&values);
         Ok(Self {
-            signs_in: script.signs_in(),
+            signs_in: adapter.signs_in(),
             rate_limit_key: RateLimitKey::Indexer(indexer_id.clone()),
             indexer_id,
             indexer,
-            script,
+            adapter,
             compiled: Arc::new(compiled),
             host,
             http,
@@ -108,8 +108,8 @@ impl AdapterIndexer {
         })
     }
 
-    /// Pages until the script gives no `next` or the Tracker's `searching.max_pages` is reached. A
-    /// Kind the header does not list is not searched. With `every_category` the script is
+    /// Pages until the Adapter gives no `next` or the Tracker's `searching.max_pages` is reached. A
+    /// Kind the header does not list is not searched. With `every_category` the Adapter is
     /// handed no categories in `query.categories`.
     pub async fn search_releases(
         &self,
@@ -122,7 +122,7 @@ impl AdapterIndexer {
     }
 
     /// A page not newest first fails the poll: the Cursor stops at the first older
-    /// Release, so sorting quietly would hide a broken script. Each page is checked
+    /// Release, so sorting quietly would hide a broken Adapter. Each page is checked
     /// alone: a site paged by number repeats the last Listings of one page at the top of
     /// the next when Releases arrive in between.
     pub(crate) async fn feed_checked(
@@ -165,7 +165,7 @@ impl AdapterIndexer {
         every_category: bool,
     ) -> Result<Checked, OperationError> {
         let mut searched = Checked::default();
-        if !self.script.search.contains(&query.kind) {
+        if !self.adapter.search.contains(&query.kind) {
             return Ok(searched);
         }
         let mut input = self.search_input(query, every_category);
@@ -205,12 +205,12 @@ impl AdapterIndexer {
 
     /// Every category in the header: what the Feed names.
     fn site_categories(&self) -> Vec<String> {
-        self.script.categories.keys().cloned().collect()
+        self.adapter.categories.keys().cloned().collect()
     }
 
     /// The categories the header maps to `kind`.
     fn kind_categories(&self, kind: Kind) -> Vec<String> {
-        self.script
+        self.adapter
             .categories
             .iter()
             .filter(|(_, mapped)| **mapped == kind)
@@ -254,7 +254,7 @@ impl AdapterIndexer {
         let ok = (200..300).contains(&status);
         let refused = signed_out(status, challenge, &parsed);
         if !self.signs_in {
-            // Anything else (a 503, a script fault) says nothing of the key.
+            // Anything else (a 503, an Adapter fault) says nothing of the key.
             let answer = match &parsed {
                 _ if refused => Some(KeyAnswer::SignedOut),
                 Ok(_) if ok => Some(KeyAnswer::Page),
@@ -274,7 +274,7 @@ impl AdapterIndexer {
             took_ms = started.elapsed().as_millis(),
             "called a Tracker"
         );
-        // `site_said` is how scripts pass on any non-200, so on an error page it defers to
+        // `site_said` is how Adapters pass on any non-200, so on an error page it defers to
         // the status, as an untyped host function's error (`json` on a 503's page) does.
         let page = match parsed {
             _ if refused => {
@@ -294,7 +294,7 @@ impl AdapterIndexer {
             indexer_id: &self.indexer_id,
             access: &access,
             hosts: &self.hosts,
-            plain_params: &self.script.plain_params,
+            plain_params: &self.adapter.plain_params,
             feed,
             counted: true,
         };
@@ -313,7 +313,7 @@ impl AdapterIndexer {
                 ErrorKind::Unavailable,
                 format!(
                     "{}: parse: more than half its Listings dropped ({}){first}",
-                    self.script_name(),
+                    self.adapter_name(),
                     reasons.join(", ")
                 ),
             )
@@ -323,7 +323,7 @@ impl AdapterIndexer {
         Ok((checked, page.next))
     }
 
-    /// `function(input)` under the script limits, off the async threads.
+    /// `function(input)` under the Adapter limits, off the async threads.
     async fn call<O: DeserializeOwned + Send + 'static>(
         &self,
         function: &'static str,
@@ -334,9 +334,9 @@ impl AdapterIndexer {
             .map_err(|error| self.script_failure(function, error, false))
     }
 
-    /// `script <id>`, as error messages name it.
-    fn script_name(&self) -> String {
-        format!("script {}", self.indexer.script)
+    /// `Adapter <id>`, as error messages name it.
+    fn adapter_name(&self) -> String {
+        format!("Adapter {}", self.indexer.adapter)
     }
 
     /// A misspelled or mistyped field fails the page, named with its value.
@@ -347,7 +347,7 @@ impl AdapterIndexer {
                 ErrorKind::Unavailable,
                 format!(
                     "{}: parse: {}",
-                    self.script_name(),
+                    self.adapter_name(),
                     self.access_now().mark(&why)
                 ),
             )
@@ -356,7 +356,7 @@ impl AdapterIndexer {
         })
     }
 
-    /// A typed failure the script threw, or any other script error; `signed_in` when the
+    /// A typed failure the Adapter threw, or any other Adapter error; `signed_in` when the
     /// failed request went with a Site session.
     fn script_failure(
         &self,
@@ -381,12 +381,12 @@ impl AdapterIndexer {
             )
             .with_hint(REPAIR)
             .indexer_failing(FailingCause::Changed),
-            // The script's own error (#922).
+            // The Adapter's own error (#922).
             _ => {
                 let hint = error.hint.clone().unwrap_or_else(|| REPAIR.to_owned());
                 OperationError::new(
                     ErrorKind::Unavailable,
-                    format!("{}: {function}: {error}", self.script_name()),
+                    format!("{}: {function}: {error}", self.adapter_name()),
                 )
                 .with_hint(hint)
                 .indexer_failing(FailingCause::Changed)
@@ -400,8 +400,8 @@ impl AdapterIndexer {
         input: Value,
     ) -> Result<Result<O, ScriptError>, OperationError> {
         let host = Arc::clone(&self.host);
-        let script = Arc::clone(&self.compiled);
-        tokio::task::spawn_blocking(move || host.call::<Value, O>(&script, function, &input))
+        let compiled = Arc::clone(&self.compiled);
+        tokio::task::spawn_blocking(move || host.call::<Value, O>(&compiled, function, &input))
             .await
             .map_err(|error| OperationError::new(ErrorKind::Internal, error.to_string()))
     }
@@ -442,7 +442,7 @@ impl AdapterIndexer {
         let learned = self.sessions.links().learn(
             &self.indexer_id,
             &self.access,
-            &self.script.link_access,
+            &self.adapter.link_access,
             texts,
         );
         let marking = (jars.iter()).fold(learned, |marking, jar| jar.access(marking));
@@ -524,7 +524,7 @@ impl AdapterIndexer {
         if bodies.iter().filter(|&&given| given).count() > 1 {
             return Err(OperationError::new(
                 ErrorKind::InvalidInput,
-                "the script's request has more than one of body, json and form",
+                "the Adapter's request has more than one of body, json and form",
             )
             .with_hint(REPAIR)
             .indexer_failing(FailingCause::Changed));
@@ -631,7 +631,7 @@ impl AdapterIndexer {
         }
     }
 
-    /// The script's `login` run to its end: each request it returns is sent, under the
+    /// The Adapter's `login` run to its end: each request it returns is sent, under the
     /// Rate limit and to the Hosts alone, and the cookies set are kept.
     async fn sign_in(&self) -> Result<Jar, SignInFailed> {
         let mut jar = Jar::default();
@@ -665,7 +665,7 @@ impl AdapterIndexer {
                         access_sent,
                     ));
                 }
-                if let Some(name) = &self.script.session_cookie
+                if let Some(name) = &self.adapter.session_cookie
                     && !jar.has(name)
                 {
                     return Err(SignInFailed {
@@ -799,7 +799,7 @@ impl AdapterIndexer {
     /// next one, as a site down does: the next Feed poll or search brings it.
     fn link_access_known(&self, link: &str, access: &Access) -> Result<(), OperationError> {
         let missing = SecretMarker::names_in(link)
-            .find(|name| self.script.link_access.contains(name) && !access.gives(name));
+            .find(|name| self.adapter.link_access.contains(name) && !access.gives(name));
         match missing {
             Some(name) => Err(OperationError::new(
                 ErrorKind::Unavailable,
@@ -852,7 +852,7 @@ impl From<SendFailed> for OperationError {
     }
 }
 
-/// A script's request URL with its markers filled, refused unless it is on the Hosts.
+/// An Adapter's request URL with its markers filled, refused unless it is on the Hosts.
 pub(crate) fn request_url(
     url: &str,
     access: &Access,
@@ -861,7 +861,7 @@ pub(crate) fn request_url(
     let url = Url::parse(&access.fill_text(url)?).map_err(|_| {
         OperationError::new(
             ErrorKind::InvalidInput,
-            "the script's request URL is not a URL",
+            "the Adapter's request URL is not a URL",
         )
         .with_hint(REPAIR)
     })?;
@@ -869,11 +869,11 @@ pub(crate) fn request_url(
         return Err(OperationError::new(
             ErrorKind::InvalidInput,
             format!(
-                "the script asked for {}, which is not one of its hosts",
+                "the Adapter asked for {}, which is not one of its hosts",
                 access.mark(url.host_str().unwrap_or("no host"))
             ),
         )
-        .with_hint("add the host to the script's hosts, if it belongs to the site"));
+        .with_hint("add the host to the Adapter's hosts, if it belongs to the site"));
     }
     Ok(url)
 }
@@ -911,8 +911,8 @@ fn challenged_page(response: &SiteResponse) -> bool {
     is_challenge(response.headers.get(MITIGATED).map(String::as_str))
 }
 
-/// Whether a page refused who is asking: the script's `signed_out`, or a 401 or 403 that
-/// is no challenge and the script threw nothing of its own on but `site_said`.
+/// Whether a page refused who is asking: the Adapter's `signed_out`, or a 401 or 403 that
+/// is no challenge and the Adapter threw nothing of its own on but `site_said`.
 fn signed_out(status: u16, challenge: bool, parsed: &Result<Value, ScriptError>) -> bool {
     let by_status = !challenge && StatusCode::from_u16(status).is_ok_and(refuses_the_key);
     match parsed {
@@ -925,13 +925,13 @@ fn signed_out(status: u16, challenge: bool, parsed: &Result<Value, ScriptError>)
     }
 }
 
-/// The script's message on an error page, or its status.
+/// The Adapter's message on an error page, or its status.
 fn said(status: u16, message: Option<&str>) -> String {
     message.map_or_else(|| format!("HTTP {status}"), str::to_owned)
 }
 
 /// A page that is no listing and refused no one, by its status. A 4xx `refused_for_good`
-/// is the site answering a request it does not take, such as a moved path: the script is
+/// is the site answering a request it does not take, such as a moved path: the Adapter is
 /// out of step until a person fixes it (#1652).
 fn error_page(status: u16, message: Option<&str>) -> OperationError {
     let said = said(status, message);
@@ -949,7 +949,7 @@ fn to_input(input: &impl serde::Serialize) -> Result<Value, OperationError> {
         .map_err(|error| OperationError::new(ErrorKind::Internal, error.to_string()))
 }
 
-/// The typed failure a script threw, by name.
+/// The typed failure an Adapter threw, by name.
 fn thrown(error: &ScriptError) -> Option<&str> {
     error.thrown.as_ref()?.get("failure")?.as_str()
 }
@@ -1033,7 +1033,7 @@ impl IndexerProtocol for AdapterIndexer {
     /// ones `search` sent.
     fn search_terms<'a>(&'a self, query: &'a SearchQuery) -> BoxFuture<'a, Option<String>> {
         async move {
-            if !self.script.search.contains(&query.kind) {
+            if !self.adapter.search.contains(&query.kind) {
                 return None;
             }
             let input = to_input(&self.search_input(query, false)).ok()?;
@@ -1052,7 +1052,7 @@ impl IndexerProtocol for AdapterIndexer {
     }
 
     fn used_for(&self, title: &Title) -> bool {
-        self.indexer.used_for(title, &self.script.search)
+        self.indexer.used_for(title, &self.adapter.search)
     }
 
     fn preferred_for(&self, title: &Title) -> bool {

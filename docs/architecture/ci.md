@@ -4,7 +4,7 @@
 **Chose:** `runs-on: ${{ vars.CI_RUNNER }}` for every job, its label kept in a repository variable, enforced by `.github/check-runs-on.sh` as ci.yml's first step. It is line-based and fails closed: anything but exactly that expression fails, including literal labels, lists, matrices, other expressions and reusable-workflow jobs.
 **Over:** GitHub-hosted runners for anything; the label written in each workflow.
 **Because:** every agent shares one GitHub account; hosted minutes and rate limits would block CI. The self-hosted runner runs four jobs at a time, so a new job costs everyone queue time.
-**Revisit if:** a job needs something the self-hosted runner cannot give (another OS or arch); widen the script on purpose.
+**Revisit if:** a job needs something the self-hosted runner cannot give (another OS or arch); widen the Adapter on purpose.
 
 ### CI builds everything for musl
 **Chose:** one CI job with `CARGO_BUILD_TARGET=x86_64-unknown-linux-musl` for clippy, tests and the static-link check.

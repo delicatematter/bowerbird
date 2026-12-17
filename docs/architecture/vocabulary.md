@@ -10,7 +10,7 @@ Text a person reads is sentence case, and a product noun keeps its capital where
 
 | Case | Words |
 |---|---|
-| Product noun | Event, Feed, Job, Level, Library, Media path, Profile, Refusal, Release, Schedule, Secret, Shadow, Tag, Title, Token, Tracker, User, Want, Warning |
+| Product noun | Adapter, Event, Feed, Job, Level, Library, Media path, Profile, Refusal, Release, Schedule, Secret, Shadow, Tag, Title, Token, Tracker, User, Want, Warning |
 | Plain word | client secret, download, download client, episode, file, film, folder, key, log level, metadata source, rule, scan, season, setting, show, state, user name |
 
 ## Model
@@ -76,8 +76,8 @@ Text a person reads is sentence case, and a product noun keeps its capital where
 | Media file | `MediaFile`, `MediaFileId`, `Header` | `media_file`, `media_file_id`, `running_seconds`, `width`, `height`, `color_read` | A file in a Media path that stores a Part. Its Header is its stored length and picture size. `color_read`: a scan has read its headers for HDR. |
 | Judged size | `MediaFile::judged_bytes` | `judged_bytes` | What a Level measures a media file by: a placed file's share of its Release's size, an adopted file's own bytes. |
 | Piece | `Piece` | `piece` | One file of a film stored in several (`cd1`, `cd2`, or `CD1/`, `CD2/` folders). An episode in pieces is refused, and so is one disc alone unless it runs the whole listed length. |
-| Tracker | `Tracker`, `tracker::Site`, `tracker::Searching`, `IndexerId` | `tracker`, `indexer_id`, `name` | What is configured: one site, its Secrets under `tracker.<id>.`, its Tracker script, its Rate limit, its Seeding rule and any Proxy. Config kind `tracker`, its keys under `site`, `script`, `rate_limit`, `seeding` and `searching` as its page's sections. `site.on: false` switches it off: Bowerbird never calls it, and keeps its item and Secrets. `indexer_id` is the Tracker's id wherever a record or answer carries it; `name` is its script's site name, else its id. The old word also stays in `IndexerId`, the Warning kind `indexer_failing` and the metric names. |
-| Used for | `Tracker::used_for`, `IndexerProtocol::used_for`, `kinds_used_for` | `searching.used_for`, `used_for` (`tracker_list` script) | The Titles a Tracker is searched for, its Feed counts for and a Job chooses from, as Placement rules narrowing the Kinds its script searches. None: every Kind its script searches (`tracker_list` serves them as `used_for`). `Tracker::used_for` applies both. |
+| Tracker | `Tracker`, `tracker::Site`, `tracker::Searching`, `IndexerId` | `tracker`, `indexer_id`, `name` | What is configured: one site, its Secrets under `tracker.<id>.`, its Adapter, its Rate limit, its Seeding rule and any Proxy. Config kind `tracker`, its keys under `site`, `adapter`, `rate_limit`, `seeding` and `searching` as its page's sections. `site.on: false` switches it off: Bowerbird never calls it, and keeps its item and Secrets. `indexer_id` is the Tracker's id wherever a record or answer carries it; `name` is its Adapter's site name, else its id. The old word also stays in `IndexerId`, the Warning kind `indexer_failing` and the metric names. |
+| Used for | `Tracker::used_for`, `IndexerProtocol::used_for`, `kinds_used_for` | `searching.used_for`, `used_for` (an `adapter_list` entry) | The Titles a Tracker is searched for, its Feed counts for and a Job chooses from, as Placement rules narrowing the Kinds its Adapter searches. None: every Kind its Adapter searches (`adapter_list` serves them as `used_for`). `Tracker::used_for` applies both. |
 | Preferred for | `Tracker::preferred_for`, `TrackerOrder`, `TrackerOrderOf`, `DecidedBy::Preferred`, `Preferred` (an upgrade's rung) | `searching.preferred_for`, `preferred` | The Titles for which a Tracker's Releases beat other Trackers' inside one Level, as Placement rules. None: no Title. An upgrade ranks the same way: a placed file keeps its Tracker. |
 | Passed over | `FeedReject::passed_over` | `passed_over` | A Feed's Release for a Title its Tracker is not used for: never judged, kept so Compare reads it as ruled out. |
 | Indexer | `Indexers` | | The service inside Bowerbird that answers a query with Releases from a Tracker, and follows its Feed unless turned off. Never shown on a page. |
@@ -371,18 +371,18 @@ Rust `Stage`, column `stage`. Search to Place are fixed, in this order; Move sta
 | Tracker state | `TrackerState`, `trackerState` (ui) | `unset`, `off`, `sign_in_held`, `refused`, `paused`, `failing`, `down`, `signed_in`, `working`, `not_read`, `ready` | One word for a Tracker on Settings > Trackers, the first that holds. `not_read`: no Site session or key answer held, and no Feed poll, search or link has worked (`feed_list` `worked_at`, stored, so a restart keeps it), so nothing says it works. `unset` is not in `tracker_list` (Client state's `off`); `off` is its item's `site.on: false`. |
 | Standing | `Standing`, `StandingDetail` | `standing`: `none`, `signed_in`, `working`, `refused`, `sign_in_held` | What Bowerbird holds of a Tracker's Access as it is now: a form Sign-in's Site session or Sign-in hold, else the site's last answer to its key (a page, or `signed_out`); `none` when no Site session, hold or key answer is held. The key's answer is kept in memory only. |
 | Indexer protocol | `IndexerProtocol` | | What the engine asks of an Indexer: a query into Releases, a Feed page, a Release's link, a search's terms. |
-| Adapter | `Adapter`, `AdapterId`, `Adapters`, `AdapterIndexer` | `tracker_script`, `script`, `tracker_script_contract` | A header and the Rhai source that convert a site's pages into Listings; built in (`tracker_one`, `tracker_two`, `tracker_three`) or Config, where an agent adds one ([tracker-scripts.md](../tracker-scripts.md)). Bowerbird sends every request. Pages and operations say "Tracker script" until #1813, and other rows here use that word until then. |
-| Indexer test | `IndexerTest`, `IndexerTestInput` | `indexer_test` | Running a Tracker script without saving it: on Recorded responses, or live (one page for an unsaved Tracker, or one Feed page with `feed`). `script` and `tracker` are unsaved items; `feed` reads the Feed's first page instead of searching. |
-| Script contract | `TrackerScriptContract`, `ScriptContractFunction`, `ScriptContractHostFunction`, `ScriptContractFailure`, `ScriptContractLimits`, `ScriptContractBuiltIn` | `tracker_script_contract` | What a Tracker script is written against, served from the tables the host registers and enforces. Not the Contract check. |
-| Sign-in | `SignIn` | `sign_in`, `form` | How a Tracker script's site knows who is asking: the form `login` posts. Not a Sign-in method. |
-| Site session | `SiteSessions`, `SiteSession`, `KeptSession`, `SignIns`, `SIGN_INS_PER_DAY` | `⟦access:session.<cookie>⟧`, `session_cookie`, `indexer_site_session`, `sign_ins` | The cookies a form Sign-in got, kept per Tracker in memory and sealed in the Store across a restart, with the UTC day's sign-ins counted beside them; the script's `session_cookie` is the one that proves it worked. `SiteSessions` also keeps each key Tracker's last answer (Standing). Not a Session. |
+| Adapter | `Adapter`, `AdapterId`, `Adapters`, `AdapterIndexer` | `adapter`, `adapter_list`, `adapter_contract` | A header and its Script that convert a site's pages into Listings; built in (`tracker_one`, `tracker_two`, `tracker_three`) or Config, where an agent adds one ([adapters.md](../adapters.md)). Bowerbird sends every request. |
+| Indexer test | `IndexerTest`, `IndexerTestInput` | `indexer_test` | Running an Adapter without saving it: on Recorded responses, or live (one page for an unsaved Tracker, or one Feed page with `feed`). `adapter` and `tracker` are unsaved items; `feed` reads the Feed's first page instead of searching. |
+| Adapter contract | `AdapterContract`, `AdapterContractFunction`, `AdapterContractHostFunction`, `AdapterContractFailure`, `AdapterContractLimits`, `AdapterContractBuiltIn` | `adapter_contract` | What an Adapter is written against, served from the tables the host registers and enforces. Not the Contract check. |
+| Sign-in | `SignIn` | `sign_in`, `form` | How an Adapter's site knows who is asking: the form `login` posts. Not a Sign-in method. |
+| Site session | `SiteSessions`, `SiteSession`, `KeptSession`, `SignIns`, `SIGN_INS_PER_DAY` | `⟦access:session.<cookie>⟧`, `session_cookie`, `indexer_site_session`, `sign_ins` | The cookies a form Sign-in got, kept per Tracker in memory and sealed in the Store across a restart, with the UTC day's sign-ins counted beside them; the Adapter's `session_cookie` is the one that proves it worked. `SiteSessions` also keeps each key Tracker's last answer (Standing). Not a Session. |
 | Sign-in hold | `SignInHold`, `HoldWhy`, `SignInHoldRecord` | `sign_in_hold`, `sign_in_hold_clear`, `sign_in_hold_cleared`, `since`, `why` | No form Sign-in is tried for a Tracker until a person clears it. |
-| HTML node | `HtmlNode` | `html()` | A parsed HTML page in a Tracker script, read with a selector subset. |
-| Hosts | `Hosts` | `hosts` | The only hosts a Tracker script's requests and links may reach. |
-| Site request, Site response | `SiteRequest`, `SiteResponse` | `request`, `response` | What a script asks Bowerbird to send, and what came back, secrets as markers. |
-| Search terms | `SearchTerms`, `IndexerProtocol::search_terms`, `SiteRequest::terms`, `engine::asked_terms` | `terms` | The words or filter a search sends a Tracker; a script's `search_request` names them. Shown when the search finds nothing. |
+| HTML node | `HtmlNode` | `html()` | A parsed HTML page in an Adapter, read with a selector subset. |
+| Hosts | `Hosts` | `hosts` | The only hosts an Adapter's requests and links may reach. |
+| Site request, Site response | `SiteRequest`, `SiteResponse` | `request`, `response` | What an Adapter asks Bowerbird to send, and what came back, secrets as markers. |
+| Search terms | `SearchTerms`, `IndexerProtocol::search_terms`, `SiteRequest::terms`, `engine::asked_terms` | `terms` | The words or filter a search sends a Tracker; an Adapter's `search_request` names them. Shown when the search finds nothing. |
 | Page token | `PageToken`, `FeedPage` | `next` | Where the next Feed page starts, as the site said. |
-| Typed failure | `FAILURES`, `Failure` | `signed_out`, `site_said`, `changed`, `challenge` | What a script throws to say why a page or sign-in failed. |
+| Typed failure | `FAILURES`, `Failure` | `signed_out`, `site_said`, `changed`, `challenge` | What an Adapter throws to say why a page or sign-in failed. |
 | Challenge | `bowerbird_http::is_challenge`, `HttpError::Challenge` | `challenge` | A second factor, CAPTCHA or browser check a site puts in front; Bowerbird never answers one. A challenge page (`cf-mitigated: challenge`) is one, read by the host. |
 | Parser | `Parser` | `parser` | Release name to fields: `FilmParser`, `ShowParser`. |
 | Rule | `RULE_CHAIN` entries | `rule` | Accept or reject a Release, whatever its Profile. |
@@ -423,10 +423,10 @@ The data the plugin-point traits take and return. `Release`, `ParsedRelease`, `P
 | Download link | `DownloadLink` | `link` | Where a Release is fetched from, secrets as markers. Its Indexer fetches it. |
 | Access | `Access` | `access` | A Tracker's named secret values, resolved from its Config. |
 | Link Access | `LinkAccess` | `link_access` | Secret values a site puts in its own links, taken from its answers and kept in memory. |
-| Plain parameter | `Adapter::plain_params`, `Contract::plain_params` | `plain_params` | A query parameter a Tracker script names as no secret (`id`); a link's other query values must be Secret markers. |
+| Plain parameter | `Adapter::plain_params`, `Contract::plain_params` | `plain_params` | A query parameter an Adapter names as no secret (`id`); a link's other query values must be Secret markers. |
 | Listing, Listing page | `Listing`, `ListingPage` | `listings`, `next` | The contract: one release as a site reports it, and what one Site response yields. |
-| Recent Site responses | `RecentResponses`, `RecentResponse` | `indexer_response`, `responses` | A script Indexer's last 4 Site requests and responses, in memory, for repair. |
-| Recorded response | `RecordedResponse`, `RequestFunction`, `TestedResponse`, `Yield`, `run_recorded` | `responses`, `yields` | A Site response, real or hand-written, with the function it answered, and what the script yields on it with no network. |
+| Recent Site responses | `RecentResponses`, `RecentResponse` | `indexer_response`, `responses` | An Adapter Indexer's last 4 Site requests and responses, in memory, for repair. |
+| Recorded response | `RecordedResponse`, `RequestFunction`, `TestedResponse`, `Yield`, `run_recorded` | `responses`, `yields` | A Site response, real or hand-written, with the function it answered, and what the Adapter yields on it with no network. |
 | Listing report | `ListingReport`, `ListingDrop` | `listings`, `read`, `dropped` | What the Contract check made of one Listing in `indexer_test`. |
 | Site id | `Listing::site_id` | `site_id` | The site's own torrent id. |
 | Contract check | `Contract`, `Checked`, `DropReason`, `Dropped` | `dropped`, `bowerbird_indexer_listings_dropped_total` | Turns Listings into Releases, dropping and counting those that break the contract. |
@@ -462,7 +462,7 @@ The data the plugin-point traits take and return. `Release`, `ParsedRelease`, `P
 | Seen | `feed::SEEN_FOR` | `release_seen` | A Release id a Feed showed: not judged again for 14 days. |
 | Feed reject | `FeedReject`, `feed_reject::for_title` | `feed_reject` | A Feed Release Decide turned down for a Title with an open Want, one its Tracker is not used for (Passed over), or one naming an episode its show does not list (Not listed). Not a Refusal. Kept 14 days, at most 200 per Title. `compare_list` reads them. |
 | Daily quota | `RateLimit::quota`, `Quota`, `QuotaToday` | `quota`, `used`, `reserved`, `left`, `resets_at` | Calls a Tracker may take from 00:00 UTC to the next. |
-| Category | | `categories`, `site_categories`, `every_category` | A site's own word in a Tracker script's header, mapped to a Kind. A Release carries none, only the audio language a Category states (`Release::category_language`). |
+| Category | | `categories`, `site_categories`, `every_category` | A site's own word in an Adapter's header, mapped to a Kind. A Release carries none, only the audio language a Category states (`Release::category_language`). |
 
 ## Parsing
 
@@ -598,7 +598,7 @@ Compare: in Shadow, Bowerbird's Shadow choices set against what Sonarr and Radar
 |---|---|---|---|
 | Event | `Event`, `EventId` | `event`, `event_id`, `name` | Something that happened, on the bus and in the event log. |
 | Release chosen, grabbed, placed | `Event::ReleaseChosen`, `ReleaseGrabbed`, `ReleasePlaced` | `release_chosen`, `release_grabbed`, `release_placed` | One Event per Job step from Decide to Place. |
-| Tracker failing | `FailingCause`, `WarningKind::IndexerFailing` | `indexer_failing`, `failing`, `failing_cause` | A Tracker that needs a person: refused, or its script out of step with its site or failing on its own. Not a Refusal. |
+| Tracker failing | `FailingCause`, `WarningKind::IndexerFailing` | `indexer_failing`, `failing`, `failing_cause` | A Tracker that needs a person: refused, or its Adapter out of step with its site or failing on its own. Not a Refusal. |
 | Tracker unanswered | `WarningKind::TrackerUnavailable`, `UNANSWERED_FOR`, `OperationError::unanswered`, `engine::unanswered` | `tracker_unavailable`, `unanswered_since` | A Tracker whose Feed polls and searches failed `unavailable` with no failing cause and no Rate limit wait since its last answer. Its row reads Not answering at once; an hour of it raises `tracker_unavailable`. A refused key, a failing cause or any 4xx but 408 and 429 is an answer. |
 | Start tries | `bowerbird_core::start::tried`, `START_WAITS` | | An outside call right after a start that gets no answer or an error status, tried again after 5, 10, 20 and 40 seconds before it is a Warning: at a host's start the network comes up a moment after Bowerbird. A refusal or an unreadable answer is not tried again. Compare's start poll, `Watched`'s first call to a source, and the wait for the download client before the first round use it. |
 | Release refused | `Event::ReleaseRefused` | `release_refused` | A Refusal. |
@@ -626,7 +626,7 @@ Compare: in Shadow, Bowerbird's Shadow choices set against what Sonarr and Radar
 | Outlets | `Outlets` | | What `serve` runs beside the registry: the Sinks and the Live stream. |
 | Jellyfin sink | `JellyfinSink`, `JellyfinSinkId` | `jellyfin_sink` | A Sink that tells Jellyfin which folders changed. Pages call one a Jellyfin server. |
 | Jellyfin test | `Jellyfin::reach`, `Reached` | `jellyfin_test` | One call to each Jellyfin sink's `/System/Info` with its key, answered in the Client state's words; `wrong_app`: it answered, but not as Jellyfin. |
-| Script | `Script` | `script` | Rhai code behind an Indexer protocol. |
+| Script | `Script` | `source` | The Rhai code in an Adapter's `source`. |
 | Script host | `ScriptHost`, `ScriptLimits` | `script_host`, `script_check` | Compiles Scripts and runs them under limits. |
 | Host function | `host_functions`, `HOST_FUNCTIONS` | | A Rust function the Script host hands to Scripts: their only way to reach outside. |
 | Entry function | `ScriptFunction` | `function` | The Script function a caller names. |
@@ -664,7 +664,7 @@ Compare: in Shadow, Bowerbird's Shadow choices set against what Sonarr and Radar
 | Config change | `Change`, `Written`, `ConfigChange`, `changed_fields`, `ChangedValue`, `changed_values` | `config`, `changes`, `config_applied`, `changed`, `values` | An item to create, replace or delete; what was written; the record in `config_applied`. `changed`: the dotted fields an update changed, not a `change`. `values`: each with its value before and after, a Secret field's left null; `settings_saved` carries them too. |
 | Save items | `SaveItems`, `InSave` | | A save's items as a kind's check sees them, before they are written. |
 | Config action | `ConfigAction` | `action` | `create`, `update`, `delete` or `reset`. A first save over a built-in item is `update`, and deleting that item is `reset`: the built-in is back. |
-| Item origin | `ItemOrigin`, `with_origins` | `origin`: `builtin`, `added`, `replaces_builtin` | Whether a Profile or Tracker script is shipped, a Config item with a new id, or a Config item in place of the built-in of its id. Not a setting's Origin. |
+| Item origin | `ItemOrigin`, `with_origins` | `origin`: `builtin`, `added`, `replaces_builtin` | Whether a Profile or Adapter is shipped, a Config item with a new id, or a Config item in place of the built-in of its id. Not a setting's Origin. |
 | Validation error | `ValidationError`, `ItemError`, `SaveFieldError` | `errors`, `field` | Why an item is refused, naming the field. |
 | Observability | `Observability`, `ObservabilitySettings` | `observability` | Logs and metrics. |
 | Log level | `LogLevel` | `log_level`, `--log-level` | The lowest level of Bowerbird's own lines written: `debug`, `info`, `warn`, `error` or `fatal`. Not a Profile's Level. |

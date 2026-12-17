@@ -28,7 +28,7 @@ const profile_list = { new_want_profile_id: "any", new_want_users: {}, profiles:
 async function page(title: object, answers: Answers = { profile_list }) {
   return mount(() => createElement(TitlePage, { titleId: TITLE_ID, onTab: () => {} }), `/titles/${TITLE_ID}`, {
     title_get: titleGet(title),
-    tracker_list: { scripts: [], trackers: [] },
+    adapter_list: { adapters: [] }, tracker_list: { trackers: [] },
     title_set: (args: Record<string, unknown>) => ({ title: titleGet({ ...title, ...args }).title, change: null, jobs: [], not_searched: null }),
     ...answers,
   });

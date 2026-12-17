@@ -1,5 +1,5 @@
-//! What an Indexer script can call. All pure: none reads a file, the network or the
-//! clock, and the zone database is compiled in, so a script's output depends on its input
+//! What an Adapter can call. All pure: none reads a file, the network or the
+//! clock, and the zone database is compiled in, so an Adapter's output depends on its input
 //! alone.
 
 use std::collections::HashMap;
@@ -12,7 +12,7 @@ use rhai::{Array, Dynamic, Engine, EvalAltResult, Map};
 
 type Answer = Result<Dynamic, Box<EvalAltResult>>;
 
-/// A host function as `tracker_script_contract` serves it. A test holds this table to
+/// A host function as `adapter_contract` serves it. A test holds this table to
 /// what `register_host_functions` registers.
 pub(crate) struct HostFunction {
     pub name: &'static str,
@@ -52,7 +52,7 @@ pub(crate) const HOST_FUNCTIONS: &[HostFunction] = &[
     HostFunction {
         name: "text",
         signature: "text(node: HtmlNode) -> string | ()",
-        meaning: "The node's text and its descendants', whitespace collapsed, scripts and styles left out; `()` when empty.",
+        meaning: "The node's text and its descendants', whitespace collapsed, adapters and styles left out; `()` when empty.",
     },
     HostFunction {
         name: "text",
@@ -127,14 +127,14 @@ pub(crate) const HOST_FUNCTIONS: &[HostFunction] = &[
     HostFunction {
         name: "access",
         signature: "access(name: string) -> string",
-        meaning: "The marker `⟦access:<name>⟧` for the Tracker's Access `name`. Bowerbird fills the value as the request leaves; the script never sees it.",
+        meaning: "The marker `⟦access:<name>⟧` for the Tracker's Access `name`. Bowerbird fills the value as the request leaves; the Adapter never sees it.",
     },
 ];
 
 /// A typed failure: `throw changed("no table of torrents")`.
 pub(crate) struct Failure {
     pub name: &'static str,
-    /// What the script says by throwing it.
+    /// What the Adapter says by throwing it.
     pub when: &'static str,
     /// What Bowerbird does on it; `script_failure` and `sign_in_failure` act on it.
     pub reads: &'static str,
@@ -147,7 +147,7 @@ impl Failure {
 }
 
 /// What any error but a typed failure makes the Indexer read.
-pub(crate) const UNTYPED_ERROR: &str = "Any other error (a Rhai error, a limit hit, a returned value that is not the function's output, a request off the hosts, a Feed not newest first) fails the call `unavailable`, naming the script and function, and makes the Tracker failing (`changed`), with a Warning. A host function's throw on a 5xx, 408 or 429 page reads as the site down: the Tracker is not failing. On a 401 or 403 page it reads as `signed_out`, on any other 4xx page as `changed`. A page with more than half its Listings dropped makes the Tracker failing (`mostly_dropped`).";
+pub(crate) const UNTYPED_ERROR: &str = "Any other error (a Rhai error, a limit hit, a returned value that is not the function's output, a request off the hosts, a Feed not newest first) fails the call `unavailable`, naming the Adapter and function, and makes the Tracker failing (`changed`), with a Warning. A host function's throw on a 5xx, 408 or 429 page reads as the site down: the Tracker is not failing. On a 401 or 403 page it reads as `signed_out`, on any other 4xx page as `changed`. A page with more than half its Listings dropped makes the Tracker failing (`mostly_dropped`).";
 
 pub(crate) const FAILURES: &[Failure] = &[
     Failure {
@@ -162,7 +162,7 @@ pub(crate) const FAILURES: &[Failure] = &[
     },
     Failure {
         name: "changed",
-        when: "The page is not the shape the script reads: a missing table, an unknown field.",
+        when: "The page is not the shape the Adapter reads: a missing table, an unknown field.",
         reads: "The call fails `unavailable` and the Tracker is failing (`changed`), with a Warning, until a poll or search succeeds.",
     },
     Failure {
@@ -298,13 +298,13 @@ fn parse_size(text: &str) -> Option<i64> {
     (bytes.is_finite() && bytes >= 0.0 && bytes < i64::MAX as f64).then_some(bytes as i64)
 }
 
-/// Compiled once per pattern: a script calls these per row.
+/// Compiled once per pattern: an Adapter calls these per row.
 static PATTERNS: LazyLock<Mutex<HashMap<String, Arc<Regex>>>> = LazyLock::new(Mutex::default);
 
 /// The most a regex may take compiled.
 pub(crate) const REGEX_BYTES: usize = 1 << 20;
 
-/// A script's patterns are few; this only stops one built from data from growing forever.
+/// An Adapter's patterns are few; this only stops one built from data from growing forever.
 const MAX_PATTERNS: usize = 256;
 
 fn pattern(pattern: &str) -> Result<Arc<Regex>, Box<EvalAltResult>> {
@@ -401,8 +401,8 @@ mod tests {
     fn run(source: &str, input: Value) -> Value {
         let mut host = ScriptHost::new(ScriptLimits::default());
         register_host_functions(host.engine_mut());
-        let script = host.compile(source).unwrap();
-        host.call(&script, "main", &input).unwrap()
+        let adapter = host.compile(source).unwrap();
+        host.call(&adapter, "main", &input).unwrap()
     }
 
     #[test]
@@ -463,10 +463,10 @@ mod tests {
     fn an_unknown_zone_fails_the_script() {
         let mut host = ScriptHost::new(ScriptLimits::default());
         register_host_functions(host.engine_mut());
-        let script = host
+        let adapter = host
             .compile(r#"fn main(x) { date("2026-12-13 00:13", "%Y-%m-%d %H:%M", "Mars/Olympus") }"#)
             .unwrap();
-        let error = host.call::<Value, Value>(&script, "main", &json!(null));
+        let error = host.call::<Value, Value>(&adapter, "main", &json!(null));
         assert!(error.unwrap_err().to_string().contains("Mars/Olympus"));
     }
 

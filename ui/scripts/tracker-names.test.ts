@@ -1,5 +1,5 @@
 // pnpm test
-// #1478: a Tracker and its script read by name, not by id.
+// #1478: a Tracker and its Adapter read by name, not by id.
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { createElement, type ComponentType } from "react";
@@ -13,12 +13,12 @@ const { Activity } = await load<{ Activity: ComponentType }>("pages/Activity.tsx
 const { TrackerPage } = await load<{ TrackerPage: ComponentType<{ id: string }> }>("pages/TrackerPage.tsx");
 const { ReleasePicker } = await load<{ ReleasePicker: ComponentType<{ list: unknown; onPick: (name: string) => void }> }>("release-picker.tsx");
 
-const ITEM = { script: "juniperbay", site: { url: "https://juniperbay.example/" } };
+const ITEM = { adapter: "juniperbay", site: { url: "https://juniperbay.example/" } };
 const AT = "2026-12-14T10:00:00Z";
 
 const answers = {
+  adapter_list: { adapters: [{ id: "juniperbay", name: "Juniper Bay", origin: "added", access: [], sign_in: [], url: null, rate_limit: { calls: "10/m", burst: 5 } }] },
   tracker_list: {
-    scripts: [{ id: "juniperbay", name: "Juniper Bay", origin: "added", access: [], sign_in: [], url: null, rate_limit: { calls: "10/m", burst: 5 } }],
     trackers: [{ id: "juniperbay", name: "Juniper Bay", rate_limit: { calls: "10/m", burst: 5 }, seeding: { managed: false }, standing: { state: "none" } }],
   },
   config_list: (args: Record<string, unknown>) => ({
@@ -38,7 +38,7 @@ const answers = {
         by: null,
         changes: [
           { action: "create", kind: "tracker", id: "juniperbay", item: ITEM, changed: [] },
-          { action: "create", kind: "tracker_script", id: "juniperbay", item: {}, changed: [] },
+          { action: "create", kind: "adapter", id: "juniperbay", item: {}, changed: [] },
         ],
       },
       { id: "e2", happened_at: AT, name: "feed_gap", indexer_id: "juniperbay" },
@@ -49,17 +49,17 @@ const answers = {
   },
 };
 
-test("Settings > Trackers names the script by name, in its row and in Scripts", async () => {
+test("Settings > Trackers names the Adapter by name, in its row and in Adapters", async () => {
   const page = await mount(Trackers, "/settings/trackers", answers);
-  assert.equal(page.findAll((e) => e.dataset.label === "Script" && /Juniper Bay/.test(e.textContent ?? "")).length, 1);
-  const script = page.findAll((e) => e.dataset.item === "tracker_script/juniperbay")[0];
-  assert.match(script.textContent ?? "", /Juniper Bay/);
+  assert.equal(page.findAll((e) => e.dataset.label === "Adapter" && /Juniper Bay/.test(e.textContent ?? "")).length, 1);
+  const adapter = page.findAll((e) => e.dataset.item === "adapter/juniperbay")[0];
+  assert.match(adapter.textContent ?? "", /Juniper Bay/);
   assert.doesNotMatch(page.text(), /juniperbay/);
 });
 
 test("Activity names the Tracker in its Feeds and its Events", async () => {
   const page = await mount(Activity, "/activity", answers);
-  assert.match(page.text(), /added Tracker Juniper Bay · added Tracker script Juniper Bay/);
+  assert.match(page.text(), /added Tracker Juniper Bay · added Adapter Juniper Bay/);
   assert.match(page.text(), /Feed gap on Juniper Bay/);
   const feed = page.findAll((e) => e.tagName === "TABLE" && e.classList.contains("feeds"))[0];
   assert.match(feed.textContent ?? "", /^Juniper Bay/);
@@ -79,10 +79,10 @@ test("Activity's Feed row reads its state in the set column beside the name", as
 
 test("an id `tracker_list` lacks reads as itself", async () => {
   const { namesOf } = await load<typeof import("../src/tracker-names.tsx")>("tracker-names.tsx");
-  const names = namesOf(answers.tracker_list as never);
+  const names = namesOf(answers.tracker_list as never, answers.adapter_list as never);
   assert.equal(names.tracker("juniperbay"), "Juniper Bay");
   assert.equal(names.tracker("gone"), "gone");
-  assert.equal(names.item("tracker_script", "juniperbay"), "Juniper Bay");
+  assert.equal(names.item("adapter", "juniperbay"), "Juniper Bay");
   assert.equal(names.item("profile", "juniperbay"), "juniperbay");
 });
 
@@ -91,10 +91,10 @@ const field = (key: string, shape: Field["shape"], more: Partial<Field> = {}): F
   ({ key, shape, nullable: false, required: false, default: null, choices: [], fields: [], item: null, locked: null, restarts: null, expects: "text", ...more }) as Field;
 
 test("a Tracker's page asks to remove it by its name", async () => {
-  const item = { script: "lanternhall", site: { url: "https://lanternhall.example/" } };
+  const item = { adapter: "lanternhall", site: { url: "https://lanternhall.example/" } };
   const page = await mount(() => createElement(TrackerPage, { id: "lanternhall" }), "/settings/trackers/lanternhall", {
+    adapter_list: { adapters: [{ id: "lanternhall", name: "Lantern Hall", origin: "builtin", access: [], sign_in: [], url: null, rate_limit: { calls: "10/m", burst: 5 } }] },
     tracker_list: {
-      scripts: [{ id: "lanternhall", name: "Lantern Hall", origin: "builtin", access: [], sign_in: [], url: null, rate_limit: { calls: "10/m", burst: 5 } }],
       trackers: [
         {
           id: "lanternhall", name: "Lantern Hall", rate_limit: { calls: "10/m", burst: 5 }, seeding: { managed: false }, standing: "sign_in_held",
@@ -116,7 +116,6 @@ test("a Tracker's page asks to remove it by its name", async () => {
 
 test("Pick Release names a Tracker whose search failed by its name", async () => {
   const tracker_list = {
-    scripts: [],
     trackers: [
       { id: "juniperbay", name: "Juniper Bay", rate_limit: { calls: "10/m", burst: 5 }, seeding: { managed: false }, standing: "none" },
       { id: "mossgate", name: "Moss Gate", rate_limit: { calls: "10/m", burst: 5 }, seeding: { managed: false }, standing: "none" },

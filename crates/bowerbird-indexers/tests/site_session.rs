@@ -164,7 +164,7 @@ fn ids(ids: &[&str]) -> BTreeSet<IndexerId> {
 /// A form Tracker at `url` for each of `loaded`.
 fn items(url: &str, loaded: &[&str]) -> Arc<BTreeMap<IndexerId, Tracker>> {
     let tracker: Tracker = serde_json::from_value(json!({
-        "script": "form",
+        "adapter": "form",
         "site": {"url": url, "access": {"username": "username", "password": "password"}},
         "rate_limit": {"calls": "6000/m", "burst": 100},
     }))
@@ -185,15 +185,15 @@ impl Instance {
     fn with(folders: &Folders, url: &str, loaded: &[&str], files: &[&str]) -> Self {
         let mut host = ScriptHost::new(ScriptLimits::default());
         bowerbird_indexers::register_host_functions(host.engine_mut());
-        let script: Adapter = serde_saphyr::from_str(SCRIPT).unwrap();
-        let scripts = BTreeMap::from([(AdapterId::new("form"), script)]);
-        let scripts = Adapters::new(watch::channel(Arc::new(scripts)).1);
+        let adapter: Adapter = serde_saphyr::from_str(SCRIPT).unwrap();
+        let adapters = BTreeMap::from([(AdapterId::new("form"), adapter)]);
+        let adapters = Adapters::new(watch::channel(Arc::new(adapters)).1);
         let (config, receiver) = watch::channel(items(url, loaded));
         let files: Files = Arc::new(Mutex::new(ids(files)));
         let on_disk = Arc::clone(&files);
         let indexers = Indexers::new(
             receiver,
-            scripts,
+            adapters,
             Arc::new(host),
             HttpClient::new().unwrap(),
             Secrets::open(&folders.key, &folders.secrets).unwrap(),
@@ -225,7 +225,7 @@ impl Instance {
     async fn feed_of(&self, id: &str) -> Result<FeedPage, OperationError> {
         let id = IndexerId::new(id);
         let tracker = self.indexers.get(&id).unwrap();
-        let indexer = self.indexers.script_indexer(&id, &tracker).unwrap();
+        let indexer = self.indexers.adapter_indexer(&id, &tracker).unwrap();
         bowerbird_core::plugin::IndexerProtocol::feed_page(&indexer, None).await
     }
 

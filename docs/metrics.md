@@ -30,7 +30,7 @@
 | `bowerbird_events_total` | `event` | What is happening (grabs, placements, Warnings)? |
 | `bowerbird_indexer_last_read_age_seconds` | `indexer` | When did each Feed last read? |
 | `bowerbird_feed_poll_failing` | `indexer` | Is its last Feed poll failing? |
-| `bowerbird_indexer_failing` | `indexer` | Is it failing (signed out, turning down links, or its script out of step)? |
+| `bowerbird_indexer_failing` | `indexer` | Is it failing (signed out, turning down links, or its Adapter out of step)? |
 | `bowerbird_indexer_gap_open` | `indexer` | Is the backlog search catching up after a missed stretch of Feed? |
 | `bowerbird_indexer_requests_total` | `indexer`, `outcome`: `ok`, `client_error`, `rate_limited`, `server_error`, `failed` | How does each Tracker answer the requests that went? `failed`: no answer at all. |
 | `bowerbird_indexer_quota_remaining` | `indexer` | How many calls are left today, for a Tracker with a Daily quota? |
@@ -40,7 +40,7 @@
 | `bowerbird_feed_releases_matched_total` | `indexer` | Is the Feed bringing anything we want? Of the Releases seen, the ones that started a Job. |
 | `bowerbird_feed_poll_failures_total` | `indexer` | How often does a Feed poll fail? |
 | `bowerbird_indexer_search_failures_total` | `indexer` | Which Tracker fails its searches? Each Job search that failed; an empty answer is no failure. |
-| `bowerbird_indexer_listings_dropped_total` | `indexer`, `reason` | Is a Tracker script out of step with its site? Listings the contract check dropped. |
+| `bowerbird_indexer_listings_dropped_total` | `indexer`, `reason` | Is an Adapter out of step with its site? Listings the contract check dropped. |
 | `bowerbird_indexer_rate_limit_waits_total` | `indexer` | Are we queuing on, paused by, or out of daily quota on a rate limit? |
 | `bowerbird_metadata_requests_total` | `source`, `answer`: `network`, `cache`, `refused` | How often does each Metadata source get asked, how often does the File cache answer instead, and how often does its Rate limit refuse without asking? |
 | `bowerbird_metadata_rate_limit_waits_total` | `source`: `tmdb`, `skyhook`, `radarr_metadata`, `tvdb`, `relay` | Are we queuing on, or paused by, a Metadata source? |

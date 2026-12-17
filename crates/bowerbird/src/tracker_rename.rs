@@ -1,6 +1,6 @@
-//! #1217 renamed the Config kinds `indexer` and `indexer_script` to `tracker` and
-//! `tracker_script`, their Secrets to `tracker.<id>.…` and the settings section `indexers` to
-//! `trackers`, and moved the `downloads` seeding settings onto each Tracker. A start rewrites an older state before Secrets, settings and Config open it.
+//! #1217 renamed the Config kind `indexer` to `tracker`, its Secrets to `tracker.<id>.…` and the
+//! settings section `indexers` to `trackers`, moved `indexer_script` items to the Adapters'
+//! folder, and moved the `downloads` seeding settings onto each Tracker. A start rewrites an older state before Secrets, settings and Config open it.
 //! Each step is safe to run again, so the next start finishes a crashed one.
 
 use std::fs;
@@ -21,7 +21,7 @@ const OLD: &str = "indexer";
 pub(crate) struct Renamed {
     secrets: usize,
     trackers: usize,
-    scripts: usize,
+    adapters: usize,
     settings: bool,
     seeding: usize,
 }
@@ -32,7 +32,7 @@ impl Renamed {
             tracing::info!(
                 secrets = self.secrets,
                 trackers = self.trackers,
-                scripts = self.scripts,
+                adapters = self.adapters,
                 settings = self.settings,
                 seeding = self.seeding,
                 "Indexers renamed to Trackers"
@@ -48,7 +48,7 @@ pub(crate) fn run(folders: &Folders) -> anyhow::Result<Renamed> {
         secrets: rename_secrets(&folders.secrets)?,
         trackers: bowerbird_config::move_before_load::<Tracker>(&config, "indexers", tracker)?
             .len(),
-        scripts: bowerbird_config::move_before_load::<Adapter>(
+        adapters: bowerbird_config::move_before_load::<Adapter>(
             &config,
             "indexer_scripts",
             |_, _| None,

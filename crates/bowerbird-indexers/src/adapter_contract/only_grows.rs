@@ -1,4 +1,4 @@
-//! The served contract against `contract.json`: what a saved script may use is only added
+//! The served contract against `contract.json`: what a saved Adapter may use is only added
 //! to. Rewrite the file with
 //! `BOWERBIRD_WRITE_CONTRACT=1 cargo test -p bowerbird-indexers the_contract_only_grows`.
 
@@ -10,8 +10,8 @@ use serde_json::{Map, Value, json};
 
 use super::tests::contract;
 
-/// What a script is written against. Prose and `limits` are left out: rewording breaks no
-/// script, and a limit is a number the host tunes and serves live.
+/// What an Adapter is written against. Prose and `limits` are left out: rewording breaks no
+/// Adapter, and a limit is a number the host tunes and serves live.
 fn shape() -> Value {
     let served = contract(None).unwrap();
     let functions: Map<String, Value> = served
@@ -69,7 +69,7 @@ fn inline(value: &Value, defs: &Value, open: &mut Vec<String>) -> Value {
     }
 }
 
-/// What `now` lost from `then` (a saved script may break) and what it gained.
+/// What `now` lost from `then` (a saved Adapter may break) and what it gained.
 #[derive(Debug, Default, PartialEq)]
 struct Changes {
     lost: Vec<String>,
@@ -146,8 +146,8 @@ fn the_contract_only_grows() {
     let Changes { lost, gained } = changes(&then, &now);
     assert!(
         lost.is_empty(),
-        "Tracker scripts saved in an operator's Config use what the contract served; this \
-         change takes it away, so such a script stops working:\n  {}\nKeep it, or add \
+        "Adapters saved in an operator's Config use what the contract served; this \
+         change takes it away, so such an Adapter stops working:\n  {}\nKeep it, or add \
          beside it.",
         lost.join("\n  ")
     );

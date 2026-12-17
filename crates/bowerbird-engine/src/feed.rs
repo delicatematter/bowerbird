@@ -112,7 +112,7 @@ pub struct Feed {
     /// New Releases the last poll read, and how many of those started a Job.
     pub seen: u32,
     pub matched: u32,
-    /// Listings the last poll's contract check dropped, by reason; a script that drops
+    /// Listings the last poll's contract check dropped, by reason; an Adapter that drops
     /// many is out of step with its site.
     pub dropped: Dropped,
     /// Whether a poll missed Releases recently, so the backlog search is catching up.

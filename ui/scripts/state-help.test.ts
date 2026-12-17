@@ -103,7 +103,7 @@ test("a held film that meets no Level reads why behind its Upgrade mark", async 
   };
   const page = await mount(() => createElement(TitlePage, { titleId: TITLE_ID, onTab: () => {} }), `/titles/${TITLE_ID}`, {
     title_get: titleGet(film, { ...counts, parts_available: 1, parts_needs_help: 0, held: true, media_files: [file] }),
-    tracker_list: { scripts: [], trackers: [] },
+    adapter_list: { adapters: [] }, tracker_list: { trackers: [] },
     profile_list: { new_want_profile_id: "any", new_want_users: {}, profiles: [], titles: {} },
   });
   assert.equal(tip(page, "Upgrade"), "No Level for 720p");

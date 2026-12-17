@@ -49,7 +49,7 @@ function answers(kind: "film" | "show", warningAnswers: string[]): Answers {
     match_attempt_list: { items: [], total: 0, next_offset: null },
     library_unmatched: { items: [], total: 0, next_offset: null },
     job_list: { items: [], total: 0, next_offset: null },
-    tracker_list: { scripts: [], trackers: [] },
+    adapter_list: { adapters: [] }, tracker_list: { trackers: [] },
     profile_list: { new_want_profile_id: "hd", new_want_users: {}, profiles: [], titles: {} },
     placement_explain: { choice: null },
     media_path_list: { held: { bytes: 0, files: 1, titles: 1 }, media_paths: [], tags: [] },

@@ -27,7 +27,7 @@
 **Revisit if:** a missing item does more harm than a refused start (e.g. a Library left out leaves Place with nowhere to put files).
 
 ### A refused value is never shown back
-**Chose:** `config_list` answers an item as data, without the value of any field in its errors; an unset Secret field's error reads `Secret is not set` and hides the field's other refusals; a YAML error carries no snippet (#935). No error message quotes the value either (#984), except a Tracker script's `source` error, which keeps Rhai's message: the field is code, and the error has to point at the wrong token.
+**Chose:** `config_list` answers an item as data, without the value of any field in its errors; an unset Secret field's error reads `Secret is not set` and hides the field's other refusals; a YAML error carries no snippet (#935). No error message quotes the value either (#984), except an Adapter's `source` error, which keeps Rhai's message: the field is code, and the error has to point at the wrong token.
 **Over:** the file's text beside the item; replacing a refused value with a marker.
 **Because:** a hand-edited file can hold a Secret's value where its name goes, in a URL, or under a key no field names, and every answer, page and log line would repeat it (invariant 6). The field and why are what a fix needs. The cost: a real Secret name whose value was deleted is shown as an empty field and must be typed again, and a comment or unknown key in a file is seen only on disk.
 
@@ -66,7 +66,7 @@
 **Revisit if:** Config is managed by GitOps, where a rewritten file fights the source of truth.
 
 ### A kind's check sees the kinds claimed before it
-**Chose:** kinds load, are checked in a save, and reach their receivers in the order they are claimed. A kind's extra check reads the receivers of kinds claimed earlier, and in a save the items those kinds hold in it (`SaveItems`), so a Tracker and its script save in one call (#1163). A save also checks again every item in force of each kind claimed after one it changes, and is refused if one of them would break: deleting or changing a script refuses the save while a saved Tracker needs it (#1177).
+**Chose:** kinds load, are checked in a save, and reach their receivers in the order they are claimed. A kind's extra check reads the receivers of kinds claimed earlier, and in a save the items those kinds hold in it (`SaveItems`), so a Tracker and its Adapter save in one call (#1163). A save also checks again every item in force of each kind claimed after one it changes, and is refused if one of them would break: deleting or changing an Adapter refuses the save while a saved Tracker needs it (#1177).
 **Over:** each kind declaring which kinds it names; checking the save twice; checking again only the items that name a changed one, which needs each kind to say what it names.
 **Because:** one kind names another today, and the claim order in the binary's `main.rs` already had to put the named one first for a load to pass. The cost: a kind claimed in the wrong order is checked against old items, and only a test shows it. Checking again every item of the later kinds costs one pass per save, cheap at homelab item counts; kinds before the first changed one are skipped only to save that pass, since nothing they read changed.
 **Revisit if:** two kinds name each other, or claim order stops being one list.

@@ -73,9 +73,9 @@ crate::text_enum! {
     pub enum FailingCause ("failing cause") {
         /// It turned down a Release link: 401, 403.
         LinkRefused = "link_refused",
-        /// It refused a Feed poll or search: 401, 403, a script's `signed_out`.
+        /// It refused a Feed poll or search: 401, 403, an Adapter's `signed_out`.
         Refused = "refused",
-        /// Its script answered `changed` or failed on its own, or a page came back with a
+        /// Its Adapter answered `changed` or failed on its own, or a page came back with a
         /// 4xx but 401, 403, 408 and 429 (indexers.md, "One rule for when a Tracker is
         /// failing").
         Changed = "changed",
@@ -105,7 +105,7 @@ crate::text_enum! {
         /// No `link`.
         NoLink = "no_link",
         /// A `link` that is neither a magnet nor an http(s) URL on the Indexer's hosts, or
-        /// holds a key no marker stands for under a name its script's `plain_params` lacks.
+        /// holds a key no marker stands for under a name its Adapter's `plain_params` lacks.
         BadLink = "bad_link",
         /// A Feed Listing with no `published_at`: the Cursor cannot stop on it.
         NoPublishedAt = "no_published_at",

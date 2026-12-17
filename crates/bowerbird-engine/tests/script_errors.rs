@@ -1,5 +1,5 @@
-//! A script's own error marks its Indexer failing; a site down does not (#922). A real
-//! script Indexer polled by the Engine against a stand-in site.
+//! An Adapter's own error marks its Indexer failing; a site down does not (#922). A real
+//! Adapter Indexer polled by the Engine against a stand-in site.
 #![allow(clippy::unwrap_used, reason = "test helpers; a failure should be loud")]
 
 mod common;
@@ -47,12 +47,12 @@ fn parse(response) {
 }
 "#;
 
-fn script(feed_request: &str, parse: &str) -> Adapter {
+fn adapter(feed_request: &str, parse: &str) -> Adapter {
     serde_json::from_value(json!({ "source": format!("{feed_request}\n{parse}") })).unwrap()
 }
 
 fn latest(parse: &str) -> Adapter {
-    script(
+    adapter(
         r#"fn feed_request(feed) { #{ url: url(feed.url, "api/latest") } }"#,
         parse,
     )
@@ -62,7 +62,7 @@ struct Site {
     world: common::World,
     engine: Engine,
     events: broadcast::Receiver<bowerbird_core::LoggedEvent>,
-    scripts: watch::Sender<Arc<BTreeMap<AdapterId, Adapter>>>,
+    adapters: watch::Sender<Arc<BTreeMap<AdapterId, Adapter>>>,
     _dir: TempDir,
 }
 
@@ -71,23 +71,23 @@ impl Site {
         Self::beside(Vec::new()).await
     }
 
-    /// The script Indexer `tracker` beside `others`.
+    /// The Adapter Indexer `tracker` beside `others`.
     async fn beside(others: Vec<(&str, Arc<dyn IndexerProtocol>)>) -> Self {
         let url = site().await;
         let (dir, secrets) = bowerbird_secrets::testing::secrets();
         let indexer: Tracker = serde_json::from_value(json!({
-            "script": "tracker", "site": {"url": url}, "searching": {"max_pages": 1},
+            "adapter": "tracker", "site": {"url": url}, "searching": {"max_pages": 1},
             "rate_limit": {"calls": "6000/m", "burst": 100},
         }))
         .unwrap();
         let id = IndexerId::new("tracker");
         let config = watch::channel(Arc::new(BTreeMap::from([(id.clone(), indexer)]))).1;
-        let (scripts, scripts_rx) = watch::channel(Arc::new(BTreeMap::new()));
+        let (adapters, adapters_rx) = watch::channel(Arc::new(BTreeMap::new()));
         let mut host = ScriptHost::new(ScriptLimits::default());
         bowerbird_indexers::register_host_functions(host.engine_mut());
         let indexers = Arc::new(bowerbird_indexers::Indexers::new(
             config,
-            Adapters::new(scripts_rx),
+            Adapters::new(adapters_rx),
             Arc::new(host),
             HttpClient::new().unwrap(),
             secrets,
@@ -100,7 +100,7 @@ impl Site {
             indexers: Arc::new(move || {
                 let indexer = indexers.get(&id).unwrap();
                 let built: Arc<dyn IndexerProtocol> =
-                    Arc::new(indexers.script_indexer(&id, &indexer).unwrap());
+                    Arc::new(indexers.adapter_indexer(&id, &indexer).unwrap());
                 let mut all = others();
                 all.insert(id.clone(), built);
                 all
@@ -117,15 +117,15 @@ impl Site {
             world,
             engine,
             events,
-            scripts,
+            adapters,
             _dir: dir,
         }
     }
 
-    /// Saves `script` as the Indexer's and polls its Feed.
-    async fn poll(&mut self, script: &Adapter, now: i64) -> Feed {
-        let saved = BTreeMap::from([(AdapterId::new("tracker"), script.clone())]);
-        self.scripts.send_replace(Arc::new(saved));
+    /// Saves `adapter` as the Indexer's and polls its Feed.
+    async fn poll(&mut self, adapter: &Adapter, now: i64) -> Feed {
+        let saved = BTreeMap::from([(AdapterId::new("tracker"), adapter.clone())]);
+        self.adapters.send_replace(Arc::new(saved));
         self.engine.follow(now).await;
         self.feed("tracker").await
     }
@@ -170,7 +170,7 @@ impl Site {
     }
 }
 
-/// Each kind of script error reads failing `changed`, with the error in the Feed and the
+/// Each kind of Adapter error reads failing `changed`, with the error in the Feed and the
 /// Warning, raised once and closed by the next good poll.
 #[tokio::test]
 async fn a_script_error_is_failing() {
@@ -178,7 +178,7 @@ async fn a_script_error_is_failing() {
         (
             "a Rhai error",
             latest("fn parse(response) {\n    no_such_function(response)\n}"),
-            "script tracker: parse: line 3",
+            "Adapter tracker: parse: line 3",
         ),
         (
             "the operation limit",
@@ -194,7 +194,7 @@ async fn a_script_error_is_failing() {
         ),
         (
             "a host outside its hosts",
-            script(
+            adapter(
                 r#"fn feed_request(feed) { #{ url: "http://elsewhere.example/api" } }"#,
                 READ,
             ),
@@ -291,7 +291,7 @@ async fn a_site_down_is_not_failing() {
     ];
     for (feed_request, said) in cases {
         let mut site = Site::new().await;
-        let feed = site.poll(&script(feed_request, READ), common::now()).await;
+        let feed = site.poll(&adapter(feed_request, READ), common::now()).await;
         assert_eq!(feed.failing, None, "{feed_request}");
         let error = feed.error.unwrap_or_default();
         assert!(!error.is_empty() && error.contains(said), "{error}");
@@ -299,7 +299,7 @@ async fn a_site_down_is_not_failing() {
     }
 }
 
-/// BEHAVIORS.md 7.4: an Indexer whose script no longer reads its site is shown failing with its
+/// BEHAVIORS.md 7.4: an Indexer whose Adapter no longer reads its site is shown failing with its
 /// cause, and the other Indexers keep reading their Feeds and taking Releases (#1003).
 #[tokio::test]
 async fn a_failing_indexer_leaves_the_others_working() {

@@ -141,10 +141,10 @@ test("a Secret never stored shows no mask", async () => {
   assert.equal(page.find<HTMLInputElement>("tmdb.api_key", "input").placeholder, "");
 });
 
-const TRACKER = { script: "lanternhall", site: { url: "https://lanternhall.example/" }, rate_limit: { calls: "10/m", burst: 5 } };
+const TRACKER = { adapter: "lanternhall", site: { url: "https://lanternhall.example/" }, rate_limit: { calls: "10/m", burst: 5 } };
 const tracker = {
+  adapter_list: { adapters: [{ id: "lanternhall", name: "Lantern Hall", origin: "builtin", access: [], sign_in: [], url: null, rate_limit: { calls: "10/m", burst: 5 } }] },
   tracker_list: {
-    scripts: [{ id: "lanternhall", name: "Lantern Hall", origin: "builtin", access: [], sign_in: [], url: null, rate_limit: { calls: "10/m", burst: 5 } }],
     trackers: [{ id: "lanternhall", rate_limit: { calls: "10/m", burst: 5 }, seeding: { managed: false }, standing: "none" }],
   },
   config_list: { kinds: [{ kind: "tracker", folder: "trackers", items: [{ id: "lanternhall", errors: [], item: TRACKER }] }] },

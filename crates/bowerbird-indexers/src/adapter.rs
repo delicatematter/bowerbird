@@ -15,11 +15,11 @@ use crate::protocol_input::{FeedInput, LoginInput, SearchInput};
 use crate::site_request::{SiteRequest, SiteResponse};
 
 bowerbird_core::text_enum! {
-    /// How a script's site knows who is asking, besides a key its requests carry as a
+    /// How an Adapter's site knows who is asking, besides a key its requests carry as a
     /// marker.
     pub enum SignIn ("sign-in") {
         /// User name and password (`access.username`, `access.password`) on the site's
-        /// form, which the script's `login` describes; Bowerbird sends it and keeps the Site
+        /// form, which the Adapter's `login` describes; Bowerbird sends it and keeps the Site
         /// session.
         Form = "form",
     }
@@ -34,8 +34,8 @@ impl SignIn {
     }
 }
 
-/// A script per site: a header of data and the Rhai functions of the script protocol, in
-/// `config/tracker_scripts/<id>.yaml` or built in. The header is data so it can be checked
+/// An Adapter per site: a header of data and the Rhai functions of the Adapter protocol, in
+/// `config/adapters/<id>.yaml` or built in. The header is data so it can be checked
 /// before anything runs.
 // #1919: its keys are bare under the item until the project rules on a prefix.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -44,28 +44,28 @@ impl SignIn {
 pub struct Adapter {
     /// The site's name as pages show it, like `Tracker One`.
     ///
-    /// A script with a name is offered under Trackers. One without is not.
+    /// An Adapter with a name is offered under Trackers. One without is not.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
     /// The site's address, filled in for each new Tracker.
     ///
-    /// It becomes the `site.url` of each new Tracker that uses this script.
+    /// It becomes the `site.url` of each new Tracker that uses this Adapter.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub url: Option<String>,
-    /// The default limit for Trackers that use this script.
+    /// The default limit for Trackers that use this Adapter.
     ///
     /// If empty, 10 requests a minute with at most 5 at once.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rate_limit: Option<RateLimit>,
-    /// The only other hosts the script may reach.
+    /// The only other hosts the Adapter may reach.
     ///
     /// It may contact or link to these and the host of the Tracker's `site.url`. Write each name in
     /// full, like `api.tracker.example`.
     #[serde(default)]
     pub hosts: Vec<String>,
-    /// Other keys or passwords the script needs, by name.
+    /// Other keys or passwords the Adapter needs, by name.
     ///
-    /// Those for `sign_in` are not listed here. Each Tracker that uses this script fills them in.
+    /// Those for `sign_in` are not listed here. Each Tracker that uses this Adapter fills them in.
     #[serde(default)]
     pub access: Vec<String>,
     /// Secrets the site puts in its download links, like a passkey.
@@ -91,7 +91,7 @@ pub struct Adapter {
     /// The site's own categories, each for films or shows.
     #[serde(default)]
     pub categories: BTreeMap<String, Kind>,
-    /// The script itself, in Rhai.
+    /// The Script itself, in Rhai.
     ///
     /// `feed_request`, `search_request` and `login` build the requests to the site, and `parse`
     /// reads its answers.
@@ -121,8 +121,8 @@ impl Adapter {
 }
 
 impl ConfigKind for Adapter {
-    const KEY: &'static str = "tracker_script";
-    const FOLDER: &'static str = "tracker_scripts";
+    const KEY: &'static str = "adapter";
+    const FOLDER: &'static str = "adapters";
     type Id = AdapterId;
 
     fn validate(&self) -> Vec<ValidationError> {
@@ -192,7 +192,7 @@ impl ConfigKind for Adapter {
 }
 
 /// A function the protocol calls, with the JSON Schemas of its one input and what it
-/// returns; `tracker_script_contract` serves them.
+/// returns; `adapter_contract` serves them.
 pub(crate) struct ProtocolFunction {
     pub name: &'static str,
     pub required: Required,
@@ -226,7 +226,7 @@ pub(crate) const FUNCTIONS: [ProtocolFunction; 4] = [
     ProtocolFunction {
         name: "login",
         required: Required::WithForm,
-        called: "When a form Sign-in has no Site session: returns one Site request at a time, `()` once signed in. Bowerbird keeps the cookies set; the script never sees them. With the header's `session_cookie`, `()` signs in only if the site set that cookie.",
+        called: "When a form Sign-in has no Site session: returns one Site request at a time, `()` once signed in. Bowerbird keeps the cookies set; the Adapter never sees them. With the header's `session_cookie`, `()` signs in only if the site set that cookie.",
         input: sent_schema::<LoginInput>,
         output: read_schema::<Option<SiteRequest>>,
     },
@@ -249,12 +249,12 @@ impl Required {
     }
 }
 
-/// The schema of what Bowerbird hands a script, as it is written.
+/// The schema of what Bowerbird hands an Adapter, as it is written.
 pub(crate) fn sent_schema<T: JsonSchema>() -> serde_json::Value {
     schema::<T>(SchemaSettings::draft2020_12().for_serialize())
 }
 
-/// The schema of what Bowerbird reads back from a script, or from a Config item.
+/// The schema of what Bowerbird reads back from an Adapter, or from a Config item.
 pub(crate) fn read_schema<T: JsonSchema>() -> serde_json::Value {
     schema::<T>(SchemaSettings::draft2020_12())
 }
@@ -268,8 +268,8 @@ fn schema<T: JsonSchema>(settings: SchemaSettings) -> serde_json::Value {
 }
 
 /// The source compiles and defines each function the header calls for, with one parameter.
-pub fn check_source(scripts: &ScriptHost, script: &Adapter) -> Vec<ValidationError> {
-    let compiled = match scripts.compile(&script.source) {
+pub fn check_source(scripts: &ScriptHost, adapter: &Adapter) -> Vec<ValidationError> {
+    let compiled = match scripts.compile(&adapter.source) {
         Ok(compiled) => compiled,
         Err(error) => return vec![ValidationError::new("source", error.to_string())],
     };
@@ -283,8 +283,8 @@ pub fn check_source(scripts: &ScriptHost, script: &Adapter) -> Vec<ValidationErr
     {
         let required = match need {
             Required::Always => true,
-            Required::WithSearch => !script.search.is_empty(),
-            Required::WithForm => script.sign_in.contains(&SignIn::Form),
+            Required::WithSearch => !adapter.search.is_empty(),
+            Required::WithForm => adapter.sign_in.contains(&SignIn::Form),
         };
         let found: Vec<usize> = defined
             .iter()
@@ -315,24 +315,24 @@ pub fn validate_adapter(
     scripts: &Arc<ScriptHost>,
 ) -> impl Fn(&Adapter, &SaveItems) -> Vec<ValidationError> + Send + Sync + 'static {
     let scripts = Arc::clone(scripts);
-    move |script, _: &SaveItems| check_source(&scripts, script)
+    move |adapter, _: &SaveItems| check_source(&scripts, adapter)
 }
 
-/// The scripts shipped in the binary, each `scripts/<id>/script.yaml`: the operator's
+/// The Adapters shipped in the binary, each `adapters/<id>/adapter.yaml`: three
 /// trackers.
 pub(crate) const BUILT_IN: [(&str, &str); 3] = [
     (
         "tracker_one",
-        include_str!("../scripts/tracker_one/script.yaml"),
+        include_str!("../adapters/tracker_one/adapter.yaml"),
     ),
     (
         "tracker_two",
-        include_str!("../scripts/tracker_two/script.yaml"),
+        include_str!("../adapters/tracker_two/adapter.yaml"),
     ),
-    ("tracker_three", include_str!("../scripts/tracker_three/script.yaml")),
+    ("tracker_three", include_str!("../adapters/tracker_three/adapter.yaml")),
 ];
 
-/// The built-in scripts and those in Config; a Config item replaces the built-in one of
+/// The built-in Adapters and those in Config; a Config item replaces the built-in one of
 /// its id.
 #[derive(Clone)]
 pub struct Adapters {
@@ -362,24 +362,24 @@ impl Adapters {
         &self.config
     }
 
-    /// Every script by id, a Config item over the built-in one of its id.
+    /// Every Adapter by id, a Config item over the built-in one of its id.
     pub fn all(&self) -> BTreeMap<AdapterId, (Adapter, ItemOrigin)> {
         with_origins(&self.built_in, &self.config.borrow())
     }
 }
 
-/// A built-in script that fails to read is left out and logged; a test holds them all.
+/// A built-in Adapter that fails to read is left out and logged; a test holds them all.
 pub fn built_in() -> BTreeMap<AdapterId, Adapter> {
-    let mut scripts = BTreeMap::new();
+    let mut adapters = BTreeMap::new();
     for (id, yaml) in BUILT_IN {
         match serde_saphyr::from_str::<Adapter>(yaml) {
-            Ok(script) => {
-                scripts.insert(AdapterId::new(id), script);
+            Ok(adapter) => {
+                adapters.insert(AdapterId::new(id), adapter);
             }
-            Err(error) => tracing::error!(script = id, %error, "a built-in Adapter"),
+            Err(error) => tracing::error!(adapter = id, %error, "a built-in Adapter"),
         }
     }
-    scripts
+    adapters
 }
 
 #[cfg(test)]
@@ -389,14 +389,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn every_built_in_script_reads_and_compiles() {
+    fn every_built_in_adapter_reads_and_compiles() {
         let mut host = ScriptHost::new(ScriptLimits::default());
         crate::register_host_functions(host.engine_mut());
-        let scripts = built_in();
-        assert_eq!(scripts.len(), BUILT_IN.len(), "each one reads");
-        for (id, script) in scripts {
-            let mut errors = script.validate();
-            errors.extend(check_source(&host, &script));
+        let adapters = built_in();
+        assert_eq!(adapters.len(), BUILT_IN.len(), "each one reads");
+        for (id, adapter) in adapters {
+            let mut errors = adapter.validate();
+            errors.extend(check_source(&host, &adapter));
             assert!(errors.is_empty(), "{id}: {errors:?}");
         }
     }
@@ -409,7 +409,7 @@ mod tests {
     }
 
     #[test]
-    fn an_indexer_gives_the_scripts_access_and_its_sign_ins() {
+    fn an_indexer_gives_the_adapters_access_and_its_sign_ins() {
         let tracker_two = &built_in()[&AdapterId::new("tracker_two")];
         let given = |names: &'static [&'static str]| move |name: &str| names.contains(&name);
         let cases: [(&[&str], &[&str]); 4] = [
@@ -437,7 +437,7 @@ mod tests {
     #[test]
     fn the_header_calls_for_its_functions() {
         let host = ScriptHost::new(ScriptLimits::default());
-        let script = Adapter {
+        let adapter = Adapter {
             name: None,
             url: None,
             rate_limit: None,
@@ -452,10 +452,10 @@ mod tests {
             source: "fn parse(response) { #{ listings: [] } }\nfn feed_request(a, b) { () }"
                 .to_owned(),
         };
-        let fields: Vec<String> = script
+        let fields: Vec<String> = adapter
             .validate()
             .into_iter()
-            .chain(check_source(&host, &script))
+            .chain(check_source(&host, &adapter))
             .map(|error| format!("{}: {}", error.field, error.message))
             .collect();
         assert_eq!(
@@ -472,7 +472,7 @@ mod tests {
         let no_form = Adapter {
             sign_in: Vec::new(),
             session_cookie: Some("session".to_owned()),
-            ..script
+            ..adapter
         };
         let errors: Vec<String> = (no_form.validate().into_iter())
             .map(|error| format!("{}: {}", error.field, error.message))

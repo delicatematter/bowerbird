@@ -14,7 +14,7 @@ const KEPT: usize = 4;
 /// A body past this is cut: enough for a page to copy into a fixture, not a memory sink.
 const BODY_CAP: usize = 256_000;
 
-/// One Site request and what came back, as the script wrote and saw them: markers, never
+/// One Site request and what came back, as the Adapter wrote and saw them: markers, never
 /// values.
 #[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
 pub struct RecentResponse {
@@ -28,7 +28,7 @@ pub struct RecentResponse {
     pub cut: bool,
 }
 
-/// The last few Site responses of each script Indexer, in memory only: kept for repair,
+/// The last few Site responses of each Adapter Indexer, in memory only: kept for repair,
 /// never stored, gone on restart.
 #[derive(Clone, Default)]
 pub struct RecentResponses(Arc<Mutex<HashMap<IndexerId, VecDeque<RecentResponse>>>>);

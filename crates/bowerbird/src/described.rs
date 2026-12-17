@@ -171,8 +171,8 @@ async fn every_typed_key_has_an_example() {
         &mut missing,
     );
     for (kind, fields) in config["fields"].as_object().expect("fields by kind") {
-        // No page edits a Tracker script: agents write them (#917).
-        if kind != "tracker_script" {
+        // No page edits an Adapter: agents write them (#917).
+        if kind != "adapter" {
             without_example(
                 kind,
                 fields.as_array().expect("a kind's fields"),

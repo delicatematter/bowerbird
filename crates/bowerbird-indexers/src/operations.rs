@@ -15,6 +15,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::adapter::{Adapter, SignIn, check_source};
+use crate::adapter_contract::AdapterContract;
 use crate::indexers::Indexers;
 use crate::listing::ListingReport;
 use crate::recent_responses::RecentResponse;
@@ -22,7 +23,6 @@ use crate::recorded::{RecordedResponse, TestedResponse, run_recorded};
 use crate::sign_in::{Standing, StandingDetail};
 use crate::sign_in_hold::SignInHold;
 use crate::tracker::{Tracker, kinds_used_for};
-use crate::tracker_script_contract::TrackerScriptContract;
 
 /// `feed_pages`: the most Feed pages one poll reads, which the engine holds.
 pub fn register(
@@ -31,7 +31,7 @@ pub fn register(
     bus: &EventBus,
     feed_pages: u32,
 ) -> Result<(), RegistryError> {
-    registry.register(TrackerScriptContract {
+    registry.register(AdapterContract {
         script_limits: indexers.script_limits().clone(),
         feed_pages,
     })?;
@@ -44,6 +44,9 @@ pub fn register(
     registry.register(TrackerList {
         indexers: Arc::clone(indexers),
     })?;
+    registry.register(AdapterList {
+        indexers: Arc::clone(indexers),
+    })?;
     registry.register(SignInHoldClear {
         indexers: Arc::clone(indexers),
         bus: bus.clone(),
@@ -54,17 +57,21 @@ pub fn register(
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct TrackerListOutput {
     pub trackers: Vec<ListedTracker>,
-    /// Every Tracker script, built in or from Config, by id.
-    pub scripts: Vec<ListedScript>,
 }
 
-/// What a new Tracker using the script starts from.
 #[derive(Debug, Serialize, JsonSchema)]
-pub struct ListedScript {
+pub struct AdapterListOutput {
+    /// Built in or from Config, by id.
+    pub adapters: Vec<ListedAdapter>,
+}
+
+/// What a new Tracker using the Adapter starts from.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct ListedAdapter {
     pub id: AdapterId,
     pub name: Option<String>,
     pub url: Option<String>,
-    /// What a new Tracker using it is held to: the script's, else 10 a minute, 5 at once.
+    /// What a new Tracker using it is held to: the Adapter's, else 10 a minute, 5 at once.
     pub rate_limit: RateLimit,
     pub sign_in: Vec<SignIn>,
     /// The Access names a Tracker using it gives.
@@ -73,7 +80,7 @@ pub struct ListedScript {
     pub used_for: Vec<Kind>,
     pub origin: ItemOrigin,
     /// Who saved the Config item: the Caller of the newest `config_applied` that wrote it.
-    /// Absent for a built-in script, and once Retention pruned that Event.
+    /// Absent for a built-in Adapter, and once Retention pruned that Event.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub by: Option<CallerName>,
     /// RFC 3339, UTC: when `by` saved it.
@@ -84,9 +91,9 @@ pub struct ListedScript {
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct ListedTracker {
     pub id: IndexerId,
-    /// What a page calls it: its script's site `name`, else its id.
+    /// What a page calls it: its Adapter's site `name`, else its id.
     pub name: String,
-    /// Its own, else its script's, else 10 a minute, 5 at once.
+    /// Its own, else its Adapter's, else 10 a minute, 5 at once.
     pub rate_limit: RateLimit,
     /// Only with a `quota`.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -128,9 +135,8 @@ impl Operation for TrackerList {
     const DESCRIPTION: &'static str = "Every Tracker in Config with its name, Rate limit \
         and daily quota (calls used, reserved and left, reset at 00:00 UTC; a restart never \
         grants a call), its `standing` and Sign-in hold as Bowerbird holds them without \
-        calling the site, and until when its Rate limit refuses calls. Also every Tracker \
-        script with its site, Sign-ins, Rate limit, the Access names a new Tracker gives, and \
-        its `origin`: built in, added, or a Config item that replaces the built-in of its id.";
+        calling the site, and until when its Rate limit refuses calls. `adapter_list` lists what a new Tracker \
+        can use.";
     const READ_ONLY: bool = true;
     type Input = NoInput;
     type Output = TrackerListOutput;
@@ -151,8 +157,8 @@ impl Operation for TrackerList {
                 StandingDetail::Held(hold) => Some(hold.served()),
                 _ => None,
             };
-            let name = (self.indexers.scripts().get(&item.script))
-                .and_then(|script| script.name)
+            let name = (self.indexers.adapters().get(&item.adapter))
+                .and_then(|adapter| adapter.name)
                 .unwrap_or_else(|| id.to_string());
             trackers.push(ListedTracker {
                 id: id.clone(),
@@ -165,6 +171,24 @@ impl Operation for TrackerList {
                 seeding: item.seeding_rule(),
             });
         }
+        Ok(TrackerListOutput { trackers })
+    }
+}
+
+pub struct AdapterList {
+    indexers: Arc<Indexers>,
+}
+
+impl Operation for AdapterList {
+    const NAME: &'static str = "adapter_list";
+    const DESCRIPTION: &'static str = "Every Adapter with its site, Sign-ins, Rate limit, \
+        the Access names a new Tracker using it gives, its `origin` (built in, added, or a \
+        Config item that replaces the built-in of its id) and who saved it.";
+    const READ_ONLY: bool = true;
+    type Input = NoInput;
+    type Output = AdapterListOutput;
+
+    async fn call(&self, _: CallContext, _: NoInput) -> Result<AdapterListOutput, OperationError> {
         let (saved, callers) = (self.indexers.store())
             .call(|connection| {
                 let saved = event_log::config_saved(connection, Adapter::KEY)?;
@@ -173,20 +197,20 @@ impl Operation for TrackerList {
                 Ok((saved, callers))
             })
             .await?;
-        let scripts = (self.indexers.scripts().all().into_iter())
-            .map(|(id, (script, origin))| {
+        let adapters = (self.indexers.adapters().all().into_iter())
+            .map(|(id, (adapter, origin))| {
                 let saved = (origin != ItemOrigin::Builtin)
                     .then(|| saved.get(id.as_str()))
                     .flatten();
-                ListedScript {
-                    access: (script.access_names().into_iter())
+                ListedAdapter {
+                    access: (adapter.access_names().into_iter())
                         .map(str::to_owned)
                         .collect(),
-                    used_for: kinds_used_for(&script.search).to_vec(),
-                    name: script.name,
-                    url: script.url,
-                    rate_limit: script.rate_limit.unwrap_or(RateLimit::INDEXER),
-                    sign_in: script.sign_in,
+                    used_for: kinds_used_for(&adapter.search).to_vec(),
+                    name: adapter.name,
+                    url: adapter.url,
+                    rate_limit: adapter.rate_limit.unwrap_or(RateLimit::INDEXER),
+                    sign_in: adapter.sign_in,
                     origin,
                     by: saved.and_then(|saved| callers.get(&saved.by).cloned()),
                     saved_at: saved.map(|saved| saved.at.clone()),
@@ -194,15 +218,15 @@ impl Operation for TrackerList {
                 }
             })
             .collect();
-        Ok(TrackerListOutput { trackers, scripts })
+        Ok(AdapterListOutput { adapters })
     }
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct IndexerTestInput {
-    /// Saved, or the unsaved `tracker`. With `responses`, a saved one's script runs unless
-    /// `script` is given, and `login` is handed its `url`.
+    /// Saved, or the unsaved `tracker`. With `responses`, a saved one's Adapter runs unless
+    /// `adapter` is given, and `login` is handed its `url`.
     #[serde(default)]
     pub indexer_id: Option<IndexerId>,
     /// What a live search looks for.
@@ -211,18 +235,18 @@ pub struct IndexerTestInput {
     /// Read the first Feed page instead of searching.
     #[serde(default)]
     pub feed: bool,
-    /// Hands the script no categories in `query.categories`, not those it maps to the
+    /// Hands the Adapter no categories in `query.categories`, not those it maps to the
     /// query's Kind: to find where a site files a Title its Kind's search misses.
     #[serde(default)]
     pub every_category: bool,
-    /// An unsaved Tracker script, as a `tracker_script` Config item holds it: the header
+    /// An unsaved Adapter, as an `adapter` Config item holds it: the header
     /// and `source`.
     #[serde(default)]
-    pub script: Option<Adapter>,
+    pub adapter: Option<Adapter>,
     /// An unsaved `tracker` Config item for `indexer_id`, called live; not with `responses`.
     #[serde(default)]
     pub tracker: Option<Tracker>,
-    /// Site responses to run the script on instead of calling the site: entries of
+    /// Site responses to run the Adapter on instead of calling the site: entries of
     /// `indexer_response`, or fixtures, each a `function` and its `response`.
     #[serde(default)]
     pub responses: Option<Vec<RecordedResponse>>,
@@ -237,10 +261,10 @@ pub struct IndexerTestOutput {
     /// A live call's Listings in site order: the fields each gave, and for a dropped
     /// one the reason, field and value.
     pub listings: Vec<ListingReport>,
-    /// Why `script` or `tracker` would not save; when any, nothing ran.
+    /// Why `adapter` or `tracker` would not save; when any, nothing ran.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub errors: Vec<ValidationError>,
-    /// What the script made of each of `responses`, in order.
+    /// What the Adapter made of each of `responses`, in order.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub responses: Vec<TestedResponse>,
 }
@@ -251,18 +275,18 @@ pub struct IndexerTest {
 
 impl Operation for IndexerTest {
     const NAME: &'static str = "indexer_test";
-    const DESCRIPTION: &'static str = "Test a Tracker script under a saved one's limits, \
+    const DESCRIPTION: &'static str = "Test an Adapter under a saved one's limits, \
         saving nothing. Live: with `indexer_id` and `query` (a search) or `feed: true` (the \
         first Feed page), call its site and answer the Releases found and each Listing, with \
         why the contract check dropped any; secrets show as markers. A live call waits under \
         the Tracker's Rate limit and counts against its quota and sign-ins; indexer_response \
         then shows the request and response, to save as `responses`. To try one before saving, \
-        give `script`, `tracker` or both in place of the saved ones; an unsaved Tracker reads \
-        one page, reaches only its script's `hosts` and its `site.url`, and names only Secrets \
+        give `adapter`, `tracker` or both in place of the saved ones; an unsaved Tracker reads \
+        one page, reaches only its Adapter's `hosts` and its `site.url`, and names only Secrets \
         already set under `tracker.<indexer_id>.`. Recorded, with no network: with \
         `responses`, run `parse` on each, or `login` for a login one, and answer what each \
         `yields`: a Listing page, the typed failure, login's next Site request, or the \
-        script's `error`. An unsaved `script` or `tracker` is first checked as settings_save \
+        Adapter's `error`. An unsaved `adapter` or `tracker` is first checked as settings_save \
         would; its `errors` come back and nothing runs.";
     const READ_ONLY: bool = true;
     type Input = IndexerTestInput;
@@ -278,7 +302,7 @@ impl Operation for IndexerTest {
             query,
             feed,
             every_category,
-            script,
+            adapter,
             tracker: unsaved,
             responses,
         } = input;
@@ -297,43 +321,42 @@ impl Operation for IndexerTest {
                 .with_hint("each response's function says which request it answered"));
             }
             let indexer = indexer_id.as_ref().map(saved).transpose()?;
-            let script = match (script, &indexer) {
-                (Some(script), _) => {
-                    let mut errors = script.validate();
-                    errors.extend(check_source(self.indexers.host(), &script));
+            let adapter = match (adapter, &indexer) {
+                (Some(adapter), _) => {
+                    let mut errors = adapter.validate();
+                    errors.extend(check_source(self.indexers.host(), &adapter));
                     if !errors.is_empty() {
                         return Ok(IndexerTestOutput::recorded(errors, Vec::new()));
                     }
-                    script
+                    adapter
                 }
-                (None, Some(indexer)) => {
-                    self.indexers
-                        .scripts()
-                        .get(&indexer.script)
-                        .ok_or_else(|| {
-                            OperationError::new(
-                                ErrorKind::NotFound,
-                                format!("no Tracker script {}", indexer.script),
-                            )
-                        })?
-                }
+                (None, Some(indexer)) => self
+                    .indexers
+                    .adapters()
+                    .get(&indexer.adapter)
+                    .ok_or_else(|| {
+                        OperationError::new(
+                            ErrorKind::NotFound,
+                            format!("no Adapter {}", indexer.adapter),
+                        )
+                    })?,
                 (None, None) => {
                     return Err(OperationError::new(
                         ErrorKind::InvalidInput,
-                        "responses need a script: give script or indexer_id",
+                        "responses need an Adapter: give adapter or indexer_id",
                     ));
                 }
             };
             let url = indexer.map(|indexer| indexer.site.url);
             let host = Arc::clone(self.indexers.host());
             let tested = tokio::task::spawn_blocking(move || {
-                let compiled = host.compile(&script.source).map_err(|error| {
-                    OperationError::new(ErrorKind::InvalidInput, format!("its script: {error}"))
+                let compiled = host.compile(&adapter.source).map_err(|error| {
+                    OperationError::new(ErrorKind::InvalidInput, format!("its Adapter: {error}"))
                 })?;
                 Ok::<_, OperationError>(
                     (responses.iter())
                         .map(|recorded| {
-                            run_recorded(&host, &compiled, &script, url.as_deref(), recorded)
+                            run_recorded(&host, &compiled, &adapter, url.as_deref(), recorded)
                         })
                         .collect(),
                 )
@@ -354,14 +377,14 @@ impl Operation for IndexerTest {
                 "a live call takes one of query (a search) and feed: true (the first Feed page)",
             ));
         }
-        let built = if unsaved.is_some() || script.is_some() {
-            match self.indexers.unsaved(&indexer_id, unsaved, script)? {
+        let built = if unsaved.is_some() || adapter.is_some() {
+            match self.indexers.unsaved(&indexer_id, unsaved, adapter)? {
                 Ok(built) => built,
                 Err(errors) => return Ok(IndexerTestOutput::recorded(errors, Vec::new())),
             }
         } else {
             self.indexers
-                .script_indexer(&indexer_id, &saved(&indexer_id)?)?
+                .adapter_indexer(&indexer_id, &saved(&indexer_id)?)?
         };
         let checked = match query {
             Some(query) => built.search_releases(&query, every_category).await?,
@@ -407,7 +430,7 @@ pub struct IndexerResponse {
 
 impl Operation for IndexerResponse {
     const NAME: &'static str = "indexer_response";
-    const DESCRIPTION: &'static str = "The last few Site requests a Tracker sent and the Site responses it got, newest first, also for an unsaved Tracker `indexer_test` called, with the Tracker's values as markers, any other secret-named parameter (`passkey=`) REDACTED and bodies cut at 256KB. Kept in memory since start, never stored. A response's `response` is what `parse` read, but for the redactions: save it as a fixture to repair or test a script, after scrubbing any key under another name.";
+    const DESCRIPTION: &'static str = "The last few Site requests a Tracker sent and the Site responses it got, newest first, also for an unsaved Tracker `indexer_test` called, with the Tracker's values as markers, any other secret-named parameter (`passkey=`) REDACTED and bodies cut at 256KB. Kept in memory since start, never stored. A response's `response` is what `parse` read, but for the redactions: save it as a fixture to repair or test an Adapter, after scrubbing any key under another name.";
     const READ_ONLY: bool = true;
     type Input = IndexerResponseInput;
     type Output = IndexerResponseOutput;

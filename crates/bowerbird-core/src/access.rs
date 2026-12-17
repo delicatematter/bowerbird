@@ -89,7 +89,7 @@ impl Access {
         self.fill_text(link.as_str()).map(FilledLink)
     }
 
-    /// [`Access::fill`] for any part of a request a script described: its URL, a header,
+    /// [`Access::fill`] for any part of a request an Adapter described: its URL, a header,
     /// a body. Only what goes on the wire may hold the result.
     pub fn fill_text(&self, marked: &str) -> Result<String, OperationError> {
         let mut out = String::with_capacity(marked.len());

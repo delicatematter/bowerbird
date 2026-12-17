@@ -168,7 +168,7 @@ async fn onboarding_says_whether_a_tracker_is_set() {
         "settings_save",
         json!({
             "config": [{"kind": "tracker", "id": "ok", "item": {
-                "script": "tracker_three", "site": {"url": "http://127.0.0.1:9/", "access": access},
+                "adapter": "tracker_three", "site": {"url": "http://127.0.0.1:9/", "access": access},
             }}],
             "secrets": {"tracker.ok.access.username": "x", "tracker.ok.access.password": "x"},
         }),
@@ -177,7 +177,7 @@ async fn onboarding_says_whether_a_tracker_is_set() {
     assert_eq!(saved["errors"], json!([]), "{saved}");
     std::fs::write(
         dir.path().join("state/config/trackers/broken.yaml"),
-        "script: [",
+        "adapter: [",
     )
     .unwrap();
     let state = call(registry, "onboarding_get", json!({})).await;

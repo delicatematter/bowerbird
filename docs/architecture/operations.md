@@ -80,7 +80,7 @@
 ### `show`, not `series`, names the Kind
 **Chose:** the Kind is `show`; `series` is refused with an error naming `show`, never an alias.
 **Over:** `series`, Sonarr's word; accepting both.
-**Because:** people, the UI, the docs and the Classifier's tag all say show, and TMDB says `tv`, so no outside word is shared anyway. Two accepted words would split scripts and stored rows between spellings.
+**Because:** people, the UI, the docs and the Classifier's tag all say show, and TMDB says `tv`, so no outside word is shared anyway. Two accepted words would split callers and stored rows between spellings.
 **Revisit if:** agents trip over the refusal often; the error already names the right word.
 
 ### One Page for every list; the event log also pages by Event id

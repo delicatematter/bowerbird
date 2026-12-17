@@ -1,4 +1,4 @@
-//! What the script protocol hands each function: typed, so `tracker_script_contract`
+//! What the Adapter protocol hands each function: typed, so `adapter_contract`
 //! serves the schema of exactly what is sent.
 
 use bowerbird_core::plugin::SearchQuery;

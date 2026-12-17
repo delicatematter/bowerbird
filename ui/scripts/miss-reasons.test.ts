@@ -50,7 +50,7 @@ const JOBS = [job("job_judged", JUDGED), job("job_empty", EMPTY), job("job_unsea
 const activity = () =>
   mount(Activity, "/activity", {
     feed_list: { feeds: [] },
-    tracker_list: { scripts: [], trackers: [TRACKER] },
+    adapter_list: { adapters: [] }, tracker_list: { trackers: [TRACKER] },
     job_list: (args: Record<string, unknown>) =>
       args.state === "running" ? { items: [], next_offset: null, total: 0 } : { items: JOBS, next_offset: null, total: JOBS.length },
     job_get: (args: { job_id: string }) => ({ steps: [JOBS.find((one) => one.id === args.job_id)!.last_step] }),
@@ -67,7 +67,7 @@ const part = {
 };
 const wantPage = (misses: object[]) =>
   mount(() => createElement(WantPage, { wantId: WANT_ID }), `/wants/${WANT_ID}`, {
-    tracker_list: { scripts: [], trackers: [TRACKER] },
+    adapter_list: { adapters: [] }, tracker_list: { trackers: [TRACKER] },
     want_get: {
       needs_help: [],
       seasons: [{ ...counts, parts: [part], season: null }],

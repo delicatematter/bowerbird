@@ -60,10 +60,10 @@ fn config(dir: &Path, store: &Store) -> Config {
             bowerbird_library::library_on_save,
         )
         .unwrap();
-    let scripts = Arc::new(ScriptHost::new(ScriptLimits::default()));
+    let adapters = Arc::new(ScriptHost::new(ScriptLimits::default()));
     let adapters = bowerbird_indexers::Adapters::new(
         config
-            .kind_validated(bowerbird_indexers::validate_adapter(&scripts))
+            .kind_validated(bowerbird_indexers::validate_adapter(&adapters))
             .unwrap(),
     );
     config
@@ -80,7 +80,7 @@ fn cases(dir: &Path) -> Vec<(&'static str, &'static str, String)> {
     let config = dir.join("config").display().to_string();
     let library = |media_paths: &str| format!("media_paths: {media_paths}\n");
     let indexer = |more: &str| format!("site:\n  url: https://a.example/\nscript: tracker_three\n{more}\n");
-    let script = |more: &str| format!("source: 'fn search(input) {{ [] }}'\n{more}\n");
+    let adapter = |more: &str| format!("source: 'fn search(input) {{ [] }}'\n{more}\n");
     let sink =
         |more: &str| format!("url: https://a.example/\napi_key: jellyfin_sink.s.key\n{more}\n");
     vec![
@@ -187,27 +187,19 @@ fn cases(dir: &Path) -> Vec<(&'static str, &'static str, String)> {
             format!("site:\n  url: https://a.example/\nscript: {TYPED}\n"),
         ),
         ("tracker", "i", format!("url: {TYPED}\nscript: tracker_three\n")),
-        ("tracker_script", "s", script(&format!("hosts: [{TYPED}/]"))),
+        ("adapter", "s", adapter(&format!("hosts: [{TYPED}/]"))),
+        ("adapter", "s", adapter(&format!("access: ['{TYPED}!']"))),
+        ("adapter", "s", adapter(&format!("search: [{TYPED}]"))),
+        ("adapter", "s", adapter(&format!("sign_in: [{TYPED}]"))),
         (
-            "tracker_script",
+            "adapter",
             "s",
-            script(&format!("access: ['{TYPED}!']")),
-        ),
-        ("tracker_script", "s", script(&format!("search: [{TYPED}]"))),
-        (
-            "tracker_script",
-            "s",
-            script(&format!("sign_in: [{TYPED}]")),
+            adapter(&format!("categories: {{'1': {TYPED}}}")),
         ),
         (
-            "tracker_script",
+            "adapter",
             "s",
-            script(&format!("categories: {{'1': {TYPED}}}")),
-        ),
-        (
-            "tracker_script",
-            "s",
-            script(&format!("rate_limit: {{calls: {TYPED}}}")),
+            adapter(&format!("rate_limit: {{calls: {TYPED}}}")),
         ),
         (
             "jellyfin_sink",
@@ -234,7 +226,7 @@ fn folder(kind: &str) -> &'static str {
         "profile" => "profiles",
         "library" => "library",
         "tracker" => "trackers",
-        "tracker_script" => "tracker_scripts",
+        "adapter" => "adapters",
         _ => "jellyfin_sinks",
     }
 }

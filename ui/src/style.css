@@ -4683,7 +4683,7 @@ tr.row-link:hover {
   padding: 8px 0;
 }
 
-.tracker-script-origin {
+.adapter-origin {
   display: inline-flex;
   gap: 8px;
   align-items: center;
@@ -4718,7 +4718,7 @@ tr.row-link:hover {
     order: 2;
   }
 
-  .tracker-section[data-section="script"] {
+  .tracker-section[data-section="adapter"] {
     order: 3;
   }
 

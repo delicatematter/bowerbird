@@ -22,16 +22,16 @@ The rule: do not rebuild what a clean, well-kept library does. Drop what is unus
 | `futures` | Streams, and joining many futures | Our own stream helpers. `rmcp` links it anyway |
 | `getrandom` | Random ids and tokens | No safe random tokens. Kept, like `hmac` |
 | `hmac` | Signs Sessions and Tokens (HS256) | The operator kept it: use the crate made for this, not the TLS library |
-| `html5ever` | Parses tracker HTML for scripts | Scripts cannot read HTML pages |
+| `html5ever` | Parses tracker HTML for Adapters | Adapters cannot read HTML pages |
 | `markup5ever_rcdom` | The tree `html5ever` builds | Our own tree sink |
 | `http` | The request parts `rmcp` hands us | No MCP caller identity |
-| `jiff` | Dates and time zones in scripts | Tracker dates read wrong |
+| `jiff` | Dates and time zones in Adapters | Tracker dates read wrong |
 | `metrics` | Counters, gauges and histograms | No `/metrics` |
 | `metrics-exporter-prometheus` | Serves `/metrics` as Prometheus text | The operator kept it: no Prometheus exporter of our own |
 | `rar-reader` | Unpacks RAR downloads | RAR releases stay packed |
 | `regex` | Parses release names | No parser |
 | `reqwest` | The HTTP client | No indexers, download clients or metadata |
-| `rhai` | Runs Indexer scripts | No scripted Indexers |
+| `rhai` | Runs Adapters | No scripted Indexers |
 | `rmcp` | The MCP server | No MCP |
 | `rusqlite` | The store, with SQLite bundled | No store |
 | `rustix` | Free disk space, filesystem type, no core dumps | `unsafe` libc calls of our own |
@@ -56,4 +56,4 @@ The rule: do not rebuild what a clean, well-kept library does. Drop what is unus
 
 ## The large ones
 
-**`rhai`**, **`reqwest`**, **`url`**, **`serde-saphyr`** and **`rmcp`** bring several crates each. Each is the one way we do that job: scripts, HTTP, URLs, YAML and MCP.
+**`rhai`**, **`reqwest`**, **`url`**, **`serde-saphyr`** and **`rmcp`** bring several crates each. Each is the one way we do that job: Scripts, HTTP, URLs, YAML and MCP.

@@ -102,7 +102,7 @@ const answers: Answers = {
   warning_list: { items: [], total: 0, next_offset: null },
   refusal_list: { refusals: [], seeding: [] },
   tag_list: { tags: [] },
-  tracker_list: { scripts: [], trackers: [] },
+  adapter_list: { adapters: [] }, tracker_list: { trackers: [] },
   release_list: { out: true, releases: [row(NEXT, false), row(CANCELED, true)], unsearched: [], terms: [], running_release: null },
 };
 

@@ -1,10 +1,10 @@
 // pnpm test
-// #1435, #917. The Tracker pages say each script's origin, and for a Config script who saved it and when.
+// #1435, #917. The Tracker pages say each Adapter's origin, and for a Config one who saved it and when.
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { createElement, type ComponentType } from "react";
 import { done, load, mount, type Page, words } from "./page.ts";
-import type { ConfigListOutput, ConfigSchemaOutput, FeedListOutput, Field, ListedScript, TrackerListOutput } from "../src/types.ts";
+import type { AdapterListOutput, ConfigListOutput, ConfigSchemaOutput, FeedListOutput, Field, ListedAdapter, TrackerListOutput } from "../src/types.ts";
 
 after(done);
 
@@ -13,7 +13,7 @@ const { TrackerPage } = await load<{ TrackerPage: ComponentType<{ id: string }> 
 const { momentLabel } = await load<{ momentLabel: (rfc3339: string, now: number) => string }>("words.ts");
 
 const SAVED_AT = "2026-12-12T09:30:00Z";
-const script = (id: string, origin: ListedScript["origin"], by?: string): ListedScript => ({
+const adapter = (id: string, origin: ListedAdapter["origin"], by?: string): ListedAdapter => ({
   id,
   name: `Site ${id}`,
   origin,
@@ -23,25 +23,25 @@ const script = (id: string, origin: ListedScript["origin"], by?: string): Listed
   rate_limit: { calls: "10/m", burst: 5 },
   ...(by && { by: { name: by, removed: false }, saved_at: SAVED_AT }),
 });
-// One Tracker on each kind of script; the two Config scripts saved by different Callers.
-const SCRIPTS = [script("lanternhall", "builtin"), script("quietarchive", "added", "agent-one"), script("paperdocks", "replaces_builtin", "Ada")];
+// One Tracker on each origin of Adapter; the two Config ones saved by different Callers.
+const ADAPTERS = [adapter("lanternhall", "builtin"), adapter("quietarchive", "added", "agent-one"), adapter("paperdocks", "replaces_builtin", "Ada")];
 const trackerList: TrackerListOutput = {
-  scripts: SCRIPTS,
-  trackers: SCRIPTS.map((s) => ({ id: s.id, name: s.name ?? s.id, rate_limit: s.rate_limit, seeding: { managed: false }, standing: "none" })),
+  trackers: ADAPTERS.map((s) => ({ id: s.id, name: s.name ?? s.id, rate_limit: s.rate_limit, seeding: { managed: false }, standing: "none" })),
 };
 const configList = (kind: string, ids: string[]): ConfigListOutput => ({
-  kinds: [{ kind, folder: `${kind}s`, items: ids.map((id) => ({ id, errors: [], item: kind === "tracker" ? { script: id } : { source: "" } })) }],
+  kinds: [{ kind, folder: `${kind}s`, items: ids.map((id) => ({ id, errors: [], item: kind === "tracker" ? { adapter: id } : { source: "" } })) }],
 });
-const SCRIPT_FIELD: Field = {
-  key: "script", shape: "text", nullable: false, required: true, default: null, choices: [], fields: [], item: null, locked: null, restarts: null,
+const ADAPTER_FIELD: Field = {
+  key: "adapter", shape: "text", nullable: false, required: true, default: null, choices: [], fields: [], item: null, locked: null, restarts: null,
   expects: "text", description: null, example: null, maximum: null, minimum: null, pattern: null,
 };
 const answers = {
   tracker_list: trackerList,
+  adapter_list: { adapters: ADAPTERS } satisfies AdapterListOutput,
   config_list: ({ kind }: Record<string, unknown>) =>
-    configList(String(kind), { tracker: ["lanternhall", "quietarchive", "paperdocks"], tracker_script: ["quietarchive", "paperdocks"] }[String(kind)] ?? []),
+    configList(String(kind), { tracker: ["lanternhall", "quietarchive", "paperdocks"], adapter: ["quietarchive", "paperdocks"] }[String(kind)] ?? []),
   feed_list: { feeds: [] } satisfies FeedListOutput,
-  config_schema: { fields: { tracker: [SCRIPT_FIELD] }, kinds: {} } satisfies ConfigSchemaOutput,
+  config_schema: { fields: { tracker: [ADAPTER_FIELD] }, kinds: {} } satisfies ConfigSchemaOutput,
 };
 
 /** The row marked `data-item="<kind>/<id>"`. */
@@ -55,25 +55,25 @@ const parts = (element: Element) => [...element.children].map(words);
 /** Who saved it and when, as #1217's page draws it: `agent-1 · 12 Dec`. */
 const saver = (name: string) => `${name} · ${momentLabel(SAVED_AT, Date.now())}`;
 
-test("the Tracker list marks an added script and a replacing one, and a built-in one not at all", async () => {
+test("the Tracker list marks an added Adapter and a replacing one, and a built-in one not at all", async () => {
   const page = await mount(Trackers, "/settings/trackers", answers);
   assert.doesNotMatch(words(item(page, "tracker/lanternhall")), /Added|Replaces built-in|Built in/);
   assert.match(words(item(page, "tracker/quietarchive")), /quietarchive Added/);
   assert.match(words(item(page, "tracker/paperdocks")), /paperdocks Replaces built-in/);
 });
 
-test("the list's Scripts say each Config script's word, who saved it and when", async () => {
+test("the list's Adapters say each Config Adapter's word, who saved it and when", async () => {
   const page = await mount(Trackers, "/settings/trackers", answers);
-  assert.deepEqual(parts(item(page, "tracker_script/quietarchive")), ["Site quietarchive", "Added", saver("agent-one"), "Remove"]);
-  assert.deepEqual(parts(item(page, "tracker_script/paperdocks")), ["Site paperdocks", "Replaces built-in", saver("Ada"), "Reset"]);
-  assert.equal(page.findAll((e) => e.dataset.item === "tracker_script/lanternhall").length, 0, "a built-in script is no Config item");
+  assert.deepEqual(parts(item(page, "adapter/quietarchive")), ["Site quietarchive", "Added", saver("agent-one"), "Remove"]);
+  assert.deepEqual(parts(item(page, "adapter/paperdocks")), ["Site paperdocks", "Replaces built-in", saver("Ada"), "Reset"]);
+  assert.equal(page.findAll((e) => e.dataset.item === "adapter/lanternhall").length, 0, "a built-in Adapter is no Config item");
 });
 
-test("a Tracker's page says its script's word, and for a Config script who saved it and when", async () => {
+test("a Tracker's page says its Adapter's word, and for a Config Adapter who saved it and when", async () => {
   const origin = async (id: string) => {
     const page = await mount(() => createElement(TrackerPage, { id }), `/settings/trackers/${id}`, answers);
-    const [line] = page.findAll((e) => e.classList.contains("tracker-script-origin"));
-    assert.ok(line, `${id}: the script's origin is drawn`);
+    const [line] = page.findAll((e) => e.classList.contains("adapter-origin"));
+    assert.ok(line, `${id}: the Adapter's origin is drawn`);
     return parts(line);
   };
   assert.deepEqual(await origin("lanternhall"), ["Built in"]);
@@ -81,10 +81,10 @@ test("a Tracker's page says its script's word, and for a Config script who saved
   assert.deepEqual(await origin("paperdocks"), ["Replaces built-in", saver("Ada")]);
 });
 
-// #1810. Mutation: the origin dropped from the script row: this fails.
-test("a Tracker's script origin sits on the script key's own row", async () => {
+// #1810. Mutation: the origin dropped from the adapter row: this fails.
+test("a Tracker's Adapter origin sits on the adapter key's own row", async () => {
   const page = await mount(() => createElement(TrackerPage, { id: "quietarchive" }), "/settings/trackers/quietarchive", answers);
-  const [row] = page.findAll((e) => e.dataset.key === "script");
-  assert.ok(row, "the script key is drawn");
-  assert.match(words(row), /^script.*Added/);
+  const [row] = page.findAll((e) => e.dataset.key === "adapter");
+  assert.ok(row, "the adapter key is drawn");
+  assert.match(words(row), /^adapter.*Added/);
 });

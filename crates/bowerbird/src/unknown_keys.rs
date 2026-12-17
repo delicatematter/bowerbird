@@ -118,7 +118,7 @@ mod tests {
             "retention:\n  events_days: 30\n  jobs: 9d\n",
         )
         .expect("settings.yaml");
-        let old = "script: tracker_three\nurl: https://tracker.example/\nfeed: false\n\
+        let old = "adapter: tracker_three\nurl: https://tracker.example/\nfeed: false\n\
                    seeding:\n  managed: true\n  ratio: 2\n  when: all\n";
         std::fs::write(trackers.join("old.yaml"), old).expect("a Tracker");
         let expected = [
@@ -138,7 +138,7 @@ mod tests {
         let app = crate::app_in(dir.path());
         app.unknown_keys.clone().start().await;
         let tracker = json!({"kind": "tracker", "id": "old", "item": {
-            "script": "tracker_three",
+            "adapter": "tracker_three",
             "site": {"url": "https://tracker.example/", "access": {
                 "username": "tracker.old.access.username",
                 "password": "tracker.old.access.password",

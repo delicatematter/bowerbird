@@ -106,7 +106,7 @@ const answers = {
     { state: "missing", wants: 1 },
     { state: "available", wants: 4 },
   ] },
-  tracker_list: { trackers: [{ id: "north", name: "North Shore" }], scripts: [] },
+  adapter_list: { adapters: [] }, tracker_list: { trackers: [{ id: "north", name: "North Shore" }] },
 };
 
 test("a Want's card shows its poster, labeled searches and the best Release seen", async () => {

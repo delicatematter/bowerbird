@@ -1,8 +1,8 @@
-// Every page names a Tracker and a Tracker script by name, its id behind it.
+// Every page names a Tracker and an Adapter by name, its id behind it.
 import { call } from "./api";
 import { useLoad } from "./common";
 import type { LiveMessage } from "./live";
-import type { SearchTerms, TrackerListOutput } from "./types";
+import type { AdapterListOutput, SearchTerms, TrackerListOutput } from "./types";
 
 // The `feed` Nudge too: a poll that signs in or has its key answered moves the Tracker's standing.
 const trackerChanged = (change: LiveMessage) =>
@@ -11,24 +11,29 @@ const trackerChanged = (change: LiveMessage) =>
 
 export const useTrackerList = () => useLoad("tracker_list", () => call<TrackerListOutput>("tracker_list"), trackerChanged);
 
+const adaptersChanged = (change: LiveMessage) => change.kind === "event" && change.event.name === "config_applied";
+
+export const useAdapterList = () => useLoad("adapter_list", () => call<AdapterListOutput>("adapter_list"), adaptersChanged);
+
 export type Names = {
   tracker: (id: string) => string;
-  script: (id: string) => string;
-  /** A Config item's: a Tracker's or a script's name, any other kind's id. */
+  adapter: (id: string) => string;
+  /** A Config item's: a Tracker's or an Adapter's name, any other kind's id. */
   item: (kind: string, id: string) => string;
 };
 
-/** Names by id from `tracker_list`. A Tracker it lacks takes the name of the script with its id, as one just added; any other missing id reads as itself. */
-export function namesOf(list: TrackerListOutput | undefined): Names {
-  const script = (id: string) => list?.scripts.find((s) => s.id === id)?.name ?? id;
-  const tracker = (id: string) => list?.trackers.find((t) => t.id === id)?.name ?? script(id);
-  const item = (kind: string, id: string) => (kind === "tracker" ? tracker(id) : kind === "tracker_script" ? script(id) : id);
-  return { tracker, script, item };
+/** Names by id. A Tracker `trackers` lacks takes the name of the Adapter with its id, as one just added; any other missing id reads as itself. */
+export function namesOf(trackers: TrackerListOutput | undefined, adapters: AdapterListOutput | undefined): Names {
+  const adapter = (id: string) => adapters?.adapters.find((a) => a.id === id)?.name ?? id;
+  const tracker = (id: string) => trackers?.trackers.find((t) => t.id === id)?.name ?? adapter(id);
+  const item = (kind: string, id: string) => (kind === "tracker" ? tracker(id) : kind === "adapter" ? adapter(id) : id);
+  return { tracker, adapter, item };
 }
 
 export function useNames(): Names {
-  const listed = useTrackerList();
-  return namesOf(listed.status === "ready" ? listed.value : undefined);
+  const trackers = useTrackerList();
+  const adapters = useAdapterList();
+  return namesOf(trackers.status === "ready" ? trackers.value : undefined, adapters.status === "ready" ? adapters.value : undefined);
 }
 
 /** A name, its id behind it when they differ. */

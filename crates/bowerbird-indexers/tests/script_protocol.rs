@@ -1,4 +1,4 @@
-//! Indexer scripts through the protocol the engine calls, against a small site of our own.
+//! Adapters through the protocol the engine calls, against a small site of our own.
 #![allow(clippy::unwrap_used, reason = "test helpers; a failure should be loud")]
 
 use std::collections::BTreeMap;
@@ -31,8 +31,8 @@ use tokio::sync::watch;
 
 const KEY: &str = "s3cret+key/=";
 
-/// A script for a public JSON site, configured in every [`Run`].
-const PUBLIC_JSON: &str = include_str!("public-json.script.yaml");
+/// An Adapter for a public JSON site, configured in every [`Run`].
+const PUBLIC_JSON: &str = include_str!("public-json.adapter.yaml");
 
 /// What the site was asked: path and query, and the `x-api-key` header.
 type Asked = Arc<Mutex<Vec<(String, BTreeMap<String, String>, Option<String>)>>>;
@@ -93,7 +93,7 @@ async fn torrents(
     let query = record("torrents", (state, headers, query));
     let page: u32 = query.get("page").and_then(|p| p.parse().ok()).unwrap_or(1);
     let rows = if query.contains_key("query") {
-        // Always a next page, as a script that asks for more would see.
+        // Always a next page, as an Adapter that asks for more would see.
         return axum::Json(json!({"data": {"count": 1000, "page": page, "limit": 1,
             "torrents": [row(1003, "Severance.S02E05.1080p.WEB-DL-GRP", 1_733_510_620)]}}));
     } else if page == 1 {
@@ -248,12 +248,12 @@ struct Run {
 }
 
 impl Run {
-    async fn new(scripts: &[(&str, &str)]) -> Self {
-        Self::paced(scripts, json!({"calls": "6000/m", "burst": 100})).await
+    async fn new(adapters: &[(&str, &str)]) -> Self {
+        Self::paced(adapters, json!({"calls": "6000/m", "burst": 100})).await
     }
 
     /// Every Indexer under `rate_limit`.
-    async fn paced(scripts: &[(&str, &str)], rate_limit: Value) -> Self {
+    async fn paced(adapters: &[(&str, &str)], rate_limit: Value) -> Self {
         let (url, asked, arrived) = site().await;
         let (dir, secrets) = bowerbird_secrets::testing::secrets();
         for (name, value) in [
@@ -271,14 +271,14 @@ impl Run {
         bowerbird_indexers::register_host_functions(host.engine_mut());
         let configured: BTreeMap<AdapterId, Adapter> = [("public-json", PUBLIC_JSON)]
             .iter()
-            .chain(scripts)
+            .chain(adapters)
             .map(|(id, yaml)| (AdapterId::new(*id), serde_saphyr::from_str(yaml).unwrap()))
             .collect();
-        let scripts = Adapters::new(watch::channel(Arc::new(configured)).1);
+        let adapters = Adapters::new(watch::channel(Arc::new(configured)).1);
         let mut indexers = BTreeMap::new();
         let keyed = json!({ "api_key": secret("key") });
         let form = json!({ "username": secret("username"), "password": secret("password") });
-        for (id, script, access) in [
+        for (id, adapter, access) in [
             ("public", "public-json", &keyed),
             ("keyed", "keyed", &keyed),
             ("other", "other", &keyed),
@@ -286,7 +286,7 @@ impl Run {
             ("tokened", "token", &form),
         ] {
             let indexer: Tracker = serde_json::from_value(json!({
-                "script": script,
+                "adapter": adapter,
                 "site": {"url": url, "access": access},
                 "searching": {"max_pages": 2},
                 "rate_limit": rate_limit.clone(),
@@ -297,7 +297,7 @@ impl Run {
         let http = HttpClient::new().unwrap();
         let indexers = Arc::new(Indexers::new(
             watch::channel(Arc::new(indexers)).1,
-            scripts,
+            adapters,
             Arc::new(host),
             http,
             secrets,
@@ -327,7 +327,7 @@ impl Run {
     fn indexer(&self, id: &str) -> Arc<dyn IndexerProtocol> {
         let id = IndexerId::new(id);
         let indexer = self.indexers.get(&id).unwrap();
-        Arc::new(self.indexers.script_indexer(&id, &indexer).unwrap())
+        Arc::new(self.indexers.adapter_indexer(&id, &indexer).unwrap())
     }
 
     fn asked(&self) -> Vec<String> {
@@ -393,14 +393,14 @@ async fn the_public_example_polls_a_feed_and_searches_with_stable_ids() {
         Some(
             r#"torrents {"episode": "5", "limit": "50", "page": "2", "query": "Severance", "season": "2", "type": "tv"}"#
         ),
-        "the script's next page and its query"
+        "the Adapter's next page and its query"
     );
 }
 
-/// `searching.max_pages` is 2: a script that always has a next page is asked for two, and a Feed
-/// page is one request whatever the script says.
+/// `searching.max_pages` is 2: an Adapter that always has a next page is asked for two, and a Feed
+/// page is one request whatever the Adapter says.
 #[tokio::test]
-async fn a_script_that_asks_for_more_is_not_given_more() {
+async fn an_adapter_that_asks_for_more_is_not_given_more() {
     let run = Run::new(&[]).await;
     let public = run.indexer("public");
     public.search(&severance()).await.unwrap();
@@ -420,10 +420,10 @@ source: |
   fn parse(response) { #{ listings: [] } }
 "#;
 
-/// #465: a show tagged `anime` is asked for as a `show`, so a script listing only `show`
+/// #465: a show tagged `anime` is asked for as a `show`, so an Adapter listing only `show`
 /// searches it by its Absolute number; a film it does not list is never sent.
 #[tokio::test]
-async fn a_script_listing_show_is_asked_for_an_anime_part() {
+async fn an_adapter_listing_show_is_asked_for_an_anime_part() {
     let run = Run::new(&[("other", SHOWS)]).await;
     let other = run.indexer("other");
     let frieren = SearchQuery {
@@ -522,8 +522,8 @@ async fn a_request_to_a_host_outside_hosts_is_refused() {
     assert!(run.asked().is_empty());
 }
 
-/// The script names the key by marker; the site gets the key and echoes it in a header,
-/// the body and a link. What the script received comes back as its `next`, whole.
+/// The Adapter names the key by marker; the site gets the key and echoes it in a header,
+/// the body and a link. What the Adapter received comes back as its `next`, whole.
 const KEYED: &str = r#"
 access: [api_key]
 source: |
@@ -543,7 +543,7 @@ source: |
 "#;
 
 #[tokio::test]
-async fn a_script_never_sees_a_secret_value() {
+async fn an_adapter_never_sees_a_secret_value() {
     let run = Run::new(&[("keyed", KEYED)]).await;
     let page = run.indexer("keyed").feed_page(None).await.unwrap();
     let asked = run.asked.lock().unwrap().clone();
@@ -551,7 +551,10 @@ async fn a_script_never_sees_a_secret_value() {
 
     let received = serde_json::to_string(&page.next).unwrap();
     let link = page.releases[0].link.as_str().to_owned();
-    for (place, text) in [("what the script received", &received), ("the link", &link)] {
+    for (place, text) in [
+        ("what the Adapter received", &received),
+        ("the link", &link),
+    ] {
         assert!(!text.contains(KEY), "{place}: {text}");
         assert!(!text.contains(&urlencode(KEY)), "{place}: {text}");
     }
@@ -591,11 +594,11 @@ async fn a_form_sign_in_answered_with_a_challenge_is_held() {
 #[tokio::test]
 async fn a_sign_in_counts_only_once_its_session_cookie_came_back() {
     for (cookie, signs_in) in [("sid", true), ("pass", false)] {
-        let script = TOKENED.replace(
+        let adapter = TOKENED.replace(
             "sign_in: [form]",
             &format!("sign_in: [form]\nsession_cookie: {cookie}"),
         );
-        let run = Run::new(&[("token", &script)]).await;
+        let run = Run::new(&[("token", &adapter)]).await;
         for _ in 0..2 {
             let page = run.indexer("tokened").feed_page(None).await;
             match page {
@@ -706,7 +709,7 @@ async fn tracker_list_says_a_key_works_or_is_refused() {
 }
 
 /// A Feed page with status `code`, read by a `parse` that throws nothing, or that throws
-/// `site_said` on any status but 200 as the built-in scripts do.
+/// `site_said` on any status but 200 as the built-in Adapters do.
 fn answering(code: u16, site_said: bool) -> String {
     let check = if site_said {
         r#"if response.status != 200 { throw site_said("HTTP " + response.status); }"#
@@ -723,7 +726,7 @@ source: |
 }
 
 /// #1652: a 4xx page is the site answering. 401 and 403 refuse the key; any other but 408
-/// and 429 means the script is out of step. A 408 or a 5xx went unanswered.
+/// and 429 means the Adapter is out of step. A 408 or a 5xx went unanswered.
 #[tokio::test]
 async fn a_4xx_page_is_an_answer() {
     use ErrorKind::{Forbidden, Unavailable};
@@ -739,8 +742,8 @@ async fn a_4xx_page_is_an_answer() {
             (500, Unavailable, None, "none"),
             (503, Unavailable, None, "none"),
         ] {
-            let script = answering(code, site_said);
-            let run = Run::new(&[("other", &script)]).await;
+            let adapter = answering(code, site_said);
+            let run = Run::new(&[("other", &adapter)]).await;
             let error = run.indexer("other").feed_page(None).await.unwrap_err();
             let case = format!("{code}, site_said {site_said}: {error:?}");
             assert_eq!((error.kind, error.indexer_failing), (kind, cause), "{case}");
@@ -756,7 +759,7 @@ async fn a_4xx_page_is_an_answer() {
 }
 
 /// #1656: a sign-in step's error page reads as a Feed page's does. A 401 or 403 is a
-/// refused sign-in, held. Any other 4xx but 408 means the script is out of step. A 408 or
+/// refused sign-in, held. Any other 4xx but 408 means the Adapter is out of step. A 408 or
 /// a 5xx went unanswered. Once the password was sent, every failure is held.
 #[tokio::test]
 async fn a_sign_in_steps_4xx_page_is_an_answer() {
@@ -776,12 +779,12 @@ async fn a_sign_in_steps_4xx_page_is_an_answer() {
         (503, "#{}", Unavailable, None, false),
         (503, password, Unavailable, refused, true),
     ] {
-        // As the built-in scripts do, and as a script reading JSON off an HTML page does.
+        // As the built-in Adapters do, and as an Adapter reading JSON off an HTML page does.
         for check in [
             r#"if sign_in.response.status != 200 { throw site_said("HTTP " + sign_in.response.status); }"#,
             "sign_in.response.json()",
         ] {
-            let script = format!(
+            let adapter = format!(
                 r#"
 sign_in: [form]
 source: |
@@ -793,7 +796,7 @@ source: |
   fn parse(response) {{ #{{ listings: [] }} }}
 "#
             );
-            let run = Run::new(&[("other", &script)]).await;
+            let run = Run::new(&[("other", &adapter)]).await;
             let error = run.indexer("challenged").feed_page(None).await.unwrap_err();
             let case = format!("{code}, {form}, {check}: {error:?}");
             assert_eq!((error.kind, error.indexer_failing), (kind, cause), "{case}");
@@ -805,17 +808,17 @@ source: |
     }
 }
 
-/// #1656: an untyped `login` error with no error page to read is the script's own bug.
+/// #1656: an untyped `login` error with no error page to read is the Adapter's own bug.
 #[tokio::test]
 async fn an_untyped_login_error_before_any_page_is_changed() {
-    let script = r#"
+    let adapter = r#"
 sign_in: [form]
 source: |
   fn login(sign_in) { throw "boom"; }
   fn feed_request(feed) { #{ url: url(feed.url, "signed") } }
   fn parse(response) { #{ listings: [] } }
 "#;
-    let run = Run::new(&[("other", script)]).await;
+    let run = Run::new(&[("other", adapter)]).await;
     let error = run.indexer("challenged").feed_page(None).await.unwrap_err();
     assert_eq!(
         (error.kind, error.indexer_failing),
@@ -833,16 +836,16 @@ fn standing(answer: &Value, id: &str) -> String {
 
 /// #1688: a Cloudflare challenge is a 403 that refuses a robot, not the key. It reads as
 /// `challenge`: a key Tracker is not Refused, and a form session is not signed in again.
-/// A script's own typed failure still wins.
+/// An Adapter's own typed failure still wins.
 #[tokio::test]
 async fn a_challenge_page_reads_as_challenge_not_a_refused_key() {
     for site_said in [false, true] {
-        let script = answering(403, site_said).replace("status/403", "challenge");
+        let adapter = answering(403, site_said).replace("status/403", "challenge");
         let feed = TOKENED.replace(
             r#"url(feed.url, "signed")"#,
             r#"url(feed.url, "challenge")"#,
         );
-        let run = Run::new(&[("other", &script), ("token", &feed)]).await;
+        let run = Run::new(&[("other", &adapter), ("token", &feed)]).await;
         for id in ["other", "tokened", "tokened"] {
             let error = run.indexer(id).feed_page(None).await.unwrap_err();
             let case = format!("{id}, site_said {site_said}: {error:?}");
@@ -903,7 +906,7 @@ source: |
     }
 }
 
-/// Posts back the form's hidden token, which the script sees only as a marker.
+/// Posts back the form's hidden token, which the Adapter sees only as a marker.
 const TOKENED: &str = r#"
 sign_in: [form]
 source: |
@@ -937,7 +940,7 @@ async fn a_form_token_the_site_set_as_a_cookie_is_posted_back() {
     );
 }
 
-/// A sign-in whose `json` throws on a 503 page: the site is down, not the script
+/// A sign-in whose `json` throws on a 503 page: the site is down, not the Adapter
 /// failing; once the password was sent, the sign-in is held as `refused` (#922).
 #[tokio::test]
 async fn a_sign_in_reading_a_503_page_is_not_changed() {
@@ -1031,8 +1034,8 @@ async fn a_page_failing_the_contract_fails_closed_with_its_reason() {
             "Feed not newest first",
         ),
     ];
-    for (script, kind, failing, message) in cases {
-        let run = Run::new(&[("other", script)]).await;
+    for (adapter, kind, failing, message) in cases {
+        let run = Run::new(&[("other", adapter)]).await;
         let error = run.indexer("other").feed_page(None).await.unwrap_err();
         assert_eq!(error.kind, kind, "{error:?}");
         assert_eq!(error.indexer_failing, failing, "{error:?}");
@@ -1043,8 +1046,8 @@ async fn a_page_failing_the_contract_fails_closed_with_its_reason() {
 /// #1228 removed the Listing's `seed_rule`: only the Tracker states a seeding rule.
 #[tokio::test]
 async fn a_listing_still_filling_seed_rule_is_refused_naming_it() {
-    let script = MISSPELLED.replace("seeder: 5", "seed_rule: #{ min_hours: 72.0 }");
-    let run = Run::new(&[("other", &script)]).await;
+    let adapter = MISSPELLED.replace("seeder: 5", "seed_rule: #{ min_hours: 72.0 }");
+    let run = Run::new(&[("other", &adapter)]).await;
     let error = run.indexer("other").feed_page(None).await.unwrap_err();
     assert_eq!(error.kind, ErrorKind::Unavailable, "{error:?}");
     assert_eq!(
@@ -1060,10 +1063,10 @@ async fn a_listing_still_filling_seed_rule_is_refused_naming_it() {
     );
 }
 
-/// `public-json` broken as a script slips: the error names the script, the function, the
+/// `public-json` broken as an Adapter slips: the error names the Adapter, the function, the
 /// field and the value, and `indexer_response` keeps the response to repair it from.
 #[tokio::test]
-async fn a_broken_script_names_the_field_and_value() {
+async fn a_broken_adapter_names_the_field_and_value() {
     let public: Adapter = serde_saphyr::from_str(PUBLIC_JSON).unwrap();
     let yaml = |source: String| {
         // JSON is YAML.
@@ -1085,15 +1088,15 @@ async fn a_broken_script_names_the_field_and_value() {
     let cases = [
         (
             misspelled,
-            "script other: parse: listing 0, seeder: 12: unknown field `seeder`",
+            "Adapter other: parse: listing 0, seeder: 12: unknown field `seeder`",
         ),
         (
             misdated,
-            r#"script other: parse: more than half its Listings dropped (2 bad_published_at); first: bad_published_at published_at: "1733510620""#,
+            r#"Adapter other: parse: more than half its Listings dropped (2 bad_published_at); first: bad_published_at published_at: "1733510620""#,
         ),
     ];
-    for (script, message) in cases {
-        let run = Run::new(&[("other", script.as_str())]).await;
+    for (adapter, message) in cases {
+        let run = Run::new(&[("other", adapter.as_str())]).await;
         let error = run.indexer("other").feed_page(None).await.unwrap_err();
         assert!(error.message.starts_with(message), "{error:?}");
         let kept = run.indexers.responses().of(&IndexerId::new("other"));
@@ -1183,7 +1186,7 @@ source: |
   fn parse(response) { #{ listings: [] } }
 "#;
 
-/// Invariant 4 on each path a script Indexer calls out by: the sign-in's two requests,
+/// Invariant 4 on each path an Adapter Indexer calls out by: the sign-in's two requests,
 /// a search and its next page, the `.torrent` link and its redirect. Six requests at one
 /// turn per 200 ms with no burst take at least five turns; one sent outside the limit
 /// saves a turn.
@@ -1245,11 +1248,11 @@ async fn a_paused_indexer_sends_nothing_by_any_path() {
 
 #[tokio::test]
 async fn dropped_listings_are_counted_by_reason() {
-    let script = GARBAGE.replace(
+    let adapter = GARBAGE.replace(
         "] }",
         r#"#{ name: "Also.Kept", link: "magnet:?xt=urn:btih:4", published_at: "2024-12-06T18:00:00Z" }, ] }"#,
     );
-    let run = Run::new(&[("other", script.as_str())]).await;
+    let run = Run::new(&[("other", adapter.as_str())]).await;
     let page = run.indexer("other").feed_page(None).await.unwrap();
     assert_eq!(page.releases.len(), 2);
     assert_eq!(
@@ -1396,7 +1399,7 @@ fn a_link_off_the_hosts_is_dropped() {
     assert_eq!(checked.dropped, BTreeMap::from([(DropReason::BadLink, 1)]));
 }
 
-/// #936: a key under a name the script's `plain_params` lacks is never stored; the drop
+/// #936: a key under a name the Adapter's `plain_params` lacks is never stored; the drop
 /// shows it as a marker of its name.
 #[test]
 fn a_link_with_an_unlisted_key_is_dropped_naming_it() {
@@ -1469,7 +1472,7 @@ fn a_magnet_sending_a_marker_off_the_hosts_is_dropped() {
 
 /// An unsaved Indexer on the site, with `public-json`; each section of `more` over its own.
 fn unsaved(run: &Run, more: Value) -> Value {
-    let mut item = json!({ "script": "public-json", "site": {"url": run.url} });
+    let mut item = json!({ "adapter": "public-json", "site": {"url": run.url} });
     for (section, fields) in more.as_object().unwrap() {
         match (
             item.get_mut(section).and_then(Value::as_object_mut),
@@ -1484,7 +1487,7 @@ fn unsaved(run: &Run, more: Value) -> Value {
     item
 }
 
-fn script(yaml: &str) -> Value {
+fn adapter(yaml: &str) -> Value {
     serde_json::to_value(serde_saphyr::from_str::<Adapter>(yaml).unwrap()).unwrap()
 }
 
@@ -1542,7 +1545,7 @@ async fn an_unsaved_indexer_calls_a_saved_indexers_quota() {
 }
 
 #[tokio::test]
-async fn an_unsaved_script_whose_hosts_omit_the_site_fails_before_sending() {
+async fn an_unsaved_adapter_whose_hosts_omit_the_site_fails_before_sending() {
     let run = Run::new(&[]).await;
     let error = run
         .call(
@@ -1550,7 +1553,7 @@ async fn an_unsaved_script_whose_hosts_omit_the_site_fails_before_sending() {
             json!({
                 "indexer_id": "draft",
                 "tracker": unsaved(&run, json!({})),
-                "script": script(OTHER_HOST),
+                "adapter": adapter(OTHER_HOST),
                 "feed": true,
             }),
         )
@@ -1573,7 +1576,7 @@ async fn an_unsaved_indexer_names_only_secrets_under_its_own_id() {
         json!({
             "indexer_id": "draft",
             "tracker": unsaved(&run, json!({ "site": { "access": { "api_key": secret } } })),
-            "script": script(KEYED),
+            "adapter": adapter(KEYED),
             "feed": true,
         })
     };

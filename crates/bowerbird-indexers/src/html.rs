@@ -1,4 +1,4 @@
-//! HTML for Indexer scripts: a parsed document and a small selector reader over it, for
+//! HTML for Adapters: a parsed document and a small selector reader over it, for
 //! sites that list in HTML pages. Parsed as browsers do (html5ever), then copied into a
 //! tree of our own that is shared across threads and stays read-only.
 
@@ -14,7 +14,7 @@ pub(crate) const MAX_DEPTH: usize = 256;
 /// html5ever's tree builder takes time growing with the square of the nesting, so a
 /// page nested past this is refused before it is parsed.
 pub(crate) const MAX_NESTING: usize = 2_000;
-/// Longer than any selector a script needs; one built from data would be a bug.
+/// Longer than any selector an Adapter needs; one built from data would be a bug.
 pub(crate) const MAX_SELECTOR: usize = 256;
 
 /// An element of a parsed HTML document (the document itself is `#document`).
@@ -38,7 +38,9 @@ enum Child {
 
 pub(crate) fn parse_html(text: &str) -> Result<HtmlNode, Box<EvalAltResult>> {
     if nesting(text) > MAX_NESTING {
-        return Err(format!("not HTML a script can read: nested deeper than {MAX_NESTING}").into());
+        return Err(
+            format!("not HTML an Adapter can read: nested deeper than {MAX_NESTING}").into(),
+        );
     }
     let dom =
         html5ever::parse_document(RcDom::default(), html5ever::ParseOpts::default()).one(text);

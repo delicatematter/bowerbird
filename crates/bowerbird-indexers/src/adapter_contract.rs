@@ -1,4 +1,4 @@
-//! `tracker_script_contract`: what an agent writes an Indexer script against, built from
+//! `adapter_contract`: what an agent writes an Adapter against, built from
 //! the tables and constants the host enforces, so it cannot drift from them.
 
 use bowerbird_core::id::AdapterId;
@@ -16,34 +16,34 @@ use crate::tracker::{MAX_PAGES, default_max_pages};
 
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct TrackerScriptContractInput {
-    /// A built-in script whose YAML to include in `built_in`, e.g. `tracker_three`. Unset: none.
+pub struct AdapterContractInput {
+    /// A built-in Adapter whose YAML to include in `built_in`, e.g. `tracker_three`. Unset: none.
     #[serde(default)]
-    pub built_in: Option<AdapterId>,
+    pub adapter: Option<AdapterId>,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
-pub struct TrackerScriptContractOutput {
-    /// The functions a script defines, each taking one input.
-    pub functions: Vec<ScriptContractFunction>,
-    /// Everything a script can call besides Rhai's own functions. None reads a file, the
+pub struct AdapterContractOutput {
+    /// The functions an Adapter defines, each taking one input.
+    pub functions: Vec<AdapterContractFunction>,
+    /// Everything an Adapter can call besides Rhai's own functions. None reads a file, the
     /// network, the clock or a Secret.
-    pub host_functions: Vec<ScriptContractHostFunction>,
-    /// What a script throws to say why a page or sign-in failed, e.g.
+    pub host_functions: Vec<AdapterContractHostFunction>,
+    /// What an Adapter throws to say why a page or sign-in failed, e.g.
     /// `throw changed("no torrent table")`.
-    pub failures: Vec<ScriptContractFailure>,
+    pub failures: Vec<AdapterContractFailure>,
     /// What any other error makes the Tracker read.
     pub other_errors: String,
-    pub limits: ScriptContractLimits,
-    /// The JSON Schema of a `tracker_script` Config item: the header, and the Rhai
+    pub limits: AdapterContractLimits,
+    /// The JSON Schema of an `adapter` Config item: the header, and the Rhai
     /// `source` defining the functions.
     pub header: Value,
-    /// The scripts Bowerbird ships, as worked examples.
-    pub built_in: Vec<ScriptContractBuiltIn>,
+    /// The Adapters Bowerbird ships, as worked examples.
+    pub built_in: Vec<AdapterContractBuiltIn>,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
-pub struct ScriptContractFunction {
+pub struct AdapterContractFunction {
     pub name: &'static str,
     pub called: &'static str,
     pub required: &'static str,
@@ -54,26 +54,26 @@ pub struct ScriptContractFunction {
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
-pub struct ScriptContractHostFunction {
+pub struct AdapterContractHostFunction {
     pub name: &'static str,
     pub signature: &'static str,
     pub meaning: &'static str,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
-pub struct ScriptContractFailure {
+pub struct AdapterContractFailure {
     pub name: &'static str,
     pub signature: String,
-    /// What the script says by throwing it.
+    /// What the Adapter says by throwing it.
     pub when: &'static str,
     /// What Bowerbird does on it.
     pub reads: &'static str,
 }
 
-/// Every script runs under these alike, built in or from Config.
+/// Every Adapter runs under these alike, built in or from Config.
 #[derive(Debug, Serialize, JsonSchema)]
-pub struct ScriptContractLimits {
-    /// Each call of a script function.
+pub struct AdapterContractLimits {
+    /// Each call of an Adapter function.
     pub per_call: ScriptLimits,
     /// The largest Site response body; a larger one fails the request.
     pub response_body: Size,
@@ -89,7 +89,7 @@ pub struct ScriptContractLimits {
     /// Site requests one form sign-in may take; `login` is called once more to read the
     /// last answer.
     pub sign_in_requests: usize,
-    /// A Tracker's Rate limit when neither it nor its script sets one. Every Site
+    /// A Tracker's Rate limit when neither it nor its Adapter sets one. Every Site
     /// request, sign-in included, goes under the Tracker's Rate limit.
     pub rate_limit: RateLimit,
     /// Elements nested deeper are left out of `html`.
@@ -103,50 +103,47 @@ pub struct ScriptContractLimits {
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
-pub struct ScriptContractBuiltIn {
+pub struct AdapterContractBuiltIn {
     pub id: AdapterId,
     pub name: Option<String>,
     /// Of `yaml`.
     pub size: Size,
-    /// As shipped, a `tracker_script` Config item; only for the one asked for in
+    /// As shipped, an `adapter` Config item; only for the one asked for in
     /// `built_in`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub yaml: Option<&'static str>,
 }
 
-pub struct TrackerScriptContract {
-    /// The Script host's, which every script call runs under.
+pub struct AdapterContract {
+    /// The Script host's, which every Adapter call runs under.
     pub(crate) script_limits: ScriptLimits,
     pub(crate) feed_pages: u32,
 }
 
-impl Operation for TrackerScriptContract {
-    const NAME: &'static str = "tracker_script_contract";
-    const DESCRIPTION: &'static str = "What a Tracker script is written against, for adding one for a site Bowerbird ships no script for: the functions a script defines (when each is called, when it is required, the JSON Schema of its one input and of what it returns), the host functions it can call, the failures it throws and what each makes the Tracker read, the limits Bowerbird holds every script to, and the JSON Schema of a `tracker_script` Config item (`header`). `built_in` lists the scripts Bowerbird ships; name one in the input's `built_in` to get its YAML as a worked example. A script is saved with settings_save as a `tracker_script` Config item, and a Tracker names it in `script`. A Tracker that names a `site.proxy` sends every Site request and link fetch through it; a script never sees it.";
+impl Operation for AdapterContract {
+    const NAME: &'static str = "adapter_contract";
+    const DESCRIPTION: &'static str = "What an Adapter is written against, for adding one for a site Bowerbird ships no Adapter for: the functions an Adapter defines (when each is called, when it is required, the JSON Schema of its one input and of what it returns), the host functions it can call, the failures it throws and what each makes the Tracker read, the limits Bowerbird holds every Adapter to, and the JSON Schema of an `adapter` Config item (`header`). `built_in` lists the Adapters Bowerbird ships; name one in the input's `adapter` to get its YAML as a worked example. An Adapter is saved with settings_save as an `adapter` Config item, and a Tracker names it in `adapter`. A Tracker that names a `site.proxy` sends every Site request and link fetch through it; an Adapter never sees it.";
     const READ_ONLY: bool = true;
-    type Input = TrackerScriptContractInput;
-    type Output = TrackerScriptContractOutput;
+    type Input = AdapterContractInput;
+    type Output = AdapterContractOutput;
 
     async fn call(
         &self,
         _: CallContext,
-        input: TrackerScriptContractInput,
-    ) -> Result<TrackerScriptContractOutput, OperationError> {
-        self.contract(input.built_in.as_ref())
+        input: AdapterContractInput,
+    ) -> Result<AdapterContractOutput, OperationError> {
+        self.contract(input.adapter.as_ref())
     }
 }
 
-impl TrackerScriptContract {
-    fn contract(
-        &self,
-        asked: Option<&AdapterId>,
-    ) -> Result<TrackerScriptContractOutput, OperationError> {
-        let built_in = built_in_scripts(asked)?;
-        let script = self.script_limits.clone();
-        Ok(TrackerScriptContractOutput {
+impl AdapterContract {
+    fn contract(&self, asked: Option<&AdapterId>) -> Result<AdapterContractOutput, OperationError> {
+        let built_in = built_in_adapters(asked)?;
+        let limits = self.script_limits.clone();
+        Ok(AdapterContractOutput {
             functions: FUNCTIONS
                 .iter()
-                .map(|function| ScriptContractFunction {
+                .map(|function| AdapterContractFunction {
                     name: function.name,
                     called: function.called,
                     required: function.required.when(),
@@ -156,7 +153,7 @@ impl TrackerScriptContract {
                 .collect(),
             host_functions: HOST_FUNCTIONS
                 .iter()
-                .map(|function| ScriptContractHostFunction {
+                .map(|function| AdapterContractHostFunction {
                     name: function.name,
                     signature: function.signature,
                     meaning: function.meaning,
@@ -164,7 +161,7 @@ impl TrackerScriptContract {
                 .collect(),
             failures: FAILURES
                 .iter()
-                .map(|failure| ScriptContractFailure {
+                .map(|failure| AdapterContractFailure {
                     name: failure.name,
                     signature: failure.signature(),
                     when: failure.when,
@@ -172,9 +169,9 @@ impl TrackerScriptContract {
                 })
                 .collect(),
             other_errors: UNTYPED_ERROR.to_owned(),
-            limits: ScriptContractLimits {
-                response_body: script.max_string_size,
-                per_call: script,
+            limits: AdapterContractLimits {
+                response_body: limits.max_string_size,
+                per_call: limits,
                 feed_pages: self.feed_pages,
                 search_pages: default_max_pages(),
                 search_pages_max: MAX_PAGES,
@@ -196,9 +193,9 @@ fn bytes(count: usize) -> Size {
     Size::from_bytes(u64::try_from(count).unwrap_or(u64::MAX))
 }
 
-fn built_in_scripts(
+fn built_in_adapters(
     asked: Option<&AdapterId>,
-) -> Result<Vec<ScriptContractBuiltIn>, OperationError> {
+) -> Result<Vec<AdapterContractBuiltIn>, OperationError> {
     if let Some(id) = asked
         && !BUILT_IN
             .iter()
@@ -206,20 +203,20 @@ fn built_in_scripts(
     {
         let ids: Vec<&str> = BUILT_IN.iter().map(|(id, _)| *id).collect();
         return Err(
-            OperationError::new(ErrorKind::NotFound, format!("no built-in script {id}"))
-                .with_hint(format!("the built-in scripts: {}", ids.join(", "))),
+            OperationError::new(ErrorKind::NotFound, format!("no built-in Adapter {id}"))
+                .with_hint(format!("the built-in Adapters: {}", ids.join(", "))),
         );
     }
     let built_in = crate::adapter::built_in();
-    let scripts = BUILT_IN.iter().map(|&(id, yaml)| ScriptContractBuiltIn {
+    let adapters = BUILT_IN.iter().map(|&(id, yaml)| AdapterContractBuiltIn {
         id: AdapterId::new(id),
-        name: (built_in.get(&AdapterId::new(id))).and_then(|script| script.name.clone()),
+        name: (built_in.get(&AdapterId::new(id))).and_then(|adapter| adapter.name.clone()),
         size: bytes(yaml.len()),
         yaml: asked
             .is_some_and(|asked| asked.as_str() == id)
             .then_some(yaml),
     });
-    Ok(scripts.collect())
+    Ok(adapters.collect())
 }
 
 #[cfg(test)]
@@ -237,10 +234,8 @@ mod tests {
     use crate::protocol_input::{FeedInput, LoginInput, SearchInput};
     use crate::site_request::{SiteRequest, SiteResponse};
 
-    pub(super) fn contract(
-        asked: Option<&str>,
-    ) -> Result<TrackerScriptContractOutput, OperationError> {
-        let operation = TrackerScriptContract {
+    pub(super) fn contract(asked: Option<&str>) -> Result<AdapterContractOutput, OperationError> {
+        let operation = AdapterContract {
             script_limits: ScriptLimits::default(),
             feed_pages: 10,
         };
@@ -337,20 +332,20 @@ mod tests {
     }
 
     #[test]
-    fn built_in_holds_each_script_as_shipped() {
+    fn built_in_holds_each_adapter_as_shipped() {
         let listed = contract(None).unwrap().built_in;
-        let ids: Vec<&str> = listed.iter().map(|script| script.id.as_str()).collect();
+        let ids: Vec<&str> = listed.iter().map(|adapter| adapter.id.as_str()).collect();
         assert_eq!(ids, ["tracker_one", "tracker_two", "tracker_three"]);
-        assert!(listed.iter().all(|script| script.yaml.is_none()));
+        assert!(listed.iter().all(|adapter| adapter.yaml.is_none()));
         for id in ids {
-            let scripts = contract(Some(id)).unwrap().built_in;
-            for script in &scripts {
-                let Some(yaml) = script.yaml else {
-                    assert_ne!(script.id.as_str(), id, "the one asked for has its YAML");
+            let adapters = contract(Some(id)).unwrap().built_in;
+            for adapter in &adapters {
+                let Some(yaml) = adapter.yaml else {
+                    assert_ne!(adapter.id.as_str(), id, "the one asked for has its YAML");
                     continue;
                 };
-                assert_eq!(script.id.as_str(), id, "only the one asked for");
-                assert_eq!(script.size, bytes(yaml.len()));
+                assert_eq!(adapter.id.as_str(), id, "only the one asked for");
+                assert_eq!(adapter.size, bytes(yaml.len()));
             }
         }
         let unknown = contract(Some("nosuch")).err().unwrap();
@@ -372,7 +367,7 @@ mod tests {
     fn the_contract_reads_in_one_call() {
         let bytes = |asked| serde_json::to_vec(&contract(asked).unwrap()).unwrap().len();
         let largest = BUILT_IN.iter().map(|(id, _)| bytes(Some(*id))).max();
-        println!("without a script: {}, largest: {largest:?}", bytes(None));
+        println!("without an Adapter: {}, largest: {largest:?}", bytes(None));
         assert!(largest.unwrap() <= 40 * 1024, "{largest:?}");
     }
 }

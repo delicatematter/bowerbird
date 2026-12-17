@@ -7,7 +7,7 @@
     "settings": ["engine.languages", "engine.upgrade_language_when_done"],
     "config": ["profile"]
   },
-  "trackers": { "settings": [], "config": ["tracker", "tracker_script"] },
+  "trackers": { "settings": [], "config": ["tracker", "adapter"] },
   "downloads": {
     "settings": ["qbittorrent", "downloads"],
     "config": []

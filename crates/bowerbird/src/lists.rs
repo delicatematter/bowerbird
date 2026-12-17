@@ -8,6 +8,10 @@ use bowerbird_core::Limit;
 use serde_json::Value;
 
 const UNPAGED: &[(&str, &str)] = &[
+    (
+        "adapter_list",
+        "Config, written by a person, and three built-in Adapters",
+    ),
     ("cache_stats", "one per registered cache"),
     ("config_list", "Config, written by a person"),
     ("config_schema", "one per Config kind"),
@@ -16,8 +20,8 @@ const UNPAGED: &[(&str, &str)] = &[
     ("tracker_list", "Config, written by a person"),
     ("indexer_response", "the last few, a handful at most"),
     (
-        "tracker_script_contract",
-        "fixed tables from the code, three built-in scripts",
+        "adapter_contract",
+        "fixed tables from the code, three built-in Adapters",
     ),
     (
         "indexer_test",
@@ -38,7 +42,7 @@ const UNPAGED: &[(&str, &str)] = &[
     ("media_path_list", "Config, written by a person"),
     ("schedule_list", "one per built-in Schedule"),
     ("system_info", "at most one Hard error of each kind"),
-    ("script_check", "one script"),
+    ("script_check", "one Script"),
     ("secret_list", "one per Secret, set by a person"),
     ("settings_get", "one Field per setting, a fixed set"),
     ("sink_list", "Config, written by a person"),

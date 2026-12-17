@@ -43,7 +43,7 @@ async function picker(releases: unknown[]) {
   const page = await mount(() => createElement(TitlePage, { titleId: TITLE_ID, onTab: () => {} }), `/titles/${TITLE_ID}`, {
     title_get,
     release_list: { out: true, releases, unsearched: [], terms: [], running_release: null },
-    tracker_list: { scripts: [], trackers: [] },
+    adapter_list: { adapters: [] }, tracker_list: { trackers: [] },
   });
   await page.click(page.find("Pick Release", "button"));
   const table = page.findAll((element) => element.classList.contains("pick-list"))[0];

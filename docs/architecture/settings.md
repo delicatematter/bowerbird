@@ -33,9 +33,9 @@
 **Because:** an upgrade that removes or renames a key must not cost a start of an instance whose state is kept, and a person must see what it dropped: a log line reaches no one (the project's ruling on #1805).
 
 ### Every key is `section.name`
-**Chose:** every key sits under the section the page shows it in: a setting under its `settings.yaml` section, a Tracker's under its page's `site`, `script`, `rate_limit`, `seeding` or `searching` (#1805). Pages show each key whole. Renamed, with no alias: a Tracker's `on`, `url`, `proxy` and `access` to `site.*`; `feed`, `max_pages`, `priority`, `used_for` and `preferred_for` to `searching.*`; `seeding.when` to `seeding.remove_when`. An item edited as one form (a Profile, the Library, a Jellyfin server, a Tracker script) keeps its keys bare under the item until the project rules (#1919).
+**Chose:** every key sits under the section the page shows it in: a setting under its `settings.yaml` section, a Tracker's under its page's `site`, `adapter`, `rate_limit`, `seeding` or `searching` (#1805). Pages show each key whole. Renamed, with no alias: a Tracker's `on`, `url`, `proxy` and `access` to `site.*`; `feed`, `max_pages`, `priority`, `used_for` and `preferred_for` to `searching.*`; `seeding.when` to `seeding.remove_when`. An item edited as one form (a Profile, the Library, a Jellyfin server, an Adapter) keeps its keys bare under the item until the project rules (#1919).
 **Over:** bare keys on a page beside prefixed ones; leaf keys on the page under a heading; reading the old names as aliases; a start rewrite of old files. An old key raises an `unknown_key` Warning instead, and a person saves the new one: there is no data to keep.
-**Because:** a product decision. A Tracker's `script` waits for the Adapter rename (#1810).
+**Because:** a product decision. A Tracker's `adapter` is one key, as `rate_limit` is (#1810).
 
 ### A length of time is a Span; no key names its unit
 **Chose:** every setting and Config field that is a length of time is a `Span`, written as whole-number parts largest first (`1w2d`, `5d12h`, `2h15s`, `0s`; a week is 7 days, a day 24 hours), and its key drops the unit (#1212). A Span keeps its parts as written, so `7d` reads back `7d`; two Spans are equal by length. A bare number, a fraction, a negative or an unknown letter is refused, naming the form. Renamed, with no alias:
@@ -110,7 +110,7 @@ Each is exact, not `Size::measured`; a page rounds it. Three stored records are 
 | Rate limit `per_minute` | `calls` | none |
 | Rate limit `per_day` | `quota` | none |
 
-A Rate limit's `quota` takes only a day (`1000/d`). `tmdb.rate_limit` in `settings.yaml`, and each Tracker and Tracker script, written with an old key are rewritten at start.
+A Rate limit's `quota` takes only a day (`1000/d`). `tmdb.rate_limit` in `settings.yaml`, and each Tracker and Adapter, written with an old key are rewritten at start.
 **Over:** a quota over any Span; `quota: 1000` with the day implied; keys like `calls_per_minute`.
 **Because:** the stored Rate limit counts a UTC day (`quota_day`), so a quota over another Span would need a new stored window for no tracker that asks for one. Writing the day in the value keeps the one form every count per time has.
 

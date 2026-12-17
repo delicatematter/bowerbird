@@ -83,7 +83,7 @@ async fn a_small_run_scrapes_every_new_name_with_a_true_value() {
         "default_for_films": "films", "default_for_shows": "films",
     }});
     let indexer = json!({"kind": "tracker", "id": "one", "item": {
-        "script": "tracker_one",
+        "adapter": "tracker_one",
         "site": {"url": "http://127.0.0.1:1/", "access": {"api_key": "tracker.one.access.api_key"}},
         "rate_limit": {"calls": "60/m", "burst": 5, "quota": "100/d"},
     }});

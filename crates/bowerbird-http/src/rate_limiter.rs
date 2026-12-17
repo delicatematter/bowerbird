@@ -61,7 +61,7 @@ fn daily<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Frequency>
 }
 
 impl RateLimit {
-    /// What an Indexer gets when neither it nor its script sets a `rate_limit`.
+    /// What an Indexer gets when neither it nor its Adapter sets a `rate_limit`.
     pub const INDEXER: Self = Self::per_minute(10, 5);
 
     pub const fn per_minute(calls: u32, burst: u32) -> Self {

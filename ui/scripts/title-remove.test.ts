@@ -68,7 +68,7 @@ function library(): Answers {
     library_unmatched: { ignored: {}, items: [], media_paths: {}, next_offset: null, reasons: {}, total: 0, waiting: 0 },
     match_attempt_list: { adopted_needs_pick: 0, adopted_waiting: 0, library_matched: 0, ...empty },
     title_list: { all: 17, items: [], media_paths: [{ media_path_id: "films", titles: 17 }], total: 17, next_offset: null },
-    tracker_list: { scripts: [], trackers: [] },
+    adapter_list: { adapters: [] }, tracker_list: { trackers: [] },
     profile_list,
     title_get: () => titleGet(removed),
     media_path_list: () => mediaPaths(removed ? 46 : 47),
@@ -102,7 +102,7 @@ test("a removed Title's page asks for it again with Add, then shows it held", as
   const open = () => mount(() => createElement(TitlePage, { titleId: TITLE_ID, onTab: () => {} }), `/titles/${TITLE_ID}`, answers);
   const answers: Answers = {
     title_get: () => titleGet(removed),
-    tracker_list: { scripts: [], trackers: [] },
+    adapter_list: { adapters: [] }, tracker_list: { trackers: [] },
     profile_list,
     title_lookup,
     want_add: (args: Record<string, unknown>) => {

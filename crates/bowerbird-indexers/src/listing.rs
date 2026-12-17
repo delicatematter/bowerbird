@@ -114,7 +114,7 @@ pub struct Contract<'a> {
     pub indexer_id: &'a IndexerId,
     pub access: &'a Access,
     pub hosts: &'a Hosts,
-    /// The script's `plain_params`: query parameters its links may carry as they came.
+    /// The Adapter's `plain_params`: query parameters its links may carry as they came.
     pub plain_params: &'a [String],
     /// A Feed page, whose Listings must carry `published_at`.
     pub feed: bool,
@@ -124,7 +124,7 @@ pub struct Contract<'a> {
 }
 
 /// The share of a page's Listings the check may drop before the page fails and its
-/// Indexer is failing. A few odd Listings are the site's; past half, the script reads the
+/// Indexer is failing. A few odd Listings are the site's; past half, the Adapter reads the
 /// site wrong and what passed is likely garbage too.
 pub const MOSTLY_DROPPED: f64 = 0.5;
 
@@ -157,7 +157,7 @@ impl Checked {
 #[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
 pub struct ListingReport {
     pub name: Option<String>,
-    /// The Listing fields the script filled, e.g. `ids.imdb_id`.
+    /// The Listing fields the Adapter filled, e.g. `ids.imdb_id`.
     pub read: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub dropped: Option<ListingDrop>,

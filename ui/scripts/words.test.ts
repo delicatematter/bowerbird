@@ -35,7 +35,7 @@ import {
   seasonWords,
   scanNews,
   scopeLabel,
-  scriptSavedWords,
+  adapterSavedWords,
   seedingWords,
   seasonsLabel,
   sizeBytes,
@@ -264,9 +264,9 @@ test("what a person sets up reads Tracker, never Indexer (#1225)", () => {
   assert.equal(WANT_STATE_HELP.no_tracker, "No Tracker set up to search");
   assert.equal(WANT_STATE_HELP.searching, "Asking the Trackers now");
   assert.equal(configKindMany("tracker"), "Trackers");
-  assert.equal(configKindMany("tracker_script"), "Tracker scripts");
+  assert.equal(configKindMany("adapter"), "Adapters");
   assert.equal(configItemWords("tracker", "lantern"), "Tracker lantern");
-  assert.equal(configItemWords("tracker_script", "lantern"), "Tracker script lantern");
+  assert.equal(configItemWords("adapter", "lantern"), "Adapter lantern");
   assert.equal(DECIDED_BY_WORDS.indexer, "Tracker priority");
   assert.equal(WARNING_KIND_LABEL.indexer_failing, "Failing");
   assert.equal(WARNING_KIND_LABEL.tracker_unavailable, "Not answering");
@@ -562,11 +562,11 @@ test("a Tracker not set up or not answering reads as the download client does (#
   assert.equal(TRACKER_STATE_WORDS.down, CLIENT_STATE_WORDS.down);
 });
 
-test("an added Tracker script says who saved it and when; a built-in one does not (#923)", () => {
+test("an added Adapter says who saved it and when; a built-in one does not (#923)", () => {
   const now = new Date(2026, 11, 13, 9, 0).getTime();
   const savedAt = new Date(2026, 11, 13, 8, 15).toISOString();
-  assert.equal(scriptSavedWords({ by: { name: "Ada", removed: false }, saved_at: savedAt }, now), "Ada · 45 min ago");
-  assert.equal(scriptSavedWords({}, now), null);
+  assert.equal(adapterSavedWords({ by: { name: "Ada", removed: false }, saved_at: savedAt }, now), "Ada · 45 min ago");
+  assert.equal(adapterSavedWords({}, now), null);
 });
 
 test("a Tracker's seeding rule reads as #1217's decision table names it", () => {

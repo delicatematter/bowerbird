@@ -1,4 +1,4 @@
-//! `docs/tracker-scripts.md`, followed step by step: every example block is sent to the
+//! `docs/adapters.md`, followed step by step: every example block is sent to the
 //! operation its step names, against a site of the test's own, so the page cannot drift
 //! from what Bowerbird does.
 
@@ -10,7 +10,7 @@ use axum::routing::get;
 use bowerbird_core::{CallContext, Caller};
 use serde_json::{Value, json};
 
-const PAGE: &str = include_str!("../../../docs/tracker-scripts.md");
+const PAGE: &str = include_str!("../../../docs/adapters.md");
 
 /// The page's own address for the site, which a live step swaps for the test's site.
 const SITE: &str = "https://tracker.example/";
@@ -29,10 +29,10 @@ fn block(label: &str) -> &'static str {
     &body[..body.find("\n```").expect("a closing fence") + 1]
 }
 
-/// A JSON block with `SCRIPT` filled in and the site at `site`.
-fn input(label: &str, script: &Value, site: &str) -> Value {
+/// A JSON block with `ADAPTER` filled in and the site at `site`.
+fn input(label: &str, adapter: &Value, site: &str) -> Value {
     let text = block(label)
-        .replace("SCRIPT", &script.to_string())
+        .replace("ADAPTER", &adapter.to_string())
         .replace(SITE, site);
     serde_json::from_str(&text).unwrap_or_else(|error| panic!("{label}: {error}"))
 }
@@ -65,14 +65,9 @@ async fn the_page_adds_a_working_tracker() {
     let dir = tempfile::tempdir().expect("temp dir");
     let app = crate::app_in(dir.path());
 
-    // 1. The built-in scripts it names as worked examples.
+    // 1. The built-in Adapters it names as worked examples.
     for built_in in ["tracker_three", "tracker_one"] {
-        let contract = call(
-            &app,
-            "tracker_script_contract",
-            json!({"built_in": built_in}),
-        )
-        .await;
+        let contract = call(&app, "adapter_contract", json!({"adapter": built_in})).await;
         let listed = contract["built_in"].as_array().expect("built_in");
         assert!(
             listed
@@ -82,15 +77,15 @@ async fn the_page_adds_a_working_tracker() {
         );
     }
 
-    // 2. and 3. The script on step 3's Feed page.
-    let script: Value = serde_saphyr::from_str(block("script")).expect("the script is YAML");
-    let recorded = input("indexer_test recorded", &script, SITE);
+    // 2. and 3. The Adapter on step 3's Feed page.
+    let adapter: Value = serde_saphyr::from_str(block("adapter")).expect("the Adapter is YAML");
+    let recorded = input("indexer_test recorded", &adapter, SITE);
     let answer = call(&app, "indexer_test", recorded.clone()).await;
-    let shown = input("indexer_test recorded answer", &script, SITE);
+    let shown = input("indexer_test recorded answer", &adapter, SITE);
     assert!(holds(&answer, &shown), "{answer:#}");
 
     // 4. The Secret, before the live test can name it.
-    let secrets = input("settings_save secrets", &script, SITE);
+    let secrets = input("settings_save secrets", &adapter, SITE);
     let saved = call(&app, "settings_save", secrets.clone()).await;
     assert_eq!(saved["errors"], json!([]), "{saved}");
 
@@ -105,7 +100,7 @@ async fn the_page_adds_a_working_tracker() {
     let live = call(
         &app,
         "indexer_test",
-        input("indexer_test live", &script, &url),
+        input("indexer_test live", &adapter, &url),
     )
     .await;
     assert!(live.get("errors").is_none(), "{live}");
@@ -113,7 +108,7 @@ async fn the_page_adds_a_working_tracker() {
     let kept = call(
         &app,
         "indexer_response",
-        input("indexer_response", &script, &url),
+        input("indexer_response", &adapter, &url),
     )
     .await;
     let request = kept["responses"][0]["request"].to_string();
@@ -121,20 +116,25 @@ async fn the_page_adds_a_working_tracker() {
     assert!(!request.contains(key), "{request}");
 
     // 6. Saved.
-    let saved = call(&app, "settings_save", input("settings_save", &script, &url)).await;
+    let saved = call(
+        &app,
+        "settings_save",
+        input("settings_save", &adapter, &url),
+    )
+    .await;
     assert_eq!(saved["errors"], json!([]), "{saved}");
-    let listed = call(&app, "tracker_list", json!({})).await;
-    let added = (listed["scripts"].as_array().expect("scripts").iter())
+    let listed = call(&app, "adapter_list", json!({})).await;
+    let added = (listed["adapters"].as_array().expect("adapters").iter())
         .find(|s| s["id"] == "example")
-        .expect("the script is listed");
+        .expect("the Adapter is listed");
     assert_eq!(added["origin"], "added", "{added}");
 
     // 7. The first Feed poll.
-    let started = call(&app, "schedule_run", input("schedule_run", &script, &url)).await;
+    let started = call(&app, "schedule_run", input("schedule_run", &adapter, &url)).await;
     let run = crate::ended(&app, &started).await;
     assert_eq!(run["failed"], false, "{run}");
     let feeds = call(&app, "feed_list", json!({})).await;
-    let shown = input("feed_list answer", &script, &url);
+    let shown = input("feed_list answer", &adapter, &url);
     assert!(holds(&feeds, &shown), "{feeds:#}");
 }
 
@@ -144,9 +144,9 @@ async fn the_page_adds_a_working_tracker() {
 async fn a_tracker_switched_off_is_never_called_and_on_again_is() {
     let dir = tempfile::tempdir().expect("temp dir");
     let app = crate::app_in(dir.path());
-    let script: Value = serde_saphyr::from_str(block("script")).expect("the script is YAML");
-    let recorded = input("indexer_test recorded", &script, SITE);
-    let secrets = input("settings_save secrets", &script, SITE);
+    let adapter: Value = serde_saphyr::from_str(block("adapter")).expect("the Adapter is YAML");
+    let recorded = input("indexer_test recorded", &adapter, SITE);
+    let secrets = input("settings_save secrets", &adapter, SITE);
     let saved = call(&app, "settings_save", secrets.clone()).await;
     assert_eq!(saved["errors"], json!([]), "{saved}");
     let body = recorded["responses"][0]["response"]["body"].as_str();
@@ -156,13 +156,13 @@ async fn a_tracker_switched_off_is_never_called_and_on_again_is() {
         key.expect("the key").to_owned(),
     )
     .await;
-    let mut save = input("settings_save", &script, &url);
+    let mut save = input("settings_save", &adapter, &url);
     let switch = async |save: &mut Value, on: bool| {
         save["config"][1]["item"]["site"]["on"] = json!(on);
         let saved = call(&app, "settings_save", save.clone()).await;
         assert_eq!(saved["errors"], json!([]), "{saved}");
     };
-    let poll = input("schedule_run", &script, &url);
+    let poll = input("schedule_run", &adapter, &url);
 
     switch(&mut save, false).await;
     let started = call(&app, "schedule_run", poll.clone()).await;
@@ -171,7 +171,7 @@ async fn a_tracker_switched_off_is_never_called_and_on_again_is() {
     assert!(asked.lock().expect("not poisoned").is_empty());
     let listed = call(&app, "tracker_list", json!({})).await;
     assert_eq!(listed["trackers"][0]["id"], "example", "{listed}");
-    // Pages name a Tracker by its script's site name.
+    // Pages name a Tracker by its Adapter's site name.
     assert_eq!(listed["trackers"][0]["name"], "Example Tracker", "{listed}");
     let feeds = call(&app, "feed_list", json!({})).await;
     assert_eq!(feeds["feeds"], json!([]), "{feeds}");
@@ -189,15 +189,15 @@ async fn a_tracker_switched_off_is_never_called_and_on_again_is() {
 async fn the_pages_login_throws_challenge_on_a_captcha() {
     let dir = tempfile::tempdir().expect("temp dir");
     let app = crate::app_in(dir.path());
-    let mut script: Value = serde_saphyr::from_str(block("script")).expect("the script is YAML");
-    script["sign_in"] = json!(["form"]);
-    script["session_cookie"] = json!("sid");
+    let mut adapter: Value = serde_saphyr::from_str(block("adapter")).expect("the Adapter is YAML");
+    adapter["sign_in"] = json!(["form"]);
+    adapter["session_cookie"] = json!("sid");
     let source = format!(
         "{}\n{}",
-        script["source"].as_str().expect("source"),
+        adapter["source"].as_str().expect("source"),
         block("login")
     );
-    script["source"] = json!(source);
+    adapter["source"] = json!(source);
     let answer = |status: u16, body: &str| {
         json!({"function": "login", "response": {
             "status": status, "url": format!("{SITE}login"), "headers": {}, "body": body,
@@ -207,7 +207,7 @@ async fn the_pages_login_throws_challenge_on_a_captcha() {
     let tested = call(
         &app,
         "indexer_test",
-        json!({"script": script, "responses": [
+        json!({"adapter": adapter, "responses": [
             answer(200, r#"<form><div id="captcha"></div></form>"#),
             answer(302, ""),
         ]}),
@@ -244,7 +244,7 @@ async fn stand_in(body: String, key: String) -> (String, Arc<Mutex<Vec<String>>>
 }
 
 /// #917's "Done when": an agent with only a Token adds a Tracker for a site Bowerbird ships
-/// no script for, through MCP alone, and a Want is searched on it.
+/// no Adapter for, through MCP alone, and a Want is searched on it.
 #[tokio::test]
 async fn an_agent_adds_a_tracker_through_mcp_and_a_want_is_searched_on_it() {
     use crate::test_router::{
@@ -281,18 +281,18 @@ async fn an_agent_adds_a_tracker_through_mcp_and_a_want_is_searched_on_it() {
         tool(&router, &token, name, arguments).await.expect(name)
     };
 
-    // The contract, then the script tested on a recorded answer and live on the site.
-    let contract = mcp("tracker_script_contract", json!({})).await;
+    // The contract, then the Adapter tested on a recorded answer and live on the site.
+    let contract = mcp("adapter_contract", json!({})).await;
     let functions = contract["functions"].to_string();
     for function in ["feed_request", "search_request", "parse"] {
         assert!(functions.contains(function), "{function}: {functions}");
     }
-    let script: Value = serde_saphyr::from_str(block("script")).expect("the script is YAML");
-    let recorded = input("indexer_test recorded", &script, SITE);
+    let adapter: Value = serde_saphyr::from_str(block("adapter")).expect("the Adapter is YAML");
+    let recorded = input("indexer_test recorded", &adapter, SITE);
     let tested = mcp("indexer_test", recorded.clone()).await;
-    let shown = input("indexer_test recorded answer", &script, SITE);
+    let shown = input("indexer_test recorded answer", &adapter, SITE);
     assert!(holds(&tested, &shown), "{tested:#}");
-    let secrets = input("settings_save secrets", &script, SITE);
+    let secrets = input("settings_save secrets", &adapter, SITE);
     let saved = mcp("settings_save", secrets.clone()).await;
     assert_eq!(saved["errors"], json!([]), "{saved}");
     let body = recorded["responses"][0]["response"]["body"].as_str();
@@ -302,20 +302,21 @@ async fn an_agent_adds_a_tracker_through_mcp_and_a_want_is_searched_on_it() {
         key.expect("the key").to_owned(),
     )
     .await;
-    let live = mcp("indexer_test", input("indexer_test live", &script, &url)).await;
+    let live = mcp("indexer_test", input("indexer_test live", &adapter, &url)).await;
     assert_eq!(live["releases"].as_array().map(Vec::len), Some(2), "{live}");
 
     // Saved, and listed as added by the agent.
-    let saved = mcp("settings_save", input("settings_save", &script, &url)).await;
+    let saved = mcp("settings_save", input("settings_save", &adapter, &url)).await;
     assert_eq!(saved["errors"], json!([]), "{saved}");
-    let listed = mcp("tracker_list", json!({})).await;
-    let added = (listed["scripts"].as_array().expect("scripts").iter())
+    let listed = mcp("adapter_list", json!({})).await;
+    let added = (listed["adapters"].as_array().expect("adapters").iter())
         .find(|s| s["id"] == "example")
-        .expect("the script is listed");
+        .expect("the Adapter is listed");
     assert_eq!(added["origin"], "added", "{added}");
     assert_eq!(added["by"], json!({"name": AGENT, "removed": false}));
-    let trackers = listed["trackers"].as_array().expect("trackers");
-    assert!(trackers.iter().any(|t| t["id"] == "example"), "{listed}");
+    let trackers = mcp("tracker_list", json!({})).await;
+    let listed = trackers["trackers"].as_array().expect("trackers");
+    assert!(listed.iter().any(|t| t["id"] == "example"), "{trackers}");
 
     // A Want for a film, placeable, and matched by its TMDB id.
     let films = dir.path().join("films");

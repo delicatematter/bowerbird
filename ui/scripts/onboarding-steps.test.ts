@@ -19,7 +19,7 @@ const field = (key: string, shape: Field["shape"], more: Partial<Field> = {}): F
 const USER = { id: "u1", email: "someone@example.invalid", name: "Someone" } as unknown as User;
 const SAVED = { change: "1 Config item", config: [], errors: [], restarts: [], secrets: [], settings: [] };
 
-const SCRIPT = { id: "lanternhall", name: "Lantern Hall", origin: "builtin", access: ["api_key"], sign_in: [], url: "https://lanternhall.example/", rate_limit: { calls: "10/m", burst: 5 } };
+const ADAPTER = { id: "lanternhall", name: "Lantern Hall", origin: "builtin", access: ["api_key"], sign_in: [], url: "https://lanternhall.example/", rate_limit: { calls: "10/m", burst: 5 } };
 
 const mediaPathField = field("media_paths", "list", {
   item: field("", "group", {
@@ -66,7 +66,7 @@ const answers = (client = "down", trackers: { id: string; item: unknown }[] = []
     fields: {
       library: [mediaPathField],
       tracker: [
-        field("script", "text"),
+        field("adapter", "text"),
         field("site", "group", {
           required: true,
           fields: [
@@ -80,7 +80,7 @@ const answers = (client = "down", trackers: { id: string; item: unknown }[] = []
   },
   settings_get: { fields: [qbittorrent], values: { qbittorrent: { category: "bowerbird", login: null, url: null } }, origins: {} },
   secret_list: { secrets: [] },
-  tracker_list: { scripts: [SCRIPT], trackers: [{ id: "lanternhall", name: "Lantern Hall", rate_limit: SCRIPT.rate_limit, seeding: { managed: false }, standing: "none" }] },
+  adapter_list: { adapters: [ADAPTER] }, tracker_list: { trackers: [{ id: "lanternhall", name: "Lantern Hall", rate_limit: ADAPTER.rate_limit, seeding: { managed: false }, standing: "none" }] },
   feed_list: { feeds: [] },
   settings_save: SAVED,
   schedule_list: {
@@ -132,14 +132,14 @@ test("the Tracker step picks a site, takes its Secret and saves the Tracker", as
 
 // #2208: nothing has read from it yet, so it is not Ready.
 test("a saved Tracker is listed by name with its state", async () => {
-  const page = await mount(Onboarding, "/start?step=tracker", answers("down", [{ id: "lanternhall", item: { script: "lanternhall", site: { url: SCRIPT.url } } }]));
+  const page = await mount(Onboarding, "/start?step=tracker", answers("down", [{ id: "lanternhall", item: { adapter: "lanternhall", site: { url: ADAPTER.url } } }]));
   const row = page.findAll((element) => element.tagName === "TR")[0];
   assert.deepEqual([...(row?.querySelectorAll("td") ?? [])].slice(0, 2).map(words), ["Lantern Hall", "Not read yet"]);
 });
 
 // #2024. Mutations: the row without its Test or Remove; Remove saving without the confirm.
 test("a saved Tracker's row offers Test, which reads its Feed, and Remove, which asks first", async () => {
-  const saved = [{ id: "lanternhall", item: { script: "lanternhall", site: { url: SCRIPT.url } } }];
+  const saved = [{ id: "lanternhall", item: { adapter: "lanternhall", site: { url: ADAPTER.url } } }];
   const given = { ...answers("down", saved), indexer_test: { releases: [{}, {}] } };
   const page = await mount(Onboarding, "/start?step=tracker", given);
   await page.click(page.find("Test Lantern Hall", "button"));
@@ -156,7 +156,7 @@ test("a saved Tracker's row offers Test, which reads its Feed, and Remove, which
 
 // #2208, mutation: `namesOf`'s `tracker` falling back to the id: the notice reads "Added lanternhall".
 test("adding a Tracker says Added and its site's name, though it is not listed yet", async () => {
-  const given = { ...answers(), tracker_list: { scripts: [SCRIPT], trackers: [] } };
+  const given = { ...answers(), adapter_list: { adapters: [ADAPTER] }, tracker_list: { trackers: [] } };
   const page = await mount(() => createElement(Fragment, null, createElement(Onboarding), createElement(Notice)), "/start?step=tracker", given);
   await page.choose(page.find<HTMLSelectElement>("Site", "select"), "lanternhall");
   const secret = page.findAll((element) => element.tagName === "INPUT" && (element as HTMLInputElement).type === "password")[0] as HTMLInputElement;

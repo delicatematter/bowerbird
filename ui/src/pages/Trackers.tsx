@@ -9,13 +9,13 @@ import { Help } from "../help";
 import type { LiveMessage } from "../live";
 import { Link, navigate } from "../router";
 import { at, withAt } from "../tree";
-import { Named, namesOf, useTrackerList, type Names } from "../tracker-names";
-import type { ConfigListOutput, Feed, FeedListOutput, Item, ListedScript, ListedTracker } from "../types";
+import { Named, namesOf, useAdapterList, useTrackerList, type Names } from "../tracker-names";
+import type { ConfigListOutput, Feed, FeedListOutput, Item, ListedAdapter, ListedTracker } from "../types";
 import {
   ITEM_ORIGIN_WORDS,
   TRACKER_STATE_WORDS,
   pillClass,
-  scriptSavedWords,
+  adapterSavedWords,
   trackerOn,
   trackerState,
   type TrackerState,
@@ -35,7 +35,7 @@ export const switchedOn = (item: unknown) => at(item, "site.on") !== false;
 
 const configApplied = (change: LiveMessage) => change.kind === "event" && change.event.name === "config_applied";
 
-export const useConfigList = (kind: "tracker" | "tracker_script") =>
+export const useConfigList = (kind: "tracker" | "adapter") =>
   useLoad(`config_list:${kind}`, () => call<ConfigListOutput>("config_list", { kind }), configApplied);
 export const useFeeds = () =>
   useLoad(
@@ -44,17 +44,19 @@ export const useFeeds = () =>
     (change) => (change.kind === "nudge" && change.nudge.name === "feed") || configApplied(change),
   );
 
-/** Each Tracker in Config as a row, then the scripts saved in Config. */
+/** Each Tracker in Config as a row, then the Adapters saved in Config. */
 export function Trackers() {
   const listed = useTrackerList();
+  const adapterList = useAdapterList();
   const configured = useConfigList("tracker");
   const feeds = useFeeds();
   const head = (count?: ReactNode) => (
     <PageHead title="Trackers" summary={count} actions={<AddButton thing="Tracker" onClick={() => navigate(trackerPage())} />} />
   );
   if (listed.status === "failed") return <ErrorBox error={listed.error} />;
+  if (adapterList.status === "failed") return <ErrorBox error={adapterList.error} />;
   if (configured.status === "failed") return <ErrorBox error={configured.error} />;
-  if (listed.status !== "ready" || configured.status !== "ready") {
+  if (listed.status !== "ready" || adapterList.status !== "ready" || configured.status !== "ready") {
     return (
       <section>
         {head()}
@@ -62,8 +64,9 @@ export function Trackers() {
       </section>
     );
   }
-  const { trackers, scripts } = listed.value;
-  const names = namesOf(listed.value);
+  const { trackers } = listed.value;
+  const { adapters } = adapterList.value;
+  const names = namesOf(listed.value, adapterList.value);
   const saved = configured.value.kinds[0]?.items ?? [];
   const listedOf = (id: string) => trackers.find((tracker) => tracker.id === id);
   const feedOf = (id: string) => (feeds.status === "ready" ? feeds.value.feeds.find((f) => f.indexer_id === id) : undefined);
@@ -81,7 +84,7 @@ export function Trackers() {
             <tr>
               <th>Name</th>
               <th>State</th>
-              <th>Script</th>
+              <th>Adapter</th>
               <th>Seeding</th>
               <th>Feed</th>
               <th>On</th>
@@ -89,21 +92,21 @@ export function Trackers() {
           </thead>
           <tbody>
             {saved.map((file) => (
-              <TrackerRow key={file.id} file={file} listed={listedOf(file.id)} feed={feedOf(file.id)} scripts={scripts} names={names} />
+              <TrackerRow key={file.id} file={file} listed={listedOf(file.id)} feed={feedOf(file.id)} adapters={adapters} names={names} />
             ))}
           </tbody>
         </table>
       )}
-      <Scripts scripts={scripts} names={names} />
+      <Adapters adapters={adapters} names={names} />
     </section>
   );
 }
 
-function TrackerRow(props: { file: Item; listed?: ListedTracker; feed?: Feed; scripts: ListedScript[]; names: Names }) {
-  const { file, listed, feed, scripts, names } = props;
+function TrackerRow(props: { file: Item; listed?: ListedTracker; feed?: Feed; adapters: ListedAdapter[]; names: Names }) {
+  const { file, listed, feed, adapters, names } = props;
   const to = trackerPage(file.id);
-  const scriptId = at(file.item, "script");
-  const script = scripts.find((s) => s.id === scriptId);
+  const adapterId = at(file.item, "adapter");
+  const adapter = adapters.find((a) => a.id === adapterId);
   const feedOn = at(file.item, "searching.feed") !== false;
   return (
     <tr
@@ -122,9 +125,9 @@ function TrackerRow(props: { file: Item; listed?: ListedTracker; feed?: Feed; sc
         <StateWord listed={listed} feed={feed} on={switchedOn(file.item)} />
         <ItemTrouble file={file} />
       </td>
-      <td data-label="Script">
-        {typeof scriptId === "string" && <Named id={scriptId} name={names.script(scriptId)} />}{" "}
-        {script && script.origin !== "builtin" && <span className="pill">{ITEM_ORIGIN_WORDS[script.origin]}</span>}
+      <td data-label="Adapter">
+        {typeof adapterId === "string" && <Named id={adapterId} name={names.adapter(adapterId)} />}{" "}
+        {adapter && adapter.origin !== "builtin" && <span className="pill">{ITEM_ORIGIN_WORDS[adapter.origin]}</span>}
       </td>
       <td data-label="Seeding">{listed && <SeedingWords rule={listed.seeding} />}</td>
       {/* Its last poll, not on or off: beside the On Switch, a plain "on" read as a second one. */}
@@ -165,25 +168,25 @@ export function StateWord({ listed, feed, on }: { listed: ListedTracker | undefi
   );
 }
 
-/** Each `tracker_script` item, added or replacing a built-in one. No editor: agents write them (#917). */
-function Scripts({ scripts, names }: { scripts: ListedScript[]; names: Names }) {
-  const configured = useConfigList("tracker_script");
+/** Each `adapter` item, added or replacing a built-in one. No editor: agents write them (#917). */
+function Adapters({ adapters, names }: { adapters: ListedAdapter[]; names: Names }) {
+  const configured = useConfigList("adapter");
   if (configured.status === "failed") return <ErrorBox error={configured.error} />;
   if (configured.status !== "ready") return null;
   const items = configured.value.kinds[0]?.items ?? [];
   if (items.length === 0) return null;
   return (
     <>
-      <h2 className="section-title">Scripts</h2>
+      <h2 className="section-title">Adapters</h2>
       <table className="list stack config-rows">
         <tbody>
           {items.map((file) => (
-            <ScriptRow
+            <AdapterRow
               key={file.id}
               file={file}
-              name={names.script(file.id)}
-              script={scripts.find((s) => s.id === file.id && s.origin !== "builtin")}
-              reset={hasBuiltin(scripts, file.id)}
+              name={names.adapter(file.id)}
+              adapter={adapters.find((a) => a.id === file.id && a.origin !== "builtin")}
+              reset={hasBuiltin(adapters, file.id)}
             />
           ))}
         </tbody>
@@ -192,17 +195,17 @@ function Scripts({ scripts, names }: { scripts: ListedScript[]; names: Names }) 
   );
 }
 
-function ScriptRow({ file, name, script, reset }: { file: Item; name: string; script?: ListedScript; reset: boolean }) {
-  const saved = script && scriptSavedWords(script, Date.now());
+function AdapterRow({ file, name, adapter, reset }: { file: Item; name: string; adapter?: ListedAdapter; reset: boolean }) {
+  const saved = adapter && adapterSavedWords(adapter, Date.now());
   return (
-    <tr data-item={`tracker_script/${file.id}`}>
+    <tr data-item={`adapter/${file.id}`}>
       <td className="row-name">
         <Named id={file.id} name={name} />
       </td>
       <td data-label="Origin">
         {/* Undefined for a file Config refused. */}
-        {script ? (
-          <span className="pill">{ITEM_ORIGIN_WORDS[script.origin]}</span>
+        {adapter ? (
+          <span className="pill">{ITEM_ORIGIN_WORDS[adapter.origin]}</span>
         ) : (
           <ItemTrouble file={file} />
         )}
@@ -211,7 +214,7 @@ function ScriptRow({ file, name, script, reset }: { file: Item; name: string; sc
         {saved}
       </td>
       <td className="row-actions">
-        <RemoveItem kind="tracker_script" id={file.id} name={name} reset={reset} />
+        <RemoveItem kind="adapter" id={file.id} name={name} reset={reset} />
       </td>
     </tr>
   );

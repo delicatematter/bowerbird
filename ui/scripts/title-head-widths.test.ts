@@ -47,7 +47,7 @@ const answers: Answers = {
   tag_list: { tags: [{ tag: "film", origin: "classifier" }] },
   warning_list: empty,
   refusal_list: { refusals: [], seeding: [] },
-  tracker_list: { scripts: [], trackers: [] },
+  adapter_list: { adapters: [] }, tracker_list: { trackers: [] },
   profile_list: {
     profiles: [
       {
@@ -138,7 +138,7 @@ test("a Want page's five head actions sit in one row from 901 px up, and its fac
     warning_list: empty,
     refusal_list: { refusals: [], seeding: [] },
     job_list: empty,
-    tracker_list: { scripts: [], trackers: [] },
+    adapter_list: { adapters: [] }, tracker_list: { trackers: [] },
     profile_list: { profiles: [], new_want_profile_id: "hd", new_want_users: {}, titles: {} },
   };
 

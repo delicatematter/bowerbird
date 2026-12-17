@@ -10,11 +10,11 @@ after(done);
 const { Trackers } = await load<{ Trackers: ComponentType }>("pages/Trackers.tsx");
 
 const SITE = { url: "https://lanternhall.example/", access: { api_key: "tracker.lanternhall.access.api_key" } };
-const ITEM = { script: "lanternhall", site: SITE };
+const ITEM = { adapter: "lanternhall", site: SITE };
 
 const answers = (item: object) => ({
+  adapter_list: { adapters: [{ id: "lanternhall", name: "Lantern Hall", origin: "builtin", access: [], sign_in: [], url: null, rate_limit: { calls: "10/m", burst: 5 } }] },
   tracker_list: {
-    scripts: [{ id: "lanternhall", name: "Lantern Hall", origin: "builtin", access: [], sign_in: [], url: null, rate_limit: { calls: "10/m", burst: 5 } }],
     trackers: [{ id: "lanternhall", name: "Lantern Hall", rate_limit: { calls: "10/m", burst: 5 }, seeding: { managed: false }, signed_in: false }],
   },
   config_list: (args: Record<string, unknown>) => ({

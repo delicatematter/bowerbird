@@ -34,30 +34,30 @@ pub async fn serve(app: Router) -> String {
     url
 }
 
-/// Indexer `id` running built-in `script` at `url`, with [`USERNAME`] and [`PASSWORD`].
-pub fn indexers(script: &str, id: &IndexerId, url: &str) -> (Indexers, TempDir) {
+/// Indexer `id` running built-in `adapter` at `url`, with [`USERNAME`] and [`PASSWORD`].
+pub fn indexers(adapter: &str, id: &IndexerId, url: &str) -> (Indexers, TempDir) {
     let (dir, _) =
         bowerbird_secrets::testing::secrets_with(&[("username", USERNAME), ("password", PASSWORD)]);
-    let (indexers, _) = open(script, id, url, dir.path());
+    let (indexers, _) = open(adapter, id, url, dir.path());
     (indexers, dir)
 }
 
 /// [`indexers`] over the Secrets and Store `dir` already holds, as a start would open them,
 /// with its Secrets.
-pub fn open(script: &str, id: &IndexerId, url: &str, dir: &Path) -> (Indexers, Secrets) {
-    open_trackers(script, &[(id.clone(), json!({"url": url}))], dir)
+pub fn open(adapter: &str, id: &IndexerId, url: &str, dir: &Path) -> (Indexers, Secrets) {
+    open_trackers(adapter, &[(id.clone(), json!({"url": url}))], dir)
 }
 
 /// [`open`] with a Tracker for each of `trackers`, its `site` fields over the defaults there.
 pub fn open_trackers(
-    script: &str,
+    adapter: &str,
     trackers: &[(IndexerId, Value)],
     dir: &Path,
 ) -> (Indexers, Secrets) {
     let secrets = Secrets::open(&dir.join("key"), &dir.join("secrets")).unwrap();
     let items = trackers.iter().map(|(id, fields)| {
         let mut item = json!({
-            "script": script, "searching": {"max_pages": 1},
+            "adapter": adapter, "searching": {"max_pages": 1},
             "rate_limit": {"calls": "6000/m", "burst": 100},
             "site": {"access": {"username": "username", "password": "password"}},
         });

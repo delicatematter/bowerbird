@@ -51,7 +51,7 @@ async function titlePage(title: object, files?: object[]) {
   return mount(() => createElement(TitlePage, { titleId: TITLE_ID, onTab: () => {} }), `/titles/${TITLE_ID}`, {
     title_get: titleGet(title, files),
     title_lookup: lookup(status),
-    tracker_list: { scripts: [], trackers: [] },
+    adapter_list: { adapters: [] }, tracker_list: { trackers: [] },
     profile_list,
     placement_explain: { choice: null },
   });

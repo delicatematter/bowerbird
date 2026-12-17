@@ -378,7 +378,7 @@ impl SignIns {
 }
 
 /// Cookies by name. Domain, path and expiry are left to the site: every request goes to
-/// the Indexer's Hosts, and an expired session shows as the script's `signed_out`.
+/// the Indexer's Hosts, and an expired session shows as the Adapter's `signed_out`.
 #[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]
 pub(crate) struct Jar(BTreeMap<String, String>);
@@ -448,7 +448,7 @@ impl Jar {
             .map(|(name, value)| (name.as_str(), value.as_str()))
     }
 
-    /// Each cookie as the Access name its marker carries, `session.<cookie>`, so a script
+    /// Each cookie as the Access name its marker carries, `session.<cookie>`, so an Adapter
     /// can send one back in a form (a token the site also set as a cookie).
     pub(crate) fn access(&self, access: Access) -> Access {
         (self.cookies()).fold(access, |access, (name, value)| {

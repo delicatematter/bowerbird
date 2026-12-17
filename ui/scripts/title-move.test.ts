@@ -51,7 +51,7 @@ function plan(to: string, applied: boolean) {
 function answers(): Answers {
   return {
     title_get,
-    tracker_list: { scripts: [], trackers: [] },
+    adapter_list: { adapters: [] }, tracker_list: { trackers: [] },
     profile_list: { profiles: [], new_want_profile_id: "hd", new_want_users: {}, titles: {} },
     title_move: (args: Record<string, unknown>) => plan((args.media_path_id as string | undefined) ?? "archive", !args.plan),
   };

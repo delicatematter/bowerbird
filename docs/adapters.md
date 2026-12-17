@@ -1,22 +1,22 @@
-# Add a Tracker script
+# Add an Adapter
 
-How an agent adds a site Bowerbird ships no script for. You need a Token and the operations, nothing else: no new build of Bowerbird. The script runs under the same limits as a built-in one.
+How an agent adds a site Bowerbird ships no Adapter for. You need a Token and the operations, nothing else: no new build of Bowerbird. The Adapter runs under the same limits as a built-in one.
 
-Every JSON block below is the input of the operation named above it, or its answer. `SCRIPT` stands for the script of step 2, sent as JSON. A test, [`adding_a_tracker_script.rs`](../crates/bowerbird/src/adding_a_tracker_script.rs), runs the blocks in order against a site of its own, so this page stays true.
+Every JSON block below is the input of the operation named above it, or its answer. `ADAPTER` stands for the Adapter of step 2, sent as JSON. A test, [`adding_an_adapter.rs`](../crates/bowerbird/src/adding_an_adapter.rs), runs the blocks in order against a site of its own, so this page stays true.
 
 ## 1. Read the contract
 
-Call `tracker_script_contract`. It gives the functions a script defines, what each gets and returns, the host functions it can call, the failures it throws, the limits, and the schema of the header.
+Call `adapter_contract`. It gives the functions an Adapter defines, what each gets and returns, the host functions it can call, the failures it throws, the limits, and the schema of the header.
 
-For a worked example, ask for a built-in script's YAML: `{"built_in": "tracker_three"}` (HTML pages and a sign-in form) or `{"built_in": "tracker_one"}` (JSON and a key).
+For a worked example, ask for a built-in Adapter's YAML: `{"adapter": "tracker_three"}` (HTML pages and a sign-in form) or `{"adapter": "tracker_one"}` (JSON and a key).
 
-## 2. Write the script
+## 2. Write the Adapter
 
 The example is a made-up site with a JSON API and a key. `GET api/torrents?page=1` lists its newest torrents, with the key in an `x-api-key` header. `q` or `imdb` searches. A wrong key answers 401.
 
-A script is one `tracker_script` Config item: a header of data, and the Rhai `source`.
+An Adapter is one `adapter` Config item: a header of data, and its Script, the Rhai `source`.
 
-<!-- example: script -->
+<!-- example: adapter -->
 ```yaml
 name: Example Tracker
 url: https://tracker.example/
@@ -89,12 +89,12 @@ What is easy to miss:
 
 ## 3. Test on a recorded answer
 
-`indexer_test` with `script` and `responses` runs `parse` on answers you hand it. It calls no site. A script that would not save comes back in `errors`, and nothing runs.
+`indexer_test` with `adapter` and `responses` runs `parse` on answers you hand it. It calls no site. An Adapter that would not save comes back in `errors`, and nothing runs.
 
 <!-- example: indexer_test recorded -->
 ```json
 {
-  "script": SCRIPT,
+  "adapter": ADAPTER,
   "responses": [{
     "function": "feed_request",
     "response": {
@@ -136,7 +136,7 @@ The answer, cut to what matters here:
 }
 ```
 
-`:pct` on a marker means the key goes in percent-encoded. A thrown failure comes back as `{"failure": "changed"}`. The script's own error comes back as `error`, with its line.
+`:pct` on a marker means the key goes in percent-encoded. A thrown failure comes back as `{"failure": "changed"}`. The Script's own error comes back as `error`, with its line.
 
 ## 4. Set the Secrets
 
@@ -149,15 +149,15 @@ A Tracker names its Secrets under `tracker.<its id>.`. Any other name is refused
 
 ## 5. Test live, one page
 
-`indexer_test` with `indexer_id`, `script` and `tracker` calls the site for a Tracker that is not saved yet. `indexer_id` is the Tracker's id. It reads one page. It waits for the Rate limit of `indexer_id` and counts against its daily quota, as a saved Tracker would. Use `feed: true` for the Feed's first page, or `query` for a search.
+`indexer_test` with `indexer_id`, `adapter` and `tracker` calls the site for a Tracker that is not saved yet. `indexer_id` is the Tracker's id. It reads one page. It waits for the Rate limit of `indexer_id` and counts against its daily quota, as a saved Tracker would. Use `feed: true` for the Feed's first page, or `query` for a search.
 
 <!-- example: indexer_test live -->
 ```json
 {
   "indexer_id": "example",
-  "script": SCRIPT,
+  "adapter": ADAPTER,
   "tracker": {
-    "script": "example",
+    "adapter": "example",
     "site": {
       "url": "https://tracker.example/",
       "access": {"api_key": "tracker.example.access.api_key"}
@@ -178,14 +178,14 @@ Each entry there can go into `responses` in step 3. Keep a few that matter (a fu
 
 ## 6. Save
 
-Save the script and the Tracker that uses it in one `settings_save`. Both apply at once, or neither does.
+Save the Adapter and the Tracker that uses it in one `settings_save`. Both apply at once, or neither does.
 
 <!-- example: settings_save -->
 ```json
 {"config": [
-  {"kind": "tracker_script", "id": "example", "item": SCRIPT},
+  {"kind": "adapter", "id": "example", "item": ADAPTER},
   {"kind": "tracker", "id": "example", "item": {
-    "script": "example",
+    "adapter": "example",
     "site": {
       "url": "https://tracker.example/",
       "access": {"api_key": "tracker.example.access.api_key"}
@@ -194,9 +194,9 @@ Save the script and the Tracker that uses it in one `settings_save`. Both apply 
 ]}
 ```
 
-`tracker_list` now shows the script with `origin` `added` and who saved it. A script saved under a built-in's id runs in its place (`replaces_builtin`). To change a script, send it whole again. To remove it, send `"item": null`. A save that removes or changes a script is refused while a saved Tracker no longer fits it, and names that Tracker, checked against the built-in when the removed script replaced one; remove or change the Tracker in the same save.
+`adapter_list` now shows the Adapter with `origin` `added` and who saved it. An Adapter saved under a built-in's id runs in its place (`replaces_builtin`). To change an Adapter, send it whole again. To remove it, send `"item": null`. A save that removes or changes an Adapter is refused while a saved Tracker no longer fits it, and names that Tracker, checked against the built-in when the removed Adapter replaced one; remove or change the Tracker in the same save.
 
-A script states no seeding rule. A Listing that fills `seed_rule` fails the page, and the Tracker is failing (`changed`). The Tracker's `seeding` says when Bowerbird removes its downloads. Without it, the Tracker is Unmanaged: Bowerbird never removes them.
+An Adapter states no seeding rule. A Listing that fills `seed_rule` fails the page, and the Tracker is failing (`changed`). The Tracker's `seeding` says when Bowerbird removes its downloads. Without it, the Tracker is Unmanaged: Bowerbird never removes them.
 
 ## 7. Watch the first Feed poll
 
@@ -214,27 +214,27 @@ It answers as the poll starts. Once `schedule_list` shows the run ended, `feed_l
 {"feeds": [{"indexer_id": "example", "error": null, "failing": null, "seen": 2, "dropped": {}}]}
 ```
 
-If `failing` is set, `warning_list` has an `indexer_failing` Warning that says why. Read the answer with `indexer_response`, fix the script, test it as in step 3, and save it again. A good poll or search clears it.
+If `failing` is set, `warning_list` has an `indexer_failing` Warning that says why. Read the answer with `indexer_response`, fix the Adapter, test it as in step 3, and save it again. A good poll or search clears it.
 
-## What Bowerbird holds every script to
+## What Bowerbird holds every Adapter to
 
-The same for a built-in script and an added one. The numbers are in the contract's `limits`.
+The same for a built-in Adapter and an added one. The numbers are in the contract's `limits`.
 
 | Limit | What happens |
 |---|---|
 | Hosts | A request or link reaches only the header's `hosts` and the host of the Tracker's `site.url`. A request follows no redirect: the 3xx reaches `parse`. |
-| Secrets | The script sees markers only. A Tracker names only Secrets under `tracker.<its id>.`. |
-| Rate limit | Every request, sign-in step and link fetch waits its turn. The Tracker's `rate_limit` wins, else the script's, else `limits.rate_limit`. It is written `{calls: 10/m, burst: 5, quota: 1000/d}`; the `quota` resets at 00:00 UTC. |
-| Proxy | A Tracker's `site.proxy`, `http://host:port`, carries every request, sign-in step and link fetch. The script never sees it. A proxy that is down, or refuses an https host, reads as the site not answering, and costs no sign-in. |
+| Secrets | The Adapter sees markers only. A Tracker names only Secrets under `tracker.<its id>.`. |
+| Rate limit | Every request, sign-in step and link fetch waits its turn. The Tracker's `rate_limit` wins, else the Adapter's, else `limits.rate_limit`. It is written `{calls: 10/m, burst: 5, quota: 1000/d}`; the `quota` resets at 00:00 UTC. |
+| Proxy | A Tracker's `site.proxy`, `http://host:port`, carries every request, sign-in step and link fetch. The Adapter never sees it. A proxy that is down, or refuses an https host, reads as the site not answering, and costs no sign-in. |
 | Pages | A Feed poll reads at most `limits.feed_pages`, a first poll one. A search reads the Tracker's `searching.max_pages`. A live `indexer_test` of an unsaved Tracker reads one. |
 | Sign-ins | At most `limits.sign_ins`, like `3/d`, counted by UTC day. A refused one is not tried again until a person acts (below). |
 | Each call | Operations, time, string and response sizes are capped. Past one, the call fails. |
 | Listings | A Listing that breaks the contract is dropped and counted. A page with more than half dropped fails. |
-| Errors | The script's own error, or a limit hit, makes the Tracker failing (`changed`), with a Warning. |
+| Errors | The Script's own error, or a limit hit, makes the Tracker failing (`changed`), with a Warning. |
 
 ## A site with a sign-in form
 
-The header gains `sign_in: [form]` and the cookie that proves a sign-in worked, `session_cookie`. The Tracker then gives `username` and `password` Secrets. The script gains `login`. It returns one request at a time and `()` once signed in. Bowerbird sends each request and keeps the cookies. The script never sees them.
+The header gains `sign_in: [form]` and the cookie that proves a sign-in worked, `session_cookie`. The Tracker then gives `username` and `password` Secrets. Its Script gains `login`. It returns one request at a time and `()` once signed in. Bowerbird sends each request and keeps the cookies. The Adapter never sees them.
 
 <!-- example: login -->
 ```rhai

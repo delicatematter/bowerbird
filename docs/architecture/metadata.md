@@ -122,8 +122,8 @@ TMDB's terms (read once at themoviedb.org/api-terms-of-use, 2026-12-12) ask for 
 ### Aliases are Latin-script names only
 **Chose:** a Title's aliases are TMDB's original title and alternative titles (appended to the lookup), keeping names in Latin script and one per spelling the title match tells apart.
 **Over:** every alternative title.
-**Because:** TMDB lists dozens per film, mostly other scripts and case variants; release names are Latin, so the rest never match and only swell every Title in `title_list`.
-**Revisit if:** Trackers for other scripts are added.
+**Because:** TMDB lists dozens per film, mostly other Adapters and case variants; release names are Latin, so the rest never match and only swell every Title in `title_list`.
+**Revisit if:** Trackers for other Adapters are added.
 
 ### A refresh adds and redates, never changes a state
 **Chose:** `refresh_title` adds Parts it has not seen through `want::add_part` as `Announced::Later`, so the Want's Scope decides whether they are wanted; it rewrites release dates of known ones and leaves their states and any Part the source dropped alone.

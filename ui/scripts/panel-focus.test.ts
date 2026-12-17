@@ -54,7 +54,7 @@ const answers: Answers = {
   warning_list: empty,
   refusal_list: { refusals: [], seeding: [] },
   job_list: empty,
-  tracker_list: { scripts: [], trackers: [] },
+  adapter_list: { adapters: [] }, tracker_list: { trackers: [] },
   profile_list: { profiles: [], new_want_profile_id: "hd", new_want_users: {}, titles: {}, remove_refused: {} },
 };
 

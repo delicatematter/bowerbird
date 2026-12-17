@@ -98,7 +98,7 @@
 ### Sessions are JWTs in local storage
 **Chose:** sign-in answers a JWT; the UI keeps it under one local-storage key and sends it as `Authorization: Bearer`, as agents send Tokens. Every request checks its signature and its row. A sign-in lasts 30 days. No cookie is set anywhere.
 **Over:** a random value in an HttpOnly cookie, stored hashed.
-**Because:** the project's call (#417). Its cost: a script running in the page can read the Session.
+**Because:** the project's call (#417). Its cost: an Adapter running in the page can read the Session.
 **Revisit if:** the UI ever renders content it did not write, such as HTML from a metadata source.
 
 ### HS256 by hand on `hmac` and `sha2`

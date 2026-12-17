@@ -27,7 +27,7 @@ async function picked(release_list: unknown) {
   const page = await mount(() => createElement(TitlePage, { titleId: TITLE_ID, onTab: () => {} }), `/titles/${TITLE_ID}`, {
     title_get,
     release_list,
-    tracker_list: { scripts: [], trackers: [tracker] },
+    adapter_list: { adapters: [] }, tracker_list: { trackers: [tracker] },
   });
   await page.click(page.find("Pick Release", "button"));
   return page.text();

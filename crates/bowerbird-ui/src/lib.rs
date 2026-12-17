@@ -12,7 +12,7 @@ struct Asset {
 static ASSETS: &[Asset] = include!(concat!(env!("OUT_DIR"), "/assets.rs"));
 
 const INDEX: &str = "index.html";
-/// The Session sits in local storage, so only the app's own scripts may run. Posters come
+/// The Session sits in local storage, so only the app's own Adapters may run. Posters come
 /// from the metadata sources' https image hosts; the stylesheet's icons are `data:` SVGs.
 const CONTENT_SECURITY_POLICY: &str = "default-src 'self'; img-src 'self' https: data:; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'";
 /// First path segments the server owns and does not answer whole; the app never claims

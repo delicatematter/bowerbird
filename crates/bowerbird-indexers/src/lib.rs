@@ -2,6 +2,7 @@
 //! Listing page).
 
 mod adapter;
+mod adapter_contract;
 mod gauges;
 mod host_functions;
 mod html;
@@ -19,9 +20,13 @@ mod sign_in_hold;
 mod site_request;
 mod stored_rate_limits;
 mod tracker;
-mod tracker_script_contract;
 
 pub use adapter::{Adapter, Adapters, SignIn, built_in, check_source, validate_adapter};
+pub use adapter_contract::{
+    AdapterContract, AdapterContractBuiltIn, AdapterContractFailure, AdapterContractFunction,
+    AdapterContractHostFunction, AdapterContractInput, AdapterContractLimits,
+    AdapterContractOutput,
+};
 pub use host_functions::register_host_functions;
 pub use html::HtmlNode;
 pub use indexers::{Indexers, TrackersOnDisk};
@@ -30,9 +35,9 @@ pub use listing::{
     SiteText,
 };
 pub use operations::{
-    IndexerResponse, IndexerResponseInput, IndexerResponseOutput, IndexerTest, IndexerTestInput,
-    IndexerTestOutput, ListedScript, ListedTracker, QuotaToday, SignInHoldClear,
-    SignInHoldClearInput, TrackerList, TrackerListOutput, register,
+    AdapterList, AdapterListOutput, IndexerResponse, IndexerResponseInput, IndexerResponseOutput,
+    IndexerTest, IndexerTestInput, IndexerTestOutput, ListedAdapter, ListedTracker, QuotaToday,
+    SignInHoldClear, SignInHoldClearInput, TrackerList, TrackerListOutput, register,
 };
 pub use recent_responses::{RecentResponse, RecentResponses};
 pub use recorded::{RecordedResponse, RequestFunction, TestedResponse, Yield, run_recorded};
@@ -42,38 +47,33 @@ pub use sign_in_hold::{HoldWhy, SignInHold};
 pub use site_request::{SiteMethod, SiteRequest, SiteResponse};
 pub use stored_rate_limits::{StoredRateLimits, TABLES};
 pub use tracker::{Searching, Site, Tracker};
-pub use tracker_script_contract::{
-    ScriptContractBuiltIn, ScriptContractFailure, ScriptContractFunction,
-    ScriptContractHostFunction, ScriptContractLimits, TrackerScriptContract,
-    TrackerScriptContractInput, TrackerScriptContractOutput,
-};
 
 use bowerbird_core::{InSave, SaveItems, ValidationError};
 
-/// For `Config::kind_validated`: an Indexer names a script that exists, saved or in the same
-/// save, and gives the Access of the script and of one of its Sign-ins.
+/// For `Config::kind_validated`: a Tracker names an Adapter that exists, saved or in the same
+/// save, and gives the Access of the Adapter and of one of its Sign-ins.
 pub fn validate_indexer(
-    scripts: Adapters,
+    adapters: Adapters,
 ) -> impl Fn(&Tracker, &SaveItems) -> Vec<ValidationError> + Send + Sync + 'static {
     move |indexer, save_items| {
-        let script_id = &indexer.script;
-        let script = match save_items.get::<Adapter>(script_id) {
-            Some(InSave::Saved(script)) => Some(script),
-            Some(InSave::Deleted) => scripts.built_in(script_id),
+        let adapter_id = &indexer.adapter;
+        let adapter = match save_items.get::<Adapter>(adapter_id) {
+            Some(InSave::Saved(adapter)) => Some(adapter),
+            Some(InSave::Deleted) => adapters.built_in(adapter_id),
             Some(InSave::Refused) => return Vec::new(),
-            None => scripts.get(script_id),
+            None => adapters.get(adapter_id),
         };
-        let Some(script) = script else {
+        let Some(adapter) = adapter else {
             // Not the id: what was typed may be a secret (invariant 6).
-            return vec![ValidationError::new("script", "no such Tracker script")];
+            return vec![ValidationError::new("adapter", "no such Adapter")];
         };
-        script
+        adapter
             .missing_access(|name| indexer.site.access.contains_key(name))
             .into_iter()
             .map(|name| {
                 ValidationError::new(
                     format!("site.access.{name}"),
-                    format!("the script {script_id} needs it: name a Secret"),
+                    format!("the Adapter {adapter_id} needs it: name a Secret"),
                 )
             })
             .collect()

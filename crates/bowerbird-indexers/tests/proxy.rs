@@ -22,7 +22,7 @@ const TORRENT: &[u8] = b"d4:infod4:name1:aee";
 
 fn body(case: &str) -> String {
     let path = format!(
-        "{}/scripts/tracker_three/fixtures/{case}.json",
+        "{}/adapters/tracker_three/fixtures/{case}.json",
         env!("CARGO_MANIFEST_DIR")
     );
     let fixture: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
@@ -79,7 +79,7 @@ fn built(indexers: &Indexers, id: &str) -> Arc<dyn IndexerProtocol> {
     let id = IndexerId::new(id);
     Arc::new(
         indexers
-            .script_indexer(&id, &indexers.get(&id).unwrap())
+            .adapter_indexer(&id, &indexers.get(&id).unwrap())
             .unwrap(),
     )
 }
@@ -101,13 +101,13 @@ async fn a_tracker_with_a_proxy_signs_in_polls_searches_and_fetches_through_it()
         ("direct", json!({"url": direct})),
     ]);
     let id = IndexerId::new("proxied");
-    let script = indexers.script_indexer(&id, &indexers.get(&id).unwrap());
-    let script = script.unwrap();
-    let page = script.feed_page(None).await.unwrap();
+    let adapter = indexers.adapter_indexer(&id, &indexers.get(&id).unwrap());
+    let adapter = adapter.unwrap();
+    let page = adapter.feed_page(None).await.unwrap();
     assert_eq!(page.releases.len(), 25, "the recorded Feed");
-    let found = script.search_releases(&film(), false).await.unwrap();
+    let found = adapter.search_releases(&film(), false).await.unwrap();
     let release = found.releases.first().unwrap();
-    let fetched = script.fetch_link(release).await.unwrap();
+    let fetched = adapter.fetch_link(release).await.unwrap();
     assert!(matches!(fetched, FetchedLink::Torrent(file) if file.0 == TORRENT));
     let steps = [
         "POST /login.php",
@@ -146,11 +146,11 @@ async fn through_a_proxy_that_fails(proxy: &str, hint: &str) {
         json!({"url": "https://tracker.invalid/", "proxy": proxy}),
     )]);
     let id = IndexerId::new("alpha");
-    let script = indexers.script_indexer(&id, &indexers.get(&id).unwrap());
-    let script = script.unwrap();
+    let adapter = indexers.adapter_indexer(&id, &indexers.get(&id).unwrap());
+    let adapter = adapter.unwrap();
     let address = proxy.trim_start_matches("http://");
     for _ in 0..=bowerbird_indexers::SIGN_INS_PER_DAY {
-        let error: OperationError = script.search_releases(&film(), false).await.unwrap_err();
+        let error: OperationError = adapter.search_releases(&film(), false).await.unwrap_err();
         assert_eq!(error.kind, ErrorKind::Unavailable, "{error:?}");
         assert_eq!(error.indexer_failing, None, "{error:?}");
         let named = format!("tracker.invalid through proxy {address}: ");

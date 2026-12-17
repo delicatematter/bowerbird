@@ -53,8 +53,9 @@ pub struct ScriptCheck {
 
 impl Operation for ScriptCheck {
     const NAME: &'static str = "script_check";
-    const DESCRIPTION: &'static str = "Compile a Rhai Script and list its functions; optionally \
-        run one function on sample input under the script limits. Errors carry line and column.";
+    const DESCRIPTION: &'static str = "Compile an Adapter's Script, its Rhai `source`, and list its \
+        functions; optionally run one function on sample input under the Script limits. Errors \
+        carry line and column.";
     const READ_ONLY: bool = true;
     type Input = ScriptCheckInput;
     type Output = ScriptCheckOutput;

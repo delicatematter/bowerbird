@@ -135,11 +135,11 @@ test("the Schedule's own scan keeps its outcome", async () => {
 // Mutation: `LastSearch` passing no `stale`: "no Tracker" reads as current.
 test("no Tracker is struck through once a Tracker is listed", async () => {
   const schedules = { schedules: [ran("missing_search", "schedule_missing", NO_TRACKER_OUTCOME)] };
-  const none = await mount(Page, "/settings/schedules", { schedule_list: schedules, tracker_list: { scripts: [], trackers: [] } });
+  const none = await mount(Page, "/settings/schedules", { schedule_list: schedules, adapter_list: { adapters: [] }, tracker_list: { trackers: [] } });
   assert.equal(none.findAll((element) => element.tagName === "S").length, 0, "true while there is none");
   const page = await mount(Page, "/settings/schedules", {
     schedule_list: schedules,
-    tracker_list: { scripts: [], trackers: [{ id: "lantern", name: "Lantern" }] },
+    adapter_list: { adapters: [] }, tracker_list: { trackers: [{ id: "lantern", name: "Lantern" }] },
   });
   assert.deepEqual(page.findAll((element) => element.tagName === "S").map(words), [NO_TRACKER_OUTCOME]);
 });
@@ -150,7 +150,7 @@ test("the first Tracker's run says its cause in one word", async () => {
   const caused = { ...run, runs: [{ ...run.runs[0], cause: "first_tracker" }] };
   const page = await mount(Page, "/settings/schedules", {
     schedule_list: { schedules: [caused] },
-    tracker_list: { scripts: [], trackers: [{ id: "lantern", name: "Lantern" }] },
+    adapter_list: { adapters: [] }, tracker_list: { trackers: [{ id: "lantern", name: "Lantern" }] },
   });
   assert.match(lastRun(page, "missing_search"), / · Tracker · 3 missing Parts$/);
 });

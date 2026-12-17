@@ -560,7 +560,7 @@ impl HttpClient {
     /// markers filled from `access`, every hop under `key`'s Rate limit. Redirects are
     /// followed by hand so `headers` (the Indexer's sign-in) go to the link's own origin
     /// alone; a redirect to a magnet ends there. Errors name hosts only, with `access`'s
-    /// values marked. A hop whose URL `within` turns down is refused: a script Indexer
+    /// values marked. A hop whose URL `within` turns down is refused: an Adapter Indexer
     /// keeps a redirect on its Hosts.
     ///
     /// [`IndexerProtocol::fetch_link`]: bowerbird_core::plugin::IndexerProtocol::fetch_link

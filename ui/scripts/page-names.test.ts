@@ -59,7 +59,7 @@ const answers: Answers = {
   download_list: { client: "ready", error: null, ...empty },
   event_list: { callers: {}, items: [], next_offset: null, oldest_at: null, total: 0 },
   profile_list: { new_want_profile_id: "hd", new_want_users: {}, profiles: [{ id: "hd", item: {}, levels: [], origin: "builtin" }], remove_refused: {}, titles: {} },
-  tracker_list: { scripts: [], trackers: [] },
+  adapter_list: { adapters: [] }, tracker_list: { trackers: [] },
   config_list: (args: Record<string, unknown>) => ({ kinds: [{ kind: args.kind, folder: `${String(args.kind)}s`, items: [] }] }),
   config_schema: { fields: { profile: [field("levels", "list")] }, kinds: {} },
   feed_list: { feeds: [] },

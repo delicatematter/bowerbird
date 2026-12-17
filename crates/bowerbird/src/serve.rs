@@ -945,9 +945,9 @@ pub(crate) mod tests {
         let missing = media.join(TYPED).display().to_string();
         let source = "fn feed_request(feed) { #{ url: url(feed.url, \"rss\") } }\n\
             fn parse(response) { #{ listings: [] } }\n";
-        let script =
+        let adapter =
             json!({"name": "Made Up", "url": "https://tracker.example/", "source": source});
-        let tracker = json!({"script": "tracker_three", "site": {"url": "https://tracker.example/", "access": {
+        let tracker = json!({"adapter": "tracker_three", "site": {"url": "https://tracker.example/", "access": {
             "username": "tracker.made-up.access.username",
             "password": "tracker.made-up.access.password",
         }}});
@@ -1021,11 +1021,11 @@ pub(crate) mod tests {
                 },
             ),
             (
-                "tracker_script",
+                "adapter",
                 KindCase {
-                    edit: with(&script, "name", json!("Made Up Too")),
-                    mistake: with(&script, "hosts", json!([format!("https://{TYPED}.test/")])),
-                    item: script,
+                    edit: with(&adapter, "name", json!("Made Up Too")),
+                    mistake: with(&adapter, "hosts", json!([format!("https://{TYPED}.test/")])),
+                    item: adapter,
                     secrets: json!({}),
                     field: "hosts.0",
                     typed: TYPED.to_owned(),

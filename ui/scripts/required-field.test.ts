@@ -24,11 +24,11 @@ const RATE_LIMIT = field("rate_limit", "group", {
   ],
 });
 
-const ITEM = { script: "lanternhall", site: { url: "https://lanternhall.example/" }, rate_limit: { calls: "10/m", burst: 5 } };
+const ITEM = { adapter: "lanternhall", site: { url: "https://lanternhall.example/" }, rate_limit: { calls: "10/m", burst: 5 } };
 
 const answers = {
+  adapter_list: { adapters: [{ id: "lanternhall", name: "Lantern Hall", origin: "builtin", access: [], sign_in: [], url: null, rate_limit: { calls: "10/m", burst: 5 }, used_for: ["film", "show"] }] },
   tracker_list: {
-    scripts: [{ id: "lanternhall", name: "Lantern Hall", origin: "builtin", access: [], sign_in: [], url: null, rate_limit: { calls: "10/m", burst: 5 }, used_for: ["film", "show"] }],
     trackers: [{ id: "lanternhall", rate_limit: { calls: "10/m", burst: 5 }, seeding: { managed: false }, standing: "none" }],
   },
   config_list: { kinds: [{ kind: "tracker", folder: "trackers", items: [{ id: "lanternhall", errors: [], item: ITEM }] }] },
@@ -51,8 +51,8 @@ test("Add Tracker shows each refusal beside its field, a key's under access", as
   const refused = (field: string) => ({ kind: "tracker", id: "quietarchive", field, message: "required" });
   const page = await mount(() => createElement(TrackerPage, { id: "new" }), "/settings/trackers/new", {
     ...answers,
+    adapter_list: { adapters: [{ id: "quietarchive", name: "Quiet Archive", origin: "added", access: ["api_key"], sign_in: [], url: null, rate_limit: { calls: "10/m", burst: 5 }, used_for: ["film", "show"] }] },
     tracker_list: {
-      scripts: [{ id: "quietarchive", name: "Quiet Archive", origin: "added", access: ["api_key"], sign_in: [], url: null, rate_limit: { calls: "10/m", burst: 5 }, used_for: ["film", "show"] }],
       trackers: [],
     },
     config_list: { kinds: [{ kind: "tracker", folder: "trackers", items: [] }] },

@@ -83,7 +83,7 @@ const titlePage = () =>
       ...counts, bytes: 0, downloads: [], file_gone: [], held: true, jobs: [], media_files: [], not_found: 0, resolution: null,
       seasons: [], title, unchecked: null, upgrades: [], upgrading: false, want: null,
     },
-    tracker_list: { scripts: [], trackers: [] },
+    adapter_list: { adapters: [] }, tracker_list: { trackers: [] },
     profile_list,
   });
 

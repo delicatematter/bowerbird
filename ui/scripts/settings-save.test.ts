@@ -14,7 +14,7 @@ const settings = (draft: SettingsDraft) => saveInput(draft, {}, {});
 const items = (draft: ItemsDraft) => saveInput({}, draft, {});
 
 test("an item edit drafts its item whole, and editing it back drafts nothing", () => {
-  const tracker = { url: "https://tracker.example/", script: "made-up", feed: true };
+  const tracker = { url: "https://tracker.example/", adapter: "made-up", feed: true };
   const off = draftItem({}, "tracker", "made-up", withAt(tracker, "feed", false), tracker);
   assert.deepEqual(items(off).config, [{ kind: "tracker", id: "made-up", item: { ...tracker, feed: false } }]);
   assert.deepEqual(items(draftItem(off, "tracker", "made-up", tracker, tracker)).config, []);

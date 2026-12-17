@@ -12,7 +12,7 @@ bowerbird_core::text_enum! {
     }
 }
 
-/// What a script asks Bowerbird to send. Secret markers stand wherever a value goes;
+/// What an Adapter asks Bowerbird to send. Secret markers stand wherever a value goes;
 /// Bowerbird fills them as the request leaves.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -42,7 +42,7 @@ pub struct SiteRequest {
 }
 
 /// What came back, with every Secret value the Indexer holds swapped back to its marker
-/// before the script sees it.
+/// before the Adapter sees it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct SiteResponse {
     pub status: u16,

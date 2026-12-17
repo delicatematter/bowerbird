@@ -1,4 +1,4 @@
-//! An Indexer script run on Site responses it is handed, with no network: what
+//! An Adapter run on Site responses it is handed, with no network: what
 //! `indexer_test` answers for `responses`, and what `tests/fixtures.rs` holds each fixture
 //! to.
 
@@ -17,7 +17,7 @@ use crate::script_protocol::{request_url, wrong_field};
 use crate::site_request::{SiteRequest, SiteResponse};
 
 bowerbird_core::text_enum! {
-    /// The script function whose Site request a response answered.
+    /// The Adapter function whose Site request a response answered.
     pub enum RequestFunction ("function") {
         FeedRequest = "feed_request",
         SearchRequest = "search_request",
@@ -33,11 +33,11 @@ pub struct RecordedResponse {
     pub response: SiteResponse,
 }
 
-/// What the script made of one Site response.
+/// What the Adapter made of one Site response.
 #[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
 #[serde(untagged)]
 pub enum Yield {
-    /// `parse`'s Listing page as the script gave it, and what the Contract check dropped.
+    /// `parse`'s Listing page as the Adapter gave it, and what the Contract check dropped.
     Page {
         listings: Vec<Listing>,
         next: Option<Value>,
@@ -47,7 +47,7 @@ pub enum Yield {
     Failure { failure: String },
     /// `login`'s next Site request, `null` once signed in.
     Request { request: Value },
-    /// The script's own error, with its line where Rhai knows it: a Rhai error, a limit
+    /// The Adapter's own error, with its line where Rhai knows it: a Rhai error, a limit
     /// hit, a page or request of the wrong shape, or a request to a host not its own.
     Error { error: ScriptError },
 }
@@ -64,24 +64,24 @@ pub struct TestedResponse {
 
 /// Runs `parse`, or `login` for a sign-in step, on `recorded` under `host`'s limits. The
 /// Hosts are the header's plus the response's own, which the recording was made against.
-/// `url`, handed to `login`, is the Indexer's, else the script's own, else the response URL's folder.
+/// `url`, handed to `login`, is the Indexer's, else the Adapter's own, else the response URL's folder.
 pub fn run_recorded(
     host: &ScriptHost,
     compiled: &Script,
-    script: &Adapter,
+    adapter: &Adapter,
     url: Option<&str>,
     recorded: &RecordedResponse,
 ) -> TestedResponse {
     let response = &recorded.response;
     // Markers stand for values; any value fills them for the host checks.
-    let access = (script.access.iter().chain(&script.link_access))
+    let access = (adapter.access.iter().chain(&adapter.link_access))
         .fold(Access::default(), |access, name| {
             access.with(name, &format!("recorded-{name}"))
         });
     let response_host = Url::parse(&response.url)
         .ok()
         .and_then(|url| url.host_str().map(str::to_owned));
-    let hosts = Hosts::new(script.hosts.iter().cloned().chain(response_host));
+    let hosts = Hosts::new(adapter.hosts.iter().cloned().chain(response_host));
     let tested = |yields| TestedResponse {
         function: recorded.function,
         yields,
@@ -90,7 +90,7 @@ pub fn run_recorded(
     let login = recorded.function == RequestFunction::Login;
     let (function, input) = if login {
         let folder = &response.url[..response.url.rfind('/').map_or(0, |end| end + 1)];
-        let url = url.or(script.url.as_deref()).unwrap_or(folder);
+        let url = url.or(adapter.url.as_deref()).unwrap_or(folder);
         ("login", json!({ "url": url, "response": response }))
     } else {
         ("parse", json!(response))
@@ -144,7 +144,7 @@ pub fn run_recorded(
         indexer_id: &indexer_id,
         access: &access,
         hosts: &hosts,
-        plain_params: &script.plain_params,
+        plain_params: &adapter.plain_params,
         feed: recorded.function == RequestFunction::FeedRequest,
         counted: false,
     };
