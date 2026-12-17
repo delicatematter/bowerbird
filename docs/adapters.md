@@ -8,7 +8,7 @@ Every JSON block below is the input of the operation named above it, or its answ
 
 Call `adapter_contract`. It gives the functions an Adapter defines, what each gets and returns, the host functions it can call, the failures it throws, the limits, and the schema of the header.
 
-For a worked example, ask for a built-in Adapter's YAML: `{"adapter": "tracker_three"}` (HTML pages and a sign-in form) or `{"adapter": "tracker_one"}` (JSON and a key). Any saved Adapter's id gives its YAML, fixtures, check and the Trackers using it. Add `"text": true` for all of it, this page included, as one Markdown document.
+For a worked example, ask for a built-in Adapter: `{"adapter": "tracker_three"}` (HTML pages and a sign-in form) or `{"adapter": "tracker_one"}` (JSON and a key). Any saved Adapter's id gives it as a Config item (`item`), with its fixtures, check and the Trackers using it. Add `"text": true` for all of it, this page included, as one Markdown document.
 
 ## 2. Write the Adapter
 

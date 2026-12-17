@@ -7,7 +7,8 @@ import { type Access, DraftProvider, FieldEditor, FieldError, HelpMark, Input, t
 import { same } from "../draft";
 import { DraftPage } from "../form";
 import { Help } from "../help";
-import { redirect } from "../router";
+import { Link, redirect } from "../router";
+import { adapterPage } from "./AdapterPage";
 import { TestButton } from "../test-button";
 import { CONDITIONS, type Condition, checked, managed, needsCondition, withChecked, withManaged } from "../seeding-rule";
 import { ruleWords } from "../placement-rule-list";
@@ -224,7 +225,11 @@ function AdapterPick({ adapters, picked, value, disabled, describedBy, onChange 
           </option>
         ))}
       </select>
-      {/* #1821: Open, beside the select, goes to the Adapter's page once that page exists. */}
+      {picked && (
+        <Link to={adapterPage(picked.id)} className="button">
+          Open
+        </Link>
+      )}
       {picked && <AdapterSaved adapter={picked} />}
     </span>
   );

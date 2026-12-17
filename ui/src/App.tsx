@@ -11,6 +11,7 @@ import { showsCompare } from "./nav";
 import { Library } from "./pages/Library";
 import { ProfilePage } from "./pages/Profiles";
 import { TrackerPage } from "./pages/TrackerPage";
+import { AdapterPage } from "./pages/AdapterPage";
 import { AUTHORIZE_PAGE, ChooseName, Consent, SETUP_PAGE, Setup, SignIn } from "./pages/SignIn";
 import { TitlePage, type LitTab } from "./pages/TitlePage";
 import { WantPage } from "./pages/WantPage";
@@ -227,6 +228,8 @@ function Page(props: {
   if (warning) return <WarningPage key={warning} warningId={warning} />;
   const profile = /^\/settings\/profiles\/([^/]+)$/.exec(path)?.[1];
   if (profile) return <ProfilePage id={decodeURIComponent(profile)} />;
+  const adapter = /^\/settings\/adapters\/([^/]+)$/.exec(path)?.[1];
+  if (adapter) return <AdapterPage id={decodeURIComponent(adapter)} />;
   const tracker = /^\/settings\/trackers\/([^/]+)$/.exec(path)?.[1];
   if (tracker) return <TrackerPage id={decodeURIComponent(tracker)} />;
   const title = itemId(path, "/titles", "title");

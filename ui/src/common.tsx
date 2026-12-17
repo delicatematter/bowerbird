@@ -30,6 +30,7 @@ import {
   WANT_STATE_LABEL,
   clientSays,
   momentLabel,
+  COPY_WORDS,
   downloadWord,
   downloadWords,
   type DownloadWordOf,
@@ -215,6 +216,22 @@ export function useAction() {
       .finally(() => setPending(false));
   };
   return { pending, error, run, clear: () => setError(undefined) };
+}
+
+/** A Copy button's word once the clipboard answered, and the copy: `text` may be read first, as from an operation. */
+export function useCopy(): [string | undefined, (text: () => string | Promise<string>) => void] {
+  const [copied, setCopied] = useState<string>();
+  // Outside https and localhost `navigator.clipboard` is missing, so the call itself throws.
+  const copy = (text: () => string | Promise<string>) => {
+    void Promise.resolve()
+      .then(text)
+      .then((read) => navigator.clipboard.writeText(read))
+      .then(
+        () => setCopied(COPY_WORDS.copied),
+        () => setCopied(COPY_WORDS.failed),
+      );
+  };
+  return [copied, copy];
 }
 
 /** A moment as `momentLabel` reads it, ticking; the full time on hover. */

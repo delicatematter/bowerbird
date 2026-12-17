@@ -1482,8 +1482,7 @@ async fn a_copy_shows_built_in_changed_when_the_built_in_differs() {
     let dir = tempfile::tempdir().expect("temp dir");
     let app = start(dir.path());
     let contract = call(&app, "adapter_contract", json!({"adapter": "tracker_three"})).await;
-    let yaml = contract["adapter"]["yaml"].as_str().expect("tracker_three's YAML");
-    let tracker_three: Value = serde_saphyr::from_str(yaml).expect("YAML");
+    let tracker_three = contract["adapter"]["item"].clone();
     let hash = (contract["built_in"].as_array().expect("built_in").iter())
         .find(|built_in| built_in["id"] == "tracker_three")
         .map(|built_in| built_in["hash"].clone())

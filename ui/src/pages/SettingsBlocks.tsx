@@ -447,8 +447,9 @@ export const hasBuiltin = (listed: { id: string; origin: ItemOrigin }[], id: str
 
 /**
  * Remove, confirmed, for a Config item on disk. `reset`: it replaces a built-in item, which a delete brings back.
+ * `onDone` follows a removal, as leaving the removed item's own page.
  */
-export function RemoveItem(props: { kind: string; id: string; name?: string; reset?: boolean }) {
+export function RemoveItem(props: { kind: string; id: string; name?: string; reset?: boolean; onDone?: () => void }) {
   const { kind, id, reset } = props;
   const name = props.name ?? id;
   const verb = reset ? "Reset" : "Remove";
@@ -461,7 +462,15 @@ export function RemoveItem(props: { kind: string; id: string; name?: string; res
           as="span"
           action={verb}
           busy={action.pending}
-          onConfirm={() => action.run(() => saveItems([{ kind, id, item: null }]), confirm.done)}
+          onConfirm={() =>
+            action.run(
+              () => saveItems([{ kind, id, item: null }]),
+              () => {
+                confirm.done();
+                props.onDone?.();
+              },
+            )
+          }
           onBack={confirm.back}
         >
           {verb} {name}

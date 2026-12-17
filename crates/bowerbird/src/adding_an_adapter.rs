@@ -73,7 +73,10 @@ async fn the_page_adds_a_working_tracker() {
             listed.iter().any(|s| s["id"] == built_in),
             "{built_in} is listed"
         );
-        assert!(contract["adapter"]["yaml"].is_string(), "{built_in}'s YAML");
+        assert!(
+            contract["adapter"]["item"]["source"].is_string(),
+            "{built_in}'s item"
+        );
     }
 
     // 2. and 3. The Adapter on step 3's Feed page.
@@ -270,11 +273,10 @@ async fn the_contract_text_holds_the_guide_and_the_adapters_source() {
         assert_eq!(keys, ["text"], "{id}: only the text");
         let text = answer["text"].as_str().expect("text");
         let structured = call(&app, "adapter_contract", json!({"adapter": id})).await;
-        let source = structured["adapter"]["yaml"].as_str().expect("its YAML");
+        let source = structured["adapter"]["item"].clone();
         // An agent copies it, edits it and saves it back.
-        serde_saphyr::from_str::<bowerbird_indexers::Adapter>(source)
-            .unwrap_or_else(|error| panic!("{id}: its YAML is an Adapter: {error}"));
-        let source: Value = serde_saphyr::from_str(source).expect("YAML");
+        serde_json::from_value::<bowerbird_indexers::Adapter>(source.clone())
+            .unwrap_or_else(|error| panic!("{id}: its item is an Adapter: {error}"));
         let line = source_line(source["source"].as_str().expect("source"));
         assert!(text.starts_with(PAGE), "{id}: the guide comes first");
         // Each part after the one before it.

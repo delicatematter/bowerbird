@@ -1,4 +1,4 @@
-// Settings > Adapters: every Adapter, built in and added, in the same rows (#1820).
+// Settings > Adapters: every Adapter, built in and added, in the same rows (#1820); a row opens its page (#1821).
 import { PageHead } from "../page-head";
 import { ErrorBox, ItemTrouble, Loading } from "../common";
 import { Named, TrackerNames, namesOf, useAdapterList, useTrackerList } from "../tracker-names";
@@ -6,6 +6,8 @@ import type { Item, ListedAdapter } from "../types";
 import { ADAPTER_ORIGIN_WORDS, BUILT_IN_CHANGED, adapterCheckWords, adapterSavedWords } from "../words";
 import { RemoveItem } from "./SettingsBlocks";
 import { trackerPage, useConfigList } from "./Trackers";
+import { adapterPage, duplicatePage } from "./AdapterPage";
+import { Link, navigate } from "../router";
 
 export function Adapters() {
   const adapterList = useAdapterList();
@@ -58,10 +60,19 @@ export function Adapters() {
 
 function AdapterRow({ adapter, name }: { adapter: ListedAdapter; name: string }) {
   const removable = adapter.origin === "added" && adapter.used_by.length === 0;
+  const to = adapterPage(adapter.id);
   return (
-    <tr data-item={`adapter/${adapter.id}`}>
+    <tr
+      className="row-link"
+      data-item={`adapter/${adapter.id}`}
+      onClick={(event) => {
+        if (!(event.target as HTMLElement).closest("a, button")) navigate(to);
+      }}
+    >
       <td className="row-name">
-        <Named id={adapter.id} name={name} />
+        <Link to={to}>
+          <Named id={adapter.id} name={name} />
+        </Link>
       </td>
       <td data-label="Origin">
         <span className="pill">{ADAPTER_ORIGIN_WORDS[adapter.origin]}</span>
@@ -80,7 +91,12 @@ function AdapterRow({ adapter, name }: { adapter: ListedAdapter; name: string })
       <td className="muted" data-label="Saved">
         {adapterSavedWords(adapter, Date.now())}
       </td>
-      <td className="row-actions">{removable && <RemoveItem kind="adapter" id={adapter.id} name={name} />}</td>
+      <td className="row-actions">
+        <Link to={duplicatePage(adapter.id)} className="button">
+          Duplicate
+        </Link>
+        {removable && <RemoveItem kind="adapter" id={adapter.id} name={name} />}
+      </td>
     </tr>
   );
 }

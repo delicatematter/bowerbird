@@ -78,7 +78,10 @@ pub struct AdapterContractBody {
 pub struct AdapterContractAdapter {
     pub id: AdapterId,
     pub origin: AdapterOrigin,
-    /// As an `adapter` Config item.
+    /// As an `adapter` Config item: what settings_save takes, or a Duplicate starts from.
+    pub item: Adapter,
+    /// `text` shows a built-in's YAML as shipped, comments kept, so it is not built from `item`.
+    #[serde(skip)]
     pub yaml: String,
     pub fixtures: Vec<FixtureName>,
     /// `adapter_check` on its fixtures.
@@ -166,7 +169,7 @@ pub struct AdapterContract {
 
 impl Operation for AdapterContract {
     const NAME: &'static str = "adapter_contract";
-    const DESCRIPTION: &'static str = "What an Adapter is written against, for adding one for a site Bowerbird ships no Adapter for: the functions an Adapter defines (when each is called, when it is required, the JSON Schema of its one input and of what it returns), the host functions it can call, the failures it throws and what each makes the Tracker read, the limits Bowerbird holds every Adapter to, and the JSON Schema of an `adapter` Config item (`header`). `guide` says how to add one. `built_in` lists the Adapters Bowerbird ships; name any Adapter in the input's `adapter` to get its YAML, fixtures, check and the Trackers using it. `text: true` answers all of it as one Markdown document. An Adapter is saved with settings_save as an `adapter` Config item, and a Tracker names it in `adapter`. A Tracker that names a `site.proxy` sends every Site request and link fetch through it; an Adapter never sees it.";
+    const DESCRIPTION: &'static str = "What an Adapter is written against, for adding one for a site Bowerbird ships no Adapter for: the functions an Adapter defines (when each is called, when it is required, the JSON Schema of its one input and of what it returns), the host functions it can call, the failures it throws and what each makes the Tracker read, the limits Bowerbird holds every Adapter to, and the JSON Schema of an `adapter` Config item (`header`). `guide` says how to add one. `built_in` lists the Adapters Bowerbird ships; name any Adapter in the input's `adapter` to get its Config item, fixtures, check and the Trackers using it. `text: true` answers all of it as one Markdown document. An Adapter is saved with settings_save as an `adapter` Config item, and a Tracker names it in `adapter`. A Tracker that names a `site.proxy` sends every Site request and link fetch through it; an Adapter never sees it.";
     const READ_ONLY: bool = true;
     type Input = AdapterContractInput;
     type Output = AdapterContractOutput;
@@ -217,6 +220,7 @@ impl AdapterContract {
         Ok(AdapterContractAdapter {
             id,
             origin,
+            item: adapter,
             yaml,
             fixtures,
             check: ListedCheck::from(&check),

@@ -206,6 +206,12 @@ A list of things (Profiles, Compare connections, Jellyfin servers, users) is row
 **Because:** a Tracker picks from both, and the issue asks for every Adapter in the same rows. A refused file runs as no Adapter, so `adapter_list` alone would hide it.
 **Revisit if:** Adapters gain actions that differ by origin beyond Remove; then the rows split.
 
+### A Duplicate saves, then copies its fixtures
+**Chose:** a Duplicate's save writes the item, then keeps each fixture on the copy (#1821). A refused fixture shows on the copy's page. Recent answers on a copy also list the Trackers of its built-in.
+**Over:** a server operation that copies an Adapter and its fixtures in one store call; Recent answers from the copy's own Trackers only.
+**Because:** a fixture is kept only on a saved Adapter, and both steps already exist as operations. A new copy has no Tracker yet; its built-in's Trackers give the answers it is repaired from.
+**Revisit if:** fixtures are refused on copy often enough that a half-copied Adapter misleads.
+
 ### A Tracker is tested only on a click
 **Chose:** Test in a Tracker page's head reads the saved Tracker's first Feed page (`indexer_test`, `feed: true`) and shows how many Releases it found, or Failed. The state word beside it gives the answer's word, from the re-read after the call. When Bowerbird does not call the Tracker (Off, Not set up, Paused, Sign-in held), or with unsaved edits, Test is disabled.
 **Over:** testing when the page opens, as Compare connections do; a result word of its own beside the state word.

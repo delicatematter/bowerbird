@@ -256,6 +256,7 @@ async fn a_fixture_that_yields_too_few_says_expected_and_got() {
     assert_eq!(answer["total"], 1, "{answer}");
     let problem = &answer["problems"][0];
     assert_eq!(problem["at"], "fixture feed", "{answer}");
+    assert_eq!(problem["fixture"], "feed", "{answer}");
     assert_eq!(problem["kind"], "expect", "{answer}");
     assert_eq!(problem["expected"], "at least 2 Listings", "{answer}");
     assert_eq!(problem["got"], "1 Listing, 1 of 2 dropped", "{answer}");

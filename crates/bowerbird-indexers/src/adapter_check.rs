@@ -71,6 +71,9 @@ pub struct AdapterProblem {
     /// What it yielded.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub got: Option<String>,
+    /// The fixture whose run found it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fixture: Option<FixtureName>,
     /// Its Listings the Contract check dropped, by reason.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub dropped: Dropped,
@@ -89,6 +92,7 @@ impl AdapterProblem {
             line: None,
             expected: None,
             got: None,
+            fixture: None,
             dropped: Dropped::new(),
             first_dropped: None,
         }
@@ -170,12 +174,11 @@ pub(crate) fn check(
         };
         let tested = run_recorded(host, &script, adapter, None, &recorded);
         let at = format!("fixture {}", fixture.name);
-        problems.extend(judge(
-            &adapter.source,
-            &at,
-            fixture.expect.as_ref(),
-            &tested,
-        ));
+        let problem = judge(&adapter.source, &at, fixture.expect.as_ref(), &tested);
+        problems.extend(problem.map(|problem| AdapterProblem {
+            fixture: Some(fixture.name.clone()),
+            ..problem
+        }));
     }
     let mut tested_responses = Vec::with_capacity(responses.len());
     for (index, recorded) in responses.iter().enumerate() {

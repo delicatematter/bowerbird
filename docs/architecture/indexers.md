@@ -186,6 +186,12 @@
 **Because:** beside the fields the answer doubles to about 90 KB, past the 48 KiB an agent reads in one call. A check runs no network and the fixtures change only through operations, so a fresh one is the last one. The cost: `adapter_list` runs every Adapter's fixtures on each call.
 **Revisit if:** `adapter_list` grows slow enough for a page to notice; then keep each check with its Adapter and fixtures' hash.
 
+### `adapter_contract` gives the asked Adapter as an item, and `text` as YAML ([#1821](https://github.com/delicatematter/bowerbird/issues/1821))
+**Chose:** the structured answer's `adapter.item` is the Config item as JSON. `text` keeps the YAML, a built-in's as shipped.
+**Over:** `yaml` in both forms; a YAML parser in the page.
+**Because:** the Adapter page shows and duplicates a built-in from this answer, and the UI has no YAML parser. settings_save takes the item as JSON, so an agent saves what it read. Both forms in one answer would hold the Adapter twice.
+**Revisit if:** an agent needs a built-in's YAML comments outside `text`.
+
 ### `indexer_test` calls a site live for an unsaved Tracker under its id's limits ([#918](https://github.com/delicatematter/bowerbird/issues/918))
 **Chose:** an unsaved `tracker` or `adapter` runs under `indexer_id`'s Rate limit, quota and Sign-in hold, and names only Secrets under `tracker.<indexer_id>.`. With no saved Tracker of that id, its `rate_limit`, else the Adapter's, stays set on the id.
 **Over:** a throwaway Rate limit per call; letting an unsaved item name any Secret.

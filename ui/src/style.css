@@ -5446,3 +5446,89 @@ tr.pick-row:hover {
   color: var(--beam);
   box-shadow: inset 0 -1px var(--beam);
 }
+
+/* ---- The Adapter page (#1821): the header's panels in one column, Source and its fixtures in the other. */
+.adapter-sections {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 16px;
+  align-items: start;
+}
+
+.adapter-section > h2 {
+  font-size: var(--type-base);
+}
+
+.adapter-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.adapter-hosts-added {
+  margin-bottom: 12px;
+}
+
+/* The gutter and the text share one line height, so each number stays beside its line. */
+.source-editor {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--field);
+  max-height: 70vh;
+  overflow: auto;
+}
+
+.source-editor.changed {
+  box-shadow: inset 2px 0 0 var(--ink);
+}
+
+.source-gutter {
+  position: sticky;
+  left: 0;
+  background: var(--field);
+  margin: 0;
+  padding: 10px 8px 10px 12px;
+  list-style: none;
+  color: var(--mute);
+  font-family: var(--mono);
+  font-size: var(--type-s);
+  line-height: 20px;
+  text-align: right;
+  user-select: none;
+  border-right: 1px solid var(--line);
+}
+
+.source-gutter li.problem {
+  color: var(--redhi);
+  background: var(--red-ground);
+}
+
+.source-editor textarea {
+  min-height: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  font-family: var(--mono);
+  font-size: var(--type-s);
+  line-height: 20px;
+  white-space: pre;
+  field-sizing: content;
+  min-width: 100%;
+  overflow: hidden;
+  resize: none;
+}
+
+.adapter-problems {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+@media (max-width: 64rem) {
+  .adapter-sections {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

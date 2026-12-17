@@ -78,7 +78,7 @@ test("the Tracker list marks an added Adapter, and a built-in one not at all", a
 
 test("Settings > Adapters says each added Adapter's word, who saved it and when", async () => {
   const page = await mount(Adapters, "/settings/adapters", answers);
-  assert.deepEqual(parts(item(page, "adapter/quietarchive")), ["Site quietarchive", "Added", "", "Passes", saver("agent-one"), "Remove"]);
+  assert.deepEqual(parts(item(page, "adapter/quietarchive")), ["Site quietarchive", "Added", "", "Passes", saver("agent-one"), "DuplicateRemove"]);
 });
 
 // #1815. Mutation: the row's Remove given `reset` for a built-in's id: it reads Reset.

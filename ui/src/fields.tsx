@@ -33,7 +33,7 @@ import {
   type SchedulesDraft,
   type SettingsDraft,
 } from "./draft";
-import type { Field, SaveFieldError, SecretListOutput, SettingsSaveOutput } from "./types";
+import type { Field, SaveFieldError, SecretListOutput, SettingsSaveOutput, Written } from "./types";
 import { capitalized, choiceWords, DEFAULT_HELP, everyError, groupWords, isFrequency, percentValue, rateBytes, REQUIRED, spanSeconds } from "./words";
 
 
@@ -90,6 +90,8 @@ type Draft = {
   failed?: OperationError;
   /** True once nothing refused it. With `stay`, a form's `onSaved` is not called: it stays open. */
   save: (stay?: boolean) => Promise<boolean>;
+  /** The Config items the last save wrote, with what it says of each (an Adapter's `hosts_added`). */
+  written: Written[];
 };
 
 const DraftContext = createContext<Draft | null>(null);
@@ -127,6 +129,7 @@ export function DraftProvider({ children, onSaved }: { children: ReactNode; onSa
   const [tried, setTried] = useState(false);
   const [failed, setFailed] = useState<OperationError>();
   const [done, setDone] = useState(0);
+  const [written, setWritten] = useState<Written[]>([]);
   // A link or Back held by the guard while the leave question is open.
   const [leave, setLeave] = useState<() => void>();
   const settingsChanges = Object.keys(settings).length + Object.keys(items).length + Object.keys(secrets).length;
@@ -220,6 +223,7 @@ export function DraftProvider({ children, onSaved }: { children: ReactNode; onSa
     if (settingsChanges === 0) return true;
     const saved = await call<SettingsSaveOutput>("settings_save", saveInput(settings, items, secrets));
     setErrors(saved.errors);
+    setWritten(saved.config);
     if (saved.errors.length > 0) return false;
     setSettings({});
     setItems({});
@@ -316,6 +320,7 @@ export function DraftProvider({ children, onSaved }: { children: ReactNode; onSa
         attempt: () => setTried(true),
         failed,
         save,
+        written,
       }}
     >
       {leave && (

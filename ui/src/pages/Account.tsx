@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { call } from "../api";
 import { ListHead, PageHead } from "../page-head";
-import { Empty, ErrorBox, Loading, When, useAction, useLoad } from "../common";
+import { Empty, ErrorBox, Loading, When, useAction, useCopy, useLoad } from "../common";
 import { Confirm, useConfirm } from "../confirm";
 import { session, signIn } from "../auth";
 import { FieldError, RequiredMark, useShown } from "../fields";
@@ -368,23 +368,14 @@ function Tokens() {
 
 /** The MCP row of a `dl.fields`, with Copy. */
 export function McpAddress({ address }: { address: string | null }) {
-  const [copied, setCopied] = useState<"Copied" | "Failed">();
-  // Outside https and localhost `navigator.clipboard` is missing, so the call itself throws.
-  const copy = (text: string) => {
-    void Promise.resolve()
-      .then(() => navigator.clipboard.writeText(text))
-      .then(
-        () => setCopied("Copied"),
-        () => setCopied("Failed"),
-      );
-  };
+  const [copied, copy] = useCopy();
   return (
     <>
       <dt>MCP</dt>
       {address ? (
         <dd className="copyable">
           <code>{address}</code>
-          <button type="button" onClick={() => copy(address)}>
+          <button type="button" onClick={() => copy(() => address)}>
             {copied ?? "Copy"}
           </button>
         </dd>

@@ -70,6 +70,7 @@ import type {
   Warning,
   WarningAnswer,
   WarningKind,
+  FixtureExpect,
 } from "./types";
 import type { UnmatchedCounts } from "./unmatched-tab";
 
@@ -1351,10 +1352,23 @@ export const ADAPTER_ORIGIN_WORDS: Record<AdapterOrigin, string> = {
 };
 
 /** An Adapter's check on its fixtures (vocabulary.md, Adapter check); Fails carries its problem count. */
-export const adapterCheckWords = (check: ListedCheck): string => (check.passes ? "Passes" : `Fails ${check.total}`);
+export const ADAPTER_CHECK_WORDS = { passes: "Passes", fails: "Fails" } as const;
+export const adapterCheckWords = (check: ListedCheck): string => (check.passes ? ADAPTER_CHECK_WORDS.passes : `${ADAPTER_CHECK_WORDS.fails} ${check.total}`);
 
 /** A copy whose built-in now ships other YAML (vocabulary.md, Adapter copy). */
 export const BUILT_IN_CHANGED = "Built-in changed";
+
+/** What a fixture should yield: a page by default, else a named failure or a least count of Listings. */
+export function fixtureExpectWords(expect: FixtureExpect | null | undefined): string {
+  if (!expect) return "Page";
+  return "failure" in expect ? expect.failure : `At least ${expect.at_least}`;
+}
+
+/** The hosts an Adapter's save added, as `Written.hosts_added` names them. */
+export const HOSTS_ADDED = "Hosts added";
+
+/** A Copy button once the clipboard answered. */
+export const COPY_WORDS = { copied: "Copied", failed: "Failed" } as const;
 
 /** A Config item the running process leaves out: its file is not valid YAML, or a field is refused. */
 export function itemTroubleWord(file: Pick<Item, "item" | "errors">): string | null {

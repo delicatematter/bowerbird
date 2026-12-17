@@ -12,18 +12,18 @@ export type Adapter = {
    * 
    * Those for `sign_in` are not listed here. Each Tracker that uses this Adapter fills them in.
    */
-  access?: string[];
+  access: string[];
   /** The built-in this is a copy of. */
   based_on?: BasedOn | null;
   /** The site's own categories, each for films or shows. */
-  categories?: Record<string, Kind>;
+  categories: Record<string, Kind>;
   /**
    * The only other hosts the Adapter may reach.
    * 
    * It may contact or link to these and the host of the Tracker's `site.url`. Write each name in
    * full, like `api.tracker.example`.
    */
-  hosts?: string[];
+  hosts: string[];
   /**
    * Secrets the site puts in its download links, like a passkey.
    * 
@@ -50,11 +50,11 @@ export type Adapter = {
    * 
    * If empty, it is never searched. A Tracker is used for these Kinds alone; `searching.used_for` narrows them.
    */
-  search?: Kind[];
+  search: Kind[];
   /** The cookie a working sign-in sets, like `session`. */
   session_cookie?: string | null;
   /** `[form]` when the site wants a user name and password. */
-  sign_in?: SignIn[];
+  sign_in: SignIn[];
   /**
    * The Script itself, in Rhai.
    * 
@@ -76,13 +76,13 @@ export type AdapterContractAdapter = {
   check: ListedCheck;
   fixtures: FixtureName[];
   id: AdapterId;
+  /** As an `adapter` Config item: what settings_save takes, or a Duplicate starts from. */
+  item: Adapter;
   origin: AdapterOrigin;
   /** The first 20 of `check`'s problems. */
   problems: AdapterProblem[];
   /** The Trackers naming it, on or off. */
   used_by: IndexerId[];
-  /** As an `adapter` Config item. */
-  yaml: string;
 };
 
 export type AdapterContractBuiltIn = {
@@ -171,6 +171,75 @@ export type AdapterFixture = {
 export type AdapterId = string;
 
 /**
+ * An Adapter per site: a header of data and the Rhai functions of the Adapter protocol, in
+ * `config/adapters/<id>.yaml` or built in. The header is data so it can be checked
+ * before anything runs.
+ */
+export type AdapterInput = {
+  /**
+   * Other keys or passwords the Adapter needs, by name.
+   * 
+   * Those for `sign_in` are not listed here. Each Tracker that uses this Adapter fills them in.
+   */
+  access?: string[];
+  /** The built-in this is a copy of. */
+  based_on?: BasedOn | null;
+  /** The site's own categories, each for films or shows. */
+  categories?: Record<string, Kind>;
+  /**
+   * The only other hosts the Adapter may reach.
+   * 
+   * It may contact or link to these and the host of the Tracker's `site.url`. Write each name in
+   * full, like `api.tracker.example`.
+   */
+  hosts?: string[];
+  /**
+   * Secrets the site puts in its download links, like a passkey.
+   * 
+   * Each is written `name=value`. They are read from the site's answers and hidden like any
+   * other Secret.
+   */
+  link_access?: string[];
+  /**
+   * The site's name as pages show it, like `Tracker One`.
+   * 
+   * An Adapter with a name is offered under Trackers. One without is not.
+   */
+  name?: string | null;
+  /** Non-secret query values in links and pages, like `id`. */
+  plain_params?: string[];
+  /**
+   * The default limit for Trackers that use this Adapter.
+   * 
+   * If empty, 10 requests a minute with at most 5 at once.
+   */
+  rate_limit?: RateLimit | null;
+  /**
+   * What the site can be searched for: films, shows or both.
+   * 
+   * If empty, it is never searched. A Tracker is used for these Kinds alone; `searching.used_for` narrows them.
+   */
+  search?: Kind[];
+  /** The cookie a working sign-in sets, like `session`. */
+  session_cookie?: string | null;
+  /** `[form]` when the site wants a user name and password. */
+  sign_in?: SignIn[];
+  /**
+   * The Script itself, in Rhai.
+   * 
+   * `feed_request`, `search_request` and `login` build the requests to the site, and `parse`
+   * reads its answers.
+   */
+  source: string;
+  /**
+   * The site's address, filled in for each new Tracker.
+   * 
+   * It becomes the `site.url` of each new Tracker that uses this Adapter.
+   */
+  url?: string | null;
+};
+
+/**
  * Where an Adapter comes from. An added one runs with the operator's tracker
  * credentials, so Settings says which ones are not shipped.
  */
@@ -186,6 +255,8 @@ export type AdapterProblem = {
   expected?: string | null;
   /** The first of them: its field, and why. */
   first_dropped?: ListingDrop | null;
+  /** The fixture whose run found it. */
+  fixture?: FixtureName | null;
   /** What it yielded. */
   got?: string | null;
   /** The likely fix. */
@@ -5468,7 +5539,7 @@ export type AdapterCheckInput = {
    * An unsaved Adapter, header and `source`. With `id`, it runs on that Adapter's
    * fixtures in its place.
    */
-  adapter?: Adapter | null;
+  adapter?: AdapterInput | null;
   /** A saved Adapter, built in or added: it runs on its fixtures. */
   id?: AdapterId | null;
   /**
@@ -5633,7 +5704,7 @@ export type IndexerTestInput = {
    * An unsaved Adapter, as an `adapter` Config item holds it: the header
    * and `source`.
    */
-  adapter?: Adapter | null;
+  adapter?: AdapterInput | null;
   /**
    * Hands the Adapter no categories in `query.categories`, not those it maps to the
    * query's Kind: to find where a site files a Title its Kind's search misses.

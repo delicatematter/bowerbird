@@ -433,7 +433,7 @@ The data the plugin-point traits take and return. `Release`, `ParsedRelease`, `P
 | Link Access | `LinkAccess` | `link_access` | Secret values a site puts in its own links, taken from its answers and kept in memory. |
 | Plain parameter | `Adapter::plain_params`, `Contract::plain_params` | `plain_params` | A query parameter an Adapter names as no secret (`id`); a link's other query values must be Secret markers. |
 | Listing, Listing page | `Listing`, `ListingPage` | `listings`, `next` | The contract: one release as a site reports it, and what one Site response yields. |
-| Recent Site responses | `RecentResponses`, `RecentResponse` | `indexer_response`, `responses` | An Adapter Indexer's last 4 Site requests and responses, in memory, for repair. |
+| Recent Site responses | `RecentResponses`, `RecentResponse` | `indexer_response`, `responses` | An Adapter Indexer's last 4 Site requests and responses, in memory, for repair. The Adapter page labels them Recent answers. |
 | Recorded response | `RecordedResponse`, `RequestFunction`, `TestedResponse`, `Yield`, `run_recorded` | `responses`, `yields` | A Site response, real or hand-written, with the function it answered, and what the Adapter yields on it with no network. |
 | Adapter fixture | `AdapterFixture`, `FixtureExpect`, `FixtureName`, `FixtureSource` | `adapter_fixture`, `adapter_fixture_keep`, `expect`, `at_least` | A Recorded response kept with an Adapter under a name, and what it should yield. A built-in Adapter's come from the binary, read only. |
 | Listing report | `ListingReport`, `ListingDrop` | `listings`, `read`, `dropped` | What the Contract check made of one Listing in `indexer_test`. |
