@@ -45,6 +45,10 @@ impl Parser for ShowParser {
         let mut quality = quality::quality(&full);
         quality.three_d = quality::three_d(&tail, false);
         let (episode_name, stated) = language::after_episode(&tail);
+        let numbered = !found.numbers.is_empty()
+            || !found.absolute_numbers.is_empty()
+            || found.air_date.is_some();
+        let extras = !numbered && episode_name.as_deref().is_some_and(names_extras);
         ParsedRelease {
             titles,
             year,
@@ -61,8 +65,32 @@ impl Parser for ShowParser {
             air_date: found.air_date,
             season_part: found.season_part,
             episode_name,
+            extras,
         }
     }
+}
+
+/// What Trackers put after a season to mark its bonus material. Only a name's start counts:
+/// `S01-S05 + Extras` and `S01 incl Extras` are packs that hold the episodes too, and an
+/// episode may be named `Bonus` (hence the caller's no-numbers check).
+const EXTRAS: [&[&str]; 8] = [
+    &["extras"],
+    &["bonus"],
+    &["featurette"],
+    &["featurettes"],
+    &["special", "features"],
+    &["behind", "the", "scenes"],
+    &["making", "of"],
+    &["deleted", "scenes"],
+];
+
+fn names_extras(episode_name: &str) -> bool {
+    let words: Vec<String> = (episode_name.split_whitespace())
+        .map(str::to_lowercase)
+        .collect();
+    EXTRAS
+        .iter()
+        .any(|marker| marker.len() <= words.len() && marker.iter().zip(&words).all(|(m, w)| m == w))
 }
 
 /// A name's body split into words.
@@ -900,6 +928,7 @@ mod tests {
                 air_date: None,
                 season_part: None,
                 episode_name: None,
+                extras: false,
             }
         );
     }
@@ -981,6 +1010,34 @@ mod tests {
             "{film:?}"
         );
         assert_eq!(film.title(), Some("Some Film"));
+    }
+
+    /// #2358. Mutation: `names_extras` matching anywhere in the episode name: `+ Extras`
+    /// reads as extras.
+    #[test]
+    fn a_pack_of_extras_is_not_a_season_pack() {
+        for name in [
+            "Some.Show.S08.EXTRAS.1080p.WEB-DL.AAC2.0.H.264-GRP",
+            "Some.Show.S02.Bonus.Disc.1080p.BluRay.x264-GRP",
+            "Some Show S03 Featurettes 720p WEB-DL",
+            "Some.Show.S01.Behind.the.Scenes.1080p.WEB.h264-GRP",
+            "Some.Show.Season.4.Special.Features.DVDRip.x264-GRP",
+        ] {
+            let parsed = ShowParser.parse(name);
+            assert!(parsed.extras, "{name}: {parsed:?}");
+            assert!(!parsed.is_season_pack(), "{name}: {parsed:?}");
+        }
+        for name in [
+            "Bonus.Track.S01.1080p.WEB-DL-GRP",
+            "Some.Show.S01-S05.+.Extras.1080p.BluRay.x264-GRP",
+            "Some.Show.S01.incl.Extras.1080p.BluRay.x264-GRP",
+        ] {
+            let parsed = ShowParser.parse(name);
+            assert!(!parsed.extras, "{name}: {parsed:?}");
+            assert!(parsed.is_season_pack(), "{name}: {parsed:?}");
+        }
+        let episode = ShowParser.parse("Some.Show.S01E05.Bonus.1080p.WEB-DL-GRP");
+        assert!(!episode.extras, "an episode named Bonus: {episode:?}");
     }
 
     #[test]

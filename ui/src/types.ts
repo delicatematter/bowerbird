@@ -2229,6 +2229,8 @@ export type ParsedRelease = {
   edition: string | null;
   /** The words between a show's numbering and its tags, read as the episode's name. */
   episode_name: string | null;
+  /** A pack of extras (`S08.EXTRAS`, `S02.Featurettes`): it holds no Part (#2358). */
+  extras: boolean;
   group: string | null;
   hardcoded_subs: HardcodedSubs | null;
   /** Audio languages named in the release, in order of appearance. */
@@ -4455,6 +4457,8 @@ export type ReleaseParseOutput = {
   edition: string | null;
   /** The words between a show's numbering and its tags, read as the episode's name. */
   episode_name: string | null;
+  /** A pack of extras (`S08.EXTRAS`, `S02.Featurettes`): it holds no Part (#2358). */
+  extras: boolean;
   group: string | null;
   hardcoded_subs: HardcodedSubs | null;
   /** Audio languages named in the release, in order of appearance. */

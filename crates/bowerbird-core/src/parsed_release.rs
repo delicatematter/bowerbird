@@ -40,6 +40,9 @@ pub struct ParsedRelease {
     /// The words between a show's numbering and its tags, read as the episode's name.
     #[serde(default)]
     pub episode_name: Option<String>,
+    /// A pack of extras (`S08.EXTRAS`, `S02.Featurettes`): it holds no Part (#2358).
+    #[serde(default)]
+    pub extras: bool,
 }
 
 impl ParsedRelease {
@@ -57,9 +60,10 @@ impl ParsedRelease {
     }
 
     /// Whole seasons with no Part named: every Part of each season in `seasons`. Never season 0
-    /// alone: a bare `OVA` or `Special` names one special, not all of them.
+    /// alone: a bare `OVA` or `Special` names one special, not all of them. Never extras.
     pub fn is_season_pack(&self) -> bool {
-        !self.seasons.is_empty()
+        !self.extras
+            && !self.seasons.is_empty()
             && self.seasons != [0]
             && self.season_part.is_none()
             && self.numbers.is_empty()

@@ -89,6 +89,12 @@
 **Because:** a 3D Release read as plain was ranked Best and sent to a person who never asked for 3D (#1896). Whether a Profile may opt in is the project's call, so no setting is added. Release names write the tag in capitals; `Fou` is a title word, `Piranha 3D` a title, and `SBS` a TV network.
 **Revisit if:** the project wants a Profile to take 3D.
 
+### A pack of extras holds no episode
+**Chose:** the show parser sets `extras` when a name numbers no episode and the words after its season start with an extras word (`EXTRAS`, `Bonus`, `Featurettes`, `Special Features`, `Behind the Scenes`, `Making Of`, `Deleted Scenes`). Such a Release is no season pack, and the Rule `reject_extras` refuses it under every Profile.
+**Over:** the word anywhere in the name; leaving it to a Level's size floor.
+**Because:** `S08.EXTRAS` read as all of season 8, and a Profile with no floor took it (#2358). `S01-S05 + Extras` and `S01 incl Extras` hold the episodes too, a show's own name may hold the word, and an episode may be named `Bonus`.
+**Revisit if:** recorded names show another extras word after a season.
+
 ### Built-in Profiles are embedded; Config wins
 **Chose:** `4k-preferred`, `4k`, `4k-bluray`, `1080p`, `1080p-bluray` and `any` as YAML compiled into the binary, used when Config has no Profile with that id.
 **Over:** writing them into `config/profiles/` on first start.

@@ -13,6 +13,7 @@ mod release_explain;
 mod rule_chain;
 mod running;
 
+pub use builtin::EXTRAS_REFUSED;
 pub use builtin_profiles::{builtin_profiles, default_profile};
 pub use compiled_profile::{
     CompiledProfile, Fit, LevelCheck, Preferred, Unmet, Upgrade, WhenDone, pre_release,
@@ -27,7 +28,7 @@ pub use release_explain::{
     ReleaseExplainOutput, ReleaseInput, TitleOf, judge,
 };
 pub use rule_chain::{
-    ChainDecision, LANGUAGES, MIN_SEEDERS, NAME_RULES, REJECT_3D, REJECT_HARDCODED_SUBS,
-    RULE_CHAIN, RuleDecision, SAME_NAMED, TITLE_MATCH,
+    ChainDecision, LANGUAGES, MIN_SEEDERS, NAME_RULES, REJECT_3D, REJECT_EXTRAS,
+    REJECT_HARDCODED_SUBS, RULE_CHAIN, RuleDecision, SAME_NAMED, TITLE_MATCH,
 };
 pub use running::{Measured, Running};

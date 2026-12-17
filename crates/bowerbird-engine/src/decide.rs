@@ -944,6 +944,9 @@ pub(crate) fn held(
         || parsed.air_date.is_some()
         || !parsed.numbers.is_empty()
         || !parsed.absolute_numbers.is_empty();
+    if parsed.extras {
+        return Err(not_held(bowerbird_rules::EXTRAS_REFUSED.into()));
+    }
     if !names_some {
         return Err(not_held("names no episode".into()));
     }

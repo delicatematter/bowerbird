@@ -721,6 +721,46 @@ mod tests {
         assert!(!to_dub.upgrade.unwrap().is_upgrade, "{}", to_dub.why);
     }
 
+    /// #2358: under a Profile with no size range, only the Rule refuses a pack of extras.
+    /// Mutation: `reject_extras` accepting every Release: the pack ranks best.
+    #[test]
+    fn a_pack_of_extras_is_turned_down_with_its_reason() {
+        let id = ProfileId::new("any");
+        let profile = serde_json::from_value(serde_json::json!({
+            "levels": [{ "resolution": "1080p" }],
+        }))
+        .unwrap();
+        let compiled = CompiledProfile::new(&id, &profile).unwrap();
+        let release = |name: &str| ReleaseInput {
+            name: name.to_owned(),
+            bytes: Some(6 * GB),
+            seeders: Some(50),
+            part_count: Some(10),
+            preferred: false,
+            category_language: None,
+        };
+        let input = ReleaseExplainInput {
+            profile_id: id,
+            title_id: None,
+            name: Some("Some Show".to_owned()),
+            year: None,
+            kind: Some(Kind::Show),
+            running: Some(Span::hours(1)),
+            releases: vec![
+                release("Some.Show.S08.EXTRAS.1080p.WEB-DL.AAC2.0.H.264-GRP"),
+                release("Some.Show.S08.1080p.WEB-DL.AAC2.0.H.264-GRP"),
+            ],
+            on_disk_name: None,
+            on_disk: None,
+            own_languages: Vec::new(),
+        };
+        let ranked = explained(&compiled, &[Language::Original], &input);
+        let extras = (ranked.iter().find(|r| r.parsed.extras)).unwrap();
+        assert_eq!(extras.decision.verdict, Verdict::Reject, "{ranked:#?}");
+        assert_eq!(extras.why, "turned down: extras, names no episode");
+        assert!(!ranked[0].parsed.extras, "{ranked:#?}");
+    }
+
     #[test]
     fn the_order_given_does_not_matter() {
         let names_given = [

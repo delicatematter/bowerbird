@@ -3,7 +3,8 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::builtin::{
-    languages, min_seeders, reject_3d, reject_hardcoded_subs, same_named, title_match,
+    languages, min_seeders, reject_3d, reject_extras, reject_hardcoded_subs, same_named,
+    title_match,
 };
 
 type Rule = fn(&Candidate<'_>) -> Decision;
@@ -15,19 +16,21 @@ pub const MIN_SEEDERS: &str = "min_seeders";
 pub const LANGUAGES: &str = "languages";
 pub const REJECT_HARDCODED_SUBS: &str = "reject_hardcoded_subs";
 pub const REJECT_3D: &str = "reject_3d";
+pub const REJECT_EXTRAS: &str = "reject_extras";
 
 /// The Rules that read the name alone, in chain order. The rest need the film or show, or
 /// seeders.
-pub const NAME_RULES: [&str; 3] = [LANGUAGES, REJECT_HARDCODED_SUBS, REJECT_3D];
+pub const NAME_RULES: [&str; 4] = [LANGUAGES, REJECT_HARDCODED_SUBS, REJECT_3D, REJECT_EXTRAS];
 
 /// The Rules every Release passes, whatever its Profile, in order.
-pub const RULE_CHAIN: [(&str, Rule); 6] = [
+pub const RULE_CHAIN: [(&str, Rule); 7] = [
     (TITLE_MATCH, title_match),
     (SAME_NAMED, same_named),
     (MIN_SEEDERS, min_seeders),
     (LANGUAGES, languages),
     (REJECT_HARDCODED_SUBS, reject_hardcoded_subs),
     (REJECT_3D, reject_3d),
+    (REJECT_EXTRAS, reject_extras),
 ];
 
 /// What the whole chain says about one Release.
