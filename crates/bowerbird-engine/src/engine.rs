@@ -21,8 +21,8 @@ use bowerbird_core::start::{self, START_WAITS};
 use bowerbird_core::{
     ErrorKind, Event, EventBus, Frequency, Incomplete, Kind, Language, Languages, Library,
     LibraryPath, Mode, NotSearched, Nudge, Numbering, OperationError, Part, PartNumber, PartState,
-    Quality, RefusalCause, Release, SearchTerms, SeedingRule, Size, Spoken, Title, TorrentHashes,
-    Want, Warning, WarningKind, date, torrent_files,
+    Profile, Quality, RefusalCause, Release, SearchTerms, SeedingRule, Size, Spoken, Title,
+    TorrentHashes, Want, Warning, WarningKind, date, torrent_files,
 };
 use bowerbird_library::guard::{self, Clearance, Cleared, Guard, Overwrite};
 use bowerbird_library::media_file::Header;
@@ -152,6 +152,9 @@ pub(crate) struct Inner {
     watches: Mutex<HashMap<JobId, Watch>>,
     /// What the Title's Profile last said of each running Download's Release, by Job.
     judgments: Mutex<HashMap<JobId, ProfileJudgment>>,
+    /// What each waiting Shadow choice was last judged from in this process. Empty at start,
+    /// so a new build judges every choice once.
+    judged_from: Mutex<HashMap<JobId, JudgedFrom>>,
     /// Each stuck Download's `stuck`, for the Live read, which never reads the store.
     pub(crate) stuck: Mutex<HashMap<ClientDownloadId, Stuck>>,
     /// Whether the first round has put back to work the Parts `refusal::back_to_work` finds.
@@ -439,6 +442,23 @@ enum ProfileJudgment {
     },
 }
 
+/// What a waiting Shadow choice is judged from besides the Releases: its Title's Profile and
+/// the files its Parts hold. A change to either judges it again. Unlike `judged_under` (stored,
+/// Profile only, #1998) it is in memory and reads files too: see compare.md.
+#[derive(Debug, PartialEq)]
+struct JudgedFrom {
+    profile: Option<(ProfileId, Profile)>,
+    files: Vec<MediaFile>,
+}
+
+/// What a Decide over a waiting Shadow choice and the Job's alternatives found.
+struct ChoiceJudged {
+    /// The choice's own `rule chain` step: it may no longer be accepted.
+    chosen: NewStepResult,
+    /// The best alternative that betters the choice, with its step and why.
+    better: Option<(Release, NewStepResult, String)>,
+}
+
 /// What Decide accepted for a stuck Download's Parts, best first.
 struct JudgedAlternatives {
     accepted: Vec<Judged>,
@@ -584,6 +604,7 @@ impl Engine {
                 refresh_since: Mutex::default(),
                 watches: Mutex::default(),
                 judgments: Mutex::default(),
+                judged_from: Mutex::default(),
                 stuck: Mutex::default(),
                 put_back: AtomicBool::new(false),
                 adds_turned_down: Mutex::default(),
@@ -1054,6 +1075,7 @@ impl Engine {
         let runs = |id: &JobId| running.iter().any(|row| row.job.id == *id);
         self.inner.watches.lock().await.retain(|id, _| runs(id));
         self.inner.judgments.lock().await.retain(|id, _| runs(id));
+        self.inner.judged_from.lock().await.retain(|id, _| runs(id));
         self.inner.stuck.lock().await.retain(|id, _| {
             (running.iter()).any(|row| row.job.client_download_id.as_ref() == Some(id))
         });
@@ -3863,7 +3885,10 @@ impl Engine {
 
     /// A waiting Shadow choice: it ends `canceled` once every Part it holds has a file that
     /// appeared since the choice, and gives way to an alternative the Profile counts as better
-    /// than it. `None` while neither holds.
+    /// than it. Judged again when what it was judged from changed ([`JudgedFrom`]): no longer
+    /// taken, it ends `canceled`; still taken, its step is written again when it reads
+    /// otherwise. New alternatives judge it too, so they can also end it. `None` while nothing
+    /// holds.
     async fn shadow_waits(
         &self,
         running: &JobRow,
@@ -3876,84 +3901,131 @@ impl Engine {
         let wanted: Vec<&Part> = (held.iter())
             .filter(|part| part.state != PartState::Skipped)
             .collect();
+        let ids: Vec<PartId> = wanted.iter().map(|part| part.id.clone()).collect();
+        let files = self
+            .inner
+            .store
+            .call(move |c| {
+                let mut files = Vec::new();
+                for id in &ids {
+                    files.push(media_file::live(c, id)?);
+                }
+                Ok(files)
+            })
+            .await?;
         // Adopting a file makes its Part available: until then nothing appeared.
-        if wanted.iter().all(|part| part.state == PartState::Available) {
-            let over = running.shadowed_over.clone();
-            let ids: Vec<PartId> = wanted.iter().map(|part| part.id.clone()).collect();
-            let appeared = self
-                .inner
-                .store
-                .call(move |c| {
-                    for id in &ids {
-                        let live = media_file::live(c, id)?;
-                        if !live.iter().any(|file| !over.contains(&file.id)) {
-                            return Ok(false);
-                        }
-                    }
-                    Ok(true)
-                })
-                .await?;
-            if appeared {
-                let step =
-                    NewStepResult::new(Stage::Fetch, SHADOW_STEP, StepOutcome::Ok, "on disk");
-                return Ok(Some(ended(
-                    Stage::Fetch,
-                    JobState::Canceled,
-                    PartState::Missing,
-                    vec![step],
-                )));
-            }
+        let appeared = wanted.iter().all(|part| part.state == PartState::Available)
+            && (files.iter())
+                .all(|live| live.iter().any(|f| !running.shadowed_over.contains(&f.id)));
+        if appeared {
+            let step = NewStepResult::new(Stage::Fetch, SHADOW_STEP, StepOutcome::Ok, "on disk");
+            return Ok(Some(ended(
+                Stage::Fetch,
+                JobState::Canceled,
+                PartState::Missing,
+                vec![step],
+            )));
         }
-        if running.alternatives.is_empty() {
+        let from = JudgedFrom {
+            profile: (title.profile_id.clone())
+                .and_then(|id| Some((id.clone(), self.inner.plugins.profiles.get(&id).ok()?))),
+            files: files.into_iter().flatten().collect(),
+        };
+        let stale =
+            !job.picked && (self.inner.judged_from.lock().await.get(&job.id)) != Some(&from);
+        if !stale && running.alternatives.is_empty() {
             return Ok(None);
         }
         let seen: Vec<ReleaseId> = (running.alternatives.iter())
             .map(|known| known.id.clone())
             .collect();
-        let better =
-            (self.better_choice(running, title, parts, release).await).inspect_err(|error| {
-                tracing::warn!(job_id = %job.id, %error, "judging a Shadow choice's alternatives");
-            });
-        // Dropped on an error too, so the same warning does not repeat every round.
-        let Ok(Some((best, judged_step, reason))) = better else {
+        let judged = self.judge_choice(running, title, parts, release).await;
+        // Kept on an error too, so the same warning does not repeat every round. Kept before
+        // the transition is stored: a failed write waits for a change or the next start.
+        if !job.picked {
+            (self.inner.judged_from.lock().await).insert(job.id.clone(), from);
+        }
+        let unchanged = || Transition {
+            alternatives: Alternatives::Drop(seen.clone()),
+            ..ended(
+                Stage::Fetch,
+                JobState::Running,
+                PartState::Searching,
+                Vec::new(),
+            )
+        };
+        let ChoiceJudged { chosen, better } = match judged {
+            Ok(judged) => judged,
+            Err(error) => {
+                tracing::warn!(job_id = %job.id, %error, "judging a Shadow choice again");
+                return Ok(Some(unchanged()));
+            }
+        };
+        if let Some((best, judged_step, reason)) = better {
+            let mut step = NewStepResult::new(Stage::Fetch, SHADOW_STEP, StepOutcome::Ok, reason);
+            step.release_name = Some(best.name.clone());
+            let detail = judged_step.detail.as_deref().cloned();
             return Ok(Some(Transition {
+                release: Some(best.clone()),
                 alternatives: Alternatives::Drop(seen),
-                ..ended(
-                    Stage::Fetch,
-                    JobState::Running,
-                    PartState::Searching,
-                    Vec::new(),
+                ..shadowed(
+                    job,
+                    title,
+                    held,
+                    &best,
+                    detail.as_ref(),
+                    Some(release),
+                    vec![judged_step, step],
                 )
             }));
-        };
-        let mut step = NewStepResult::new(Stage::Fetch, SHADOW_STEP, StepOutcome::Ok, reason);
-        step.release_name = Some(best.name.clone());
-        let detail = judged_step.detail.as_deref().cloned();
-        Ok(Some(Transition {
-            release: Some(best.clone()),
-            alternatives: Alternatives::Drop(seen),
-            ..shadowed(
-                job,
-                title,
-                held,
-                &best,
-                detail.as_ref(),
-                Some(release),
-                vec![judged_step, step],
-            )
-        }))
+        }
+        // A pick is the person's, not the rules': only a better alternative moves it.
+        if job.picked {
+            return Ok((!seen.is_empty()).then(unchanged));
+        }
+        if chosen.outcome != StepOutcome::Accepted {
+            let mut step = NewStepResult::new(
+                Stage::Fetch,
+                SHADOW_STEP,
+                StepOutcome::Ok,
+                job::JUDGED_NOT_TAKEN,
+            );
+            step.release_name = Some(release.name.clone());
+            return Ok(Some(ended(
+                Stage::Fetch,
+                JobState::Canceled,
+                PartState::Missing,
+                vec![chosen, step],
+            )));
+        }
+        let (job_id, name) = (job.id.clone(), release.name.clone());
+        let stored = (self.inner.store)
+            .call(move |c| job::latest_judged(c, &job_id, &name))
+            .await?;
+        let same = stored.is_some_and(|stored| {
+            stored.outcome == chosen.outcome
+                && stored.reason == chosen.reason
+                && stored.detail.as_ref() == chosen.detail.as_deref()
+        });
+        if same {
+            return Ok((!seen.is_empty()).then(unchanged));
+        }
+        let mut transition = unchanged();
+        transition.steps.push(chosen);
+        Ok(Some(transition))
     }
 
-    /// The best of the Job's `alternatives` that holds every Part the choice holds and that
-    /// [`CompiledProfile::upgrade`] counts as better than the choice, with its `rule chain` step
-    /// and why it is better.
-    async fn better_choice(
+    /// Decide over a Shadow choice and the Job's `alternatives`: the choice's own step, and
+    /// the best alternative that holds every Part the choice holds and that
+    /// [`CompiledProfile::upgrade`] counts as better than it, with its `rule chain` step and
+    /// why it is better.
+    async fn judge_choice(
         &self,
         running: &JobRow,
         title: &Title,
         parts: &[Part],
         choice: &Release,
-    ) -> Result<Option<(Release, NewStepResult, String)>, String> {
+    ) -> Result<ChoiceJudged, String> {
         let mut releases = vec![choice.clone()];
         releases.extend(
             (running.alternatives.iter())
@@ -3967,9 +4039,9 @@ impl Engine {
             .into_iter()
             .partition(|judged| judged.release.id == choice.id);
         let Some(chosen) = chosen.into_iter().next() else {
-            return Ok(None);
+            return Err(format!("Decide judged no {}", choice.name));
         };
-        Ok(decide::best_first(others, &order)
+        let better = decide::best_first(others, &order)
             .into_iter()
             .find_map(|candidate| {
                 let fit = candidate.fit?;
@@ -3989,7 +4061,11 @@ impl Engine {
                     let line = bowerbird_core::words::comparison_line(&upgrade);
                     (candidate.release, step, line)
                 })
-            }))
+            });
+        Ok(ChoiceJudged {
+            chosen: judged_step(&chosen, &profile),
+            better,
+        })
     }
 
     /// A crash between `add` and the write below adds the Release again on restart; a

@@ -971,7 +971,9 @@ fn compare(
             _ => None,
         })
         .collect();
-    let chosen = chosen_steps(connection, &serde_json::to_string(&job_ids)?)?;
+    let job_ids = serde_json::to_string(&job_ids)?;
+    let chosen = chosen_steps(connection, &job_ids)?;
+    let gone = withdrawn(connection, &job_ids)?;
     for (at, event) in choices {
         let Event::ReleaseShadowed {
             job_id,
@@ -987,6 +989,9 @@ fn compare(
             continue;
         };
         let step = chosen.get(&(job_id.clone(), release_name.clone()));
+        if gone.contains(&(job_id.clone(), release_name.clone())) {
+            continue;
+        }
         let read = bowerbird_parser::for_kind(title.kind)
             .parse(&release_name)
             .quality;
@@ -1016,7 +1021,8 @@ fn compare(
                 at,
                 BowerbirdLine {
                     release: release_name.clone(),
-                    level: level_name.clone(),
+                    level: (step.and_then(|step| step.level_name.clone()))
+                        .or_else(|| level_name.clone()),
                     quality: bowerbird_core::words::quality_lead(&read),
                     hdr: read.hdr,
                     indexer_id: Some(indexer_id.clone()),
@@ -1425,6 +1431,7 @@ fn replacing(
 struct ChosenStep {
     /// 1 being best.
     level: Option<usize>,
+    level_name: Option<String>,
     compared: Vec<Comparison>,
 }
 
@@ -1435,7 +1442,7 @@ fn chosen_steps(
 ) -> Result<HashMap<(JobId, String), ChosenStep>, StoreError> {
     let mut statement = connection.prepare(
         "SELECT job_id, json_extract(body, '$.release_name'), json_extract(body, '$.detail.level'),
-             json_extract(body, '$.detail.compared')
+             json_extract(body, '$.detail.compared'), json_extract(body, '$.detail.level_name')
          FROM step_result
          WHERE job_id IN (SELECT value FROM json_each(?1))
              AND json_extract(body, '$.step') = 'rule chain'
@@ -1454,6 +1461,7 @@ fn chosen_steps(
             ChosenStep {
                 level: (row.get::<_, Option<u32>>(2)?)
                     .and_then(|level| usize::try_from(level).ok()),
+                level_name: row.get(4)?,
                 // A step from before #2488 has none.
                 compared: (row.get::<_, Option<String>>(3)?)
                     .map(|json| serde_json::from_str(&json))
@@ -1463,6 +1471,23 @@ fn chosen_steps(
         );
     }
     Ok(chosen)
+}
+
+/// The (Job, Release name) of each choice in `job_ids` that, judged again, was no longer taken.
+/// The key holds because a withdrawn Job is canceled and never chooses that Release again.
+fn withdrawn(
+    connection: &Connection,
+    job_ids: &str,
+) -> Result<HashSet<(JobId, String)>, StoreError> {
+    let mut statement = connection.prepare(
+        "SELECT job_id, json_extract(body, '$.release_name') FROM step_result
+         WHERE job_id IN (SELECT value FROM json_each(?1))
+             AND json_extract(body, '$.step') = 'shadow' AND json_extract(body, '$.reason') = ?2",
+    )?;
+    let rows = statement.query_map((job_ids, bowerbird_engine::JUDGED_NOT_TAKEN), |row| {
+        Ok((row.get(0)?, row.get(1)?))
+    })?;
+    Ok(rows.collect::<Result<_, _>>()?)
 }
 
 /// Every `release_shadowed` from `from` on, with its time.

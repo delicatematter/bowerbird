@@ -34,7 +34,9 @@ pub use engine::{
 pub use engine_settings::{EngineSettings, languages_of};
 pub use feed::Feed;
 pub use follow::Polls;
-pub use job::{Job, JobState, Stage, StepOutcome, StepResult, TABLES, history as job_history};
+pub use job::{
+    JUDGED_NOT_TAKEN, Job, JobState, Stage, StepOutcome, StepResult, TABLES, history as job_history,
+};
 pub use match_attempt::MatchAttempt;
 pub use moving::{MoveFile, MoveMethod, MoveRefusal, MoveRefused, TitleMoveOutput};
 pub use operations::register;

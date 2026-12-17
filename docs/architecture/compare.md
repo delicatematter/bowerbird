@@ -84,8 +84,14 @@ Shadow's comparison with the Sonarr and Radarr it runs beside ([#1234](https://g
 ### A choice only Bowerbird made is judged against the file held at the choice
 **Chose:** the held file is the one recorded by the Shadow choice's time (`media_file::on_disk_at`). `bowerbird_engine::held_level` judges its Level under today's Profile. The chosen Level and Decide's reason come from the Job's latest accepted `rule chain` step for that Release. Higher level needs the chosen Level above the held one, or a held file that meets none.
 **Over:** the Job's `shadowed_over`; reading the held Level out of Decide's reason.
-**Because:** `shadowed_over` holds the files of the Job's latest choice only, and a replaced choice keeps its own row line. Decide stores no held Level, only words. The cost: after a Profile change, a held file can read a Level above the chosen one, which reads Same level.
-**Revisit if:** Profiles change mid-trial and Same level rows look wrong.
+**Because:** `shadowed_over` holds the files of the Job's latest choice only, and a replaced choice keeps its own row line. Decide stores no held Level, only words. A Profile change judges a waiting choice again, which writes a new step, so both Levels are today's.
+**Revisit if:** a row's two Levels disagree with today's Profile.
+
+### A waiting choice is judged again from what it was judged from, kept in memory (#2542)
+**Chose:** each round compares a waiting Shadow choice's Profile and its Parts' live files with what this process last judged it from.
+**Over:** a stored fingerprint (a store change); hooks on every write of a Profile or a media file (many writers, one missed is a stale choice); judging every choice every round.
+**Because:** it reads the facts Decide reads, so no writer is missed, for one short read per choice per round. Judging runs off the store lock and each choice writes in its own short transaction. Measured on a release build: a round over 100 waiting choices takes 0.07 s, 0.11 s when a start judges all 100 again, 0.32 s when a saved Profile ends all 100.
+**Revisit if:** that read shows in a round's time.
 
 ### Their cutoff comes from the hourly Import's read
 **Chose:** the Import hands back each file's `qualityCutoffNotMet`, and the poller keeps it in `compare_cutoff`. A whole read replaces a source's set; one stopped short only adds and updates. The row reads their file now.

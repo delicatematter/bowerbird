@@ -763,6 +763,9 @@ pub(crate) const REPLACE_STEP: &str = "replace";
 /// The Step that records a Shadow choice, or drops one in Active.
 pub(crate) const SHADOW_STEP: &str = "shadow";
 
+/// The [`SHADOW_STEP`] reason of a Shadow choice that, judged again, is no longer taken.
+pub const JUDGED_NOT_TAKEN: &str = "judged again: not taken";
+
 /// Lives in bowerbird-wants because `want_get` reads it too.
 pub(crate) use bowerbird_wants::want::NEEDS_HELP_STEP;
 
@@ -2287,11 +2290,19 @@ pub(crate) fn judged(
     id: &JobId,
     release_name: &str,
 ) -> Result<Option<StepDetail>, StoreError> {
-    let judged = steps_of(connection, id, Some("rule chain"))?
+    Ok(latest_judged(connection, id, release_name)?.and_then(|step| step.detail))
+}
+
+/// The Job's newest `rule chain` step about `release_name`.
+pub(crate) fn latest_judged(
+    connection: &Connection,
+    id: &JobId,
+    release_name: &str,
+) -> Result<Option<StepResult>, StoreError> {
+    Ok(steps_of(connection, id, Some("rule chain"))?
         .into_iter()
         .rev()
-        .find(|step| step.release_name.as_deref() == Some(release_name));
-    Ok(judged.and_then(|step| step.detail))
+        .find(|step| step.release_name.as_deref() == Some(release_name)))
 }
 
 /// In the order they were recorded.

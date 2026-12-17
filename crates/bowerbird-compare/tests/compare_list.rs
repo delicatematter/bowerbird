@@ -357,6 +357,19 @@ impl World {
         .await;
     }
 
+    /// One more step of `job_id`, `body` as stored.
+    async fn step(&self, job_id: &JobId, body: Value) {
+        let job_id = job_id.clone();
+        self.with(move |c| {
+            c.execute(
+                "INSERT INTO step_result (id, job_id, body) VALUES (?1, ?2, ?3)",
+                (StepResultId::generate(), &job_id, body.to_string()),
+            )
+            .unwrap();
+        })
+        .await;
+    }
+
     async fn refuse(&self, part: &Part, release: &str) {
         let job = self.judged(part, "Other", "accepted", Judged::ENDED).await;
         let (part, release) = (part.clone(), release.to_owned());
@@ -1742,6 +1755,66 @@ async fn not_listed_is_only_where_the_scope_takes_the_episode_once_listed() {
 }
 
 const GB: u64 = 1_000_000_000;
+
+/// #2542: a choice judged again reads its latest step, its Level and Comparison both. One that,
+/// judged again, is no longer taken is gone.
+///
+/// Mutations: `withdrawn` answering none: the second film's row stays; `level` read from the
+/// `release_shadowed`: the first reads `Level 1, 1080p`.
+#[tokio::test]
+async fn a_choice_judged_again_reads_its_latest_step_and_one_no_longer_taken_is_gone() {
+    let world = World::new(true);
+    let (film, part) = world.film("Low Tide", 21).await;
+    world.file(&part, Resolution::P720, 4, 10.0).await;
+    let release = "Low.Tide.2024.1080p.WEB-DL-GRP";
+    let job = world.choose(1.0, &film, &[part], release).await;
+    // As a build before #2488 stored it: no Comparison.
+    world.decided((&job, &film), release, 1, json!([])).await;
+    let side = |level: usize, resolution: &str| {
+        json!({"level": level, "resolution": resolution, "source": "web_dl", "hdr": "sdr",
+            "bytes_per_hour": 2 * GB, "language": "original"})
+    };
+    let compared = json!([{"reason": "level_up", "better": true, "decided": "level",
+        "held": side(3, "720p"), "release": side(2, "1080p"), "target": null}]);
+    world
+        .step(
+            &job,
+            json!({"stage": "decide", "step": "rule chain", "outcome": "accepted",
+                "reason": "Level 2", "release_name": release,
+                "detail": {"name": "judged", "level": 2, "level_name": "Level 2, 1080p",
+                           "compared": compared},
+                "happened_at": "2026-12-10T09:00:00Z"}),
+        )
+        .await;
+
+    let (gone, part) = world.film("Even Keel", 22).await;
+    let release = "Even.Keel.2024.1080p.BluRay-GRP";
+    let job = world.choose(2.0, &gone, &[part], release).await;
+    world.decided((&job, &gone), release, 1, json!([])).await;
+    world
+        .step(
+            &job,
+            json!({"stage": "fetch", "step": "shadow", "outcome": "ok",
+                "reason": bowerbird_engine::JUDGED_NOT_TAKEN, "release_name": release,
+                "happened_at": "2026-12-10T09:00:00Z"}),
+        )
+        .await;
+
+    let since = date::timestamp(world.ago(24.0));
+    let list = world.list(json!({"since": since})).await;
+    let names: Vec<&Value> = (list["items"].as_array().unwrap().iter())
+        .map(|row| &row["name"])
+        .collect();
+    assert_eq!(names, ["Low Tide"], "{list}");
+    let line = &list["items"][0]["bowerbird"]["lines"][0];
+    assert_eq!(line["level"], "Level 2, 1080p", "{line}");
+    let compared = &line["compared"][0];
+    assert_eq!(
+        [&compared["reason"], &compared["held"]["level"]],
+        [&json!("level_up"), &json!(3)],
+        "{line}"
+    );
+}
 
 /// #1772: a row only Bowerbird chose on says whether it fills a missing Part or replaces a
 /// held file, and with which Levels.
