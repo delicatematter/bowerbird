@@ -479,11 +479,11 @@ mod tests {
                 url("https://site.example/", "/rss/" + access("passkey"),
                     #{ q: q.name + " " + episode_tag(q), skip: () })
             }"#,
-            json!({"name": "Severance", "season": 2, "number": 5}),
+            json!({"name": "Mecanajje", "season": 2, "number": 5}),
         );
         assert_eq!(
             out,
-            json!("https://site.example/rss/⟦access:passkey⟧?q=Severance%20S02E05")
+            json!("https://site.example/rss/⟦access:passkey⟧?q=Mecanajje%20S02E05")
         );
     }
 }

@@ -495,6 +495,49 @@ fn walk(value: &Value, rules: &ScrubRules, at: String, found: &mut Vec<Found>) {
     }
 }
 
+/// Where the account's own values sit in `value` instead of their markers: a cookie, a
+/// user name or password, or the name a page links to its profile. The key scan misses a
+/// short value and any name.
+#[cfg(test)]
+fn account_values_in(value: &Value, at: &str, found: &mut Vec<String>) {
+    let marked = |value: &Value| value.as_str().is_some_and(|v| v.starts_with("⟦access:"));
+    match value {
+        Value::Object(map) => {
+            for (name, value) in map {
+                let at = format!("{at}.{name}");
+                let held = match name.to_ascii_lowercase().as_str() {
+                    "set-cookie" | "cookie" => value.as_str() != Some("<set-cookie>"),
+                    "username" | "password" => !marked(value),
+                    _ => false,
+                };
+                if held {
+                    found.push(at.clone());
+                }
+                account_values_in(value, &at, found);
+            }
+        }
+        Value::Array(items) => {
+            for (index, item) in items.iter().enumerate() {
+                account_values_in(item, &format!("{at}[{index}]"), found);
+            }
+        }
+        Value::String(text) => {
+            let linked = text.match_indices("profile.php").filter_map(|(start, _)| {
+                let after = &text[start..];
+                let open = after.find('>')? + 1;
+                let close = after[open..].find('<')?;
+                Some(&after[open..open + close])
+            });
+            for name in linked {
+                if !name.starts_with("⟦access:") {
+                    found.push(format!("{at}: a name linked to profile.php"));
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
 fn keeps(rules: &ScrubRules, name: &str) -> bool {
     rules.keep.iter().any(|kept| match kept.strip_suffix('*') {
         Some(prefix) => name.starts_with(prefix),
@@ -649,6 +692,9 @@ mod tests {
                 for found in keys_in(&fixture, rules) {
                     failures.push(format!("{case}: {found}"));
                 }
+                let mut held = Vec::new();
+                account_values_in(&fixture, "$", &mut held);
+                failures.extend(held.into_iter().map(|at| format!("{case}: {at}")));
                 if scrub(fixture.clone(), rules) != fixture {
                     failures.push(format!("{case}: not as the scrubber leaves it"));
                 }

@@ -7,7 +7,8 @@
 //! `BOWERBIRD_WRITE_FIXTURES=1` rewrites each `yields` from the Adapter as it is.
 //!
 //! For a new site: call `indexer_response`, save `function` and `response` as a case, put
-//! it through the Fixture scrubber (`examples/scrub.rs` in `bowerbird-http`), run
+//! it through the Fixture scrubber (`examples/scrub.rs` in `bowerbird-http`), make up its
+//! titles, names, ids and info hashes in the same shape, run
 //! `BOWERBIRD_WRITE_FIXTURES=1 cargo test -p bowerbird-indexers --test fixtures`, and read
 //! the `yields` it wrote.
 #![allow(clippy::unwrap_used, reason = "test helpers; a failure should be loud")]
@@ -59,17 +60,22 @@ fn foreign_hosts(adapter: &Adapter, url: &Value, yields: &Value) -> Vec<String> 
         .collect()
 }
 
+fn cases(id: &AdapterId) -> Vec<PathBuf> {
+    let mut cases: Vec<PathBuf> = std::fs::read_dir(folder(id.as_str()))
+        .map(|entries| entries.map(|entry| entry.unwrap().path()).collect())
+        .unwrap_or_default();
+    cases.retain(|path| path.extension().is_some_and(|e| e == "json"));
+    cases.sort();
+    cases
+}
+
 #[test]
 fn every_built_in_adapter_yields_its_fixtures_listings() {
     let host = host();
     let write = std::env::var_os("BOWERBIRD_WRITE_FIXTURES").is_some();
     let mut failures = Vec::new();
     for (id, adapter) in built_in() {
-        let mut cases: Vec<PathBuf> = std::fs::read_dir(folder(id.as_str()))
-            .map(|entries| entries.map(|entry| entry.unwrap().path()).collect())
-            .unwrap_or_default();
-        cases.retain(|path| path.extension().is_some_and(|e| e == "json"));
-        cases.sort();
+        let cases = cases(&id);
         if cases.is_empty() {
             failures.push(format!(
                 "{id}: no fixtures in {}",
@@ -113,14 +119,14 @@ fn tracker_three_asks_for_the_next_page_by_number() {
     );
 }
 
-/// `category[]` and `scope` of tracker_three's search for Oppenheimer handed
+/// `category[]` and `scope` of tracker_three's search for Ahdepviimuc handed
 /// `categories`.
 fn tracker_three_search(categories: &[&str]) -> (Vec<String>, String) {
     let host = host();
     let adapter = &built_in()[&AdapterId::new("tracker_three")];
     let compiled = host.compile(&adapter.source).unwrap();
     let query = json!({
-        "kind": "film", "name": "Oppenheimer", "ids": { "imdb_id": "tt15398776" },
+        "kind": "film", "name": "Ahdepviimuc", "ids": { "imdb_id": "tt90000205" },
         "url": "https://tracker-three.example/", "next": null,
         "categories": categories,
     });
@@ -188,8 +194,8 @@ fn tracker_three_finds_one_episode_by_its_name_and_tag() {
     );
 }
 
-/// The filter tracker_one's `search_request` sends for Ludwig, and the request's state.
-fn ludwig_filter(
+/// The filter tracker_one's `search_request` sends for Junbip, and the request's state.
+fn junbip_filter(
     host: &ScriptHost,
     adapter: &Script,
     season: u32,
@@ -197,7 +203,7 @@ fn ludwig_filter(
     next: Value,
 ) -> (Value, Value) {
     let query = json!({
-        "kind": "show", "name": "Ludwig", "ids": { "tvdb_id": 435298 },
+        "kind": "show", "name": "Junbip", "ids": { "tvdb_id": 900010 },
         "season": season, "number": number, "url": "https://tracker-one.example/", "next": next,
     });
     let request: Value = host.call(adapter, "search_request", &query).unwrap();
@@ -216,19 +222,19 @@ fn tracker_one(host: &ScriptHost) -> Script {
 fn tracker_one_finds_an_episode_by_its_own_torrents() {
     let host = host();
     let adapter = tracker_one(&host);
-    let (filter, _) = ludwig_filter(&host, &adapter, 1, Some(1), Value::Null);
+    let (filter, _) = junbip_filter(&host, &adapter, 1, Some(1), Value::Null);
     assert_eq!(
         filter,
-        json!({ "tvdb": "435298", "category": "Episode", "name": "S01E%01%" })
+        json!({ "tvdb": "900010", "category": "Episode", "name": "S01E%01%" })
     );
     let query = json!({
-        "kind": "show", "name": "Ludwig", "ids": { "tvdb_id": 435298 },
+        "kind": "show", "name": "Junbip", "ids": { "tvdb_id": 900010 },
         "season": 1, "number": 1, "url": "https://tracker-one.example/", "next": null,
     });
     let request: Value = host.call(&adapter, "search_request", &query).unwrap();
     assert_eq!(
         request["terms"],
-        "category=Episode name=S01E%01% tvdb=435298"
+        "category=Episode name=S01E%01% tvdb=900010"
     );
 }
 
@@ -236,18 +242,18 @@ fn tracker_one_finds_an_episode_by_its_own_torrents() {
 fn tracker_one_searches_a_season_s_packs_then_its_episodes() {
     let host = host();
     let adapter = tracker_one(&host);
-    let (filter, _) = ludwig_filter(&host, &adapter, 2, None, Value::Null);
+    let (filter, _) = junbip_filter(&host, &adapter, 2, None, Value::Null);
     assert_eq!(
         filter,
-        json!({ "tvdb": "435298", "category": "Season", "name": "Season 2%" })
+        json!({ "tvdb": "900010", "category": "Season", "name": "Season 2%" })
     );
     // {episodes: 0} is recorded-season's `next`.
-    let (filter, state) = ludwig_filter(&host, &adapter, 2, None, json!({ "episodes": 0 }));
+    let (filter, state) = junbip_filter(&host, &adapter, 2, None, json!({ "episodes": 0 }));
     assert_eq!(
         filter,
-        json!({ "tvdb": "435298", "category": "Episode", "name": "S02E%" })
+        json!({ "tvdb": "900010", "category": "Episode", "name": "S02E%" })
     );
-    // A borrowed empty answer (Severance's): `parse` ignores the query.
+    // A borrowed empty answer (Mecanajje's): `parse` ignores the query.
     let path = folder("tracker_one").join("recorded-episode-nothing.json");
     let fixture: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
     let mut response = fixture["response"].clone();

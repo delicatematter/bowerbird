@@ -95,11 +95,11 @@ async fn torrents(
     let rows = if query.contains_key("query") {
         // Always a next page, as an Adapter that asks for more would see.
         return axum::Json(json!({"data": {"count": 1000, "page": page, "limit": 1,
-            "torrents": [row(1003, "Severance.S02E05.1080p.WEB-DL-GRP", 1_733_510_620)]}}));
+            "torrents": [row(1003, "Mecanajje.S02E05.1080p.WEB-DL-GRP", 1_733_510_620)]}}));
     } else if page == 1 {
         vec![
-            row(1003, "Severance.S02E05.1080p.WEB-DL-GRP", 1_733_510_620),
-            row(1002, "The.Matrix.1999.2160p.UHD.BluRay-GRP", 1_733_500_000),
+            row(1003, "Mecanajje.S02E05.1080p.WEB-DL-GRP", 1_733_510_620),
+            row(1002, "The.Vuxmor.1999.2160p.UHD.BluRay-GRP", 1_733_500_000),
         ]
     } else {
         vec![row(1001, "Arrival.2016.1080p.BluRay-GRP", 1_733_400_000)]
@@ -340,10 +340,10 @@ impl Run {
     }
 }
 
-fn severance() -> SearchQuery {
+fn mecanajje() -> SearchQuery {
     SearchQuery {
         kind: Kind::Show,
-        name: "Severance".to_owned(),
+        name: "Mecanajje".to_owned(),
         year: Some(2022),
         ids: ExternalIds::default(),
         season: Some(2),
@@ -364,8 +364,8 @@ async fn the_public_example_polls_a_feed_and_searches_with_stable_ids() {
     assert_eq!(
         names,
         [
-            "Severance.S02E05.1080p.WEB-DL-GRP",
-            "The.Matrix.1999.2160p.UHD.BluRay-GRP"
+            "Mecanajje.S02E05.1080p.WEB-DL-GRP",
+            "The.Vuxmor.1999.2160p.UHD.BluRay-GRP"
         ]
     );
     let top = &first.releases[0];
@@ -386,12 +386,12 @@ async fn the_public_example_polls_a_feed_and_searches_with_stable_ids() {
     let again = public.feed_page(None).await.unwrap();
     assert_eq!(again.releases, first.releases, "the same ids every time");
 
-    let found = public.search(&severance()).await.unwrap();
-    assert_eq!(found[0].name, "Severance.S02E05.1080p.WEB-DL-GRP");
+    let found = public.search(&mecanajje()).await.unwrap();
+    assert_eq!(found[0].name, "Mecanajje.S02E05.1080p.WEB-DL-GRP");
     assert_eq!(
         run.asked().last().map(String::as_str),
         Some(
-            r#"torrents {"episode": "5", "limit": "50", "page": "2", "query": "Severance", "season": "2", "type": "tv"}"#
+            r#"torrents {"episode": "5", "limit": "50", "page": "2", "query": "Mecanajje", "season": "2", "type": "tv"}"#
         ),
         "the Adapter's next page and its query"
     );
@@ -403,7 +403,7 @@ async fn the_public_example_polls_a_feed_and_searches_with_stable_ids() {
 async fn an_adapter_that_asks_for_more_is_not_given_more() {
     let run = Run::new(&[]).await;
     let public = run.indexer("public");
-    public.search(&severance()).await.unwrap();
+    public.search(&mecanajje()).await.unwrap();
     assert_eq!(run.asked().len(), 2, "{:?}", run.asked());
     public.feed_page(None).await.unwrap();
     assert_eq!(run.asked().len(), 3);
@@ -432,7 +432,7 @@ async fn an_adapter_listing_show_is_asked_for_an_anime_part() {
         season: Some(1),
         number: Some(13),
         absolute: Some(13),
-        ..severance()
+        ..mecanajje()
     };
     other.search(&frieren).await.unwrap();
     assert_eq!(run.asked(), [r#"torrents {"query": "Frieren 13"}"#]);
@@ -1168,7 +1168,7 @@ source: |
   }
   fn parse(response) {
       let base = response.url.split("torrents")[0];
-      #{ listings: [#{ name: "Severance.S02E05.1080p.WEB-DL-GRP", link: base + "hop/home",
+      #{ listings: [#{ name: "Mecanajje.S02E05.1080p.WEB-DL-GRP", link: base + "hop/home",
                        published_at: "2024-12-06T18:43:40Z" }],
          next: if response.state == 1 { 2 } }
   }
@@ -1195,7 +1195,7 @@ async fn every_request_to_an_indexer_waits_its_turn() {
     let run = Run::paced(&[("token", PACED)], json!({"calls": "300/m", "burst": 1})).await;
     let tokened = run.indexer("tokened");
     let started = Instant::now();
-    let found = tokened.search(&severance()).await.unwrap();
+    let found = tokened.search(&mecanajje()).await.unwrap();
     let fetched = tokened.fetch_link(&found[0]).await.unwrap();
     let took = started.elapsed();
     assert!(matches!(fetched, FetchedLink::Torrent(_)));
@@ -1203,8 +1203,8 @@ async fn every_request_to_an_indexer_waits_its_turn() {
         run.asked(),
         [
             r#"token {"fk": "f00dfeed0123456789"}"#,
-            r#"torrents {"page": "1", "query": "Severance"}"#,
-            r#"torrents {"page": "2", "query": "Severance"}"#,
+            r#"torrents {"page": "1", "query": "Mecanajje"}"#,
+            r#"torrents {"page": "2", "query": "Mecanajje"}"#,
             "hop home {}",
             "file {}",
         ],
@@ -1228,10 +1228,10 @@ async fn a_paused_indexer_sends_nothing_by_any_path() {
     };
 
     let tokened = run.indexer("tokened");
-    let found = tokened.search(&severance()).await.unwrap();
+    let found = tokened.search(&mecanajje()).await.unwrap();
     paused(&tokened.feed_page(None).await.unwrap_err());
     let before = heard();
-    paused(&tokened.search(&severance()).await.unwrap_err());
+    paused(&tokened.search(&mecanajje()).await.unwrap_err());
     paused(&tokened.fetch_link(&found[0]).await.unwrap_err());
     assert_eq!(heard(), before, "{:?}", run.asked());
 
@@ -1278,9 +1278,9 @@ source: |
       let away = response.json().link;
       away.replace("HOST", "elsewhere.example");
       #{ listings: [
-          #{ name: "Severance.S02E05.1080p.WEB-DL-GRP", link: home, seeders: 12 },
-          #{ name: "Severance.S02E05.720p.WEB-DL-GRP", link: second },
-          #{ name: "Severance.S02E05.2160p.WEB-DL-GRP", link: away },
+          #{ name: "Mecanajje.S02E05.1080p.WEB-DL-GRP", link: home, seeders: 12 },
+          #{ name: "Mecanajje.S02E05.720p.WEB-DL-GRP", link: second },
+          #{ name: "Mecanajje.S02E05.2160p.WEB-DL-GRP", link: away },
       ] }
   }
 "#;
@@ -1301,7 +1301,7 @@ async fn indexer_test_answers_each_listing_with_secrets_as_markers() {
     let context = bowerbird_core::CallContext {
         caller: bowerbird_core::Caller::User(bowerbird_core::id::UserId::generate()),
     };
-    let input = json!({ "indexer_id": "keyed", "query": severance() });
+    let input = json!({ "indexer_id": "keyed", "query": mecanajje() });
     let answer = registry.call(context, "indexer_test", input).await.unwrap();
 
     assert_eq!(answer["releases"].as_array().unwrap().len(), 2, "{answer}");
@@ -1313,9 +1313,9 @@ async fn indexer_test_answers_each_listing_with_secrets_as_markers() {
     assert_eq!(
         names,
         [
-            "Severance.S02E05.1080p.WEB-DL-GRP",
-            "Severance.S02E05.720p.WEB-DL-GRP",
-            "Severance.S02E05.2160p.WEB-DL-GRP",
+            "Mecanajje.S02E05.1080p.WEB-DL-GRP",
+            "Mecanajje.S02E05.720p.WEB-DL-GRP",
+            "Mecanajje.S02E05.2160p.WEB-DL-GRP",
         ]
     );
     assert_eq!(listings[0]["read"], json!(["name", "link", "seeders"]));
@@ -1501,7 +1501,7 @@ async fn an_unsaved_indexer_sends_one_page_under_its_rate_limit() {
         "tracker": unsaved(&run, json!({
             "searching": {"max_pages": 5}, "rate_limit": { "calls": "300/m", "burst": 1 },
         })),
-        "query": serde_json::to_value(severance()).unwrap(),
+        "query": serde_json::to_value(mecanajje()).unwrap(),
     });
     let started = Instant::now();
     let first = run.call("indexer_test", input.clone()).await.unwrap();
@@ -1622,8 +1622,8 @@ async fn an_unsaved_indexers_feed_page_comes_back() {
     assert_eq!(
         names,
         [
-            "Severance.S02E05.1080p.WEB-DL-GRP",
-            "The.Matrix.1999.2160p.UHD.BluRay-GRP"
+            "Mecanajje.S02E05.1080p.WEB-DL-GRP",
+            "The.Vuxmor.1999.2160p.UHD.BluRay-GRP"
         ]
     );
     assert_eq!(page["listings"].as_array().unwrap().len(), 2, "{page}");
@@ -1632,7 +1632,7 @@ async fn an_unsaved_indexers_feed_page_comes_back() {
     let both = json!({
         "indexer_id": "public",
         "feed": true,
-        "query": serde_json::to_value(severance()).unwrap(),
+        "query": serde_json::to_value(mecanajje()).unwrap(),
     });
     let error = run.call("indexer_test", both).await.unwrap_err();
     assert!(
