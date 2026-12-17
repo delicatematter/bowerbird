@@ -434,6 +434,8 @@ impl WantAdd {
             })
             .await?;
         let mut said: Vec<String> = change.into_iter().collect();
+        // `ask_again` leaves a canceled Want canceled until `widen`.
+        let was_canceled = want.state == WantState::Canceled;
         let asked = match input.scope {
             None if want.scope.is_empty() => Some(Scope::default()),
             asked => asked,
@@ -456,16 +458,19 @@ impl WantAdd {
             None => None,
         };
         // Asking is the sign it is wanted now: a reopened Want's held files its Profile wants
-        // better are searched at once (#1365), as a new Profile's are.
-        let reopened = was_done && want.state != WantState::Canceled && {
+        // better are searched at once (#1365), as a new Profile's are. So are those of a
+        // canceled one that what it holds makes done at once (#2437), as for a held film given
+        // a Profile (BEHAVIORS 2.11); its missing Parts are `asked` and searched anyway.
+        let search_held = (was_done || was_canceled) && want.state != WantState::Canceled && {
             let read = want.clone();
-            !self
+            let done = self
                 .store
                 .call(move |connection| want::reads_done(connection, &read))
-                .await?
+                .await?;
+            if was_canceled { done } else { !done }
         };
         // A Scope with nothing missing fulfills the Want: its Title takes the Profile all the same.
-        if new_profile.is_some() || reopened {
+        if new_profile.is_some() || search_held {
             let (set, change) = (self.ask_again_of)(want.id.clone(), new_profile, by).await?;
             said.extend(change);
             want = set;

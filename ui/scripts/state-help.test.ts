@@ -108,3 +108,27 @@ test("a held film that meets no Level reads why behind its Upgrade mark", async 
   });
   assert.equal(tip(page, "Upgrade"), "No Level for 720p");
 });
+
+// #2437: a Feed or an ask still brings a better copy of a done film (BEHAVIORS 2.6).
+test("a done film whose file meets no Level reads Done, and Upgrade beside its Profile", async () => {
+  const file = {
+    added_at: "2026-12-01T10:00:00Z", bytes: 2_000_000_000, id: "file_1", level: null, media_path_id: "movies",
+    part_id: "part_film", path: "Wrenfield (2021)/Wrenfield (2021).mkv", piece: null,
+    quality: { resolution: "480p", source: "web_dl", codec: null, size: null },
+    revision: { version: 1, repack: false }, unchecked: null, unmet: "no Level for 480p", wants_better: true,
+  };
+  const progress = { available: 1, choosing: 0, downloading: 0, missing: 0, needs_help: 0, parts: 1, processing: 0, wants_better: 1 };
+  const want = {
+    added_at: "2026-12-01T09:00:00Z", choosing: [], id: WANT_ID, matched: true, missed: [], not_searched: null, picked: [],
+    progress, refusals: 0, scope: { selection: "all", specials: false, future: false }, state: "available", title: film,
+  };
+  const held = { ...counts, parts_available: 1, parts_needs_help: 0, held: true, media_files: [file], want, want_state: "available" };
+  const page = await mount(() => createElement(TitlePage, { titleId: TITLE_ID, onTab: () => {} }), `/titles/${TITLE_ID}`, {
+    title_get: titleGet(film, held),
+    want_get: { needs_help: [], seasons: [{ ...counts, parts: [part("part_film", "available")], season: null }], want },
+    adapter_list: { adapters: [] }, tracker_list: { trackers: [] },
+    profile_list: { new_want_profile_id: "any", new_want_users: {}, profiles: [], titles: {} },
+  });
+  assert.equal(tip(page, "Done"), "All asked for here");
+  assert.equal(tip(page, "Upgrade"), "No Level for 480p");
+});

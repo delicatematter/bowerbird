@@ -295,7 +295,7 @@ export const WANT_STATE_HELP: Record<WantState, string> = {
   unreleased: "All out so far here, more to come",
   may_return: "All here, the show may get more episodes",
   off_target: "All here, a file off its size target",
-  available: "All asked for here, and nothing more can come for it",
+  available: "All asked for here",
   canceled: "Nothing wanted, files kept",
 };
 
