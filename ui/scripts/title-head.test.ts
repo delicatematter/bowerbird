@@ -198,3 +198,13 @@ test("choosing a result still sends one call", async () => {
     [{ title_id: TITLE_ID, tmdb_id: 24, tvdb_id: null, imdb_id: null }],
   );
 });
+
+// #2339. Mutation: `TitleSearch` sending no `running`: the search asks for no running time.
+test("Change match asks the search for each film's running time", async () => {
+  calls.length = 0;
+  await changing();
+  assert.deepEqual(
+    calls.filter((call) => call.name === "title_search").map((call) => call.args.running),
+    [true],
+  );
+});

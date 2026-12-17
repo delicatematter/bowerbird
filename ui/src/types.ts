@@ -922,7 +922,7 @@ export type Found = {
   known: Known | null;
   /**
    * A show's Parts are not filled in. A film found by name has only its cinema date, one
-   * found by id its whole Part. From a
+   * found by id or looked up for `running` its whole Part. From a
    * `local` search, a Title's own fields: no overview or original name.
    */
   title: TitleMetadata;
@@ -5791,6 +5791,11 @@ export type TitleSearchInput = {
    * `tmdb:…` (a film), `tvdb:…`, or an IMDb, TMDB or TheTVDB link.
    */
   name: string;
+  /**
+   * For matching a file to a film: each of the first 8 results that is a film whose
+   * source's search leaves out its running time costs one lookup for it.
+   */
+  running?: boolean;
   /** The year it came out, to narrow the matches. */
   year?: number | null;
 };

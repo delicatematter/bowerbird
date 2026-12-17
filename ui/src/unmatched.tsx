@@ -471,7 +471,8 @@ export function TitleSearch(props: {
     setSearching(true);
     setError(undefined);
     setResults(undefined);
-    call<TitleSearchOutput>("title_search", { kind, name: name.trim(), year: typedYear })
+    const running = heldSeconds ? true : undefined;
+    call<TitleSearchOutput>("title_search", { kind, name: name.trim(), year: typedYear, running })
       .then((found) => setResults(found.titles))
       .catch((e: unknown) => setError(toOperationError(e)))
       .finally(() => setSearching(false));

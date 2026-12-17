@@ -96,6 +96,10 @@ pub struct TitleSearchInput {
     /// Titles first, then the better known.
     #[serde(default)]
     pub local: bool,
+    /// For matching a file to a film: each of the first 8 results that is a film whose
+    /// source's search leaves out its running time costs one lookup for it.
+    #[serde(default)]
+    pub running: bool,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -111,7 +115,7 @@ pub struct TitleSearchOutput {
 #[derive(Debug, Clone, Serialize, JsonSchema)]
 pub struct Found {
     /// A show's Parts are not filled in. A film found by name has only its cinema date, one
-    /// found by id its whole Part. From a
+    /// found by id or looked up for `running` its whole Part. From a
     /// `local` search, a Title's own fields: no overview or original name.
     pub title: TitleMetadata,
     /// Set when it is a Title Bowerbird has; want_add would change that Title.
@@ -162,6 +166,9 @@ pub(crate) fn with_states(
 
 /// Local answers are a short list under the search field.
 const LOCAL_LIMIT: usize = 8;
+
+/// The results a `running` search looks up, in the order served (#2339).
+const RUNNING_LIMIT: usize = 8;
 
 pub struct TitleSearch {
     source: Arc<dyn MetadataSource>,
@@ -243,7 +250,7 @@ impl Operation for TitleSearch {
         }
         let served = self.served.clone();
         let (name, year) = (input.name, input.year);
-        let titles = self
+        let mut titles = self
             .store
             .call(move |connection| {
                 let found = found
@@ -258,12 +265,31 @@ impl Operation for TitleSearch {
                 Ok(found)
             })
             .await?;
+        if input.running {
+            self.with_running(&mut titles).await;
+        }
         remember(&self.searched, &titles);
         Ok(TitleSearchOutput { titles })
     }
 }
 
 impl TitleSearch {
+    /// Gives each of the first [`RUNNING_LIMIT`] films its looked-up Part, when the source's
+    /// search does not answer it whole. A failed lookup leaves that film as searched.
+    async fn with_running(&self, found: &mut [Found]) {
+        if self.source.searches_whole(Kind::Film) {
+            return;
+        }
+        let lookups = (found.iter_mut().take(RUNNING_LIMIT))
+            .filter(|found| found.title.kind == Kind::Film)
+            .map(|found| async move {
+                if let Ok(whole) = self.source.lookup(Kind::Film, &found.title.ids).await {
+                    found.title.parts = whole.parts;
+                }
+            });
+        future::join_all(lookups).await;
+    }
+
     /// The one Title with `typed`'s id: a stored one with no call, else one lookup per Kind
     /// it may be, until one finds it. Not found anywhere is an empty answer. A slug costs one
     /// call first for its id: no Title stores it.

@@ -22,7 +22,6 @@ export function Candidates(props: {
     <ul className="results">
       {found.map(({ title, known }) => {
         const current = known != null && known.title_id === matchedTitleId;
-        // #2339: a film found through `tmdb` or `relay` lists no running time here.
         const listed = heldSeconds ? title.parts[0]?.running_minutes : undefined;
         return (
           <li key={`${title.kind}:${title.ids.tmdb_id ?? title.name}`} className="candidate">
