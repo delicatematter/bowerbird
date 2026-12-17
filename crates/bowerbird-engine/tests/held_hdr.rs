@@ -193,7 +193,7 @@ async fn episodes_held_before_scans_read_hdr_gain_it_at_the_next_scan() {
         .store
         .call(|c| {
             c.execute(
-                "UPDATE media_file SET body = json_remove(body, '$.color_read', '$.quality.hdr')",
+                "UPDATE media_file SET body = json_remove(body, '$.headers_read', '$.quality.hdr')",
                 [],
             )?;
             Ok(())

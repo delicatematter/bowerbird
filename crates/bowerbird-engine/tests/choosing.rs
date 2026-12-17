@@ -151,7 +151,8 @@ impl Harness {
             .call(move |c| {
                 if read {
                     c.execute(
-                        "UPDATE media_file SET body = json_set(body, '$.color_read', json('true'),
+                        "UPDATE media_file SET body = json_set(body,
+                             '$.headers_read', json_object('version', '0.1.0'),
                              '$.width', 3840, '$.height', 1600)",
                         [],
                     )?;
@@ -167,7 +168,7 @@ impl Harness {
         self.store
             .call(|c| {
                 c.execute(
-                    "UPDATE media_file SET body = json_set(body, '$.color_read', json('true'))",
+                    "UPDATE media_file SET body = json_set(body, '$.read_failed', json('true'))",
                     [],
                 )?;
                 Ok(())

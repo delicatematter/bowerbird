@@ -694,7 +694,8 @@ pub fn replace_in_place(
             replaced_by: None,
             gone_at: None,
             header: Header::default(),
-            color_read: false,
+            headers_read: None,
+            read_failed: false,
             judged_bytes: None,
             declared_bytes: None,
             not_found: false,
@@ -770,7 +771,8 @@ pub fn incomplete(
     incomplete_among(connection, &files)
 }
 
-/// Whether the Part's live file is [`Incomplete`], by [`incomplete`]'s rule.
+/// Whether the Part's live file is [`Incomplete`] and [`Incomplete::holds_nothing`], by
+/// [`incomplete`]'s rule.
 pub fn part_incomplete(connection: &Connection, part_id: &PartId) -> Result<bool, StoreError> {
     // Every live row at the Part's paths: a multi-episode file runs for all its Parts.
     let files = read(
@@ -787,7 +789,7 @@ pub fn part_incomplete(connection: &Connection, part_id: &PartId) -> Result<bool
     )?;
     Ok(incomplete_among(connection, &files)?
         .iter()
-        .any(|file| file.part_ids.contains(part_id)))
+        .any(|file| file.why.holds_nothing() && file.part_ids.contains(part_id)))
 }
 
 /// Whether the Part is held: it has a live file and none is [`Incomplete`]. An incomplete file
@@ -1072,80 +1074,58 @@ pub fn replaced_paths(
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
-/// Live paths of the Media path a scan opens again: for their unknown resolution, for a
-/// [`Header`] they lack, or for an HDR never read, in a container Bowerbird reads. A file
-/// that could not be opened or parsed is tried again, as is one in a container Bowerbird has
-/// since learned to read.
-#[derive(Debug, Default)]
-pub struct ToReadAgain {
-    pub unknown_resolution: HashSet<LibraryPath>,
-    pub no_header: HashSet<LibraryPath>,
-    /// Files with a Header but no `color_read`. A file a Job placed had its HDR read by
-    /// Verify (8.1), so a scan does not read it again.
-    pub no_color: HashSet<LibraryPath>,
+/// The version `system_info` reports: the workspace's.
+const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// A read of a file's headers that did not fail (#2394).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HeadersRead {
+    /// The Bowerbird version that read them.
+    pub version: String,
+    /// The file's modified time then, in nanoseconds since the Unix epoch.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub modified: Option<u64>,
 }
 
-impl ToReadAgain {
-    pub fn contains(&self, path: &LibraryPath) -> bool {
-        self.unknown_resolution.contains(path)
-            || self.no_header.contains(path)
-            || self.no_color.contains(path)
-    }
+/// A file's modified time, in nanoseconds since the Unix epoch.
+pub fn modified(metadata: &std::fs::Metadata) -> Option<u64> {
+    let since = metadata.modified().ok()?;
+    let since = since.duration_since(std::time::UNIX_EPOCH).ok()?;
+    u64::try_from(since.as_nanos()).ok()
 }
 
-pub fn to_read_again(
+/// Live paths of the Media path whose headers a scan reads: never read by this version, or
+/// changed since their read by their time in `modified` (a new size is a new file). A
+/// failed read leaves a file unread. A container Bowerbird does not read is left out.
+pub fn to_read(
     connection: &Connection,
     media_path_id: &MediaPathId,
-) -> Result<ToReadAgain, StoreError> {
+    modified: &HashMap<LibraryPath, u64>,
+) -> Result<HashSet<LibraryPath>, StoreError> {
     let mut statement = connection.prepare(
-        "SELECT path, json_extract(body, '$.quality.resolution') IS NULL,
-             json_extract(body, '$.running_seconds') IS NULL
-                 AND json_extract(body, '$.width') IS NULL,
-             json_extract(body, '$.unchecked'),
-             json_extract(body, '$.color_read') IS NULL
-                 AND json_extract(body, '$.release_name') IS NULL
+        "SELECT path, json_extract(body, '$.headers_read.version'),
+             json_extract(body, '$.headers_read.modified')
          FROM media_file
          WHERE media_path_id = ?1 AND json_extract(body, '$.replaced_by') IS NULL
-             AND json_extract(body, '$.gone_at') IS NULL
-         ORDER BY path",
+             AND json_extract(body, '$.gone_at') IS NULL",
     )?;
     let rows = statement.query_map([media_path_id.as_str()], |row| {
         Ok((
             LibraryPath::new(row.get::<_, String>(0)?),
-            row.get::<_, bool>(1)?,
-            row.get::<_, bool>(2)?,
-            row.get::<_, Option<String>>(3)?,
-            row.get::<_, bool>(4)?,
+            row.get::<_, Option<String>>(1)?,
+            row.get::<_, Option<i64>>(2)?,
         ))
     })?;
-    let mut to_read = ToReadAgain::default();
+    let mut to_read = HashSet::new();
     for row in rows {
-        let (path, unknown_resolution, no_header, why, no_color) = row?;
-        if let Some(why) = why
-            && !read_again(why.parse().ok(), &path)
-        {
-            continue;
-        }
-        if unknown_resolution {
-            to_read.unknown_resolution.insert(path.clone());
-        }
-        if no_header {
-            to_read.no_header.insert(path);
-        } else if no_color {
-            to_read.no_color.insert(path);
+        let (path, version, was) = row?;
+        let read = version.as_deref() == Some(VERSION)
+            && was.and_then(|was| u64::try_from(was).ok()) == modified.get(&path).copied();
+        if !read && unchecked_on_disk(&path).is_none() {
+            to_read.insert(path);
         }
     }
     Ok(to_read)
-}
-
-/// A file whose last read failed for a reason that may since have gone: it could not be
-/// opened or parsed, or its container was one Bowerbird did not read then and does now.
-fn read_again(why: Option<Unchecked>, path: &LibraryPath) -> bool {
-    match why {
-        Some(Unchecked::CannotOpen | Unchecked::Unreadable) => true,
-        Some(Unchecked::Container) => unchecked_on_disk(path).is_none(),
-        _ => false,
-    }
 }
 
 /// Gives the live files at `path` whose resolution is unknown `resolution`; any other is
@@ -1170,16 +1150,18 @@ pub fn fill_resolution(
     Ok(())
 }
 
-/// Gives the live files at `path` what reading them found: a [`Header`] to those that have
-/// none, the HDR the headers say over the name's (BEHAVIORS 8.1), clearing a reason
-/// [`read_again`] retries; or why they could not be read, to those with no Header and no
-/// other reason. Either way it is `color_read`: a file that fails is not opened for its
-/// color at every scan.
+/// Gives the live files at `path` what this version's read of their headers found, the
+/// file then `modified`. A read that works gives what the headers say: Header, and HDR over
+/// the name's except on a file a Job placed (BEHAVIORS 8.1); a cut-short or empty file is
+/// recorded as such. A read that fails leaves the files unread. A second failure in a row
+/// records them `unreadable`, whether they would not open or not parse: one Warning, one
+/// word.
 pub fn fill_read(
     connection: &Connection,
     media_path_id: &MediaPathId,
     path: &LibraryPath,
-    found: &Result<Container, ReadFailure>,
+    found: &Result<Option<Container>, ReadFailure>,
+    modified: Option<u64>,
 ) -> Result<(), StoreError> {
     for mut file in read(
         connection,
@@ -1189,51 +1171,56 @@ pub fn fill_read(
         (media_path_id.as_str(), path.as_str()),
     )? {
         let before = file.clone();
-        let retried = read_again(file.unchecked, path);
-        file.color_read = true;
         match found {
-            Ok(container) => {
-                if file.header == Header::default() {
-                    file.header = Header::from(container);
-                }
-                if let Some(color) = container.color {
-                    file.quality.hdr = color.over(file.quality.hdr);
-                }
-                if retried {
-                    file.unchecked = None;
+            Err(failure)
+                if matches!(failure.why, Unchecked::CannotOpen | Unchecked::Unreadable) =>
+            {
+                if file.read_failed {
+                    file.unchecked = Some(failure.why);
                     file.declared_bytes = None;
                 }
+                file.read_failed = true;
+                file.headers_read = None;
             }
-            Err(failure) => {
-                if file.header == Header::default() && (file.unchecked.is_none() || retried) {
-                    file.unchecked = Some(failure.why);
-                    file.declared_bytes = failure.declared_bytes;
+            found => {
+                file.read_failed = false;
+                file.headers_read = Some(HeadersRead {
+                    version: VERSION.to_owned(),
+                    modified,
+                });
+                match found {
+                    Ok(Some(container)) => {
+                        let read = Header::from(container);
+                        let header = &mut file.header;
+                        header.running_seconds = read.running_seconds.or(header.running_seconds);
+                        header.width = read.width.or(header.width);
+                        header.height = read.height.or(header.height);
+                        if let Some(color) = container.color
+                            && file.release_name.is_none()
+                        {
+                            file.quality.hdr = color.over(file.quality.hdr);
+                        }
+                        file.unchecked = None;
+                        file.declared_bytes = None;
+                    }
+                    Ok(None) => {
+                        if matches!(
+                            file.unchecked,
+                            Some(Unchecked::CannotOpen | Unchecked::Unreadable)
+                        ) {
+                            file.unchecked = None;
+                        }
+                    }
+                    Err(failure) => {
+                        file.unchecked = Some(failure.why);
+                        file.declared_bytes = failure.declared_bytes;
+                    }
                 }
             }
         }
         if file != before {
             write(connection, &file)?;
         }
-    }
-    Ok(())
-}
-
-/// Marks the live file at `path` `color_read`.
-pub fn mark_color_read(
-    connection: &Connection,
-    media_path_id: &MediaPathId,
-    path: &LibraryPath,
-) -> Result<(), StoreError> {
-    for mut file in read(
-        connection,
-        "SELECT id, body FROM media_file
-         WHERE media_path_id = ?1 AND path = ?2 AND json_extract(body, '$.replaced_by') IS NULL
-             AND json_extract(body, '$.gone_at') IS NULL
-             AND json_extract(body, '$.color_read') IS NULL",
-        (media_path_id.as_str(), path.as_str()),
-    )? {
-        file.color_read = true;
-        write(connection, &file)?;
     }
     Ok(())
 }
@@ -1501,10 +1488,15 @@ pub struct MediaFile {
     pub piece: Option<u32>,
     #[serde(flatten)]
     pub header: Header,
-    /// A scan has read, or tried to read, its headers' HDR (#2267).
+    /// Its headers' last read, unless that read failed. A scan reads them again only when
+    /// this version has not or the file changed since (#2394).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(skip)]
+    pub headers_read: Option<HeadersRead>,
+    /// The last read of its headers failed; a second in a row records why.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     #[schemars(skip)]
-    pub color_read: bool,
+    pub read_failed: bool,
     /// What a Level measures a file a Job placed by: its share, by running time, of the
     /// size its Release was judged at, so a sample left out of the Library does not move it
     /// out of the Level that took it (#873). None: its own `bytes`, as for an adopted file.
@@ -1543,7 +1535,7 @@ impl MediaFile {
     /// HDR as Verify measured it.
     pub fn hdr_unread(&self) -> bool {
         self.quality.hdr.is_none()
-            && (!self.color_read || self.header == Header::default())
+            && (self.headers_read.is_none() || self.header == Header::default())
             && self.release_name.is_none()
     }
 }
@@ -1610,7 +1602,8 @@ fn record_with(
         gone_at: None,
         piece: file.piece,
         header: file.header,
-        color_read: false,
+        headers_read: None,
+        read_failed: false,
         judged_bytes: file.judged_bytes,
         declared_bytes: None,
         not_found: false,

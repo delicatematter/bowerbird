@@ -12,7 +12,8 @@ use crate::title::Kind;
 /// only the container can say. An episode's listed time judges nothing: a source lists the
 /// show's usual time for episodes it has no time for, and a store cannot tell which. An
 /// empty file out of an unpack is a failed unpack. A held file whose container will not
-/// parse is not whole either ([`Incomplete::of_held`]).
+/// parse is not whole either ([`Incomplete::of_held`]). One that will not open warns but
+/// still holds its Part ([`Incomplete::holds_nothing`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Incomplete {
     UnderHalf {
@@ -26,6 +27,7 @@ pub enum Incomplete {
     Empty,
     UnpackFailed,
     Unreadable,
+    CannotOpen,
 }
 
 impl Incomplete {
@@ -48,14 +50,22 @@ impl Incomplete {
         }
     }
 
-    /// [`Incomplete::of_unchecked`] for a Library file, where `unreadable` counts too. Verify
-    /// refuses an unreadable download without a Warning: the next Release is tried. A held
-    /// file has no next, so only a Warning tells anyone (#1865).
+    /// [`Incomplete::of_unchecked`] for a Library file, where `unreadable` and `cannot_open`
+    /// count too. Verify refuses an unreadable download without a Warning: the next Release is
+    /// tried. A held file has no next, so only a Warning tells anyone (#1865).
     pub fn of_held(why: Unchecked, bytes: u64, declared: Option<u64>) -> Option<Self> {
         match why {
             Unchecked::Unreadable => Some(Self::Unreadable),
+            Unchecked::CannotOpen => Some(Self::CannotOpen),
             _ => Self::of_unchecked(why, bytes, declared),
         }
+    }
+
+    /// Whether the file holds no copy of its Parts, so they are searched and any Release that
+    /// fits replaces it. A file that will not open is most often a permission or mount
+    /// change, not a broken file: it only warns.
+    pub fn holds_nothing(self) -> bool {
+        self != Self::CannotOpen
     }
 
     /// What was expected and what was found: "42 min listed, 9 min found".
@@ -78,6 +88,7 @@ impl Incomplete {
             Self::Empty => "0 bytes".to_owned(),
             Self::UnpackFailed => "unpack failed: 0 bytes".to_owned(),
             Self::Unreadable => "unreadable".to_owned(),
+            Self::CannotOpen => "cannot open".to_owned(),
         }
     }
 }

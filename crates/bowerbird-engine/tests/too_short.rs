@@ -14,12 +14,14 @@
 
 mod common;
 
+use std::path::Path;
 use std::sync::Arc;
 
 use bowerbird_core::fake::{FakeFeed, FakeProcessor};
 use bowerbird_core::id::{MediaPathId, UserId};
 use bowerbird_core::plugin::{
-    ClientDownloadId, DownloadFigures, DownloadFile, DownloadState, Processor,
+    ClientDownloadId, Container, ContainerReader, DownloadFigures, DownloadFile, DownloadState,
+    Processor, ReadFailure,
 };
 use bowerbird_core::{CallContext, Caller, PartState, Release, WantState, Warning, WarningKind};
 use bowerbird_engine::{Engine, Plugins};
@@ -27,6 +29,8 @@ use bowerbird_placer::FilePlacer;
 use bowerbird_wants::want;
 use bowerbird_wants::warning::{self, NewWarning, Subject};
 use common::World;
+use futures::FutureExt as _;
+use futures::future::BoxFuture;
 use serde_json::json;
 
 const GB: u64 = 1_000_000_000;
@@ -598,6 +602,62 @@ async fn an_unreadable_library_file_is_not_whole_until_a_read_works() {
             ("Harbor Lights".to_owned(), json!(null), json!("available")),
         ]
     );
+}
+
+/// Opens nothing: every read fails as a file that will not open.
+struct Unopened;
+
+impl ContainerReader for Unopened {
+    fn read<'a>(&'a self, _: &'a Path) -> BoxFuture<'a, Result<Option<Container>, ReadFailure>> {
+        async { Err(ReadFailure::cannot_open("permission denied")) }.boxed()
+    }
+}
+
+/// #2394: a wanted film whose held file will not open at two scans in a row warns
+/// `cannot open`, but still holds its Part. A permission or mount change is no broken file:
+/// nothing is searched and nothing replaces it.
+#[tokio::test(start_paused = true)]
+async fn a_held_file_that_will_not_open_warns_and_starts_no_search() {
+    let world = World::new();
+    let plugins = Plugins {
+        indexers: common::indexers(vec![(
+            "tracker",
+            FakeFeed::finding(vec![release("Arrow.Lake.2019.1080p.WEB-DL-GROUP")]),
+        )]),
+        profiles: common::profiles(json!({"hd": {
+            "levels": [{ "resolution": "1080p" }],
+            "choose_after": "0s",
+        }})),
+        container_reader: Arc::new(Unopened),
+        ..world.plugins()
+    };
+    let engine = world.engine(world.settings(), plugins);
+    let (want, part_id) = world
+        .matched_film("Arrow Lake", 2019, "hd", PartState::Missing, None)
+        .await;
+    let held = world.path("films/Arrow Lake (2019)/Arrow Lake (2019) 1080p WEB-DL.mkv");
+    std::fs::create_dir_all(held.parent().unwrap()).unwrap();
+    std::fs::write(&held, mkv(98 * MINUTE)).unwrap();
+    for _ in 0..2 {
+        engine.scan_library().await.unwrap().unwrap();
+        tick(&engine).await;
+    }
+    let open: Vec<_> = (world.open_warnings(WarningKind::FileIncomplete).await)
+        .into_iter()
+        .map(|w| w.reason)
+        .collect();
+    assert_eq!(open, [Some("cannot open".to_owned())]);
+    let (state, part) = world
+        .store
+        .call(move |c| {
+            let state = want::of_title(c, &want.title.id)?.unwrap().state;
+            Ok((state, want::part(c, &part_id)?.state))
+        })
+        .await
+        .unwrap();
+    assert_eq!((state, part), (WantState::Available, PartState::Available));
+    assert!(world.client.added().is_empty(), "nothing searched or taken");
+    assert!(held.exists());
 }
 
 /// #2361, BEHAVIORS 5.10: in Shadow, a done film's upgrade takes a Release, and a later scan

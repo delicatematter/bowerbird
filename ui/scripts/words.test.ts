@@ -116,6 +116,10 @@ test("the download client's Warning says its state: one not set up was never ask
   assert.equal(warningWord({ kind, client: "refused" }), "Refused");
 });
 
+test("a held file that will not open reads Cannot open, not Incomplete", () => {
+  assert.equal(warningWord({ kind: "file_incomplete", reason: "cannot open" }), "Cannot open");
+});
+
 test("a held film shows Upgrading while a Job upgrades it, a Download's percent once it downloads", () => {
   const film = {
     title: { kind: "film" } as Title,

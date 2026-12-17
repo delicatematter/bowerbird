@@ -21,7 +21,6 @@ use regex::Regex;
 use rusqlite::Connection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use tokio::time::{Interval, MissedTickBehavior};
 
 use crate::absent::{self, Absent};
 use crate::files_name::{self, FilesName};
@@ -31,9 +30,7 @@ use crate::film_matcher::{
 use crate::gauges::{self, Scanned};
 use crate::in_flight;
 use crate::library_config::LibraryConfig;
-use crate::media_file::{
-    self, Adopted, Adoption, FoundEpisode, FoundFilm, FoundShow, Piece, ToReadAgain,
-};
+use crate::media_file::{self, Adopted, Adoption, FoundEpisode, FoundFilm, FoundShow, Piece};
 use crate::moved;
 use crate::re_added;
 use crate::recognize;
@@ -117,9 +114,6 @@ pub struct LibraryScanStarted {
     /// The Media paths it scans, one at a time, in this order.
     pub media_paths: Vec<MediaPathId>,
 }
-
-/// One scan reads held files' headers at most 100 a second (#2381).
-const HELD_READ_SPACING: Duration = Duration::from_millis(10);
 
 /// Scans the Library's Media paths: the operation, and the worker's timer.
 #[derive(Clone)]
@@ -324,8 +318,6 @@ impl LibraryScan {
         );
         let mut scanned = BTreeMap::new();
         let mut first_refusal = None;
-        let mut pace = tokio::time::interval(HELD_READ_SPACING);
-        pace.set_missed_tick_behavior(MissedTickBehavior::Delay);
         for media_path in media_paths {
             let (media_path_id, path) = (media_path.id.clone(), media_path.path.clone());
             let options = ScanOptions {
@@ -349,7 +341,7 @@ impl LibraryScan {
                 Some(why) => Err(Stopped::Refused(ScanRefusal::overlap(why.clone()))),
                 None => {
                     let awaiting = awaiting_confirm.remove(&media_path_id).unwrap_or_default();
-                    self.scan_media_path(&media_path_id, path.clone(), options, awaiting, &mut pace)
+                    self.scan_media_path(&media_path_id, path.clone(), options, awaiting)
                         .await
                 }
             };
@@ -521,17 +513,15 @@ impl LibraryScan {
         media_path: PathBuf,
         options: ScanOptions,
         awaiting: HashSet<LibraryPath>,
-        pace: &mut Interval,
     ) -> Result<MediaPathScan, Stopped> {
         let started = Instant::now();
         let id = media_path_id.clone();
-        let (recorded, known, mut to_read_again, recorded_bytes) = self
+        let (recorded, known, recorded_bytes) = self
             .store
             .call(move |connection| {
                 Ok((
                     media_file::live_paths(connection, &id)?,
                     media_file::known_paths(connection, &id)?,
-                    media_file::to_read_again(connection, &id)?,
                     media_file::recorded_bytes(connection, &id)?,
                 ))
             })
@@ -548,11 +538,11 @@ impl LibraryScan {
                 Err(absent) => return Err(absent),
             };
             let walked = walk(&walk_media_path, top);
-            Ok((walked, missing_from_disk(&walk_media_path, recorded)))
+            Ok((walked, on_disk(&walk_media_path, recorded)))
         })
         .await
         .map_err(|e| OperationError::new(ErrorKind::Internal, e.to_string()))?;
-        let (mut walked, missing) = match walked {
+        let (mut walked, OnDisk { missing, modified }) = match walked {
             Ok(walked) => walked,
             Err(absent) => {
                 // Unreadable says nothing of where its files are.
@@ -563,18 +553,21 @@ impl LibraryScan {
                 return Err(Stopped::Refused(refusal));
             }
         };
+        let id = media_path_id.clone();
+        let read_modified = modified.clone();
+        let mut to_read = self
+            .store
+            .call(move |connection| media_file::to_read(connection, &id, &read_modified))
+            .await?;
         walked.resized = (walked.sizes())
             .filter(|(path, bytes)| recorded_bytes.get(path).is_some_and(|was| was != bytes))
             .collect();
         // Read as a new file is: its Header and resolution go on the file recorded in its place.
-        for path in walked.resized.keys() {
-            to_read_again.unknown_resolution.insert(path.clone());
-            to_read_again.no_header.insert(path.clone());
-        }
+        to_read.extend(walked.resized.keys().cloned());
         let mut held = HeldReads {
             media_path_id,
-            to_read_again: &to_read_again,
-            pace,
+            to_read,
+            modified,
             read: 0,
         };
         self.recognize(
@@ -588,7 +581,9 @@ impl LibraryScan {
         .await?;
         let held_read = held.read;
         let resolutions_found = walked.resolutions_found.len();
-        let headers_read = walked.reads.iter().filter(|(_, read)| read.is_ok()).count();
+        let new_headers_read = (walked.reads.iter())
+            .filter(|(_, read)| matches!(read, Ok(Some(_))))
+            .count();
         let walk_ms = started.elapsed().as_millis();
         let id = media_path_id.clone();
         let bus = self.bus.clone();
@@ -625,7 +620,7 @@ impl LibraryScan {
             unmatched = adoption.unmatched.len(),
             gone = gone.len(),
             resolutions_found,
-            headers_read,
+            new_headers_read,
             held_read,
             walk_ms,
             total_ms = started.elapsed().as_millis(),
@@ -680,7 +675,7 @@ impl LibraryScan {
             let named = film.film.parsed.quality.resolution;
             if known.contains(&film.path) {
                 for path in film_paths(&film.path, film.pieces.as_deref()) {
-                    if held.to_read_again.contains(&path) {
+                    if held.to_read.remove(&path) {
                         let resized = walked.resized.contains_key(&path);
                         self.look_again(media_path, held, path, named, resized, &mut looked)
                             .await?;
@@ -708,7 +703,7 @@ impl LibraryScan {
                     walked.known_unplaced.push(unplaced.path.clone());
                 }
                 for path in film_paths(&unplaced.path, unplaced.pieces.as_deref()) {
-                    if held.to_read_again.contains(&path) {
+                    if held.to_read.remove(&path) {
                         let resized = walked.resized.contains_key(&path);
                         self.look_again(media_path, held, path, None, resized, &mut looked)
                             .await?;
@@ -759,7 +754,7 @@ impl LibraryScan {
                     episode.quality.resolution = self
                         .look(media_path, &episode.path, named, &mut looked)
                         .await;
-                } else if held.to_read_again.contains(&episode.path) {
+                } else if held.to_read.remove(&episode.path) {
                     let path = episode.path.clone();
                     let resized = walked.resized.contains_key(&path);
                     self.look_again(media_path, held, path, named, resized, &mut looked)
@@ -786,10 +781,9 @@ impl LibraryScan {
         recognize::resolution(named, container.as_ref())
     }
 
-    /// [`Self::look`] for a recorded file. A `resized` one is read as a new file is; any other
-    /// waits its turn in `held.pace`, and what the read found is recorded at once. Those
-    /// writes stand even if the scan's commit later refuses: each is a true read of a file
-    /// on disk.
+    /// [`Self::look`] for a recorded file. A `resized` one is read as a new file is; what
+    /// any other's read found is recorded at once. Those writes stand even if the scan's
+    /// commit later refuses: each is a true read of a file on disk.
     async fn look_again(
         &self,
         media_path: &Path,
@@ -799,33 +793,26 @@ impl LibraryScan {
         resized: bool,
         looked: &mut Looked,
     ) -> Result<(), StoreError> {
-        let unknown_resolution = held.to_read_again.unknown_resolution.contains(&path);
         if resized {
             let resolution = self.look(media_path, &path, named, looked).await;
-            if let Some(resolution) = resolution
-                && unknown_resolution
-            {
+            if let Some(resolution) = resolution {
                 looked
                     .resolutions
                     .push(FoundResolution { path, resolution });
             }
             return Ok(());
         }
-        held.pace.tick().await;
         let read = recognize::read(self.reader.as_ref(), media_path, &path).await;
-        let resolution = recognize::resolution(named, read.as_ref().ok().and_then(Option::as_ref))
-            .filter(|_| unknown_resolution);
+        let resolution = recognize::resolution(named, read.as_ref().ok().and_then(Option::as_ref));
         let id = held.media_path_id.clone();
+        let modified = held.modified.get(&path).copied();
         self.store
             .call(move |connection| {
                 let transaction = connection.transaction()?;
                 if let Some(resolution) = resolution {
                     media_file::fill_resolution(&transaction, &id, &path, resolution)?;
                 }
-                match read.transpose() {
-                    Some(found) => media_file::fill_read(&transaction, &id, &path, &found)?,
-                    None => media_file::mark_color_read(&transaction, &id, &path)?,
-                }
+                media_file::fill_read(&transaction, &id, &path, &read, modified)?;
                 transaction.commit()?;
                 Ok(())
             })
@@ -835,12 +822,14 @@ impl LibraryScan {
     }
 }
 
-/// Recorded files a scan reads again. Each read of a held file is paced and recorded as it
-/// is made, so a scan stopped part way loses none (#2381).
+/// Recorded files whose headers a scan reads, each at most once, recorded as it is made so
+/// a scan stopped part way loses none.
 struct HeldReads<'a> {
     media_path_id: &'a MediaPathId,
-    to_read_again: &'a ToReadAgain,
-    pace: &'a mut Interval,
+    /// Left to read in this scan.
+    to_read: HashSet<LibraryPath>,
+    /// Each recorded file's modified time, as the walk found it.
+    modified: HashMap<LibraryPath, u64>,
     read: usize,
 }
 
@@ -849,7 +838,7 @@ struct HeldReads<'a> {
 #[derive(Default)]
 struct Looked {
     resolutions: Vec<FoundResolution>,
-    reads: Vec<(LibraryPath, Result<Container, ReadFailure>)>,
+    reads: Vec<(LibraryPath, Result<Option<Container>, ReadFailure>)>,
 }
 
 impl Looked {
@@ -859,17 +848,9 @@ impl Looked {
         path: &LibraryPath,
         read: Result<Option<Container>, ReadFailure>,
     ) -> Option<Container> {
-        match read {
-            Ok(Some(container)) => {
-                self.reads.push((path.clone(), Ok(container.clone())));
-                Some(container)
-            }
-            Ok(None) => None,
-            Err(failure) => {
-                self.reads.push((path.clone(), Err(failure)));
-                None
-            }
-        }
+        let container = read.as_ref().ok().cloned().flatten();
+        self.reads.push((path.clone(), read));
+        container
     }
 }
 
@@ -881,13 +862,32 @@ fn film_paths(first: &LibraryPath, pieces: Option<&[Piece]>) -> impl Iterator<It
 
 /// Only `NotFound` counts: a file the process may not read is still there.
 pub fn missing_from_disk(media_path: &Path, recorded: Vec<LibraryPath>) -> Vec<LibraryPath> {
-    recorded
-        .into_iter()
-        .filter(|path| {
-            fs::metadata(media_path.join(path.as_str()))
-                .is_err_and(|error| error.kind() == io::ErrorKind::NotFound)
-        })
-        .collect()
+    on_disk(media_path, recorded).missing
+}
+
+/// What the disk says of recorded files.
+#[derive(Default)]
+struct OnDisk {
+    /// Recorded files gone from disk.
+    missing: Vec<LibraryPath>,
+    /// Each present file's modified time.
+    modified: HashMap<LibraryPath, u64>,
+}
+
+fn on_disk(media_path: &Path, recorded: Vec<LibraryPath>) -> OnDisk {
+    let mut on_disk = OnDisk::default();
+    for path in recorded {
+        match fs::metadata(media_path.join(path.as_str())) {
+            Ok(metadata) => {
+                if let Some(modified) = media_file::modified(&metadata) {
+                    on_disk.modified.insert(path, modified);
+                }
+            }
+            Err(error) if error.kind() == io::ErrorKind::NotFound => on_disk.missing.push(path),
+            Err(_) => {}
+        }
+    }
+    on_disk
 }
 
 /// An unmounted Media path looks like one whose files were all deleted, so marking files gone
@@ -1217,7 +1217,11 @@ fn record_scan(
     )?;
     // After adopting, so a new file's rows are there to fill.
     for (path, read) in reads {
-        media_file::fill_read(&transaction, media_path_id, &path, &read)?;
+        // Under the store's lock, as `record_resized` checks a size.
+        let modified = fs::metadata(media_path.join(path.as_str()))
+            .ok()
+            .and_then(|metadata| media_file::modified(&metadata));
+        media_file::fill_read(&transaction, media_path_id, &path, &read, modified)?;
     }
     // Every Media path's Titles, not just this one's: Titles adopted before the setting was.
     let profiled = match &options.adopted_profile {
@@ -1560,8 +1564,8 @@ fn warn_gone(
 
 /// One `file_incomplete` per incomplete file of the Media path while it stays, and a scan's
 /// one closed once its file is no longer here or no longer incomplete. A Part a Want covers
-/// counts as missing, so a Done Want reopens and the Part is searched; its file goes only
-/// when a new one replaces it.
+/// counts as missing when its file [`bowerbird_core::Incomplete::holds_nothing`], so a Done Want reopens and
+/// the Part is searched; its file goes only when a new one replaces it.
 fn warn_incomplete(
     connection: &Connection,
     media_path_id: &MediaPathId,
@@ -1609,7 +1613,7 @@ fn warn_incomplete(
         }
         let want = want::of_title(connection, &title.id)?
             .filter(|want| want.matched && want.state != WantState::Canceled);
-        if let Some(want) = &want {
+        if let Some(want) = want.as_ref().filter(|_| file.why.holds_nothing()) {
             for part_id in &file.part_ids {
                 let part = want::part(connection, part_id)?;
                 let covered = want.scope.includes(&part, Announced::Before)
@@ -1669,7 +1673,7 @@ struct Walked {
     resolutions_found: Vec<FoundResolution>,
     /// What reading new files and resized ones found: their Header, or why they could not
     /// be read.
-    reads: Vec<(LibraryPath, Result<Container, ReadFailure>)>,
+    reads: Vec<(LibraryPath, Result<Option<Container>, ReadFailure>)>,
     /// Recorded paths whose file is now another size, and that size: each is a new file.
     resized: HashMap<LibraryPath, u64>,
 }
@@ -3802,9 +3806,10 @@ mod tests {
         );
     }
 
-    /// #797: a file that could not be opened or parsed says why, is tried again, and says
-    /// nothing once read. #1036: an empty or cut-short file is adopted, says which (a
-    /// cut-short one with its whole size) and is not opened again.
+    /// #797: a file that could not be opened or parsed is tried again, and says nothing once
+    /// read; #2394: it says `unreadable` at its second failure in a row. #1036: an empty or
+    /// cut-short file is adopted, says which (a cut-short one with its whole size) and is not
+    /// opened again.
     #[tokio::test]
     async fn a_file_not_read_says_why_and_one_that_would_not_open_or_parse_is_tried_again() {
         let dir = tempfile::tempdir().unwrap();
@@ -3848,12 +3853,8 @@ mod tests {
             .await
             .unwrap();
         let said = |why: &str| Some(why.to_owned());
-        let rest = [
-            (said("unreadable"), None),
-            (said("cut_short"), Some(6000)),
-            (said("empty"), None),
-        ];
-        let mut expected = vec![(said("cannot_open"), None)];
+        let rest = [(said("cut_short"), Some(6000)), (said("empty"), None)];
+        let mut expected = vec![(None, None), (None, None)];
         expected.extend(rest.clone());
         assert_eq!(unchecked().await.unwrap(), expected);
 
@@ -3867,7 +3868,7 @@ mod tests {
             *pictures.opened.lock().unwrap(),
             ["Anima (2019).mkv", "Dune (2021).mkv"]
         );
-        let mut expected = vec![(None, None)];
+        let mut expected = vec![(None, None), (said("unreadable"), None)];
         expected.extend(rest);
         assert_eq!(unchecked().await.unwrap(), expected);
     }
@@ -4009,7 +4010,9 @@ mod tests {
         #[default]
         Picture,
         Nothing,
-        Failure,
+        Unparsed,
+        Sdr,
+        Unopened,
     }
 
     /// Reads every file as `finds` says, counting the opens.
@@ -4038,18 +4041,26 @@ mod tests {
                         ..Default::default()
                     })),
                     Finds::Nothing => Ok(None),
-                    Finds::Failure => Err(ReadFailure::unreadable("made up")),
+                    Finds::Unparsed => Err(ReadFailure::unreadable("made up")),
+                    Finds::Sdr => Ok(Some(Container {
+                        color: Some(bowerbird_core::plugin::Color {
+                            dolby_vision: false,
+                            hdr: None,
+                        }),
+                        ..Default::default()
+                    })),
+                    Finds::Unopened => Err(ReadFailure::cannot_open("made up")),
                 }
             })
         }
     }
 
-    /// Leaves every recorded file as stored before scans read HDR.
-    async fn forget_color_read(store: &Store) {
+    /// Leaves every recorded file as stored before scans recorded their reads.
+    async fn forget_headers_read(store: &Store) {
         store
             .call(|connection| {
                 connection.execute(
-                    "UPDATE media_file SET body = json_remove(body, '$.color_read')",
+                    "UPDATE media_file SET body = json_remove(body, '$.headers_read')",
                     [],
                 )?;
                 Ok(())
@@ -4058,9 +4069,20 @@ mod tests {
             .unwrap();
     }
 
-    /// #2267: files held before scans read HDR are opened for it once each. A file a Job
-    /// placed is not: it keeps its Release's HDR.
-    #[tokio::test(start_paused = true)]
+    /// Opens of one scan of `media_path` by `reader`.
+    async fn opens(store: &Store, media_path: &Path, reader: &Counted) -> usize {
+        let scanner = scanner(
+            store,
+            &[("media", media_path.to_path_buf())],
+            reader.clone(),
+        );
+        scanner.scan(LibraryScanInput::default()).await.unwrap();
+        std::mem::take(&mut *reader.opens.lock().unwrap())
+    }
+
+    /// #2267: files held before scans read HDR are opened once each. #2394: a file a Job
+    /// placed is too.
+    #[tokio::test]
     async fn held_files_are_read_for_their_hdr_once_each() {
         let dir = tempfile::tempdir().unwrap();
         let media_path = dir.path().join("media");
@@ -4074,14 +4096,17 @@ mod tests {
         }
         let store = store_in(dir.path());
         let reader = Counted::default();
-        let opens = || async {
-            let scanner = scanner(&store, &[("media", media_path.clone())], reader.clone());
-            scanner.scan(LibraryScanInput::default()).await.unwrap();
-            std::mem::take(&mut *reader.opens.lock().unwrap())
-        };
-        assert_eq!(opens().await, held, "a new file is opened once");
-        assert_eq!(opens().await, 0, "a file read since is not opened again");
-        forget_color_read(&store).await;
+        assert_eq!(
+            opens(&store, &media_path, &reader).await,
+            held,
+            "a new file is opened once"
+        );
+        assert_eq!(
+            opens(&store, &media_path, &reader).await,
+            0,
+            "a file read since is not opened again"
+        );
+        forget_headers_read(&store).await;
         // The first file as a Job placed it.
         store
             .call(|connection| {
@@ -4094,47 +4119,12 @@ mod tests {
             })
             .await
             .unwrap();
-        assert_eq!(opens().await, held - 1);
-        assert_eq!(opens().await, 0);
+        assert_eq!(opens(&store, &media_path, &reader).await, held);
+        assert_eq!(opens(&store, &media_path, &reader).await, 0);
     }
 
-    /// Notes when each file is opened, on the injected clock; the open numbered `hangs_at`,
-    /// if any, never ends, as when Bowerbird stops part way through a scan.
-    #[derive(Clone, Default)]
-    struct Timed {
-        opens: Arc<Mutex<Vec<tokio::time::Instant>>>,
-        hangs_at: Option<usize>,
-        hung: Arc<tokio::sync::Notify>,
-    }
-
-    impl ContainerReader for Timed {
-        fn read<'a>(
-            &'a self,
-            _: &'a Path,
-        ) -> std::pin::Pin<
-            Box<dyn Future<Output = Result<Option<Container>, ReadFailure>> + Send + 'a>,
-        > {
-            let mut opens = self.opens.lock().unwrap();
-            opens.push(tokio::time::Instant::now());
-            if Some(opens.len()) == self.hangs_at {
-                self.hung.notify_one();
-                return Box::pin(std::future::pending());
-            }
-            let picture = Picture {
-                width: 1920,
-                height: 1080,
-            };
-            Box::pin(async move {
-                Ok(Some(Container {
-                    picture: Some(picture),
-                    ..Default::default()
-                }))
-            })
-        }
-    }
-
-    /// #2381: `HELD` episodes recorded by a first scan, then left needing their headers read
-    /// for HDR, as files held before scans read it are.
+    /// #2381: `HELD` episodes recorded by a first scan, then left needing their headers read,
+    /// as files held before scans recorded their reads are.
     const HELD: usize = 1200;
 
     async fn held_needing_headers(dir: &Path) -> (Store, PathBuf) {
@@ -4149,71 +4139,161 @@ mod tests {
             );
         }
         let store = store_in(dir);
-        let first = scanner(&store, &[("media", media_path.clone())], Timed::default());
-        first.scan(LibraryScanInput::default()).await.unwrap();
-        forget_color_read(&store).await;
+        opens(&store, &media_path, &Counted::default()).await;
+        forget_headers_read(&store).await;
         (store, media_path)
     }
 
-    /// Opens of one scan, by when each began.
-    async fn opens(store: &Store, media_path: &Path) -> Vec<tokio::time::Instant> {
-        let reader = Timed::default();
-        let scanner = scanner(
-            store,
-            &[("media", media_path.to_path_buf())],
-            reader.clone(),
-        );
-        scanner.scan(LibraryScanInput::default()).await.unwrap();
-        std::mem::take(&mut *reader.opens.lock().unwrap())
-    }
-
-    #[tokio::test(start_paused = true)]
+    #[tokio::test]
     async fn a_scan_reads_every_held_file_that_needs_its_headers() {
         let dir = tempfile::tempdir().unwrap();
         let (store, media_path) = held_needing_headers(dir.path()).await;
-        assert_eq!(opens(&store, &media_path).await.len(), HELD);
-        assert!(opens(&store, &media_path).await.is_empty());
+        let reader = Counted::default();
+        assert_eq!(opens(&store, &media_path, &reader).await, HELD);
+        assert_eq!(opens(&store, &media_path, &reader).await, 0);
     }
 
-    #[tokio::test(start_paused = true)]
-    async fn a_scan_reads_held_files_at_most_100_a_second() {
+    /// #2394: a file read by this version is read again once its size or its modified time
+    /// changes, and only then.
+    #[tokio::test]
+    async fn a_held_file_is_read_again_only_when_its_size_or_modified_time_changed() {
         let dir = tempfile::tempdir().unwrap();
         let (store, media_path) = held_needing_headers(dir.path()).await;
-        let opens = opens(&store, &media_path).await;
-        assert_eq!(opens.len(), HELD);
-        let took = opens[HELD - 1] - opens[0];
-        assert!(took >= Duration::from_secs(11), "{took:?}");
-        for (first, hundred_first) in opens.iter().zip(&opens[100..]) {
-            let apart = *hundred_first - *first;
-            assert!(
-                apart >= Duration::from_secs(1),
-                "101 opens within {apart:?}"
+        let reader = Counted::default();
+        assert_eq!(opens(&store, &media_path, &reader).await, HELD);
+        assert_eq!(opens(&store, &media_path, &reader).await, 0);
+        let episode = |n: u32| {
+            media_path.join(format!(
+                "Made Up Show/Season 01/Made Up Show S01E{n:02}.mkv"
+            ))
+        };
+        fs::write(episode(1), vec![0; 901]).unwrap();
+        let file = fs::File::options().write(true).open(episode(2)).unwrap();
+        let earlier = std::time::SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000_000);
+        file.set_modified(earlier).unwrap();
+        assert_eq!(opens(&store, &media_path, &reader).await, 2);
+        assert_eq!(opens(&store, &media_path, &reader).await, 0);
+    }
+
+    /// #2394: a placed file read again keeps its Release's HDR (8.1); an adopted one takes
+    /// its headers'.
+    #[tokio::test]
+    async fn a_placed_file_read_again_keeps_its_releases_hdr() {
+        let dir = tempfile::tempdir().unwrap();
+        let media_path = dir.path().join("media");
+        for episode in 1..=2 {
+            touch(
+                &media_path,
+                &format!("Made Up Show/Season 01/Made Up Show S01E{episode:02}.mkv"),
+                900,
             );
+        }
+        let store = store_in(dir.path());
+        let reader = Counted::default();
+        assert_eq!(opens(&store, &media_path, &reader).await, 2);
+        // Both named HDR10 and unread; the first as a Job placed it.
+        store
+            .call(|connection| {
+                connection.execute(
+                    "UPDATE media_file SET body = json_set(json_remove(body, '$.headers_read'),
+                         '$.quality.hdr', 'hdr10')",
+                    [],
+                )?;
+                connection.execute(
+                    "UPDATE media_file SET body = json_set(body, '$.release_name', 'R')
+                     WHERE path = (SELECT MIN(path) FROM media_file)",
+                    [],
+                )?;
+                Ok(())
+            })
+            .await
+            .unwrap();
+        *reader.finds.lock().unwrap() = Finds::Sdr;
+        assert_eq!(opens(&store, &media_path, &reader).await, 2);
+        let read = store
+            .call(|connection| {
+                let mut statement = connection.prepare(
+                    "SELECT json_extract(body, '$.quality.hdr') FROM media_file ORDER BY path",
+                )?;
+                let rows = statement.query_map([], |row| row.get::<_, Option<String>>(0))?;
+                Ok(rows.collect::<Result<Vec<_>, _>>()?)
+            })
+            .await
+            .unwrap();
+        assert_eq!(read, [Some("hdr10".to_owned()), None]);
+    }
+
+    /// #2394: the first scan by another version reads every held file once; the next, none.
+    #[tokio::test]
+    async fn the_first_scan_by_another_version_reads_every_held_file_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let (store, media_path) = held_needing_headers(dir.path()).await;
+        let reader = Counted::default();
+        assert_eq!(opens(&store, &media_path, &reader).await, HELD);
+        store
+            .call(|connection| {
+                connection.execute(
+                    "UPDATE media_file
+                     SET body = json_set(body, '$.headers_read.version', '0.0.1')",
+                    [],
+                )?;
+                Ok(())
+            })
+            .await
+            .unwrap();
+        assert_eq!(opens(&store, &media_path, &reader).await, HELD);
+        assert_eq!(opens(&store, &media_path, &reader).await, 0);
+    }
+
+    /// Never ends a read once `hangs_at` reads began, as when Bowerbird stops part way
+    /// through a scan.
+    #[derive(Clone)]
+    struct Hangs {
+        opens: Arc<Mutex<usize>>,
+        hangs_at: usize,
+        hung: Arc<tokio::sync::Notify>,
+    }
+
+    impl ContainerReader for Hangs {
+        fn read<'a>(
+            &'a self,
+            _: &'a Path,
+        ) -> std::pin::Pin<
+            Box<dyn Future<Output = Result<Option<Container>, ReadFailure>> + Send + 'a>,
+        > {
+            let mut opens = self.opens.lock().unwrap();
+            *opens += 1;
+            if *opens == self.hangs_at {
+                self.hung.notify_one();
+                return Box::pin(std::future::pending());
+            }
+            Box::pin(async { Ok(None) })
         }
     }
 
-    #[tokio::test(start_paused = true)]
+    #[tokio::test]
     async fn a_scan_stopped_half_way_keeps_what_it_read_and_the_next_reads_the_rest() {
         let dir = tempfile::tempdir().unwrap();
         let (store, media_path) = held_needing_headers(dir.path()).await;
         let half = HELD / 2;
-        let stops = Timed {
-            hangs_at: Some(half + 1),
-            ..Timed::default()
+        let stops = Hangs {
+            opens: Arc::default(),
+            hangs_at: half + 1,
+            hung: Arc::default(),
         };
         let scanner = scanner(&store, &[("media", media_path.clone())], stops.clone());
         let scan = tokio::spawn(async move { scanner.scan(LibraryScanInput::default()).await });
         stops.hung.notified().await;
         scan.abort();
         assert!(scan.await.unwrap_err().is_cancelled());
-        assert_eq!(opens(&store, &media_path).await.len(), HELD - half);
-        assert!(opens(&store, &media_path).await.is_empty());
+        let reader = Counted::default();
+        assert_eq!(opens(&store, &media_path, &reader).await, HELD - half);
+        assert_eq!(opens(&store, &media_path, &reader).await, 0);
     }
 
-    /// #2267: a held file whose read finds nothing is not opened for its HDR again; #2381:
-    /// nor one whose read fails.
-    #[tokio::test(start_paused = true)]
-    async fn a_held_file_read_for_hdr_is_not_opened_again_whatever_the_read_found() {
+    /// #2267: a held file whose read finds nothing is not opened again.
+    #[tokio::test]
+    async fn a_held_file_whose_read_finds_nothing_is_not_opened_again() {
         let dir = tempfile::tempdir().unwrap();
         let media_path = dir.path().join("media");
         touch(
@@ -4223,17 +4303,75 @@ mod tests {
         );
         let store = store_in(dir.path());
         let reader = Counted::default();
-        let opens = || async {
-            let scanner = scanner(&store, &[("media", media_path.clone())], reader.clone());
-            scanner.scan(LibraryScanInput::default()).await.unwrap();
-            std::mem::take(&mut *reader.opens.lock().unwrap())
-        };
-        assert_eq!(opens().await, 1);
-        for finds in [Finds::Nothing, Finds::Failure] {
-            forget_color_read(&store).await;
-            *reader.finds.lock().unwrap() = finds;
-            assert_eq!(opens().await, 1);
-            assert_eq!(opens().await, 0);
+        assert_eq!(opens(&store, &media_path, &reader).await, 1);
+        forget_headers_read(&store).await;
+        *reader.finds.lock().unwrap() = Finds::Nothing;
+        assert_eq!(opens(&store, &media_path, &reader).await, 1);
+        assert_eq!(opens(&store, &media_path, &reader).await, 0);
+    }
+
+    /// #2394: a read that fails, whether the file would not open or not parse, is tried once
+    /// at every scan. The Unreadable Warning opens at the second failure in a row and stays
+    /// one; once dismissed, no failure opens another; a read that works closes it.
+    #[tokio::test]
+    async fn a_failed_read_is_tried_at_every_scan_and_warns_once_from_the_second() {
+        for (failing, word) in [
+            (Finds::Unparsed, "unreadable"),
+            (Finds::Unopened, "cannot open"),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let media_path = dir.path().join("media");
+            touch(
+                &media_path,
+                "Made Up Film (2020)/Made Up Film (2020).mkv",
+                2000,
+            );
+            let store = store_in(dir.path());
+            let reader = Counted::default();
+            *reader.finds.lock().unwrap() = failing;
+            let unreadable = || async {
+                let open = open_warnings(&store).await;
+                let found: Vec<_> = (open.into_iter())
+                    .filter(|w| w.kind == WarningKind::FileIncomplete)
+                    .map(|w| (w.id, w.reason, w.dismissed.is_some()))
+                    .collect();
+                found
+            };
+            assert_eq!(opens(&store, &media_path, &reader).await, 1);
+            assert!(
+                unreadable().await.is_empty(),
+                "one failure warns of nothing"
+            );
+            assert_eq!(opens(&store, &media_path, &reader).await, 1);
+            let warned = unreadable().await;
+            assert_eq!(warned.len(), 1);
+            assert_eq!(warned[0].1.as_deref(), Some(word));
+            assert_eq!(opens(&store, &media_path, &reader).await, 1);
+            for _ in 0..10 {
+                assert_eq!(opens(&store, &media_path, &reader).await, 1);
+            }
+            assert_eq!(
+                unreadable().await,
+                warned,
+                "one Warning, however many scans"
+            );
+
+            let id = warned[0].0.clone();
+            store
+                .call(move |c| warning::dismiss(c, &EventBus::default(), Some(&id), false, "local"))
+                .await
+                .unwrap();
+            for _ in 0..3 {
+                assert_eq!(opens(&store, &media_path, &reader).await, 1);
+            }
+            let dismissed = unreadable().await;
+            assert_eq!(dismissed.len(), 1, "no new Warning after a dismiss");
+            assert!(dismissed[0].2, "and the dismissed one stays dismissed");
+
+            *reader.finds.lock().unwrap() = Finds::Picture;
+            assert_eq!(opens(&store, &media_path, &reader).await, 1);
+            assert!(unreadable().await.is_empty(), "a read that works closes it");
+            assert_eq!(opens(&store, &media_path, &reader).await, 0);
         }
     }
 
