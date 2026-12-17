@@ -836,13 +836,16 @@ async fn a_newer_build_reads_every_kept_row() {
         "Titles and their files"
     );
 
-    let wants = bowerbird.call("want_list", json!({})).await;
     let mut wanted = Vec::new();
-    for item in wants["items"].as_array().unwrap() {
-        wanted.push(item["title"]["name"].as_str().unwrap().to_owned());
-        bowerbird
-            .call("want_get", json!({"want_id": item["id"]}))
-            .await;
+    // Off target is fulfilled, so not in the default (#2469).
+    for input in [json!({}), json!({"states": ["off_target"]})] {
+        let wants = bowerbird.call("want_list", input).await;
+        for item in wants["items"].as_array().unwrap() {
+            wanted.push(item["title"]["name"].as_str().unwrap().to_owned());
+            bowerbird
+                .call("want_get", json!({"want_id": item["id"]}))
+                .await;
+        }
     }
     // Glass Harbour: the first start gave the followed show its Want (#1062). Lantern Harbor:
     // its Want stays open, its Shadow pick waiting or dropped.

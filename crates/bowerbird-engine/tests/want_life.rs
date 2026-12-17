@@ -18,6 +18,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 
 use bowerbird_core::fake::{FakeFeed, FakeMetadataSource};
+use bowerbird_core::id::TitleId;
 use bowerbird_core::plugin::{
     ClientDownloadId, DownloadFigures, DownloadFile, DownloadState, MetadataSource, PartMetadata,
     ReleaseDates, ShowStatus, TitleMetadata, TitleQuery,
@@ -29,6 +30,7 @@ use bowerbird_core::{
 use bowerbird_engine::{Engine, Plugins};
 use bowerbird_library::OwnFolders;
 use bowerbird_placer::FilePlacer;
+use bowerbird_wants::want;
 use common::World;
 use futures::future::BoxFuture;
 use serde_json::{Value, json};
@@ -155,7 +157,7 @@ impl Life {
     }
 
     /// The Want's word as `want_get` serves it. `want_list` serves the same, and lists it
-    /// unasked unless it is Done or Canceled.
+    /// unasked while it is open (`want::is_open`, #2469).
     async fn word(&self) -> String {
         let got = self
             .call("want_get", json!({"want_id": self.want_id}))
@@ -171,8 +173,10 @@ impl Life {
             }
         };
         assert!(listed(json!({"states": [word]})).await, "{word}");
-        let shown = !["available", "canceled"].contains(&word.as_str());
-        assert_eq!(listed(json!({})).await, shown, "{word}");
+        let title_id: TitleId = serde_json::from_value(got["want"]["title"]["id"].clone()).unwrap();
+        let store = &self.world.store;
+        let open = store.call(move |c| want::is_open(c, &title_id)).await;
+        assert_eq!(listed(json!({})).await, open.unwrap(), "{word}");
         word
     }
 

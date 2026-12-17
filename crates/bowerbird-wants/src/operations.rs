@@ -610,8 +610,8 @@ pub struct WantListInput {
     /// Only Wants whose Title's name contains this, case and punctuation aside.
     #[serde(default)]
     pub name: Option<String>,
-    /// Only Wants in these states. Default: every state but `available` (done) and
-    /// `canceled`.
+    /// Only Wants in these states. Default: the open ones, neither fulfilled (`done_at`)
+    /// nor canceled.
     #[serde(default)]
     pub states: Option<Vec<WantState>>,
     /// Orders the whole list before paging; ties go by `state`.
@@ -630,6 +630,8 @@ pub struct WantListOutput {
     /// Every Want whose name contains `name`, whatever `states` keeps: one row per state
     /// some Want is in, in `state` order.
     pub by_state: Vec<want::StateCount>,
+    /// How many of the Wants `by_state` counts are open, whatever `states` is.
+    pub open: u32,
 }
 
 /// A Want as `want_list` lists it.
@@ -653,7 +655,7 @@ pub struct WantList {
 impl Operation for WantList {
     const NAME: &'static str = "want_list";
     const DESCRIPTION: &'static str = "List Wants, needing a person first; `states` keeps \
-        only those states, by default all but available (done) and canceled, and `name` those \
+        only those states, by default the open ones (not fulfilled or canceled), and `name` those \
         whose name contains it. `by_state` counts every Want of that name by state. \
         `needs_pick`: pass the chosen tmdb_id to want_match. Each says why its last search \
         took nothing, the best Release it saw, and when the worker matches or searches it \
@@ -701,6 +703,7 @@ impl Operation for WantList {
         Ok(WantListOutput {
             page: Page::new(items, listed.total, offset),
             by_state: listed.by_state,
+            open: listed.open,
         })
     }
 }

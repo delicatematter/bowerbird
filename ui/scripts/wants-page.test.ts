@@ -105,7 +105,7 @@ const answers = {
     { state: "not_matched", wants: 1 },
     { state: "missing", wants: 1 },
     { state: "available", wants: 4 },
-  ] },
+  ], open: 2 },
   adapter_list: { adapters: [] }, tracker_list: { trackers: [{ id: "north", name: "North Shore" }] },
 };
 
@@ -209,7 +209,7 @@ const filled = (card: HTMLElement) => card.querySelector<HTMLElement>(".frame-fe
 test("a Want's Download reads its word on the card with its fill, queued ones too", async () => {
   calls.length = 0;
   const items = [fetching("downloading", "lantern", 0.42), fetching("queued", "rechecking", 0.3), fetching("queued", "orchard", 0)];
-  const page = await mount(Wants, "/wants", { ...answers, want_list: { items, total: 3, next_offset: null, by_state: [] } });
+  const page = await mount(Wants, "/wants", { ...answers, want_list: { items, total: 3, next_offset: null, by_state: [], open: 3 } });
   const [running, rechecking, waiting] = cards(page);
   assert.deepEqual([running, rechecking, waiting].map((card) => words(card.querySelector(".card-state")!)), [
     "Downloading 42%",
@@ -255,8 +255,11 @@ const listedBy = (by_state: { state: string; wants: number }[]) => ({
   ...answers,
   want_list: (args: Record<string, unknown>) => {
     const states = args.states as string[] | undefined;
-    const kept = by_state.filter((row) => (states ? states.includes(row.state) : !["available", "canceled"].includes(row.state)));
-    return { items: [], total: kept.reduce((sum, row) => sum + row.wants, 0), next_offset: null, by_state };
+    // Stands in for the server's `open`: the page itself no longer names closed states.
+    const open = by_state.filter((row) => !["available", "off_target", "canceled"].includes(row.state));
+    const kept = states ? by_state.filter((row) => states.includes(row.state)) : open;
+    const sum = (rows: typeof by_state) => rows.reduce((total, row) => total + row.wants, 0);
+    return { items: [], total: sum(kept), next_offset: null, by_state, open: sum(open) };
   },
 });
 
@@ -292,4 +295,15 @@ test("with Wants in several states, the head reads the number of the tab it show
   }
   assert.deepEqual(heads, ["3 Wants · Open", "2 Wants · Missing", "1 Want · Downloading", "3 Wants · Done", "1 Want · Canceled", "7 Wants"]);
   assert.equal(head(await mount(Wants, "/wants?state=stalled", mixed)), "0 Wants · Stalled", "a state no Want is in counts 0");
+});
+
+// #2469: Open is vocabulary's: an Off target Want is fulfilled, so it counts under its own tab only.
+// Mutation: `tabsOf` summing every state but Done and Canceled, as before: Open reads 2.
+test("an Off target Want counts under its own tab, not Open", async () => {
+  const page = await mount(Wants, "/wants", listedBy([
+    { state: "missing", wants: 1 },
+    { state: "off_target", wants: 1 },
+  ]));
+  assert.equal(head(page), "1 Want · Open");
+  assert.match(page.find("State").textContent ?? "", /^Open1Missing1Off target1All2$/);
 });

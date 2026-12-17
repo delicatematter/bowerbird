@@ -61,13 +61,14 @@ const LIBRARY: &[Walk] = &[
 
 /// The page and its count work out every Want's state, done ones too (#2142), and filter by
 /// name from the body: one walk of the Wants joined to their Titles, one row per Title asked
-/// for, the planner walking either side. `match_at` reads the Wants not matched, in the match
-/// pacer's order.
+/// for, the planner walking either side. The Open tab reads the open Wants' ids from the body.
+/// `match_at` reads the Wants not matched, in the match pacer's order.
 const WANTS: &[Walk] = &[
     walk_of(
         "title",
         "FROM want JOIN title ON title.id = want.title_id WHERE (?1 IS NULL OR",
     ),
+    walk_of("want", "SELECT want.id FROM want WHERE (json_extract"),
     walk_of(
         "want",
         "WHERE json_extract(want.body, '$.matched_at') IS NULL",

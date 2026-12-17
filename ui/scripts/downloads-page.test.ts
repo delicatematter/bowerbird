@@ -51,7 +51,7 @@ const shell: Answers = {
   system_info: { hard_errors: [], mode: "live", started_at: "2026-01-01T00:00:00Z" },
   onboarding_get: { media_paths: 1, metadata: null, skipped: false, unfinished: false },
   warning_list: { items: [], total: 0, next_offset: null },
-  want_list: { items: [], total: 0, next_offset: null },
+  want_list: { items: [], total: 0, next_offset: null, by_state: [], open: 0 },
   job_list: { items: [], total: 0, next_offset: null },
   download_list: listed("ready", [running]),
 };

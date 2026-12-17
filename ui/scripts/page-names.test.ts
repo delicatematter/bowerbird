@@ -46,7 +46,7 @@ const answers: Answers = {
     seasons: [season], title, unchecked: null, upgrades: [], upgrading: false, want, want_state: "missing",
   },
   want_get: { needs_help: [], want: { ...want, best_seen: [], choosing: [], last_attempt: null, picked: [], not_searched: null, refusals: 0, missed: [] }, seasons: [season] },
-  want_list: { ...empty, by_state: [] },
+  want_list: { ...empty, by_state: [], open: 0 },
   media_path_list: { held: { bytes: 0, files: 0, titles: 0 }, media_paths: [], tags: [] },
   library_unmatched: { ignored: {}, items: [], media_paths: {}, next_offset: null, reasons: {}, total: 0, waiting: 0 },
   match_attempt_list: { adopted_needs_pick: 0, adopted_waiting: 0, library_matched: 0, ...empty },

@@ -102,7 +102,7 @@ const want = (id: string) => ({
 });
 
 const wants: Answers = {
-  want_list: { items: [want("want_a")], total: 1, next_offset: null, by_state: [{ state: "downloading", wants: 1 }] },
+  want_list: { items: [want("want_a")], total: 1, next_offset: null, by_state: [{ state: "downloading", wants: 1 }], open: 1 },
 };
 
 const PAGES: [string, ComponentType, string, Answers, string[]][] = [

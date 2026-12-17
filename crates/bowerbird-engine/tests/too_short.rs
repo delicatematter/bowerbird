@@ -783,12 +783,16 @@ async fn a_want_whose_held_file_is_incomplete_reads_its_running_upgrades_downloa
         };
         registry.call(context, operation, input)
     };
-    // `want_get`'s word and Part state, `want_list`'s word, and its `by_state`.
+    // `want_get`'s word and Part state, `want_list`'s word, and its `by_state`. Every state
+    // asked for: a done Want is not open, so the default leaves it out (#2469).
+    let every: Vec<&str> = (WantState::ALL.iter())
+        .map(|state| state.as_str())
+        .collect();
     let served = || async {
         let got = call("want_get", json!({ "want_id": want.id }))
             .await
             .unwrap();
-        let listed = call("want_list", json!({})).await.unwrap();
+        let listed = call("want_list", json!({ "states": every })).await.unwrap();
         (
             got["want"]["state"].clone(),
             got["seasons"][0]["parts"][0]["state"].clone(),

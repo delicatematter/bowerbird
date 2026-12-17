@@ -3501,12 +3501,12 @@ impl Due {
     }
 }
 
-/// Whether `want_list` shows a Want in `state`: one of `states`, or with none named, any
-/// but Done and Canceled.
-fn shown(states: Option<&[WantState]>, state: WantState) -> bool {
+/// Whether `want_list` shows a Want in `state`: one of `states`, or with none named, an
+/// [`open_want!`] one (#2469: an Off target Want is fulfilled, so not open).
+fn shown(states: Option<&[WantState]>, state: WantState, open: bool) -> bool {
     match states {
         Some(states) => states.contains(&state),
-        None => !matches!(state, WantState::Available | WantState::Canceled),
+        None => open,
     }
 }
 
@@ -3517,6 +3517,8 @@ pub struct Listed {
     pub total: u32,
     /// Every Want whose name contains `name`, whatever `states` keeps, in state order.
     pub by_state: Vec<StateCount>,
+    /// How many of those are [`open_want!`].
+    pub open: u32,
 }
 
 /// The typed name as [`name_has!`] binds it. One of punctuation alone filters nothing: an
@@ -3560,6 +3562,10 @@ pub fn list(
     let pattern = name_bound(name);
     let wants = wants_where(connection, named, [&pattern])?;
     let mut wants: Vec<WantDetail> = wants.into_iter().map(WantDetail::from).collect();
+    let open: HashSet<WantId> = connection
+        .prepare(concat!("SELECT want.id FROM want WHERE ", open_want!()))?
+        .query_map([], |row| row.get(0))?
+        .collect::<Result<_, _>>()?;
     with_state(connection, served, &mut wants)?;
     let mut counts: BTreeMap<usize, StateCount> = BTreeMap::new();
     for want in &wants {
@@ -3569,7 +3575,10 @@ pub fn list(
             .or_insert(StateCount { state, wants: 0 })
             .wants += 1;
     }
-    wants.retain(|want| shown(states, want.want.state));
+    let is_open = |want: &WantDetail| open.contains(&want.want.id);
+    let open_count =
+        u32::try_from(wants.iter().filter(|want| is_open(want)).count()).unwrap_or(u32::MAX);
+    wants.retain(|want| shown(states, want.want.state, is_open(want)));
     due.fill(&mut wants);
     match sort {
         WantSort::Released => with_released(connection, &mut wants)?,
@@ -3588,6 +3597,7 @@ pub fn list(
         wants: page,
         total,
         by_state: counts.into_values().collect(),
+        open: open_count,
     })
 }
 

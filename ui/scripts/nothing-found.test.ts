@@ -135,7 +135,7 @@ const times = (text: string, pattern: string) => text.toLowerCase().split(patter
 // Mutation: `wantLine` naming the last miss again: Nothing found reads twice.
 test("a Want's card that still looks reads Missing and Nothing found yet once each", async () => {
   const page = await mount(Wants, "/wants", {
-    want_list: { items: [want], total: 1, next_offset: null, by_state: [{ state: "missing", wants: 1 }] },
+    want_list: { items: [want], total: 1, next_offset: null, by_state: [{ state: "missing", wants: 1 }], open: 1 },
     adapter_list: { adapters: [] }, tracker_list: { trackers: [] },
   });
   const card = words(page.findAll((element) => element.classList.contains("card-facts"))[0]!.parentElement!);

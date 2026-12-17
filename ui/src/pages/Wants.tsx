@@ -1,6 +1,6 @@
 import { Fragment } from "react";
 import { call } from "../api";
-import { AttemptFacts, Empty, ErrorBox, Loading, NoMatches, WantLine, When, mediaPathPage, remember, remembered } from "../common";
+import { AttemptFacts, Empty, ErrorBox, Joined, Loading, NoMatches, WantLine, When, mediaPathPage, remember, remembered } from "../common";
 import { type LiveMessage, wordChanged } from "../live";
 import { FilterChips, MoreOnScroll, TextFilter, usePagedList } from "../paged-list";
 import { Link, redirect, useLocation } from "../router";
@@ -11,7 +11,6 @@ import type {
   BestSeen,
   DownloadProgress,
   ListedWant,
-  StateCount,
   WantDetail,
   WantListOutput,
   WantSort,
@@ -38,10 +37,10 @@ const PAGE = 50;
 
 const EVERY = Object.keys(WANT_STATE_LABEL) as WantState[];
 
-const CLOSED: WantState[] = ["available", "canceled"];
-
 /** The counts as `want_list` last served them, so they hold still while another filter loads. */
-const COUNTS = "want_list:by_state";
+const COUNTS = "want_list:counts";
+
+type Counts = Pick<WantListOutput, "by_state" | "open">;
 
 export function Wants() {
   const { query } = useLocation();
@@ -57,15 +56,15 @@ export function Wants() {
         name && offset === 0 ? call<WantListOutput>("want_list", { states, limit: 1 }) : Promise.resolve(undefined);
       const page = call<WantListOutput>("want_list", { name: name || undefined, states, sort, offset, limit });
       return Promise.all([page, every]).then(([listed, every]) => {
-        if (!name) remember(COUNTS, listed.by_state);
-        else if (every) remember(COUNTS, every.by_state);
+        const counted = name ? every : listed;
+        if (counted) remember(COUNTS, { by_state: counted.by_state, open: counted.open });
         return listed;
       });
     },
     rereadOn: (change, wants) => rereadsWants(change, wants.flatMap((want) => want.summary.downloads)),
     idOf: (want) => want.id,
   });
-  const counts = remembered<StateCount[]>(COUNTS);
+  const counts = remembered<Counts>(COUNTS);
   const filtered = !!name || shown !== "open";
   const show = (next: Shown) => redirect(addressOf({ ...filter, shown: next }));
   const clearTo = (next: typeof filter) => () => redirect(addressOf(next));
@@ -75,7 +74,7 @@ export function Wants() {
   const wants = list.items ?? [];
   const total = list.total;
   // With no Want at all there is nothing to filter or sort (#2204).
-  const none = !name && !!counts?.every((row) => row.wants === 0);
+  const none = !name && !!counts?.by_state.every((row) => row.wants === 0);
 
   return (
     <section>
@@ -108,7 +107,8 @@ export function Wants() {
         (filtered ? (
           <NoMatches clear={clearAll} />
         ) : (
-          <Empty title="No Wants">
+          // #2468: closed Wants exist, so the Open tab alone is empty.
+          <Empty title={none ? "No Wants" : "No open Wants"}>
             <SearchButton>Search films and shows</SearchButton>
           </Empty>
         ))}
@@ -135,24 +135,22 @@ function rereadsWants(change: LiveMessage, downloads: DownloadProgress[]): boole
 
 type Tab = { value: Shown; label: string; wants: number; trouble?: boolean };
 
-/** Open, each state with its count, then All. */
-function tabsOf(counts: StateCount[]): Tab[] {
-  const sum = (rows: StateCount[]) => rows.reduce((total, row) => total + row.wants, 0);
-  const open = counts.filter((row) => !CLOSED.includes(row.state));
+/** Open, as served (#2469), each state with its count, then All. */
+function tabsOf({ by_state, open }: Counts): Tab[] {
   return [
-    { value: "open", label: "Open", wants: sum(open) },
-    ...counts.map((row) => ({
+    { value: "open", label: "Open", wants: open },
+    ...by_state.map((row) => ({
       value: row.state,
       label: WANT_STATE_LABEL[row.state],
       wants: row.wants,
       trouble: tone(row.state) === "trouble",
     })),
-    { value: "all", label: "All", wants: sum(counts) },
+    { value: "all", label: "All", wants: by_state.reduce((total, row) => total + row.wants, 0) },
   ];
 }
 
 /** A state no Want is in has no row, so no tab: it counts 0. Open and All always have one, so the fallback is a state. */
-function tabOf(counts: StateCount[], shown: Shown): Tab {
+function tabOf(counts: Counts, shown: Shown): Tab {
   return tabsOf(counts).find((tab) => tab.value === shown) ?? { value: shown, label: WANT_STATE_LABEL[shown as WantState], wants: 0 };
 }
 
@@ -162,7 +160,7 @@ function headCount(listed: number, named: boolean, tab: Tab): string {
   return tab.value === "all" ? count : dotJoined([count, tab.label]);
 }
 
-function StateCounts({ counts, shown, onShow }: { counts: StateCount[]; shown: Shown; onShow: (shown: Shown) => void }) {
+function StateCounts({ counts, shown, onShow }: { counts: Counts; shown: Shown; onShow: (shown: Shown) => void }) {
   const buttons = tabsOf(counts);
   return (
     <div className="segmented want-counts" role="group" aria-label="State">
@@ -235,17 +233,13 @@ function WantFacts({ want }: { want: WantDetail }) {
 function BestSeenWords({ seen }: { seen: BestSeen }) {
   const size = seen.quality.size;
   return (
-    <>
-      <span title={seen.release_name}>{qualityLead(seen.quality)}</span>
-      {size != null && size > 0 && ` · ${sizeLabel(size)}`}
-      {seen.indexers.length > 0 && (
-        <>
-          {" · "}
-          <TrackerNames ids={seen.indexers} />
-        </>
-      )}
-      {" · "}
-      <span className={pillClass("trouble")}>{seen.why}</span>
-    </>
+    <Joined
+      parts={[
+        <span title={seen.release_name}>{qualityLead(seen.quality)}</span>,
+        ...(size != null && size > 0 ? [sizeLabel(size)] : []),
+        ...(seen.indexers.length > 0 ? [<TrackerNames ids={seen.indexers} />] : []),
+        <span className={pillClass("trouble")}>{seen.why}</span>,
+      ]}
+    />
   );
 }

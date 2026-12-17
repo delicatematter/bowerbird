@@ -42,7 +42,7 @@ const answers: Answers = {
   library_scan: { media_paths: {} },
   warning_list: NONE,
   profile_list: { new_want_profile_id: "hd", new_want_users: {}, profiles: [{ id: "hd" }], titles: {} },
-  want_list: { items: [], total: 2, next_offset: null, by_state: [{ state: "missing", wants: 2 }] },
+  want_list: { items: [], total: 2, next_offset: null, by_state: [{ state: "missing", wants: 2 }], open: 2 },
   job_list: NONE,
   download_list: { client: "ready", error: null, items: [], total: 0, next_offset: null },
   event_list: { callers: {}, items: [], next_offset: null, oldest_at: null, total: 0 },

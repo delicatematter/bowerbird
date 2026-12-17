@@ -709,12 +709,51 @@ async fn a_done_film_off_target_reads_off_target_and_takes_one_on_target() {
     let start = now();
     h.engine.follow(start).await;
     let (want_id, title_id) = h.done_film().await;
-    assert_eq!(h.words(&want_id, &title_id).await, ["off_target"; 4]);
+    let off = json!("off_target");
+    // #2469: fulfilled, so `want_list`'s default leaves it out.
+    let words = [off.clone(), Value::Null, off.clone(), off];
+    assert_eq!(h.words(&want_id, &title_id).await, words);
     assert_eq!(h.judged(&title_id).await, (json!(2), json!(true), true));
 
     let on_target = "Arrow.Lake.2019.1080p.WEB-DL-GROUP";
     h.feed(start + MINUTE, vec![release(on_target, 8)]).await;
     assert_eq!(h.taken(), [on_target]);
+}
+
+/// #2469: Open is vocabulary's, `want::is_open`. An Off target Want is fulfilled, so
+/// `want_list` lists it only under its own state, and `open` does not count it.
+///
+/// Mutation: `shown` with no `states` keeping all but Done and Canceled, as before: the
+/// default lists Arrow Lake.
+#[tokio::test(start_paused = true)]
+async fn want_list_leaves_out_an_off_target_want_unless_named() {
+    let h = Harness::new();
+    h.engine.follow(now()).await;
+    let (want_id, _) = h.done_film().await;
+    h.world
+        .matched_film("Copper Street", 2019, "two", PartState::Missing, Some(120))
+        .await;
+    let registry = h.world.registry_with(&profiles(), &h.engine);
+    let list = |input: Value| {
+        let context = CallContext {
+            caller: Caller::User(bowerbird_core::id::UserId::generate()),
+        };
+        let registry = &registry;
+        async move { registry.call(context, "want_list", input).await.unwrap() }
+    };
+    let names = |listed: &Value| -> Vec<String> {
+        (listed["items"].as_array().unwrap().iter())
+            .map(|item| item["title"]["name"].as_str().unwrap().to_owned())
+            .collect()
+    };
+
+    let open = list(json!({})).await;
+    assert_eq!(names(&open), ["Copper Street"], "{open}");
+    assert_eq!(open["open"], 1, "{open}");
+    let off = list(json!({"states": ["off_target"]})).await;
+    assert_eq!(names(&off), ["Arrow Lake"], "{off}");
+    assert_eq!(off["items"][0]["id"], want_id.as_str());
+    assert_eq!(off["open"], 1, "`open` does not depend on `states`");
 }
 
 /// #2142: a file on target, or in range at a Level with no target, leaves the Want Done,

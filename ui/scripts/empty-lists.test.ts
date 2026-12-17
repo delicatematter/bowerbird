@@ -23,7 +23,7 @@ const library = {
   profile_list: { new_want_profile_id: "hd", new_want_users: {}, profiles: [{ id: "hd" }], titles: {} },
 };
 const wants = {
-  want_list: { items: [], total: 0, next_offset: null, by_state: [{ state: "missing", wants: 2 }] },
+  want_list: { items: [], total: 0, next_offset: null, by_state: [{ state: "missing", wants: 2 }], open: 2 },
   job_list: { items: [], total: 0, next_offset: null },
 };
 const TITLE = { id: "title_lanternharbor0000", ids: {}, kind: "film", name: "Lantern Harbor", needs_pick: false, never_upgrade: false, year: 2019 };
@@ -52,7 +52,7 @@ for (const [name, Shown, address, answers] of [
 }
 
 test("an unfiltered empty list reads No and what it lists", async () => {
-  assert.match((await mount(Wants, "/wants", wants)).text(), /No Wants/);
+  assert.match((await mount(Wants, "/wants", { ...wants, want_list: { ...wants.want_list, by_state: [], open: 0 } })).text(), /No Wants/);
   assert.match((await mount(Activity, "/activity", activity)).text(), /No Jobs running.*No Events/);
 });
 
@@ -61,16 +61,25 @@ const filters = (page: Page) =>
 
 // Mutation: Wants' toolbar and tabs drawn whatever `none` says: the name box, sort and State tabs show.
 test("Wants with no Want at all reads No Wants with no tabs, filter or sort", async () => {
-  const page = await mount(Wants, "/wants", { ...wants, want_list: { ...wants.want_list, by_state: [] } });
+  const page = await mount(Wants, "/wants", { ...wants, want_list: { ...wants.want_list, by_state: [], open: 0 } });
   assert.match(page.text(), /No Wants/);
   assert.deepEqual(filters(page).map((element) => element.getAttribute("aria-label")), []);
 });
 
 // Mutation: `none` without its count check: Open empty hides the All tab that holds 2.
 test("Wants with only closed Wants keeps its tabs and filters on an empty Open", async () => {
-  const page = await mount(Wants, "/wants", { ...wants, want_list: { ...wants.want_list, by_state: [{ state: "available", wants: 2 }] } });
-  assert.match(page.text(), /No Wants/);
+  const page = await mount(Wants, "/wants", { ...wants, want_list: { ...wants.want_list, by_state: [{ state: "available", wants: 2 }], open: 0 } });
+  assert.match(page.text(), /No open Wants/);
   assert.deepEqual(filters(page).map((element) => element.getAttribute("aria-label")), ["State", "Filter by name", "Sort"]);
+});
+
+// #2468. Mutation: the Open tab's empty line always "No Wants": the canceled case reads it.
+test("Wants' empty Open tab beside a canceled Want does not read No Wants; with no Want at all it does", async () => {
+  const canceled = await mount(Wants, "/wants", { ...wants, want_list: { ...wants.want_list, by_state: [{ state: "canceled", wants: 1 }], open: 0 } });
+  assert.doesNotMatch(canceled.text(), /No Wants/);
+  assert.match(canceled.text(), /No open Wants/);
+  const none = await mount(Wants, "/wants", { ...wants, want_list: { ...wants.want_list, by_state: [], open: 0 } });
+  assert.match(none.text(), /No Wants/);
 });
 
 // Mutation: Library's FilterBar drawn whatever `none` says.

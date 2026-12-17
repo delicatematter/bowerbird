@@ -73,7 +73,7 @@ const want = {
 async function bothPages(served: Record<string, unknown>) {
   const detail = { ...want, ...served };
   const card = await mount(Wants, "/wants", {
-    want_list: { items: [{ ...detail, summary: { ...summary, want_state: detail.state } }], total: 1, next_offset: null, by_state: [] },
+    want_list: { items: [{ ...detail, summary: { ...summary, want_state: detail.state } }], total: 1, next_offset: null, by_state: [], open: 0 },
   });
   const cardRows = { last: row(card, "Last search"), next: row(card, "Next search") };
   const page = await mount(() => createElement(WantPage, { wantId: WANT_ID }), `/wants/${WANT_ID}`, {

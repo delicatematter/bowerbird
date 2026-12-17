@@ -90,7 +90,7 @@ const summary = {
 };
 
 const answers: Answers = {
-  want_list: { items: [{ ...want, summary }], total: 1, next_offset: null, by_state: [{ state: "downloading", wants: 1 }] },
+  want_list: { items: [{ ...want, summary }], total: 1, next_offset: null, by_state: [{ state: "downloading", wants: 1 }], open: 1 },
 };
 
 // Mutation: `.card-meta .genre` without `overflow: hidden`: the genre spills out of its line.

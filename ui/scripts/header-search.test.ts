@@ -21,7 +21,7 @@ const answers = (displayName: string): Answers => ({
   },
   system_info: { hard_errors: [], mode: "live", started_at: AT },
   onboarding_get: { media_paths: 1, metadata: null, skipped: false, unfinished: false },
-  want_list: { items: [], total: 0, next_offset: null, by_state: [] },
+  want_list: { items: [], total: 0, next_offset: null, by_state: [], open: 0 },
   job_list: { items: [], total: 0, next_offset: null },
   warning_list: { items: [], total: 0, next_offset: null },
 });

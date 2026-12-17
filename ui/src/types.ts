@@ -5298,6 +5298,8 @@ export type WantListOutput = {
   items: ListedWant[];
   /** The `offset` of the next page; null on the last. */
   next_offset: number | null;
+  /** How many of the Wants `by_state` counts are open, whatever `states` is. */
+  open: number;
   /** Across every page. */
   total: number;
 };
@@ -6186,8 +6188,8 @@ export type WantListInput = {
   /** Orders the whole list before paging; ties go by `state`. */
   sort?: WantSort;
   /**
-   * Only Wants in these states. Default: every state but `available` (done) and
-   * `canceled`.
+   * Only Wants in these states. Default: the open ones, neither fulfilled (`done_at`)
+   * nor canceled.
    */
   states?: WantState[] | null;
 };

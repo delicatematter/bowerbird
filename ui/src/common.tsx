@@ -469,17 +469,7 @@ export function AttemptFacts({ want, missed = [] }: { want: WantDetail; missed?:
   // The server dates a matched attempt at `searched_at`; a canceled Want has `searched_at` and no attempt.
   const last = attempt?.at ?? want.searched_at;
   const next = want.matched ? want.search_at : want.match_at;
-  const when = (
-    <>
-      {last ? <When at={last} /> : "Never"}
-      {attempt && (
-        <>
-          {" · "}
-          <AttemptWord outcome={attempt.outcome} />
-        </>
-      )}
-    </>
-  );
+  const when = <Joined parts={[last ? <When at={last} /> : "Never", ...(attempt ? [<AttemptWord outcome={attempt.outcome} />] : [])]} />;
   return (
     <>
       {(last || want.matched) && (
@@ -507,14 +497,19 @@ export function AttemptFacts({ want, missed = [] }: { want: WantDetail; missed?:
   );
 }
 
-/** A last search's or match try's word, with its tip when it has one. */
+/** A last search's or match try's word, with its tip when it has one. The mark is held to the last word, which wraps with it (#2455). */
 export function AttemptWord({ outcome }: { outcome: AttemptOutcome }) {
   const word = ATTEMPT_OUTCOME_LABEL[outcome];
   const help = ATTEMPT_OUTCOME_HELP[outcome];
+  if (!help) return word;
+  const last = word.lastIndexOf(" ") + 1;
   return (
     <>
-      {word}
-      {help && <Help text={help} about={word} />}
+      {word.slice(0, last)}
+      <span className="nowrap">
+        {word.slice(last)}
+        <Help text={help} about={word} />
+      </span>
     </>
   );
 }
@@ -533,15 +528,10 @@ export function WantPill({ state, kind, to }: { state: WantState; kind: Kind | u
 export function WantLine({ want, linked = true }: { want: WantDetail; linked?: boolean }) {
   const { words, refused } = wantLine(want);
   if (words.length === 0 && refused === 0) return null;
+  const count = linked ? <Link to={`/wants/${want.id}`}>{refused} refused</Link> : `${refused} refused`;
   return (
     <span className="cell-note">
-      {words.join(" · ")}
-      {refused > 0 && (
-        <>
-          {words.length > 0 && " · "}
-          {linked ? <Link to={`/wants/${want.id}`}>{refused} refused</Link> : `${refused} refused`}
-        </>
-      )}
+      <Joined parts={[...words, ...(refused > 0 ? [count] : [])]} />
     </span>
   );
 }

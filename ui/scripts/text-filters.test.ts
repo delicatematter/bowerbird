@@ -125,8 +125,8 @@ test("Wants filtered to nothing reads 0 of the Wants the tab shows, and the tabs
   const page = await mount(Wants, "/wants?name=zzz", {
     want_list: (args: Record<string, unknown>) =>
       args.name
-        ? { items: [], total: 0, next_offset: null, by_state: [] }
-        : { items: [], total: 1, next_offset: null, by_state: [{ state: "missing", wants: 1 }] },
+        ? { items: [], total: 0, next_offset: null, by_state: [], open: 0 }
+        : { items: [], total: 1, next_offset: null, by_state: [{ state: "missing", wants: 1 }], open: 1 },
   });
   assert.equal(count(page), "0 of 1 Want · Open");
   const tabs = page.findAll((element) => element.className === "figure tab-count").map((tab) => tab.textContent);

@@ -136,7 +136,7 @@ const lists: { list: string; page: ComponentType; address: string; operation: st
     size: 50,
     shown: (page) => page.findAll((element) => element.matches(".grid > li")).length,
     answers: (count) => ({
-      want_list: paged(count, want, { by_state: [{ state: "missing", wants: count }] }),
+      want_list: paged(count, want, { by_state: [{ state: "missing", wants: count }], open: count }),
       adapter_list: { adapters: [] }, tracker_list: { trackers: [] },
     }),
   },

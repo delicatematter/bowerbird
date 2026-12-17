@@ -1,7 +1,7 @@
 // Type-only imports, so `node --test` runs its test without a bundler.
 import type { WantSort, WantState } from "./types";
 
-/** Which Wants the list shows: Open (want_list's default: all but Done and Canceled), All, or one state. */
+/** Which Wants the list shows: Open (want_list's default, vocabulary's Open), All, or one state. */
 export type Shown = "open" | "all" | WantState;
 
 export const SORTS: { label: string; value: WantSort }[] = [
