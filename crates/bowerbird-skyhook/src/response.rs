@@ -7,7 +7,7 @@ use bowerbird_core::plugin::{
 };
 use bowerbird_core::title::{aliases, non_empty};
 use bowerbird_core::{ExternalIds, Kind, Language};
-use bowerbird_tvdb::codes;
+use bowerbird_upstream::codes;
 use serde::Deserialize;
 
 /// `GET /search/en/?term=` answers a list of these without episodes; `GET /shows/en/{id}`

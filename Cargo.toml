@@ -40,6 +40,7 @@ bowerbird-import = { path = "crates/bowerbird-import" }
 bowerbird-tmdb = { path = "crates/bowerbird-tmdb" }
 bowerbird-tvdb = { path = "crates/bowerbird-tvdb" }
 bowerbird-ui = { path = "crates/bowerbird-ui" }
+bowerbird-upstream = { path = "crates/bowerbird-upstream" }
 bowerbird-wants = { path = "crates/bowerbird-wants" }
 
 anyhow = "1"
@@ -65,6 +66,10 @@ http = "1"
 jiff = { version = "1", default-features = false, features = ["std"] }
 metrics = "0.25"
 metrics-exporter-prometheus = { version = "0.19", default-features = false }
+# The relay's answer format. `protox` compiles `title.proto` in pure Rust: no `protoc` anywhere.
+prost = { version = "0.14", default-features = false, features = ["std", "derive"] }
+prost-build = { version = "0.14", default-features = false }
+protox = "0.10"
 # Pure Rust RAR 2.9-5 reader, libarchive lineage; see process.md.
 rar-reader = "0.1"
 regex = "1"

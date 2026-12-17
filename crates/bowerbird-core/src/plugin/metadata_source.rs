@@ -218,6 +218,16 @@ impl Rating {
     pub fn score(self) -> f64 {
         f64::from(self.0) / 10.0
     }
+
+    /// The score in tenths: 78 is 7.8.
+    pub fn tenths(self) -> u8 {
+        self.0
+    }
+
+    /// `None` above 100, which is past 10.
+    pub fn from_tenths(tenths: u8) -> Option<Self> {
+        (tenths <= 100).then_some(Self(tenths))
+    }
 }
 
 /// A users' score, a number or text, and how many voted: `count` and `value` from Skyhook,

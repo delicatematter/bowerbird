@@ -337,3 +337,9 @@ Neither Skyhook nor Radarr's metadata service publishes terms for other apps. Bo
 **Over:** asking the relay for a marker header; remembering per address which upstream it does not serve.
 **Because:** the relay already answers every refusal in that shape, and neither TMDB's nor TheTVDB's error body is one field alone. A refusal costs the relay no upstream call, and a relay's config can change under us. `forbidden` keeps the first call after a start from its retries: waiting does not fix a refusal.
 **Revisit if:** an upstream answers a lone `error` field, or the refusals crowd a relay's client limit.
+
+### One crate reads each upstream and holds the relay's format ([#2275](https://github.com/delicatematter/bowerbird/issues/2275))
+**Chose:** `bowerbird-upstream` holds TMDB's and TheTVDB's JSON mappings to `TitleMetadata` and the relay's answer format, `proto/title.proto`, built by `prost-build` through `protox`. The format mirrors `TitleMetadata` field for field: every `Option` is `optional`, so season 0 or an empty name stays apart from no value. Numbers are never reused, and an unknown field, enum value or episode order is skipped. It depends on `bowerbird-core` for `TitleMetadata`, but on no store, HTTP or runtime code.
+**Over:** mapping upstream JSON straight to the protobuf types; a copy of `TitleMetadata` in the crate; `protoc`.
+**Because:** the own-keys path keeps today's mapping, and the relay encodes the very value that path produces, so the two cannot disagree (`tests/two_paths.rs`). The encoding stays swappable for compact JSON. One model type has no copy to drift. `protox` needs no binary on any machine.
+**Revisit if:** the relay cannot take `bowerbird-core`'s dependencies.

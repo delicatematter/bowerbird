@@ -1,6 +1,5 @@
 //! TMDB API v3 as the Metadata source for films and shows.
 
-mod response;
 mod tmdb;
 mod tmdb_settings;
 

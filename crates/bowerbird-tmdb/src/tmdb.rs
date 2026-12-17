@@ -10,10 +10,10 @@ use futures::FutureExt as _;
 use futures::future::BoxFuture;
 use serde::de::DeserializeOwned;
 
-use crate::response::{
+use crate::tmdb_settings::TmdbSettings;
+use bowerbird_upstream::tmdb::{
     FindResponse, Movie, SearchResponse, SearchResult, Season, Show, ShowResult,
 };
-use crate::tmdb_settings::TmdbSettings;
 
 /// TMDB's API, unless a test points [`Tmdb::new`] elsewhere.
 pub const API: &str = "https://api.themoviedb.org/3";

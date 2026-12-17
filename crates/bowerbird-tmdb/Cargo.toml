@@ -11,6 +11,7 @@ bowerbird-core.workspace = true
 bowerbird-http.workspace = true
 bowerbird-secrets.workspace = true
 bowerbird-settings.workspace = true
+bowerbird-upstream.workspace = true
 futures.workspace = true
 schemars.workspace = true
 serde.workspace = true

@@ -10,10 +10,10 @@ use serde::de::DeserializeOwned;
 use serde_json::json;
 use tokio::sync::Mutex;
 
-use crate::response::{
+use crate::tvdb_settings::TvdbSettings;
+use bowerbird_upstream::tvdb::{
     Answer, ByRemoteId, ENGLISH, Episode, EpisodePage, SearchResult, Series, SignedIn, season_type,
 };
-use crate::tvdb_settings::TvdbSettings;
 
 /// TheTVDB's API v4, unless a test points [`Tvdb::new`] elsewhere.
 pub const API: &str = "https://api4.thetvdb.com/v4";

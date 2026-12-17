@@ -469,7 +469,10 @@ mod tests {
     use super::*;
 
     fn fixture<T: serde::de::DeserializeOwned>(name: &str) -> T {
-        let path = format!("{}/tests/fixtures/{name}", env!("CARGO_MANIFEST_DIR"));
+        let path = format!(
+            "{}/../bowerbird-tmdb/tests/fixtures/{name}",
+            env!("CARGO_MANIFEST_DIR")
+        );
         serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap()
     }
 
