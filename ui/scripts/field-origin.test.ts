@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { createElement, type ComponentType, type ReactNode } from "react";
-import { measure, noChrome } from "./chrome-frame.ts";
+import { measureAll, noChrome } from "./chrome-frame.ts";
 import type { Field, User } from "../src/types.ts";
 import { done, load, mount, words, type Page } from "./page.ts";
 
@@ -121,15 +121,18 @@ test("no field's control covers its key, help mark or Origin mark at 1440, 1920 
   );
   assert.equal(originAt(page, "downloads.upgrade_language_when_done"), "default");
   assert.equal(originAt(page, "downloads.download_client_password_secret"), "locked");
-  const heights = () => measure<number[]>(document.body.innerHTML, 1440, `[...document.querySelectorAll(".field")].map((row) => row.offsetHeight)`);
-  const before = heights();
-  for (const width of [1440, 1920, 390]) {
-    const seen = measure<Overlaps>(document.body.innerHTML, width, OVERLAPS);
-    assert.deepEqual(seen, { fields: KINDS.length, origins: 6, overlaps: [] }, `at ${width} px`);
-  }
+  const HEIGHTS = `[...document.querySelectorAll(".field")].map((row) => row.offsetHeight)`;
+  const marked = document.body.innerHTML;
   await page.type(page.find<HTMLInputElement>(LONG, "input"), "2d");
   await page.click(page.find("downloads.upgrade_language_when_done", "button"));
   assert.equal(originAt(page, LONG), undefined);
   assert.equal(originAt(page, "downloads.upgrade_language_when_done"), undefined);
-  assert.deepEqual(heights(), before, "default going moves nothing");
+  const WIDTHS = [1440, 1920, 390];
+  const [before, after, ...seen] = measureAll<[number[], number[], ...Overlaps[]]>([
+    { body: marked, width: 1440, expression: HEIGHTS },
+    { body: document.body.innerHTML, width: 1440, expression: HEIGHTS },
+    ...WIDTHS.map((width) => ({ body: marked, width, expression: OVERLAPS })),
+  ]);
+  WIDTHS.forEach((width, at) => assert.deepEqual(seen[at], { fields: KINDS.length, origins: 6, overlaps: [] }, `at ${width} px`));
+  assert.deepEqual(after, before, "default going moves nothing");
 });

@@ -13,29 +13,68 @@ export const CHROME = process.env.CHROME ?? MAC_CHROME;
 export const noChrome = !existsSync(CHROME) && `no Chrome at ${CHROME}`;
 
 /**
- * What `expression` returns, evaluated in a frame `width` by `height` px that holds `body` in a
- * `main`, or as the whole body when `whole`. A frame, since Chrome's window is never narrower
- * than 500 px; the answer rides in the title. `colorOff` draws in forced colors.
+ * `body` in a frame `width` by `height` px, in a `main` or as the whole body when `whole`, and the
+ * `expression` to evaluate in it. A frame, since Chrome's window is never narrower than 500 px.
+ * `body` goes in only once the fonts are in.
  */
+type Frame = { body: string; width: number; expression: string; height?: number; whole?: boolean };
+
+/** One frame's answer; see `measureAll`, which also takes `colorOff`. */
 export function measure<T>(
   body: string,
   width: number,
   expression: string,
   options: { height?: number; whole?: boolean; colorOff?: boolean } = {},
 ): T {
-  const { height = 900, whole = false, colorOff = false } = options;
+  const { colorOff, ...frame } = options;
+  return measureAll<[T]>([{ body, width, expression, ...frame }], { colorOff })[0];
+}
+
+/**
+ * What each frame's `expression` returns, riding in the title; `colorOff` draws in forced colors.
+ * One Chrome start for them all (#2299): a start takes from one to over ten seconds
+ * on a busy machine, so a test that started one per measure ran past its time limit.
+ */
+export function measureAll<T extends unknown[]>(frames: Frame[], { colorOff = false }: { colorOff?: boolean } = {}): T {
   const dir = mkdtempSync(join(tmpdir(), "bowerbird-frame-"));
   try {
     const style = new URL("../src/style.css", import.meta.url).href;
-    writeFileSync(
-      join(dir, "frame.html"),
-      `<!doctype html><html><head><link rel="stylesheet" href="${style}"></head><body>${whole ? body : `<main>${body}</main>`}</body></html>`,
+    frames.forEach(({ body, whole = false }, at) =>
+      writeFileSync(
+        join(dir, `frame-${at}.html`),
+        `<!doctype html><html><head><link rel="stylesheet" href="${style}"><template>${whole ? body : `<main>${body}</main>`}</template></head><body></body></html>`,
+      ),
     );
-    const measuring = JSON.stringify(expression).replaceAll('"', "&quot;");
+    const iframes = frames
+      .map(({ width, height = 900 }, at) => `<iframe src="frame-${at}.html" style="display:block;width:${width}px;height:${height}px;border:0" onload="loaded(${at}, this)"></iframe>`)
+      .join("\n");
+    // #2299: Chrome asks for a font at the first layout that uses it, often after the load event,
+    // so a measure read the fallback font. Each frame's markup waits until every font is in;
+    // virtual time holds the dump until the waiting is done.
     writeFileSync(
       join(dir, "page.html"),
-      `<!doctype html><html><head><title></title></head><body><iframe src="frame.html" style="width:${width}px;height:${height}px;border:0"
-onload="document.title = encodeURIComponent(JSON.stringify(this.contentWindow.eval(${measuring})))"></iframe></body></html>`,
+      `<!doctype html><html><head><title></title><script>
+const EXPRESSIONS = ${JSON.stringify(frames.map(({ expression }) => expression)).replaceAll("<", "\\u003c")};
+const seen = [];
+let left = EXPRESSIONS.length;
+async function measure(at, frame) {
+  const page = frame.contentDocument;
+  const markup = page.querySelector("template").content;
+  const unloaded = () => [...page.fonts].filter((face) => face.status !== "loaded");
+  // A style update can swap in fresh, unloaded faces after the first ones load. Three rounds
+  // is a cap, not a guess: a face still unloaded after them fails by name below.
+  for (let round = 0; round < 3 && unloaded().length; round++) await Promise.all(unloaded().map((face) => face.load().catch(() => {})));
+  page.body.append(markup);
+  page.body.getBoundingClientRect();
+  const missing = unloaded().map((face) => face.family);
+  if (missing.length) return { unloaded: missing };
+  return { value: frame.contentWindow.eval(EXPRESSIONS[at]) };
+}
+async function loaded(at, frame) {
+  seen[at] = await measure(at, frame).catch((error) => ({ failed: String(error) }));
+  if (--left === 0) document.title = encodeURIComponent(JSON.stringify(seen));
+}
+</script></head><body>${iframes}</body></html>`,
     );
     const chrome = spawnSync(
       CHROME,
@@ -46,14 +85,20 @@ onload="document.title = encodeURIComponent(JSON.stringify(this.contentWindow.ev
         "--allow-file-access-from-files",
         ...(colorOff ? ["--force-high-contrast"] : []),
         `--user-data-dir=${join(dir, "profile")}`,
+        "--virtual-time-budget=60000",
         "--dump-dom",
         pathToFileURL(join(dir, "page.html")).href,
       ],
-      { encoding: "utf8", timeout: 15_000 },
+      { encoding: "utf8", timeout: 45_000 },
     );
     const said = /<title>([^<]*)<\/title>/.exec(chrome.stdout)?.[1];
-    if (!said) throw new Error(`Chrome measured nothing: ${chrome.stderr}`);
-    return JSON.parse(decodeURIComponent(said)) as T;
+    if (!said) throw new Error(`Chrome measured nothing${chrome.error ? ` (${chrome.error.message})` : ""}: ${chrome.stderr}`);
+    const seen = JSON.parse(decodeURIComponent(said)) as ({ value: unknown } | { unloaded: string[] } | { failed: string })[];
+    return seen.map((one) => {
+      if ("unloaded" in one) throw new Error(`Chrome measured without these fonts: ${one.unloaded.join(", ")}`);
+      if ("failed" in one) throw new Error(`Chrome could not measure: ${one.failed}`);
+      return one.value;
+    }) as T;
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

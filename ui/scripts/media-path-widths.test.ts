@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { createElement, type ComponentType, type ReactNode } from "react";
-import { measure, noChrome } from "./chrome-frame.ts";
+import { measureAll, noChrome } from "./chrome-frame.ts";
 import type { Field, User } from "../src/types.ts";
 import { done, load, mount } from "./page.ts";
 
@@ -56,12 +56,10 @@ const WIDTHS = [390, 641, 768, 1024, 1280, 1440, 1920, 2560];
 /**
  * At each width: cells whose text sits under two characters a line, paths broken anywhere but after a `/`, help marks
  * wrapped away from what they explain, Order, Method or actions cells over one line where the table has room, tables
- * wider than their box or the window, and each Media path row's height and path width. One frame resized, since a
- * Chrome start per width outlasts the test's time limit.
+ * wider than their box or the window, and each Media path row's height and path width. A fresh frame per width: one
+ * resized from width to width kept stale column widths about one time in fifty (#2299).
  */
-const SEEN = `${JSON.stringify(WIDTHS)}.map((width) => {
-  frameElement.style.width = width + "px";
-  frameElement.getBoundingClientRect();
+const SEEN = `(() => {
   const lines = (element) => {
     const chars = [];
     const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
@@ -109,7 +107,7 @@ const SEEN = `${JSON.stringify(WIDTHS)}.map((width) => {
     .map((table) => table.className);
   const rows = [...document.querySelectorAll("tr[data-media-path]")].flatMap((row) => [row.offsetHeight, Math.round(row.querySelector("code.path").getBoundingClientRect().width)]);
   return { width: innerWidth, cells, paths, marks, split, wide, rows };
-})`;
+})()`;
 
 // Mutations: `code.path > span` without `nowrap`: a path breaks after a `-` at 390. No `span.nowrap`: Covered's mark
 // wraps under it at 1024. The arrows not in one `inline-flex`: the Order cell reads a character a line at 641. The
@@ -122,13 +120,15 @@ test("each Media path reads whole or broken after a /, the table fits, and Remov
     ANSWERS,
   );
   const fits = (width: number) => ({ width, cells: [], paths: [], marks: [], split: [], wide: [] });
-  const before = measure<Seen[]>(document.body.innerHTML, 2560, SEEN);
+  const closed = document.body.innerHTML;
+  await page.click(page.find("Remove Media path shows", "button"));
+  assert.ok(document.querySelector(".confirm"), "the confirm is open");
+  const seen = measureAll<Seen[]>([closed, document.body.innerHTML].flatMap((body) => WIDTHS.map((width) => ({ body, width, expression: SEEN }))));
+  const before = seen.slice(0, WIDTHS.length);
+  const asking = seen.slice(WIDTHS.length);
   assert.deepEqual(
     before.map(({ rows, ...seen }) => seen),
     WIDTHS.map(fits),
   );
-  await page.click(page.find("Remove Media path shows", "button"));
-  assert.ok(document.querySelector(".confirm"), "the confirm is open");
-  const asking = measure<Seen[]>(document.body.innerHTML, 2560, SEEN);
   assert.deepEqual(asking, before, "with the confirm open");
 });
