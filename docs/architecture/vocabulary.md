@@ -197,7 +197,7 @@ Rust `PartState`, column `state`.
 | State | Meaning |
 |---|---|
 | `unreleased` | Not out yet. |
-| `missing` | Out, wanted, no file. |
+| `missing` | Out, wanted, no file. One whose running Job holds its Download is served `downloading` (`PartActivity::new`). |
 | `searching` | Asking the Trackers. |
 | `downloading` | Release grabbed, in the download client. |
 | `processing` | Unpack, verify, match, place. |

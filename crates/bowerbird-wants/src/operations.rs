@@ -774,11 +774,15 @@ pub fn by_season(
         })
         .collect();
     let mut groups: Vec<PartGroup> = Vec::new();
-    for (part, (out, out_date)) in parts.into_iter().zip(outs) {
+    for (mut part, (out, out_date)) in parts.into_iter().zip(outs) {
         if !skipped && part.state == PartState::Skipped {
             continue;
         }
         let adds = activity.get(&part.id);
+        // Served as its Want counts it (`PartActivity::state`).
+        if adds.is_some_and(|a| a.state == PartState::Downloading) {
+            part.state = PartState::Downloading;
+        }
         let dated = DatedPart {
             out_date,
             out,

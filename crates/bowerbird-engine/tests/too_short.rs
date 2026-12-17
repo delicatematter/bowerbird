@@ -18,7 +18,9 @@ use std::sync::Arc;
 
 use bowerbird_core::fake::{FakeFeed, FakeProcessor};
 use bowerbird_core::id::{MediaPathId, UserId};
-use bowerbird_core::plugin::{ClientDownloadId, DownloadFile, Processor};
+use bowerbird_core::plugin::{
+    ClientDownloadId, DownloadFigures, DownloadFile, DownloadState, Processor,
+};
 use bowerbird_core::{CallContext, Caller, PartState, Release, WantState, Warning, WarningKind};
 use bowerbird_engine::{Engine, Plugins};
 use bowerbird_placer::FilePlacer;
@@ -32,6 +34,10 @@ const GB: u64 = 1_000_000_000;
 /// A 1920x1080 Matroska header running `seconds`: the recorded sample with its Duration and
 /// picture rewritten.
 fn mkv(seconds: u32) -> Vec<u8> {
+    mkv_of(seconds, 1920, 1080)
+}
+
+fn mkv_of(seconds: u32, width: u16, height: u16) -> Vec<u8> {
     let mut bytes = include_bytes!("fixtures/recorded/sample-1m00s-1280x720.mkv").to_vec();
     let mut write = |id: &[u8], value: &[u8]| {
         let at = bytes.windows(id.len()).position(|w| w == id).unwrap() + id.len();
@@ -42,8 +48,8 @@ fn mkv(seconds: u32) -> Vec<u8> {
         &[0x44, 0x89, 0x84],
         &(seconds as f32 * 1000.0).to_be_bytes(),
     );
-    write(&[0xb0, 0x82], &1920_u16.to_be_bytes());
-    write(&[0xba, 0x82], &1080_u16.to_be_bytes());
+    write(&[0xb0, 0x82], &width.to_be_bytes());
+    write(&[0xba, 0x82], &height.to_be_bytes());
     bytes
 }
 
@@ -683,5 +689,123 @@ async fn a_want_whose_held_file_is_incomplete_reads_shadowed_once_its_search_too
             json!("shadowed"),
             json!([{ "state": "shadowed", "wants": 1 }]),
         )
+    );
+}
+
+/// #2373, BEHAVIORS 5.32: a done film's upgrade downloads, and a scan finds its held file
+/// incomplete. The Want and its Part read the Download's word, not Missing, everywhere.
+#[tokio::test(start_paused = true)]
+async fn a_want_whose_held_file_is_incomplete_reads_its_running_upgrades_download_word() {
+    let world = World::new();
+    let indexer = FakeFeed::finding(vec![release("Arrow.Lake.2019.2160p.WEB-DL-GROUP")]);
+    let profiles = common::profiles(json!({"hd": {
+        "levels": [{ "resolution": "2160p" }, { "resolution": "1080p" }],
+        "choose_after": "0s",
+    }}));
+    let plugins = Plugins {
+        indexers: common::indexers(vec![("tracker", indexer)]),
+        profiles: profiles.clone(),
+        container_reader: Arc::new(bowerbird_process::HeaderReader),
+        placer: Arc::new(FilePlacer),
+        ..world.plugins()
+    };
+    let engine = world.engine(world.settings(), plugins);
+    let registry = world.registry_with(&profiles, &engine);
+    let (want, part_id) = world
+        .matched_film("Arrow Lake", 2019, "hd", PartState::Missing, None)
+        .await;
+    let short = world.path("films/Arrow Lake (2019)/Arrow Lake (2019) 1080p WEB-DL.mkv");
+    std::fs::create_dir_all(short.parent().unwrap()).unwrap();
+    std::fs::write(&short, mkv(40 * MINUTE)).unwrap();
+    let call = |operation: &'static str, input| {
+        let context = CallContext {
+            caller: Caller::User(UserId::generate()),
+        };
+        registry.call(context, operation, input)
+    };
+    // `want_get`'s word and Part state, `want_list`'s word, and its `by_state`.
+    let served = || async {
+        let got = call("want_get", json!({ "want_id": want.id }))
+            .await
+            .unwrap();
+        let listed = call("want_list", json!({})).await.unwrap();
+        (
+            got["want"]["state"].clone(),
+            got["seasons"][0]["parts"][0]["state"].clone(),
+            listed["items"][0]["state"].clone(),
+            listed["by_state"].clone(),
+        )
+    };
+    let reads = |word: &str, part: &str| {
+        (
+            json!(word),
+            json!(part),
+            json!(word),
+            json!([{ "state": word, "wants": 1 }]),
+        )
+    };
+    let (client, engine) = (&world.client, &engine);
+    let client_reads = |state| async move {
+        let id = ClientDownloadId::new("fake-1");
+        client.set_status(&id, state, 0.5, DownloadFigures::default());
+        tick(engine).await;
+    };
+    engine.scan_library().await.unwrap().unwrap();
+    let title_id = want.title.id.clone();
+    world
+        .store
+        .call(move |c| want::fulfill(c, &title_id))
+        .await
+        .unwrap();
+    engine.search(want.id.clone()).await.unwrap();
+    tick(engine).await;
+    assert_eq!(world.client.added().len(), 1, "the upgrade is sent");
+    client_reads(DownloadState::Downloading).await;
+    assert_eq!(served().await, reads("downloading", "available"));
+
+    // The source now lists 100 minutes: the held file is incomplete, the Part missing.
+    world
+        .store
+        .call(move |c| {
+            c.execute(
+                "UPDATE part SET body = json_set(body, '$.running_minutes', 100) WHERE id = ?1",
+                [&part_id],
+            )?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+    engine.scan_library().await.unwrap().unwrap();
+    // Read before the next poll: the scan itself keeps the progress.
+    assert_eq!(
+        world.open_warnings(WarningKind::FileIncomplete).await.len(),
+        1
+    );
+    assert_eq!(served().await, reads("downloading", "downloading"));
+    client_reads(DownloadState::Paused).await;
+    assert_eq!(served().await, reads("paused", "downloading"));
+
+    let taken = world.client.added()[0].clone();
+    let path = world
+        .path("downloads")
+        .join(&taken.name)
+        .join("Arrow.Lake.2019.2160p.WEB-DL-GROUP.mkv");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, mkv_of(98 * MINUTE, 3840, 2160)).unwrap();
+    let bytes = taken.bytes.unwrap();
+    (world.client).complete(
+        &ClientDownloadId::new("fake-1"),
+        vec![DownloadFile { path, bytes }],
+    );
+    tick(engine).await;
+    let (word, part, _, by_state) = served().await;
+    assert_eq!(
+        (word, part, by_state),
+        (
+            json!("available"),
+            json!("available"),
+            json!([{ "state": "available", "wants": 1 }])
+        ),
+        "placed: the progress is gone with its Job"
     );
 }

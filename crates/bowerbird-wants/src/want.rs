@@ -12,8 +12,8 @@ use bowerbird_core::id::{
 };
 use bowerbird_core::part;
 use bowerbird_core::plugin::{
-    DownloadProgress, DownloadState, EpisodeOrder, PartMetadata, Rating, ReleaseDates, ShowStatus,
-    ShowType, TitleFacts, TitleMetadata, Unchecked,
+    ClientDownloadId, DownloadProgress, DownloadState, EpisodeOrder, PartMetadata, Rating,
+    ReleaseDates, ShowStatus, ShowType, TitleFacts, TitleMetadata, Unchecked,
 };
 use bowerbird_core::tag::classify;
 use bowerbird_core::title::{comparable, comparable_without_year, name_and_year};
@@ -5587,10 +5587,11 @@ pub fn find_show_part(
     })
 }
 
-/// Any state but `downloading` or `skipped` forgets the Download progress: a Job settles its
-/// held Parts `available` at every step, which clears an upgrade's. `skipped` keeps it,
-/// stopping, while its Job runs ([`set_stopping`]), since the Download stays in the client
-/// until the Job ends (#1905); [`forget_download`] clears it then. [`mark_stopping`] marks an `available` one.
+/// Any state but `downloading`, `skipped` or `missing` forgets the Download progress: a Job
+/// settles its held Parts `available` at every step, which clears an upgrade's. `skipped`
+/// keeps it, stopping, while its Job runs ([`set_stopping`]), since the Download stays in the
+/// client until the Job ends (#1905); [`forget_download`] clears it then. `missing` keeps it
+/// while its Job runs (#2373). [`mark_stopping`] marks an `available` one.
 pub fn set_part_state(
     connection: &Connection,
     id: &PartId,
@@ -5603,9 +5604,35 @@ pub fn set_part_state(
     match state {
         PartState::Downloading => {}
         PartState::Skipped => set_stopping(connection, &mut part, true)?,
+        PartState::Missing => {
+            let held = match &part.download {
+                Some(download) => running_job_holds(connection, id, &download.client_download_id)?,
+                None => false,
+            };
+            if !held {
+                part.download = None;
+            }
+        }
         _ => part.download = None,
     }
     write_part(connection, &part)
+}
+
+/// A running Job holds the Part with that Download. Only `client_download_id` is matched: a
+/// `seeding_out` holder is never running.
+fn running_job_holds(
+    connection: &Connection,
+    part_id: &PartId,
+    client_download_id: &ClientDownloadId,
+) -> Result<bool, StoreError> {
+    Ok(connection.query_row(
+        "SELECT EXISTS (SELECT 1 FROM job_part JOIN job ON job.id = job_part.job_id
+             WHERE job_part.part_id = ?1
+             AND json_extract(job.body, '$.state') = 'running'
+             AND json_extract(job.body, '$.client_download_id') = ?2)",
+        (part_id, client_download_id.as_str()),
+        |row| row.get(0),
+    )?)
 }
 
 /// Marks a held Part's Download progress stopping, or clears the mark when the Want is asked
@@ -5624,8 +5651,7 @@ fn mark_stopping(connection: &Connection, id: &PartId, stopping: bool) -> Result
 
 /// The one rule for a Part's Download progress reading stopping (#1954): only while a running
 /// Job holds the Part with that Download, since only that Job's end clears the mark. Progress
-/// that outlived its Job is dropped instead, whether marking or unmarking. Only
-/// `client_download_id` is matched: a `seeding_out` holder is never running.
+/// that outlived its Job is dropped instead, whether marking or unmarking.
 fn set_stopping(
     connection: &Connection,
     part: &mut PartRecord,
@@ -5634,15 +5660,7 @@ fn set_stopping(
     let Some(download) = &mut part.download else {
         return Ok(());
     };
-    let held: bool = connection.query_row(
-        "SELECT EXISTS (SELECT 1 FROM job_part JOIN job ON job.id = job_part.job_id
-             WHERE job_part.part_id = ?1
-             AND json_extract(job.body, '$.state') = 'running'
-             AND json_extract(job.body, '$.client_download_id') = ?2)",
-        (&part.part.id, download.client_download_id.as_str()),
-        |row| row.get(0),
-    )?;
-    if held {
+    if running_job_holds(connection, &part.part.id, &download.client_download_id)? {
         download.stopping = stopping;
     } else {
         part.download = None;
@@ -5661,8 +5679,8 @@ pub fn forget_download(connection: &Connection, id: &PartId) -> Result<(), Store
     Ok(())
 }
 
-/// Keeps the progress on each of its Parts still `downloading`, or `available` while an
-/// upgrade downloads; the next state set clears it. A held Part relies on its Job ending
+/// Keeps the progress on each of its Parts still `downloading`, or `available` or `missing`
+/// while an upgrade downloads; the next state set clears it. A held Part relies on its Job ending
 /// through `job::apply`, which settles it: any other way out leaves the progress showing.
 /// Writes only a Part whose figures changed, and says whether any did.
 pub fn set_download(
@@ -5674,10 +5692,13 @@ pub fn set_download(
         let Some(mut part) = read_part_if_any(connection, id)? else {
             continue;
         };
-        let held = matches!(
-            part.part.state,
-            PartState::Downloading | PartState::Available
-        );
+        let held = match part.part.state {
+            PartState::Downloading | PartState::Available => true,
+            // Checked: a poll that lands after its Job ended would mark a missing Part
+            // downloading for good.
+            PartState::Missing => running_job_holds(connection, id, &progress.client_download_id)?,
+            _ => false,
+        };
         let same = part
             .download
             .as_ref()

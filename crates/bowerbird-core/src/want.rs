@@ -610,6 +610,7 @@ pub enum Judged {
 /// a Part by.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PartActivity {
+    /// As it counts, which for a `missing` Part with a running Download is `downloading`.
     pub state: PartState,
     /// Searching or missing, its Job choosing among Releases.
     pub choosing: bool,
@@ -652,9 +653,16 @@ impl PartActivity {
     pub fn new(state: PartState, job: RunningJob) -> Self {
         // A scan that finds an upgrade's held file incomplete leaves the Part `missing` while
         // its Job still runs (#2361). `taken` is safe here for a `missing` one: it holds only
-        // while the Job has no client download id, so a sent upgrade never reads Queued.
+        // while the Job has no client download id, so a sent upgrade never reads Queued. Once
+        // sent, the writers (`want::set_part_state`, `set_download`) keep Download progress on
+        // it only while that Job holds the Download, so progress alone means downloading
+        // (#2373). Here, not at each call site, since every reader of the activity needs it.
         let may_choose = matches!(state, PartState::Searching | PartState::Missing);
         let shadowed = may_choose && job.shadowed;
+        let state = match (state, job.client) {
+            (PartState::Missing, Some(_)) => PartState::Downloading,
+            _ => state,
+        };
         let downloading = state == PartState::Downloading;
         let in_queue = downloading && job.client == Some(DownloadState::Queued);
         // Queued wins, then Stuck, as in `downloadWord`; `stall::observe` already clears a
