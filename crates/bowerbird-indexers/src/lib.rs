@@ -74,7 +74,13 @@ pub fn validate_indexer(
         let adapter = match save_items.get::<Adapter>(adapter_id) {
             Some(InSave::Saved(adapter)) => Some(adapter),
             // #1815: only a refused file holds a built-in's id, and deleting it changes nothing.
-            Some(InSave::Deleted) => adapters.built_in(adapter_id),
+            Some(InSave::Deleted) => match adapters.built_in(adapter_id) {
+                Some(built_in) => Some(built_in),
+                None => {
+                    let message = format!("uses {adapter_id}, which this save removes");
+                    return vec![ValidationError::new("adapter", message)];
+                }
+            },
             Some(InSave::Refused) => return Vec::new(),
             None => adapters.get(adapter_id),
         };

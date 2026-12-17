@@ -195,10 +195,16 @@ A list of things (Profiles, Compare connections, Jellyfin servers, users) is row
 **Because:** a product decision. One Draft keeps one Save on a page that also holds `trackers.backlog_search`.
 
 ### A Tracker opens on its own page
-**Chose:** Settings > Trackers is rows (name, state, Adapter, seeding, the Feed's last poll or Off, and a `site.on` Switch that saves at once, #1523) and the Adapters saved in Config, each with Remove; a row opens the Tracker's page at `/settings/trackers/<id>`, and Add Tracker the same page at `/settings/trackers/new`, whose first field picks an Adapter no Tracker uses yet and gives the Tracker that Adapter's id. The page is one Draft in sections, two columns on a wide window. Each top-level Field is a section; `ui/src/tracker-sections.json` places them in columns, and `every_tracker_field_has_one_section_on_its_page` fails on a Field it leaves out. `trackers.backlog_search` is on Settings > Schedules.
+**Chose:** Settings > Trackers is rows (name, state, Adapter, seeding, the Feed's last poll or Off, and a `site.on` Switch that saves at once, #1523); a row opens the Tracker's page at `/settings/trackers/<id>`, and Add Tracker the same page at `/settings/trackers/new`, whose first field picks an Adapter no Tracker uses yet and gives the Tracker that Adapter's id. The page is one Draft in sections, two columns on a wide window. Each top-level Field is a section; `ui/src/tracker-sections.json` places them in columns, and `every_tracker_field_has_one_section_on_its_page` fails on a Field it leaves out. `trackers.backlog_search` is on Settings > Schedules.
 **Over:** a `FormPage` drawn from the Field list in order, like a Profile's; a dialog; a settings section on the Trackers page for the backlog search.
 **Because:** a product decision. Named sections keep the sign-in, the Adapter, the Rate limit and seeding apart as more settings arrive. The backlog search paces every search, not one Tracker, and the list holds no input but the `site.on` Switch.
 **Revisit if:** one section grows taller than the rest of the page together; then it gets a page of its own.
+
+### Settings > Adapters is one table
+**Chose:** built-in and added Adapters share one table at `/settings/adapters`, Origin a column (#1820). Remove shows only on an added Adapter no Tracker uses. A Config file the load refused gets a row of its own, so it can still be removed.
+**Over:** the Adapters section on Settings > Trackers, which held only the added ones.
+**Because:** a Tracker picks from both, and the issue asks for every Adapter in the same rows. A refused file runs as no Adapter, so `adapter_list` alone would hide it.
+**Revisit if:** Adapters gain actions that differ by origin beyond Remove; then the rows split.
 
 ### A Tracker is tested only on a click
 **Chose:** Test in a Tracker page's head reads the saved Tracker's first Feed page (`indexer_test`, `feed: true`) and shows how many Releases it found, or Failed. The state word beside it gives the answer's word, from the re-read after the call. When Bowerbird does not call the Tracker (Off, Not set up, Paused, Sign-in held), or with unsaved edits, Test is disabled.

@@ -13,6 +13,7 @@ after(done);
 type Subpage = ComponentType<{ page: string; user: User; onChanged: () => void }>;
 const { SettingsSubpage } = await load<{ SettingsSubpage: Subpage }>("pages/Settings.tsx");
 const { Trackers } = await load<{ Trackers: ComponentType }>("pages/Trackers.tsx");
+const { Adapters } = await load<{ Adapters: ComponentType }>("pages/Adapters.tsx");
 
 const field = (key: string, shape: Field["shape"], more: Partial<Field> = {}): Field =>
   ({ key, shape, nullable: false, required: false, default: null, choices: [], fields: [], item: null, locked: null, restarts: null, expects: "text", ...more }) as Field;
@@ -50,6 +51,10 @@ const adapter = (id: string, origin: ListedAdapter["origin"]): ListedAdapter => 
   sign_in: [],
   url: null,
   rate_limit: { calls: "10/m", burst: 5 },
+  used_by: [],
+  used_for: [],
+  check: { passes: true, total: 0 },
+  built_in_changed: false,
   ...(origin !== "builtin" && { by: { name: "agent-one", removed: false }, saved_at: "2026-12-12T09:30:00Z" }),
 });
 const ADAPTERS = [adapter("lanternhall", "builtin"), adapter("quietarchive", "added"), adapter("paperdocks", "added")];
@@ -74,10 +79,12 @@ const TRACKERS: Answers = {
 };
 
 const TRACKER_ROW = ["State", "Adapter", "Seeding", "Feed", "On"];
+const ADAPTER_ROW = ["Origin", "Used by", "Check", "Saved"];
 
 const PAGES: { name: string; page: ComponentType; address: string; answers: Answers; labels: string[] }[] = [
   { name: "Connections", page: subpage("connections"), address: "/settings/connections", answers: CONNECTIONS, labels: ["Address", "State", "State", "State"] },
-  { name: "Trackers", page: Trackers, address: "/settings/trackers", answers: TRACKERS, labels: [...TRACKER_ROW, ...TRACKER_ROW, ...TRACKER_ROW, "Origin", "Saved", "Origin", "Saved"] },
+  { name: "Trackers", page: Trackers, address: "/settings/trackers", answers: TRACKERS, labels: [...TRACKER_ROW, ...TRACKER_ROW, ...TRACKER_ROW] },
+  { name: "Adapters", page: Adapters, address: "/settings/adapters", answers: TRACKERS, labels: [...ADAPTER_ROW, ...ADAPTER_ROW, ...ADAPTER_ROW] },
 ];
 
 const WIDTHS = [390, 1024, 1440];

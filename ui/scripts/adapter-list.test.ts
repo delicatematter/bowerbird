@@ -1,0 +1,80 @@
+// pnpm test
+// #1820. Settings > Adapters: every Adapter in the same rows, Remove on an added one no Tracker uses.
+import assert from "node:assert/strict";
+import { after, test } from "node:test";
+import type { ComponentType } from "react";
+import { done, load, mount, type Page, words } from "./page.ts";
+import type { AdapterListOutput, ConfigListOutput, ListedAdapter, TrackerListOutput } from "../src/types.ts";
+
+after(done);
+
+const { Adapters } = await load<{ Adapters: ComponentType }>("pages/Adapters.tsx");
+
+const adapter = (id: string, origin: ListedAdapter["origin"], more: Partial<ListedAdapter> = {}): ListedAdapter => ({
+  id,
+  name: `Site ${id}`,
+  origin,
+  access: [],
+  sign_in: [],
+  url: null,
+  rate_limit: { calls: "10/m", burst: 5 },
+  used_by: [],
+  used_for: [],
+  check: { passes: true, total: 0 },
+  built_in_changed: false,
+  ...more,
+});
+const ADAPTERS = [
+  adapter("lanternhall", "builtin"),
+  adapter("quietarchive", "added", { used_by: ["quiet-one"] }),
+  adapter("lanternhall-own", "added", { check: { passes: false, total: 3 }, built_in_changed: true }),
+];
+const trackerList: TrackerListOutput = {
+  trackers: [{ id: "quiet-one", name: "Quiet One", rate_limit: { calls: "10/m", burst: 5 }, seeding: { managed: false }, standing: "none" }],
+};
+const configList: ConfigListOutput = {
+  kinds: [{ kind: "adapter", folder: "adapters", items: ["quietarchive", "lanternhall-own"].map((id) => ({ id, errors: [], item: { source: "" } })) }],
+};
+const answers = {
+  adapter_list: { adapters: ADAPTERS } satisfies AdapterListOutput,
+  tracker_list: trackerList,
+  config_list: configList,
+};
+
+function row(page: Page, id: string): HTMLElement {
+  const [found] = page.findAll((e) => e.dataset.item === `adapter/${id}`);
+  assert.ok(found, `${id} is drawn`);
+  return found;
+}
+const cell = (page: Page, id: string, label: string) => {
+  const [found] = [...row(page, id).children].filter((e) => (e as HTMLElement).dataset.label === label);
+  assert.ok(found, `${id}: ${label}`);
+  return words(found);
+};
+const removes = (page: Page, id: string) => [...row(page, id).querySelectorAll("button")].some((b) => words(b) === "Remove");
+
+// Mutation: Remove shown on a built-in, or on a used one: this fails.
+test("a built-in and an added Adapter share the rows; Remove shows only on the added one no Tracker uses", async () => {
+  const page = await mount(Adapters, "/settings/adapters", answers);
+  const rows = page.findAll((e) => e.tagName === "TR" && !!e.dataset.item);
+  assert.equal(new Set(rows.map((e) => e.closest("table"))).size, 1, "one table");
+  assert.deepEqual(rows.map((e) => e.dataset.item), ["adapter/lanternhall", "adapter/quietarchive", "adapter/lanternhall-own"]);
+  assert.equal(cell(page, "lanternhall", "Origin"), "Built in");
+  assert.equal(removes(page, "lanternhall"), false, "a built-in");
+  assert.equal(removes(page, "quietarchive"), false, "used by a Tracker");
+  assert.equal(removes(page, "lanternhall-own"), true, "added and unused");
+});
+
+// Mutation: the Check cell reads `origin`: this fails.
+test("Check reads adapter_list's check: Passes, or Fails with its count", async () => {
+  const page = await mount(Adapters, "/settings/adapters", answers);
+  assert.equal(cell(page, "quietarchive", "Check"), "Passes");
+  assert.equal(cell(page, "lanternhall-own", "Check"), "Fails 3");
+});
+
+test("Used by names each Tracker, and a changed built-in shows on its copy", async () => {
+  const page = await mount(Adapters, "/settings/adapters", answers);
+  assert.equal(cell(page, "quietarchive", "Used by"), "Quiet One");
+  assert.equal(cell(page, "lanternhall-own", "Origin"), "Added Built-in changed");
+  assert.equal(cell(page, "quietarchive", "Origin"), "Added");
+});

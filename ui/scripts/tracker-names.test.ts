@@ -9,6 +9,7 @@ import { done, load, mount } from "./page.ts";
 after(done);
 
 const { Trackers } = await load<{ Trackers: ComponentType }>("pages/Trackers.tsx");
+const { Adapters } = await load<{ Adapters: ComponentType }>("pages/Adapters.tsx");
 const { Activity } = await load<{ Activity: ComponentType }>("pages/Activity.tsx");
 const { TrackerPage } = await load<{ TrackerPage: ComponentType<{ id: string }> }>("pages/TrackerPage.tsx");
 const { ReleasePicker } = await load<{ ReleasePicker: ComponentType<{ list: unknown; onPick: (name: string) => void }> }>("release-picker.tsx");
@@ -17,7 +18,7 @@ const ITEM = { adapter: "juniperbay", site: { url: "https://juniperbay.example/"
 const AT = "2026-12-14T10:00:00Z";
 
 const answers = {
-  adapter_list: { adapters: [{ id: "juniperbay", name: "Juniper Bay", origin: "added", access: [], sign_in: [], url: null, rate_limit: { calls: "10/m", burst: 5 } }] },
+  adapter_list: { adapters: [{ id: "juniperbay", name: "Juniper Bay", origin: "added", access: [], sign_in: [], url: null, rate_limit: { calls: "10/m", burst: 5 }, used_by: ["juniperbay"], used_for: [], check: { passes: true, total: 0 }, built_in_changed: false }] },
   tracker_list: {
     trackers: [{ id: "juniperbay", name: "Juniper Bay", rate_limit: { calls: "10/m", burst: 5 }, seeding: { managed: false }, standing: { state: "none" } }],
   },
@@ -49,11 +50,16 @@ const answers = {
   },
 };
 
-test("Settings > Trackers names the Adapter by name, in its row and in Adapters", async () => {
+test("Settings > Trackers names the Adapter by name in its row", async () => {
   const page = await mount(Trackers, "/settings/trackers", answers);
   assert.equal(page.findAll((e) => e.dataset.label === "Adapter" && /Juniper Bay/.test(e.textContent ?? "")).length, 1);
+  assert.doesNotMatch(page.text(), /juniperbay/);
+});
+
+test("Settings > Adapters names the Adapter and the Tracker using it by name", async () => {
+  const page = await mount(Adapters, "/settings/adapters", answers);
   const adapter = page.findAll((e) => e.dataset.item === "adapter/juniperbay")[0];
-  assert.match(adapter.textContent ?? "", /Juniper Bay/);
+  assert.match(adapter.textContent ?? "", /^Juniper BayAdded.*Juniper Bay/);
   assert.doesNotMatch(page.text(), /juniperbay/);
 });
 

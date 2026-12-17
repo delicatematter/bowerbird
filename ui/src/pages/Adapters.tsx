@@ -1,0 +1,103 @@
+// Settings > Adapters: every Adapter, built in and added, in the same rows (#1820).
+import { PageHead } from "../page-head";
+import { ErrorBox, ItemTrouble, Loading } from "../common";
+import { Named, TrackerNames, namesOf, useAdapterList, useTrackerList } from "../tracker-names";
+import type { Item, ListedAdapter } from "../types";
+import { ADAPTER_ORIGIN_WORDS, BUILT_IN_CHANGED, adapterCheckWords, adapterSavedWords } from "../words";
+import { RemoveItem } from "./SettingsBlocks";
+import { trackerPage, useConfigList } from "./Trackers";
+
+export function Adapters() {
+  const adapterList = useAdapterList();
+  const trackerList = useTrackerList();
+  const configured = useConfigList("adapter");
+  const head = <PageHead title="Adapters" />;
+  if (adapterList.status === "failed") return <ErrorBox error={adapterList.error} />;
+  if (trackerList.status === "failed") return <ErrorBox error={trackerList.error} />;
+  if (configured.status === "failed") return <ErrorBox error={configured.error} />;
+  if (adapterList.status !== "ready" || trackerList.status !== "ready" || configured.status !== "ready") {
+    return (
+      <section>
+        {head}
+        <Loading />
+      </section>
+    );
+  }
+  const { adapters } = adapterList.value;
+  const names = namesOf(trackerList.value, adapterList.value);
+  // A file Config refused runs as no Adapter, so `adapter_list` lacks it; its row still offers Remove.
+  const refused = (configured.value.kinds[0]?.items ?? []).filter(
+    (file) => !adapters.some((adapter) => adapter.id === file.id && adapter.origin === "added"),
+  );
+  return (
+    <section>
+      {head}
+      <table className="list stack config-rows">
+        <thead>
+          <tr>
+            <th>Name</th>
+            <th>Origin</th>
+            <th>Used by</th>
+            <th>Check</th>
+            <th>Saved</th>
+            <th />
+          </tr>
+        </thead>
+        <tbody>
+          {adapters.map((adapter) => (
+            <AdapterRow key={adapter.id} adapter={adapter} name={names.adapter(adapter.id)} />
+          ))}
+          {refused.map((file) => (
+            <RefusedRow key={`file/${file.id}`} file={file} />
+          ))}
+        </tbody>
+      </table>
+    </section>
+  );
+}
+
+function AdapterRow({ adapter, name }: { adapter: ListedAdapter; name: string }) {
+  const removable = adapter.origin === "added" && adapter.used_by.length === 0;
+  return (
+    <tr data-item={`adapter/${adapter.id}`}>
+      <td className="row-name">
+        <Named id={adapter.id} name={name} />
+      </td>
+      <td data-label="Origin">
+        <span className="pill">{ADAPTER_ORIGIN_WORDS[adapter.origin]}</span>
+        {adapter.built_in_changed && <> <span className="pill">{BUILT_IN_CHANGED}</span></>}
+      </td>
+      <td data-label="Used by">
+        {adapter.used_by.length > 0 && (
+          <span className="joined">
+            <TrackerNames ids={adapter.used_by} link={trackerPage} />
+          </span>
+        )}
+      </td>
+      <td data-label="Check">
+        <span className="pill">{adapterCheckWords(adapter.check)}</span>
+      </td>
+      <td className="muted" data-label="Saved">
+        {adapterSavedWords(adapter, Date.now())}
+      </td>
+      <td className="row-actions">{removable && <RemoveItem kind="adapter" id={adapter.id} name={name} />}</td>
+    </tr>
+  );
+}
+
+function RefusedRow({ file }: { file: Item }) {
+  return (
+    <tr data-item={`file/${file.id}`}>
+      <td className="row-name">{file.id}</td>
+      <td data-label="Origin" />
+      <td data-label="Used by" />
+      <td data-label="Check">
+        <ItemTrouble file={file} />
+      </td>
+      <td data-label="Saved" />
+      <td className="row-actions">
+        <RemoveItem kind="adapter" id={file.id} />
+      </td>
+    </tr>
+  );
+}

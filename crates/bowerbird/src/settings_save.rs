@@ -1149,6 +1149,33 @@ async fn an_adapter_change_is_checked_against_its_saved_trackers() {
     assert_eq!(errors_after("example", save).await, none);
 }
 
+/// #1820: removing an added Adapter a Tracker uses, even one that is off, is refused on that Tracker, and the
+/// Adapter stays.
+#[tokio::test]
+async fn a_used_adapter_cannot_be_removed() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let app = start(dir.path());
+    let tracker = json!({"kind": "tracker", "id": "quiet", "item": {
+        "adapter": "example", "site": {"url": "http://127.0.0.1:1/", "on": false},
+    }});
+    let saved = json!([{"kind": "adapter", "id": "example", "item": adapter("Example")}, tracker]);
+    let answer = call(&app, "settings_save", json!({"config": saved})).await;
+    assert_eq!(answer["errors"], json!([]), "{answer}");
+
+    let removed = json!([{"kind": "adapter", "id": "example", "item": null}]);
+    let answer = call(&app, "settings_save", json!({"config": removed})).await;
+    assert_eq!(
+        answer["errors"],
+        json!([{"kind": "tracker", "id": "quiet", "field": "adapter",
+            "message": "uses example, which this save removes"}]),
+        "{answer}"
+    );
+    assert_eq!(
+        adapters_by_id(&app).await["example"]["used_by"],
+        json!(["quiet"])
+    );
+}
+
 /// An Adapter whose `parse` gives `listings` Listings on any page.
 fn giving(listings: usize) -> Value {
     let listing = "#{ name: \"Lantern.Harbor.2022.1080p.WEB-DL-GRP\", \

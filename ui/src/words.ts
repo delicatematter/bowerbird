@@ -37,6 +37,7 @@ import type {
   LevelSummary,
   ListedTracker,
   ListedAdapter,
+  ListedCheck,
   MetadataSourceName,
   MoveMethod,
   MoveRefused,
@@ -1342,6 +1343,12 @@ export const ADAPTER_ORIGIN_WORDS: Record<AdapterOrigin, string> = {
   builtin: "Built in",
   added: "Added",
 };
+
+/** An Adapter's check on its fixtures (vocabulary.md, Adapter check); Fails carries its problem count. */
+export const adapterCheckWords = (check: ListedCheck): string => (check.passes ? "Passes" : `Fails ${check.total}`);
+
+/** A copy whose built-in now ships other YAML (vocabulary.md, Adapter copy). */
+export const BUILT_IN_CHANGED = "Built-in changed";
 
 /** A Config item the running process leaves out: its file is not valid YAML, or a field is refused. */
 export function itemTroubleWord(file: Pick<Item, "item" | "errors">): string | null {

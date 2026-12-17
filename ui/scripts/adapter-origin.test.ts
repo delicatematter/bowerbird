@@ -9,6 +9,7 @@ import type { AdapterListOutput, ConfigListOutput, ConfigSchemaOutput, FeedListO
 after(done);
 
 const { Trackers } = await load<{ Trackers: ComponentType }>("pages/Trackers.tsx");
+const { Adapters } = await load<{ Adapters: ComponentType }>("pages/Adapters.tsx");
 const { TrackerPage } = await load<{ TrackerPage: ComponentType<{ id: string }> }>("pages/TrackerPage.tsx");
 const { momentLabel } = await load<{ momentLabel: (rfc3339: string, now: number) => string }>("words.ts");
 
@@ -21,6 +22,10 @@ const adapter = (id: string, origin: ListedAdapter["origin"], by?: string): List
   sign_in: [],
   url: null,
   rate_limit: { calls: "10/m", burst: 5 },
+  used_by: [],
+  used_for: [],
+  check: { passes: true, total: 0 },
+  built_in_changed: false,
   ...(by && { by: { name: by, removed: false }, saved_at: SAVED_AT }),
 });
 // One Tracker on each origin of Adapter.
@@ -71,15 +76,16 @@ test("the Tracker list marks an added Adapter, and a built-in one not at all", a
   assert.match(words(item(page, "tracker/quietarchive")), /quietarchive Added/);
 });
 
-test("the list's Adapters say each Config Adapter's word, who saved it and when", async () => {
-  const page = await mount(Trackers, "/settings/trackers", answers);
-  assert.deepEqual(parts(item(page, "adapter/quietarchive")), ["Site quietarchive", "Added", saver("agent-one"), "Remove"]);
+test("Settings > Adapters says each added Adapter's word, who saved it and when", async () => {
+  const page = await mount(Adapters, "/settings/adapters", answers);
+  assert.deepEqual(parts(item(page, "adapter/quietarchive")), ["Site quietarchive", "Added", "", "Passes", saver("agent-one"), "Remove"]);
 });
 
 // #1815. Mutation: the row's Remove given `reset` for a built-in's id: it reads Reset.
 test("a refused file under a built-in's id reads Remove, as deleting it brings nothing back", async () => {
-  const page = await mount(Trackers, "/settings/trackers", answers);
-  const row = parts(item(page, "adapter/lanternhall"));
+  const page = await mount(Adapters, "/settings/adapters", answers);
+  item(page, "adapter/lanternhall");
+  const row = parts(item(page, "file/lanternhall"));
   assert.equal(row.at(-1), "Remove", String(row));
   assert.ok(!row.includes("Built in"), String(row));
 });

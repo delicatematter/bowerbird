@@ -15,14 +15,13 @@ import {
   ADAPTER_ORIGIN_WORDS,
   TRACKER_STATE_WORDS,
   pillClass,
-  adapterSavedWords,
   trackerOn,
   trackerState,
   type TrackerState,
   type Tone,
 } from "../words";
 import { SavedSwitch } from "../saved-switch";
-import { RemoveItem, saveItems } from "./SettingsBlocks";
+import { saveItems } from "./SettingsBlocks";
 
 export const TRACKERS = "/settings/trackers";
 /** The add page's address. */
@@ -44,7 +43,7 @@ export const useFeeds = () =>
     (change) => (change.kind === "nudge" && change.nudge.name === "feed") || configApplied(change),
   );
 
-/** Each Tracker in Config as a row, then the Adapters saved in Config. */
+/** Each Tracker in Config as a row. */
 export function Trackers() {
   const listed = useTrackerList();
   const adapterList = useAdapterList();
@@ -97,7 +96,6 @@ export function Trackers() {
           </tbody>
         </table>
       )}
-      <Adapters adapters={adapters} names={names} />
     </section>
   );
 }
@@ -165,64 +163,5 @@ export function StateWord({ listed, feed, on }: { listed: ListedTracker | undefi
       <span className={pillClass(TONE[state])}>{TRACKER_STATE_WORDS[state]}</span>
       <Help text={why ?? undefined} about={TRACKER_STATE_WORDS[state]} />
     </>
-  );
-}
-
-/** Each `adapter` item. No editor: agents write them (#917). */
-function Adapters({ adapters, names }: { adapters: ListedAdapter[]; names: Names }) {
-  const configured = useConfigList("adapter");
-  if (configured.status === "failed") return <ErrorBox error={configured.error} />;
-  if (configured.status !== "ready") return null;
-  const items = configured.value.kinds[0]?.items ?? [];
-  if (items.length === 0) return null;
-  return (
-    <>
-      <h2 className="section-title">Adapters</h2>
-      <table className="list stack config-rows">
-        <thead>
-          <tr>
-            <th>Name</th>
-            <th>Origin</th>
-            <th>Saved</th>
-            <th />
-          </tr>
-        </thead>
-        <tbody>
-          {items.map((file) => (
-            <AdapterRow
-              key={file.id}
-              file={file}
-              name={names.adapter(file.id)}
-              adapter={adapters.find((a) => a.id === file.id && a.origin !== "builtin")}
-            />
-          ))}
-        </tbody>
-      </table>
-    </>
-  );
-}
-
-function AdapterRow({ file, name, adapter }: { file: Item; name: string; adapter?: ListedAdapter }) {
-  const saved = adapter && adapterSavedWords(adapter, Date.now());
-  return (
-    <tr data-item={`adapter/${file.id}`}>
-      <td className="row-name">
-        <Named id={file.id} name={name} />
-      </td>
-      <td data-label="Origin">
-        {/* Undefined for a file Config refused. */}
-        {adapter ? (
-          <span className="pill">{ADAPTER_ORIGIN_WORDS[adapter.origin]}</span>
-        ) : (
-          <ItemTrouble file={file} />
-        )}
-      </td>
-      <td className="muted" data-label="Saved">
-        {saved}
-      </td>
-      <td className="row-actions">
-        <RemoveItem kind="adapter" id={file.id} name={name} />
-      </td>
-    </tr>
   );
 }
