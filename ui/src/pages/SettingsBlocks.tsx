@@ -34,6 +34,7 @@ import type {
 import {
   COVERED_LABEL,
   DONE_LABEL,
+  FOLDER_STATE_LABEL,
   NOTHING_NEW_LABEL,
   NOT_VALID_YAML,
   PLACEMENT_METHOD_LABEL,
@@ -833,11 +834,11 @@ function methodOf(status?: MediaPathStatus): { word: string; detail?: string; tr
   // The server gives no effective methods only to a Media path its probe found read-only.
   const first = status?.effective_methods[0];
   const probe = status?.probe;
-  if (status !== undefined && first === undefined) return { word: "Read-only", detail: probe?.error ?? undefined, trouble: "pill pill-trouble" };
+  if (status !== undefined && first === undefined) return { word: FOLDER_STATE_LABEL.read_only, detail: probe?.error ?? undefined, trouble: "pill pill-trouble" };
   // Without Config or a probe the methods are only a default guess: say nothing about them.
   if (first && (status?.storage.filesystem != null || probe?.found != null)) return { word: PLACEMENT_METHOD_LABEL[first], detail: PLACEMENT_METHOD_WORDS[first] };
   // Unprobed (always so in Shadow, which writes nothing there) shows nothing: no one can act on it.
-  if (probe?.error) return { word: "Check failed", detail: probe.error, trouble: "trouble" };
+  if (probe?.error) return { word: FOLDER_STATE_LABEL.failed, detail: probe.error, trouble: "trouble" };
   return undefined;
 }
 

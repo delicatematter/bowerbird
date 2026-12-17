@@ -981,7 +981,7 @@ export const PLACEMENT_METHOD_WORDS: Record<PlacementMethod, string> = {
   move: "Moved out of the Unpack folder; no extra space",
 };
 
-/** A typed folder's state on onboarding's Media paths step, from `media_path_check` (#2519). */
+/** A typed folder's state on onboarding's Media paths step, from `media_path_check` (#2519), and a Settings Media path's probe. */
 export const FOLDER_STATE_LABEL = {
   unpicked: "Not picked",
   checking: "Checking",
