@@ -4695,10 +4695,16 @@ tr.row-link:hover {
   padding: 8px 0;
 }
 
-.adapter-origin {
+.adapter-pick {
   display: inline-flex;
+  flex-wrap: wrap;
   gap: 8px;
   align-items: center;
+  min-width: 0;
+}
+
+.adapter-pick select {
+  max-width: 100%;
 }
 
 .tracker-remove {
@@ -4730,16 +4736,12 @@ tr.row-link:hover {
     order: 2;
   }
 
-  .tracker-section[data-section="adapter"] {
+  .tracker-section[data-section="rate_limit"] {
     order: 3;
   }
 
-  .tracker-section[data-section="rate_limit"] {
-    order: 4;
-  }
-
   .tracker-section[data-section="searching"] {
-    order: 5;
+    order: 4;
   }
 }
 

@@ -121,7 +121,9 @@ async fn every_tracker_field_has_one_section_on_its_page() {
         .map(|field| field["key"].as_str().expect("a Field has a key"))
         .collect();
     fields.sort_unstable();
+    // The Site section opens with `adapter` (#1819).
     let mut drawn: Vec<&str> = columns.iter().flatten().map(String::as_str).collect();
+    drawn.push("adapter");
     drawn.sort_unstable();
     assert_eq!(
         drawn, fields,

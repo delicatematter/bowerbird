@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use bowerbird_core::id::IndexerId;
+use bowerbird_core::id::{AdapterId, IndexerId};
 use bowerbird_core::{Access, Caller, ErrorKind, Event, LoggedEvent, OperationError};
 use bowerbird_secrets::Secrets;
 use bowerbird_store::{Store, event_log};
@@ -52,14 +52,19 @@ impl SiteSessions {
         &self.links
     }
 
-    /// The Indexer's Site session as made with `access`. One a sign-in under way holds is
-    /// none.
-    pub(crate) async fn standing(&self, indexer_id: &IndexerId, access: &Access) -> StandingDetail {
+    /// The Indexer's Site session as made with `access` and `adapter`. One a sign-in under
+    /// way holds is none.
+    pub(crate) async fn standing(
+        &self,
+        indexer_id: &IndexerId,
+        access: &Access,
+        adapter: &AdapterId,
+    ) -> StandingDetail {
         let session = self.of(indexer_id);
         let Ok(mut session) = session.try_lock() else {
             return StandingDetail::None;
         };
-        if let Err(error) = self.settle(indexer_id, &mut session, access).await {
+        if let Err(error) = self.settle(indexer_id, &mut session, access, adapter).await {
             tracing::warn!(indexer_id = %indexer_id, %error, "reading a Sign-in hold failed");
             return StandingDetail::None;
         }
@@ -93,14 +98,23 @@ impl SiteSessions {
 
     /// Makes `session` the one for `access`. On its first use since start, or once the
     /// Access changed, it starts afresh from the Store: with the hold and the kept session
-    /// made with this Access, and either made with another deleted.
+    /// made with this Access, and either made with another deleted. Once the Tracker
+    /// switched Adapter, its cookies end, and its hold and day's sign-ins stay (#1819).
     pub(crate) async fn settle(
         &self,
         indexer_id: &IndexerId,
         session: &mut SiteSession,
         access: &Access,
+        adapter: &AdapterId,
     ) -> Result<(), OperationError> {
         if session.access.as_ref() == Some(access) {
+            if session.adapter.as_ref() != Some(adapter) {
+                session.adapter = Some(adapter.clone());
+                if !session.cookies.is_empty() {
+                    session.cookies = Jar::default();
+                    self.write(indexer_id, session).await?;
+                }
+            }
             return Ok(());
         }
         let id = indexer_id.clone();
@@ -141,6 +155,7 @@ impl SiteSessions {
         };
         *session = SiteSession {
             access: Some(access.clone()),
+            adapter: Some(adapter.clone()),
             cookies,
             sign_ins,
             held,
@@ -345,6 +360,9 @@ pub(crate) enum KeyAnswer {
 pub(crate) struct SiteSession {
     /// The Access it was made with: once that changes, a person acted.
     access: Option<Access>,
+    /// The Adapter its cookies were made under. In memory alone, so a
+    /// session is kept across a switch made while Bowerbird is stopped.
+    adapter: Option<AdapterId>,
     pub(crate) cookies: Jar,
     sign_ins: SignIns,
     /// Trying again would only count against the account.
@@ -506,15 +524,28 @@ mod tests {
         );
         let id = IndexerId::new("two");
         let access = Access::default().with("password", "one");
+        let adapter = AdapterId::new("form");
         let mut session = SiteSession::default();
-        sessions.settle(&id, &mut session, &access).await.unwrap();
+        sessions
+            .settle(&id, &mut session, &access, &adapter)
+            .await
+            .unwrap();
         (sessions.keep(&id, &mut session, Jar::from_header("sid=x"))).await;
-        sessions.settle(&id, &mut session, &access).await.unwrap();
+        sessions
+            .settle(&id, &mut session, &access, &adapter)
+            .await
+            .unwrap();
         assert!(!session.cookies.is_empty(), "the same access keeps it");
         let two = Access::default().with("password", "two");
-        sessions.settle(&id, &mut session, &two).await.unwrap();
+        sessions
+            .settle(&id, &mut session, &two, &adapter)
+            .await
+            .unwrap();
         assert!(session.cookies.is_empty());
-        sessions.settle(&id, &mut session, &access).await.unwrap();
+        sessions
+            .settle(&id, &mut session, &access, &adapter)
+            .await
+            .unwrap();
         assert!(session.cookies.is_empty(), "the kept one was deleted");
     }
 

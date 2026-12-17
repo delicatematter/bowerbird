@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use bowerbird_core::Access;
-use bowerbird_core::id::IndexerId;
+use bowerbird_core::id::{AdapterId, IndexerId};
 
 /// Shorter values would mark unrelated text in every answer.
 const MIN_VALUE: usize = 8;
@@ -17,15 +17,19 @@ pub(crate) struct LinkAccess(Arc<Mutex<HashMap<IndexerId, Learned>>>);
 struct Learned {
     /// The Config's Access when learned: another key may be another account.
     config: Access,
+    /// Another Adapter may read the site another way (#1819).
+    adapter: AdapterId,
     values: Vec<(String, String)>,
 }
 
 impl LinkAccess {
     /// Takes each `name=value` of `names` found in `texts`, the raw parts of one Site
-    /// response, and answers `config` with every value known for this Indexer.
+    /// response, and answers `config` with every value known for this Indexer under
+    /// `adapter`.
     pub(crate) fn learn<'a>(
         &self,
         indexer_id: &IndexerId,
+        adapter: &AdapterId,
         config: &Access,
         names: &[String],
         texts: impl IntoIterator<Item = &'a str> + Clone,
@@ -33,10 +37,12 @@ impl LinkAccess {
         let mut map = self.lock();
         let learned = map.entry(indexer_id.clone()).or_insert_with(|| Learned {
             config: config.clone(),
+            adapter: adapter.clone(),
             values: Vec::new(),
         });
-        if learned.config != *config {
+        if learned.config != *config || learned.adapter != *adapter {
             learned.config = config.clone();
+            learned.adapter = adapter.clone();
             learned.values.clear();
         }
         for name in names {
@@ -58,11 +64,19 @@ impl LinkAccess {
         with_values(config, &learned.values)
     }
 
-    /// `config` with the values learned for this Indexer under it; none after a restart
-    /// or once the Config's Access changed.
-    pub(crate) fn access(&self, indexer_id: &IndexerId, config: &Access) -> Access {
+    /// `config` with the values learned for this Indexer under it and `adapter`; none
+    /// after a restart, once the Config's Access changed or once the Tracker switched
+    /// Adapter.
+    pub(crate) fn access(
+        &self,
+        indexer_id: &IndexerId,
+        adapter: &AdapterId,
+        config: &Access,
+    ) -> Access {
         match self.lock().get(indexer_id) {
-            Some(learned) if learned.config == *config => with_values(config, &learned.values),
+            Some(learned) if learned.config == *config && learned.adapter == *adapter => {
+                with_values(config, &learned.values)
+            }
             _ => config.clone(),
         }
     }
@@ -137,18 +151,36 @@ mod tests {
     fn values_are_forgotten_once_the_config_changes() {
         let links = LinkAccess::default();
         let id = IndexerId::new("one");
+        let adapter = AdapterId::new("one");
         let config = Access::default().with("api_key", "first-key-value");
         let names = ["authkey".to_owned()];
-        let learned = links.learn(&id, &config, &names, ["x?authkey=0f3a9c27b1d8"]);
+        let learned = links.learn(&id, &adapter, &config, &names, ["x?authkey=0f3a9c27b1d8"]);
         assert_eq!(learned.mark("0f3a9c27b1d8"), "⟦access:authkey⟧");
         assert_eq!(
-            links.access(&id, &config).mark("0f3a9c27b1d8"),
+            links.access(&id, &adapter, &config).mark("0f3a9c27b1d8"),
             "⟦access:authkey⟧"
         );
         let other = Access::default().with("api_key", "second-key-value");
         assert_eq!(
-            links.access(&id, &other).mark("0f3a9c27b1d8"),
+            links.access(&id, &adapter, &other).mark("0f3a9c27b1d8"),
             "0f3a9c27b1d8"
         );
+    }
+
+    #[test]
+    fn values_are_forgotten_once_the_tracker_switches_adapter() {
+        let links = LinkAccess::default();
+        let id = IndexerId::new("one");
+        let config = Access::default().with("api_key", "first-key-value");
+        let names = ["authkey".to_owned()];
+        links.learn(
+            &id,
+            &AdapterId::new("one"),
+            &config,
+            &names,
+            ["x?authkey=0f3a9c27b1d8"],
+        );
+        let switched = links.access(&id, &AdapterId::new("one-copy"), &config);
+        assert_eq!(switched.mark("0f3a9c27b1d8"), "0f3a9c27b1d8");
     }
 }

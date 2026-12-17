@@ -185,7 +185,7 @@ impl Indexers {
         };
         let access = config_access(&values);
         if adapter.signs_in() {
-            self.sessions.standing(id, &access).await
+            self.sessions.standing(id, &access, &indexer.adapter).await
         } else {
             self.sessions.key_standing(id, &access)
         }

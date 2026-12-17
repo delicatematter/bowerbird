@@ -48,6 +48,8 @@ struct Site {
     sign_ins: usize,
     /// Accepts no session it issues.
     ends_every_session: bool,
+    /// Answers a sign-in without the `sid` cookie, as a wrong password does.
+    refuses_sign_ins: bool,
 }
 
 type Shared = Arc<Mutex<Site>>;
@@ -63,6 +65,10 @@ async fn stand_in() -> (String, Shared) {
                 let mut site = signs_in.lock().unwrap();
                 site.sign_ins += 1;
                 let sid = format!("made-up-session-{:04}", site.sign_ins);
+                if site.refuses_sign_ins {
+                    return AppendHeaders([("set-cookie", "uid=made-up-user; Path=/".to_owned())])
+                        .into_response();
+                }
                 if !site.ends_every_session {
                     site.live.insert(sid.clone());
                 }
@@ -154,6 +160,7 @@ struct Instance {
     indexers: Arc<Indexers>,
     url: String,
     config: watch::Sender<Arc<BTreeMap<IndexerId, Tracker>>>,
+    adapters: watch::Sender<Arc<BTreeMap<AdapterId, Adapter>>>,
     files: Files,
 }
 
@@ -163,8 +170,13 @@ fn ids(ids: &[&str]) -> BTreeSet<IndexerId> {
 
 /// A form Tracker at `url` for each of `loaded`.
 fn items(url: &str, loaded: &[&str]) -> Arc<BTreeMap<IndexerId, Tracker>> {
+    items_on(url, loaded, "form")
+}
+
+/// A Tracker at `url` on `adapter` for each of `loaded`.
+fn items_on(url: &str, loaded: &[&str], adapter: &str) -> Arc<BTreeMap<IndexerId, Tracker>> {
     let tracker: Tracker = serde_json::from_value(json!({
-        "adapter": "form",
+        "adapter": adapter,
         "site": {"url": url, "access": {"username": "username", "password": "password"}},
         "rate_limit": {"calls": "6000/m", "burst": 100},
     }))
@@ -186,8 +198,13 @@ impl Instance {
         let mut host = ScriptHost::new(ScriptLimits::default());
         bowerbird_indexers::register_host_functions(host.engine_mut());
         let adapter: Adapter = serde_saphyr::from_str(SCRIPT).unwrap();
-        let adapters = BTreeMap::from([(AdapterId::new("form"), adapter)]);
-        let adapters = Adapters::new(watch::channel(Arc::new(adapters)).1);
+        // `form-copy` is a duplicate: the same code under another id.
+        let adapters = BTreeMap::from([
+            (AdapterId::new("form"), adapter.clone()),
+            (AdapterId::new("form-copy"), adapter),
+        ]);
+        let (adapter_config, adapters) = watch::channel(Arc::new(adapters));
+        let adapters = Adapters::new(adapters);
         let (config, receiver) = watch::channel(items(url, loaded));
         let files: Files = Arc::new(Mutex::new(ids(files)));
         let on_disk = Arc::clone(&files);
@@ -204,6 +221,7 @@ impl Instance {
             indexers: Arc::new(indexers),
             url: url.to_owned(),
             config,
+            adapters: adapter_config,
             files,
         }
     }
@@ -212,6 +230,21 @@ impl Instance {
     fn save(&self, loaded: &[&str], files: &[&str]) {
         *self.files.lock().unwrap() = ids(files);
         self.config.send_replace(items(&self.url, loaded));
+    }
+
+    /// A save of `form` with other code.
+    fn edit_form(&self) {
+        let edited = SCRIPT.replace("#{ listings: [] }", "#{ listings: [], next: () }");
+        let adapter: Adapter = serde_saphyr::from_str(&edited).unwrap();
+        self.adapters.send_modify(|adapters| {
+            Arc::make_mut(adapters).insert(AdapterId::new("form"), adapter);
+        });
+    }
+
+    /// A save that switches `td` to `adapter`, keeping its Access.
+    fn switch(&self, adapter: &str) {
+        self.config
+            .send_replace(items_on(&self.url, &["two"], adapter));
     }
 
     async fn poll(&self) {
@@ -402,4 +435,50 @@ async fn a_restart_keeps_the_days_sign_ins() {
         }
     }
     assert_eq!(sign_ins(&site), usize::try_from(SIGN_INS_PER_DAY).unwrap());
+}
+
+/// BEHAVIORS 3.8 (#1819): the old Adapter's session is not the new one's.
+#[tokio::test]
+async fn switching_a_trackers_adapter_signs_in_once_at_the_next_poll() {
+    let (url, site) = stand_in().await;
+    let folders = Folders::new();
+    let instance = Instance::start(&folders, &url, true);
+    instance.poll().await;
+    assert_eq!(sign_ins(&site), 1);
+
+    instance.switch("form-copy");
+    assert_eq!(instance.standing().await, "none", "the session ended");
+    instance.poll().await;
+    instance.poll().await;
+    assert_eq!(sign_ins(&site), 2);
+}
+
+/// BEHAVIORS 3.8 (#1819): the hold is about the account, which a switch keeps.
+#[tokio::test]
+async fn a_switch_keeps_the_sign_in_hold() {
+    let (url, site) = stand_in().await;
+    site.lock().unwrap().refuses_sign_ins = true;
+    let folders = Folders::new();
+    let instance = Instance::start(&folders, &url, true);
+    instance.feed().await.unwrap_err();
+    assert_eq!(instance.standing().await, "sign_in_held");
+
+    instance.switch("form-copy");
+    assert_eq!(instance.standing().await, "sign_in_held");
+    instance.feed().await.unwrap_err();
+    assert_eq!(sign_ins(&site), 1, "the held password was posted again");
+}
+
+/// BEHAVIORS 3.8 (#1819): new code under the same Adapter is no switch.
+#[tokio::test]
+async fn changing_an_adapters_code_keeps_the_session() {
+    let (url, site) = stand_in().await;
+    let folders = Folders::new();
+    let instance = Instance::start(&folders, &url, true);
+    instance.poll().await;
+
+    instance.edit_form();
+    assert_eq!(instance.standing().await, "signed_in");
+    instance.poll().await;
+    assert_eq!(sign_ins(&site), 1);
 }

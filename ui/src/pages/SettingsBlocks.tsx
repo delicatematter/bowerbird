@@ -263,10 +263,11 @@ export function useItemAccess(props: { kind: string; id: string; file?: Item; se
   const original = file ? (file.item ?? null) : seed ? seed.item : undefined;
   const item = drafted ? drafted.item : original;
   const errors = draft.errors.filter((error) => error.kind === kind && error.id === id);
+  const replace = (next: unknown) => draft.setItem(kind, id, next, file || seed ? original : undefined);
   const access: Access = {
     // A new item has nothing to differ from: none of its fields reads as changed.
     read: (key) => ({ value: at(item, key), original: at(original === undefined ? item : original, key) }),
-    write: (key, value) => draft.setItem(kind, id, withAt(item, key, value), file || seed ? original : undefined),
+    write: (key, value) => replace(withAt(item, key, value)),
     pinned: (key) => at(item, key) !== undefined,
     ...errorLookup(errors),
     // Each Media path is edited in its own dialog (`MediaPaths`).
@@ -275,7 +276,7 @@ export function useItemAccess(props: { kind: string; id: string; file?: Item; se
     input,
     media_paths: kind === LIBRARY ? (mediaPathList(at(item, "media_paths")) ?? []).map(idOf) : undefined,
   };
-  return { access, item, drafted, errors };
+  return { access, item, original, drafted, errors, replace };
 }
 
 /** What refused a Config item, on disk or in the last save, that no field of `fields` shows beside it. */

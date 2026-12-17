@@ -1,4 +1,4 @@
 [
-  ["site", "adapter", "rate_limit"],
+  ["site", "rate_limit"],
   ["seeding", "searching"]
 ]

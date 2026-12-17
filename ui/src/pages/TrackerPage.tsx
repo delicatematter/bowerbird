@@ -11,7 +11,7 @@ import { redirect } from "../router";
 import { TestButton } from "../test-button";
 import { CONDITIONS, type Condition, checked, managed, needsCondition, withChecked, withManaged } from "../seeding-rule";
 import { ruleWords } from "../placement-rule-list";
-import { newTracker, offeredAdapters } from "../tracker-add";
+import { newTracker, offeredAdapters, switchedAdapter } from "../tracker-add";
 import COLUMNS from "../tracker-sections.json";
 import { at } from "../tree";
 import type { ConfigSchemaOutput, Field, IndexerTestOutput, ListedAdapter, OperationError, PlacementRule, RateLimit, SignInHold } from "../types";
@@ -29,11 +29,10 @@ import { ItemErrors, Rules, saveItems, useItemAccess } from "./SettingsBlocks";
 import { useAdapterList, useTrackerList } from "../tracker-names";
 import { NEW_TRACKER, StateWord, TRACKERS, switchedOn, trackerPage, useConfigList, useFeeds } from "./Trackers";
 
-type Section = "site" | "adapter" | "rate_limit" | "seeding" | "searching";
+type Section = "site" | "rate_limit" | "seeding" | "searching";
 
 const TITLES: Record<Section, string> = {
   site: "Site",
-  adapter: "Adapter",
   rate_limit: "Rate limit",
   seeding: "Seeding",
   searching: "Searching",
@@ -64,11 +63,10 @@ function TrackerForm({ id: address, picked, setPicked }: { id: string; picked?: 
   const file = adding ? undefined : saved.find((item) => item.id === id);
   const adapters = adapterList.status === "ready" ? adapterList.value.adapters : [];
   const tracker = listed.status === "ready" ? listed.value.trackers.find((t) => t.id === id) : undefined;
-  const { access, item, errors } = useItemAccess({
+  const own = useItemAccess({
     kind: "tracker",
     id,
     file,
-    input: trackerInputs(adapters, adapters.find((adapter) => adapter.id === at(file?.item, "adapter"))),
     inForce: (item, field) => {
       if (field.key !== "rate_limit") return undefined;
       const limit = tracker?.rate_limit ?? adapters.find((adapter) => adapter.id === at(item, "adapter"))?.rate_limit;
@@ -76,6 +74,17 @@ function TrackerForm({ id: address, picked, setPicked }: { id: string; picked?: 
       return limit && { words: rateLimitWords(limit), value: limit };
     },
   });
+  const { item, errors } = own;
+  const adapter = adapters.find((a) => a.id === at(item, "adapter"));
+  const access: Access = {
+    ...own.access,
+    input: trackerInputs(adapters, adapter),
+    write: (key, value) => {
+      const next = key === "adapter" && adapters.find((a) => a.id === value);
+      if (next) own.replace(switchedAdapter(item, next, own.original));
+      else own.access.write(key, value);
+    },
+  };
   const failed = [listed, adapterList, configured, schema].find((load) => load.status === "failed");
   if (failed?.status === "failed") return <ErrorBox error={failed.error} />;
   if (listed.status !== "ready" || adapterList.status !== "ready" || configured.status !== "ready" || schema.status !== "ready") return <Loading />;
@@ -83,7 +92,6 @@ function TrackerForm({ id: address, picked, setPicked }: { id: string; picked?: 
   const fields = schema.value.fields.tracker ?? [];
   const seedingField = fields.find((field) => field.key === "seeding");
   const tags = mediaPaths.status === "ready" ? mediaPaths.value.tags : [];
-  const adapter = adapters.find((a) => a.id === at(item, "adapter"));
   const feed = feeds.status === "ready" ? feeds.value.feeds.find((f) => f.indexer_id === id) : undefined;
   const extra: Partial<Record<Section, ReactNode>> = {
     site: tracker?.sign_in_hold && <Held id={id} name={tracker.name} hold={tracker.sign_in_hold} />,
@@ -143,7 +151,7 @@ function TrackerForm({ id: address, picked, setPicked }: { id: string; picked?: 
                 ) : (
                   id !== "" && (
                     <Panel key={section} section={section}>
-                      {sectionFields(fields, section).map((field) =>
+                      {[...(section === "site" ? fields.filter((field) => field.key === "adapter") : []), ...sectionFields(fields, section)].map((field) =>
                         RULE_KEYS.includes(field.key) ? (
                           <RuleRows key={field.key} field={field} access={access} tags={tags} empty={field.key === USED_FOR ? adapter && usedForWords(adapter) : undefined} />
                         ) : (
@@ -163,7 +171,7 @@ function TrackerForm({ id: address, picked, setPicked }: { id: string; picked?: 
   );
 }
 
-// `site` and `searching` hold their keys; `adapter` and `rate_limit` are one each.
+// `site` and `searching` hold their keys; `rate_limit` is one.
 const sectionFields = (fields: Field[], section: Section) =>
   fields.filter((field) => field.key === section).flatMap((field) => (section === "site" || section === "searching" ? field.fields : [field]));
 
@@ -192,23 +200,35 @@ export function NewSite({ picked, onPick }: { picked?: string; onPick: (adapter:
 }
 
 /**
- * `site.access` with its Adapter's names fixed, as text: the Adapter reads only those. `adapter` with its origin on
- * its own row, as every other fact on the page sits on its key's row (#1810).
+ * `site.access` with its Adapter's names fixed, as text: the Adapter reads only those. `adapter` as a pick of every
+ * Adapter, a used one too, on its own row as every other fact on the page sits on its key's row (#1810).
  */
 const trackerInputs =
-  (adapters: ListedAdapter[], saved: ListedAdapter | undefined): Access["input"] =>
+  (adapters: ListedAdapter[], picked: ListedAdapter | undefined): Access["input"] =>
   (props) => {
     const { field } = props;
-    if (field.key === "site.access") return saved && field.item ? <AccessRows {...props} item={field.item} names={saved.access} /> : undefined;
+    if (field.key === "site.access") return picked && field.item ? <AccessRows {...props} item={field.item} names={picked.access} /> : undefined;
     if (field.key !== "adapter") return undefined;
-    const named = adapters.find((adapter) => adapter.id === props.value);
-    return (
-      <>
-        <Input {...props} label={field.key} />
-        {named && <AdapterOrigin adapter={named} />}
-      </>
-    );
+    return <AdapterPick adapters={adapters} picked={picked} {...props} />;
   };
+
+function AdapterPick({ adapters, picked, value, disabled, describedBy, onChange }: InputProps & { adapters: ListedAdapter[]; picked?: ListedAdapter }) {
+  const id = typeof value === "string" ? value : "";
+  return (
+    <span className="adapter-pick">
+      <select aria-label="adapter" aria-describedby={describedBy} value={id} disabled={disabled} onChange={(event) => onChange(event.target.value)}>
+        {!picked && <option value={id}>{id}</option>}
+        {adapters.map((adapter) => (
+          <option key={adapter.id} value={adapter.id}>
+            {adapter.name ?? adapter.id} · {ITEM_ORIGIN_WORDS[adapter.origin]}
+          </option>
+        ))}
+      </select>
+      {/* #1821: Open, beside the select, goes to the Adapter's page once that page exists. */}
+      {picked && <AdapterSaved adapter={picked} />}
+    </span>
+  );
+}
 
 /** One line per name: the name, its Secret field, and × for a name the Adapter does not give. */
 function AccessRows({ field, item, names, value, disabled, errors, onChange }: InputProps & { item: Field; names: string[] }) {
@@ -337,15 +357,10 @@ function SitePick({ adapters, picked, onPick }: { adapters: ListedAdapter[]; pic
   );
 }
 
-/** The Adapter's origin, and who saved it when. */
-function AdapterOrigin({ adapter }: { adapter: ListedAdapter }) {
+/** Who saved the Adapter, and when. */
+function AdapterSaved({ adapter }: { adapter: ListedAdapter }) {
   const saved = adapterSavedWords(adapter, Date.now());
-  return (
-    <span className="adapter-origin">
-      <span className="pill">{ITEM_ORIGIN_WORDS[adapter.origin]}</span>
-      {saved && <span className="muted">{saved}</span>}
-    </span>
-  );
+  return saved ? <span className="adapter-saved muted">{saved}</span> : null;
 }
 
 function rateLimitWords(limit: RateLimit): string {

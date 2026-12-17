@@ -441,6 +441,7 @@ impl AdapterIndexer {
             .chain(headers.iter().map(|(_, value)| value.as_str()));
         let learned = self.sessions.links().learn(
             &self.indexer_id,
+            &self.indexer.adapter,
             &self.access,
             &self.adapter.link_access,
             texts,
@@ -559,7 +560,12 @@ impl AdapterIndexer {
         let session = self.sessions.of(&self.indexer_id);
         let mut session = session.lock().await;
         (self.sessions)
-            .settle(&self.indexer_id, &mut session, &self.access)
+            .settle(
+                &self.indexer_id,
+                &mut session,
+                &self.access,
+                &self.indexer.adapter,
+            )
             .await?;
         if !session.cookies.is_empty() {
             return Ok(session.cookies.clone());
@@ -792,7 +798,7 @@ impl AdapterIndexer {
 
     /// The Config's Access and the Link Access learned so far.
     fn access_now(&self) -> Access {
-        self.sessions.links().access(&self.indexer_id, &self.access)
+        (self.sessions.links()).access(&self.indexer_id, &self.indexer.adapter, &self.access)
     }
 
     /// A link needing Link Access no Site response has given since start waits for the

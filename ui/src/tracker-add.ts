@@ -18,3 +18,21 @@ export function newTracker(adapter: ListedAdapter): unknown {
     site: { url: adapter.url, access: Object.fromEntries(adapter.access.map((name) => [name, ""])) },
   };
 }
+
+/**
+ * A saved Tracker switched to `adapter`: its Access names, each keeping the Secret it names now and a new one left
+ * to fill in. A name the new Adapter does not read goes. A name the draft dropped takes its Secret from `saved`, so
+ * switching back restores it.
+ */
+export function switchedAdapter(item: unknown, adapter: ListedAdapter, saved?: unknown): unknown {
+  const tracker = asTracker(item);
+  const access = tracker.site?.access ?? {};
+  const kept = asTracker(saved).site?.access ?? {};
+  return {
+    ...tracker,
+    adapter: adapter.id,
+    site: { ...tracker.site, access: Object.fromEntries(adapter.access.map((name) => [name, access[name] ?? kept[name] ?? ""])) },
+  };
+}
+
+const asTracker = (item: unknown) => (item !== null && typeof item === "object" ? (item as { site?: { access?: Record<string, unknown> } }) : {});

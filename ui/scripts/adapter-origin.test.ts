@@ -72,13 +72,15 @@ test("the list's Adapters say each Config Adapter's word, who saved it and when"
 test("a Tracker's page says its Adapter's word, and for a Config Adapter who saved it and when", async () => {
   const origin = async (id: string) => {
     const page = await mount(() => createElement(TrackerPage, { id }), `/settings/trackers/${id}`, answers);
-    const [line] = page.findAll((e) => e.classList.contains("adapter-origin"));
-    assert.ok(line, `${id}: the Adapter's origin is drawn`);
-    return parts(line);
+    const [select] = page.findAll((e) => e.tagName === "SELECT" && e.getAttribute("aria-label") === "adapter") as HTMLSelectElement[];
+    assert.ok(select, `${id}: the Adapter is drawn`);
+    const picked = select.selectedOptions[0];
+    assert.ok(picked, `${id}: its Adapter is picked`);
+    return [words(picked), ...page.findAll((e) => e.classList.contains("adapter-saved")).map(words)];
   };
-  assert.deepEqual(await origin("lanternhall"), ["Built in"]);
-  assert.deepEqual(await origin("quietarchive"), ["Added", saver("agent-one")]);
-  assert.deepEqual(await origin("paperdocks"), ["Replaces built-in", saver("Ada")]);
+  assert.deepEqual(await origin("lanternhall"), ["Site lanternhall · Built in"]);
+  assert.deepEqual(await origin("quietarchive"), ["Site quietarchive · Added", saver("agent-one")]);
+  assert.deepEqual(await origin("paperdocks"), ["Site paperdocks · Replaces built-in", saver("Ada")]);
 });
 
 // #1810. Mutation: the origin dropped from the adapter row: this fails.
@@ -86,5 +88,7 @@ test("a Tracker's Adapter origin sits on the adapter key's own row", async () =>
   const page = await mount(() => createElement(TrackerPage, { id: "quietarchive" }), "/settings/trackers/quietarchive", answers);
   const [row] = page.findAll((e) => e.dataset.key === "adapter");
   assert.ok(row, "the adapter key is drawn");
-  assert.match(words(row), /^adapter.*Added/);
+  const select = row.querySelector("select");
+  assert.ok(select, "the adapter row holds the select");
+  assert.match(words(select.selectedOptions[0] as HTMLElement), /Added/);
 });
