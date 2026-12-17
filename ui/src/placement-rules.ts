@@ -5,10 +5,11 @@ export const RULE_KINDS = ["film", "show"] as const;
 
 export type RuleKind = (typeof RULE_KINDS)[number];
 
-/** A Tag as Rust `Tag::new` makes it: lowercase, words joined by `-`; empty when nothing is left. */
+/** A Tag as Rust `Tag::new` makes it, held to it by `tag_forms.json`; empty when nothing is left. */
 export const tagOf = (raw: string) =>
-  raw
-    .toLowerCase()
+  [...raw]
+    .map((c) => c.toLowerCase())
+    .join("")
     .replace(/[^\p{Alphabetic}\p{N}]+/gu, "-")
     .replace(/^-+|-+$/g, "");
 

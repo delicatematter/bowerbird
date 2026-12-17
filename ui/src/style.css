@@ -1879,8 +1879,7 @@ td .field-error {
   border-top: 1px solid var(--rule);
 }
 
-.tag-editor,
-.tags-added {
+.tag-editor {
   display: flex;
   flex-wrap: wrap;
   align-items: center;

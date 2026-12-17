@@ -141,8 +141,8 @@
 ### A Tag a person adds holds at most 40 characters, checked only where it is added
 **Chose:** `tag_add` and `want_add` refuse a Tag over 40 characters in its saved form (#1889). Reading a Tag, an Import's labels and the Classifier are not limited. The page's `tagOf` and limit are held to Rust's by one case file, `tag_forms.json`.
 **Over:** the limit inside `Tag::new`, or the page sending what was typed and showing the server's form after.
-**Because:** a check on read would stop a stored longer Tag from decoding, and an Import refusing a label would drop the item. Showing the form before Add is the only way a person sees the rewrite before it is kept.
-**Revisit if:** a longer Tag from an Import or the Classifier shows up in practice; chips and Events wrap it meanwhile.
+**Because:** a check on read would stop a stored longer Tag from decoding, and an Import refusing a label would drop the item. Showing the form before Add is the only way a person sees the rewrite before it is kept. Asking the server on every key would keep one rule, at a round trip per key. The case file catches drift only where it holds a case, so each place JavaScript and Rust differ gets one (a final `Σ`, #2202).
+**Revisit if:** a longer Tag from an Import or the Classifier shows up in practice (chips and Events wrap it meanwhile), or the page's form and the saved one differ for a Tag in use.
 
 ### What a scan could not match is a table
 **Chose:** a `library_unmatched` table each scan replaces for its Media path, in the transaction that appends `library_scanned`; the Event keeps only the count.

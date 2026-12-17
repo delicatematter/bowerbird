@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { after, test } from "node:test";
-import { createElement, type ComponentType } from "react";
+import { createElement, type ComponentType, useState } from "react";
 import { calls, done, load, mount, words } from "./page.ts";
 
 after(done);
@@ -62,4 +62,33 @@ test("Add tag offers the Tags other Titles have, not the Title's own", async () 
   await page.type(page.find<HTMLInputElement>("Add Tag", "input"), "Fa");
   const offered = page.findAll((element) => element.tagName === "OPTION").map((option) => option.getAttribute("value"));
   assert.deepEqual(offered, ["favorite-shows", "fantasy"]);
+});
+
+// #2202: one Tag row; an added Tag follows the Classifier's, also while the Tag origins reload.
+// Mutation: `derived` read from the reload's own status: "added" lands between 2010s and film.
+test("adding a Tag leaves the Classifier's Tags in place", async () => {
+  const before = { ...TITLE, tags: ["2010s", "film"] };
+  let show: (title: Title) => void = () => {};
+  function Shown() {
+    const [title, setTitle] = useState<Title>(before);
+    show = setTitle;
+    return createElement(TagEditor, { title });
+  }
+  let lists = 0;
+  const page = await mount(Shown, `/titles/${TITLE.id}`, {
+    ...answers,
+    // The reload after the add never answers.
+    tag_list: () => (lists++ === 0 ? answers.tag_list : new Promise(() => {})),
+    tag_add: (args: Record<string, unknown>) => {
+      const after = { ...before, tags: [...before.tags, String(args.tag)].sort() };
+      show(after);
+      return after;
+    },
+  });
+  const chips = () => page.findAll((element) => element.tagName === "LI").map((chip) => chip.firstChild?.textContent);
+  assert.deepEqual(chips(), ["2010s", "film"]);
+  await page.type(page.find<HTMLInputElement>("Add Tag", "input"), "added");
+  await page.click(page.find("Add", "button"));
+  assert.deepEqual(chips(), ["2010s", "film", "added"]);
+  assert.doesNotMatch(page.text(), /Added/);
 });

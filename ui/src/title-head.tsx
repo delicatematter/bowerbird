@@ -462,7 +462,7 @@ export function MissedFacts({ want, parts }: { want: WantDetail; parts: Part[] }
   );
 }
 
-/** The Classifier's Tags first, then those people added apart; `film` or `show` cannot be removed. */
+/** The Classifier's Tags first, then those people added; `film` or `show` cannot be removed. */
 export function TagEditor({ title }: { title: Title }) {
   const [typed, setTyped] = useState("");
   const action = useAction();
@@ -491,34 +491,30 @@ export function TagEditor({ title }: { title: Title }) {
     () => call<TagListOutput>("tag_list", { title_id: title.id }),
     false,
   );
-  const derived = new Set(
-    origins.status === "ready"
-      ? origins.value.tags.filter((tag) => tag.origin === "classifier").map((tag) => tag.tag)
-      : [],
-  );
+  // The last origins hold while an add or remove reloads them, so the row does not reorder.
+  const lastOrigins = useRef<{ titleId: string; derived: Set<string> } | null>(null);
+  if (origins.status === "ready")
+    lastOrigins.current = {
+      titleId: title.id,
+      derived: new Set(origins.value.tags.filter((tag) => tag.origin === "classifier").map((tag) => tag.tag)),
+    };
+  const derived = lastOrigins.current?.titleId === title.id ? lastOrigins.current.derived : null;
   // The kind badge says it already; removed, it would stay gone through every refresh
   // and the Media path holding it would lose the Title.
-  const known = origins.status === "ready";
-  const fixed = [title.kind].filter((tag) => !known || derived.has(tag));
+  const fixed = [title.kind].filter((tag) => !derived || derived.has(tag));
   const help = isShow(title.kind) ? NUMBERING_TAGS : undefined;
   const remove = (tag: string) => {
     setRemoving((before) => [...before, tag]);
     action.run(() => call<Title>("tag_remove", { title_id: title.id, tag }));
   };
-  // Until the origins load, every Tag shows as the Classifier's.
-  const added = known ? title.tags.filter((tag) => !derived.has(tag)) : [];
-  const classified = known ? title.tags.filter((tag) => derived.has(tag)) : title.tags;
+  // The Classifier's first, then those people added, alphabetically; adding one leaves the
+  // Classifier's in place.
+  const ordered = derived
+    ? [...title.tags.filter((tag) => derived.has(tag)), ...title.tags.filter((tag) => !derived.has(tag))]
+    : title.tags;
   return (
     <div className="tag-editor">
-      {(classified.length > 0 || added.length === 0) && (
-        <Tags tags={classified} onRemove={remove} fixed={fixed} pending={removing} help={help} />
-      )}
-      {added.length > 0 && (
-        <div className="tags-added">
-          <span className="muted">Added:</span>
-          <Tags tags={added} onRemove={remove} pending={removing} help={help} />
-        </div>
-      )}
+      <Tags tags={ordered} onRemove={remove} fixed={fixed} pending={removing} help={help} />
       <form className="toolbar" onSubmit={add}>
         <input
           aria-label="Add Tag"
