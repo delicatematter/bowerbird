@@ -53,6 +53,7 @@ import {
   RELEASE_CHOICE_LABEL,
   PART_STATE_LABEL,
   WANT_STATE_LABEL,
+  countOf,
   kindWord,
   errorWords,
   isShow,
@@ -498,6 +499,7 @@ export function AddDialog(props: {
   const offered = looked && choice ? mediaPathPick(looked.media_paths, choice) : undefined;
   const pickable = offered !== undefined && !offered.fixed && offered.offers.length > 1;
   const filmMinutes = show ? undefined : looked?.title.parts[0]?.running_minutes;
+  const keptFiles = looked?.known?.kept ?? 0;
   // Sent only when it differs from title_lookup's choice: left alone, the placement rules choose the Media path.
   const picked = media_path ?? offered?.preselected;
   const mediaPathId = picked !== choice?.media_path_id ? picked : undefined;
@@ -618,6 +620,14 @@ export function AddDialog(props: {
                 </>
               )}
             </dd>
+          </>
+        )}
+        {keptFiles > 0 && (
+          <>
+            <dt>
+              On disk <Help text="Files of it a scan found on disk" about="On disk" />
+            </dt>
+            <dd>{countOf(keptFiles, "file")}</dd>
           </>
         )}
         <dt>Release</dt>

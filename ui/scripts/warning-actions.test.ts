@@ -154,3 +154,24 @@ test("every Warning kind that can be acted on has its action on its row, and no 
   });
   assert.doesNotMatch(page.text(), /to answer/i);
 });
+
+// #2221: a scan's unreadable file, on a Title taken in from disk with no match.
+const unreadable = {
+  ...base,
+  id: "warning_unreadable",
+  kind: "file_incomplete",
+  answers: ["want"],
+  title: { ...TITLE, id: "title_moss", kind: "film", name: "Moss Hollow", year: 1987, ids: { imdb_id: null, tmdb_id: null, tvdb_id: null }, profile_id: null },
+  parts: [{ id: "part_moss", season: null, number: null }],
+  paths: ["Moss Hollow (1987)/Moss.Hollow.1987.mkv"],
+  reason: "unreadable",
+};
+
+test("an unreadable file's Warning reads Unreadable, the word its card uses, and offers an action", async () => {
+  const page = await mount(Warnings, "/settings/warnings", answers([unreadable], undefined, { warning_answer: { warning: unreadable, want_id: "want_2", title_removed: false } }));
+  const row = rows(page)[0];
+  assert.deepEqual([...row.querySelectorAll(".pill-trouble")].map(words), ["Unreadable"]);
+  assert.deepEqual(actions(row), ["Want it again"]);
+  await page.click(page.find("Want it again", "BUTTON"));
+  assert.deepEqual(sent("warning_answer"), [{ warning_id: "warning_unreadable", answer: "want" }]);
+});

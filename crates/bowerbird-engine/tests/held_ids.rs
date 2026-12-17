@@ -645,6 +645,24 @@ async fn an_adopted_title_kept_apart_gets_one_not_merged() {
     assert_eq!(open[0].reason.as_deref(), Some("both hold or fetch S01E02"));
 }
 
+/// #2221: the refusal names the Title the match already is by name, never by its id.
+#[tokio::test(start_paused = true)]
+async fn a_refused_match_names_the_title_it_already_is() {
+    let world = World::new();
+    video(&world, THEIRS);
+    video(&world, OURS);
+
+    let (scanned, _) = scan_want_match_adopted(&world, |_, _, _| {}).await;
+    let refused = match_scanned(&world, &scanned)
+        .await
+        .unwrap_err()
+        .to_string();
+    assert_eq!(
+        refused,
+        "Tin Orchard (2024) is this show already: both hold or fetch S01E02"
+    );
+}
+
 /// #1614: once the person's choice is undone, the next match joins the two and closes the
 /// Warning.
 #[tokio::test(start_paused = true)]

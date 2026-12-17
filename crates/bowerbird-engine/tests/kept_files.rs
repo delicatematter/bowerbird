@@ -16,7 +16,7 @@ use std::io::{Read, Write};
 use std::path::Path;
 use std::sync::Arc;
 
-use bowerbird_core::fake::{FakeFeed, FakeMetadataSource};
+use bowerbird_core::fake::{FakeContainerReader, FakeFeed, FakeMetadataSource};
 use bowerbird_core::id::{MediaPathId, TitleId, UserId};
 use bowerbird_core::plugin::{
     ClientDownloadId, DownloadFile, MetadataSource, PartMetadata, ReleaseDates, TitleFacts,
@@ -317,31 +317,7 @@ async fn a_want_matched_to_a_removed_title_adopts_its_kept_file() {
     let mut h = Harness::new();
     h.adopted().await;
     h.remove_keeping_the_file().await;
-    let source: Arc<dyn MetadataSource> = Arc::new(FakeMetadataSource {
-        titles: vec![moss_lane()],
-    });
-    let served = want::Served {
-        unplaceable_of: media_path_storage::unplaceable_of(
-            h.world.library_config.clone(),
-            h.world.mode,
-        ),
-        has_indexer: Arc::new(|_| true),
-        judged_of: bowerbird_engine::judged_of(
-            profiles(),
-            bowerbird_settings::Live::fixed(bowerbird_engine::EngineSettings::default()),
-        ),
-    };
-    bowerbird_metadata::register(
-        &mut h.registry,
-        &source,
-        &h.world.store,
-        &h.world.bus,
-        &h.world.library_config,
-        &bowerbird_cache::Caches::new(h.world.path("cache")),
-        &served,
-        h.world.mode,
-    )
-    .unwrap();
+    h.metadata(moss_lane());
 
     // Misspelled, so it names a Title of its own until the match.
     let asked = json!({"kind": "show", "name": "Mos Lane", "year": 2019, "profile_id": "top"});
@@ -352,6 +328,132 @@ async fn a_want_matched_to_a_removed_title_adopts_its_kept_file() {
     assert_eq!(h.state().await, PartState::Available);
     assert_eq!(h.world.live().await, [format!("films:{PLACED}")]);
     assert_eq!(h.unmatched().await, []);
+}
+
+impl Harness {
+    /// The metadata operations, with a source that knows only `title`.
+    fn metadata(&mut self, title: TitleMetadata) {
+        let source: Arc<dyn MetadataSource> = Arc::new(FakeMetadataSource {
+            titles: vec![title],
+        });
+        let served = want::Served {
+            unplaceable_of: media_path_storage::unplaceable_of(
+                self.world.library_config.clone(),
+                self.world.mode,
+            ),
+            has_indexer: Arc::new(|_| true),
+            judged_of: bowerbird_engine::judged_of(
+                profiles(),
+                bowerbird_settings::Live::fixed(bowerbird_engine::EngineSettings::default()),
+            ),
+        };
+        bowerbird_metadata::register(
+            &mut self.registry,
+            &source,
+            &self.world.store,
+            &self.world.bus,
+            &self.world.library_config,
+            &bowerbird_cache::Caches::new(self.world.path("cache")),
+            &served,
+            self.world.mode,
+        )
+        .unwrap();
+    }
+}
+
+/// #2221: a film removed with its file kept (deleting off) lists that file under Removed at
+/// the next scan, and its Add says one file comes back. Asked again, the file leaves the list.
+#[tokio::test(start_paused = true)]
+async fn a_removed_films_kept_file_is_listed_under_removed() {
+    let mut h = Harness::new();
+    h.removed_film().await;
+
+    let removed = json!({"reasons": ["removed"]});
+    let listed = h.call("library_unmatched", removed.clone()).await;
+    let paths: Vec<&Value> = listed["items"].as_array().unwrap().iter().collect();
+    assert_eq!(
+        paths,
+        [&json!({"media_path_id": "films", "path": FILM, "reason": "removed"})]
+    );
+    let looked = h
+        .call("title_lookup", json!({"kind": "film", "tmdb_id": 8}))
+        .await;
+    assert_eq!(looked["known"]["kept"], 1);
+
+    let asked = json!({"kind": "film", "name": "Quillmere", "year": 2019,
+                       "ids": {"tmdb_id": 8}, "profile_id": "top"});
+    h.call("want_add", asked).await;
+    let listed = h.call("library_unmatched", removed).await;
+    assert_eq!(listed["items"], json!([]));
+    assert_eq!(h.world.live().await, [format!("films:{FILM}")]);
+}
+
+/// Ignore is the one action Removed offers: no Title in the Library holds the kept file, so it
+/// is not refused as a media file.
+#[tokio::test(start_paused = true)]
+async fn a_removed_films_kept_file_can_be_ignored() {
+    let mut h = Harness::new();
+    h.removed_film().await;
+
+    let ignore = json!({"media_path_id": "films", "path": FILM});
+    let ignored = h.call("library_ignore", ignore).await;
+    assert_eq!(ignored["ignored"], true);
+    let listed = h.call("library_unmatched", json!({})).await;
+    assert_eq!(listed["ignored"], json!({"films": [FILM]}));
+}
+
+impl Harness {
+    /// [`FILM`] adopted by a scan and matched, then removed with deleting off and scanned
+    /// again, with the library operations registered.
+    async fn removed_film(&mut self) {
+        self.metadata(film_entry());
+        bowerbird_library::register(
+            &mut self.registry,
+            &self.world.store,
+            &self.world.bus,
+            &self.world.library_config,
+            Arc::new(FakeContainerReader),
+            &Default::default(),
+        )
+        .unwrap();
+        let path = self.world.path("films").join(FILM);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        write(&path, "found on disk", 2);
+        let scanned = self.engine.scan_library().await.unwrap().unwrap();
+        let title_id = scanned.media_paths[&MediaPathId::new("films")].adopted_list[0]
+            .title_id
+            .clone();
+        self.call("title_refresh", json!({"title_id": title_id, "tmdb_id": 8}))
+            .await;
+        self.call("title_remove", json!({"title_id": title_id}))
+            .await;
+        self.engine.scan_library().await.unwrap().unwrap();
+    }
+}
+
+/// A film on disk in its own folder.
+const FILM: &str = "Quillmere (2019)/Quillmere (2019) [Bluray-1080p].mkv";
+
+/// The film at [`FILM`] as a metadata source has it.
+fn film_entry() -> TitleMetadata {
+    TitleMetadata {
+        kind: Kind::Film,
+        name: "Quillmere".into(),
+        year: Some(2019),
+        ids: ExternalIds {
+            tmdb_id: Some(8),
+            ..ExternalIds::default()
+        },
+        parts: vec![PartMetadata {
+            release_dates: ReleaseDates {
+                digital: Some("2019-01-01".into()),
+                ..ReleaseDates::default()
+            },
+            running_minutes: Some(100),
+            ..PartMetadata::default()
+        }],
+        ..moss_lane()
+    }
 }
 
 /// Moss Lane as a metadata source has it.

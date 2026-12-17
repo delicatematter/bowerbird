@@ -1193,9 +1193,10 @@ export const WARNING_CLOSED_LABEL: Record<WarningKind, string> = {
   save_path_overlap: "apart",
 };
 
-/** A Warning's pill: a `client_unavailable` says the client's state. */
-export function warningWord(warning: Pick<Warning, "kind" | "client">): string {
+/** A Warning's pill: a `client_unavailable` says the client's state, an unreadable file the word its card uses. */
+export function warningWord(warning: Pick<Warning, "kind" | "client" | "reason">): string {
   if (warning.kind === "client_unavailable" && warning.client) return CLIENT_STATE_WORDS[warning.client];
+  if (warning.kind === "file_incomplete" && warning.reason === "unreadable") return UNCHECKED_LABEL.unreadable;
   return WARNING_KIND_LABEL[warning.kind];
 }
 

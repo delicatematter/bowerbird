@@ -682,7 +682,7 @@ impl LibraryScan {
             // be read.
             if known.contains(&unplaced.path) {
                 if !walked.resized.contains_key(&unplaced.path) {
-                    walked.known_unplaced += 1;
+                    walked.known_unplaced.push(unplaced.path.clone());
                 }
                 for path in film_paths(&unplaced.path, unplaced.pieces.as_deref()) {
                     if to_read_again.contains(&path) {
@@ -1163,7 +1163,9 @@ fn record_scan(
         None => Vec::new(),
     };
     adoption.adopted.extend(in_place);
-    adoption.known += walked.known_unplaced;
+    for path in walked.known_unplaced {
+        adoption.known_at(&transaction, media_path_id, path)?;
+    }
     adoption.unmatched.extend(walked.unmatched);
     // A film moved into a subfolder of its own is held below a folder the walk saw empty.
     let live = media_file::live_paths(&transaction, media_path_id)?;
@@ -1592,7 +1594,7 @@ struct Walked {
     /// Films whose names give no title or year, for `LibraryScan::recognize`.
     unplaced: Vec<Unplaced>,
     /// Unplaced films already recorded, counted as known without being read again.
-    known_unplaced: u32,
+    known_unplaced: Vec<LibraryPath>,
     /// The media path's top held nothing `entries` lists.
     empty: bool,
     /// For `settle_sets`, once their lengths are read.
@@ -3188,8 +3190,8 @@ mod tests {
         assert_eq!((on.adopted.len(), unmatched.len()), (2, 0));
     }
 
-    /// Removing is final for a scan: the gone file is not revived, and a new file for the
-    /// Title is listed, not adopted.
+    /// Removing is final for a scan: the gone file is not revived, a new file for the Title is
+    /// listed, not adopted, and a kept file is listed too (BEHAVIORS.md 8.27).
     #[tokio::test]
     async fn a_removed_title_stays_removed() {
         let dir = tempfile::tempdir().unwrap();
@@ -3227,7 +3229,7 @@ mod tests {
 
         let (again, unmatched) = scan(&store, &bus, &media_path).await;
         assert_eq!(again.adopted, Vec::new(), "nothing revived or adopted");
-        assert_eq!(again.known, 1, "Fargo's first episode");
+        assert_eq!(again.known, 0, "Fargo's first episode is listed");
         let listed: Vec<(&str, Unmatchable)> = unmatched
             .iter()
             .map(|u| (u.path.as_str(), u.reason))
@@ -3237,6 +3239,7 @@ mod tests {
             [
                 (dune, Unmatchable::Removed),
                 (other, Unmatchable::Removed),
+                (episode, Unmatchable::Removed),
                 (
                     "Fargo/Season 01/Fargo.S01E02.720p.mkv",
                     Unmatchable::Removed

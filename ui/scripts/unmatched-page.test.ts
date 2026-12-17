@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { after, mock, test } from "node:test";
 import type { ComponentType } from "react";
-import { all, calls, done, load, mount, settle, stopped, words, type Answers, type Page } from "./page.ts";
+import { all, calls, done, load, mount, refusal, settle, stopped, words, type Answers, type Page } from "./page.ts";
 
 after(done);
 
@@ -321,6 +321,25 @@ test("#2080: Search… and Search for another… stay, pressed, while their sear
     assert.ok(!searchOpen(row()), heading);
     assert.equal(rowButton(row(), name).getAttribute("aria-pressed"), "false", heading);
   }
+});
+
+test("#2221: a match refused for a film already held names it, and the search keeps what was typed", async () => {
+  const held = "Lantern Bay (1958) is this film already: Lantern Bay (1931) has a Warning";
+  const page = await mount(Library, "/?unmatched", {
+    ...answers(),
+    title_search: { titles: [{ known: null, title: metadata("Lantern Bay", 1958, 102) }] },
+    title_refresh: () => refusal("conflict", held, 409),
+  });
+  const row = () => section(page, "Needs a match")!.rows[0]!;
+  await page.click(rowButton(row(), "Search for another…"));
+  const name = () => all(row(), (e) => e.getAttribute("aria-label") === "Name")[0] as HTMLInputElement;
+  await page.type(name(), "Lantern Bay 58");
+  await page.click(page.find("Search", "button"));
+  await page.click(all(row(), (e) => e.tagName === "BUTTON" && /^Lantern Bay \(1958\)/.test(words(e)))[0]!);
+  assert.match(words(row()), /Lantern Bay \(1958\) is this film already/);
+  assert.doesNotMatch(words(row()), /title_/);
+  assert.ok(searchOpen(row()), "the search stays open");
+  assert.equal(name().value, "Lantern Bay 58");
 });
 
 test("#1979: Restore lists the path again at once, with no scan", async () => {

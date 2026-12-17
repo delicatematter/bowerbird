@@ -389,7 +389,8 @@ impl Operation for LibraryIgnore {
                 } else if ignored(&transaction, media_path_id)?.covers(&input.path) {
                     false
                 } else {
-                    if !media_file::live_at(&transaction, media_path_id, &input.path)?.is_empty() {
+                    if !media_file::titles_at(&transaction, media_path_id, &input.path)?.is_empty()
+                    {
                         return Err(StoreError::Conflict(format!(
                             "{} is a media file; title_remove takes it out of the Library",
                             input.path

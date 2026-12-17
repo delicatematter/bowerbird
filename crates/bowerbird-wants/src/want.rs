@@ -1777,7 +1777,7 @@ pub fn match_adopted(
         let logged = raise_not_merged(&transaction, &record, &held, &reason)?;
         transaction.commit()?;
         publish(bus, logged.into_iter().collect());
-        return Err(already_this(&held.id, metadata, Some(&reason)));
+        return Err(already_this(&held, metadata, Some(&reason)));
     }
     refuse_match(&transaction, &record, metadata, SameBy::placed(namesakes))?;
     record.year = metadata.year.or(record.year);
@@ -1975,23 +1975,28 @@ fn refuse_match(
 ) -> Result<(), StoreError> {
     if record.kind.is_show() != metadata.kind.is_show() {
         return Err(StoreError::Conflict(format!(
-            "title {} is a {}, the match a {}",
-            record.id, record.kind, metadata.kind
+            "{} is a {}, the match a {}",
+            name_and_year(&record.name, record.year),
+            record.kind,
+            metadata.kind
         )));
     }
     if let Some(same) = named_holder(transaction, record, metadata, same_by)? {
+        let same = read_title(transaction, &same)?;
         return Err(already_this(&same, metadata, None));
     }
     Ok(())
 }
 
-/// The refusal of a match naming `same`, which already is the entry `metadata` names.
-fn already_this(same: &TitleId, metadata: &TitleMetadata, reason: Option<&str>) -> StoreError {
+/// The refusal of a match naming `same`, which already is the entry `metadata` names: by its
+/// name, as a person knows it.
+fn already_this(same: &TitleRecord, metadata: &TitleMetadata, reason: Option<&str>) -> StoreError {
     let reason = reason
         .map(|reason| format!(": {reason}"))
         .unwrap_or_default();
     StoreError::Conflict(format!(
-        "title {same} is this {} already{reason}",
+        "{} is this {} already{reason}",
+        name_and_year(&same.name, same.year),
         metadata.kind
     ))
 }
@@ -2120,6 +2125,21 @@ const GONE_FILE: &str =
      WHERE part.title_id = title.id
      AND json_extract(media_file.body, '$.replaced_by') IS NULL
      AND json_extract(media_file.body, '$.gone_at') IS NOT NULL)";
+
+/// A removed Title's files on disk, one per path however many Parts it holds: live, or gone
+/// and listed `removed` by a scan since, as its file is back. 0 for any other Title.
+/// `media_file::of_removed` decides that listing, per path; a gone row counted here can still
+/// fail `adopt_kept`'s still-its-file check. `'removed'` is `Unmatchable::Removed`'s word.
+const KEPT_FILES: &str = "CASE WHEN json_extract(title.body, '$.removed_at') IS NULL THEN 0
+     ELSE (SELECT COUNT(DISTINCT media_file.media_path_id || '/' || media_file.path)
+         FROM part CROSS JOIN media_file ON media_file.part_id = part.id
+         WHERE part.title_id = title.id
+         AND json_extract(media_file.body, '$.replaced_by') IS NULL
+         AND (json_extract(media_file.body, '$.gone_at') IS NULL
+             OR EXISTS (SELECT 1 FROM library_unmatched
+                 WHERE library_unmatched.media_path_id = media_file.media_path_id
+                 AND library_unmatched.path = media_file.path
+                 AND json_extract(library_unmatched.body, '$.reason') = 'removed'))) END";
 
 /// In the Library with a file on disk: what `title_list` and the gauges call held.
 pub const IN_LIBRARY: &str = in_library!();
@@ -3663,6 +3683,8 @@ pub struct KnownTitle {
     pub held: bool,
     /// Not held, and a file of it went from disk; never on a removed Title.
     pub gone: bool,
+    /// Files of a removed Title a scan found on disk ([`KEPT_FILES`]).
+    pub kept: u32,
 }
 
 /// Known Titles that `condition` (and what follows it) selects.
@@ -3675,7 +3697,8 @@ fn known_where(
         "SELECT title.id, title.body,
              (SELECT want.id FROM want WHERE want.title_id = title.id LIMIT 1),
              {IN_LIBRARY},
-             {GONE_FILE}
+             {GONE_FILE},
+             {KEPT_FILES}
          FROM title WHERE {condition}"
     ))?;
     let rows = statement.query_map(params, |row| {
@@ -3687,11 +3710,12 @@ fn known_where(
             row.get::<_, Option<WantId>>(2)?,
             held,
             gone_file && !held,
+            row.get::<_, u32>(5)?,
         ))
     })?;
     let mut known = Vec::new();
     for row in rows {
-        let (id, body, want_id, held, gone) = row?;
+        let (id, body, want_id, held, gone, kept) = row?;
         let record: TitleRecord = record::decode("title", &id, &body)?;
         let removed = record.removed_at.is_some();
         known.push(KnownTitle {
@@ -3699,6 +3723,7 @@ fn known_where(
             want_id: want_id.filter(|_| !removed),
             held,
             gone: gone && !removed,
+            kept,
         });
     }
     Ok(known)

@@ -132,8 +132,10 @@ pub fn adopt(
             }
             continue;
         }
-        if gone_from_removed(connection, media_path_id, &file.path)? {
-            adoption.leave(file.path, Unmatchable::Removed);
+        if of_removed(connection, media_path_id, &file.path)? {
+            for path in set {
+                adoption.leave(path, Unmatchable::Removed);
+            }
             continue;
         }
         if is_known(connection, media_path_id, &file.path)? {
@@ -216,7 +218,7 @@ pub fn adopt(
                 adoption.fill_freed(connection, media_path_id, &episode, gone)?;
                 continue;
             }
-            if gone_from_removed(connection, media_path_id, &episode.path)? {
+            if of_removed(connection, media_path_id, &episode.path)? {
                 adoption.leave(episode.path, Unmatchable::Removed);
                 continue;
             }
@@ -429,6 +431,21 @@ fn lost_own(
 }
 
 impl Adoption {
+    /// A recorded file found again: known, or listed if it is a removed Title's.
+    pub fn known_at(
+        &mut self,
+        connection: &Connection,
+        media_path_id: &MediaPathId,
+        path: LibraryPath,
+    ) -> Result<(), StoreError> {
+        if of_removed(connection, media_path_id, &path)? {
+            self.leave(path, Unmatchable::Removed);
+        } else {
+            self.known += 1;
+        }
+        Ok(())
+    }
+
     fn leave(&mut self, path: LibraryPath, reason: Unmatchable) {
         self.unmatched.push(Unmatched { path, reason });
     }
@@ -550,8 +567,8 @@ pub fn adopt_kept_of(library_config: LibraryConfig) -> want::AdoptKeptOf {
 
 /// Gives a removed Title asked for again the files it left on disk, as a scan would find
 /// them back: each gone row whose file [`guard::still_its_file`] is live again, its Part
-/// `available` if it was `missing` or `skipped`, and its path leaves the unmatched list. A
-/// path a live row holds is left alone.
+/// `available` if it was `missing` or `skipped`. A path another live row holds is left
+/// alone. Every live file of it leaves the unmatched list.
 pub fn adopt_kept(
     connection: &Connection,
     guard: &Guard,
@@ -573,7 +590,9 @@ pub fn adopt_kept(
         if !guard::still_its_file(connection, guard, &file, title_id)? {
             continue;
         }
-        let file = make_live(connection, file)?;
+        make_live(connection, file)?;
+    }
+    for file in live_of_title(connection, title_id)? {
         unmatched::settle(connection, &file.media_path_id, &file.path)?;
     }
     Ok(())
@@ -1360,8 +1379,10 @@ pub(crate) fn set_not_found(
     Ok(())
 }
 
-/// A path whose only rows are gone ones of a removed Title: its file is back on disk.
-fn gone_from_removed(
+/// A removed Title's file: kept on disk when it was removed, or back since. No Title in the
+/// Library holds it, so a scan lists it under `removed` (BEHAVIORS.md 8.27); its rows stay
+/// for asking again to take it back (#1233).
+fn of_removed(
     connection: &Connection,
     media_path_id: &MediaPathId,
     path: &LibraryPath,
@@ -1370,11 +1391,15 @@ fn gone_from_removed(
         "SELECT EXISTS (SELECT 1 FROM media_file JOIN part ON part.id = media_file.part_id
                  JOIN title ON title.id = part.title_id
              WHERE media_file.media_path_id = ?1 AND media_file.path = ?2
-                 AND json_extract(media_file.body, '$.gone_at') IS NOT NULL
+                 AND (json_extract(media_file.body, '$.gone_at') IS NOT NULL
+                     OR json_extract(media_file.body, '$.replaced_by') IS NULL)
                  AND json_extract(title.body, '$.removed_at') IS NOT NULL)
-         AND NOT EXISTS (SELECT 1 FROM media_file WHERE media_path_id = ?1 AND path = ?2
-             AND json_extract(body, '$.gone_at') IS NULL
-             AND json_extract(body, '$.replaced_by') IS NULL)",
+         AND NOT EXISTS (SELECT 1 FROM media_file JOIN part ON part.id = media_file.part_id
+                 JOIN title ON title.id = part.title_id
+             WHERE media_file.media_path_id = ?1 AND media_file.path = ?2
+                 AND json_extract(media_file.body, '$.gone_at') IS NULL
+                 AND json_extract(media_file.body, '$.replaced_by') IS NULL
+                 AND json_extract(title.body, '$.removed_at') IS NULL)",
         (media_path_id.as_str(), path.as_str()),
         |row| row.get(0),
     )?)

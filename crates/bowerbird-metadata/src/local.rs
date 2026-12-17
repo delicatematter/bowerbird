@@ -316,6 +316,7 @@ pub(crate) fn found_of(known: KnownTitle) -> Found {
         want_id,
         held,
         gone,
+        kept,
     } = known;
     Found {
         known: Some(Known {
@@ -324,6 +325,7 @@ pub(crate) fn found_of(known: KnownTitle) -> Found {
             want_id,
             held,
             gone,
+            kept,
             want_state: None,
             ask_again: None,
         }),

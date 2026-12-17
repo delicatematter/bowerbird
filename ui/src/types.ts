@@ -1142,6 +1142,8 @@ export type Known = {
   gone: boolean;
   /** In the Library: a file of it is on disk. */
   held: boolean;
+  /** Files of a removed Title a scan found on disk. */
+  kept: number;
   /** Taken out of the Library; want_add brings it back with its kept files. */
   removed: boolean;
   title_id: TitleId;

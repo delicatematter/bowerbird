@@ -360,18 +360,22 @@ export function AttemptPick({ attempt, head }: { attempt: MatchAttempt; head: Re
           </button>
         </span>
       </div>
-      {filling ? (
+      {filling && !searching && (
         <p className="muted" role="status">
           Filling in {picked && nameAndYear(picked.name, picked.year)}…
         </p>
-      ) : searching ? (
+      )}
+      {/* Mounted while filling in, so a refused pick leaves the search as typed. */}
+      {searching ? (
         <TitleSearch
           kinds={[attempt.kind]}
           first={{ kind: attempt.kind, name: attempt.name, year: attempt.year?.toString() ?? "" }}
           onPick={choose}
           onClose={() => setSearching(false)}
+          busy={filling}
         />
       ) : (
+        !filling &&
         some && (
           <>
             {attempt.not_found && <p className="muted">Close matches</p>}

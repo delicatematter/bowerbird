@@ -129,6 +129,8 @@ pub struct Known {
     pub gone: bool,
     /// Taken out of the Library; want_add brings it back with its kept files.
     pub removed: bool,
+    /// Files of a removed Title a scan found on disk.
+    pub kept: u32,
     /// Its Want's `state`, by [`WantState::of_title`].
     pub want_state: Option<WantState>,
     /// A canceled Want's `ask_again`, as want_get serves it.
@@ -341,6 +343,7 @@ fn known(connection: &Connection, title: &TitleMetadata) -> Result<Option<Known>
         want_id: known.want_id,
         held: known.held,
         gone: known.gone,
+        kept: known.kept,
         want_state: None,
         ask_again: None,
     }))
