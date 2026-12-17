@@ -243,6 +243,31 @@ test("Skip on the last step with no Media path shows the refusal and stays", asy
 });
 
 const ONBOARDING = { media_paths: 1, trackers: 0, skipped: false, unfinished: false, metadata: null };
+const scanCalls = () => calls.filter((call) => call.name.startsWith("schedule_") && call.name !== "schedule_list").map((call) => call.name);
+
+// #2432: home sends an onboarding with no Media path back to step 1, so Done says why and stays.
+// Mutation: FirstScan ignoring `pathless` (schedule_set and schedule_run called, the page goes to "/").
+test("Done on First scan with no Media path saves nothing and links to the Media paths step", async () => {
+  const given = { ...answers(), onboarding_get: { ...ONBOARDING, media_paths: 0, unfinished: true } };
+  const page = await mount(Onboarding, "/start?step=scan", given);
+  await page.click(page.find("Done", "button"));
+  assert.deepEqual(scanCalls(), []);
+  assert.equal(page.address(), "/start?step=scan");
+  const alert = page.findAll((element) => element.getAttribute("role") === "alert");
+  assert.deepEqual(alert.map(words), ["No Media path"]);
+  await page.click(alert[0]?.querySelector("a") as HTMLElement);
+  assert.equal(page.address(), "/start?step=paths");
+});
+
+// #2432. Mutation: `pathless` always true (no schedule call, the page stays).
+test("Done on First scan with a Media path times the scan, starts it and goes home", async () => {
+  const page = await mount(Onboarding, "/start?step=scan", { ...answers(), onboarding_get: ONBOARDING, schedule_set: {}, schedule_run: {} });
+  await page.click(page.find("Done", "button"));
+  assert.deepEqual(scanCalls(), ["schedule_set", "schedule_run"]);
+  assert.equal(page.address(), "/");
+  assert.equal(page.findAll((element) => element.getAttribute("role") === "alert").length, 0);
+});
+
 const marks = (page: Page) =>
   page.findAll((element) => element.tagName === "LI" && element.closest(".onboarding-steps") !== null).map((step) => [words(step), step.dataset.mark ?? null]);
 

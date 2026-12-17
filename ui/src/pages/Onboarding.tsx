@@ -26,7 +26,7 @@ import type {
 } from "../types";
 import { Help } from "../help";
 import { at } from "../tree";
-import { DOWNLOAD_CLIENT_NAME, SKIPPED_LABEL, STEP_MARK_WORDS, TEST_FAILED, countOf, everyError, trackerOn, trackerState } from "../words";
+import { DOWNLOAD_CLIENT_NAME, SKIPPED_LABEL, STEP_MARK_WORDS, TEST_FAILED, WARNING_KIND_LABEL, countOf, everyError, trackerOn, trackerState } from "../words";
 import { ConnectionField } from "./CompareConnections";
 import { ClientHead } from "./Downloads";
 import { EveryInput, loadSchedules } from "./Schedules";
@@ -118,7 +118,7 @@ export function Onboarding() {
       {step === "tracker" && <TrackerStep onNext={() => go("import")} skip={skip} />}
       {step === "import" && <ImportStep onNext={() => go("client")} skip={skip} />}
       {step === "client" && <ClientFields onNext={() => go("scan")} skip={skip()} />}
-      {step === "scan" && <FirstScan skip={skip} />}
+      {step === "scan" && <FirstScan pathless={state.status === "ready" && state.value.media_paths === 0} skip={skip} />}
       {skipping.error && <ErrorBox error={skipping.error} />}
     </>
   );
@@ -280,11 +280,13 @@ function ClientFields({ onNext, skip }: { onNext: () => void; skip: ReactNode })
   );
 }
 
-function FirstScan({ skip }: { skip: SkipButton }) {
+/** Done with no Media path is refused here: home would send the person back to step 1 (BEHAVIORS 8.12). */
+function FirstScan({ pathless, skip }: { pathless: boolean; skip: SkipButton }) {
   const loaded = useLoad("schedule_list", loadSchedules, false);
   const [now, setNow] = useState(true);
   const [typed, setTyped] = useState<string | null>(null);
   const [wrong, setWrong] = useState<string>();
+  const [refused, setRefused] = useState(false);
   const save = useAction();
   if (loaded.status === "loading") return <Loading />;
   if (loaded.status === "failed") return <ErrorBox error={loaded.error} />;
@@ -296,6 +298,7 @@ function FirstScan({ skip }: { skip: SkipButton }) {
     const error = everyError(when);
     setWrong(error);
     if (error) return;
+    if (pathless) return setRefused(true);
     save.run(
       async () => {
         await call("schedule_set", { schedule_id: scan.id, on: true, when });
@@ -324,6 +327,13 @@ function FirstScan({ skip }: { skip: SkipButton }) {
           {wrong && <FieldError>{wrong}</FieldError>}
         </span>
       </label>
+      {refused && pathless && (
+        <div className="error-box" role="alert">
+          <p className="error-message">
+            <Link to={stepPath("paths")}>{WARNING_KIND_LABEL.no_media_path}</Link>
+          </p>
+        </div>
+      )}
       {save.error && <ErrorBox error={save.error} />}
       <p className="actions">
         <button type="submit" className="primary" disabled={save.pending}>
