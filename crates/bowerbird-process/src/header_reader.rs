@@ -60,40 +60,36 @@ fn read_headers(path: &Path) -> Result<Option<Container>, ReadFailure> {
     if size == 0 {
         return Err(ReadFailure::empty());
     }
-    let cut_short = |declared: Option<u64>| match declared {
-        Some(declared) if declared > size => Err(ReadFailure::cut_short(size, declared)),
-        _ => Ok(()),
-    };
-    let invalid = |format: &str, error: &dyn std::fmt::Display| {
-        ReadFailure::unreadable(format!("not a readable {format} file: {error}"))
-    };
+    // A cut-short file keeps the color its headers state: they are written first.
+    let cut_short_or =
+        |format: &str, declared: Option<u64>, read: Result<Container, String>| match declared {
+            Some(declared) if declared > size => Err(ReadFailure::cut_short(
+                size,
+                declared,
+                read.ok().and_then(|container| container.color),
+            )),
+            _ => read.map(Some).map_err(|error| {
+                ReadFailure::unreadable(format!("not a readable {format} file: {error}"))
+            }),
+        };
     if avi {
         let head = read_at(&mut file, 0, avi::HEAD).map_err(cannot_open)?;
-        cut_short(avi::declared_end(&head))?;
-        return avi::read(&head)
-            .map(Some)
-            .map_err(|error| invalid("AVI", &error));
+        return cut_short_or("AVI", avi::declared_end(&head), avi::read(&head));
     }
     if mpeg_ts {
         let head = read_at(&mut file, 0, mpeg_ts::HEAD).map_err(cannot_open)?;
         // Empty when the head holds the whole file.
         let tail_start = size.saturating_sub(mpeg_ts::TAIL).max(mpeg_ts::HEAD);
         let tail = read_at(&mut file, tail_start, mpeg_ts::TAIL).map_err(cannot_open)?;
-        return mpeg_ts::read(&head, &tail)
-            .map(Some)
-            .map_err(|error| invalid("MPEG-TS", &error));
+        return cut_short_or("MPEG-TS", None, mpeg_ts::read(&head, &tail));
     }
     let mut file = BoundedFile::new(file).map_err(cannot_open)?;
     if matroska {
-        cut_short(matroska::declared_end(&mut file))?;
-        return matroska::read(&mut file)
-            .map(Some)
-            .map_err(|error| invalid("Matroska", &error));
+        let declared = matroska::declared_end(&mut file);
+        return cut_short_or("Matroska", declared, matroska::read(&mut file));
     }
-    cut_short(mp4::declared_end(&mut file))?;
-    mp4::read(&mut file)
-        .map(Some)
-        .map_err(|error| invalid("MP4", &error))
+    let declared = mp4::declared_end(&mut file);
+    cut_short_or("MP4", declared, mp4::read(&mut file))
 }
 
 /// Up to `length` bytes from `start`: fewer at the end of the file.
@@ -756,6 +752,272 @@ mod tests {
         }
     }
 
+    /// Units each after a 4-byte length, as the measured records state.
+    fn lengths(units: &[Vec<u8>]) -> Vec<u8> {
+        units
+            .iter()
+            .flat_map(|unit| [&(unit.len() as u32).to_be_bytes()[..], unit].concat())
+            .collect()
+    }
+
+    fn hlg() -> Option<bowerbird_core::plugin::Color> {
+        Some(bowerbird_core::plugin::Color {
+            dolby_vision: false,
+            hdr: Some(bowerbird_core::Hdr::Hlg),
+        })
+    }
+
+    /// #2494: a 1080p HEVC Main 10 stream whose 23-byte record holds no parameter sets: its
+    /// first frame's SPS states `transfer`. In Matroska as measured, and in MP4 (`hev1`).
+    fn sets_in_the_frame(transfer: u8) -> [(&'static str, Vec<u8>); 2] {
+        use crate::sequence_header::build::{self, Hevc};
+        use crate::testing::{matroska_track, mp4_box, mp4_track};
+        let sps = Hevc {
+            width: 1920,
+            height: 1080,
+            transfer: Some(transfer),
+            ..Hevc::pq()
+        };
+        let frame = lengths(&build::hevc_frame_with_sets(sps));
+        let record = build::hvcc_without_arrays();
+        [
+            (
+                "film.mkv",
+                matroska_track("V_MPEGH/ISO/HEVC", &record, &frame),
+            ),
+            (
+                "film.mp4",
+                mp4_track(b"hev1", &mp4_box(b"hvcC", &record), &frame),
+            ),
+        ]
+    }
+
+    /// Mutation: the frame's SPS walked over as before: reads not known.
+    #[tokio::test]
+    async fn an_hevc_record_with_no_parameter_sets_and_a_pq_first_frame_reads_hdr10() {
+        for (name, bytes) in sets_in_the_frame(16) {
+            assert_eq!(color_of(name, &bytes).await, hdr10(), "{name}");
+        }
+    }
+
+    /// Mutation: the SPS's transfer ignored (only its bits kept): reads not known.
+    #[tokio::test]
+    async fn an_hevc_record_with_no_parameter_sets_and_a_bt709_first_frame_reads_not_hdr() {
+        for (name, bytes) in sets_in_the_frame(1) {
+            assert_eq!(color_of(name, &bytes).await, not_hdr(), "{name}");
+        }
+    }
+
+    /// #2494: H.264 stating BT.709, from its record or, with a 7-byte record of no sets, from
+    /// its first frame; in Matroska and MP4.
+    ///
+    /// Mutation: H.264's SPS type read as 8: the frame cases read not known.
+    #[tokio::test]
+    async fn an_h264_stream_stating_bt709_reads_not_hdr_from_its_record_or_first_frame() {
+        use crate::sequence_header::build;
+        use crate::testing::{matroska_track, mp4_box, mp4_track};
+        let sps = build::h264_nal(1920, 1080, Some(1));
+        let in_frame = lengths(&build::h264_frame_with_sets(sps, None));
+        let in_record = lengths(&build::h264_frame_with_sets(vec![0x09, 0xF0], None));
+        let cases = [
+            (build::avcc(1920, 1080, Some(1)), in_record),
+            (build::avcc_without_sets(), in_frame),
+        ];
+        for (record, frame) in cases {
+            let mkv = matroska_track("V_MPEG4/ISO/AVC", &record, &frame);
+            let mp4 = mp4_track(b"avc1", &mp4_box(b"avcC", &record), &frame);
+            for (name, bytes) in [("film.mkv", mkv), ("film.mp4", mp4)] {
+                assert_eq!(
+                    color_of(name, &bytes).await,
+                    not_hdr(),
+                    "{name}, {record:02x?}"
+                );
+            }
+        }
+    }
+
+    /// #2494: a codec that carries 8 bits proves no HDR by its name alone: MPEG-2, MPEG-4 part
+    /// 2 and VC-1, by Matroska codec id, FourCC or MP4 entry; VP9 by its frame's profile 0;
+    /// H.264 by its SPS's 8 bits. VP9 profile 2 and an H.264 FourCC prove nothing.
+    ///
+    /// Mutation: `EIGHT_BITS` stating no bits: the cases but H.264 read not known.
+    #[tokio::test]
+    async fn a_codec_or_stated_bit_depth_of_8_bits_reads_not_hdr() {
+        use crate::sequence_header::build;
+        use crate::testing::{matroska_track, mp4_box, mp4_track};
+        // A BITMAPINFOHEADER of 1920x1080 with its FourCC at 16.
+        let vfw = |fourcc: &[u8; 4]| {
+            let mut header = vec![0; 40];
+            header[0] = 40;
+            header[4..8].copy_from_slice(&1920u32.to_le_bytes());
+            header[8..12].copy_from_slice(&1080u32.to_le_bytes());
+            header[16..20].copy_from_slice(fourcc);
+            header
+        };
+        let mut vp9 = vec![0x82, 0x49, 0x83, 0x42, 0x00];
+        vp9.resize(300, 0x5A);
+        let mut vp9_profile_2 = vp9.clone();
+        vp9_profile_2[0] = 0x92;
+        let slice = [0x5A; 200];
+        let h264_frame = lengths(&build::h264_frame_with_sets(
+            build::h264_nal(1920, 1080, None),
+            None,
+        ));
+        let cases: [(&str, Vec<u8>, Option<bowerbird_core::plugin::Color>); 9] = [
+            (
+                "mpeg2.mkv",
+                matroska_track("V_MPEG2", &build::mpeg2(1920, 1080)[..], &slice),
+                not_hdr(),
+            ),
+            (
+                "asp.mkv",
+                matroska_track("V_MPEG4/ISO/ASP", &[], &slice),
+                not_hdr(),
+            ),
+            (
+                "xvid.mkv",
+                matroska_track("V_MS/VFW/FOURCC", &vfw(b"XVID"), &slice),
+                not_hdr(),
+            ),
+            (
+                "vc1.mkv",
+                matroska_track("V_MS/VFW/FOURCC", &vfw(b"WVC1"), &slice),
+                not_hdr(),
+            ),
+            (
+                "mpeg4.mp4",
+                mp4_track(b"mp4v", &mp4_box(b"esds", &[0; 20]), &slice),
+                not_hdr(),
+            ),
+            ("vp9.mkv", matroska_track("V_VP9", &[], &vp9), not_hdr()),
+            (
+                "h264.mkv",
+                matroska_track("V_MPEG4/ISO/AVC", &build::avcc_without_sets(), &h264_frame),
+                not_hdr(),
+            ),
+            (
+                "vp9-profile-2.mkv",
+                matroska_track("V_VP9", &[], &vp9_profile_2),
+                None,
+            ),
+            (
+                "h264-vfw.mkv",
+                matroska_track("V_MS/VFW/FOURCC", &vfw(b"H264"), &slice),
+                None,
+            ),
+        ];
+        for (name, bytes, want) in cases {
+            assert_eq!(color_of(name, &bytes).await, want, "{name}");
+        }
+    }
+
+    /// #2494: a download that stopped part way still states its Dolby Vision record (no
+    /// compatible base, as profile 5 writes) and the color its headers give.
+    ///
+    /// Mutation: the cut-short failure built without the read's color: reads none.
+    #[tokio::test]
+    async fn a_cut_short_mkv_keeps_the_dolby_vision_its_record_states() {
+        use bowerbird_core::plugin::Color;
+
+        use crate::testing::{self, Video};
+        let video = Video {
+            dolby_vision: Some(0),
+            ..Video::uhd()
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("film.mkv");
+        std::fs::write(&path, testing::cut_short_matroska(testing::matroska(video))).unwrap();
+        let failure = HeaderReader.read(&path).await.unwrap_err();
+        assert_eq!(failure.why, Unchecked::CutShort, "{failure}");
+        assert_eq!(
+            failure.color,
+            Some(Color {
+                dolby_vision: true,
+                hdr: None
+            })
+        );
+    }
+
+    /// #2415: an AV1 stream's first frame: its HDR10+ metadata OBU, and a sequence header
+    /// carried only there. In Matroska and MP4.
+    ///
+    /// Mutation: the metadata OBU's type read as 4: the HDR10+ case reads hdr10. The frame's
+    /// sequence header skipped: the BT.709 case reads not known.
+    #[tokio::test]
+    async fn an_av1_first_frame_states_hdr10_plus_and_its_own_sequence_header() {
+        use bowerbird_core::Hdr;
+        use bowerbird_core::plugin::Color;
+
+        use crate::sequence_header::build;
+        use crate::testing::{matroska_track, mp4_box, mp4_track};
+        // A record of 10 bits that carries no sequence header.
+        let bare = vec![0x81, 12, 0x4C, 0];
+        let plus = [
+            build::av1_obu(2, &[]),
+            build::av1_hdr10_plus(),
+            build::av1_frame(100),
+        ]
+        .concat();
+        let bt709 = [
+            build::av1_obu(2, &[]),
+            build::av1_sequence_header(10, Some(1)),
+            build::av1_frame(100),
+        ]
+        .concat();
+        let cases = [
+            (
+                build::av1c(10, Some(16)),
+                plus,
+                Some(Color {
+                    dolby_vision: false,
+                    hdr: Some(Hdr::Hdr10Plus),
+                }),
+            ),
+            (bare.clone(), bt709, not_hdr()),
+            (bare, build::av1_frame(100), None),
+        ];
+        for (record, frame, want) in cases {
+            let mkv = matroska_track("V_AV1", &record, &frame);
+            let mp4 = mp4_track(b"av01", &mp4_box(b"av1C", &record), &frame);
+            for (name, bytes) in [("film.mkv", mkv), ("film.mp4", mp4)] {
+                assert_eq!(color_of(name, &bytes).await, want, "{name}, {frame:02x?}");
+            }
+        }
+    }
+
+    /// #2415: an H.264 stream's first frame: its alternative transfer of HLG over a stated
+    /// BT.2020, in Matroska, MP4 and MPEG-TS.
+    ///
+    /// Mutation: H.264's SEI type read as 5: every case reads not HDR.
+    #[tokio::test]
+    async fn an_h264_first_frame_with_an_hlg_alternative_transfer_reads_hlg() {
+        use crate::sequence_header::build;
+        use crate::testing::{matroska_track, mp4_box, mp4_track};
+        let sps = build::h264_nal(1920, 1080, Some(14));
+        let units = build::h264_frame_with_sets(sps, Some(build::h264_sei(&[(147, &[18])])));
+        let frame = lengths(&units);
+        let record = build::avcc_without_sets();
+        let mut annex_b = Vec::new();
+        for unit in &units {
+            annex_b.extend([0, 0, 0, 1]);
+            annex_b.extend(unit);
+        }
+        let cases = [
+            (
+                "film.mkv",
+                matroska_track("V_MPEG4/ISO/AVC", &record, &frame),
+            ),
+            (
+                "film.mp4",
+                mp4_track(b"avc1", &mp4_box(b"avcC", &record), &frame),
+            ),
+            ("film.ts", mpeg_ts::build::ts(5400, 0x1B, &annex_b, false)),
+        ];
+        for (name, bytes) in cases {
+            assert_eq!(color_of(name, &bytes).await, hlg(), "{name}");
+        }
+    }
+
     /// An EBML element header with an 8-byte size.
     fn ebml(id: &[u8], size: u64) -> Vec<u8> {
         let mut header = id.to_vec();
@@ -810,7 +1072,8 @@ mod tests {
         }
     }
 
-    /// Every cut of a muxer-written head is refused; random damage ends in a value, never an abort.
+    /// Every cut of a muxer-written head is refused, or reads its picture where only Tags past
+    /// the cut are lost (#2494); random damage ends in a value, never an abort.
     #[test]
     fn cut_or_damaged_headers_end_in_a_value() {
         type Reader = fn(&mut BoundedFile<std::io::Cursor<Vec<u8>>>) -> Result<Container, String>;
@@ -834,11 +1097,12 @@ mod tests {
         let fixtures_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
         for (file, reader) in fixtures {
             let whole = std::fs::read(fixtures_dir.join(file)).unwrap();
-            assert!(read(reader, &whole).is_ok(), "{file}");
+            let picture = read(reader, &whole).unwrap().picture;
             for end in 0..whole.len() {
                 let cut = read(reader, &whole[..end]);
                 if file.starts_with("ffmpeg/") {
-                    assert!(cut.is_err(), "{file} cut at {end}");
+                    let cut = cut.map(|container| container.picture);
+                    assert!(cut.is_err() || cut == Ok(picture), "{file} cut at {end}");
                 }
             }
             for _ in 0..3000 {

@@ -1,6 +1,6 @@
 //! MP4 and QuickTime (ISO BMFF): `mvhd`'s duration, the first video track's `tkhd` picture
-//! size and its sample entry's color (`colr`, Dolby Vision, the codec configuration's
-//! sequence header, an HEVC track's first frame), and the `©nam` and `©day` items of
+//! size and its sample entry's color (`colr`, Dolby Vision, the codec, its configuration's
+//! sequence header, the track's first frame), and the `©nam` and `©day` items of
 //! `moov/meta` and `moov/udta/meta`. Boxes are walked by seeking, a fixed number of levels
 //! deep; of the sample tables and `mdat` only the first sample is read.
 
@@ -11,9 +11,9 @@ use bowerbird_core::plugin::{Color, Container, Picture};
 
 use crate::bounded_file::BoundedFile;
 use crate::color::{DOLBY_VISION, StreamColor, color};
-use crate::first_frame::{self, FrameColor};
+use crate::first_frame::{self, FirstFrame, Units};
 use crate::header_reader::{non_empty, year};
-use crate::sequence_header::{self, Record};
+use crate::sequence_header::{self, Codec, Record};
 
 /// The longest text item read; a title is short, cover art is not text.
 const TEXT: u64 = 64 << 10;
@@ -244,11 +244,16 @@ fn sample_color<R: Read + Seek>(
     let Some(entry) = next_box(file, stsd.body + 8, stsd.end)? else {
         return Ok(None);
     };
-    // A visual sample entry's own fields take 78 bytes before its boxes.
     let mut transfer = None;
     let mut dolby_vision = None;
-    let mut stream = StreamColor::default();
-    let mut length_size = None;
+    let (mut stream, mut units) = match &entry.kind {
+        // MPEG-4 part 2, or MPEG-1/2 as its `esds` names them; VC-1. Part 2's rare Studio
+        // profile can carry 10 or 12 bits and reads wrong here.
+        b"mp4v" | b"vc-1" => (StreamColor::EIGHT_BITS, None),
+        b"vp09" => (StreamColor::default(), Some(Units::Vp9)),
+        _ => (StreamColor::default(), None),
+    };
+    // A visual sample entry's own fields take 78 bytes before its boxes.
     for child in children(file, entry.body + 78, entry.end)? {
         let record = match &child.kind {
             b"hvcC" => Some(Record::Hevc),
@@ -259,10 +264,13 @@ fn sample_color<R: Read + Seek>(
         if let Some(record) = record {
             let bytes = body(file, &child, CONFIG)?;
             stream = sequence_header::record_color(record, &bytes);
-            // #2415: AV1 and H.264 frames.
-            if record == Record::Hevc {
-                length_size = sequence_header::hvcc_length_size(&bytes);
-            }
+            units = match record {
+                Record::Hevc => sequence_header::hvcc_length_size(&bytes)
+                    .map(|size| Units::Nal(Codec::Hevc, size)),
+                Record::H264 => sequence_header::avcc_length_size(&bytes)
+                    .map(|size| Units::Nal(Codec::H264, size)),
+                Record::Av1 => Some(Units::Av1),
+            };
         } else if &child.kind == b"colr" {
             let bytes = body(file, &child, 10)?;
             // `nclx` (ISO) or `nclc` (QuickTime): primaries, then transfer.
@@ -274,21 +282,20 @@ fn sample_color<R: Read + Seek>(
         }
     }
     // A first sample that does not parse says nothing; the headers still read.
-    let frame = match (
-        length_size,
-        table(b"stsz"),
-        table(b"stco").or(table(b"co64")),
-    ) {
-        (Some(length_size), Some(sizes), Some(offsets)) => first_sample(file, sizes, offsets)
+    let frame = match (units, table(b"stsz"), table(b"stco").or(table(b"co64"))) {
+        (Some(units), Some(sizes), Some(offsets)) => first_sample(file, sizes, offsets)
             .ok()
             .flatten()
-            .and_then(|(at, size)| {
-                first_frame::read(file, at, at.saturating_add(size), length_size).ok()
-            })
+            .and_then(|(at, size)| first_frame::read(file, at, at.saturating_add(size), units).ok())
             .unwrap_or_default(),
-        _ => FrameColor::default(),
+        _ => FirstFrame::default(),
     };
-    Ok(color(transfer, dolby_vision.as_deref(), stream, frame))
+    Ok(color(
+        transfer,
+        dolby_vision.as_deref(),
+        stream.or(frame.stream),
+        frame.color,
+    ))
 }
 
 /// Where the track's first sample starts and its size, from `stsz` and `stco` or `co64`;

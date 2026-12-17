@@ -1162,9 +1162,9 @@ pub fn fill_resolution(
 /// Gives the live files at `path` what this build's read of their headers found, the
 /// file then `modified`. A read that works gives what the headers say: Header, and HDR over
 /// the name's except on a file a Job placed (BEHAVIORS 8.1); a cut-short or empty file is
-/// recorded as such. A read that fails leaves the files unread. A second failure in a row
-/// records them `unreadable`, whether they would not open or not parse: one Warning, one
-/// word.
+/// recorded as such, a cut-short one with the HDR its headers state. A read that fails
+/// leaves the files unread. A second failure in a row records them `unreadable`, whether
+/// they would not open or not parse: one Warning, one word.
 pub fn fill_read(
     connection: &Connection,
     media_path_id: &MediaPathId,
@@ -1192,12 +1192,22 @@ pub fn fill_read(
                 file.headers_read = None;
             }
             found => {
+                let color = match found {
+                    Ok(Some(container)) => container.color,
+                    Ok(None) => None,
+                    Err(failure) => failure.color,
+                };
                 file.read_failed = false;
                 file.headers_read = Some(HeadersRead {
                     version: bowerbird_core::build::identity().to_owned(),
                     modified,
-                    color_stated: Some(matches!(found, Ok(Some(c)) if c.color.is_some())),
+                    color_stated: Some(color.is_some()),
                 });
+                if let Some(color) = color
+                    && file.release_name.is_none()
+                {
+                    file.quality.hdr = color.over(file.quality.hdr);
+                }
                 match found {
                     Ok(Some(container)) => {
                         let read = Header::from(container);
@@ -1205,11 +1215,6 @@ pub fn fill_read(
                         header.running_seconds = read.running_seconds.or(header.running_seconds);
                         header.width = read.width.or(header.width);
                         header.height = read.height.or(header.height);
-                        if let Some(color) = container.color
-                            && file.release_name.is_none()
-                        {
-                            file.quality.hdr = color.over(file.quality.hdr);
-                        }
                         file.unchecked = None;
                         file.declared_bytes = None;
                     }

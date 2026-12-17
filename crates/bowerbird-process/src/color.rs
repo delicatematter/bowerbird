@@ -1,6 +1,6 @@
 //! A video track's dynamic range from what its headers state: the container's transfer
 //! characteristics (ITU-T H.273) and Dolby Vision configuration record, the video
-//! stream's own sequence header, and its first frame.
+//! stream's own sequence header or a codec that carries 8 bits, and its first frame.
 
 use bowerbird_core::Hdr;
 use bowerbird_core::plugin::Color;
@@ -17,6 +17,36 @@ pub(crate) struct StreamColor {
     pub transfer: Option<u8>,
     /// Bits per luma sample.
     pub bits: Option<u8>,
+}
+
+impl StreamColor {
+    /// A codec that carries no more than 8 bits: MPEG-1/2, MPEG-4 part 2, VC-1, VP9
+    /// profiles 0 and 1.
+    pub const EIGHT_BITS: Self = Self {
+        transfer: None,
+        bits: Some(8),
+    };
+
+    /// Each fact `self` leaves unstated taken from `other`.
+    pub fn or(self, other: Self) -> Self {
+        Self {
+            transfer: self.transfer.or(other.transfer),
+            bits: self.bits.or(other.bits),
+        }
+    }
+}
+
+/// The Video for Windows and AVI codes of MPEG-4 part 2, VC-1 and MPEG-2 encoders, which
+/// carry 8 bits.
+const EIGHT_BIT_FOURCC: [&[u8; 4]; 9] = [
+    b"XVID", b"DIVX", b"DX50", b"DIV3", b"FMP4", b"MP4V", b"WVC1", b"WMV3", b"MPG2",
+];
+
+/// Whether the codec a FourCC names carries no more than 8 bits; case is ignored.
+pub(crate) fn eight_bit_fourcc(fourcc: &[u8]) -> bool {
+    EIGHT_BIT_FOURCC
+        .iter()
+        .any(|code| code.eq_ignore_ascii_case(fourcc))
 }
 
 /// `None` when nothing stated says anything: an unspecified transfer is unknown, never

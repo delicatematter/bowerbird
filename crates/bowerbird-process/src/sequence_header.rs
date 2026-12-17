@@ -115,6 +115,11 @@ pub(crate) fn hvcc_length_size(record: &[u8]) -> Option<u64> {
     record.get(21).map(|byte| u64::from(byte & 3) + 1)
 }
 
+/// The same for an `avcC` record.
+pub(crate) fn avcc_length_size(record: &[u8]) -> Option<u64> {
+    record.get(4).map(|byte| u64::from(byte & 3) + 1)
+}
+
 /// The sequence parameter sets of an `avcC` record.
 fn avcc_units(record: &[u8]) -> Vec<&[u8]> {
     let mut units = Vec::new();
@@ -158,11 +163,11 @@ pub(crate) fn unescape(unit: &[u8]) -> Vec<u8> {
     out
 }
 
-/// MPEG-1/2 and VC-1 state no color here.
+/// MPEG-1/2 and VC-1 state no transfer here, and carry 8 bits.
 fn picture_only(picture: Picture) -> SequenceHeader {
     SequenceHeader {
         picture,
-        color: StreamColor::default(),
+        color: StreamColor::EIGHT_BITS,
     }
 }
 
@@ -456,34 +461,37 @@ fn av1(record: &[u8]) -> StreamColor {
         (true, false) => 10,
         (true, true) => 12,
     };
-    let transfer = obus(record.get(4..).unwrap_or_default())
-        .find(|(kind, _)| *kind == 1)
-        .and_then(|(_, header)| av1_transfer(header));
+    let mut rest = record.get(4..).unwrap_or_default();
+    let transfer = std::iter::from_fn(|| {
+        let (kind, header, size) = obu(rest, rest.len())?;
+        let payload = rest.get(header..header.checked_add(size)?)?;
+        rest = rest.get(header + size..).unwrap_or_default();
+        Some((kind, payload))
+    })
+    .find(|(kind, _)| *kind == AV1_SEQUENCE_HEADER)
+    .and_then(|(_, header)| av1_color(header)?.transfer);
     StreamColor {
         transfer,
         bits: Some(bits),
     }
 }
 
-/// Each OBU's type and payload; a configuration record's OBUs carry their sizes.
-fn obus(data: &[u8]) -> impl Iterator<Item = (u8, &[u8])> {
-    let mut rest = data;
-    std::iter::from_fn(move || {
-        let header = *rest.first()?;
-        let at = 1 + usize::from(header & 0x04 != 0);
-        let (size, length) = if header & 0x02 != 0 {
-            leb128(rest.get(at..)?)?
-        } else {
-            (rest.len().checked_sub(at)?, 0)
-        };
-        let start = at + length;
-        let payload = rest.get(start..start.checked_add(size)?)?;
-        rest = rest.get(start + size..).unwrap_or_default();
-        Some(((header >> 3) & 0x0F, payload))
-    })
+pub(crate) const AV1_SEQUENCE_HEADER: u8 = 1;
+
+/// The OBU whose header starts `data`: its type, the length of its header and size, and its
+/// payload's size. One with no size runs to `left`, the bytes left of its frame.
+pub(crate) fn obu(data: &[u8], left: usize) -> Option<(u8, usize, usize)> {
+    let header = *data.first()?;
+    let at = 1 + usize::from(header & 0x04 != 0);
+    let (size, length) = if header & 0x02 != 0 {
+        leb128(data.get(at..)?)?
+    } else {
+        (left.checked_sub(at)?, 0)
+    };
+    Some(((header >> 3) & 0x0F, at + length, size))
 }
 
-fn leb128(bytes: &[u8]) -> Option<(usize, usize)> {
+pub(crate) fn leb128(bytes: &[u8]) -> Option<(usize, usize)> {
     let mut value = 0usize;
     for (index, &byte) in bytes.iter().take(8).enumerate() {
         value |= usize::from(byte & 0x7F).checked_shl(7 * index as u32)?;
@@ -494,8 +502,8 @@ fn leb128(bytes: &[u8]) -> Option<(usize, usize)> {
     None
 }
 
-/// `sequence_header_obu` up to `color_config`'s transfer.
-fn av1_transfer(header: &[u8]) -> Option<u8> {
+/// `sequence_header_obu` up to `color_config`'s transfer; `None` when it does not parse.
+pub(crate) fn av1_color(header: &[u8]) -> Option<StreamColor> {
     let mut bits = Bits::new(header);
     let profile = bits.read(3)?;
     bits.skip(1)?;
@@ -553,17 +561,30 @@ fn av1_transfer(header: &[u8]) -> Option<u8> {
     }
     bits.skip(3)?;
     // color_config: the bit depth, monochrome, then the color description.
-    if bits.flag()? && profile == 2 {
-        bits.skip(1)?;
-    }
+    let depth = match (bits.flag()?, profile) {
+        (true, 2) => {
+            if bits.flag()? {
+                12
+            } else {
+                10
+            }
+        }
+        (true, _) => 10,
+        (false, _) => 8,
+    };
     if profile != 1 {
         bits.skip(1)?;
     }
-    if !bits.flag()? {
-        return None;
-    }
-    bits.skip(8)?;
-    u8::try_from(bits.read(8)?).ok()
+    let transfer = if bits.flag()? {
+        bits.skip(8)?;
+        Some(u8::try_from(bits.read(8)?).ok()?)
+    } else {
+        None
+    };
+    Some(StreamColor {
+        transfer,
+        bits: Some(depth),
+    })
 }
 
 /// Reads bits most significant first; `None` past the end.
@@ -1052,6 +1073,82 @@ pub mod build {
         let mut nal = vec![19 << 1, 1, 0xAF];
         nal.resize(3 + length, 0x5A);
         nal
+    }
+
+    /// The 23-byte `hvcC` record a muxer writes when the parameter sets ride in the frames:
+    /// Main 10, 4-byte unit lengths, no arrays.
+    pub fn hvcc_without_arrays() -> Vec<u8> {
+        vec![
+            1, 0x02, 0x20, 0, 0, 0, 0x90, 0, 0, 0, 0, 0, 120, 0xF0, 0, 0xFC, 0xFD, 0xFA, 0xFA,
+            0x18, 0, 0x4F, 0,
+        ]
+    }
+
+    /// The 7-byte `avcC` record with no parameter sets: High profile, 4-byte unit lengths.
+    pub fn avcc_without_sets() -> Vec<u8> {
+        vec![1, 100, 0, 0x2A, 0xFF, 0xE0, 0]
+    }
+
+    /// An HEVC first frame that carries its own parameter sets, shaped as the measured samples: an access unit
+    /// delimiter, VPS, `sps`, PPS, mastering display and light level messages, two slices,
+    /// then a suffix SEI.
+    pub fn hevc_frame_with_sets(sps: Hevc) -> Vec<Vec<u8>> {
+        vec![
+            vec![35 << 1, 1, 0x10],
+            vec![32 << 1, 1, 0x0C, 0x01, 0xFF, 0xFF, 0x02, 0x20],
+            hevc_nal(sps),
+            vec![34 << 1, 1, 0xC1, 0x72, 0xB4, 0x62, 0x40],
+            hevc_sei(&[(137, &[0x11; 24])]),
+            hevc_sei(&[(144, &[0x03, 0xE8, 0x01, 0x90])]),
+            idr_slice(120),
+            idr_slice(120),
+            vec![40 << 1, 1, 0x81, 0x01, 0x80],
+        ]
+    }
+
+    /// An H.264 SEI NAL holding `messages`, each a payload type and its payload of under 255
+    /// bytes.
+    pub fn h264_sei(messages: &[(u8, &[u8])]) -> Vec<u8> {
+        let mut nal = hevc_sei(messages);
+        // HEVC's two-byte header for H.264's one.
+        nal.splice(..2, [6]);
+        nal
+    }
+
+    /// An H.264 first frame that carries its own parameter sets, shaped as the measured samples: `sps` (one of
+    /// `h264_nal`'s), a PPS, an encoder's user data message, `extra` SEI and an IDR slice.
+    pub fn h264_frame_with_sets(sps: Vec<u8>, extra: Option<Vec<u8>>) -> Vec<Vec<u8>> {
+        let mut units = vec![sps, vec![0x68, 0xEE, 0x3C, 0x80]];
+        units.push(h264_sei(&[(5, &[0x42; 20])]));
+        units.extend(extra);
+        let mut idr = vec![0x65, 0x88, 0x84];
+        idr.resize(200, 0x5A);
+        units.push(idr);
+        units
+    }
+
+    /// An AV1 OBU of `kind` with its size.
+    pub fn av1_obu(kind: u8, payload: &[u8]) -> Vec<u8> {
+        // The size is a one-byte leb128.
+        assert!(payload.len() < 0x80, "an OBU payload under 128 bytes");
+        let mut obu = vec![(kind << 3) | 0x02, payload.len() as u8];
+        obu.extend_from_slice(payload);
+        obu
+    }
+
+    /// The sequence header OBU an `av1c` record carries, with its size.
+    pub fn av1_sequence_header(bits: u8, transfer: Option<u8>) -> Vec<u8> {
+        av1c(bits, transfer).split_off(4)
+    }
+
+    /// A metadata OBU of HDR10+ dynamic metadata (an ITU-T T.35 message).
+    pub fn av1_hdr10_plus() -> Vec<u8> {
+        av1_obu(5, &[4, 0xB5, 0, 0x3C, 0, 1, 4, 1, 0, 0, 0, 0x40, 0, 0])
+    }
+
+    /// An AV1 frame OBU of `length` bytes of data.
+    pub fn av1_frame(length: usize) -> Vec<u8> {
+        av1_obu(6, &vec![0x5A; length])
     }
 
     pub fn mpeg2(width: u32, height: u32) -> Vec<u8> {

@@ -3716,6 +3716,7 @@ mod tests {
                     why,
                     message: "not read".to_owned(),
                     declared_bytes: (why == Unchecked::CutShort).then_some(6000),
+                    color: None,
                 })
             })
         }

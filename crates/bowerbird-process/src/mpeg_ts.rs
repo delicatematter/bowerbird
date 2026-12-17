@@ -85,11 +85,7 @@ pub(crate) fn read(head: &[u8], tail: &[u8]) -> Result<Container, String> {
     let header = sequence_header::first(codec, sequence_header::annex_b(&stream))
         .ok_or("no sequence header for the video stream")?;
     // Every unit of the head: a capture may start mid-picture, before its first whole frame.
-    let frame = match codec {
-        Codec::Hevc => FrameColor::of(sequence_header::annex_b(&stream)),
-        // #2415: AV1 and H.264 frames.
-        _ => FrameColor::default(),
-    };
+    let frame = FrameColor::of(codec, sequence_header::annex_b(&stream));
     Ok(Container {
         duration,
         picture: Some(header.picture),

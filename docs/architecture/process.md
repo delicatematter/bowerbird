@@ -54,16 +54,16 @@
 **Because:** bounded by fixed reads, and the picture is all a scan and Verify need. A clock that jumps mid-file mis-measures the duration.
 **Revisit if:** a real stream reads a wrong length or no picture.
 
-### HDR signals from an HEVC stream's first frame, unit by unit
-**Chose:** `first_frame.rs` reads the first frame's SEI and Dolby Vision RPU: in Matroska, the first video block of the first Cluster (up to 64 elements in); in MP4, the first sample that `stsz` and `stco`/`co64` place; in MPEG-TS, every unit of the head's 4 MiB of stream. It reads each unit's length and type and seeks over slices. The alternative transfer wins only when it says HLG or PQ. A frame that shows nothing, or does not parse, changes nothing (#2410).
+### HDR signals from a stream's first frame, unit by unit
+**Chose:** `first_frame.rs` reads the first frame's sequence header, SEI and Dolby Vision RPU (HEVC, H.264), sequence header and metadata OBUs (AV1), and VP9's profile: in Matroska, the first video block of the first Cluster (up to 64 elements in); in MP4, the first sample that `stsz` and `stco`/`co64` place; in MPEG-TS, every unit of the head's 4 MiB of stream. It reads each unit's length and type and seeks over slices. The alternative transfer wins only when it says HLG or PQ. The configuration record's sequence header wins over the frame's; a record with none (a 23-byte `hvcC`, a 7-byte `avcC`) leaves the frame's. A frame that shows nothing, or does not parse, changes nothing (#2410, #2494).
 **Over:** reading the whole frame; trusting the alternative transfer whatever it says; letting a frame with no HDR10+ or RPU overrule the name.
-**Because:** the RPU comes after the slices, and a 4K frame is megabytes. On local sample files, the headers cost 0.5 to 13 KB, and the first frame 76 to 2,460 bytes more, mostly an encoder's settings message. MPEG-TS reads nothing more. Only the first frame is read, so a signal absent there may still come later.
+**Because:** the RPU comes after the slices, and a 4K frame is megabytes. On local sample files, the headers cost 0.5 to 13 KB, and the first frame 76 to 2,460 bytes more, mostly an encoder's settings message. MPEG-TS reads nothing more. On #2494's real heads, the whole read is 0.5 to 3 KB a file: the first frame's sequence header adds about 60 bytes, an H.264 encoder's settings message up to 800. Only the first frame is read, so a signal absent there may still come later.
 **Revisit if:** a real first video block sits past 64 Cluster elements, or a fragmented MP4 (no `stco` sample) carries a signal only in its frames.
 
 ### A file shorter than its container says is cut short
-**Chose:** before parsing, compare the size the container declares (Matroska's Segment, MP4's top-level boxes, AVI's first RIFF) with the file's; larger is `cut_short`, with the declared size kept on the media file, and 0 bytes is `empty`. A transport stream declares no size, so it is never cut short.
-**Over:** reading what the cut file still holds and storing its Header; leaving it `unreadable`.
-**Because:** most unreadable files are empty or unfinished downloads (12%, 36%, 66% of their size); that is what the operator needs to see. A cut file's Header gives the whole film's length, which would hide the cut.
+**Chose:** compare the size the container declares (Matroska's Segment, MP4's top-level boxes, AVI's first RIFF) with the file's; larger is `cut_short`, with the declared size kept on the media file, and 0 bytes is `empty`. A transport stream declares no size, so it is never cut short. A cut file's color is still read and kept: a Matroska SeekHead entry for Tags or a SeekHead past its end is skipped (#2494).
+**Over:** reading what the cut file still holds and storing its Header; leaving it `unreadable`; dropping its color too.
+**Because:** most unreadable files are empty or unfinished downloads (12%, 36%, 66% of their size); that is what the operator needs to see. A cut file's Header gives the whole film's length, which would hide the cut. Its color is written at its start and is true of the part that is there.
 **Revisit if:** a muxer writes a Segment or box size larger than a whole file, which would read healthy files as cut short.
 
 ### Too short only with no doubt in it, and a Warning when it is

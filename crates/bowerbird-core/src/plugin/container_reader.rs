@@ -36,6 +36,8 @@ pub struct ReadFailure {
     pub message: String,
     /// For `cut_short`: the size its container says the whole file is.
     pub declared_bytes: Option<u64>,
+    /// For `cut_short`: what its headers state of color, as a whole file's would.
+    pub color: Option<Color>,
 }
 
 impl ReadFailure {
@@ -51,11 +53,13 @@ impl ReadFailure {
         Self::new(Unchecked::Empty, "0 bytes")
     }
 
-    /// `bytes` on disk of the `declared` its container says: "800MB of 6.2GB".
-    pub fn cut_short(bytes: u64, declared: u64) -> Self {
+    /// `bytes` on disk of the `declared` its container says: "800MB of 6.2GB". `color` is
+    /// what the headers state, as they are written first.
+    pub fn cut_short(bytes: u64, declared: u64, color: Option<Color>) -> Self {
         let (have, whole) = (Size::measured(bytes), Size::measured(declared));
         Self {
             declared_bytes: Some(declared),
+            color,
             ..Self::new(Unchecked::CutShort, format!("{have} of {whole}"))
         }
     }
@@ -65,6 +69,7 @@ impl ReadFailure {
             why,
             message: message.into(),
             declared_bytes: None,
+            color: None,
         }
     }
 }
@@ -123,8 +128,8 @@ pub struct Container {
 
 /// What a video track's headers say of its dynamic range: Matroska's `Colour` and MP4's
 /// `colr` give the transfer, or else the stream's sequence header does; a Dolby Vision
-/// configuration record (an MPEG-TS descriptor) gives Dolby Vision and its base layer. An
-/// HEVC stream's first frame adds HDR10+, a Dolby Vision RPU and an HDR alternative transfer.
+/// configuration record (an MPEG-TS descriptor) gives Dolby Vision and its base layer. The
+/// first frame adds HDR10+, a Dolby Vision RPU and an HDR alternative transfer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Color {
     pub dolby_vision: bool,
@@ -136,7 +141,7 @@ pub struct Color {
 impl Color {
     /// A file's HDR where its headers say, over `named`, what its name says. A name's HDR10+
     /// stays on a PQ picture and its Dolby Vision on an HDR picture: the reader sees only the
-    /// first frame, and AV1 and H.264 frames not at all.
+    /// first frame.
     pub fn over(self, named: Option<Hdr>) -> Option<Hdr> {
         let (named_dolby_vision, named_base) = named.map_or((false, None), Hdr::facts);
         let base = match (self.hdr, named_base) {

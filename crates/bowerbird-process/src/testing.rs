@@ -143,28 +143,107 @@ pub fn matroska(video: Video) -> Vec<u8> {
     .concat()
 }
 
-fn mp4_box(kind: &[u8; 4], body: &[u8]) -> Vec<u8> {
-    let size = u32::try_from(body.len() + 8).unwrap_or(u32::MAX);
-    [&size.to_be_bytes()[..], kind, body].concat()
+/// A Matroska head as muxers write one: a 4K video track of `codec` with CodecPrivate
+/// `private`, then a Cluster whose first element after its timestamp is the track's first
+/// frame, `frame`, in a SimpleBlock.
+pub fn matroska_track(codec: &str, private: &[u8], frame: &[u8]) -> Vec<u8> {
+    let info = element(
+        &[0x15, 0x49, 0xA9, 0x66],
+        &element(&[0x44, 0x89], &7_200_000.0f64.to_be_bytes()),
+    );
+    let settings = [
+        element(&[0xB0], &3840u16.to_be_bytes()),
+        element(&[0xBA], &2160u16.to_be_bytes()),
+    ]
+    .concat();
+    let entry = [
+        element(&[0xD7], &[1]),
+        element(&[0x83], &[1]),
+        element(&[0x86], codec.as_bytes()),
+        element(&[0x63, 0xA2], private),
+        element(&[0xE0], &settings),
+    ]
+    .concat();
+    let tracks = element(&[0x16, 0x54, 0xAE, 0x6B], &element(&[0xAE], &entry));
+    // Track 1, timestamp 0, a keyframe.
+    let block = element(&[0xA3], &[&[0x81, 0, 0, 0x80][..], frame].concat());
+    let cluster = element(
+        &[0x1F, 0x43, 0xB6, 0x75],
+        &[element(&[0xE7], &[0]), block].concat(),
+    );
+    [
+        element(
+            &[0x1A, 0x45, 0xDF, 0xA3],
+            &element(&[0x42, 0x82], b"matroska"),
+        ),
+        element(&[0x18, 0x53, 0x80, 0x67], &[info, tracks, cluster].concat()),
+    ]
+    .concat()
+}
+
+/// `matroska` as a download that stopped part way leaves it: its Segment states twice the
+/// size that is there, and opens with a SeekHead naming Tags in the part that is not.
+pub fn cut_short_matroska(mut matroska: Vec<u8>) -> Vec<u8> {
+    let segment = [0x18, 0x53, 0x80, 0x67, 0x01];
+    if let Some(at) = matroska.windows(5).position(|w| w == segment) {
+        let tags_at = matroska.len() as u64 * 3 / 2;
+        let seek = [
+            element(&[0x53, 0xAB], &[0x12, 0x54, 0xC3, 0x67]),
+            element(&[0x53, 0xAC], &tags_at.to_be_bytes()),
+        ]
+        .concat();
+        let seek_head = element(&[0x11, 0x4D, 0x9B, 0x74], &element(&[0x4D, 0xBB], &seek));
+        matroska.splice(at + 12..at + 12, seek_head);
+        let size = (matroska.len() as u64 * 2).to_be_bytes();
+        matroska[at + 5..at + 12].copy_from_slice(&size[1..]);
+    }
+    matroska
 }
 
 /// `ftyp`, then a `moov` of `mvhd` and one HEVC track, then with an `hevc` record an
 /// `mdat` of the first frame.
 pub fn mp4(video: Video) -> Vec<u8> {
-    let ftyp = mp4_box(b"ftyp", b"isom\0\0\x02\0isom");
-    if video.hevc.is_none() {
-        return [ftyp, moov(video, None)].concat();
-    }
-    let frame = frame(video.frame);
-    // The tables' sizes do not change with the offset they hold.
-    let offset = ftyp.len() + moov(video, Some((0, 0))).len() + 8;
-    let size = u32::try_from(frame.len()).unwrap_or(u32::MAX);
-    let first = (u32::try_from(offset).unwrap_or(u32::MAX), size);
-    [ftyp, moov(video, Some(first)), mp4_box(b"mdat", &frame)].concat()
+    let Some(sps) = video.hevc else {
+        let ftyp = mp4_box(b"ftyp", b"isom\0\0\x02\0isom");
+        return [ftyp, moov(video, b"hvc1", &[], None)].concat();
+    };
+    mp4_with(
+        video,
+        b"hvc1",
+        &mp4_box(b"hvcC", &hvcc(sps)),
+        &frame(video.frame),
+    )
 }
 
-/// `first`: the first sample's offset and size, written as `stco` and `stsz`.
-fn moov(video: Video, first: Option<(u32, u32)>) -> Vec<u8> {
+/// A 4K MP4 whose one video track's sample entry is `entry` holding `boxes`, and whose first
+/// sample is `frame`.
+pub fn mp4_track(entry: &[u8; 4], boxes: &[u8], frame: &[u8]) -> Vec<u8> {
+    mp4_with(Video::uhd(), entry, boxes, frame)
+}
+
+/// The box `kind` holding `body`.
+pub fn mp4_box(kind: &[u8; 4], body: &[u8]) -> Vec<u8> {
+    let size = u32::try_from(body.len() + 8).unwrap_or(u32::MAX);
+    [&size.to_be_bytes()[..], kind, body].concat()
+}
+
+fn mp4_with(video: Video, entry: &[u8; 4], boxes: &[u8], frame: &[u8]) -> Vec<u8> {
+    let ftyp = mp4_box(b"ftyp", b"isom\0\0\x02\0isom");
+    // The tables' sizes do not change with the offset they hold.
+    let offset = ftyp.len() + moov(video, entry, boxes, Some((0, 0))).len() + 8;
+    let size = u32::try_from(frame.len()).unwrap_or(u32::MAX);
+    let first = (u32::try_from(offset).unwrap_or(u32::MAX), size);
+    [
+        ftyp,
+        moov(video, entry, boxes, Some(first)),
+        mp4_box(b"mdat", frame),
+    ]
+    .concat()
+}
+
+/// `boxes`: the codec's, after `colr`. `first`: the first sample's offset and size, written as
+/// `stco` and `stsz`.
+fn moov(video: Video, kind: &[u8; 4], boxes: &[u8], first: Option<(u32, u32)>) -> Vec<u8> {
     let mut mvhd = vec![0; 100];
     mvhd[12..16].copy_from_slice(&1000u32.to_be_bytes());
     mvhd[16..20].copy_from_slice(&(video.seconds * 1000).to_be_bytes());
@@ -187,13 +266,11 @@ fn moov(video: Video, first: Option<(u32, u32)>) -> Vec<u8> {
         .concat();
         entry.extend(mp4_box(b"colr", &colr));
     }
-    if let Some(sps) = video.hevc {
-        entry.extend(mp4_box(b"hvcC", &hvcc(sps)));
-    }
+    entry.extend_from_slice(boxes);
     if let Some(compatibility) = video.dolby_vision {
         entry.extend(mp4_box(b"dvcC", &record(compatibility)));
     }
-    let stsd = [&[0, 0, 0, 0, 0, 0, 0, 1][..], &mp4_box(b"hvc1", &entry)].concat();
+    let stsd = [&[0, 0, 0, 0, 0, 0, 0, 1][..], &mp4_box(kind, &entry)].concat();
     let mut tables = mp4_box(b"stsd", &stsd);
     if let Some((offset, size)) = first {
         let stsz = [[0; 4], [0; 4], 1u32.to_be_bytes(), size.to_be_bytes()].concat();

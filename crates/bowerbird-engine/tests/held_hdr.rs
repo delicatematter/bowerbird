@@ -366,6 +366,18 @@ async fn scanned_reading(
     transfer: Option<u16>,
     stored_before: bool,
 ) -> (Value, Value) {
+    let video = Video {
+        seconds: 50 * 60,
+        transfer,
+        ..Video::uhd()
+    };
+    let file = scanned(named, testing::matroska(video), stored_before).await;
+    (file["quality"]["hdr"].clone(), file["hdr_unread"].clone())
+}
+
+/// The one held episode `S01E01 {named}.mkv` of `bytes`, as `title_get` serves it after a
+/// scan, read again as `scanned_reading` says.
+async fn scanned(named: &str, bytes: Vec<u8>, stored_before: bool) -> Value {
     let world = World::new();
     let plugins = Plugins {
         profiles: common::profiles(uhd()),
@@ -376,16 +388,11 @@ async fn scanned_reading(
     let want = world
         .matched_show("Copper Kettle", 2024, "uhd", &[(1, 1)], Some(50))
         .await;
-    let video = Video {
-        seconds: 50 * 60,
-        transfer,
-        ..Video::uhd()
-    };
     let path = world.path("films").join(format!(
         "Copper Kettle (2024)/Season 01/Copper Kettle - S01E01 {named}.mkv"
     ));
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    std::fs::write(&path, testing::matroska(video)).unwrap();
+    std::fs::write(&path, bytes).unwrap();
     scan(&engine).await;
     if stored_before {
         world
@@ -413,8 +420,25 @@ async fn scanned_reading(
         )
         .await
         .unwrap();
-    let file = &got["media_files"][0];
-    (file["quality"]["hdr"].clone(), file["hdr_unread"].clone())
+    got["media_files"][0].clone()
+}
+
+/// #2494: a held file that never finished still states the Dolby Vision record at its start
+/// (no compatible base, as profile 5 writes): it reads Dolby Vision, and cut short.
+///
+/// Mutation: `fill_read` taking no color from a cut-short read: reads not known.
+#[tokio::test(start_paused = true)]
+async fn a_cut_short_file_reads_the_dolby_vision_its_record_states() {
+    let video = Video {
+        seconds: 50 * 60,
+        dolby_vision: Some(0),
+        ..Video::uhd()
+    };
+    let bytes = testing::cut_short_matroska(testing::matroska(video));
+    let file = scanned("WEBDL-2160p", bytes, false).await;
+    assert_eq!(file["quality"]["hdr"], json!("dolby_vision"));
+    assert_eq!(file["hdr_unread"], json!(false));
+    assert_eq!(file["unchecked"], json!("cut_short"));
 }
 
 /// #2408: headers read that state no color fact prove nothing; with no HDR word in the name

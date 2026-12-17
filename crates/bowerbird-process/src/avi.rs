@@ -4,6 +4,9 @@ use std::time::Duration;
 
 use bowerbird_core::plugin::{Container, Picture};
 
+use crate::color::{StreamColor, color, eight_bit_fourcc};
+use crate::first_frame::FrameColor;
+
 /// How much of the file's start is read: `hdrl` sits there, before the frames.
 pub(crate) const HEAD: u64 = 1 << 20;
 
@@ -71,9 +74,14 @@ pub(crate) fn read(head: &[u8]) -> Result<Container, String> {
             height: main.height,
         },
     });
+    let stream = match video {
+        Some(v) if v.eight_bits => StreamColor::EIGHT_BITS,
+        _ => StreamColor::default(),
+    };
     Ok(Container {
         duration,
         picture,
+        color: color(None, None, stream, FrameColor::default()),
         ..Container::default()
     })
 }
@@ -103,6 +111,8 @@ struct VideoStream {
     length: u32,
     /// From `strf`'s BITMAPINFOHEADER; `None` leaves avih's.
     picture: Option<Picture>,
+    /// Its codec, which `strf` names, carries no more than 8 bits.
+    eight_bits: bool,
 }
 
 impl VideoStream {
@@ -120,12 +130,16 @@ impl VideoStream {
                         rate: le32(data, 24)?,
                         length: le32(data, 32)?,
                         picture: None,
+                        eight_bits: false,
                     });
                 }
                 b"strf" => {
                     let width = le32(data, 4).map(|w| (w as i32).unsigned_abs());
                     // Negative for a top-down bitmap.
                     let height = le32(data, 8).map(|h| (h as i32).unsigned_abs());
+                    if let Some(stream) = &mut found {
+                        stream.eight_bits = data.get(16..20).is_some_and(eight_bit_fourcc);
+                    }
                     if let (Some(stream), Some(width), Some(height)) = (&mut found, width, height)
                         && width > 0
                         && height > 0
@@ -186,6 +200,26 @@ mod tests {
                 height: 432
             })
         );
+    }
+
+    /// #2494: an Xvid stream carries 8 bits, which no HDR is; an H.264 one may carry more.
+    ///
+    /// Mutation: the FourCC read at 12 of `strf`: the Xvid film reads not known.
+    #[test]
+    fn an_mpeg4_part_2_avi_reads_not_hdr() {
+        use bowerbird_core::plugin::Color;
+        assert_eq!(
+            read(FILM).unwrap().color,
+            Some(Color {
+                dolby_vision: false,
+                hdr: None
+            })
+        );
+        let mut h264 = FILM.to_vec();
+        let strf = h264.windows(4).position(|w| w == b"strf").unwrap() + 8;
+        assert_eq!(&h264[strf + 16..strf + 20], b"XVID");
+        h264[strf + 16..strf + 20].copy_from_slice(b"H264");
+        assert_eq!(read(&h264).unwrap().color, None);
     }
 
     #[test]
