@@ -773,6 +773,8 @@ impl PackParts {
     /// Judged per episode, for every episode it would serve, not the Job's alone: a pack
     /// is taken when the episodes it would fill or better number more than one, and it
     /// brings only those; the rest keep their files. `why` is the refusal, or what it fills.
+    /// Its Comparisons name only its Job's Parts (#2561): taken, those it takes; refused, the
+    /// Job's own. A Part outside the Job is never the why.
     fn judge(
         &self,
         profile: &CompiledProfile,
@@ -797,12 +799,17 @@ impl PackParts {
                 }
                 Ok(None) => {}
                 Err(refusal) => {
-                    first_refusal.get_or_insert_with(|| words::comparison_line(&refusal));
+                    if wanted.job_parts.contains(part_id) {
+                        first_refusal.get_or_insert_with(|| words::comparison_line(&refusal));
+                    }
                     compared.push((part_id.clone(), *refusal));
                 }
             }
         }
-        let compared = grouped(wanted, compared);
+        let shown_for = |parts: &[PartId]| {
+            let shown = (compared.iter()).filter(|(part_id, _)| parts.contains(part_id));
+            grouped(wanted, shown.cloned().collect())
+        };
         let mut taking: Vec<PartId> = self.missing.iter().chain(&better).cloned().collect();
         taking.sort_unstable();
         let count = taking.len();
@@ -810,7 +817,7 @@ impl PackParts {
         // still better some, and that line would read as its why.
         let rejected = |why: String, ruled_out| {
             let shown = if ruled_out == RuledOut::NotUpgrade {
-                compared.clone()
+                shown_for(wanted.job_parts)
             } else {
                 Vec::new()
             };
@@ -851,6 +858,7 @@ impl PackParts {
         }
         let fills =
             (!self.missing.is_empty()).then(|| format!("fills {}", labels(wanted, &self.missing)));
+        let compared = shown_for(&taking);
         (StepOutcome::Accepted, fills, None, taking, compared)
     }
 }
