@@ -143,6 +143,8 @@ export function Library() {
   // while the Profiles load, or after its Config item goes.
   const profiles = new Set(choices.status === "ready" ? choices.value.profiles.map((profile) => profile.id) : []);
   if (filters.profile) profiles.add(filters.profile);
+  // With no Title at all there is nothing to filter or sort (#2204).
+  const none = total === 0 && !filtered;
   return (
     <section>
       <PageHead
@@ -152,56 +154,58 @@ export function Library() {
         tabs={tabRow}
       />
       <HardErrors />
-      <FilterBar>
-        <TextFilter label="Filter by name" value={filters.name} onChange={(name) => setFilters({ name })} />
-        <Choice label="Kind" value={filters.kind} options={KINDS} onChange={(kind) => setFilters({ kind })} />
-        <Choice label="State" value={filters.state} options={STATES} onChange={(state) => setFilters({ state })} />
-        <TextFilter
-          label="Tag"
-          className="tag-filter"
-          value={filters.tags.join(" ")}
-          onChange={(tags) => setFilters({ tags: tagsOf(tags) })}
-          read={(text) =>
-            mediaPaths.status === "ready" ? knownTagsOf(text, knownTags) : tagsOf(text).join(" ")
-          }
-          suggest={(typed) => tagSuggestions(typed, knownTags)}
-        />
-        <Choice
-          label="Quality held"
-          value={filters.quality}
-          options={QUALITIES}
-          onChange={(quality) => setFilters({ quality })}
-        />
-        <Choice
-          label="Profile"
-          value={filters.profile}
-          options={[{ label: "Any Profile", value: "" }, ...[...profiles].map((id) => ({ label: id, value: id }))]}
-          onChange={(profile) => setFilters({ profile })}
-        />
-        <TextFilter
-          label="Year"
-          className="year-filter"
-          value={filters.year}
-          onChange={(year) => setFilters({ year })}
-          read={(text) => (text.trim() === "" || yearsOf(text.trim()) ? text.trim() : undefined)}
-          refuses={(text) => !YEAR_TYPING.test(text.trim())}
-          suggest={(typed) => DECADES.filter((decade) => decade.startsWith(typed.trim()))}
-        />
-        <div className="segmented" role="group" aria-label="Only">
-          <Toggle
-            label="Never upgrade"
-            on={filters.neverUpgrade}
-            onChange={(neverUpgrade) => setFilters({ neverUpgrade })}
+      {!none && (
+        <FilterBar>
+          <TextFilter label="Filter by name" value={filters.name} onChange={(name) => setFilters({ name })} />
+          <Choice label="Kind" value={filters.kind} options={KINDS} onChange={(kind) => setFilters({ kind })} />
+          <Choice label="State" value={filters.state} options={STATES} onChange={(state) => setFilters({ state })} />
+          <TextFilter
+            label="Tag"
+            className="tag-filter"
+            value={filters.tags.join(" ")}
+            onChange={(tags) => setFilters({ tags: tagsOf(tags) })}
+            read={(text) =>
+              mediaPaths.status === "ready" ? knownTagsOf(text, knownTags) : tagsOf(text).join(" ")
+            }
+            suggest={(typed) => tagSuggestions(typed, knownTags)}
           />
-          <Toggle label="Warning" on={filters.warned} onChange={(warned) => setFilters({ warned })} />
-        </div>
-        <Choice
-          label="Sort"
-          value={filters.sort}
-          options={SORTS}
-          onChange={(sort: TitleSort) => setFilters({ sort })}
-        />
-      </FilterBar>
+          <Choice
+            label="Quality held"
+            value={filters.quality}
+            options={QUALITIES}
+            onChange={(quality) => setFilters({ quality })}
+          />
+          <Choice
+            label="Profile"
+            value={filters.profile}
+            options={[{ label: "Any Profile", value: "" }, ...[...profiles].map((id) => ({ label: id, value: id }))]}
+            onChange={(profile) => setFilters({ profile })}
+          />
+          <TextFilter
+            label="Year"
+            className="year-filter"
+            value={filters.year}
+            onChange={(year) => setFilters({ year })}
+            read={(text) => (text.trim() === "" || yearsOf(text.trim()) ? text.trim() : undefined)}
+            refuses={(text) => !YEAR_TYPING.test(text.trim())}
+            suggest={(typed) => DECADES.filter((decade) => decade.startsWith(typed.trim()))}
+          />
+          <div className="segmented" role="group" aria-label="Only">
+            <Toggle
+              label="Never upgrade"
+              on={filters.neverUpgrade}
+              onChange={(neverUpgrade) => setFilters({ neverUpgrade })}
+            />
+            <Toggle label="Warning" on={filters.warned} onChange={(warned) => setFilters({ warned })} />
+          </div>
+          <Choice
+            label="Sort"
+            value={filters.sort}
+            options={SORTS}
+            onChange={(sort: TitleSort) => setFilters({ sort })}
+          />
+        </FilterBar>
+      )}
       <FilterChips chips={chips} clear={total ? clear : undefined} />
       {list.error && <ErrorBox error={list.error} />}
       {!list.error && total === 0 && !list.loading && (

@@ -102,7 +102,8 @@ function background(found: { body: string }[], what: string) {
 
 test("a pressed filter is filled: 3:1 against its group, so it reads apart from off in grayscale", async () => {
   const page: Page = await mount(Library, "/", {
-    title_list: { items: [], total: 0, next_offset: null, media_paths: [], all: 0 },
+    // Some Titles: an empty Library shows no filters (#2204).
+    title_list: { items: [], total: 3, next_offset: null, media_paths: [], all: 3 },
     media_path_list: { media_paths: [], held: { files: 0, bytes: 0 }, tags: [] },
     onboarding_get: { media_paths: 1, metadata: null, skipped: false, unfinished: false },
     library_unmatched: { ignored: {}, items: [], media_paths: {}, next_offset: null, reasons: {}, total: 0, waiting: 0 },

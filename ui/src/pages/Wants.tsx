@@ -76,28 +76,32 @@ export function Wants() {
   const clearAll = clearTo({ name: "", shown: "open", sort });
   const wants = list.items ?? [];
   const total = list.total;
+  // With no Want at all there is nothing to filter or sort (#2204).
+  const none = !name && !!counts?.every((row) => row.wants === 0);
 
   return (
     <section>
       <PageHead
         title="Wants"
         summary={total !== undefined && countOfWhole(total, list.last?.whole, "Want")}
-        tabs={counts && <StateCounts counts={counts} shown={shown} onShow={show} />}
+        tabs={counts && !none && <StateCounts counts={counts} shown={shown} onShow={show} />}
       />
-      <div className="toolbar">
-        <TextFilter label="Filter by name" value={name} onChange={(next) => redirect(addressOf({ ...filter, name: next }))} />
-        <select
-          aria-label="Sort"
-          value={sort}
-          onChange={(event) => redirect(addressOf({ ...filter, sort: event.target.value as WantSort }))}
-        >
-          {SORTS.map((option) => (
-            <option key={option.value} value={option.value}>
-              {option.label}
-            </option>
-          ))}
-        </select>
-      </div>
+      {!none && (
+        <div className="toolbar">
+          <TextFilter label="Filter by name" value={name} onChange={(next) => redirect(addressOf({ ...filter, name: next }))} />
+          <select
+            aria-label="Sort"
+            value={sort}
+            onChange={(event) => redirect(addressOf({ ...filter, sort: event.target.value as WantSort }))}
+          >
+            {SORTS.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
       <FilterChips chips={chips} />
       {list.error && <ErrorBox error={list.error} />}
       {!list.error &&

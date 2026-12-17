@@ -610,7 +610,8 @@ button[aria-busy="true"] {
 
 .site-header .account {
   display: flex;
-  flex: none;
+  flex: 0 1 auto;
+  min-width: 0;
   align-items: center;
   gap: 14px;
 }
@@ -750,9 +751,12 @@ main {
 
 /* ---- Search */
 
+/* Never narrower than its placeholder (#2204). It shrinks first, so a long account name gives way
+ * only once the search is at its least. */
 .search {
   position: relative;
-  flex: 0 1 clamp(200px, 26vw, 460px);
+  flex: 0 100000 clamp(200px, 26vw, 460px);
+  min-width: 16rem;
   margin-left: auto;
 }
 
@@ -787,6 +791,16 @@ main {
 .search input:focus ~ .search-key,
 .search input:not(:placeholder-shown) ~ .search-key {
   display: none;
+}
+
+/* The key cap's room goes to the clear mark, which keeps a gap from the text (#2204). */
+.search input:focus,
+.search input:not(:placeholder-shown) {
+  padding-right: 12px;
+}
+
+.search input::-webkit-search-cancel-button {
+  margin-left: 10px;
 }
 
 /* Hung from the field, so it scrolls with it (#1873). */
@@ -3675,6 +3689,29 @@ button.help-mark:focus-visible {
   flex: 1;
   min-width: 0;
   font-family: var(--mono);
+}
+
+/* The placeholder no longer fits beside the nav: the search takes a row of its own (#2204).
+ * 901px starts where the narrow-window block below ends. */
+@media (min-width: 901px) and (max-width: 75rem) {
+  .site-header {
+    flex-wrap: wrap;
+    height: auto;
+  }
+
+  .site-header nav {
+    height: 72px;
+  }
+
+  .site-header .account {
+    margin-left: auto;
+  }
+
+  .search {
+    order: 2;
+    flex: 1 1 100%;
+    margin: 0 0 16px;
+  }
 }
 
 /* ---- Narrow windows: usable, nothing more. */

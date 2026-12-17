@@ -12,9 +12,10 @@ const { Library } = await load<{ Library: ComponentType }>("pages/Library.tsx");
 const { Wants } = await load<{ Wants: ComponentType }>("pages/Wants.tsx");
 
 const library = {
-  // The whole Library's count is read with `limit: 1`.
+  // 17 Titles, none of which a filter matches. An empty Library shows no filters (#2204).
   title_list: (args: Record<string, unknown>) => {
-    const total = args.limit === 1 ? 17 : 0;
+    const filtered = args.limit !== 1 && (args.name || (args.tags as string[]).length > 0 || args.min_year);
+    const total = filtered ? 0 : 17;
     return { items: [], total, next_offset: null, media_paths: [], all: total };
   },
   media_path_list: { media_paths: [], held: { files: 0, bytes: 0 }, tags: ["horror", "standup"] },

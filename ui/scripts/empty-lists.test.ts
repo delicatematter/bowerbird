@@ -56,6 +56,31 @@ test("an unfiltered empty list reads No and what it lists", async () => {
   assert.match((await mount(Activity, "/activity", activity)).text(), /No Jobs running.*No Events/);
 });
 
+const filters = (page: Page) =>
+  page.findAll((element) => ["INPUT", "SELECT"].includes(element.tagName) || element.getAttribute("aria-label") === "State");
+
+// Mutation: Wants' toolbar and tabs drawn whatever `none` says: the name box, sort and State tabs show.
+test("Wants with no Want at all reads No Wants with no tabs, filter or sort", async () => {
+  const page = await mount(Wants, "/wants", { ...wants, want_list: { ...wants.want_list, by_state: [] } });
+  assert.match(page.text(), /No Wants/);
+  assert.deepEqual(filters(page).map((element) => element.getAttribute("aria-label")), []);
+});
+
+// Mutation: `none` without its count check: Open empty hides the All tab that holds 2.
+test("Wants with only closed Wants keeps its tabs and filters on an empty Open", async () => {
+  const page = await mount(Wants, "/wants", { ...wants, want_list: { ...wants.want_list, by_state: [{ state: "available", wants: 2 }] } });
+  assert.match(page.text(), /No Wants/);
+  assert.deepEqual(filters(page).map((element) => element.getAttribute("aria-label")), ["State", "Filter by name", "Sort"]);
+});
+
+// Mutation: Library's FilterBar drawn whatever `none` says.
+test("the Library with no Title reads No Titles with no filter or sort", async () => {
+  const page = await mount(Library, "/", { ...library, title_list: { ...library.title_list, all: 0 } });
+  assert.match(page.text(), /No Titles/);
+  assert.equal(page.findAll((element) => element.getAttribute("aria-label") === "Filter by name").length, 0);
+  assert.equal(page.findAll((element) => element.getAttribute("aria-label") === "Sort").length, 0);
+});
+
 function sources(folder: string): string[] {
   return readdirSync(folder, { withFileTypes: true }).flatMap((entry) => {
     const path = join(folder, entry.name);
