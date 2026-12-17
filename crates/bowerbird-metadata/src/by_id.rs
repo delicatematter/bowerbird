@@ -53,7 +53,8 @@ fn link(lower: &str) -> Option<SearchedId> {
         .unwrap_or(lower);
     let (host, rest) = rest.split_once('/')?;
     let host = host.strip_prefix("www.").unwrap_or(host);
-    let path = rest.split(['?', '#']).next().unwrap_or_default();
+    let rest = rest.split('#').next().unwrap_or_default();
+    let (path, query) = rest.split_once('?').unwrap_or((rest, ""));
     let segments: Vec<&str> = path.split('/').filter(|part| !part.is_empty()).collect();
     let after = |name: &str| {
         let at = segments.iter().position(|segment| *segment == name)?;
@@ -75,12 +76,24 @@ fn link(lower: &str) -> Option<SearchedId> {
                     .map(|id| tmdb(Some(Kind::Show), id))
             }
         }
-        // `/series/81189` or `/series/a-name`. A slug of digits reads as the number: #2281.
-        "thetvdb.com" => after("series").and_then(|segment| {
-            number(segment)
-                .map(tvdb)
-                .or_else(|| slug(segment).map(tvdb_slug))
-        }),
+        // The path, not the characters, says slug or number: a show named by a number has an
+        // all-digit slug (#2281). Sonarr links by `?tab=series&id=`.
+        "thetvdb.com" => match segments.as_slice() {
+            ["series", segment, ..] => slug(segment).map(tvdb_slug),
+            ["dereferrer", "series", segment, ..] => number(segment).map(tvdb),
+            [] | ["index.php"] => {
+                let value = |name: &str| {
+                    query
+                        .split('&')
+                        .find_map(|pair| pair.strip_prefix(name)?.strip_prefix('='))
+                };
+                value("id")
+                    .filter(|_| value("tab") == Some("series"))
+                    .and_then(number)
+                    .map(tvdb)
+            }
+            _ => None,
+        },
         _ => None,
     }
 }
@@ -99,11 +112,10 @@ fn number(text: &str) -> Option<u64> {
     text.parse().ok().filter(|id| *id > 0)
 }
 
-/// TheTVDB's slugs are lowercase letters, digits and `-`.
+/// TheTVDB's slugs are lowercase letters, digits and `-`: `1883` and `9-1-1` too.
 fn slug(segment: &str) -> Option<&str> {
     let fits = |byte: u8| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-';
-    (segment.bytes().any(|byte| byte.is_ascii_lowercase()) && segment.bytes().all(fits))
-        .then_some(segment)
+    (segment.bytes().any(|byte| byte != b'-') && segment.bytes().all(fits)).then_some(segment)
 }
 
 fn imdb_of(imdb_id: String) -> SearchedId {
@@ -180,7 +192,31 @@ mod tests {
         );
         let show = Some((Some(Kind::Show), tvdb(900004).ids));
         assert_eq!(read("tvdb: 900004"), show);
-        assert_eq!(read("https://thetvdb.com/series/900004"), show);
+        assert_eq!(read("https://thetvdb.com/dereferrer/series/900004"), show);
+        assert_eq!(
+            read("https://www.thetvdb.com/?tab=series&id=900004&lid=7"),
+            show
+        );
+    }
+
+    /// #2281: a show named by a number has a slug of digits; only the path tells it apart.
+    #[test]
+    fn a_tvdb_link_reads_by_its_path_not_its_characters() {
+        for (link, slug) in [
+            ("https://thetvdb.com/series/1883", "1883"),
+            (
+                "https://thetvdb.com/series/9-1-1/seasons/official/1",
+                "9-1-1",
+            ),
+        ] {
+            assert_eq!(slug_of(link).as_deref(), Some(slug), "{link}");
+            assert_eq!(read(link), Some((Some(Kind::Show), ExternalIds::default())));
+        }
+        let number = Some((Some(Kind::Show), tvdb(1883).ids));
+        assert_eq!(read("thetvdb.com/dereferrer/series/1883"), number);
+        assert_eq!(read("thetvdb.com/?id=1883&tab=series"), number);
+        assert_eq!(read("thetvdb.com/index.php?tab=series&id=1883"), number);
+        assert_eq!(slug_of("thetvdb.com/dereferrer/series/1883"), None);
     }
 
     #[test]
@@ -199,7 +235,14 @@ mod tests {
             "https://www.themoviedb.org/person/900005-a-name",
             "https://thetvdb.com/series/a_name",
             "https://thetvdb.com/series/-",
+            "https://thetvdb.com/series/",
             "https://thetvdb.com/movies/a-name",
+            "https://thetvdb.com/movies/900004",
+            "https://thetvdb.com/dereferrer/series/a-name",
+            "https://thetvdb.com/dereferrer/episode/900004",
+            "https://thetvdb.com/?tab=series",
+            "https://thetvdb.com/?tab=seasonall&id=900004",
+            "https://thetvdb.com/search/series/a-name",
             "https://example.org/series/a-name",
         ] {
             assert_eq!(read(name), None, "{name}");
@@ -217,11 +260,6 @@ mod tests {
             assert_eq!(slug_of(link).as_deref(), Some("a-name-2021"), "{link}");
             assert_eq!(read(link), Some((Some(Kind::Show), ExternalIds::default())));
         }
-        assert_eq!(
-            slug_of("https://thetvdb.com/series/900004"),
-            None,
-            "a number"
-        );
     }
 
     #[test]
