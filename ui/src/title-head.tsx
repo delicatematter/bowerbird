@@ -3,11 +3,11 @@
 import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { call } from "./api";
 import { AskAgain, CancelWant } from "./cancel-want";
-import { ErrorBox, KindTag, Loading, Poster, ReleaseName, Tags, mediaPathPage, useAction, useLoad, useMediaPaths, Year } from "./common";
+import { AttemptFacts, ErrorBox, KindTag, Loading, Poster, ReleaseName, Tags, mediaPathPage, useAction, useLoad, useMediaPaths, Year } from "./common";
 import { Confirm, useConfirm } from "./confirm";
 import { FieldError } from "./fields";
 import { named } from "./live";
-import { MissedWords } from "./missed-words";
+import { MissedWords, missedMore } from "./missed-words";
 import { say, titleNamed } from "./notice";
 import { TAG_MAX_CHARS, tagOf, tagSuggestions, tagTooLong } from "./placement-rules";
 import type { PickAt } from "./release-pick";
@@ -17,6 +17,7 @@ import type {
   DatedPart,
   DownloadProgress,
   MatchAttemptListOutput,
+  Missed,
   Part,
   PlacementExplainOutput,
   TagListOutput,
@@ -456,43 +457,48 @@ function Remove({ title, wanted }: { title: Title; wanted: boolean }) {
   );
 }
 
-/** Why the Want's missing Parts are not on their way: no Tracker, or what each last search saw. */
-export function MissedFacts({ want, parts }: { want: WantDetail; parts: Part[] }) {
+/**
+ * A Want's last and next search, each last search that took nothing on a line under it: why its missing Parts are not on
+ * their way. The Want's page and its Title's page draw it here, so both read it one way.
+ */
+export function SearchFacts({ want, parts }: { want: WantDetail; parts: Part[] }) {
+  return <AttemptFacts want={want} missed={missedLines(want, parts)} />;
+}
+
+function missedLines(want: WantDetail, parts: Part[]): ReactNode[] {
   const show = isShow(want.title.kind);
-  const which = (ids: Part["id"][]) => {
-    const words = show ? episodesLabel(partNumbers(ids.flatMap((id) => parts.find((part) => part.id === id) ?? []))) : "";
-    return words && `${words} · `;
-  };
-  const missing = parts.filter((part) => part.state === "missing");
-  if (!want.matched) return null;
+  const label = (ids: Part["id"][]) =>
+    show ? episodesLabel(partNumbers(ids.flatMap((id) => parts.find((part) => part.id === id) ?? []))) : "";
+  if (!want.matched) return [];
   if (want.not_searched === "no_tracker") {
-    if (missing.length === 0 || want.state === "read_only") return null;
-    return (
-      <>
-        <dt>Missing</dt>
-        <dd>
-          {which(missing.map((part) => part.id))}
-          <Link to="/settings/trackers">No Tracker</Link>
-        </dd>
-      </>
-    );
+    const missing = parts.filter((part) => part.state === "missing");
+    // The state No Tracker says it already.
+    if (missing.length === 0 || want.state === "read_only" || want.state === "no_tracker") return [];
+    const which = label(missing.map((part) => part.id));
+    return [
+      <span key="no_tracker">
+        {which && `${which} · `}
+        <Link to="/settings/trackers">No Tracker</Link>
+      </span>,
+    ];
   }
-  if (want.missed.length === 0) return null;
-  return (
-    <>
-      <dt>Missing</dt>
-      <dd className="lines">
-        {want.missed.map((missed) => (
-          <span key={missed.job_id}>
-            {which(missed.part_ids)}
-            <MissedWords missed={missed} />
-            {/* A block of its own: a " · " before it would end the line above. */}
-            {missed.best && <ReleaseName name={missed.best.release_name} />}
-          </span>
-        ))}
-      </dd>
-    </>
-  );
+  // The row's word says Nothing found yet; a miss's lead would say it twice.
+  const leadSaid = (missed: Missed) => want.last_attempt?.outcome === "nothing_found_yet" && missed.outcome === "nothing_found";
+  return want.missed.flatMap((missed) => {
+    const which = label(missed.part_ids);
+    const more = !leadSaid(missed) || missedMore(missed);
+    // A show's line still names which episodes found nothing.
+    if (!more && !which) return [];
+    return [
+      <span key={missed.job_id}>
+        {which}
+        {which && more && " · "}
+        {more && <MissedWords missed={missed} leadSaid={leadSaid(missed)} />}
+        {/* A block of its own: a " · " before it would end the line above. */}
+        {missed.best && <ReleaseName name={missed.best.release_name} />}
+      </span>,
+    ];
+  });
 }
 
 /** The Classifier's Tags first, then those people added; `film` or `show` cannot be removed. */

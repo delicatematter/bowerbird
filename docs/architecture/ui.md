@@ -345,9 +345,9 @@ A list of things (Media paths, Profiles, Compare connections, Jellyfin servers, 
 **Revisit if:** a state needs a word per Part the list cannot give.
 
 ### A Title's page and its Want's page share one head
-**Chose:** one head component for both pages, with one row of actions each offered by the same rule on both. A button that opens a panel stays in the row, pressed, while the panel is open. The Unmatched tab's rows keep the same rule, the panel under its own row (#2080).
-**Over:** a head per page; hiding a panel's button while its panel is open.
-**Because:** #2005: the same actions sat in a column on one page and in a row on the other, a wanted film's Title page lacked Search now and Cancel want, and buttons vanished on a click while the row reflowed. One component puts a new action on both pages.
+**Chose:** one head component for both pages, with one row of actions each offered by the same rule on both. A button that opens a panel stays in the row, pressed, while the panel is open. The Unmatched tab's rows keep the same rule, the panel under its own row (#2080). The name's column keeps 42rem, room for five actions; from 901 to 1399 px the facts go under the name instead of beside it. `ui/scripts/title-head-widths.test.ts` measures it in Chrome.
+**Over:** a head per page; hiding a panel's button while its panel is open; facts beside the name at every desktop width.
+**Because:** #2005: the same actions sat in a column on one page and in a row on the other, a wanted film's Title page lacked Search now and Cancel want, and buttons vanished on a click while the row reflowed. One component puts a new action on both pages. #2197: at 1440 the facts took 36rem first, and Remove… wrapped to a row of its own. Below 1400 px, the facts beside 42rem would cut a Profile's name and bars.
 **Revisit if:** the two pages need actions the other must not offer.
 
 ### Move to opens with no Media path chosen

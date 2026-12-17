@@ -377,14 +377,13 @@ function restWords(progress: Partial<WantProgress>, said?: string): string[] {
 
 /**
  * A Want's second line, the counts behind its word: `2 missing · 3 to upgrade · next 14 Jan
- * 2027`, `searched 3 h ago · 14 seen, none fits`. `refused`, shown apart as a link, is 0 when the
- * line leaves it out. A running Download's bar says the rest.
+ * 2027`. `refused`, shown apart as a link, is 0 when the line leaves it out. A running Download's
+ * bar says the rest.
  */
 export function wantLine(
-  want: Pick<WantDetail, "state" | "matched" | "progress" | "out_date" | "searched_at" | "missed" | "refusals"> & {
+  want: Pick<WantDetail, "state" | "matched" | "progress" | "out_date" | "refusals"> & {
     title: Pick<Title, "kind">;
   },
-  now: number,
 ): { words: string[]; refused: number } {
   const { state, progress } = want;
   if (!want.matched || state === "canceled") return { words: [], refused: 0 };
@@ -398,23 +397,12 @@ export function wantLine(
   if (state === "off_target") words.push(`${progress.off_target} to upgrade`);
   else if (progress.wants_better > 0 && state !== "available") words.push(`${progress.wants_better} to upgrade`);
   if (want.out_date) words.push(`${isShow(want.title.kind) ? "next" : "out"} ${dateLabel(want.out_date)}`);
-  if (state !== "missing") return { words, refused: 0 };
-  if (want.searched_at) words.push(`searched ${momentLabel(want.searched_at, now)}`);
-  const missed = want.missed[0];
-  if (missed) words.push(missedWords(missed));
-  return { words, refused: want.refusals };
+  return { words, refused: state === "missing" ? want.refusals : 0 };
 }
 
 /** Whether `wantLine` names the out date: never for a canceled Want or one not matched (#1907). */
 export function linesOutDate(want: Pick<WantDetail, "state" | "matched" | "out_date">): boolean {
   return want.matched && want.state !== "canceled" && !!want.out_date;
-}
-
-/** A missing Want's last miss on its line, in its last search's words: it still looks. */
-function missedWords(missed: Pick<Missed, "outcome" | "releases">): string {
-  if (missed.outcome === "none_fit") return `${missed.releases} seen, ${NONE_FITS_LABEL.toLowerCase()}`;
-  const outcome = missed.outcome === "nothing_found" ? "nothing_found_yet" : "failed";
-  return ATTEMPT_OUTCOME_LABEL[outcome].toLowerCase();
 }
 
 /** What `countsWords` lists after held of out, from the server's counts. */

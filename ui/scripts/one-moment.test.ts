@@ -96,7 +96,7 @@ const wantAnswers = {
   warning_list: { items: [], total: 0, next_offset: null },
 };
 
-// Mutation: WantPage's state line without `searched={false}`: "searched 3 h ago" joins "Last search".
+// Mutation: `wantLine` naming its last search again: "searched 3 h ago" joins "Last search".
 test("the Want page reads its last search once, and every moment as ago or ahead", async () => {
   const page = await mount(() => createElement(WantPage, { wantId: WANT_ID }), `/wants/${WANT_ID}`, wantAnswers);
   const text = page.text();

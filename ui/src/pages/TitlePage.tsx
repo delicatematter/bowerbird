@@ -107,7 +107,7 @@ import { Help } from "../help";
 import { Switch } from "../switch";
 import { ColumnTable, type Columns } from "../columns";
 import { useConfirm } from "../confirm";
-import { HeadActions, MissedFacts, MediaPathValue, MoveTo, Rematch, TitleHead, useAttempt, useWantDetail, type HeadPanel } from "../title-head";
+import { HeadActions, SearchFacts, MediaPathValue, MoveTo, Rematch, TitleHead, useAttempt, useWantDetail, type HeadPanel } from "../title-head";
 
 /** Whether a change from the Live stream touches this Title: an Event naming it, or a Nudge `rereadsTitle` takes. */
 export function touchesTitle(change: LiveMessage, got: TitleGetOutput): boolean {
@@ -516,7 +516,7 @@ function Facts(props: {
           </dd>
         </>
       )}
-      {headWant && detail && <MissedFacts want={detail} parts={parts} />}
+      {headWant && detail && <SearchFacts want={detail} parts={parts} />}
       {show && summary.bytes > 0 && (
         <>
           <dt>Size</dt>

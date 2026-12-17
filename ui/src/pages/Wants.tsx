@@ -169,7 +169,7 @@ function WantCard({ want }: { want: ListedWant }) {
   return (
     <TitleCard summary={want.summary} to={`/wants/${want.id}`} counted={want.progress}>
       <div className="card-facts">
-        <WantLine want={want} searched={false} />
+        <WantLine want={want} />
         <WantFacts want={want} />
       </div>
     </TitleCard>

@@ -111,11 +111,12 @@ test("a miss's step names the closest quality and each Tracker by name", async (
   assert.deepEqual(lines(document.body).filter((line) => /·$/.test(line)), []);
 });
 
-// Mutation: put back `{" · "}` before the closest Release's name: the Missing line ends on a separator.
-test("the Want page's Missing line reads words and Tracker names, the closest Release on a line of its own", async () => {
+// Mutation: put back `{" · "}` before the closest Release's name: the miss's line ends on a separator.
+test("the Want page's Last search lines read words and Tracker names, the closest Release on a line of its own", async () => {
   const page = await wantPage([JUDGED, UNSEARCHED]);
-  const missing = page.find("Missing", "dt").nextElementSibling!;
-  const [judged, unsearched] = [...missing.children].map((line) => (line.textContent ?? "").replace(/\s+/g, " ").trim());
+  const missing = page.find("Last search", "dt").nextElementSibling!;
+  const [when, judged, unsearched] = [...missing.children].map((line) => (line.textContent ?? "").replace(/\s+/g, " ").trim());
+  assert.equal(when, "Never");
   assert.equal(judged, `${LEAD} · closest: WEB-DL 2160p, no Level for 2160p · not searched: Juniper Bay${RELEASE}`);
   assert.equal(missing.querySelector("code.release")?.textContent, RELEASE);
   assert.equal(unsearched, "Not searched: Juniper Bay");

@@ -4,7 +4,6 @@ import { RunningDownload } from "../cancel-download";
 import { ChoosingTable } from "../choosing";
 import { Confirm, useConfirm } from "../confirm";
 import {
-  AttemptFacts,
   When,
   ErrorBox,
   Loading,
@@ -63,7 +62,7 @@ import {
 } from "../words";
 import { offers } from "../want-actions";
 import { touchesTitle } from "./TitlePage";
-import { HeadActions, MediaPathValue, MissedFacts, MoveTo, Rematch, TitleHead, searchedNotice, type HeadPanel } from "../title-head";
+import { HeadActions, MediaPathValue, MoveTo, Rematch, SearchFacts, TitleHead, searchedNotice, type HeadPanel } from "../title-head";
 import { WarningItem } from "./Warnings";
 
 /**
@@ -135,7 +134,7 @@ export function WantPage({ wantId }: { wantId: string }) {
           />
         }
         facts={
-          <Facts want={want} files={got.media_files.length} minutes={minutes}>
+          <Facts want={want} parts={parts} files={got.media_files.length} minutes={minutes}>
             {show && want.matched && (
               <>
                 <dt>Episodes</dt>
@@ -158,7 +157,6 @@ export function WantPage({ wantId }: { wantId: string }) {
                 <dd>{want.picked.length === 0 ? RELEASE_CHOICE_LABEL.best : show ? `Picked ${which(want.picked)}` : "Picked"}</dd>
               </>
             )}
-            <MissedFacts want={want} parts={parts} />
           </Facts>
         }
       />
@@ -219,8 +217,8 @@ export function WantPage({ wantId }: { wantId: string }) {
 }
 
 /** State, Media path, Profile and times, as a small grid. */
-function Facts(props: { want: WantDetail; files: number; minutes?: number | null; children: ReactNode }) {
-  const { want, files, minutes, children } = props;
+function Facts(props: { want: WantDetail; parts: Part[]; files: number; minutes?: number | null; children: ReactNode }) {
+  const { want, parts, files, minutes, children } = props;
   const choosing = want.choosing[0];
   return (
     <dl className="facts">
@@ -229,7 +227,7 @@ function Facts(props: { want: WantDetail; files: number; minutes?: number | null
         <span>
           <WantPill state={want.state} kind={want.title.kind} />
         </span>
-        <WantLine want={want} linked={false} searched={false} />
+        <WantLine want={want} linked={false} />
       </dd>
       {children}
       {files > 0 && (
@@ -255,7 +253,7 @@ function Facts(props: { want: WantDetail; files: number; minutes?: number | null
       </dd>
       <dt>Added</dt>
       <dd><When at={want.added_at} /></dd>
-      <AttemptFacts want={want} />
+      <SearchFacts want={want} parts={parts} />
       {choosing && (
         <>
           <dt>Chooses</dt>

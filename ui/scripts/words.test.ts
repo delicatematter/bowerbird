@@ -205,22 +205,8 @@ const progress = (more: Partial<WantProgress>): WantProgress => ({
   wants_better: 0,
   ...more,
 });
-const now = Date.parse("2026-12-14T12:00:00");
 const line = (state: WantState, more: Partial<Parameters<typeof wantLine>[0]> = {}) =>
-  wantLine(
-    {
-      state,
-      matched: true,
-      progress: progress({}),
-      out_date: null,
-      searched_at: null,
-      missed: [],
-      refusals: 0,
-      title: { kind: "show" },
-      ...more,
-    },
-    now,
-  );
+  wantLine({ state, matched: true, progress: progress({}), out_date: null, refusals: 0, title: { kind: "show" }, ...more });
 
 test("a Want's second line: what is missing, to upgrade and next", () => {
   const p = progress({ parts: 20, available: 15, missing: 2, unreleased: 3, wants_better: 3 });
@@ -239,20 +225,10 @@ test("a Want's second line: what is missing, to upgrade and next", () => {
   assert.deepEqual(line("unreleased", { title: { kind: "film" }, out_date: "2027-03-02" }).words, ["out 2 Mar 2027"]);
 });
 
-test("a missing Want's line says what its last search saw, and how many were refused", () => {
-  const missed = { releases: 14, outcome: "none_fit" } as Missed;
-  const got = line("missing", {
-    progress: progress({ parts: 10, available: 8, missing: 2 }),
-    searched_at: "2026-12-14T09:12:00",
-    missed: [missed],
-    refusals: 3,
-  });
-  assert.deepEqual(got, { words: ["2 missing", "searched 2 h ago", "14 seen, none fits"], refused: 3 });
-  // #2104: nothing listed reads as the Want's last search does; no Tracker answering failed.
-  const empty = { releases: 0, outcome: "nothing_found" } as Missed;
-  assert.deepEqual(line("missing", { missed: [empty] }).words, ["nothing found yet"]);
-  const unasked = { releases: 0, outcome: "failed" } as Missed;
-  assert.deepEqual(line("missing", { missed: [unasked] }).words, ["failed"]);
+// #2197: what the last search saw is the Last search row's (`AttemptFacts`), never the line's.
+test("a missing Want's line counts what is missing and how many were refused", () => {
+  const got = line("missing", { progress: progress({ parts: 10, available: 8, missing: 2 }), refusals: 3 });
+  assert.deepEqual(got, { words: ["2 missing"], refused: 3 });
   assert.equal(line("downloading", { refusals: 3 }).refused, 0, "only while nothing runs for it");
 });
 

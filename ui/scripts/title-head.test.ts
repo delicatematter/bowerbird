@@ -111,12 +111,12 @@ test("Change match stays pressed while its panel is open, and the panel closes w
   }
 });
 
-// Mutation: the Title page's facts without `MissedFacts`: its Missing row is gone.
-test("both pages say why nothing was taken", async () => {
+// Mutation: the Title page's facts without `SearchFacts`: its Last search row is gone.
+test("both pages say why nothing was taken under Last search", async () => {
   for (const open of [onTitle, onWant]) {
     const page = await open();
-    const missing = page.find("Missing", "dt").nextElementSibling;
-    assert.equal(missing && words(missing), MISSED);
+    const last = page.find("Last search", "dt").nextElementSibling;
+    assert.deepEqual(last && [...last.children].map(words), ["Never", MISSED]);
   }
 });
 

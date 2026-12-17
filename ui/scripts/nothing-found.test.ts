@@ -12,6 +12,7 @@ after(done);
 const { Activity } = await load<{ Activity: ComponentType }>("pages/Activity.tsx");
 const { History } = await load<{ History: ComponentType<{ title: unknown }> }>("pages/TitleHistory.tsx");
 const { Wants } = await load<{ Wants: ComponentType }>("pages/Wants.tsx");
+const { WantPage } = await load<{ WantPage: ComponentType<{ wantId: string }> }>("pages/WantPage.tsx");
 
 const AT = "2026-12-14T10:00:00Z";
 const at = (seconds: number) => new Date(Date.now() + seconds * 1000).toISOString();
@@ -126,15 +127,51 @@ const want = {
   },
 };
 
-// Mutation: `missedWords` reading a miss with no Releases as failed: the line reads "failed".
+/** How often `pattern` appears in the text, the case aside. */
+const times = (text: string, pattern: string) => text.toLowerCase().split(pattern.toLowerCase()).length - 1;
+
+// #2197: the card said "nothing found yet" on its line and again under Last search.
 // Mutation: `ATTEMPT_OUTCOME_LABEL.nothing_found_yet` read as None fits: the Last search differs.
-test("a Want that still looks reads Nothing found yet", async () => {
+// Mutation: `wantLine` naming the last miss again: Nothing found reads twice.
+test("a Want's card that still looks reads Missing and Nothing found yet once each", async () => {
   const page = await mount(Wants, "/wants", {
     want_list: { items: [want], total: 1, next_offset: null, by_state: [{ state: "missing", wants: 1 }] },
     tracker_list: { trackers: [], scripts: [] },
   });
-  const text = page.text();
-  assert.match(text, /Last search2 h ago · Nothing found yet\?/);
-  assert.match(text, /nothing found yet/);
-  assert.doesNotMatch(text, /Failed|failed/);
+  const card = words(page.findAll((element) => element.classList.contains("card-facts"))[0]!.parentElement!);
+  assert.match(card, /Last search2 h ago · Nothing found yet\?/);
+  assert.equal(times(card, "Nothing found"), 1, card);
+  assert.equal(times(card, "Missing"), 1, card);
+  assert.doesNotMatch(page.text(), /Failed|failed/);
+});
+
+const part = {
+  absolute: null, choosing: false, id: "part_lanternfield0000", name: null, number: null, out: true, out_date: "2019-06-01", queued: false,
+  release_dates: { cinema: null, digital: "2019-06-01", physical: null, air: null }, season: null, shadowed: false,
+  state: "missing", title_id: TITLE.id,
+};
+const counts = { parts_available: 0, parts_missing: 1, parts_needs_help: 0, parts_out: 1, parts_out_all: 1, parts_processing: 0, parts_unreleased: 0 };
+const asked = {
+  ...want.missed[0], best: null, causes: [], lead: "Nothing found", part_ids: [part.id], profile_id: "uhd",
+  terms: [{ indexer_id: "juniperbay", terms: "Lantern Field 2019" }], unsearched: [], unsure: [],
+};
+
+// #2197: the page read Missing in its state and as the label of the row below, and Nothing found under the
+// state, in that row and under Last search.
+// Mutation: `missedLines` keeping the lead its row's word says (`leadSaid` false): Nothing found reads twice.
+// Mutation: `wantLine` naming the last miss again: Nothing found reads twice.
+// Mutation: `AttemptFacts` leaving out the miss lines: no "asked" line.
+test("a Missing film's page that still looks reads Missing and Nothing found once each, and what was asked", async () => {
+  const page = await mount(() => createElement(WantPage, { wantId: want.id }), `/wants/${want.id}`, {
+    want_get: { needs_help: [], seasons: [{ ...counts, parts: [part], season: null }], want: { ...want, missed: [asked] } },
+    title_get: { ...want.summary, file_gone: [], jobs: [], media_files: [], seasons: [], upgrades: [], want: null },
+    warning_list: { items: [], total: 0, next_offset: null },
+    refusal_list: { refusals: [], seeding: [] },
+    tracker_list: { trackers: [{ id: "juniperbay", name: "Juniper Bay" }], scripts: [] },
+  });
+  const facts = words(page.findAll((element) => element.classList.contains("facts"))[0]!);
+  assert.equal(times(facts, "Nothing found"), 1, facts);
+  assert.equal(times(facts, "Missing"), 1, facts);
+  const last = page.find("Last search", "dt").nextElementSibling!;
+  assert.deepEqual([...last.children].map(words), ["2 h ago · Nothing found yet?", "asked Juniper Bay Lantern Field 2019"]);
 });

@@ -459,28 +459,39 @@ export function ItemTrouble({ file }: { file: Pick<Item, "item" | "errors"> }) {
 
 /**
  * A Want's last and next search, or match while unmatched, as `dt`/`dd` rows: its card and its
- * page both draw them here, so they read one time (#2224).
+ * page both draw them here, so they read one time (#2224). `missed`: a line each under the last; the card
+ * passes none, so it shows no miss lines.
  */
-export function AttemptFacts({ want }: { want: WantDetail }) {
+export function AttemptFacts({ want, missed = [] }: { want: WantDetail; missed?: ReactNode[] }) {
   const tried = want.matched ? "search" : "match";
   const attempt = want.last_attempt;
   // The server dates a matched attempt at `searched_at`; a canceled Want has `searched_at` and no attempt.
   const last = attempt?.at ?? want.searched_at;
   const next = want.matched ? want.search_at : want.match_at;
+  const when = (
+    <>
+      {last ? <When at={last} /> : "Never"}
+      {attempt && (
+        <>
+          {" · "}
+          <AttemptWord outcome={attempt.outcome} />
+        </>
+      )}
+    </>
+  );
   return (
     <>
       {(last || want.matched) && (
         <>
           <dt>Last {tried}</dt>
-          <dd>
-            {last ? <When at={last} /> : "Never"}
-            {attempt && (
-              <>
-                {" · "}
-                <AttemptWord outcome={attempt.outcome} />
-              </>
-            )}
-          </dd>
+          {missed.length > 0 ? (
+            <dd className="lines">
+              <span>{when}</span>
+              {missed}
+            </dd>
+          ) : (
+            <dd>{when}</dd>
+          )}
         </>
       )}
       {next && (
@@ -517,10 +528,9 @@ export function WantPill({ state, kind, to }: { state: WantState; kind: Kind | u
   );
 }
 
-/** A Want's second line under its word. The refused count links to the Want's page, which lists them; on that page it is plain text. Without `searched`, no last search: a card labels it apart. */
-export function WantLine({ want, linked = true, searched = true }: { want: WantDetail; linked?: boolean; searched?: boolean }) {
-  const now = useNow();
-  const { words, refused } = wantLine(searched ? want : { ...want, searched_at: null }, now);
+/** A Want's second line under its word. The refused count links to the Want's page, which lists them; on that page it is plain text. */
+export function WantLine({ want, linked = true }: { want: WantDetail; linked?: boolean }) {
+  const { words, refused } = wantLine(want);
   if (words.length === 0 && refused === 0) return null;
   return (
     <span className="cell-note">
