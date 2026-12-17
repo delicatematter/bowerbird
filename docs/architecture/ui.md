@@ -588,3 +588,9 @@ A list of things (Media paths, Profiles, Compare connections, Jellyfin servers, 
 **Over:** a fixed number of minutes; a confirm before an entry far off; `bowerbird_library::runs_whole`'s three quarters, which asks whether one disc of several runs whole, not whether this is another cut.
 **Because:** a PAL speed-up runs 4% short and credits differ by a few minutes, while another cut or another film differs by far more (#2226). Choosing stays one click: a wrong pick is undone by another (BEHAVIORS 8.14).
 **Revisit if:** the right film often reads Shorter or Longer.
+
+### Change episodes opens under the head, in view
+**Chose:** on a Want's page the Episodes editor opens under the head, above Choosing, Downloads, Needs help and Refused. It takes focus on its first control and scrolls into view as it opens and once its first plan is in. Held by `ui/scripts/change-episodes-in-view.test.ts`.
+**Over:** the editor last on the page; drawing it inside the facts grid beside its button.
+**Because:** #2431: it opened below the fold, so the button seemed to do nothing. Even straight under the head it can sit below the fold at 1440 x 900, so placing it alone is not enough. The facts grid is too narrow for a season list.
+**Revisit if:** the head shrinks enough that the editor always opens in view.

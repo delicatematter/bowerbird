@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { call, type OperationError } from "../api";
 import { RunningDownload } from "../cancel-download";
 import { ChoosingTable } from "../choosing";
@@ -172,6 +172,18 @@ export function WantPage({ wantId }: { wantId: string }) {
 
       {!want.matched && <MatchPicker want={want} onMatched={() => refresh()} />}
 
+      {scoping && (
+        <ScopeEditor
+          want={want}
+          episodes={episodes}
+          onDone={() => {
+            setScoping(false);
+            refresh();
+          }}
+          onClose={() => setScoping(false)}
+        />
+      )}
+
       {panel && "rematch" in panel && <Rematch title={title} files={got.media_files} onDone={() => setPanel(undefined)} />}
       {panel && "move" in panel && <MoveTo title={title} onDone={() => setPanel(undefined)} />}
       {panel && "pick" in panel && (
@@ -198,21 +210,6 @@ export function WantPage({ wantId }: { wantId: string }) {
 
       <NeedsHelp parts={parts} needsHelp={needsHelp} want={want} picked={want.picked} onChanged={refresh} />
       <Refused titleId={title.id} parts={parts} want={want} onChanged={refresh} />
-
-      {scoping && (
-        <section className="panel">
-          <h2>Episodes</h2>
-          <ScopeEditor
-            want={want}
-            episodes={episodes}
-            onDone={() => {
-              setScoping(false);
-              refresh();
-            }}
-            onClose={() => setScoping(false)}
-          />
-        </section>
-      )}
     </article>
   );
 }
@@ -314,7 +311,15 @@ function ScopeEditor(props: { want: Want; episodes: Episode[]; onDone: () => voi
   const [plan, setPlan] = useState<WantRescopeOutput>();
   const [error, setError] = useState<OperationError>();
   const [saving, setSaving] = useState(false);
-  const panel = useFocusBack<HTMLDivElement>();
+  const panel = useFocusBack<HTMLElement>();
+  useEffect(() => panel.current?.querySelector<HTMLElement>("input, button")?.focus({ preventScroll: true }), []);
+  // Scrolled again once the first plan is in: its preview makes the panel taller.
+  const settled = useRef(false);
+  useEffect(() => {
+    if (settled.current) return;
+    panel.current?.scrollIntoView({ block: "nearest" });
+    settled.current = plan !== undefined;
+  }, [panel, plan]);
   // want_rescope refuses an empty Scope (#1950).
   const none = scopeIsEmpty(scope);
 
@@ -356,7 +361,8 @@ function ScopeEditor(props: { want: Want; episodes: Episode[]; onDone: () => voi
   };
 
   return (
-    <div ref={panel} className="scope-editor">
+    <section ref={panel} className="panel">
+      <h2>Episodes</h2>
       <ScopePicker episodes={episodes} scope={scope} onChange={setScope} status={want.title.status} />
       {none ? (
         <ScopePreview wanted={[]} skipped={[]} />
@@ -365,7 +371,7 @@ function ScopeEditor(props: { want: Want; episodes: Episode[]; onDone: () => voi
       )}
       {error && <ErrorBox error={error} />}
       <SaveCancel className="actions" disabled={saving || none || !plan} onSave={save} onCancel={onClose} />
-    </div>
+    </section>
   );
 }
 
