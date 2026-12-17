@@ -2357,3 +2357,55 @@ async fn a_grab_of_unknown_size_with_no_import_reads_size_unknown() {
         "{list}"
     );
 }
+
+/// Two wanted films share a name and differ by year. Their grab naming no year could
+/// be either, so it is turned down as a search would (#1459); one naming its year Takes.
+#[tokio::test]
+async fn a_not_seen_grab_naming_no_year_is_turned_down_for_two_same_named_films() {
+    let mut world = World::new(true);
+    world.bytes = Some(10 * GB);
+    world.film("Ember Coast", 71).await;
+    let (title, _) = world.film("Ember Coast", 72).await;
+    let id = title.id.clone();
+    world
+        .with(move |c| {
+            c.execute(
+                "UPDATE title SET body = json_set(body, '$.year', 1998) WHERE id = ?1",
+                [&id],
+            )
+            .unwrap();
+        })
+        .await;
+    world
+        .grab(1.0, film(71), "Ember.Coast.1080p.WEB-DL.x264-GRP")
+        .await;
+    world
+        .grab(2.0, film(72), "Ember.Coast.1998.1080p.WEB-DL.x264-GRP")
+        .await;
+
+    let list = world.list(json!({"differs": "bowerbird_nothing"})).await;
+
+    let years: Vec<_> = (list["items"].as_array().unwrap().iter())
+        .map(|row| {
+            (
+                row["year"].clone(),
+                row["bowerbird"]["nothing"]["verdict"].clone(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        years,
+        [
+            (
+                json!(2024),
+                json!({"verdict": "turned_down", "by": "same_named", "level": "Level 1, 1080p",
+                    "reason": "turned down: fits 2 films of this name"})
+            ),
+            (
+                json!(1998),
+                json!({"verdict": "takes", "level": "Level 1, 1080p"})
+            ),
+        ],
+        "{list}"
+    );
+}

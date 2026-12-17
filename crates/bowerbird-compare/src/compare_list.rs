@@ -3,6 +3,7 @@
 
 use std::collections::hash_map::Entry;
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::sync::Arc;
 
 use bowerbird_core::id::{IndexerId, JobId, PartId, ProfileId, TitleId};
 use bowerbird_core::plugin::Verdict;
@@ -1159,7 +1160,24 @@ fn compare(
         });
     }
     groups.sort_by_key(|group| std::cmp::Reverse(group.joined.latest()));
-    Ok(groups.into_iter().map(Group::row).collect())
+    // Read once per Title, not per row: `same_named` scans every Title of the Kind.
+    let mut same_named: HashMap<TitleId, Arc<[Title]>> = HashMap::new();
+    let mut rows = Vec::with_capacity(groups.len());
+    for group in groups {
+        let same = match (&group.missed, &group.joined.title) {
+            (Some(WhyNothing::Unseen(_)), Some(title)) => {
+                match same_named.entry(title.id.clone()) {
+                    Entry::Occupied(kept) => kept.get().clone(),
+                    Entry::Vacant(slot) => slot
+                        .insert(want::same_named(connection, title)?.into())
+                        .clone(),
+                }
+            }
+            _ => Arc::from([]),
+        };
+        rows.push(group.row(same));
+    }
+    Ok(rows)
 }
 
 /// The reason of a Feed reject whose Tracker's `searching.used_for` leaves the Title out.
@@ -1194,6 +1212,8 @@ enum Pending {
 /// Their Release as a Not seen row judges it.
 struct Judging {
     title: Title,
+    /// As Decide reads them (`want::same_named`).
+    same_named: Arc<[Title]>,
     running: Option<Span>,
     release: ReleaseInput,
     held: Option<OnDisk>,
@@ -1202,7 +1222,7 @@ struct Judging {
 }
 
 impl Group {
-    fn row(self) -> (CompareRow, Pending) {
+    fn row(self, same_named: Arc<[Title]>) -> (CompareRow, Pending) {
         let title = self.joined.title.as_ref();
         let part_count = self.part_count();
         let first = self.joined.first();
@@ -1219,6 +1239,7 @@ impl Group {
                 let pending = title.map_or(Pending::Nothing, |title| {
                     Pending::Unseen(Box::new(Judging {
                         title: title.clone(),
+                        same_named,
                         running: self.running_minutes.map(Span::minutes),
                         release: ReleaseInput {
                             bytes: unseen.size(),
@@ -1784,8 +1805,7 @@ fn verdict(
     let judged = bowerbird_rules::judge(
         profile,
         languages,
-        // #2372: the Title's same-named Titles go here.
-        (&judging.title, &[]),
+        (&judging.title, &judging.same_named),
         judging.running,
         std::slice::from_ref(&judging.release),
         judging.held.as_ref(),
