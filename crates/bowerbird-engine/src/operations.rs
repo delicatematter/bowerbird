@@ -841,6 +841,9 @@ impl Operation for WarningAnswerOp {
         let answered = inner
             .store
             .call(move |connection| {
+                if let Some(profile_id) = &input.profile_id {
+                    bowerbird_wants::recheck_profile(&profiles, profile_id)?;
+                }
                 let fallback = want::new_want_profile(connection, &profiles, &caller)?;
                 warning::answer(
                     connection,

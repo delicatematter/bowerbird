@@ -2463,6 +2463,7 @@ impl Engine {
                 .inner
                 .store
                 .call(move |c| {
+                    bowerbird_wants::recheck_profile(&profiles, &profile_id)?;
                     let transaction = c.transaction()?;
                     if want::of_title(&transaction, &id)?.is_some() {
                         return Ok(None);
@@ -2621,6 +2622,9 @@ impl Engine {
                     {
                         return Ok(None);
                     }
+                }
+                if let Some(to) = &new_profile {
+                    bowerbird_wants::recheck_profile(&profiles, to)?;
                 }
                 let title = want::set_title_in(&transaction, &title_id, &change)?;
                 // A new Profile is an ask for the best again: picked files may be bettered.

@@ -579,9 +579,17 @@ impl LibraryScan {
         let walk_ms = started.elapsed().as_millis();
         let id = media_path_id.clone();
         let bus = self.bus.clone();
+        let library_config = self.library_config.clone();
+        let mut options = options;
         let committed = self
             .store
             .call(move |connection| {
+                // #2293: the Library as it is now. A save runs in its own store call, so it
+                // may have moved `adopted_profile` off a Profile and removed it since the walk.
+                let library = library_config.library();
+                options.adopted_profile =
+                    (library.as_ref()).and_then(|l| l.adopted_profile.clone());
+                options.adopted_follow = library.is_some_and(|l| l.adopted_follow);
                 walked.leave_out_in_flight(&in_flight::paths(connection, &id)?, &id);
                 Ok(commit_scan(
                     connection,

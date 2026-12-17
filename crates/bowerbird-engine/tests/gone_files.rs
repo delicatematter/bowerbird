@@ -352,6 +352,43 @@ async fn adopted_profile_gives_a_done_want_from_a_scan_that_a_feed_upgrades() {
     assert_eq!(h.taken(), [HIGHER]);
 }
 
+/// #2293: a save that clears `adopted_profile`, so it may remove that Profile, while a scan
+/// runs leaves no film on it. The save is held on the store's connection, as a real one runs.
+#[tokio::test(start_paused = true)]
+async fn a_scan_gives_no_adopted_profile_a_save_cleared_during_it() {
+    let h = Harness::new();
+    h.engine.follow(now()).await;
+    let title_id = h.adopted_film().await;
+    h.adopted_profile("two");
+    let (held, holding) = tokio::sync::oneshot::channel();
+    let (go, wait) = std::sync::mpsc::channel::<()>();
+    let library = h.library.clone();
+    let save = tokio::spawn(h.world.store.call(move |_| {
+        held.send(()).unwrap();
+        wait.recv().unwrap();
+        library.send_modify(|libraries| {
+            let mut changed = (**libraries).clone();
+            for library in changed.values_mut() {
+                library.adopted_profile = None;
+            }
+            *libraries = Arc::new(changed);
+        });
+        Ok(())
+    }));
+    holding.await.unwrap();
+
+    let mut scan = std::pin::pin!(h.engine.scan_library());
+    // One poll reads the Library, then waits on the connection the save holds.
+    let polled =
+        std::future::poll_fn(|cx| std::task::Poll::Ready(scan.as_mut().poll(cx).is_pending()));
+    assert!(polled.await);
+    go.send(()).unwrap();
+    save.await.unwrap().unwrap();
+    scan.await.unwrap().unwrap();
+
+    assert_eq!(h.state(&title_id).await, None);
+}
+
 /// A film set never to upgrade keeps no Profile when `adopted_profile` comes: no Want, no
 /// search, and the Feed's higher Level is not taken.
 #[tokio::test(start_paused = true)]

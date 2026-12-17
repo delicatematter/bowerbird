@@ -363,13 +363,15 @@ impl WantAdd {
         };
         let bus = self.bus.clone();
         let by = context.caller.to_string();
-        let (unplaceable_of, adopt_kept_of) = (
+        let (unplaceable_of, adopt_kept_of, profiles) = (
             self.served.unplaceable_of.clone(),
             self.adopt_kept_of.clone(),
+            self.profiles.clone(),
         );
         let want = self
             .store
             .call(move |connection| {
+                recheck_profile(&profiles, &new.profile_id)?;
                 want::add_picked(
                     connection,
                     &bus,
@@ -1191,7 +1193,6 @@ impl Operation for WarningDismiss {
 
 /// A typo would otherwise surface only later, as a failed Job.
 /// `invalid_input` for a Profile that is not configured.
-/// #2293: runs outside the Title write's store call, so a save can remove the Profile between.
 pub fn check_profile(profiles: &Profiles, profile_id: &ProfileId) -> Result<(), OperationError> {
     match profiles.get(profile_id) {
         Ok(_) => Ok(()),
@@ -1202,6 +1203,13 @@ pub fn check_profile(profiles: &Profiles, profile_id: &ProfileId) -> Result<(), 
         }),
         Err(error) => Err(error),
     }
+}
+
+/// [`check_profile`] inside the store call that puts the Profile on a Title. A save removes a
+/// Profile in its own store call, refusing one a Title has (#2219), so no save can slip in
+/// between this and the write (#2293). `conflict`: the Profile was there when the call began.
+pub fn recheck_profile(profiles: &Profiles, profile_id: &ProfileId) -> Result<(), StoreError> {
+    check_profile(profiles, profile_id).map_err(|error| StoreError::Conflict(error.message))
 }
 
 /// An empty Scope is a cancel, and only want_cancel withdraws a Want.
@@ -1327,5 +1335,68 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(&got, heat_warning);
+    }
+
+    /// #2293: a save that removes a Profile after want_add's check and before its write
+    /// leaves no Title on it. The save is held on the store's connection, as a real one runs.
+    #[tokio::test]
+    async fn want_add_lands_on_no_profile_removed_after_its_check() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = testing::store(&dir);
+        let kept = ProfileId::new("kept");
+        let profile = bowerbird_rules::builtin_profiles()
+            .into_values()
+            .next()
+            .unwrap();
+        let (config, profiles) = tokio::sync::watch::channel(std::sync::Arc::new(BTreeMap::from(
+            [(kept.clone(), profile)],
+        )));
+        let (_libraries, libraries) =
+            tokio::sync::watch::channel(std::sync::Arc::new(BTreeMap::new()));
+        let add = WantAdd {
+            store: store.clone(),
+            bus: EventBus::default(),
+            profiles: Profiles::new(profiles),
+            libraries,
+            served: testing::served(),
+            ask_again_of: testing::no_ask_again(),
+            match_at_of: testing::no_match_at(),
+            adopt_kept_of: want::adopts_nothing(),
+            pick_of: testing::no_picks(),
+        };
+        let (held, holding) = tokio::sync::oneshot::channel();
+        let (go, wait) = std::sync::mpsc::channel::<()>();
+        let save = tokio::spawn(store.call(move |_| {
+            held.send(()).unwrap();
+            wait.recv().unwrap();
+            config.send_replace(std::sync::Arc::new(BTreeMap::new()));
+            Ok(())
+        }));
+        holding.await.unwrap();
+
+        let input = WantAddInput {
+            kind: Kind::Film,
+            name: "Cedar Hollow".into(),
+            year: Some(2011),
+            ids: ExternalIds::default(),
+            scope: None,
+            profile_id: Some(kept),
+            media_path_id: None,
+            tags: Vec::new(),
+            release_name: None,
+        };
+        let mut asked = std::pin::pin!(add.call(context(), input));
+        // One poll runs the check, then waits on the connection the save holds.
+        let polled =
+            std::future::poll_fn(|cx| std::task::Poll::Ready(asked.as_mut().poll(cx).is_pending()));
+        assert!(polled.await);
+        go.send(()).unwrap();
+        save.await.unwrap().unwrap();
+
+        let error = asked.await.unwrap_err();
+        assert_eq!(error.kind, ErrorKind::Conflict, "{error:?}");
+        assert_eq!(error.message, "profile_id: no Profile named kept");
+        let titles = store.call(|c| want::titles_by_profile(c)).await.unwrap();
+        assert!(titles.is_empty(), "{titles:?}");
     }
 }

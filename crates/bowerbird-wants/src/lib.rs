@@ -17,7 +17,7 @@ mod want_settings;
 pub mod warning;
 
 pub use first_start::{FirstStart, first_start};
-pub use operations::{DatedPart, PartGroup, by_season, check_profile, register};
+pub use operations::{DatedPart, PartGroup, by_season, check_profile, recheck_profile, register};
 pub use retention::{Pruned, Retention};
 pub use retention_settings::RetentionSettings;
 pub use want_settings::WantSettings;
