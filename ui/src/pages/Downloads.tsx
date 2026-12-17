@@ -49,12 +49,18 @@ export function useClientState(): Pick<DownloadListOutput, "client" | "error"> |
 // Not `draft.changes`: Settings > Downloads' Draft also holds `downloads.*` keys, which the Test does not read.
 const isClientKey = (key: string) => key === "qbittorrent" || key.startsWith("qbittorrent.");
 
+type ClientHeadProps = { title: ReactNode; savesFirst?: boolean };
+
 /** The client's state and a Test that answers for the client settings in view (#2427). Needs a DraftProvider. */
-export function ClientHead({ title, savesFirst }: { title: ReactNode; savesFirst?: boolean }) {
+export function ClientHead(props: ClientHeadProps) {
+  return <ClientHeadOf {...props} shown={useClientState()} />;
+}
+
+/** `ClientHead` for a page that already reads the client's state, so it asks the client once. */
+export function ClientHeadOf({ title, savesFirst, shown }: ClientHeadProps & { shown: ReturnType<typeof useClientState> }) {
   const draft = useDraft();
   // Any Secret: the password is the only one on either page, and a custom name is keyed by that name.
   const edited = Object.keys(draft.settings).some(isClientKey) || Object.keys(draft.secrets).length > 0;
-  const shown = useClientState();
   const [tested, setTested] = useState<Pick<DownloadListOutput, "client" | "error">>();
   const [failed, setFailed] = useState<OperationError>();
   // Only the newest answer shows: a test started before a save would show the old state.

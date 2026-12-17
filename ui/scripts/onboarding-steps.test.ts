@@ -1,10 +1,10 @@
 // pnpm test
 // #1853: onboarding names its steps, adds a Media path with the Settings form, adds a Tracker, and shows the download client's state.
 import assert from "node:assert/strict";
-import { after, test } from "node:test";
+import { after, mock, test } from "node:test";
 import { act, createElement, Fragment, type ComponentType } from "react";
 import type { Field, User } from "../src/types.ts";
-import { calls, done, load, mount, refusal, settle, until, words, type Answers, type Page } from "./page.ts";
+import { calls, done, load, mount, refusal, settle, stopped, until, words, type Answers, type Page } from "./page.ts";
 
 after(done);
 
@@ -176,6 +176,7 @@ test("the client step shows the client's state, and Test asks the client again",
   await page.click(page.find("Test", "button"));
   assert.equal(head(page), "qBittorrent Refused?");
   assert.ok(page.find("About Refused", "button"), "the cause sits behind a help mark");
+  // One read for the head and the step line together, one for the Test.
   assert.equal(calls.filter((call) => call.name === "download_list").length, 2);
 });
 
@@ -274,7 +275,7 @@ const marks = (page: Page) =>
 // #2024. Mutations: `stepMark` ignoring `done` (Media paths reads Skipped); marking every unset step Skipped (the client, after the open step, reads Skipped).
 test("the step line marks a step with its setting Done and one passed without it Skipped", async () => {
   const settings = { fields: [qbittorrent], values: { qbittorrent: { category: "bowerbird", login: null, url: null } }, origins: {} };
-  const page = await mount(Onboarding, "/start?step=import", { ...answers(), onboarding_get: ONBOARDING, settings_get: settings });
+  const page = await mount(Onboarding, "/start?step=import", { ...answers("off"), onboarding_get: ONBOARDING, settings_get: settings });
   assert.deepEqual(marks(page), [
     ["Media paths Done", "done"],
     ["Tracker Skipped", "skipped"],
@@ -283,7 +284,7 @@ test("the step line marks a step with its setting Done and one passed without it
     ["First scan", null],
   ]);
   const set = { ...settings, values: { qbittorrent: { ...settings.values.qbittorrent, url: "http://client.example:8080/" } } };
-  const later = await mount(Onboarding, "/start?step=tracker", { ...answers(), onboarding_get: ONBOARDING, settings_get: set });
+  const later = await mount(Onboarding, "/start?step=tracker", { ...answers("ready"), onboarding_get: ONBOARDING, settings_get: set });
   assert.deepEqual(marks(later), [
     ["Media paths Done", "done"],
     ["Tracker", null],
@@ -449,3 +450,57 @@ test("on Settings > Downloads, Test is disabled while the address holds an unsav
   assert.equal(notice(page), "Tested qBittorrent · Answering");
 });
 
+
+// #2497: a save re-reads `download_list`, the client's Test; the step line reads Done only when it answers.
+const UNANSWERED = "http://client.example:1/";
+/** The client answers on `TYPED` only, once it is saved. */
+const clientAnswersOn = (): Answers => {
+  let url: unknown = null;
+  return {
+    ...answers(),
+    onboarding_get: ONBOARDING,
+    settings_save: (args) => ((url = (args.values as Record<string, unknown>)["qbittorrent.url"] ?? url), SAVED),
+    download_list: () => ({ client: url === TYPED ? "ready" : url ? "down" : "off", error: null, items: [], total: 0, next_offset: null }),
+  };
+};
+/** Clicks `button` with the clock stepped past the re-read a save starts. */
+const saveAndReread = async (page: Page, button: HTMLElement) => {
+  mock.timers.enable({ apis: ["setTimeout"] });
+  try {
+    await stopped(page.click(button));
+    mock.timers.tick(1000);
+    await stopped(settle());
+  } finally {
+    mock.timers.reset();
+  }
+  await settle();
+};
+
+// Mutations: `rereadsDownloadList` ignoring `reload` (the step line keeps Skipped); Done from a set address (Not
+// answering reads Done).
+test("Next on the client step saves, and the step line reads Done only when the client answers", async () => {
+  for (const [typed, mark] of [
+    [UNANSWERED, ["Download client Not answering", "down"]],
+    [TYPED, ["Download client Done", "done"]],
+  ] as const) {
+    const page = await mount(Onboarding, "/start?step=client", clientAnswersOn());
+    await page.type(page.find<HTMLInputElement>("qbittorrent.url", "input"), typed);
+    await saveAndReread(page, page.find("Next", "button"));
+    assert.equal(page.address(), "/start?step=scan", "a client that does not answer does not hold the person back");
+    assert.deepEqual(marks(page)[3], mark, typed);
+  }
+});
+
+// Mutation: `rereadsDownloadList` ignoring `reload` (the head keeps Not set up until a Test).
+test("on Settings > Downloads, a saved address is tested at once and its state shows above the fields", async () => {
+  for (const [typed, word] of [
+    [UNANSWERED, "qBittorrent Not answering"],
+    [TYPED, "qBittorrent Answering"],
+  ] as const) {
+    const page = await mount(settingsDownloads, "/settings/downloads", clientAnswersOn());
+    assert.equal(head(page), "qBittorrent Not set up");
+    await page.type(page.find<HTMLInputElement>("qbittorrent.url", "input"), typed);
+    await saveAndReread(page, page.find("Save", "button"));
+    assert.equal(head(page), word, typed);
+  }
+});

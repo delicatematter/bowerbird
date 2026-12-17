@@ -30,10 +30,11 @@ export function liveSummary(summary: DownloadSummary): DownloadSummary {
   return { ...summary, ...figures };
 }
 
-/** `download_list` asks the client, so it is re-read only when a Download may have come or gone; progress comes
- * from the stream. */
+/** `download_list` asks the client, so it is re-read only when a Download may have come or gone, and on a `reload`:
+ * a page's save sends one, so a saved client address is tested at once. The hub's fallback poll sends one too while
+ * the stream is down. Progress comes from the stream. */
 export function rereadsDownloadList(change: LiveMessage): boolean {
-  return change.kind === "event" || (change.kind === "nudge" && change.nudge.name === "job");
+  return change.kind === "event" || change.kind === "reload" || (change.kind === "nudge" && change.nudge.name === "job");
 }
 
 /** Whether the Library re-reads its page on a change. Its cards draw progress from the stream, so neither a batch

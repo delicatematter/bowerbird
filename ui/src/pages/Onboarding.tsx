@@ -15,6 +15,7 @@ import { Switch } from "../switch";
 import { TestButton } from "../test-button";
 import { Named, useNames, useTrackerList } from "../tracker-names";
 import type {
+  ClientState,
   ImportCheckOutput,
   ImportCounts,
   ImportGetOutput,
@@ -25,10 +26,9 @@ import type {
   SourceFound,
 } from "../types";
 import { Help } from "../help";
-import { at } from "../tree";
-import { DOWNLOAD_CLIENT_NAME, SKIPPED_LABEL, STEP_MARK_WORDS, TEST_FAILED, WARNING_KIND_LABEL, countOf, everyError, trackerOn, trackerState } from "../words";
+import { CLIENT_STATE_WORDS, DOWNLOAD_CLIENT_NAME, SKIPPED_LABEL, STEP_MARK_WORDS, TEST_FAILED, WARNING_KIND_LABEL, countOf, everyError, trackerOn, trackerState } from "../words";
 import { ConnectionField } from "./CompareConnections";
-import { ClientHead } from "./Downloads";
+import { ClientHeadOf, useClientState } from "./Downloads";
 import { EveryInput, loadSchedules } from "./Schedules";
 import { MediaPathOrderHelp, MediaPaths, RemoveItem, SettingValues, fieldAt, useSettings } from "./SettingsBlocks";
 import { NewSite, TrackerTest } from "./TrackerPage";
@@ -58,7 +58,9 @@ export function Onboarding() {
   const step: Step = STEPS[at]?.step ?? "paths";
   const go = (next: Step) => navigate(stepPath(next));
   const state = useLoad("onboarding_get", loadOnboarding, onboardingChanged);
-  const done = useStepsDone(state);
+  const shown = useClientState();
+  const client = shown?.client;
+  const done = useStepsDone(state, client);
   const skipping = useAction();
   const following = STEPS[at + 1]?.step;
   const unfinished = state.status !== "ready" || state.value.unfinished;
@@ -92,7 +94,7 @@ export function Onboarding() {
   const body = (
     <>
       {step === "client" ? (
-        <ClientHead title={STEPS[at]?.title} savesFirst />
+        <ClientHeadOf title={STEPS[at]?.title} savesFirst shown={shown} />
       ) : (
         <PageHead
           title={
@@ -106,10 +108,13 @@ export function Onboarding() {
       <ol className="onboarding-steps" aria-label="Steps">
         {STEPS.map((each, index) => {
           const mark = stepMark(index, at, done[each.step]);
+          // A set client that does not answer reads its state word, not Skipped (#2497).
+          const clientWord = each.step === "client" && index !== at && client && client !== "ready" && client !== "off" ? client : undefined;
+          const word = clientWord ? CLIENT_STATE_WORDS[clientWord] : mark && STEP_MARK_WORDS[mark];
           return (
-            <li key={each.step} aria-current={index === at ? "step" : undefined} data-mark={mark}>
+            <li key={each.step} aria-current={index === at ? "step" : undefined} data-mark={clientWord ?? mark}>
               <Link to={stepPath(each.step)}>{each.title}</Link>
-              {mark && <span className="step-mark"> {STEP_MARK_WORDS[mark]}</span>}
+              {word && <span className="step-mark"> {word}</span>}
             </li>
           );
         })}
@@ -135,9 +140,8 @@ export function Onboarding() {
 }
 
 /** Each step's setting, read from the operation that serves it. */
-function useStepsDone(state: Loaded<OnboardingGetOutput>): Record<Step, boolean> {
+function useStepsDone(state: Loaded<OnboardingGetOutput>, client: ClientState | undefined): Record<Step, boolean> {
   const imported = useLoad("import_get", loadImport, importChanged);
-  const settings = useSettings();
   const schedules = useLoad("schedule_list", loadSchedules, false);
   const onboarding = state.status === "ready" ? state.value : undefined;
   const scan = schedules.status === "ready" ? schedules.value.schedules.find((s) => s.name === "library_scan") : undefined;
@@ -145,7 +149,7 @@ function useStepsDone(state: Loaded<OnboardingGetOutput>): Record<Step, boolean>
     paths: (onboarding?.media_paths ?? 0) > 0,
     tracker: (onboarding?.trackers ?? 0) > 0,
     import: imported.status === "ready" && imported.value.finished_at !== null && imported.value.error === null,
-    client: settings.status === "ready" && Boolean(at(settings.value.values, "qbittorrent.url")),
+    client: client === "ready",
     // A run on time does not count: a new instance runs one at its first start, before any Media path exists.
     scan: scan !== undefined && scan.runs.some((run) => run.by !== null),
   };

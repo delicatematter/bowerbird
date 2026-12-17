@@ -32,11 +32,13 @@ const NOW = Date.parse("2026-12-13T10:00:00Z");
 
 const batch = (downloads: DownloadProgress[]): LiveMessage => ({ kind: "nudge", nudge: { name: "downloads", downloads } });
 
-test("the Downloads page re-reads the client on an Event or a Job moving, never on progress", () => {
+test("the Downloads page re-reads the client on an Event, a Job moving or a save, never on progress", () => {
   assert.equal(rereadsDownloadList(batch([progress()])), false);
   assert.equal(rereadsDownloadList({ kind: "nudge", nudge: { name: "download", download: progress() } }), false);
   assert.equal(rereadsDownloadList({ kind: "nudge", nudge: { name: "feed", indexer_id: "indexer_x" } }), false);
   assert.equal(rereadsDownloadList({ kind: "nudge", nudge: { name: "job", job_id: "job_x" } }), true);
+  // #2497: a page's save, so a saved client address is tested at once.
+  assert.equal(rereadsDownloadList({ kind: "reload" }), true);
   // 30 batches, a minute of a page open: no `download_list` call.
   const calls = Array.from({ length: 30 }, () => batch([progress()])).filter(rereadsDownloadList).length;
   assert.equal(calls, 0);

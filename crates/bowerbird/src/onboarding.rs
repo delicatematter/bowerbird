@@ -280,6 +280,40 @@ async fn the_download_client_step_saves_a_secret_and_its_test_answers() {
     );
 }
 
+/// #2497: a save is never refused because the client does not answer. The address is kept, and
+/// its test reads `down`.
+#[tokio::test]
+async fn a_client_address_saves_whether_or_not_it_answers_and_its_test_says_which() {
+    let dir = tempfile::tempdir().unwrap();
+    let registry = &offline(dir.path()).registry;
+    let (_client, answering) = crate::settings_save::stand_in().await;
+    let save_and_test = |url: String| async move {
+        let saved = call(
+            registry,
+            "settings_save",
+            json!({
+                "values": {"qbittorrent.url": url, "qbittorrent.login":
+                    {"username": "admin", "password": "qbittorrent.login.password"}},
+                "secrets": {"qbittorrent.login.password": crate::settings_save::STAND_IN_PASSWORD},
+            }),
+        )
+        .await;
+        assert_eq!(saved["errors"], json!([]), "{saved}");
+        call(registry, "download_list", json!({"limit": 1})).await["client"].clone()
+    };
+    // Port 1 is closed: nothing answers there.
+    assert_eq!(
+        save_and_test("http://127.0.0.1:1/".to_owned()).await,
+        "down"
+    );
+    let kept = call(registry, "settings_get", json!({})).await;
+    assert_eq!(
+        kept["values"]["qbittorrent"]["url"], "http://127.0.0.1:1/",
+        "{kept}"
+    );
+    assert_eq!(save_and_test(answering).await, "ready");
+}
+
 /// Ended without the client step, onboarding sets no download client.
 #[tokio::test]
 async fn an_onboarding_ended_without_a_download_client_leaves_it_off() {
