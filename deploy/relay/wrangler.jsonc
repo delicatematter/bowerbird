@@ -14,12 +14,10 @@
     {
       "class_name": "Relay",
       "scheduling_policy": "durable_object",
+      // `release.sh deploy` fills in the account and the digest it deploys; wrangler refuses
+      // this file as it is, since the account id is not written down here.
       "images": {
-        "relay": {
-          "dockerfile": "./Dockerfile",
-          "build_context": "../..",
-          "build_vars": { "HOST": "cloudflare" }
-        }
+        "relay": { "image": "registry.cloudflare.com/<account-id>/bowerbird-relay@sha256:<digest>" }
       }
     }
   ],

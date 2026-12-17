@@ -49,7 +49,7 @@
 **Revisit if:** the relay needs a crate of Bowerbird's beyond those two.
 
 ### The relay's own release profile
-**Chose:** `[profile.relay]`: release with fat LTO and one codegen unit. `deploy/relay/Dockerfile` builds with it.
+**Chose:** `[profile.relay]`: release with fat LTO and one codegen unit. `relay.yml` and `deploy/relay/Dockerfile` build with it.
 **Over:** the workspace's release profile (thin LTO).
 **Because:** the relay is small, so its slower link costs little. Fat LTO makes it 5.5 MB, not 7.4 MB. Bowerbird, ten times larger, keeps thin LTO for its link time.
 **Revisit if:** the relay's link time matters.

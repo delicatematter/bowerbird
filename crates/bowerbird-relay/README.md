@@ -31,7 +31,26 @@ A client points its base address at the relay: `https://api.themoviedb.org/3` be
 
 ## Release and deploy
 
-No image is published yet (#2504). `deploy/relay/Dockerfile` builds one from the repository root: a `scratch` image holding the static binary, TLS roots for the upstreams and an empty `/cache`. It runs as uid 65534. With `--build-arg HOST=cloudflare` it builds the hosted image instead.
+`deploy/relay/release.sh` makes two `linux/amd64` images from one static binary. Both run as uid 65534 and hold TLS roots for the upstreams and an empty `/cache`.
+
+| Image | Base | Config and keys | For |
+| --- | --- | --- | --- |
+| `ghcr.io/delicatematter/bowerbird-relay:<build>`, and `:main` | none | mounted, as in `compose.yaml` | your own server |
+| `bowerbird-relay:<build>` in Cloudflare's registry, also `ghcr.io/delicatematter/bowerbird-relay:<build>-cloudflare` | `busybox` | `cloudflare.toml` built in; `start.sh` writes the keys it is handed to files | the project's hosted relay |
+
+`<build>` is the Relay build: a hash of everything the relay is made of. `release.sh id` computes it, and `/about` serves it as `build`. These change it: the crates the relay links (not their tests or docs, nor the relay's dev-dependencies), `Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml`, anything in `deploy/relay/`, and `.github/workflows/relay.yml`. `deploy/relay/release-test.sh` holds the cases.
+
+**On every push to main**, `relay.yml`:
+1. computes the Relay build. When GHCR already has it, nothing is built;
+2. otherwise builds the binary, pushes the hosted image to Cloudflare's registry, then both images to GHCR;
+3. deploys the hosted image, pinned by its digest, unless `/about` at `https://relay.bowerbird.sh` already names this build;
+4. after a deploy, waits up to 10 minutes for `/about` to name it, and fails otherwise.
+
+One run at a time: the relay is one copy. The run reads `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` from repository secrets. The source keys are Worker secrets and never reach CI. Cloudflare's registry takes the push from crane, signed in with `wrangler containers registries credentials`, so the runner needs no Docker.
+
+**By hand**, from `deploy/relay/` after `pnpm install`, with Docker, crane and jq: `./release.sh laptop`. It builds the binary with the `Dockerfile`, then publishes to Cloudflare's registry and deploys as the workflow does. It pushes nothing to GHCR. The first deploy also passes `--secrets-file <file>`, a JSON file with `TMDB_TOKEN` and `TVDB_KEY`: `wrangler secret put` works only on a Worker that exists.
+
+`wrangler.jsonc` names no account and no digest. `release.sh deploy` fills both into a copy it deploys from, so `wrangler` refuses the file as it is.
 
 ### Hosted on Cloudflare
 
@@ -61,9 +80,9 @@ The Worker expects these bindings; the values, the custom domain and the rate li
 | `TVDB_KEY` | Worker secret | TheTVDB's project key |
 | `RELAY` | Durable Object namespace, class `Relay` | the relay container; declared in `wrangler.jsonc` |
 
-The Worker is named `bowerbird-relay` and has no `workers.dev` or preview address, so every request comes through the custom domain and its rule. `wrangler deploy` from `deploy/relay/` builds the `linux/amd64` image with Docker and deploys both. Deploying from a tag waits on #2540.
+The Worker is named `bowerbird-relay` and has no `workers.dev` or preview address, so every request comes through the custom domain and its rule. `release.sh` deploys it (above).
 
-Check it locally against stand-in sources: `pnpm install`, then `wrangler dev` with the two keys in `.dev.vars` and a config whose upstream bases point at the stand-ins. The routing test runs without Docker or the network: `pnpm test` in `deploy/relay/`.
+The routing test runs without Docker or the network: `pnpm test` in `deploy/relay/`.
 
 ### On one server
 

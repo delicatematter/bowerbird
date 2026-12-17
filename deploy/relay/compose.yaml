@@ -6,10 +6,8 @@
 #   tls/         fullchain.pem, privkey.pem from your ACME client, readable by uid 65534
 services:
   relay:
-    # No published image (#2504): built from this repository.
-    build:
-      context: ../..
-      dockerfile: deploy/relay/Dockerfile
+    # :main is the relay as on main; pin :<Relay build> to hold one.
+    image: ghcr.io/delicatematter/bowerbird-relay:main
     restart: unless-stopped
     ports:
       - "443:8080"

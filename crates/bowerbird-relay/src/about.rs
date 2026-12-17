@@ -18,6 +18,9 @@ pub struct Document<'a> {
     pace: ServedPace,
     min_version: Version,
     keep_secs: u64,
+    /// The Relay build this binary was made from, which a deploy waits to see served.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    build: Option<&'static str>,
 }
 
 #[derive(Serialize)]
@@ -44,6 +47,9 @@ struct ServedPath<'a> {
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     root: bool,
 }
+
+/// Set by `deploy/relay/release.sh`; a plain `cargo build` has none.
+pub const BUILD: Option<&str> = option_env!("BOWERBIRD_RELAY_BUILD");
 
 static NO_VALUES: BTreeMap<String, Vec<String>> = BTreeMap::new();
 
@@ -141,6 +147,7 @@ impl<'a> Document<'a> {
             pace: ServedPace::from(&config.pace),
             min_version: config.min_version,
             keep_secs: config.keep_secs,
+            build: BUILD,
         }
     }
 }
