@@ -3215,6 +3215,7 @@ button.help-mark:focus-visible {
 }
 
 .field-value > input[type="text"],
+.field-value > .secret,
 .secret input,
 .map-row input:not(.map-key) {
   flex: 1;
@@ -3400,6 +3401,12 @@ button.help-mark:focus-visible {
 
 .field-group > .field-group {
   margin-left: 16px;
+}
+
+.group-end {
+  grid-column: 1 / -1;
+  padding: 8px 0 8px 16px;
+  box-shadow: inset 1px 0 0 var(--line);
 }
 
 .group-name {

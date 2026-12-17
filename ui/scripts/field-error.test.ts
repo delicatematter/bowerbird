@@ -53,7 +53,9 @@ test("a refusal on a Settings page and one in a dialog have one markup and one c
     config_list: { kinds: [] },
     config_schema: { fields: {}, kinds: {} },
   });
-  await settings.type(settings.find<HTMLInputElement>("downloads.replace_stalled_after", "input"), "soon");
+  const stalled = settings.find<HTMLInputElement>("downloads.replace_stalled_after", "input");
+  await settings.type(stalled, "soon");
+  await settings.leave(stalled);
   const [onPage] = refusals(settings);
   assert.ok(onPage, "the Settings page refuses soon");
   assert.equal(words(onPage), "A length of time, like 1w2d, 6h or 90s");

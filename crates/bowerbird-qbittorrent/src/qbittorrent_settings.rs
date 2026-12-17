@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
+#[schemars(extend("x-order" = ["url", "login", "category", "save_path", "path_mappings"]))]
 pub struct QbittorrentSettings {
     /// qBittorrent's Web UI address, like `http://qbittorrent:8080`.
     ///
@@ -76,6 +77,7 @@ impl SettingsSection for QbittorrentSettings {
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+#[schemars(extend("x-order" = ["username", "password"]))]
 pub struct QbittorrentLogin {
     /// qBittorrent's Web UI user name.
     #[schemars(example = "admin".to_owned())]
@@ -106,6 +108,25 @@ pub(crate) fn map_path(mappings: &[PathMapping], path: &Path) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #2200: the address first, and the user name before the password.
+    #[test]
+    fn its_keys_read_in_the_order_they_are_filled_in() {
+        let schema = schemars::schema_for!(QbittorrentSettings).to_value();
+        let definitions = schema["$defs"].as_object().cloned().unwrap_or_default();
+        let fields = bowerbird_settings::fields_of(&schema, &definitions, "", None);
+        let keys = |fields: &[bowerbird_settings::Field]| -> Vec<String> {
+            fields.iter().map(|field| field.key.clone()).collect()
+        };
+        assert_eq!(
+            keys(&fields),
+            ["url", "login", "category", "save_path", "path_mappings"]
+        );
+        assert_eq!(
+            keys(&fields[1].fields),
+            ["login.username", "login.password"]
+        );
+    }
 
     #[test]
     fn maps_by_whole_components_and_first_match_wins() {

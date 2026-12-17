@@ -27,6 +27,7 @@ use crate::sink_runner::{self, BATCH, POLL};
 // #1919: its keys are bare under the item until the project rules on a prefix.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+#[schemars(extend("x-order" = ["url", "api_key", "path_mappings"]))]
 pub struct JellyfinSink {
     /// Jellyfin's address, like `http://jellyfin:8096`.
     ///
@@ -46,6 +47,7 @@ pub struct JellyfinSink {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+#[schemars(extend("x-order" = ["local", "jellyfin"]))]
 pub struct PathMapping {
     /// A path as Bowerbird sees it, like a Media path's.
     #[schemars(example = "/media/films")]
@@ -356,6 +358,20 @@ mod tests {
     use bowerbird_core::title::{Kind, Title};
 
     use super::*;
+
+    /// #2200: the Add form reads in the order it is filled in, `url` first.
+    #[test]
+    fn its_keys_read_url_first() {
+        let schema = schemars::schema_for!(JellyfinSink).to_value();
+        let definitions = schema["$defs"].as_object().cloned().unwrap_or_default();
+        let fields = bowerbird_settings::fields_of(&schema, &definitions, "", None);
+        let keys = |fields: &[bowerbird_settings::Field]| -> Vec<String> {
+            fields.iter().map(|field| field.key.clone()).collect()
+        };
+        assert_eq!(keys(&fields), ["url", "api_key", "path_mappings"]);
+        let mapping = fields[2].item.as_ref().unwrap();
+        assert_eq!(keys(&mapping.fields), ["local", "jellyfin"]);
+    }
 
     fn title() -> Title {
         Title {

@@ -141,6 +141,8 @@ export type Page = {
   type: (input: HTMLInputElement, text: string) => Promise<void>;
   /** A key pressed in the element, as `Enter`. */
   press: (element: HTMLElement, key: string) => Promise<void>;
+  /** Focus moves out of the element, as a click or Tab elsewhere does. */
+  leave: (element: HTMLElement) => Promise<void>;
   /** Path and query. */
   address: () => string;
 };
@@ -205,6 +207,10 @@ export async function mount(component: ComponentType, address: string, given: An
     },
     async press(element, key) {
       await act(async () => element.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true })));
+      await settle();
+    },
+    async leave(element) {
+      await act(async () => element.dispatchEvent(new FocusEvent("focusout", { bubbles: true })));
       await settle();
     },
     address: () => location.pathname + location.search,

@@ -39,8 +39,11 @@ const answers = {
 
 test("emptying a required number reads required beside it", async () => {
   const page = await mount(() => createElement(TrackerPage, { id: "lanternhall" }), "/settings/trackers/lanternhall", answers);
-  await page.type(page.find<HTMLInputElement>("rate_limit.burst", "input"), "");
+  const input = page.find<HTMLInputElement>("rate_limit.burst", "input");
+  await page.type(input, "");
   const row = page.findAll((element) => element.dataset.key === "rate_limit.burst")[0];
+  assert.equal(row?.querySelector(".field-error"), null, "#2200: not while it is being typed in");
+  await page.leave(input);
   assert.equal(row?.querySelector(".field-error")?.textContent, "Required");
 });
 

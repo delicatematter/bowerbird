@@ -391,6 +391,8 @@ type Check = { on: boolean; onChange: (on: boolean) => void };
 export function FieldEditor(props: { field: Field; access: Access; label?: string; above?: Field; check?: Check }) {
   const { field, access, label, above, check } = props;
   const about = useId();
+  // A changed value is judged once the person has left the field, not on opening a form (#2200); a save's refusal shows at once.
+  const [left, setLeft] = useState(false);
   if (access.shows && !access.shows(field)) return null;
   const name = label ?? field.key;
   const described = field.description ? about : undefined;
@@ -408,12 +410,12 @@ export function FieldEditor(props: { field: Field; access: Access; label?: strin
   const changed = !same(value, original);
   const disabled = access.disabled || field.locked != null;
   const off = check && !check.on;
-  const error = off ? undefined : ((changed ? invalid(field, value) : undefined) ?? access.errorOf(field.key));
+  const error = off ? undefined : ((changed && left ? invalid(field, value) : undefined) ?? access.errorOf(field.key));
   const origin = simple(field) || field.locked ? originMark(field, read.value, changed, access.origin?.(field.key), above) : undefined;
   // Without a mark, an unseen default still holds its room: the word may wrap to a line of its own (#2179).
   const room = !origin && simple(field) && field.default != null;
   return (
-    <div className={`field${changed ? " changed" : ""}${error ? " invalid" : ""}`} data-key={field.key}>
+    <div className={`field${changed ? " changed" : ""}${error ? " invalid" : ""}`} data-key={field.key} onBlur={() => setLeft(true)}>
       {/* The Origin mark beside the key, so a mark coming or going never moves the input (#2008). */}
       <FieldKey name={name} origin={(origin || room) && <OriginWord mark={origin ?? { origin: "default" }} name={name} room={room} />}>
         <RequiredMark when={mustGive(field)} />
@@ -575,9 +577,15 @@ function Group(props: { field: Field; access: Access; name: string; value: unkno
   const disabled = access.disabled || field.locked != null;
   const error = access.errorOf(field.key);
   const refusal = error && <FieldError>{error}</FieldError>;
+  const held = unset ? access.inForce?.(field) : undefined;
+  // Edit opens the keys without drafting anything: the first value typed drafts the group whole (#2200).
+  const [open, setOpen] = useState(false);
+  // Removed, or put back by Cancel: closed again.
+  useEffect(() => {
+    if (unset) setOpen(false);
+  }, [unset]);
   // Unset: one row like any key.
-  if (unset) {
-    const held = access.inForce?.(field);
+  if (unset && !open) {
     return (
       <div className="field" data-key={field.key}>
         <FieldKey name={name} origin={lock}>
@@ -587,7 +595,7 @@ function Group(props: { field: Field; access: Access; name: string; value: unkno
           {held?.words ?? (field.locked ? <span className="locked-value">{unsetWord(field)}</span> : <span className="pill pill-off">Unset</span>)}
           {/* Not "Set": that is a Secret's state word. */}
           {field.nullable && !field.locked && (
-            <button type="button" aria-label={`Edit ${name}`} disabled={disabled} onClick={() => access.write(field.key, held?.value ?? defaults(field))}>
+            <button type="button" aria-label={`Edit ${name}`} disabled={disabled} onClick={() => setOpen(true)}>
               Edit
             </button>
           )}
@@ -597,6 +605,29 @@ function Group(props: { field: Field; access: Access; name: string; value: unkno
       </div>
     );
   }
+  const start = unset ? (held?.value ?? defaults(field)) : undefined;
+  const under = (key: string) => (key.startsWith(`${field.key}.`) ? key.slice(field.key.length + 1) : undefined);
+  // Opened and not yet typed in: the keys read the start, unchanged.
+  const inner: Access =
+    start === undefined
+      ? access
+      : {
+          ...access,
+          read: (key) => {
+            const rest = under(key);
+            if (rest === undefined) return access.read(key);
+            const shown = at(start, rest);
+            return { value: shown, original: shown };
+          },
+          write: (key, next) => {
+            const rest = under(key);
+            access.write(rest === undefined ? key : field.key, rest === undefined ? next : withAt(start, rest, next));
+          },
+        };
+  const remove = () => {
+    setOpen(false);
+    if (!unset) access.write(field.key, null);
+  };
   return (
     <fieldset className="field-group" data-key={field.key}>
       <legend>
@@ -604,18 +635,21 @@ function Group(props: { field: Field; access: Access; name: string; value: unkno
           <span className="group-name">{groupWords(lastKey(name))}</span>
           <HelpMark field={field} name={name} id={about} />
         </span>
-        {field.nullable && !field.locked && (
-          <button type="button" aria-label={`Remove ${name}`} disabled={disabled} onClick={() => access.write(field.key, null)}>
-            Remove
-          </button>
-        )}
         {lock}
         {restarts}
         {refusal}
       </legend>
       {field.fields.map((child) => (
-        <FieldEditor key={child.key} field={child} access={access} above={field} />
+        <FieldEditor key={child.key} field={child} access={inner} above={field} />
       ))}
+      {/* After the keys, never where Edit was: a second click there removes nothing (#2200). */}
+      {field.nullable && !field.locked && (
+        <div className="group-end">
+          <button type="button" aria-label={`Remove ${name}`} disabled={disabled} onClick={remove}>
+            Remove
+          </button>
+        </div>
+      )}
     </fieldset>
   );
 }
