@@ -1853,7 +1853,9 @@ async fn a_bowerbird_choice_says_what_it_replaces_and_the_counts_and_bytes_match
     let job = world
         .choose_sized(2.0, &same, &[part], release, Some(10 * GB))
         .await;
-    world.decided((&job, &same), release, 1, json!([])).await;
+    let nearer = json!([{"reason": "nearer_target", "better": true, "decided": "size",
+        "held": side(1, "1080p"), "release": side(1, "1080p"), "target": null}]);
+    world.decided((&job, &same), release, 1, nearer).await;
     let (missing, part) = world.film("Open Field", 23).await;
     let release = "Open.Field.2024.1080p.WEB-DL-GRP";
     world
@@ -1866,7 +1868,10 @@ async fn a_bowerbird_choice_says_what_it_replaces_and_the_counts_and_bytes_match
     let job = world
         .choose_sized(4.0, &show, &parts, release, Some(12 * GB))
         .await;
-    world.decided((&job, &show), release, 1, json!([])).await;
+    let held_first = json!([{"reason": "level_up", "better": true, "decided": "level",
+        "held": side(2, "720p"), "release": side(1, "1080p"), "target": null,
+        "parts": "S02E01"}]);
+    world.decided((&job, &show), release, 1, held_first).await;
     // Only the choice inside the window adds its bytes.
     let (twice, part) = world.film("Old Mill", 24).await;
     world
@@ -1961,6 +1966,67 @@ async fn a_bowerbird_choice_says_what_it_replaces_and_the_counts_and_bytes_match
         "nothing read of theirs"
     );
     assert_eq!(by["bytes"], (9 + 10 + 5 + 12 + 2) * GB, "the pack once");
+}
+
+/// #2609: a pack's kind comes from the comparison Decide made, not from judging each held
+/// file again: a 1080p file the Profile reads as Level 1 today still reads Higher level
+/// when the step held it at Level 2.
+#[tokio::test]
+async fn one_jobs_pack_rows_read_one_kind_that_agrees_with_its_comparison() {
+    let world = World::new(true);
+    let (show, parts) = world.show("Harbor Lights", 60, 3).await;
+    // The 1080p files read Level 1 today, the 720p one below it.
+    world.file(&parts[0], Resolution::P1080, 8, 10.0).await;
+    world.file(&parts[1], Resolution::P720, 2, 10.0).await;
+    world.file(&parts[2], Resolution::P1080, 8, 10.0).await;
+    let side = |level: usize, resolution: &str| {
+        json!({"level": level, "resolution": resolution, "source": "web_dl", "hdr": "sdr",
+            "bytes_per_hour": 2 * GB, "language": "original"})
+    };
+    let compared = json!([{"reason": "level_up", "better": true, "decided": "level",
+        "held": side(2, "1080p"), "release": side(1, "2160p"), "target": null,
+        "parts": "S02E01–E03"}]);
+    let release = "Harbor.Lights.S02.2160p.WEB-DL-GRP";
+    let job = world
+        .choose_sized(1.0, &show, &parts, release, Some(30 * GB))
+        .await;
+    world.decided((&job, &show), release, 1, compared).await;
+
+    let since = date::timestamp(world.ago(24.0));
+    let list = world.list(json!({"since": since})).await;
+    let rows: Vec<(&Value, Vec<&Value>)> = (list["items"].as_array().unwrap().iter())
+        .map(|row| {
+            let lines = row["bowerbird"]["lines"].as_array().unwrap();
+            (
+                &row["parts"],
+                lines.iter().map(|line| &line["kind"]).collect(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        rows,
+        [(&json!("S02E01–E03"), vec![&json!("higher_level")])],
+        "{list}"
+    );
+    assert_eq!(list["counts"]["choice_by"]["higher_level"], 1, "{list}");
+}
+
+/// #2609: a held file no comparison covers reads no kind, never Missing.
+#[tokio::test]
+async fn a_held_file_with_no_comparison_reads_no_kind() {
+    let world = World::new(true);
+    let (film, part) = world.film("Quiet Shore", 61).await;
+    world.file(&part, Resolution::P1080, 8, 2.0).await;
+    let release = "Quiet.Shore.2024.2160p.WEB-DL-GRP";
+    let job = world
+        .choose_sized(1.0, &film, &[part], release, Some(20 * GB))
+        .await;
+    world.decided((&job, &film), release, 1, json!([])).await;
+    let list = world
+        .list(json!({"since": date::timestamp(world.ago(24.0))}))
+        .await;
+    let line = &list["items"][0]["bowerbird"]["lines"][0];
+    assert!(line["kind"].is_null(), "{list}");
 }
 
 /// Each row's name and Bowerbird's verdict on their Release.

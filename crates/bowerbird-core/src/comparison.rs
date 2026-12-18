@@ -197,4 +197,86 @@ impl Comparison {
             ..self
         }
     }
+
+    /// Whether this comparison judged the episode: one with no `parts`, a film's, judged
+    /// every Part.
+    pub fn covers(&self, season: Option<u32>, number: Option<u32>) -> bool {
+        let Some(label) = &self.parts else {
+            return true;
+        };
+        let (Some(season), Some(number)) = (season, number) else {
+            return false;
+        };
+        label.split(", ").any(|run| {
+            let Some((s, numbers)) = run.strip_prefix('S').and_then(|run| run.split_once('E'))
+            else {
+                return false;
+            };
+            let (first, last) = numbers.split_once("–E").unwrap_or((numbers, numbers));
+            match (s.parse::<u32>(), first.parse::<u32>(), last.parse::<u32>()) {
+                (Ok(s), Ok(first), Ok(last)) => s == season && (first..=last).contains(&number),
+                _ => false,
+            }
+        })
+    }
+}
+
+/// `S03E07–E09, S03E11`: `numbers`' (season, episode) pairs as runs, the label
+/// [`Comparison::covers`] reads; none for no numbers.
+pub fn episode_runs(mut numbers: Vec<(u32, u32)>) -> Option<String> {
+    numbers.sort_unstable();
+    let mut runs: Vec<(u32, u32, u32)> = Vec::new();
+    for (season, number) in numbers {
+        match runs.last_mut() {
+            Some((s, _, last)) if *s == season && *last + 1 == number => *last = number,
+            _ => runs.push((season, number, number)),
+        }
+    }
+    let words: Vec<String> = (runs.into_iter())
+        .map(|(season, first, last)| {
+            if first == last {
+                format!("S{season:02}E{first:02}")
+            } else {
+                format!("S{season:02}E{first:02}–E{last:02}")
+            }
+        })
+        .collect();
+    (!words.is_empty()).then(|| words.join(", "))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_comparison_covers_the_episodes_its_runs_name() {
+        let label = episode_runs(vec![(3, 11), (3, 7), (3, 8), (3, 9), (10, 100)]);
+        assert_eq!(label.as_deref(), Some("S03E07–E09, S03E11, S10E100"));
+        let side = Facts {
+            level: None,
+            resolution: None,
+            source: None,
+            hdr: HdrSeen::Sdr,
+            hdr_from: None,
+            bytes_per_hour: None,
+            bytes_per_hour_up_to: None,
+            language: Language::Original,
+            beside_another: false,
+            tracker: None,
+            preferred: None,
+        };
+        let film = Comparison::new(ComparisonReason::LevelUp, side.clone(), side, None);
+        assert!(film.covers(None, None));
+        let pack = Comparison {
+            parts: label,
+            ..film
+        };
+        let covered: Vec<(u32, u32)> = [(3, 6), (3, 7), (3, 9), (3, 10), (3, 11), (2, 8)]
+            .into_iter()
+            .chain([(10, 100)])
+            .filter(|&(season, number)| pack.covers(Some(season), Some(number)))
+            .collect();
+        assert_eq!(covered, [(3, 7), (3, 9), (3, 11), (10, 100)]);
+        assert!(!pack.covers(None, None));
+    }
 }

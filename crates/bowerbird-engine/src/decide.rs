@@ -961,28 +961,12 @@ fn grouped(wanted: &Wanted<'_>, compared: Vec<(PartId, Comparison)>) -> Vec<Comp
 
 /// `S03E07–E09, S03E11`; none for a film.
 fn runs(wanted: &Wanted<'_>, part_ids: &[PartId]) -> Option<String> {
-    let mut numbers: Vec<(u32, u32)> = (wanted.parts.iter())
-        .filter(|part| part_ids.contains(&part.id))
-        .filter_map(|part| Some((part.season?, part.number?)))
-        .collect();
-    numbers.sort_unstable();
-    let mut runs: Vec<(u32, u32, u32)> = Vec::new();
-    for (season, number) in numbers {
-        match runs.last_mut() {
-            Some((s, _, last)) if *s == season && *last + 1 == number => *last = number,
-            _ => runs.push((season, number, number)),
-        }
-    }
-    let words: Vec<String> = (runs.into_iter())
-        .map(|(season, first, last)| {
-            if first == last {
-                format!("S{season:02}E{first:02}")
-            } else {
-                format!("S{season:02}E{first:02}–E{last:02}")
-            }
-        })
-        .collect();
-    (!words.is_empty()).then(|| words.join(", "))
+    bowerbird_core::comparison::episode_runs(
+        (wanted.parts.iter())
+            .filter(|part| part_ids.contains(&part.id))
+            .filter_map(|part| Some((part.season?, part.number?)))
+            .collect(),
+    )
 }
 
 /// Against each held Part's file, Parts that share a verdict as one; or the refusal for the

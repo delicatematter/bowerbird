@@ -81,11 +81,11 @@ Shadow's comparison with the Sonarr and Radarr it runs beside ([#1234](https://g
 **Because:** a Shadow choice at 23:50 and a grab at 00:10 would read as theirs alone in a window that starts at midnight.
 **Revisit if:** the two sides often pick more than a day apart.
 
-### A choice only Bowerbird made is judged against the file held at the choice
-**Chose:** the held file is the one recorded by the Shadow choice's time (`media_file::on_disk_at`). `bowerbird_engine::held_facts` judges its Level under today's Profile, for the kind alone; the row shows the held Level only in the step's comparison (#2532). The chosen Level and Decide's reason come from the Job's latest accepted `rule chain` step for that Release. Higher level needs the chosen Level above the held one, or a held file that meets none.
-**Over:** the Job's `shadowed_over`; reading the held Level out of Decide's reason.
-**Because:** `shadowed_over` holds the files of the Job's latest choice only, and a replaced choice keeps its own row line. Decide stores no held Level, only words. A Profile change judges a waiting choice again, which writes a new step, so both Levels are today's.
-**Revisit if:** a row's Level and the held Level in its step's comparison disagree with today's Profile.
+### A choice only Bowerbird made reads its kind off Decide's comparison (#2609)
+**Chose:** the kind, the chosen Level and Decide's reason come from the Job's latest accepted `rule chain` step for that Release. The kind reads the Levels of the comparison that covers the Part (`Comparison::covers`). A Part no comparison covers reads Missing when no file was held at the choice (`media_file::on_disk_at`), else no kind. Higher level needs the chosen Level above the held one, or a held file that meets none.
+**Over:** judging the held file again under today's Profile; the Job's `shadowed_over`.
+**Because:** a second judging disagreed with the comparison beside it: one pack's rows read two kinds. A Profile or file change judges a waiting choice again and writes a new step, so the step is already today's reading. `shadowed_over` holds the files of the Job's latest choice only.
+**Revisit if:** a step's comparison stops covering every held Part it takes.
 
 ### A waiting choice is judged again from what it was judged from, kept in memory (#2542)
 **Chose:** each round compares a waiting Shadow choice's Profile and its Parts' live files with what this process last judged it from.

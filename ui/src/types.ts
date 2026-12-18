@@ -417,8 +417,8 @@ export type BowerbirdLine = {
   /** Absent for a search's. */
   job_id: JobId | null;
   /**
-   * Absent when it cannot be judged: the Part is gone, its Title has no Profile, or no
-   * step gives the chosen Level, and for a search's.
+   * Read off the comparison in `compared` that covers the Part. Absent when a held file
+   * has no such comparison, and for a search's.
    */
   kind: ChoiceKind | null;
   /** `Level 1, 2160p`; absent when no step of the Job judged it. */

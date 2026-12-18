@@ -10,7 +10,7 @@ use bowerbird_core::plugin::Verdict;
 use bowerbird_core::want::{Announced, Scope};
 use bowerbird_core::{
     CallContext, Comparison, ErrorKind, Event, Facts, Hdr, Kind, Language, Limit, Offset,
-    Operation, OperationError, Page, PartState, Quality, RuledOut, Span, Title, date,
+    Operation, OperationError, Page, Part, PartState, Quality, RuledOut, Span, Title, date,
 };
 use bowerbird_engine::EngineSettings;
 use bowerbird_import::ImportSource;
@@ -349,8 +349,8 @@ pub struct BowerbirdLine {
     pub at: String,
     /// Absent for a search's.
     pub job_id: Option<JobId>,
-    /// Absent when it cannot be judged: the Part is gone, its Title has no Profile, or no
-    /// step gives the chosen Level, and for a search's.
+    /// Read off the comparison in `compared` that covers the Part. Absent when a held file
+    /// has no such comparison, and for a search's.
     pub kind: Option<ChoiceKind>,
     /// Against each file held, from the Job's `rule chain` step, the held Level among its
     /// facts; empty when none judged it or it replaces nothing.
@@ -994,14 +994,8 @@ fn compare(
             .parse(&release_name)
             .quality;
         for part in parts {
-            let kind = replacing(
-                connection,
-                profiles,
-                languages,
-                &part.id,
-                at,
-                step.and_then(|s| s.level),
-            )?;
+            let compared = step.map_or(&[][..], |step| &step.compared);
+            let kind = replacing(connection, &part, at, compared)?;
             let key = match (title.kind, title.ids.tmdb_id, title.ids.tvdb_id) {
                 (Kind::Film, Some(tmdb_id), _) => Key::Film(tmdb_id),
                 (Kind::Show, _, Some(tvdb_id)) => match (part.season, part.number) {
@@ -1028,7 +1022,7 @@ fn compare(
                     at: date::timestamp(at),
                     job_id: Some(job_id.clone()),
                     kind,
-                    compared: step.map(|step| step.compared.clone()).unwrap_or_default(),
+                    compared: compared.to_vec(),
                     bytes: size,
                     read,
                 },
@@ -1400,36 +1394,28 @@ fn episode_span(season: u32, first: u32, last: u32) -> String {
     }
 }
 
-/// What a Shadow choice made at `at` does for `part_id`, judged against `chosen`, the
-/// choice's Level from its step: the held file's Level is the one today's Profile gives it.
+/// What a Shadow choice made at `at` does for `part`, read off `compared`, its step's
+/// comparisons: the kind and the comparison are one judging (#2609).
 fn replacing(
     connection: &Connection,
-    profiles: &Profiles,
-    languages: &[Language],
-    part_id: &PartId,
+    part: &Part,
     at: i64,
-    chosen: Option<usize>,
+    compared: &[Comparison],
 ) -> Result<Option<ChoiceKind>, StoreError> {
-    let Some(file) = media_file::on_disk_at(connection, part_id, &date::timestamp(at))? else {
-        return Ok(Some(ChoiceKind::Missing));
-    };
-    // A Part removed since, or a Title with no Profile: nothing to judge by.
-    let Some(held) = bowerbird_engine::held_facts(connection, profiles, languages, part_id, &file)?
-    else {
-        return Ok(None);
-    };
-    Ok(match (held.level, chosen) {
-        (_, None) => None,
-        (None, Some(_)) => Some(ChoiceKind::HigherLevel),
-        (Some(held), Some(chosen)) if chosen < held => Some(ChoiceKind::HigherLevel),
-        (Some(_), Some(_)) => Some(ChoiceKind::SameLevel),
-    })
+    if let Some(comparison) = (compared.iter()).find(|c| c.covers(part.season, part.number)) {
+        return Ok(match (comparison.held.level, comparison.release.level) {
+            (_, None) => None,
+            (None, Some(_)) => Some(ChoiceKind::HigherLevel),
+            (Some(held), Some(chosen)) if chosen < held => Some(ChoiceKind::HigherLevel),
+            (Some(_), Some(_)) => Some(ChoiceKind::SameLevel),
+        });
+    }
+    let held = media_file::on_disk_at(connection, &part.id, &date::timestamp(at))?;
+    Ok(held.is_none().then_some(ChoiceKind::Missing))
 }
 
 /// What a Job's latest accepted `rule chain` step says of a Release it chose.
 struct ChosenStep {
-    /// 1 being best.
-    level: Option<usize>,
     level_name: Option<String>,
     compared: Vec<Comparison>,
 }
@@ -1440,7 +1426,7 @@ fn chosen_steps(
     job_ids: &str,
 ) -> Result<HashMap<(JobId, String), ChosenStep>, StoreError> {
     let mut statement = connection.prepare(
-        "SELECT job_id, json_extract(body, '$.release_name'), json_extract(body, '$.detail.level'),
+        "SELECT job_id, json_extract(body, '$.release_name'),
              json_extract(body, '$.detail.compared'), json_extract(body, '$.detail.level_name')
          FROM step_result
          WHERE job_id IN (SELECT value FROM json_each(?1))
@@ -1458,11 +1444,9 @@ fn chosen_steps(
         chosen.insert(
             (row.get(0)?, name),
             ChosenStep {
-                level: (row.get::<_, Option<u32>>(2)?)
-                    .and_then(|level| usize::try_from(level).ok()),
-                level_name: row.get(4)?,
+                level_name: row.get(3)?,
                 // A step from before #2488 has none.
-                compared: (row.get::<_, Option<String>>(3)?)
+                compared: (row.get::<_, Option<String>>(2)?)
                     .map(|json| serde_json::from_str(&json))
                     .transpose()?
                     .unwrap_or_default(),
