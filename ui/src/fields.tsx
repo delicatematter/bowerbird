@@ -11,7 +11,7 @@ import { setLeaveGuard } from "./router";
 import { Help } from "./help";
 import { Confirm } from "./confirm";
 import { Modal } from "./modal";
-import { marks, mustGive, originMark, scalar, type OriginMark } from "./field-marks";
+import { marks, mustGive, originMark, scalar } from "./field-marks";
 import { sayDone } from "./notice";
 import { SaveCancel } from "./save-cancel";
 import { at, withAt } from "./tree";
@@ -34,7 +34,7 @@ import {
   type SettingsDraft,
 } from "./draft";
 import type { Field, SaveFieldError, SecretListOutput, SettingsSaveOutput, Written } from "./types";
-import { capitalized, choiceWords, DEFAULT_HELP, everyError, groupWords, isFrequency, percentValue, rateBytes, REQUIRED, spanSeconds } from "./words";
+import { capitalized, choiceWords, DEFAULT_HELP, everyError, groupWords, isFrequency, percentValue, rateBytes, REQUIRED, spanSeconds, type FieldMark } from "./words";
 
 
 /** Why a simple field refuses `value`, before any save: what it takes. */
@@ -419,10 +419,10 @@ export function FieldEditor(props: { field: Field; access: Access; label?: strin
   const value = fallback(read.value);
   const original = fallback(read.original);
   const marked = marks(field, above);
-  const restarts = marked.restarts && <RestartsPill why={marked.restarts} name={name} />;
+  const restarts: StateWord[] = marked.restarts ? [{ word: "Restarts", why: marked.restarts }] : [];
   if (field.shape === "group") {
-    const lock = marked.locked && <OriginWord mark={{ origin: "locked", why: marked.locked }} name={name} />;
-    return <Group field={field} access={access} name={name} value={value} about={described} lock={lock} restarts={restarts} />;
+    const lock: StateWord[] = marked.locked ? [{ word: "Locked", why: marked.locked }] : [];
+    return <Group field={field} access={access} name={name} value={value} about={described} states={[...lock, ...restarts]} />;
   }
   const changed = !same(value, original);
   const disabled = access.disabled || field.locked != null;
@@ -431,12 +431,22 @@ export function FieldEditor(props: { field: Field; access: Access; label?: strin
   const origin = simple(field) || field.locked ? originMark(field, read.value, changed, access.origin?.(field.key), above) : undefined;
   // Without a mark, an unseen default still holds its room: the word may wrap to a line of its own (#2179).
   const room = !origin && simple(field) && field.default != null;
+  const states: StateWord[] = [...(origin ? [{ word: origin.origin, why: origin.why ?? DEFAULT_HELP }] : []), ...restarts];
   return (
     <div className={`field${changed ? " changed" : ""}${error ? " invalid" : ""}`} data-key={field.key} onBlur={leave}>
       {/* The Origin mark beside the key, so a mark coming or going never moves the input (#2008). */}
-      <FieldKey name={name} origin={(origin || room) && <OriginWord mark={origin ?? { origin: "default" }} name={name} room={room} />}>
+      <FieldKey
+        name={name}
+        origin={
+          states.length > 0 ? (
+            <StateMarks help={field.description} name={name} id={described} states={states} />
+          ) : (
+            room && <StateMarks name={name} states={[{ word: "Default", why: DEFAULT_HELP }]} room />
+          )
+        }
+      >
         <RequiredMark when={mustGive(field)} />
-        <HelpMark field={field} name={name} id={described} />
+        {states.length === 0 && <HelpMark field={field} name={name} id={described} />}
         {changed && <span className="visually-hidden"> changed</span>}
       </FieldKey>
       <div className="field-value">
@@ -461,20 +471,40 @@ export function FieldEditor(props: { field: Field; access: Access; label?: strin
         {!check && simple(field) && !field.locked && (!field.required || field.default != null) && (
           <ResetButton field={field} value={value} disabled={disabled} pinned={!!access.pinned?.(field.key)} onReset={() => access.write(field.key, undefined)} />
         )}
-        {restarts}
         {error && <FieldError>{error}</FieldError>}
       </div>
     </div>
   );
 }
 
-/** default, file or locked in one word; the file or the reason behind its question mark. `room`: unseen, holding its place. */
-export function OriginWord({ mark, name, room }: { mark: OriginMark; name: string; room?: boolean }) {
-  const word = mark.origin;
+/** One state a row or group head names: its word, and the fact behind it. Every word but Restarts is an Origin. */
+type StateWord = { word: FieldMark | "Restarts"; why: string };
+
+/**
+ * A row's or group head's state words, then its one question mark (ui.md): it holds the key's help, then each state's.
+ * `room`: unseen, holding the place of a Default that is not shown, so it holds no key help.
+ */
+export function StateMarks(props: { help?: string | null; name: string; id?: string; states: StateWord[]; room?: boolean }) {
+  const { help, name, id, states, room } = props;
+  const origin = states.find((state) => state.word !== "Restarts")?.word;
+  const tips = [!room && help ? withCode(help.split("\n\n")[0]) : null, ...states.map((state) => state.why)].filter((tip) => tip);
   return (
-    <span className={`field-mark ${room ? "origin-room" : "origin-mark"}`} data-origin={mark.origin} aria-hidden={room || undefined}>
-      <span className="origin-word">{word}</span>
-      <Help text={mark.why ?? DEFAULT_HELP} about={`${name} ${word}`} />
+    <span className={`field-mark ${room ? "origin-room" : "origin-mark"}`} data-origin={origin} aria-hidden={room || undefined}>
+      {states.map((state, at) => (
+        <Fragment key={state.word}>
+          {at > 0 && " "}
+          <span className={state.word === "Restarts" ? "pill pill-off" : "origin-word"}>{state.word}</span>
+        </Fragment>
+      ))}
+      <Help
+        text={tips.map((tip, at) => (
+          <span key={at} className="tip-line">
+            {tip}
+          </span>
+        ))}
+        about={`${name} ${states.map((state) => state.word.toLowerCase()).join(" ")}`}
+        id={room ? undefined : id}
+      />
     </span>
   );
 }
@@ -498,16 +528,6 @@ export function FieldError({ children, role, field }: { children: ReactNode; rol
       {field && <code>{field}</code>}
       {field && " "}
       {typeof children === "string" ? withCode(field ? children : capitalized(children)) : children}
-    </span>
-  );
-}
-
-/** The word and its mark wrap as one, so the mark never lands alone on the next line. */
-function RestartsPill({ why, name }: { why: string; name: string }) {
-  return (
-    <span className="field-mark">
-      <span className="pill pill-off">Restarts</span>
-      <Help text={why} about={`${name} restarts`} />
     </span>
   );
 }
@@ -614,8 +634,8 @@ function ResetButton(props: { field: Field; value: unknown; disabled: boolean; p
   );
 }
 
-function Group(props: { field: Field; access: Access; name: string; value: unknown; about?: string; lock: ReactNode; restarts: ReactNode }) {
-  const { field, access, name, value, about, lock, restarts } = props;
+function Group(props: { field: Field; access: Access; name: string; value: unknown; about?: string; states: StateWord[] }) {
+  const { field, access, name, value, about, states } = props;
   const unset = value === null || value === undefined;
   const disabled = access.disabled || field.locked != null;
   const error = access.errorOf(field.key);
@@ -631,8 +651,8 @@ function Group(props: { field: Field; access: Access; name: string; value: unkno
   if (unset && !open) {
     return (
       <div className="field" data-key={field.key}>
-        <FieldKey name={name} origin={lock}>
-          <HelpMark field={field} name={name} id={about} />
+        <FieldKey name={name} origin={states.length > 0 && <StateMarks help={field.description} name={name} id={about} states={states} />}>
+          {states.length === 0 && <HelpMark field={field} name={name} id={about} />}
         </FieldKey>
         <div className="field-value">
           {held?.words ?? (field.locked ? <span className="locked-value">{unsetWord(field)}</span> : <span className="pill pill-off">Unset</span>)}
@@ -642,7 +662,6 @@ function Group(props: { field: Field; access: Access; name: string; value: unkno
               Edit
             </button>
           )}
-          {restarts}
           {refusal}
         </div>
       </div>
@@ -676,10 +695,9 @@ function Group(props: { field: Field; access: Access; name: string; value: unkno
       <legend>
         <span>
           <span className="group-name">{groupWords(lastKey(name))}</span>
-          <HelpMark field={field} name={name} id={about} />
+          {states.length === 0 && <HelpMark field={field} name={name} id={about} />}
         </span>
-        {lock}
-        {restarts}
+        {states.length > 0 && <StateMarks help={field.description} name={name} id={about} states={states} />}
         {refusal}
       </legend>
       {field.fields.map((child) => (

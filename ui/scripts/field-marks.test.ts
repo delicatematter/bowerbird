@@ -18,11 +18,11 @@ test("a key under a marked group does not repeat its group's mark", () => {
 // #2008: settings_get's Origin wins while unedited; an edit or a Config item reads its value.
 test("a Field's Origin mark", () => {
   const span = field("retention.events", { shape: "span", default: "365d" });
-  assert.deepEqual(originMark(span, "365d", false, null), { origin: "default" });
-  assert.deepEqual(originMark(span, "300d", false, "file /state/settings.yaml"), { origin: "file", why: "/state/settings.yaml" });
+  assert.deepEqual(originMark(span, "365d", false, null), { origin: "Default" });
+  assert.deepEqual(originMark(span, "300d", false, "file /state/settings.yaml"), { origin: "File", why: "/state/settings.yaml" });
   assert.equal(originMark(span, "300d", true, "file /state/settings.yaml"), undefined);
-  assert.deepEqual(originMark(span, undefined, true, "file /state/settings.yaml"), { origin: "default" });
-  assert.deepEqual(originMark(field("serve.listen", { locked: "Set by a flag" }), "x", false, "flag --listen"), { origin: "locked", why: "Set by a flag" });
-  assert.deepEqual(originMark(span, null, false), { origin: "default" }, "null on a Field with a default follows it");
+  assert.deepEqual(originMark(span, undefined, true, "file /state/settings.yaml"), { origin: "Default" });
+  assert.deepEqual(originMark(field("serve.listen", { locked: "Set by a flag" }), "x", false, "flag --listen"), { origin: "Locked", why: "Set by a flag" });
+  assert.deepEqual(originMark(span, null, false), { origin: "Default" }, "null on a Field with a default follows it");
   assert.equal(originMark(field("priority", { shape: "integer", default: null }), undefined, false), undefined, "no default: the example shows");
 });

@@ -36,11 +36,11 @@ test("a Config item's field at its default reads default, and a set one nothing"
     config_schema: { fields: { profile: [CHOOSE_AFTER, TOLERANCE] } },
     config_list: { kinds: [{ kind: "profile", folder: "profiles", items: [{ id: "made-up", errors: [], item: { tolerance: "15%" } }] }] },
   });
-  assert.equal(originAt(page, "choose_after"), "default");
+  assert.equal(originAt(page, "choose_after"), "Default");
   assert.equal(page.find<HTMLInputElement>("choose_after", "input").value, "1h", "the default as the value, not a placeholder");
   assert.equal(originAt(page, "tolerance"), undefined);
   await page.click(page.find("Reset tolerance to: 20%", "button"));
-  assert.equal(originAt(page, "tolerance"), "default");
+  assert.equal(originAt(page, "tolerance"), "Default");
 });
 
 const SAVED = { change: "1 setting", config: [], errors: [], restarting: false, secrets: [], settings: [] };
@@ -66,14 +66,14 @@ test("a setting saved into the file reads file, its input where it was", async (
       (child) => `${child.tagName}.${child.className}`,
     );
   const page = await open();
-  assert.equal(originAt(page, "downloads.replace_stalled_after"), "default");
-  assert.equal(originAt(page, "downloads.listen"), "locked");
+  assert.equal(originAt(page, "downloads.replace_stalled_after"), "Default");
+  assert.equal(originAt(page, "downloads.listen"), "Locked");
   const before = value(page);
   await page.type(page.find<HTMLInputElement>("downloads.replace_stalled_after", "input"), "2d");
   await page.click(page.findAll((element) => element.tagName === "BUTTON" && element.textContent === "Save")[0] as HTMLElement);
   // Read again as a reload does: a re-read after a save waits on a timer.
   const after = await open();
-  assert.equal(originAt(after, "downloads.replace_stalled_after"), "file");
+  assert.equal(originAt(after, "downloads.replace_stalled_after"), "File");
   assert.deepEqual(value(after), before, "the mark adds nothing beside the input");
 });
 
@@ -122,8 +122,8 @@ test("no field's control covers its key, help mark or Origin mark at 1440, 1920 
       secret_list: { secrets: [] },
     },
   );
-  assert.equal(originAt(page, "downloads.upgrade_language_when_done"), "default");
-  assert.equal(originAt(page, "downloads.download_client_password_secret"), "locked");
+  assert.equal(originAt(page, "downloads.upgrade_language_when_done"), "Default");
+  assert.equal(originAt(page, "downloads.download_client_password_secret"), "Locked");
   const HEIGHTS = `[...document.querySelectorAll(".field")].map((row) => row.offsetHeight)`;
   const marked = document.body.innerHTML;
   await page.type(page.find<HTMLInputElement>(LONG, "input"), "2d");

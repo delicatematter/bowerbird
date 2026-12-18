@@ -4,7 +4,7 @@ import { ApiError, call, type OperationError } from "../api";
 import { Empty, ErrorBox, Loading, announceChange, toOperationError } from "../common";
 import { ADDRESS_PLACEHOLDER, KEY_PLACEHOLDER, SOURCES, connectionSave, type Source } from "../compare-connection";
 import { Confirm, useConfirm } from "../confirm";
-import { FieldError, FieldKey, HelpMark, OriginWord, useSecretList } from "../fields";
+import { FieldError, FieldKey, HelpMark, StateMarks, useSecretList } from "../fields";
 import { AddButton, Dialog } from "../form";
 import { Help } from "../help";
 import { ListHead } from "../page-head";
@@ -153,7 +153,7 @@ function ConnectionRow(props: {
           <>
             <TestButton name={name} label={`Test ${name}`} ask={ask} />
             {connection.locked ? (
-              <OriginWord mark={{ origin: "locked", why: connection.locked }} name={name} />
+              <StateMarks name={name} states={[{ word: "Locked", why: connection.locked }]} />
             ) : (
               <>
                 <button type="button" aria-label={`Edit ${name}`} onClick={props.onEdit}>

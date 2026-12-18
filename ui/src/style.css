@@ -3881,6 +3881,14 @@ button.help-mark:focus-visible {
   display: none;
 }
 
+.tip-line {
+  display: block;
+}
+
+.tip-line + .tip-line {
+  margin-top: 4px;
+}
+
 .field-value {
   display: flex;
   flex-wrap: wrap;
@@ -3958,7 +3966,7 @@ select {
   font: 500 var(--type-xs) var(--text);
 }
 
-.origin-mark[data-origin="locked"] .origin-word {
+.origin-mark[data-origin="Locked"] .origin-word {
   color: var(--dim);
 }
 

@@ -53,9 +53,9 @@ test("each condition switched on shows its form and its own question mark", asyn
     ["seeding.seed_time", "7d"],
   ]) {
     assert.equal(shown.find<HTMLInputElement>(key, "input").placeholder, example, key);
-    assert.equal(shown.findAll((element) => element.getAttribute("aria-label") === `About ${key}`).length, 1, key);
+    assert.equal(shown.findAll((element) => (element.getAttribute("aria-label") ?? "").startsWith(`About ${key}`)).length, 1, key);
   }
-  assert.equal(shown.findAll((element) => element.getAttribute("aria-label") === "About seeding.remove_when").length, 1);
+  assert.equal(shown.findAll((element) => (element.getAttribute("aria-label") ?? "").startsWith("About seeding.remove_when")).length, 1);
 });
 
 test("an emptied text field shows its example", async () => {

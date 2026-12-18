@@ -32,8 +32,8 @@ const followsDefault = (field: Field, value: unknown) => value === undefined || 
  */
 export function originMark(field: Field, value: unknown, changed: boolean, origin?: string | null, above?: Field): OriginMark | undefined {
   const locked = marks(field, above).locked;
-  if (locked) return { origin: "locked", why: locked };
-  if (!changed && origin?.startsWith("file ")) return { origin: "file", why: origin.slice(5) };
+  if (locked) return { origin: "Locked", why: locked };
+  if (!changed && origin?.startsWith("file ")) return { origin: "File", why: origin.slice(5) };
   const unset = changed || origin === undefined ? followsDefault(field, value) : origin === null;
-  return unset && field.default != null ? { origin: "default" } : undefined;
+  return unset && field.default != null ? { origin: "Default" } : undefined;
 }

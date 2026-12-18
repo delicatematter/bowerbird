@@ -1268,8 +1268,8 @@ export const passwordMismatch = (password: string, again: string) => (again !== 
 /** What an empty field that must be filled says, on every form. */
 export const REQUIRED = "Required";
 
-/** The one mark beside a Field's key (#2008). An environment or flag Origin locks its key, so it reads locked. */
-export type FieldMark = "default" | "file" | "locked";
+/** The one mark beside a Field's key (#2008). An environment or flag Origin locks its key, so it reads Locked. */
+export type FieldMark = "Default" | "File" | "Locked";
 
 /** Behind the default's mark; the other marks name their file or reason. */
 export const DEFAULT_HELP = "Nothing saved: Bowerbird's own value applies";
