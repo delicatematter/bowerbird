@@ -28,8 +28,6 @@ jobs:
     name: static binary and image
     runs-on: ${{ vars.CI_RUNNER }}
     timeout-minutes: 30
-    outputs:
-      digest: ${{ steps.push.outputs.digest }}
     # Same CI image as ci.yml, pinned to the same tag@digest. No Docker daemon, so
     # crane assembles and pushes the image.
     container:
@@ -87,7 +85,7 @@ jobs:
           fi
           "$bin" --version | tee /dev/stderr | grep -qxF "bowerbird $VERSION ($GITHUB_SHA)"
 
-      - name: push images
+      - name: push images, then check the hardened restart
         id: push
         env:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -146,37 +144,11 @@ jobs:
             --env BOWERBIRD_SERVE__LISTEN=0.0.0.0:7979)
           [ -n "$digest" ] || exit 1
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
-
-  # docs/architecture/ci.md
-  hardened-restart:
-    name: published image restarts in place, hardened
-    needs: image
-    runs-on: ${{ vars.CI_RUNNER }}
-    timeout-minutes: 5
-    permissions:
-      contents: read
-      packages: read
-    container:
-      image: ghcr.io/delicatematter/bowerbird-ci:c756982da39f1dff@sha256:766de32be2c0b4805abbec9433225cb4801bb01fa6f072059a9da8db56d7af22
-      credentials:
-        username: ${{ github.actor }}
-        password: ${{ secrets.GITHUB_TOKEN }}
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          sparse-checkout: .github
-
-      - name: start it under runc, save serve.mode, check it restarted in place
-        env:
-          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          PUBLISHED: ${{ env.IMAGE }}@${{ needs.image.outputs.digest }}
-        run: |
-          printf '%s' "$GHCR_TOKEN" | crane auth login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          # docs/architecture/ci.md. Here, not in a second job, which queued for a runner;
+          # from the local registry, which holds the same digest.
           root="$RUNNER_TEMP/root"
           mkdir "$root"
-          crane export "$PUBLISHED" - | tar -x -C "$root" --no-same-owner
-          crane config "$PUBLISHED" > "$RUNNER_TEMP/config.json"
+          crane export "localhost:55000/bowerbird@$digest" - | tar -x -C "$root" --no-same-owner
+          crane config "localhost:55000/bowerbird@$digest" > "$RUNNER_TEMP/config.json"
           .github/hardened-restart.sh "$root" "$RUNNER_TEMP/config.json" /usr/local/share/seccomp/default.json
+
