@@ -6,9 +6,9 @@ use bowerbird_core::plugin::Picture;
 
 use crate::color::StreamColor;
 
-/// The codecs whose sequence header is read; a PMT's stream type names one.
+/// The bitstream syntax a sequence header is read in; a PMT's stream type names one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Codec {
+pub(crate) enum Syntax {
     Mpeg2,
     Vc1,
     H264,
@@ -40,21 +40,21 @@ const MAX_SIDE: u32 = 16_384;
 /// The first sequence header among `units`, each a NAL unit (or MPEG-2/VC-1 start-code
 /// unit) without its start code or length.
 pub(crate) fn first<'a>(
-    codec: Codec,
+    syntax: Syntax,
     units: impl IntoIterator<Item = &'a [u8]>,
 ) -> Option<SequenceHeader> {
     let units = units.into_iter();
-    let header = match codec {
-        Codec::Mpeg2 => units
+    let header = match syntax {
+        Syntax::Mpeg2 => units
             .filter(|unit| unit.first() == Some(&0xB3))
             .find_map(|unit| mpeg2(unit.get(1..)?)),
-        Codec::Vc1 => units
+        Syntax::Vc1 => units
             .filter(|unit| unit.first() == Some(&0x0F))
             .find_map(|unit| vc1(unit.get(1..)?)),
-        Codec::H264 => units
+        Syntax::H264 => units
             .filter(|unit| unit.first().is_some_and(|b| b & 0x1F == 7))
             .find_map(|unit| h264(&unescape(unit.get(1..)?))),
-        Codec::Hevc => units
+        Syntax::Hevc => units
             .filter(|unit| unit.first().is_some_and(|b| (b >> 1) & 0x3F == 33))
             .find_map(|unit| hevc(&unescape(unit.get(2..)?))),
     }?;
@@ -66,8 +66,8 @@ pub(crate) fn first<'a>(
 /// parse.
 pub(crate) fn record_color(record: Record, bytes: &[u8]) -> StreamColor {
     let header = match record {
-        Record::Hevc => first(Codec::Hevc, hvcc_units(bytes)),
-        Record::H264 => first(Codec::H264, avcc_units(bytes)),
+        Record::Hevc => first(Syntax::Hevc, hvcc_units(bytes)),
+        Record::H264 => first(Syntax::H264, avcc_units(bytes)),
         Record::Av1 => return av1(bytes),
     };
     header.map(|header| header.color).unwrap_or_default()
@@ -1188,25 +1188,25 @@ pub mod build {
 mod tests {
     use super::*;
 
-    fn picture(codec: Codec, stream: &[u8]) -> Option<Picture> {
-        first(codec, annex_b(stream)).map(|header| header.picture)
+    fn picture(syntax: Syntax, stream: &[u8]) -> Option<Picture> {
+        first(syntax, annex_b(stream)).map(|header| header.picture)
     }
 
     #[test]
     fn reads_each_codecs_picture_size() {
         let cases = [
-            (Codec::H264, build::h264(1920, 1080), (1920, 1080)),
-            (Codec::H264, build::h264(1280, 720), (1280, 720)),
-            (Codec::Hevc, build::hevc(3840, 2160), (3840, 2160)),
-            (Codec::Mpeg2, build::mpeg2(720, 576), (720, 576)),
+            (Syntax::H264, build::h264(1920, 1080), (1920, 1080)),
+            (Syntax::H264, build::h264(1280, 720), (1280, 720)),
+            (Syntax::Hevc, build::hevc(3840, 2160), (3840, 2160)),
+            (Syntax::Mpeg2, build::mpeg2(720, 576), (720, 576)),
         ];
-        for (codec, stream, (width, height)) in cases {
+        for (syntax, stream, (width, height)) in cases {
             let mut padded = vec![0, 0, 0, 1, 9, 0xF0];
             padded.extend(stream);
             assert_eq!(
-                picture(codec, &padded),
+                picture(syntax, &padded),
                 Some(Picture { width, height }),
-                "{codec:?} {width}x{height}"
+                "{syntax:?} {width}x{height}"
             );
         }
     }
@@ -1261,7 +1261,7 @@ mod tests {
             );
             let mut stream = vec![0, 0, 0, 1];
             stream.extend(nal);
-            let header = first(Codec::Hevc, annex_b(&stream));
+            let header = first(Syntax::Hevc, annex_b(&stream));
             assert_eq!(header.map(|h| h.color), Some(want), "{sps:?} in a stream");
         }
     }
@@ -1305,17 +1305,17 @@ mod tests {
         ];
         for stream in streams {
             for end in 0..stream.len() {
-                let _ = picture(Codec::H264, &stream[..end]);
-                let _ = picture(Codec::Hevc, &stream[..end]);
+                let _ = picture(Syntax::H264, &stream[..end]);
+                let _ = picture(Syntax::Hevc, &stream[..end]);
                 for record in [Record::Hevc, Record::H264, Record::Av1] {
                     let _ = record_color(record, &stream[..end]);
                 }
             }
         }
-        assert_eq!(picture(Codec::H264, &[0, 0, 1, 0x67, 100]), None);
+        assert_eq!(picture(Syntax::H264, &[0, 0, 1, 0x67, 100]), None);
         let garbage: Vec<u8> = (0..4096u32).map(|i| (i * 7919 % 251) as u8).collect();
-        for codec in [Codec::Mpeg2, Codec::Vc1, Codec::H264, Codec::Hevc] {
-            let _ = picture(codec, &garbage);
+        for syntax in [Syntax::Mpeg2, Syntax::Vc1, Syntax::H264, Syntax::Hevc] {
+            let _ = picture(syntax, &garbage);
         }
         for record in [Record::Hevc, Record::H264, Record::Av1] {
             let _ = record_color(record, &garbage);

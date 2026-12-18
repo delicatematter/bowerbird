@@ -8,7 +8,7 @@ use std::io::{Read, Seek};
 
 use crate::bounded_file::BoundedFile;
 use crate::color::StreamColor;
-use crate::sequence_header::{self, AV1_SEQUENCE_HEADER, Codec, unescape};
+use crate::sequence_header::{self, AV1_SEQUENCE_HEADER, Syntax, unescape};
 
 /// What a frame's units state; each empty when none says.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -32,7 +32,7 @@ pub(crate) struct FirstFrame {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Units {
     /// H.264 or HEVC NAL units, each after a big-endian length of this many bytes.
-    Nal(Codec, u64),
+    Nal(Syntax, u64),
     /// AV1 OBUs.
     Av1,
     Vp9,
@@ -63,37 +63,37 @@ enum Nal {
 }
 
 /// The kind of NAL unit whose header starts with `first`, and the header's length.
-fn nal(codec: Codec, first: u8) -> Option<(Nal, usize)> {
-    match codec {
-        Codec::Hevc => match (first >> 1) & 0x3F {
+fn nal(syntax: Syntax, first: u8) -> Option<(Nal, usize)> {
+    match syntax {
+        Syntax::Hevc => match (first >> 1) & 0x3F {
             33 => Some((Nal::SequenceHeader, 2)),
             // Prefix and suffix.
             39 | 40 => Some((Nal::Sei, 2)),
             RPU => Some((Nal::Rpu, 2)),
             _ => None,
         },
-        Codec::H264 => match first & 0x1F {
+        Syntax::H264 => match first & 0x1F {
             7 => Some((Nal::SequenceHeader, 1)),
             6 => Some((Nal::Sei, 1)),
             _ => None,
         },
-        Codec::Mpeg2 | Codec::Vc1 => None,
+        Syntax::Mpeg2 | Syntax::Vc1 => None,
     }
 }
 
 impl FrameColor {
-    /// The signals `units` of a `codec` stream state, each a NAL unit without its start code
+    /// The signals `units` of a `syntax` stream state, each a NAL unit without its start code
     /// or length.
-    pub(crate) fn of<'a>(codec: Codec, units: impl IntoIterator<Item = &'a [u8]>) -> Self {
+    pub(crate) fn of<'a>(syntax: Syntax, units: impl IntoIterator<Item = &'a [u8]>) -> Self {
         let mut frame = Self::default();
         for unit in units {
-            frame.take(codec, unit);
+            frame.take(syntax, unit);
         }
         frame
     }
 
-    fn take(&mut self, codec: Codec, unit: &[u8]) {
-        let Some((kind, header)) = unit.first().and_then(|&first| nal(codec, first)) else {
+    fn take(&mut self, syntax: Syntax, unit: &[u8]) {
+        let Some((kind, header)) = unit.first().and_then(|&first| nal(syntax, first)) else {
             return;
         };
         match kind {
@@ -152,7 +152,7 @@ pub(crate) fn read<R: Read + Seek>(
 ) -> Result<FirstFrame, String> {
     let end = end.min(file.len());
     match units {
-        Units::Nal(codec, length_size) => nal_frame(file, at, end, codec, length_size),
+        Units::Nal(syntax, length_size) => nal_frame(file, at, end, syntax, length_size),
         Units::Av1 => av1_frame(file, at, end),
         Units::Vp9 => vp9_frame(file, at, end),
     }
@@ -162,7 +162,7 @@ fn nal_frame<R: Read + Seek>(
     file: &mut BoundedFile<R>,
     mut at: u64,
     end: u64,
-    codec: Codec,
+    syntax: Syntax,
     length_size: u64,
 ) -> Result<FirstFrame, String> {
     let mut frame = FirstFrame::default();
@@ -186,16 +186,16 @@ fn nal_frame<R: Read + Seek>(
         let Some(unit_end) = body.checked_add(length).filter(|&unit_end| unit_end <= end) else {
             break;
         };
-        match nal(codec, first) {
+        match nal(syntax, first) {
             Some((Nal::SequenceHeader, _)) if !header_read && length <= UNIT_MAX => {
                 let unit = file.read(body, length)?;
-                if let Some(header) = sequence_header::first(codec, [&unit[..]]) {
+                if let Some(header) = sequence_header::first(syntax, [&unit[..]]) {
                     frame.stream = header.color;
                     header_read = true;
                 }
             }
             Some((Nal::Sei | Nal::Rpu, _)) if length <= UNIT_MAX => {
-                frame.color.take(codec, &file.read(body, length)?);
+                frame.color.take(syntax, &file.read(body, length)?);
             }
             _ => {}
         }
@@ -277,14 +277,14 @@ mod tests {
         let rpu = build::dolby_vision_rpu();
         let slice = build::idr_slice(40);
         assert_eq!(
-            FrameColor::of(Codec::Hevc, [&alternative[..], &slice]),
+            FrameColor::of(Syntax::Hevc, [&alternative[..], &slice]),
             FrameColor {
                 alternative_transfer: Some(18),
                 ..FrameColor::default()
             }
         );
         assert_eq!(
-            FrameColor::of(Codec::Hevc, [&hdr10_plus[..], &slice, &rpu]),
+            FrameColor::of(Syntax::Hevc, [&hdr10_plus[..], &slice, &rpu]),
             FrameColor {
                 hdr10_plus: true,
                 dolby_vision: true,
@@ -294,7 +294,7 @@ mod tests {
         // Closed captions ride in a T.35 message too, under another provider.
         let captions = build::hevc_sei(&[(4, &[0xB5, 0x00, 0x31, 0x47, 0x41, 0x39, 0x34])]);
         assert_eq!(
-            FrameColor::of(Codec::Hevc, [&captions[..], &slice]),
+            FrameColor::of(Syntax::Hevc, [&captions[..], &slice]),
             FrameColor::default()
         );
     }
@@ -308,9 +308,9 @@ mod tests {
         ];
         for unit in &units {
             for end in 0..unit.len() {
-                let _ = FrameColor::of(Codec::Hevc, [&unit[..end]]);
+                let _ = FrameColor::of(Syntax::Hevc, [&unit[..end]]);
             }
         }
-        let _ = FrameColor::of(Codec::Hevc, [&[39 << 1, 1, 0xFF, 0xFF, 0xFF][..]]);
+        let _ = FrameColor::of(Syntax::Hevc, [&[39 << 1, 1, 0xFF, 0xFF, 0xFF][..]]);
     }
 }

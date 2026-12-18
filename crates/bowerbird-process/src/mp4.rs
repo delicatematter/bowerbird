@@ -404,9 +404,9 @@ fn video_sample<R: Read + Seek>(
             stream = sequence_header::record_color(record, &bytes);
             units = match record {
                 Record::Hevc => sequence_header::hvcc_length_size(&bytes)
-                    .map(|size| Units::Nal(sequence_header::Codec::Hevc, size)),
+                    .map(|size| Units::Nal(sequence_header::Syntax::Hevc, size)),
                 Record::H264 => sequence_header::avcc_length_size(&bytes)
-                    .map(|size| Units::Nal(sequence_header::Codec::H264, size)),
+                    .map(|size| Units::Nal(sequence_header::Syntax::H264, size)),
                 Record::Av1 => Some(Units::Av1),
             };
         } else if &child.kind == b"colr" {

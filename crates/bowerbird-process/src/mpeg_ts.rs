@@ -85,17 +85,17 @@ pub(crate) fn read(head: &[u8], tail: &[u8]) -> Result<Container, String> {
             ..Container::default()
         });
     };
-    let codec = video.codec.ok_or_else(|| {
+    let syntax = video.syntax.ok_or_else(|| {
         format!(
             "its video stream (type {:#04x}) is not one Bowerbird can size",
             video.stream_type
         )
     })?;
     let stream = elementary_stream(&head_packets, video.pid);
-    let header = sequence_header::first(codec, sequence_header::annex_b(&stream))
+    let header = sequence_header::first(syntax, sequence_header::annex_b(&stream))
         .ok_or("no sequence header for the video stream")?;
     // Every unit of the head: a capture may start mid-picture, before its first whole frame.
-    let frame = FrameColor::of(codec, sequence_header::annex_b(&stream));
+    let frame = FrameColor::of(syntax, sequence_header::annex_b(&stream));
     tracks.video = Some(VideoTrack {
         codec: video.named,
         bit_depth: header.color.bits,
@@ -252,7 +252,7 @@ struct Program {
 struct Video {
     pid: u16,
     stream_type: u8,
-    codec: Option<sequence_header::Codec>,
+    syntax: Option<sequence_header::Syntax>,
     named: Option<Codec>,
 }
 
@@ -277,12 +277,12 @@ fn pmt(section: &[u8], blu_ray: bool) -> Option<Program> {
         let descriptors = rest.get(..length).unwrap_or_default();
         dolby_vision = dolby_vision.or_else(|| dolby_vision_descriptor(rest.get(..length)?));
         streams = rest.get(length..).unwrap_or_default();
-        let (codec, named) = match stream_type {
-            0x01 => (Some(sequence_header::Codec::Mpeg2), Some(Codec::Mpeg1)),
-            0x02 => (Some(sequence_header::Codec::Mpeg2), Some(Codec::Mpeg2)),
-            0x1B => (Some(sequence_header::Codec::H264), Some(Codec::H264)),
-            0x24 => (Some(sequence_header::Codec::Hevc), Some(Codec::H265)),
-            0xEA => (Some(sequence_header::Codec::Vc1), Some(Codec::Vc1)),
+        let (syntax, named) = match stream_type {
+            0x01 => (Some(sequence_header::Syntax::Mpeg2), Some(Codec::Mpeg1)),
+            0x02 => (Some(sequence_header::Syntax::Mpeg2), Some(Codec::Mpeg2)),
+            0x1B => (Some(sequence_header::Syntax::H264), Some(Codec::H264)),
+            0x24 => (Some(sequence_header::Syntax::Hevc), Some(Codec::H265)),
+            0xEA => (Some(sequence_header::Syntax::Vc1), Some(Codec::Vc1)),
             // MPEG-4 Visual, MVC, AVS, Dirac: video, but not sized here.
             0x10 => (None, Some(Codec::Mpeg4Part2)),
             0x20 => (None, Some(Codec::H264)),
@@ -301,7 +301,7 @@ fn pmt(section: &[u8], blu_ray: bool) -> Option<Program> {
         video = video.or(Some(Video {
             pid: (u16::from(p1 & 0x1F) << 8) | u16::from(*p2),
             stream_type: *stream_type,
-            codec,
+            syntax,
             named,
         }));
     }

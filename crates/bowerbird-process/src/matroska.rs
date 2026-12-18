@@ -423,8 +423,8 @@ fn video(tracks: &[u8]) -> Result<Option<VideoEntry<'_>>, String> {
         let field = |wanted| entry.iter().find(|(id, _)| *id == wanted).map(|f| f.1);
         let private = field(CODEC_PRIVATE).unwrap_or_default();
         let record = |record| sequence_header::record_color(record, private);
-        let nal = |codec, length_size: fn(&[u8]) -> Option<u64>| {
-            length_size(private).map(|size| Units::Nal(codec, size))
+        let nal = |syntax, length_size: fn(&[u8]) -> Option<u64>| {
+            length_size(private).map(|size| Units::Nal(syntax, size))
         };
         let codec_id = field(CODEC_ID).map(text);
         let codec = match codec_id.as_deref() {
@@ -444,14 +444,14 @@ fn video(tracks: &[u8]) -> Result<Option<VideoEntry<'_>>, String> {
             Some("V_MPEGH/ISO/HEVC") => (
                 record(Record::Hevc),
                 nal(
-                    sequence_header::Codec::Hevc,
+                    sequence_header::Syntax::Hevc,
                     sequence_header::hvcc_length_size,
                 ),
             ),
             Some("V_MPEG4/ISO/AVC") => (
                 record(Record::H264),
                 nal(
-                    sequence_header::Codec::H264,
+                    sequence_header::Syntax::H264,
                     sequence_header::avcc_length_size,
                 ),
             ),
