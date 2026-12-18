@@ -837,6 +837,47 @@ async fn the_install_id_is_the_same_on_every_relay_call_and_survives_a_restart()
     }
 }
 
+/// #2661: Rotate gives the install a new id at once: the next relay call carries it, and a
+/// restart keeps it.
+#[tokio::test]
+async fn rotate_gives_the_next_relay_call_a_new_install_id_and_a_restart_keeps_it() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let (tmdb, _) = tmdb().await;
+    let tvdb = bowerbird_tvdb::testing::serve().await;
+    let relay = relay(&tmdb, &tvdb).await;
+    let relayed = json!({"values": {"metadata.films": "relay", "metadata.shows": "relay",
+        "relay.address": relay.url}});
+    let first = app(dir.path(), &tmdb, &tvdb).await;
+    save(&first, relayed).await;
+    ok(&first, "title_lookup", FILM()).await;
+    let before = ok(&first, "system_info", json!({})).await["install_id"].clone();
+
+    let rotated = ok(&first, "install_rotate", json!({})).await["install_id"].clone();
+    assert_ne!(rotated, before);
+    assert_eq!(
+        ok(&first, "system_info", json!({})).await["install_id"],
+        rotated
+    );
+    relay.door.seen.lock().expect("seen").clear();
+    ok(&first, "title_lookup", SHOW()).await;
+    let calls = relay.door.seen.lock().expect("seen").clone();
+    assert!(!calls.is_empty(), "the lookup reached the relay");
+    let new = format!(
+        "\"bowerbird-install\": \"{}\"",
+        rotated.as_str().expect("id")
+    );
+    for (_, call) in &calls {
+        assert!(call.contains(&new), "{call}");
+    }
+    drop(first);
+
+    let restarted = app(dir.path(), &tmdb, &tvdb).await;
+    assert_eq!(
+        ok(&restarted, "system_info", json!({})).await["install_id"],
+        rotated
+    );
+}
+
 /// #2152: a relay with TMDB switched off is not TMDB saying a film does not exist.
 #[tokio::test]
 async fn a_relay_that_does_not_serve_tmdb_is_unavailable_never_not_found() {

@@ -392,6 +392,7 @@ fn app(
         &indexers,
         routing,
         install,
+        &folders.state,
     )?;
     // Last: it rejects any section no crate claimed above.
     let saved = Arc::new(bowerbird_settings::SavedSettings::new(settings.finish()?));

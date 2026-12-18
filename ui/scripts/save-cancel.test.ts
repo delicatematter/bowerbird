@@ -59,23 +59,31 @@ test("no file but save-cancel.tsx draws a Save button", () => {
   assert.deepEqual(faults, []);
 });
 
-const TMDB = field("tmdb", "group", {
-  fields: [
-    field("tmdb.api_key", "secret", { nullable: true, expects: "a Secret's name" }),
-    field("tmdb.language", "text", { default: "en-US" }),
-    field("tmdb.region", "text", { nullable: true }),
-  ],
-});
+const FIELDS = [
+  field("metadata", "group", { fields: [field("metadata.films", "choice", { choices: ["tmdb", "relay"], default: "relay" }), field("metadata.shows", "choice", { choices: ["skyhook", "relay"], default: "relay" })] }),
+  field("relay", "group", { fields: [field("relay.address", "text", { default: "https://relay.example.net" })] }),
+  field("tmdb", "group", { fields: [field("tmdb.api_key", "secret", { nullable: true, expects: "a Secret's name" })] }),
+  field("tvdb", "group", { fields: [field("tvdb.api_key", "secret", { nullable: true, expects: "a Secret's name" })] }),
+];
+const ADDRESS = "relay.address";
+const HOME = "https://relay.example.net";
+const OWN = "https://relay.example.org";
 
-const metadata = (stored: boolean) => ({
-  settings_get: { fields: [TMDB], values: { tmdb: { api_key: stored ? "tmdb-key" : null, language: "en-US", region: null } }, origins: {}, restarting: false },
+/** The Metadata page: with the Relay switch on it holds the address, with it off the two keys. */
+const metadata = (stored: boolean, relayed: boolean) => ({
+  settings_get: {
+    fields: FIELDS,
+    values: { metadata: relayed ? { films: "relay", shows: "relay" } : { films: "tmdb", shows: "skyhook" }, relay: { address: HOME }, tmdb: { api_key: stored ? "tmdb-key" : null }, tvdb: { api_key: null } },
+    origins: {},
+    restarting: false,
+  },
   config_list: { kinds: [] },
   config_schema: { fields: {}, kinds: {} },
   secret_list: { secrets: stored ? [{ name: "tmdb-key", set: true, used_by: [] }] : [] },
   settings_save: { change: "1 setting", config: [], errors: [], restarting: false, secrets: [], settings: [] },
 });
 
-const mountMetadata = (stored = true) => mount(() => createElement(SettingsSubpage, { page: "metadata", user: USER, onChanged: () => {} }), "/settings/metadata", metadata(stored));
+const mountMetadata = (stored = true, relayed = false) => mount(() => createElement(SettingsSubpage, { page: "metadata", user: USER, onChanged: () => {} }), "/settings/metadata", metadata(stored, relayed));
 
 const saved = () => calls.filter((call) => call.name === "settings_save").map((call) => call.args);
 
@@ -84,24 +92,24 @@ const key = async (input: HTMLElement, name: string) => {
 };
 
 test("a changed setting shows Save with Cancel, and Cancel puts it back unsaved", async () => {
-  const page = await mountMetadata();
+  const page = await mountMetadata(true, true);
   assert.equal(page.findAll((element) => element.textContent === "Cancel").length, 0, "nothing to cancel yet");
-  await page.type(page.find<HTMLInputElement>("tmdb.language", "input"), "fr-FR");
+  await page.type(page.find<HTMLInputElement>(ADDRESS, "input"), OWN);
   saveHasCancel(page);
   await page.click(page.find("Cancel", "button"));
-  assert.equal(page.find<HTMLInputElement>("tmdb.language", "input").value, "en-US");
+  assert.equal(page.find<HTMLInputElement>(ADDRESS, "input").value, HOME);
   assert.doesNotMatch(page.text(), /changed/);
   assert.deepEqual(saved(), []);
 });
 
 test("Escape in a field cancels where Enter saves", async () => {
-  const page = await mountMetadata();
-  await page.type(page.find<HTMLInputElement>("tmdb.language", "input"), "fr-FR");
-  await key(page.find("tmdb.language", "input"), "Escape");
-  assert.equal(page.find<HTMLInputElement>("tmdb.language", "input").value, "en-US");
-  await page.type(page.find<HTMLInputElement>("tmdb.language", "input"), "fr-FR");
-  await key(page.find("tmdb.language", "input"), "Enter");
-  assert.deepEqual(saved().map((args) => args.values), [{ "tmdb.language": "fr-FR" }]);
+  const page = await mountMetadata(true, true);
+  await page.type(page.find<HTMLInputElement>(ADDRESS, "input"), OWN);
+  await key(page.find(ADDRESS, "input"), "Escape");
+  assert.equal(page.find<HTMLInputElement>(ADDRESS, "input").value, HOME);
+  await page.type(page.find<HTMLInputElement>(ADDRESS, "input"), OWN);
+  await key(page.find(ADDRESS, "input"), "Enter");
+  assert.deepEqual(saved().map((args) => args.values), [{ [ADDRESS]: OWN }]);
 });
 
 test("a stored Secret is one field showing the mask, which focus takes away", async () => {
@@ -116,9 +124,9 @@ test("a stored Secret is one field showing the mask, which focus takes away", as
 
 test("a Secret left untouched keeps its value; one typed is sent under its name", async () => {
   const page = await mountMetadata();
-  await page.type(page.find<HTMLInputElement>("tmdb.language", "input"), "fr-FR");
+  await page.type(page.find<HTMLInputElement>("tvdb.api_key", "input"), "made-up-other");
   await page.click(page.find("Save", "button"));
-  assert.deepEqual(saved()[0]?.secrets, {});
+  assert.deepEqual(saved()[0]?.secrets, { "tvdb.api_key": "made-up-other" });
   await page.type(page.find<HTMLInputElement>("tmdb.api_key", "input"), "made-up-value");
   await page.click(page.find("Save", "button"));
   assert.deepEqual(saved()[1]?.secrets, { "tmdb-key": "made-up-value" });

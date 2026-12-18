@@ -9,12 +9,13 @@ import { FolderState, folderOf, overlapOf, useFolderCheck } from "../folder-chec
 import { RULE_KINDS, defaultKey, kindsWord, movedPast, put, ruleOf, tagSuggestions, type RuleKind } from "../placement-rules";
 import { useLocation } from "../router";
 import { refusalWords as scanRefusalWords } from "../scan";
-import { DraftProvider, FieldEditor, FieldError, FieldKey, HelpMark, type InForce, RequiredMark, SecretNamesUnder, errorLookup, useDraft, useShown, type Access } from "../fields";
+import { DraftProvider, FieldEditor, useSecretList, FieldError, FieldKey, HelpMark, type InForce, RequiredMark, SecretNamesUnder, errorLookup, useDraft, useShown, type Access } from "../fields";
 import { defaults, same } from "../draft";
 import { AddButton, DraftDialog, DraftPage } from "../form";
 import { ListHead } from "../page-head";
 import { ExplainPanel } from "../explain-placement";
 import { useFocusBack } from "../panel";
+import { Switch } from "../switch";
 import { ReachedState, askRow, useReachTest } from "../reach";
 import { TestButton } from "../test-button";
 import { at, withAt } from "../tree";
@@ -120,22 +121,8 @@ function Values({ page, only }: { page: SettingsPage; only?: string[] }) {
   }, [ready, landing]);
   if (loaded.status === "loading") return <Loading />;
   if (loaded.status === "failed") return <ErrorBox error={loaded.error} />;
-  const { fields, values, origins } = loaded.value;
-  const read = (key: string) => {
-    const original = at(values, key);
-    const above = Object.keys(draft.settings).find((k) => key === k || key.startsWith(`${k}.`));
-    if (above === undefined) return { value: original, original };
-    return { value: at(draft.settings[above], key.slice(above.length + 1)), original };
-  };
-  const access: Access = {
-    read,
-    // A key with no origin holds its default, so a reset of it is no change.
-    write: (key, value) => draft.setSetting(key, value, value === undefined && !origins[key] ? undefined : at(values, key)),
-    pinned: (key) => !!origins[key]?.startsWith("file ") && !(key in draft.settings),
-    ...errorLookup(draft.errors.filter((error) => error.kind == null)),
-    shows: (field) => homedOn(field, page),
-    origin: (key) => origins[key] ?? null,
-  };
+  const { fields } = loaded.value;
+  const access = settingsAccess(loaded.value, draft, page);
   if (only) {
     return (
       <div className="panel settings-form">
@@ -163,6 +150,78 @@ function Values({ page, only }: { page: SettingsPage; only?: string[] }) {
           ))}
         </Fold>
       ))}
+    </>
+  );
+}
+
+/** How `page`'s fields read and write the draft of the settings. */
+function settingsAccess({ values, origins }: SettingsGetOutput, draft: ReturnType<typeof useDraft>, page: SettingsPage): Access {
+  const read = (key: string) => {
+    const original = at(values, key);
+    const above = Object.keys(draft.settings).find((k) => key === k || key.startsWith(`${k}.`));
+    if (above === undefined) return { value: original, original };
+    return { value: at(draft.settings[above], key.slice(above.length + 1)), original };
+  };
+  return {
+    read,
+    // A key with no origin holds its default, so a reset of it is no change.
+    write: (key, value) => draft.setSetting(key, value, value === undefined && !origins[key] ? undefined : at(values, key)),
+    pinned: (key) => !!origins[key]?.startsWith("file ") && !(key in draft.settings),
+    ...errorLookup(draft.errors.filter((error) => error.kind == null)),
+    shows: (field) => homedOn(field, page),
+    origin: (key) => origins[key] ?? null,
+  };
+}
+
+/**
+ * Where films and shows come from, as one switch over `metadata.films` and `metadata.shows`: on, both through the
+ * relay, with its address; off, TMDB for films and TheTVDB, through Skyhook, for shows, with their keys.
+ */
+export function MetadataSources() {
+  const loaded = useSettings();
+  const secrets = useSecretList();
+  const draft = useDraft();
+  if (loaded.status === "loading" || secrets.status === "loading") return <Loading />;
+  if (loaded.status === "failed") return <ErrorBox error={loaded.error} />;
+  if (secrets.status === "failed") return <ErrorBox error={secrets.error} />;
+  const access = settingsAccess(loaded.value, draft, "metadata");
+  const { fields } = loaded.value;
+  const named = access.read("tmdb.api_key").value;
+  const own = typeof named === "string" && named !== "" ? named : "tmdb.api_key";
+  const tmdbMissing = draft.secrets[own] === undefined && !secrets.value.secrets.some((secret) => secret.name === own && secret.set);
+  const on = access.read("metadata.films").value === "relay" || access.read("metadata.shows").value === "relay";
+  const show = (key: string, more?: Partial<Field>) => {
+    const field = fieldAt(fields, key);
+    return field ? <FieldEditor key={key} field={{ ...field, ...more }} access={access} /> : null;
+  };
+  return (
+    <>
+      <div className="panel settings-form">
+        <div className="field" data-key="relay">
+          <FieldKey name="Relay" />
+          <div className="field-value">
+            <Switch
+              on={on}
+              label="Relay"
+              onChange={(next) => {
+                access.write("metadata.films", next ? "relay" : "tmdb");
+                access.write("metadata.shows", next ? "relay" : "skyhook");
+              }}
+            />
+          </div>
+        </div>
+      </div>
+      <div className="panel settings-form">
+        {on ? (
+          show("relay.address")
+        ) : (
+          <>
+            {/* Films from TMDB read nothing without its key; shows fall back to Skyhook without TheTVDB's. */}
+            {show("tmdb.api_key", tmdbMissing ? { required: true, nullable: false } : undefined)}
+            {show("tvdb.api_key")}
+          </>
+        )}
+      </div>
     </>
   );
 }

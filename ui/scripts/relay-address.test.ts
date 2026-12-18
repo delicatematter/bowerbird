@@ -21,7 +21,8 @@ const ADDRESS = field("relay.address", "text", { default: PROJECT, expects: "an 
 
 test("Settings > Metadata shows one relay address with Reset, which puts the project's back, and the install id", async () => {
   const page = await mount(() => createElement(SettingsSubpage, { page: "metadata", user: {} as User, onChanged: () => {} }), "/settings/metadata", {
-    settings_get: { fields: [field("relay", "group", { fields: [ADDRESS] })], values: { relay: { address: OWN } }, origins: { "relay.address": "file /state/settings.yaml" } },
+    settings_get: { fields: [field("metadata", "group", { fields: [field("metadata.films", "choice", { choices: ["relay"], default: "relay" }), field("metadata.shows", "choice", { choices: ["relay"], default: "relay" })] }), field("relay", "group", { fields: [ADDRESS] })], values: { metadata: { films: "relay", shows: "relay" }, relay: { address: OWN } }, origins: { "relay.address": "file /state/settings.yaml" } },
+    secret_list: { secrets: [] },
     config_list: { kinds: [] },
     config_schema: { fields: {}, kinds: {} },
     system_info: { films_source: "radarr_metadata", shows_source: "skyhook", install_id: "made-up-install" },

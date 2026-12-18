@@ -2,7 +2,7 @@
 //! what Bowerbird learned of the address since start.
 
 use std::collections::BTreeMap;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex, PoisonError, RwLock};
 use std::time::Duration;
 
 use bowerbird_core::build::Version;
@@ -168,9 +168,10 @@ pub const VERSION_HEADER: &str = "bowerbird-version";
 pub const INSTALL_HEADER: &str = "bowerbird-install";
 
 /// An install's random id, tied to nothing about the machine, the person or the Library. A
-/// relay counts installs by it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct InstallId(String);
+/// relay counts installs by it. Clones share one id, so a [`replace`](Self::replace) reaches
+/// every relay address at once.
+#[derive(Debug, Clone)]
+pub struct InstallId(Arc<RwLock<String>>);
 
 impl InstallId {
     /// 1 to 64 letters, digits, `-` and `_`: what goes in a header as it is.
@@ -179,18 +180,28 @@ impl InstallId {
             && text
                 .bytes()
                 .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
-        fits.then(|| Self(text.to_owned()))
+        fits.then(|| Self(Arc::new(RwLock::new(text.to_owned()))))
     }
 
     /// 16 random bytes in hex.
     pub fn random() -> Result<Self, getrandom::Error> {
         let mut bytes = [0u8; 16];
         getrandom::fill(&mut bytes)?;
-        Ok(Self(bytes.iter().map(|b| format!("{b:02x}")).collect()))
+        let hex = bytes.iter().map(|b| format!("{b:02x}")).collect();
+        Ok(Self(Arc::new(RwLock::new(hex))))
     }
 
-    pub fn as_str(&self) -> &str {
-        &self.0
+    pub fn get(&self) -> String {
+        self.0
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    /// Every clone reads `new`'s id from now on.
+    pub fn replace(&self, new: &Self) {
+        let id = new.get();
+        *self.0.write().unwrap_or_else(PoisonError::into_inner) = id;
     }
 }
 
@@ -275,7 +286,7 @@ impl RelayAddress {
     pub(crate) fn marked(&self, request: reqwest::RequestBuilder) -> reqwest::RequestBuilder {
         request
             .header(VERSION_HEADER, &self.version)
-            .header(INSTALL_HEADER, self.install.as_str())
+            .header(INSTALL_HEADER, self.install.get())
     }
 
     pub fn address(&self) -> &str {

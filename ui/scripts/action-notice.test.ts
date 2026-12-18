@@ -34,17 +34,20 @@ const key = async (input: HTMLElement, name: string) => {
 const field = (key: string, shape: Field["shape"], more: Partial<Field> = {}): Field =>
   ({ key, shape, nullable: false, required: false, default: null, choices: [], fields: [], item: null, locked: null, restarts: null, expects: "text", ...more }) as Field;
 
-const TMDB = field("tmdb", "group", { fields: [field("tmdb.language", "text", { default: "en-US" })] });
+const FIELDS = [
+  field("metadata", "group", { fields: [field("metadata.films", "choice", { choices: ["tmdb", "relay"], default: "relay" }), field("metadata.shows", "choice", { choices: ["skyhook", "relay"], default: "relay" })] }),
+  field("relay", "group", { fields: [field("relay.address", "text", { default: "https://relay.example.net" })] }),
+];
 
 const metadata = (refused: boolean): Answers => ({
-  settings_get: { fields: [TMDB], values: { tmdb: { language: "en-US" } }, origins: {}, restarting: false },
+  settings_get: { fields: FIELDS, values: { metadata: { films: "relay", shows: "relay" }, relay: { address: "https://relay.example.net" } }, origins: {}, restarting: false },
   config_list: { kinds: [] },
   config_schema: { fields: {}, kinds: {} },
   secret_list: { secrets: [] },
   settings_save: {
     change: "1 setting",
     config: [],
-    errors: refused ? [{ kind: null, id: null, field: "tmdb.language", message: "not a language" }] : [],
+    errors: refused ? [{ kind: null, id: null, field: "relay.address", message: "not an address" }] : [],
     restarting: false,
     secrets: [],
     settings: [],
@@ -58,13 +61,13 @@ const settings = (refused = false) =>
 // Mutation: `sayDone` never says: both fail.
 test("Save on a Settings page says Saved, by its button and by Enter", async () => {
   const page = await settings();
-  await page.type(page.find<HTMLInputElement>("tmdb.language", "input"), "fr-FR");
+  await page.type(page.find<HTMLInputElement>("relay.address", "input"), "https://relay.example.org");
   await page.click(page.findAll((element) => element.tagName === "BUTTON" && element.textContent === "Save")[0]!);
   assert.deepEqual(notice(page), { text: "Saved", to: null });
 
   const again = await settings();
-  await again.type(again.find<HTMLInputElement>("tmdb.language", "input"), "fr-FR");
-  await key(again.find("tmdb.language", "input"), "Enter");
+  await again.type(again.find<HTMLInputElement>("relay.address", "input"), "https://relay.example.org");
+  await key(again.find("relay.address", "input"), "Enter");
   await settle();
   assert.deepEqual(notice(again), { text: "Saved", to: null });
 });
@@ -72,9 +75,9 @@ test("Save on a Settings page says Saved, by its button and by Enter", async () 
 // Mutation: the Draft's save answers true whatever was refused: the notice shows.
 test("a refused save says nothing", async () => {
   const page = await settings(true);
-  await page.type(page.find<HTMLInputElement>("tmdb.language", "input"), "xx");
+  await page.type(page.find<HTMLInputElement>("relay.address", "input"), "xx");
   await page.click(page.findAll((element) => element.tagName === "BUTTON" && element.textContent === "Save")[0]!);
-  assert.match(page.text(), /Not a language/);
+  assert.match(page.text(), /Not an address/);
   assert.equal(notice(page), undefined);
 });
 

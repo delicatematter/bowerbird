@@ -4647,6 +4647,11 @@ export type IndexerTestOutput = {
   releases: Release[];
 };
 
+export type InstallRotateOutput = {
+  /** The new install id. */
+  install_id: string;
+};
+
 export type JellyfinTestOutput = {
   sinks: Record<string, Reached | null>;
 };
@@ -5853,6 +5858,8 @@ export type IndexerTestInput = {
   /** An unsaved `tracker` Config item for `indexer_id`. */
   tracker?: Tracker | null;
 };
+
+export type InstallRotateInput = Record<string, never>;
 
 export type JellyfinTestInput = Record<string, never>;
 

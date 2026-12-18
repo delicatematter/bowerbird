@@ -7,8 +7,8 @@ use bowerbird_core::id::{IndexerId, MediaPathId, WarningId};
 use bowerbird_core::plugin::ClientState;
 use bowerbird_core::plugin::MetadataSourceName;
 use bowerbird_core::{
-    CallContext, Kind, Library, Mode, NoInput, Operation, OperationError, Registry, RegistryError,
-    Warning, WarningKind, build,
+    CallContext, ErrorKind, Kind, Library, Mode, NoInput, Operation, OperationError, Registry,
+    RegistryError, Warning, WarningKind, build,
 };
 use bowerbird_engine::Indexers;
 use bowerbird_library::{LibraryConfig, onboarding};
@@ -26,7 +26,12 @@ pub fn register(
     indexers: &Arc<Indexers>,
     routing: bowerbird_metadata::Routing,
     install: bowerbird_http::InstallId,
+    state: &std::path::Path,
 ) -> Result<(), RegistryError> {
+    registry.register(InstallRotate {
+        install: install.clone(),
+        state: state.to_owned(),
+    })?;
     registry.register(SystemInfo {
         mode,
         started_at,
@@ -91,6 +96,40 @@ pub struct HardError {
     pub client: Option<ClientState>,
 }
 
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct InstallRotateOutput {
+    /// The new install id.
+    pub install_id: String,
+}
+
+/// #2661: a new random Install ID.
+pub struct InstallRotate {
+    install: bowerbird_http::InstallId,
+    state: std::path::PathBuf,
+}
+
+impl Operation for InstallRotate {
+    const NAME: &'static str = "install_rotate";
+    const DESCRIPTION: &'static str = "Gives this install a new random install id, kept through restarts. A relay counts it as a new install. Nothing else changes.";
+    type Input = NoInput;
+    type Output = InstallRotateOutput;
+
+    async fn call(
+        &self,
+        _: CallContext,
+        _: NoInput,
+    ) -> Result<InstallRotateOutput, OperationError> {
+        let (state, install) = (self.state.clone(), self.install.clone());
+        tokio::task::spawn_blocking(move || crate::install_id::rotate(&state, &install))
+            .await
+            .map_err(|error| OperationError::new(ErrorKind::Internal, error.to_string()))?
+            .map_err(|error| OperationError::new(ErrorKind::Internal, format!("{error:#}")))?;
+        Ok(InstallRotateOutput {
+            install_id: self.install.get(),
+        })
+    }
+}
+
 pub struct SystemInfo {
     mode: Mode,
     started_at: i64,
@@ -138,7 +177,7 @@ impl Operation for SystemInfo {
             hard_errors,
             films_source: self.routing.films(),
             shows_source: self.routing.shows(),
-            install_id: self.install.as_str().to_owned(),
+            install_id: self.install.get(),
         })
     }
 }

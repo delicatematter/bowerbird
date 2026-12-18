@@ -29,6 +29,7 @@ const WRITES: &[&str] = &[
     "schedule_run",
     "import_run",
     "cache_clear",
+    "install_rotate",
     "user_add",
     "user_set",
     "user_remove",

@@ -1,17 +1,17 @@
-import { useRef, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { call } from "../api";
 import { PageHead } from "../page-head";
 import { MetadataNotice } from "../attribution";
-import { ErrorBox, Loading, useLoad } from "../common";
+import { ErrorBox, Loading, useAction, useLoad } from "../common";
 import { DraftProvider } from "../fields";
 import { Link } from "../router";
 import { useKeyColumn } from "../key-column";
-import type { SystemInfoOutput, User } from "../types";
+import type { InstallRotateOutput, SystemInfoOutput, User } from "../types";
 import { Account } from "./Account";
 import { ClientHead } from "./Downloads";
 import { TrackersAndAdapters } from "./Adapters";
 import { Profiles } from "./Profiles";
-import { ConfigItems, MediaPaths, SettingValues, type SettingsPage } from "./SettingsBlocks";
+import { ConfigItems, MediaPaths, MetadataSources, SettingValues, type SettingsPage } from "./SettingsBlocks";
 import { Schedules } from "./Schedules";
 import { Stats } from "./Stats";
 import { Secrets } from "./Secrets";
@@ -92,16 +92,22 @@ function Build() {
   );
 }
 
-/** The id this install sends to its relay. */
+/** The id this install sends to its relay, and Rotate, which makes a new one. */
 function InstallId() {
   const info = useLoad("system_info", () => call<SystemInfoOutput>("system_info", {}), false);
+  const rotate = useAction();
+  const [rotated, setRotated] = useState<string>();
   if (info.status === "loading") return <Loading />;
   if (info.status === "failed") return <ErrorBox error={info.error} />;
   return (
     <dl className="fields">
-      <dt>Install id</dt>
+      <dt>Install ID</dt>
       <dd>
-        <code>{info.value.install_id}</code>
+        <code>{rotated ?? info.value.install_id}</code>{" "}
+        <button type="button" disabled={rotate.pending} onClick={() => void rotate.run(() => call<InstallRotateOutput>("install_rotate", {}), (out) => setRotated(out.install_id))}>
+          Rotate
+        </button>
+        {rotate.error && <ErrorBox error={rotate.error} />}
       </dd>
     </dl>
   );
@@ -151,10 +157,12 @@ function Blocks({ page, user, onChanged }: { page: SettingsPage; user: User; onC
       return <Subpage page={page} head={<ClientHead title="Downloads" />} />;
     case "metadata":
       return (
-        <Subpage page={page} head={<PageHead title="Metadata" />}>
+        <section>
+          <PageHead title="Metadata" />
           <MetadataNotice />
           <InstallId />
-        </Subpage>
+          <MetadataSources />
+        </section>
       );
     case "account":
       return (

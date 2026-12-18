@@ -362,6 +362,12 @@ Neither Skyhook nor Radarr's metadata service publishes terms for other apps. Bo
 **Because:** a product decision. The relay only counts installs, so nothing needs signing. `User-Agent` is the edge cache's `Vary`, and an id there would give every install its own copies. A first relay call runs inside an async call, where a file write would block; the start is sync.
 **Revisit if:** the relay ever paces or refuses by the id.
 
+### One Relay switch over the two sources; Rotate replaces the Install ID ([#2661](https://github.com/delicatematter/bowerbird/issues/2661))
+**Chose:** Settings > Metadata draws one switch over `metadata.films` and `metadata.shows`: on when either is `relay`. On sets both to `relay` and shows `relay.address`; off sets films to `tmdb` and shows to `skyhook`, and shows the `tmdb.api_key` and `tvdb.api_key` boxes. Only the TMDB key can read as missing: shows fall back to Skyhook with no TheTVDB key. The two source settings stay as the only record; the page no longer draws them, `tmdb.rate_limit` or `tvdb.pin` (#2666). `install_rotate` makes a new id, keeps it in `install_id`, and every clone of `InstallId` reads it at once.
+**Over:** a stored `relay` flag beside the two sources; a `tvdb` show source; Rotate that waits for a restart.
+**Because:** the project asked for one switch, and a second flag would say the same thing twice. `skyhook` is the one show source that reads TheTVDB with a key. A restart would send the old id on the next relay calls.
+**Revisit if:** a show source reads TheTVDB only, or a person needs a mixed pair of sources from the page.
+
 ### A relay's own refusal is told by its body ([#2152](https://github.com/delicatematter/bowerbird/issues/2152))
 **Chose:** a relayed 4xx whose whole body is `{"error": "<reason>"}` is the relay refusing, `forbidden`: the own key is asked. The relay's own 404 `not_found` (#2303) is the Title's absence, not a refusal. Any other 4xx body is the upstream's, passed through. A refused path is asked again at each call.
 **Over:** asking the relay for a marker header; remembering per address which upstream it does not serve.
