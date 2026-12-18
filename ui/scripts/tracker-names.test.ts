@@ -56,7 +56,7 @@ test("Settings > Trackers names the Adapter by name in its row", async () => {
   assert.doesNotMatch(page.text(), /juniperbay/);
 });
 
-test("Settings > Adapters names the Adapter and the Tracker using it by name", async () => {
+test("The Adapters on Settings > Trackers name the Adapter and the Tracker using it by name", async () => {
   const page = await mount(Adapters, "/settings/trackers", answers);
   const adapter = page.findAll((e) => e.dataset.item === "adapter/juniperbay")[0];
   assert.match(adapter.textContent ?? "", /^Juniper BayAdded.*Juniper Bay/);

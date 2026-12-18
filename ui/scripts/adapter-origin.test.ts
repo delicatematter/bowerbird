@@ -76,7 +76,7 @@ test("the Tracker list marks an added Adapter, and a built-in one not at all", a
   assert.match(words(item(page, "tracker/quietarchive")), /quietarchive Added/);
 });
 
-test("Settings > Adapters says each added Adapter's word, who saved it and when", async () => {
+test("The Adapters on Settings > Trackers say each added Adapter's word, who saved it and when", async () => {
   const page = await mount(Adapters, "/settings/trackers", answers);
   assert.deepEqual(parts(item(page, "adapter/quietarchive")), ["Site quietarchive", "Added", "Passes", saver("agent-one"), "DuplicateRemove"]);
 });
