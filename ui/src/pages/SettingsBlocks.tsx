@@ -5,7 +5,7 @@ import { ApiError, call, type OperationError } from "../api";
 import { Confirm, useConfirm } from "../confirm";
 import { Empty, ErrorBox, ItemTrouble, Loading, NotFound, PathName, announceChange, toOperationError, useAction, useLibraryConfig, useLoad, useMediaPaths, refusalWords } from "../common";
 import { ruleWords } from "../placement-rule-list";
-import { FolderState, folderOf, useFolderCheck } from "../folder-check";
+import { FolderState, folderOf, overlapOf, useFolderCheck } from "../folder-check";
 import { RULE_KINDS, defaultKey, kindsWord, movedPast, put, ruleOf, tagSuggestions, type RuleKind } from "../placement-rules";
 import { useLocation } from "../router";
 import { refusalWords as scanRefusalWords } from "../scan";
@@ -1320,9 +1320,11 @@ function MediaPathFields(props: Parameters<typeof MediaPathDialog>[0] & { latest
   const typedFolder = at(value, "path");
   const folder = folderOf(typeof typedFolder === "string" ? typedFolder : "");
   const savedFolder = at(before, "path");
-  const { checks, check } = useFolderCheck([folder]);
-  // As onboarding's step: a folder is added or moved only once it is found (BEHAVIORS 8.10).
-  const folderReady = folder !== "" && (folder === savedFolder || checks[folder]?.folder === true);
+  const { checks, check } = useFolderCheck([folder], adding ? undefined : id);
+  const savedHere = folder !== "" && folder === savedFolder;
+  const overlaps = overlapOf(checks[folder], savedHere);
+  // As onboarding's step: a folder is added or moved only once it is found and overlaps nothing (BEHAVIORS 8.10).
+  const folderReady = folder !== "" && (savedHere || (checks[folder]?.folder === true && !overlaps));
   return (
     <DraftDialog
       label={adding ? "Add Media path" : `Media path ${id}`}
@@ -1352,7 +1354,8 @@ function MediaPathFields(props: Parameters<typeof MediaPathDialog>[0] & { latest
             <div key={child.key} onBlur={() => check(folder)}>
               <FieldEditor field={child} access={access} />
               <p className="folder-state">
-                <FolderState folder={folder} check={checks[folder]} saved={folder !== "" && folder === savedFolder} />
+                <FolderState folder={folder} check={checks[folder]} saved={savedHere} />
+                {overlaps && <FieldError>{overlaps}</FieldError>}
               </p>
             </div>
           ) : (

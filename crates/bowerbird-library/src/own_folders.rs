@@ -65,6 +65,30 @@ impl OwnFolders {
             .collect()
     }
 
+    /// What a Media path at `path` would clash with, as its field takes it (#2618): one of Bowerbird's
+    /// own folders, or a Media path other than `except`, the one being moved. Blocks on file I/O.
+    pub fn refusal(
+        &self,
+        library: &Library,
+        path: &Path,
+        except: Option<&MediaPathId>,
+    ) -> Option<String> {
+        let typed = Resolved::new(path);
+        for folder in &self.folders {
+            let own = Resolved::new(&folder.path);
+            if let Some(overlap) = Overlap::of(&typed, &own, folder.may_hold_media_paths) {
+                return Some(overlap.takes(&format!("{} ({})", folder.name, own.path.display())));
+            }
+        }
+        resolved(library)
+            .into_iter()
+            .filter(|(id, _)| except != Some(*id))
+            .find_map(|(id, other)| {
+                Overlap::between(&typed, &other)
+                    .map(|overlap| overlap.takes(&format!("Media path {id}")))
+            })
+    }
+
     /// Each Media path's first clash. Blocks on file I/O.
     fn clashes(&self, library: &Library) -> BTreeMap<MediaPathId, Clash> {
         let folders: Vec<(&OwnFolder, Resolved)> = self
@@ -91,11 +115,8 @@ impl OwnFolders {
         }
         for (i, (id, media_path)) in media_paths.iter().enumerate() {
             for (other_id, other) in &media_paths[i + 1..] {
-                let overlap = match (media_path.within(other), other.within(media_path)) {
-                    (true, true) => Overlap::Same,
-                    (true, false) => Overlap::Inside,
-                    (false, true) => Overlap::Holds,
-                    (false, false) => continue,
+                let Some(overlap) = Overlap::between(media_path, other) else {
+                    continue;
                 };
                 let named = match overlap {
                     Overlap::Holds => format!("Media path {other_id} is inside Media path {id}"),
@@ -139,6 +160,16 @@ impl Overlap {
             (true, true) => Some(Self::Same),
             (true, false) => Some(Self::Holds),
             (false, true) => Some(Self::Inside),
+            (false, false) => None,
+        }
+    }
+
+    /// How `media_path` stands to `other`, another Media path.
+    fn between(media_path: &Resolved, other: &Resolved) -> Option<Self> {
+        match (media_path.within(other), other.within(media_path)) {
+            (true, true) => Some(Self::Same),
+            (true, false) => Some(Self::Inside),
+            (false, true) => Some(Self::Holds),
             (false, false) => None,
         }
     }
@@ -358,6 +389,47 @@ mod tests {
         );
         let validated = own.validate(&library(&[("films", data.join("cache"))]));
         assert_eq!(validated[0].field, "media_paths.films.path");
+    }
+
+    /// #2618: the folder check says, before Add, what a Media path at a typed folder would overlap,
+    /// from the typed folder's side; the Media path being moved is not counted.
+    #[test]
+    fn a_typed_folder_is_refused_for_the_overlap_it_would_make() {
+        let temp = tempfile::tempdir().unwrap();
+        let base = fs::canonicalize(temp.path()).unwrap();
+        let data = base.join("data");
+        fs::create_dir_all(base.join("pool/films")).unwrap();
+        let own = own(&data);
+        let library = library(&[("films", base.join("pool/films"))]);
+        let refusal = |path: PathBuf, except: Option<&str>| {
+            own.refusal(&library, &path, except.map(MediaPathId::new).as_ref())
+        };
+
+        assert_eq!(
+            refusal(base.join("pool"), None).as_deref(),
+            Some("A folder that does not hold Media path films")
+        );
+        assert_eq!(
+            refusal(base.join("pool/films/hd"), None).as_deref(),
+            Some("A folder outside Media path films")
+        );
+        assert_eq!(
+            refusal(base.join("pool/films"), None).as_deref(),
+            Some("A folder apart from Media path films")
+        );
+        assert_eq!(refusal(base.join("pool/films"), Some("films")), None);
+        assert_eq!(refusal(base.join("pool/films/hd"), Some("films")), None);
+        assert_eq!(refusal(base.join("pool/shows"), None), None);
+        let cache = format!("the cache folder ({})", data.join("cache").display());
+        assert_eq!(
+            refusal(data.join("cache/a"), None),
+            Some(format!("A folder outside {cache}"))
+        );
+        assert_eq!(
+            refusal(data.join("shows"), None),
+            None,
+            "inside the state folder is fine"
+        );
     }
 
     /// #2485: a refused Media path says what its path takes, as the save path's refusal does

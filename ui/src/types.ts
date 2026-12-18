@@ -4732,6 +4732,11 @@ export type MediaPathCheckOutput = {
    * Absent with no folder, and in Shadow, which writes nothing there.
    */
   found?: StorageProbe | null;
+  /**
+   * What a Media path there would overlap, as its field takes it: another Media path or one of
+   * Bowerbird's own folders. Nothing is probed there.
+   */
+  overlaps?: string | null;
 };
 
 export type MediaPathListOutput = {
@@ -5924,6 +5929,8 @@ export type MatchAttemptListInput = {
 };
 
 export type MediaPathCheckInput = {
+  /** The Media path being moved to `path`: it is not another Media path to overlap. */
+  media_path_id?: MediaPathId | null;
   /** As Bowerbird sees it. */
   path: string;
 };
@@ -6072,7 +6079,7 @@ export type ScheduleSetInput = {
   on?: boolean | null;
   /** Its name, e.g. `missing_search`, or its id. */
   schedule_id: ScheduleRef;
-  /** How often it runs, at least `1m`: like `15m`, `6h` or `1d`. */
+  /** How often it runs, from `1m` to `365d`: like `15m`, `6h` or `1d`. */
   when?: Span | null;
 };
 

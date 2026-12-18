@@ -53,7 +53,7 @@ pub struct ScheduleSetInput {
     /// Off, it never runs by itself; schedule_run still runs it.
     #[serde(default)]
     pub on: Option<bool>,
-    /// How often it runs, at least `1m`: like `15m`, `6h` or `1d`.
+    /// How often it runs, from `1m` to `365d`: like `15m`, `6h` or `1d`.
     #[serde(default)]
     pub when: Option<Span>,
 }

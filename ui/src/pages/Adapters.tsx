@@ -31,6 +31,8 @@ export function Adapters() {
   const refused = (configured.value.kinds[0]?.items ?? []).filter(
     (file) => !adapters.some((adapter) => adapter.id === file.id && adapter.origin === "added"),
   );
+  // A column empty for every row is not drawn.
+  const columns = { usedBy: adapters.some((adapter) => adapter.used_by.length > 0), saved: adapters.some((adapter) => adapterSavedWords(adapter, Date.now()) !== null) };
   return (
     <section>
       {head}
@@ -39,18 +41,18 @@ export function Adapters() {
           <tr>
             <th>Name</th>
             <th>Origin</th>
-            <th>Used by</th>
+            {columns.usedBy && <th>Used by</th>}
             <th>Check</th>
-            <th>Saved</th>
+            {columns.saved && <th>Saved</th>}
             <th />
           </tr>
         </thead>
         <tbody>
           {adapters.map((adapter) => (
-            <AdapterRow key={adapter.id} adapter={adapter} name={names.adapter(adapter.id)} />
+            <AdapterRow key={adapter.id} adapter={adapter} name={names.adapter(adapter.id)} columns={columns} />
           ))}
           {refused.map((file) => (
-            <RefusedRow key={`file/${file.id}`} file={file} />
+            <RefusedRow key={`file/${file.id}`} file={file} columns={columns} />
           ))}
         </tbody>
       </table>
@@ -58,7 +60,9 @@ export function Adapters() {
   );
 }
 
-function AdapterRow({ adapter, name }: { adapter: ListedAdapter; name: string }) {
+type Columns = { usedBy: boolean; saved: boolean };
+
+function AdapterRow({ adapter, name, columns }: { adapter: ListedAdapter; name: string; columns: Columns }) {
   const removable = adapter.origin === "added" && adapter.used_by.length === 0;
   const to = adapterPage(adapter.id);
   return (
@@ -78,19 +82,23 @@ function AdapterRow({ adapter, name }: { adapter: ListedAdapter; name: string })
         <span className="pill">{ADAPTER_ORIGIN_WORDS[adapter.origin]}</span>
         {adapter.built_in_changed && <> <span className="pill">{BUILT_IN_CHANGED}</span></>}
       </td>
-      <td data-label="Used by">
-        {adapter.used_by.length > 0 && (
-          <span className="joined">
-            <TrackerNames ids={adapter.used_by} link={trackerPage} />
-          </span>
-        )}
-      </td>
+      {columns.usedBy && (
+        <td data-label="Used by">
+          {adapter.used_by.length > 0 && (
+            <span className="joined">
+              <TrackerNames ids={adapter.used_by} link={trackerPage} />
+            </span>
+          )}
+        </td>
+      )}
       <td data-label="Check">
         <span className="pill">{adapterCheckWords(adapter.check)}</span>
       </td>
-      <td className="muted" data-label="Saved">
-        {adapterSavedWords(adapter, Date.now())}
-      </td>
+      {columns.saved && (
+        <td className="muted" data-label="Saved">
+          {adapterSavedWords(adapter, Date.now())}
+        </td>
+      )}
       <td className="row-actions">
         <Link to={duplicatePage(adapter.id)} className="button">
           Duplicate
@@ -101,16 +109,16 @@ function AdapterRow({ adapter, name }: { adapter: ListedAdapter; name: string })
   );
 }
 
-function RefusedRow({ file }: { file: Item }) {
+function RefusedRow({ file, columns }: { file: Item; columns: Columns }) {
   return (
     <tr data-item={`file/${file.id}`}>
       <td className="row-name">{file.id}</td>
       <td data-label="Origin" />
-      <td data-label="Used by" />
+      {columns.usedBy && <td data-label="Used by" />}
       <td data-label="Check">
         <ItemTrouble file={file} />
       </td>
-      <td data-label="Saved" />
+      {columns.saved && <td data-label="Saved" />}
       <td className="row-actions">
         <RemoveItem kind="adapter" id={file.id} />
       </td>

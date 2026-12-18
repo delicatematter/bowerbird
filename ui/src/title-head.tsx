@@ -93,10 +93,16 @@ export function TitleHead(props: {
           <Year year={title.year} />
           {show && title.status && <span>{SHOW_STATUS_LABEL[title.status]}</span>}
           {!show && minutes != null && <span className="figure">{durationLabel(minutes * 60)}</span>}
-          {title.ids.tmdb_id != null && (
-            <a href={`https://www.themoviedb.org/${show ? "tv" : "movie"}/${title.ids.tmdb_id}`} target="_blank" rel="noreferrer">
-              {METADATA_SOURCE_LABEL.tmdb}
+          {show && title.ids.tvdb_id != null ? (
+            <a href={`https://thetvdb.com/dereferrer/series/${title.ids.tvdb_id}`} target="_blank" rel="noreferrer">
+              {METADATA_SOURCE_LABEL.tvdb}
             </a>
+          ) : (
+            title.ids.tmdb_id != null && (
+              <a href={`https://www.themoviedb.org/${show ? "tv" : "movie"}/${title.ids.tmdb_id}`} target="_blank" rel="noreferrer">
+                {METADATA_SOURCE_LABEL.tmdb}
+              </a>
+            )
           )}
           {title.ids.imdb_id && (
             <a href={`https://www.imdb.com/title/${title.ids.imdb_id}/`} target="_blank" rel="noreferrer">

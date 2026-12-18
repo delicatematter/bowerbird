@@ -13,6 +13,7 @@ import { Named, namesOf, useAdapterList, useTrackerList, type Names } from "../t
 import type { ConfigListOutput, Feed, FeedListOutput, Item, ListedAdapter, ListedTracker } from "../types";
 import {
   ADAPTER_ORIGIN_WORDS,
+  NOT_READ_LABEL,
   TRACKER_STATE_WORDS,
   pillClass,
   trackerOn,
@@ -130,7 +131,7 @@ function TrackerRow(props: { file: Item; listed?: ListedTracker; feed?: Feed; ad
       <td data-label="Seeding">{listed && <SeedingWords rule={listed.seeding} />}</td>
       {/* Its last poll, not on or off: beside the On Switch, a plain "on" read as a second one. */}
       <td data-label="Feed">
-        {!feedOn ? <span className={pillClass("off")}>Off</span> : feed?.polled_at ? <When at={feed.polled_at} /> : <span className="muted">Never</span>}
+        {!feedOn ? <span className={pillClass("off")}>Off</span> : feed?.polled_at ? <When at={feed.polled_at} /> : <span className="muted">{NOT_READ_LABEL}</span>}
       </td>
       <td data-label="On">
         <OnSwitch file={file} name={names.tracker(file.id)} />

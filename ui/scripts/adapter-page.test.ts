@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { createElement, type ComponentType } from "react";
-import { calls, done, load, mount } from "./page.ts";
+import { calls, done, load, mount, words } from "./page.ts";
 import type {
   AdapterContractOutput,
   AdapterFixture,
@@ -146,4 +146,26 @@ test("Keep makes a built-in's Tracker's recent answer a fixture of the copy", as
   await shown.click(shown.find("Keep as feed_request-1", "button"));
   const kept = calls.filter((c) => c.name === "adapter_fixture_keep").map((c) => c.args);
   assert.deepEqual(kept, [{ adapter: "lanternhall-own", name: "feed_request-1", from: { recent: { indexer_id: "lantern-tracker", index: 0 } } }]);
+});
+
+// #2618, mutation: the copy keeps the name it was copied from: the heading and the saved name differ. A bottom set of buttons back: two Saves.
+test("a Duplicate's heading and name agree, and its page draws one Save, Check and Cancel", async () => {
+  const given = answers();
+  const named = { ...item, name: "Lantern Hall" };
+  const contract = given.adapter_contract;
+  const shown = await mount(page("new"), "/settings/adapters/new?from=lanternhall", {
+    ...given,
+    adapter_contract: (args: Record<string, unknown>) => {
+      const answer = contract(args);
+      return "adapter" in answer ? { ...answer, adapter: { ...answer.adapter, item: named } } : answer;
+    },
+  });
+  const buttons = (name: string) => shown.findAll((e) => e.tagName === "BUTTON" && words(e).startsWith(name));
+  assert.equal(buttons("Save").length, 1);
+  assert.equal(buttons("Cancel").length, 1);
+  assert.equal(buttons("Check").length, 1);
+  assert.equal(words(shown.findAll((e) => e.tagName === "H1")[0] as HTMLElement), "Lantern Hall copy");
+  await shown.click(buttons("Save")[0]!);
+  const [written] = calls.find((c) => c.name === "settings_save")?.args.config as { item: Record<string, unknown> }[];
+  assert.equal(written?.item.name, "Lantern Hall copy");
 });

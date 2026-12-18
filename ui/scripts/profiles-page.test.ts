@@ -339,3 +339,15 @@ test("on a Profile's page Save follows the fields, and Check follows Save", asyn
   assert.ok(follows(page.find("levels", "DIV"), save), "Save follows the fields");
   assert.ok(follows(save, page.find("Check", "button")), "Check follows Save");
 });
+
+// #2618, mutation: the placeholder dropped from the default row: its Edit sits further left than the others'.
+test("every row's buttons take the same room: the default row holds Make default's place unseen", async () => {
+  const page = await profilesPage();
+  const buttons = (id: string) => [...row(page, id).querySelectorAll<HTMLElement>(".row-actions > button, .row-actions > a")];
+  const [room, edit] = buttons("made-up-hd");
+  assert.equal(room?.getAttribute("aria-hidden"), "true");
+  assert.equal(room?.tabIndex, -1);
+  assert.equal(words(room!), words(buttons("made-up-small")[0]!));
+  assert.equal(words(edit!), "Edit");
+  assert.equal(page.findAll((e) => e.getAttribute("aria-label") === "Make made-up-hd default").length, 0);
+});

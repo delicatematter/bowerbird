@@ -29,12 +29,17 @@ text_enum! {
 /// The shortest `when`: no Schedule's work is worth running more often.
 pub const SHORTEST: Span = Span::minutes(1);
 
+/// The longest `when`: past it the next run is a date nobody can read.
+pub const LONGEST: Span = Span::days(365);
+
 /// Why `when` cannot be a Schedule's, if it cannot.
 pub fn check(when: Span) -> Result<(), String> {
-    if when >= SHORTEST {
-        Ok(())
-    } else {
+    if when < SHORTEST {
         Err(format!("when: at least {SHORTEST}"))
+    } else if when > LONGEST {
+        Err(format!("when: at most {LONGEST}"))
+    } else {
+        Ok(())
     }
 }
 
@@ -88,6 +93,16 @@ mod tests {
         assert!(check("59s".parse().unwrap()).is_err());
         assert!(check(Span::ZERO).is_err());
         assert!(check(Span::minutes(1)).is_ok());
+    }
+
+    #[test]
+    fn more_than_a_year_is_refused() {
+        assert!(check("365d".parse().unwrap()).is_ok());
+        assert_eq!(
+            check("366d".parse().unwrap()).unwrap_err(),
+            "when: at most 365d"
+        );
+        assert!(check("99999d".parse().unwrap()).is_err());
     }
 
     #[derive(Deserialize)]

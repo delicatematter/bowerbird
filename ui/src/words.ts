@@ -186,6 +186,8 @@ export const RUN_CAUSE_LABEL: Record<RunCause, string> = {
 
 /** `missing_search`'s outcome with no Tracker, as `MissingSearch::NoTracker` in `bowerbird-core/src/want.rs` words it. */
 export const NO_TRACKER_OUTCOME = "no Tracker";
+/** `feed_poll`'s outcome with no Feed, as `polled` in `bowerbird/src/schedule_work.rs` words it. */
+export const NO_FEED_OUTCOME = "no Feed";
 
 /** The signed-in user's New Want Profile, which only Make default changes. */
 export const DEFAULT_PROFILE_LABEL = "Default";
@@ -962,11 +964,18 @@ export function spanError(text: string): string | undefined {
   return spanSeconds(text) === null ? "A length of time, like 1w2d, 6h or 90s" : undefined;
 }
 
-/** Why `typed` cannot be a Schedule's `when`, if it cannot. */
+/** The bounds of a Schedule's `when`, as `bowerbird_core::schedule` holds them. */
+const SHORTEST_EVERY = 60;
+const LONGEST_EVERY = 365 * 86_400;
+
+/** Why `typed` cannot be a Schedule's `when`, if it cannot. A zero or a negative length is under the bound. */
 export function everyError(typed: string): string | undefined {
+  if (/^-|^0+$/.test(typed)) return "At least 1m";
   const wrong = spanError(typed);
   if (wrong) return wrong;
-  return (spanSeconds(typed) ?? 0) < 60 ? "At least 1m" : undefined;
+  const seconds = spanSeconds(typed) ?? 0;
+  if (seconds < SHORTEST_EVERY) return "At least 1m";
+  return seconds > LONGEST_EVERY ? "At most 365d" : undefined;
 }
 
 /**
@@ -1079,6 +1088,7 @@ export const FOLDER_STATE_LABEL = {
   checking: "Checking",
   found: "Found",
   missing: "No folder",
+  overlaps: "Overlaps",
   read_only: "Read-only",
   failed: "Check failed",
 } as const;
@@ -2034,6 +2044,12 @@ export const NOTHING = "Nothing";
 
 /** A Stats graph before its second poll. */
 export const STATS_WAITING = "Waiting";
+
+/** A Stats graph whose metric the server has no series for. */
+export const STATS_NONE = "None";
+
+/** What a counter's figure beside its rate is: the server's own count. */
+export const STATS_TOTAL = "total";
 
 /** Bowerbird's verdict on a Not seen row's Release. */
 export const COMPARE_VERDICT_WORDS: Record<CompareVerdict["verdict"], string> = {

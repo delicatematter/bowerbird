@@ -78,3 +78,17 @@ test("Used by names each Tracker, and a changed built-in shows on its copy", asy
   assert.equal(cell(page, "lanternhall-own", "Origin"), "Added Built-in changed");
   assert.equal(cell(page, "quietarchive", "Origin"), "Added");
 });
+
+// #2618, mutation: both columns always drawn: Used by and Saved head an empty column.
+test("a column empty for every row is not drawn", async () => {
+  const heads = (page: Page) => page.findAll((e) => e.tagName === "TH").map(words);
+  const none = await mount(Adapters, "/settings/adapters", { ...answers, adapter_list: { adapters: [adapter("lanternhall", "builtin")] } });
+  assert.deepEqual(heads(none), ["Name", "Origin", "Check", ""]);
+  const used = await mount(Adapters, "/settings/adapters", answers);
+  assert.deepEqual(heads(used), ["Name", "Origin", "Used by", "Check", ""]);
+  const saved = await mount(Adapters, "/settings/adapters", {
+    ...answers,
+    adapter_list: { adapters: [adapter("lanternhall", "added", { by: { id: "u", name: "Root" }, saved_at: "2026-12-10T05:43:00Z" })] },
+  });
+  assert.deepEqual(heads(saved), ["Name", "Origin", "Check", "Saved", ""]);
+});

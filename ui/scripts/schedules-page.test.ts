@@ -123,9 +123,11 @@ test("with a Schedule switched and unsaved, a header link and Back ask before le
 });
 
 // #1910: a Last run cell, read as a person reads it.
-const { momentLabel, NO_TRACKER_OUTCOME } = await load<{ momentLabel: (at: string, now: number) => string; NO_TRACKER_OUTCOME: string }>(
-  "words.ts",
-);
+const { momentLabel, NO_FEED_OUTCOME, NO_TRACKER_OUTCOME } = await load<{
+  momentLabel: (at: string, now: number) => string;
+  NO_FEED_OUTCOME: string;
+  NO_TRACKER_OUTCOME: string;
+}>("words.ts");
 const lastRun = (page: Page, name: string) => {
   const [cell] = page.findAll((element) => element.dataset.label === "Last run" && element.closest("tr")?.dataset.schedule === name);
   assert.ok(cell, name);
@@ -165,18 +167,6 @@ test("the Schedule's own scan keeps its outcome", async () => {
   assert.match(lastRun(page, "library_scan"), / · 1 new$/);
 });
 
-// Mutation: `LastSearch` passing no `stale`: "no Tracker" reads as current.
-test("no Tracker is struck through once a Tracker is listed", async () => {
-  const schedules = { schedules: [ran("missing_search", "schedule_missing", NO_TRACKER_OUTCOME)] };
-  const none = await mount(Page, "/settings/schedules", { schedule_list: schedules, adapter_list: { adapters: [] }, tracker_list: { trackers: [] } });
-  assert.equal(none.findAll((element) => element.tagName === "S").length, 0, "true while there is none");
-  const page = await mount(Page, "/settings/schedules", {
-    schedule_list: schedules,
-    adapter_list: { adapters: [] }, tracker_list: { trackers: [{ id: "lantern", name: "Lantern" }] },
-  });
-  assert.deepEqual(page.findAll((element) => element.tagName === "S").map(words), [NO_TRACKER_OUTCOME]);
-});
-
 // Mutation: `LastRun` without the cause: the first Tracker's run reads as an on-time one.
 test("the first Tracker's run says its cause in one word", async () => {
   const run = ran("missing_search", "schedule_missing", "3 missing Parts");
@@ -186,4 +176,25 @@ test("the first Tracker's run says its cause in one word", async () => {
     adapter_list: { adapters: [] }, tracker_list: { trackers: [{ id: "lantern", name: "Lantern" }] },
   });
   assert.match(lastRun(page, "missing_search"), / · Tracker · 3 missing Parts$/);
+});
+
+// #2618, mutation: `LastPoll` dropped: the row says "no Feed", which the Trackers and Activity pages never do.
+test("feed_poll with no Feed reads Not read yet, the word Trackers and Activity use", async () => {
+  const page = await mount(Page, "/settings/schedules", {
+    schedule_list: { schedules: [ran("feed_poll", "schedule_feed", NO_FEED_OUTCOME)] },
+  });
+  assert.equal(lastRun(page, "feed_poll"), `${momentLabel(RAN, Date.now())} · Not read yet`);
+});
+
+// #2618, mutation: `LastSearch` keeping the outcome: "no Tracker" reads as current beside a listed Tracker. Nothing is struck through.
+test("a no Tracker from before the first Tracker says nothing once one is listed, and nothing is struck through", async () => {
+  const schedules = { schedules: [ran("missing_search", "schedule_missing", NO_TRACKER_OUTCOME)] };
+  const none = await mount(Page, "/settings/schedules", { schedule_list: schedules, adapter_list: { adapters: [] }, tracker_list: { trackers: [] } });
+  assert.equal(lastRun(none, "missing_search"), `${momentLabel(RAN, Date.now())} · ${NO_TRACKER_OUTCOME}`, "true while there is none");
+  const page = await mount(Page, "/settings/schedules", {
+    schedule_list: schedules,
+    adapter_list: { adapters: [] }, tracker_list: { trackers: [{ id: "lantern", name: "Lantern" }] },
+  });
+  assert.equal(lastRun(page, "missing_search"), momentLabel(RAN, Date.now()));
+  assert.equal(page.findAll((element) => element.tagName === "S").length, 0);
 });

@@ -288,6 +288,10 @@ pub struct FolderCheck {
     /// Why there is no folder, or why the probe could not write there.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    /// What a Media path there would overlap, as its field takes it: another Media path or one of
+    /// Bowerbird's own folders. Nothing is probed there.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub overlaps: Option<String>,
 }
 
 async fn folder_exists(path: &Path) -> bool {
@@ -634,7 +638,7 @@ impl Engine {
 
     /// Whether `path` is a folder and, outside Shadow, what placing a file there can do: the
     /// probe `media_path_list` serves, recorded nowhere. Its files are removed after it.
-    pub async fn check_folder(&self, path: PathBuf) -> FolderCheck {
+    pub async fn check_folder(&self, path: PathBuf, moving: Option<MediaPathId>) -> FolderCheck {
         if !path.is_absolute() {
             return FolderCheck {
                 folder: false,
@@ -643,20 +647,24 @@ impl Engine {
                     "an absolute path, like {}",
                     bowerbird_core::MediaPath::EXAMPLE
                 )),
+                overlaps: None,
             };
         }
+        let overlaps = self.overlaps(&path, moving).await;
         if !folder_exists(&path).await {
             return FolderCheck {
                 folder: false,
                 found: None,
                 error: Some("no folder there".to_owned()),
+                overlaps,
             };
         }
-        if !self.probes() {
+        if overlaps.is_some() || !self.probes() {
             return FolderCheck {
                 folder: true,
                 found: None,
                 error: None,
+                overlaps,
             };
         }
         let (found, error) = match self.inner.plugins.placer.probe(path).await {
@@ -667,7 +675,23 @@ impl Engine {
             folder: true,
             found,
             error,
+            overlaps: None,
         }
+    }
+
+    /// What a Media path at `path` would overlap: the Library's other Media paths and Bowerbird's own folders.
+    async fn overlaps(&self, path: &Path, moving: Option<MediaPathId>) -> Option<String> {
+        let library_config = self.inner.library_config.clone();
+        let path = path.to_owned();
+        tokio::task::spawn_blocking(move || {
+            let library = library_config.library()?;
+            library_config
+                .own_folders()
+                .refusal(&library, &path, moving.as_ref())
+        })
+        .await
+        .ok()
+        .flatten()
     }
 
     /// The worker, for the life of the process. Only `serve` starts it.

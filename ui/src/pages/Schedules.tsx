@@ -5,7 +5,7 @@ import { ErrorBox, Joined, Loading, useAction, useLoad, useMediaPaths, When } fr
 import { FieldError, useDraft, useShown } from "../fields";
 import type { LiveMessage } from "../live";
 import type { Schedule, ScheduleListOutput, ScheduleRun } from "../types";
-import { NO_TRACKER_OUTCOME, RUN_CAUSE_LABEL, RUNNING_LABEL, everyError } from "../words";
+import { NOT_READ_LABEL, NO_FEED_OUTCOME, NO_TRACKER_OUTCOME, RUN_CAUSE_LABEL, RUNNING_LABEL, everyError } from "../words";
 import { Help } from "../help";
 import { Switch } from "../switch";
 import { useTrackerList } from "../tracker-names";
@@ -97,6 +97,8 @@ function Row({ schedule }: { schedule: Schedule }) {
           <LastScan last={last} />
         ) : name === "missing_search" ? (
           <LastSearch last={last} />
+        ) : name === "feed_poll" ? (
+          <LastPoll last={last} />
         ) : (
           <LastRun last={last} />
         )}
@@ -120,34 +122,24 @@ function Row({ schedule }: { schedule: Schedule }) {
   );
 }
 
-/** "3 h ago · Tracker · 2 new": the run's start, its cause and outcome; struck through with `stale`'s tip. */
-function LastRun({ last, stale }: { last: ScheduleRun | undefined; stale?: string }) {
+/** "3 h ago · Tracker · 2 new": the run's start, its cause and outcome. `outcome` replaces what the run said; empty says nothing. */
+function LastRun({ last, outcome }: { last: ScheduleRun | undefined; outcome?: string }) {
   if (!last) return <>never</>;
-  const outcome = `${last.failed ? "failed: " : ""}${last.outcome ?? ""}`;
-  return (
-    <Joined
-      parts={[
-        <When at={last.started_at} />,
-        ...(last.cause ? [RUN_CAUSE_LABEL[last.cause]] : []),
-        stale ? (
-          <>
-            <s>{outcome}</s>
-            <Help text={stale} about={outcome} />
-          </>
-        ) : (
-          outcome
-        ),
-      ]}
-    />
-  );
+  const said = outcome ?? `${last.failed ? "failed: " : ""}${last.outcome ?? ""}`;
+  return <Joined parts={[<When at={last.started_at} />, ...(last.cause ? [RUN_CAUSE_LABEL[last.cause]] : []), ...(said ? [said] : [])]} />;
 }
 
-/** The first Tracker runs `missing_search` (#2216), but not while it is off: then "no Tracker" stands, struck through once a Tracker is listed (#1910). */
+/** The first Tracker runs `missing_search` (#2216), but not while it is off. A "no Tracker" from before the first Tracker says nothing now. */
 function LastSearch({ last }: { last: ScheduleRun | undefined }) {
   const trackers = useTrackerList();
   const listed = trackers.status === "ready" && trackers.value.trackers.length > 0;
-  const stale = listed && !last?.failed && last?.outcome === NO_TRACKER_OUTCOME;
-  return <LastRun last={last} stale={stale ? "From before the first Tracker" : undefined} />;
+  const before = listed && !last?.failed && last?.outcome === NO_TRACKER_OUTCOME;
+  return <LastRun last={last} outcome={before ? "" : undefined} />;
+}
+
+/** A `feed_poll` with no Feed to read says what the Feed's own pages say. */
+function LastPoll({ last }: { last: ScheduleRun | undefined }) {
+  return <LastRun last={last} outcome={!last?.failed && last?.outcome === NO_FEED_OUTCOME ? NOT_READ_LABEL : undefined} />;
 }
 
 /** A scan newer than the Schedule's last run, the Library's Scan or any other, shows in its place (#1910). */

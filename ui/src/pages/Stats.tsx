@@ -25,8 +25,11 @@ import {
   METADATA_ANSWER_WORDS,
   METRICS_OFF,
   POLL_FAILED,
+  STATS_NONE,
+  STATS_TOTAL,
   STATS_WAITING,
   momentLabel,
+  sizeLabel,
   speedLabel,
 } from "../words";
 import { EVENTS, type EventName } from "./Activity";
@@ -163,6 +166,11 @@ export function Stats() {
   const [collected] = useState(() => new Collected(GRAPHS));
   const poll = usePolls(collected);
   const names = useNames();
+  const views = GRAPHS.map((graph, index) => {
+    const series = collected.series[index] ?? new Map<string, Series>();
+    const drawn = shown(series).map((one) => ({ one, lines: runs(one.values, collected.at, graph.counter).filter((run) => run.length > 1) }));
+    return { graph, series, drawn: drawn.some(({ lines }) => lines.length > 0) ? drawn : undefined };
+  });
   return (
     <section>
       <PageHead title="Stats" summary={poll.failed && <span className="trouble">{POLL_FAILED}</span>} />
@@ -176,11 +184,23 @@ export function Stats() {
       ) : collected.at.length === 0 ? (
         <Loading />
       ) : (
-        <div className="stats-graphs">
-          {GRAPHS.map((graph, index) => (
-            <GraphView key={graph.title} graph={graph} series={collected.series[index] ?? new Map()} at={collected.at} names={names} />
-          ))}
-        </div>
+        <>
+          <div className="stats-graphs">
+            {views.filter((view) => view.drawn).map((view) => (
+              <GraphView key={view.graph.title} graph={view.graph} drawn={view.drawn} at={collected.at} names={names} />
+            ))}
+          </div>
+          {views.some((view) => !view.drawn) && (
+          <ul className="stats-quiet">
+            {views.filter((view) => !view.drawn).map(({ graph, series }) => (
+              <li key={graph.title} data-metric={graph.metric}>
+                <h2>{graph.title}</h2>
+                <span className="stats-none">{series.size === 0 && collected.at.length > 1 ? STATS_NONE : STATS_WAITING}</span>
+              </li>
+            ))}
+          </ul>
+          )}
+        </>
       )}
     </section>
   );
@@ -212,18 +232,11 @@ function runs(values: (number | null)[], at: number[], counter: boolean): [numbe
   return found;
 }
 
-function GraphView({ graph, series, at, names }: { graph: Graph; series: Map<string, Series>; at: number[]; names: Names }) {
-  const drawn = shown(series).map((one) => ({ one, lines: runs(one.values, at, graph.counter).filter((run) => run.length > 1) }));
-  if (!drawn.some(({ lines }) => lines.length > 0)) {
-    return (
-      <figure className="stats-graph" data-metric={graph.metric}>
-        <figcaption>
-          <h2>{graph.title}</h2>
-        </figcaption>
-        <p className="stats-none">{STATS_WAITING}</p>
-      </figure>
-    );
-  }
+type Drawn = { one: Series; lines: [number, number][][] }[];
+
+/** A graph with a line to draw; one without sits in the quiet list. */
+function GraphView({ graph, drawn, at, names }: { graph: Graph; drawn: Drawn | undefined; at: number[]; names: Names }) {
+  if (!drawn) return null;
   const peak = Math.max(0, ...drawn.flatMap(({ one }) => one.values.map((v) => v ?? 0)));
   const top = scaleTop(graph, peak);
   const start = at[0] as number;
@@ -271,6 +284,14 @@ function GraphView({ graph, series, at, names }: { graph: Graph; series: Map<str
               </svg>
               <span>{name(one.key)}</span>{" "}
               <span className="figure">{value === undefined ? "" : valueLabel(graph, value)}</span>
+              {graph.counter && one.raw !== undefined && (
+                <>
+                  {" "}
+                  <span className="figure muted">
+                    {graph.bytes ? sizeLabel(one.raw) : figure(one.raw)} {STATS_TOTAL}
+                  </span>
+                </>
+              )}
             </li>
           );
         })}

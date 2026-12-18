@@ -1,7 +1,7 @@
 import { useState, type CSSProperties } from "react";
 import { call } from "../api";
 import { ErrorBox, Loading, useAction, useLibraryConfig } from "../common";
-import { FolderState, folderOf, useFolderCheck } from "../folder-check";
+import { FolderState, folderOf, overlapOf, useFolderCheck } from "../folder-check";
 import { FieldError, RequiredMark } from "../fields";
 import { RULE_KINDS, defaultKey, kindsWord } from "../placement-rules";
 import { Link } from "../router";
@@ -42,7 +42,10 @@ function Slots({ item, kinds, onNext }: { item: Record<string, unknown>; kinds: 
   const folders = kinds.map((_, at) => folderOf(same[at] ? (typed[0] ?? "") : (typed[at] ?? "")));
   const { checks, check } = useFolderCheck(folders);
   const nameOf = (folder: string) => entries.find((entry) => entry.path === folder)?.id ?? typedName(folder.split("/").at(-1) ?? "");
-  const ready = (kind: string, folder: string) => folder !== "" && (folder === savedPath(kind) || checks[folder]?.folder === true);
+  // A folder a Media path already has overlaps nothing it is not already beside.
+  const held = (folder: string) => entries.some((entry) => entry.path === folder);
+  const ready = (kind: string, folder: string) =>
+    folder !== "" && (folder === savedPath(kind) || (checks[folder]?.folder === true && !overlapOf(checks[folder], held(folder))));
   const allReady = kinds.every((kind, at) => ready(kind, folders[at] ?? ""));
   const unchanged = kinds.every((kind, at) => folders[at] === savedPath(kind));
   const next = () => {
@@ -110,9 +113,10 @@ function Slots({ item, kinds, onNext }: { item: Record<string, unknown>; kinds: 
                 {errors.map((error) => (
                   <FieldError key={error.field + error.message}>{error.message}</FieldError>
                 ))}
+                {errors.length === 0 && overlapOf(checks[folder], held(folder)) && <FieldError>{overlapOf(checks[folder], held(folder))}</FieldError>}
               </label>
               <p className="folder-state">
-                <FolderState folder={folder} check={checks[folder]} saved={folder !== "" && folder === savedPath(kind)} />
+                <FolderState folder={folder} check={checks[folder]} saved={folder !== "" && held(folder)} />
               </p>
               {folder !== "" && (
                 <p className="folder-name">

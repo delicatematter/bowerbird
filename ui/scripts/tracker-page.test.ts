@@ -196,3 +196,10 @@ test("the add page says Added and the site's name", async () => {
   await shown.click(shown.findAll((element) => element.tagName === "BUTTON" && words(element) === "Add")[0] as HTMLElement);
   assert.equal(words(shown.findAll((element) => element.classList.contains("action-notice"))[0] as HTMLElement), "Added Quiet Archive");
 });
+
+// #2618, mutation: the Feed column's "Not read yet" put back as "Never": this reads Never.
+test("a Feed never read reads Not read yet in the Trackers list, as Activity says it", async () => {
+  const list = await mount(Trackers, "/settings/trackers", answers({ standing: "none", polled: true, feed: { polled_at: null } }));
+  const [cell] = list.findAll((element) => element.dataset.label === "Feed");
+  assert.equal(words(cell as HTMLElement), "Not read yet");
+});

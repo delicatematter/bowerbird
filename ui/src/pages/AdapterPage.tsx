@@ -99,7 +99,9 @@ function AdapterForm({ id: address, from, saved }: { id: string; from?: string; 
     const builtInOf = copy.adapter.origin === "builtin" ? copy.built_in?.find((b) => b.id === source) : undefined;
     const based_on = builtInOf ? { id: source, hash: builtInOf.hash } : (copy.adapter.item.based_on ?? null);
     setCopyId(next);
-    draft.setItem(KIND, next, { ...copy.adapter.item, based_on }, undefined);
+    // The copy is named as its page is titled: the name it was copied from, then "copy".
+    const named = typeof copy.adapter.item.name === "string" ? { name: `${copy.adapter.item.name} copy` } : {};
+    draft.setItem(KIND, next, { ...copy.adapter.item, ...named, based_on }, undefined);
   }, [copy !== undefined]);
 
   // After a Duplicate's save: its fixtures are kept on the copy, then its own page opens.
@@ -136,7 +138,8 @@ function AdapterForm({ id: address, from, saved }: { id: string; from?: string; 
       setChecked({ ...answer, of: item });
       return adapterCheckWords(answer);
     });
-  const name = adding ? id : (adapter.name ?? id);
+  const typedName = (item as { name?: unknown } | null)?.name;
+  const name = adding ? (typeof typedName === "string" && typedName !== "" ? typedName : id) : (adapter.name ?? id);
   const written = draft.written.find((w) => w.kind === KIND && w.id === id);
   const head = {
     title: name,
@@ -163,6 +166,7 @@ function AdapterForm({ id: address, from, saved }: { id: string; from?: string; 
   const body = (
     <>
       <ItemErrors file={file} errors={errors} fields={fields} />
+      {!builtIn && <Refusals />}
       {written?.hosts_added && written.hosts_added.length > 0 && (
         <p className="adapter-hosts-added" data-key="hosts_added">
           {HOSTS_ADDED}: {written.hosts_added.map((host, index) => (
@@ -218,9 +222,9 @@ function AdapterForm({ id: address, from, saved }: { id: string; from?: string; 
       {...head}
       submit="Save"
       top
+      bottom={false}
       ready={draft.changes > 0 && id !== ""}
       busy={draft.saving}
-      actions={<Refusals />}
       onAttempt={draft.attempt}
       // A refused save shows the check it ran, marks and all.
       onSubmit={() =>

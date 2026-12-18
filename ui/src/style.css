@@ -110,6 +110,8 @@ a:hover {
 /* Mono only for keys, ids and file facts. */
 code {
   font-family: var(--mono);
+  /* `!=` shows as typed. */
+  font-variant-ligatures: none;
   font-size: var(--type-code);
   font-variant-numeric: tabular-nums;
 }
@@ -1433,12 +1435,28 @@ td .field-error {
 }
 
 .stats-none {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  height: 120px;
-  margin: 0;
   color: var(--mute);
+}
+
+.stats-quiet {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 24px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.stats-quiet li {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.stats-quiet h2 {
+  margin: 0;
+  font-size: inherit;
+  font-weight: inherit;
 }
 
 .stats-plot {
@@ -4944,6 +4962,10 @@ td.row-actions {
   margin-left: 8px;
 }
 
+.row-actions .room {
+  visibility: hidden;
+}
+
 /* Not wrapping, so the table counts its whole width and narrows another column instead of overflowing. */
 .row-actions .confirm {
   display: inline-flex;
@@ -4974,6 +4996,11 @@ td.row-actions {
 
 .profile-name {
   white-space: nowrap;
+}
+
+.profile-rows,
+.table-scroll:has(> .schedules) {
+  margin-bottom: 12px;
 }
 
 .profile-rows td {
@@ -5022,6 +5049,7 @@ td.row-actions {
 
 .level-hdr {
   display: block;
+  white-space: nowrap;
   font-size: var(--type-xs);
   font-weight: 500;
   line-height: 1.2;
@@ -5242,6 +5270,11 @@ td.row-actions {
   width: 6.5rem;
 }
 
+/* A key and its mark stay on one line, so the heads share a baseline. */
+.level-rows th {
+  white-space: nowrap;
+}
+
 /* A refusal grows its row downward only, so no input moves (#2457): each cell's content sits on a 40px input's
    line. */
 @media (min-width: 40.01rem) {
@@ -5326,6 +5359,10 @@ td.row-actions {
   margin: -4px 0 8px calc(11rem + 16px);
 }
 
+.dialog .folder-state .field-error {
+  display: block;
+}
+
 /* On a phone the key sits above its value, and a row's actions take a line of their own. */
 @media (max-width: 40rem) {
   .dialog .field {
@@ -5335,6 +5372,11 @@ td.row-actions {
 
   .dialog .folder-state {
     margin-left: 0;
+  }
+
+  /* Stacked, the buttons start at the left: the placeholder would push Edit off it. */
+  .stack .row-actions .room {
+    display: none;
   }
 
   .stack td.row-actions {
@@ -5787,6 +5829,16 @@ tr.pick-row:hover {
   font-size: var(--type-base);
 }
 
+/* The address on a line of its own, whole: beside its key it is cut. */
+.adapter-section .field[data-key="url"] {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+}
+
+.adapter-section .field[data-key="url"] .field-value > input[type="text"] {
+  max-width: none;
+}
+
 .adapter-actions {
   display: inline-flex;
   flex-wrap: wrap;
@@ -5801,7 +5853,8 @@ tr.pick-row:hover {
 /* The gutter and the text share one line height, so each number stays beside its line. */
 .source-editor {
   display: grid;
-  grid-template-columns: max-content 1fr;
+  /* The text column is as wide as the longest line, so a long line scrolls the pane and is never cut. */
+  grid-template-columns: max-content minmax(max-content, 1fr);
   border: 1px solid var(--line);
   border-radius: var(--radius-control);
   background: var(--field);
@@ -5814,6 +5867,7 @@ tr.pick-row:hover {
 }
 
 .source-gutter {
+  font-variant-ligatures: none;
   position: sticky;
   left: 0;
   background: var(--field);
@@ -5835,6 +5889,7 @@ tr.pick-row:hover {
 }
 
 .source-editor textarea {
+  font-variant-ligatures: none;
   min-height: 0;
   border: 0;
   border-radius: 0;

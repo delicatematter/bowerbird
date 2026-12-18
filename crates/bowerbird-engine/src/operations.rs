@@ -1901,6 +1901,9 @@ impl Operation for TitleMove {
 pub struct MediaPathCheckInput {
     /// As Bowerbird sees it.
     pub path: std::path::PathBuf,
+    /// The Media path being moved to `path`: it is not another Media path to overlap.
+    #[serde(default)]
+    pub media_path_id: Option<MediaPathId>,
 }
 
 pub struct MediaPathCheck {
@@ -1921,7 +1924,10 @@ impl Operation for MediaPathCheck {
         _: CallContext,
         input: MediaPathCheckInput,
     ) -> Result<FolderCheck, OperationError> {
-        Ok(self.engine.check_folder(input.path).await)
+        Ok(self
+            .engine
+            .check_folder(input.path, input.media_path_id)
+            .await)
     }
 }
 

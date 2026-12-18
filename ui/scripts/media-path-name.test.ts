@@ -83,3 +83,16 @@ test("the Add Media path dialog says what onboarding says about files already in
     [MEDIA_PATH_PROMISE.lead, MEDIA_PATH_PROMISE.rest],
   );
 });
+
+// #2618, mutation: Add enabled whatever the check's `overlaps` says: Add is live and the refusal is not drawn.
+test("a folder the check says overlaps another Media path or an own folder is refused before Add is live", async () => {
+  const why = "A folder that does not hold Media path standup";
+  const page = await mount(settings, "/settings/library", { ...answers, media_path_check: { folder: true, overlaps: why } });
+  await fill(page, "everything");
+  assert.equal(dialog()?.querySelector(".folder-state")?.firstChild?.textContent, "Overlaps");
+  assert.equal(dialog()?.querySelector(".folder-state .field-error")?.textContent, why);
+  assert.equal(addButton().disabled, true);
+  assert.deepEqual(calls.filter((call) => call.name === "settings_save"), []);
+  const asked = calls.filter((call) => call.name === "media_path_check").map((call) => call.args);
+  assert.deepEqual(asked, [{ path: "/srv/films" }]);
+});

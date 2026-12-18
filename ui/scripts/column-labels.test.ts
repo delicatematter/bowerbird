@@ -57,7 +57,8 @@ const adapter = (id: string, origin: ListedAdapter["origin"]): ListedAdapter => 
   built_in_changed: false,
   ...(origin !== "builtin" && { by: { name: "agent-one", removed: false }, saved_at: "2026-12-12T09:30:00Z" }),
 });
-const ADAPTERS = [adapter("lanternhall", "builtin"), adapter("quietarchive", "added"), adapter("paperdocks", "added")];
+// One Adapter a Tracker uses, so the Used by column is drawn: a column empty for every row is not (#2618).
+const ADAPTERS = [adapter("lanternhall", "builtin"), { ...adapter("quietarchive", "added"), used_by: ["lanternhall"] }, adapter("paperdocks", "added")];
 const TRACKERS: Answers = {
   tracker_list: { trackers: ADAPTERS.map((s) => ({ id: s.id, name: s.name, rate_limit: s.rate_limit, seeding: { managed: false }, standing: "none" })) },
   adapter_list: { adapters: ADAPTERS },

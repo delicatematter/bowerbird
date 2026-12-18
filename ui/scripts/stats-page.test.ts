@@ -79,23 +79,34 @@ test("two polls draw two points, and the numbers shown are the endpoint's", asyn
   assert.deepEqual(legend(speed), ["↓ 2.5MB/s", "↑ 0B/s"]);
   assert.equal(points(speed, "down").length, 2);
   // 20 calls in 10 s, 5 of them failed.
-  assert.deepEqual(legend(graph(page, "bowerbird_indexer_requests_total")), ["Lantern Hall 120/m"]);
+  assert.deepEqual(legend(graph(page, "bowerbird_indexer_requests_total")), ["Lantern Hall 120/m 70 total"]);
   const failures = page.findAll((element) => element.dataset.metric === "bowerbird_indexer_requests_total")[1];
-  assert.deepEqual(legend(failures as HTMLElement), ["Lantern Hall 30/m"]);
+  assert.deepEqual(legend(failures as HTMLElement), ["Lantern Hall 30/m 15 total"]);
   assert.deepEqual(legend(graph(page, "bowerbird_warnings")), ["Warnings 3"]);
 });
 
 // #2195: a box with no line read as broken.
 // Mutation: drawing a graph whose series hold one value each: Warnings shows an empty plot, not Waiting.
+// #2618, mutation: the quiet list drawn as a figure each: eight boxes a screen tall hold one word apiece.
 test("before the second poll every graph reads Waiting", async () => {
   const text = () => 'bowerbird_warnings{kind="file_gone"} 2\nbowerbird_indexer_requests_total{indexer="lanternhall",outcome="ok"} 40';
   const page = await mount(Stats, "/settings/stats", { "/metrics": metrics(text), tracker_list: TRACKERS });
-  const figures = page.findAll((element) => element.tagName === "FIGURE");
-  assert.equal(figures.length, 8);
-  for (const figure of figures) {
-    assert.equal(figure.querySelector(".stats-none")?.textContent, "Waiting", figure.dataset.metric);
-    assert.equal(figure.querySelector("svg"), null, figure.dataset.metric);
-  }
+  assert.equal(page.findAll((element) => element.tagName === "FIGURE").length, 0);
+  const quiet = page.findAll((element) => element.tagName === "LI" && element.querySelector("h2") !== null);
+  assert.equal(quiet.length, 8);
+  for (const one of quiet) assert.equal(one.querySelector(".stats-none")?.textContent, "Waiting", one.dataset.metric);
+});
+
+// Mutation: the total dropped from a counter's figure: Tracker calls reads 0/m after calls an earlier poll counted.
+test("from the second poll a graph the server has no series for says None, beside the totals it counted", async () => {
+  const text = () => 'bowerbird_indexer_requests_total{indexer="lanternhall",outcome="ok"} 40';
+  const page = await mount(Stats, "/settings/stats", { "/metrics": metrics(text), tracker_list: TRACKERS });
+  await poll();
+  assert.deepEqual(legend(graph(page, "bowerbird_indexer_requests_total")), ["Lantern Hall 0/m 40 total"]);
+  const quiet = page.findAll((element) => element.tagName === "LI" && element.querySelector("h2") !== null);
+  const failures = quiet.find((one) => words(one.querySelector("h2") as HTMLElement) === "Tracker failures");
+  assert.equal(failures?.querySelector(".stats-none")?.textContent, "None");
+  assert.equal(quiet.find((one) => words(one.querySelector("h2") as HTMLElement) === "Releases")?.querySelector(".stats-none")?.textContent, "None");
 });
 
 // Mutations: a fixed half-hour time axis puts the second point at 3.4, not 600.0; the scale's top left at
@@ -124,7 +135,7 @@ test("from the second poll a graph draws its line across, its scale and its time
   // A counter that did not move draws a flat line at 0 under a scale of 1/m.
   const metadata = graph(page, "bowerbird_metadata_requests_total");
   assert.deepEqual(scale(metadata), ["1/m", "0"]);
-  assert.deepEqual(legend(metadata), ["Cached 0/m"]);
+  assert.deepEqual(legend(metadata), ["Cached 0/m 5 total"]);
   assert.equal(metadata.querySelector(".stats-none"), null);
 });
 

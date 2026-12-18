@@ -131,6 +131,12 @@ function ProfileRow(props: {
         <td className="profile-titles">{used ?? null}</td>
         {/* The confirm opens in a row of its own: in this cell it squeezed the bars (#2219). */}
         <td className={confirm.asking ? "row-actions asking" : "row-actions"}>
+          {/* The default row holds Make default's room unseen, so every row's buttons line up. */}
+          {props.isDefault && (
+            <button type="button" className="room" aria-hidden="true" tabIndex={-1} disabled>
+              Make default
+            </button>
+          )}
           {!props.isDefault && profile && (
             <button
               type="button"

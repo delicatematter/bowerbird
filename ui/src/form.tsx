@@ -106,7 +106,7 @@ export function Dialog(
   );
 }
 
-type PageParts = { title: ReactNode; summary?: ReactNode; side?: ReactNode; back: { to: string; label: string }; top?: boolean; after?: ReactNode };
+type PageParts = { title: ReactNode; summary?: ReactNode; side?: ReactNode; back: { to: string; label: string }; top?: boolean; /** False: only the head's Save and Cancel, so a page draws one set. */ bottom?: boolean; after?: ReactNode };
 
 /**
  * A thing with sections, on its own address: back to its list above the heading; Cancel and Escape go back there.
@@ -141,7 +141,7 @@ export function FormPage(props: FormProps & PageParts) {
         }
       />
       {props.children}
-      <Buttons {...props} onCancel={cancel} />
+      {props.bottom !== false && <Buttons {...props} onCancel={cancel} />}
       {props.after}
     </form>
   );

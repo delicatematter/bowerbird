@@ -208,3 +208,16 @@ test("Change match asks the search for each film's running time", async () => {
     [true],
   );
 });
+
+// #2618, mutation: the show's link back to TMDB: it reads TMDB, though Skyhook and the relay serve shows from TheTVDB.
+test("a film links TMDB and a show links TheTVDB, the service its data came from", async () => {
+  const links = (page: Page) => page.findAll((element) => element.tagName === "A" && element.getAttribute("target") === "_blank").map((element) => `${words(element)} ${element.getAttribute("href")}`);
+  const film = await onTitle();
+  assert.deepEqual(links(film), ["TMDB https://www.themoviedb.org/movie/7"]);
+  const show = { ...title, kind: "show", ids: { imdb_id: null, tmdb_id: 7, tvdb_id: 81189 } };
+  const shown = await mount(() => createElement(TitlePage, { titleId: TITLE_ID, onTab: () => {} }), `/titles/${TITLE_ID}`, {
+    ...answers,
+    title_get: { ...(answers.title_get as object), title: show },
+  });
+  assert.deepEqual(links(shown), ["TheTVDB https://thetvdb.com/dereferrer/series/81189"]);
+});
