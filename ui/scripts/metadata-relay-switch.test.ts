@@ -77,3 +77,22 @@ test("a TMDB key that is set is not missing", async () => {
   const page = await mount(() => createElement(SettingsSubpage, { page: "metadata", user: {} as User, onChanged: () => {} }), "/settings/metadata", given);
   assert.equal(page.findAll((element) => element.classList.contains("required-mark")).length, 0);
 });
+
+test("tvdb.pin and tmdb.rate_limit are drawn under Advanced, raw, and not on Metadata", async () => {
+  const given = answers("tmdb", "skyhook");
+  const limit = (key: string) => field(key, "group", { fields: [field(`${key}.burst`, "number", { default: 10 })] });
+  const fields = [
+    field("tmdb", "group", { fields: [field("tmdb.api_key", "secret", { nullable: true }), limit("tmdb.rate_limit")] }),
+    field("tvdb", "group", { fields: [field("tvdb.api_key", "secret", { nullable: true }), field("tvdb.pin", "secret", { nullable: true })] }),
+  ];
+  given.settings_get = { ...(given.settings_get as object), fields } as never;
+  given.system_info = { ...(given.system_info as object), version: "0.1.0", commit: "unknown" };
+  const row = (page: Awaited<ReturnType<typeof open>>) =>
+    page.findAll((element) => element.matches(".field") && element.dataset.key !== undefined).map((found) => found.dataset.key);
+  const advanced = await mount(() => createElement(SettingsSubpage, { page: "advanced", user: {} as User, onChanged: () => {} }), "/settings/advanced", given);
+  const drawn = row(advanced);
+  assert.ok(["tvdb.pin", "tmdb.rate_limit"].every((key) => drawn.includes(key)), `drawn: ${drawn}`);
+  assert.ok(!drawn.includes("tmdb.api_key") && !drawn.includes("tvdb.api_key"), "the keys stay on Metadata");
+  const metadata = await mount(() => createElement(SettingsSubpage, { page: "metadata", user: {} as User, onChanged: () => {} }), "/settings/metadata", given);
+  assert.deepEqual(row(metadata), ["relay", "tmdb.api_key", "tvdb.api_key"]);
+});

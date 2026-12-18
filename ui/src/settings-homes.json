@@ -22,7 +22,7 @@
   "warnings": { "settings": ["wants.ask_after"], "config": [] },
   "stats": { "settings": [], "config": [] },
   "advanced": {
-    "settings": ["observability", "retention", "serve"],
+    "settings": ["observability", "retention", "serve", "tmdb.rate_limit", "tvdb.pin"],
     "config": []
   }
 }
