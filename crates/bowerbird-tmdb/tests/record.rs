@@ -91,7 +91,7 @@ const CALLS: &[Call] = &[
     Call::FindImdb(Kind::Film, "tt99021191"),
     Call::Search(Kind::Film, "Fast & Furious", Some(2009)),
     Call::Lookup(Kind::Film, 13804),
-    // A stand-up special: its keywords give `standup`. #2337: not recorded yet.
+    // A stand-up special: its keywords give `standup`.
     Call::Lookup(Kind::Film, 529_531),
 ];
 
