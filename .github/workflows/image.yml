@@ -65,6 +65,10 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           cache-bin: false
+          # rust-cache's key skips the root Cargo.toml, so a [profile.release] change would
+          # restore an exact hit, never save, and rebuild every dependency on every run.
+          # In the prefix, not `key:`, which rust-cache puts after `v0-rust-`: prune-caches.sh matches v0-rust-image-.
+          prefix-key: v0-rust-image-${{ hashFiles('Cargo.toml') }}
 
       - name: cargo build --release
         env:

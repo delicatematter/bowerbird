@@ -133,9 +133,10 @@ debug = false
 [profile.dev.package.rar-reader]
 opt-level = 3
 
+# Why: docs/architecture/build.md, "No cross-crate LTO in release".
 [profile.release]
 strip = true
-lto = "thin"
+lto = false
 
 # Why: docs/architecture/build.md, "The relay's own release profile".
 [profile.relay]

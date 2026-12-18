@@ -24,6 +24,12 @@
 **Because:** most contributors touch only Rust and should not need node to build and test. Running pnpm from `build.rs` forces node on everyone and hides a network step inside cargo; committed assets go stale and bloat every diff. The UI step costs CI a few seconds.
 **Revisit if:** a release ever ships with the placeholder, i.e. some build path skips CI's env.
 
+### No cross-crate LTO in release
+**Chose:** `lto = false` in `[profile.release]`: each crate is optimized on its own, and codegen runs per crate as it compiles.
+**Over:** thin LTO, which held all the codegen back to the final link of `bowerbird`.
+**Because:** image.yml's job pod gets 2 CPUs (cgroup `cpu.max` 200000/100000, though `nproc` says 16). Measured there on a merge-like rebuild (the version stamp rebuilds every workspace crate): thin 292 s, off 215 s. The binary is 61.0 MB, not 61.7 MB. Nothing in Bowerbird is CPU-bound enough to miss cross-crate inlining.
+**Revisit if:** a profile shows hot code split across crates.
+
 ### Small dev profile
 **Chose:** line tables only for workspace crates, no debug info for dependencies, incremental off (`[profile.dev]` in `Cargo.toml`). CI's static-link step runs `cargo build --all-targets`.
 **Over:** cargo's defaults: full debug info everywhere, incremental on, and a plain `cargo build` after `cargo test`.
@@ -50,8 +56,8 @@
 
 ### The relay's own release profile
 **Chose:** `[profile.relay]`: release with fat LTO and one codegen unit. `relay.yml` and `deploy/relay/Dockerfile` build with it.
-**Over:** the workspace's release profile (thin LTO).
-**Because:** the relay is small, so its slower link costs little. Fat LTO makes it 5.5 MB, not 7.4 MB. Bowerbird, ten times larger, keeps thin LTO for its link time.
+**Over:** the workspace's release profile (no cross-crate LTO).
+**Because:** the relay is small, so its slower link costs little. Fat LTO makes it 5.5 MB, not 7.4 MB. Bowerbird, ten times larger, skips LTO for its build time.
 **Revisit if:** the relay's link time matters.
 
 ### The version is counted by CI and compiled in
