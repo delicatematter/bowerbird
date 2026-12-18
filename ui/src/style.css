@@ -3648,6 +3648,42 @@ code.path > span {
   position: relative;
 }
 
+/* A page that fills the window (the Organizer, the Tuner): the window does not scroll, the page's own panes do. */
+@media (width > 64rem) {
+  #root:has(.fill-window) {
+    display: flex;
+    flex-direction: column;
+    height: 100dvh;
+  }
+
+  main:has(.fill-window) {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    width: 100%;
+    min-height: 0;
+    padding-bottom: 20px;
+  }
+
+  .settings-layout:has(.fill-window) {
+    flex: 1;
+    grid-template-rows: minmax(0, 1fr);
+    align-items: stretch;
+    min-height: 0;
+  }
+
+  .settings-page:has(.fill-window) {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+
+  .fill-window {
+    flex: 1;
+    min-height: 0;
+  }
+}
+
 .draft {
   display: contents;
 }
@@ -5852,36 +5888,12 @@ tr.pick-row:hover {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  height: max(420px, 80dvh);
   font-variant-numeric: tabular-nums;
 }
 
-@media (min-width: 901px) {
-  #root:has(.organizer-page) {
-    display: flex;
-    flex-direction: column;
-    height: 100dvh;
-  }
-
-  main:has(.organizer-page) {
-    flex: 1;
-    width: 100%;
-    min-height: 0;
-    padding-bottom: 20px;
-  }
-
-  main:has(.organizer-page) .settings-layout {
-    grid-template-rows: minmax(0, 1fr);
-    align-items: stretch;
-    height: 100%;
-  }
-
-  main:has(.organizer-page) .settings-page {
-    min-height: 0;
-  }
-
+@media (width <= 64rem) {
   .organizer-page {
-    height: 100%;
+    height: max(420px, 80dvh);
   }
 }
 
@@ -6315,40 +6327,10 @@ tr.pick-row:hover {
 
 /* ---- Tuner (#2658, #2701): inside Settings, two panes under one line; each pane scrolls, the page does not. */
 
-#root:has(.tuner-page) {
-  display: flex;
-  flex-direction: column;
-  height: 100dvh;
-}
-
-#root:has(.tuner-page) > main {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  width: 100%;
-  min-height: 0;
-  padding-block: 20px;
-}
-
-.settings-layout:has(.tuner-page) {
-  flex: 1;
-  grid-template-rows: minmax(0, 1fr);
-  align-items: stretch;
-  min-height: 0;
-}
-
-.settings-page:has(.tuner-page) {
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-}
-
 .tuner-page {
   display: flex;
-  flex: 1;
   flex-direction: column;
   gap: 12px;
-  min-height: 0;
 }
 
 .tuner-bar {
@@ -6652,17 +6634,8 @@ tr.pick-row:hover {
   width: 100%;
 }
 
-/* A phone drops the panes for one page that scrolls. */
+/* A phone drops the panes for one page that scrolls; the page stops filling the window at the same width. */
 @media (max-width: 64rem) {
-  #root:has(.tuner-page) {
-    display: block;
-    height: auto;
-  }
-
-  #root:has(.tuner-page) > main {
-    display: block;
-  }
-
   .tuner {
     display: block;
   }

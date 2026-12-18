@@ -10,7 +10,7 @@ import type { InstallRotateOutput, SystemInfoOutput, User } from "../types";
 import { Account } from "./Account";
 import { ClientHead } from "./Downloads";
 import { TrackersAndAdapters } from "./Adapters";
-import { ORGANIZER } from "./Organizer";
+import { Organizer } from "./Organizer";
 import { Tuner } from "./Tuner";
 import { ConfigItems, DnsName, MediaPaths, MetadataSources, SettingValues, type SettingsPage } from "./SettingsBlocks";
 import { Schedules } from "./Schedules";
@@ -20,14 +20,11 @@ import { IMPORT_STEP_PATH, ONBOARDING_PATH } from "../onboarding";
 import { Warnings } from "./Warnings";
 import { CompareConnections } from "./CompareConnections";
 
-type Entry = { page: SettingsPage | typeof ORGANIZER; label: string };
-
-/** Routed to their own component, outside the subpage switch. */
-const OWN_ROUTE: string[] = [ORGANIZER];
+type Entry = { page: SettingsPage; label: string };
 
 /** The subpages in the side list. */
 export const SETTINGS: Entry[] = [
-  { page: ORGANIZER, label: "Organizer" },
+  { page: "organizer", label: "Organizer" },
   { page: "storage", label: "Storage" },
   { page: "tuner", label: "Tuner" },
   { page: "trackers", label: "Trackers" },
@@ -45,7 +42,7 @@ export const SETTINGS: Entry[] = [
 export const FIRST_SETTINGS = "/settings/storage";
 
 export function isSettingsPage(page: string): page is SettingsPage {
-  return !OWN_ROUTE.includes(page) && SETTINGS.some((entry) => entry.page === page);
+  return SETTINGS.some((entry) => entry.page === page);
 }
 
 /** A side list of the subpages beside the one open; a list across the top on a narrow window. */
@@ -150,6 +147,8 @@ function Blocks({ page, user, onChanged }: { page: SettingsPage; user: User; onC
           </p>
         </Subpage>
       );
+    case "organizer":
+      return <Organizer />;
     case "tuner":
       return <Tuner />;
     case "trackers":

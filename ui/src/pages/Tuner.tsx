@@ -174,7 +174,7 @@ function Board({ saved, fields, band, removeRefused }: BoardProps) {
   );
   const elsewhere = refusals.filter((refusal) => !shownKeys.has(refusalKey(refusal)));
   return (
-    <section className="tuner-page" aria-label="Tuner">
+    <section className="tuner-page fill-window" aria-label="Tuner">
       <h1 className="visually-hidden">Tuner</h1>
       {bar}
       <div className="tuner">

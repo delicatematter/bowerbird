@@ -33,9 +33,6 @@ import {
 import type { ListedTitle, OperationError, Task, TaskAddOutput, TaskListOutput, TitleId, TitleListOutput, TitleTasks } from "../types";
 import { HDR_SHORT, KEEP_LABEL, TASK_WORDS, countOf, kindWord, rateLabel, sizeLabel } from "../words";
 
-export const ORGANIZER = "organizer";
-export const ORGANIZER_PATH = `/settings/${ORGANIZER}`;
-
 async function everyTitle(): Promise<ListedTitle[]> {
   const rows: ListedTitle[] = [];
   let offset = 0;
@@ -397,7 +394,7 @@ function Board(props: {
   };
 
   return (
-    <section className="organizer-page" aria-label="Organizer">
+    <section className="organizer-page fill-window" aria-label="Organizer">
       <h1 className="visually-hidden">Organizer</h1>
       <div className="organizer-bar">
         <input
