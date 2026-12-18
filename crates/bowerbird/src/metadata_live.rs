@@ -52,6 +52,8 @@ async fn the_source_choice_and_tmdb_apply_at_the_next_call() {
     .unwrap();
     let mut sources = crate::SourceConstants {
         tmdb_url: Some(tmdb_url),
+        // The discard port: nothing here may reach the real relay.
+        project_relay: Some("http://127.0.0.1:9".to_owned()),
         ..Default::default()
     };
     sources.skyhook.url = crate::recorded("bowerbird-skyhook", "search_futurama.json").await;

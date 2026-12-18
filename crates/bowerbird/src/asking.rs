@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 
 use crate::test_router::{router_with, send, session_of, token_of, tool};
 
-/// The router over default settings, the keyless sources at their recordings, and a
+/// The router with Radarr's metadata service and Skyhook chosen, at their recordings, and a
 /// Library of `films`, `more` (films too) and `shows`. Its Session.
 async fn started(dir: &tempfile::TempDir) -> (Router, String) {
     let mut sources = crate::SourceConstants::default();
@@ -30,7 +30,8 @@ async fn started(dir: &tempfile::TempDir) -> (Router, String) {
         &router,
         &session,
         "settings_save",
-        json!({"config": [library]}),
+        json!({"config": [library], "values": {
+            "metadata.films": "radarr_metadata", "metadata.shows": "skyhook"}}),
     )
     .await;
     assert_eq!(saved["errors"], json!([]), "{saved}");

@@ -1,5 +1,5 @@
-//! #866: a fresh instance, with no settings, looks Titles up; one that chose TMDB without a
-//! key hears why it cannot from `onboarding_get`.
+//! #866: an instance looks Titles up with no key; one that chose TMDB without a key hears why
+//! it cannot from `onboarding_get`. A fresh one asks the relay (`relay_source.rs`).
 
 use bowerbird_core::plugin::TitleQuery;
 use bowerbird_core::{CallContext, Caller, EventBus, Kind};
@@ -11,14 +11,25 @@ use serde_json::json;
 
 use crate::folders::Folders;
 
+/// #2590: an install that set `metadata.films` and `metadata.shows` keeps them now that
+/// `relay` is the default.
 #[tokio::test]
-async fn a_fresh_instance_looks_films_and_shows_up() {
+async fn an_install_that_set_its_sources_keeps_them() {
     let dir = tempfile::tempdir().unwrap();
     let folders = Folders::under(dir.path());
+    std::fs::write(
+        folders.state.join(bowerbird_settings::SETTINGS_FILE),
+        "metadata: {films: radarr_metadata, shows: skyhook}\n",
+    )
+    .unwrap();
     let mut settings = Settings::load(&folders.state).unwrap();
     let secrets = Secrets::open(&folders.key, &folders.secrets).unwrap();
     let store = Store::open(folders.state.join("bowerbird.db"), crate::AREAS).unwrap();
-    let mut sources = crate::SourceConstants::default();
+    let mut sources = crate::SourceConstants {
+        // The discard port: a call to the relay is refused at once.
+        project_relay: Some("http://127.0.0.1:9".to_owned()),
+        ..Default::default()
+    };
     sources.radarr.url =
         crate::recorded("bowerbird-radarr-metadata", "search_dune_2021.json").await;
     sources.skyhook.url = crate::recorded("bowerbird-skyhook", "search_futurama.json").await;

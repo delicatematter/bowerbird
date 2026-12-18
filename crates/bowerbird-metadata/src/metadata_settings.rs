@@ -26,31 +26,31 @@ text_enum! {
     }
 }
 
-/// Which source serves each; by default the two that need no key, so a fresh instance can
-/// look Titles up. Switching keeps every Title: a refresh reads its episodes again from the
-/// new source by number (docs/architecture/metadata.md).
+/// Which source serves each; by default the project's relay, which needs no key, so a fresh
+/// instance can look Titles up. Switching keeps every Title: a refresh reads its episodes
+/// again from the new source by number (docs/architecture/metadata.md).
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 #[schemars(extend("x-order" = ["films", "shows"]))]
 pub struct MetadataSettings {
     /// Where to look up films.
     ///
-    /// TMDB needs `tmdb.api_key`. Radarr's metadata service needs no key. `relay` falls
-    /// back to `tmdb.api_key` while no relay answers.
+    /// `relay` needs no key and falls back to `tmdb.api_key` while no relay answers. TMDB
+    /// needs `tmdb.api_key`. Radarr's metadata service needs no key.
     pub films: FilmSource,
     /// Where to look up shows.
     ///
-    /// TMDB needs `tmdb.api_key`. `skyhook` numbers episodes as TheTVDB does, as release names
-    /// do: it reads TheTVDB with `tvdb.api_key`, else Sonarr's Skyhook, which needs no key.
-    /// `relay` falls back to `tvdb.api_key` while no relay answers.
+    /// `relay` needs no key and falls back to `tvdb.api_key` while no relay answers. TMDB
+    /// needs `tmdb.api_key`. `skyhook` numbers episodes as TheTVDB does, as release names do:
+    /// it reads TheTVDB with `tvdb.api_key`, else Sonarr's Skyhook, which needs no key.
     pub shows: ShowSource,
 }
 
 impl Default for MetadataSettings {
     fn default() -> Self {
         Self {
-            films: FilmSource::RadarrMetadata,
-            shows: ShowSource::Skyhook,
+            films: FilmSource::Relay,
+            shows: ShowSource::Relay,
         }
     }
 }

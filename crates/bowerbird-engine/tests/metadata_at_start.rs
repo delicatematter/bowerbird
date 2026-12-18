@@ -14,7 +14,7 @@ use bowerbird_core::plugin::{
 };
 use bowerbird_core::{ErrorKind, ExternalIds, Kind, OperationError, Scope, Want, WarningKind};
 use bowerbird_engine::{Engine, Plugins};
-use bowerbird_metadata::{MetadataSettings, Routing, Watched};
+use bowerbird_metadata::{MetadataSettings, Routing, ShowSource, Watched};
 use bowerbird_settings::Live;
 use bowerbird_wants::want::{self, NewWant};
 use common::World;
@@ -87,7 +87,14 @@ async fn started(world: &World, late: &Arc<Late>) -> (Engine, Want) {
     let watched = Watched::new(
         MetadataSourceName::Skyhook,
         Arc::clone(late) as Arc<dyn MetadataSource>,
-        Routing::new(Live::fixed(MetadataSettings::default()), || false),
+        // Skyhook chosen: `Watched` warns only about a source that is asked.
+        Routing::new(
+            Live::fixed(MetadataSettings {
+                shows: ShowSource::Skyhook,
+                ..MetadataSettings::default()
+            }),
+            || false,
+        ),
         world.store.clone(),
         world.bus.clone(),
     );

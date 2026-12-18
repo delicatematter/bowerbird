@@ -200,7 +200,7 @@ TMDB's terms (read once at themoviedb.org/api-terms-of-use, 2026-12-12) ask for 
 ### Films and shows rank together by Votes
 **Chose:** `title_search` without a Kind asks the film and the show source and ranks one list by `SearchOrder` (`local.rs`), the key local search uses too. Votes are compared across Kinds as counted; a result with neither Votes nor a stand-in counts as zero. When any result holds the typed name, results that do not are left out (#2026).
 **Over:** taking turns between the film and show lists; a show's popularity from its detail page; keeping every answer the source gave.
-**Because:** turns put a same-named obscure film above the famous show whenever films went first. A detail page per result is one more call each. Sonarr shows Skyhook's `rating.count` on its own search results, so the default show source carries Votes.
+**Because:** turns put a same-named obscure film above the famous show whenever films went first. A detail page per result is one more call each. Skyhook carries `rating.count` on its search results; TheTVDB counts none, so each name language stands in for `VOTES_PER_NAME_LANGUAGE` (#2031).
 **Revisit if:** one source's counts run so far below another's that a known show ranks under a film few have heard of.
 
 ### TheTVDB's shows stand in 500 Votes per language they are named in ([#2031](https://github.com/delicatematter/bowerbird/issues/2031))
@@ -217,7 +217,7 @@ TMDB's terms (read once at themoviedb.org/api-terms-of-use, 2026-12-12) ask for 
 
 ## Sources
 
-Films come from `metadata.films` (`tmdb` or `radarr_metadata`), shows from `metadata.shows` (`tmdb` or `skyhook`); they default to the keyless `radarr_metadata` and `skyhook`. Under `skyhook`, shows are read from TheTVDB itself once `tvdb.api_key` names a Secret, else from Skyhook; a subscriber key also needs `tvdb.pin`. Bowerbird needs a TMDB key only while either choice is `tmdb`, and `onboarding_get`'s `metadata` says so while it is missing; the same goes for a `tvdb.api_key` whose Secret is not set.
+Films come from `metadata.films` (`relay`, `tmdb` or `radarr_metadata`), shows from `metadata.shows` (`relay`, `tmdb` or `skyhook`); both default to the keyless `relay`. Under `skyhook`, shows are read from TheTVDB itself once `tvdb.api_key` names a Secret, else from Skyhook; a subscriber key also needs `tvdb.pin`. Bowerbird needs a TMDB key only while either choice is `tmdb`, and `onboarding_get`'s `metadata` says so while it is missing; the same goes for a `tvdb.api_key` whose Secret is not set.
 
 | Field | TMDB | TheTVDB (shows) | Skyhook (shows) | Radarr's metadata service (films) |
 | --- | --- | --- | --- | --- |
@@ -272,11 +272,11 @@ Neither Skyhook nor Radarr's metadata service publishes terms for other apps. Bo
 **Because:** shows numbered as TheTVDB numbers them match most release names (Friends: 236 episodes to TMDB's 228), and neither source needs a key. Absent beats guessed: a Tag or a date from the wrong source misleads Decide.
 **Revisit if:** either service asks apps other than Sonarr and Radarr to stop.
 
-### The keyless sources are the default
-**Chose:** `radarr_metadata` for films and `skyhook` for shows when settings name none,; `tmdb` stays a choice.
-**Over:** `tmdb` by default, which refused every lookup on a fresh instance with no key (#866); and keyless only when no TMDB key is set, which keeps the source depending on whether a secret happens to exist. An instance with a TMDB key and no `metadata` section moves to the keyless sources too.
-**Because:** a fresh instance should match its first Title without a key nobody has saved yet. The credit follows the sources in use, and TheTVDB's `Anime` genre already becomes the `animation` Tag.
-**Revisit if:** either keyless service asks other apps to stop.
+### The project's relay is the default ([#2590](https://github.com/delicatematter/bowerbird/issues/2590))
+**Chose:** `relay` for films and for shows when settings name none, step 7 of the relay design (#2108); `radarr_metadata`, `skyhook` and `tmdb` stay choices. An install that set either key keeps it.
+**Over:** `radarr_metadata` and `skyhook` by default, which leave a fresh install depending on Radarr's and Sonarr's services; `tmdb` by default, which refused every lookup on a fresh instance with no key (#866).
+**Because:** features must work with Sonarr and Radarr gone, and the relay needs no key either. A relay that refuses or does not answer falls back only to an own key (#2502), never to Radarr's or Sonarr's service: an install with neither keeps its data and gets one `metadata_unavailable` Warning.
+**Revisit if:** TMDB or TheTVDB revokes the project key, so the relay stops answering that Kind.
 
 ### The keyless sources' dates and genres taken as given
 **Chose:** Radarr's metadata service dates are used as the service gives them, with no special case for a digital date equal to a TV date; Skyhook's TheTVDB genre names become genre Tags unmapped.

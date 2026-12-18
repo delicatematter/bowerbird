@@ -43,7 +43,8 @@ async fn shows_come_from_thetvdb_with_the_key_and_their_orders_join_by_episode_i
     let library = json!({"kind": "library", "id": "library", "item": {"media_paths": [
         {"id": "shows", "path": shows, "placement": [{"kind": "show"}]},
     ], "default_for_films": "shows", "default_for_shows": "shows"}});
-    let saved = ok(&app, "settings_save", json!({"config": [library]})).await;
+    let skyhook = json!({"config": [library], "values": {"metadata.shows": "skyhook"}});
+    let saved = ok(&app, "settings_save", skyhook).await;
     assert_eq!(saved["errors"], json!([]), "{saved}");
 
     let futurama = first_show(&app, "Futurama").await;
@@ -168,6 +169,12 @@ async fn system_info_names_the_source_each_kind_is_asked() {
         let info = ok(&app, "system_info", json!({})).await;
         (info["films_source"].clone(), info["shows_source"].clone())
     };
+    assert_eq!(asked().await, (json!("relay"), json!("relay")));
+
+    let keyless =
+        json!({"values": {"metadata.films": "radarr_metadata", "metadata.shows": "skyhook"}});
+    let saved = ok(&app, "settings_save", keyless).await;
+    assert_eq!(saved["errors"], json!([]), "{saved}");
     assert_eq!(asked().await, (json!("radarr_metadata"), json!("skyhook")));
 
     let keyed =
@@ -175,9 +182,4 @@ async fn system_info_names_the_source_each_kind_is_asked() {
     let saved = ok(&app, "settings_save", keyed).await;
     assert_eq!(saved["errors"], json!([]), "{saved}");
     assert_eq!(asked().await, (json!("radarr_metadata"), json!("tvdb")));
-
-    let relayed = json!({"values": {"metadata.films": "relay", "metadata.shows": "relay"}});
-    let saved = ok(&app, "settings_save", relayed).await;
-    assert_eq!(saved["errors"], json!([]), "{saved}");
-    assert_eq!(asked().await, (json!("relay"), json!("relay")));
 }

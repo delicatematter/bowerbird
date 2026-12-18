@@ -268,7 +268,7 @@ async fn no_key_names_the_settings_to_save() {
     let error = tmdb.search(&query).await.unwrap_err();
     let hint = error.hint.unwrap_or_default();
     assert!(
-        hint.contains("tmdb.api_key") && hint.contains("radarr_metadata"),
+        hint.contains("tmdb.api_key") && hint.contains("relay"),
         "{hint}"
     );
 }

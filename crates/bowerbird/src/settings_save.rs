@@ -296,6 +296,11 @@ async fn moving_a_media_path_up_changes_where_a_title_goes() {
     let mut sources = crate::SourceConstants::default();
     sources.radarr.url = crate::recorded("bowerbird-radarr-metadata", "movie_438631.json").await;
     let app = crate::app_with_sources(dir.path(), sources);
+    let radarr = json!({"values": {"metadata.films": "radarr_metadata"}});
+    assert_eq!(
+        call(&app, "settings_save", radarr).await["errors"],
+        json!([])
+    );
     let folder = |name: &str| {
         let path = dir.path().join(name);
         std::fs::create_dir_all(&path).expect("folder");

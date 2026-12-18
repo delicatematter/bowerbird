@@ -354,11 +354,8 @@ async fn an_agent_adds_a_tracker_through_mcp_and_a_want_is_searched_on_it() {
     let dir = tempfile::tempdir().expect("temp dir");
     let state = dir.path().join("state");
     std::fs::create_dir_all(&state).expect("state folder");
-    std::fs::write(
-        state.join(bowerbird_settings::SETTINGS_FILE),
-        PUBLIC_URL_SETTING,
-    )
-    .expect("settings");
+    let settings = format!("{PUBLIC_URL_SETTING}metadata: {{films: radarr_metadata}}\n");
+    std::fs::write(state.join(bowerbird_settings::SETTINGS_FILE), settings).expect("settings");
     // Radarr knows the film; its title search (search_unknown.json) finds nothing.
     let recorded = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../bowerbird-radarr-metadata/tests/fixtures/recorded");

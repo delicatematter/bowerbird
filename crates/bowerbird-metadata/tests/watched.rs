@@ -8,12 +8,20 @@ use std::time::Duration;
 
 use bowerbird_core::plugin::{MetadataSource, MetadataSourceName, TitleMetadata, TitleQuery};
 use bowerbird_core::{ErrorKind, EventBus, ExternalIds, Kind, OperationError, WarningKind};
-use bowerbird_metadata::{MetadataSettings, Routing, Watched};
+use bowerbird_metadata::{MetadataSettings, Routing, ShowSource, Watched};
 use bowerbird_settings::Live;
 use bowerbird_store::Store;
 use bowerbird_wants::warning;
 use futures::FutureExt as _;
 use futures::future::{self, BoxFuture};
+
+/// Shows from Skyhook, or from TheTVDB once keyed: `Watched` warns only about a source asked.
+fn skyhook_chosen() -> Live<MetadataSettings> {
+    Live::fixed(MetadataSettings {
+        shows: ShowSource::Skyhook,
+        ..MetadataSettings::default()
+    })
+}
 
 /// Down until told otherwise; then it answers that it knows nothing.
 #[derive(Default)]
@@ -63,7 +71,7 @@ async fn a_refusing_source_raises_one_warning_that_its_next_answer_closes() {
     let watched = Watched::new(
         MetadataSourceName::Skyhook,
         Arc::clone(&flaky) as Arc<dyn MetadataSource>,
-        Routing::new(Live::fixed(MetadataSettings::default()), || false),
+        Routing::new(skyhook_chosen(), || false),
         store.clone(),
         EventBus::default(),
     );
@@ -96,9 +104,7 @@ async fn a_warning_closes_once_no_call_goes_to_its_source() {
     let keyed = Arc::new(AtomicBool::new(true));
     let routing = {
         let keyed = Arc::clone(&keyed);
-        Routing::new(Live::fixed(MetadataSettings::default()), move || {
-            keyed.load(Ordering::Relaxed)
-        })
+        Routing::new(skyhook_chosen(), move || keyed.load(Ordering::Relaxed))
     };
     let watched = Watched::new(
         MetadataSourceName::Tvdb,
@@ -186,7 +192,7 @@ async fn after_searches(error: OperationError, unusable: bool, searches: usize) 
     let watched = Watched::new(
         MetadataSourceName::Skyhook,
         Arc::clone(&failing) as Arc<dyn MetadataSource>,
-        Routing::new(Live::fixed(MetadataSettings::default()), || false),
+        Routing::new(skyhook_chosen(), || false),
         store.clone(),
         EventBus::default(),
     );

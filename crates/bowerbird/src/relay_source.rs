@@ -729,6 +729,57 @@ async fn a_fresh_instance_uses_the_project_relay_address() {
     assert_eq!(address, bowerbird_metadata::PROJECT_RELAY, "{settings}");
 }
 
+/// #2590: with no metadata setting, films and shows come through the project's relay and no
+/// other service is asked.
+#[tokio::test]
+async fn a_fresh_install_looks_a_film_and_a_show_up_through_the_project_relay_alone() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let (tmdb, tmdb_keys) = tmdb().await;
+    let tvdb = bowerbird_tvdb::testing::serve().await;
+    let project = relay(&tmdb, &tvdb).await;
+    let others = Arc::new(Mutex::new(Vec::new()));
+    let asked = Arc::clone(&others);
+    let nothing = tempfile::tempdir().expect("temp dir");
+    let other = replay(nothing.path().to_owned(), move |call| {
+        asked.lock().expect("asked").push(call.path.clone());
+        Answer::Made(StatusCode::SERVICE_UNAVAILABLE.into_response())
+    })
+    .await
+    .expect("replay");
+    crate::folders::Folders::under(dir.path());
+    let sources = crate::SourceConstants {
+        radarr: bowerbird_radarr_metadata::RadarrMetadataSettings {
+            url: other.clone(),
+            ..Default::default()
+        },
+        skyhook: bowerbird_skyhook::SkyhookSettings {
+            url: other,
+            ..Default::default()
+        },
+        tmdb_url: Some(tmdb),
+        tvdb_url: Some(tvdb),
+        project_relay: Some(project.url.clone()),
+        relay_clock: None,
+    };
+    let app = crate::app_with_sources(dir.path(), sources);
+
+    let info = ok(&app, "system_info", json!({})).await;
+    let film = ok(&app, "title_lookup", FILM()).await;
+    let show = ok(&app, "title_lookup", SHOW()).await;
+
+    assert_eq!(info["films_source"], "relay", "{info}");
+    assert_eq!(info["shows_source"], "relay", "{info}");
+    assert_eq!(film["title"]["ids"]["tmdb_id"], 438631, "{film}");
+    assert_eq!(show["title"]["ids"]["tvdb_id"], 900001, "{show}");
+    let seen = project.seen();
+    for id in ["438631", "900001"] {
+        assert!(seen.iter().any(|request| request.contains(id)), "{seen:?}");
+    }
+    assert!(others.lock().expect("asked").is_empty(), "{others:?}");
+    let keys = tmdb_keys.lock().expect("keys").clone();
+    assert_eq!(keys, [RELAY_TMDB_KEY], "TMDB asked by the relay alone");
+}
+
 /// #2502: an own relay's address is asked as the project's is: its `/about`, then the lookup.
 #[tokio::test]
 async fn an_own_relay_address_is_asked_like_the_project_one() {

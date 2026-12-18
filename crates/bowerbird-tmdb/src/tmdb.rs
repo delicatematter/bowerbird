@@ -31,8 +31,8 @@ pub struct Tmdb {
 }
 
 const NO_KEY_HINT: &str = "settings_save a Secret holding the key in `secrets` and name it \
-    in `tmdb.api_key`, or set `metadata.films: radarr_metadata` and `metadata.shows: skyhook`, \
-    which need no key";
+    in `tmdb.api_key`, or set `metadata.films` and `metadata.shows` to `relay`, which needs no \
+    key";
 
 impl Tmdb {
     /// Applies `tmdb.rate_limit` now and, under a runtime, after every save that changes it.
