@@ -1,16 +1,14 @@
-// Settings > Organizer (#2660): the whole Library in one dense list, marked for a new Profile, a move or a removal.
+// Settings > Organizer (#2660): the whole Library in one list, marked for a new Profile, a move or a removal.
 // Nothing changes until Apply, which queues every mark as one list of Tasks; the top menu's bar shows them run.
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type UIEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject, type UIEvent } from "react";
 import { MAX_PAGE, call } from "../api";
 import { ErrorBox, Loading, announceChange, toOperationError, useChoices, useLoad, useMediaPaths } from "../common";
 import { Confirm } from "../confirm";
-import { DENSE_HEAD, DENSE_ROW, DenseLayout, denseGrid, pinnedLeft, useShownRows, type DenseColumn } from "../dense";
 import { Help } from "../help";
 import { Modal } from "../modal";
 import {
   CHOICES,
   NO_FILTER,
-  SORTS,
   applyWords,
   changesOf,
   footerOf,
@@ -34,7 +32,6 @@ import {
 } from "../organizer";
 import type { ListedTitle, OperationError, Task, TaskAddOutput, TaskListOutput, TitleId, TitleListOutput, TitleTasks } from "../types";
 import { HDR_SHORT, KEEP_LABEL, TASK_WORDS, countOf, kindWord, rateLabel, sizeLabel } from "../words";
-import { useSettings } from "./SettingsBlocks";
 
 export const ORGANIZER = "organizer";
 export const ORGANIZER_PATH = `/settings/${ORGANIZER}`;
@@ -63,16 +60,22 @@ const KEYS = [
   ["Click a Title", "Pick; Shift a range, ⌘ one more"],
 ];
 
+/** A column: its CSS width, the least it takes in px, and whether it stays in place as the list scrolls sideways. */
+type Sized = { width: string; min: number; pinned?: boolean };
 type Column =
-  | (DenseColumn & { key: "kind" | "title" | "resolution" | "hdr" | "size" | "target" | "remove" | "pad" })
-  | (DenseColumn & { key: "profile" | "mediaPath"; values: string[] });
+  | (Sized & { key: "kind" | "title" | "resolution" | "hdr" | "size" | "target" | "remove" })
+  | (Sized & { key: "profile" | "mediaPath"; values: string[] });
 
-/** A Profile or Media path column is this wide, in px; its head is drawn at ANGLE, reading upward to the right. */
-const DOT = 20;
+/** Row and column sizes in px: the product's list row, and a dot in its column. */
+const ROW = 44;
+const DOT = 32;
+/** A Profile or Media path head is drawn at ANGLE, reading upward to the right. */
 const ANGLE = 70;
 const BOX_MIN = 60;
-const HEAD_LETTER = 5.8;
-const HEAD_BASE = 20;
+const HEAD_LETTER = 7;
+const HEAD_BASE = 32;
+/** The head row's least height: the Title cell's two lines. */
+const HEAD_MIN = 88;
 /** The head box's thin scrollbar takes its height from the names. */
 const HEAD_SCROLLBAR = 8;
 
@@ -85,27 +88,30 @@ const trackOf = (values: string[]) => values.length * DOT + tailOf(values);
 /** How tall the head row must be for the longest name at its angle. */
 const headHeight = (columns: Column[]) =>
   Math.max(
-    DENSE_HEAD,
+    HEAD_MIN,
     ...columns.map((column) =>
       "values" in column ? Math.ceil(HEAD_BASE + HEAD_SCROLLBAR + nameLength(column.values) * Math.sin((ANGLE * Math.PI) / 180) + 6) : 0,
     ),
   );
 
 function columnsOf(profiles: string[], mediaPaths: string[]): Column[] {
-  const box = (values: string[]) => (values.length > 0 ? `minmax(${BOX_MIN}px, ${trackOf(values)}px)` : "0px");
+  const box = (values: string[]) => ({ width: values.length > 0 ? `minmax(${BOX_MIN}px, ${trackOf(values)}px)` : "0px", min: values.length > 0 ? BOX_MIN : 0 });
   return [
-    { key: "kind", width: "44px", pinned: true },
-    { key: "title", width: "280px", pinned: true },
-    { key: "profile", values: profiles, width: box(profiles) },
-    { key: "mediaPath", values: mediaPaths, width: box(mediaPaths) },
-    { key: "resolution", width: "52px" },
-    { key: "hdr", width: "72px" },
-    { key: "size", width: "72px" },
-    { key: "target", width: "56px" },
-    { key: "remove", width: "56px" },
-    { key: "pad", width: "1fr" },
+    { key: "kind", width: "64px", min: 64, pinned: true },
+    { key: "title", width: "minmax(260px, 1fr)", min: 260, pinned: true },
+    { key: "profile", values: profiles, ...box(profiles) },
+    { key: "mediaPath", values: mediaPaths, ...box(mediaPaths) },
+    { key: "resolution", width: "84px", min: 84 },
+    { key: "hdr", width: "104px", min: 104 },
+    { key: "size", width: "80px", min: 80 },
+    { key: "target", width: "80px", min: 80 },
+    { key: "remove", width: "72px", min: 72 },
   ];
 }
+
+/** Where pinned column `index` sits: the widths of the pinned columns before it. */
+const pinnedLeft = (columns: Column[], index: number): CSSProperties =>
+  ({ "--org-left": `${columns.slice(0, index).reduce((sum, column) => sum + (column.pinned ? column.min : 0), 0)}px` }) as CSSProperties;
 
 const HEADS: Record<Column["key"], string> = {
   kind: "Kind",
@@ -117,17 +123,36 @@ const HEADS: Record<Column["key"], string> = {
   size: "Size",
   target: "Target",
   remove: "Remove",
-  pad: "",
 };
 
 const startsGroup = (columns: Column[], index: number) =>
   index > 0 && ["profile", "mediaPath", "resolution", "remove"].includes(columns[index].key);
 
-/** The row grid; the width below which the list scrolls as a whole counts each box at its least. */
-function gridOf(columns: Column[]): CSSProperties {
-  const grid = denseGrid(columns) as Record<string, string>;
-  const boxes = columns.filter((column) => "values" in column && column.values.length > 0).length;
-  return { ...grid, "--dense-width": `${(parseInt(grid["--dense-width"], 10) || 0) + boxes * BOX_MIN}px` } as CSSProperties;
+/** The row grid; the list scrolls as a whole below the width its columns need at their least. */
+const gridOf = (columns: Column[]): CSSProperties =>
+  ({ "--org-cols": columns.map((column) => column.width).join(" "), "--org-width": `${columns.reduce((sum, column) => sum + column.min, 0)}px` }) as CSSProperties;
+
+/** The rows of `count` that the scroll box shows, with `spare` more each way, redrawn as it scrolls or resizes. */
+function useShownRows(box: RefObject<HTMLElement | null>, count: number, spare = 12): [number, number] {
+  const [view, setView] = useState({ top: 0, height: 900 });
+  useEffect(() => {
+    const element = box.current;
+    if (!element) return;
+    let frame = 0;
+    const read = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => setView({ top: element.scrollTop, height: element.clientHeight || 900 }));
+    };
+    read();
+    element.addEventListener("scroll", read, { passive: true });
+    window.addEventListener("resize", read);
+    return () => {
+      cancelAnimationFrame(frame);
+      element.removeEventListener("scroll", read);
+      window.removeEventListener("resize", read);
+    };
+  }, [box]);
+  return [Math.max(0, Math.floor(view.top / ROW) - spare), Math.min(count, Math.ceil((view.top + view.height) / ROW) + spare)];
 }
 
 /** A box scrolls by itself; its head and every row's copy keep the same place. */
@@ -140,7 +165,6 @@ export function Organizer() {
   const titles = useLoad("organizer:titles", everyTitle, titlesChanged);
   const choices = useChoices();
   const mediaPaths = useMediaPaths();
-  const settings = useSettings();
   const tasks = useLoad(
     "task_list:organizer",
     () => call<TaskListOutput>("task_list", { limit: 1, titles: true }),
@@ -150,13 +174,11 @@ export function Organizer() {
   if (choices.status === "failed") return <ErrorBox error={choices.error} />;
   if (mediaPaths.status === "failed") return <ErrorBox error={mediaPaths.error} />;
   if (titles.status !== "ready" || choices.status !== "ready" || mediaPaths.status !== "ready") return <Loading />;
-  const engine = settings.status === "ready" ? (settings.value.values.engine as { delete_removed_files?: boolean } | undefined) : undefined;
   return (
     <Board
       rows={titles.value}
       profiles={choices.value.profiles.map((profile) => ({ id: profile.id, tolerance: parseFloat(profile.tolerance) || 0 }))}
-      mediaPaths={mediaPaths.value.media_paths}
-      deletes={engine?.delete_removed_files === true}
+      pathIds={mediaPaths.value.media_paths.map((path) => path.media_path_id)}
       tasks={tasks.status === "ready" ? tasks.value.titles : []}
       running={tasks.status === "ready" ? tasks.value.running : null}
     />
@@ -176,15 +198,13 @@ function taskSaid(counts: TitleTasks, running: Task | null): RowWord | undefined
 function Board(props: {
   rows: ListedTitle[];
   profiles: { id: string; tolerance: number }[];
-  mediaPaths: Parameters<typeof footerOf>[3];
-  deletes: boolean;
+  pathIds: string[];
   tasks: TitleTasks[];
   running: Task | null;
 }) {
-  const { rows, profiles, mediaPaths, deletes, tasks, running } = props;
+  const { rows, profiles, pathIds, tasks, running } = props;
   // The Tuner's order: by id.
   const profileIds = useMemo(() => profiles.map((profile) => profile.id).sort(), [profiles]);
-  const pathIds = useMemo(() => mediaPaths.map((path) => path.media_path_id), [mediaPaths]);
   const byId = useMemo(() => new Map(rows.map((row) => [row.title.id, row])), [rows]);
   const tolerance = (id: string | null) => profiles.find((profile) => profile.id === id)?.tolerance ?? 0;
 
@@ -207,14 +227,12 @@ function Board(props: {
   };
   const [planning, setPlanning] = useState(false);
 
-  const now = Date.now();
   const shown = useMemo(
-    () => sorted(rows.filter((row) => passes(row, filter, marks, tolerance, now)), sort, up),
+    () => sorted(rows.filter((row) => passes(row, filter, marks, tolerance)), sort, up),
     [rows, filter, sort, up, marks],
   );
   const plan = useMemo(() => planOf(marks, rows), [marks, rows]);
-  const footer = useMemo(() => footerOf(rows, marks, profileIds, mediaPaths, deletes), [rows, marks, profileIds, mediaPaths, deletes]);
-  const genres = useMemo(() => [...new Set(rows.flatMap((row) => (row.title.genre ? [row.title.genre] : [])))].sort(), [rows]);
+  const footer = useMemo(() => footerOf(rows, marks, profileIds), [rows, marks, profileIds]);
   const taskOf = useMemo(() => new Map(tasks.map((counts) => [counts.title_id, taskSaid(counts, running)])), [tasks, running]);
 
   const columns = useMemo(() => columnsOf(profileIds, pathIds), [profileIds, pathIds]);
@@ -240,7 +258,7 @@ function Board(props: {
     const both = { profile: of("profile"), mediaPath: of("mediaPath") };
     return (which) => both[which];
   }, []);
-  const [first, last] = useShownRows(box, shown.length, DENSE_ROW);
+  const [first, last] = useShownRows(box, shown.length);
   useEffect(() => box.current?.focus({ preventScroll: true }), []);
 
   const at = Math.min(focus, Math.max(0, shown.length - 1));
@@ -256,9 +274,9 @@ function Board(props: {
     setFocus(next);
     const element = box.current;
     if (!element) return;
-    const top = next * DENSE_ROW;
+    const top = next * ROW;
     if (top < element.scrollTop) element.scrollTop = top;
-    else if (top + DENSE_ROW + head > element.scrollTop + element.clientHeight) element.scrollTop = top + DENSE_ROW + head - element.clientHeight;
+    else if (top + ROW + head > element.scrollTop + element.clientHeight) element.scrollTop = top + ROW + head - element.clientHeight;
   };
   const pickRange = (from: number, to: number, keep: Set<TitleId>) => {
     const next = new Set(keep);
@@ -369,11 +387,19 @@ function Board(props: {
   const filtered = Object.values(filter).some(Boolean);
   const setOne = (key: keyof Filter) => (value: string) => setFilter({ ...filter, [key]: value });
   const grid = gridOf(columns);
+  // A click on the head that sorts turns the order; a click on another sorts by it, smallest first.
+  const sortBy = (by: Sort) => {
+    if (by === sort) setUp(!up);
+    else {
+      setSort(by);
+      setUp(true);
+    }
+  };
 
-  const bars = (
-    <>
-      <div className="dense-bar">
-        <h1 className="dense-title">Organizer</h1>
+  return (
+    <section className="organizer-page" aria-label="Organizer">
+      <h1 className="visually-hidden">Organizer</h1>
+      <div className="organizer-bar">
         <input
           type="search"
           aria-label="Name"
@@ -382,91 +408,92 @@ function Board(props: {
           onChange={(event) => setOne("name")(event.target.value)}
           autoComplete="off"
         />
-        <Pick label="Kind" all="All kinds" value={filter.kind} onChange={setOne("kind")} choices={CHOICES.kind} />
-        <Pick label="Profile" all="All Profiles" value={filter.profile} onChange={setOne("profile")} choices={profileIds.map((id) => [id, id])} />
-        <Pick label="Media path" all="All Media paths" value={filter.mediaPath} onChange={setOne("mediaPath")} choices={pathIds.map((id) => [id, id])} />
-        <Pick label="Genre" all="All genres" value={filter.genre} onChange={setOne("genre")} choices={genres.map((genre) => [genre, genre])} />
-        <Pick label="Year" all="All years" value={filter.year} onChange={setOne("year")} choices={CHOICES.year} />
-        <Pick label="Size" all="All sizes" value={filter.size} onChange={setOne("size")} choices={CHOICES.size} />
-        <Pick label="Resolution" all="All resolutions" value={filter.resolution} onChange={setOne("resolution")} choices={CHOICES.resolution} />
-        <Pick label="HDR" all="Any HDR" value={filter.hdr} onChange={setOne("hdr")} choices={CHOICES.hdr} />
-        <Pick label="Target" all="Any target" value={filter.target} onChange={setOne("target")} choices={CHOICES.target} />
-        <Pick label="Added" all="Added any time" value={filter.added} onChange={setOne("added")} choices={CHOICES.added} />
-      </div>
-      <div className="dense-bar">
-        <span className="dense-count">
-          <b>{shown.length}</b> shown
-        </span>
-        <span className="dense-count">
-          <b>{pickedCount}</b> picked
-        </span>
-        <button type="button" onClick={() => setPicked(new Set(shown.map((row) => row.title.id)))}>
-          Pick all
-        </button>
-        <button type="button" disabled={pickedCount === 0} onClick={() => setPicked(new Set())}>
-          Unpick
-        </button>
-        <Help about="Keys" text={<KeyList />} />
-        <Pick label="Marks" all="Marked or not" value={filter.state} onChange={setOne("state")} choices={CHOICES.state} />
-        <Pick label="Sort" value={sort} onChange={(value) => setSort(value as Sort)} choices={SORTS} />
-        <button type="button" aria-label={up ? "Ascending" : "Descending"} onClick={() => setUp(!up)}>
-          {up ? "↑" : "↓"}
-        </button>
-        <button type="button" disabled={!filtered} onClick={() => setFilter(NO_FILTER)}>
-          Clear filters
-        </button>
-        <span className="dense-spring" />
+        <Pick label="Kind" all="Kind" value={filter.kind} onChange={setOne("kind")} choices={CHOICES.kind} />
+        <Pick label="Profile" all="Profile" value={filter.profile} onChange={setOne("profile")} choices={profileIds.map((id) => [id, id])} />
+        <Pick label="Media path" all="Media path" value={filter.mediaPath} onChange={setOne("mediaPath")} choices={pathIds.map((id) => [id, id])} />
+        <Pick label="Target" all="Target" value={filter.target} onChange={setOne("target")} choices={CHOICES.target} />
+        <Pick label="Marked" all="Marks" value={filter.state} onChange={setOne("state")} choices={CHOICES.state} />
+        {filtered && (
+          <button type="button" className="organizer-clear" aria-label="Clear filters" title="Clear filters" onClick={() => setFilter(NO_FILTER)}>
+            ×
+          </button>
+        )}
+        <span className="organizer-spring" />
         <button type="button" disabled={Object.keys(marks).length === 0} onClick={() => setMarks({})}>
           Unmark all
         </button>
-        <button type="button" className="dense-apply" disabled={!words} onClick={() => setPlanning(true)}>
-          {words ? `Apply · ${words}` : "Apply"}
+        <button type="button" className="primary organizer-apply" disabled={!words} title={words || undefined} onClick={() => setPlanning(true)}>
+          <span>{words ? `Apply · ${words}` : "Apply"}</span>
         </button>
       </div>
-    </>
-  );
-
-  const foot = <Foot footer={footer} />;
-
-  return (
-    <DenseLayout label="Organizer" bars={bars} foot={foot}>
-      <div className="dense-scroll organizer" ref={box} tabIndex={0} aria-label="Titles" onClick={onClick} onContextMenu={onContextMenu}>
-        <div className="dense-row dense-head" style={{ ...grid, height: head }}>
-          {columns.map((column, index) => (
-            <Head key={column.key} column={column} index={index} columns={columns} sideways={sideways} />
-          ))}
+      <div className="organizer-card">
+        <div className="organizer-scroll" ref={box} tabIndex={0} aria-label="Titles" onClick={onClick} onContextMenu={onContextMenu}>
+          <div className="organizer-row organizer-head" style={{ ...grid, height: head }}>
+            {columns.map((column, index) => (
+              <Head
+                key={column.key}
+                column={column}
+                index={index}
+                columns={columns}
+                sideways={sideways}
+                sort={sort}
+                up={up}
+                onSort={sortBy}
+                picking={
+                  <>
+                    <span className="organizer-count">
+                      <b>{shown.length}</b> shown
+                    </span>
+                    <span className="organizer-count">
+                      <b>{pickedCount}</b> picked
+                    </span>
+                    <span className="organizer-picks">
+                      <button type="button" onClick={() => setPicked(new Set(shown.map((row) => row.title.id)))}>
+                        Pick all
+                      </button>
+                      <button type="button" disabled={pickedCount === 0} onClick={() => setPicked(new Set())}>
+                        Unpick
+                      </button>
+                      <Help about="Keys" text={<KeyList />} />
+                    </span>
+                  </>
+                }
+              />
+            ))}
+          </div>
+          <div className="organizer-body" style={{ height: shown.length * ROW }}>
+            {shown.slice(first, last).map((row, offset) => {
+              const index = first + offset;
+              const mark = marks[row.title.id] ?? {};
+              const classes = [
+                "organizer-row",
+                `kind-${row.title.kind}`,
+                mark.remove ? "marked-remove" : Object.keys(mark).length > 0 ? "marked" : "",
+                picked.has(row.title.id) ? "organizer-picked" : "",
+                index === at ? "organizer-focus" : "",
+              ];
+              return (
+                <div key={row.title.id} className={classes.filter(Boolean).join(" ")} data-row={index} style={{ ...grid, top: index * ROW }}>
+                  {columns.map((column, i) => (
+                    <Cell
+                      key={column.key}
+                      sideways={sideways}
+                      column={column}
+                      index={i}
+                      columns={columns}
+                      row={row}
+                      mark={mark}
+                      tolerance={tolerance(row.title.profile_id)}
+                      task={taskOf.get(row.title.id)}
+                      refused={refusal(row.title.id)}
+                    />
+                  ))}
+                </div>
+              );
+            })}
+          </div>
         </div>
-        <div className="dense-body" style={{ height: shown.length * DENSE_ROW }}>
-          {shown.slice(first, last).map((row, offset) => {
-            const index = first + offset;
-            const mark = marks[row.title.id] ?? {};
-            const classes = [
-              "dense-row",
-              `kind-${row.title.kind}`,
-              mark.remove ? "marked-remove" : Object.keys(mark).length > 0 ? "marked" : "",
-              picked.has(row.title.id) ? "dense-picked" : "",
-              index === at ? "dense-focus" : "",
-            ];
-            return (
-              <div key={row.title.id} className={classes.filter(Boolean).join(" ")} data-row={index} style={{ ...grid, top: index * DENSE_ROW }}>
-                {columns.map((column, i) => (
-                  <Cell
-                    key={column.key}
-                    sideways={sideways}
-                    column={column}
-                    index={i}
-                    columns={columns}
-                    row={row}
-                    mark={mark}
-                    tolerance={tolerance(row.title.profile_id)}
-                    task={taskOf.get(row.title.id)}
-                    refused={refusal(row.title.id)}
-                  />
-                ))}
-              </div>
-            );
-          })}
-        </div>
+        <Foot footer={footer} />
       </div>
       {planning && (
         <ApplyList
@@ -486,7 +513,7 @@ function Board(props: {
           }}
         />
       )}
-    </DenseLayout>
+    </section>
   );
 }
 
@@ -511,7 +538,7 @@ function Pick(props: {
 
 function KeyList() {
   return (
-    <span className="dense-keys">
+    <span className="organizer-keys">
       {KEYS.map(([key, does]) => (
         <span key={key}>
           <kbd>{key}</kbd> {does}
@@ -521,8 +548,18 @@ function KeyList() {
   );
 }
 
-function Head({ column, index, columns, sideways }: { column: Column; index: number; columns: Column[]; sideways: Sideways }) {
-  const classes = [column.pinned ? "dense-pin" : "", startsGroup(columns, index) ? "dense-group" : ""];
+function Head(props: {
+  column: Column;
+  index: number;
+  columns: Column[];
+  sideways: Sideways;
+  sort: Sort;
+  up: boolean;
+  onSort: (by: Sort) => void;
+  picking: ReactNode;
+}) {
+  const { column, index, columns, sideways, sort, up, onSort, picking } = props;
+  const classes = [column.pinned ? "organizer-pin" : "", startsGroup(columns, index) ? "organizer-group" : ""];
   const style = column.pinned ? pinnedLeft(columns, index) : undefined;
   if (column.key === "profile" || column.key === "mediaPath") {
     return (
@@ -545,10 +582,22 @@ function Head({ column, index, columns, sideways }: { column: Column; index: num
     );
   }
   const right = ["size", "target"].includes(column.key);
+  const sorts = column.key === "title" ? "name" : column.key === "resolution" || column.key === "size" || column.key === "target" ? column.key : undefined;
+  const label = sorts && (
+    <button type="button" className="organizer-sort" onClick={() => onSort(sorts)}>
+      {HEADS[column.key]}
+      {sort === sorts && <span aria-hidden="true">{up ? " ↑" : " ↓"}</span>}
+    </button>
+  );
   return (
-    <div className={[...classes, right ? "dense-right" : ""].join(" ")} style={style}>
-      <span>{HEADS[column.key]}</span>
+    <div
+      className={[...classes, right ? "organizer-right" : "", column.key === "title" ? "organizer-title-head" : ""].join(" ")}
+      style={style}
+      aria-sort={sorts && sort === sorts ? (up ? "ascending" : "descending") : undefined}
+    >
+      {label ?? <span>{HEADS[column.key]}</span>}
       {column.key === "remove" && <kbd>X</kbd>}
+      {column.key === "title" && <div className="organizer-picking">{picking}</div>}
     </div>
   );
 }
@@ -565,22 +614,22 @@ function Cell(props: {
   sideways: Sideways;
 }) {
   const { column, index, columns, row, mark, tolerance, task, refused, sideways } = props;
-  const group = startsGroup(columns, index) ? " dense-group" : "";
+  const group = startsGroup(columns, index) ? " organizer-group" : "";
   const { title } = row;
   switch (column.key) {
     case "kind":
       return (
-        <div className={`dense-pin kind-word${group}`} style={pinnedLeft(columns, index)}>
+        <div className={`organizer-pin kind-word${group}`} style={pinnedLeft(columns, index)}>
           {kindWord(title.kind)}
         </div>
       );
     case "title": {
       const said = refused ? { word: "Refused", why: refused } : task;
       return (
-        <div className={`dense-pin organizer-title${group}`} style={pinnedLeft(columns, index)} title={title.year ? `${title.name} (${title.year})` : title.name}>
+        <div className={`organizer-pin organizer-title${group}`} style={pinnedLeft(columns, index)} title={title.year ? `${title.name} (${title.year})` : title.name}>
           <span className="organizer-name">
             {title.name}
-            {title.year != null && <span className="dense-dim"> {title.year}</span>}
+            {title.year != null && <span className="organizer-dim"> {title.year}</span>}
           </span>
           {said && (
             <span className="task-word">
@@ -618,17 +667,17 @@ function Cell(props: {
       );
     }
     case "resolution":
-      return <div className={`dense-dim${group}`}>{row.held ? (row.resolution ?? "?") : ""}</div>;
+      return <div className={`organizer-dim${group}`}>{row.held ? (row.resolution ?? "?") : ""}</div>;
     case "hdr":
-      return <div className="dense-dim">{row.hdr ? HDR_SHORT[row.hdr] : ""}</div>;
+      return <div className="organizer-dim">{row.hdr ? HDR_SHORT[row.hdr] : ""}</div>;
     case "size":
-      return <div className="dense-right dense-dim">{row.bytes > 0 ? sizeLabel(row.bytes) : ""}</div>;
+      return <div className="organizer-right organizer-dim">{row.bytes > 0 ? sizeLabel(row.bytes) : ""}</div>;
     case "target": {
       const off = offTarget(row);
       if (off === undefined) return <div />;
       const side = targetSide(row, tolerance);
       return (
-        <div className={`dense-right ${side === "on" ? "dense-dim" : "off-target"}`} title={[rateLabel(row.per_hour ?? 0), rateLabel(row.target ?? 0)].join(" / ")}>
+        <div className={`organizer-right ${side === "on" ? "organizer-dim" : "off-target"}`} title={[rateLabel(row.per_hour ?? 0), rateLabel(row.target ?? 0)].join(" / ")}>
           {off > 0 ? "+" : off < 0 ? "−" : ""}
           {Math.abs(off)}%
         </div>
@@ -640,8 +689,6 @@ function Cell(props: {
           <Bin />
         </div>
       );
-    case "pad":
-      return <div />;
   }
 }
 
@@ -667,39 +714,21 @@ function PairWords({ pair, size }: { pair: Pair; size?: boolean }) {
   if (pair.now === pair.after) return <b>{say(pair.now)}</b>;
   return (
     <b>
-      {say(pair.now)} <span className="dense-after">→ {say(pair.after)}</span>
+      {say(pair.now)} <span className="organizer-after">→ {say(pair.after)}</span>
     </b>
   );
 }
 
 function Foot({ footer }: { footer: ReturnType<typeof footerOf> }) {
   return (
-    <>
-      <div className="dense-foot-line">
-        <span className="dense-foot-label">Profile</span>
-        {footer.profiles.map(({ id, titles, bytes }) => (
-          <span key={id} className="dense-count" data-foot={`profile:${id}`}>
-            {id} <PairWords pair={titles} /> <PairWords pair={bytes} size />
-          </span>
-        ))}
-      </div>
-      <div className="dense-foot-line">
-        <span className="dense-foot-label">Used</span>
-        {footer.mediaPaths.map(({ id, bytes }) => (
-          <span key={id} className="dense-count" data-foot={`used:${id}`}>
-            {id} <PairWords pair={bytes} size />
-          </span>
-        ))}
-      </div>
-      <div className="dense-foot-line">
-        <span className="dense-foot-label">Free</span>
-        {footer.disks.map(({ ids, free }) => (
-          <span key={ids.join("+")} className="dense-count" data-foot={`free:${ids.join("+")}`}>
-            {ids.join(" + ")} <PairWords pair={free} size />
-          </span>
-        ))}
-      </div>
-    </>
+    <footer className="organizer-foot">
+      <span className="organizer-foot-label">Profile</span>
+      {footer.map(({ id, titles, bytes }) => (
+        <span key={id} className="organizer-count" data-foot={`profile:${id}`}>
+          {id} <PairWords pair={titles} /> <PairWords pair={bytes} size />
+        </span>
+      ))}
+    </footer>
   );
 }
 
@@ -722,7 +751,7 @@ function ApplyList({ plan, onClose, onQueued }: { plan: Plan; onClose: () => voi
   const moved = plan.moves.reduce((sum, { row }) => sum + row.bytes, 0);
   const freed = plan.removals.reduce((sum, row) => sum + row.bytes, 0);
   return (
-    <Modal label="Apply" className="dense-dialog" busy={busy} onClose={onClose}>
+    <Modal label="Apply" className="organizer-dialog" busy={busy} onClose={onClose}>
       <h2>Apply</h2>
       <div className="apply-list">
         <Group head={`Profiles · ${plan.profiles.length}`} lines={plan.profiles.map(({ row, to }) => [row, `${row.title.profile_id ?? "None"} → ${to}`])} />
@@ -738,7 +767,7 @@ function ApplyList({ plan, onClose, onQueued }: { plan: Plan; onClose: () => voi
           <Confirm action={`Apply and remove ${countOf(removals, "Title")}`} onConfirm={apply} onBack={onClose} busy={busy} as="div" />
         ) : (
           <>
-            <button type="button" className="dense-apply" disabled={busy} onClick={apply}>
+            <button type="button" className="primary" disabled={busy} onClick={apply}>
               Apply
             </button>
             <button type="button" disabled={busy} onClick={onClose}>
@@ -761,7 +790,7 @@ function Group({ head, lines }: { head: string; lines: [ListedTitle, string][] }
           <li key={row.title.id}>
             <span>
               {row.title.name}
-              {row.title.year != null && <span className="dense-dim"> {row.title.year}</span>}
+              {row.title.year != null && <span className="organizer-dim"> {row.title.year}</span>}
             </span>
             <span>{line}</span>
           </li>

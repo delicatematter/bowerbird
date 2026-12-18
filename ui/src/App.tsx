@@ -136,14 +136,12 @@ function Shell({ user, onChanged }: { user: User; onChanged: () => void }) {
           {line}
         </p>
       )}
-      <main id="main" tabIndex={-1} className={path === ORGANIZER_PATH || path === TUNER_PATH ? "dense-main" : undefined}>
-        {path === "/settings" ? null : path === ORGANIZER_PATH ? (
-          <Organizer />
-        ) : path === TUNER_PATH ? (
+      <main id="main" tabIndex={-1} className={path === TUNER_PATH ? "dense-main" : undefined}>
+        {path === "/settings" ? null : path === TUNER_PATH ? (
           <Tuner />
         ) : path.startsWith("/settings/") ? (
           <SettingsLayout path={path}>
-            <Page path={path} mode={mode} user={user} onChanged={onChanged} onTitleTab={setTitleTab} />
+            {path === ORGANIZER_PATH ? <Organizer /> : <Page path={path} mode={mode} user={user} onChanged={onChanged} onTitleTab={setTitleTab} />}
           </SettingsLayout>
         ) : (
           <Page path={path} mode={mode} user={user} onChanged={onChanged} onTitleTab={setTitleTab} />

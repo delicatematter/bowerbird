@@ -22,8 +22,8 @@ import { CompareConnections } from "./CompareConnections";
 
 type Entry = { page: SettingsPage | typeof ORGANIZER; label: string };
 
-/** Drawn full width without the side list, not as a subpage. */
-const DENSE: string[] = [ORGANIZER, TUNER];
+/** Routed to their own component, outside the subpage switch. */
+const OWN_ROUTE: string[] = [ORGANIZER, TUNER];
 
 /** The subpages in the side list. */
 export const SETTINGS: Entry[] = [
@@ -41,11 +41,11 @@ export const SETTINGS: Entry[] = [
   { page: "advanced", label: "Advanced" },
 ];
 
-/** Where `/settings` lands: the Organizer draws no side list to go on from. */
+/** Where `/settings` lands. */
 export const FIRST_SETTINGS = "/settings/storage";
 
 export function isSettingsPage(page: string): page is SettingsPage {
-  return !DENSE.includes(page) && SETTINGS.some((entry) => entry.page === page);
+  return !OWN_ROUTE.includes(page) && SETTINGS.some((entry) => entry.page === page);
 }
 
 /** A side list of the subpages beside the one open; a list across the top on a narrow window. */

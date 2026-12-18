@@ -624,11 +624,11 @@ A list of things (Compare connections, Jellyfin servers, users) is rows with not
 **Because:** #2431: it opened below the fold, so the button seemed to do nothing. Even straight under the head it can sit below the fold at 1440 x 900, so placing it alone is not enough. The facts grid is too narrow for a season list.
 **Revisit if:** the head shrinks enough that the editor always opens in view.
 
-### The Organizer: a dense layout of its own, marks in the browser, disks told apart by free bytes
-**Chose:** the Organizer (and the Tuner, #2658) draw in `DenseLayout` (`ui/src/dense.tsx`, `dense.css`): 12 px type and 18 px rows outside the type scale, no Settings side list, only the rows in view drawn. Marks live in local storage until Apply, which sends them as one `task_add`. Media paths with the same free byte count are drawn as one disk in the footer (#2660).
-**Over:** the type scale and the Settings frame, which fit far fewer rows; marks stored on the server; a filesystem id per Media path.
-**Because:** 35 rows or more fit at 1440 by 900 and nothing written before Apply. ZFS datasets of one pool share their free space but each has its own filesystem id, so the id would draw a pool once per dataset.
-**Revisit if:** two disks show the same free bytes, or a mark should follow a person to another browser.
+### The Organizer: the product's list style inside Settings, marks in the browser
+**Chose:** the Organizer draws as the product's ordinary list (44 px rows, 15 px type, card surface) inside the Settings layout, one toolbar line, sorting in the column heads. Marks live in local storage until Apply, which sends them as one `task_add`. Only the rows in view are drawn (#2695). The Tuner (#2658) keeps `DenseLayout`.
+**Over:** the dense layout it had (#2660), 18 px rows and no Settings menu, which showed 35 rows or more at 1440 by 900; marks stored on the server.
+**Because:** a product decision. About 8 to 10 rows show at 1440 by 900 a known cost. Apply with all three kinds of marks is cut with an ellipsis at 1440; its words are in the dialog and its `title`.
+**Revisit if:** the row count hurts real use, or Apply's words need the room.
 
 ### The Tuner ranks through the engine, from stored searches
 **Chose:** each card calls `release_rank` with the whole draft on every edit. The engine rebuilds the Title's last search from its stored `Judged` steps and ranks it twice: under what is tried and under what is saved. A step now keeps the whole size, publish time, Category language and ids, as optional fields (#2658).

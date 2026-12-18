@@ -5835,3 +5835,481 @@ tr.pick-row:hover {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* ---- Organizer (#2660, #2695): the product's list inside Settings; only the list scrolls. */
+
+.organizer-page {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  height: max(420px, 80dvh);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (min-width: 901px) {
+  #root:has(.organizer-page) {
+    display: flex;
+    flex-direction: column;
+    height: 100dvh;
+  }
+
+  main:has(.organizer-page) {
+    flex: 1;
+    width: 100%;
+    min-height: 0;
+    padding-bottom: 20px;
+  }
+
+  main:has(.organizer-page) .settings-layout {
+    grid-template-rows: minmax(0, 1fr);
+    align-items: stretch;
+    height: 100%;
+  }
+
+  main:has(.organizer-page) .settings-page {
+    min-height: 0;
+  }
+
+  .organizer-page {
+    height: 100%;
+  }
+}
+
+.organizer-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.organizer-bar input[type="search"] {
+  flex: 1 1 100px;
+  min-width: 80px;
+  max-width: 220px;
+}
+
+.organizer-bar button {
+  flex: none;
+}
+
+/* A long Profile or Media path name is cut in the select, whole in its list. */
+.organizer-bar select {
+  flex: none;
+  max-width: 132px;
+}
+
+/* Apply with all three counts gives way before anything else does: its words are in the dialog too. */
+.organizer-bar button.organizer-apply {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.organizer-apply > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* One line, as the window allows: below this the bar wraps. */
+@media (min-width: 1200px) {
+  .organizer-bar {
+    flex-wrap: nowrap;
+  }
+
+  .organizer-bar button.organizer-apply {
+    min-width: 96px;
+  }
+}
+
+.organizer-bar .organizer-clear {
+  width: 40px;
+  padding: 0;
+}
+
+.organizer-spring {
+  flex: 1 0 0;
+}
+
+.organizer-card {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+  border-radius: var(--radius);
+  background: var(--graphite);
+  box-shadow: 0 0 0 1px var(--edge);
+}
+
+.organizer-scroll {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  outline: none;
+}
+
+/* One grid per row: `--org-cols` sets the columns, `--org-width` the width below which the list scrolls sideways. A
+   row is 44px, as ROW in Organizer.tsx says. */
+.organizer-row {
+  display: grid;
+  grid-template-columns: var(--org-cols);
+  align-items: center;
+  min-width: var(--org-width);
+  height: 44px;
+  background: linear-gradient(var(--org-over, transparent), var(--org-over, transparent)),
+    linear-gradient(var(--org-tint, transparent), var(--org-tint, transparent)), var(--graphite);
+}
+
+.organizer-row > * {
+  overflow: hidden;
+  height: 100%;
+  padding: 0 12px;
+  line-height: 44px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The first columns stay in place as the list scrolls sideways; `--org-left` is where each sits. */
+.organizer-row > .organizer-pin {
+  position: sticky;
+  left: var(--org-left, 0);
+  z-index: 1;
+  background: inherit;
+}
+
+.organizer-head {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  border-bottom: 1px solid var(--rule);
+  color: var(--mute);
+  font-size: var(--type-s);
+  font-weight: 500;
+}
+
+.organizer-head > * {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  padding-bottom: 8px;
+  line-height: 1.3;
+}
+
+.organizer-head > .organizer-pin {
+  z-index: 4;
+}
+
+.organizer-head > .organizer-right {
+  align-items: flex-end;
+}
+
+.organizer-head > :last-child {
+  align-items: center;
+}
+
+.organizer-head kbd {
+  color: var(--mute);
+  font: inherit;
+  font-size: var(--type-xs);
+  opacity: 0.7;
+}
+
+.organizer-head button.organizer-sort {
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+}
+
+.organizer-head button.organizer-sort:hover,
+.organizer-head [aria-sort] button.organizer-sort {
+  color: var(--ink);
+}
+
+.organizer-head > .organizer-title-head {
+  flex-flow: row wrap;
+  align-content: flex-end;
+  align-items: center;
+  gap: 4px 12px;
+  overflow: visible;
+}
+
+.organizer-picking {
+  display: contents;
+}
+
+.organizer-picks {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.organizer-count {
+  color: var(--mute);
+  white-space: nowrap;
+}
+
+.organizer-count b {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.organizer-body {
+  position: relative;
+  user-select: none;
+}
+
+.organizer-body > .organizer-row {
+  position: absolute;
+  right: 0;
+  left: 0;
+  border-bottom: 1px solid var(--rule);
+}
+
+.organizer-body > .organizer-row:hover {
+  --org-over: rgb(255 255 255 / 0.04);
+}
+
+.organizer-body > .organizer-row.organizer-picked {
+  --org-over: rgb(255 255 255 / 0.08);
+  box-shadow: inset 3px 0 var(--ink);
+}
+
+.organizer-body > .organizer-row.organizer-focus {
+  outline: 1px solid var(--rim);
+  outline-offset: -1px;
+}
+
+.organizer-right {
+  text-align: right;
+}
+
+.organizer-dim {
+  color: var(--mute);
+}
+
+.organizer-group {
+  border-left: 1px solid var(--edge-strong);
+}
+
+.organizer-after {
+  color: var(--beam);
+}
+
+.organizer-row.kind-film {
+  --org-tint: rgb(217 160 102 / 0.03);
+}
+
+.organizer-row.kind-show {
+  --org-tint: rgb(127 166 214 / 0.03);
+}
+
+.organizer-row.kind-film .kind-word {
+  color: var(--film);
+}
+
+.organizer-row.kind-show .kind-word {
+  color: var(--show);
+}
+
+.organizer-row.marked {
+  --org-tint: rgb(255 241 214 / 0.05);
+}
+
+.organizer-row.marked-remove {
+  --org-tint: rgb(255 70 85 / 0.08);
+}
+
+.organizer-row.marked-remove .organizer-title {
+  color: var(--mute);
+  text-decoration: line-through;
+  text-decoration-color: var(--redhi);
+}
+
+.organizer-row.marked-remove .dot {
+  opacity: 0.3;
+}
+
+/* Where a Title is now is filled; what it is marked for is a red dot; now with a mark in its group is a red ring. A dot is
+   a button, so its circle is drawn by a 6px radius on 12px: the round-shape test reads 50% as a state mark. */
+.organizer-row .dot {
+  display: flex;
+  flex: 0 0 32px;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.organizer-row .dot::after {
+  content: "";
+  width: 12px;
+  height: 12px;
+  border: 1px solid var(--seam);
+  border-radius: 6px;
+}
+
+.organizer-row .dot-now::after {
+  border-color: var(--dim);
+  background: var(--dim);
+}
+
+.organizer-row .dot-was::after {
+  border-color: var(--redhi);
+}
+
+.organizer-row .dot-to::after {
+  border-color: var(--redhi);
+  background: var(--redhi);
+}
+
+/* A Profile or Media path box scrolls sideways by itself, its head and every row's copy together. */
+.organizer-row > .organizer-box {
+  display: flex;
+  flex-direction: row;
+  padding: 0;
+  overflow: auto hidden;
+  scrollbar-width: none;
+  text-overflow: clip;
+}
+
+.organizer-head > .organizer-box {
+  justify-content: flex-start;
+  scrollbar-width: thin;
+}
+
+.organizer-track {
+  position: relative;
+  display: flex;
+  flex: 0 0 auto;
+  height: 100%;
+}
+
+.angled {
+  position: relative;
+  flex: 0 0 32px;
+  height: 100%;
+}
+
+.angled-name {
+  position: absolute;
+  bottom: 30px;
+  left: 16px;
+  font-size: var(--type-s);
+  line-height: 1;
+  transform-origin: 0 100%;
+  white-space: nowrap;
+}
+
+.organizer-head .angled kbd {
+  position: absolute;
+  right: 0;
+  bottom: 8px;
+  left: 0;
+  text-align: center;
+}
+
+.organizer-row > .organizer-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.organizer-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.remove-mark {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--dim);
+  cursor: pointer;
+}
+
+.remove-on {
+  color: var(--redhi);
+}
+
+.off-target {
+  color: var(--beam);
+}
+
+.task-word {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  color: var(--dim);
+}
+
+.organizer-foot {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 16px;
+  max-height: 120px;
+  padding: 6px 12px;
+  overflow: auto;
+  border-top: 1px solid var(--rule);
+  font-size: var(--type-s);
+  line-height: 28px;
+}
+
+.organizer-foot-label {
+  width: 56px;
+  color: var(--mute);
+}
+
+.organizer-keys {
+  display: grid;
+  gap: 2px;
+}
+
+.organizer-keys kbd {
+  display: inline-block;
+  min-width: 72px;
+  color: var(--ink);
+  font: inherit;
+}
+
+.organizer-dialog {
+  width: min(680px, 100%);
+}
+
+.apply-list {
+  max-height: 60vh;
+  overflow: auto;
+  font-size: var(--type-s);
+}
+
+.apply-list h3 {
+  margin: 10px 0 2px;
+  color: var(--mute);
+  font-size: var(--type-s);
+}
+
+.apply-list ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.apply-list li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 12px;
+  padding: 2px 0;
+  border-bottom: 1px solid var(--rule);
+}
+
+.apply-list li span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

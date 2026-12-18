@@ -14,21 +14,21 @@ const GB = 1_000_000_000;
 const counts = { parts_available: 1, parts_missing: 0, parts_needs_help: 0, parts_out: 1, parts_out_all: 1, parts_processing: 0, parts_unreleased: 0 };
 const IDS = { imdb_id: null, tmdb_id: null, tvdb_id: null };
 
-function row(id: string, name: string, more: { kind?: string; profile?: string; path?: string; gb?: number; genre?: string } = {}) {
-  const { kind = "film", profile = "hd", path = "films", gb = 10, genre = "Drama" } = more;
+function row(id: string, name: string, more: { kind?: string; profile?: string; path?: string; gb?: number; res?: string; per?: number } = {}) {
+  const { kind = "film", profile = "hd", path = "films", gb = 10, res = "1080p", per = 5 } = more;
   return {
     ...counts,
-    title: { id, ids: IDS, kind, name, genre, needs_pick: false, never_upgrade: false, profile_id: profile, removed: false, tags: [], year: 2001, rating: 7.1 },
-    bytes: gb * GB, downloads: [], held: true, not_found: 0, resolution: "1080p", unchecked: null, upgrading: false, want_state: "available",
-    media_path_id: path, added_at: "2026-01-01T00:00:00Z", hdr: "sdr", per_hour: 5 * GB, target: 4 * GB,
+    title: { id, ids: IDS, kind, name, genre: "Drama", needs_pick: false, never_upgrade: false, profile_id: profile, removed: false, tags: [], year: 2001, rating: 7.1 },
+    bytes: gb * GB, downloads: [], held: true, not_found: 0, resolution: res, unchecked: null, upgrading: false, want_state: "available",
+    media_path_id: path, added_at: "2026-01-01T00:00:00Z", hdr: "sdr", per_hour: per * GB, target: 4 * GB,
   };
 }
 
 const ROWS = [
   row("title_amber", "Amber Coast"),
-  row("title_birch", "Birch Lane", { profile: "uhd", gb: 40 }),
-  row("title_cedar", "Cedar Hall", { kind: "show", path: "shows", gb: 100 }),
-  row("title_dusk", "Dusk Ward", { genre: "Horror", gb: 5 }),
+  row("title_birch", "Birch Lane", { profile: "uhd", gb: 40, res: "2160p", per: 3 }),
+  row("title_cedar", "Cedar Hall", { kind: "show", path: "shows", gb: 100, res: "720p", per: 4 }),
+  row("title_dusk", "Dusk Ward", { gb: 5 }),
 ];
 
 const mediaPath = (id: string, free: string) => ({
@@ -45,7 +45,6 @@ function answers(more: Answers = {}): Answers {
     },
     // films and shows share one disk: the same free bytes.
     media_path_list: { held: { bytes: 0, files: 0, titles: 0 }, tags: [], media_paths: [mediaPath("films", "1TB"), mediaPath("shows", "1TB"), mediaPath("archive", "2TB")] },
-    settings_get: { fields: [], origins: {}, restarting: false, values: { engine: { delete_removed_files: true } } },
     task_list: run([], null),
     ...more,
   };
@@ -64,9 +63,9 @@ const titleOf = (page: Page, name: string) =>
   page.findAll((element) => element.matches(".organizer-title") && words(element).startsWith(name))[0];
 const rowOf = (page: Page, name: string) => titleOf(page, name).closest("[data-row]") as HTMLElement;
 const cell = (page: Page, name: string, label: string) => rowOf(page, name).querySelector<HTMLElement>(`[aria-label="${label}"]`) as HTMLElement;
-const apply = (page: Page) => page.findAll((element) => element.matches("button.dense-apply"))[0] as HTMLButtonElement;
+const apply = (page: Page) => page.findAll((element) => element.matches("button.organizer-apply"))[0] as HTMLButtonElement;
 const foot = (page: Page, key: string) => words(page.findAll((element) => element.dataset.foot === key)[0]);
-const READS = ["title_list", "profile_list", "media_path_list", "settings_get", "task_list"];
+const READS = ["title_list", "profile_list", "media_path_list", "task_list"];
 const sent = () => calls.filter((call) => !READS.includes(call.name));
 
 beforeEach(() => localStorage.clear());
@@ -74,7 +73,6 @@ beforeEach(() => localStorage.clear());
 // Mutation: `marked` keeps a mark on a second click (no `all` check): the clear fails.
 test("a click marks a Profile, a second click clears it, and nothing is sent", async () => {
   const page = await open();
-  assert.equal(page.findAll((element) => element.matches("h1")).map(words).join(), "Organizer");
   await page.click(cell(page, "Amber Coast", "Profile uhd"));
   assert.equal(cell(page, "Amber Coast", "Profile uhd").getAttribute("aria-pressed"), "true");
   assert.equal(words(apply(page)), "Apply · 1 Profile");
@@ -99,24 +97,92 @@ test("a click and a Shift-click pick a range, and a key marks every picked row",
   await page.click(titleOf(page, "Amber Coast"));
   await act(async () => titleOf(page, "Cedar Hall").dispatchEvent(new MouseEvent("click", { bubbles: true, shiftKey: true })));
   await settle();
-  await page.press(page.findAll((element) => element.matches(".dense-scroll"))[0], "2");
-  assert.match(page.text(), /3 picked/);
+  await page.press(page.findAll((element) => element.matches(".organizer-scroll"))[0], "2");
+  assert.match(page.text(), /3\s*picked/);
   for (const name of ["Amber Coast", "Birch Lane", "Cedar Hall"]) {
-    assert.equal(rowOf(page, name).classList.contains("dense-picked"), true, name);
+    assert.equal(rowOf(page, name).classList.contains("organizer-picked"), true, name);
   }
   assert.equal(words(apply(page)), "Apply · 2 Profiles");
 });
 
+const shownNames = (page: Page) => page.findAll((element) => element.matches(".organizer-title")).map((element) => words(element).replace(/ 2001.*/, ""));
+const select = (page: Page, label: string) => page.find(label, "SELECT") as HTMLSelectElement;
+
 // Mutation: `passes` ignores `kind`: four rows stay.
-test("filters narrow the list and Clear filters brings it back", async () => {
+test("each filter narrows the list and the clear button brings it back", async () => {
   const page = await open();
-  await page.choose(page.find("Kind", "SELECT") as HTMLSelectElement, "show");
-  assert.equal(page.findAll((element) => element.matches("[data-row]")).length, 1);
-  await page.choose(page.find("Kind", "SELECT") as HTMLSelectElement, "");
-  await page.choose(page.find("Genre", "SELECT") as HTMLSelectElement, "Horror");
-  assert.deepEqual(page.findAll((element) => element.matches(".organizer-title")).map(words), ["Dusk Ward 2001"]);
+  assert.equal(page.findAll((element) => element.getAttribute("aria-label") === "Clear filters").length, 0);
+  await page.choose(select(page, "Kind"), "show");
+  assert.deepEqual(shownNames(page), ["Cedar Hall"]);
+  await page.choose(select(page, "Kind"), "");
+  // Mutation: `passes` ignores `profile`.
+  await page.choose(select(page, "Profile"), "uhd");
+  assert.deepEqual(shownNames(page), ["Birch Lane"]);
+  await page.choose(select(page, "Profile"), "");
+  // Mutation: `passes` ignores `mediaPath`.
+  await page.choose(select(page, "Media path"), "shows");
+  assert.deepEqual(shownNames(page), ["Cedar Hall"]);
+  await page.choose(select(page, "Media path"), "");
+  // Mutation: `passes` reads the target side the other way round.
+  await page.choose(select(page, "Target"), "under");
+  assert.deepEqual(shownNames(page), ["Birch Lane"]);
+  await page.choose(select(page, "Target"), "on");
+  assert.deepEqual(shownNames(page), ["Cedar Hall"]);
+  await page.choose(select(page, "Target"), "");
+  // Mutation: the name filter is case sensitive.
+  await page.type(page.find("Name", "INPUT") as HTMLInputElement, "dUSK");
+  assert.deepEqual(shownNames(page), ["Dusk Ward"]);
   await page.click(page.find("Clear filters", "BUTTON"));
-  assert.equal(page.findAll((element) => element.matches("[data-row]")).length, 4);
+  assert.equal(shownNames(page).length, 4);
+  // Mutation: `passes` ignores `state`.
+  await page.click(cell(page, "Amber Coast", "Remove"));
+  await page.choose(select(page, "Marked"), "marked");
+  assert.deepEqual(shownNames(page), ["Amber Coast"]);
+  await page.choose(select(page, "Marked"), "unmarked");
+  assert.equal(shownNames(page).length, 3);
+  await page.click(page.find("Clear filters", "BUTTON"));
+  assert.equal(shownNames(page).length, 4);
+});
+
+const headButton = (page: Page, name: string) => page.findAll((element) => element.matches(".organizer-head button.organizer-sort") && words(element).startsWith(name))[0];
+
+// Mutation: `sortBy` keeps the order on a second click: the second read is the first again.
+test("a click on a head sorts, a second click turns the order, and another head sorts by itself", async () => {
+  const page = await open();
+  assert.deepEqual(shownNames(page), ["Amber Coast", "Birch Lane", "Cedar Hall", "Dusk Ward"]);
+  await page.click(headButton(page, "Size"));
+  assert.deepEqual(shownNames(page), ["Dusk Ward", "Amber Coast", "Birch Lane", "Cedar Hall"]);
+  assert.equal(headButton(page, "Size").parentElement?.getAttribute("aria-sort"), "ascending");
+  await page.click(headButton(page, "Size"));
+  assert.deepEqual(shownNames(page), ["Cedar Hall", "Birch Lane", "Amber Coast", "Dusk Ward"]);
+  assert.equal(headButton(page, "Size").parentElement?.getAttribute("aria-sort"), "descending");
+  // Mutation: the Res key sorts the text: 2160p reads before 720p.
+  await page.click(headButton(page, "Res"));
+  assert.deepEqual(shownNames(page), ["Cedar Hall", "Amber Coast", "Dusk Ward", "Birch Lane"]);
+  assert.equal(headButton(page, "Size").parentElement?.getAttribute("aria-sort"), null);
+  await page.click(headButton(page, "Target"));
+  assert.deepEqual(shownNames(page), ["Birch Lane", "Cedar Hall", "Amber Coast", "Dusk Ward"]);
+  await page.click(headButton(page, "Title"));
+  assert.deepEqual(shownNames(page), ["Amber Coast", "Birch Lane", "Cedar Hall", "Dusk Ward"]);
+  await page.click(headButton(page, "Title"));
+  assert.deepEqual(shownNames(page), ["Dusk Ward", "Cedar Hall", "Birch Lane", "Amber Coast"]);
+});
+
+// Mutation: Pick all picks the rows of the whole library, not the shown ones: the count reads 4.
+test("the head row counts the shown and picked rows, Pick all picks the shown, Unpick clears", async () => {
+  const page = await open();
+  const head = headsOf(page).querySelector(".organizer-title-head") as HTMLElement;
+  const counts = () => [...head.querySelectorAll(".organizer-count")].map(words);
+  assert.deepEqual(counts(), ["4 shown", "0 picked"]);
+  assert.equal((page.find("Unpick", "BUTTON") as HTMLButtonElement).disabled, true);
+  await page.choose(select(page, "Kind"), "film");
+  await page.click(page.find("Pick all", "BUTTON"));
+  assert.deepEqual(counts(), ["3 shown", "3 picked"]);
+  assert.equal(rowOf(page, "Dusk Ward").classList.contains("organizer-picked"), true);
+  await page.click(page.find("Unpick", "BUTTON"));
+  assert.deepEqual(counts(), ["3 shown", "0 picked"]);
+  assert.equal(page.findAll((element) => element.matches(".organizer-picked")).length, 0);
+  assert.equal(head.querySelector("button[aria-label='About Keys']") !== null, true);
 });
 
 // Mutation: `changesOf` puts removals first: the order differs.
@@ -163,19 +229,14 @@ test("Apply lists the three groups, the confirmation covers the removals, and on
   assert.equal(rowOf(page, "Birch Lane").querySelector(".task-word"), null);
 });
 
-// Mutation: a move's bytes are not taken from the disk it goes to: archive's Free stays.
-test("the footer sums each Profile, Media path and disk before and after the marks", async () => {
+// Mutation: a removed row still counts in the Profile it had: hd stays at 3.
+test("the footer sums each Profile before and after the marks, and says nothing of Media paths or disks", async () => {
   const page = await open();
   assert.equal(foot(page, "profile:hd"), "hd 3 115GB");
-  assert.equal(foot(page, "used:films"), "films 55GB");
-  assert.equal(foot(page, "free:films+shows"), "films + shows 1TB");
-  await page.click(cell(page, "Birch Lane", "Media path archive"));
   await page.click(cell(page, "Cedar Hall", "Remove"));
-  assert.equal(foot(page, "used:films"), "films 55GB → 15GB");
-  assert.equal(foot(page, "used:archive"), "archive 0B → 40GB");
-  assert.equal(foot(page, "free:films+shows"), "films + shows 1TB → 1.14TB");
-  assert.equal(foot(page, "free:archive"), "archive 2TB → 1.96TB");
   assert.equal(foot(page, "profile:hd"), "hd 3 → 2 115GB → 15GB");
+  const line = words(page.findAll((element) => element.matches(".organizer-foot"))[0]);
+  assert.doesNotMatch(line, /Used|Free/);
 });
 
 // Mutation: the Task's state is not drawn: the cell is empty.
@@ -192,7 +253,7 @@ test("a Title's several Tasks read as one count, done of all", async () => {
   assert.equal(words(rowOf(page, "Birch Lane").querySelector(".task-word") as HTMLElement), "2 / 5");
 });
 
-const headsOf = (page: Page) => page.findAll((element) => element.matches(".dense-head"))[0];
+const headsOf = (page: Page) => page.findAll((element) => element.matches(".organizer-head"))[0];
 
 // Mutation: the ring drawn on the mark and the dot on where the row is now: the classes swap.
 test("a marked dot is dot-to and where the row is now is dot-was", async () => {
@@ -214,14 +275,20 @@ test("Remove is a grey bin that turns red when marked", async () => {
   assert.equal(words(headsOf(page)).includes("Remove"), true);
 });
 
-// Mutation: the State or Rating column put back: its head is found.
-test("there is no State or Rating column, filter or sort", async () => {
+// Mutation: the Rating column, a title, or the removed filters put back: each is found.
+test("the page draws no title, no State or Rating column and none of the removed filters or sorts", async () => {
   const page = await open();
   const head = words(headsOf(page));
   assert.doesNotMatch(head, /State|Rating/);
-  assert.equal(page.findAll((element) => element.getAttribute("aria-label") === "Rating").length, 0);
-  const sorts = [...(page.find("Sort", "SELECT") as HTMLSelectElement).options].map((option) => option.text);
-  assert.equal(sorts.includes("Rating"), false);
+  // The one h1 names the browser tab and is drawn for no one else.
+  assert.deepEqual(page.findAll((element) => element.matches("h1, h2")).map((element) => [element.tagName, element.className]), [["H1", "visually-hidden"]]);
+  for (const label of ["Genre", "Year", "Size", "Resolution", "HDR", "Added", "Sort", "Rating"]) {
+    assert.equal(page.findAll((element) => element.getAttribute("aria-label") === label).length, 0, label);
+  }
+  assert.deepEqual(
+    page.findAll((element) => element.matches(".organizer-bar select")).map((element) => element.getAttribute("aria-label")),
+    ["Kind", "Profile", "Media path", "Target", "Marked"],
+  );
 });
 
 // Mutation: a done Task is drawn too: the word shows.
