@@ -355,21 +355,18 @@ mod tests {
     #[tokio::test]
     async fn the_builtin_1080p_level_takes_a_small_web_episode() {
         assert_eq!(level_of("1080p", 1_500_000_000).await, Some(1));
-        assert_eq!(level_of("4k-preferred", 1_500_000_000).await, Some(2));
+        assert_eq!(level_of("4k-web", 1_500_000_000).await, Some(2));
         assert_eq!(level_of("1080p", 900_000_000).await, None);
-        assert_eq!(level_of("4k-preferred", 900_000_000).await, None);
+        assert_eq!(level_of("4k-web", 900_000_000).await, None);
     }
 
     #[tokio::test]
     async fn the_builtin_4k_takes_only_4k() {
         assert_eq!(level_at("4k", "2160p", 9_000_000_000).await, Some(1));
         assert_eq!(level_at("4k", "1080p", 5_000_000_000).await, None);
-        assert_eq!(
-            level_at("4k-preferred", "1080p", 5_000_000_000).await,
-            Some(2)
-        );
+        assert_eq!(level_at("4k-web", "1080p", 5_000_000_000).await, Some(2));
         let builtin = crate::builtin_profiles::builtin_profiles();
         let level = |id: &str| builtin[&ProfileId::new(id)].levels[0].clone();
-        assert_eq!(level("4k"), level("4k-preferred"));
+        assert_eq!(level("4k"), level("4k-web"));
     }
 }

@@ -124,7 +124,7 @@ async fn a_person_asks_from_the_web_ui_for_a_film_in_another_place() {
     );
     let listed = rest(&router, &session, "profile_list", json!({})).await;
     assert_eq!(
-        listed["new_want_profile_id"], "4k-preferred",
+        listed["new_want_profile_id"], "4k-web",
         "#1880: an ask naming a Profile leaves the default"
     );
 }

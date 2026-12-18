@@ -70,6 +70,16 @@ fn profile_of(want: &Value) -> &str {
     want["title"]["profile_id"].as_str().expect("profile_id")
 }
 
+/// #2642: the built-in a first Want starts on.
+#[tokio::test]
+async fn a_first_want_starts_on_4k_web() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let app = start(dir.path()).await;
+    let ada = first_user(&app).await;
+    let want = add(&app, &ada, "Made Up One", None).await;
+    assert_eq!(profile_of(&want), "4k-web");
+}
+
 /// #1880: an ask naming a Profile gets it and leaves the default; only Make default moves it.
 #[tokio::test]
 async fn each_user_starts_on_4k_and_only_make_default_moves_it() {
@@ -77,20 +87,20 @@ async fn each_user_starts_on_4k_and_only_make_default_moves_it() {
     let app = start(dir.path()).await;
     let ada = first_user(&app).await;
     let bob = user(&app, &ada, "bob@example.com").await;
-    assert_eq!(preferred(&app, &ada).await, "4k-preferred");
+    assert_eq!(preferred(&app, &ada).await, "4k-web");
     assert_eq!(
         profile_of(&add(&app, &ada, "Made Up One", None).await),
-        "4k-preferred"
+        "4k-web"
     );
 
     let adas = add(&app, &ada, "Made Up Two", Some("1080p")).await;
     assert_eq!(profile_of(&adas), "1080p");
     let bobs = add(&app, &bob, "Made Up Three", Some("any")).await;
-    assert_eq!(preferred(&app, &ada).await, "4k-preferred");
-    assert_eq!(preferred(&app, &bob).await, "4k-preferred");
+    assert_eq!(preferred(&app, &ada).await, "4k-web");
+    assert_eq!(preferred(&app, &bob).await, "4k-web");
     assert_eq!(
         profile_of(&add(&app, &ada, "Made Up Four", None).await),
-        "4k-preferred"
+        "4k-web"
     );
 
     let set = json!({"profile_id": "1080p"});
@@ -99,7 +109,7 @@ async fn each_user_starts_on_4k_and_only_make_default_moves_it() {
         profile_of(&add(&app, &ada, "Made Up Five", None).await),
         "1080p"
     );
-    assert_eq!(preferred(&app, &bob).await, "4k-preferred");
+    assert_eq!(preferred(&app, &bob).await, "4k-web");
 
     // Changing an existing Want or Title is not a pick for the next one.
     let want_id = bobs["id"].clone();
@@ -119,7 +129,7 @@ async fn each_user_starts_on_4k_and_only_make_default_moves_it() {
     )
     .await;
     assert_eq!(preferred(&app, &ada).await, "1080p");
-    assert_eq!(preferred(&app, &bob).await, "4k-preferred");
+    assert_eq!(preferred(&app, &bob).await, "4k-web");
 }
 
 #[tokio::test]
@@ -153,11 +163,8 @@ async fn a_deleted_new_want_profile_falls_back_to_4k() {
     )
     .await;
     assert_eq!(saved["errors"], json!([]), "{saved}");
-    assert_eq!(preferred(&app, &ada).await, "4k-preferred");
-    assert_eq!(
-        profile_of(&add(&app, &ada, "Brazil", None).await),
-        "4k-preferred"
-    );
+    assert_eq!(preferred(&app, &ada).await, "4k-web");
+    assert_eq!(profile_of(&add(&app, &ada, "Brazil", None).await), "4k-web");
 }
 
 /// #1803: making a Profile the default sets the caller's own New Want Profile, which a new
@@ -171,14 +178,11 @@ async fn new_want_profile_set_moves_only_the_callers_default() {
     let set = json!({"profile_id": "4k-bluray"});
     let answer = call(&app, &ada, "new_want_profile_set", set.clone()).await;
     assert_eq!(answer["new_want_profile_id"], "4k-bluray");
-    assert_eq!(
-        answer["change"],
-        "New Want Profile 4k-preferred → 4k-bluray"
-    );
+    assert_eq!(answer["change"], "New Want Profile 4k-web → 4k-bluray");
     let again = call(&app, &ada, "new_want_profile_set", set).await;
     assert_eq!(again["change"], Value::Null);
     assert_eq!(preferred(&app, &ada).await, "4k-bluray");
-    assert_eq!(preferred(&app, &carol).await, "4k-preferred");
+    assert_eq!(preferred(&app, &carol).await, "4k-web");
     assert_eq!(
         profile_of(&add(&app, &ada, "Alien", None).await),
         "4k-bluray"
@@ -209,12 +213,12 @@ async fn profile_list_counts_each_profiles_titles() {
     assert_eq!(titles().await, json!({}));
     add(&app, &ada, "Alien", Some("1080p")).await;
     let brazil = add(&app, &ada, "Brazil", Some("1080p")).await;
-    add(&app, &ada, "Heat", Some("4k-preferred")).await;
-    assert_eq!(titles().await, json!({"1080p": 2, "4k-preferred": 1}));
+    add(&app, &ada, "Heat", Some("4k-web")).await;
+    assert_eq!(titles().await, json!({"1080p": 2, "4k-web": 1}));
     call(&app, &ada, "want_cancel", json!({"want_id": brazil["id"]})).await;
     let title_id = brazil["title"]["id"].clone();
     call(&app, &ada, "title_remove", json!({"title_id": title_id})).await;
-    assert_eq!(titles().await, json!({"1080p": 1, "4k-preferred": 1}));
+    assert_eq!(titles().await, json!({"1080p": 1, "4k-web": 1}));
 }
 
 /// #1078: `4k` is listed with the other built-in Profiles.
@@ -229,13 +233,6 @@ async fn profile_list_lists_every_builtin_profile() {
         .collect();
     assert_eq!(
         ids,
-        [
-            "1080p",
-            "1080p-bluray",
-            "4k",
-            "4k-bluray",
-            "4k-preferred",
-            "any"
-        ]
+        ["1080p", "1080p-bluray", "4k", "4k-bluray", "4k-web", "any"]
     );
 }

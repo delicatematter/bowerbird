@@ -923,7 +923,7 @@ mod tests {
         assert_eq!(
             profiles.len(),
             6,
-            "4k-preferred, 4k, 4k-bluray, 1080p, 1080p-bluray, any"
+            "4k-web, 4k, 4k-bluray, 1080p, 1080p-bluray, any"
         );
         for (id, profile) in &profiles {
             assert_eq!(profile.validate(), [], "{id}");
@@ -1224,6 +1224,29 @@ mod tests {
         let plain = plain();
         assert!(!plain.off_target(&hd(), at(3.0)), "no target");
         assert!(!plain.wants_better_when_done(&hd(), at(3.0), ORIGINAL, LevelOnly));
+    }
+
+    /// #2642: a held file at `4k-bluray`'s Level 2, on its target and HDR, is still searched
+    /// for Level 1, open or done.
+    #[test]
+    fn a_held_4k_bluray_level_2_file_on_target_still_wants_better() {
+        let profile = (crate::Profiles::builtin())
+            .compiled(&ProfileId::new("4k-bluray"))
+            .unwrap();
+        let web = FilmParser
+            .parse("Dune.2021.2160p.WEB-DL.DDP5.1.HDR.H.265-GRP")
+            .quality;
+        let fit = profile.fit(&web, film(20)).unwrap();
+        assert_eq!(
+            (fit.level, fit.on_target, fit.hdr_preferred),
+            (1, true, true)
+        );
+        assert!(profile.wants_better(&web, film(20), ORIGINAL));
+        assert!(profile.wants_better_when_done(&web, film(20), ORIGINAL, LevelOnly));
+        let disc = FilmParser
+            .parse("Dune.2021.2160p.UHD.BluRay.HDR.x265-GRP")
+            .quality;
+        assert!(!profile.wants_better(&disc, film(60), ORIGINAL));
     }
 
     #[test]

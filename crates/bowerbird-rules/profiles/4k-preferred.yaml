@@ -1,6 +1,0 @@
-# 4K web runs about 9 GB/h (Apple TV about 11, Amazon about 7) and a 4K remux about 32;
-# measured in #329. The 1080p Level is the 1080p Profile's, sized there (#2105).
-description: Takes 4K, HDR first, on target near 9 GB/h (a web release; a remux up to 45 GB/h if that is all there is), and 1080p of 1 to 10 GB/h near 3 GB/h until 4K is out. A 4K release replaces a 1080p file.
-levels:
-  - {resolution: 2160p, min: 4GB/h, max: 45GB/h, target: 9GB/h, prefer_hdr: true}
-  - {resolution: 1080p, min: 1GB/h, max: 10GB/h, target: 3GB/h}

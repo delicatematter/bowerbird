@@ -885,7 +885,7 @@ mod tests {
                 "Example Anything 3 any, upgrades off",
                 "Example Full HD 4 1080p: 1080p also takes 720p",
                 "Example Ultra Discs 2 4k",
-                "Example Ultra or Full 6 4k-preferred",
+                "Example Ultra or Full 6 4k-web",
             ]
         );
         let films: Vec<SourceItem> = radarr.items(listed).map(Result::unwrap).collect().await;

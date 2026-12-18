@@ -102,7 +102,7 @@
 **Revisit if:** recorded names show another extras word after a season.
 
 ### Built-in Profiles are embedded; Config wins
-**Chose:** `4k-preferred`, `4k`, `4k-bluray`, `1080p`, `1080p-bluray` and `any` as YAML compiled into the binary, used when Config has no Profile with that id.
+**Chose:** `4k-web`, `4k`, `4k-bluray`, `1080p`, `1080p-bluray` and `any` as YAML compiled into the binary, used when Config has no Profile with that id.
 **Over:** writing them into `config/profiles/` on first start.
 **Because:** nothing on disk to migrate when they improve, and an operator's file of the same id replaces one without a merge.
 **Revisit if:** agents need to list built-in Profiles through `config_list`.
@@ -120,9 +120,9 @@
 **Revisit if:** people expect `any` to upgrade, or Releases without a size are common.
 
 ### The built-in Levels
-**Chose:** `4k-preferred`: 2160p 4 to 45 GB/h aimed at 9, then 1080p 1 to 10 aimed at 3. `4k`: its 2160p Level alone, so nothing below 4K is taken. `4k-bluray`: 2160p 11 to 28 aimed at 16. `1080p`: 1080p 1 to 10 aimed at 3, then 720p 0.7 to 8 aimed at 2. `1080p-bluray`: 1080p 4 to 11 aimed at 8.
-**Over:** a Level scoped by source (WEB, Blu-ray), a new setting; a 720p-bluray Profile.
-**Because:** 1080p web episodes run 1.8 to 6 GB/h, median 2.85 (5th to 95th percentile), the smallest near 1.3, so the old floor of 1.8 refused a 22-minute episode of 600 MB. A floor of 1 takes every web release measured and refuses 13 of 19 listed x265 re-encodes (0.6 to 1.5 GB/h, #2105); a target of 3, web's median, ranks web over the re-encodes it lets in. 4K web runs about 9 GB/h and a remux about 32 (#329); the lowest of 24 listed 4K web releases is 5.3 (#2105), so the 4K floor of 4 stays. A Level reads only resolution and size, so web and Blu-ray split into Profiles, as `4k` and `4k-bluray` did: 15 of 29 listed 1080p Blu-ray encodes run 4 to 11 GB/h, median 8, and all 9 listed 1080p remuxes 15.5 or more (#2105).
+**Chose:** `4k-web`: 2160p 4 to 45 GB/h aimed at 10, then 1080p 1 to 10 aimed at 3. `4k`: its 2160p Level alone, so nothing below 4K is taken. `4k-bluray`: 2160p 18 to 45 aimed at 30, then 2160p 4 to 18 aimed at 10, then 1080p 1 to 11 aimed at 8. `1080p`: 1080p 1 to 10 aimed at 3, then 720p 0.7 to 8 aimed at 2. `1080p-bluray`: 1080p 4 to 11 aimed at 8.
+**Over:** a Level scoped by source (WEB, Blu-ray), a new setting; a 720p-bluray Profile; an alias or a start rewrite for `4k-preferred`, `4k-web`'s old id.
+**Because:** 1080p web episodes run 1.8 to 6 GB/h, median 2.85 (5th to 95th percentile), the smallest near 1.3, so the old floor of 1.8 refused a 22-minute episode of 600 MB. A floor of 1 takes every web release measured and refuses 13 of 19 listed x265 re-encodes (0.6 to 1.5 GB/h, #2105); a target of 3, web's median, ranks web over the re-encodes it lets in. 4K web runs about 9 GB/h and a remux about 32 (#329), and the 4K web target is 10 (#2642); the lowest of 24 listed 4K web releases is 5.3 (#2105), so the 4K floor of 4 stays. A Level reads only resolution and size, so web and Blu-ray split by size: 15 of 29 listed 1080p Blu-ray encodes run 4 to 11 GB/h, median 8, and all 9 listed 1080p remuxes 15.5 or more (#2105). `4k-bluray` aims at a disc near 30 and falls back to web, then to 1080p, so a film with only a web 4K or no 4K still gets a file (#2642); 18 meets its Level 1, the first whose range holds it. A Title still on `4k-preferred` reads as on any missing Profile: its searches fail at Decide until it is moved, and the Library's `adopted_profile` naming it is refused at load.
 **Revisit if:** the sizes of releases taken drift from these.
 
 ### A Level an earlier one covers is warned of

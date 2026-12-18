@@ -339,7 +339,7 @@ async fn an_imported_film_that_never_finished_is_fetched_again_under_its_profile
 }
 
 /// Mutation: the default Profile in place of the asker's New Want Profile (the Title reads
-/// `4k-preferred`).
+/// `4k-web`).
 #[tokio::test(start_paused = true)]
 async fn an_imported_film_with_no_profile_is_fetched_again_under_the_askers_default() {
     a_broken_film_is_fetched_again(None).await;

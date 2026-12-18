@@ -56,18 +56,18 @@ async fn level(registry: &Registry, profile: &str, name: &str, bytes: u64, runni
 
 const WEB_EPISODE: &str = "Paper.Lanterns.S01E02.1080p.WEB-DL.DDP5.1.H.264-GRP";
 
-/// Mutation: 4k-preferred's 1080p floor back at 1.8GB/h fails the first assert.
+/// Mutation: 4k-web's 1080p floor back at 1.8GB/h fails the first assert.
 #[tokio::test]
 async fn under_the_default_a_half_hour_web_episode_of_600_mb_is_taken() {
     let registry = registry(json!({}));
     let at = |profile| level(&registry, profile, WEB_EPISODE, 600 * MB, "22m");
-    assert_eq!(at("4k-preferred").await, json!(2));
+    assert_eq!(at("4k-web").await, json!(2));
     assert_eq!(at("1080p").await, json!(1));
     let explained = call(
         &registry,
         "release_explain",
         json!({
-            "profile_id": "4k-preferred",
+            "profile_id": "4k-web",
             "name": "Paper Lanterns",
             "kind": "show",
             "running": "22m",
@@ -86,7 +86,7 @@ async fn a_1080p_re_encode_and_a_remux_stay_refused() {
     let registry = registry(json!({}));
     let re_encode = "Paper.Lanterns.S01E03.1080p.WEB.x265-GRP";
     let remux = "Glass.Orchard.2019.1080p.BluRay.REMUX.AVC.DTS-HD.MA.5.1-GRP";
-    for profile in ["4k-preferred", "1080p", "1080p-bluray"] {
+    for profile in ["4k-web", "1080p", "1080p-bluray"] {
         for (name, bytes, running) in [(re_encode, 250 * MB, "22m"), (remux, 30 * GB, "2h")] {
             let level = level(&registry, profile, name, bytes, running).await;
             assert_eq!(level, Value::Null, "{profile} {name}");
@@ -156,7 +156,121 @@ async fn a_stored_profile_with_the_old_1080p_level_judges_as_before() {
     .await;
     assert_eq!(checked["level"], Value::Null, "{checked:#}");
     assert_eq!(
-        level(&registry, "4k-preferred", WEB_EPISODE, 600 * MB, "22m").await,
+        level(&registry, "4k-web", WEB_EPISODE, 600 * MB, "22m").await,
         json!(2)
+    );
+}
+
+/// #2642: `4k-bluray`'s three Levels, two of them 2160p.
+fn bluray() -> Registry {
+    registry(json!({}))
+}
+
+const UHD_DISC: &str = "Dune.2021.2160p.UHD.BluRay.HDR.x265-GRP";
+const UHD_WEB: &str = "Dune.2021.2160p.WEB-DL.DDP5.1.HDR.H.265-GRP";
+const HD_DISC: &str = "Dune.2021.1080p.BluRay.DTS.x264-GRP";
+
+/// `4k-bluray`'s Level for a two-hour 4K film of `gb`, and whether it is on target.
+async fn bluray_level(gb: u64) -> (Value, Value) {
+    let checked = call(
+        &bluray(),
+        "profile_check",
+        json!({"profile_id": "4k-bluray", "release_name": UHD_DISC, "bytes": gb * GB}),
+    )
+    .await;
+    (checked["level"].clone(), checked["on_target"].clone())
+}
+
+/// `release_explain` under `4k-bluray` for Dune, against `on_disk` when given.
+async fn bluray_explain(releases: Value, on_disk: Option<(&str, u64)>) -> Value {
+    let mut input = json!({
+        "profile_id": "4k-bluray",
+        "name": "Dune",
+        "year": 2021,
+        "running": "2h",
+        "releases": releases,
+    });
+    if let Some((name, bytes)) = on_disk {
+        input["on_disk_name"] = json!(name);
+        input["on_disk"] = json!(format!("{bytes}B"));
+    }
+    call(&bluray(), "release_explain", input).await
+}
+
+#[tokio::test]
+async fn a_4k_release_of_12_gb_an_hour_meets_4k_bluray_level_2() {
+    assert_eq!(bluray_level(24).await, (json!(2), json!(true)));
+}
+
+#[tokio::test]
+async fn a_4k_release_of_exactly_18_gb_an_hour_meets_4k_bluray_level_1() {
+    assert_eq!(bluray_level(36).await.0, json!(1));
+}
+
+#[tokio::test]
+async fn a_4k_release_of_30_gb_an_hour_meets_4k_bluray_level_1_on_target() {
+    assert_eq!(bluray_level(60).await, (json!(1), json!(true)));
+}
+
+/// The Comparison names each side's Level, as Compare's table draws it.
+#[tokio::test]
+async fn a_4k_bluray_level_1_release_replaces_a_held_level_2_file() {
+    let held = (UHD_WEB, 20 * GB);
+    let explained = bluray_explain(json!([{"name": UHD_DISC, "bytes": 60 * GB}]), Some(held)).await;
+    let release = &explained["releases"][0];
+    assert_eq!(release["level"], json!(1), "{release:#}");
+    let upgrade = &release["upgrade"];
+    assert_eq!(upgrade["reason"], "level_up", "{upgrade:#}");
+    assert_eq!(upgrade["better"], true);
+    assert_eq!(
+        (&upgrade["held"]["level"], &upgrade["release"]["level"]),
+        (&json!(2), &json!(1))
+    );
+}
+
+/// A Level 2 file on its target is replaced by nothing else at Level 2.
+#[tokio::test]
+async fn a_4k_bluray_level_2_file_on_target_is_kept_against_level_2() {
+    let held = (UHD_WEB, 20 * GB);
+    let other_web = "Dune.2021.2160p.WEB-DL.DDP5.1.HDR.H.265-OTHER";
+    let explained =
+        bluray_explain(json!([{"name": other_web, "bytes": 30 * GB}]), Some(held)).await;
+    let upgrade = &explained["releases"][0]["upgrade"];
+    assert_eq!(upgrade["reason"], "on_target", "{upgrade:#}");
+    assert_eq!(upgrade["better"], false);
+}
+
+/// Nothing at 4K is out: the 1080p disc is taken at Level 3. With a 4K web Release out
+/// too, that ranks first.
+#[tokio::test]
+async fn under_4k_bluray_a_film_with_only_1080p_out_takes_it() {
+    let only_hd = bluray_explain(json!([{"name": HD_DISC, "bytes": 16 * GB}]), None).await;
+    let release = &only_hd["releases"][0];
+    assert_eq!(release["level"], json!(3), "{release:#}");
+    assert_eq!(release["verdict"], "accept", "{release:#}");
+    let both = json!([{"name": HD_DISC, "bytes": 16 * GB}, {"name": UHD_WEB, "bytes": 20 * GB}]);
+    let both = bluray_explain(both, None).await;
+    assert_eq!(both["releases"][0]["name"], UHD_WEB, "{both:#}");
+    assert_eq!(both["releases"][0]["level"], json!(2));
+}
+
+/// The Profiles page draws one bar per Level, best first.
+#[test]
+fn profile_list_serves_4k_bluray_s_three_levels_best_first() {
+    let profiles = Profiles::builtin();
+    let listed = serde_json::to_value(bowerbird_rules::ProfileSummary::all(&profiles)).unwrap();
+    let profile = (listed.as_array().unwrap().iter())
+        .find(|profile| profile["id"] == "4k-bluray")
+        .unwrap();
+    let levels: Vec<(&Value, &Value)> = (profile["levels"].as_array().unwrap().iter())
+        .map(|level| (&level["resolution"], &level["two_hours"]["target"]))
+        .collect();
+    assert_eq!(
+        levels,
+        [
+            (&json!("2160p"), &json!("60GB")),
+            (&json!("2160p"), &json!("20GB")),
+            (&json!("1080p"), &json!("16GB")),
+        ]
     );
 }

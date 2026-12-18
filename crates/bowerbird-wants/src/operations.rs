@@ -147,7 +147,7 @@ pub struct WantAddOutput {
     /// The Title had this Want already: the call widened it and changed only what it named
     /// that differed.
     pub existed: bool,
-    /// For a Want it had, what changed as its Events say it, e.g. `profile hd → 4k-preferred
+    /// For a Want it had, what changed as its Events say it, e.g. `profile hd → 4k-web
     /// · searching`; null when nothing did, and then nothing is logged.
     pub change: Option<String>,
     /// Why no Job will search for it, as want_get says.
@@ -510,7 +510,7 @@ impl Operation for ProfileList {
         with its Levels (best first) as written and what each comes to for a two-hour film, \
         and its choose_after and tolerance. A Config Profile replaces a built-in \
         one of the same id. new_want_profile_id is the caller's New Want Profile: the one \
-        new_want_profile_set last named, while it exists, else 4k-preferred; titles \
+        new_want_profile_set last named, while it exists, else 4k-web; titles \
         counts the Titles (not removed) that have it.";
     const READ_ONLY: bool = true;
     type Input = NoInput;
@@ -556,7 +556,7 @@ pub struct NewWantProfileSetInput {
 pub struct NewWantProfileSetOutput {
     /// The caller's New Want Profile now.
     pub new_want_profile_id: ProfileId,
-    /// E.g. `New Want Profile 4k-preferred → 1080p`; null when it already was.
+    /// E.g. `New Want Profile 4k-web → 1080p`; null when it already was.
     pub change: Option<String>,
 }
 

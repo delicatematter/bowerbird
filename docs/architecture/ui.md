@@ -405,7 +405,7 @@ A list of things (Profiles, Compare connections, Jellyfin servers, users) is row
 **Revisit if:** people want a Profile per Kind remembered.
 
 ### The New Want Profile is on the user row, read through `profile_list`
-**Chose:** a `user` column `new_want_profile_set` sets and `want_add` reads, resolved on the server (deleted means `4k-preferred`) and named by `profile_list`, which every Profile picker already loads.
+**Chose:** a `user` column `new_want_profile_set` sets and `want_add` reads, resolved on the server (deleted means `4k-web`) and named by `profile_list`, which every Profile picker already loads.
 **Over:** a store table keyed by user (one more place a user's data lives); a field on `/auth/session`'s `user` (read once at sign-in, so stale after Make default, and auth cannot see Profiles to resolve a deleted one); browser storage (per browser, not per person).
 **Because:** one value, one row, one resolver. The cost: the store's SQL reaches the auth area's table, whose tables `testing::store` already creates.
 **Revisit if:** a second per-user preference appears; then auth should own a preferences read.

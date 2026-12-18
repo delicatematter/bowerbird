@@ -88,7 +88,7 @@ impl SourceProfile {
         let (id, takes): (&str, &[LevelResolution]) = if levels.contains(&Sd) {
             ("any", &LEVELS)
         } else if aim == P2160 && levels.contains(&P1080) {
-            ("4k-preferred", &[P2160, P1080])
+            ("4k-web", &[P2160, P1080])
         } else if aim == P2160 {
             ("4k", &[P2160])
         } else {
@@ -201,7 +201,7 @@ mod tests {
     #[test]
     fn each_shape_maps_to_its_profile() {
         let four_k_and_hd = profile("Ultra or Full", &[9, 7, 1002, 30, 1001, 19, 31], 19, true);
-        assert_eq!(mapped(&four_k_and_hd), "4k-preferred");
+        assert_eq!(mapped(&four_k_and_hd), "4k-web");
 
         let remux_only = profile("Disc Only", &[19, 31], 31, true);
         assert_eq!(mapped(&remux_only), "4k");
@@ -258,6 +258,6 @@ mod tests {
     #[test]
     fn a_cutoff_without_upgrades_is_ignored() {
         let kept = profile("First Found", &[9, 7, 1002, 30, 1001, 19], 7, false);
-        assert_eq!(mapped(&kept), "4k-preferred");
+        assert_eq!(mapped(&kept), "4k-web");
     }
 }

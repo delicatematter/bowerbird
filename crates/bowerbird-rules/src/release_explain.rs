@@ -21,7 +21,7 @@ use crate::running::{Measured, Running};
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ReleaseExplainInput {
-    /// A Profile in Config, or a built-in one: `4k-preferred`, `4k`, `4k-bluray`, `1080p`, `1080p-bluray`, `any`.
+    /// A Profile in Config, or a built-in one: `4k-web`, `4k`, `4k-bluray`, `1080p`, `1080p-bluray`, `any`.
     pub profile_id: ProfileId,
     /// A Title, read as a search reads it, aliases and ids too. Instead of `name`,
     /// `year`, `kind` and `own_languages`.
@@ -649,7 +649,7 @@ mod tests {
     #[test]
     fn ranks_by_level_and_says_why_each_lost() {
         let ranked = run_over(
-            "4k-preferred",
+            "4k-web",
             &[
                 ("Alien.1979.1080p.BluRay.x264-GRP", 10 * GB, 50),
                 ("Alien.1979.720p.WEB-DL.x264-GRP", 4 * GB, 50),
@@ -685,7 +685,7 @@ mod tests {
     #[test]
     fn another_titles_release_with_no_level_reads_its_title_rule() {
         let ranked = run_over(
-            "4k-preferred",
+            "4k-web",
             &[("Aliens.1986.720p.WEB-DL.x264-GRP", 4 * GB, 50)],
             None,
         );
@@ -698,12 +698,12 @@ mod tests {
 
     #[test]
     fn closest_to_target_then_the_larger_then_a_proper() {
-        // 4k-preferred's 2160p target is 9 GB/h: 18 GB for two hours, on target 16.2 to 19.8.
+        // 4k-web's 2160p target is 10 GB/h: 20 GB for two hours, on target 16 to 24.
         let uhd = |group: &str| format!("Alien.1979.2160p.WEB-DL.x265-{group}");
         let (a, b, c) = (uhd("A"), uhd("B"), uhd("C"));
         let ranked = run_over(
-            "4k-preferred",
-            &[(&a, 14 * GB, 50), (&b, 30 * GB, 50), (&c, 22 * GB, 50)],
+            "4k-web",
+            &[(&a, 14 * GB, 50), (&b, 34 * GB, 50), (&c, 26 * GB, 50)],
             None,
         );
         assert_eq!(names(&ranked), [&c, &a, &b], "{ranked:#?}");
@@ -712,18 +712,14 @@ mod tests {
             "best: Level 1, 2160p, as close to the target and larger"
         );
         let proper = "Alien.1979.PROPER.2160p.WEB-DL.x265-D";
-        let ranked = run_over(
-            "4k-preferred",
-            &[(&a, 18 * GB, 5000), (proper, 18 * GB, 5)],
-            None,
-        );
+        let ranked = run_over("4k-web", &[(&a, 18 * GB, 5000), (proper, 18 * GB, 5)], None);
         assert_eq!(ranked[0].name, proper, "{ranked:#?}");
         assert_eq!(ranked[0].why, "best: Level 1, 2160p, on target, revision 2");
     }
 
     #[test]
     fn a_preferred_trackers_release_wins_inside_its_level_only() {
-        let (id, compiled) = compiled("4k-preferred");
+        let (id, compiled) = compiled("4k-web");
         let release = |name: &str, bytes: u64, seeders: u32, preferred: bool| ReleaseInput {
             name: name.to_owned(),
             bytes: Some(bytes),
@@ -876,7 +872,7 @@ mod tests {
         assert!(!ranked[0].parsed.extras, "{ranked:#?}");
     }
 
-    /// #2252: 4k-preferred's 2160p Level prefers HDR. HDR off target ranks first and says
+    /// #2252: 4k-web's 2160p Level prefers HDR. HDR off target ranks first and says
     /// so, and an SDR copy on target is not better than an HDR file off it.
     ///
     /// Mutation: `DecidedBy::Hdr` worded as nothing: the first `why` lacks `, HDR`.
@@ -884,15 +880,11 @@ mod tests {
     fn says_when_hdr_decided() {
         let hdr = "Alien.1979.2160p.WEB-DL.HDR10.x265-A";
         let sdr = "Alien.1979.2160p.WEB-DL.x265-B";
-        let ranked = run_over(
-            "4k-preferred",
-            &[(sdr, 18 * GB, 50), (hdr, 23 * GB, 50)],
-            None,
-        );
+        let ranked = run_over("4k-web", &[(sdr, 18 * GB, 50), (hdr, 25 * GB, 50)], None);
         assert_eq!(names(&ranked), [hdr, sdr], "{ranked:#?}");
         assert_eq!(ranked[0].why, "best: Level 1, 2160p, HDR");
         let on_disk = Some(("Alien (1979) [WEBDL-2160p][HDR10].mkv", 30 * GB));
-        let ranked = run_over("4k-preferred", &[(sdr, 18 * GB, 50)], on_disk);
+        let ranked = run_over("4k-web", &[(sdr, 18 * GB, 50)], on_disk);
         assert_eq!(ranked[0].why, "hdr_loss · HDR10 → SDR");
     }
 

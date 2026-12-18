@@ -1045,6 +1045,27 @@ async fn a_newer_build_reads_every_kept_row() {
     );
 }
 
+/// #2642: `4k-preferred` became `4k-web` with no alias. A Title stored on the old id still
+/// reads with it, and `title_set` moves it to `4k-web`.
+#[tokio::test]
+async fn a_title_on_4k_preferred_reads_and_moves_to_4k_web() {
+    let dir = fixture_copy();
+    let log = Arc::new(Mutex::new(Vec::new()));
+    let bowerbird = started(dir.path(), &log).await;
+    let titles = bowerbird.call("title_list", json!({"held": null})).await;
+    let id = (titles["items"].as_array().unwrap().iter())
+        .find(|item| item["title"]["name"] == "Lantern Harbor")
+        .map(|item| item["title"]["id"].clone())
+        .unwrap();
+    let read = json!({"title_id": id, "held_or_wanted": true});
+    let title = bowerbird.call("title_get", read.clone()).await;
+    assert_eq!(title["title"]["profile_id"], "4k-preferred", "{title}");
+    let moved = json!({"title_id": id, "profile_id": "4k-web"});
+    bowerbird.call("title_set", moved).await;
+    let title = bowerbird.call("title_get", read).await;
+    assert_eq!(title["title"]["profile_id"], "4k-web", "{title}");
+}
+
 /// Waits until the worker has finished a round since this start.
 async fn after_a_round(bowerbird: &Bowerbird) {
     let mut every = tokio::time::interval(std::time::Duration::from_millis(100));

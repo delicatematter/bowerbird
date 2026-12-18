@@ -2273,8 +2273,8 @@ mod tests {
     fn a_miss_says_what_the_best_release_lacked() {
         let profile = builtin("4k-bluray");
         let releases = vec![
-            sized("Dune.2021.2160p.BluRay.REMUX.HEVC.HDR10.TrueHD-A", 66),
-            sized("Dune.2021.1080p.WEB-DL-B", 8),
+            sized("Dune.2021.2160p.BluRay.REMUX.HEVC.HDR10.TrueHD-A", 100),
+            sized("Dune.2021.1080p.WEB-DL-B", 30),
         ];
         let (judged, best) = run_film(&profile, &HashMap::new(), &HashMap::new(), releases);
         assert_eq!(best, None, "{judged:?}");
@@ -2288,12 +2288,12 @@ mod tests {
             Vec::new(),
         );
         let best = miss.best.expect("a closest Release");
-        assert_eq!(best.lacked.as_deref(), Some("33GB/h, max 28GB/h"));
+        assert_eq!(best.lacked.as_deref(), Some("50GB/h, max 45GB/h"));
         let (judged, _) = run_film(
             &profile,
             &HashMap::new(),
             &HashMap::new(),
-            vec![sized("Dune.2021.1080p.WEB-DL-B", 30)],
+            vec![sized("Dune.2021.720p.WEB-DL-B", 4)],
         );
         let miss = missed(
             &judged,
@@ -2306,7 +2306,7 @@ mod tests {
         );
         assert_eq!(
             miss.best.and_then(|best| best.lacked).as_deref(),
-            Some("no Level for 1080p")
+            Some("no Level for 720p")
         );
     }
 
@@ -2316,7 +2316,7 @@ mod tests {
     fn a_judged_step_over_a_level_reads_its_per_hour_as_lacked_does() {
         let profile = builtin("4k-bluray");
         let over = Release {
-            bytes: Some(56_080_000_000),
+            bytes: Some(90_080_000_000),
             ..release("Dune.2021.2160p.BluRay.REMUX.HEVC.HDR10.TrueHD-A")
         };
         let (judged, _) = run_film(&profile, &HashMap::new(), &HashMap::new(), vec![over]);
@@ -2324,9 +2324,9 @@ mod tests {
         let Some(crate::job::StepDetail::Judged { per_hour, .. }) = step.detail.as_deref() else {
             panic!("not a judged step");
         };
-        assert_eq!(per_hour.as_deref(), Some("28.1GB/h"));
+        assert_eq!(per_hour.as_deref(), Some("45.1GB/h"));
         let lacked = judged[0].lacked.as_deref().unwrap_or_default();
-        assert!(lacked.starts_with("28.1GB/h, max 28GB/h"), "{lacked}");
+        assert!(lacked.starts_with("45.1GB/h, max 45GB/h"), "{lacked}");
     }
 
     /// #476: when every Indexer asked failed, the miss names them, not "Nothing found".

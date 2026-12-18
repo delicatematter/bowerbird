@@ -146,7 +146,7 @@ pub struct ImportInput {
     #[serde(default)]
     pub sonarr_root_folders: BTreeMap<String, MediaPathId>,
     /// The Profile of what they monitor with no quality profile, or one allowing no
-    /// resolution. Default: 4k-preferred, never the caller's New Want Profile.
+    /// resolution. Default: 4k-web, never the caller's New Want Profile.
     #[serde(default)]
     pub profile_id: Option<ProfileId>,
 }

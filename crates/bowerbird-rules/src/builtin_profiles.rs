@@ -5,10 +5,7 @@ use bowerbird_core::id::ProfileId;
 
 /// Same shape as a Config item, so a person can copy one into `config/profiles/` and edit it.
 const PROFILES: &[(&str, &str)] = &[
-    (
-        "4k-preferred",
-        include_str!("../profiles/4k-preferred.yaml"),
-    ),
+    ("4k-web", include_str!("../profiles/4k-web.yaml")),
     ("4k", include_str!("../profiles/4k.yaml")),
     ("4k-bluray", include_str!("../profiles/4k-bluray.yaml")),
     ("1080p", include_str!("../profiles/1080p.yaml")),
@@ -22,7 +19,7 @@ const PROFILES: &[(&str, &str)] = &[
 /// The New Want Profile of a user with none, or whose was deleted, and of a caller with no
 /// user. Built in, so it always exists.
 pub fn default_profile() -> ProfileId {
-    ProfileId::new("4k-preferred")
+    ProfileId::new("4k-web")
 }
 
 /// The Profiles that exist without any Config. A Config item with the same id replaces one.
@@ -98,7 +95,8 @@ mod tests {
         assert_eq!(named, (vec![28.0, 11.0, 16.0], vec![56.0, 22.0]));
     }
 
-    /// Each built-in Profile's Levels as builds before #1213 wrote them, and one person's own.
+    /// Each built-in Profile's Levels as builds before #1213 wrote them, under the ids of that
+    /// time (`4k-preferred` is now `4k-web`), and one person's own.
     /// A built-in added later has no such form, so needs no entry.
     const BEFORE: &[(&str, &str)] = &[
         (

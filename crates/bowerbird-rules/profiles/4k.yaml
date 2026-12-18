@@ -1,4 +1,4 @@
-# One Level, the same as 4k-preferred's 2160p Level, sized there (#329); #1078 asked for it apart.
-description: Takes only 4K, HDR first, on target near 9 GB/h (a web release; a remux up to 45 GB/h if that is all there is).
+# One Level, the same as 4k-web's 2160p Level, sized there; #1078 asked for it apart.
+description: Takes only 4K, HDR first, on target near 10 GB/h (a web release; a remux up to 45 GB/h if that is all there is).
 levels:
-  - {resolution: 2160p, min: 4GB/h, max: 45GB/h, target: 9GB/h, prefer_hdr: true}
+  - {resolution: 2160p, min: 4GB/h, max: 45GB/h, target: 10GB/h, prefer_hdr: true}

@@ -4758,7 +4758,7 @@ export type MediaPathListOutput = {
 };
 
 export type NewWantProfileSetOutput = {
-  /** E.g. `New Want Profile 4k-preferred → 1080p`; null when it already was. */
+  /** E.g. `New Want Profile 4k-web → 1080p`; null when it already was. */
   change: string | null;
   /** The caller's New Want Profile now. */
   new_want_profile_id: ProfileId;
@@ -5449,7 +5449,7 @@ export type WantAddOutput = {
   /** RFC 3339, UTC. */
   added_at: string;
   /**
-   * For a Want it had, what changed as its Events say it, e.g. `profile hd → 4k-preferred
+   * For a Want it had, what changed as its Events say it, e.g. `profile hd → 4k-web
    * · searching`; null when nothing did, and then nothing is logged.
    */
   change: string | null;
@@ -5778,7 +5778,7 @@ export type FeedListInput = Record<string, never>;
 export type ImportCheckInput = {
   /**
    * The Profile of what they monitor with no quality profile, or one allowing no
-   * resolution. Default: 4k-preferred, never the caller's New Want Profile.
+   * resolution. Default: 4k-web, never the caller's New Want Profile.
    */
   profile_id?: ProfileId | null;
   /** Radarr's Settings > General > API Key. */
@@ -5803,7 +5803,7 @@ export type ImportGetInput = Record<string, never>;
 export type ImportRunInput = {
   /**
    * The Profile of what they monitor with no quality profile, or one allowing no
-   * resolution. Default: 4k-preferred, never the caller's New Want Profile.
+   * resolution. Default: 4k-web, never the caller's New Want Profile.
    */
   profile_id?: ProfileId | null;
   /** Radarr's Settings > General > API Key. */
@@ -6029,7 +6029,7 @@ export type ReleaseExplainInput = {
    * judged.
    */
   own_languages?: Language[];
-  /** A Profile in Config, or a built-in one: `4k-preferred`, `4k`, `4k-bluray`, `1080p`, `1080p-bluray`, `any`. */
+  /** A Profile in Config, or a built-in one: `4k-web`, `4k`, `4k-bluray`, `1080p`, `1080p-bluray`, `any`. */
   profile_id: ProfileId;
   /** The Releases to judge and rank. */
   releases: ReleaseInput[];
