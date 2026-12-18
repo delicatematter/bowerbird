@@ -94,6 +94,9 @@ pub struct Quality {
     /// Full 3D, side-by-side or over-under.
     #[serde(default)]
     pub three_d: bool,
+    /// Its name says upscaled, as `UPSCALED` (#2650).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub upscaled: bool,
     /// Named with an `i` height, as `1080i`. No Level reads it.
     #[serde(default)]
     pub interlaced: bool,

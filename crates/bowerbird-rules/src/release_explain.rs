@@ -419,6 +419,7 @@ pub fn judge(
             language: spoken,
             preferred: given.preferred,
             capture: crate::rank::capture(parsed.quality.source),
+            upscaled: parsed.quality.upscaled,
             hdr_base: crate::rank::hdr_base(parsed.quality.hdr),
             revision: parsed.revision.version,
             seeders: release.seeders,
@@ -533,6 +534,7 @@ fn rank(releases: &mut [ExplainedRelease], takes_largest: &dyn Fn(usize) -> bool
                 }
                 DecidedBy::Preferred => ", preferred".into(),
                 DecidedBy::Capture => ", not a capture".into(),
+                DecidedBy::Upscaled => ", not upscaled".into(),
                 DecidedBy::Hdr => ", HDR".into(),
                 DecidedBy::HdrBase => ", HDR base".into(),
                 DecidedBy::Distance => ", closer to the target".into(),

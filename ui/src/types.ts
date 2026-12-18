@@ -766,7 +766,7 @@ export type Comparison = {
  * Why a Release betters, or does not better, the file it would replace: one per rung of
  * replacing (BEHAVIORS 2.3).
  */
-export type ComparisonReason = "level_up" | "level_down" | "language_up" | "language_down" | "hdr_gain" | "hdr_loss" | "on_target" | "held_pre_release" | "held_no_level" | "language_unlisted" | "tracker_preferred" | "tracker_held" | "hdr_unread" | "nearer_target" | "nearer_within_band" | "not_nearer_target" | "target_unreachable" | "in_range" | "done" | "file_shared" | "picked" | "never_upgrade";
+export type ComparisonReason = "level_up" | "level_down" | "language_up" | "language_down" | "hdr_gain" | "hdr_loss" | "on_target" | "held_pre_release" | "held_no_level" | "language_unlisted" | "tracker_preferred" | "tracker_held" | "upscaled" | "hdr_unread" | "nearer_target" | "nearer_within_band" | "not_nearer_target" | "target_unreachable" | "in_range" | "done" | "file_shared" | "picked" | "never_upgrade";
 
 export type ConfigAction = "create" | "delete" | "update" | "reset";
 
@@ -840,7 +840,7 @@ export type DatedPart = {
 };
 
 /** The first rung of the ranking on which the chosen Release beat the next best. */
-export type DecidedBy = "only" | "parts" | "level" | "language" | "preferred" | "capture" | "hdr" | "hdr_base" | "on_target" | "distance" | "size" | "revision" | "seeders" | "indexer" | "tie";
+export type DecidedBy = "only" | "parts" | "level" | "language" | "preferred" | "capture" | "upscaled" | "hdr" | "hdr_base" | "on_target" | "distance" | "size" | "revision" | "seeders" | "indexer" | "tie";
 
 /** Who set a Warning aside, and when. Not an answer. */
 export type Dismissal = {
@@ -1063,6 +1063,8 @@ export type Facts = {
   source: Source | null;
   /** Absent when not known: an adopted file's, and `release_explain`'s. */
   tracker: IndexerId | null;
+  /** Its name says upscaled; shown in the source row. */
+  upscaled?: boolean;
 };
 
 /** A method skipped because the filesystem could not do it. */
@@ -2806,6 +2808,8 @@ export type Quality = {
   source: Source | null;
   /** Full 3D, side-by-side or over-under. */
   three_d: boolean;
+  /** Its name says upscaled, as `UPSCALED` (#2650). */
+  upscaled?: boolean;
 };
 
 /**
@@ -2831,6 +2835,8 @@ export type QualityInput = {
   source?: Source | null;
   /** Full 3D, side-by-side or over-under. */
   three_d?: boolean;
+  /** Its name says upscaled, as `UPSCALED` (#2650). */
+  upscaled?: boolean;
 };
 
 /** A daily quota as it stands today. */

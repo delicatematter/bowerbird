@@ -351,6 +351,7 @@ impl CompiledProfile {
             level: self.fit(quality, measured).ok().map(|fit| fit.level + 1),
             resolution: quality.resolution,
             source: quality.source,
+            upscaled: quality.upscaled,
             hdr: HdrSeen::of(quality.hdr, measured.hdr_unread),
             hdr_from: quality.hdr_from,
             bytes_per_hour: measured.bytes_per_hour(),
@@ -365,8 +366,9 @@ impl CompiledProfile {
     /// Better ranks above the file as a Release ranks (`Rank`): a higher Level, then at the
     /// same Level a better language standing ([`standing`]), then a preferred Tracker's over
     /// another's, then HDR at a Level that prefers it ([`CompiledProfile::by_hdr`]), then,
-    /// for a file off target, nearer the target by more than the band. A language the list
-    /// does not take betters nothing, not even a CAM.
+    /// for a file off target, nearer the target by more than the band. An upscaled Release
+    /// stops before HDR against a file that is not. A language the list does not take
+    /// betters nothing, not even a CAM.
     pub fn upgrade(
         &self,
         (on_disk, measured, held_in): HeldFile<'_>,
@@ -382,6 +384,7 @@ impl CompiledProfile {
             level: Some(candidate.level + 1),
             resolution: quality.resolution,
             source: quality.source,
+            upscaled: quality.upscaled,
             hdr: HdrSeen::of(quality.hdr, false),
             hdr_from: quality.hdr_from,
             bytes_per_hour: candidate.bytes_per_hour,
@@ -420,6 +423,9 @@ impl CompiledProfile {
             ComparisonReason::TrackerHeld
         } else if trackers.held_preferred == Some(false) && trackers.offered_preferred {
             ComparisonReason::TrackerPreferred
+        } else if quality.upscaled && !on_disk.upscaled {
+            // One way only, as the capture line: a held upscaled file is judged on below.
+            ComparisonReason::Upscaled
         } else if let Some(reason) = self.by_hdr(&held, measured.hdr_unread, candidate) {
             reason
         } else if let Some(target) = self.levels.get(held.level).and_then(|l| l.target) {
@@ -707,6 +713,7 @@ mod tests {
         let q = |name: &str| FilmParser.parse(name).quality;
         let (cam, sd) = (q("Dune.2021.2160p.HDCAM-A"), q("Dune.2021.720p.WEB-DL-A"));
         let hdr10 = q("Dune.2021.2160p.WEB-DL.HDR10-A");
+        let upscaled = q("Dune.2021.2160p.UPSCALED.WEB-DL.HDR10-A");
         let (uhd, hd) = (uhd(), hd());
         let unread = Measured {
             hdr_unread: true,
@@ -804,6 +811,15 @@ mod tests {
                 false,
                 ComparisonReason::TrackerHeld,
                 ["preferred", "not preferred"],
+            ),
+            (
+                &hdr_level,
+                (&uhd, film(40), ORIGINAL),
+                (&upscaled, film(40), ORIGINAL),
+                any(),
+                false,
+                ComparisonReason::Upscaled,
+                ["WEB-DL", "WEB-DL upscaled"],
             ),
             (
                 &hdr_level,
@@ -1394,6 +1410,7 @@ mod tests {
                 language: ORIGINAL,
                 preferred: false,
                 capture: false,
+                upscaled: false,
                 hdr_base: false,
                 revision: 1,
                 seeders: Some(10_u32.pow(4 - u32::try_from(index).unwrap())),

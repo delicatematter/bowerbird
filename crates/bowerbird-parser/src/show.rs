@@ -44,6 +44,7 @@ impl Parser for ShowParser {
         let full = group.blanked(name::strip_extension(name.trim()));
         let mut quality = quality::quality(&full);
         quality.three_d = quality::three_d(&tail, false);
+        quality.upscaled = quality::upscaled(&tail);
         let (episode_name, stated) = language::after_episode(&tail);
         let numbered = !found.numbers.is_empty()
             || !found.absolute_numbers.is_empty()

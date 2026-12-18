@@ -582,8 +582,10 @@ export function factCell(fact: Fact, side: Facts, tracker: (id: string) => strin
       const level = side.level == null ? "no Level" : `Level ${side.level}`;
       return side.resolution ? `${level}, ${side.resolution}` : level;
     }
-    case "source":
-      return side.source ? (SOURCE_WORDS[side.source] ?? side.source) : UNKNOWN_FACT;
+    case "source": {
+      const named = side.source ? (SOURCE_WORDS[side.source] ?? side.source) : UNKNOWN_FACT;
+      return side.upscaled ? `${named} upscaled` : named;
+    }
     case "hdr":
       return side.hdr === "sdr" ? SDR_WORD : side.hdr === "unread" ? "unread" : HDR_WORDS[side.hdr];
     case "size": {
@@ -637,6 +639,7 @@ export function qualityLabel(quality: Quality): string {
   const words = [
     leadWords(quality) ?? "Quality unknown",
     quality.three_d && "3D",
+    quality.upscaled && "upscaled",
     quality.codec && CODEC_WORDS[quality.codec],
     hdrLabel(quality.hdr),
     quality.audio && AUDIO_WORDS[quality.audio],
@@ -1951,6 +1954,7 @@ export const DECIDED_BY_WORDS: Record<Exclude<DecidedBy, "only">, string> = {
   language: "better language",
   preferred: "preferred Tracker",
   capture: "no capture",
+  upscaled: "not upscaled",
   hdr: "HDR",
   hdr_base: "HDR base",
   on_target: "on target",

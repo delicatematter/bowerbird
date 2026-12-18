@@ -25,6 +25,8 @@ text_enum! {
         Preferred = "preferred",
         /// Not a broadcast capture where the other is.
         Capture = "capture",
+        /// Not upscaled where the other is (#2650).
+        Upscaled = "upscaled",
         /// HDR where the other has none, in a Level that prefers HDR.
         Hdr = "hdr",
         /// HDR with a base layer where the other is Dolby Vision alone, in a Level that
@@ -79,6 +81,8 @@ pub struct Rank {
     pub preferred: bool,
     /// See [`capture`].
     pub capture: bool,
+    /// Its name says upscaled: it ranks after every Release of its Level that is not.
+    pub upscaled: bool,
     /// See [`hdr_base`]. Counts only where `Fit::hdr_preferred`.
     pub hdr_base: bool,
     /// Higher for a PROPER or REPACK.
@@ -118,6 +122,7 @@ impl Rank {
             language: languages.spoken_of(&parsed.languages, parsed.several_tracks),
             preferred: order.preferred(indexer_id),
             capture: capture(parsed.quality.source),
+            upscaled: parsed.quality.upscaled,
             hdr_base: hdr_base(parsed.quality.hdr),
             revision: parsed.revision.version,
             seeders,
@@ -143,6 +148,7 @@ impl Rank {
             ),
             (self.preferred.cmp(&other.preferred), DecidedBy::Preferred),
             (other.capture.cmp(&self.capture), DecidedBy::Capture),
+            (other.upscaled.cmp(&self.upscaled), DecidedBy::Upscaled),
             (hdr(mine).cmp(&hdr(theirs)), DecidedBy::Hdr),
             (
                 (hdr(mine) && self.hdr_base).cmp(&(hdr(theirs) && other.hdr_base)),
@@ -269,6 +275,7 @@ mod tests {
             },
             preferred: false,
             capture: true,
+            upscaled: true,
             hdr_base: false,
             revision: 1,
             seeders: Some(50),
@@ -294,6 +301,7 @@ mod tests {
             (|r| r.language.alone = true, DecidedBy::Language),
             (|r| r.preferred = true, DecidedBy::Preferred),
             (|r| r.capture = false, DecidedBy::Capture),
+            (|r| r.upscaled = false, DecidedBy::Upscaled),
             (|r| fit(r).hdr_preferred = true, DecidedBy::Hdr),
             (|r| fit(r).on_target = true, DecidedBy::OnTarget),
             (|r| fit(r).distance = Some(GB), DecidedBy::Distance),

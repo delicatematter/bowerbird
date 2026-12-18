@@ -1,6 +1,17 @@
 [
   {
     "comparison": {
+      "reason": "upscaled", "better": false, "decided": "source",
+      "held": { "level": 1, "resolution": "2160p", "source": "web_dl", "hdr": "sdr", "bytes_per_hour": 4200000000, "language": "original", "beside_another": false, "tracker": "tracker-a", "preferred": false },
+      "release": { "level": 1, "resolution": "2160p", "source": "blu_ray", "upscaled": true, "hdr": "dolby_vision_hdr10", "bytes_per_hour": 10200000000, "language": "original", "beside_another": false, "tracker": "tracker-a", "preferred": false },
+      "target": { "rate": "10GB/h", "tolerance": "20%" },
+      "parts": null
+    },
+    "line": "upscaled · WEB-DL → Blu-ray upscaled",
+    "cells": { "level": ["Level 1, 2160p", "Level 1, 2160p"], "source": ["WEB-DL", "Blu-ray upscaled"], "hdr": ["SDR", "Dolby Vision + HDR10"], "size": ["4.2GB/h", "10.2GB/h"], "language": ["original", "original"], "tracker": ["tracker-a", "tracker-a"] }
+  },
+  {
+    "comparison": {
       "reason": "hdr_gain", "better": true, "decided": "hdr",
       "held": { "level": 1, "resolution": "2160p", "source": "web_dl", "hdr": "sdr", "bytes_per_hour": 6100000000, "bytes_per_hour_up_to": 6420000000, "language": "english", "beside_another": false, "tracker": "tracker-a", "preferred": false },
       "release": { "level": 1, "resolution": "2160p", "source": "web_dl", "hdr": "dolby_vision_hdr10", "bytes_per_hour": 10100000000, "language": "english", "beside_another": false, "tracker": "tracker-b", "preferred": false },

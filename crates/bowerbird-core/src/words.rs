@@ -44,6 +44,7 @@ pub fn quality(quality: &Quality) -> String {
     let words: Vec<String> = [
         Some(quality_lead(quality)),
         quality.three_d.then(|| "3D".to_owned()),
+        quality.upscaled.then(|| "upscaled".to_owned()),
         quality.codec.map(|c| codec(c).to_owned()),
         quality.hdr.map(|h| hdr(h).to_owned()),
         quality.audio.map(|a| audio(a).to_owned()),
@@ -171,7 +172,14 @@ pub fn fact_cell(fact: Fact, side: &Facts) -> String {
                 None => level,
             }
         }
-        Fact::Source => side.source.map_or(UNKNOWN, source).to_owned(),
+        Fact::Source => {
+            let named = side.source.map_or(UNKNOWN, source);
+            if side.upscaled {
+                format!("{named} upscaled")
+            } else {
+                named.to_owned()
+            }
+        }
         Fact::Hdr => match side.hdr {
             HdrSeen::Sdr => "SDR",
             HdrSeen::Unread => "unread",
@@ -255,6 +263,7 @@ mod tests {
             hdr_from: None,
             audio: Some(Audio::TrueHd),
             three_d: false,
+            upscaled: false,
             interlaced: false,
             size: Some(65_820_373_811),
         };

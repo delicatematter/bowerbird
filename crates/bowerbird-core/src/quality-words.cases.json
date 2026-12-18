@@ -10,6 +10,11 @@
     "words": "Blu-ray 1080p, 3D, H.264"
   },
   {
+    "quality": { "source": "blu_ray", "resolution": "2160p", "modifier": null, "codec": "h265", "hdr": "dolby_vision_hdr10", "audio": "dts_hd_ma", "three_d": false, "upscaled": true, "interlaced": false, "size": 33943573028 },
+    "lead": "Blu-ray 2160p",
+    "words": "Blu-ray 2160p, upscaled, HEVC, Dolby Vision + HDR10, DTS-HD MA, 33.9GB"
+  },
+  {
     "quality": { "source": "tv", "resolution": "1080p", "modifier": null, "codec": "h264", "hdr": null, "audio": "ac3", "three_d": false, "interlaced": true, "size": 1370000000 },
     "lead": "TV 1080i",
     "words": "TV 1080i, H.264, AC-3, 1.37GB"

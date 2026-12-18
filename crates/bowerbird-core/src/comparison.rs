@@ -28,6 +28,8 @@ text_enum! {
         TrackerPreferred = "tracker_preferred",
         /// The file is from a preferred Tracker, the Release is not.
         TrackerHeld = "tracker_held",
+        /// The Release is upscaled and the file at its Level is not (#2650).
+        Upscaled = "upscaled",
         HdrGain = "hdr_gain",
         HdrLoss = "hdr_loss",
         /// The Release has no HDR, and the file's is not read yet.
@@ -84,7 +86,7 @@ impl ComparisonReason {
     /// The row that decided; none for a reason no fact of the two sides decides.
     pub fn decided(self) -> Option<Fact> {
         match self {
-            Self::HeldPreRelease => Some(Fact::Source),
+            Self::HeldPreRelease | Self::Upscaled => Some(Fact::Source),
             Self::HeldNoLevel | Self::LevelUp | Self::LevelDown | Self::InRange | Self::Done => {
                 Some(Fact::Level)
             }
@@ -128,6 +130,9 @@ pub struct Facts {
     pub level: Option<usize>,
     pub resolution: Option<Resolution>,
     pub source: Option<Source>,
+    /// Its name says upscaled; shown in the source row.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub upscaled: bool,
     pub hdr: HdrSeen,
     /// Where its HDR was read; absent with no HDR; on a held file only for a disc image.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -263,6 +268,7 @@ mod tests {
             level: None,
             resolution: None,
             source: None,
+            upscaled: false,
             hdr: HdrSeen::Sdr,
             hdr_from: None,
             bytes_per_hour: None,

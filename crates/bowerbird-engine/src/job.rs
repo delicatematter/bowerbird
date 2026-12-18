@@ -2821,6 +2821,7 @@ mod tests {
                         },
                         preferred: false,
                         capture: false,
+                        upscaled: false,
                         hdr_base: false,
                         revision: 1,
                         seeders: Some(12),

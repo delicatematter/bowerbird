@@ -77,6 +77,7 @@ impl Judged {
             language: self.spoken,
             preferred: order.preferred(indexer_id),
             capture: bowerbird_rules::capture(self.quality.source),
+            upscaled: self.quality.upscaled,
             hdr_base: bowerbird_rules::hdr_base(self.quality.hdr),
             revision: self.revision,
             seeders: self.release.seeders,
