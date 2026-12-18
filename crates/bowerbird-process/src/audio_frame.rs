@@ -100,10 +100,13 @@ struct DolbyFrame {
     locations: u16,
     /// E-AC-3's JOC flag; `None` for AC-3 or a header cut short before it.
     atmos: Option<bool>,
+    /// An E-AC-3 header that ran out before its JOC flag.
+    cut: bool,
 }
 
-/// The first program's channels: its independent substream with its dependent ones, as
-/// the frames that follow it carry them.
+/// The first program, its independent substream with the dependent ones after it: their
+/// channels, and Atmos where any substream's JOC flag states it. A unit not read to its
+/// end states no Atmos.
 fn dolby_digital(data: &[u8]) -> AudioFrame {
     let Some(mut at) = (0..data.len().saturating_sub(6)).find(|&at| {
         data.get(at..)
@@ -113,9 +116,12 @@ fn dolby_digital(data: &[u8]) -> AudioFrame {
     };
     let mut locations = 0;
     let mut atmos = None;
+    let mut cut = false;
     let mut program = false;
+    let mut whole = false;
     for _ in 0..FRAMES {
         let Some(frame) = data.get(at..).filter(|frame| frame.starts_with(&AC3_SYNC)) else {
+            whole = true;
             break;
         };
         let Some(header) = dolby_frame(frame) else {
@@ -123,16 +129,26 @@ fn dolby_digital(data: &[u8]) -> AudioFrame {
         };
         if header.independent {
             if program || header.substream != 0 {
+                whole = true;
                 break;
             }
             program = true;
-            atmos = header.atmos;
         }
         if program {
             locations |= header.locations;
+            // None < false < true: any substream's set flag wins.
+            atmos = atmos.max(header.atmos);
+            cut |= header.cut;
+        }
+        if header.size > frame.len() {
+            break;
         }
         at += header.size;
     }
+    let atmos = match atmos {
+        Some(false) if cut => None,
+        atmos => atmos.filter(|_| whole),
+    };
     AudioFrame {
         codec: None,
         channels: program.then(|| located_channels(locations)),
@@ -184,6 +200,7 @@ fn ac3_frame(frame: &[u8]) -> Option<DolbyFrame> {
         substream: 0,
         locations: acmod_locations(acmod, lfe),
         atmos: None,
+        cut: false,
     })
 }
 
@@ -215,9 +232,10 @@ fn eac3_frame(frame: &[u8]) -> Option<DolbyFrame> {
         substream,
         locations,
         atmos: None,
+        cut: true,
     };
     // Past the channels the header may run out; what it stated stands.
-    let rest = |bits: &mut Bits<'_>| -> Option<(u16, Option<bool>)> {
+    let rest = |bits: &mut Bits<'_>| -> Option<(u16, bool)> {
         let mut locations = locations;
         // `bsid`, then each program's `dialnorm` and `compr`.
         bits.skip(5)?;
@@ -309,12 +327,13 @@ fn eac3_frame(frame: &[u8]) -> Option<DolbyFrame> {
         } else {
             false
         };
-        Some((locations, independent.then_some(atmos)))
+        Some((locations, atmos))
     };
     Some(match rest(&mut bits) {
         Some((locations, atmos)) => DolbyFrame {
             locations,
-            atmos,
+            atmos: Some(atmos),
+            cut: false,
             ..header
         },
         None => header,
@@ -795,7 +814,11 @@ mod tests {
                 build::eac3(2, false, Some(0x0200), false),
             ]
             .concat(),
-            build::eac3(7, true, None, true),
+            [
+                build::eac3(7, true, None, false),
+                build::eac3(2, false, Some(0x0200), true),
+            ]
+            .concat(),
             build::dts(9, Some((8, &[&xll]))),
             build::truehd(0x4F, true),
         ];

@@ -493,7 +493,11 @@ async fn a_blu_ray_transport_stream_reads_channels_from_each_audio_tracks_first_
             }),
             audio: vec![
                 audio(Audio::Ac3, Some(6), Some("en")),
-                audio(Audio::Eac3, Some(8), None),
+                // #2630: the dependent substream's JOC flag states no Atmos.
+                AudioTrack {
+                    atmos: Some(false),
+                    ..audio(Audio::Eac3, Some(8), None)
+                },
                 AudioTrack {
                     atmos: Some(true),
                     ..audio(Audio::TrueHd, Some(8), Some("en"))
@@ -590,6 +594,51 @@ async fn a_matroska_truehd_and_eac3_track_read_atmos_from_their_first_frame() {
             (Some(Audio::TrueHd), Some(8), Some(true)),
             (Some(Audio::TrueHd), Some(6), Some(false)),
             (Some(Audio::Eac3), Some(6), Some(true)),
+        ]
+    );
+}
+
+/// #2630: an E-AC-3 7.1 access unit is read to its end, a 5.1 independent substream and
+/// a dependent one adding Lrs/Rrs. Atmos comes from whichever substream's JOC flag states
+/// it; a unit cut inside its dependent substream states none.
+///
+/// Mutation: the dependent substream's JOC flag dropped: the second track reads false.
+/// `whole` ignored: the cut track reads true.
+#[tokio::test]
+async fn an_eac3_seven_one_track_reads_eight_channels_and_atmos_from_either_substream() {
+    let rears = Some(1 << (15 - 6));
+    let unit = |independent, dependent| {
+        [
+            frame::eac3(7, true, None, independent),
+            frame::eac3(2, false, rears, dependent),
+        ]
+        .concat()
+    };
+    let mut cut = unit(true, false);
+    cut.truncate(cut.len() - 100);
+    let tracks = [
+        unit(true, false),
+        unit(false, true),
+        unit(false, false),
+        cut,
+    ]
+    .map(|frame| Track {
+        codec: "A_EAC3",
+        frame,
+        ..Track::default()
+    });
+    let mkv = testing::matroska_tracks(remux(), None, &tracks);
+    let read = tracks_of("film.mkv", &mkv).await;
+    let audio: Vec<_> = (read.audio.iter())
+        .map(|track| (track.channels, track.atmos))
+        .collect();
+    assert_eq!(
+        audio,
+        [
+            (Some(8), Some(true)),
+            (Some(8), Some(true)),
+            (Some(8), Some(false)),
+            (Some(8), None),
         ]
     );
 }
