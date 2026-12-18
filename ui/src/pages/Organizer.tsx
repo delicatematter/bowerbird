@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEve
 import { MAX_PAGE, call } from "../api";
 import { ErrorBox, Loading, announceChange, toOperationError, useChoices, useLoad, useMediaPaths } from "../common";
 import { Confirm } from "../confirm";
-import { DENSE_ROW, DenseLayout, denseGrid, pinnedLeft, useShownRows, type DenseColumn } from "../dense";
+import { DENSE_HEAD, DENSE_ROW, DenseLayout, denseGrid, pinnedLeft, useShownRows, type DenseColumn } from "../dense";
 import { Help } from "../help";
 import { Modal } from "../modal";
 import {
@@ -85,7 +85,7 @@ const trackOf = (values: string[]) => values.length * DOT + tailOf(values);
 /** How tall the head row must be for the longest name at its angle. */
 const headHeight = (columns: Column[]) =>
   Math.max(
-    28,
+    DENSE_HEAD,
     ...columns.map((column) =>
       "values" in column ? Math.ceil(HEAD_BASE + HEAD_SCROLLBAR + nameLength(column.values) * Math.sin((ANGLE * Math.PI) / 180) + 6) : 0,
     ),
@@ -170,7 +170,7 @@ function Board(props: {
   tasks: Task[];
 }) {
   const { rows, profiles, mediaPaths, deletes, tasks } = props;
-  // The Profiles page's order: by id.
+  // The Tuner's order: by id.
   const profileIds = useMemo(() => profiles.map((profile) => profile.id).sort(), [profiles]);
   const pathIds = useMemo(() => mediaPaths.map((path) => path.media_path_id), [mediaPaths]);
   const byId = useMemo(() => new Map(rows.map((row) => [row.title.id, row])), [rows]);
