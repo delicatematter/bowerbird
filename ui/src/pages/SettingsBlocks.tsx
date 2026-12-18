@@ -350,7 +350,8 @@ export function ConfigList({ kind }: { kind: string }) {
   const [saves, setSaves] = useState(0);
   const one = configKindOne(kind) ?? kind;
   const many = configKindMany(kind) ?? kind;
-  const head = <ListHead title={many} add={<AddButton thing={one} onClick={() => setOpen({})} />} />;
+  const empty = list.status === "ready" && (list.value.kinds[0]?.items ?? []).length === 0;
+  const head = <ListHead title={many} add={<AddButton thing={one} quiet={empty} onClick={() => setOpen({})} />} />;
   if (list.status !== "ready") {
     return (
       <>

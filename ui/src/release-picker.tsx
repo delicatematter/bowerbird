@@ -151,11 +151,12 @@ export function PickPanel(props: {
   const { heading, list, take, onTaken, onClose, children } = props;
   const { pending: busy, error, run } = useAction();
   const [refused, setRefused] = useState<NotSearched>();
-  const panel = useFocusBack<HTMLElement>();
+  const panel = useFocusBack<HTMLElement>(onClose);
   const status = list.loaded.status;
   useEffect(() => panel.current?.focus({ preventScroll: true }), []);
+  // `useFocusBack` brings the panel into view as it opens; the list it grows by once loaded is brought in here.
   useEffect(() => {
-    panel.current?.scrollIntoView({ block: "nearest" });
+    if (status !== "loading") panel.current?.scrollIntoView({ block: "nearest" });
   }, [status]);
   const head = headWords(list);
   const onTake = (name: string) => {

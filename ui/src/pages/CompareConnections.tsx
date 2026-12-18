@@ -49,7 +49,7 @@ export function CompareConnections() {
             Compare connections <Help text="The Sonarr and Radarr whose grabs Shadow compares" about="Compare connections" />
           </>
         }
-        add={!loaded && missing.length > 0 && <AddButton thing="Compare connection" onClick={() => setOpen({})} />}
+        add={!loaded && missing.length > 0 && <AddButton thing="Compare connection" quiet={stored.length === 0} onClick={() => setOpen({})} />}
       />
       {loaded?.status === "failed" ? (
         <ErrorBox error={loaded.error} />

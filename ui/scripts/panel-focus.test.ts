@@ -93,6 +93,23 @@ test("Pick Release and Change match give focus back on a Title's page and its Wa
   }
 });
 
+// #2617. Mutation: `useFocusBack` taking no `onClose` in `PickPanel` or `Rematch`: that panel stays open.
+test("Escape closes Pick Release and Change match from wherever focus is, on a Title's page and its Want's page", async () => {
+  for (const onPage of [onTitle, onWant]) {
+    const page = await onPage();
+    for (const name of ["Pick Release", "Change match…"]) {
+      const opener = button(page, name);
+      const panels = () => page.findAll((element) => element.matches("section.panel")).length;
+      const before = panels();
+      await open(page, opener);
+      assert.equal(panels(), before + 1, `${name} opened`);
+      opener.focus();
+      await page.press(opener, "Escape");
+      assert.equal(panels(), before, `${name} closed`);
+    }
+  }
+});
+
 test("Change episodes gives focus back on Cancel", async () => {
   const page = await onWant();
   await walk(page, "Change episodes", clickClose("Cancel"));

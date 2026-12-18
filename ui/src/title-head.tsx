@@ -247,18 +247,11 @@ function ChangeMatch({ title, open, onToggle }: { title: Title; open: boolean; o
 /** Pick another entry for a matched Title; its files and Want stay. Opens on its name field; Escape gives focus back to Change match. */
 export function Rematch({ title, files, onDone }: { title: Title; files: TitleFile[]; onDone: () => void }) {
   const pick = useAction();
-  const panel = useRef<HTMLElement>(null);
+  const panel = useFocusBack<HTMLElement>(onDone);
   useEffect(() => panel.current?.querySelector("input")?.focus(), []);
   const choose = (picked: TitleMetadata) => pick.run(() => call<TitleRefreshOutput>("title_refresh", rematchInput(title, picked)), onDone);
   return (
-    <section
-      ref={panel}
-      className="panel"
-      onKeyDown={(event) => {
-        if (event.key !== "Escape" || event.defaultPrevented) return;
-        onDone();
-      }}
-    >
+    <section ref={panel} className="panel">
       <h2>Change match</h2>
       <TitleSearch
         kinds={[title.kind]}
@@ -283,7 +276,7 @@ export function MoveTo({ title, onDone }: { title: Title; onDone: () => void }) 
   const planning = useAction();
   const moving = useAction();
   const busy = planning.pending || moving.pending;
-  const panel = useFocusBack<HTMLElement>();
+  const panel = useFocusBack<HTMLElement>(onDone);
   const select = useId();
   const preview = (to?: string) =>
     planning.run(() => call<TitleMoveOutput>("title_move", { title_id: title.id, plan: true, ...(to ? { media_path_id: to } : {}) }), setPlan);

@@ -247,6 +247,14 @@ button.primary:active {
   background: #d4d4d8;
 }
 
+/* A disabled primary is a plain disabled button: a grey fill read as the lit one. */
+button.primary:disabled,
+button.primary:disabled:hover {
+  background: var(--raised);
+  border-color: var(--edge-strong);
+  color: var(--ink);
+}
+
 /* Drawn only by Confirm (#1870). Filled, so it outweighs Keep with color off too. */
 button.danger {
   background: var(--red);
@@ -332,10 +340,11 @@ textarea {
   font-size: var(--type-m);
 }
 
-/* Meets 4.5:1 on a field. */
+/* Meets 4.5:1 on a field. Italic: dimmer alone read as a disabled field. */
 input::placeholder,
 textarea::placeholder {
   color: var(--mute);
+  font-style: italic;
 }
 
 input:hover,
@@ -369,6 +378,7 @@ textarea:disabled {
 /* A stored Secret's mask is a value, not an example. */
 .secret input.stored::placeholder {
   color: var(--ink);
+  font-style: normal;
 }
 
 select {
@@ -579,8 +589,21 @@ button[aria-busy="true"] {
   font-weight: 500;
   text-decoration: none;
   white-space: nowrap;
-  /* The focus ring inside: the header clips one drawn outside. */
-  outline-offset: -2px;
+}
+
+/* The link runs the header's height, so its ring is drawn as a button's ring at button height: the header clips one outside. */
+.site-header nav a:focus-visible {
+  outline: none;
+}
+
+.site-header nav a:focus-visible::before {
+  content: "";
+  position: absolute;
+  inset: calc(50% - 20px) 2px auto;
+  height: 40px;
+  border: 2px solid var(--beam);
+  border-radius: var(--radius-control);
+  pointer-events: none;
 }
 
 .site-header nav a:hover {
@@ -3550,7 +3573,7 @@ code.path > span {
 .settings-form,
 .config-item {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(500px, 100%), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(calc(var(--key-col, 160px) + 340px), 100%), 1fr));
   column-gap: 32px;
   margin-bottom: 8px;
   padding: 0 16px;
@@ -3616,10 +3639,10 @@ button.fold:hover {
   font-size: var(--type-m);
 }
 
-/* A key's last name and its marks never wrap (#2007): a narrower column runs them under the control (#2179). */
+/* The key column is the page's widest key and its marks (`useKeyColumn`); a phone stacks key over control. */
 .field {
   display: grid;
-  grid-template-columns: minmax(210px, min-content) minmax(0, 1fr);
+  grid-template-columns: var(--key-col, max-content) minmax(0, 1fr);
   gap: 16px;
   align-items: center;
   min-height: 52px;
@@ -3655,9 +3678,11 @@ tr.changed {
   padding-top: 10px;
 }
 
+/* A key never wraps. */
 .field-key {
-  min-width: 0;
+  width: max-content;
   line-height: 20px;
+  white-space: nowrap;
 }
 
 /* A name's last piece and its marks never wrap apart (FieldKey #2007, ReleaseName #2443). */
@@ -4497,6 +4522,12 @@ select {
     gap: 6px;
   }
 
+  /* Key over control: the marks may drop under a key that fills the card; the key itself still breaks only after a dot. */
+  .field-key {
+    width: auto;
+    white-space: normal;
+  }
+
   .title-head {
     grid-template-columns: 96px minmax(0, 1fr);
     gap: 16px;
@@ -4749,6 +4780,11 @@ select {
 
   .stack td > * {
     min-width: 0;
+  }
+
+  /* A Switch has no text baseline: its label centers on it. */
+  .stack td:has(> button.switch) {
+    align-items: center;
   }
 
   .stack .user-name {

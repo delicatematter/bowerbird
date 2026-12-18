@@ -129,7 +129,7 @@ function TrackerForm({ id: address, picked, setPicked }: { id: string; picked?: 
       name={title}
       submit={adding ? "Add" : "Save"}
       ready={ready}
-      top
+      top={!adding}
       after={!adding && <RemoveTracker id={id} name={title} />}
     >
       <ItemErrors file={file} errors={errors} fields={fields} />

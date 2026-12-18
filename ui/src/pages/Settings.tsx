@@ -1,10 +1,11 @@
-import type { ReactNode } from "react";
+import { useRef, type ReactNode } from "react";
 import { call } from "../api";
 import { PageHead } from "../page-head";
 import { MetadataNotice } from "../attribution";
 import { ErrorBox, Loading, useLoad } from "../common";
 import { DraftProvider } from "../fields";
 import { Link } from "../router";
+import { useKeyColumn } from "../key-column";
 import type { SystemInfoOutput, User } from "../types";
 import { Account } from "./Account";
 import { ClientHead } from "./Downloads";
@@ -45,6 +46,8 @@ export function isSettingsPage(page: string): page is SettingsPage {
 
 /** A side list of the subpages beside the one open; a list across the top on a narrow window. */
 export function SettingsLayout({ path, children }: { path: string; children: ReactNode }) {
+  const page = useRef<HTMLDivElement>(null);
+  useKeyColumn(page);
   return (
     <div className="settings-layout">
       <nav className="settings-side" aria-label="Settings">
@@ -62,7 +65,9 @@ export function SettingsLayout({ path, children }: { path: string; children: Rea
           })}
         </ul>
       </nav>
-      <div className="settings-page">{children}</div>
+      <div className="settings-page" ref={page}>
+        {children}
+      </div>
     </div>
   );
 }

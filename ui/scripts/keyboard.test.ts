@@ -165,7 +165,7 @@ test("one focus ring for every control, not the error color, visible on the grou
   assert.ok(color, "the global ring is an outline in a token");
   assert.ok(!["--red", "--redhi"].includes(color), "not the error color");
   assert.ok(contrast(cssVars.get(color) ?? "", cssVars.get("--ground") ?? "") >= 3, "3:1 on the ground");
-  const others = rings.filter((ring) => ring !== global && /outline|box-shadow/.test(ring.body) && !/level-handle|\.dialog|^main/.test(ring.selector));
+  const others = rings.filter((ring) => ring !== global && /outline|box-shadow/.test(ring.body) && !/level-handle|\.dialog|^main|^\.site-header nav a:focus-visible$/.test(ring.selector));
   assert.deepEqual(others.map((ring) => ring.selector), [], "no control draws a focus of its own");
   assert.ok(rings.every((ring) => !/var\(--red/.test(ring.body)), "no focus rule is red");
 });

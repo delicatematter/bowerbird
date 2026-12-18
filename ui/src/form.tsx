@@ -186,10 +186,13 @@ export function DraftPage(props: DraftForm & PageParts) {
   );
 }
 
-/** The one way into a list's form. It reads Add, as the heading names `thing`; `label` where the heading does not. */
-export function AddButton(props: { thing: string; label?: string; onClick: () => void }) {
+/**
+ * The one way into a list's form. It reads Add, as the heading names `thing`; `label` where the heading does not.
+ * `quiet` over an empty list, so a page of two empty lists has no two primary Adds.
+ */
+export function AddButton(props: { thing: string; label?: string; quiet?: boolean; onClick: () => void }) {
   return (
-    <button type="button" className="primary add-button" aria-label={`Add ${props.thing}`} onClick={props.onClick}>
+    <button type="button" className={props.quiet ? "add-button" : "primary add-button"} aria-label={`Add ${props.thing}`} onClick={props.onClick}>
       {props.label ?? "Add"}
     </button>
   );

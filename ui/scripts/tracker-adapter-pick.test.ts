@@ -92,3 +92,12 @@ test("switching shows the new Adapter's Access names, a new one empty and an unr
   await shown.choose(shown.find<HTMLSelectElement>("adapter", "select"), "lanternhall");
   assert.deepEqual(names(), ["api_key"], "the names it does not read go");
 });
+
+// #2617. Mutation: `top` back to true on the new Tracker's page: two Adds and two Cancels.
+test("Add Tracker has one Add and one Cancel, as Add Profile has, and an edited Tracker keeps Save at its head", async () => {
+  const adding = await mount(() => createElement(TrackerPage, { id: "new" }), "/settings/trackers/new", answers);
+  const names = (shown: typeof adding) => shown.findAll((e) => e.tagName === "BUTTON" && ["Add", "Save", "Cancel"].includes(words(e))).map(words);
+  assert.deepEqual(names(adding), ["Add", "Cancel"]);
+  const editing = await page();
+  assert.deepEqual(names(editing), ["Save", "Cancel", "Save", "Cancel"]);
+});

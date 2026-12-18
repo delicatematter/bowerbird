@@ -23,6 +23,7 @@ import {
   useMediaPaths,
   Year,
 } from "./common";
+import { searchDrawn, searchGone, typingIn } from "./search-early";
 import { numberingBox } from "./numbering-tag";
 import { mediaPathPick } from "./media-path-pick";
 import { ProfileSelect } from "./profile-select";
@@ -152,18 +153,24 @@ export function SearchBar() {
     };
     const onKey = (event: globalThis.KeyboardEvent) => {
       if (event.key !== "/" || event.metaKey || event.ctrlKey || event.altKey) return;
-      const target = event.target as HTMLElement | null;
-      if (target?.closest("input, textarea, select, [contenteditable], [role=dialog]")) return;
+      if (typingIn(event.target)) return;
       event.preventDefault();
       focus();
     };
     const onPointer = (event: PointerEvent) => {
       if (!box.current?.contains(event.target as Node)) setOpen(false);
     };
+    const early = searchDrawn();
+    if (early !== undefined) {
+      setText(early);
+      setOpen(early !== "");
+      focus();
+    }
     window.addEventListener("keydown", onKey);
     window.addEventListener(FOCUS, focus);
     document.addEventListener("pointerdown", onPointer);
     return () => {
+      searchGone();
       window.removeEventListener("keydown", onKey);
       window.removeEventListener(FOCUS, focus);
       document.removeEventListener("pointerdown", onPointer);

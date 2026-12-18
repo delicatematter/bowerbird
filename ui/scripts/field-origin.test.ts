@@ -106,7 +106,7 @@ const OVERLAPS = `(() => {
   return { fields: fields.length, origins: document.querySelectorAll(".field-key .origin-mark").length, overlaps };
 })()`;
 
-// #2179. Mutations: `.field`'s key column back to `minmax(140px, 210px)`: the long keys run under
+// #2179, #2617. Mutations: `.field`'s key column back to `minmax(140px, 210px)`: the long keys run under
 // their controls at 1440 and 1920; no `origin-room`: the edited row shrinks.
 test("no field's control covers its key, help mark or Origin mark at 1440, 1920 or 390, and default going moves nothing", { skip: noChrome }, async () => {
   const page = await mount(

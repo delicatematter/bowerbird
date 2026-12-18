@@ -6,9 +6,24 @@ const nameOf = (element: Element) => element.getAttribute("aria-label") ?? eleme
 /**
  * Put the returned ref on the panel's root. Focus goes back only if it was lost with the panel, never taken from where
  * a person moved it. A panel drawn in place of its opener gives focus to the button of the same name drawn back.
+ * With `onClose`, the panel opens in view and Escape closes it from wherever focus is, unless something inside took
+ * the key (`defaultPrevented`) or a dialog is over it.
  */
-export function useFocusBack<T extends HTMLElement>() {
+export function useFocusBack<T extends HTMLElement>(onClose?: () => void) {
   const panel = useRef<T>(null);
+  const close = useRef(onClose);
+  close.current = onClose;
+  const closable = onClose !== undefined;
+  useEffect(() => {
+    if (!closable) return;
+    panel.current?.scrollIntoView({ block: "nearest" });
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented || document.querySelector("[role=dialog]")) return;
+      close.current?.();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [closable]);
   // Read while rendering: by the effect, a field in the panel may have taken focus.
   const [opener] = useState(() => document.activeElement);
   useEffect(() => {

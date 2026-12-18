@@ -132,3 +132,14 @@ test("a refused Media path shows its word and reason, and Move stays off", async
   assert.deepEqual(refused, ["No room the copy needs 4.00GB, Media path cold has 2.00GB free"]);
   assert.equal(page.find<HTMLButtonElement>("Move", "button").disabled, true);
 });
+
+// #2617. Mutation: `MoveTo` calling `useFocusBack()` with no `onClose`: the panel stays open.
+test("Escape closes the Move panel from the opener's focus, before a Media path is chosen", async () => {
+  const page = await open();
+  const opener = page.find<HTMLButtonElement>("Move to…", "button");
+  await page.click(opener);
+  opener.focus();
+  await page.press(opener, "Escape");
+  assert.equal(page.findAll((element) => element.matches(".panel select")).length, 0);
+  assert.equal(opener.getAttribute("aria-pressed"), "false");
+});
