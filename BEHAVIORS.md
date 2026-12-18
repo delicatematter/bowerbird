@@ -1037,6 +1037,11 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Code: `ListedTitle` (`crates/bowerbird-engine/src/operations.rs`), `held_rates` (`crates/bowerbird-engine/src/held_rate.rs`), `want::added_at`
   - Mutated (#2660): the target summed from the file's own rate: the test fails
 
+- **8.42** A download of a film or show waits to be placed while a move of it is queued or running. It is placed once the move ends, in the place the film or show moved to. So no file of it stays behind in the old place. A move's file Task that finds a download of it being placed waits too. It is queued again in its place and tried each minute. Once that download has been placing for 2 hours, the Task fails and its file stays where it was.
+  - Tests: `a_download_finished_while_a_move_is_queued_is_placed_where_the_title_moved` (`crates/bowerbird-engine/tests/placed_during_move.rs`), `a_file_task_behind_a_placement_is_queued_again_and_moves_once_it_ends`, `a_file_task_behind_a_placement_of_over_2_hours_fails` (`crates/bowerbird-engine/src/moving.rs`)
+  - Code: `Engine::start_file_work` (`crates/bowerbird-engine/src/engine.rs`), `Engine::claim_move`, `PLACING_WAITED_AT_MOST` (`crates/bowerbird-engine/src/moving.rs`), `NotDone::Again`, `AGAIN_AFTER` (`crates/bowerbird-engine/src/task.rs`)
+  - Mutated (#2693): the placement not waiting on a queued move: the episode stays in the old place; a Job waiting to place counted as placing: the move never runs; Busy failing the Task: it ends failed; the 2-hour bound dropped: the Task stays queued
+
 ## 9. Safety and access
 
 - **9.2** Nobody is anonymous. Everyone signs in by email, with a password or through single sign-on. Once single sign-on is set, the password can be turned off (9.39). A Bowerbird with no account yet, fresh or emptied, first asks for one. An agent signs in once a signed-in person allows it. It gets a token that lasts 90 days unless you change that, and then it asks again. Changing your password ends your agents' tokens too. A forgotten password is never reset: Bowerbird is wiped and set up again. A new password needs at least 10 characters, at setup, on a change and for an added person. There is no maximum and no rule on which characters. A shorter password set before that rule still signs in. A product decision.

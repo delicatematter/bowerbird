@@ -186,6 +186,7 @@ pub(crate) struct Inner {
 /// One Job's Process and Place, in a task of its own so the round goes on meanwhile.
 pub(crate) struct FileWork {
     pub(crate) job_id: JobId,
+    pub(crate) started: tokio::time::Instant,
     /// Set when the Job is to stop: the task places nothing once it reads it.
     stop: Arc<AtomicBool>,
     task: FileTask,
@@ -194,6 +195,19 @@ pub(crate) struct FileWork {
 enum FileTask {
     Running(tokio::task::JoinHandle<Option<Transition>>),
     Done(Box<Option<Transition>>),
+}
+
+#[cfg(test)]
+impl FileWork {
+    /// `job_id`'s file work, ended having placed nothing, its result not yet collected.
+    pub(crate) fn placed_nothing(job_id: JobId) -> Self {
+        Self {
+            job_id,
+            started: tokio::time::Instant::now(),
+            stop: Arc::default(),
+            task: FileTask::Done(Box::new(None)),
+        }
+    }
 }
 
 impl FileTask {
@@ -3297,8 +3311,9 @@ impl Engine {
                             unplaceable.get(&title.id),
                             Some(want::Unplaceable::NoMediaPath(_))
                         ) {
-                            self.start_file_work(job, &title, held, release, id).await;
-                            if in_line {
+                            let working =
+                                self.start_file_work(job, &title, held, release, id).await;
+                            if working && in_line {
                                 self.finish_file_work().await;
                                 return Ok(Advanced::Moved);
                             }
@@ -6038,7 +6053,8 @@ impl Engine {
     }
 
     /// Process and Place for `job` in a task of its own; the round that collects its
-    /// result applies it. One at a time: engine.md.
+    /// result applies it. One at a time: engine.md. False when it waits for a move, so there is
+    /// no file work to wait on.
     async fn start_file_work(
         &self,
         job: &Job,
@@ -6046,7 +6062,7 @@ impl Engine {
         held: Vec<Part>,
         release: &Release,
         id: &ClientDownloadId,
-    ) {
+    ) -> bool {
         let stop = Arc::new(AtomicBool::new(false));
         let (engine, job, title, release, id) = (
             self.clone(),
@@ -6057,11 +6073,23 @@ impl Engine {
         );
         let job_id = job.id.clone();
         // Two rounds at once (a test's `tick` while the worker runs) start one task. A Title
-        // that is moving places nothing until the move ends.
-        // #2693: also wait while a move of the Title is queued (`task::moving`).
+        // with a move queued or running places nothing until the move ends: a file placed
+        // between its file Tasks would stay behind in the old Media path.
         let mut slot = self.inner.file_work.lock().await;
-        if slot.is_some() || self.is_moving(&title.id) {
-            return;
+        if slot.is_some() {
+            return true;
+        }
+        let title_id = title.id.clone();
+        match (self.inner.store)
+            .call(move |c| crate::moving::moving(c, &title_id))
+            .await
+        {
+            Ok(false) => {}
+            Ok(true) => return false,
+            Err(error) => {
+                tracing::error!(%error, title_id = %title.id, "reading the Title's queued moves");
+                return false;
+            }
         }
         let task = {
             let (stop, job_id) = (stop.clone(), job_id.clone());
@@ -6076,9 +6104,11 @@ impl Engine {
         };
         *slot = Some(FileWork {
             job_id,
+            started: tokio::time::Instant::now(),
             stop,
             task: FileTask::Running(task),
         });
+        true
     }
 
     /// Process and Place, run again from the top after a restart: the Download is unpacked

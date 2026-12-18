@@ -45,6 +45,24 @@ text_enum! {
     }
 }
 
+/// Why a handler's run did not end its Task done.
+#[derive(Debug)]
+pub(crate) enum NotDone {
+    /// Ends it failed, with why.
+    Failed(String),
+    /// What it needs is busy: queued again in its place, tried after [`AGAIN_AFTER`].
+    Again,
+}
+
+impl From<String> for NotDone {
+    fn from(reason: String) -> Self {
+        Self::Failed(reason)
+    }
+}
+
+/// How long the worker waits after a Task was queued again before it takes the next.
+const AGAIN_AFTER: Duration = Duration::from_secs(60);
+
 /// A Task's change. Its `kind`, `entity.action`, names the handler that reads the rest; a
 /// stored one whose kind has no handler is ignored.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -423,20 +441,23 @@ fn take_next(
     Ok(Some(task))
 }
 
-/// Ends the Task as its run left it.
+/// Ends the Task as its run left it, or queues it again.
 fn end(
     connection: &mut Connection,
     id: &TaskId,
-    outcome: Result<Option<String>, String>,
+    outcome: Result<Option<String>, NotDone>,
 ) -> Result<(), StoreError> {
     let transaction = connection.transaction()?;
     let (run, mut task) = read(&transaction, id)?;
     let from = task.state;
     (task.state, task.reason) = match outcome {
         Ok(kept) => (TaskState::Done, kept),
-        Err(reason) => (TaskState::Failed, Some(reason)),
+        Err(NotDone::Failed(reason)) => (TaskState::Failed, Some(reason)),
+        Err(NotDone::Again) => (TaskState::Queued, None),
     };
-    task.ended_at = Some(date::timestamp(date::now_seconds()));
+    if task.state != TaskState::Queued {
+        task.ended_at = Some(date::timestamp(date::now_seconds()));
+    }
     set_state(&transaction, &run, &task, from)?;
     transaction.commit()?;
     Ok(())
@@ -613,9 +634,10 @@ impl Engine {
             .await?)
     }
 
-    /// Runs queued Tasks one at a time, oldest first, until none is left or one is running
-    /// that this call did not start.
-    pub async fn run_tasks(&self) {
+    /// Runs queued Tasks one at a time, oldest first, until none is left, one is running
+    /// that this call did not start, or one is queued again: then true, and the oldest is
+    /// that one, so taking the next now would only run it again.
+    pub async fn run_tasks(&self) -> bool {
         loop {
             let (kinds, now) = (self.kinds(), self.now());
             let next = self
@@ -625,24 +647,28 @@ impl Engine {
                 .await;
             let task = match next {
                 Ok(Some(task)) => task,
-                Ok(None) => return,
+                Ok(None) => return false,
                 Err(error) => {
                     tracing::error!(%error, "reading the next Task");
-                    return;
+                    return false;
                 }
             };
             self.tasks_changed();
             let outcome = match self.handler(&task.change.kind) {
                 Some(handler) => self.alive_while(&task.id, handler.run(self, &task)).await,
-                None => Err(format!("no Task kind {}", task.change.kind)),
+                None => Err(format!("no Task kind {}", task.change.kind).into()),
             };
+            let again = matches!(outcome, Err(NotDone::Again));
             let id = task.id.clone();
             let ended = self.inner.store.call(move |c| end(c, &id, outcome)).await;
             if let Err(error) = ended {
                 tracing::error!(%error, task = %task.id, "ending a Task");
-                return;
+                return false;
             }
             self.tasks_changed();
+            if again {
+                return true;
+            }
         }
     }
 
@@ -706,9 +732,15 @@ impl Engine {
         loop {
             // Registered before the run, so a Task queued during it is not missed.
             let queued = self.inner.tasks.notified();
-            self.run_tasks().await;
+            let again = self.run_tasks().await;
             self.prune_tasks(date::now_seconds()).await;
-            queued.await;
+            // Not on `queued`: the run's own `tasks_changed` fills it, which would spin. A
+            // Task queued meanwhile waits behind the one queued again anyway.
+            if again {
+                tokio::time::sleep(AGAIN_AFTER).await;
+            } else {
+                queued.await;
+            }
         }
     }
 
@@ -1042,7 +1074,7 @@ mod tests {
             &'a self,
             _: &'a Engine,
             _: &'a TaskRecord,
-        ) -> futures::future::BoxFuture<'a, Result<Option<String>, String>> {
+        ) -> futures::future::BoxFuture<'a, Result<Option<String>, NotDone>> {
             Box::pin(async move {
                 self.started.notify_one();
                 self.permits.acquire().await.unwrap().forget();

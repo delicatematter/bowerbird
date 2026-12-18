@@ -10,7 +10,7 @@ use serde::Deserialize;
 use serde::de::DeserializeOwned;
 
 use crate::engine::Engine;
-use crate::task::{TaskChange, TaskRecord};
+use crate::task::{NotDone, TaskChange, TaskRecord};
 
 /// Every kind's handler. A new kind is a handler and a line here.
 pub(crate) static HANDLERS: &[&dyn TaskHandler] = &[&FileMove, &TitleSetProfile, &TitleRemove];
@@ -31,14 +31,14 @@ pub(crate) trait TaskHandler: Send + Sync {
         by: &'a str,
     ) -> BoxFuture<'a, Result<Vec<TaskRecord>, OperationError>>;
 
-    /// Done with what it kept, or failed with why. Only this ends the Task: the queue waits
-    /// however long it takes, so the handler decides when to quit. A restart runs a Task it
-    /// cut short again, so a run must be safe to repeat.
+    /// Done with what it kept, failed with why, or queued again. Only this ends the Task: the
+    /// queue waits however long it takes, so the handler decides when to quit. A restart runs a
+    /// Task it cut short again, so a run must be safe to repeat.
     fn run<'a>(
         &'a self,
         engine: &'a Engine,
         task: &'a TaskRecord,
-    ) -> BoxFuture<'a, Result<Option<String>, String>>;
+    ) -> BoxFuture<'a, Result<Option<String>, NotDone>>;
 }
 
 /// The change as its kind's own type, which holds no `kind`.
@@ -111,11 +111,11 @@ impl TaskHandler for FileMove {
         &'a self,
         engine: &'a Engine,
         task: &'a TaskRecord,
-    ) -> BoxFuture<'a, Result<Option<String>, String>> {
+    ) -> BoxFuture<'a, Result<Option<String>, NotDone>> {
         Box::pin(async move {
             let moving: FileMoveChange = read(&task.change)?;
             let Some(file) = &task.file else {
-                return Err("a move Task without its file".into());
+                return Err(NotDone::Failed("a move Task without its file".into()));
             };
             (engine.move_file(
                 &task.id,
@@ -177,7 +177,7 @@ impl TaskHandler for TitleSetProfile {
         &'a self,
         engine: &'a Engine,
         task: &'a TaskRecord,
-    ) -> BoxFuture<'a, Result<Option<String>, String>> {
+    ) -> BoxFuture<'a, Result<Option<String>, NotDone>> {
         Box::pin(async move {
             let set: TitleSetProfileChange = read(&task.change)?;
             let change = want::TitleChange {
@@ -187,7 +187,7 @@ impl TaskHandler for TitleSetProfile {
             (engine.set_title(set.title_id, change, task.by.clone()))
                 .await
                 .map(|_| None)
-                .map_err(|error| error.message)
+                .map_err(|error| error.message.into())
         })
     }
 }
@@ -230,14 +230,14 @@ impl TaskHandler for TitleRemove {
         &'a self,
         engine: &'a Engine,
         task: &'a TaskRecord,
-    ) -> BoxFuture<'a, Result<Option<String>, String>> {
+    ) -> BoxFuture<'a, Result<Option<String>, NotDone>> {
         Box::pin(async move {
             let removing: TitleRemoveChange = read(&task.change)?;
             let by = task.by.clone();
             (engine.remove_title(removing.title_id, Commit::Apply, by, task.deletes_files))
                 .await
                 .map(|_| None)
-                .map_err(|error| error.message)
+                .map_err(|error| error.message.into())
         })
     }
 }
