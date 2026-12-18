@@ -14,6 +14,7 @@ const { App } = await load<{ App: ComponentType }>("App.tsx");
 const { emit } = await load<{ emit: (change: unknown) => void }>("live.ts");
 
 const AT = "2026-12-14T10:00:00Z";
+const ALIVE = new Date(Date.now() - 3 * 60 * 1000).toISOString();
 
 const task = (id: string, name: string, change: object, state: string, reason: string | null = null, file: string | null = null) => ({
   id,
@@ -22,15 +23,16 @@ const task = (id: string, name: string, change: object, state: string, reason: s
   change: { title_id: `title_${id}`, ...change },
   state,
   queued_at: AT,
+  last_alive_at: state === "running" ? ALIVE : null,
   ended_at: null,
   reason,
 });
 
 const TASKS = [
-  task("t1", "Amber Field", { kind: "profile", profile_id: "uhd" }, "done"),
-  task("t2", "Birch Lane", { kind: "move", media_path_id: "archive" }, "failed", "changed since the plan", "Birch Lane (2019)/Birch Lane (2019).mkv"),
-  task("t3", "Cedar Point", { kind: "remove" }, "running"),
-  task("t4", "Dune Road", { kind: "move", media_path_id: "archive" }, "queued", null, "Dune Road (2019)/Dune Road (2019).en.srt"),
+  task("t1", "Amber Field", { kind: "title.set_profile", profile_id: "uhd" }, "done"),
+  task("t2", "Birch Lane", { kind: "file.move", media_path_id: "archive" }, "failed", "changed since the plan", "Birch Lane (2019)/Birch Lane (2019).mkv"),
+  task("t3", "Cedar Point", { kind: "title.remove" }, "running"),
+  task("t4", "Dune Road", { kind: "file.move", media_path_id: "archive" }, "queued", null, "Dune Road (2019)/Dune Road (2019).en.srt"),
 ];
 
 const run = (tasks: typeof TASKS) => ({
@@ -102,6 +104,16 @@ test("a click lists the run's Tasks with their states; a failed one says why beh
   assert.ok(document.querySelector(".task-failed .help-mark"), "the reason's mark");
 });
 
+// #2697. Mutation: the running row without its alive mark: its state cell reads "Running".
+test("the running Task's row shows when its handler last worked on it", async () => {
+  tasks = TASKS;
+  const page = await mount(App, "/wants", answers);
+  await page.click(page.find("2 / 4Cedar Point", "button"));
+  const cells = document.querySelectorAll(".task-list .task-running td");
+  assert.equal(cells[3]?.textContent, "Running · 3 min ago");
+  assert.equal(document.querySelectorAll(".task-alive").length, 1, "only the running row");
+});
+
 test("a queued Task's Cancel cancels it", async () => {
   tasks = TASKS;
   const page = await mount(App, "/wants", answers);
@@ -123,7 +135,7 @@ test("the bar is gone once no Task waits", async () => {
 
 // #2673. Mutation: TaskTable reading one page: the list stops at 200.
 test("the list of a run of 600 Tasks reads on past its first page as it scrolls", async () => {
-  tasks = Array.from({ length: 600 }, (_, n) => task(`t${n}`, `Title ${n}`, { kind: "remove" }, n === 0 ? "running" : "queued"));
+  tasks = Array.from({ length: 600 }, (_, n) => task(`t${n}`, `Title ${n}`, { kind: "title.remove" }, n === 0 ? "running" : "queued"));
   scrollToTop();
   const page = await mount(App, "/wants", answers);
   await page.click(page.find("0 / 600Title 0", "button"));

@@ -3,25 +3,35 @@
 //! through its single-title operation's rules, so it is refused, and behaves in Shadow, as that
 //! operation does. Why tasks are not Jobs: docs/architecture/engine.md.
 
-use std::collections::HashMap;
+use std::borrow::Cow;
+use std::future::Future;
+use std::time::Duration;
 
-use bowerbird_core::id::{MediaPathId, ProfileId, TaskId, TitleId};
+use bowerbird_core::id::{MediaPathId, TaskId, TitleId};
 use bowerbird_core::{
     CallContext, ErrorKind, LibraryPath, Limit, Nudge, Offset, Operation, OperationError, Page,
     date, text_enum,
 };
 use bowerbird_library::guard::Identity;
 use bowerbird_store::{StoreError, record};
-use bowerbird_wants::want::{self, Commit};
+use bowerbird_wants::want;
 use rusqlite::{Connection, OptionalExtension, params};
-use schemars::JsonSchema;
+use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
 
 use crate::engine::Engine;
 use crate::moving::MoveMethod;
+use crate::task_handlers::{HANDLERS, TaskHandler};
 
 /// How long an ended run's Tasks are kept.
 const KEPT_SECONDS: i64 = 30 * 24 * 60 * 60;
+
+/// How often a working Task's alive mark is stored.
+const ALIVE_EVERY: Duration = Duration::from_secs(60);
+
+/// Why a change made no Task: each file it would work on has one queued or running.
+const QUEUED_ALREADY: &str = "queued already";
 
 text_enum! {
     pub enum TaskState ("task state") {
@@ -35,30 +45,29 @@ text_enum! {
     }
 }
 
-// Undocumented in the schema: `task_add`'s description says it, within the MCP budget.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
-pub enum TaskChange {
-    Profile {
-        title_id: TitleId,
-        profile_id: ProfileId,
-    },
-    Move {
-        title_id: TitleId,
-        media_path_id: MediaPathId,
-    },
-    Remove {
-        title_id: TitleId,
-    },
+/// A Task's change. Its `kind`, `entity.action`, names the handler that reads the rest; a
+/// stored one whose kind has no handler is ignored.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TaskChange {
+    pub kind: String,
+    pub title_id: TitleId,
+    #[serde(flatten)]
+    pub fields: Map<String, Value>,
 }
 
-impl TaskChange {
-    fn title_id(&self) -> &TitleId {
-        match self {
-            Self::Profile { title_id, .. }
-            | Self::Move { title_id, .. }
-            | Self::Remove { title_id } => title_id,
-        }
+/// One of the handlers' changes. Undocumented in the schema: `task_add`'s description says
+/// it, within the MCP budget.
+impl JsonSchema for TaskChange {
+    fn schema_name() -> Cow<'static, str> {
+        "TaskChange".into()
+    }
+
+    fn json_schema(generator: &mut SchemaGenerator) -> Schema {
+        let kinds: Vec<Value> = HANDLERS
+            .iter()
+            .map(|handler| handler.schema(generator).to_value())
+            .collect();
+        json_schema!({"oneOf": kinds})
     }
 }
 
@@ -85,12 +94,15 @@ pub(crate) struct TaskRecord {
     pub state: TaskState,
     pub by: String,
     pub queued_at: String,
+    /// Set when it starts, and once a minute while its handler works.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_alive_at: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ended_at: Option<String>,
     /// Why it failed, or what a done one kept.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
-    /// A move's file. None on a move queued before #2685, which then fails.
+    /// The file it works on; at most one queued or running Task has it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub file: Option<TaskFile>,
     /// A removal's plan's `deletes_files`.
@@ -106,6 +118,7 @@ impl TaskRecord {
             state: TaskState::Queued,
             by: by.to_owned(),
             queued_at: date::timestamp(date::now_seconds()),
+            last_alive_at: None,
             ended_at: None,
             reason: None,
             file: None,
@@ -125,6 +138,8 @@ pub struct Task {
     pub file: Option<LibraryPath>,
     pub state: TaskState,
     pub queued_at: String,
+    /// When its handler last worked on it.
+    pub last_alive_at: Option<String>,
     pub ended_at: Option<String>,
     /// Why it failed, or what a done one kept.
     pub reason: Option<String>,
@@ -148,6 +163,37 @@ pub struct TitleTasks {
     pub failed: u32,
     /// The last failed one's reason.
     pub reason: Option<String>,
+}
+
+/// The kinds that have a handler, as a JSON array for SQL's `json_each`. Every read of Tasks
+/// takes only these: a row of any other kind is never read, so never fails a decode.
+#[derive(Debug, Clone)]
+pub(crate) struct Kinds(String);
+
+/// Takes only rows of a handled kind; `?{n}` is a [`Kinds`].
+pub(crate) fn handled(n: u8) -> String {
+    format!("json_extract(body, '$.change.kind') IN (SELECT value FROM json_each(?{n}))")
+}
+
+/// Task times: the wall clock at the engine's start moved on by the runtime's clock, so a
+/// test's paused clock drives them.
+pub(crate) struct TaskClock {
+    wall: i64,
+    at: tokio::time::Instant,
+}
+
+impl TaskClock {
+    pub(crate) fn new() -> Self {
+        Self {
+            wall: date::now_seconds(),
+            at: tokio::time::Instant::now(),
+        }
+    }
+
+    fn now(&self) -> i64 {
+        let since = i64::try_from(self.at.elapsed().as_secs()).unwrap_or(i64::MAX);
+        self.wall.saturating_add(since)
+    }
 }
 
 fn count(n: i64) -> u32 {
@@ -197,7 +243,7 @@ fn counted(
              failed = failed + ?5, reason = coalesce(?6, reason)",
         params![
             run.as_str(),
-            task.change.title_id().as_str(),
+            task.change.title_id.as_str(),
             tasks,
             done,
             failed,
@@ -209,22 +255,61 @@ fn counted(
     Ok(())
 }
 
-/// Queues `tasks` in this order, in the waiting run or a new one.
-pub(crate) fn queue(connection: &mut Connection, tasks: &[TaskRecord]) -> Result<(), StoreError> {
-    let Some(first) = tasks.first() else {
-        return Ok(());
-    };
+/// Queues `tasks` in this order, in the waiting run or a new one, leaving out each whose file
+/// has a queued or running Task. The ids queued.
+pub(crate) fn queue(
+    connection: &mut Connection,
+    kinds: &Kinds,
+    tasks: &[TaskRecord],
+) -> Result<Vec<TaskId>, StoreError> {
     let transaction = connection.transaction()?;
-    let run = waiting_run(&transaction)?.unwrap_or_else(|| first.id.clone());
+    let mut queued = Vec::new();
+    let mut run = waiting_run(&transaction, kinds)?;
     for task in tasks {
+        if let Some(file) = &task.file
+            && file_has_task(&transaction, kinds, &task.change.title_id, file)?
+        {
+            continue;
+        }
+        let run = run.get_or_insert_with(|| task.id.clone());
         transaction.execute(
             "INSERT INTO task (id, run, body) VALUES (?1, ?2, ?3)",
             params![task.id.as_str(), run.as_str(), record::encode(task)?],
         )?;
-        counted(&transaction, &run, task, None)?;
+        counted(&transaction, run, task, None)?;
+        queued.push(task.id.clone());
     }
     transaction.commit()?;
-    Ok(())
+    Ok(queued)
+}
+
+/// Whether a queued or running Task works on `file`: a walk of the Title's Tasks.
+fn file_has_task(
+    connection: &Connection,
+    kinds: &Kinds,
+    title_id: &TitleId,
+    file: &TaskFile,
+) -> Result<bool, StoreError> {
+    Ok(connection
+        .query_row(
+            &format!(
+                "SELECT 1 FROM task WHERE json_extract(body, '$.change.title_id') = ?1
+                     AND json_extract(body, '$.state') IN ('queued', 'running')
+                     AND json_extract(body, '$.file.path') = ?2
+                     AND json_extract(body, '$.file.media_path_id') = ?3 AND {}
+                 LIMIT 1",
+                handled(4)
+            ),
+            params![
+                title_id.as_str(),
+                file.path.as_str(),
+                file.media_path_id.as_str(),
+                kinds.0
+            ],
+            |_| Ok(()),
+        )
+        .optional()?
+        .is_some())
 }
 
 /// Writes `task` in its new state, counting the change.
@@ -250,40 +335,51 @@ fn write(connection: &Connection, task: &TaskRecord) -> Result<(), StoreError> {
 }
 
 /// The newest run, and whether a Task of it waits. Only the newest can: a new run starts only
-/// once none waits. Ids sort by creation, so the newest run's id is the largest.
-fn newest_run(connection: &Connection) -> Result<Option<(TaskId, bool)>, StoreError> {
+/// once none waits. Ids sort by creation, so the newest run's id is the largest. A run whose
+/// first Task has no handler another build made, and is ignored whole.
+fn newest_run(
+    connection: &Connection,
+    kinds: &Kinds,
+) -> Result<Option<(TaskId, bool)>, StoreError> {
     Ok(connection
         .query_row(
-            "SELECT id, queued + running > 0 FROM task_counts ORDER BY id DESC LIMIT 1",
-            [],
+            &format!(
+                "SELECT task_counts.id, queued + running > 0 FROM task_counts
+                 JOIN task ON task.id = task_counts.id WHERE {}
+                 ORDER BY task_counts.id DESC LIMIT 1",
+                handled(1)
+            ),
+            [&kinds.0],
             |row| Ok((row.get(0)?, row.get(1)?)),
         )
         .optional()?)
 }
 
-fn waiting_run(connection: &Connection) -> Result<Option<TaskId>, StoreError> {
-    Ok(newest_run(connection)?.and_then(|(run, waiting)| waiting.then_some(run)))
+fn waiting_run(connection: &Connection, kinds: &Kinds) -> Result<Option<TaskId>, StoreError> {
+    Ok(newest_run(connection, kinds)?.and_then(|(run, waiting)| waiting.then_some(run)))
 }
 
-/// The newest run's Tasks in `state`, oldest first, at most `limit`: an index lookup.
+/// The run's Tasks in `state`, oldest first, at most `limit`: an index lookup.
 fn in_state(
     connection: &Connection,
+    kinds: &Kinds,
     run: &TaskId,
     state: TaskState,
     limit: i64,
 ) -> Result<Vec<TaskRecord>, StoreError> {
-    let mut statement = connection.prepare(
+    let mut statement = connection.prepare(&format!(
         "SELECT id, body FROM task WHERE run = ?1 AND json_extract(body, '$.state') = ?2
-         ORDER BY id LIMIT ?3",
-    )?;
-    decoded(statement.query_map(params![run.as_str(), state.as_str(), limit], pair)?)
+             AND {} ORDER BY id LIMIT ?3",
+        handled(4)
+    ))?;
+    decoded(statement.query_map(params![run.as_str(), state.as_str(), limit, kinds.0], pair)?)
 }
 
-fn pair(row: &rusqlite::Row) -> rusqlite::Result<(String, String)> {
+pub(crate) fn pair(row: &rusqlite::Row) -> rusqlite::Result<(String, String)> {
     Ok((row.get(0)?, row.get(1)?))
 }
 
-fn decoded(
+pub(crate) fn decoded(
     rows: impl Iterator<Item = rusqlite::Result<(String, String)>>,
 ) -> Result<Vec<TaskRecord>, StoreError> {
     rows.map(|row| {
@@ -304,16 +400,24 @@ fn read(connection: &Connection, id: &TaskId) -> Result<(TaskId, TaskRecord), St
     Ok((run, record::decode("task", id.as_str(), &body)?))
 }
 
-/// The oldest queued Task, now running.
-fn take_next(connection: &mut Connection) -> Result<Option<TaskRecord>, StoreError> {
+/// The oldest queued Task, now running and marked alive at `now`; none while one runs.
+fn take_next(
+    connection: &mut Connection,
+    kinds: &Kinds,
+    now: i64,
+) -> Result<Option<TaskRecord>, StoreError> {
     let transaction = connection.transaction()?;
-    let Some(run) = waiting_run(&transaction)? else {
+    let Some(run) = waiting_run(&transaction, kinds)? else {
         return Ok(None);
     };
-    let Some(mut task) = in_state(&transaction, &run, TaskState::Queued, 1)?.pop() else {
+    if !in_state(&transaction, kinds, &run, TaskState::Running, 1)?.is_empty() {
+        return Ok(None);
+    }
+    let Some(mut task) = in_state(&transaction, kinds, &run, TaskState::Queued, 1)?.pop() else {
         return Ok(None);
     };
     task.state = TaskState::Running;
+    task.last_alive_at = Some(date::timestamp(now));
     set_state(&transaction, &run, &task, TaskState::Queued)?;
     transaction.commit()?;
     Ok(Some(task))
@@ -338,6 +442,16 @@ fn end(
     Ok(())
 }
 
+/// Stores the running Task's alive mark.
+fn mark_alive(connection: &Connection, id: &TaskId, now: i64) -> Result<(), StoreError> {
+    let (_, mut task) = read(connection, id)?;
+    if task.state == TaskState::Running {
+        task.last_alive_at = Some(date::timestamp(now));
+        write(connection, &task)?;
+    }
+    Ok(())
+}
+
 /// Stores what a move's file Task is about to rename into place.
 pub(crate) fn set_placed(
     connection: &Connection,
@@ -351,182 +465,122 @@ pub(crate) fn set_placed(
     write(connection, &task)
 }
 
-/// Whether a move of the Title is queued or running.
-pub(crate) fn moving(connection: &Connection, title_id: &TitleId) -> Result<bool, StoreError> {
-    Ok(connection
-        .query_row(
-            "SELECT 1 FROM task WHERE json_extract(body, '$.change.title_id') = ?1
-                 AND json_extract(body, '$.state') IN ('queued', 'running')
-                 AND json_extract(body, '$.change.kind') = 'move'
-             LIMIT 1",
-            [title_id],
-            |_| Ok(()),
-        )
-        .optional()?
-        .is_some())
-}
-
-/// The files the Title's done move Tasks put in `to`, each with what was put there.
-pub(crate) fn placed_by_moves(
-    connection: &Connection,
-    title_id: &TitleId,
-    to: &MediaPathId,
-) -> Result<HashMap<LibraryPath, Identity>, StoreError> {
-    let mut statement = connection.prepare(
-        "SELECT id, body FROM task WHERE json_extract(body, '$.change.title_id') = ?1
-             AND json_extract(body, '$.change.kind') = 'move'
-             AND json_extract(body, '$.change.media_path_id') = ?2
-             AND json_extract(body, '$.state') = 'done'
-             AND json_extract(body, '$.file.placed') IS NOT NULL",
-    )?;
-    let done = decoded(statement.query_map(params![title_id.as_str(), to.as_str()], pair)?)?;
-    Ok(done
-        .into_iter()
-        .filter_map(|task| task.file)
-        .filter_map(|file| Some((file.path, file.placed?)))
-        .collect())
-}
-
-/// Counts the runs stored before `task_counts` (#2685), each once, so they list, run and
-/// prune as new ones do.
-fn count_uncounted_runs(connection: &mut Connection) -> Result<(), StoreError> {
-    let transaction = connection.transaction()?;
-    transaction.execute(
-        "INSERT INTO task_title_counts (run, title_id, tasks, done, failed, reason)
-         SELECT run, json_extract(body, '$.change.title_id'),
-             sum(json_extract(body, '$.state') != 'canceled'),
-             sum(json_extract(body, '$.state') = 'done'),
-             sum(json_extract(body, '$.state') = 'failed'),
-             (SELECT json_extract(failed.body, '$.reason') FROM task failed
-              WHERE failed.run = task.run
-                  AND json_extract(failed.body, '$.change.title_id')
-                      = json_extract(task.body, '$.change.title_id')
-                  AND json_extract(failed.body, '$.state') = 'failed'
-              ORDER BY failed.id DESC LIMIT 1)
-         FROM task WHERE run NOT IN (SELECT id FROM task_counts)
-         GROUP BY run, json_extract(body, '$.change.title_id')",
-        [],
-    )?;
-    transaction.execute(
-        "INSERT INTO task_counts (id, queued, running, done, failed, canceled, ended_at)
-         SELECT run, sum(state = 'queued'), sum(state = 'running'), sum(state = 'done'),
-             sum(state = 'failed'), sum(state = 'canceled'),
-             CASE WHEN sum(state IN ('queued', 'running')) = 0
-                 THEN CAST(strftime('%s', max(ended_at)) AS INTEGER) END
-         FROM (SELECT run, json_extract(body, '$.state') AS state,
-                   json_extract(body, '$.ended_at') AS ended_at FROM task)
-         WHERE run NOT IN (SELECT id FROM task_counts)
-         GROUP BY run",
-        [],
-    )?;
-    transaction.commit()?;
-    Ok(())
-}
-
 /// Deletes the runs that ended more than [`KEPT_SECONDS`] before `now`, with their Tasks.
-pub(crate) fn prune(connection: &mut Connection, now: i64) -> Result<(), StoreError> {
+pub(crate) fn prune(
+    connection: &mut Connection,
+    kinds: &Kinds,
+    now: i64,
+) -> Result<(), StoreError> {
     let before = now.saturating_sub(KEPT_SECONDS);
     let transaction = connection.transaction()?;
-    for table in [
-        "DELETE FROM task WHERE run IN (SELECT id FROM task_counts WHERE ended_at < ?1)",
-        "DELETE FROM task_title_counts WHERE run IN (SELECT id FROM task_counts WHERE ended_at < ?1)",
-        "DELETE FROM task_counts WHERE ended_at < ?1",
-    ] {
-        transaction.execute(table, [before])?;
+    let ended: Vec<TaskId> = transaction
+        .prepare(&format!(
+            "SELECT task_counts.id FROM task_counts JOIN task ON task.id = task_counts.id
+             WHERE ended_at < ?1 AND {}",
+            handled(2)
+        ))?
+        .query_map(params![before, kinds.0], |row| row.get(0))?
+        .collect::<Result<_, _>>()?;
+    for run in &ended {
+        for table in [
+            "DELETE FROM task WHERE run = ?1",
+            "DELETE FROM task_title_counts WHERE run = ?1",
+            "DELETE FROM task_counts WHERE id = ?1",
+        ] {
+            transaction.execute(table, [run])?;
+        }
     }
     transaction.commit()?;
     Ok(())
 }
 
 impl Engine {
-    /// Queues each change that its single-title operation's plan accepts: a move as a Task for
-    /// each of its plan's files, any other change as one Task. Each Task keeps what its plan
-    /// read, so it refuses at its run when that changed.
+    pub(crate) fn handler(&self, kind: &str) -> Option<&'static dyn TaskHandler> {
+        (self.inner.task_handlers.iter().copied()).find(|handler| handler.kind() == kind)
+    }
+
+    pub(crate) fn kinds(&self) -> Kinds {
+        let kinds: Vec<&str> = (self.inner.task_handlers.iter())
+            .map(|handler| handler.kind())
+            .collect();
+        Kinds(Value::from(kinds).to_string())
+    }
+
+    fn now(&self) -> i64 {
+        self.inner.task_clock.now()
+    }
+
+    /// Queues each change its kind's handler plans; a refused one says why. Each Task keeps
+    /// what its plan read, so it refuses at its run when that changed.
     pub async fn add_tasks(
         &self,
         changes: Vec<TaskChange>,
         by: String,
     ) -> Result<Vec<TaskAdded>, OperationError> {
-        let mut accepted = Vec::new();
-        let mut answers = Vec::new();
-        for change in changes {
-            let planned = match &change {
-                TaskChange::Profile {
-                    title_id,
-                    profile_id,
-                } => self
-                    .plan_profile(title_id, profile_id)
-                    .await
-                    .map(|()| vec![TaskRecord::new(change.clone(), &by)]),
-                TaskChange::Move {
-                    title_id,
-                    media_path_id,
-                } => self
-                    .move_tasks(title_id, media_path_id, None, &by)
-                    .await
-                    .map(|(_, tasks)| tasks),
-                TaskChange::Remove { title_id } => self
-                    .remove_title(title_id.clone(), Commit::Plan, by.clone(), None)
-                    .await
-                    .map(|plan| {
-                        let mut task = TaskRecord::new(change.clone(), &by);
-                        task.deletes_files = Some(plan.deletes_files);
-                        vec![task]
-                    }),
-            };
-            answers.push(match planned {
+        let mut handlers = Vec::new();
+        for change in &changes {
+            let handler = self.handler(&change.kind).ok_or_else(|| {
+                OperationError::new(
+                    ErrorKind::InvalidInput,
+                    format!("no Task kind {}", change.kind),
+                )
+            })?;
+            handlers.push(handler);
+        }
+        let mut planned = Vec::new();
+        for (change, handler) in changes.iter().zip(handlers) {
+            planned.push(handler.plan(self, change, &by).await);
+        }
+        let tasks: Vec<TaskRecord> = (planned.iter().flatten().flatten().cloned()).collect();
+        let queued = self.queue_tasks(tasks).await?;
+        Ok(planned
+            .into_iter()
+            .map(|plan| match plan {
                 Ok(tasks) => {
-                    let task_ids = tasks.iter().map(|task| task.id.clone()).collect();
-                    accepted.extend(tasks);
+                    let task_ids: Vec<TaskId> = (tasks.into_iter().map(|task| task.id))
+                        .filter(|id| queued.contains(id))
+                        .collect();
                     TaskAdded {
+                        refused: task_ids.is_empty().then(|| QUEUED_ALREADY.into()),
                         task_ids,
-                        refused: None,
                     }
                 }
                 Err(error) => TaskAdded {
                     task_ids: Vec::new(),
                     refused: Some(error.message),
                 },
-            });
-        }
-        self.queue_tasks(accepted).await?;
-        Ok(answers)
+            })
+            .collect())
     }
 
-    pub(crate) async fn queue_tasks(&self, tasks: Vec<TaskRecord>) -> Result<(), OperationError> {
-        if tasks.is_empty() {
-            return Ok(());
-        }
-        self.inner.store.call(move |c| queue(c, &tasks)).await?;
-        self.tasks_changed();
-        Ok(())
-    }
-
-    async fn plan_profile(
+    /// The ids queued: a Task whose file has one queued or running is left out.
+    pub(crate) async fn queue_tasks(
         &self,
-        title_id: &TitleId,
-        profile_id: &ProfileId,
-    ) -> Result<(), OperationError> {
-        bowerbird_wants::check_profile(&self.inner.plugins.profiles, profile_id)?;
-        let id = title_id.clone();
-        let title = self.inner.store.call(move |c| want::title(c, &id)).await?;
-        if title.removed {
-            return Err(OperationError::new(
-                ErrorKind::Conflict,
-                format!("{} is removed; want_add brings it back", title.name),
-            ));
+        tasks: Vec<TaskRecord>,
+    ) -> Result<Vec<TaskId>, OperationError> {
+        if tasks.is_empty() {
+            return Ok(Vec::new());
         }
-        Ok(())
+        let kinds = self.kinds();
+        let queued = (self.inner.store)
+            .call(move |c| queue(c, &kinds, &tasks))
+            .await?;
+        self.tasks_changed();
+        Ok(queued)
     }
 
     /// Cancels a Task that has not started.
     pub async fn cancel_task(&self, id: TaskId) -> Result<(), OperationError> {
         let now = date::timestamp(date::now_seconds());
+        let handlers = self.inner.task_handlers.clone();
         self.inner
             .store
             .call(move |c| {
                 let transaction = c.transaction()?;
                 let (run, mut task) = read(&transaction, &id)?;
+                if !handlers.iter().any(|h| h.kind() == task.change.kind) {
+                    return Err(StoreError::NotFound(format!("task {id}")));
+                }
                 if task.state != TaskState::Queued {
                     return Err(StoreError::Conflict(format!(
                         "task {id} is {}: only a queued one can be canceled",
@@ -551,17 +605,24 @@ impl Engine {
         limit: Limit,
         titles: bool,
     ) -> Result<TaskListOutput, OperationError> {
+        let kinds = self.kinds();
         Ok(self
             .inner
             .store
-            .call(move |c| list(c, offset, limit, titles))
+            .call(move |c| list(c, &kinds, offset, limit, titles))
             .await?)
     }
 
-    /// Runs queued Tasks one at a time, oldest first, until none is left.
+    /// Runs queued Tasks one at a time, oldest first, until none is left or one is running
+    /// that this call did not start.
     pub async fn run_tasks(&self) {
         loop {
-            let next = self.inner.store.call(take_next).await;
+            let (kinds, now) = (self.kinds(), self.now());
+            let next = self
+                .inner
+                .store
+                .call(move |c| take_next(c, &kinds, now))
+                .await;
             let task = match next {
                 Ok(Some(task)) => task,
                 Ok(None) => return,
@@ -571,7 +632,10 @@ impl Engine {
                 }
             };
             self.tasks_changed();
-            let outcome = self.run_task(&task).await;
+            let outcome = match self.handler(&task.change.kind) {
+                Some(handler) => self.alive_while(&task.id, handler.run(self, &task)).await,
+                None => Err(format!("no Task kind {}", task.change.kind)),
+            };
             let id = task.id.clone();
             let ended = self.inner.store.call(move |c| end(c, &id, outcome)).await;
             if let Err(error) = ended {
@@ -582,52 +646,39 @@ impl Engine {
         }
     }
 
-    /// Done, with what it kept, or why it failed.
-    async fn run_task(&self, task: &TaskRecord) -> Result<Option<String>, String> {
-        let by = task.by.clone();
-        let ran = match &task.change {
-            TaskChange::Profile {
-                title_id,
-                profile_id,
-            } => {
-                let change = want::TitleChange {
-                    profile_id: Some(profile_id.clone()),
-                    never_upgrade: None,
-                };
-                self.set_title(title_id.clone(), change, by).await.map(drop)
+    /// `work`, storing the Task's alive mark once a minute until it ends.
+    async fn alive_while<T>(&self, id: &TaskId, work: impl Future<Output = T>) -> T {
+        let start = tokio::time::Instant::now() + ALIVE_EVERY;
+        let mut alive = tokio::time::interval_at(start, ALIVE_EVERY);
+        tokio::pin!(work);
+        loop {
+            tokio::select! {
+                outcome = &mut work => return outcome,
+                _ = alive.tick() => {
+                    let (id, now) = (id.clone(), self.now());
+                    let marked = self.inner.store.call(move |c| mark_alive(c, &id, now)).await;
+                    if let Err(error) = marked {
+                        tracing::warn!(%error, "storing a Task's alive mark");
+                    }
+                    self.inner.bus.nudge(Nudge::Task);
+                }
             }
-            TaskChange::Move {
-                title_id,
-                media_path_id,
-            } => {
-                let Some(file) = &task.file else {
-                    return Err("queued before a move was a Task per file: plan it again".into());
-                };
-                return self
-                    .move_file(&task.id, title_id, media_path_id, file, &by)
-                    .await;
-            }
-            TaskChange::Remove { title_id } => self
-                .remove_title(title_id.clone(), Commit::Apply, by, task.deletes_files)
-                .await
-                .map(drop),
-        };
-        ran.map(|()| None).map_err(|error| error.message)
+        }
     }
 
-    /// At start, after the start's sweep and once old runs are counted: a Task that was
-    /// running is queued again. Each kind's
-    /// run is safe to repeat: a Profile already set changes nothing, a removed Title stays
-    /// removed, and a file's move finds how far it got.
+    /// At start, after the start's sweep: each Task that was running is queued again; every
+    /// handler's run is safe to repeat.
     pub async fn requeue_cut_short_tasks(&self) {
+        let kinds = self.kinds();
         let requeued = self
             .inner
             .store
-            .call(|c| {
-                count_uncounted_runs(c)?;
+            .call(move |c| {
                 let transaction = c.transaction()?;
-                if let Some(run) = waiting_run(&transaction)? {
-                    for mut task in in_state(&transaction, &run, TaskState::Running, i64::MAX)? {
+                if let Some(run) = waiting_run(&transaction, &kinds)? {
+                    let running =
+                        in_state(&transaction, &kinds, &run, TaskState::Running, i64::MAX)?;
+                    for mut task in running {
                         task.state = TaskState::Queued;
                         set_state(&transaction, &run, &task, TaskState::Running)?;
                     }
@@ -643,7 +694,8 @@ impl Engine {
 
     /// Deletes the runs that ended more than 30 days before `now`.
     pub async fn prune_tasks(&self, now: i64) {
-        if let Err(error) = self.inner.store.call(move |c| prune(c, now)).await {
+        let kinds = self.kinds();
+        if let Err(error) = self.inner.store.call(move |c| prune(c, &kinds, now)).await {
             tracing::error!(%error, "deleting old Tasks");
         }
     }
@@ -668,11 +720,12 @@ impl Engine {
 
 fn list(
     connection: &Connection,
+    kinds: &Kinds,
     offset: Offset,
     limit: Limit,
     titles: bool,
 ) -> Result<TaskListOutput, StoreError> {
-    let Some((run, _)) = newest_run(connection)? else {
+    let Some((run, _)) = newest_run(connection, kinds)? else {
         return Ok(TaskListOutput {
             queued: 0,
             running: None,
@@ -700,25 +753,28 @@ fn list(
     let served = |task: TaskRecord| -> Result<Task, StoreError> {
         Ok(Task {
             id: task.id,
-            name: want::title(connection, task.change.title_id())?.name,
+            name: want::title(connection, &task.change.title_id)?.name,
             file: task.file.map(|file| file.path),
             change: task.change,
             state: task.state,
             queued_at: task.queued_at,
+            last_alive_at: task.last_alive_at,
             ended_at: task.ended_at,
             reason: task.reason,
         })
     };
-    let running_task = (in_state(connection, &run, TaskState::Running, 1)?.pop())
+    let running_task = (in_state(connection, kinds, &run, TaskState::Running, 1)?.pop())
         .map(served)
         .transpose()?;
-    let mut statement = connection
-        .prepare("SELECT id, body FROM task WHERE run = ?1 ORDER BY id LIMIT ?2 OFFSET ?3")?;
-    let items =
-        decoded(statement.query_map(params![run.as_str(), limit.get(), offset.get()], pair)?)?
-            .into_iter()
-            .map(served)
-            .collect::<Result<_, _>>()?;
+    let mut statement = connection.prepare(&format!(
+        "SELECT id, body FROM task WHERE run = ?1 AND {} ORDER BY id LIMIT ?2 OFFSET ?3",
+        handled(4)
+    ))?;
+    let page = params![run.as_str(), limit.get(), offset.get(), kinds.0];
+    let items = decoded(statement.query_map(page, pair)?)?
+        .into_iter()
+        .map(served)
+        .collect::<Result<_, _>>()?;
     let titles = if titles {
         let mut statement = connection.prepare(
             "SELECT title_id, tasks, done, failed, reason FROM task_title_counts WHERE run = ?1
@@ -769,8 +825,9 @@ pub struct TaskAdd {
 impl Operation for TaskAdd {
     const NAME: &'static str = "task_add";
     const DESCRIPTION: &'static str = "Queue changes to Titles as Tasks, run one at a time in \
-        order: a Profile (as title_set), a move (title_move; a Task per file) or a removal \
-        (title_remove). Each is planned now and refused as that operation would refuse it.";
+        order: title.set_profile (as title_set), file.move (title_move; a Task per file) or \
+        title.remove (title_remove). Each is planned now and refused as that operation would \
+        refuse it.";
     type Input = TaskAddInput;
     type Output = TaskAddOutput;
 
@@ -877,6 +934,7 @@ mod tests {
 
     use rusqlite::StatementStatus;
     use rusqlite::trace::{TraceEvent, TraceEventCodes};
+    use serde_json::json;
 
     use super::*;
 
@@ -918,35 +976,331 @@ mod tests {
                     year: Some(2015),
                     ids: bowerbird_core::ExternalIds::default(),
                     scope: bowerbird_core::Scope::default(),
-                    profile_id: ProfileId::new("hd"),
+                    profile_id: bowerbird_core::id::ProfileId::new("hd"),
                 };
                 let bus = bowerbird_core::EventBus::default();
                 let title_id = want::add(c, &bus, new, "local")?.title.id;
                 let tasks: Vec<TaskRecord> = (0..RUN)
                     .map(|_| {
-                        let change = TaskChange::Remove {
+                        let change = TaskChange {
+                            kind: "title.remove".into(),
                             title_id: title_id.clone(),
+                            fields: Map::new(),
                         };
                         TaskRecord::new(change, "ada")
                     })
                     .collect();
-                queue(c, &tasks)?;
+                let kinds = Kinds(r#"["title.remove"]"#.into());
+                queue(c, &kinds, &tasks)?;
                 let one = Limit::try_from(1).unwrap();
                 let mut most = 0;
                 for _ in 0..RUN {
-                    let (next, took) = steps(c, take_next);
+                    let (next, took) = steps(c, |c| take_next(c, &kinds, 0));
                     let id = next?.map(|task| task.id).unwrap();
                     let (ended, ending) = steps(c, |c| end(c, &id, Ok(None)));
                     ended?;
-                    let (listed, counting) = steps(c, |c| list(c, Offset::default(), one, false));
+                    let (listed, counting) =
+                        steps(c, |c| list(c, &kinds, Offset::default(), one, false));
                     listed?;
                     most = most.max(took).max(ending).max(counting);
                     assert!(most < 2_000, "{most} steps for one Task of {RUN}");
                 }
-                assert!(take_next(c)?.is_none());
+                assert!(take_next(c, &kinds, 0)?.is_none());
                 Ok(())
             })
             .await
             .unwrap();
+    }
+
+    /// A kind made only for these tests: each Task waits for a permit, then ends done.
+    struct Probe {
+        started: tokio::sync::Notify,
+        permits: tokio::sync::Semaphore,
+    }
+
+    const PROBE: &str = "probe.wait";
+
+    impl TaskHandler for Probe {
+        fn kind(&self) -> &'static str {
+            PROBE
+        }
+
+        fn schema(&self, _: &mut SchemaGenerator) -> Schema {
+            Schema::from(true)
+        }
+
+        fn plan<'a>(
+            &'a self,
+            _: &'a Engine,
+            change: &'a TaskChange,
+            by: &'a str,
+        ) -> crate::task_handlers::BoxFuture<'a, Result<Vec<TaskRecord>, OperationError>> {
+            Box::pin(async move { Ok(vec![TaskRecord::new(change.clone(), by)]) })
+        }
+
+        fn run<'a>(
+            &'a self,
+            _: &'a Engine,
+            _: &'a TaskRecord,
+        ) -> crate::task_handlers::BoxFuture<'a, Result<Option<String>, String>> {
+            Box::pin(async move {
+                self.started.notify_one();
+                self.permits.acquire().await.unwrap().forget();
+                Ok(None)
+            })
+        }
+    }
+
+    struct Probed {
+        held: crate::moving::testing::Held,
+        probe: &'static Probe,
+    }
+
+    async fn probed() -> Probed {
+        let mut held = crate::moving::testing::held().await;
+        let probe: &'static Probe = Box::leak(Box::new(Probe {
+            started: tokio::sync::Notify::new(),
+            permits: tokio::sync::Semaphore::new(0),
+        }));
+        Arc::get_mut(&mut held.engine.inner)
+            .unwrap()
+            .task_handlers
+            .push(probe);
+        Probed { held, probe }
+    }
+
+    impl Probed {
+        fn engine(&self) -> &Engine {
+            &self.held.engine
+        }
+
+        fn change(&self, kind: &str) -> TaskChange {
+            TaskChange {
+                kind: kind.into(),
+                title_id: self.held.title_id.clone(),
+                fields: Map::new(),
+            }
+        }
+
+        async fn add(&self, n: usize) -> Vec<TaskAdded> {
+            let changes = (0..n).map(|_| self.change(PROBE)).collect();
+            self.engine()
+                .add_tasks(changes, "ada".into())
+                .await
+                .unwrap()
+        }
+
+        async fn listed(&self) -> TaskListOutput {
+            let engine = self.engine();
+            (engine.list_tasks(Offset::default(), Limit::default(), false))
+                .await
+                .unwrap()
+        }
+
+        /// Each listed Task's state and reason.
+        async fn states(&self) -> Vec<(TaskState, Option<String>)> {
+            let items = self.listed().await.page.items;
+            items.into_iter().map(|t| (t.state, t.reason)).collect()
+        }
+
+        /// Stores a row as another build wrote it, in `run`.
+        async fn store_row(&self, id: &TaskId, run: &TaskId, body: Value) {
+            let (id, run) = (id.clone(), run.clone());
+            (self.held.store)
+                .call(move |c| {
+                    c.execute(
+                        "INSERT INTO task (id, run, body) VALUES (?1, ?2, ?3)",
+                        params![id.as_str(), run.as_str(), body.to_string()],
+                    )?;
+                    Ok(())
+                })
+                .await
+                .unwrap();
+        }
+
+        async fn body(&self, id: &TaskId) -> String {
+            let id = id.clone();
+            (self.held.store)
+                .call(move |c| {
+                    Ok(
+                        c.query_row("SELECT body FROM task WHERE id = ?1", [&id], |row| {
+                            row.get(0)
+                        })?,
+                    )
+                })
+                .await
+                .unwrap()
+        }
+    }
+
+    /// #2697: a kind with its handler, added for this test only, is planned, run and listed
+    /// with no change to the queue. Mutation: `Engine::handler` looking in `HANDLERS` instead
+    /// of the engine's list: `task_add` refuses the kind.
+    #[tokio::test]
+    async fn a_kind_made_for_the_test_is_planned_run_and_listed_through_its_handler() {
+        let probed = probed().await;
+        probed.probe.permits.add_permits(1);
+        let added = probed.add(1).await;
+        assert_eq!(added[0].task_ids.len(), 1, "{added:?}");
+        let listed = probed.listed().await;
+        assert_eq!(listed.page.items[0].change.kind, PROBE);
+        assert_eq!(listed.queued, 1);
+
+        probed.engine().run_tasks().await;
+
+        assert_eq!(probed.states().await, [(TaskState::Done, None)]);
+    }
+
+    /// #2697: while a handler works, moving no byte, its Task's alive mark is stored once a
+    /// minute. Mutation: `alive_while` only awaiting the work: the mark stays at the start.
+    #[tokio::test(start_paused = true)]
+    async fn the_alive_mark_is_stored_once_a_minute_while_a_handler_works() {
+        let probed = probed().await;
+        probed.add(1).await;
+        let engine = probed.engine().clone();
+        let start = tokio::time::Instant::now();
+        let at = engine.now();
+        let worker = tokio::spawn(async move { engine.run_tasks().await });
+        probed.probe.started.notified().await;
+        for minute in 0..4_i64 {
+            let past = Duration::from_secs(u64::try_from(minute * 60 + 1).unwrap());
+            tokio::time::sleep_until(start + past).await;
+            let running = probed.listed().await.running.unwrap();
+            assert_eq!(
+                running.last_alive_at,
+                Some(date::timestamp(at + minute * 60)),
+                "minute {minute}"
+            );
+        }
+        probed.probe.permits.add_permits(1);
+        worker.await.unwrap();
+        assert_eq!(probed.states().await, [(TaskState::Done, None)]);
+    }
+
+    /// #2697: the worker starts no other Task while a
+    /// handler works, for five hours. Mutation: the queue giving a handler 30 minutes
+    /// (`tokio::time::timeout` around its run): the first Task fails and the second starts.
+    #[tokio::test(start_paused = true)]
+    async fn the_queue_starts_no_other_task_while_a_handler_works_however_long() {
+        let probed = probed().await;
+        probed.add(2).await;
+        let engine = probed.engine().clone();
+        let worker = tokio::spawn(async move { engine.work_tasks().await });
+        probed.probe.started.notified().await;
+        for minute in 1..=5 * 60 {
+            tokio::time::advance(ALIVE_EVERY).await;
+            assert_eq!(
+                probed.states().await,
+                [(TaskState::Running, None), (TaskState::Queued, None)],
+                "minute {minute}"
+            );
+        }
+
+        probed.probe.permits.add_permits(1);
+        probed.probe.started.notified().await;
+        probed.probe.permits.add_permits(1);
+        let mut states = probed.states().await;
+        for _ in 0..100 {
+            if states.iter().all(|(state, _)| *state == TaskState::Done) {
+                break;
+            }
+            tokio::time::advance(Duration::from_secs(1)).await;
+            states = probed.states().await;
+        }
+        worker.abort();
+        assert_eq!(states, [(TaskState::Done, None), (TaskState::Done, None)]);
+    }
+
+    /// #2697: Tasks whose kind has no handler, an old kind word's in a run of its own and two
+    /// another build wrote among this build's (one without a Title), are not run, listed,
+    /// counted or changed, and the Tasks after them run. Mutation: the list's page without
+    /// [`handled`]: listing fails on the row without a Title.
+    #[tokio::test]
+    async fn tasks_whose_kind_has_no_handler_are_not_run_listed_counted_or_changed() {
+        let probed = probed().await;
+        let title = probed.held.title_id.as_str().to_owned();
+        let old = TaskId::generate();
+        let old_body = json!({"id": old, "change": {"kind": "move", "title_id": title,
+            "media_path_id": "archive"}, "state": "running", "by": "ada",
+            "queued_at": "2026-12-17T10:00:00Z"});
+        probed.store_row(&old, &old, old_body).await;
+        (probed.held.store)
+            .call({
+                let old = old.clone();
+                move |c| {
+                    c.execute(
+                        "INSERT INTO task_counts (id, queued, running, done, failed, canceled)
+                         VALUES (?1, 0, 1, 0, 0, 0)",
+                        [&old],
+                    )?;
+                    Ok(())
+                }
+            })
+            .await
+            .unwrap();
+        probed.engine().requeue_cut_short_tasks().await;
+        let first = probed.add(1).await[0].task_ids[0].clone();
+        let (dance, copy) = (TaskId::generate(), TaskId::generate());
+        let dance_body = json!({"id": dance, "change": {"kind": "film.dance", "title_id": title},
+            "state": "queued", "by": "ada", "queued_at": "2026-12-18T10:00:00Z"});
+        probed.store_row(&dance, &first, dance_body).await;
+        let copy_body = json!({"id": copy, "change": {"kind": "file.copy"}, "state": "queued"});
+        probed.store_row(&copy, &first, copy_body).await;
+        probed.add(1).await;
+        let before = [
+            probed.body(&old).await,
+            probed.body(&dance).await,
+            probed.body(&copy).await,
+        ];
+        probed.probe.permits.add_permits(2);
+
+        probed.engine().run_tasks().await;
+
+        let listed = probed.listed().await;
+        let kinds: Vec<&str> = (listed.page.items.iter())
+            .map(|task| task.change.kind.as_str())
+            .collect();
+        assert_eq!(kinds, [PROBE, PROBE]);
+        assert_eq!((listed.page.total, listed.done, listed.queued), (2, 2, 0));
+        let after = [
+            probed.body(&old).await,
+            probed.body(&dance).await,
+            probed.body(&copy).await,
+        ];
+        assert_eq!(before, after);
+        let canceled = probed.engine().cancel_task(dance).await.unwrap_err();
+        assert_eq!(canceled.kind, ErrorKind::NotFound, "{canceled:?}");
+    }
+
+    /// #2697: a Task stored running before the alive mark existed reads, is queued again at
+    /// start and runs. Mutation: `requeue_cut_short_tasks` taking only Tasks with an alive
+    /// mark: it stays running.
+    #[tokio::test]
+    async fn a_task_stored_before_the_alive_mark_reads_and_runs() {
+        let probed = probed().await;
+        let id = TaskId::generate();
+        let body = json!({"id": id, "change": {"kind": "title.remove",
+            "title_id": probed.held.title_id}, "state": "running", "by": "ada",
+            "queued_at": "2026-12-18T10:00:00Z", "deletes_files": false});
+        probed.store_row(&id, &id, body).await;
+        (probed.held.store)
+            .call({
+                let id = id.clone();
+                move |c| {
+                    c.execute(
+                        "INSERT INTO task_counts (id, queued, running, done, failed, canceled)
+                         VALUES (?1, 0, 1, 0, 0, 0)",
+                        [&id],
+                    )?;
+                    Ok(())
+                }
+            })
+            .await
+            .unwrap();
+
+        probed.engine().requeue_cut_short_tasks().await;
+        probed.engine().run_tasks().await;
+
+        assert_eq!(probed.states().await, [(TaskState::Done, None)]);
     }
 }

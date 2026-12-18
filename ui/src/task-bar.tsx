@@ -1,7 +1,7 @@
 // The Task queue's progress under the top menu (#2663): drawn only while a Task waits.
 import { useRef, useState } from "react";
 import { call } from "./api";
-import { Bar, toOperationError, useLoad } from "./common";
+import { Bar, toOperationError, useLoad, When } from "./common";
 import { Help } from "./help";
 import { MoreOnScroll, usePagedList } from "./paged-list";
 import type { LiveMessage } from "./live";
@@ -12,8 +12,8 @@ const tasksChanged = (change: LiveMessage) => change.kind === "nudge" && change.
 
 
 function changeWords(change: TaskChange): string {
-  if (change.kind === "profile") return `Profile ${change.profile_id}`;
-  if (change.kind === "move") return `Move to ${change.media_path_id}`;
+  if (change.kind === "title.set_profile") return `Profile ${change.profile_id}`;
+  if (change.kind === "file.move") return `Move to ${change.media_path_id}`;
   return "Remove";
 }
 
@@ -86,6 +86,12 @@ function TaskRow({ task }: { task: Task }) {
       <td className="task-file">{fileOf(task)}</td>
       <td>
         <span className="task-state">{TASK_WORDS[task.state]}</span>
+        {task.state === "running" && task.last_alive_at && (
+          <span className="task-alive">
+            {" · "}
+            <When at={task.last_alive_at} />
+          </span>
+        )}
         {why && <Help text={why} about={task.name} />}
       </td>
       <td>

@@ -961,10 +961,11 @@ async fn a_newer_build_reads_every_kept_row() {
         "{fixtures}"
     );
     assert!(fixture["by"]["name"].is_string(), "its keeper: {fixtures}");
+    // #2697: its one Task's kind word, `move`, has no handler: it is ignored.
     let tasks = bowerbird.call("task_list", json!({})).await;
     assert_eq!(
-        (&tasks["done"], &tasks["items"][0]["name"]),
-        (&json!(1), &json!("Paper Lanterns")),
+        (&tasks["total"], &tasks["items"]),
+        (&json!(0), &json!([])),
         "{tasks}"
     );
     let profile = config["kinds"]
@@ -1680,38 +1681,34 @@ async fn decisions_stored_before_the_points_ranking_read() {
     bowerbird.call("release_explain", explain).await;
 }
 
-/// #2685: a store from before a move was a Task per file: its done move Task holds `files`
-/// with no `placed`, and no run is counted. The start counts the run, and a move of that
-/// Title still plans.
+/// #2685, #2697: a store from before a move was a Task per file: its done move Task holds
+/// `files` with no `placed`, under the old kind word `move`. Its kind has no handler, so
+/// nothing lists or counts it, its row stays as it was, and a move of that Title still plans.
 ///
-/// Mutation: no counting at start: `task_list` serves no run.
+/// Mutation: `newest_run` without `handled`: the old run is served, counting its Task.
 #[tokio::test]
-async fn tasks_stored_before_one_task_per_file_list_and_a_move_still_plans() {
+async fn tasks_stored_under_an_old_kind_word_are_ignored_and_a_move_still_plans() {
     let dir = fixture_copy();
     let db = rusqlite::Connection::open(dir.path().join("state/bowerbird.db")).unwrap();
-    db.execute_batch("DELETE FROM task_counts; DELETE FROM task_title_counts;")
-        .unwrap();
+    let body = |db: &rusqlite::Connection| -> String {
+        db.query_row("SELECT body FROM task", [], |row| row.get(0))
+            .unwrap()
+    };
+    let stored = body(&db);
     drop(db);
     let log = Arc::new(Mutex::new(Vec::new()));
     let bowerbird = started(dir.path(), &log).await;
 
     let tasks = bowerbird.call("task_list", json!({"titles": true})).await;
     assert_eq!(
-        (
-            &tasks["done"],
-            &tasks["items"][0]["name"],
-            &tasks["items"][0]["file"]
-        ),
-        (&json!(1), &json!("Paper Lanterns"), &Value::Null),
+        (&tasks["total"], &tasks["items"], &tasks["titles"]),
+        (&json!(0), &json!([]), &json!([])),
         "{tasks}"
     );
-    assert_eq!(
-        (&tasks["titles"][0]["tasks"], &tasks["titles"][0]["done"]),
-        (&json!(1), &json!(1)),
-        "{tasks}"
-    );
-    let title_id = &tasks["items"][0]["change"]["title_id"];
-    let plan = json!({"title_id": title_id, "media_path_id": "standup", "plan": true});
+    let plan = json!({"title_id": "title_0VdiXxKILCbPcajs5", "media_path_id": "standup",
+        "plan": true});
     let plan = bowerbird.call("title_move", plan).await;
     assert_eq!(plan["to"], "standup", "{plan}");
+    let db = rusqlite::Connection::open(dir.path().join("state/bowerbird.db")).unwrap();
+    assert_eq!(body(&db), stored);
 }

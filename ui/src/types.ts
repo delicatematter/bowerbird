@@ -3820,6 +3820,8 @@ export type Task = {
   /** A move's file. */
   file: LibraryPath | null;
   id: TaskId;
+  /** When its handler last worked on it. */
+  last_alive_at: string | null;
   /** Its Title's name. */
   name: string;
   queued_at: string;
@@ -3837,15 +3839,15 @@ export type TaskAdded = {
 };
 
 export type TaskChange = {
-  kind: "profile";
-  profile_id: ProfileId;
-  title_id: TitleId;
-} | {
-  kind: "move";
+  kind: "file.move";
   media_path_id: MediaPathId;
   title_id: TitleId;
 } | {
-  kind: "remove";
+  kind: "title.set_profile";
+  profile_id: ProfileId;
+  title_id: TitleId;
+} | {
+  kind: "title.remove";
   title_id: TitleId;
 };
 

@@ -24,6 +24,7 @@ mod release_rank;
 mod seeding;
 mod stall;
 mod task;
+mod task_handlers;
 mod tracker_settings;
 mod transfer;
 mod verify;

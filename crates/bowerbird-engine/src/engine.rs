@@ -178,6 +178,9 @@ pub(crate) struct Inner {
     pub(crate) moving: std::sync::Mutex<HashSet<TitleId>>,
     /// Wakes the Task worker.
     pub(crate) tasks: Notify,
+    /// A handler for each Task kind (`task_handlers::HANDLERS`).
+    pub(crate) task_handlers: Vec<&'static dyn crate::task_handlers::TaskHandler>,
+    pub(crate) task_clock: crate::task::TaskClock,
 }
 
 /// One Job's Process and Place, in a task of its own so the round goes on meanwhile.
@@ -645,6 +648,8 @@ impl Engine {
                 mode,
                 wake: Notify::new(),
                 tasks: Notify::new(),
+                task_handlers: crate::task_handlers::HANDLERS.to_vec(),
+                task_clock: crate::task::TaskClock::new(),
             }),
         }
     }

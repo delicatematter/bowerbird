@@ -89,10 +89,10 @@ export function queued(marks: Marks, changes: TaskChange[], items: { refused: st
   changes.forEach((change, i) => {
     if (items[i]?.refused != null) return;
     const mark: Mark = { ...next[change.title_id] };
-    if (change.kind === "profile") delete mark.profile;
-    else if (change.kind === "move") delete mark.mediaPath;
+    if (change.kind === "title.set_profile") delete mark.profile;
+    else if (change.kind === "file.move") delete mark.mediaPath;
     else delete mark.remove;
-    next = put(next, change.title_id, change.kind === "remove" ? {} : mark);
+    next = put(next, change.title_id, change.kind === "title.remove" ? {} : mark);
   });
   return next;
 }
@@ -122,9 +122,9 @@ export function planOf(marks: Marks, rows: ListedTitle[]): Plan {
 /** The plan as one `task_add` list: Profiles, then moves, then removals. */
 export function changesOf(plan: Plan): TaskChange[] {
   return [
-    ...plan.profiles.map(({ row, to }): TaskChange => ({ kind: "profile", title_id: row.title.id, profile_id: to })),
-    ...plan.moves.map(({ row, to }): TaskChange => ({ kind: "move", title_id: row.title.id, media_path_id: to })),
-    ...plan.removals.map((row): TaskChange => ({ kind: "remove", title_id: row.title.id })),
+    ...plan.profiles.map(({ row, to }): TaskChange => ({ kind: "title.set_profile", title_id: row.title.id, profile_id: to })),
+    ...plan.moves.map(({ row, to }): TaskChange => ({ kind: "file.move", title_id: row.title.id, media_path_id: to })),
+    ...plan.removals.map((row): TaskChange => ({ kind: "title.remove", title_id: row.title.id })),
   ];
 }
 

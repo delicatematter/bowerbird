@@ -48,10 +48,11 @@ const fn walk_of(table: &'static str, by: &'static str) -> Walk {
     Walk { table, by }
 }
 
-/// The newest run: its key read backward, which stops at the first row.
+/// The newest run: its key read backward, which stops at the first run whose first Task's kind
+/// has a handler.
 const TASKS: &[Walk] = &[walk_of(
     "task_counts",
-    "FROM task_counts ORDER BY id DESC LIMIT 1",
+    "FROM task_counts JOIN task ON task.id = task_counts.id",
 )];
 
 /// Every filter reads the body: the Titles placed for the counts by Media path, the count and

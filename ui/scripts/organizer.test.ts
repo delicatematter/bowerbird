@@ -208,9 +208,9 @@ test("Apply lists the three groups, the confirmation covers the removals, and on
       name: "task_add",
       args: {
         changes: [
-          { kind: "profile", title_id: "title_amber", profile_id: "uhd" },
-          { kind: "move", title_id: "title_birch", media_path_id: "archive" },
-          { kind: "remove", title_id: "title_dusk" },
+          { kind: "title.set_profile", title_id: "title_amber", profile_id: "uhd" },
+          { kind: "file.move", title_id: "title_birch", media_path_id: "archive" },
+          { kind: "title.remove", title_id: "title_dusk" },
         ],
       },
     },
@@ -242,7 +242,7 @@ test("the footer sums each Profile before and after the marks, and says nothing 
 
 // Mutation: the Task's state is not drawn: the cell is empty.
 test("a queued Task's state shows on its row", async () => {
-  const task = { id: "task_1", change: { kind: "profile", title_id: "title_amber", profile_id: "uhd" }, name: "Amber Coast", files: [], state: "running", reason: null, queued_at: "2026-01-01T00:00:00Z", ended_at: null };
+  const task = { id: "task_1", change: { kind: "title.set_profile", title_id: "title_amber", profile_id: "uhd" }, name: "Amber Coast", files: [], state: "running", reason: null, queued_at: "2026-01-01T00:00:00Z", ended_at: null };
   const page = await open({ task_list: run([{ title_id: "title_amber", tasks: 1, done: 0, failed: 0 }, { title_id: "title_birch", tasks: 1, done: 0, failed: 0 }], task) });
   assert.equal(words(rowOf(page, "Amber Coast").querySelector(".task-word") as HTMLElement), "Running");
   assert.equal(words(rowOf(page, "Birch Lane").querySelector(".task-word") as HTMLElement), "Queued");

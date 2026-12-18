@@ -8,15 +8,21 @@
 
 mod common;
 
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 
-use bowerbird_core::id::{PartId, TitleId, UserId};
-use bowerbird_core::plugin::Placer;
+use bowerbird_core::id::{JobId, PartId, TitleId, UserId};
+use bowerbird_core::plugin::{
+    DestinationPath, Placed, PlacementMethod, Placer, Retire, SourcePath, StorageProbe,
+};
 use bowerbird_core::{CallContext, Caller, LoggedEvent, Mode, OperationError, PartState, Registry};
 use bowerbird_engine::{Engine, Plugins};
 use bowerbird_placer::FilePlacer;
 use bowerbird_rules::Profiles;
 use common::{Across, World, read};
+use futures::FutureExt;
+use futures::future::BoxFuture;
 use serde_json::{Value, json};
 use tokio::sync::broadcast;
 
@@ -174,11 +180,11 @@ async fn a_list_of_mixed_changes_runs_in_order_and_each_ends_done_or_failed() {
     lib.logged();
     let added = lib
         .add(json!([
-            {"kind": "profile", "title_id": a.id, "profile_id": "uhd"},
-            {"kind": "move", "title_id": b.id, "media_path_id": "archive"},
-            {"kind": "remove", "title_id": c.id},
-            {"kind": "move", "title_id": d.id, "media_path_id": "archive"},
-            {"kind": "move", "title_id": a.id, "media_path_id": "films"},
+            {"kind": "title.set_profile", "title_id": a.id, "profile_id": "uhd"},
+            {"kind": "file.move", "title_id": b.id, "media_path_id": "archive"},
+            {"kind": "title.remove", "title_id": c.id},
+            {"kind": "file.move", "title_id": d.id, "media_path_id": "archive"},
+            {"kind": "file.move", "title_id": a.id, "media_path_id": "films"},
         ]))
         .await;
     assert!(
@@ -205,10 +211,10 @@ async fn a_list_of_mixed_changes_runs_in_order_and_each_ends_done_or_failed() {
     assert_eq!(
         states,
         [
-            ("profile", "done"),
-            ("move", "done"),
-            ("remove", "done"),
-            ("move", "failed")
+            ("title.set_profile", "done"),
+            ("file.move", "done"),
+            ("title.remove", "done"),
+            ("file.move", "failed")
         ]
     );
     assert!(tasks[3].2.contains("changed"), "{tasks:?}");
@@ -242,9 +248,9 @@ async fn a_restart_mid_queue_runs_the_rest_and_no_task_twice() {
     );
     lib.logged();
     lib.add(json!([
-        {"kind": "profile", "title_id": a.id, "profile_id": "uhd"},
-        {"kind": "move", "title_id": b.id, "media_path_id": "archive"},
-        {"kind": "remove", "title_id": c.id},
+        {"kind": "title.set_profile", "title_id": a.id, "profile_id": "uhd"},
+        {"kind": "file.move", "title_id": b.id, "media_path_id": "archive"},
+        {"kind": "title.remove", "title_id": c.id},
     ]))
     .await;
     let engine = lib.engine.clone();
@@ -275,7 +281,7 @@ async fn a_move_cut_short_by_a_restart_stays_whole_and_its_task_finishes() {
     });
     let lib = lib(across.clone()).await;
     let film = lib.film("Birch Lane").await;
-    lib.add(json!([{"kind": "move", "title_id": film.id, "media_path_id": "archive"}]))
+    lib.add(json!([{"kind": "file.move", "title_id": film.id, "media_path_id": "archive"}]))
         .await;
     let engine = lib.engine.clone();
     let running = tokio::spawn(async move { engine.run_tasks().await });
@@ -306,8 +312,8 @@ async fn a_queued_task_canceled_never_runs() {
     let (a, c) = (lib.film("Amber Field").await, lib.film("Cedar Point").await);
     let added = lib
         .add(json!([
-            {"kind": "remove", "title_id": c.id},
-            {"kind": "profile", "title_id": a.id, "profile_id": "uhd"},
+            {"kind": "title.remove", "title_id": c.id},
+            {"kind": "title.set_profile", "title_id": a.id, "profile_id": "uhd"},
         ]))
         .await;
     let task = |n: usize| json!({"task_id": added[n]["task_ids"][0]});
@@ -391,7 +397,7 @@ impl Lib {
 
     async fn move_to_archive(&self, title: &TitleId) -> Vec<Value> {
         let added = self
-            .add(json!([{"kind": "move", "title_id": title, "media_path_id": "archive"}]))
+            .add(json!([{"kind": "file.move", "title_id": title, "media_path_id": "archive"}]))
             .await;
         added[0]["task_ids"].as_array().unwrap().clone()
     }
@@ -620,7 +626,7 @@ async fn the_task_list_pages_past_500() {
 async fn tasks_of_a_run_ended_30_days_ago_are_deleted() {
     let lib = lib(Arc::new(FilePlacer)).await;
     let film = lib.film("Amber Field").await;
-    lib.add(json!([{"kind": "profile", "title_id": film.id, "profile_id": "uhd"}]))
+    lib.add(json!([{"kind": "title.set_profile", "title_id": film.id, "profile_id": "uhd"}]))
         .await;
     lib.engine.run_tasks().await;
     let day = 24 * 60 * 60;
@@ -654,4 +660,138 @@ async fn a_titles_tasks_count_as_one_done_of_all_and_failed() {
     );
     let plain = lib.call("task_list", json!({"limit": 1})).await.unwrap();
     assert_eq!(plain["titles"], json!([]));
+}
+
+/// A copy that writes four bytes and then hangs, as on a stuck mount.
+#[derive(Default)]
+struct Stuck {
+    started: tokio::sync::Notify,
+}
+
+impl Placer for Stuck {
+    fn place(
+        &self,
+        _: SourcePath,
+        destination: DestinationPath,
+        job: &JobId,
+        _: &[PlacementMethod],
+        _: Option<Retire>,
+    ) -> BoxFuture<'_, Result<Placed, OperationError>> {
+        let writing = destination.placing_path(job).unwrap();
+        async move {
+            std::fs::create_dir_all(writing.parent().unwrap()).unwrap();
+            std::fs::write(&writing, b"half").unwrap();
+            self.started.notify_one();
+            futures::future::pending().await
+        }
+        .boxed()
+    }
+
+    fn probe(&self, dir: PathBuf) -> BoxFuture<'_, Result<StorageProbe, OperationError>> {
+        FilePlacer.probe(dir)
+    }
+
+    fn same_filesystem(&self, _: &Path, _: &Path) -> std::io::Result<bool> {
+        Ok(false)
+    }
+}
+
+/// #2697: a move whose copy moves no byte for 10 minutes quits on its own: its Task fails
+/// with its reason, the half-written copy is gone and the film is whole where it was. The
+/// next Task waits until then. Mutation: `unless_stalled` awaiting the copy alone: the hour's
+/// limit ends the wait and the Task is still running.
+#[tokio::test(start_paused = true)]
+async fn a_move_whose_copy_moves_no_byte_for_10_minutes_fails_and_then_the_next_runs() {
+    let stuck = Arc::new(Stuck::default());
+    let lib = lib(stuck.clone()).await;
+    let (a, b) = (lib.film("Amber Field").await, lib.film("Birch Lane").await);
+    lib.add(json!([
+        {"kind": "file.move", "title_id": a.id, "media_path_id": "archive"},
+        {"kind": "title.set_profile", "title_id": b.id, "profile_id": "uhd"},
+    ]))
+    .await;
+    let start = tokio::time::Instant::now();
+    let engine = lib.engine.clone();
+    let mut worker = tokio::spawn(async move { engine.run_tasks().await });
+    stuck.started.notified().await;
+    assert!(
+        std::fs::read_dir(lib.world.path("archive"))
+            .unwrap()
+            .next()
+            .is_some(),
+        "the half-written copy"
+    );
+
+    tokio::time::sleep_until(start + Duration::from_secs(10 * 60 + 30)).await;
+    let states: Vec<String> = lib.tasks().await.into_iter().map(|t| t.1).collect();
+    assert_eq!(states, ["running", "queued"]);
+
+    let ended = tokio::time::timeout(Duration::from_secs(60 * 60), &mut worker).await;
+    let tasks = lib.tasks().await;
+    worker.abort();
+    assert!(ended.is_ok(), "{tasks:?}");
+    assert_eq!(
+        tasks,
+        [
+            (
+                "file.move".to_owned(),
+                "failed".to_owned(),
+                "the copy moved no bytes for 10 minutes".to_owned()
+            ),
+            (
+                "title.set_profile".to_owned(),
+                "done".to_owned(),
+                String::new()
+            ),
+        ]
+    );
+    let archive: Vec<_> = std::fs::read_dir(lib.world.path("archive"))
+        .unwrap()
+        .collect();
+    assert!(archive.is_empty(), "the half-written copy: {archive:?}");
+    assert!(lib.in_place("films", &a));
+    assert_eq!(
+        read(&lib.world.path(format!("films/{0}/{0}.mkv", a.folder))),
+        b"Amber Field"
+    );
+}
+
+/// #2697: a file with a queued or running Task gets no second one: not from a second move in
+/// the same list, nor from a later list. Once it ended, a move of it queues again.
+/// Mutation: `queue` without `file_has_task`: the second move in the list makes a second Task.
+#[tokio::test]
+async fn a_second_move_of_a_file_with_a_waiting_task_makes_no_second_task() {
+    let lib = lib(Arc::new(FilePlacer)).await;
+    let film = lib.film("Birch Lane").await;
+    let to = |media_path: &str| json!({"kind": "file.move", "title_id": film.id, "media_path_id": media_path});
+    let added = lib.add(json!([to("archive"), to("archive")])).await;
+    assert_eq!(
+        added[0]["task_ids"].as_array().unwrap().len(),
+        1,
+        "{added:?}"
+    );
+    assert_eq!(
+        (&added[1]["task_ids"], &added[1]["refused"]),
+        (&json!([]), &json!("queued already")),
+        "{added:?}"
+    );
+    let again = lib.add(json!([to("archive")])).await;
+    assert!(again[0]["refused"].is_string(), "{again:?}");
+    assert_eq!(lib.tasks().await.len(), 1);
+
+    lib.engine.run_tasks().await;
+    let back = lib.add(json!([to("films")])).await;
+    assert_eq!(back[0]["task_ids"].as_array().unwrap().len(), 1, "{back:?}");
+}
+
+/// #2697: `task_add` takes only a kind with a handler: an old word is never read as a new one.
+/// Mutation: `add_tasks` skipping a change of no kind: the call answers, queuing nothing.
+#[tokio::test]
+async fn task_add_refuses_a_kind_with_no_handler() {
+    let lib = lib(Arc::new(FilePlacer)).await;
+    let film = lib.film("Birch Lane").await;
+    let old =
+        json!({"changes": [{"kind": "move", "title_id": film.id, "media_path_id": "archive"}]});
+    assert!(lib.call("task_add", old).await.is_err());
+    assert!(lib.tasks().await.is_empty());
 }

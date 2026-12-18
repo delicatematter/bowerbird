@@ -7,6 +7,7 @@ use std::io::{self, Read};
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::PoisonError;
+use std::time::Duration;
 
 use bowerbird_core::id::{JobId, MediaPathId, TaskId, TitleId};
 use bowerbird_core::plugin::{DestinationPath, PlacementMethod, SourcePath};
@@ -17,13 +18,15 @@ use bowerbird_library::guard::{self, Clearance, Guard, Identity};
 use bowerbird_library::{in_flight, media_file, media_path_choice, media_path_storage};
 use bowerbird_store::StoreError;
 use bowerbird_wants::want::{self, Commit, TitleMediaPaths};
-use rusqlite::Connection;
+use rusqlite::{Connection, OptionalExtension, params};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use tokio::time::Instant;
 
 use crate::engine::{Engine, FileWork};
 use crate::job::{self, Stage};
-use crate::task::{self, TaskChange, TaskFile, TaskRecord};
+use crate::task::{self, TaskChange, TaskFile, TaskRecord, handled};
+use crate::task_handlers::FILE_MOVE;
 
 bowerbird_core::text_enum! {
     /// How a file gets to the other Media path.
@@ -218,9 +221,8 @@ impl Engine {
             ));
         };
         let (mut output, tasks) = self.move_tasks(&title_id, &to, Some(shown), &by).await?;
-        output.task_ids = tasks.iter().map(|task| task.id.clone()).collect();
+        output.task_ids = self.queue_tasks(tasks).await?;
         output.applied = true;
-        self.queue_tasks(tasks).await?;
         Ok(output)
     }
 
@@ -248,9 +250,10 @@ impl Engine {
             return Err(OperationError::new(ErrorKind::Conflict, reasons)
                 .with_hint("plan again for the move as it stands"));
         }
-        let change = TaskChange::Move {
+        let change = TaskChange {
+            kind: FILE_MOVE.into(),
             title_id: title_id.clone(),
-            media_path_id: to.clone(),
+            fields: serde_json::Map::from_iter([("media_path_id".into(), to.as_str().into())]),
         };
         let mut order: Vec<(&MoveFile, Identity)> = output.files.iter().zip(identities).collect();
         // The Title is listed where its recorded files are: those go last, so it is listed
@@ -439,18 +442,20 @@ impl Engine {
         }
         let copy = staging.join(moved.path.as_str());
         // The placing name lives in the Task's own folder, removed whole: any id names it.
-        let placed = self
-            .inner
-            .plugins
-            .placer
-            .place(
-                SourcePath::new(source.to_path_buf()),
-                DestinationPath::new(copy.clone()),
-                &JobId::generate(),
-                &methods,
-                None,
-            )
-            .await;
+        let job = JobId::generate();
+        let destination = DestinationPath::new(copy.clone());
+        let writing = destination.placing_path(&job);
+        let placing = self.inner.plugins.placer.place(
+            SourcePath::new(source.to_path_buf()),
+            destination,
+            &job,
+            &methods,
+            None,
+        );
+        let Some(placed) = unless_stalled(placing, writing).await else {
+            self.remove_copy(&to_dir, &staging).await;
+            return Err(COPY_STALLED.into());
+        };
         if let Err(error) = placed {
             self.remove_copy(&to_dir, &staging).await;
             return Err(format!("copying {}: {}", moved.path, error.message));
@@ -554,7 +559,7 @@ impl Engine {
                         && (matches!(row.job.stage, Stage::Process | Stage::Place)
                             || Some(&row.job.id) == working.as_ref())
                 });
-                Ok((placing, queue && task::moving(c, &id)?))
+                Ok((placing, queue && moving(c, &id)?))
             })
             .await?;
         Ok(if placing {
@@ -1043,7 +1048,7 @@ fn read_for_move(
         .filter(|f| f.media_path_id == from && seeding_parts.contains(&f.part_id))
         .map(|f| f.path.clone())
         .collect();
-    let placed = task::placed_by_moves(connection, title_id, &to)?;
+    let placed = placed_by_moves(connection, title_id, &to)?;
     let recorded = (live.iter())
         .filter(|f| f.media_path_id == from)
         .map(|f| f.path.clone())
@@ -1163,14 +1168,94 @@ fn read_full(file: &mut File, buffer: &mut [u8]) -> io::Result<usize> {
     Ok(filled)
 }
 
-/// What a start finds after a file Task's crash past its rename, set up as the crash left it:
-/// nothing outside can stop a move between its rename and its record.
+/// How long a copy may write no byte before its move quits.
+const COPY_STALLED_AFTER: Duration = Duration::from_secs(10 * 60);
+
+/// How often a copy's bytes are read.
+const COPY_CHECK_EVERY: Duration = Duration::from_secs(60);
+
+/// Why a move quit its copy.
+const COPY_STALLED: &str = "the copy moved no bytes for 10 minutes";
+
+/// `placing`, unless `writing` grows by no byte for [`COPY_STALLED_AFTER`]: then None, and
+/// `placing` is dropped. A copy stuck in the kernel cannot be stopped: its blocking thread
+/// writes on into a file whose folder is removed.
+async fn unless_stalled<T>(
+    placing: impl Future<Output = T>,
+    writing: Option<PathBuf>,
+) -> Option<T> {
+    let Some(writing) = writing else {
+        return Some(placing.await);
+    };
+    let mut check = tokio::time::interval_at(Instant::now() + COPY_CHECK_EVERY, COPY_CHECK_EVERY);
+    let (mut bytes, mut moved_at) = (0, Instant::now());
+    tokio::pin!(placing);
+    loop {
+        tokio::select! {
+            placed = &mut placing => return Some(placed),
+            _ = check.tick() => {
+                let reading = writing.clone();
+                let read = tokio::task::spawn_blocking(move || std::fs::metadata(reading));
+                // A read that hangs, as on a stuck mount, counts as no byte moved.
+                if let Ok(Ok(Ok(metadata))) = tokio::time::timeout(COPY_CHECK_EVERY, read).await
+                    && metadata.len() != bytes
+                {
+                    (bytes, moved_at) = (metadata.len(), Instant::now());
+                } else if moved_at.elapsed() >= COPY_STALLED_AFTER {
+                    return None;
+                }
+            }
+        }
+    }
+}
+
+/// Whether a move of the Title is queued or running.
+fn moving(connection: &Connection, title_id: &TitleId) -> Result<bool, StoreError> {
+    Ok(connection
+        .query_row(
+            &format!(
+                "SELECT 1 FROM task WHERE json_extract(body, '$.change.title_id') = ?1
+                     AND json_extract(body, '$.state') IN ('queued', 'running') AND {}
+                 LIMIT 1",
+                handled(2)
+            ),
+            params![title_id.as_str(), file_move()],
+            |_| Ok(()),
+        )
+        .optional()?
+        .is_some())
+}
+
+fn file_move() -> String {
+    serde_json::Value::from([FILE_MOVE]).to_string()
+}
+
+/// The files the Title's done move Tasks put in `to`, each with what was put there.
+fn placed_by_moves(
+    connection: &Connection,
+    title_id: &TitleId,
+    to: &MediaPathId,
+) -> Result<HashMap<LibraryPath, Identity>, StoreError> {
+    let mut statement = connection.prepare(&format!(
+        "SELECT id, body FROM task WHERE json_extract(body, '$.change.title_id') = ?1
+             AND {} AND json_extract(body, '$.change.media_path_id') = ?3
+             AND json_extract(body, '$.state') = 'done'
+             AND json_extract(body, '$.file.placed') IS NOT NULL",
+        handled(2)
+    ))?;
+    let rows = statement.query_map(
+        params![title_id.as_str(), file_move(), to.as_str()],
+        task::pair,
+    )?;
+    Ok(task::decoded(rows)?
+        .into_iter()
+        .filter_map(|task| task.file)
+        .filter_map(|file| Some((file.path, file.placed?)))
+        .collect())
+}
+
 #[cfg(test)]
-#[allow(
-    clippy::disallowed_methods,
-    reason = "a test renames and copies as the move did before the crash"
-)]
-mod tests {
+pub(crate) mod testing {
     use std::collections::BTreeMap;
     use std::sync::Arc;
 
@@ -1182,7 +1267,6 @@ mod tests {
     use bowerbird_core::{
         EventBus, ExternalIds, Kind, Library, MediaPath, Mode, PartState, Revision, Scope, Storage,
     };
-    use bowerbird_core::{Limit, Offset};
     use bowerbird_library::{LibraryConfig, NewMediaFile};
     use bowerbird_rules::Profiles;
     use bowerbird_settings::Live;
@@ -1192,19 +1276,18 @@ mod tests {
     use super::*;
     use crate::{DownloadSettings, EngineSettings, Plugins, TrackerSettings};
 
-    const FOLDER: &str = "Salt Meridian (2015)";
     const FILM: &str = "Salt Meridian (2015)/Salt Meridian (2015).mkv";
+    const FOLDER: &str = "Salt Meridian (2015)";
 
-    struct Crashed {
-        dir: tempfile::TempDir,
-        store: Store,
-        engine: Engine,
-        title_id: TitleId,
-        task: TaskRecord,
+    /// An engine with a held film in `films`, and an empty `archive`.
+    pub(crate) struct Held {
+        pub dir: tempfile::TempDir,
+        pub store: Store,
+        pub engine: Engine,
+        pub title_id: TitleId,
     }
 
-    /// A held film in `films` and its move's one Task to `archive`, queued as its plan left it.
-    async fn crashed(method: MoveMethod) -> Crashed {
+    pub(crate) async fn held() -> Held {
         let dir = tempfile::tempdir().unwrap();
         let store = bowerbird_wants::testing::store(dir.path());
         let paths = [
@@ -1292,15 +1375,57 @@ mod tests {
             })
             .await
             .unwrap();
+        Held {
+            dir,
+            store,
+            engine,
+            title_id,
+        }
+    }
+}
+
+/// What a start finds after a file Task's crash past its rename, set up as the crash left it:
+/// nothing outside can stop a move between its rename and its record.
+#[cfg(test)]
+#[allow(
+    clippy::disallowed_methods,
+    reason = "a test renames and copies as the move did before the crash"
+)]
+mod tests {
+    use bowerbird_core::{Limit, Offset};
+    use bowerbird_store::Store;
+
+    use super::testing::{Held, held};
+    use super::*;
+
+    const FOLDER: &str = "Salt Meridian (2015)";
+    const FILM: &str = "Salt Meridian (2015)/Salt Meridian (2015).mkv";
+
+    struct Crashed {
+        dir: tempfile::TempDir,
+        store: Store,
+        engine: Engine,
+        title_id: TitleId,
+        task: TaskRecord,
+    }
+
+    /// A held film in `films` and its move's one Task to `archive`, queued as its plan left it.
+    async fn crashed(method: MoveMethod) -> Crashed {
+        let Held {
+            dir,
+            store,
+            engine,
+            title_id,
+        } = held().await;
         let (_, mut tasks) = engine
             .move_tasks(&title_id, &MediaPathId::new("archive"), None, "ada")
             .await
             .unwrap();
         let mut task = tasks.remove(0);
         task.file.as_mut().unwrap().method = method;
-        let queued = task.clone();
+        let (queued, kinds) = (task.clone(), engine.kinds());
         store
-            .call(move |c| task::queue(c, &[queued]))
+            .call(move |c| task::queue(c, &kinds, &[queued]))
             .await
             .unwrap();
         Crashed {
