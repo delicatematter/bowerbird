@@ -557,7 +557,7 @@ export const HDR_WORDS: Record<Hdr, string> = {
 
 export const SDR_WORD = "SDR";
 
-/** A held file's HDR in a dense column (#2660). */
+/** HDR in one short word, for a table column. */
 export const HDR_SHORT: Record<HdrSeen, string> = {
   sdr: SDR_WORD,
   unread: "?",
