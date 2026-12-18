@@ -640,7 +640,7 @@ impl Engine {
                 title: &title,
                 languages: &languages,
                 job_parts: &wanted,
-                pack_for: &wanted,
+                pack_for: None,
                 parts: &parts,
                 orders: &Orders::new(&inputs.orders, &parts),
                 on_disk: &inputs.on_disk,

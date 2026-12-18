@@ -387,10 +387,9 @@ impl World {
         running: Option<u32>,
         facts: TitleFacts,
     ) -> Want {
-        let (bus, name, profile) = (self.bus.clone(), name.to_owned(), ProfileId::new(profile));
         let metadata = TitleMetadata {
             kind: Kind::Show,
-            name: name.clone(),
+            name: name.to_owned(),
             year: Some(year),
             ids: ExternalIds::default(),
             parts: episodes
@@ -414,12 +413,19 @@ impl World {
             facts,
             orders: Vec::new(),
         };
+        self.matched_metadata(metadata, profile).await
+    }
+
+    /// A Want for the show `metadata` gives, under `profile`, matched to it.
+    pub async fn matched_metadata(&self, metadata: TitleMetadata, profile: &str) -> Want {
+        let (bus, profile) = (self.bus.clone(), ProfileId::new(profile));
+        let (name, year) = (metadata.name.clone(), metadata.year);
         self.store
             .call(move |c| {
                 let new = NewWant {
                     kind: Kind::Show,
                     name,
-                    year: Some(year),
+                    year,
                     ids: ExternalIds::default(),
                     scope: Scope::default(),
                     profile_id: profile,

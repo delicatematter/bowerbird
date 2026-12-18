@@ -3324,7 +3324,7 @@ impl Engine {
                 title: &decide_title,
                 languages: &languages,
                 job_parts: &job_parts,
-                pack_for: &job_parts,
+                pack_for: None,
                 parts: &parts,
                 orders: &Orders::new(&inputs.orders, &parts),
                 on_disk: &inputs.on_disk,
@@ -4970,7 +4970,7 @@ impl Engine {
                 title: &title,
                 languages: &languages,
                 job_parts: &job_parts,
-                pack_for: &job_parts,
+                pack_for: None,
                 parts: &parts,
                 orders: &Orders::new(&inputs.orders, &parts),
                 on_disk: &inputs.on_disk,
@@ -7738,7 +7738,8 @@ async fn any_held(
     let orders = orders.to_vec();
     // No `uncounted` and no `left_out`: a batch refused only for one costs a second search,
     // never a miss. No `holders` either: this asks only whether the first search found the
-    // Parts at all.
+    // Parts at all. `Some(&job_parts)` reads a pack only for `held`, narrower than a Job's
+    // `None`: enough to answer "holds some Part of `held`".
     let (holders, uncounted, left_out) = (HashMap::new(), HashSet::new(), HashMap::new());
     let names: Vec<(String, Option<String>)> = (releases.iter())
         .map(|release| (release.name.clone(), release.published_at.clone()))
@@ -7750,7 +7751,14 @@ async fn any_held(
             let parsed = parser.parse(name);
             let named = decide::named(&parsed, published_at.as_deref(), &parts, &orders, &[]);
             decide::held(
-                &parsed, &named, &job_parts, &job_parts, &parts, &holders, &uncounted, &left_out,
+                &parsed,
+                &named,
+                &job_parts,
+                Some(&job_parts),
+                &parts,
+                &holders,
+                &uncounted,
+                &left_out,
             )
             .is_ok()
         })

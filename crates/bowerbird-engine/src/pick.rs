@@ -245,7 +245,7 @@ impl Subject {
             title: &self.title,
             languages,
             job_parts,
-            pack_for: asked,
+            pack_for: Some(asked),
             parts: &self.parts,
             orders,
             on_disk: &self.inputs.on_disk,
@@ -405,7 +405,7 @@ fn named(
             Named::Pack { aired, .. } if aired.is_empty() => (Vec::new(), Vec::new()),
             Named::Pack { aired, other } => {
                 let covered = |part: &Part| part.state != PartState::Skipped;
-                let read = decide::pack_parts(&aired, &other, covered).read_for;
+                let read = decide::pack_parts(&aired, &other, covered, |_| false).read_for;
                 let named = if read.is_empty() { aired.clone() } else { read };
                 (named, aired)
             }
@@ -538,7 +538,7 @@ fn pick_parts(
         &parsed,
         &named,
         job_parts,
-        asked,
+        Some(asked),
         &subject.parts,
         &subject.inputs.holders,
         &subject.inputs.uncounted,
@@ -738,7 +738,6 @@ fn explained(
     let mut decided = Vec::with_capacity(offered.len());
     for (release, preferred) in offered {
         let orders = &subject.inputs.orders;
-        // #2571: an other-order season pack is read for the Parts the Want covers, not a Job's.
         let asked = named(&subject.title, &stored, orders, &release.name)
             .map(|(named, _)| named)
             .unwrap_or_default();

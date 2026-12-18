@@ -164,9 +164,9 @@ pub(crate) struct Wanted<'a> {
     pub title: &'a Title,
     pub languages: &'a Languages,
     pub job_parts: &'a [PartId],
-    /// The Parts a season pack is read for (`pack_parts`). Decide passes `job_parts`; a
-    /// release list passes its own Parts.
-    pub pack_for: &'a [PartId],
+    /// A pick's Parts a season pack is read for (`pack_parts`, 4.47). `None` for a Job: its
+    /// season is the one holding a Part of `job_parts`, read for every Part the Want covers.
+    pub pack_for: Option<&'a [PartId]>,
     pub parts: &'a [Part],
     /// The Title's other Episode orders, over `parts`.
     pub orders: &'a Orders<'a>,
@@ -796,7 +796,8 @@ impl PackParts {
             }
             if part.state == PartState::Skipped {
                 pack.outside.push(part.id.clone());
-            } else if part.state == PartState::Available {
+            } else if wanted.on_disk.contains_key(&part.id) {
+                // A file too short is not in `on_disk`: no copy to better, so it reads missing.
                 pack.with_file.push(part.id.clone());
             } else {
                 pack.missing.push(part.id.clone());
@@ -1064,7 +1065,7 @@ pub(crate) fn betters(
 /// (4.4, #2184); [`PackParts`] leaves it untaken. A Part in `uncounted` is neither held nor refused: an
 /// ended show's episode that never aired does not keep the pack from its season. `named` is
 /// [`named`]'s answer for the name: Unsure when one of its readings is the Job's. A season
-/// pack is read for `pack_for`.
+/// pack is read as [`Wanted::pack_for`] says.
 #[allow(
     clippy::too_many_arguments,
     reason = "each is a separate fact about the Title's Parts that Decide, a pick and a search read"
@@ -1073,7 +1074,7 @@ pub(crate) fn held(
     parsed: &ParsedRelease,
     named: &Named<'_>,
     job_parts: &[PartId],
-    pack_for: &[PartId],
+    pack_for: Option<&[PartId]>,
     parts: &[Part],
     holders: &HashMap<PartId, Holder>,
     uncounted: &HashSet<PartId>,
@@ -1115,7 +1116,7 @@ pub(crate) fn held(
         }
         Named::Parts(_) | Named::Pack { .. } => {}
     }
-    let (held, measured) = reads(named, pack_for, uncounted);
+    let (held, measured) = reads(named, job_parts, pack_for, uncounted);
     if !held.iter().any(|part| job_parts.contains(&part.id)) {
         return Err(not_held(match own.as_slice() {
             [part] => format!("does not hold {}", label(part)),
@@ -1156,18 +1157,23 @@ pub(crate) struct HeldParts {
     pub measured: Vec<PartId>,
 }
 
-/// The Parts `named` holds, a season pack read for `pack_for`, and those its size per hour
-/// is over ([`HeldParts`]). Neither has a Part of `uncounted`; a name of no Part or an
-/// unsure one gives neither.
+/// The Parts `named` holds, a season pack read as [`Wanted::pack_for`] says, and those its
+/// size per hour is over ([`HeldParts`]). Neither has a Part of `uncounted`; a name of no
+/// Part or an unsure one gives neither.
 pub(crate) fn reads<'a>(
     named: &Named<'a>,
-    pack_for: &[PartId],
+    job_parts: &[PartId],
+    pack_for: Option<&[PartId]>,
     uncounted: &HashSet<PartId>,
 ) -> (Vec<&'a Part>, Vec<&'a Part>) {
     let (mut held, mut measured) = match named {
         Named::Parts(held) => (held.clone(), held.clone()),
         Named::Pack { aired, other } => {
-            let pack = pack_parts(aired, other, |part| pack_for.contains(&part.id));
+            let own = pack_for.unwrap_or(job_parts);
+            let own = |part: &Part| own.contains(&part.id);
+            // As a pick by name reads it (4.45), so every reader compares the same held files.
+            let covered = |part: &Part| pack_for.is_none() && part.state != PartState::Skipped;
+            let pack = pack_parts(aired, other, own, covered);
             (pack.read_for, pack.season)
         }
         Named::NoPart | Named::Unsure(_) => (Vec::new(), Vec::new()),
@@ -1184,7 +1190,7 @@ pub(crate) fn measured_over(
     job_parts: &[PartId],
     uncounted: &HashSet<PartId>,
 ) -> Vec<PartId> {
-    let (_, measured) = reads(named, job_parts, uncounted);
+    let (_, measured) = reads(named, job_parts, None, uncounted);
     if !measured.iter().any(|part| job_parts.contains(&part.id)) {
         return job_parts.to_vec();
     }
@@ -1198,6 +1204,7 @@ pub(crate) fn pack_parts<'a>(
     aired: &[&'a Part],
     other: &[Vec<&'a Part>],
     own: impl Fn(&Part) -> bool,
+    also: impl Fn(&Part) -> bool,
 ) -> SeasonPack<'a> {
     if aired.iter().any(|part| own(part)) {
         return SeasonPack {
@@ -1209,14 +1216,16 @@ pub(crate) fn pack_parts<'a>(
         .iter()
         .find(|season| season.iter().any(|part| own(part)));
     let season = found.cloned().unwrap_or_default();
-    let read_for = season.iter().copied().filter(|part| own(part)).collect();
+    let read_for = (season.iter().copied())
+        .filter(|part| own(part) || also(part))
+        .collect();
     SeasonPack { season, read_for }
 }
 
 pub(crate) struct SeasonPack<'a> {
     /// Every episode of the season it is read as (#2376).
     pub season: Vec<&'a Part>,
-    /// Under another order's season, only those of `own`.
+    /// Under another order's season, only those of `own` or `also`.
     pub read_for: Vec<&'a Part>,
 }
 
@@ -1351,7 +1360,7 @@ mod tests {
     ) -> Result<Vec<PartId>, String> {
         let named = named(parsed, None, parts, &Orders::default(), &[]);
         held(
-            parsed, &named, job_parts, job_parts, parts, holders, uncounted, left_out,
+            parsed, &named, job_parts, None, parts, holders, uncounted, left_out,
         )
         .map(|holding| holding.held)
         .map_err(|(_, reason)| reason)
@@ -1496,7 +1505,7 @@ mod tests {
             title: &title(),
             languages: &Languages::default(),
             job_parts: std::slice::from_ref(&film.id),
-            pack_for: std::slice::from_ref(&film.id),
+            pack_for: None,
             parts: std::slice::from_ref(&film),
             on_disk,
             sharing: &HashMap::new(),
@@ -1561,7 +1570,7 @@ mod tests {
             title: &show,
             languages: &Languages::default(),
             job_parts: &part_ids,
-            pack_for: &part_ids,
+            pack_for: None,
             parts: &parts,
             on_disk,
             sharing,
@@ -1614,7 +1623,7 @@ mod tests {
                 title: &show,
                 languages: &Languages::default(),
                 job_parts: &[part_id(9)],
-                pack_for: &[part_id(9)],
+                pack_for: None,
                 parts: &parts,
                 on_disk: &HashMap::new(),
                 sharing: &HashMap::new(),
@@ -1823,7 +1832,7 @@ mod tests {
                 title: &show,
                 languages: &Languages::default(),
                 job_parts: &[part_id(9), part_id(10)],
-                pack_for: &[part_id(9), part_id(10)],
+                pack_for: None,
                 parts: &parts,
                 on_disk: &on_disk,
                 sharing: &HashMap::new(),
@@ -1924,7 +1933,7 @@ mod tests {
             title: &show,
             languages: &Languages::default(),
             job_parts: &job,
-            pack_for: &job,
+            pack_for: None,
             parts: &parts,
             on_disk: &HashMap::new(),
             sharing: &HashMap::new(),
@@ -1946,7 +1955,8 @@ mod tests {
 
     /// #2376: a pack read under another order's season is measured over every episode it
     /// holds, as one read in the aired order is: 40 GB over ten hours, 4 GB/h, meets 1080p.
-    /// It takes the Job's two. Before, it was measured over the Job's two: 20 GB/h, no Level.
+    /// It takes the season, as the aired reading does (#2571). Before #2376, it was measured
+    /// over the Job's two: 20 GB/h, no Level.
     ///
     /// Mutation: `held` measuring a pack over `read_for` reads 20 GB/h and no fit.
     #[test]
@@ -1958,7 +1968,7 @@ mod tests {
         assert_eq!(other.quality, aired.quality);
         assert_eq!(other.fit.map(|fit| fit.level), Some(1));
         assert_eq!(other.outcome, StepOutcome::Accepted);
-        assert_eq!(other.held, [part_id(11), part_id(12)]);
+        assert_eq!(other.held, aired.held);
     }
 
     /// #2376: a pack is one order's season. `dvd`'s S1 is aired S1, none of the Job's, so the
@@ -1969,7 +1979,7 @@ mod tests {
     fn a_pack_under_another_order_is_measured_over_that_orders_season_alone() {
         let judged = two_hollows_pack("Two.Hollows.S01.1080p.WEB-DL-G", true);
         assert_eq!(judged.measured.bytes_per_hour(), Some(4 * GB));
-        assert_eq!(judged.held, [part_id(11), part_id(12)]);
+        assert_eq!(judged.held, (3..=12).map(part_id).collect::<Vec<_>>());
     }
 
     /// #2395: a name of no Part, a film's, is measured over the Job's Parts.

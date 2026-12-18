@@ -1,6 +1,7 @@
 //! #2561, BEHAVIORS 4.5: a season pack against the held files of a season, in Shadow. It
 //! is taken for what it fills or betters, keeps the files it does not better, and its
-//! Comparisons name only its Job's Parts.
+//! Comparisons name only its Job's Parts. #2570: a file too short is no copy to better.
+//! #2571: a pack under another order reads the same held files in every reader.
 #![allow(
     clippy::unwrap_used,
     reason = "test helpers, outside #[test] functions"
@@ -17,7 +18,10 @@ use std::sync::Arc;
 
 use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::id::{ProfileId, UserId};
-use bowerbird_core::{CallContext, Caller, Mode, Profile, Release};
+use bowerbird_core::plugin::{
+    EpisodeOrder, EpisodeOrderName, OrderedEpisode, PartMetadata, ReleaseDates, TitleMetadata,
+};
+use bowerbird_core::{CallContext, Caller, ExternalIds, Kind, Mode, PartState, Profile, Release};
 use bowerbird_engine::{Engine, Plugins};
 use bowerbird_rules::Profiles;
 use common::{World, now};
@@ -29,6 +33,8 @@ const GB: u64 = 1_000_000_000;
 type Saved = Arc<BTreeMap<ProfileId, Profile>>;
 
 const PACK: &str = "Reed.Hollow.S01.2160p.WEB-DL.x265-GRP";
+/// [`PACK`] named by the `alternate` order, whose S02 is aired S01.
+const ALTERNATE_PACK: &str = "Reed.Hollow.S02.2160p.WEB-DL.x265-GRP";
 
 /// What an episode's file holds.
 #[derive(Clone, Copy)]
@@ -37,6 +43,8 @@ enum File {
     Hdr,
     /// 2160p, its headers read and stating no HDR.
     Sdr,
+    /// [`File::Sdr`] whose container declares twice its size: `cut_short`.
+    CutShort,
     Missing,
 }
 
@@ -47,6 +55,7 @@ struct Harness {
     save: watch::Sender<Saved>,
     profiles: Profiles,
     engine: Engine,
+    pack: &'static str,
 }
 
 impl std::ops::Deref for Harness {
@@ -62,18 +71,43 @@ impl Harness {
     /// headers read: off target, so it wants better. Shadow; every search finds an SDR pack
     /// on target, 54 GB.
     async fn new(prefer_hdr: bool, files: [File; 6]) -> Self {
+        Self::built(prefer_hdr, files, false).await
+    }
+
+    /// [`Harness::new`], with `alternate`'s S02 being aired S01 and an aired S02E01 left out
+    /// by hand; every search finds [`ALTERNATE_PACK`].
+    async fn alternate(prefer_hdr: bool, files: [File; 6]) -> Self {
+        Self::built(prefer_hdr, files, true).await
+    }
+
+    async fn built(prefer_hdr: bool, files: [File; 6], alternate: bool) -> Self {
         let world = World::new();
         let (save, read) = watch::channel(profile(prefer_hdr));
         let profiles = Profiles::new(read);
-        let episodes: Vec<(u32, u32)> = (1..=6).map(|number| (1, number)).collect();
-        world
-            .matched_show("Reed Hollow", 2024, "hdr", &episodes, Some(60))
-            .await;
+        let want = world.matched_metadata(reed_hollow(alternate), "hdr").await;
+        if alternate {
+            let title_id = want.title.id.clone();
+            world
+                .store
+                .call(move |c| {
+                    let skipped = (bowerbird_wants::want::parts(c, &title_id)?.into_iter())
+                        .find(|part| part.season == Some(2))
+                        .unwrap();
+                    bowerbird_wants::want::set_part_state(c, &skipped.id, PartState::Skipped)?;
+                    Ok(())
+                })
+                .await
+                .unwrap();
+        }
         for (number, file) in (1..).zip(files) {
             let hdr = match file {
                 File::Hdr => Some("hdr10_plus"),
-                File::Sdr => None,
+                File::Sdr | File::CutShort => None,
                 File::Missing => continue,
+            };
+            let declared = match file {
+                File::CutShort => Some(12 * GB),
+                _ => None,
             };
             let relative = format!("Reed Hollow (2024)/Season 01/Reed.Hollow.S01E0{number}.mkv");
             // On disk too, or the Guard takes the empty Media path for a drive not mounted.
@@ -85,7 +119,8 @@ impl Harness {
                 .store
                 .call(move |c| {
                     let part: String = c.query_row(
-                        "SELECT id FROM part WHERE json_extract(body, '$.number') = ?1",
+                        "SELECT id FROM part WHERE json_extract(body, '$.season') = 1
+                             AND json_extract(body, '$.number') = ?1",
                         [number],
                         |r| r.get(0),
                     )?;
@@ -102,15 +137,26 @@ impl Harness {
                          WHERE id = ?1",
                         [id.to_string()],
                     )?;
+                    if let Some(declared) = declared {
+                        c.execute(
+                            &format!(
+                                "UPDATE media_file SET body = json_set(body,
+                                     '$.unchecked', 'cut_short', '$.declared_bytes', {declared})
+                                 WHERE id = ?1"
+                            ),
+                            [id.to_string()],
+                        )?;
+                    }
                     Ok(())
                 })
                 .await
                 .unwrap();
         }
+        let pack = if alternate { ALTERNATE_PACK } else { PACK };
         let tracker = FakeFeed::new(true);
         tracker.find(vec![Release {
             bytes: Some(54 * GB),
-            ..common::release_from("tracker", PACK)
+            ..common::release_from("tracker", pack)
         }]);
         let engine = shadow_engine(&world, &tracker, &profiles);
         Self {
@@ -119,6 +165,7 @@ impl Harness {
             save,
             profiles,
             engine,
+            pack,
         }
     }
 
@@ -134,7 +181,15 @@ impl Harness {
     }
 
     async fn call(&self, name: &str, input: Value) -> Value {
-        let registry = self.registry_with(&self.profiles, &self.engine);
+        let mut registry = self.registry_with(&self.profiles, &self.engine);
+        bowerbird_rules::register(
+            &mut registry,
+            &self.profiles,
+            bowerbird_wants::testing::default_languages(),
+            bowerbird_wants::want::title_of(self.store.clone()),
+            self.engine.decide_of(),
+        )
+        .unwrap();
         let caller = Caller::User(UserId::generate());
         registry
             .call(CallContext { caller }, name, input)
@@ -163,12 +218,14 @@ impl Harness {
                 .call(move |c| {
                     let mut labels = Vec::new();
                     for part_id in &part_ids {
-                        let number: u32 = c.query_row(
-                            "SELECT json_extract(body, '$.number') FROM part WHERE id = ?1",
+                        let label: String = c.query_row(
+                            "SELECT printf('S%02dE%02d', json_extract(body, '$.season'),
+                                 json_extract(body, '$.number'))
+                             FROM part WHERE id = ?1",
                             [part_id],
                             |r| r.get(0),
                         )?;
-                        labels.push(format!("S01E{number:02}"));
+                        labels.push(label);
                     }
                     labels.sort();
                     Ok(labels)
@@ -182,8 +239,9 @@ impl Harness {
 
     /// The Job holding the pack as its choice, with its Parts.
     async fn chose_pack(&self) -> Option<(Value, Vec<String>)> {
-        (self.jobs().await.into_iter())
-            .find(|(job, _)| job["job"]["release_name"] == PACK && job["job"]["state"] == "running")
+        (self.jobs().await.into_iter()).find(|(job, _)| {
+            job["job"]["release_name"] == self.pack && job["job"]["state"] == "running"
+        })
     }
 
     /// Every `release_shadowed`'s Release name.
@@ -199,6 +257,54 @@ impl Harness {
             })
             .await
             .unwrap()
+    }
+}
+
+/// Reed Hollow: aired S01 of six hour-long episodes. `alternate`: an aired S02E01 too, and
+/// an `alternate` order whose S02 is aired S01.
+fn reed_hollow(alternate: bool) -> TitleMetadata {
+    let mut episodes: Vec<(u32, u32, u64)> = (1..=6).map(|n| (1, n, 100 + u64::from(n))).collect();
+    let mut orders = Vec::new();
+    if alternate {
+        episodes.push((2, 1, 201));
+        let mut numbered: Vec<OrderedEpisode> = (episodes.iter())
+            .map(|&(season, number, tvdb_id)| OrderedEpisode {
+                tvdb_id,
+                season: 3 - season,
+                number,
+            })
+            .collect();
+        numbered.sort_by_key(|episode| (episode.season, episode.number));
+        orders.push(EpisodeOrder {
+            order: EpisodeOrderName::Alternate,
+            episodes: numbered,
+        });
+    }
+    TitleMetadata {
+        kind: Kind::Show,
+        name: "Reed Hollow".into(),
+        year: Some(2024),
+        ids: ExternalIds::default(),
+        parts: (episodes.into_iter())
+            .map(|(season, number, tvdb_id)| PartMetadata {
+                season: Some(season),
+                number: Some(number),
+                release_dates: ReleaseDates {
+                    air: Some("2024-01-01".into()),
+                    ..ReleaseDates::default()
+                },
+                running_minutes: Some(60),
+                tvdb_id: Some(tvdb_id),
+                ..PartMetadata::default()
+            })
+            .collect(),
+        poster: None,
+        aliases: Vec::new(),
+        original_name: None,
+        overview: None,
+        status: None,
+        facts: Default::default(),
+        orders,
     }
 }
 
@@ -222,10 +328,15 @@ fn shadow_engine(world: &World, tracker: &Arc<FakeFeed>, profiles: &Profiles) ->
     world.engine_as(Mode::Shadow, world.settings(), plugins, library)
 }
 
-/// The newest `rule chain` step about the pack.
+/// The newest `rule chain` step about [`PACK`].
 fn pack_step(job: &Value) -> Value {
+    step_of(job, PACK)
+}
+
+/// The newest `rule chain` step about `pack`.
+fn step_of(job: &Value, pack: &str) -> Value {
     (job["steps"].as_array().unwrap().iter())
-        .rfind(|step| step["step"] == "rule chain" && step["release_name"] == PACK)
+        .rfind(|step| step["step"] == "rule chain" && step["release_name"] == pack)
         .cloned()
         .unwrap_or_else(|| panic!("no step for the pack: {job}"))
 }
@@ -351,4 +462,107 @@ async fn a_comparisons_parts_are_its_jobs_parts() {
     h.restart();
     h.run(start + 10 * MINUTE).await;
     comparisons_within_their_jobs(&h).await;
+}
+
+/// #2570: one episode missing, and one whose held file is cut short, which holds no copy to
+/// better. The pack fills both and keeps the four HDR10+ files it does not better.
+///
+/// Mutation: `PackParts::of` reading every `available` Part as one with a file: the pack
+/// would bring S01E06 alone and waits for its own Release.
+#[tokio::test(start_paused = true)]
+async fn a_pack_beside_a_missing_episode_and_a_file_cut_short_takes_both() {
+    let (hdr, short, missing) = (File::Hdr, File::CutShort, File::Missing);
+    let h = Harness::new(true, [short, hdr, hdr, hdr, hdr, missing]).await;
+    let start = now();
+    h.run(start).await;
+    h.run(start + MINUTE).await;
+    let (job, labels) = h.chose_pack().await.expect("the pack is chosen");
+    assert_eq!(labels, ["S01E01", "S01E06"]);
+    let step = pack_step(&job);
+    assert_eq!(step["outcome"], "accepted", "{step}");
+    assert!(
+        (step["reason"].as_str().unwrap()).ends_with("fills S01E01 and S01E06"),
+        "{step}"
+    );
+}
+
+/// What each reader serves for the alternate pack: the Job step's Comparisons, the season
+/// list's, and `release_explain`'s one, each with no Tracker named.
+async fn alternate_pack_read(h: &Harness, title_id: &Value) -> (Value, Value, Value) {
+    let unlisted = |compared: &Value| {
+        let mut compared = compared.clone();
+        for one in compared.as_array_mut().into_iter().flatten() {
+            one["release"]["tracker"] = Value::Null;
+        }
+        compared
+    };
+    let list = h
+        .call("release_list", json!({"title_id": title_id, "season": 1}))
+        .await;
+    let row = (list["releases"].as_array().unwrap().iter())
+        .find(|row| row["name"] == ALTERNATE_PACK)
+        .unwrap_or_else(|| panic!("not listed: {list:#}"));
+    let explained = h
+        .call(
+            "release_explain",
+            json!({"profile_id": "hdr", "title_id": title_id,
+                   "releases": [{"name": ALTERNATE_PACK, "bytes": 54 * GB}]}),
+        )
+        .await;
+    let start = now();
+    h.run(start).await;
+    h.run(start + MINUTE).await;
+    let (job, _) = h.chose_pack().await.unwrap();
+    let step = step_of(&job, ALTERNATE_PACK);
+    let explained = json!([explained["releases"][0]["upgrade"].clone()]);
+    (
+        unlisted(&step["detail"]["compared"]),
+        unlisted(&row["compared"]),
+        unlisted(&explained),
+    )
+}
+
+/// #2571: a pack read under another order's season betters the held files of that season, as
+/// one read in the aired order does (4.5), though they are not its Job's. It is taken for the
+/// four SDR files and the two missing episodes.
+///
+/// Mutation: `reads` reading a Job's pack under another order for the Job's Parts alone: the
+/// Job takes S01E05 and S01E06 and compares with no held file.
+#[tokio::test(start_paused = true)]
+async fn a_pack_under_another_order_betters_the_held_files_of_its_season() {
+    let (sdr, missing) = (File::Sdr, File::Missing);
+    let h = Harness::alternate(true, [sdr, sdr, sdr, sdr, missing, missing]).await;
+    let start = now();
+    h.run(start).await;
+    h.run(start + MINUTE).await;
+    let (job, labels) = h.chose_pack().await.expect("the pack is chosen");
+    let season: Vec<String> = (1..=6).map(|n| format!("S01E{n:02}")).collect();
+    assert_eq!(labels, season);
+    let step = step_of(&job, ALTERNATE_PACK);
+    assert_eq!(step["outcome"], "accepted", "{step}");
+    let named: Vec<&Value> = (step["detail"]["compared"].as_array().unwrap().iter())
+        .map(|c| &c["parts"])
+        .collect();
+    assert_eq!(named, [&json!("S01E01–E04")], "{step}");
+}
+
+/// #2571: the Job step, the season's Pick Release list and `release_explain` compare a pack
+/// under another order with the same held files.
+///
+/// Mutation: as `a_pack_under_another_order_betters_the_held_files_of_its_season`: the step
+/// compares with none, the list and `release_explain` with S01E01 to S01E04.
+#[tokio::test(start_paused = true)]
+async fn every_reader_compares_a_pack_under_another_order_with_the_same_held_files() {
+    let (sdr, missing) = (File::Sdr, File::Missing);
+    let h = Harness::alternate(true, [sdr, sdr, sdr, sdr, missing, missing]).await;
+    let title_id: Value = h
+        .store
+        .call(|c| Ok(c.query_row("SELECT id FROM title", [], |r| r.get::<_, String>(0))?))
+        .await
+        .unwrap()
+        .into();
+    let (step, listed, explained) = alternate_pack_read(&h, &title_id).await;
+    assert_eq!(step.as_array().map(Vec::len), Some(1), "{step:#}");
+    assert_eq!(listed, step, "the season's list");
+    assert_eq!(explained, step, "release_explain");
 }
