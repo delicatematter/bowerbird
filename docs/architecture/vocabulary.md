@@ -329,7 +329,7 @@ Rust `Stage`, column `stage`. Search to Place are fixed, in this order; Move sta
 | Own folders, overlap | `OwnFolders`, `Overlap` | `overlap` | Bowerbird's own folders, which no Media path may hold or lie in. |
 | Save path overlap | `save_path_overlaps`, `WarningKind::SavePathOverlap`, `QbittorrentSettings::local_save_path` | `save_path_overlap` | A Media path that holds the download client's save path (`qbittorrent.save_path` through `path_mappings`) or lies inside it, by the Own folders' rule. `settings_save` refuses one it would make; one already there raises a Warning per Media path, word Overlap. |
 | Placing file | `DestinationPath::placing_path`, `is_placing_name`, `bowerbird_engine` module `placing` | `placing` | The hidden `.<name>.bowerbird-<job id>` a placement writes before naming the destination; a film's piece under an old piece's name waits under it until every piece is placed. |
-| In flight | table `in_flight`, `in_flight::record`, `in_flight::forget` | | A Job's destinations from before anything is placed there until the Job's next transition commits; a scan leaves them alone, after a restart too. |
+| In flight | table `in_flight`, `in_flight::record`, `in_flight::forget` | | A Job's or a move Task's destinations from before anything is placed there until its next transition commits; a scan leaves them alone, after a restart too. Column `job_id` holds that owner's id. |
 | Fallback | `Fallback` | `fell_back` | A Placement method skipped because the filesystem could not do it, or could not share. |
 | Placed | `Placed` | | What a Placement reports: method, bytes, Fallbacks. |
 | Source path, destination path | `SourcePath`, `DestinationPath` | `source`, `destination` | A Placement's two files. Not the video Source. |
