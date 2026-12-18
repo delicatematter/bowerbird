@@ -715,17 +715,13 @@ fn the_project_relay_address_is_spelled_once() {
     let address = bowerbird_metadata::PROJECT_RELAY;
     let mut code = sources(&["src", "tests"]);
     code.extend(ui_sources());
-    let spelled: Vec<&String> = (code.iter())
-        .filter(|(_, text)| text.contains(address))
-        .map(|(relative, _)| relative)
+    let spelled: Vec<(&str, usize)> = (code.iter())
+        .map(|(relative, text)| (relative.as_str(), text.matches(address).count()))
+        .filter(|(_, count)| *count > 0)
         .collect();
     assert_eq!(
         spelled,
-        ["crates/bowerbird-metadata/src/metadata_settings.rs"],
+        [("crates/bowerbird-metadata/src/metadata_settings.rs", 1)],
         "{address} spelled outside its constant"
     );
-    let (_, text) = (code.iter())
-        .find(|(relative, _)| relative.ends_with("metadata_settings.rs"))
-        .unwrap();
-    assert_eq!(text.matches(address).count(), 1);
 }
