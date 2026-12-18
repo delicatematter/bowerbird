@@ -233,14 +233,13 @@ pub(crate) fn close_gone_media_paths(
         }
     }
     let mut logged = Vec::new();
-    for open in warning::list(connection)? {
+    let about_media_path = [WarningKind::ScanRefused, WarningKind::ReadOnly];
+    for open in warning::open_of_kinds(connection, &about_media_path)? {
         let gone = open
             .media_path_id
             .as_ref()
             .is_some_and(|id| !media_paths.contains(id));
-        let about_media_path =
-            matches!(open.kind, WarningKind::ScanRefused | WarningKind::ReadOnly);
-        if about_media_path && gone {
+        if gone {
             logged.push(warning::close(connection, &open.id)?);
         }
     }

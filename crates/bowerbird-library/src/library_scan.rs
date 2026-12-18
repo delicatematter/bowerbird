@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, hash_map};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -10,8 +10,8 @@ use bowerbird_core::plugin::{Container, ContainerReader, Parser, ReadFailure};
 use bowerbird_core::{
     Announced, CallContext, ConfigKind, ErrorKind, Event, EventBus, ExternalIds, Library,
     LibraryPath, Limit, LoggedEvent, MediaPath, Nudge, Numbering, Offset, Operation,
-    OperationError, Page, ParsedRelease, PartState, ReplacedFile, Resolution, WantState,
-    WarningKind,
+    OperationError, Page, ParsedRelease, PartState, ReplacedFile, Resolution, Title, Want,
+    WantState, WarningKind,
 };
 use bowerbird_parser::ShowParser;
 use bowerbird_store::{Store, StoreError, event_log, record};
@@ -1660,41 +1660,43 @@ fn warn_incomplete(
     let mut open: HashSet<(TitleId, String)> = HashSet::new();
     let mut raised = HashSet::new();
     let mut changed = BTreeSet::new();
+    let ever_held = media_file::ever_held(connection, media_path_id)?;
     // A refused Release's closes on placement instead.
-    // #2545: every open Warning, read in full while the commit holds the store.
-    for warning in warning::list(connection)? {
-        let Some(title) = &warning.title else {
-            continue;
-        };
-        if !warning::about_held_file(warning.kind, warning.release_id.as_ref()) {
-            continue;
-        }
-        let part_ids: Vec<PartId> = warning.parts.iter().map(|part| part.id.clone()).collect();
-        let mut here = false;
-        for path in &warning.paths {
-            here |= media_file::ever_at(connection, media_path_id, path, &part_ids)?;
-        }
-        if here && !warning.paths.iter().any(|path| is_found(&title.id, path)) {
+    for warning in warning::open_about_held_files(connection)? {
+        let title_id = warning.title_id;
+        let here = (warning.paths.iter()).any(|path| {
+            (warning.part_ids.iter())
+                .any(|part_id| ever_held.contains(&(path.clone(), part_id.clone())))
+        });
+        if here && !warning.paths.iter().any(|path| is_found(&title_id, path)) {
             logged.push(warning::close(connection, &warning.id)?);
             // The file stays and is whole: the Part its Warning made missing is held again.
-            for part_id in &part_ids {
+            for part_id in &warning.part_ids {
                 let missing = want::part(connection, part_id)?.state == PartState::Missing;
                 if missing && media_file::holds_whole(connection, part_id)? {
                     want::set_part_state(connection, part_id, PartState::Available)?;
-                    changed.insert(title.id.clone());
+                    changed.insert(title_id.clone());
                 }
             }
         } else {
-            open.extend((warning.paths.into_iter()).map(|path| (title.id.clone(), path)));
+            open.extend((warning.paths.into_iter()).map(|path| (title_id.clone(), path)));
         }
     }
+    // One read per Title, not per file: one show may hold thousands.
+    let mut titles: HashMap<TitleId, (Title, Option<Want>)> = HashMap::new();
     for file in found {
-        let title = want::title(connection, &file.title_id)?;
+        let (title, want) = match titles.entry(file.title_id.clone()) {
+            hash_map::Entry::Occupied(entry) => entry.into_mut(),
+            hash_map::Entry::Vacant(entry) => {
+                let title = want::title(connection, &file.title_id)?;
+                let want = want::of_title(connection, &title.id)?
+                    .filter(|want| want.matched && want.state != WantState::Canceled);
+                entry.insert((title, want))
+            }
+        };
         if title.removed {
             continue;
         }
-        let want = want::of_title(connection, &title.id)?
-            .filter(|want| want.matched && want.state != WantState::Canceled);
         if let Some(want) = want.as_ref().filter(|_| file.why.holds_nothing()) {
             for part_id in &file.part_ids {
                 let part = want::part(connection, part_id)?;
@@ -1721,7 +1723,7 @@ fn warn_incomplete(
             &NewWarning {
                 kind: WarningKind::FileIncomplete,
                 subject: Subject::Title(title.id.clone()),
-                want_id: want.map(|want| want.id),
+                want_id: want.as_ref().map(|want| want.id.clone()),
                 part_ids: file.part_ids,
                 paths: vec![path.clone()],
                 reason: Some(found.clone()),
@@ -1731,7 +1733,7 @@ fn warn_incomplete(
                 message: format!("{}: {path} · {found}", title.name),
             },
         )?);
-        open.insert((title.id, path));
+        open.insert((title.id.clone(), path));
     }
     for title_id in changed {
         logged.extend(want::fulfill(connection, &title_id)?);
@@ -7723,5 +7725,57 @@ mod tests {
             explain(&after).await,
             (MediaPathId::new("archive"), MediaPathReason::Picked)
         );
+    }
+
+    /// #2545: a scan that changes nothing runs as many statements reading Warnings, Titles
+    /// and Parts with 9 open `file_incomplete` as with 3; reading each one held the store for
+    /// seconds with 10,000 open.
+    #[tokio::test]
+    async fn a_scan_reads_no_warning_title_or_part_per_open_warning() {
+        let mut counts = Vec::new();
+        for episodes in [3, 9] {
+            let dir = tempfile::tempdir().unwrap();
+            let media_path = dir.path().join("media");
+            for episode in 1..=episodes {
+                let file = format!("Made Up Show/Season 01/Made Up Show S01E{episode:02}.mkv");
+                touch(&media_path, &file, 900);
+            }
+            let store = store_in(dir.path());
+            let reader = Counted::default();
+            *reader.finds.lock().unwrap() = Finds::Unparsed;
+            opens(&store, &media_path, &reader).await;
+            opens(&store, &media_path, &reader).await;
+            let warned = open_warnings(&store).await;
+            assert_eq!(warned.len(), episodes);
+
+            let reads = Arc::new(Mutex::new(0));
+            let counted = reads.clone();
+            store
+                .call(move |connection| {
+                    connection.trace_v2(
+                        rusqlite::trace::TraceEventCodes::SQLITE_TRACE_STMT,
+                        Some(move |event: rusqlite::trace::TraceEvent<'_>| {
+                            if let rusqlite::trace::TraceEvent::Stmt(statement, _) = event {
+                                let sql = statement.sql();
+                                let read = ["FROM warning", "FROM title", "FROM part"]
+                                    .iter()
+                                    .any(|table| sql.contains(table));
+                                *counted.lock().unwrap() += usize::from(read);
+                            }
+                        }),
+                    )?;
+                    Ok(())
+                })
+                .await
+                .unwrap();
+            opens(&store, &media_path, &reader).await;
+            counts.push(*reads.lock().unwrap());
+            assert_eq!(
+                open_warnings(&store).await,
+                warned,
+                "the scan changed nothing"
+            );
+        }
+        assert_eq!(counts[0], counts[1], "{counts:?}");
     }
 }

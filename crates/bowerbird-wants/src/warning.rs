@@ -189,6 +189,64 @@ pub fn list(connection: &Connection) -> Result<Vec<Warning>, StoreError> {
     ids.iter().map(|id| get(connection, id)).collect()
 }
 
+/// Open Warnings of any of `kinds`, oldest first: [`list`] reads every one in full.
+pub fn open_of_kinds(
+    connection: &Connection,
+    kinds: &[WarningKind],
+) -> Result<Vec<Warning>, StoreError> {
+    let kinds: Vec<&str> = kinds.iter().map(|kind| kind.as_str()).collect();
+    let mut statement = connection.prepare(
+        "SELECT id FROM warning
+         WHERE json_extract(body, '$.kind') IN (SELECT value FROM json_each(?1)) ORDER BY id",
+    )?;
+    let ids = statement
+        .query_map([serde_json::to_string(&kinds)?], |row| {
+            row.get::<_, WarningId>(0)
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    ids.iter().map(|id| get(connection, id)).collect()
+}
+
+/// An open `file_incomplete` [`about_held_file`] as stored, without the Title and Parts
+/// [`get`] reads: a scan's commit reads every one (#2545).
+#[derive(Debug, Clone)]
+pub struct HeldFileWarning {
+    pub id: WarningId,
+    pub title_id: TitleId,
+    pub part_ids: Vec<PartId>,
+    pub paths: Vec<String>,
+}
+
+/// Every open [`HeldFileWarning`], oldest first.
+pub fn open_about_held_files(connection: &Connection) -> Result<Vec<HeldFileWarning>, StoreError> {
+    let mut statement = connection.prepare(
+        "SELECT id, body FROM warning
+         WHERE json_extract(body, '$.kind') = ?1 AND title_id IS NOT NULL ORDER BY id",
+    )?;
+    let rows = statement
+        .query_map([WarningKind::FileIncomplete.as_str()], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut held = Vec::new();
+    for (id, body) in rows {
+        let record: WarningRecord = record::decode("warning", &id, &body)?;
+        if !about_held_file(record.kind, record.release_id.as_ref()) {
+            continue;
+        }
+        let Some(title_id) = record.title_id else {
+            continue;
+        };
+        held.push(HeldFileWarning {
+            id: record.id,
+            title_id,
+            part_ids: record.part_ids,
+            paths: record.paths,
+        });
+    }
+    Ok(held)
+}
+
 /// About Want `?1`'s Title.
 const ABOUT_TITLE: &str =
     "EXISTS (SELECT 1 FROM want WHERE want.id = ?1 AND want.title_id = warning.title_id)";
@@ -366,7 +424,8 @@ pub fn close(connection: &Connection, id: &WarningId) -> Result<LoggedEvent, Sto
 }
 
 /// A scan's `file_incomplete` is about a held file, not a Want: it closes only when the file
-/// is replaced, gone or reads whole, or its Title leaves the Library.
+/// is replaced, gone or reads whole, or its Title leaves the Library. A scan reads these as
+/// [`HeldFileWarning`]s.
 pub fn about_held_file(kind: WarningKind, release_id: Option<&ReleaseId>) -> bool {
     kind == WarningKind::FileIncomplete && release_id.is_none()
 }
@@ -426,10 +485,7 @@ pub fn close_back(
             &Subject::Title(id.clone()),
             WarningKind::FileGone,
         )?,
-        None => list(connection)?
-            .into_iter()
-            .filter(|w| w.kind == WarningKind::FileGone)
-            .collect(),
+        None => open_of_kinds(connection, &[WarningKind::FileGone])?,
     };
     let mut logged = Vec::new();
     for warning in open {

@@ -827,6 +827,14 @@ fn incomplete_among(
             .zip(file.header.running_seconds)
             .map(|(a, b)| a.saturating_add(b));
     }
+    // One read, not one per file: a Media path may hold thousands (#2545).
+    let part_ids: Vec<&PartId> = files.iter().map(|file| &file.part_id).collect();
+    let titles_of: HashMap<PartId, TitleId> = connection
+        .prepare("SELECT id, title_id FROM part WHERE id IN (SELECT value FROM json_each(?1))")?
+        .query_map([serde_json::to_string(&part_ids)?], |row| {
+            Ok((row.get(0)?, row.get(1)?))
+        })?
+        .collect::<Result<_, _>>()?;
     let mut listed_of: BTreeMap<TitleId, (Kind, HashMap<PartId, u32>)> = BTreeMap::new();
     let mut found = Vec::new();
     for (path, rows) in by_path {
@@ -837,7 +845,8 @@ fn incomplete_among(
         if first.piece.is_some_and(|piece| piece > 1) && first.unchecked.is_none() {
             continue;
         }
-        let title_id = want::part(connection, &first.part_id)?.title_id;
+        let title_id = (titles_of.get(&first.part_id).cloned())
+            .ok_or_else(|| StoreError::NotFound(format!("part {}", first.part_id)))?;
         let why = match first.unchecked {
             Some(why) => Incomplete::of_held(why, first.bytes, first.declared_bytes),
             None => {
@@ -872,6 +881,20 @@ fn incomplete_among(
         }
     }
     Ok(found)
+}
+
+/// Each path and Part of a row, live or not, ever in the Media path: [`ever_at`] for every
+/// path in one read.
+pub fn ever_held(
+    connection: &Connection,
+    media_path_id: &MediaPathId,
+) -> Result<HashSet<(String, PartId)>, StoreError> {
+    let mut statement =
+        connection.prepare("SELECT path, part_id FROM media_file WHERE media_path_id = ?1")?;
+    let rows = statement.query_map([media_path_id.as_str()], |row| {
+        Ok((row.get(0)?, row.get(1)?))
+    })?;
+    Ok(rows.collect::<Result<_, _>>()?)
 }
 
 /// Whether a row of any of `part_ids`, live or not, was ever at `path` in the Media path.

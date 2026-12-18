@@ -1390,6 +1390,36 @@ async fn a_store_with_tracker_script_names_refuses_its_trackers_by_key() {
     );
 }
 
+/// The fixture's Site session sealed again, as [`seal_moved_secrets`] seals the Secrets:
+/// under this copy's key and the moved Access, with no cookies. The fixture's own opens
+/// under neither, so the engine's first search of the Tracker deletes it, then writes a new
+/// one as it signs in: a kill between the two left no row (#2547).
+fn seal_moved_session(dir: &Path) {
+    use base64::Engine as _;
+    let secrets = bowerbird_secrets::Secrets::open(&dir.join("key"), &dir.join("secrets")).unwrap();
+    let access = bowerbird_core::Access::default()
+        .with("password", "moved")
+        .with("username", "moved");
+    // What `KeptSession::seal` binds a session to.
+    let associated = format!("indexer_site_session\0example\0{}", access.hash_input());
+    let no_cookies = bowerbird_secrets::Plaintext::new("{}".to_owned());
+    let sealed = secrets
+        .seal_value(associated.as_bytes(), &no_cookies)
+        .unwrap();
+    let body = json!({
+        "indexer_id": "example",
+        "sealed": base64::engine::general_purpose::STANDARD.encode(sealed),
+    });
+    let store = rusqlite::Connection::open(dir.join("state/bowerbird.db")).unwrap();
+    let sealed_again = store
+        .execute(
+            "UPDATE indexer_site_session SET body = ?1 WHERE indexer_id = 'example'",
+            [body.to_string()],
+        )
+        .unwrap();
+    assert_eq!(sealed_again, 1, "the fixture holds one Site session");
+}
+
 /// #1812: the same store after [`hand_edited`] keeps its Trackers, their Adapter,
 /// Secrets and Site session. The fixture's Sign-in hold is for the old password, which
 /// [`seal_moved_secrets`] replaces, so it reads cleared.
@@ -1397,6 +1427,7 @@ async fn a_store_with_tracker_script_names_refuses_its_trackers_by_key() {
 async fn the_hand_edits_keep_the_trackers_secrets_and_sessions() {
     let dir = tracker_script_copy();
     hand_edited(dir.path());
+    seal_moved_session(dir.path());
     let log = Arc::new(Mutex::new(Vec::new()));
     let bowerbird = started(dir.path(), &log).await;
     let config = bowerbird.call("config_list", json!({})).await;
