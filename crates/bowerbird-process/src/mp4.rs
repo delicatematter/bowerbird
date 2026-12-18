@@ -9,15 +9,16 @@ use std::io::{Read, Seek};
 use std::time::Duration;
 
 use bowerbird_core::plugin::{
-    AudioCodec, AudioTrack, Color, Container, Picture, SubtitleFormat, SubtitleTrack, Tracks,
-    VideoCodec, VideoTrack, language_tag, track_name,
+    AudioTrack, Color, Container, Picture, SubtitleFormat, SubtitleTrack, Tracks, VideoTrack,
+    language_tag, track_name,
 };
+use bowerbird_core::{Audio, Codec};
 
 use crate::bounded_file::BoundedFile;
 use crate::color::{DOLBY_VISION, StreamColor, color};
 use crate::first_frame::{self, FirstFrame, Units};
 use crate::header_reader::{non_empty, year};
-use crate::sequence_header::{self, Codec, Record};
+use crate::sequence_header::{self, Record};
 use crate::tracks::{frame_rate, keep};
 
 /// The longest text item read; a title is short, cover art is not text.
@@ -340,7 +341,7 @@ const CONFIG: u64 = 64 << 10;
 /// What a video track's first sample entry and sample tables state.
 struct VideoSample {
     color: Option<Color>,
-    codec: Option<VideoCodec>,
+    codec: Option<Codec>,
     bits: Option<u8>,
     /// Each sample's length in `mdhd` units, when `stts` gives them all one.
     frame_units: Option<u32>,
@@ -383,11 +384,11 @@ fn video_sample<R: Read + Seek>(
         _ => (StreamColor::default(), None),
     };
     let mut codec = match &entry.kind {
-        b"avc1" | b"avc3" | b"dvav" | b"dva1" => Some(VideoCodec::H264),
-        b"hvc1" | b"hev1" | b"dvh1" | b"dvhe" => Some(VideoCodec::Hevc),
-        b"av01" | b"dav1" => Some(VideoCodec::Av1),
-        b"vp09" => Some(VideoCodec::Vp9),
-        b"vc-1" => Some(VideoCodec::Vc1),
+        b"avc1" | b"avc3" | b"dvav" | b"dva1" => Some(Codec::H264),
+        b"hvc1" | b"hev1" | b"dvh1" | b"dvhe" => Some(Codec::H265),
+        b"av01" | b"dav1" => Some(Codec::Av1),
+        b"vp09" => Some(Codec::Vp9),
+        b"vc-1" => Some(Codec::Vc1),
         _ => None,
     };
     // A visual sample entry's own fields take 78 bytes before its boxes.
@@ -403,9 +404,9 @@ fn video_sample<R: Read + Seek>(
             stream = sequence_header::record_color(record, &bytes);
             units = match record {
                 Record::Hevc => sequence_header::hvcc_length_size(&bytes)
-                    .map(|size| Units::Nal(Codec::Hevc, size)),
+                    .map(|size| Units::Nal(sequence_header::Codec::Hevc, size)),
                 Record::H264 => sequence_header::avcc_length_size(&bytes)
-                    .map(|size| Units::Nal(Codec::H264, size)),
+                    .map(|size| Units::Nal(sequence_header::Codec::H264, size)),
                 Record::Av1 => Some(Units::Av1),
             };
         } else if &child.kind == b"colr" {
@@ -418,9 +419,9 @@ fn video_sample<R: Read + Seek>(
             dolby_vision = Some(body(file, &child, RECORD)?);
         } else if &child.kind == b"esds" && &entry.kind == b"mp4v" {
             codec = match es_config(&body(file, &child, CONFIG)?).map(|config| config.object) {
-                Some(0x20) => Some(VideoCodec::Mpeg4Part2),
-                Some(0x60..=0x65) => Some(VideoCodec::Mpeg2),
-                Some(0x6A) => Some(VideoCodec::Mpeg1),
+                Some(0x20) => Some(Codec::Mpeg4Part2),
+                Some(0x60..=0x65) => Some(Codec::Mpeg2),
+                Some(0x6A) => Some(Codec::Mpeg1),
                 _ => None,
             };
         }
@@ -515,7 +516,7 @@ fn sound<R: Read + Seek>(
     file: &mut BoundedFile<R>,
     entry: &BoxHeader,
 ) -> Result<AudioTrack, String> {
-    use AudioCodec as A;
+    use Audio as A;
     let head = body(file, entry, 44)?;
     // QuickTime's sound entry versions 1 and 2 add fields before the boxes; version 2 moves
     // the channel count.

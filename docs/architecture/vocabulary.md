@@ -497,9 +497,9 @@ What the Parser reads from a Release name.
 | Resolution | `Resolution` | `resolution` | `480p` (all SD below 576), `576p`, `720p`, `1080p`, `2160p`. |
 | Modifier | `Modifier` | `modifier` | What was done to the source: `remux`, `disc`, `raw`, `screener`, `regional`. |
 | Revision | `Revision` | `revision` | How often a release was redone (PROPER, REPACK, `v2`); ranks equals, never makes an upgrade. |
-| Codec | `Codec` | `codec` | The video codec: `xvid` … `av1`. |
+| Codec | `Codec` | `codec` | A video codec, as a Release's name or a file's video track states it: `h265` … `vp9`. |
 | HDR | `Hdr`, `Hdr::of`, `Hdr::facts` | `hdr` | Two facts in one value: Dolby Vision or not, and the HDR base. `hdr10`, `hdr10_plus`, `hlg`; `dolby_vision` (no base); `dolby_vision_hdr10`, `dolby_vision_hdr10_plus`, `dolby_vision_hlg`. |
-| Audio | `Audio` | `audio` | The main audio format: `aac` … `truehd`. |
+| Audio | `Audio` | `audio` | An audio format, as a Release's name or a file's audio track states it: `aac` … `pcm`. A name reads every DTS-HD as `dts_hd`; only headers tell `dts_hd_ma` and `dts_hd_hra` apart. |
 | Hardcoded subs | `HardcodedSubs` | `hardcoded_subs` | Subtitles burned into the picture. |
 | Release group | `group::Group`, `Blanked` | `group` | Who made a Release, usually the `-GROUP` suffix. Never read for quality, revision, subtitles, 3D or language: every reader of those takes the name with it blanked. |
 | Edition | | `edition` | A cut of a film, as written: `Director's Cut`, `IMAX`. |

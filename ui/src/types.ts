@@ -311,10 +311,11 @@ export type AttemptFile = {
 /** What a search or match try came to, in one word. */
 export type AttemptOutcome = "searching" | "choosing" | "taken" | "none_fit" | "nothing_found_yet" | "canceled" | "failed" | "not_found" | "several" | "unanswered";
 
-/** The main audio track's format. Atmos rides on TrueHD or E-AC-3 and is not told apart. */
-export type Audio = "aac" | "ac3" | "eac3" | "dts" | "dts_hd" | "dts_x" | "truehd" | "flac" | "opus" | "mp3";
-
-export type AudioCodec = "aac" | "ac3" | "eac3" | "dts_hd_ma" | "dts_hd_hra" | "dts_express" | "dts_x" | "truehd" | "flac" | "opus" | "vorbis" | "mp2" | "mp3" | "pcm" | "dts";
+/**
+ * An audio format, as a Release's name or a file's headers state it (#2585). Atmos rides
+ * on TrueHD or E-AC-3 and is not told apart.
+ */
+export type Audio = "aac" | "ac3" | "eac3" | "dts_hd_ma" | "dts_hd_hra" | "dts_express" | "dts_x" | "truehd" | "flac" | "opus" | "vorbis" | "mp2" | "mp3" | "pcm" | "dts" | "dts_hd";
 
 export type AudioTrack = {
   /**
@@ -324,7 +325,7 @@ export type AudioTrack = {
   atmos?: boolean | null;
   /** Channels with the LFE: 6 is 5.1. */
   channels?: number | null;
-  codec?: AudioCodec | null;
+  codec?: Audio | null;
   default?: boolean | null;
   /** A BCP 47 tag, ISO 639-1 where the language has one: `en`, `pt-BR`, `yue`. */
   language?: string | null;
@@ -568,7 +569,8 @@ export type ClientDownloadId = string;
 /** Where the download client stands. */
 export type ClientState = "off" | "ready" | "down" | "refused" | "error";
 
-export type Codec = "xvid" | "divx" | "mpeg2" | "vc1" | "h264" | "h265" | "h266" | "av1";
+/** A video codec, as a Release's name or a file's headers state it (#2585). */
+export type Codec = "divx" | "mpeg1" | "mpeg2" | "vc1" | "h264" | "h265" | "h266" | "av1" | "vp9" | "xvid" | "mpeg4_part2";
 
 /** One Release a choosing Job has kept: one row per name, however many Indexers offer it. */
 export type CollectedRelease = {
@@ -4091,12 +4093,10 @@ export type ValidationError = {
 /** One `reject` drops the Release. */
 export type Verdict = "accept" | "reject";
 
-export type VideoCodec = "h264" | "hevc" | "av1" | "vp9" | "mpeg1" | "mpeg2" | "mpeg4_part2" | "vc1";
-
 export type VideoTrack = {
   /** Bits per luma sample. */
   bit_depth?: number | null;
-  codec?: VideoCodec | null;
+  codec?: Codec | null;
   /** Frames in 1000 seconds: 23976 is 23.976 a second. Only a constant rate is stated. */
   frame_rate?: number | null;
 };

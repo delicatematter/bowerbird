@@ -18,5 +18,85 @@
     "quality": { "source": "tv", "resolution": "1080p", "modifier": null, "codec": "mpeg2", "hdr": null, "audio": null, "three_d": false, "interlaced": false, "size": null },
     "lead": "TV 1080p",
     "words": "TV 1080p, MPEG-2"
+  },
+  {
+    "quality": { "source": "web_dl", "resolution": "1080p", "modifier": null, "codec": "xvid", "hdr": null, "audio": "aac", "three_d": false, "interlaced": false, "size": null },
+    "lead": "WEB-DL 1080p",
+    "words": "WEB-DL 1080p, XviD, AAC"
+  },
+  {
+    "quality": { "source": "web_dl", "resolution": "1080p", "modifier": null, "codec": "divx", "hdr": null, "audio": "ac3", "three_d": false, "interlaced": false, "size": null },
+    "lead": "WEB-DL 1080p",
+    "words": "WEB-DL 1080p, DivX, AC-3"
+  },
+  {
+    "quality": { "source": "web_dl", "resolution": "1080p", "modifier": null, "codec": "mpeg4_part2", "hdr": null, "audio": "eac3", "three_d": false, "interlaced": false, "size": null },
+    "lead": "WEB-DL 1080p",
+    "words": "WEB-DL 1080p, MPEG-4, E-AC-3"
+  },
+  {
+    "quality": { "source": "web_dl", "resolution": "1080p", "modifier": null, "codec": "mpeg1", "hdr": null, "audio": "dts", "three_d": false, "interlaced": false, "size": null },
+    "lead": "WEB-DL 1080p",
+    "words": "WEB-DL 1080p, MPEG-1, DTS"
+  },
+  {
+    "quality": { "source": "web_dl", "resolution": "1080p", "modifier": null, "codec": "mpeg2", "hdr": null, "audio": "dts_hd", "three_d": false, "interlaced": false, "size": null },
+    "lead": "WEB-DL 1080p",
+    "words": "WEB-DL 1080p, MPEG-2, DTS-HD"
+  },
+  {
+    "quality": { "source": "web_dl", "resolution": "1080p", "modifier": null, "codec": "vc1", "hdr": null, "audio": "dts_hd_ma", "three_d": false, "interlaced": false, "size": null },
+    "lead": "WEB-DL 1080p",
+    "words": "WEB-DL 1080p, VC-1, DTS-HD MA"
+  },
+  {
+    "quality": { "source": "web_dl", "resolution": "1080p", "modifier": null, "codec": "h264", "hdr": null, "audio": "dts_hd_hra", "three_d": false, "interlaced": false, "size": null },
+    "lead": "WEB-DL 1080p",
+    "words": "WEB-DL 1080p, H.264, DTS-HD HRA"
+  },
+  {
+    "quality": { "source": "web_dl", "resolution": "1080p", "modifier": null, "codec": "h265", "hdr": null, "audio": "dts_express", "three_d": false, "interlaced": false, "size": null },
+    "lead": "WEB-DL 1080p",
+    "words": "WEB-DL 1080p, HEVC, DTS Express"
+  },
+  {
+    "quality": { "source": "web_dl", "resolution": "1080p", "modifier": null, "codec": "h266", "hdr": null, "audio": "dts_x", "three_d": false, "interlaced": false, "size": null },
+    "lead": "WEB-DL 1080p",
+    "words": "WEB-DL 1080p, VVC, DTS:X"
+  },
+  {
+    "quality": { "source": "web_dl", "resolution": "1080p", "modifier": null, "codec": "av1", "hdr": null, "audio": "truehd", "three_d": false, "interlaced": false, "size": null },
+    "lead": "WEB-DL 1080p",
+    "words": "WEB-DL 1080p, AV1, TrueHD"
+  },
+  {
+    "quality": { "source": "web_dl", "resolution": "1080p", "modifier": null, "codec": "vp9", "hdr": null, "audio": "flac", "three_d": false, "interlaced": false, "size": null },
+    "lead": "WEB-DL 1080p",
+    "words": "WEB-DL 1080p, VP9, FLAC"
+  },
+  {
+    "quality": { "source": "web_dl", "resolution": "1080p", "modifier": null, "codec": "xvid", "hdr": null, "audio": "opus", "three_d": false, "interlaced": false, "size": null },
+    "lead": "WEB-DL 1080p",
+    "words": "WEB-DL 1080p, XviD, Opus"
+  },
+  {
+    "quality": { "source": "web_dl", "resolution": "1080p", "modifier": null, "codec": "divx", "hdr": null, "audio": "vorbis", "three_d": false, "interlaced": false, "size": null },
+    "lead": "WEB-DL 1080p",
+    "words": "WEB-DL 1080p, DivX, Vorbis"
+  },
+  {
+    "quality": { "source": "web_dl", "resolution": "1080p", "modifier": null, "codec": "mpeg4_part2", "hdr": null, "audio": "mp2", "three_d": false, "interlaced": false, "size": null },
+    "lead": "WEB-DL 1080p",
+    "words": "WEB-DL 1080p, MPEG-4, MP2"
+  },
+  {
+    "quality": { "source": "web_dl", "resolution": "1080p", "modifier": null, "codec": "mpeg1", "hdr": null, "audio": "mp3", "three_d": false, "interlaced": false, "size": null },
+    "lead": "WEB-DL 1080p",
+    "words": "WEB-DL 1080p, MPEG-1, MP3"
+  },
+  {
+    "quality": { "source": "web_dl", "resolution": "1080p", "modifier": null, "codec": "mpeg2", "hdr": null, "audio": "pcm", "three_d": false, "interlaced": false, "size": null },
+    "lead": "WEB-DL 1080p",
+    "words": "WEB-DL 1080p, MPEG-2, PCM"
   }
 ]

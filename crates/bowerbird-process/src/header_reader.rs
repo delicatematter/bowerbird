@@ -116,10 +116,8 @@ pub(crate) fn year(text: &str) -> Option<u16> {
 mod tests {
     use std::time::Duration;
 
-    use bowerbird_core::Resolution;
-    use bowerbird_core::plugin::{
-        AudioCodec, AudioTrack, Tracks, Unchecked, VideoCodec, VideoTrack,
-    };
+    use bowerbird_core::plugin::{AudioTrack, Tracks, Unchecked, VideoTrack};
+    use bowerbird_core::{Audio, Codec, Resolution};
 
     use super::*;
 
@@ -145,12 +143,12 @@ mod tests {
                 // #2565: its one audio track states `und`.
                 tracks: Tracks {
                     video: Some(VideoTrack {
-                        codec: Some(VideoCodec::H264),
+                        codec: Some(Codec::H264),
                         bit_depth: Some(8),
                         frame_rate: Some(23_976),
                     }),
                     audio: vec![AudioTrack {
-                        codec: Some(AudioCodec::Ac3),
+                        codec: Some(Audio::Ac3),
                         channels: Some(6),
                         default: Some(true),
                         ..AudioTrack::default()

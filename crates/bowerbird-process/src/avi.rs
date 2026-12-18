@@ -2,8 +2,9 @@
 
 use std::time::Duration;
 
+use bowerbird_core::Codec;
 use bowerbird_core::plugin::{
-    AudioTrack, Container, Picture, SubtitleTrack, Tracks, VideoCodec, VideoTrack, track_name,
+    AudioTrack, Container, Picture, SubtitleTrack, Tracks, VideoTrack, track_name,
 };
 
 use crate::color::{StreamColor, color, eight_bit_fourcc};
@@ -125,7 +126,7 @@ struct VideoStream {
     picture: Option<Picture>,
     /// Its codec, which `strf` names, carries no more than 8 bits.
     eight_bits: bool,
-    codec: Option<VideoCodec>,
+    codec: Option<Codec>,
 }
 
 impl VideoStream {

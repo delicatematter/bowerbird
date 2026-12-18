@@ -1,24 +1,25 @@
 //! Codec names shared by the containers that borrow Video for Windows' and WAVE's codes.
 
-use bowerbird_core::plugin::{AudioCodec, TRACKS_KEPT, VideoCodec};
+use bowerbird_core::plugin::TRACKS_KEPT;
+use bowerbird_core::{Audio, Codec};
 
 /// The codec a Video for Windows FourCC names; case is ignored. MS MPEG-4 v3 (`DIV3`) is
 /// not MPEG-4 part 2.
-pub(crate) fn fourcc_codec(fourcc: &[u8]) -> Option<VideoCodec> {
-    use VideoCodec as V;
-    const CODES: [(&[u8; 4], VideoCodec); 18] = [
-        (b"XVID", V::Mpeg4Part2),
-        (b"DIVX", V::Mpeg4Part2),
-        (b"DX50", V::Mpeg4Part2),
+pub(crate) fn fourcc_codec(fourcc: &[u8]) -> Option<Codec> {
+    use Codec as V;
+    const CODES: [(&[u8; 4], Codec); 18] = [
+        (b"XVID", V::Xvid),
+        (b"DIVX", V::Divx),
+        (b"DX50", V::Divx),
         (b"FMP4", V::Mpeg4Part2),
         (b"MP4V", V::Mpeg4Part2),
         (b"H264", V::H264),
         (b"X264", V::H264),
         (b"AVC1", V::H264),
-        (b"HEVC", V::Hevc),
-        (b"HVC1", V::Hevc),
-        (b"H265", V::Hevc),
-        (b"X265", V::Hevc),
+        (b"HEVC", V::H265),
+        (b"HVC1", V::H265),
+        (b"H265", V::H265),
+        (b"X265", V::H265),
         (b"WVC1", V::Vc1),
         (b"WMV3", V::Vc1),
         (b"MPG1", V::Mpeg1),
@@ -33,15 +34,15 @@ pub(crate) fn fourcc_codec(fourcc: &[u8]) -> Option<VideoCodec> {
 }
 
 /// The codec a WAVE format tag names: AVI's `strf`, Matroska's `A_MS/ACM`.
-pub(crate) fn wave_codec(tag: u16) -> Option<AudioCodec> {
+pub(crate) fn wave_codec(tag: u16) -> Option<Audio> {
     match tag {
-        0x0001 | 0x0003 => Some(AudioCodec::Pcm),
-        0x0050 => Some(AudioCodec::Mp2),
-        0x0055 => Some(AudioCodec::Mp3),
-        0x00FF | 0x1600 | 0x1610 | 0x706D => Some(AudioCodec::Aac),
-        0x2000 => Some(AudioCodec::Ac3),
-        0x2001 => Some(AudioCodec::Dts),
-        0xF1AC => Some(AudioCodec::Flac),
+        0x0001 | 0x0003 => Some(Audio::Pcm),
+        0x0050 => Some(Audio::Mp2),
+        0x0055 => Some(Audio::Mp3),
+        0x00FF | 0x1600 | 0x1610 | 0x706D => Some(Audio::Aac),
+        0x2000 => Some(Audio::Ac3),
+        0x2001 => Some(Audio::Dts),
+        0xF1AC => Some(Audio::Flac),
         _ => None,
     }
 }

@@ -5,7 +5,7 @@ use futures::future::BoxFuture;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::parsed_release::{Hdr, Resolution};
+use crate::parsed_release::{Audio, Codec, Hdr, Resolution};
 use crate::size::Size;
 use crate::text_enum;
 use crate::{ExternalIds, Language};
@@ -150,7 +150,7 @@ pub struct Tracks {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct VideoTrack {
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub codec: Option<VideoCodec>,
+    pub codec: Option<Codec>,
     /// Bits per luma sample.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bit_depth: Option<u8>,
@@ -162,7 +162,7 @@ pub struct VideoTrack {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct AudioTrack {
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub codec: Option<AudioCodec>,
+    pub codec: Option<Audio>,
     /// Channels with the LFE: 6 is 5.1.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub channels: Option<u8>,
@@ -192,40 +192,6 @@ pub struct SubtitleTrack {
     pub default: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
-}
-
-text_enum! {
-    pub enum VideoCodec ("video codec") {
-        H264 = "h264",
-        Hevc = "hevc",
-        Av1 = "av1",
-        Vp9 = "vp9",
-        Mpeg1 = "mpeg1",
-        Mpeg2 = "mpeg2",
-        Mpeg4Part2 = "mpeg4_part2",
-        Vc1 = "vc1",
-    }
-}
-
-text_enum! {
-    pub enum AudioCodec ("audio codec") {
-        Aac = "aac",
-        Ac3 = "ac3",
-        Eac3 = "eac3",
-        /// DTS whose kind the headers do not name: core, or HD in Matroska's `A_DTS`.
-        Dts = "dts",
-        DtsHdMa = "dts_hd_ma",
-        DtsHdHra = "dts_hd_hra",
-        DtsExpress = "dts_express",
-        DtsX = "dts_x",
-        TrueHd = "truehd",
-        Flac = "flac",
-        Opus = "opus",
-        Vorbis = "vorbis",
-        Mp2 = "mp2",
-        Mp3 = "mp3",
-        Pcm = "pcm",
-    }
 }
 
 text_enum! {

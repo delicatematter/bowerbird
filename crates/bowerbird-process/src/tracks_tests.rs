@@ -1,9 +1,10 @@
 //! #2565: every track a file's headers state, read from made-up files on disk.
 
 use bowerbird_core::plugin::{
-    AudioCodec, AudioTrack, ContainerReader as _, SubtitleFormat, SubtitleTrack, TRACKS_KEPT,
-    Tracks, VideoCodec, VideoTrack,
+    AudioTrack, ContainerReader as _, SubtitleFormat, SubtitleTrack, TRACKS_KEPT, Tracks,
+    VideoTrack,
 };
+use bowerbird_core::{Audio, Codec};
 
 use crate::HeaderReader;
 use crate::mpeg_ts::build::with_streams;
@@ -21,7 +22,7 @@ fn language(code: &str) -> Option<String> {
     Some(code.to_owned())
 }
 
-fn audio(codec: AudioCodec, channels: Option<u8>, code: Option<&str>) -> AudioTrack {
+fn audio(codec: Audio, channels: Option<u8>, code: Option<&str>) -> AudioTrack {
     AudioTrack {
         codec: Some(codec),
         channels,
@@ -85,7 +86,7 @@ async fn a_matroska_file_reads_back_two_audio_and_two_subtitle_tracks() {
         read,
         Tracks {
             video: Some(VideoTrack {
-                codec: Some(VideoCodec::Hevc),
+                codec: Some(Codec::H265),
                 bit_depth: Some(10),
                 frame_rate: Some(23_976),
             }),
@@ -93,11 +94,11 @@ async fn a_matroska_file_reads_back_two_audio_and_two_subtitle_tracks() {
                 AudioTrack {
                     default: Some(true),
                     name: Some("Surround 5.1".to_owned()),
-                    ..audio(AudioCodec::Eac3, Some(6), Some("en"))
+                    ..audio(Audio::Eac3, Some(6), Some("en"))
                 },
                 AudioTrack {
                     default: Some(false),
-                    ..audio(AudioCodec::DtsHdMa, Some(8), Some("hu"))
+                    ..audio(Audio::DtsHdMa, Some(8), Some("hu"))
                 },
             ],
             subtitles: vec![
@@ -172,7 +173,7 @@ async fn an_mp4_file_reads_back_two_audio_and_two_subtitle_tracks() {
         read,
         Tracks {
             video: Some(VideoTrack {
-                codec: Some(VideoCodec::Hevc),
+                codec: Some(Codec::H265),
                 bit_depth: None,
                 frame_rate: Some(23_976),
             }),
@@ -181,11 +182,11 @@ async fn an_mp4_file_reads_back_two_audio_and_two_subtitle_tracks() {
                     atmos: Some(true),
                     default: Some(true),
                     name: Some("Atmos".to_owned()),
-                    ..audio(AudioCodec::Eac3, Some(6), Some("en"))
+                    ..audio(Audio::Eac3, Some(6), Some("en"))
                 },
                 AudioTrack {
                     default: Some(false),
-                    ..audio(AudioCodec::Aac, Some(2), Some("ja"))
+                    ..audio(Audio::Aac, Some(2), Some("ja"))
                 },
             ],
             subtitles: vec![
@@ -268,16 +269,16 @@ async fn an_avi_file_reads_back_two_audio_and_two_subtitle_tracks() {
         read,
         Tracks {
             video: Some(VideoTrack {
-                codec: Some(VideoCodec::Mpeg4Part2),
+                codec: Some(Codec::Xvid),
                 bit_depth: Some(8),
                 frame_rate: Some(25_000),
             }),
             audio: vec![
                 AudioTrack {
                     name: Some("English 5.1".to_owned()),
-                    ..audio(AudioCodec::Ac3, Some(6), None)
+                    ..audio(Audio::Ac3, Some(6), None)
                 },
-                audio(AudioCodec::Mp3, Some(2), None),
+                audio(Audio::Mp3, Some(2), None),
             ],
             subtitles: vec![
                 SubtitleTrack {
@@ -325,13 +326,13 @@ async fn a_transport_stream_reads_back_two_audio_and_two_subtitle_tracks() {
         read,
         Tracks {
             video: Some(VideoTrack {
-                codec: Some(VideoCodec::Mpeg2),
+                codec: Some(Codec::Mpeg2),
                 bit_depth: Some(8),
                 frame_rate: Some(25_000),
             }),
             audio: vec![
-                audio(AudioCodec::Ac3, None, Some("en")),
-                audio(AudioCodec::Eac3, None, Some("hu")),
+                audio(Audio::Ac3, None, Some("en")),
+                audio(Audio::Eac3, None, Some("hu")),
             ],
             subtitles: vec![
                 subtitle(SubtitleFormat::Dvb, Some("en")),

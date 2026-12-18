@@ -1,9 +1,9 @@
 // What a person reads: film, show, season, episode, never Title or Part.
 import type {
-  AudioCodec,
+  Audio,
+  Codec,
   SubtitleFormat,
   Tracks,
-  VideoCodec,
   BestMissed,
   Comparison,
   Fact,
@@ -510,15 +510,18 @@ const SOURCE_WORDS: Record<string, string> = {
   blu_ray: "Blu-ray",
 };
 
-const CODEC_WORDS: Record<string, string> = {
+const CODEC_WORDS: Record<Codec, string> = {
   xvid: "XviD",
   divx: "DivX",
+  mpeg4_part2: "MPEG-4",
+  mpeg1: "MPEG-1",
   mpeg2: "MPEG-2",
   vc1: "VC-1",
   h264: "H.264",
   h265: "HEVC",
   h266: "VVC",
   av1: "AV1",
+  vp9: "VP9",
 };
 
 export const HDR_WORDS: Record<Hdr, string> = {
@@ -591,17 +594,23 @@ export function comparisonLine(comparison: Comparison, tracker?: (id: string) =>
 /** "9GB/h ±20%": the held Level's target beside the size row. */
 export const targetLabel = (target: NonNullable<Comparison["target"]>) => `${target.rate} ±${target.tolerance}`;
 
-const AUDIO_WORDS: Record<string, string> = {
+const AUDIO_WORDS: Record<Audio, string> = {
   aac: "AAC",
   ac3: "AC-3",
   eac3: "E-AC-3",
   dts: "DTS",
   dts_hd: "DTS-HD",
+  dts_hd_ma: "DTS-HD MA",
+  dts_hd_hra: "DTS-HD HRA",
+  dts_express: "DTS Express",
   dts_x: "DTS:X",
   truehd: "TrueHD",
   flac: "FLAC",
   opus: "Opus",
+  vorbis: "Vorbis",
+  mp2: "MP2",
   mp3: "MP3",
+  pcm: "PCM",
 };
 
 /** "Blu-ray 2160p remux, HEVC, HDR10, TrueHD, 65.8GB": the one way a quality is written. */
@@ -610,9 +619,9 @@ export function qualityLabel(quality: Quality): string {
   const words = [
     leadWords(quality) ?? "Quality unknown",
     quality.three_d && "3D",
-    quality.codec && (CODEC_WORDS[quality.codec] ?? quality.codec),
+    quality.codec && CODEC_WORDS[quality.codec],
     hdrLabel(quality.hdr),
-    quality.audio && (AUDIO_WORDS[quality.audio] ?? quality.audio),
+    quality.audio && AUDIO_WORDS[quality.audio],
     quality.size != null ? sizeLabel(quality.size) : undefined,
   ].filter(Boolean);
   return words.join(", ");
@@ -701,35 +710,6 @@ export function headerLabels(file: TitleFile): { runtime?: string; picture?: str
   };
 }
 
-const VIDEO_CODEC_WORDS: Record<VideoCodec, string> = {
-  h264: "H.264",
-  hevc: "HEVC",
-  av1: "AV1",
-  vp9: "VP9",
-  mpeg1: "MPEG-1",
-  mpeg2: "MPEG-2",
-  mpeg4_part2: "MPEG-4",
-  vc1: "VC-1",
-};
-
-const AUDIO_CODEC_WORDS: Record<AudioCodec, string> = {
-  aac: "AAC",
-  ac3: "AC-3",
-  eac3: "E-AC-3",
-  dts: "DTS",
-  dts_hd_ma: "DTS-HD MA",
-  dts_hd_hra: "DTS-HD HRA",
-  dts_express: "DTS Express",
-  dts_x: "DTS:X",
-  truehd: "TrueHD",
-  flac: "FLAC",
-  opus: "Opus",
-  vorbis: "Vorbis",
-  mp2: "MP2",
-  mp3: "MP3",
-  pcm: "PCM",
-};
-
 const SUBTITLE_FORMAT_WORDS: Record<SubtitleFormat, string> = {
   srt: "SRT",
   ass: "ASS",
@@ -766,11 +746,11 @@ export function trackLines(tracks: Tracks | null | undefined): { kind: string; l
   const video = tracks.video;
   if (video) {
     const rate = video.frame_rate == null ? undefined : `${Number((video.frame_rate / 1000).toFixed(3))} fps`;
-    const line = join([video.codec && VIDEO_CODEC_WORDS[video.codec], video.bit_depth != null && `${video.bit_depth}-bit`, rate]);
+    const line = join([video.codec && CODEC_WORDS[video.codec], video.bit_depth != null && `${video.bit_depth}-bit`, rate]);
     if (line) lines.push({ kind: "Video", line });
   }
   for (const audio of tracks.audio ?? []) {
-    const codec = [audio.codec && AUDIO_CODEC_WORDS[audio.codec], audio.channels != null && channelsLabel(audio.channels)];
+    const codec = [audio.codec && AUDIO_WORDS[audio.codec], audio.channels != null && channelsLabel(audio.channels)];
     const line = join([
       codec.filter(Boolean).join(" "),
       audio.atmos && "Atmos",

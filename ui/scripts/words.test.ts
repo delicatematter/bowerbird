@@ -747,7 +747,7 @@ test("#2488: a comparison's line and cells read as the server writes them", () =
 
 test("#2565: one dense line per track, languages by name, unknown facts left out", () => {
   const lines = trackLines({
-    video: { codec: "hevc", bit_depth: 10, frame_rate: 23976 },
+    video: { codec: "h265", bit_depth: 10, frame_rate: 23976 },
     audio: [
       { codec: "truehd", channels: 8, language: "en", atmos: true, default: true, name: "Main" },
       { codec: "ac3", channels: 6, language: "pt-BR" },

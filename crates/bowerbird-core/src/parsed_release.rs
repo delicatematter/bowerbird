@@ -190,15 +190,21 @@ impl Default for Revision {
 }
 
 text_enum! {
+    /// A video codec, as a Release's name or a file's headers state it (#2585).
     pub enum Codec ("codec") {
+        /// MPEG-4 Part 2 by its encoder: a name's `XviD`, a FourCC's `XVID`.
         Xvid = "xvid",
         Divx = "divx",
+        /// MPEG-4 Part 2 whose encoder is not stated.
+        Mpeg4Part2 = "mpeg4_part2",
+        Mpeg1 = "mpeg1",
         Mpeg2 = "mpeg2",
         Vc1 = "vc1",
         H264 = "h264",
         H265 = "h265",
         H266 = "h266",
         Av1 = "av1",
+        Vp9 = "vp9",
     }
 }
 
@@ -250,18 +256,27 @@ text_enum! {
 }
 
 text_enum! {
-    /// The main audio track's format. Atmos rides on TrueHD or E-AC-3 and is not told apart.
+    /// An audio format, as a Release's name or a file's headers state it (#2585). Atmos rides
+    /// on TrueHD or E-AC-3 and is not told apart.
     pub enum Audio ("audio") {
         Aac = "aac",
         Ac3 = "ac3",
         Eac3 = "eac3",
+        /// DTS whose kind is not stated: core, or HD in Matroska's `A_DTS`.
         Dts = "dts",
+        /// DTS-HD whose kind is not stated: every DTS-HD a name reads, `MA` too.
         DtsHd = "dts_hd",
+        DtsHdMa = "dts_hd_ma",
+        DtsHdHra = "dts_hd_hra",
+        DtsExpress = "dts_express",
         DtsX = "dts_x",
         TrueHd = "truehd",
         Flac = "flac",
         Opus = "opus",
+        Vorbis = "vorbis",
+        Mp2 = "mp2",
         Mp3 = "mp3",
+        Pcm = "pcm",
     }
 }
 
@@ -355,5 +370,35 @@ mod tests {
             serde_json::from_value::<ParsedRelease>(json).unwrap(),
             parsed
         );
+    }
+
+    /// #2585: the row is the kept-state fixture's, written by 4ae39ba5; the spellings are
+    /// every codec and audio main stored before #2585.
+    /// Mutation: `H265` spelled `hevc`, or `DtsHd` spelled `dts_hd_ma`, fails it.
+    #[test]
+    fn a_stored_quality_from_before_reads() {
+        let row = r#"{"source":"web_dl","resolution":"2160p","modifier":null,"codec":"h265","hdr":"hdr10","audio":"eac3","size":18000000000}"#;
+        let quality: Quality = serde_json::from_str(row).unwrap();
+        assert_eq!(
+            (quality.codec, quality.audio, quality.size),
+            (Some(Codec::H265), Some(Audio::Eac3), Some(18_000_000_000))
+        );
+        let codecs = [
+            "xvid", "divx", "mpeg2", "vc1", "h264", "h265", "h266", "av1",
+        ];
+        let audio = [
+            "aac", "ac3", "eac3", "dts", "dts_hd", "dts_x", "truehd", "flac", "opus", "mp3",
+        ];
+        for (audio, codec) in audio.iter().zip(codecs.iter().cycle()) {
+            let row = row
+                .replace(r#""codec":"h265""#, &format!(r#""codec":"{codec}""#))
+                .replace(r#""audio":"eac3""#, &format!(r#""audio":"{audio}""#));
+            let quality: Quality = serde_json::from_str(&row).unwrap();
+            let written = serde_json::to_value(quality).unwrap();
+            assert_eq!(
+                (&written["codec"], &written["audio"]),
+                (&(*codec).into(), &(*audio).into())
+            );
+        }
     }
 }

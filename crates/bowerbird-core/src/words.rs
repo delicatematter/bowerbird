@@ -119,12 +119,15 @@ fn codec(codec: Codec) -> &'static str {
     match codec {
         Codec::Xvid => "XviD",
         Codec::Divx => "DivX",
+        Codec::Mpeg4Part2 => "MPEG-4",
+        Codec::Mpeg1 => "MPEG-1",
         Codec::Mpeg2 => "MPEG-2",
         Codec::Vc1 => "VC-1",
         Codec::H264 => "H.264",
         Codec::H265 => "HEVC",
         Codec::H266 => "VVC",
         Codec::Av1 => "AV1",
+        Codec::Vp9 => "VP9",
     }
 }
 
@@ -203,11 +206,17 @@ fn audio(audio: Audio) -> &'static str {
         Audio::Eac3 => "E-AC-3",
         Audio::Dts => "DTS",
         Audio::DtsHd => "DTS-HD",
+        Audio::DtsHdMa => "DTS-HD MA",
+        Audio::DtsHdHra => "DTS-HD HRA",
+        Audio::DtsExpress => "DTS Express",
         Audio::DtsX => "DTS:X",
         Audio::TrueHd => "TrueHD",
         Audio::Flac => "FLAC",
         Audio::Opus => "Opus",
+        Audio::Vorbis => "Vorbis",
+        Audio::Mp2 => "MP2",
         Audio::Mp3 => "MP3",
+        Audio::Pcm => "PCM",
     }
 }
 
@@ -290,6 +299,30 @@ mod tests {
         for case in cases {
             assert_eq!(quality_lead(&case.quality), case.lead);
             assert_eq!(quality(&case.quality), case.words);
+        }
+    }
+
+    /// #2585: the shared cases hold every codec and audio, so both writers word each one.
+    /// Mutation: dropping the `pcm` case fails it.
+    #[test]
+    fn every_codec_and_audio_has_a_word() {
+        #[derive(serde::Deserialize)]
+        struct Case {
+            quality: Quality,
+        }
+        let cases: Vec<Case> =
+            serde_json::from_str(include_str!("quality-words.cases.json")).unwrap();
+        for codec in Codec::ALL {
+            assert!(
+                cases.iter().any(|c| c.quality.codec == Some(*codec)),
+                "{codec}"
+            );
+        }
+        for audio in Audio::ALL {
+            assert!(
+                cases.iter().any(|c| c.quality.audio == Some(*audio)),
+                "{audio}"
+            );
         }
     }
 

@@ -5,13 +5,13 @@
 use std::time::Duration;
 
 use bowerbird_core::plugin::{
-    AudioCodec, AudioTrack, Container, SubtitleFormat, SubtitleTrack, Tracks, VideoCodec,
-    VideoTrack, language_tag,
+    AudioTrack, Container, SubtitleFormat, SubtitleTrack, Tracks, VideoTrack, language_tag,
 };
+use bowerbird_core::{Audio, Codec};
 
 use crate::color::color;
 use crate::first_frame::FrameColor;
-use crate::sequence_header::{self, Codec};
+use crate::sequence_header;
 use crate::tracks::keep;
 
 /// Read from the start: the tables repeat every 100 ms, a sequence header at least every
@@ -252,8 +252,8 @@ struct Program {
 struct Video {
     pid: u16,
     stream_type: u8,
-    codec: Option<Codec>,
-    named: Option<VideoCodec>,
+    codec: Option<sequence_header::Codec>,
+    named: Option<Codec>,
 }
 
 /// `blu_ray`: an M2TS file, whose stream types 0x80 to 0xA2 name Blu-ray's codecs.
@@ -278,14 +278,14 @@ fn pmt(section: &[u8], blu_ray: bool) -> Option<Program> {
         dolby_vision = dolby_vision.or_else(|| dolby_vision_descriptor(rest.get(..length)?));
         streams = rest.get(length..).unwrap_or_default();
         let (codec, named) = match stream_type {
-            0x01 => (Some(Codec::Mpeg2), Some(VideoCodec::Mpeg1)),
-            0x02 => (Some(Codec::Mpeg2), Some(VideoCodec::Mpeg2)),
-            0x1B => (Some(Codec::H264), Some(VideoCodec::H264)),
-            0x24 => (Some(Codec::Hevc), Some(VideoCodec::Hevc)),
-            0xEA => (Some(Codec::Vc1), Some(VideoCodec::Vc1)),
+            0x01 => (Some(sequence_header::Codec::Mpeg2), Some(Codec::Mpeg1)),
+            0x02 => (Some(sequence_header::Codec::Mpeg2), Some(Codec::Mpeg2)),
+            0x1B => (Some(sequence_header::Codec::H264), Some(Codec::H264)),
+            0x24 => (Some(sequence_header::Codec::Hevc), Some(Codec::H265)),
+            0xEA => (Some(sequence_header::Codec::Vc1), Some(Codec::Vc1)),
             // MPEG-4 Visual, MVC, AVS, Dirac: video, but not sized here.
-            0x10 => (None, Some(VideoCodec::Mpeg4Part2)),
-            0x20 => (None, Some(VideoCodec::H264)),
+            0x10 => (None, Some(Codec::Mpeg4Part2)),
+            0x20 => (None, Some(Codec::H264)),
             0x42 | 0xD1 => (None, None),
             _ => {
                 other_stream(
@@ -323,7 +323,7 @@ fn other_stream(
     audio: &mut Vec<AudioTrack>,
     subtitles: &mut Vec<SubtitleTrack>,
 ) {
-    use AudioCodec as A;
+    use Audio as A;
     let mut language = None;
     let mut described = None;
     let mut subtitle = None;

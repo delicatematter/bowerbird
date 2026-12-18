@@ -9,15 +9,16 @@ use std::io::{Read, Seek};
 use std::time::Duration;
 
 use bowerbird_core::plugin::{
-    AudioCodec, AudioTrack, Container, Picture, SubtitleFormat, SubtitleTrack, VideoCodec,
-    VideoTrack, language_tag, track_name,
+    AudioTrack, Container, Picture, SubtitleFormat, SubtitleTrack, VideoTrack, language_tag,
+    track_name,
 };
+use bowerbird_core::{Audio, Codec};
 
 use crate::bounded_file::BoundedFile;
 use crate::color::{DOLBY_VISION, StreamColor, color, eight_bit_fourcc};
 use crate::first_frame::{self, FirstFrame, Units};
 use crate::header_reader::{non_empty, year};
-use crate::sequence_header::{self, Codec, Record};
+use crate::sequence_header::{self, Record};
 use crate::tracks::{fourcc_codec, frame_rate, keep, wave_codec};
 
 const EBML: u32 = 0x1A45_DFA3;
@@ -356,7 +357,7 @@ fn read_info(info: &[u8], container: &mut Container) -> Result<(), String> {
 /// What the first track with video settings states of its picture and color.
 struct VideoEntry<'a> {
     picture: Picture,
-    codec: Option<VideoCodec>,
+    codec: Option<Codec>,
     /// Colour's `BitsPerChannel`.
     bits_per_channel: Option<u8>,
     /// Nanoseconds a frame.
@@ -427,14 +428,14 @@ fn video(tracks: &[u8]) -> Result<Option<VideoEntry<'_>>, String> {
         };
         let codec_id = field(CODEC_ID).map(text);
         let codec = match codec_id.as_deref() {
-            Some("V_MPEG4/ISO/AVC") => Some(VideoCodec::H264),
-            Some("V_MPEGH/ISO/HEVC") => Some(VideoCodec::Hevc),
-            Some("V_AV1") => Some(VideoCodec::Av1),
-            Some("V_VP9") => Some(VideoCodec::Vp9),
-            Some("V_MPEG1") => Some(VideoCodec::Mpeg1),
-            Some("V_MPEG2") => Some(VideoCodec::Mpeg2),
+            Some("V_MPEG4/ISO/AVC") => Some(Codec::H264),
+            Some("V_MPEGH/ISO/HEVC") => Some(Codec::H265),
+            Some("V_AV1") => Some(Codec::Av1),
+            Some("V_VP9") => Some(Codec::Vp9),
+            Some("V_MPEG1") => Some(Codec::Mpeg1),
+            Some("V_MPEG2") => Some(Codec::Mpeg2),
             Some("V_MPEG4/ISO/SP" | "V_MPEG4/ISO/ASP" | "V_MPEG4/ISO/AP") => {
-                Some(VideoCodec::Mpeg4Part2)
+                Some(Codec::Mpeg4Part2)
             }
             Some("V_MS/VFW/FOURCC") => private.get(16..20).and_then(fourcc_codec),
             _ => None,
@@ -442,11 +443,17 @@ fn video(tracks: &[u8]) -> Result<Option<VideoEntry<'_>>, String> {
         let (stream, units) = match codec_id.as_deref() {
             Some("V_MPEGH/ISO/HEVC") => (
                 record(Record::Hevc),
-                nal(Codec::Hevc, sequence_header::hvcc_length_size),
+                nal(
+                    sequence_header::Codec::Hevc,
+                    sequence_header::hvcc_length_size,
+                ),
             ),
             Some("V_MPEG4/ISO/AVC") => (
                 record(Record::H264),
-                nal(Codec::H264, sequence_header::avcc_length_size),
+                nal(
+                    sequence_header::Codec::H264,
+                    sequence_header::avcc_length_size,
+                ),
             ),
             Some("V_AV1") => (record(Record::Av1), Some(Units::Av1)),
             Some("V_VP9") => (StreamColor::default(), Some(Units::Vp9)),
@@ -543,8 +550,8 @@ fn audio_and_subtitles(tracks: &[u8]) -> Result<(Vec<AudioTrack>, Vec<SubtitleTr
     Ok((audio, subtitles))
 }
 
-fn audio_codec(codec_id: &str) -> Option<AudioCodec> {
-    use AudioCodec as A;
+fn audio_codec(codec_id: &str) -> Option<Audio> {
+    use Audio as A;
     Some(match codec_id {
         "A_AC3" | "A_AC3/BSID9" | "A_AC3/BSID10" => A::Ac3,
         "A_EAC3" => A::Eac3,
