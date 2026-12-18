@@ -1,4 +1,5 @@
 // The one Profile control.
+import { TUNER_PATH } from "./tuner";
 import { type ReactNode, useEffect, useState } from "react";
 import { ErrorBox, ErrorWords, Loading, useAction, useChoices } from "./common";
 import { Link } from "./router";
@@ -57,7 +58,7 @@ export function ProfileSelect(props: {
         ) : (
           beside
         )}
-        <Link to="/settings/profiles">Profiles</Link>
+        <Link to={TUNER_PATH}>Tuner</Link>
       </span>
       {chosen && <ProfileLevels levels={chosen.levels} minutes={minutes} />}
     </span>

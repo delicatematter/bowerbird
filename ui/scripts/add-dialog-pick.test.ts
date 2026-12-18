@@ -92,12 +92,12 @@ test("Pick Release shows one word while its list loads", async () => {
   assert.equal(calls.filter((call) => call.name === "release_list").length, 1);
 });
 
-// Mutation: `Link` ignoring `InDialog` (the Profiles link has no target).
+// Mutation: `Link` ignoring `InDialog` (the Tuner link has no target).
 test("a link in the dialog opens a new tab, so the dialog keeps its choices", async () => {
   const at = await open({ out: true, releases: [], unsearched: [], terms, running_release: null });
-  const profiles = [...at.dialog().querySelectorAll("a")].find((a) => words(a) === "Profiles") ?? assert.fail("no Profiles link");
+  const profiles = [...at.dialog().querySelectorAll("a")].find((a) => words(a) === "Tuner") ?? assert.fail("no Tuner link");
   assert.equal(profiles.getAttribute("target"), "_blank");
-  assert.equal(profiles.getAttribute("href"), "/settings/profiles");
+  assert.equal(profiles.getAttribute("href"), "/settings/tuner");
 });
 
 // One episode out (aired 2 Nov, out the day after) and one airing 28 Dec.

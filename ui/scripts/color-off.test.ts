@@ -5,7 +5,6 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { act, type ComponentType } from "react";
-import type { Field } from "../src/types.ts";
 import { measure, measureAll, noChrome } from "./chrome-frame.ts";
 import { done, load, mount, type Answers, type Page } from "./page.ts";
 
@@ -120,21 +119,6 @@ const titlePage: Answers = {
   profile_list: { profiles: [], new_want_profile_id: "hd", new_want_users: {}, titles: {} },
 };
 
-// A Profile's editor, its one Level with every end set.
-const field = (key: string, shape: Field["shape"], more: Partial<Field> = {}): Field =>
-  ({ key, shape, nullable: true, required: false, default: null, choices: [], fields: [], item: null, locked: null, restarts: null, ...more }) as Field;
-const LEVELS = field("levels", "list", {
-  item: field("", "group", { fields: [field("resolution", "choice", { choices: ["1080p"] }), field("min", "rate"), field("max", "rate"), field("target", "rate")] }),
-});
-const profilePage: Answers = {
-  ...answers,
-  profile_list: { profiles: [], titles: {} },
-  config_schema: { fields: { profile: [LEVELS] } },
-  config_list: {
-    kinds: [{ kind: "profile", folder: "profiles", items: [{ id: "made-up", errors: [], item: { levels: [{ resolution: "1080p", min: "2GB/h", target: "5GB/h", max: "10GB/h" }] } }] }],
-  },
-};
-
 /**
  * What an element and its `::before` and `::after` paint, each color read as the system color it
  * is: with color off a theme color is replaced, so a state told by it alone looks the same here.
@@ -247,13 +231,6 @@ const PAGES: [string, [string, string, string][], string[], Answers, string[]?, 
     titlePage,
     [],
     (page) => page.click(page.find("Pick Release", "button")),
-  ],
-  [
-    "/settings/profiles/made-up",
-    [["a Level's target against its range", ".level-target", ".level-range"]],
-    [],
-    profilePage,
-    [".level-handle-target"],
   ],
 ];
 

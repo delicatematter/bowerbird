@@ -10,8 +10,8 @@ use bowerbird_core::id::{
 };
 use bowerbird_core::plugin::{ClientDownloadId, DownloadProgress, Verdict};
 use bowerbird_core::{
-    Comparison, ErrorKind, Event, Kind, Languages, LoggedEvent, Missed, OperationError, PartState,
-    Quality, Release, ReplacedFile, Score, Word, date, text_enum,
+    Comparison, ErrorKind, Event, ExternalIds, Kind, Language, Languages, LoggedEvent, Missed,
+    OperationError, PartState, Quality, Release, ReplacedFile, Score, Word, date, text_enum,
 };
 use bowerbird_library::LibraryConfig;
 use bowerbird_library::NewMediaFile;
@@ -462,6 +462,15 @@ pub enum StepDetail {
         /// Against each held file it would replace, Parts that share a verdict as one.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         compared: Vec<Comparison>,
+        // The rest of what its Tracker said, so the Tuner ranks the search again (#2658).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        bytes: Option<u64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        published_at: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        category_language: Option<Language>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        ids: Option<ExternalIds>,
         /// Why it was ruled out, in words: `too few seeders and in other languages`; absent when
         /// accepted.
         // Rewritten on every read, so older steps get it.
@@ -2308,6 +2317,41 @@ pub(crate) fn latest_judged(
         .into_iter()
         .rev()
         .find(|step| step.release_name.as_deref() == Some(release_name)))
+}
+
+/// The Title's newest Tracker search: its Job and when it searched, with every `rule chain`
+/// step recorded since, oldest first.
+pub(crate) fn last_search(
+    connection: &Connection,
+    title_id: &TitleId,
+) -> Result<Option<(JobId, String, Vec<StepResult>)>, StoreError> {
+    let searched: Option<(JobId, String, String)> = connection
+        .query_row(
+            "SELECT step_result.job_id, step_result.id, json_extract(step_result.body, '$.happened_at')
+             FROM step_result JOIN job ON job.id = step_result.job_id
+             WHERE job.title_id = ?1 AND json_extract(step_result.body, '$.detail.name') = 'searched'
+                 AND json_extract(step_result.body, '$.detail.feed') = 0
+             ORDER BY step_result.id DESC LIMIT 1",
+            [title_id],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .optional()?;
+    let Some((job_id, step_id, at)) = searched else {
+        return Ok(None);
+    };
+    let mut statement = connection.prepare(
+        "SELECT id, body FROM step_result
+         WHERE job_id = ?1 AND id > ?2 AND json_extract(body, '$.step') = 'rule chain' ORDER BY id",
+    )?;
+    let found = statement
+        .query_map((&job_id, &step_id), |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    let judged = (found.iter())
+        .filter_map(|(id, body)| decode_step(id, body))
+        .collect();
+    Ok(Some((job_id, at, judged)))
 }
 
 /// In the order they were recorded.

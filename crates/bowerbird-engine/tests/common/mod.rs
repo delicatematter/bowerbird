@@ -189,11 +189,21 @@ impl World {
     /// An Engine over the sections `serve` claims from `<dir>/state`, each at its default
     /// until [`Saving::save`] changes it.
     pub fn saving_engine(&self, plugins: Plugins) -> (Engine, Saving) {
+        self.saving_engine_with(|_| plugins)
+    }
+
+    /// [`World::saving_engine`], its Plugins made with the `engine` section it reads.
+    pub fn saving_engine_with(
+        &self,
+        plugins: impl FnOnce(&Live<EngineSettings>) -> Plugins,
+    ) -> (Engine, Saving) {
         let state = self.path("state");
         std::fs::create_dir_all(&state).unwrap();
         let mut settings = Settings::load(&state).unwrap();
+        let engine_settings: Live<EngineSettings> = settings.section().unwrap();
+        let plugins = plugins(&engine_settings);
         let engine = Engine::new(
-            settings.section().unwrap(),
+            engine_settings,
             settings.section().unwrap(),
             settings.section().unwrap(),
             settings.section().unwrap(),

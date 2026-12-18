@@ -27,8 +27,11 @@ pub struct ProfileCheckInput {
     /// A release or file name to read the quality from. Give this or `quality`.
     #[serde(default)]
     pub release_name: Option<String>,
-    /// The quality to judge, as is; `release_name` is then ignored. Its `size` is per Part.
+    /// The quality to judge, as is, shaped as the answer's `quality`; `release_name` is then
+    /// ignored. Its `size` is per Part.
     #[serde(default)]
+    // The answer's schema spells the shape out; here it would cost tools/list 2 KB (#2658).
+    #[schemars(with = "Option<serde_json::Map<String, serde_json::Value>>")]
     pub quality: Option<Quality>,
     /// The release's whole size.
     #[serde(default)]

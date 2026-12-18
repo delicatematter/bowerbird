@@ -10,8 +10,8 @@ import type { InstallRotateOutput, SystemInfoOutput, User } from "../types";
 import { Account } from "./Account";
 import { ClientHead } from "./Downloads";
 import { TrackersAndAdapters } from "./Adapters";
-import { Profiles } from "./Profiles";
 import { ORGANIZER } from "./Organizer";
+import { TUNER } from "../tuner";
 import { ConfigItems, DnsName, MediaPaths, MetadataSources, SettingValues, type SettingsPage } from "./SettingsBlocks";
 import { Schedules } from "./Schedules";
 import { Stats } from "./Stats";
@@ -22,11 +22,14 @@ import { CompareConnections } from "./CompareConnections";
 
 type Entry = { page: SettingsPage | typeof ORGANIZER; label: string };
 
+/** Drawn full width without the side list, not as a subpage. */
+const DENSE: string[] = [ORGANIZER, TUNER];
+
 /** The subpages in the side list. */
 export const SETTINGS: Entry[] = [
   { page: ORGANIZER, label: "Organizer" },
   { page: "storage", label: "Storage" },
-  { page: "profiles", label: "Profiles" },
+  { page: "tuner", label: "Tuner" },
   { page: "trackers", label: "Trackers" },
   { page: "downloads", label: "Downloads" },
   { page: "metadata", label: "Metadata" },
@@ -42,7 +45,7 @@ export const SETTINGS: Entry[] = [
 export const FIRST_SETTINGS = "/settings/storage";
 
 export function isSettingsPage(page: string): page is SettingsPage {
-  return page !== ORGANIZER && SETTINGS.some((entry) => entry.page === page);
+  return !DENSE.includes(page) && SETTINGS.some((entry) => entry.page === page);
 }
 
 /** A side list of the subpages beside the one open; a list across the top on a narrow window. */
@@ -147,13 +150,8 @@ function Blocks({ page, user, onChanged }: { page: SettingsPage; user: User; onC
           </p>
         </Subpage>
       );
-    case "profiles":
-      return (
-        <>
-          <Profiles />
-          <SettingValues page={page} />
-        </>
-      );
+    case "tuner":
+      return null;
     case "trackers":
       return <TrackersAndAdapters />;
     case "downloads":

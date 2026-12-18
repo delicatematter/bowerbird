@@ -58,7 +58,6 @@ const ADDRESSES = [
   `/wants/want_${UNKNOWN}`,
   "/settings/warnings/warning_x",
   `/settings/warnings/warning_${UNKNOWN}`,
-  "/settings/profiles/made-up-none",
   "/settings/trackers/made-up-none",
   // No page shows one Job: its address is an unknown path.
   "/jobs/job_x",

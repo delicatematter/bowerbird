@@ -421,3 +421,298 @@ main.dense-main {
   margin-top: 12px;
 }
 
+
+/* ---- Tuner (#2658): the numbers on the left fit 900px tall; only the cards scroll. */
+
+.tuner {
+  display: grid;
+  grid-template-columns: 372px minmax(0, 1fr);
+  flex: 1;
+  min-height: 0;
+}
+
+.tuner-dials {
+  overflow: auto;
+  padding: 4px 10px 8px;
+  background: var(--graphite);
+  border-right: 1px solid var(--line);
+}
+
+.tuner-dials section + section {
+  margin-top: 6px;
+}
+
+.tuner-head {
+  margin: 0 0 1px;
+  color: var(--mute);
+  font: 600 var(--dense-small) / var(--dense-row) var(--text);
+  border-bottom: 1px solid var(--line);
+}
+
+.tuner-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 64px;
+  align-items: center;
+  gap: 4px;
+  min-height: 22px;
+}
+
+.tuner-row > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tuner button,
+.tuner input,
+.tuner select {
+  height: 20px;
+  min-height: 20px;
+}
+
+.tuner-number {
+  width: 64px;
+  text-align: right;
+  font-family: var(--mono);
+}
+
+.tuner-trackers {
+  grid-template-columns: minmax(0, 1fr) 64px 64px;
+}
+
+.tuner-trackers > span:not(:first-child) {
+  text-align: right;
+}
+
+.tuner-setting {
+  grid-template-columns: auto minmax(0, 1fr);
+}
+
+.tuner-setting input,
+.tuner-setting select {
+  width: 100%;
+}
+
+.tuner-level {
+  grid-template-columns: 64px repeat(3, minmax(0, 1fr)) 32px 20px;
+  padding-left: 10px;
+}
+
+.tuner-level select {
+  padding-right: 16px;
+  background-position: right 4px center;
+}
+
+/* The shared Switch, at the dense row's height. */
+.tuner button.switch {
+  zoom: 0.7;
+}
+
+.tuner-level input[type="text"] {
+  width: 100%;
+  font-family: var(--mono);
+}
+
+.tuner-level-head {
+  min-height: 14px;
+  color: var(--mute);
+  font-size: var(--dense-small);
+}
+
+.tuner-profile-head {
+  grid-template-columns: minmax(0, 1fr) auto auto 56px 22px;
+}
+
+.tuner-profile-head input {
+  width: 56px;
+  font-family: var(--mono);
+}
+
+.tuner-name {
+  justify-self: start;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font-weight: 600;
+  padding: 0;
+}
+
+.tuner-name:hover {
+  text-decoration: underline;
+}
+
+.tuner-band {
+  color: var(--mute);
+}
+
+.tuner-mark {
+  color: var(--dense-mark);
+  font-weight: 600;
+}
+
+.tuner-changed .tuner-name::after {
+  content: " •";
+  color: var(--dense-mark);
+}
+
+.tuner-removed .tuner-name {
+  color: var(--dense-remove);
+  text-decoration: line-through;
+}
+
+.tuner-cards {
+  overflow: auto;
+  padding: 6px 10px;
+  columns: 480px;
+  column-gap: 8px;
+}
+
+.tuner-card {
+  break-inside: avoid;
+  margin-bottom: 8px;
+  padding: 3px 6px 4px;
+  background: var(--graphite);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+}
+
+/* An outline, not only a color: it stays with color off. */
+.tuner-card.tuner-differs {
+  border-color: var(--dense-mark);
+  outline: 1px solid var(--dense-mark);
+  outline-offset: 1px;
+}
+
+.tuner-card-head {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.tuner-card-head h3 {
+  margin: 0;
+  font: 600 var(--dense-type) / 20px var(--text);
+}
+
+.tuner-card-head .dense-spring {
+  flex: 1;
+}
+
+.tuner-x {
+  border: 0;
+  background: none;
+  color: var(--mute);
+}
+
+.tuner-spinner {
+  width: 10px;
+  height: 10px;
+  border: 2px solid var(--line);
+  border-top-color: var(--dense-mark);
+  animation: tuner-spin 0.8s linear infinite;
+}
+
+@keyframes tuner-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.tuner-empty {
+  margin: 2px 0;
+  color: var(--mute);
+}
+
+.tuner-level-name {
+  padding-top: 2px;
+  color: var(--mute);
+  font-size: var(--dense-small);
+}
+
+.tuner-release {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) 96px minmax(0, 1fr) 36px auto;
+  align-items: center;
+  gap: 6px;
+  min-height: var(--dense-row);
+  border-top: 1px solid var(--rule);
+}
+
+.tuner-release > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A border, not a shadow: forced colors drop shadows. */
+.tuner-best {
+  border-left: 2px solid var(--dense-mark);
+  padding-left: 4px;
+}
+
+.tuner-out {
+  opacity: 0.45;
+}
+
+.tuner-size,
+.tuner-score,
+.tuner-parts {
+  font-family: var(--mono);
+  text-align: right;
+}
+
+.tuner-size small {
+  color: var(--mute);
+  font-size: var(--dense-small);
+}
+
+.tuner-score {
+  font-weight: 600;
+}
+
+.tuner-parts {
+  display: flex;
+  gap: 4px;
+  color: var(--mute);
+  font-size: var(--dense-small);
+}
+
+.tuner-marks {
+  display: flex;
+  gap: 3px;
+}
+
+.tuner-tag {
+  padding: 0 3px;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  color: var(--dim);
+  font-size: var(--dense-small);
+}
+
+.tuner-refusal {
+  grid-column: span 2;
+  color: var(--dense-remove);
+}
+
+.tuner-dialog textarea {
+  width: 100%;
+}
+
+/* A phone stacks the cards under the numbers, one scroll for both. */
+@media (max-width: 800px) {
+  .tuner {
+    display: block;
+    overflow: auto;
+  }
+
+  .tuner-dials {
+    overflow: visible;
+    border-right: 0;
+  }
+
+  .tuner-cards {
+    overflow: visible;
+    columns: auto;
+  }
+}

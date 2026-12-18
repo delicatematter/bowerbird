@@ -118,7 +118,7 @@ This says what a page shows. How to word it: [writing.md](../conventions/writing
 **Revisit if:** names may hold signs the server refuses today; then the server's rule changes first.
 
 ### Save and Cancel are one control
-**Chose:** `SaveCancel` (`ui/src/save-cancel.tsx`) draws every Save, with Cancel beside it; `ui/scripts/save-cancel.test.ts` fails on a Save button drawn anywhere else. A page's Cancel empties its Draft without asking; a dialog's still asks once when something is unsaved, since Escape and a click beside it close it too. On a `FormPage` Save follows the fields; a tool that is not a field (a Profile's Check, a Tracker's Remove) goes in its `after` slot, under Save. Held by `profiles-page.test.ts`.
+**Chose:** `SaveCancel` (`ui/src/save-cancel.tsx`) draws every Save, with Cancel beside it; `ui/scripts/save-cancel.test.ts` fails on a Save button drawn anywhere else. A page's Cancel empties its Draft without asking; a dialog's still asks once when something is unsaved, since Escape and a click beside it close it too. On a `FormPage` Save follows the fields; a tool that is not a field (a Tracker's Remove) goes in its `after` slot, under Save.
 **Over:** a Cancel added page by page; a tool between the fields and Save.
 **Because:** the project (#1822): a page showed "1 changed" and Save with no way back. One control means no page can draw one without the other. A page's Cancel loses only edits still in view, and asking would make it two clicks. #2199: with Check above it, Save read as part of Check.
 
@@ -149,7 +149,7 @@ This says what a page shows. How to word it: [writing.md](../conventions/writing
 **Because:** a product decision. A default is shown as the value already; an example is what to type.
 
 ### A list is rows; Add and Edit open the thing's own form
-A list of things (Profiles, Compare connections, Jellyfin servers, users) is rows with nothing editable in a row, one `Add <thing>` at its head, and the row's actions at its end. Add and Edit open the same form: `Dialog` (`ui/src/form.tsx`) for a handful of fields, `FormPage` at its own address for a thing with sections (a Profile at `/settings/profiles/<id>`, a Tracker at `/settings/trackers/<id>`); a page that sets single values stays one form.
+A list of things (Compare connections, Jellyfin servers, users) is rows with nothing editable in a row, one `Add <thing>` at its head, and the row's actions at its end. Add and Edit open the same form: `Dialog` (`ui/src/form.tsx`) for a handful of fields, `FormPage` at its own address for a thing with sections (a Tracker at `/settings/trackers/<id>`); a page that sets single values stays one form.
 
 **Chose:** each form holds its own Draft and saves alone; Cancel, Escape and a click beside a dialog ask once when something is unsaved. A confirmed Remove on any row saves at once.
 **Over:** every item drawn as an open form beside the others with one page Save (#491, #842); a dialog per page with its own look; a page per thing, a Media path included.
@@ -629,3 +629,9 @@ A list of things (Profiles, Compare connections, Jellyfin servers, users) is row
 **Over:** the type scale and the Settings frame, which fit far fewer rows; marks stored on the server; a filesystem id per Media path.
 **Because:** 35 rows or more fit at 1440 by 900 and nothing written before Apply. ZFS datasets of one pool share their free space but each has its own filesystem id, so the id would draw a pool once per dataset.
 **Revisit if:** two disks show the same free bytes, or a mark should follow a person to another browser.
+
+### The Tuner ranks through the engine, from stored searches
+**Chose:** each card calls `release_rank` with the whole draft on every edit. The engine rebuilds the Title's last search from its stored `Judged` steps and ranks it twice: under what is tried and under what is saved. A step now keeps the whole size, publish time, Category language and ids, as optional fields (#2658).
+**Over:** ranking in the page (`model.js`), which would be a second copy of Decide's rules; `release_list`, which asks the Trackers and refuses while a download runs; a new table of raw search answers.
+**Because:** the page computes no score or order, and that opening it asks no Tracker. The Judged steps already hold one row per Release of each search.
+**Revisit if:** a search's step rows are pruned before a person tunes, or a rule reads a Release fact no step keeps. A step stored before #2658 has no whole size, so its Releases rank as size unknown until the Title is searched again.

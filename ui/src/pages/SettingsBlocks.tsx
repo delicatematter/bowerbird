@@ -27,7 +27,6 @@ import type {
   Field,
   Item,
   JellyfinTestOutput,
-  ItemOrigin,
   MediaPathStatus,
   PlacementRule,
   SaveFieldError,
@@ -304,9 +303,6 @@ const idOf = (mediaPath: unknown) => {
  */
 export type Seed = { id: string; item: unknown; defaults?: Record<string, unknown> };
 
-const seededFields = (fields: Field[], seed?: Seed) =>
-  fields.map((field) => (seed?.defaults?.[field.key] != null ? { ...field, default: seed.defaults[field.key] } : field));
-
 /** A new item of `fields`: only the keys it needs. The rest follow their defaults, and read so (#2008). */
 function blank(fields: Field[]): Record<string, unknown> {
   return Object.fromEntries(fields.filter((field) => field.required).map((field) => [field.key, defaults(field)]));
@@ -425,11 +421,9 @@ export function ItemErrors({ file, errors, fields }: { file?: Item; errors: Save
 }
 
 /** One Config item's fields in the nearest Draft, with what refused it, on disk or in the last save. */
-function ItemFields(props: { kind: string; id: string; fields: Field[]; file?: Item; seed?: Seed; input?: Access["input"] }) {
-  const { kind, id, file } = props;
+function ItemFields(props: { kind: string; id: string; fields: Field[]; file?: Item }) {
+  const { kind, id, file, fields } = props;
   const { access, drafted, errors } = useItemAccess(props);
-  // Once on disk the file is in force, not the built-in.
-  const fields = file ? props.fields : seededFields(props.fields, props.seed);
   return (
     <>
       <ItemErrors file={file} errors={errors} fields={fields.filter((field) => access.shows?.(field) ?? true)} />
@@ -550,10 +544,6 @@ function ConfigRow(props: { kind: string; file: Item; onEdit: () => void; state?
   );
 }
 
-/** A built-in has `id`, so its file shows Reset, not Remove, whether Config took the file or refused it. */
-export const hasBuiltin = (listed: { id: string; origin: ItemOrigin }[], id: string) =>
-  listed.some((item) => item.id === id && item.origin !== "added");
-
 /**
  * Remove, confirmed, for a Config item on disk. `reset`: it replaces a built-in item, which a delete brings back.
  * `onDone` follows a removal, as leaving the removed item's own page.
@@ -602,11 +592,7 @@ export function RemoveItem(props: { kind: string; id: string; name?: string; res
 export function ConfigItemForm(props: {
   kind: string;
   id?: string;
-  seeds?: Seed[];
   back?: { to: string; label: string };
-  /** Words the add form refuses as a name, beside those taken: an address of the kind's pages. */
-  reserved?: string[];
-  input?: Access["input"];
   onDone: () => void;
   /** Follows a save nothing refused, before `onDone`. */
   onSaved?: () => void;
@@ -638,8 +624,7 @@ function ItemForm(props: Parameters<typeof ConfigItemForm>[0]) {
   const fields = schema.status === "ready" ? (schema.value.fields[kind] ?? []) : undefined;
   const found = list.status === "ready" ? list.value.kinds[0] : undefined;
   const file = adding ? undefined : found?.items.find((item) => item.id === id);
-  const seed = adding ? undefined : props.seeds?.find((s) => s.id === id);
-  const taken = adding && ((found?.items ?? []).some((item) => item.id === id) || (props.seeds ?? []).some((s) => s.id === id) || !!props.reserved?.includes(id));
+  const taken = adding && (found?.items ?? []).some((item) => item.id === id);
   const [shown, leave] = useShown(draft.tried);
   const problem = taken && shown ? "taken" : undefined;
   // Typing its name drafts a new item, each field at its default, so Save can send it with nothing else changed.
@@ -653,7 +638,7 @@ function ItemForm(props: Parameters<typeof ConfigItemForm>[0]) {
   };
   const failed = list.status === "failed" ? list.error : schema.status === "failed" ? schema.error : undefined;
   // An early return: every hook must stay above it.
-  if (back && !adding && list.status === "ready" && !file && !seed) return <NotFound back={back} />;
+  if (back && !adding && list.status === "ready" && !file) return <NotFound back={back} />;
   const body = failed ? (
     <ErrorBox error={failed} />
   ) : !fields || list.status !== "ready" ? (
@@ -672,7 +657,7 @@ function ItemForm(props: Parameters<typeof ConfigItemForm>[0]) {
           </div>
         </div>
       )}
-      <ItemFields kind={kind} id={id} fields={fields} file={file} seed={seed} input={props.input} />
+      <ItemFields kind={kind} id={id} fields={fields} file={file} />
     </>
   );
   const drafted = draft.items[`${kind}/${id}`];

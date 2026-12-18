@@ -9,7 +9,7 @@ import { calls, done, load, mount, refusal, type Answers, type Page } from "./pa
 
 after(done);
 
-const { ProfilePage } = await load<{ ProfilePage: ComponentType<{ id: string }> }>("pages/Profiles.tsx");
+const { Check } = await load<{ Check: ComponentType<{ profile: string }> }>("profile-check.tsx");
 
 const CHECKED: ProfileCheckOutput = {
   quality: { audio: null, codec: null, hdr: null, modifier: null, resolution: "1080p", size: null, source: "webdl" },
@@ -37,7 +37,7 @@ const answers = (check: unknown): Answers => ({
   profile_check: check,
 });
 
-const open = (check: unknown) => mount(() => createElement(ProfilePage, { id: "made-up" }), "/settings/profiles/made-up", answers(check));
+const open = (check: unknown) => mount(() => createElement(Check, { profile: "made-up" }), "/settings/tuner", answers(check));
 
 /** The input its visible label names. */
 const labeled = (page: Page, label: string) => document.getElementById(page.find<HTMLLabelElement>(label, "label").htmlFor) as HTMLInputElement;

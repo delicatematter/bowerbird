@@ -11,7 +11,10 @@ after(done);
 
 const { Schedules } = await load<{ Schedules: ComponentType }>("pages/Schedules.tsx");
 const { DraftProvider } = await load<{ DraftProvider: ComponentType<{ children: ReactNode }> }>("fields.tsx");
-const { ProfilePage } = await load<{ ProfilePage: ComponentType<{ id: string }> }>("pages/Profiles.tsx");
+const { ConfigItemForm } = await load<{ ConfigItemForm: ComponentType<{ kind: string; id?: string; back: { to: string; label: string }; onDone: () => void }> }>("pages/SettingsBlocks.tsx");
+/** A Config item's form on a page of its own, as a Tracker's is; `new` adds one. */
+const ProfilePage = ({ id }: { id: string }) =>
+  createElement(ConfigItemForm, { kind: "profile", id: id === "new" ? undefined : id, back: { to: "/settings/storage", label: "Storage" }, onDone: () => {} });
 const { SettingsSubpage } = await load<{ SettingsSubpage: ComponentType<{ page: string; user: User; onChanged: () => void }> }>(
   "pages/Settings.tsx",
 );
@@ -61,7 +64,7 @@ const profileAnswers = {
 
 // Mutation: ItemForm's `problem` without `shown`: "small" is refused on the way to small-hd.
 test("a new Config item's Name passing a taken one says Taken only once left, with Add off meanwhile", async () => {
-  const page = await mount(() => createElement(ProfilePage, { id: "new" }), "/settings/profiles/new", profileAnswers);
+  const page = await mount(() => createElement(ProfilePage, { id: "new" }), "/settings/storage", profileAnswers);
   const row = () => page.findAll((element) => element.dataset.key === "id")[0];
   const name = row()?.querySelector("input") as HTMLInputElement;
   await page.type(name, "small");
@@ -75,7 +78,7 @@ test("a new Config item's Name passing a taken one says Taken only once left, wi
 
 // Mutation: Dialog and FormPage not calling `onAttempt`: Enter on a taken Name never left says nothing.
 test("Enter on a taken Name never left says Taken", async () => {
-  const page = await mount(() => createElement(ProfilePage, { id: "new" }), "/settings/profiles/new", profileAnswers);
+  const page = await mount(() => createElement(ProfilePage, { id: "new" }), "/settings/storage", profileAnswers);
   const row = () => page.findAll((element) => element.dataset.key === "id")[0];
   const name = row()?.querySelector("input") as HTMLInputElement;
   await page.type(name, "small");

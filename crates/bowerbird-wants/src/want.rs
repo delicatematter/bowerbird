@@ -4000,6 +4000,21 @@ pub fn title(connection: &Connection, id: &TitleId) -> Result<Title, StoreError>
     Ok(read_title(connection, id)?.title())
 }
 
+/// Every Title upgraded with `profile_id`, removed ones aside.
+pub fn titles_with_profile(
+    connection: &Connection,
+    profile_id: &ProfileId,
+) -> Result<Vec<Title>, StoreError> {
+    let mut statement = connection.prepare(
+        "SELECT id FROM title WHERE json_extract(body, '$.removed_at') IS NULL
+           AND json_extract(body, '$.profile_id') = ?1 ORDER BY id",
+    )?;
+    let ids = statement
+        .query_map([profile_id.as_str()], |row| row.get::<_, TitleId>(0))?
+        .collect::<Result<Vec<_>, _>>()?;
+    ids.iter().map(|id| title(connection, id)).collect()
+}
+
 /// Which Titles `titles` returns. Every filter given narrows: they combine with AND.
 #[derive(Debug, Clone, Default)]
 pub struct TitleFilter {
@@ -4054,6 +4069,9 @@ bowerbird_core::text_enum! {
         Added = "added",
         /// Most bytes on disk first.
         Size = "size",
+        /// Newest first by the day it first came out, a show by its first episode; one with
+        /// no date last.
+        Released = "released",
     }
 }
 
@@ -4069,9 +4087,22 @@ impl TitleSort {
             // Not the Title's id: a wanted Title's dates from its Want, not its first file.
             Self::Added => format!("{} DESC, title.id DESC", added()),
             Self::Size => format!("{HELD_BYTES} DESC, {SORT_NAME}, title.id"),
+            Self::Released => {
+                format!("{RELEASED} IS NULL, {RELEASED} DESC, {SORT_NAME}, title.id")
+            }
         }
     }
 }
+
+/// The earliest day any of the Title's Parts came out. Specials are left out: a show's
+/// season 0 may hold clips older than the show.
+const RELEASED: &str = "(SELECT MIN(day.value) FROM part, json_each(json_array(
+        json_extract(part.body, '$.release_dates.cinema'),
+        json_extract(part.body, '$.release_dates.digital'),
+        json_extract(part.body, '$.release_dates.physical'),
+        json_extract(part.body, '$.release_dates.air'))) AS day
+    WHERE part.title_id = title.id AND day.value IS NOT NULL
+        AND coalesce(json_extract(part.body, '$.season'), 1) != 0)";
 
 /// The Title's oldest media file id still stored, live or not.
 const FIRST: &str = "(SELECT MIN(media_file.id) FROM part CROSS JOIN media_file

@@ -766,6 +766,7 @@ impl Engine {
         });
         let live = self.clone();
         tokio::spawn(async move { live.read_live_progress().await });
+        tokio::spawn(self.search_on_profile_saves());
         let engine = self.clone();
         tokio::spawn(async move {
             engine.end_interrupted_moves().await;
@@ -2707,6 +2708,98 @@ impl Engine {
             }
             tracing::info!(%title_id, "the Job or its Title changed while judging; judging again");
         }
+    }
+
+    /// #2668: a saved Profile that makes held files want better searches them at once, as a
+    /// new Profile on a Title does (BEHAVIORS 3.3), not when the backlog search reaches them.
+    /// `start` runs it for the life of the process. A save after this call returns counts.
+    pub fn search_on_profile_saves(&self) -> impl Future<Output = ()> + Send + 'static {
+        let engine = self.clone();
+        let profiles = self.inner.plugins.profiles.clone();
+        let mut saved = profiles.saved();
+        let before = saved.borrow_and_update().clone();
+        async move {
+            engine
+                .searching_on_profile_saves(profiles, saved, before)
+                .await
+        }
+    }
+
+    async fn searching_on_profile_saves(
+        &self,
+        profiles: Profiles,
+        mut saved: bowerbird_core::KindReceiver<Profile>,
+        mut before: Arc<BTreeMap<ProfileId, Profile>>,
+    ) {
+        while saved.changed().await.is_ok() {
+            let after = saved.borrow_and_update().clone();
+            let changed: BTreeSet<&ProfileId> = (before.keys().chain(after.keys()))
+                .filter(|id| before.get(*id) != after.get(*id))
+                .collect();
+            for id in changed {
+                // A new Profile has no Titles yet.
+                let Some(was) = before.get(id).or_else(|| profiles.builtin_of(id)) else {
+                    continue;
+                };
+                if let Err(error) = self.search_wanting_better(id, was).await {
+                    tracing::error!(%error, profile = %id, "searching what a Profile save wants better");
+                }
+            }
+            before = after;
+        }
+    }
+
+    /// Starts the searches a save of `profile_id`, from `was`, makes due.
+    async fn search_wanting_better(
+        &self,
+        profile_id: &ProfileId,
+        was: &Profile,
+    ) -> Result<(), OperationError> {
+        let profiles = self.inner.plugins.profiles.clone();
+        let before = profiles.compile(profile_id, was)?;
+        let at = (self.language_order(), self.when_done());
+        let id = profile_id.clone();
+        let read = (profiles.clone(), before.clone(), at.clone());
+        let due: Vec<TitleId> = self
+            .inner
+            .store
+            .call(move |c| {
+                let (profiles, before, (order, when_done)) = read;
+                let mut due = Vec::new();
+                for title in want::titles_with_profile(c, &id)? {
+                    let groups =
+                        wanting_better_since(c, &profiles, &before, (&order, when_done), &title)?;
+                    if !groups.is_empty() {
+                        due.push(title.id);
+                    }
+                }
+                Ok(due)
+            })
+            .await?;
+        for title_id in due {
+            if self.not_searched(&title_id).await?.is_some() {
+                continue;
+            }
+            let (profiles, before, (order, when_done)) =
+                (profiles.clone(), before.clone(), at.clone());
+            let started = self
+                .inner
+                .store
+                .call(move |c| {
+                    let transaction = c.transaction()?;
+                    let title = want::title(&transaction, &title_id)?;
+                    let at = (&order[..], when_done);
+                    let groups =
+                        wanting_better_since(&transaction, &profiles, &before, at, &title)?;
+                    let started = job::start_in(&transaction, &title.id, &groups, &[], None)?;
+                    transaction.commit()?;
+                    Ok(started)
+                })
+                .await?;
+            self.searched_seasons(&started).await;
+            self.started(started.iter().map(|job| &job.id));
+        }
+        Ok(())
     }
 
     /// `title_set` with no Profile: [`want::set_no_profile_in`], logging the change as
@@ -8548,6 +8641,18 @@ fn search_now(
 pub fn looks_for_better(
     connection: &rusqlite::Connection,
     profiles: &Profiles,
+    at: (&[Language], WhenDone),
+    part_id: &PartId,
+    file: &media_file::MediaFile,
+) -> Result<bool, StoreError> {
+    let compiled = |id: &ProfileId| profiles.compiled(id).ok();
+    looks_for_better_under(connection, compiled, at, part_id, file)
+}
+
+/// [`looks_for_better`] under the Profile `profile_of` gives for the Title's.
+fn looks_for_better_under(
+    connection: &rusqlite::Connection,
+    profile_of: impl Fn(&ProfileId) -> Option<CompiledProfile>,
     (order, when_done): (&[Language], WhenDone),
     part_id: &PartId,
     file: &media_file::MediaFile,
@@ -8564,13 +8669,42 @@ pub fn looks_for_better(
     if still_held && want::is_picked(connection, part_id)? {
         return Ok(false);
     }
-    let Ok(profile) = profiles.compiled(profile_id) else {
+    let Some(profile) = profile_of(profile_id) else {
         return Ok(false);
     };
     let running = want::running_minutes(connection, &title.id)?;
     let held = held_on_disk(connection, &part, file, title.kind, &running)?;
     let held_in = held.spoken(&Languages::new(order, &title));
     Ok(HeldJudgment::of(&profile, &held, held_in).wants_better(looking))
+}
+
+/// #2668: the Parts of `title` a save of its Profile from `before` makes want better, grouped
+/// as a search groups them. A Part a running Job holds is left out. The store's thread only.
+fn wanting_better_since(
+    connection: &rusqlite::Connection,
+    profiles: &Profiles,
+    before: &CompiledProfile,
+    at: (&[Language], WhenDone),
+    title: &Title,
+) -> Result<Vec<Vec<PartId>>, StoreError> {
+    let parts = want::parts(connection, &title.id)?;
+    let mut due = Vec::new();
+    for part in parts
+        .iter()
+        .filter(|part| part.state == PartState::Available)
+    {
+        let Some(file) = media_file::on_disk(connection, &part.id)? else {
+            continue;
+        };
+        if job::held_elsewhere(connection, None, &part.id)?.is_some()
+            || !looks_for_better(connection, profiles, at, &part.id, &file)?
+            || looks_for_better_under(connection, |_| Some(before.clone()), at, &part.id, &file)?
+        {
+            continue;
+        }
+        due.push(part.id.clone());
+    }
+    Ok(pacing::search_groups(title.numbering(), &parts, &due))
 }
 
 /// `file`, a file the Part held, as a comparison's held side under its Title's Profile now,
@@ -8730,6 +8864,10 @@ pub(crate) fn judged_step(judged: &Judged, profile: &CompiledProfile) -> NewStep
             .map(|decision| decision.rules.clone())
             .unwrap_or_default(),
         compared: judged.compared.clone(),
+        bytes: judged.release.bytes,
+        published_at: judged.release.published_at.clone(),
+        category_language: judged.release.category_language,
+        ids: (judged.release.ids != ExternalIds::default()).then(|| judged.release.ids.clone()),
         ruled_out_words: None,
     }));
     step

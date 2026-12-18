@@ -9,7 +9,6 @@ import { DOWNLOADS_PATH, Downloads } from "./pages/Downloads";
 import { COMPARE_PATH } from "./compare";
 import { showsCompare } from "./nav";
 import { Library } from "./pages/Library";
-import { ProfilePage } from "./pages/Profiles";
 import { TrackerPage } from "./pages/TrackerPage";
 import { ADAPTERS, AdapterPage } from "./pages/AdapterPage";
 import { AdaptersAddress } from "./pages/Adapters";
@@ -19,6 +18,7 @@ import { WantPage } from "./pages/WantPage";
 import { Wants } from "./pages/Wants";
 import { FIRST_SETTINGS, SettingsLayout, SettingsSubpage, isSettingsPage } from "./pages/Settings";
 import { ORGANIZER_PATH, Organizer } from "./pages/Organizer";
+import { TUNER_PATH, Tuner } from "./pages/Tuner";
 import { WARNINGS_PATH, WarningPage, useOpenWarnings } from "./pages/Warnings";
 import { Link, navigate, redirect, useLocation } from "./router";
 import { SearchBar } from "./search";
@@ -136,9 +136,11 @@ function Shell({ user, onChanged }: { user: User; onChanged: () => void }) {
           {line}
         </p>
       )}
-      <main id="main" tabIndex={-1} className={path === ORGANIZER_PATH ? "dense-main" : undefined}>
+      <main id="main" tabIndex={-1} className={path === ORGANIZER_PATH || path === TUNER_PATH ? "dense-main" : undefined}>
         {path === "/settings" ? null : path === ORGANIZER_PATH ? (
           <Organizer />
+        ) : path === TUNER_PATH ? (
+          <Tuner />
         ) : path.startsWith("/settings/") ? (
           <SettingsLayout path={path}>
             <Page path={path} mode={mode} user={user} onChanged={onChanged} onTitleTab={setTitleTab} />
@@ -233,8 +235,6 @@ function Page(props: {
   if (settings && isSettingsPage(settings)) return <SettingsSubpage page={settings} user={user} onChanged={onChanged} />;
   const warning = itemId(path, WARNINGS_PATH, "warning");
   if (warning) return <WarningPage key={warning} warningId={warning} />;
-  const profile = /^\/settings\/profiles\/([^/]+)$/.exec(path)?.[1];
-  if (profile) return <ProfilePage id={decodeURIComponent(profile)} />;
   const adapter = /^\/settings\/adapters\/([^/]+)$/.exec(path)?.[1];
   if (adapter) return <AdapterPage id={decodeURIComponent(adapter)} />;
   const tracker = /^\/settings\/trackers\/([^/]+)$/.exec(path)?.[1];

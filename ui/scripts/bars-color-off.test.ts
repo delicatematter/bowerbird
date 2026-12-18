@@ -4,12 +4,12 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { after, test } from "node:test";
-import type { ComponentType } from "react";
+import { createElement, type ComponentType } from "react";
 import { done, load, mount, type Answers } from "./page.ts";
 
 after(done);
 
-const { Profiles } = await load<{ Profiles: ComponentType }>("pages/Profiles.tsx");
+const { ProfileLevels } = await load<{ ProfileLevels: ComponentType<{ levels: unknown[] }> }>("level-bar.tsx");
 const { Library } = await load<{ Library: ComponentType }>("pages/Library.tsx");
 const { Wants } = await load<{ Wants: ComponentType }>("pages/Wants.tsx");
 
@@ -82,16 +82,6 @@ const level = (min: string | null, target: string | null, max: string | null) =>
   two_hours: { min, target, max, on_target_min: null, on_target_max: null },
 });
 
-const profiles: Answers = {
-  profile_list: {
-    profiles: [{ id: "made-up-hd", origin: "builtin", levels: [level("4GB", "10GB", "20GB")], item: { levels: [] }, choose_after: "1h", tolerance: "20%", description: null }],
-    new_want_profile_id: "made-up-hd",
-    titles: {},
-    remove_refused: {},
-  },
-  config_list: { kinds: [{ kind: "profile", folder: "profiles", items: [] }] },
-};
-
 const want = (id: string) => ({
   added_at: now, best_seen: [], choosing: [], id, last_attempt: null, matched: true, missed: [], not_searched: null, picked: [],
   progress: { available: 0, choosing: 0, downloading: 1, missing: 0, needs_help: 0, parts: 1, processing: 0, queued: 0, searching: 0, shadowed: 0, unreleased: 0, wants_better: 0 },
@@ -106,7 +96,7 @@ const wants: Answers = {
 };
 
 const PAGES: [string, ComponentType, string, Answers, string[]][] = [
-  ["Profiles", Profiles, "/settings/profiles", profiles, ["tick", "range", "target"]],
+  ["A Profile's Levels", () => createElement(ProfileLevels, { levels: [level("4GB", "10GB", "20GB")] }), "/", {}, ["tick", "range", "target"]],
   ["Library", Library, "/", library, ["held", "fetching", "wanted", "empty"]],
   ["Wants", Wants, "/wants", wants, ["fetching"]],
 ];

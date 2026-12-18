@@ -55,6 +55,9 @@ pub fn register(
         .register(ReleaseList {
             engine: engine.clone(),
         })?
+        .register(ReleaseRank {
+            engine: engine.clone(),
+        })?
         .register(TitleSet {
             engine: engine.clone(),
         })?
@@ -807,6 +810,28 @@ impl Operation for ReleaseList {
         input: crate::pick::ReleaseListInput,
     ) -> Result<crate::pick::ReleaseListOutput, OperationError> {
         self.engine.release_list(&context.caller, input).await
+    }
+}
+
+pub struct ReleaseRank {
+    engine: Engine,
+}
+
+impl Operation for ReleaseRank {
+    const NAME: &'static str = "release_rank";
+    const DESCRIPTION: &'static str = "Rank a Title's last stored search as Decide would, \
+        under `engine` settings, Tracker numbers and Profiles to try; `saved_best` is what the \
+        saved ones take. Asks no Tracker and writes nothing.";
+    const READ_ONLY: bool = true;
+    type Input = crate::release_rank::ReleaseRankInput;
+    type Output = crate::release_rank::ReleaseRankOutput;
+
+    async fn call(
+        &self,
+        context: CallContext,
+        input: crate::release_rank::ReleaseRankInput,
+    ) -> Result<crate::release_rank::ReleaseRankOutput, OperationError> {
+        self.engine.rank_releases(&context.caller, input).await
     }
 }
 

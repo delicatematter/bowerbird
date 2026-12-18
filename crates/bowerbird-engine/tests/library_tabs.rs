@@ -669,3 +669,62 @@ async fn complete_is_every_part_out_held_wanted_or_not() {
         "held every episode out"
     );
 }
+
+/// #2658: `released` sorts newest first by the day a Title first came out, a show by its first
+/// episode however new its latest, a special aside; a Title with no date last.
+///
+/// Mutation: the latest day in place of the earliest: the show, its newest episode this year,
+/// sorts first.
+#[tokio::test]
+async fn released_sorts_by_the_first_day_out() {
+    let world = World::new();
+    let dated = |title: &str, season: Option<u32>, number: Option<u32>, day: &str| {
+        let (title, day) = (title.to_owned(), day.to_owned());
+        world.store.call(move |c| {
+            c.execute(
+                "UPDATE part SET body = json_set(body, '$.release_dates.air', ?3)
+                 WHERE title_id = (SELECT id FROM title WHERE json_extract(body, '$.name') = ?1)
+                   AND json_extract(body, '$.season') IS ?2
+                   AND coalesce(json_extract(body, '$.number'), 0) = coalesce(?4, 0)",
+                rusqlite::params![title, season, day, number],
+            )?;
+            Ok(())
+        })
+    };
+    for name in ["Copper Film", "Early Film", "Undated Film"] {
+        world
+            .matched_film(name, 2023, "hd", PartState::Missing, Some(120))
+            .await;
+    }
+    world
+        .matched_show(
+            "Lantern Show",
+            2023,
+            "hd",
+            &[(0, 1), (1, 1), (1, 2)],
+            Some(45),
+        )
+        .await;
+    dated("Copper Film", None, None, "2023-03-01")
+        .await
+        .unwrap();
+    dated("Early Film", None, None, "2023-01-10").await.unwrap();
+    dated("Lantern Show", Some(0), Some(1), "2001-01-01")
+        .await
+        .unwrap();
+    dated("Lantern Show", Some(1), Some(1), "2023-02-01")
+        .await
+        .unwrap();
+    dated("Lantern Show", Some(1), Some(2), "2026-12-01")
+        .await
+        .unwrap();
+
+    let listed = call(&world, json!({"held": null, "sort": "released"})).await;
+    let names: Vec<&str> = (listed["items"].as_array().unwrap().iter())
+        .map(|item| item["title"]["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        names,
+        ["Copper Film", "Lantern Show", "Early Film", "Undated Film"]
+    );
+}

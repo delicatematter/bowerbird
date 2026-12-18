@@ -43,6 +43,10 @@ const UNPAGED: &[(&str, &str)] = &[
         "one search of each Tracker, one row per Release name",
     ),
     ("release_explain", "the Releases given"),
+    (
+        "release_rank",
+        "one stored search, one row per Release name",
+    ),
     ("release_parse", "one name"),
     ("media_path_list", "Config, written by a person"),
     ("schedule_list", "one per built-in Schedule"),

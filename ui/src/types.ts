@@ -2896,33 +2896,6 @@ export type Quality = {
   upscaled?: boolean;
 };
 
-/**
- * What a Release or a media file has, as a Profile's Levels read it. `None` where the name
- * or the file does not say.
- */
-export type QualityInput = {
-  audio?: Audio | null;
-  codec?: Codec | null;
-  hdr?: Hdr | null;
-  /** Where a Release's or a disc image's `hdr` was read; absent with no HDR. */
-  hdr_from?: HdrFrom | null;
-  /** Named with an `i` height, as `1080i`. No Level reads it. */
-  interlaced?: boolean;
-  modifier?: Modifier | null;
-  resolution?: Resolution | null;
-  /**
-   * Bytes per Part: the film, or one episode of a pack (its size over the Parts it
-   * holds). A name never gives it; Decide takes it from the Release and the Library from
-   * the file. Levels read it per hour of running time.
-   */
-  size?: number | null;
-  source?: Source | null;
-  /** Full 3D, side-by-side or over-under. */
-  three_d?: boolean;
-  /** Its name says upscaled, as `UPSCALED` (#2650). */
-  upscaled?: boolean;
-};
-
 /** A daily quota as it stands today. */
 export type QuotaToday = {
   /** The Rate limit's `quota` less `used` and `reserved`. */
@@ -2936,6 +2909,23 @@ export type QuotaToday = {
   resets_at: string;
   /** Calls made today. */
   used: number;
+};
+
+export type RankedRelease = {
+  /** The one Decide takes. */
+  best: boolean;
+  indexer_id: IndexerId;
+  /** The Level it meets, 1 being best. */
+  level: number | null;
+  name: string;
+  /** Bytes per hour of running time; null without a size or a running time. */
+  per_hour: number | null;
+  /** Size per Part included. */
+  quality: Quality;
+  /** Why it is ruled out, in a word or two. */
+  ruled_out: string | null;
+  /** Null when it meets no Level. */
+  score: Score | null;
 };
 
 export type Rate = string;
@@ -3649,8 +3639,11 @@ export type StepDetail = {
   /** The Search terms the search sent. */
   terms?: string | null;
 } | {
+  bytes?: number | null;
+  category_language?: Language | null;
   /** Against each held file it would replace, Parts that share a verdict as one. */
   compared?: Comparison[];
+  ids?: ExternalIds | null;
   indexer_id: IndexerId;
   /** The Level it meets, 1 being best; absent when it meets none. */
   level: number | null;
@@ -3665,6 +3658,7 @@ export type StepDetail = {
    * unknown.
    */
   per_hour: string | null;
+  published_at?: string | null;
   /** 2 and up for a PROPER or REPACK. */
   revision: number;
   /** Absent when accepted. */
@@ -4115,7 +4109,7 @@ export type TitleSeason = {
 };
 
 /** The order `title_list` gives Titles in. */
-export type TitleSort = "name" | "year" | "added" | "size";
+export type TitleSort = "name" | "year" | "added" | "size" | "released";
 
 /** A Title with counts of its Parts and Wants, as `title_list` and `title_get` give it. */
 export type TitleSummary = {
@@ -4216,6 +4210,11 @@ export type Tracker = {
   seeding?: SeedingRule | null;
   /** The site and how to reach it. */
   site: Site;
+};
+
+export type TrackerPoints = {
+  film_points?: number;
+  show_points?: number;
 };
 
 /**
@@ -5071,6 +5070,22 @@ export type ReleaseParseOutput = {
   /** The primary title first, then alternatives split on `AKA` or ` / `. */
   titles: string[];
   year: number | null;
+};
+
+export type ReleaseRankOutput = {
+  /** The Profile it is ranked under. */
+  profile_id: ProfileId;
+  /**
+   * One row per Release name, as Decide ranks them under what is tried: the one it takes,
+   * the rest it accepts, then those ruled out.
+   */
+  releases: RankedRelease[];
+  /** The Release the saved settings take; null when they take none. */
+  saved_best: string | null;
+  /** RFC 3339, UTC: when the search ran; null when the Title was never searched. */
+  searched_at: string | null;
+  /** A Job of the Title is searching now. */
+  searching: boolean;
 };
 
 export type ScheduleListOutput = {
@@ -6150,8 +6165,11 @@ export type ProfileCheckInput = {
   part_count?: number | null;
   /** A Profile in Config or a built-in one. Give this or `draft`. */
   profile_id?: ProfileId | null;
-  /** The quality to judge, as is; `release_name` is then ignored. Its `size` is per Part. */
-  quality?: QualityInput | null;
+  /**
+   * The quality to judge, as is, shaped as the answer's `quality`; `release_name` is then
+   * ignored. Its `size` is per Part.
+   */
+  quality?: Record<string, unknown> | null;
   /** A release or file name to read the quality from. Give this or `quality`. */
   release_name?: string | null;
   /**
@@ -6248,6 +6266,16 @@ export type ReleaseParseInput = {
   kind?: Kind | null;
   /** A release or file name, not a Unix path (names use `/` themselves), e.g. `Some.Film.2019.2160p.UHD.BluRay.x265-GROUP`. */
   release_name: string;
+};
+
+export type ReleaseRankInput = {
+  /** `engine` settings to try, as settings_get describes them; a key left out reads as saved. */
+  engine?: Record<string, unknown>;
+  /** Profiles to try, whole, as config_schema describes them. */
+  profiles?: Record<string, unknown>;
+  title_id: TitleId;
+  /** A Tracker's `film_points` and `show_points` to try. */
+  trackers?: Record<string, TrackerPoints>;
 };
 
 export type ScheduleListInput = Record<string, never>;

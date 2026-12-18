@@ -19,7 +19,7 @@ const { DraftProvider } = await load<{ DraftProvider: ComponentType<{ children: 
 /** The head as Settings > Downloads draws it, inside the page's Draft. */
 const clientHead = () => createElement(DraftProvider, null, createElement(ClientHead, { title: "Downloads" }));
 const { SettingsSubpage } = await load<{ SettingsSubpage: ComponentType<{ page: string; user: User; onChanged: () => void }> }>("pages/Settings.tsx");
-const { ProfilePage } = await load<{ ProfilePage: ComponentType<{ id: string }> }>("pages/Profiles.tsx");
+const { Check } = await load<{ Check: ComponentType<{ profile: string }> }>("profile-check.tsx");
 
 /** The page with the app frame's Notice beside it, as `App` draws them. */
 const withNotice = (page: () => ReturnType<typeof createElement>) => () => createElement(Fragment, null, page(), createElement(Notice));
@@ -105,7 +105,7 @@ const CHECKED: ProfileCheckOutput = {
 };
 
 const profile = (check: unknown) =>
-  mount(withNotice(() => createElement(ProfilePage, { id: "made-up" })), "/settings/profiles/made-up", {
+  mount(withNotice(() => createElement(Check, { profile: "made-up" })), "/settings/tuner", {
     profile_list: { profiles: [{ id: "made-up", origin: "config", item: {}, levels: [] }], titles: {} },
     config_schema: { fields: { profile: [] } },
     config_list: { kinds: [{ kind: "profile", folder: "profiles", items: [{ id: "made-up", errors: [], item: {} }] }] },

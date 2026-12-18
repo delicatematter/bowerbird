@@ -2,30 +2,33 @@
 // #2029: adding to a list of choices adds nothing until one is picked; typing narrows what is offered.
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
-import { createElement, type ComponentType } from "react";
-import type { Field, User } from "../src/types.ts";
+import type { ComponentType } from "react";
+import type { Field } from "../src/types.ts";
 import { calls, done, load, mount, type Page } from "./page.ts";
 
 after(done);
 
-type Subpage = ComponentType<{ page: string; user: User; onChanged: () => void }>;
-const { SettingsSubpage } = await load<{ SettingsSubpage: Subpage }>("pages/Settings.tsx");
+const { Tuner } = await load<{ Tuner: ComponentType }>("pages/Tuner.tsx");
 
 const field = (key: string, shape: Field["shape"], more: Partial<Field> = {}): Field =>
   ({ key, shape, nullable: false, required: false, default: null, choices: [], fields: [], item: null, locked: null, restarts: null, expects: "text", ...more }) as Field;
 
-const USER = { id: "u1", email: "someone@example.invalid", name: "Someone" } as unknown as User;
+/** The Tuner, which draws `engine.languages`, with nothing else to show. */
+const tuner = (fields: Field[]) => ({
+  settings_get: { fields: [field("engine", "group", { fields })], values: { engine: { points: {}, languages: ["english"] } }, origins: {} },
+  profile_list: { profiles: [], new_want_profile_id: "made-up", titles: {}, remove_refused: {} },
+  config_list: { kinds: [] },
+  config_schema: { fields: {}, kinds: {} },
+  title_list: { all: 0, items: [], media_paths: [], next_offset: null, total: 0 },
+  tracker_list: { trackers: [] },
+  adapter_list: { adapters: [] },
+});
 const LANGUAGES = field("engine.languages", "list", {
   item: field("", "choice", { choices: ["afrikaans", "english", "hungarian", "portuguese", "spanish"] }),
 });
 
 async function languages(): Promise<Page> {
-  return mount(() => createElement(SettingsSubpage, { page: "profiles", user: USER, onChanged: () => {} }), "/settings/profiles", {
-    settings_get: { fields: [field("engine", "group", { fields: [LANGUAGES] })], values: { engine: { languages: ["english"] } }, origins: {} },
-    settings_save: { change: "1 setting", config: [], errors: [], restarts: [], secrets: [], settings: [] },
-    profile_list: { profiles: [], new_want_profile_id: "made-up", titles: {} },
-    config_list: { kinds: [] },
-  });
+  return mount(Tuner, "/settings/tuner", tuner([LANGUAGES]));
 }
 
 const rows = (page: Page) => page.findAll((element) => element.matches("[aria-label='engine.languages'] select")).map((select) => (select as HTMLSelectElement).value);
@@ -67,11 +70,7 @@ test("a choice reads by the name the server serves, in its row and in the Add bo
   const named = field("engine.languages", "list", {
     item: field("", "choice", { choices: ["english", "portuguese_br"], choice_names: ["English", "Portuguese (Brazil)"] }),
   });
-  const page = await mount(() => createElement(SettingsSubpage, { page: "profiles", user: USER, onChanged: () => {} }), "/settings/profiles", {
-    settings_get: { fields: [field("engine", "group", { fields: [named] })], values: { engine: { languages: ["english"] } }, origins: {} },
-    profile_list: { profiles: [], new_want_profile_id: "made-up", titles: {} },
-    config_list: { kinds: [] },
-  });
+  const page = await mount(Tuner, "/settings/tuner", tuner([named]));
   assert.deepEqual(offered(page), ["Portuguese (Brazil)"]);
   await page.type(box(page), "Portuguese (Brazil)");
   await page.click(page.find("Add", "button"));

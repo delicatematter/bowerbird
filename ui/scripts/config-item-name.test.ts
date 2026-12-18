@@ -8,7 +8,10 @@ import { calls, done, load, mount, type Page } from "./page.ts";
 
 after(done);
 
-const { ProfilePage } = await load<{ ProfilePage: ComponentType<{ id: string }> }>("pages/Profiles.tsx");
+const { ConfigItemForm } = await load<{ ConfigItemForm: ComponentType<{ kind: string; id?: string; back: { to: string; label: string }; onDone: () => void }> }>("pages/SettingsBlocks.tsx");
+/** A Config item's form on a page of its own, as a Tracker's is; `new` adds one. */
+const ProfilePage = ({ id }: { id: string }) =>
+  createElement(ConfigItemForm, { kind: "profile", id: id === "new" ? undefined : id, back: { to: "/settings/storage", label: "Storage" }, onDone: () => {} });
 
 const LEVELS = { key: "levels", shape: "list", nullable: false, required: false, default: null, choices: [], fields: [], item: null, locked: null, restarts: null } as Field;
 
@@ -19,7 +22,7 @@ const answers = {
   settings_save: { change: null, config: [], errors: [], restarts: [], secrets: [], settings: [] },
 };
 
-const open = () => mount(() => createElement(ProfilePage, { id: "new" }), "/settings/profiles/new", answers);
+const open = () => mount(() => createElement(ProfilePage, { id: "new" }), "/settings/storage", answers);
 const nameRow = (page: Page) => page.findAll((element) => element.dataset.key === "id")[0];
 const nameInput = (page: Page) => nameRow(page)?.querySelector("input") as HTMLInputElement;
 const beside = (page: Page) => nameRow(page)?.querySelector(".field-error")?.textContent;

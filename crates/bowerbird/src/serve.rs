@@ -568,8 +568,8 @@ pub(crate) mod tests {
         let (router, _) = router(&dir);
         let get = |path: &str| Request::get(path).body(Body::empty()).unwrap();
         for page in [
-            "/settings/profiles/small-tv-720p-..x",
-            "/settings/profiles/a.b",
+            "/settings/trackers/small-tv-720p-..x",
+            "/settings/trackers/a.b",
             "/index.html",
         ] {
             let (status, body) = send(&router, get(page)).await;

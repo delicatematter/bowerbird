@@ -1597,6 +1597,48 @@ async fn a_new_profile_wanting_better_searches_a_held_episode_at_once() {
     assert_eq!(h.taken(), ["Dune.S01E01.1080p.BluRay.x265-A"], "at once");
 }
 
+/// #2668: a saved Profile whose new Level makes a held file want better searches it at once,
+/// with no backlog search.
+///
+/// Mutation: the file judged under the saved Profile in place of the one before: no Job starts
+/// and the wait times out.
+#[tokio::test]
+async fn a_profile_save_that_makes_a_held_file_want_better_searches_it_at_once() {
+    let mut h = Harness::with_profiles(Way::Search, held_profiles()).await;
+    let parsed =
+        |profiles: Value| -> std::collections::BTreeMap<ProfileId, bowerbird_core::Profile> {
+            serde_json::from_value(profiles).unwrap()
+        };
+    let (save, saved) = tokio::sync::watch::channel(Arc::new(parsed(held_profiles())));
+    let plugins = Plugins {
+        indexers: h.indexers.clone(),
+        profiles: bowerbird_rules::Profiles::new(saved),
+        ..h.world.plugins()
+    };
+    let settings = EngineSettings {
+        start_spacing_seconds: 0,
+        ..h.world.settings()
+    };
+    h.engine = h.world.engine(settings, plugins);
+    h.held_720p(4).await;
+    tokio::spawn(h.engine.search_on_profile_saves());
+    let mut nudges = h.bus.subscribe_nudges();
+    assert_eq!(h.jobs("running").await, 0, "720p is p's top");
+
+    let mut profiles = held_profiles();
+    profiles["p"]["levels"] = json!([{"resolution": "1080p"}, {"resolution": "720p"}]);
+    save.send(Arc::new(parsed(profiles))).unwrap();
+    let started = tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            if let Ok(bowerbird_core::Nudge::Job { .. }) = nudges.recv().await {
+                return;
+            }
+        }
+    });
+    started.await.expect("a Job starts");
+    assert_eq!(h.jobs("running").await, 1, "searching the held episode");
+}
+
 /// `title_get` judges a held file as the backlog search does (#771), and `title_list`'s
 /// `wants_better` lists the Titles it says so of (#795): at its Profile's top it wants nothing
 /// better; under a Profile with a higher Level it does; without one, never.

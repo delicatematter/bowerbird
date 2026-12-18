@@ -1,0 +1,247 @@
+// pnpm test
+// #2658: Settings > Tuner opens on the Library's 5 newest shows and 5 newest films, each ranked by `release_rank` from
+// its stored search. Every edit ranks again and writes nothing; Apply writes through `settings_save` and
+// `new_want_profile_set`, a refusal at its field; Reset goes back to what is saved.
+import assert from "node:assert/strict";
+import { after, test } from "node:test";
+import { act, type ComponentType } from "react";
+import type { Field } from "../src/types.ts";
+import { calls, done, load, mount, settle, words, type Answers, type Page } from "./page.ts";
+
+after(done);
+
+const { Tuner } = await load<{ Tuner: ComponentType }>("pages/Tuner.tsx");
+const { emit } = await load<{ emit: (change: unknown) => void }>("live.ts");
+
+const field = (key: string, shape: Field["shape"], more: Partial<Field> = {}): Field =>
+  ({ key, shape, nullable: false, required: false, default: null, choices: [], fields: [], item: null, locked: null, restarts: null, expects: "text", ...more }) as Field;
+
+const POINTS = { full_season: 1000, upscaled: -1000, multilanguage: -500, recorded_from_tv: -300, hdr: 200, dolby_vision: 50, hdr10_plus: 10, dolby_vision_alone: -100, on_target: 1000 };
+const ENGINE = field("engine", "group", {
+  fields: [
+    field("engine.points", "group", { fields: Object.keys(POINTS).map((key) => field(`engine.points.${key}`, "number", { description: `About ${key}` })) }),
+    field("engine.languages", "list", { item: field("", "choice", { choices: ["original", "english"] }) }),
+    field("engine.upgrade_language_when_done", "switch", { default: true }),
+  ],
+});
+
+const title = (n: number, kind: string) => ({ id: `title_${kind}${n}`, ids: {}, kind, name: `${kind === "show" ? "Show" : "Film"} ${n}`, year: 2020 + n, profile_id: "hd", tags: [] });
+const SHOWS = [1, 2, 3, 4, 5].map((n) => title(n, "show"));
+const FILMS = [1, 2, 3, 4, 5].map((n) => title(n, "film"));
+const LANTERN = { ...title(9, "film"), id: "title_lantern", name: "Paper Lanterns" };
+
+const quality = { audio: null, codec: null, hdr: null, modifier: null, resolution: "1080p", size: 5e9, source: "web_dl" };
+const release = (name: string, total: number, best: boolean) => ({
+  name, indexer_id: "made-up-tracker", level: 1, per_hour: 4e9, quality, ruled_out: null, best, score: { total, parts: [{ point: "on_target", points: total }] },
+});
+/** The engine stand-in: Recorded from TV at -800 or below moves the pick from the capture to the WEB-DL. */
+function ranked(args: Record<string, unknown>) {
+  const points = (args.engine as { points: typeof POINTS }).points;
+  const web = points.recorded_from_tv <= -800;
+  return {
+    profile_id: "hd", searched_at: "2026-12-01T00:00:00Z", searching: false, saved_best: "Made.Up.HDTV",
+    releases: web ? [release("Made.Up.WEB-DL", 400, true), release("Made.Up.HDTV", 200, false)] : [release("Made.Up.HDTV", 700, true), release("Made.Up.WEB-DL", 400, false)],
+  };
+}
+
+/** Served default 25%, unlike the rows' 10%, so a page drawing either hard-coded or a row's value fails. */
+const BAND = field("tolerance", "text", { default: "25%", description: "How far off target a file may be." });
+const HD = { levels: [{ resolution: "1080p", min: "1GB/h", target: "3GB/h", max: "10GB/h" }] };
+const SAVED = { change: "1 setting", config: [], errors: [], restarting: false, secrets: [], settings: [] };
+
+function answers(more: Answers = {}): Answers {
+  return {
+    settings_get: { fields: [ENGINE], values: { engine: { points: POINTS, languages: ["original"], upgrade_language_when_done: true } }, origins: {} },
+    config_schema: { fields: { profile: [BAND] }, kinds: {} },
+    config_list: { kinds: [{ kind: "tracker", folder: "trackers", items: [{ id: "made-up-tracker", errors: [], item: { adapter: "made-up", searching: { film_points: 0 } } }] }] },
+    profile_list: {
+      new_want_profile_id: "hd", remove_refused: { uhd: ["2 Titles use it"] }, titles: {},
+      profiles: [
+        { id: "hd", origin: "builtin", item: HD, levels: [], choose_after: "1h", tolerance: "10%", description: null },
+        { id: "uhd", origin: "added", item: { levels: [{ resolution: "2160p" }] }, levels: [], choose_after: "1h", tolerance: "10%", description: null },
+      ],
+    },
+    tracker_list: { trackers: [{ id: "made-up-tracker", name: "Made Up" }] },
+    adapter_list: { adapters: [] },
+    title_list: (args) => {
+      const items = args.name ? [LANTERN].filter((t) => t.name.includes(String(args.name))) : (args.kinds as string[])[0] === "show" ? SHOWS : FILMS;
+      return { all: items.length, items: items.map((t) => ({ title: t })), media_paths: [], next_offset: null, total: items.length };
+    },
+    release_rank: ranked,
+    settings_save: SAVED,
+    new_want_profile_set: { profile_id: "uhd" },
+    ...more,
+  };
+}
+
+const open = (more?: Answers) => mount(Tuner, "/settings/tuner", answers(more));
+const cards = (page: Page) => page.findAll((element) => element.matches("article.tuner-card")).map((card) => card.getAttribute("aria-label"));
+const card = (page: Page, name: string) => page.findAll((element) => element.matches("article.tuner-card") && element.getAttribute("aria-label") === name)[0];
+const pick = (page: Page, name: string) => card(page, name)?.querySelector(".tuner-best")?.getAttribute("data-release");
+const sent = (name: string) => calls.filter((call) => call.name === name).map((call) => call.args);
+const apply = (page: Page) => page.findAll((element) => element.matches("button.dense-apply"))[0] as HTMLButtonElement;
+const dialog = () => document.querySelector<HTMLElement>("[role=dialog]") as HTMLElement;
+const inDialog = (name: string) =>
+  [...dialog().querySelectorAll<HTMLElement>("button, input, select, label")].find((element) => words(element) === name || element.getAttribute("aria-label") === name) as HTMLElement;
+
+// Mutation: `sort: "released"` dropped from the default list: it opens on the first names.
+test("it opens on the 5 newest shows and 5 newest films, each ranked from its stored search, and searches nothing", async () => {
+  const page = await open();
+  assert.equal(words(page.find("Tuner", "H1")), "Tuner");
+  assert.deepEqual(
+    sent("title_list").map(({ kinds, sort, limit }) => [kinds, sort, limit]),
+    [[["show"], "released", 5], [["film"], "released", 5]],
+  );
+  assert.deepEqual(cards(page), [...SHOWS, ...FILMS].map((t) => t.name));
+  assert.equal(sent("release_rank").length, 10);
+  assert.equal(pick(page, "Show 1"), "Made.Up.HDTV");
+  assert.deepEqual(sent("want_search"), []);
+  assert.equal(apply(page).disabled, true);
+});
+
+// Mutation: `remove` keeping the card.
+test("X takes a card off the page and sends nothing", async () => {
+  const page = await open();
+  await page.click(page.find("Remove Show 2", "button"));
+  assert.equal(cards(page).includes("Show 2"), false);
+  assert.equal(cards(page).length, 9);
+  assert.deepEqual(sent("settings_save"), []);
+});
+
+// Mutation: the job nudge not ranking again: the card spins on.
+test("a Title added from the search bar comes first with a spinner, searches once, and fills when its search ends", async () => {
+  let searching = true;
+  let answer: (value: unknown) => void = () => {};
+  const page = await open({
+    want_search: () => new Promise((resolve) => (answer = resolve)),
+    release_rank: (args: Record<string, unknown>) =>
+      args.title_id === LANTERN.id ? (searching ? { ...ranked(args), searching: true, releases: [], searched_at: null } : ranked(args)) : ranked(args),
+  });
+  const box = page.find<HTMLInputElement>("Add a Title", "input");
+  await page.type(box, "Lantern");
+  await page.press(box, "Enter");
+  assert.equal(cards(page)[0], "Paper Lanterns");
+  assert.deepEqual(sent("want_search"), [{ title_id: LANTERN.id }]);
+  assert.equal(card(page, "Paper Lanterns").getAttribute("aria-busy"), "true");
+  await act(async () => answer({ jobs: [{ id: "job_1" }], not_searched: null, part_ids: [], widened: [] }));
+  await settle();
+  assert.equal(card(page, "Paper Lanterns").getAttribute("aria-busy"), "true", "its Job still searches");
+  searching = false;
+  await act(async () => emit({ kind: "nudge", nudge: { name: "job", job_id: "job_1" } }));
+  await settle();
+  assert.equal(card(page, "Paper Lanterns").getAttribute("aria-busy"), null);
+  assert.equal(pick(page, "Paper Lanterns"), "Made.Up.HDTV");
+  assert.equal(sent("want_search").length, 1);
+});
+
+// Mutation: an empty card's word dropped.
+test("a card whose search found nothing says so in one word", async () => {
+  const page = await open({ release_rank: (args: Record<string, unknown>) => ({ ...ranked(args), releases: [], saved_best: null }) });
+  assert.equal(words(card(page, "Film 3").querySelector(".tuner-empty") as HTMLElement), "Nothing");
+});
+
+// Mutation: `rankInput` sending the saved numbers: the pick never moves.
+test("an edit ranks every card again through release_rank and writes nothing; each changed pick is marked and counted", async () => {
+  const page = await open();
+  assert.equal(words(page.findAll((element) => element.matches(".dense-count"))[0]), "0 differ");
+  await page.type(page.find<HTMLInputElement>("Recorded from TV", "input"), "-800");
+  const last = sent("release_rank").at(-1) as { engine: { points: typeof POINTS } };
+  assert.equal(last.engine.points.recorded_from_tv, -800);
+  assert.equal(pick(page, "Show 1"), "Made.Up.WEB-DL");
+  assert.equal(card(page, "Show 1").querySelector(".tuner-mark")?.getAttribute("aria-label"), "Differs");
+  assert.equal(words(page.findAll((element) => element.matches(".dense-count"))[0]), "10 differ");
+  assert.deepEqual(sent("settings_save"), []);
+  assert.equal(words(apply(page)), "Apply · 1");
+});
+
+// Mutation: Reset keeping the draft.
+test("Reset goes back to what is saved", async () => {
+  const page = await open();
+  await page.type(page.find<HTMLInputElement>("Recorded from TV", "input"), "-800");
+  await page.click(page.find("Reset", "button"));
+  assert.equal(page.find<HTMLInputElement>("Recorded from TV", "input").value, "-300");
+  assert.equal(pick(page, "Show 1"), "Made.Up.HDTV");
+  assert.equal(apply(page).disabled, true);
+  assert.deepEqual(sent("settings_save"), []);
+});
+
+// Mutation: the Tracker's item sent without its other fields; `defaultTo` never sent.
+test("Apply writes the numbers, a Tracker's item whole and a Profile, then the default", async () => {
+  const page = await open();
+  await page.type(page.find<HTMLInputElement>("HDR", "input"), "300");
+  await page.type(page.find<HTMLInputElement>("Made Up films", "input"), "50");
+  await page.type(page.find<HTMLInputElement>("hd Level 1 target", "input"), "4GB/h");
+  await page.click(page.find("uhd", "button"));
+  await page.click(inDialog("Make default"));
+  await page.click(inDialog("Close"));
+  assert.equal(words(apply(page)), "Apply · 4");
+  await page.click(apply(page));
+  assert.deepEqual(sent("settings_save"), [
+    {
+      values: { "engine.points": { ...POINTS, hdr: 300 } },
+      reset: [],
+      config: [
+        { kind: "tracker", id: "made-up-tracker", item: { adapter: "made-up", searching: { film_points: 50 } } },
+        { kind: "profile", id: "hd", item: { levels: [{ ...HD.levels[0], target: "4GB/h" }] } },
+      ],
+      secrets: {},
+    },
+  ]);
+  assert.deepEqual(sent("new_want_profile_set"), [{ profile_id: "uhd" }]);
+});
+
+// Mutation: `refusalKey` dropping the item's id: the refusal shows nowhere at its field.
+test("a refused Apply shows each refusal at its field and sets no default", async () => {
+  const refused = { ...SAVED, errors: [{ kind: "profile", id: "hd", field: "levels.0.target", message: "A size per hour, like 1.8GB/h" }] };
+  const page = await open({ settings_save: refused });
+  await page.type(page.find<HTMLInputElement>("hd Level 1 target", "input"), "lots");
+  await page.click(page.find("uhd", "button"));
+  await page.click(inDialog("Make default"));
+  await page.click(inDialog("Close"));
+  await page.click(apply(page));
+  const at = page.find<HTMLInputElement>("hd Level 1 target", "input").parentElement as HTMLElement;
+  assert.equal(words(at.querySelector(".field-error") as HTMLElement), "A size per hour, like 1.8GB/h");
+  assert.deepEqual(sent("new_want_profile_set"), []);
+  assert.equal(apply(page).disabled, false, "the draft stays");
+});
+
+// Mutation: the new Profile not put in the draft.
+test("Add opens a dialog for a new Profile from another's Levels, ranked at once and written on Apply", async () => {
+  const page = await open();
+  await page.click(page.find("Add Profile", "button"));
+  const name = dialog().querySelector<HTMLInputElement>("#tuner-new-id") as HTMLInputElement;
+  await page.type(name, "HD");
+  await page.click(inDialog("Add"));
+  assert.equal(words(dialog().querySelector(".field-error") as HTMLElement), "Taken");
+  await page.type(name, "Small TV");
+  assert.equal(name.value, "small-tv");
+  await page.click(inDialog("Add"));
+  assert.equal(document.querySelector("[role=dialog]"), null);
+  assert.ok(page.find("small-tv", "button"));
+  await page.click(apply(page));
+  assert.deepEqual((sent("settings_save")[0] as { config: unknown[] }).config, [{ kind: "profile", id: "small-tv", item: HD }]);
+});
+
+// Mutation: Remove offered while the server would refuse it.
+test("a Profile's dialog removes it on Apply, and one in use says why and cannot be removed", async () => {
+  const page = await open();
+  await page.click(page.find("uhd", "button"));
+  assert.equal((inDialog("Remove") as HTMLButtonElement).disabled, true);
+  assert.match(words(dialog()), /2 Titles use it/);
+  await page.click(inDialog("Make default"));
+  await page.click(inDialog("Close"));
+  await page.click(page.find("hd", "button"));
+  await page.click(inDialog("Reset"));
+  await page.click(apply(page));
+  assert.deepEqual((sent("settings_save")[0] as { config: unknown[] }).config, [{ kind: "profile", id: "hd", item: null }]);
+  assert.deepEqual(sent("new_want_profile_set"), [{ profile_id: "uhd" }]);
+});
+
+// Mutation: the Band placeholder a literal, or the Help text one.
+test("an empty Band shows the served default tolerance and its schema help", async () => {
+  const page = await open();
+  const band = page.find<HTMLInputElement>("hd band", "input");
+  assert.equal(band.value, "");
+  assert.equal(band.placeholder, "25%");
+  assert.equal(page.findAll((element) => element.getAttribute("aria-label") === "About Band").length, 2);
+});

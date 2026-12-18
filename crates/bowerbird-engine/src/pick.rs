@@ -219,12 +219,12 @@ pub struct ListedRelease {
 }
 
 /// What a list or a pick judges against.
-struct Subject {
-    title: Title,
+pub(crate) struct Subject {
+    pub(crate) title: Title,
     parts: Vec<Part>,
     inputs: DecideInputs,
     /// Parts a running Job holds.
-    elsewhere: HashSet<PartId>,
+    pub(crate) elsewhere: HashSet<PartId>,
     /// The Title's Jobs downloading at Fetch.
     downloading: Vec<job::RunningDownload>,
     /// Read from the store, not only looked up.
@@ -263,7 +263,7 @@ impl Subject {
 
     /// The Parts a pick may bring: those asked for and every one still missing, less the
     /// skipped and those a running Job holds against a pick. One a search holds is missing.
-    fn job_parts(&self, asked: &[PartId]) -> Vec<PartId> {
+    pub(crate) fn job_parts(&self, asked: &[PartId]) -> Vec<PartId> {
         (self.parts.iter())
             .filter(|part| {
                 asked.contains(&part.id)
@@ -320,7 +320,7 @@ impl Subject {
     }
 
     /// Parts asked for that the Want leaves out read missing: a pick asks for them.
-    fn unskip_asked(&mut self, asked: &[PartId]) {
+    pub(crate) fn unskip_asked(&mut self, asked: &[PartId]) {
         for part in &mut self.parts {
             if part.state == PartState::Skipped && asked.contains(&part.id) {
                 part.state = PartState::Missing;
@@ -457,7 +457,7 @@ fn blocked(judged: &Judged, subject: &Subject) -> bool {
 }
 
 /// Why the Profile or a Rule rules it out, in a word or two.
-fn ruled_out_words(judged: &Judged, subject: &Subject) -> Option<String> {
+pub(crate) fn ruled_out_words(judged: &Judged, subject: &Subject) -> Option<String> {
     let ruled_out = judged.ruled_out?;
     let words = match ruled_out {
         // Only a pick tells a cancel from other Refusals: it may still take a blocked one.
@@ -485,23 +485,29 @@ fn ruled_out_words(judged: &Judged, subject: &Subject) -> Option<String> {
     Some(words.to_owned())
 }
 
+/// What Decide ranks a Title's Releases by besides its Profile.
+pub(crate) struct RankedBy {
+    pub(crate) order: TrackerOrder,
+    pub(crate) languages: Languages,
+    pub(crate) when_done: WhenDone,
+    pub(crate) used: HashSet<IndexerId>,
+}
+
 /// Every Release judged as Decide would for `job_parts`, a season pack read for `asked`
 /// (`Wanted::pack_for`), and the index of the one it takes.
-fn judge(
+pub(crate) fn judge(
     subject: &Subject,
     profile: &CompiledProfile,
-    engine: &Engine,
+    by: &RankedBy,
     asked: &[PartId],
     job_parts: &[PartId],
     releases: Vec<Release>,
 ) -> (Vec<Judged>, Option<usize>) {
-    let order = decide::tracker_order(engine.inner.plugins.indexers.as_ref(), &subject.title);
-    let languages = engine.languages(&subject.title);
+    let order = &by.order;
     let orders = Orders::new(&subject.inputs.orders, &subject.parts);
-    let wanted = subject.wanted((&languages, &orders), asked, job_parts, engine.when_done());
+    let wanted = subject.wanted((&by.languages, &orders), asked, job_parts, by.when_done);
     let parser = bowerbird_parser::for_kind(subject.title.kind);
-    let used = decide::used(engine.inner.plugins.indexers.as_ref(), &subject.title);
-    let (judged, best) = decide::decide(parser, profile, &wanted, &order, &used, releases);
+    let (judged, best) = decide::decide(parser, profile, &wanted, order, &by.used, releases);
     let mut sequence: Vec<usize> = (0..judged.len()).collect();
     // Best first, then the rest Decide accepts, then those ruled out, each by Decide's rank.
     sequence.sort_by_key(|&index| {
@@ -509,7 +515,7 @@ fn judge(
         (
             Some(index) != best.map(|(best, _)| best),
             one.outcome != StepOutcome::Accepted,
-            std::cmp::Reverse(one.rank(&order)),
+            std::cmp::Reverse(one.rank(order)),
         )
     });
     let mut sorted: Vec<Option<Judged>> = judged.into_iter().map(Some).collect();
@@ -564,7 +570,8 @@ fn any_pickable(
     releases: Vec<Release>,
 ) -> bool {
     let job_parts = subject.job_parts(asked);
-    let (judged, _) = judge(subject, profile, engine, asked, &job_parts, releases);
+    let by = engine.ranked_by(&subject.title);
+    let (judged, _) = judge(subject, profile, &by, asked, &job_parts, releases);
     judged
         .iter()
         .any(|one| pickable(one, subject, asked, &job_parts))
@@ -626,7 +633,8 @@ fn chosen(
     }
     let job_parts = subject.job_parts(asked);
     // A copy from a Tracker now off or not used for the Title is left out.
-    let (judged, _) = judge(subject, profile, engine, asked, &job_parts, copies);
+    let by = engine.ranked_by(&subject.title);
+    let (judged, _) = judge(subject, profile, &by, asked, &job_parts, copies);
     if judged.is_empty() {
         return Err(OperationError::new(
             ErrorKind::NotFound,
@@ -670,7 +678,7 @@ fn decided(judged: Judged) -> Decided {
 
 /// A stored Title as a list or a pick judges against it, each file the one held at `held_at`,
 /// RFC 3339, when given.
-fn stored(
+pub(crate) fn stored(
     c: &rusqlite::Connection,
     title_id: &TitleId,
     held_at: Option<&str>,
@@ -753,6 +761,17 @@ fn explained(
 }
 
 impl Engine {
+    /// What Decide ranks `title`'s Releases by now.
+    pub(crate) fn ranked_by(&self, title: &Title) -> RankedBy {
+        let indexers = self.inner.plugins.indexers.as_ref();
+        RankedBy {
+            order: decide::tracker_order(indexers, title),
+            languages: self.languages(title),
+            when_done: self.when_done(),
+            used: decide::used(indexers, title),
+        }
+    }
+
     /// [`decide_of`] over this Engine's store, settings, Trackers and Profiles.
     pub fn decide_of(&self) -> DecideOf {
         decide_of(
@@ -872,10 +891,11 @@ impl Engine {
         // marks no other episode Best. Pickable is judged for every Part asked (4.8).
         let own = own_parts(&job_parts, &asked, &covered);
         let best_for = own.as_deref().unwrap_or(&job_parts);
-        let (judged, best) = judge(&subject, &profile, self, &asked, best_for, releases.clone());
+        let by = self.ranked_by(&subject.title);
+        let (judged, best) = judge(&subject, &profile, &by, &asked, best_for, releases.clone());
         let best = best.filter(|_| own.is_some());
         let whole = (own.as_ref().is_some_and(|own| *own != job_parts))
-            .then(|| judge(&subject, &profile, self, &asked, &job_parts, releases).0);
+            .then(|| judge(&subject, &profile, &by, &asked, &job_parts, releases).0);
         let mut rows: Vec<ListedRelease> = Vec::new();
         for (index, one) in judged.iter().enumerate() {
             if rows
@@ -1233,7 +1253,7 @@ impl Engine {
 
     /// The Profile a list or pick judges by: the Title's, else for a Title with none, such as
     /// one set never to upgrade, the caller's New Want Profile. The Title keeps none.
-    async fn profile_of(
+    pub(crate) async fn profile_of(
         &self,
         title: &Title,
         caller: Option<&Caller>,

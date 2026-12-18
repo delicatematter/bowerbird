@@ -58,12 +58,12 @@ const answers: Answers = {
   job_list: empty,
   download_list: { client: "ready", error: null, ...empty },
   event_list: { callers: {}, items: [], next_offset: null, oldest_at: null, total: 0 },
-  profile_list: { new_want_profile_id: "hd", new_want_users: {}, profiles: [{ id: "hd", item: {}, levels: [], origin: "builtin" }], remove_refused: {}, titles: {} },
+  profile_list: { new_want_profile_id: "hd", new_want_users: {}, profiles: [{ id: "hd", item: { levels: [] }, levels: [], origin: "builtin" }], remove_refused: {}, titles: {} },
   adapter_list: { adapters: [] }, tracker_list: { trackers: [] },
   config_list: (args: Record<string, unknown>) => ({ kinds: [{ kind: args.kind, folder: `${String(args.kind)}s`, items: [] }] }),
   config_schema: { fields: { profile: [field("levels", "list")] }, kinds: {} },
   feed_list: { feeds: [] },
-  settings_get: { fields: [], values: {}, origins: {} },
+  settings_get: { fields: [], values: { engine: { points: {}, languages: ["original"], upgrade_language_when_done: true } }, origins: {} },
   secret_list: { secrets: [] },
   user_list: { users: [] },
   token_list: { tokens: [], mcp_url: "http://bowerbird.example/mcp" },
@@ -78,7 +78,6 @@ const ROUTES = [
   "/downloads",
   "/activity",
   ...SETTINGS.map(({ page }) => `/settings/${page}`),
-  "/settings/profiles/hd",
   `/titles/${TITLE_ID}`,
   `/wants/${WANT_ID}`,
 ];
@@ -106,7 +105,6 @@ test("every page draws one h1, its own browser title and one current header link
 test("Not found has an h1 and leads back to the list it was in", BOUNDED, async () => {
   for (const [route, current, title, back] of [
     ["/nowhere", 0, "Not found · Bowerbird", "/"],
-    ["/settings/profiles/made-up-none", 1, "Not found · Settings · Bowerbird", "/settings/profiles"],
     ["/settings/trackers/made-up-none", 1, "Not found · Settings · Bowerbird", "/settings/trackers"],
     ["/settings/warnings/warning_wrenfield00000000", 1, "Not found · Settings · Bowerbird", "/settings/warnings"],
     [`/wants/${WANT_ID}`, 1, "Not found · Wants · Bowerbird", "/wants"],

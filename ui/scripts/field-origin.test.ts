@@ -9,7 +9,10 @@ import { done, load, mount, words, type Page } from "./page.ts";
 
 after(done);
 
-const { ProfilePage } = await load<{ ProfilePage: ComponentType<{ id: string }> }>("pages/Profiles.tsx");
+const { ConfigItemForm } = await load<{ ConfigItemForm: ComponentType<{ kind: string; id?: string; back: { to: string; label: string }; onDone: () => void }> }>("pages/SettingsBlocks.tsx");
+/** A Config item's form on a page of its own, as a Tracker's is; `new` adds one. */
+const ProfilePage = ({ id }: { id: string }) =>
+  createElement(ConfigItemForm, { kind: "profile", id: id === "new" ? undefined : id, back: { to: "/settings/storage", label: "Storage" }, onDone: () => {} });
 type Subpage = ComponentType<{ page: string; user: User; onChanged: () => void }>;
 const { SettingsSubpage } = await load<{ SettingsSubpage: Subpage }>("pages/Settings.tsx");
 
@@ -28,7 +31,7 @@ const CHOOSE_AFTER = field("choose_after", "span", { nullable: true, default: "1
 const TOLERANCE = field("tolerance", "percent", { nullable: true, default: "20%", expects: "a percentage" });
 
 test("a Config item's field at its default reads default, and a set one nothing", async () => {
-  const page = await mount(() => createElement(ProfilePage, { id: "made-up" }), "/settings/profiles/made-up", {
+  const page = await mount(() => createElement(ProfilePage, { id: "made-up" }), "/settings/storage", {
     profile_list: { profiles: [], titles: {} },
     config_schema: { fields: { profile: [CHOOSE_AFTER, TOLERANCE] } },
     config_list: { kinds: [{ kind: "profile", folder: "profiles", items: [{ id: "made-up", errors: [], item: { tolerance: "15%" } }] }] },

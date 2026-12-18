@@ -20,6 +20,7 @@ mod pick;
 mod placing;
 mod plugins;
 mod refusal;
+mod release_rank;
 mod seeding;
 mod stall;
 mod task;
