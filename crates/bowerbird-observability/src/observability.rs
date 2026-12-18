@@ -107,7 +107,7 @@ impl Observability {
         // series are per method, and an unlabeled one would stay at 0.
         let _ = metrics::histogram!("bowerbird_operation_duration_seconds");
         let _ = metrics::histogram!("bowerbird_want_placed_seconds");
-        metrics::gauge!("bowerbird_build_info", "version" => bowerbird_metadata_types::build::VERSION)
+        metrics::gauge!("bowerbird_build_info", "version" => bowerbird_metadata_types::build::version())
             .set(1.0);
         Ok(Self { metrics, settings })
     }

@@ -17,6 +17,10 @@ const CUT_EVERY: Duration = Duration::from_secs(1);
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
+    bowerbird_metadata_types::build::stamp(
+        option_env!("BOWERBIRD_VERSION"),
+        option_env!("BOWERBIRD_COMMIT"),
+    );
     let path = std::env::args()
         .nth(1)
         .or_else(|| std::env::var("RELAY_CONFIG").ok())

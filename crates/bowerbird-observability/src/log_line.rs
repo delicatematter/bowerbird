@@ -80,7 +80,7 @@ where
         line.insert("service.name".to_owned(), "bowerbird".into());
         line.insert(
             "service.version".to_owned(),
-            bowerbird_metadata_types::build::VERSION.into(),
+            bowerbird_metadata_types::build::version().into(),
         );
         line.insert("commit".to_owned(), self.commit.as_str().into());
         let text = serde_json::to_string(&line).map_err(|_| fmt::Error)?;
@@ -198,7 +198,7 @@ mod tests {
             ("service.name", json!("bowerbird")),
             (
                 "service.version",
-                json!(bowerbird_metadata_types::build::VERSION),
+                json!(bowerbird_metadata_types::build::version()),
             ),
             ("commit", json!("abc123")),
         ] {

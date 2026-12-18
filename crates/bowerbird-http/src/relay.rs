@@ -267,7 +267,7 @@ impl RelayAddress {
             address: address.trim_end_matches('/').to_owned(),
             pooled: http.reading_within(read_deadline, Connections::Pooled)?,
             one_use: http.reading_within(read_deadline, Connections::OneUse)?,
-            version: bowerbird_core::build::VERSION.to_owned(),
+            version: bowerbird_core::build::version().to_owned(),
             install,
             clock,
             state: Mutex::default(),
@@ -616,7 +616,7 @@ mod tests {
     /// `X.Y.0`.
     #[test]
     fn a_relay_minimum_reads_this_builds_version() {
-        let own = Version::parse(bowerbird_core::build::VERSION)
+        let own = Version::parse(bowerbird_core::build::version())
             .unwrap()
             .to_string();
         for (min_version, too_old) in [

@@ -87,7 +87,7 @@ impl ServerHandler for McpServer {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
             .with_server_info(Implementation::new(
                 "bowerbird",
-                bowerbird_core::build::VERSION,
+                bowerbird_core::build::version(),
             ))
             .with_protocol_version(SERVED)
             .with_instructions(INSTRUCTIONS)

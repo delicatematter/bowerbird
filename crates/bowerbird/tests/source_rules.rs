@@ -727,7 +727,7 @@ fn the_project_relay_address_is_spelled_once() {
 }
 
 /// #2577: a person edits only the workspace's `X.Y.0`; `.github/version.sh` counts the rest,
-/// and every place that states a version reads `bowerbird_core::build::VERSION`.
+/// and every place that states a version reads `bowerbird_core::build::version()`.
 #[test]
 fn the_version_is_the_workspaces_x_y_0_and_stated_from_one_constant() {
     let manifest = fs::read_to_string(workspace().join("Cargo.toml")).unwrap();
@@ -767,7 +767,51 @@ fn the_version_is_the_workspaces_x_y_0_and_stated_from_one_constant() {
         .collect();
     assert!(
         stated.is_empty(),
-        "state bowerbird_core::build::VERSION: {stated:#?}"
+        "state bowerbird_core::build::version(): {stated:#?}"
+    );
+}
+
+/// #2713: the stamp is read in a binary's own crate only and handed down at start, so a merge
+/// rebuilds the crates it changed, not all of them.
+#[test]
+fn every_binary_stamps_and_only_its_own_crate_reads_the_stamp() {
+    // Split, or this file would name itself.
+    let names = [
+        concat!("BOWERBIRD", "_VERSION"),
+        concat!("BOWERBIRD", "_COMMIT"),
+    ];
+    let files = sources(&["src", "tests", "benches"]);
+    // Without the stamp a binary silently states `X.Y.0+unstamped`.
+    let unstamped: Vec<&String> = files
+        .iter()
+        .filter(|(relative, text)| {
+            (relative.ends_with("/src/main.rs") || relative.contains("/src/bin/"))
+                && !(text.contains("build::stamp(")
+                    && names
+                        .iter()
+                        .all(|name| text.contains(&format!("option_env!(\"{name}\")"))))
+        })
+        .map(|(relative, _)| relative)
+        .collect();
+    assert!(
+        unstamped.is_empty(),
+        "call build::stamp(option_env!(..)) first in main: {unstamped:#?}"
+    );
+    let readers: Vec<String> = files
+        .into_iter()
+        .filter(|(relative, text)| {
+            !relative.starts_with("crates/bowerbird/")
+                && relative != "crates/bowerbird-relay/src/main.rs"
+                && names.iter().any(|name| {
+                    text.lines()
+                        .any(|line| line.contains(name) && line.contains("env!"))
+                })
+        })
+        .map(|(relative, _)| relative)
+        .collect();
+    assert!(
+        readers.is_empty(),
+        "read the stamp at build time; bowerbird_core::build hands it down: {readers:#?}"
     );
 }
 

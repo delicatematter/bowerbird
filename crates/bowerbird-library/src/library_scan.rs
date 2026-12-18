@@ -4739,8 +4739,8 @@ mod tests {
     /// once, and so is one read by a build that recorded only the version number.
     #[tokio::test]
     async fn the_first_scan_by_another_build_of_this_version_reads_every_held_file_once() {
-        let other_commit = format!("{} (0000000)", bowerbird_core::build::VERSION);
-        for read_by in [other_commit.as_str(), bowerbird_core::build::VERSION] {
+        let other_commit = format!("{} (0000000)", bowerbird_core::build::version());
+        for read_by in [other_commit.as_str(), bowerbird_core::build::version()] {
             let dir = tempfile::tempdir().unwrap();
             let (store, media_path) = held_needing_headers(dir.path()).await;
             let reader = Counted::default();

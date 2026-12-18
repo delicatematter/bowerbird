@@ -170,8 +170,8 @@ impl Operation for SystemInfo {
             })
             .await?;
         Ok(SystemInfoOutput {
-            version: build::VERSION,
-            commit: build::COMMIT,
+            version: build::version(),
+            commit: build::commit(),
             mode: self.mode,
             started_at: bowerbird_core::date::timestamp(self.started_at),
             hard_errors,

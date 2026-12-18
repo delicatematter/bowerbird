@@ -18,7 +18,7 @@ pub struct Document<'a> {
     pace: ServedPace,
     min_version: Version,
     keep_secs: u64,
-    /// This relay's own version, as `bowerbird_metadata_types::build::VERSION` states it.
+    /// This relay's own version, as `bowerbird_metadata_types::build::version()` states it.
     version: &'static str,
     /// The Relay build this binary was made from, which a deploy waits to see served.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -149,7 +149,7 @@ impl<'a> Document<'a> {
             pace: ServedPace::from(&config.pace),
             min_version: config.min_version,
             keep_secs: config.keep_secs,
-            version: bowerbird_metadata_types::build::VERSION,
+            version: bowerbird_metadata_types::build::version(),
             build: BUILD,
         }
     }

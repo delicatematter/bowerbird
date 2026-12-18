@@ -24,6 +24,11 @@ fn with_other_version(mut command: Command) -> Command {
 
 #[tokio::test]
 async fn the_built_binary_states_its_built_in_version_whatever_its_environment() {
+    // This process states what the binary under test was compiled with.
+    build::stamp(
+        option_env!("BOWERBIRD_VERSION"),
+        option_env!("BOWERBIRD_COMMIT"),
+    );
     let version = with_other_version(Command::new(env!("CARGO_BIN_EXE_bowerbird")))
         .arg("--version")
         .output()
@@ -63,6 +68,6 @@ async fn the_built_binary_states_its_built_in_version_whatever_its_environment()
         .unwrap();
     let _ = child.kill();
     let _ = child.wait();
-    assert_eq!(info["version"], build::VERSION, "{info}");
-    assert_eq!(info["commit"], build::COMMIT, "{info}");
+    assert_eq!(info["version"], build::version(), "{info}");
+    assert_eq!(info["commit"], build::commit(), "{info}");
 }

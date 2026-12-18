@@ -1,37 +1,68 @@
 //! Which Bowerbird, or which relay, this binary is: what `system_info`, `--version` and `/about` state.
 
 use std::fmt;
-use std::sync::LazyLock;
+use std::sync::OnceLock;
 
-/// The one version every place states. CI hands in `.github/version.sh`'s count as
-/// `BOWERBIRD_VERSION` and the compiler bakes it in: nothing reads a version at run time.
-/// Without it, `Cargo.toml`'s `X.Y.0` marked `+unstamped`, which orders as `X.Y.0`.
-pub const VERSION: &str = match option_env!("BOWERBIRD_VERSION") {
-    Some(version) if !version.is_empty() => version,
-    _ => concat!(env!("CARGO_PKG_VERSION"), "+unstamped"),
-};
+/// The version and commit this process states, with the strings built from them.
+struct Build {
+    version: String,
+    commit: String,
+    identity: String,
+    user_agent: String,
+}
 
-/// Passed in rather than read from git: a dirty local tree would report a commit it does not
-/// match. Cargo rebuilds when the variable changes.
-pub const COMMIT: &str = match option_env!("BOWERBIRD_COMMIT") {
-    Some(commit) => commit,
-    None => "unknown",
-};
+impl Build {
+    fn new(version: Option<&str>, commit: Option<&str>) -> Self {
+        let version = match version {
+            Some(version) if !version.is_empty() => version,
+            _ => concat!(env!("CARGO_PKG_VERSION"), "+unstamped"),
+        };
+        let commit = commit.unwrap_or("unknown");
+        Self {
+            version: version.to_owned(),
+            commit: commit.to_owned(),
+            identity: format!("{version} ({commit})"),
+            user_agent: format!(
+                "bowerbird/{version} (+https://github.com/delicatematter/bowerbird)"
+            ),
+        }
+    }
+}
 
-static IDENTITY: LazyLock<String> = LazyLock::new(|| format!("{VERSION} ({COMMIT})"));
+static BUILD: OnceLock<Build> = OnceLock::new();
+
+/// Called once, first thing in a binary's `main`, with what CI handed the compiler as
+/// `BOWERBIRD_VERSION` and `BOWERBIRD_COMMIT`. Only that binary's crate reads them at build time,
+/// so a changed stamp recompiles it and nothing below it; nothing reads a version at run time.
+/// Without a version it is `Cargo.toml`'s `X.Y.0` marked `+unstamped`, which orders as `X.Y.0`.
+/// The commit is passed in rather than read from git: a dirty local tree would report a commit
+/// it does not match. A call after the first, or after a read, changes nothing.
+pub fn stamp(version: Option<&str>, commit: Option<&str>) {
+    let _ = BUILD.set(Build::new(version, commit));
+}
+
+fn build() -> &'static Build {
+    BUILD.get_or_init(|| Build::new(None, None))
+}
+
+/// The one version every place states.
+pub fn version() -> &'static str {
+    &build().version
+}
+
+pub fn commit() -> &'static str {
+    &build().commit
+}
 
 /// `0.1.7 (<commit>)`: two builds of one version with different code differ here (#2414).
 pub fn identity() -> &'static str {
-    &IDENTITY
+    &build().identity
 }
-
-static USER_AGENT: LazyLock<String> =
-    LazyLock::new(|| format!("bowerbird/{VERSION} (+https://github.com/delicatematter/bowerbird)"));
 
 /// Every request Bowerbird makes names it and its version; a relay reads it back with
 /// [`Version::of_agent`].
 pub fn user_agent() -> &'static str {
-    &USER_AGENT
+    &build().user_agent
 }
 
 /// A version as it orders, e.g. against a relay's minimum.
@@ -89,14 +120,22 @@ mod tests {
     /// #2577: a build with nothing handed in says so, and shows no count it does not know.
     #[test]
     fn a_build_with_no_version_handed_in_states_it_is_unstamped() {
-        if let Some(stamp) = option_env!("BOWERBIRD_VERSION").filter(|v| !v.is_empty()) {
-            assert_eq!(VERSION, stamp);
-            return;
-        }
-        assert_eq!(VERSION, concat!(env!("CARGO_PKG_VERSION"), "+unstamped"));
+        assert_eq!(
+            Build::new(None, None).version,
+            concat!(env!("CARGO_PKG_VERSION"), "+unstamped")
+        );
+        assert_eq!(
+            Build::new(Some(""), None).version,
+            Build::new(None, None).version
+        );
+        assert_eq!(Build::new(None, None).commit, "unknown");
+        assert_eq!(
+            Build::new(Some("0.1.7"), Some("abc")).identity,
+            "0.1.7 (abc)"
+        );
         assert!(env!("CARGO_PKG_VERSION").ends_with(".0"));
         assert_eq!(
-            Version::parse(VERSION),
+            Version::parse(&Build::new(None, None).version),
             Version::parse(env!("CARGO_PKG_VERSION")),
             "an unstamped build orders as its X.Y.0"
         );
@@ -110,7 +149,10 @@ mod tests {
         assert!(Version::parse("0.2.0") > Version::parse("0.1.1210"));
         assert_eq!(Version::parse("0.1"), None);
         assert_eq!(Version::parse("0.1.0.4"), None);
-        assert_eq!(Version::of_agent(user_agent()), Version::parse(VERSION));
+        assert_eq!(
+            Version::of_agent(&Build::new(Some("0.1.7"), None).user_agent),
+            Version::parse("0.1.7")
+        );
         assert_eq!(Version::of_agent("curl/8.0"), None);
     }
 }

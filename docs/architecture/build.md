@@ -27,7 +27,7 @@
 ### No cross-crate LTO in release
 **Chose:** `lto = false` in `[profile.release]`: each crate is optimized on its own, and codegen runs per crate as it compiles.
 **Over:** thin LTO, which held all the codegen back to the final link of `bowerbird`.
-**Because:** image.yml's job pod gets 2 CPUs (cgroup `cpu.max` 200000/100000, though `nproc` says 16). Measured there on a merge-like rebuild (the version stamp rebuilds every workspace crate): thin 292 s, off 215 s. The binary is 61.0 MB, not 61.7 MB. Nothing in Bowerbird is CPU-bound enough to miss cross-crate inlining.
+**Because:** image.yml's job pod gets 2 CPUs (cgroup `cpu.max` 200000/100000, though `nproc` says 16). Measured there on a merge-like rebuild (every workspace crate rebuilt): thin 292 s, off 215 s. The binary is 61.0 MB, not 61.7 MB. Nothing in Bowerbird is CPU-bound enough to miss cross-crate inlining.
 **Revisit if:** a profile shows hot code split across crates.
 
 ### Small dev profile
@@ -61,7 +61,7 @@
 **Revisit if:** the relay's link time matters.
 
 ### The version is counted by CI and compiled in
-**Chose:** `.github/version.sh` counts commits on main since the workspace version's value last changed; CI hands the result in as `BOWERBIRD_VERSION`, which `option_env!` bakes into `build::VERSION`. Without it a build reads `X.Y.0+unstamped`; a commit off main reads `X.Y.0+branch`. Both order as `X.Y.0`. `build` lives in `bowerbird-metadata-types`, re-exported from `bowerbird-core`.
-**Over:** a `build.rs` that runs git; a version read from the environment at run time; an unstamped build reading as `0.0.0` or refused by a relay.
+**Chose:** `.github/version.sh` counts commits on main since the workspace version's value last changed; CI hands the result in as `BOWERBIRD_VERSION`, which `option_env!` bakes into the `bowerbird` binary's crate (the relay's `main.rs` for the relay) and `main` hands to `build::stamp` first thing; every other crate reads `build::version()`. Without it a build reads `X.Y.0+unstamped`; a commit off main reads `X.Y.0+branch`. Both order as `X.Y.0`. `build` lives in `bowerbird-metadata-types`, re-exported from `bowerbird-core`.
+**Over:** the version read in `bowerbird-metadata-types`, which recompiled 34 crates on every merge where now 1 recompiles; the version passed down as a value through every constructor (a set-once value read from one place is the same to every caller and touches fewer crates); a `build.rs` that runs git; a version read from the environment at run time; an unstamped build reading as `0.0.0` or refused by a relay.
 **Because:** the project: one edit of `Cargo.toml` (and the lock lines it implies), and the binary states the same version whatever it runs in. A `build.rs` running git would rebuild the workspace on every local commit and fail in a tree without `.git`. `X.Y.0` is the floor of every build of that minor, so a relay's `min_version` of `X.Y.0` takes local and branch builds and the in-process test relays keep passing.
 **Revisit if:** a relay must tell local builds apart, or main stops squash-merging (a merge commit would count once on the first-parent line, its branch's commits not at all).

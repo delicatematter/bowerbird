@@ -118,7 +118,7 @@ impl Handler {
             .redirect(reqwest::redirect::Policy::none())
             .user_agent(format!(
                 "bowerbird-relay/{}",
-                bowerbird_metadata_types::build::VERSION
+                bowerbird_metadata_types::build::version()
             ))
             .build()
             .map_err(|e| StartError::Client(e.without_url().to_string()))?;

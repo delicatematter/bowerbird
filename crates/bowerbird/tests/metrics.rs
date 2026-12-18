@@ -154,7 +154,12 @@ async fn a_small_run_scrapes_every_new_name_with_a_true_value() {
     let _ = child.kill();
     let _ = child.wait();
 
-    let version = bowerbird_core::build::VERSION;
+    // This process states what the binary under test was compiled with.
+    bowerbird_core::build::stamp(
+        option_env!("BOWERBIRD_VERSION"),
+        option_env!("BOWERBIRD_COMMIT"),
+    );
+    let version = bowerbird_core::build::version();
     assert_eq!(
         value(
             &scrape,

@@ -753,7 +753,7 @@ async fn run() -> anyhow::Result<Exit> {
         Loaded::new(settings)
     })
     .await??;
-    let observability = Observability::init(observability, bowerbird_core::build::COMMIT)?;
+    let observability = Observability::init(observability, bowerbird_core::build::commit())?;
     secrets.log_opened();
     renamed.log();
     rewritten.log();
@@ -906,6 +906,10 @@ enum Exit {
 }
 
 fn main() -> anyhow::Result<()> {
+    bowerbird_core::build::stamp(
+        option_env!("BOWERBIRD_VERSION"),
+        option_env!("BOWERBIRD_COMMIT"),
+    );
     let runtime = tokio::runtime::Runtime::new()?;
     let exit = runtime.block_on(run());
     // A blocking task (a scan's walk) gets a moment, not a hang.

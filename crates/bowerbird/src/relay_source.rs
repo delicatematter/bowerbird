@@ -829,7 +829,7 @@ async fn the_install_id_is_the_same_on_every_relay_call_and_survives_a_restart()
     let install = format!("\"bowerbird-install\": \"{id}\"");
     let version = format!(
         "\"bowerbird-version\": \"{}\"",
-        bowerbird_core::build::VERSION
+        bowerbird_core::build::version()
     );
     for (_, call) in &calls {
         assert!(call.contains(&install), "{call}");
@@ -999,7 +999,7 @@ async fn a_served_pace_is_the_addresss_rate_limit() {
     }
     let ua = format!(
         "\"user-agent\": \"bowerbird/{} (+",
-        bowerbird_core::build::VERSION
+        bowerbird_core::build::version()
     );
     let every = relay.door.seen.lock().expect("seen").clone();
     for (_, request) in every {
