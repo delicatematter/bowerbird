@@ -48,6 +48,7 @@ mod serve;
 mod settings_homes;
 #[cfg(test)]
 mod settings_save;
+mod state_lock;
 mod system;
 #[cfg(test)]
 mod test_router;
@@ -714,6 +715,8 @@ async fn run() -> anyhow::Result<Exit> {
         tokio::task::spawn_blocking(move || secret_command::run(&folders, &args)).await??;
         return Ok(Exit::Done);
     }
+    // Before any file in the state folder is read or written; held until the process ends.
+    let _state_lock = state_lock::StateLock::take(&folders.state)?;
     // Before any Secret is in memory.
     bowerbird_secrets::forbid_core_dumps().context("turning core dumps off")?;
     let renaming = folders.clone();

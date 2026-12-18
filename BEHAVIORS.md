@@ -1162,6 +1162,10 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Tests: `oidc_without_a_public_url_is_refused_by_the_oidc_key_naming_the_url` (`crates/bowerbird-auth/src/auth_settings.rs`); `oidc_needs_a_public_url_by_every_way_it_is_set` (`crates/bowerbird/src/settings_save.rs`); `ui/scripts/dns-name.test.ts`
   - Code: `AuthSettings::validate` (`bowerbird-auth/src/auth_settings.rs`); `DnsName`, `RedirectUrl` (`ui/src/pages/SettingsBlocks.tsx`)
   - Mutated: the check dropped (both Rust tests failed); the switch writing nothing on off, enabled with single sign-on set, and a trailing slash kept in the Redirect URL each failed `dns-name.test.ts`
+- **9.38** Only one Bowerbird runs on a state folder at a time. A second `serve` on the same folder ends at once with an error naming the folder, and takes no Task, runs no schedule and writes nothing. A `serve` that is killed leaves nothing that stops the next start. Two state folders run side by side. `bowerbird secret` never opens the database and runs beside `serve`.
+  - Tests: `a_second_serve_on_one_folder_ends_naming_it_and_the_first_keeps_answering`, `a_serve_killed_without_a_clean_end_leaves_nothing_that_stops_the_next`, `two_state_folders_run_side_by_side`, `a_refused_serve_writes_nothing` (`crates/bowerbird/tests/one_instance.rs`); `a_second_lock_on_one_folder_fails_naming_it_and_another_folder_does_not` (`crates/bowerbird/src/state_lock.rs`)
+  - Code: `StateLock::take` (`crates/bowerbird/src/state_lock.rs`)
+  - Mutated: the lock never refusing (the second start served and wrote; both unit and refusal tests failed); a marker file made with create_new in place of the system lock (the killed start was refused); one lock file for the whole machine (two folders did not run side by side)
 
 ## 10. Not yet
 

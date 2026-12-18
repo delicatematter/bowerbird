@@ -48,10 +48,10 @@
 **Revisit if:** the store gains a second connection that writes.
 
 ### One process opens the store
-**Chose:** `serve` opens the file and runs every `tables.sql` as it starts, so a bad path or an outdated store fails the start. No busy timeout, no `IMMEDIATE` open, no lock across processes.
-**Over:** opening on first use, and guards for a second process.
-**Because:** only `serve` is left (#520), and its one connection is the only writer.
-**Revisit if:** a second process opens the store.
+**Chose:** `serve` takes an exclusive system lock on `bowerbird.lock` in the state folder before it touches anything there; a second `serve` on the folder exits at once. Then it opens the file and runs every `tables.sql`, so a bad path or an outdated store fails the start. No busy timeout, no `IMMEDIATE` open.
+**Over:** a pid file (stale after a crash), waiting for the lock, and a lock inside SQLite.
+**Because:** two Bowerbirds on one folder would both take Tasks, run schedules and write the database ([#2696](https://github.com/delicatematter/bowerbird/issues/2696)). The system drops the lock when the process dies.
+**Revisit if:** the state folder sits on a network file system whose locks do not hold across machines.
 
 ### SQLite's temporary storage is in memory
 **Chose:** `PRAGMA temp_store = MEMORY` at open, so sorts, temporary tables and statement journals never touch a file.
