@@ -271,8 +271,12 @@ pub struct SessionState {
     setup: bool,
     /// The OIDC provider's name, when OIDC sign-in is on.
     oidc: Option<String>,
+    /// A password signs in, and may be set (`auth.password_sign_in`).
+    password_sign_in: bool,
     /// Who the bearer Session signs in as.
     user: Option<User>,
+    /// The bearer Session was made by OIDC: only such a one turns password sign-in off.
+    by_oidc: bool,
 }
 
 async fn session(State(auth): State<Auth>, headers: HeaderMap) -> Response {
@@ -280,17 +284,20 @@ async fn session(State(auth): State<Auth>, headers: HeaderMap) -> Response {
         Ok(setup) => setup,
         Err(error) => return failure(error.into()),
     };
-    let user = match bearer(&headers) {
+    let signed_in = match bearer(&headers) {
         Some(value) => match auth.session_user(&value).await {
-            Ok(user) => user,
+            Ok(signed_in) => signed_in,
             Err(error) => return failure(error.into()),
         },
         None => None,
     };
+    let (user, by_oidc) = signed_in.map_or((None, false), |(user, by_oidc)| (Some(user), by_oidc));
     let state = SessionState {
         setup,
         oidc: auth.oidc().map(|oidc| oidc.provider_name().to_owned()),
+        password_sign_in: auth.password_sign_in(),
         user,
+        by_oidc,
     };
     ([(header::CACHE_CONTROL, "no-store")], Json(state)).into_response()
 }
@@ -369,7 +376,11 @@ async fn sign_in(State(auth): State<Auth>, bytes: Bytes) -> Result<Response, Api
 }
 
 fn fail(error: AuthError) -> ApiError {
-    tracing::error!(%error, "sign-in failed");
+    if let AuthError::Refused(message) = &error {
+        tracing::warn!(message, "sign-in refused");
+    } else {
+        tracing::error!(%error, "sign-in failed");
+    }
     ApiError(error.into())
 }
 
@@ -430,7 +441,9 @@ async fn oidc_finish(State(auth): State<Auth>, bytes: Bytes) -> Result<Response,
     let email = vouched.email.clone();
     let user_id = auth.oidc_user(vouched).await.map_err(oidc_failed)?;
     tracing::info!(%email, "signed in through OIDC");
-    Ok(signed_in(auth.start_session(user_id).await.map_err(fail)?))
+    Ok(signed_in(
+        auth.start_session(user_id, true).await.map_err(fail)?,
+    ))
 }
 
 /// A refusal is shown as it is; anything else only in the log.
@@ -904,6 +917,7 @@ mod tests {
             sub: user_id.clone(),
             jti: SessionId::generate(),
             exp: now_seconds() - 1,
+            by_oidc: false,
         });
         let parts: Vec<&str> = session.split('.').collect();
         let signed: serde_json::Value =
@@ -912,11 +926,13 @@ mod tests {
             sub: UserId::generate(),
             jti: signed["jti"].as_str().unwrap().parse().unwrap(),
             exp: later,
+            by_oidc: false,
         });
         let never_recorded = mint(&Claims::Ui {
             sub: user_id.clone(),
             jti: SessionId::generate(),
             exp: later,
+            by_oidc: false,
         });
         let mut as_mcp = signed.clone();
         as_mcp["aud"] = "mcp".into();
@@ -1165,6 +1181,73 @@ mod tests {
         issuer.lock().unwrap().email = "eve@example.org".into();
         let refused = oidc_sign_in(&app, &issuer).await;
         assert_eq!(refused.status, StatusCode::FORBIDDEN, "domain not allowed");
+    }
+
+    /// #2694: with password sign-in off, setup and sign-in by password are refused, naming
+    /// the setting, while OIDC sets up and signs in; `/auth/session` says so and which way
+    /// the Session was made. On again, the password set up before signs in.
+    #[tokio::test]
+    async fn with_password_sign_in_off_only_oidc_sets_up_and_signs_in() {
+        let issuer = issuer(ADA).await;
+        let url = issuer.lock().unwrap().url.clone();
+        let dir = tempfile::tempdir().unwrap();
+        let on = oidc_auth(&dir, &url).await;
+        let input = json!({"email": ADA, "password": "correct horse"});
+        let by_password = send(&app(&on), "POST", SETUP_PATH, None, Some(input.clone()))
+            .await
+            .session();
+        drop(on);
+        let settings = AuthSettings {
+            password_sign_in: false,
+            ..oidc_settings(&url)
+        };
+        let (_settings, saved, live) = bowerbird_settings::testing::started(&settings);
+        let auth = Auth::new(live, store(&dir), EventBus::default(), secrets(&dir)).unwrap();
+        let app = app(&auth);
+
+        let refused = send(&app, "POST", SIGN_IN_PATH, None, Some(input.clone())).await;
+        assert_eq!(refused.status, StatusCode::FORBIDDEN, "{}", refused.body);
+        assert!(
+            refused.body.contains("auth.password_sign_in"),
+            "{}",
+            refused.body
+        );
+        let state = send(&app, "GET", SESSION_PATH, Some(&by_password), None)
+            .await
+            .json();
+        assert_eq!(state["password_sign_in"], json!(false));
+        assert_eq!(
+            state["by_oidc"],
+            json!(false),
+            "a Session made with a password stays"
+        );
+        let by_oidc = oidc_sign_in(&app, &issuer).await.session();
+        let state = send(&app, "GET", SESSION_PATH, Some(&by_oidc), None)
+            .await
+            .json();
+        assert_eq!(state["by_oidc"], json!(true));
+        let caller = auth.verify(&TokenValue::new(by_oidc)).await.unwrap();
+        assert!(matches!(caller, Some(Caller::OidcUser(_))), "{caller:?}");
+
+        bowerbird_settings::testing::save(&saved, json!({"auth.password_sign_in": true}));
+        sign_in(&app).await;
+
+        let empty = tempfile::tempdir().unwrap();
+        let name = SecretName::try_new("auth.oidc.client_secret").unwrap();
+        let value = Plaintext::new("client secret".to_owned());
+        secrets(&empty).set(name, value).await.unwrap();
+        let fresh = AuthSettings {
+            password_sign_in: false,
+            ..oidc_settings(&url)
+        };
+        let fresh = self::app(&started(fresh, &empty).await);
+        let refused = send(&fresh, "POST", SETUP_PATH, None, Some(input)).await;
+        assert_eq!(refused.status, StatusCode::FORBIDDEN, "{}", refused.body);
+        let first = oidc_sign_in(&fresh, &issuer).await.session();
+        let state = send(&fresh, "GET", SESSION_PATH, Some(&first), None)
+            .await
+            .json();
+        assert_eq!(state["user"]["email"], json!(ADA), "OIDC set up");
     }
 
     const PUBLIC_URL: &str = "http://bowerbird.test";

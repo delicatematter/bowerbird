@@ -13,7 +13,7 @@ const sent: unknown[] = [];
 
 const open = async () => {
   sent.length = 0;
-  const page = await mount(() => createElement(Setup, { state: { oidc: null, setup: true, user: null }, onDone: () => {} }), "/setup", {
+  const page = await mount(() => createElement(Setup, { state: { oidc: null, setup: true, password_sign_in: true, user: null, by_oidc: false }, onDone: () => {} }), "/setup", {
     "/auth/setup": () => (sent.push(true), {}),
   });
   // A label's words run on into its refusal's.

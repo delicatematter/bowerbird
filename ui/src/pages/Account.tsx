@@ -7,13 +7,16 @@ import { session, signIn } from "../auth";
 import { FieldError, LockedText, RequiredMark, useShown } from "../fields";
 import { AddButton, Dialog } from "../form";
 import { followSession, type LiveMessage } from "../live";
-import type { Token, TokenListOutput, User, UserListOutput } from "../types";
+import type { SessionState, Token, TokenListOutput, User, UserListOutput } from "../types";
 import { displayNameProblem, emailProblem, passwordMismatch, passwordProblem, TOKENS_TIP } from "../words";
 import { Help } from "../help";
 
 /** Your display name and password, how people sign in and who can, and the Tokens agents got through MCP login. */
 export function Account({ user, onChanged }: { user: User; onChanged: () => void }) {
   const [editing, setEditing] = useState<"name" | "password">();
+  const methods = useLoad("session:methods", session, false);
+  // While it is off, no password is set (`auth.password_sign_in`).
+  const passwords = methods.status === "ready" && methods.value.password_sign_in;
   return (
     <section>
       <PageHead title="Sign-in and Tokens" summary={user.email} />
@@ -25,15 +28,19 @@ export function Account({ user, onChanged }: { user: User; onChanged: () => void
             Edit
           </button>
         </dd>
-        <dt>Password</dt>
-        <dd>
-          {/* A value like the name's, not a state pill: it read as a button beside Change (#2007). */}
-          <span className={user.password ? undefined : "muted"}>{user.password ? "Set" : "Unset"}</span>
-          <button type="button" onClick={() => setEditing("password")}>
-            {/* Not "Set": that is the state word beside it. */}
-            {user.password ? "Change" : "Add"}
-          </button>
-        </dd>
+        {passwords && (
+          <>
+            <dt>Password</dt>
+            <dd>
+              {/* A value like the name's, not a state pill: it read as a button beside Change (#2007). */}
+              <span className={user.password ? undefined : "muted"}>{user.password ? "Set" : "Unset"}</span>
+              <button type="button" onClick={() => setEditing("password")}>
+                {/* Not "Set": that is the state word beside it. */}
+                {user.password ? "Change" : "Add"}
+              </button>
+            </dd>
+          </>
+        )}
       </dl>
       {editing === "name" && <NameDialog user={user} onChanged={onChanged} onClose={() => setEditing(undefined)} />}
       {editing === "password" && <PasswordDialog user={user} onChanged={onChanged} onClose={() => setEditing(undefined)} />}
@@ -205,7 +212,7 @@ function Users({ user }: { user: User }) {
       {methods.status === "ready" && (
         <dl className="fields">
           <dt>Methods</dt>
-          <dd>{methods.value.oidc ? `password, ${methods.value.oidc} (SSO)` : "password"}</dd>
+          <dd>{methodWords(methods.value)}</dd>
         </dl>
       )}
       {remove.error && <ErrorBox error={remove.error} />}
@@ -253,12 +260,19 @@ function Users({ user }: { user: User }) {
           </tbody>
         </table>
       )}
-      {adding && <AddUserDialog passwordNeeded={methods.status === "ready" && !methods.value.oidc} onClose={() => setAdding(false)} />}
+      {adding && methods.status === "ready" && (
+        <AddUserDialog passwordNeeded={!methods.value.oidc} passwords={methods.value.password_sign_in} onClose={() => setAdding(false)} />
+      )}
     </>
   );
 }
 
-function AddUserDialog({ passwordNeeded, onClose }: { passwordNeeded: boolean; onClose: () => void }) {
+function methodWords({ oidc, password_sign_in }: SessionState): string {
+  const sso = oidc && `${oidc} (SSO)`;
+  return [password_sign_in && "password", sso].filter(Boolean).join(", ");
+}
+
+function AddUserDialog({ passwordNeeded, passwords, onClose }: { passwordNeeded: boolean; passwords: boolean; onClose: () => void }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [again, setAgain] = useState("");
@@ -286,15 +300,17 @@ function AddUserDialog({ passwordNeeded, onClose }: { passwordNeeded: boolean; o
           onChange={(e) => setEmail(e.target.value)}
         />
       </Row>
-      <NewPassword
-        id="user-password"
-        label="Password"
-        value={password}
-        again={again}
-        required={passwordNeeded}
-        onChange={setPassword}
-        onAgain={setAgain}
-      />
+      {passwords && (
+        <NewPassword
+          id="user-password"
+          label="Password"
+          value={password}
+          again={again}
+          required={passwordNeeded}
+          onChange={setPassword}
+          onAgain={setAgain}
+        />
+      )}
     </Dialog>
   );
 }

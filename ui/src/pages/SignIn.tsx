@@ -56,61 +56,69 @@ export const SETUP_PAGE = "/setup";
 
 /** The first person, by email and password or through the provider; nothing else works until then. */
 export function Setup({ state, onDone }: { state: SessionState; onDone: () => void }) {
+  return (
+    <Card title="Set up Bowerbird">
+      {state.password_sign_in && <SetupForm onDone={onDone} />}
+      {state.oidc && state.password_sign_in && <p className="or muted">or</p>}
+      {state.oidc && <OidcButton provider={state.oidc} />}
+    </Card>
+  );
+}
+
+function SetupForm({ onDone }: { onDone: () => void }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [again, setAgain] = useState("");
   const valid = emailProblem(email) === undefined && passwordProblem(password) === undefined && passwordMismatch(password, again) === undefined;
   const { busy, error, submit, missing, tried } = useSubmit(() => setup(email, password), onDone, [email, password, again], valid);
   return (
-    <Card title="Set up Bowerbird">
-      <form className="sign-in-form steady" noValidate onSubmit={submit}>
-        <Labeled label="Your email" tried={tried} refusal={missing(email) ?? (email.trim() === "" ? undefined : emailProblem(email))}>
-          <input type="email" autoComplete="username" required autoFocus value={email} onChange={(e) => setEmail(e.target.value)} />
-        </Labeled>
-        <Labeled label="Password" tried={tried} refusal={missing(password) ?? passwordProblem(password)}>
-          <input type="password" autoComplete="new-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
-        </Labeled>
-        <Labeled label="Confirm password" tried={tried} refusal={missing(again) ?? passwordMismatch(password, again)}>
-          <input type="password" autoComplete="new-password" required value={again} onChange={(e) => setAgain(e.target.value)} />
-        </Labeled>
-        {error && <ErrorBox error={error} />}
-        <button type="submit" className="primary" disabled={busy}>
-          Create and sign in
-        </button>
-      </form>
-      {state.oidc ? (
-        <>
-          <p className="or muted">or</p>
-          <OidcButton provider={state.oidc} />
-        </>
-      ) : null}
-    </Card>
+    <form className="sign-in-form steady" noValidate onSubmit={submit}>
+      <Labeled label="Your email" tried={tried} refusal={missing(email) ?? (email.trim() === "" ? undefined : emailProblem(email))}>
+        <input type="email" autoComplete="username" required autoFocus value={email} onChange={(e) => setEmail(e.target.value)} />
+      </Labeled>
+      <Labeled label="Password" tried={tried} refusal={missing(password) ?? passwordProblem(password)}>
+        <input type="password" autoComplete="new-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
+      </Labeled>
+      <Labeled label="Confirm password" tried={tried} refusal={missing(again) ?? passwordMismatch(password, again)}>
+        <input type="password" autoComplete="new-password" required value={again} onChange={(e) => setAgain(e.target.value)} />
+      </Labeled>
+      {error && <ErrorBox error={error} />}
+      <button type="submit" className="primary" disabled={busy}>
+        Create and sign in
+      </button>
+    </form>
   );
 }
 
 export function SignIn({ state, onDone }: { state: SessionState; onDone: () => void }) {
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const { busy, error, submit, missing, tried } = useSubmit(() => signIn(email, password), onDone, [email, password]);
   // A failed OIDC sign-in comes back with ?error=.
   const oidcError = new URLSearchParams(location.search).get("error");
   return (
     <Card title="Sign in">
       {oidcError && <ErrorBox error={{ kind: "unauthenticated", message: oidcError }} />}
-      <form className="sign-in-form steady" noValidate onSubmit={submit}>
-        <Labeled label="Email" tried={tried} refusal={missing(email)}>
-          <input type="email" autoComplete="username" required autoFocus value={email} onChange={(e) => setEmail(e.target.value)} />
-        </Labeled>
-        <Labeled label="Password" tried={tried} refusal={missing(password)}>
-          <input type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
-        </Labeled>
-        {error && <ErrorBox error={error} />}
-        <button type="submit" className="primary" disabled={busy}>
-          Sign in
-        </button>
-      </form>
+      {state.password_sign_in && <SignInForm onDone={onDone} />}
       {state.oidc && <OidcButton provider={state.oidc} />}
     </Card>
+  );
+}
+
+function SignInForm({ onDone }: { onDone: () => void }) {
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const { busy, error, submit, missing, tried } = useSubmit(() => signIn(email, password), onDone, [email, password]);
+  return (
+    <form className="sign-in-form steady" noValidate onSubmit={submit}>
+      <Labeled label="Email" tried={tried} refusal={missing(email)}>
+        <input type="email" autoComplete="username" required autoFocus value={email} onChange={(e) => setEmail(e.target.value)} />
+      </Labeled>
+      <Labeled label="Password" tried={tried} refusal={missing(password)}>
+        <input type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
+      </Labeled>
+      {error && <ErrorBox error={error} />}
+      <button type="submit" className="primary" disabled={busy}>
+        Sign in
+      </button>
+    </form>
   );
 }
 

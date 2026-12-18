@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
-#[schemars(extend("x-order" = ["public_url", "oidc", "token_lifetime"]))]
+#[schemars(extend("x-order" = ["public_url", "oidc", "password_sign_in", "token_lifetime"]))]
 pub struct AuthSettings {
     /// How long an agent stays signed in after MCP login.
     pub token_lifetime: Span,
@@ -21,6 +21,11 @@ pub struct AuthSettings {
     /// Anyone it signs in from `allowed_domains` gets an account here the first time. If empty,
     /// people sign in only with their email and password.
     pub oidc: Option<OidcSettings>,
+    /// Sign in with an email and password.
+    ///
+    /// It can be off only while `oidc` is set, and only a Session made through `oidc` turns it
+    /// off here. Stored passwords are kept: turned on again, they sign in again.
+    pub password_sign_in: bool,
 }
 
 impl Default for AuthSettings {
@@ -29,6 +34,7 @@ impl Default for AuthSettings {
             token_lifetime: Span::days(90),
             public_url: None,
             oidc: None,
+            password_sign_in: true,
         }
     }
 }
@@ -59,11 +65,19 @@ impl SettingsSection for AuthSettings {
                 "needs auth.public_url, to build its Redirect URL",
             )
         });
+        // Else no one could sign in. The settings file and the environment are refused too.
+        let needs_oidc = (!self.password_sign_in && self.oidc.is_none()).then(|| {
+            ValidationError::new(
+                "auth.password_sign_in",
+                "can be off only while auth.oidc is set",
+            )
+        });
         lifetime
             .into_iter()
             .chain(public)
             .chain(issuer)
             .chain(needs_url)
+            .chain(needs_oidc)
             .collect()
     }
 }

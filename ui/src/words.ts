@@ -1178,6 +1178,13 @@ export const DOWNLOAD_CLIENT_NAME = "qBittorrent";
 /** What makes a Token (BEHAVIORS 9.2): there is no button for one. */
 export const TOKENS_TIP = "An agent gets one by signing in at the MCP address";
 
+export const PASSWORD_SIGN_IN = "auth.password_sign_in";
+
+/** Why `auth.password_sign_in` cannot be turned off from this Session, in one word. */
+export const PASSWORD_OFF_NEEDS = "SSO";
+
+export const passwordOffHelp = (provider: string) => `Sign in with ${provider} to turn it off`;
+
 const CHOICE_NAMES: Record<string, string> = {
   auth: "Sign-in",
   oidc: "OIDC",
@@ -1418,6 +1425,7 @@ export const WARNING_KIND_LABEL: Record<WarningKind, string> = {
   metadata_expired: "Expired",
   relay_too_old: "Too old",
   save_path_overlap: "Overlap",
+  password_sign_in: "On",
 };
 
 /** A closed Warning's end, after its subject; plain "closed" where no truer word fits every way its kind closes. */
@@ -1441,6 +1449,7 @@ export const WARNING_CLOSED_LABEL: Record<WarningKind, string> = {
   metadata_expired: "closed",
   relay_too_old: "closed",
   save_path_overlap: "apart",
+  password_sign_in: "closed",
 };
 
 /** A Warning's pill: a `client_unavailable` says the client's state, an unreadable file the word its card uses, a file that will not open says so. */

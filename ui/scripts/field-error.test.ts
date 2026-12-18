@@ -108,7 +108,7 @@ test("#2206, #2435: Add Media path shows what the path takes, naming the save pa
 });
 
 test("sign-in sent empty says Required at each field, with no browser bubble", async () => {
-  const page = await mount(() => createElement(SignIn, { state: { oidc: null, setup: false, user: null }, onDone: () => {} }), "/", {});
+  const page = await mount(() => createElement(SignIn, { state: { oidc: null, setup: false, password_sign_in: true, user: null, by_oidc: false }, onDone: () => {} }), "/", {});
   const form = page.findAll((element) => element.tagName === "FORM")[0] as HTMLFormElement;
   assert.equal(form.noValidate, true, "the browser's own check is off");
   await page.click(page.find("Sign in", "button"));

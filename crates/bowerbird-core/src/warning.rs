@@ -163,6 +163,10 @@ text_enum! {
         /// one per Media path, checked at start, after a save and after a scan. It takes no
         /// answer: a check that no longer finds it closes it.
         SavePathOverlap = "save_path_overlap",
+        /// OIDC runs and a password still signs in (`auth.password_sign_in`): one at a time.
+        /// It takes no answer and stays dismissed once dismissed: password sign-in off, or OIDC
+        /// gone, closes it.
+        PasswordSignIn = "password_sign_in",
     }
 }
 
@@ -206,7 +210,8 @@ impl WarningKind {
             | Self::UnknownKey
             | Self::MetadataExpired
             | Self::RelayTooOld
-            | Self::SavePathOverlap => &[],
+            | Self::SavePathOverlap
+            | Self::PasswordSignIn => &[],
         }
     }
 }

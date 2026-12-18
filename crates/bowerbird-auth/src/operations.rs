@@ -48,7 +48,7 @@ impl Subject {
 /// in as it and remove the owner (#856).
 fn by_a_person(context: &CallContext, what: &str) -> Result<(), OperationError> {
     match context.caller {
-        Caller::User(_) => Ok(()),
+        Caller::User(_) | Caller::OidcUser(_) => Ok(()),
         Caller::Token { .. } => Err(OperationError::new(
             ErrorKind::Forbidden,
             format!("an agent's Token cannot {what}"),
@@ -103,6 +103,7 @@ pub(crate) fn new_password(password: &str) -> Result<(), OperationError> {
 }
 
 async fn hash(auth: &Auth, password: String) -> Result<String, OperationError> {
+    auth.passwords_on()?;
     new_password(&password)?;
     Ok(auth.hash_password(password).await?)
 }
@@ -262,6 +263,7 @@ impl Operation for UserSet {
     ) -> Result<UserSetOutput, OperationError> {
         if input.password.is_some() {
             by_a_person(&context, "change a password")?;
+            self.auth.passwords_on()?;
         }
         let subject = Subject::of(input.email, &context);
         let display_name = input

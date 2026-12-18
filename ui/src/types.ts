@@ -4562,7 +4562,7 @@ export type WarningDetail = {
 /** A Warning's id, `warning_` and 17 letters or digits. */
 export type WarningId = string;
 
-export type WarningKind = "still_wanted" | "file_gone" | "videos_beside" | "scan_refused" | "metadata_unavailable" | "parts_unlisted" | "indexer_failing" | "read_only" | "client_unavailable" | "no_media_path" | "file_incomplete" | "not_merged" | "tracker_unavailable" | "history_unreadable" | "unknown_key" | "metadata_expired" | "relay_too_old" | "save_path_overlap";
+export type WarningKind = "still_wanted" | "file_gone" | "videos_beside" | "scan_refused" | "metadata_unavailable" | "parts_unlisted" | "indexer_failing" | "read_only" | "client_unavailable" | "no_media_path" | "file_incomplete" | "not_merged" | "tracker_unavailable" | "history_unreadable" | "unknown_key" | "metadata_expired" | "relay_too_old" | "save_path_overlap" | "password_sign_in";
 
 /** An item a save wrote. */
 export type Written = {
@@ -6729,8 +6729,12 @@ export type WarningListInput = {
 
 /** What the UI needs before it can show anything. */
 export type SessionState = {
+  /** The bearer Session was made by OIDC: only such a one turns password sign-in off. */
+  by_oidc: boolean;
   /** The OIDC provider's name, when OIDC sign-in is on. */
   oidc: string | null;
+  /** A password signs in, and may be set (`auth.password_sign_in`). */
+  password_sign_in: boolean;
   /** No user exists: only setup, or a first OIDC sign-in, works. */
   setup: boolean;
   /** Who the bearer Session signs in as. */

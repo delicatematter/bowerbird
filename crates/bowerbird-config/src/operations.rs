@@ -4,7 +4,9 @@ use std::pin::Pin;
 use std::sync::Arc;
 
 use bowerbird_core::id::ConfigItemId;
-use bowerbird_core::{CallContext, ErrorKind, Operation, OperationError, Registry, RegistryError};
+use bowerbird_core::{
+    CallContext, Caller, ErrorKind, Operation, OperationError, Registry, RegistryError,
+};
 use bowerbird_secrets::{Plaintext, SecretName};
 use bowerbird_settings::{Field, NO_SUCH_SETTING, Prepared, SavedSettings};
 use schemars::JsonSchema;
@@ -41,6 +43,7 @@ pub struct JointSave {
     /// And after it.
     pub after: Map<String, Value>,
     pub changes: Vec<Change>,
+    pub caller: Caller,
 }
 
 /// What a [`JointCheck`] says of a save.
@@ -407,6 +410,7 @@ impl Operation for SettingsSave {
                 before: view.values.clone(),
                 after: after.clone(),
                 changes: input.config.clone(),
+                caller: context.caller.clone(),
             };
             for joint in joints {
                 let Joint {

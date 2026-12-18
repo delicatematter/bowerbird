@@ -25,15 +25,20 @@
 **Revisit if:** an instance is reachable by people the operator does not trust.
 
 ### Setup sets up no sign-in method
-**Chose:** the setup page offers email and password, and the OIDC button when `auth.oidc` is set. OIDC is set afterward, on Settings > Sign-in and Tokens.
+**Chose:** the setup page offers email and password, and the OIDC button when `auth.oidc` is set; only the button while `auth.password_sign_in` is off. OIDC is set afterward, on Settings > Sign-in and Tokens.
 **Over:** typing a provider's settings into the setup page.
-**Because:** setup assumes an environment nobody else can reach, so it asks for the least. A wrong OIDC setting cannot lock out the password.
+**Because:** setup assumes an environment nobody else can reach, so it asks for the least.
 
 ### OIDC needs `auth.public_url`
 **Chose:** `AuthSettings::validate` refuses `auth.oidc` without `auth.public_url`, so the page, `settings_save` and the settings file are refused alike. `auth.oidc` and `auth.public_url` are `RESTART` keys, not `LOCKED`: the page sets both, and the environment still locks what it sets but the client secret, which it never sets. Settings > Advanced draws `auth.public_url` behind a checkbox; OIDC shows its `Redirect URL`, `auth.public_url` plus `/sign-in`.
 **Over:** a check only at start; keeping both locked to the file.
 **Because:** the project's call (#2681). The provider must be told the redirect address, and one that fails only at start leaves a saved setting that stops the next start.
-**Revisit if:** a wrong OIDC setting can lock out the password.
+
+### Password sign-in can be turned off
+**Chose:** `auth.password_sign_in`, on by default and read live. Off, no password signs in or is set; stored passwords, Sessions and Tokens stay. `AuthSettings::validate` refuses it off without `auth.oidc`, by every way it is set. A save turns it off only from a Session made by OIDC (its JWT's `by_oidc`; one without counts as password), never from a password Session or a Token; `auth.oidc` is removed only from a password Session. The settings file and the environment set either, unchecked for who signed in. While OIDC runs and it is on, one `password_sign_in` Warning suggests turning it off.
+**Over:** a `credential` column saying how a Session was made; a host command to turn the password back on.
+**Because:** a product decision. A leaked password is otherwise a way in for good. Only a Session OIDC made proves it signs this person in. The claim lives in the signed JWT, so the store's tables stay as they are. The way back in when the provider is gone is whoever runs the host: set it on in the file or the environment and restart. No lockout, reset or mail follows (above).
+**Revisit if:** the host's operator is not the instance's.
 
 ### Onboarding comes after Setup
 **Chose:** once signed in, a person whose Library has no Media path lands on `/start` (Onboarding): add media paths, add a Tracker, import from Radarr and Sonarr, set the download client, time the first scan, then connect an agent (the MCP address and the Token count; a Token comes only from MCP login). The Media paths step is Settings > Storage's list and Add dialog. The Tracker step is the Site part of Settings > Trackers' add page. Import names its keys `url` and `api_key`, as Connections does. The download client step is Settings > Downloads' `qbittorrent.url` and `qbittorrent.login` under that page's head and Test. Unfinished means no Media path and not skipped (`onboarding_get`, which also counts the Trackers that load); `onboarding_skip` stops the redirect for good, is refused while the Library has no Media path (#2024), and is called only by the last step's Skip (a step's Skip goes on to the next, #2205; the Media paths step has none), and Settings > Storage links back, to the start and to the Import step. Onboarding calls signed-in operations only, no new anonymous route; `ANONYMOUS_PATHS` is unchanged. An agent does the same through `settings_save` (the Library item's `media_paths`, then a `tracker` item and its Secrets), `import_run`, `settings_save` of `qbittorrent.url` and `qbittorrent.login` with its Secret, then `schedule_set` or `schedule_run` on `library_scan`.

@@ -13,7 +13,7 @@ const ADA: User = { id: "usr_ada", email: "ada@example.com", display_name: "Ada"
 
 const open = () =>
   mount(() => createElement(Account, { user: ADA, onChanged: () => {} }), "/settings/account", {
-    "/auth/session": { setup_needed: false, oidc: null, user: ADA },
+    "/auth/session": { setup: false, oidc: null, password_sign_in: true, user: ADA, by_oidc: false },
     user_list: { users: [ADA] },
     token_list: { tokens: [], mcp_url: "http://127.0.0.1:7979/mcp" },
   });

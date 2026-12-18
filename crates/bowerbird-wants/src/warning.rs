@@ -901,6 +901,35 @@ pub fn unknown_keys(
     Ok(logged)
 }
 
+/// Keeps one `password_sign_in` open exactly while `open`. An open one is left as it is, so
+/// a dismissed one stays dismissed. Logs in the caller's transaction.
+pub fn password_sign_in(
+    connection: &Connection,
+    open: bool,
+) -> Result<Vec<LoggedEvent>, StoreError> {
+    let kind = WarningKind::PasswordSignIn;
+    let ids = open_ids(connection, &Subject::Settings, kind)?;
+    if !open {
+        return ids.iter().map(|id| close(connection, id)).collect();
+    }
+    if !ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let new = NewWarning {
+        kind,
+        subject: Subject::Settings,
+        want_id: None,
+        part_ids: Vec::new(),
+        paths: Vec::new(),
+        reason: None,
+        client: None,
+        release_id: None,
+        release_name: None,
+        message: "auth.password_sign_in: on while OIDC is set".to_owned(),
+    };
+    Ok(vec![insert(connection, &new, Vec::new())?])
+}
+
 /// Makes the open `save_path_overlap` Warnings match `found` (Media path to why): raised or
 /// reworded for each, closed for every other. Logs in the caller's transaction.
 pub fn save_path_overlaps(

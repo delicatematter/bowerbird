@@ -70,8 +70,8 @@ impl std::fmt::Debug for Auth {
 struct Inner {
     store: Store,
     bus: EventBus,
-    /// Only `token_lifetime` is read live: `public_url` and `oidc` are built into `oidc`
-    /// and `mcp_login` at start.
+    /// `token_lifetime` and `password_sign_in` are read live: `public_url` and `oidc` are
+    /// built into `oidc` and `mcp_login` at start.
     settings: Live<AuthSettings>,
     key: SigningKey,
     oidc: Option<Oidc>,
@@ -169,6 +169,27 @@ impl Auth {
         self.inner.mcp_login.as_ref()
     }
 
+    /// Whether a password signs in, and may be set.
+    pub fn password_sign_in(&self) -> bool {
+        self.inner.settings.get().password_sign_in
+    }
+
+    /// Whether OIDC sign-in runs: set at start.
+    pub fn oidc_on(&self) -> bool {
+        self.inner.oidc.is_some()
+    }
+
+    /// Refuses signing in with a password, and setting one: while it is off, none could
+    /// sign in.
+    pub(crate) fn passwords_on(&self) -> Result<(), AuthError> {
+        if self.password_sign_in() {
+            return Ok(());
+        }
+        Err(AuthError::Refused(
+            "password sign-in is off (auth.password_sign_in)".into(),
+        ))
+    }
+
     pub(crate) fn now(&self) -> i64 {
         (self.inner.clock)()
     }
@@ -192,6 +213,9 @@ impl Auth {
             return Ok(None);
         };
         Ok(Some(match claims {
+            Claims::Ui {
+                sub, by_oidc: true, ..
+            } => Caller::OidcUser(sub),
             Claims::Ui { sub, .. } => Caller::User(sub),
             Claims::Mcp { sub, jti, .. } => Caller::Token {
                 user: sub,
@@ -232,24 +256,29 @@ impl Auth {
             .filter(|caller| matches!(caller, Caller::Token { .. })))
     }
 
-    /// The user a Session signs in as.
-    pub(crate) async fn session_user(&self, value: &TokenValue) -> Result<Option<User>, AuthError> {
+    /// The user a Session signs in as, and whether OIDC made it.
+    pub(crate) async fn session_user(
+        &self,
+        value: &TokenValue,
+    ) -> Result<Option<(User, bool)>, AuthError> {
         let Some(claims) = self.session(value).await? else {
             return Ok(None);
         };
-        Ok(Some(
-            self.store()
-                .call(move |connection| user::by_id(connection, claims.sub()))
-                .await?,
-        ))
+        let by_oidc = matches!(claims, Claims::Ui { by_oidc: true, .. });
+        let user = self
+            .store()
+            .call(move |connection| user::by_id(connection, claims.sub()))
+            .await?;
+        Ok(Some((user, by_oidc)))
     }
 
-    /// A new Session if the email and password match.
+    /// A new Session if the email and password match. Refused while password sign-in is off.
     pub async fn sign_in(
         &self,
         email: Email,
         password: String,
     ) -> Result<Option<TokenValue>, AuthError> {
+        self.passwords_on()?;
         let stored = self
             .store()
             .call(move |connection| user::password(connection, &email))
@@ -260,13 +289,14 @@ impl Auth {
         };
         let matches = self.password_matches(password, hash).await?;
         match user_id {
-            Some(user_id) if matches => Ok(Some(self.start_session(user_id).await?)),
+            Some(user_id) if matches => Ok(Some(self.start_session(user_id, false).await?)),
             _ => Ok(None),
         }
     }
 
     /// Creates the first user and signs them in; `None` once any user exists. Without a
-    /// display name they are called by their email's local part.
+    /// display name they are called by their email's local part. Refused while password
+    /// sign-in is off: the first OIDC sign-in sets up instead.
     pub async fn setup(
         &self,
         email: Email,
@@ -276,6 +306,7 @@ impl Auth {
         if !self.setup_needed().await? {
             return Ok(None);
         }
+        self.passwords_on()?;
         let hash = self.hash_password(password).await?;
         let display_name =
             display_name.unwrap_or_else(|| user::display_name_cut(email.local_part()));
@@ -298,7 +329,7 @@ impl Auth {
         let Some(user) = added else {
             return Ok(None);
         };
-        Ok(Some(self.start_session(user.id).await?))
+        Ok(Some(self.start_session(user.id, false).await?))
     }
 
     /// The OIDC user with this email, added on their first sign-in with the provider's name
@@ -357,12 +388,17 @@ impl Auth {
     }
 
     /// A new Session's JWT.
-    pub async fn start_session(&self, user_id: UserId) -> Result<TokenValue, AuthError> {
+    pub(crate) async fn start_session(
+        &self,
+        user_id: UserId,
+        by_oidc: bool,
+    ) -> Result<TokenValue, AuthError> {
         let now = self.now();
         let claims = Claims::Ui {
             sub: user_id,
             jti: SessionId::generate(),
             exp: now + SESSION_DAYS * DAY,
+            by_oidc,
         };
         let jwt = self.key().mint(&claims)?;
         self.store()

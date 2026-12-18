@@ -53,7 +53,7 @@ const answers: Answers = {
   warning_list: NONE,
   user_list: { users: [] },
   token_list: { tokens: [], mcp_url: null },
-  "/auth/session": { oidc: null, setup: false, user: USER },
+  "/auth/session": { oidc: null, setup: false, password_sign_in: true, user: USER, by_oidc: false },
 };
 
 // Mutation: `Values` draws `<h2>Settings</h2>` above its sections again; or Account's head says "Account"; or

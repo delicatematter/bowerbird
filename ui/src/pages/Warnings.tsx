@@ -35,6 +35,7 @@ import type { Warning, WarningAnswer, WarningDetail, WarningListOutput } from ".
 import {
   DOWNLOAD_CLIENT_NAME,
   METADATA_SOURCE_LABEL,
+  PASSWORD_SIGN_IN,
   RELEASE_CHOICE_LABEL,
   WARNING_ANSWER_LABEL,
   capitalized,
@@ -215,6 +216,13 @@ export function WarningSubject({ warning }: { warning: Warning }) {
   if (warning.kind === "unknown_key") return <code>{warning.reason}</code>;
   if (warning.kind === "no_media_path") return <Link to="/settings/storage">{unplacedWords(warning)}</Link>;
   if (warning.kind === "metadata_expired") return <Link to="/settings/metadata">{EXPIRED_SUBJECT}</Link>;
+  if (warning.kind === "password_sign_in") {
+    return (
+      <Link to={`/settings/account?key=${PASSWORD_SIGN_IN}`}>
+        <code>{PASSWORD_SIGN_IN}</code>
+      </Link>
+    );
+  }
   return <Link to={libraryTab(warning.media_path_id ?? "")}>{warning.media_path_id}</Link>;
 }
 
@@ -511,6 +519,7 @@ function aboutWords(warning: Warning, names: Names): string {
   if (warning.kind === "unknown_key") return warning.reason ?? "";
   if (warning.kind === "no_media_path") return unplacedWords(warning);
   if (warning.kind === "metadata_expired") return EXPIRED_SUBJECT;
+  if (warning.kind === "password_sign_in") return PASSWORD_SIGN_IN;
   if (warning.indexer_id) return names.tracker(warning.indexer_id);
   return warning.media_path_id ?? "";
 }

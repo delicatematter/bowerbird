@@ -56,6 +56,7 @@
   "settings: auth.oidc.client_secret": "The client secret the provider gave you.",
   "settings: auth.oidc.issuer": "The provider's issuer URL, like `https://accounts.google.com`.",
   "settings: auth.oidc.provider_name": "The name on the sign-in button.",
+  "settings: auth.password_sign_in": "Sign in with an email and password.",
   "settings: auth.public_url": "The address people open Bowerbird at.",
   "settings: auth.token_lifetime": "How long an agent stays signed in after MCP login.",
   "settings: client": "A path as qBittorrent shows it, like `/downloads`.",

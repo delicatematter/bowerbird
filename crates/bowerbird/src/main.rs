@@ -28,6 +28,7 @@ mod metadata_live;
 mod new_want_profile;
 #[cfg(test)]
 mod onboarding;
+mod password_sign_in;
 #[cfg(test)]
 mod query_plans;
 #[cfg(test)]
@@ -114,6 +115,7 @@ struct App {
     config_pointers: bowerbird_mcp::ConfigPointers,
     unknown_keys: unknown_keys::UnknownKeys,
     save_path_overlap: save_path_overlap::SavePathOverlap,
+    password_sign_in: password_sign_in::PasswordSignIn,
 }
 
 /// Every crate with operations exposes `register`; add one line here per crate.
@@ -412,12 +414,18 @@ fn app(
         vec![
             save_path_overlap::joint_check(library_config.clone()),
             adapter_save::joint_check(saving),
+            password_sign_in::joint_check(),
         ],
     )?;
     let config_pointers = config.config_schema_pointers();
     let save_path_overlap = save_path_overlap::SavePathOverlap {
         qbittorrent,
         library: library_config,
+        store: store.clone(),
+        bus: bus.clone(),
+    };
+    let password_sign_in = password_sign_in::PasswordSignIn {
+        auth: auth.clone(),
         store: store.clone(),
         bus: bus.clone(),
     };
@@ -440,6 +448,7 @@ fn app(
         config_pointers,
         unknown_keys,
         save_path_overlap,
+        password_sign_in,
     })
 }
 
@@ -763,6 +772,7 @@ async fn run() -> anyhow::Result<Exit> {
         config_pointers,
         unknown_keys,
         save_path_overlap,
+        password_sign_in,
     } = tokio::task::spawn_blocking({
         let mode = serve.mode;
         move || {
@@ -780,6 +790,7 @@ async fn run() -> anyhow::Result<Exit> {
     warn_left_out(saved.running());
     unknown_keys.start().await;
     save_path_overlap.start().await;
+    password_sign_in.start().await;
     if let Some(poller) = compare {
         poller.start();
     }

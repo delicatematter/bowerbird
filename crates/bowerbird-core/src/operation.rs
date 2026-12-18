@@ -23,8 +23,10 @@ pub type JsonObject = Map<String, Value>;
 /// Who is calling. A surface's auth layer resolves it; operations only read it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Caller {
-    /// Signed in through a Session.
+    /// Signed in through a Session made with a password, or one that does not say how.
     User(UserId),
+    /// Signed in through a Session made by OIDC.
+    OidcUser(UserId),
     /// Signed in through one of the User's Tokens: an agent, named by the Token.
     Token { user: UserId, token: TokenId },
 }
@@ -34,7 +36,7 @@ pub enum Caller {
 impl fmt::Display for Caller {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::User(id) => write!(f, "{id}"),
+            Self::User(id) | Self::OidcUser(id) => write!(f, "{id}"),
             Self::Token { token, .. } => write!(f, "{token}"),
         }
     }
@@ -44,7 +46,7 @@ impl Caller {
     /// The User signed in, by a Session or a Token.
     pub fn user_id(&self) -> &UserId {
         match self {
-            Self::User(user) | Self::Token { user, .. } => user,
+            Self::User(user) | Self::OidcUser(user) | Self::Token { user, .. } => user,
         }
     }
 }
