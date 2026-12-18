@@ -316,8 +316,10 @@ pub fn get(connection: &Connection, id: &WarningId) -> Result<Warning, StoreErro
         .map(|title_id| want::title(connection, &title_id))
         .transpose()?;
     let mut answers = offered(warning.kind, warning.release_id.as_ref(), &parts);
-    if warning.kind == WarningKind::FileIncomplete
-        && let Some(title) = &title
+    if matches!(
+        warning.kind,
+        WarningKind::FileIncomplete | WarningKind::FileGone
+    ) && let Some(title) = &title
         && want::unmatched(connection, &title.id)?
     {
         answers.retain(|answer| *answer != WarningAnswer::Want);

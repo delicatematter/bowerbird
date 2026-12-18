@@ -755,11 +755,29 @@ function languageName(tag: string): string {
   }
 }
 
-/** A track's name beside its language, unless the language's name says it already ("Brazilian" beside Brazilian Portuguese). */
-function trackName(language: string | undefined, name: string | null | undefined): string | undefined {
-  const said = language?.toLowerCase();
-  const own = name?.toLowerCase();
-  return name && !(said === own || said?.split(" ").includes(own ?? "")) ? name : undefined;
+/** Words of a name that state a kind the track's served flags already draw. */
+const KIND_WORDS: Record<"hearing_impaired" | "commentary" | "forced", string[]> = {
+  hearing_impaired: ["sdh", "hearing", "impaired"],
+  commentary: ["commentary"],
+  forced: ["forced"],
+};
+
+/**
+ * A track's name beside its language and kinds, only where it says more: "Brazilian" beside Brazilian Portuguese,
+ * "SDH" on a hearing-impaired track and "English SDH" on an English one are left out.
+ */
+function trackName(
+  language: string | undefined,
+  name: string | null | undefined,
+  kinds: Partial<Record<keyof typeof KIND_WORDS, boolean | null>> = {},
+): string | undefined {
+  if (!name) return undefined;
+  const said = new Set<string>(language?.toLowerCase().match(/\p{L}+/gu));
+  for (const kind of Object.keys(KIND_WORDS) as (keyof typeof KIND_WORDS)[]) {
+    if (kinds[kind]) KIND_WORDS[kind].forEach((word) => said.add(word));
+  }
+  const words = name.toLowerCase().match(/\p{L}+/gu) ?? [];
+  return words.length > 0 && words.every((word) => said.has(word)) ? undefined : name;
 }
 
 /**
@@ -779,14 +797,14 @@ export function trackLines(tracks: Tracks | null | undefined): { kind: string; l
   for (const audio of tracks.audio ?? []) {
     const codec = [audio.codec && AUDIO_WORDS[audio.codec], audio.channels != null && channelsLabel(audio.channels)];
     const language = audio.language ? languageName(audio.language) : undefined;
-    const line = join([codec.filter(Boolean).join(" "), audio.atmos && "Atmos", language, audio.default && "Default", trackName(language, audio.name)]);
+    const line = join([codec.filter(Boolean).join(" "), audio.atmos && "Atmos", language, audio.commentary && "Commentary", audio.default && "Default", trackName(language, audio.name, audio)]);
     lines.push({ kind: "Audio", line });
   }
   const byFormat = new Map<string, Set<string>>();
   for (const subtitle of tracks.subtitles ?? []) {
     const format = subtitle.format ? SUBTITLE_FORMAT_WORDS[subtitle.format] : "";
     const language = subtitle.language ? languageName(subtitle.language) : undefined;
-    const marks = [trackName(language, subtitle.name), subtitle.forced && "Forced"].filter(Boolean).join(", ");
+    const marks = [trackName(language, subtitle.name, subtitle), subtitle.hearing_impaired && "SDH", subtitle.commentary && "Commentary", subtitle.forced && "Forced"].filter(Boolean).join(", ");
     const said = [language, marks && (language ? `(${marks})` : marks)].filter(Boolean).join(" ");
     const languages = byFormat.get(format) ?? new Set<string>();
     if (said) languages.add(said);

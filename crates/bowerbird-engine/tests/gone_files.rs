@@ -240,6 +240,22 @@ impl Harness {
         added.map(|release| release.name).collect()
     }
 
+    /// A TMDB id on the Title: with none, a `file_gone` offers no `want` (#2629).
+    async fn matched(&self, title_id: &TitleId) {
+        let title_id = title_id.clone();
+        self.world
+            .store
+            .call(move |c| {
+                c.execute(
+                    "UPDATE title SET body = json_set(body, '$.ids.tmdb_id', 603) WHERE id = ?1",
+                    [&title_id],
+                )?;
+                Ok(())
+            })
+            .await
+            .unwrap();
+    }
+
     async fn answer(&self, answer: &str) -> Value {
         let gone = self.world.open_warnings(WarningKind::FileGone).await;
         assert_eq!(gone.len(), 1, "{gone:#?}");
@@ -430,6 +446,7 @@ async fn a_done_films_deleted_file_is_fetched_only_once_wanted_again() {
         .world
         .matched_film("Arrow Lake", 2019, "two", PartState::Missing, Some(120))
         .await;
+    h.matched(&want.title.id).await;
     h.hold(part, FILM, "1080p").await;
     assert_eq!(h.state(&want.title.id).await, Some(WantState::Available));
 
@@ -456,6 +473,38 @@ async fn a_done_films_deleted_file_is_fetched_only_once_wanted_again() {
     );
     h.run(start + DAY + MINUTE).await;
     assert_eq!(h.indexer.searches(), 1);
+}
+
+/// #2629: a Title no metadata source matched has no id to search by, so its `file_gone`
+/// offers Remove only and refuses `want`.
+#[tokio::test(start_paused = true)]
+async fn a_gone_file_on_a_title_with_no_match_offers_no_want_it_again() {
+    let h = Harness::new();
+    h.engine.follow(now()).await;
+    let (_, part) = h
+        .world
+        .matched_film("Arrow Lake", 2019, "two", PartState::Missing, Some(120))
+        .await;
+    h.hold(part, FILM, "1080p").await;
+    h.delete(FILM);
+    h.scan().await;
+    let gone = h.world.open_warnings(WarningKind::FileGone).await;
+    assert_eq!(gone.len(), 1, "{gone:#?}");
+    let shown = h
+        .call("warning_get", json!({ "warning_id": gone[0].id }))
+        .await;
+    assert_eq!(shown["answers"], json!(["remove"]), "{shown:#}");
+    let input = json!({ "warning_id": gone[0].id, "answer": "want" });
+    let registry = h.world.registry_with(&profiles(), &h.engine);
+    let context = CallContext {
+        caller: Caller::User(UserId::generate()),
+    };
+    assert!(
+        registry
+            .call(context, "warning_answer", input)
+            .await
+            .is_err()
+    );
 }
 
 /// An open Want, a running show with both episodes held: the episode whose file a person deleted is

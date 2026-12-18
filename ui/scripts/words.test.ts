@@ -770,7 +770,7 @@ test("#2565: one dense line per track, languages by name, unknown facts left out
 test("#2619: subtitles read one line per format, each language once, a name its language says left out", () => {
   const lines = trackLines({
     subtitles: [
-      { format: "srt", language: "en", name: "SDH", default: true },
+      { format: "srt", language: "en", name: "SDH", hearing_impaired: true, default: true },
       { format: "srt", language: "pt-BR", name: "Brazilian" },
       { format: "srt", language: "pt", name: "Brazilian" },
       { format: "srt", language: "fr" },
@@ -784,5 +784,27 @@ test("#2619: subtitles read one line per format, each language once, a name its 
     { kind: "Audio", line: "AC-3 5.1 · Brazilian Portuguese" },
     { kind: "Subtitles", line: "SRT · English (SDH), Brazilian Portuguese, Portuguese (Brazilian), French" },
     { kind: "Subtitles", line: "PGS · English (Forced), German (man)" },
+  ]);
+});
+
+test("#2629: a flagged subtitle and audio track read their kind once, named or not", () => {
+  const lines = trackLines({
+    audio: [
+      { codec: "ac3", channels: 6, language: "en", commentary: true },
+      { codec: "ac3", channels: 2, language: "en", commentary: true, name: "Director Commentary" },
+      { codec: "ac3", channels: 2, language: "en", name: "Commentary" },
+    ],
+    subtitles: [
+      { format: "srt", language: "en", hearing_impaired: true },
+      { format: "srt", language: "en", hearing_impaired: true, name: "English SDH" },
+      { format: "srt", language: "fr", commentary: true, forced: true, name: "Forced" },
+      { format: "srt", language: "de", name: "Hearing impaired" },
+    ],
+  });
+  assert.deepEqual(lines, [
+    { kind: "Audio", line: "AC-3 5.1 · English · Commentary" },
+    { kind: "Audio", line: "AC-3 2.0 · English · Commentary · Director Commentary" },
+    { kind: "Audio", line: "AC-3 2.0 · English · Commentary" },
+    { kind: "Subtitles", line: "SRT · English (SDH), French (Commentary, Forced), German (Hearing impaired)" },
   ]);
 });

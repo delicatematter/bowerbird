@@ -8034,7 +8034,10 @@ mod tests {
                     Kind::Film,
                     name,
                     Some(2021),
-                    &ExternalIds::default(),
+                    &ExternalIds {
+                        tmdb_id: Some(u64::from(name.as_bytes()[0])),
+                        ..ExternalIds::default()
+                    },
                 )?
                 .unwrap();
                 let part_id = film_part(connection, &title_id)?;

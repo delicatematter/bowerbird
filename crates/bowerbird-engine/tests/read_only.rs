@@ -473,9 +473,17 @@ async fn gone_from(world: &World, name: &str, media_path: &str) -> (TitleId, War
     world
         .store
         .call(move |c| {
-            let (title_id, _) =
-                want::title_for(c, Kind::Film, &name, Some(1988), &ExternalIds::default())?
-                    .unwrap();
+            let (title_id, _) = want::title_for(
+                c,
+                Kind::Film,
+                &name,
+                Some(1988),
+                &ExternalIds {
+                    tmdb_id: Some(u64::from(name.as_bytes()[0])),
+                    ..ExternalIds::default()
+                },
+            )?
+            .unwrap();
             let change = want::TitleChange {
                 profile_id: Some(ProfileId::new("hd")),
                 ..want::TitleChange::default()
