@@ -5,26 +5,26 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
-use bowerbird_relay::config::{Config, Tls};
+use bowerbird_relay::config::{Startup, Tls};
 use bowerbird_relay::connections;
-use bowerbird_relay::{Deps, Relay, server, tls};
+use bowerbird_relay::{Deps, Handler, server, tls};
 use common::{Captured, Options, Setup, TempDir, clock, fixture_bytes};
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::Semaphore;
 
-async fn relay(setup: &Setup) -> Arc<Relay> {
+async fn relay(setup: &Setup) -> Arc<Handler> {
     relay_bounded(setup, connections::TOTAL).await
 }
 
-async fn relay_bounded(setup: &Setup, total: usize) -> Arc<Relay> {
-    let config = Config::from_toml(&setup.config).unwrap();
+async fn relay_bounded(setup: &Setup, total: usize) -> Arc<Handler> {
+    let config = Startup::from_toml(&setup.config).unwrap();
     let deps = Deps {
         connections: Arc::new(Semaphore::new(total)),
         clock: clock(),
         log: Arc::new(Captured::default()),
     };
-    Arc::new(Relay::start(&config, deps).await.unwrap())
+    Arc::new(Handler::start(&config, deps).await.unwrap())
 }
 
 #[tokio::test]
@@ -186,7 +186,7 @@ async fn an_expired_or_expiring_certificate_starts_with_a_warning() {
 }
 
 /// The relay on a listener of its own, at the returned address.
-async fn listening(relay: Arc<Relay>) -> SocketAddr {
+async fn listening(relay: Arc<Handler>) -> SocketAddr {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     tokio::spawn(server::serve(listener, relay, None, std::future::pending()));
@@ -213,7 +213,7 @@ async fn answered(to: SocketAddr) -> bool {
 }
 
 /// What `/metrics` counts as closed at accept.
-fn refused(relay: &Relay) -> u64 {
+fn refused(relay: &Handler) -> u64 {
     relay
         .metrics_text()
         .lines()

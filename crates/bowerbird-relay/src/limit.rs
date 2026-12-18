@@ -13,14 +13,14 @@ use crate::clock::{day_of, month_of};
 
 /// Refills `rate` tokens a second up to `burst`. Time comes from the caller's clock.
 #[derive(Debug, Clone)]
-pub struct TokenBucket {
+pub struct RateLimit {
     rate: f64,
     burst: f64,
     tokens: f64,
     last: Duration,
 }
 
-impl TokenBucket {
+impl RateLimit {
     pub fn new(rate: f64, burst: u32, now: Duration) -> Self {
         let burst = f64::from(burst.max(1));
         Self {
@@ -166,7 +166,7 @@ mod tests {
     #[test]
     fn a_bucket_refuses_past_its_burst_and_refills_with_time() {
         let start = Duration::from_secs(1000);
-        let mut bucket = TokenBucket::new(2.0, 2, start);
+        let mut bucket = RateLimit::new(2.0, 2, start);
         assert!(bucket.take(start).is_ok(), "first of the burst");
         assert!(bucket.take(start).is_ok(), "second of the burst");
         let wait = bucket.take(start).unwrap_err();
@@ -184,7 +184,7 @@ mod tests {
     #[test]
     fn a_tiny_rate_waits_long_and_never_panics() {
         let start = Duration::from_secs(1000);
-        let mut bucket = TokenBucket::new(1e-300, 1, start);
+        let mut bucket = RateLimit::new(1e-300, 1, start);
         assert!(bucket.take(start).is_ok(), "the burst");
         assert_eq!(
             bucket.take(start),

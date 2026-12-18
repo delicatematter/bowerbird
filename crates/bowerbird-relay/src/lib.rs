@@ -17,4 +17,4 @@ pub mod tls;
 pub mod unsent;
 pub mod upstream;
 
-pub use relay::{Deps, Relay, StartError};
+pub use relay::{Deps, Handler, StartError};

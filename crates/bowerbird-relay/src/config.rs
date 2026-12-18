@@ -8,7 +8,7 @@ use crate::names::UpstreamName;
 use bowerbird_metadata_types::build::Version;
 
 #[derive(Debug, thiserror::Error)]
-pub enum ConfigError {
+pub enum StartupError {
     /// Names a line and a key, never the line's text: a key pasted there by mistake would
     /// reach the log.
     #[error("{0}")]
@@ -31,7 +31,7 @@ pub enum ConfigError {
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct Config {
+pub struct Startup {
     pub listen: SocketAddr,
     /// Meant to stay private: `/metrics` answers only here.
     pub metrics_listen: SocketAddr,
@@ -144,11 +144,11 @@ pub enum Attach {
     },
 }
 
-impl Config {
-    pub fn from_toml(text: &str) -> Result<Self, ConfigError> {
+impl Startup {
+    pub fn from_toml(text: &str) -> Result<Self, StartupError> {
         let config: Self =
-            toml::from_str(text).map_err(|e| ConfigError::Toml(describe(&e, text)))?;
-        let zero = |value: u64, key: &str| (value == 0).then(|| ConfigError::Zero(key.to_owned()));
+            toml::from_str(text).map_err(|e| StartupError::Toml(describe(&e, text)))?;
+        let zero = |value: u64, key: &str| (value == 0).then(|| StartupError::Zero(key.to_owned()));
         let checks = [
             zero(config.request_timeout_secs, "request_timeout_secs"),
             zero(config.keep_secs, "keep_secs"),
@@ -170,7 +170,7 @@ impl Config {
             return Err(error);
         }
         if !positive(config.pace.per_second) {
-            return Err(ConfigError::Zero("pace.per_second".to_owned()));
+            return Err(StartupError::Zero("pace.per_second".to_owned()));
         }
         // Port 0 picks a free port for each, so two of them never collide. An unspecified
         // address covers every other one on its port.
@@ -179,25 +179,25 @@ impl Config {
             || public.ip().is_unspecified()
             || private.ip().is_unspecified();
         if public.port() == private.port() && public.port() != 0 && overlap {
-            return Err(ConfigError::SameListen);
+            return Err(StartupError::SameListen);
         }
         let mut seen = HashSet::new();
         for upstream in &config.upstreams {
             let name = &upstream.name;
             if UpstreamName::parse(name).is_none() {
-                return Err(ConfigError::Name(name.clone()));
+                return Err(StartupError::Name(name.clone()));
             }
             if !seen.insert(name.clone()) {
-                return Err(ConfigError::Duplicate(name.clone()));
+                return Err(StartupError::Duplicate(name.clone()));
             }
             if !(upstream.base.starts_with("http://") || upstream.base.starts_with("https://")) {
-                return Err(ConfigError::Base(name.clone()));
+                return Err(StartupError::Base(name.clone()));
             }
             if let Some(bad) = upstream.paths.iter().find(|p| !p.prefix.starts_with('/')) {
-                return Err(ConfigError::Path(name.clone(), bad.prefix.clone()));
+                return Err(StartupError::Path(name.clone(), bad.prefix.clone()));
             }
             if !positive(upstream.calls_per_second) {
-                return Err(ConfigError::Rate(name.clone()));
+                return Err(StartupError::Rate(name.clone()));
             }
             for (value, key) in [
                 (upstream.lifetime_secs, "lifetime_secs"),
@@ -205,7 +205,7 @@ impl Config {
                 (u64::from(upstream.burst), "burst"),
             ] {
                 if value == 0 {
-                    return Err(ConfigError::Zero(format!("upstream {name}: {key}")));
+                    return Err(StartupError::Zero(format!("upstream {name}: {key}")));
                 }
             }
         }
@@ -334,7 +334,7 @@ mod tests {
 
     #[test]
     fn the_example_config_parses() {
-        let config = Config::from_toml(include_str!("../relay.example.toml")).unwrap();
+        let config = Startup::from_toml(include_str!("../relay.example.toml")).unwrap();
         assert_eq!(config.upstreams.len(), 2, "both upstreams");
     }
 
@@ -343,7 +343,7 @@ mod tests {
     #[test]
     fn the_hosted_config_takes_the_examples_upstreams() {
         let hosted_text = include_str!("../../../deploy/relay/cloudflare.toml");
-        Config::from_toml(hosted_text).unwrap();
+        Startup::from_toml(hosted_text).unwrap();
         let upstreams = |text: &str| -> Vec<toml::Table> {
             let table: toml::Table = toml::from_str(text).unwrap();
             let toml::Value::Array(list) = &table["upstream"] else {
@@ -373,8 +373,8 @@ mod tests {
                 "listen = \"0.0.0.0:8443\"\nmetrics_listen = \"127.0.0.1:9090\"\ncache_dir = \"/cache\"\nmin_version = \"1.0.0\"\n{extra}"
             )
         };
-        let refusal = |text: &str| Config::from_toml(text).unwrap_err().to_string();
-        assert!(Config::from_toml(&base("")).is_ok(), "the base parses");
+        let refusal = |text: &str| Startup::from_toml(text).unwrap_err().to_string();
+        assert!(Startup::from_toml(&base("")).is_ok(), "the base parses");
         assert!(
             refusal(
                 "listen = \"0.0.0.0:8443\"\nmetrics_listen = \"0.0.0.0:8443\"\ncache_dir = \"/c\"\nmin_version = \"1.0.0\""
@@ -401,7 +401,7 @@ mod tests {
     }
 
     fn refusal(text: &str) -> String {
-        Config::from_toml(text).unwrap_err().to_string()
+        Startup::from_toml(text).unwrap_err().to_string()
     }
 
     #[test]

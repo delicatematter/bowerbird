@@ -9,7 +9,7 @@ use reqwest::header::{
 };
 
 use crate::config::{Attach, PathRule, UpstreamConfig};
-use crate::limit::TokenBucket;
+use crate::limit::RateLimit;
 use crate::names::UpstreamName;
 use crate::plaintext::Plaintext;
 
@@ -127,9 +127,9 @@ pub struct Upstream {
     attach: KeyAttach,
     paths: Vec<PathRule>,
     lifetime: Duration,
-    bucket: Mutex<TokenBucket>,
-    searches: Mutex<TokenBucket>,
-    builds: Mutex<TokenBucket>,
+    bucket: Mutex<RateLimit>,
+    searches: Mutex<RateLimit>,
+    builds: Mutex<RateLimit>,
     /// Long builds take turns: racing, they all slow down and may all miss their deadline.
     pub queue: Arc<tokio::sync::Mutex<()>>,
     pub timeout: Duration,
@@ -181,13 +181,13 @@ impl Upstream {
             attach,
             paths: config.paths.clone(),
             lifetime: Duration::from_secs(config.lifetime_secs),
-            bucket: Mutex::new(TokenBucket::new(config.calls_per_second, config.burst, now)),
-            searches: Mutex::new(TokenBucket::new(
+            bucket: Mutex::new(RateLimit::new(config.calls_per_second, config.burst, now)),
+            searches: Mutex::new(RateLimit::new(
                 config.calls_per_second * SEARCH_SHARE,
                 search_burst(config.burst),
                 now,
             )),
-            builds: Mutex::new(TokenBucket::new(
+            builds: Mutex::new(RateLimit::new(
                 config.calls_per_second * BUILD_SHARE,
                 (config.burst / 2).max(1),
                 now,

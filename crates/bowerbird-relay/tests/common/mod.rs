@@ -13,10 +13,10 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use bowerbird_relay::clock::ManualClock;
-use bowerbird_relay::config::Config;
+use bowerbird_relay::config::Startup;
 use bowerbird_relay::connections;
 use bowerbird_relay::log::Log;
-use bowerbird_relay::{Deps, Relay, server};
+use bowerbird_relay::{Deps, Handler, server};
 use http_body_util::{BodyExt as _, Full};
 use hyper::body::{Bytes, Incoming};
 use hyper::server::conn::http1;
@@ -561,7 +561,7 @@ pub struct TestRelay {
     pub addr: SocketAddr,
     pub metrics_addr: SocketAddr,
     pub log: Arc<Captured>,
-    pub relay: Arc<Relay>,
+    pub relay: Arc<Handler>,
     tasks: Vec<JoinHandle<()>>,
     /// One kept-alive connection for `/metrics`: tests poll it, and a new connection per poll
     /// runs a busy host out of ports.
@@ -578,14 +578,14 @@ impl Drop for TestRelay {
 
 impl TestRelay {
     pub async fn start(config: &str, clock: Arc<ManualClock>) -> Self {
-        let config = Config::from_toml(config).unwrap();
+        let config = Startup::from_toml(config).unwrap();
         let log = Arc::new(Captured::default());
         let deps = Deps {
             connections: Arc::new(Semaphore::new(connections::TOTAL)),
             clock,
             log: log.clone(),
         };
-        let relay = Arc::new(Relay::start(&config, deps).await.unwrap());
+        let relay = Arc::new(Handler::start(&config, deps).await.unwrap());
         let public = TcpListener::bind(config.listen).await.unwrap();
         let private = TcpListener::bind(config.metrics_listen).await.unwrap();
         let addr = public.local_addr().unwrap();

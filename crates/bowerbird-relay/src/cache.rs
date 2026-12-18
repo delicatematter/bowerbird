@@ -65,13 +65,13 @@ impl Index {
     }
 }
 
-pub struct Store {
+pub struct FileCache {
     dir: PathBuf,
     max_bytes: u64,
     index: Mutex<Index>,
 }
 
-impl Store {
+impl FileCache {
     pub async fn open(dir: PathBuf, max_bytes: u64) -> io::Result<Self> {
         let scan_dir = dir.clone();
         let index = tokio::task::spawn_blocking(move || scan(&scan_dir))

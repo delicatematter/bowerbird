@@ -11,7 +11,7 @@ use hyper_util::server::graceful::GracefulShutdown;
 use tokio::net::TcpListener;
 use tokio_rustls::TlsAcceptor;
 
-use crate::relay::{Body, Relay, text};
+use crate::relay::{Body, Handler, text};
 use crate::unsent::{Handover, Watched};
 
 /// For the request head, and for a TLS handshake: a client that sends nothing holds no task.
@@ -22,7 +22,7 @@ const HEADER_TIMEOUT: Duration = Duration::from_secs(10);
 /// no new connection and returns once the answers in flight are sent, or after `drain`.
 pub async fn serve(
     listener: TcpListener,
-    relay: Arc<Relay>,
+    relay: Arc<Handler>,
     tls: Option<TlsAcceptor>,
     stop: impl Future<Output = ()>,
 ) {
@@ -44,7 +44,7 @@ pub async fn serve(
 /// The private listener: `/metrics` only.
 pub async fn serve_metrics(
     listener: TcpListener,
-    relay: Arc<Relay>,
+    relay: Arc<Handler>,
     stop: impl Future<Output = ()>,
 ) {
     let drain = relay.request_timeout();
@@ -70,7 +70,7 @@ async fn accept<F, Fut>(
     tls: Option<TlsAcceptor>,
     // The public listener's relay, for its unread answers and connection bound. The metrics
     // listener has neither.
-    public: Option<Arc<Relay>>,
+    public: Option<Arc<Handler>>,
     answer: F,
     stop: impl Future<Output = ()>,
     drain: Duration,

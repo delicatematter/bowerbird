@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use serde::Serialize;
 
-use crate::config::{Config, Pace, PathRule};
+use crate::config::{Pace, PathRule, Startup};
 use crate::relay::titles::{FILMS, SHOWS, paths};
 use crate::upstream::Upstream;
 use bowerbird_metadata_types::build::Version;
@@ -120,7 +120,7 @@ impl From<&Pace> for ServedPace {
 
 impl<'a> Document<'a> {
     /// The enabled upstreams, by name.
-    pub fn new(config: &Config, upstreams: impl Iterator<Item = &'a Upstream>) -> Self {
+    pub fn new(config: &Startup, upstreams: impl Iterator<Item = &'a Upstream>) -> Self {
         let mut listed: Vec<&Upstream> = upstreams.filter(|u| u.enabled).collect();
         listed.sort_by(|a, b| a.name.cmp(&b.name));
         let enabled = |name: &'static str| listed.iter().any(|u| u.name.as_str() == name);

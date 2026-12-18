@@ -3,10 +3,10 @@ use std::time::Duration;
 
 use anyhow::Context as _;
 use bowerbird_relay::clock::{Clock as _, SystemClock};
-use bowerbird_relay::config::Config;
+use bowerbird_relay::config::Startup;
 use bowerbird_relay::connections;
 use bowerbird_relay::log::{Log as _, Stderr};
-use bowerbird_relay::{Deps, Relay, server, tls};
+use bowerbird_relay::{Deps, Handler, server, tls};
 use tokio::net::TcpListener;
 use tokio::sync::watch;
 
@@ -24,7 +24,7 @@ async fn main() -> anyhow::Result<()> {
     let text = tokio::fs::read_to_string(&path)
         .await
         .with_context(|| format!("read config {path}"))?;
-    let config = Config::from_toml(&text).with_context(|| format!("config {path}"))?;
+    let config = Startup::from_toml(&text).with_context(|| format!("config {path}"))?;
     let (acceptor, validity) = match &config.tls {
         Some(files) => (
             Some(tls::acceptor(files).await?),
@@ -43,7 +43,7 @@ async fn main() -> anyhow::Result<()> {
         clock: Arc::new(SystemClock),
         log: Arc::new(Stderr),
     };
-    let relay = Arc::new(Relay::start(&config, deps).await?);
+    let relay = Arc::new(Handler::start(&config, deps).await?);
     let public = TcpListener::bind(config.listen)
         .await
         .with_context(|| format!("listen: cannot bind {}", config.listen))?;

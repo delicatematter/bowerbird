@@ -19,8 +19,8 @@ use bowerbird_core::build::Version;
 use bowerbird_core::{CallContext, Caller};
 use bowerbird_http::testing::{Answer, replay};
 use bowerbird_relay::clock::ManualClock;
-use bowerbird_relay::config::{Attach, Config, Pace, UpstreamConfig};
-use bowerbird_relay::{Deps, Relay, connections, server};
+use bowerbird_relay::config::{Attach, Pace, Startup, UpstreamConfig};
+use bowerbird_relay::{Deps, Handler, connections, server};
 use bowerbird_tvdb::testing::{KEY, TOKEN};
 use serde_json::{Value, json};
 use tokio::task::JoinHandle;
@@ -110,8 +110,8 @@ const TMDB_NOT_FOUND: &str = r#"{"success":false,"status_code":34,"status_messag
 
 /// The relay's config: `relay.example.toml` in front of the stand-ins, with a pace that never
 /// holds a test up.
-fn config(dir: &Path, tmdb: &str, tvdb: &str) -> Config {
-    let mut config = Config::from_toml(include_str!("../../bowerbird-relay/relay.example.toml"))
+fn config(dir: &Path, tmdb: &str, tvdb: &str) -> Startup {
+    let mut config = Startup::from_toml(include_str!("../../bowerbird-relay/relay.example.toml"))
         .expect("the sample config");
     let any_port = std::net::SocketAddr::from(([127, 0, 0, 1], 0));
     config.listen = any_port;
@@ -130,25 +130,25 @@ fn config(dir: &Path, tmdb: &str, tvdb: &str) -> Config {
     config
 }
 
-fn upstream<'a>(config: &'a mut Config, name: &str) -> &'a mut UpstreamConfig {
+fn upstream<'a>(config: &'a mut Startup, name: &str) -> &'a mut UpstreamConfig {
     (config.upstreams.iter_mut())
         .find(|upstream| upstream.name == name)
         .expect("an upstream of that name")
 }
 
 /// TMDB switched off: the relay answers 404 `unknown_path` for it, and `/about` leaves it out.
-fn without_tmdb(config: &mut Config) {
+fn without_tmdb(config: &mut Startup) {
     upstream(config, "tmdb").enabled = false;
 }
 
 /// TMDB's budget at the relay; its clock stands still, so a spent one never refills.
-fn tmdb_budget(config: &mut Config, per_second: f64, burst: u32) {
+fn tmdb_budget(config: &mut Startup, per_second: f64, burst: u32) {
     let tmdb = upstream(config, "tmdb");
     tmdb.calls_per_second = per_second;
     tmdb.burst = burst;
 }
 
-fn pace(config: &mut Config, per_second: f64, burst: u32, per_day: u64) {
+fn pace(config: &mut Startup, per_second: f64, burst: u32, per_day: u64) {
     config.pace = Pace {
         per_second,
         burst,
@@ -156,7 +156,7 @@ fn pace(config: &mut Config, per_second: f64, burst: u32, per_day: u64) {
     };
 }
 
-fn min_version(config: &mut Config, version: &str) {
+fn min_version(config: &mut Startup, version: &str) {
     config.min_version = Version::parse(version).expect("a version");
 }
 
@@ -213,7 +213,7 @@ struct Door {
 
 struct Running {
     url: String,
-    relay: Arc<Relay>,
+    relay: Arc<Handler>,
     task: JoinHandle<()>,
 }
 
@@ -232,7 +232,7 @@ pub(crate) async fn relay(tmdb: &str, tvdb: &str) -> TestRelay {
 }
 
 /// [`relay`] with its config changed by `set`.
-pub(crate) async fn relay_with(tmdb: &str, tvdb: &str, set: impl Fn(&mut Config)) -> TestRelay {
+pub(crate) async fn relay_with(tmdb: &str, tvdb: &str, set: impl Fn(&mut Startup)) -> TestRelay {
     let dir = tempfile::tempdir().expect("temp dir");
     for (file, value) in [
         ("tmdb.key", RELAY_TMDB_KEY),
@@ -274,7 +274,7 @@ pub(crate) async fn relay_with(tmdb: &str, tvdb: &str, set: impl Fn(&mut Config)
 }
 
 impl TestRelay {
-    async fn start(&self, set: impl Fn(&mut Config)) {
+    async fn start(&self, set: impl Fn(&mut Startup)) {
         let mut config = config(self.dir.path(), &self.tmdb, &self.tvdb);
         set(&mut config);
         let deps = Deps {
@@ -282,7 +282,11 @@ impl TestRelay {
             clock: self.clock.clone(),
             log: Arc::new(bowerbird_relay::log::Stderr),
         };
-        let relay = Arc::new(Relay::start(&config, deps).await.expect("the relay starts"));
+        let relay = Arc::new(
+            Handler::start(&config, deps)
+                .await
+                .expect("the relay starts"),
+        );
         let listener = tokio::net::TcpListener::bind(config.listen)
             .await
             .expect("bind");
@@ -297,7 +301,7 @@ impl TestRelay {
 
     /// Restarts the relay behind the door with its config changed by `set`, keeping its cache
     /// and the month's traffic, as an operator does.
-    pub(crate) async fn restart(&self, set: impl Fn(&mut Config)) {
+    pub(crate) async fn restart(&self, set: impl Fn(&mut Startup)) {
         let running = self.door.behind.lock().expect("behind").take();
         let running = running.expect("a relay runs");
         running.relay.save_egress().await;
@@ -626,7 +630,7 @@ async fn refusing(tmdb: &str, tvdb: &str, how: Refusing) -> TestRelay {
             let relay = relay(tmdb, tvdb).await;
             std::fs::write(relay.dir.path().join("refused.token"), REFUSED_TMDB_KEY)
                 .expect("key file");
-            let refused = |config: &mut Config| {
+            let refused = |config: &mut Startup| {
                 upstream(config, "tmdb")
                     .key_file
                     .set_file_name("refused.token");
@@ -642,7 +646,7 @@ async fn refusing(tmdb: &str, tvdb: &str, how: Refusing) -> TestRelay {
         Refusing::SoftCap | Refusing::HardCap => {
             let relay = relay(tmdb, tvdb).await;
             relay.spend(SPENT).await;
-            let capped = |config: &mut Config| match how {
+            let capped = |config: &mut Startup| match how {
                 Refusing::SoftCap => config.monthly_egress_soft_bytes = Some(1),
                 _ => config.monthly_egress_hard_bytes = Some(1),
             };
@@ -935,7 +939,7 @@ async fn the_document_is_fetched_again_after_keep_secs_and_its_new_pace_holds() 
     let (tmdb, _) = tmdb().await;
     let tvdb = bowerbird_tvdb::testing::serve().await;
     let per_day = |per_day| {
-        move |config: &mut Config| {
+        move |config: &mut Startup| {
             config.keep_secs = 600;
             pace(config, 100.0, 10, per_day);
         }
@@ -1089,7 +1093,7 @@ async fn a_min_version_above_bowerbird_warns_with_no_call_and_a_lower_one_asks_a
     let (tmdb, _) = tmdb().await;
     let tvdb = bowerbird_tvdb::testing::serve().await;
     let at = |version: &'static str| {
-        move |config: &mut Config| {
+        move |config: &mut Startup| {
             min_version(config, version);
             config.keep_secs = 600;
         }

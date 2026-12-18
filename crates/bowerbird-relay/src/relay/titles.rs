@@ -16,7 +16,9 @@ use hyper::StatusCode;
 use hyper::body::Bytes;
 use serde::de::DeserializeOwned;
 
-use super::{ERROR_LIFETIME, How, Outcome, Refused, Relay, answer, decode, encode, holds, refused};
+use super::{
+    ERROR_LIFETIME, Handler, How, Outcome, Refused, answer, decode, encode, holds, refused,
+};
 use crate::cache::{Entry, Meta};
 use crate::encoding::{Unpack, gunzip};
 use crate::metrics::add;
@@ -259,7 +261,7 @@ fn unfinished(wait: Duration) -> Failed {
     refused(StatusCode::SERVICE_UNAVAILABLE, "unfinished", Some(wait)).into()
 }
 
-impl Relay {
+impl Handler {
     pub(super) async fn title(&self, ask: &Ask, upstream: &Upstream) -> Outcome {
         let key = ask.key(&upstream.name);
         // An outside id serves the answer kept under the upstream's own: one copy per title.

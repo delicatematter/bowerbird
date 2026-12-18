@@ -13,9 +13,9 @@ use hyper::{Method, Response, StatusCode};
 use tokio::sync::{OnceCell, Semaphore};
 
 use crate::about;
-use crate::cache::{Entry, Meta, Store};
+use crate::cache::{Entry, FileCache, Meta};
 use crate::clock::{Clock, next_day_start, next_month_start};
-use crate::config::{Config, PathRule};
+use crate::config::{PathRule, Startup};
 use crate::encoding::{Unpack, accepts_gzip, gunzip};
 use crate::limit::{Cap, Egress, retry_after_secs};
 use crate::log::Log;
@@ -86,9 +86,9 @@ pub(crate) struct Refused {
 
 type Flight = Arc<OnceCell<Outcome>>;
 
-pub struct Relay {
+pub struct Handler {
     upstreams: HashMap<UpstreamName, Upstream>,
-    store: Store,
+    cache: FileCache,
     egress: Egress,
     egress_soft: Option<u64>,
     egress_hard: Option<u64>,
@@ -108,8 +108,8 @@ pub struct Relay {
     min_version: Version,
 }
 
-impl Relay {
-    pub async fn start(config: &Config, deps: Deps) -> Result<Self, StartError> {
+impl Handler {
+    pub async fn start(config: &Startup, deps: Deps) -> Result<Self, StartError> {
         let now = deps.clock.now();
         // Answers pass through as they came: never unpacked, whatever reqwest features
         // another workspace member turns on.
@@ -138,7 +138,7 @@ impl Relay {
             upstreams.insert(name, built);
         }
         let entries = config.cache_dir.join("entries");
-        let store = Store::open(entries, config.cache_max_bytes)
+        let cache = FileCache::open(entries, config.cache_max_bytes)
             .await
             .map_err(StartError::Cache)?;
         let (egress, damaged) = Egress::open(config.cache_dir.join("egress.json"))
@@ -153,7 +153,7 @@ impl Relay {
             about: about(config, &upstreams),
             min_version: config.min_version,
             upstreams,
-            store,
+            cache,
             egress,
             egress_soft: config.monthly_egress_soft_bytes,
             egress_hard: config.monthly_egress_hard_bytes,
@@ -179,7 +179,7 @@ impl Relay {
         let (month, day) = self.egress.bytes(self.deps.clock.now());
         let cap = self.cap().map(|(cap, _)| cap);
         self.metrics
-            .render(self.store.bytes(), month, day, cap, self.unsent.bytes())
+            .render(self.cache.bytes(), month, day, cap, self.unsent.bytes())
     }
 
     /// Keeps the month's egress across a restart. Called every minute and at shutdown.
@@ -231,7 +231,7 @@ impl Relay {
     /// Deletes every entry past its upstream's hard limit, so the terms hold on disk too.
     pub async fn sweep(&self) -> usize {
         let now = self.deps.clock.now().as_secs();
-        self.store
+        self.cache
             .sweep(|meta| {
                 self.upstream_of(meta)
                     .is_some_and(|up| now < hard_until(meta, up))
@@ -401,20 +401,20 @@ impl Relay {
 
     async fn fresh(&self, key: &CacheKey, upstream: &Upstream) -> Option<Entry> {
         let now = self.deps.clock.now().as_secs();
-        let meta = self.store.meta(key, now)?;
+        let meta = self.cache.meta(key, now)?;
         if now >= meta.fresh_until.min(hard_until(&meta, upstream)) {
             return None;
         }
-        self.store.read(key).await
+        self.cache.read(key).await
     }
 
     async fn stale(&self, key: &CacheKey, upstream: &Upstream) -> Option<Entry> {
         let now = self.deps.clock.now().as_secs();
-        let meta = self.store.meta(key, now)?;
+        let meta = self.cache.meta(key, now)?;
         if now >= hard_until(&meta, upstream) {
             return None;
         }
-        self.store.read(key).await
+        self.cache.read(key).await
     }
 
     /// Concurrent misses for one key share one fill.
@@ -605,7 +605,7 @@ impl Relay {
     }
 
     async fn store_entry(&self, entry: &Entry) {
-        if let Err(e) = self.store.put(entry).await {
+        if let Err(e) = self.cache.put(entry).await {
             self.deps
                 .log
                 .line(&format!("cannot write a cache entry: {e}"));
@@ -797,7 +797,7 @@ fn encode(bytes: &[u8]) -> String {
     out
 }
 
-fn about(config: &Config, upstreams: &HashMap<UpstreamName, Upstream>) -> Bytes {
+fn about(config: &Startup, upstreams: &HashMap<UpstreamName, Upstream>) -> Bytes {
     let document = about::Document::new(config, upstreams.values());
     // Strings and numbers only: it cannot fail to serialize.
     Bytes::from(serde_json::to_vec(&document).unwrap_or_default())
