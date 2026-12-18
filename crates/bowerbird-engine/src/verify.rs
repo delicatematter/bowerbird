@@ -80,7 +80,7 @@ pub(crate) fn verify(
     };
     let found = picture.resolution();
     let size = format!("{}x{}", picture.width, picture.height);
-    let claimed = claimed.as_file();
+    let claimed = claimed.as_file(None);
     let quality = Quality {
         resolution: Some(found),
         hdr: container

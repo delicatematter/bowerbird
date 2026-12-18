@@ -1026,7 +1026,7 @@ export type Facts = {
   /** Held Parts read as one: the largest of theirs, `bytes_per_hour` the smallest. */
   bytes_per_hour_up_to?: number | null;
   hdr: HdrSeen;
-  /** Where a Release's HDR was read; absent for a held file and with no HDR. */
+  /** Where its HDR was read; absent with no HDR; on a held file only for a disc image. */
   hdr_from?: HdrFrom | null;
   language: Language;
   /** 1 is best; absent when it meets no Level. */
@@ -2747,7 +2747,7 @@ export type Quality = {
   audio: Audio | null;
   codec: Codec | null;
   hdr: Hdr | null;
-  /** Where a Release's `hdr` was read; absent with no HDR. */
+  /** Where a Release's or a disc image's `hdr` was read; absent with no HDR. */
   hdr_from?: HdrFrom | null;
   /** Named with an `i` height, as `1080i`. No Level reads it. */
   interlaced: boolean;
@@ -2772,7 +2772,7 @@ export type QualityInput = {
   audio?: Audio | null;
   codec?: Codec | null;
   hdr?: Hdr | null;
-  /** Where a Release's `hdr` was read; absent with no HDR. */
+  /** Where a Release's or a disc image's `hdr` was read; absent with no HDR. */
   hdr_from?: HdrFrom | null;
   /** Named with an `i` height, as `1080i`. No Level reads it. */
   interlaced?: boolean;

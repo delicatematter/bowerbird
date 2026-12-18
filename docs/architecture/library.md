@@ -340,3 +340,9 @@
 **Over:** every adoption in the commit's one transaction; chunks for every scan.
 **Because:** one transaction over 10,000 new episodes held the one connection for 464 s on a debug build, every page and sign-in waiting; in chunks the longest hold was 2.1 s. Each chunk commits whole files, so a scan stopped between chunks leaves the store consistent and the next scan adopts the rest. Until the commit, a Title a chunk created has no adopted Profile or follow setting; the commit, or the next scan's after a stop, gives them. With a file missing, whether a new file stands in for it decides the unmounted-disk refusal, and a refused scan must have adopted nothing.
 **Revisit if:** a scan with thousands of files missing and new at once, such as a library renamed whole, holds the store too long.
+
+### A held disc image keeps its name's HDR from source
+**Chose:** a disc image, whose headers are never read, holds the HDR10 its 2160p Blu-ray name reads from source, as its Release did (#2583). Any other file whose headers were never read holds HDR not known.
+**Over:** every unread file as not known, the disc image included.
+**Because:** files from a 2160p Blu-ray named silent on HDR are HDR by their headers (BEHAVIORS 2.1). Read as not known, the held disc would show blank where the same name as a Release shows HDR10.
+**Revisit if:** Bowerbird reads a disc image's headers.

@@ -352,7 +352,7 @@ impl CompiledProfile {
             resolution: quality.resolution,
             source: quality.source,
             hdr: HdrSeen::of(quality.hdr, measured.hdr_unread),
-            hdr_from: None,
+            hdr_from: quality.hdr_from,
             bytes_per_hour: measured.bytes_per_hour(),
             bytes_per_hour_up_to: None,
             language: spoken.language,

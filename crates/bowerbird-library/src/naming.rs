@@ -45,7 +45,8 @@ pub fn placed_path(
     let name = clip(&safe(&title.name), TITLE_BYTES).to_owned();
     let bare = clip(&safe(without_year(&title.name, title.year)), TITLE_BYTES).to_owned();
     let year = title.year.map(|year| year.to_string()).unwrap_or_default();
-    let quality = parsed.quality.as_file();
+    // Only stated HDR: a disc image's source reading comes back from this name when parsed.
+    let quality = parsed.quality.as_file(None);
     let hdr = quality.hdr.map(hdr_name).unwrap_or_default();
     let quality = quality_name(quality).unwrap_or_default();
     let padded = |n: Option<u32>| n.map(|n| format!("{n:02}")).unwrap_or_default();

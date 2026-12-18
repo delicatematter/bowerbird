@@ -125,7 +125,7 @@ pub struct Facts {
     pub resolution: Option<Resolution>,
     pub source: Option<Source>,
     pub hdr: HdrSeen,
-    /// Where a Release's HDR was read; absent for a held file and with no HDR.
+    /// Where its HDR was read; absent with no HDR; on a held file only for a disc image.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hdr_from: Option<HdrFrom>,
     /// As the Profile measured it, a pack over every episode it holds; absent without a size.

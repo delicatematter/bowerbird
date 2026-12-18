@@ -9,9 +9,12 @@
 mod common;
 
 use bowerbird_core::fake::FakeFeed;
-use bowerbird_core::id::{PartId, TitleId, UserId};
-use bowerbird_core::{CallContext, Caller, PartState, Release};
+use bowerbird_core::id::{MediaPathId, PartId, TitleId, UserId};
+use bowerbird_core::plugin::{Parser as _, Unchecked};
+use bowerbird_core::{CallContext, Caller, LibraryPath, PartState, Release, Revision};
 use bowerbird_engine::Plugins;
+use bowerbird_library::media_file::{self, Header, NewMediaFile};
+use bowerbird_parser::FilmParser;
 use bowerbird_wants::want;
 use common::World;
 use serde_json::{Value, json};
@@ -96,13 +99,17 @@ async fn served(
 }
 
 impl Served {
-    /// Every reader serves `reason` and the same held facts.
-    fn agree(&self, reason: &str) {
-        for (reader, compared) in [
+    fn each(&self) -> [(&'static str, &Value); 3] {
+        [
             ("the Job's step", &self.step),
             ("the pick list", &self.listed),
             ("release_explain", &self.explained),
-        ] {
+        ]
+    }
+
+    /// Every reader serves `reason` and the same held facts.
+    fn agree(&self, reason: &str) {
+        for (reader, compared) in self.each() {
             assert_eq!(compared["reason"], reason, "{reader}: {compared:#}");
             assert_eq!(
                 compared["held"], self.step["held"],
@@ -370,5 +377,180 @@ async fn a_held_dolby_vision_file_is_no_hdr_loss_against_a_2160p_disc_silent_on_
     let taken: Vec<String> = (world.client.added().into_iter())
         .map(|release| release.name)
         .collect();
+    assert_eq!(taken, [offered.name]);
+}
+
+/// #2583: a film a Job placed from `release` as the file at `path`, recorded as placing
+/// records it: the Release's quality as the parser reads it, `unchecked` when Verify could
+/// not read its headers.
+async fn place(
+    world: &World,
+    part_id: PartId,
+    (path, bytes): (&'static str, u64),
+    release: &Release,
+    unchecked: Option<Unchecked>,
+) {
+    let release = release.clone();
+    world
+        .store
+        .call(move |c| {
+            want::set_part_state(c, &part_id, PartState::Available)?;
+            let file = NewMediaFile {
+                part_id,
+                media_path_id: MediaPathId::new("films"),
+                path: LibraryPath::new(path),
+                bytes,
+                quality: FilmParser.parse_release(&release).quality,
+                revision: Revision::default(),
+                unchecked,
+                judged_bytes: None,
+                header: Header::default(),
+                tracks: None,
+                piece: None,
+            };
+            media_file::record_placed(c, &file, &release)?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+}
+
+/// A film of 120 minutes wanted at `levels`, a Release `offered` on the Tracker, and a
+/// file placed from `held`: what each reader makes of `offered` against it.
+async fn placed_against(
+    levels: Value,
+    (held, path, unchecked): (Release, &'static str, Option<Unchecked>),
+    offered: &Release,
+) -> (Served, Vec<String>) {
+    let world = World::new();
+    let tracker = FakeFeed::finding(vec![offered.clone()]);
+    let profiles = common::profiles(json!({"uhd": { "levels": levels, "choose_after": "0s" }}));
+    let plugins = Plugins {
+        indexers: common::indexers(vec![("fake", tracker)]),
+        profiles: profiles.clone(),
+        ..world.plugins()
+    };
+    let engine = world.engine(world.settings(), plugins);
+    let (want, part_id) = world
+        .matched_film("Glass Orchard", 2019, "uhd", PartState::Missing, Some(120))
+        .await;
+    let held_bytes = held.bytes.unwrap();
+    place(&world, part_id, (path, held_bytes), &held, unchecked).await;
+    let title_id = want.title.id.clone();
+    let served = served(
+        &world,
+        &engine,
+        &profiles,
+        (title_id.clone(), json!({ "title_id": title_id })),
+        offered,
+        json!({
+            "profile_id": "uhd", "title_id": title_id,
+            "releases": [{ "name": offered.name, "bytes": offered.bytes }],
+        }),
+    )
+    .await;
+    let taken = (world.client.added().into_iter())
+        .map(|release| release.name)
+        .collect();
+    (served, taken)
+}
+
+fn release(name: &str, gb: u64) -> Release {
+    Release {
+        bytes: Some(gb * GB),
+        ..common::release_from("fake", name)
+    }
+}
+
+/// #2583: a full UHD disc image placed, so its headers are never read, against an HDR10
+/// remux of the same disc. The held disc reads HDR10 from its source as its Release did
+/// (BEHAVIORS 2.1), so the two are judged by size: the remux is no nearer the target, and
+/// nothing is taken.
+///
+/// Mutation: `Quality::as_file` dropping a disc image's source reading: the held side
+/// reads `unread`. On main before #2583 it read `sdr` and `hdr_gain` took the remux.
+#[tokio::test]
+async fn a_held_uhd_disc_image_is_no_hdr_gain_for_an_hdr_release_of_the_same_disc() {
+    let offered = release(
+        "Glass.Orchard.2019.2160p.UHD.BluRay.REMUX.HDR.HEVC.TrueHD.7.1-GRP",
+        70,
+    );
+    let held = release("Glass.Orchard.2019.COMPLETE.UHD.BLURAY-GRP", 60);
+    let (served, taken) = placed_against(
+        json!([{ "resolution": "2160p", "min": "4GB/h", "max": "45GB/h", "target": "9GB/h",
+                 "prefer_hdr": true }]),
+        (
+            held,
+            "Glass Orchard (2019)/Glass Orchard (2019) [Bluray-2160p].iso",
+            Some(Unchecked::Disc),
+        ),
+        &offered,
+    )
+    .await;
+    for (reader, compared) in served.each() {
+        assert_eq!(
+            compared["reason"], "not_nearer_target",
+            "{reader}: {compared:#}"
+        );
+        assert_eq!(
+            (&compared["held"]["hdr"], &compared["held"]["hdr_from"]),
+            (&json!("hdr10"), &json!("source")),
+            "{reader}: {compared:#}"
+        );
+    }
+    assert!(taken.is_empty(), "{taken:?}");
+}
+
+/// #2583: a 1080p disc image placed, its headers never read and its name silent on HDR:
+/// its HDR is not known, and a 2160p HDR Release is still a Level up.
+///
+/// Mutation: `MediaFile::verified` ignoring `unchecked`: the held side reads `sdr`.
+#[tokio::test]
+async fn a_held_1080p_disc_image_reads_hdr_unread_and_a_level_up_still_replaces_it() {
+    let offered = release(
+        "Glass.Orchard.2019.2160p.UHD.BluRay.REMUX.HDR.HEVC.TrueHD.7.1-GRP",
+        50,
+    );
+    let held = release("Glass.Orchard.2019.1080p.COMPLETE.BLURAY-GRP", 40);
+    let (served, taken) = placed_against(
+        json!([{ "resolution": "2160p", "prefer_hdr": true },
+               { "resolution": "1080p", "prefer_hdr": true }]),
+        (
+            held,
+            "Glass Orchard (2019)/Glass Orchard (2019) [Bluray-1080p].iso",
+            Some(Unchecked::Disc),
+        ),
+        &offered,
+    )
+    .await;
+    for (reader, compared) in served.each() {
+        assert_eq!(compared["reason"], "level_up", "{reader}: {compared:#}");
+        assert_eq!(compared["held"]["hdr"], "unread", "{reader}: {compared:#}");
+    }
+    assert_eq!(taken, [offered.name]);
+}
+
+/// #2583: an ordinary file placed and read by Verify, its name silent on HDR: it reads SDR
+/// as before, and an HDR Release is `hdr_gain` in every reader.
+///
+/// Mutation: `hdr_unread` ignoring `verified`: the held side reads `unread`.
+#[tokio::test]
+async fn a_placed_file_verify_read_as_sdr_still_loses_to_hdr() {
+    let offered = release("Glass.Orchard.2019.2160p.WEB-DL.HDR10.x265-GRP", 18);
+    let held = release("Glass.Orchard.2019.2160p.WEB-DL.x265-GRP", 18);
+    let (served, taken) = placed_against(
+        json!([{ "resolution": "2160p", "prefer_hdr": true }]),
+        (
+            held,
+            "Glass Orchard (2019)/Glass Orchard (2019) [WEBDL-2160p].mkv",
+            None,
+        ),
+        &offered,
+    )
+    .await;
+    for (reader, compared) in served.each() {
+        assert_eq!(compared["reason"], "hdr_gain", "{reader}: {compared:#}");
+        assert_eq!(compared["held"]["hdr"], "sdr", "{reader}: {compared:#}");
+    }
     assert_eq!(taken, [offered.name]);
 }

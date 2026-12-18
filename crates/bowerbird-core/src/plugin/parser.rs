@@ -1,4 +1,7 @@
+use std::path::Path;
+
 use crate::parsed_release::ParsedRelease;
+use crate::plugin::unchecked;
 use crate::release::Release;
 
 /// A release name in, facts out. Pure: no I/O, never fails; what a name does not say is
@@ -13,11 +16,11 @@ pub trait Parser: Send + Sync {
             .in_category(release.category_language)
     }
 
-    /// A file's name: it proves only the HDR it states.
+    /// A file's name, or its path in the Library: it proves only the HDR it states.
     fn parse_file(&self, name: &str) -> ParsedRelease {
         let parsed = self.parse(name);
         ParsedRelease {
-            quality: parsed.quality.as_file(),
+            quality: parsed.quality.as_file(unchecked(Path::new(name))),
             ..parsed
         }
     }

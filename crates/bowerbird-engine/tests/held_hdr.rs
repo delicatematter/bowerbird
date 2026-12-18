@@ -17,10 +17,13 @@ use std::sync::Arc;
 
 use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::id::{MediaPathId, TitleId, UserId};
-use bowerbird_core::plugin::{ClientDownloadId, DownloadFile};
-use bowerbird_core::{CallContext, Caller, PartState, Release};
+use bowerbird_core::plugin::{ClientDownloadId, DownloadFile, Parser as _, Unchecked};
+use bowerbird_core::{CallContext, Caller, LibraryPath, PartState, Release, Revision};
 use bowerbird_engine::{Engine, Plugins};
+use bowerbird_library::media_file::{self, Header, NewMediaFile};
+use bowerbird_parser::FilmParser;
 use bowerbird_process::testing::{self, Video};
+use bowerbird_wants::want;
 use common::World;
 use serde_json::{Value, json};
 
@@ -483,4 +486,62 @@ async fn tick(engine: &Engine) {
     for _ in 0..3 {
         engine.tick().await.unwrap();
     }
+}
+
+/// #2583: a UHD disc's stream placed on its size alone, its name silent on HDR, holds HDR10
+/// from its source until a scan reads its headers. Headers stating BT.709 then make it SDR:
+/// a read Verify never made does not leave the Release's reading standing. A Matroska head
+/// stands in for the stream.
+///
+/// Mutation: `fill_read` skipping every placed file, as before #2583: it still reads HDR10
+/// after the scan.
+#[tokio::test(start_paused = true)]
+async fn a_placed_disc_stream_takes_its_headers_hdr_at_the_first_scan_that_reads_them() {
+    let world = World::new();
+    let plugins = Plugins {
+        profiles: common::profiles(uhd()),
+        container_reader: Arc::new(bowerbird_process::HeaderReader),
+        ..world.plugins()
+    };
+    let engine = world.engine(world.settings(), plugins);
+    let (want, part_id) = world
+        .matched_film("Glass Orchard", 2019, "uhd", PartState::Missing, Some(120))
+        .await;
+    let relative = "Glass Orchard (2019)/Glass Orchard (2019) [Bluray-2160p].mkv";
+    let video = Video {
+        transfer: Some(1),
+        ..Video::uhd()
+    };
+    let bytes = testing::matroska(video);
+    let path = world.path("films").join(relative);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, &bytes).unwrap();
+    let release = common::release_from("fake", "Glass.Orchard.2019.COMPLETE.UHD.BLURAY-GRP");
+    let size = u64::try_from(bytes.len()).unwrap();
+    world
+        .store
+        .call(move |c| {
+            want::set_part_state(c, &part_id, PartState::Available)?;
+            let file = NewMediaFile {
+                part_id,
+                media_path_id: MediaPathId::new("films"),
+                path: LibraryPath::new(relative),
+                bytes: size,
+                quality: FilmParser.parse_release(&release).quality,
+                revision: Revision::default(),
+                unchecked: Some(Unchecked::Disc),
+                judged_bytes: None,
+                header: Header::default(),
+                tracks: None,
+                piece: None,
+            };
+            media_file::record_placed(c, &file, &release)?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+    let hdr = async || served(&world, &engine, &want.title.id).await[0].1.clone();
+    assert_eq!(hdr().await, json!("hdr10"));
+    scan(&engine).await;
+    assert_eq!(hdr().await, Value::Null);
 }

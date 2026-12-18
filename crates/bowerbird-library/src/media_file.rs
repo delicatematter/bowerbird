@@ -1219,9 +1219,11 @@ pub fn fill_read(
                     color_stated: Some(color.is_some()),
                 });
                 if let Some(color) = color
-                    && file.release_name.is_none()
+                    && !file.verified()
                 {
                     file.quality.hdr = color.over(file.quality.hdr);
+                    // Its headers stated a color, so they, not a source, give its HDR.
+                    file.quality.hdr_from = None;
                 }
                 match found {
                     Ok(Some(container)) => {
@@ -1593,11 +1595,18 @@ pub struct MediaFile {
 
 impl MediaFile {
     /// No HDR recorded, and no read of its headers that worked stated a color fact: that it
-    /// has none is not known. A placed file holds its Release's HDR as Verify measured it.
+    /// has none is not known. A placed file Verify read holds its Release's HDR as Verify
+    /// measured it.
     pub fn hdr_unread(&self) -> bool {
         self.quality.hdr.is_none()
             && !(self.headers_read.as_ref()).is_some_and(|read| read.color_stated == Some(true))
-            && self.release_name.is_none()
+            && !self.verified()
+    }
+
+    /// A Job placed it and Verify read its headers: a disc image or a container Bowerbird
+    /// does not read was placed on its size alone (#2583).
+    fn verified(&self) -> bool {
+        self.release_name.is_some() && self.unchecked.is_none()
     }
 }
 
@@ -1655,7 +1664,7 @@ fn record_with(
         media_path_id: file.media_path_id.clone(),
         path: file.path.clone(),
         bytes: file.bytes,
-        quality: file.quality.as_file(),
+        quality: file.quality.as_file(file.unchecked),
         revision: file.revision,
         unchecked: file.unchecked,
         added_at: date::timestamp(date::now_seconds()),

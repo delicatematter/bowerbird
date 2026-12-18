@@ -4,6 +4,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::language::Language;
+use crate::plugin::Unchecked;
 use crate::text_enum;
 
 /// What the Parser reads from a Release name.
@@ -85,7 +86,7 @@ pub struct Quality {
     pub codec: Option<Codec>,
     #[serde(default)]
     pub hdr: Option<Hdr>,
-    /// Where a Release's `hdr` was read; absent with no HDR.
+    /// Where a Release's or a disc image's `hdr` was read; absent with no HDR.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hdr_from: Option<HdrFrom>,
     #[serde(default)]
@@ -109,9 +110,13 @@ impl Quality {
     }
 
     /// As a file holds it: a file's HDR is measured or stated (BEHAVIORS 8.1), never read
-    /// from its Release's source.
+    /// from its Release's source. A disc image's headers are never read, so there its
+    /// name's source reading stands, as for its Release (#2583).
     #[must_use]
-    pub fn as_file(self) -> Self {
+    pub fn as_file(self, unchecked: Option<Unchecked>) -> Self {
+        if unchecked == Some(Unchecked::Disc) {
+            return self;
+        }
         let hdr = self.hdr.filter(|_| self.hdr_from != Some(HdrFrom::Source));
         Self {
             hdr,

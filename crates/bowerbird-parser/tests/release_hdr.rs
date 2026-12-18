@@ -81,3 +81,22 @@ fn a_file_named_as_a_2160p_blu_ray_silent_on_hdr_reads_none() {
         .quality;
     assert_eq!(stated.hdr, Some(Hdr::Hdr10));
 }
+
+/// #2583: a disc image's headers are never read, so its name's source reading stands, as
+/// for the Release.
+///
+/// Mutation: `Quality::as_file` dropping a disc image's source reading: both read none.
+#[test]
+fn a_disc_image_named_as_a_2160p_blu_ray_silent_on_hdr_reads_hdr10_from_its_source() {
+    for path in [
+        "Glass Orchard (2019)/Glass.Orchard.2019.COMPLETE.UHD.BLURAY-GRP.iso",
+        "Glass.Orchard.2019.2160p.BluRay-GRP/BDMV/STREAM/00000.m2ts",
+    ] {
+        let quality = FilmParser.parse_file(path).quality;
+        assert_eq!(
+            (quality.hdr, quality.hdr_from),
+            (Some(Hdr::Hdr10), Some(HdrFrom::Source)),
+            "{path}"
+        );
+    }
+}
