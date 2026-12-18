@@ -1,16 +1,15 @@
-import { useEffect, useRef, useState, type FormEvent, type ReactNode, type RefObject } from "react";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { call, type OperationError } from "../api";
 import { PageHead } from "../page-head";
 import { ErrorBox, ErrorWords, fieldOf, Loading, type Loaded, PathName, toOperationError, useAction, useChoices, useLoad, useMediaPaths, withCode } from "../common";
 import { restarted, type LiveMessage } from "../live";
 import { ADDRESS_PLACEHOLDER, KEY_PLACEHOLDER, startInShadow, type Given, type Source } from "../compare-connection";
-import { DraftProvider, FieldError, HelpMark, SecretNamesUnder, useDraft } from "../fields";
+import { DraftProvider, FieldError, HelpMark, SecretNamesUnder, useDraft, useShown } from "../fields";
 import { Refusals } from "../form";
 import { IMPORT_STEP_PATH, ONBOARDING_PATH, STEPS, stepAt, stepMark, type Step } from "../onboarding";
 import { ProfileSelect } from "../profile-select";
 import { Link, navigate, useLocation } from "../router";
 import { say, sayDone } from "../notice";
-import { SaveCancel } from "../save-cancel";
 import { Switch } from "../switch";
 import { TestButton } from "../test-button";
 import { Named, useNames, useTrackerList } from "../tracker-names";
@@ -30,7 +29,7 @@ import { CLIENT_STATE_WORDS, DOWNLOAD_CLIENT_NAME, SKIPPED_LABEL, STEP_MARK_WORD
 import { McpAddress, useTokens } from "./Account";
 import { ConnectionField } from "./CompareConnections";
 import { ClientHeadOf, useClientState } from "./Downloads";
-import { EveryInput, loadSchedules } from "./Schedules";
+import { EveryInput, loadSchedules, schedulesChanged } from "./Schedules";
 import { MediaPathsStep } from "./MediaPathsStep";
 import { RemoveItem, SettingValues, fieldAt, useSettings } from "./SettingsBlocks";
 import { NewSite, TrackerTest } from "./TrackerPage";
@@ -141,7 +140,8 @@ export function Onboarding() {
 /** Each step's setting, read from the operation that serves it. */
 function useStepsDone(state: Loaded<OnboardingGetOutput>, client: ClientState | undefined): Record<Step, boolean> {
   const imported = useLoad("import_get", loadImport, importChanged);
-  const schedules = useLoad("schedule_list", loadSchedules, false);
+  // Live: a scan started by Next runs after the page has read the list.
+  const schedules = useLoad("schedule_list", loadSchedules, schedulesChanged);
   const tokens = useTokens();
   const onboarding = state.status === "ready" ? state.value : undefined;
   const scan = schedules.status === "ready" ? schedules.value.schedules.find((s) => s.name === "library_scan") : undefined;
@@ -161,9 +161,6 @@ function TrackerStep({ onNext, skip }: { onNext: () => void; skip: SkipButton })
   const listed = useTrackerList();
   const configured = useConfigList("tracker");
   const feeds = useFeeds();
-  // A fresh, empty form after each Tracker added, and on Cancel.
-  const [round, setRound] = useState(0);
-  const thenNext = useRef(false);
   const saved = configured.status === "ready" ? (configured.value.kinds[0]?.items ?? []) : [];
   const names = useNames();
   return (
@@ -194,27 +191,22 @@ function TrackerStep({ onNext, skip }: { onNext: () => void; skip: SkipButton })
           </tbody>
         </table>
       )}
-      {/* Next goes on from `onSaved`: before it, the leave guard still holds the unsaved form. */}
-      <DraftProvider key={round} onSaved={() => (thenNext.current ? onNext() : setRound(round + 1))}>
-        <TrackerAdd nameOf={names.tracker} onCancel={() => setRound(round + 1)} onNext={onNext} thenNext={thenNext} skip={skip(countOf(saved.length, "Tracker"))} />
+      {/* Next is the one way to add: the saved form goes on from `onSaved`. */}
+      <DraftProvider onSaved={onNext}>
+        <TrackerAdd nameOf={names.tracker} onNext={onNext} saved={saved.length} skip={skip(countOf(saved.length, "Tracker"))} />
       </DraftProvider>
     </>
   );
 }
 
-/** Next adds the Tracker filled in, as Add does, then goes on. */
-function TrackerAdd(props: { nameOf: (id: string) => string; onCancel: () => void; onNext: () => void; thenNext: RefObject<boolean>; skip: ReactNode }) {
-  const { nameOf, onCancel, onNext, thenNext, skip } = props;
+/** Next adds the Tracker filled in, then goes on; with none picked it goes on only past a saved Tracker, and Skip is the way past none. */
+function TrackerAdd(props: { nameOf: (id: string) => string; onNext: () => void; saved: number; skip: ReactNode }) {
+  const { nameOf, onNext, saved, skip } = props;
   const draft = useDraft();
   const [picked, setPicked] = useState<string>();
-  const ready = picked !== undefined && draft.changes > 0 && !draft.saving;
-  const add = () => sayDone("Add", draft.save().then((worked) => worked && { name: picked && nameOf(picked) }));
   const next = () => {
-    if (draft.changes === 0) return onNext();
-    thenNext.current = true;
-    void add().then((added) => {
-      if (!added) thenNext.current = false;
-    });
+    if (picked === undefined) return onNext();
+    void sayDone("Add", draft.save().then((worked) => worked && { name: nameOf(picked) }));
   };
   return (
     <>
@@ -223,20 +215,16 @@ function TrackerAdd(props: { nameOf: (id: string) => string; onCancel: () => voi
         noValidate
         onSubmit={(event) => {
           event.preventDefault();
-          if (ready) void add();
+          if (picked !== undefined || saved > 0) next();
         }}
       >
         <SecretNamesUnder value={`tracker.${picked ?? ""}.`}>
           <NewSite picked={picked} onPick={setPicked} />
         </SecretNamesUnder>
-        {picked !== undefined && (
-          <SaveCancel submit="Add" disabled={!ready} onCancel={onCancel}>
-            <Refusals />
-          </SaveCancel>
-        )}
+        {picked !== undefined && <Refusals />}
       </form>
       <p className="actions">
-        <button type="button" className="primary" disabled={draft.saving} onClick={next}>
+        <button type="button" className="primary" disabled={draft.saving || (picked === undefined && saved === 0)} onClick={next}>
           Next
         </button>
         {skip}
@@ -271,18 +259,19 @@ function FirstScan({ onNext, skip }: { onNext: () => void; skip: SkipButton }) {
   const loaded = useLoad("schedule_list", loadSchedules, false);
   const [now, setNow] = useState(true);
   const [typed, setTyped] = useState<string | null>(null);
-  const [wrong, setWrong] = useState<string>();
+  const [tried, setTried] = useState(false);
+  const [shown, leave] = useShown(tried);
   const save = useAction();
   if (loaded.status === "loading") return <Loading />;
   if (loaded.status === "failed") return <ErrorBox error={loaded.error} />;
   const scan = loaded.value.schedules.find((s) => s.name === "library_scan");
   if (!scan) return null;
   const when = (typed ?? scan.when).trim();
+  const wrong = shown ? everyError(when) : undefined;
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    const error = everyError(when);
-    setWrong(error);
-    if (error) return;
+    setTried(true);
+    if (everyError(when)) return;
     save.run(
       async () => {
         await call("schedule_set", { schedule_id: scan.id, on: true, when });
@@ -297,16 +286,13 @@ function FirstScan({ onNext, skip }: { onNext: () => void; skip: SkipButton }) {
       <label className="check">
         <Switch on={now} label="Now" onChange={setNow} /> Now
       </label>
-      <label>
+      <label onBlur={leave}>
         Every
         <span className="when-editor">
           <EveryInput
             every={typed ?? scan.when}
             invalid={wrong !== undefined}
-            onEvery={(next) => {
-              setTyped(next);
-              setWrong(undefined);
-            }}
+            onEvery={setTyped}
           />
           {wrong && <FieldError>{wrong}</FieldError>}
         </span>
@@ -361,6 +347,8 @@ const SOURCES: { source: Source; name: string; titles: string; placeholder: stri
   { source: "radarr", name: "Radarr", titles: "Films", placeholder: ADDRESS_PLACEHOLDER.radarr },
   { source: "sonarr", name: "Sonarr", titles: "Shows", placeholder: ADDRESS_PLACEHOLDER.sonarr },
 ];
+
+const NO_ADDRESS = "give an address and API key for Radarr, Sonarr or both";
 
 const loadImport = () => call<ImportGetOutput>("import_get");
 
@@ -471,7 +459,15 @@ function ImportStep({ onNext, skip }: { onNext: () => void; skip: SkipButton }) 
     return error && <FieldError>{error}</FieldError>;
   };
   const besideAny = field !== undefined && SOURCES.some(({ source }) => field[0].startsWith(`${source}_`));
+  const checked = SOURCES.filter(({ source }) => given[source].url.trim()).map(({ name }) => name);
+  // Nothing to ask: the refusal shows, no request goes out and no toast says a check failed.
+  const nothingGiven = () => {
+    if (checked.length > 0) return false;
+    setError({ kind: "invalid_input", message: NO_ADDRESS });
+    return true;
+  };
   const check = () => {
+    if (nothingGiven()) return Promise.resolve(undefined);
     setBusy("check");
     setError(undefined);
     return call<ImportCheckOutput>("import_check", input())
@@ -491,13 +487,13 @@ function ImportStep({ onNext, skip }: { onNext: () => void; skip: SkipButton }) 
   };
   const submit = (event: FormEvent) => {
     event.preventDefault();
+    if (nothingGiven()) return;
     setBusy("import");
     setError(undefined);
     call<ImportGetOutput>("import_run", input())
       .catch((e: unknown) => setError(toOperationError(e)))
       .finally(() => setBusy(undefined));
   };
-  const checked = SOURCES.filter(({ source }) => given[source].url.trim()).map(({ name }) => name);
   const edit = (source: Source, key: "url" | "api_key", value: string) => {
     setGiven({ ...given, [source]: { ...given[source], [key]: value } });
     setFound(undefined);
@@ -592,7 +588,7 @@ function ImportStep({ onNext, skip }: { onNext: () => void; skip: SkipButton }) 
       ))}
       <label>
         <span>
-          Profile <Help text="For Titles whose own Profile has no match" about="Profile" />
+          Profile <Help text="Applies to a Title whose own Profile has no match" about="Profile" />
         </span>
         <ProfileSelect value={profileId} onChange={setProfile} />
         {beside("profile_id")}

@@ -3856,6 +3856,18 @@ select {
   color: var(--ink);
 }
 
+/* A refusal takes the room under its input that is always there, so the button below never moves. */
+.sign-in-form.steady label {
+  position: relative;
+  padding-bottom: 1.5em;
+}
+
+.sign-in-form.steady label > .field-error {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+}
+
 .sign-in-form label.check {
   flex-direction: row;
   align-items: center;

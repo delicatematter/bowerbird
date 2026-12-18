@@ -9,8 +9,13 @@ after(done);
 
 const { Setup } = await load<{ Setup: ComponentType<{ state: SessionState; onDone: () => void }> }>("pages/SignIn.tsx");
 
+const sent: unknown[] = [];
+
 const open = async () => {
-  const page = await mount(() => createElement(Setup, { state: { oidc: null, setup: true, user: null }, onDone: () => {} }), "/setup", {});
+  sent.length = 0;
+  const page = await mount(() => createElement(Setup, { state: { oidc: null, setup: true, user: null }, onDone: () => {} }), "/setup", {
+    "/auth/setup": () => (sent.push(true), {}),
+  });
   // A label's words run on into its refusal's.
   const label = (name: string) => page.find<HTMLLabelElement>(new RegExp(`^${name}`), "label");
   const input = (name: string) => label(name).querySelector("input") as HTMLInputElement;
@@ -18,7 +23,7 @@ const open = async () => {
   return { page, input, refusal };
 };
 
-test("setup says At least 10 characters under a short password and keeps Create off", async () => {
+test("setup says At least 10 characters under a short password", async () => {
   const { page, input, refusal } = await open();
   const create = page.find<HTMLButtonElement>("Create and sign in", "button");
   await page.type(input("Your email"), "ada@example.org");
@@ -26,7 +31,6 @@ test("setup says At least 10 characters under a short password and keeps Create 
   await page.leave(input("Password"));
   await page.type(input("Confirm password"), "ééééééééé");
   assert.equal(words(refusal("Password") as Element), "At least 10 characters");
-  assert.equal(create.disabled, true);
   await page.type(input("Password"), "éééééééééé");
   await page.type(input("Confirm password"), "éééééééééé");
   assert.equal(refusal("Password"), null);
@@ -39,7 +43,6 @@ test("setup says Passwords differ only once Confirm password is left", async () 
   await page.leave(input("Password"));
   await page.type(input("Confirm password"), "c");
   assert.equal(refusal("Confirm password"), null, "nothing while typing");
-  assert.equal(page.find<HTMLButtonElement>("Create and sign in", "button").disabled, true);
   await page.leave(input("Confirm password"));
   assert.equal(words(refusal("Confirm password") as Element), "Passwords differ");
   await page.type(input("Confirm password"), "correct horse");
@@ -60,4 +63,40 @@ test("pressing Create shows every refusal on setup, in fields never left too", a
   await page.click(page.find("Create and sign in", "button"));
   assert.equal(words(refusal("Your email") as Element), "An email address, like ada@example.org");
   assert.equal(words(refusal("Password") as Element), "Required");
+});
+
+// #2605. Mutations: Create disabled by a refusal (the click does nothing and says nothing); the submit sending past one.
+test("Create is never off for a refusal: a click shows why and sends nothing", async () => {
+  const { page, input, refusal } = await open();
+  await page.type(input("Your email"), "ada@example.org");
+  await page.type(input("Password"), "correct horse battery");
+  await page.type(input("Confirm password"), "correct horse");
+  const create = page.find<HTMLButtonElement>("Create and sign in", "button");
+  assert.equal(create.disabled, false);
+  await page.click(create);
+  assert.equal(words(refusal("Confirm password") as Element), "Passwords differ");
+  assert.equal(sent.length, 0);
+  await page.type(input("Password"), "short");
+  await page.click(create);
+  assert.equal(words(refusal("Password") as Element), "At least 10 characters");
+  assert.equal(sent.length, 0);
+  await page.type(input("Password"), "correct horse battery");
+  await page.type(input("Confirm password"), "correct horse battery");
+  await page.click(create);
+  assert.equal(sent.length, 1);
+});
+
+// #2605. Mutation: a refusal read from the field's last edit only (it clears when another field is edited).
+test("a field's refusal stays until that field is fixed, whichever other field is edited", async () => {
+  const { page, input, refusal } = await open();
+  await page.type(input("Your email"), "ada");
+  await page.leave(input("Your email"));
+  await page.type(input("Password"), "correct horse battery");
+  await page.type(input("Confirm password"), "correct horse battery");
+  assert.equal(words(refusal("Your email") as Element), "An email address, like ada@example.org");
+  await page.click(page.find("Create and sign in", "button"));
+  await page.type(input("Password"), "another horse battery");
+  assert.equal(words(refusal("Your email") as Element), "An email address, like ada@example.org");
+  await page.type(input("Your email"), "ada@example.org");
+  assert.equal(refusal("Your email"), null);
 });

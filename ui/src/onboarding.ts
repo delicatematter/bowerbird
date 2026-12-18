@@ -27,10 +27,10 @@ export function stepAt(query: URLSearchParams): number {
 
 export type StepMark = "done" | "skipped";
 
-/** Done once its setting holds, whichever step is open; skipped when passed over without it. */
+/** Done once its setting holds, whichever step is open, the open one too; skipped when passed over without it. */
 export function stepMark(index: number, at: number, done: boolean): StepMark | undefined {
-  if (index === at) return undefined;
   if (done) return "done";
+  if (index === at) return undefined;
   return index < at ? "skipped" : undefined;
 }
 

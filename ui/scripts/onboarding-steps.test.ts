@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { after, mock, test } from "node:test";
 import { act, createElement, Fragment, type ComponentType } from "react";
 import type { Field, User } from "../src/types.ts";
-import { calls, done, load, mount, refusal, settle, stopped, until, words, type Answers, type Page } from "./page.ts";
+import { calls, done, load, mount, refusal, settle, stepped, stopped, until, words, type Answers, type Page } from "./page.ts";
 
 after(done);
 
@@ -12,6 +12,7 @@ type Subpage = ComponentType<{ page: string; user: User; onChanged: () => void }
 const { Onboarding } = await load<{ Onboarding: ComponentType }>("pages/Onboarding.tsx");
 const { SettingsSubpage } = await load<{ SettingsSubpage: Subpage }>("pages/Settings.tsx");
 const { Notice } = await load<{ Notice: ComponentType }>("notice.tsx");
+const { emit } = await load<{ emit: (change: unknown) => void }>("live.ts");
 
 const field = (key: string, shape: Field["shape"], more: Partial<Field> = {}): Field =>
   ({ key, shape, nullable: false, required: false, default: null, choices: [], fields: [], item: null, locked: null, restarts: null, expects: "text", description: null, ...more }) as Field;
@@ -103,16 +104,16 @@ test("the step line names every step and marks the one open", async () => {
   );
 });
 
-test("the Tracker step picks a site, takes its Secret and saves the Tracker", async () => {
+test("the Tracker step picks a site, takes its Secret and Next saves the Tracker", async () => {
   const page = await mount(Onboarding, "/start?step=tracker", answers());
-  // #2024: nothing to add or cancel before a site is picked. Mutation: SaveCancel drawn unpicked.
-  const formButtons = () => page.findAll((element) => element.tagName === "BUTTON" && element.closest(".tracker-step") !== null).map(words);
-  assert.ok(!formButtons().includes("Cancel"), formButtons().join(", "));
+  // #2024, #2605: Next is the one way to commit, picked or not. Mutation: SaveCancel drawn again.
+  const formButtons = () => page.findAll((element) => element.tagName === "BUTTON" && element.closest(".tracker-step") !== null).map(words).filter((word) => word !== "?");
+  assert.deepEqual(formButtons(), []);
   await page.choose(page.find<HTMLSelectElement>("Site", "select"), "lanternhall");
-  assert.ok(formButtons().includes("Cancel"), formButtons().join(", "));
+  assert.deepEqual(formButtons(), []);
   const secret = page.findAll((element) => element.tagName === "INPUT" && (element as HTMLInputElement).type === "password")[0] as HTMLInputElement;
   await page.type(secret, "made-up-key");
-  await page.click(page.find("Add", "button"));
+  await page.click(page.find("Next", "button"));
   const saved = calls.filter((call) => call.name === "settings_save").map((call) => call.args);
   assert.equal(saved.length, 1);
   assert.deepEqual((saved[0]?.config as { kind: string; id: string }[]).map(({ kind, id }) => [kind, id]), [["tracker", "lanternhall"]]);
@@ -150,7 +151,7 @@ test("adding a Tracker says Added and its site's name, though it is not listed y
   await page.choose(page.find<HTMLSelectElement>("Site", "select"), "lanternhall");
   const secret = page.findAll((element) => element.tagName === "INPUT" && (element as HTMLInputElement).type === "password")[0] as HTMLInputElement;
   await page.type(secret, "made-up-key");
-  await page.click(page.find("Add", "button"));
+  await page.click(page.find("Next", "button"));
   assert.equal(words(page.findAll((element) => element.classList.contains("action-notice"))[0] as HTMLElement), "Added Lantern Hall");
 });
 
@@ -208,6 +209,8 @@ test("Skip on the client step sets no client and goes on to the first scan", asy
   assert.equal(page.address(), "/start?step=scan");
 });
 
+const PROFILES = { profiles: [], new_want_profile_id: "hd", new_want_users: {}, titles: {} };
+const IMPORT_IDLE = { counts: {}, error: null, finished_at: null, outside: [], running: false, skipped: [], started_at: null };
 const withNotice = () => createElement(Fragment, null, createElement(Onboarding), createElement(Notice));
 const notice = (page: Page) => words(page.findAll((element) => element.classList.contains("action-notice"))[0] as HTMLElement);
 
@@ -519,4 +522,96 @@ test("the step line marks Agent Done once a Token exists", async () => {
     const page = await mount(Onboarding, "/start?step=scan", { ...answers(), onboarding_get: ONBOARDING, token_list: { tokens, mcp_url: MCP } });
     assert.deepEqual(marks(page).at(-1), mark);
   }
+});
+
+// #2605. Mutations: Next enabled with nothing picked (the step goes on, marked Skipped); Next never going on past a saved Tracker.
+test("Next on the Tracker step with no site picked does nothing, and Skip skips", async () => {
+  const page = await mount(withNotice, "/start?step=tracker", { ...answers(), onboarding_get: ONBOARDING });
+  assert.equal(page.find<HTMLButtonElement>("Next", "button").disabled, true);
+  await page.click(page.find("Next", "button"));
+  assert.equal(page.address(), "/start?step=tracker");
+  assert.deepEqual(calls.filter((call) => call.name === "settings_save"), []);
+  await page.click(page.find("Skip", "button"));
+  assert.equal(page.address(), "/start?step=import");
+  assert.equal(notice(page), "Skipped Tracker · 0 Trackers");
+  const saved = [{ id: "lanternhall", item: { adapter: "lanternhall", site: { url: ADAPTER.url } } }];
+  const later = await mount(withNotice, "/start?step=tracker", { ...answers("down", saved), onboarding_get: { ...ONBOARDING, trackers: 1 } });
+  await later.click(later.find("Next", "button"));
+  assert.equal(later.address(), "/start?step=import");
+  assert.deepEqual(calls.filter((call) => call.name === "settings_save"), []);
+});
+
+// #2605. Mutation: the stale list (`schedulesChanged` dropped from the step line's read): the scan reads Skipped after Next.
+test("First scan reads Done after Next with Now on, and the same when onboarding opens again", async () => {
+  let started = false;
+  const scan = () => ({
+    schedules: [
+      { description: "", id: "schedule_1", name: "library_scan", next_run_at: null, on: true, running_since: null, when: "6h",
+        runs: started ? [{ by: "u1", cause: null, failed: false, finished_at: null, id: "run_1", outcome: null, schedule_id: "schedule_1", started_at: "2026-01-01T00:00:00Z" }] : [] },
+    ],
+  });
+  const given = { ...answers(), onboarding_get: ONBOARDING, schedule_list: scan, schedule_set: {}, schedule_run: () => ((started = true), {}) };
+  const page = await mount(Onboarding, "/start?step=scan", given);
+  assert.deepEqual(marks(page)[4], ["First scan", null]);
+  await stepped(() => page.click(page.find("Next", "button")));
+  assert.equal(page.address(), "/start?step=agent");
+  await stepped(() => act(async () => emit({ kind: "nudge", nudge: { name: "schedule" } })));
+  assert.deepEqual(marks(page)[4], ["First scan Done", "done"]);
+  const again = await mount(Onboarding, "/start?step=scan", given);
+  assert.deepEqual(marks(again)[4], ["First scan Done", "done"], "the open step too");
+});
+
+// #2605. Mutation: the Import step's refusal at the start of the walk only (Done reads nothing on the open step).
+test("opened again, every step shows its mark, the open one included", async () => {
+  const settings = { fields: [qbittorrent], values: { qbittorrent: { category: "bowerbird", login: null, url: "http://client.example:8080/" } }, origins: {} };
+  const page = await mount(Onboarding, "/start?step=paths", { ...answers("ready"), onboarding_get: ONBOARDING, settings_get: settings, token_list: { tokens: [TOKEN], mcp_url: MCP } });
+  assert.deepEqual(marks(page), [
+    ["Media paths Done", "done"],
+    ["Tracker", null],
+    ["Import", null],
+    ["Download client Done", "done"],
+    ["First scan", null],
+    ["Agent Done", "done"],
+  ]);
+});
+
+// #2605. Mutation: the schedule rule differing from Settings (`abc`, `0`, `-5h` read no refusal).
+test("First scan's Every refuses what Settings refuses, once the field is left, and Next sends nothing", async () => {
+  const page = await mount(Onboarding, "/start?step=scan", { ...answers(), onboarding_get: ONBOARDING, schedule_set: {}, schedule_run: {} });
+  const every = () => page.find<HTMLInputElement>("Every", "input");
+  const refusal = () => page.findAll((element) => element.classList.contains("field-error")).map(words);
+  for (const typed of ["abc", "0", "-5h"]) {
+    await page.type(every(), typed);
+    await page.leave(every());
+    assert.equal(refusal().length, 1, typed);
+    await page.click(page.find("Next", "button"));
+    assert.equal(scanCalls().length, 0, typed);
+    assert.equal(page.address(), "/start?step=scan", typed);
+  }
+  await page.type(every(), "6h");
+  assert.deepEqual(refusal(), []);
+});
+
+// #2605. Mutations: Import sending with nothing given (an import_run call); Check's failure word returned for it (a toast).
+test("Import and Check with both addresses empty show the refusal only: no request, no notice", async () => {
+  const page = await mount(withNotice, "/start?step=import", { ...answers(), onboarding_get: ONBOARDING, import_get: IMPORT_IDLE, profile_list: PROFILES, import_run: {}, import_check: {} });
+  for (const button of ["Import", "Check"]) {
+    await page.click(page.find(button, "button"));
+    assert.match(page.text(), /give an address and API key for Radarr, Sonarr or both/i, button);
+    assert.deepEqual(
+      calls.filter((call) => call.name === "import_run" || call.name === "import_check"),
+      [],
+      button,
+    );
+    assert.equal(page.findAll((element) => element.classList.contains("action-notice")).length, 0, button);
+  }
+});
+
+// #2605. Mutation: the old tip, "For Titles whose own Profile has no match".
+test("the Import step's Profile tip reads as a whole sentence", async () => {
+  const page = await mount(Onboarding, "/start?step=import", { ...answers(), onboarding_get: ONBOARDING, import_get: IMPORT_IDLE, profile_list: PROFILES });
+  const mark = page.find("About Profile", "button");
+  const tip = words(document.getElementById(mark.getAttribute("aria-describedby") ?? "") as HTMLElement);
+  assert.match(tip, /^Applies to a Title whose own Profile has no match$/);
+  assert.ok(tip.length <= 60, tip);
 });
