@@ -1419,7 +1419,7 @@ fn chosen_steps(
 ) -> Result<HashMap<(JobId, String), ChosenStep>, StoreError> {
     let mut statement = connection.prepare(
         "SELECT job_id, json_extract(body, '$.release_name'),
-             json_extract(body, '$.detail.compared'), json_extract(body, '$.detail.level_name')
+             json_extract(body, '$.detail.compared'), json_extract(body, '$.detail.level_name'), id
          FROM step_result
          WHERE job_id IN (SELECT value FROM json_each(?1))
              AND json_extract(body, '$.step') = 'rule chain'
@@ -1432,16 +1432,23 @@ fn chosen_steps(
         let Some(name) = row.get::<_, Option<String>>(1)? else {
             continue;
         };
+        // A step from before #2488 has none.
+        let compared = match row.get::<_, Option<String>>(2)? {
+            Some(json) => {
+                let id: String = row.get(4)?;
+                let Some(compared) = record::decode_listed("step_result", &id, &json) else {
+                    continue;
+                };
+                compared
+            }
+            None => Vec::new(),
+        };
         // Later rows replace earlier: the latest judgment wins.
         chosen.insert(
             (row.get(0)?, name),
             ChosenStep {
                 level_name: row.get(3)?,
-                // A step from before #2488 has none.
-                compared: (row.get::<_, Option<String>>(2)?)
-                    .map(|json| serde_json::from_str(&json))
-                    .transpose()?
-                    .unwrap_or_default(),
+                compared,
             },
         );
     }
@@ -1483,12 +1490,13 @@ pub(crate) fn shadow_choices(
             ))
         })?
         .collect::<Result<Vec<_>, _>>()?;
-    rows.into_iter()
-        .map(|(id, at, payload)| {
-            let event = record::decode("event", &id, &payload)?;
-            Ok((date::seconds(&at).unwrap_or(0), event))
+    Ok(rows
+        .into_iter()
+        .filter_map(|(id, at, payload)| {
+            let event = record::decode_listed("event", &id, &payload)?;
+            Some((date::seconds(&at).unwrap_or(0), event))
         })
-        .collect()
+        .collect())
 }
 
 /// Every record of `sources` from `from` on. The sources are left out here, not in SQL:
@@ -1519,7 +1527,9 @@ fn their_records(
         else {
             continue;
         };
-        let record = record::decode("compare_record", &id.to_string(), &body)?;
+        let Some(record) = record::decode_listed("compare_record", &id.to_string(), &body) else {
+            continue;
+        };
         records.push((source, id, record));
     }
     Ok(records)

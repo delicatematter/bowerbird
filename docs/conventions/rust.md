@@ -63,8 +63,9 @@ A time in a body is UTC RFC 3339 to the second, `2026-12-13T03:43:47Z` (`date::t
 | Field added | `#[serde(default)]` whose value is true of every record written before it; if none is, an `Option` and the code says what `None` means. |
 | Field removed | delete it. Never `deny_unknown_fields` on a record: the old key is ignored and gone at the next write. |
 | Enum gains a variant | nothing; no downgrades. |
+| Stored word leaves its enum | the field is `Word<T>`: a word no variant names reads as `Word::Retired`, its raw text, and is served so; `T`'s schema stays, as new records never hold one (#2682). |
 | Table | `tables.sql` only adds: a table (read sensibly empty on an older store) or an index. |
-| Anything else: a rename, a reshape, a removed variant, a fixed column or id format | ask in the issue first. |
+| Anything else: a rename, a reshape, a removed variant (a removed word is the `Word<T>` row above), a fixed column or id format | ask in the issue first. |
 
 A stored field keeps its default forever: installed stores still hold rows written before it.
 `crates/bowerbird/tests/kept_state.rs` checks it, reading a row of every table and Event kind that an older build wrote ([fixture](../../crates/bowerbird/tests/fixtures/kept_state/README.md)); a new table or Event kind adds its row.

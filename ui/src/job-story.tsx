@@ -1,5 +1,6 @@
 // A Job's step results as tables: each Release seen with why it was ruled out, the chosen one, then the steps after.
 // Ids and Step names stay in `job_get` for agents.
+import type { ReactNode } from "react";
 import { Empty, ReleaseName, sameRelease, When } from "./common";
 import { ChoosingTable } from "./choosing";
 import { Comparisons } from "./comparison";
@@ -165,11 +166,14 @@ function AttemptStory({ steps, choosing }: { steps: StepResult[]; choosing?: Cho
   );
 }
 
-/** "only acceptable", or "higher score of 4 releases". */
-function wonWords(chosen: Chosen): string {
+/** "only acceptable", or "higher score of 4 releases". A retired word an older build stored (#2682) draws raw. */
+function wonWords(chosen: Chosen): ReactNode {
   if (chosen.decided_by === "only") return "only acceptable";
   const largest = chosen.largest && chosen.decided_by === "size";
-  return `${largest ? "largest" : DECIDED_BY_WORDS[chosen.decided_by]} of ${countOf(chosen.acceptable, "Release")}`;
+  const of = ` of ${countOf(chosen.acceptable, "Release")}`;
+  if (largest) return `largest${of}`;
+  const word: string | undefined = DECIDED_BY_WORDS[chosen.decided_by];
+  return word ? `${word}${of}` : <><code>{chosen.decided_by}</code>{of}</>;
 }
 
 /** The whole Release: the size per Part times the Parts it holds. */

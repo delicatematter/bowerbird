@@ -11,7 +11,7 @@ use bowerbird_core::id::{
 use bowerbird_core::plugin::{ClientDownloadId, DownloadProgress, Verdict};
 use bowerbird_core::{
     Comparison, ErrorKind, Event, Kind, Languages, LoggedEvent, Missed, OperationError, PartState,
-    Quality, Release, ReplacedFile, Score, date, text_enum,
+    Quality, Release, ReplacedFile, Score, Word, date, text_enum,
 };
 use bowerbird_library::LibraryConfig;
 use bowerbird_library::NewMediaFile;
@@ -487,7 +487,8 @@ pub enum StepDetail {
         /// past the max): say so, not closeness to a target.
         #[serde(default)]
         largest: bool,
-        decided_by: DecidedBy,
+        // A retired one is a word an older build ranked by (#2682).
+        decided_by: Word<DecidedBy>,
         /// Absent on a step stored before #2657.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         score: Option<Score>,
@@ -2285,9 +2286,7 @@ pub(crate) fn last_step(
             |row| Ok((row.get(0)?, row.get(1)?)),
         )
         .optional()?;
-    found
-        .map(|(id, body): (String, String)| decode_step(&id, &body))
-        .transpose()
+    Ok(found.and_then(|(id, body): (String, String)| decode_step(&id, &body)))
 }
 
 /// What the Job's newest `rule chain` step about `release_name` judged.
@@ -2331,19 +2330,19 @@ fn steps_of(
             Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
         })?
         .collect::<Result<Vec<_>, _>>()?;
-    found
+    Ok(found
         .iter()
-        .map(|(id, body)| decode_step(id, body))
-        .collect()
+        .filter_map(|(id, body)| decode_step(id, body))
+        .collect())
 }
 
-/// A stored step as served: its words written.
-fn decode_step(id: &str, body: &str) -> Result<StepResult, StoreError> {
-    let mut step: StepRecord = record::decode("step_result", id, body)?;
+/// A stored step as served: its words written. One that cannot be read is left out.
+fn decode_step(id: &str, body: &str) -> Option<StepResult> {
+    let mut step: StepRecord = record::decode_listed("step_result", id, body)?;
     if let Some(detail) = &mut step.step.detail {
         detail.write_words();
     }
-    Ok(step.step)
+    Some(step.step)
 }
 
 pub(crate) fn parsed<T>(row: &Row<'_>, index: usize) -> rusqlite::Result<T>

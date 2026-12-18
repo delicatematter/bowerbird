@@ -23,6 +23,14 @@ pub fn decode<T: DeserializeOwned>(
     })
 }
 
+/// `decode` for one row of a list: one that cannot be read is logged by table and id and
+/// left out, so the list serves the rest (#2682).
+pub fn decode_listed<T: DeserializeOwned>(table: &'static str, id: &str, body: &str) -> Option<T> {
+    decode(table, id, body)
+        .inspect_err(|error| tracing::warn!(%error, "a stored row is left out of a list"))
+        .ok()
+}
+
 #[cfg(test)]
 mod tests {
     use serde::Deserialize;

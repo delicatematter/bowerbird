@@ -8,4 +8,4 @@ pub mod metadata;
 mod text_enum;
 pub mod title;
 
-pub use text_enum::UnknownVariant;
+pub use text_enum::{UnknownVariant, Word};

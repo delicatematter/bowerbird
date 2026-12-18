@@ -9,7 +9,7 @@ use crate::language::Language;
 use crate::parsed_release::{Hdr, HdrFrom, Resolution, Source};
 use crate::points::Score;
 use crate::size::{Percent, Rate};
-use crate::text_enum;
+use crate::{Word, text_enum};
 
 text_enum! {
     /// Why a Release betters, or does not better, the file it would replace (BEHAVIORS 2.3).
@@ -145,7 +145,8 @@ pub struct Target {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Comparison {
     /// Set through `new` or `with_reason` only, which keep `better` and `decided` in step.
-    pub reason: ComparisonReason,
+    // A retired one keeps the `better` and `decided` its build stored (#2682).
+    pub reason: Word<ComparisonReason>,
     pub better: bool,
     /// The row that decided; absent for `file_shared`, `picked` and `never_upgrade`.
     pub decided: Option<Fact>,
@@ -166,7 +167,7 @@ impl Comparison {
         target: Option<Target>,
     ) -> Self {
         Self {
-            reason,
+            reason: Word::Known(reason),
             better: false,
             decided: None,
             held,
@@ -180,7 +181,7 @@ impl Comparison {
     /// The one way to set `reason`: `better` and `decided` follow from it.
     pub fn with_reason(self, reason: ComparisonReason) -> Self {
         Self {
-            reason,
+            reason: Word::Known(reason),
             better: reason.better(),
             decided: reason.decided(),
             ..self

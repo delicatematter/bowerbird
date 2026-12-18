@@ -1612,3 +1612,64 @@ fn refused_start(dir: &Path, envs: &[(&str, &str)]) -> String {
     assert!(!child.wait().unwrap().success(), "{stderr}");
     stderr
 }
+
+/// Salt Meridian's Job, whose steps hold the words #2678 retired, in f35596956's shape.
+const RETIRED_WORDS_JOB: &str = "job_0VdiYHxQU2XywSZjz";
+
+/// #2682: decisions stored before the points ranking read, their retired words served raw,
+/// through `job_get`, `job_list`, `compare_list` and `release_explain`.
+///
+/// Mutation: `Word` refusing a word its enum does not know: `job_get` leaves out the steps
+/// that hold one.
+#[tokio::test]
+async fn decisions_stored_before_the_points_ranking_read() {
+    let dir = fixture_copy();
+    let log = Arc::new(Mutex::new(Vec::new()));
+    let bowerbird = started(dir.path(), &log).await;
+
+    let job = bowerbird
+        .call("job_get", json!({"job_id": RETIRED_WORDS_JOB}))
+        .await;
+    let steps = job["steps"].as_array().unwrap();
+    let reasons: Vec<&Value> = (steps.iter())
+        .filter_map(|step| step["detail"]["compared"].as_array())
+        .flatten()
+        .map(|comparison| &comparison["reason"])
+        .collect();
+    assert_eq!(
+        reasons,
+        ["hdr_loss", "hdr_gain", "nearer_target", "not_nearer_target"],
+        "{job}"
+    );
+    let decided: Vec<&Value> = (steps.iter())
+        .filter_map(|step| step["detail"].get("decided_by"))
+        .collect();
+    assert_eq!(decided, ["level", "distance"], "{job}");
+
+    let jobs = bowerbird.call("job_list", json!({})).await;
+    let listed = jobs["items"].as_array().unwrap().iter();
+    assert!(
+        listed.clone().any(|item| item["id"] == RETIRED_WORDS_JOB),
+        "{jobs}"
+    );
+
+    let compared = bowerbird
+        .call("compare_list", json!({"since": "2026-12-01T00:00:00Z"}))
+        .await;
+    let lines = (compared["items"].as_array().unwrap().iter())
+        .flat_map(|item| item["bowerbird"]["lines"].as_array().unwrap());
+    let reasons: Vec<&Value> = lines
+        .filter(|line| line["job_id"] == RETIRED_WORDS_JOB)
+        .flat_map(|line| line["compared"].as_array().unwrap())
+        .map(|comparison| &comparison["reason"])
+        .collect();
+    assert_eq!(reasons, ["hdr_loss"], "{compared}");
+
+    let title_id = job["job"]["title_id"].as_str().unwrap();
+    let explain = json!({
+        "profile_id": "1080p",
+        "title_id": title_id,
+        "releases": [{"name": "Salt.Meridian.2021.1080p.WEB-DL-GRP", "bytes": 8_000_000_000_u64}],
+    });
+    bowerbird.call("release_explain", explain).await;
+}
