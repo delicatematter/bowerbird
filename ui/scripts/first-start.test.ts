@@ -78,7 +78,6 @@ test("First scan has one heading and no frames", async () => {
   const page = await mount(Onboarding, "/start?step=scan", answers());
   assert.equal(page.findAll((element) => /^(LEGEND|FIELDSET)$/.test(element.tagName)).length, 0);
   assert.equal(page.findAll((element) => /^H[1-6]$/.test(element.tagName) && /First scan/.test(element.textContent ?? "")).length, 1);
-  assert.ok(page.find("Now", "label"));
   assert.ok(page.find("Every", "input"));
 });
 

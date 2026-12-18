@@ -159,7 +159,7 @@ function LastScan({ last }: { last: ScheduleRun | undefined }) {
 }
 
 /** A Schedule's `when`, like `15m`. */
-export function EveryInput(props: { every: string; onEvery: (every: string) => void; invalid?: boolean; label?: string }) {
+export function EveryInput(props: { every: string; onEvery: (every: string) => void; invalid?: boolean; label?: string; autoFocus?: boolean }) {
   return (
     <input
       type="text"
@@ -167,6 +167,7 @@ export function EveryInput(props: { every: string; onEvery: (every: string) => v
       aria-label={props.label ?? "Every"}
       aria-invalid={props.invalid || undefined}
       placeholder="15m"
+      autoFocus={props.autoFocus}
       required
       spellCheck={false}
       value={props.every}

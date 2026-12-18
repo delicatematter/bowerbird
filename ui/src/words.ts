@@ -1144,6 +1144,9 @@ export function ordinal(n: number): string {
 /** The only download client (BEHAVIORS 10.3). */
 export const DOWNLOAD_CLIENT_NAME = "qBittorrent";
 
+/** What makes a Token (BEHAVIORS 9.2): there is no button for one. */
+export const TOKENS_TIP = "An agent gets one by signing in at the MCP address";
+
 const CHOICE_NAMES: Record<string, string> = {
   auth: "Sign-in",
   oidc: "OIDC",

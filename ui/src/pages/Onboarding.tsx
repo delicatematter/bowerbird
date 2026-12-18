@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { call, type OperationError } from "../api";
 import { PageHead } from "../page-head";
 import { ErrorBox, ErrorWords, fieldOf, Loading, type Loaded, PathName, toOperationError, useAction, useChoices, useLoad, useMediaPaths, withCode } from "../common";
@@ -10,6 +10,7 @@ import { IMPORT_STEP_PATH, ONBOARDING_PATH, STEPS, stepAt, stepMark, type Step }
 import { ProfileSelect } from "../profile-select";
 import { Link, navigate, useLocation } from "../router";
 import { say, sayDone } from "../notice";
+import { ScanHead } from "../scan";
 import { Switch } from "../switch";
 import { TestButton } from "../test-button";
 import { Named, useNames, useTrackerList } from "../tracker-names";
@@ -25,11 +26,11 @@ import type {
   SourceFound,
 } from "../types";
 import { Help } from "../help";
-import { CLIENT_STATE_WORDS, DOWNLOAD_CLIENT_NAME, SKIPPED_LABEL, STEP_MARK_WORDS, TEST_FAILED, WARNING_KIND_LABEL, countOf, everyError, trackerOn, trackerState } from "../words";
+import { CLIENT_STATE_WORDS, DOWNLOAD_CLIENT_NAME, SKIPPED_LABEL, STEP_MARK_WORDS, TEST_FAILED, TOKENS_TIP, WARNING_KIND_LABEL, countOf, everyError, trackerOn, trackerState } from "../words";
 import { McpAddress, useTokens } from "./Account";
 import { ConnectionField } from "./CompareConnections";
 import { ClientHeadOf, useClientState } from "./Downloads";
-import { EveryInput, loadSchedules, schedulesChanged } from "./Schedules";
+import { EveryInput, loadSchedules } from "./Schedules";
 import { MediaPathsStep } from "./MediaPathsStep";
 import { RemoveItem, SettingValues, fieldAt, useSettings } from "./SettingsBlocks";
 import { NewSite, TrackerTest } from "./TrackerPage";
@@ -104,7 +105,7 @@ export function Onboarding() {
       )}
       <ol className="onboarding-steps" aria-label="Steps">
         {STEPS.map((each, index) => {
-          const mark = stepMark(index, at, done[each.step]);
+          const mark = stepMark(index, at, done[each.step], state.status === "ready" && state.value.skipped);
           // A set client that does not answer reads its state word, not Skipped (#2497).
           const clientWord = each.step === "client" && index !== at && client && client !== "ready" && client !== "off" ? client : undefined;
           const word = clientWord ? CLIENT_STATE_WORDS[clientWord] : mark && STEP_MARK_WORDS[mark];
@@ -140,18 +141,17 @@ export function Onboarding() {
 /** Each step's setting, read from the operation that serves it. */
 function useStepsDone(state: Loaded<OnboardingGetOutput>, client: ClientState | undefined): Record<Step, boolean> {
   const imported = useLoad("import_get", loadImport, importChanged);
-  // Live: a scan started by Next runs after the page has read the list.
-  const schedules = useLoad("schedule_list", loadSchedules, schedulesChanged);
+  const media = useMediaPaths();
   const tokens = useTokens();
   const onboarding = state.status === "ready" ? state.value : undefined;
-  const scan = schedules.status === "ready" ? schedules.value.schedules.find((s) => s.name === "library_scan") : undefined;
   return {
     paths: (onboarding?.media_paths ?? 0) > 0,
     tracker: (onboarding?.trackers ?? 0) > 0,
     import: imported.status === "ready" && imported.value.finished_at !== null && imported.value.error === null,
     client: client === "ready",
-    // A run on time does not count: a new instance runs one at its first start, before any Media path exists.
-    scan: scan !== undefined && scan.runs.some((run) => run.by !== null),
+    // Saving a Media path starts its scan; the step is that scan's.
+    scan: media.status === "ready" && media.value.media_paths.some((media_path) => media_path.last_scan != null),
+    // #2639: Done once the walk ends with Done waits on that end being recorded apart from Skip.
     agent: tokens.status === "ready" && tokens.value.tokens.length > 0,
   };
 }
@@ -236,13 +236,19 @@ function TrackerAdd(props: { nameOf: (id: string) => string; onNext: () => void;
 /** Settings > Downloads' address and sign-in fields; the head's Test is that page's too. Next is the only Save. */
 function ClientFields({ onNext, skip }: { onNext: () => void; skip: ReactNode }) {
   const draft = useDraft();
+  const form = useRef<HTMLFormElement>(null);
+  // The fields are Settings > Downloads' own, drawn once settings load.
+  const ready = useSettings().status === "ready";
+  useEffect(() => {
+    if (ready) form.current?.querySelector("input")?.focus();
+  }, [ready]);
   const next = (event: FormEvent) => {
     event.preventDefault();
     if (draft.changes === 0) return onNext();
     void sayDone("Save", draft.save().then((worked) => worked && { name: DOWNLOAD_CLIENT_NAME }));
   };
   return (
-    <form noValidate onSubmit={next}>
+    <form noValidate onSubmit={next} ref={form}>
       <SettingValues page="downloads" only={["qbittorrent.url", "qbittorrent.login"]} />
       <Refusals />
       <p className="actions">
@@ -257,7 +263,6 @@ function ClientFields({ onNext, skip }: { onNext: () => void; skip: ReactNode })
 
 function FirstScan({ onNext, skip }: { onNext: () => void; skip: SkipButton }) {
   const loaded = useLoad("schedule_list", loadSchedules, false);
-  const [now, setNow] = useState(true);
   const [typed, setTyped] = useState<string | null>(null);
   const [tried, setTried] = useState(false);
   const [shown, leave] = useShown(tried);
@@ -272,24 +277,16 @@ function FirstScan({ onNext, skip }: { onNext: () => void; skip: SkipButton }) {
     event.preventDefault();
     setTried(true);
     if (everyError(when)) return;
-    save.run(
-      async () => {
-        await call("schedule_set", { schedule_id: scan.id, on: true, when });
-        // Not awaited: the scan can outlast the page, and the Library fills as it goes.
-        if (now) void call("schedule_run", { schedule_id: scan.id });
-      },
-      onNext,
-    );
+    save.run(() => call("schedule_set", { schedule_id: scan.id, on: true, when }), onNext);
   };
   return (
     <form className="sign-in-form" onSubmit={submit}>
-      <label className="check">
-        <Switch on={now} label="Now" onChange={setNow} /> Now
-      </label>
+      <ScanHead mediaPath="" />
       <label onBlur={leave}>
         Every
         <span className="when-editor">
           <EveryInput
+            autoFocus
             every={typed ?? scan.when}
             invalid={wrong !== undefined}
             onEvery={setTyped}
@@ -320,7 +317,9 @@ function AgentStep({ pathless, skip }: { pathless: boolean; skip: SkipButton }) 
       {tokens.status === "ready" && (
         <dl className="fields">
           <McpAddress address={tokens.value.mcp_url} />
-          <dt>Tokens</dt>
+          <dt>
+            Tokens <Help text={TOKENS_TIP} about="Tokens" />
+          </dt>
           <dd>
             <Link to={TOKENS_PATH}>{count === 0 ? "None" : count}</Link>
           </dd>
@@ -524,6 +523,7 @@ function ImportStep({ onNext, skip }: { onNext: () => void; skip: SkipButton }) 
               type="text"
               inputMode="url"
               aria-label={`${name} url`}
+              autoFocus={source === SOURCES[0].source}
               spellCheck={false}
               placeholder={placeholder}
               value={given[source].url}

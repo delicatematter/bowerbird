@@ -100,3 +100,14 @@ test("a field's refusal stays until that field is fixed, whichever other field i
   await page.type(input("Your email"), "ada@example.org");
   assert.equal(refusal("Your email"), null);
 });
+
+// #2634. Mutation: the refusal drawn before its input, or the form not holding its line.
+test("the email refusal sits on its own line under the input, in a card wide enough for it", async () => {
+  const { page, input, refusal } = await open();
+  await page.type(input("Your email"), "notanemail");
+  await page.leave(input("Your email"));
+  const email = refusal("Your email") as Element;
+  assert.equal(words(email), "An email address, like ada@example.org");
+  assert.equal(email.previousElementSibling, input("Your email"));
+  assert.ok(email.closest("form")?.classList.contains("steady"));
+});

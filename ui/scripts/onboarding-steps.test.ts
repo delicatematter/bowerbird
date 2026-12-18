@@ -251,12 +251,25 @@ test("Done on the last step with no Media path links to the Media paths step and
   assert.equal(page.address(), "/start?step=paths");
 });
 
-// #2432, #2351. Mutation: FirstScan's Next going home (the address reads "/").
-test("Next on First scan times the scan, starts it and goes on to the Agent step", async () => {
+// #2432, #2351, #2634. Mutations: FirstScan's Next going home (the address reads "/"); Next starting a scan (schedule_run is called).
+test("Next on First scan times the scan and goes on to the Agent step, starting no scan of its own", async () => {
   const page = await mount(Onboarding, "/start?step=scan", { ...answers(), onboarding_get: ONBOARDING, schedule_set: {}, schedule_run: {} });
   await page.click(page.find("Next", "button"));
-  assert.deepEqual(scanCalls(), ["schedule_set", "schedule_run"]);
+  assert.deepEqual(scanCalls(), ["schedule_set"]);
   assert.equal(page.address(), "/start?step=agent");
+});
+
+const scanned = (media_paths: unknown[]) => ({ held: { bytes: 5, files: 2, titles: 1 }, media_paths, tags: [] });
+const FOLDER = { media_path_id: "films", path: "/media/films", scanning: false, held: { bytes: 5, files: 2, titles: 1 }, last_scan: { at: "2026-01-01T00:00:00Z", adopted: 1, known: 0, unmatched: 1, gone: 0 } };
+
+// #2634. Mutations: the Now switch back (it is a control that does nothing: the scan ran when the Media path was saved); the step not reading media_path_list.
+test("First scan has no switch that does nothing: it shows the scan its Media paths started", async () => {
+  const running = await mount(Onboarding, "/start?step=scan", { ...answers(), onboarding_get: ONBOARDING, media_path_list: scanned([{ ...FOLDER, scanning: true, last_scan: null }]) });
+  assert.deepEqual(running.findAll((element) => element.getAttribute("role") === "switch").length, 0);
+  assert.ok(running.find("Running", "button"));
+  const found = await mount(Onboarding, "/start?step=scan", { ...answers(), onboarding_get: ONBOARDING, media_path_list: scanned([FOLDER]) });
+  assert.match(found.text(), /2 files/);
+  assert.match(found.text(), /scanned/);
 });
 
 // #2351. Mutation: `pathless` always true (the page stays).
@@ -292,14 +305,12 @@ test("the step line marks a step with its setting Done and one passed without it
     ["First scan", null],
     ["Agent", null],
   ]);
-  // The first start's on-time scan is not the first scan; one a person started is.
-  // Mutation: any run counting (the first mount's scan reads Done).
-  const run = (by: string | null) => ({ by, cause: null, failed: false, finished_at: "2026-01-01T00:00:00Z", id: `run_${by}`, outcome: "0 new", schedule_id: "schedule_1", started_at: "2026-01-01T00:00:00Z" });
-  const scan = (runs: unknown[]) => ({ schedules: [{ description: "", id: "schedule_1", name: "library_scan", next_run_at: null, on: true, running_since: null, runs, when: "6h" }] });
-  const onTime = await mount(Onboarding, "/start?step=client", { ...answers(), onboarding_get: ONBOARDING, schedule_list: scan([run(null)]) });
-  assert.deepEqual(marks(onTime)[4], ["First scan", null]);
-  const started = await mount(Onboarding, "/start?step=client", { ...answers(), onboarding_get: ONBOARDING, schedule_list: scan([run("u1")]) });
-  assert.deepEqual(marks(started)[4], ["First scan Done", "done"]);
+  // The scan is the Media paths' own: Done once one has been scanned, never by a Schedule's run.
+  // Mutation: a Media path with no scan yet reading Done.
+  const unread = await mount(Onboarding, "/start?step=client", { ...answers(), onboarding_get: ONBOARDING, media_path_list: scanned([{ ...FOLDER, last_scan: null }]) });
+  assert.deepEqual(marks(unread)[4], ["First scan", null]);
+  const read = await mount(Onboarding, "/start?step=client", { ...answers(), onboarding_get: ONBOARDING, media_path_list: scanned([FOLDER]) });
+  assert.deepEqual(marks(read)[4], ["First scan Done", "done"]);
   // Mutation: a failed import run counting (the refused import reads Done).
   const finished = { counts: {}, error: null, finished_at: "2026-01-01T00:00:00Z", outside: [], running: false, skipped: [], started_at: "2026-01-01T00:00:00Z" };
   const imported = await mount(Onboarding, "/start?step=client", { ...answers(), onboarding_get: ONBOARDING, import_get: finished });
@@ -507,7 +518,7 @@ test("the Agent step shows the MCP address with Copy and the Token count, none a
     [[TOKEN, { ...TOKEN, id: "token_2" }], "2"],
   ] as const) {
     const page = await mount(Onboarding, "/start?step=agent", { ...answers(), onboarding_get: ONBOARDING, token_list: { tokens, mcp_url: MCP } });
-    assert.deepEqual(agentRows(page), ["MCP", `${MCP}Copy`, "Tokens", count]);
+    assert.deepEqual(agentRows(page), ["MCP", `${MCP}Copy`, "Tokens ?", count]);
     assert.equal(page.find(count, "a").getAttribute("href"), "/settings/account");
     assert.equal(page.find(MCP, "code").tagName, "CODE");
   }
@@ -539,26 +550,6 @@ test("Next on the Tracker step with no site picked does nothing, and Skip skips"
   await later.click(later.find("Next", "button"));
   assert.equal(later.address(), "/start?step=import");
   assert.deepEqual(calls.filter((call) => call.name === "settings_save"), []);
-});
-
-// #2605. Mutation: the stale list (`schedulesChanged` dropped from the step line's read): the scan reads Skipped after Next.
-test("First scan reads Done after Next with Now on, and the same when onboarding opens again", async () => {
-  let started = false;
-  const scan = () => ({
-    schedules: [
-      { description: "", id: "schedule_1", name: "library_scan", next_run_at: null, on: true, running_since: null, when: "6h",
-        runs: started ? [{ by: "u1", cause: null, failed: false, finished_at: null, id: "run_1", outcome: null, schedule_id: "schedule_1", started_at: "2026-01-01T00:00:00Z" }] : [] },
-    ],
-  });
-  const given = { ...answers(), onboarding_get: ONBOARDING, schedule_list: scan, schedule_set: {}, schedule_run: () => ((started = true), {}) };
-  const page = await mount(Onboarding, "/start?step=scan", given);
-  assert.deepEqual(marks(page)[4], ["First scan", null]);
-  await stepped(() => page.click(page.find("Next", "button")));
-  assert.equal(page.address(), "/start?step=agent");
-  await stepped(() => act(async () => emit({ kind: "nudge", nudge: { name: "schedule" } })));
-  assert.deepEqual(marks(page)[4], ["First scan Done", "done"]);
-  const again = await mount(Onboarding, "/start?step=scan", given);
-  assert.deepEqual(marks(again)[4], ["First scan Done", "done"], "the open step too");
 });
 
 // #2605. Mutation: the Import step's refusal at the start of the walk only (Done reads nothing on the open step).
@@ -614,4 +605,50 @@ test("the Import step's Profile tip reads as a whole sentence", async () => {
   const tip = words(document.getElementById(mark.getAttribute("aria-describedby") ?? "") as HTMLElement);
   assert.match(tip, /^Applies to a Title whose own Profile has no match$/);
   assert.ok(tip.length <= 60, tip);
+});
+
+const tipOf = (page: Page, about: string) => {
+  const mark = page.find(`About ${about}`, "button");
+  return words(document.getElementById(mark.getAttribute("aria-describedby") ?? "") as HTMLElement);
+};
+
+// #2634: an agent signs in at the MCP address (BEHAVIORS 9.2); there is no button that makes a Token. Mutation: a tip over 60 characters, or the mark gone.
+test("the Tokens tip on the Agent step says how a Token comes to be, in at most 60 characters", async () => {
+  const page = await mount(Onboarding, "/start?step=agent", { ...answers(), onboarding_get: ONBOARDING, token_list: { tokens: [], mcp_url: MCP } });
+  const tip = tipOf(page, "Tokens");
+  assert.match(tip, /signing in at the MCP address/);
+  assert.ok(tip.length <= 60, tip);
+});
+
+const focused = () => document.activeElement?.closest("section.onboarding") && (document.activeElement as HTMLElement).tagName;
+
+// #2634. Mutation: no focus on a step (the active element stays the body, where a typed `/` opens the header search).
+test("each step with a field puts the focus in it", async () => {
+  const saved = [{ id: "lanternhall", item: { adapter: "lanternhall", site: { url: ADAPTER.url } } }];
+  for (const step of ["paths", "tracker", "import", "client", "scan"]) {
+    (document.activeElement as HTMLElement | null)?.blur();
+    const page = await mount(Onboarding, `/start?step=${step}`, { ...answers("down", saved), onboarding_get: ONBOARDING, import_get: IMPORT_IDLE, profile_list: PROFILES });
+    await settle();
+    assert.ok(["INPUT", "SELECT"].includes(String(focused())), `${step}: ${focused()}`);
+    assert.equal(page.address(), `/start?step=${step}`);
+  }
+});
+
+// #2634, #2639. Mutations: Done recording `onboarding_skip`; Agent reading Done with no Token; `skipped` ignored by the step line.
+test("Done records no Skip, and a skipped onboarding reads Skipped on every step not set, Agent too", async () => {
+  const page = await mount(Onboarding, "/start?step=agent", { ...answers("off"), onboarding_get: ONBOARDING, onboarding_skip: {} });
+  await page.click(page.find("Done", "button"));
+  assert.deepEqual(calls.filter((call) => call.name === "onboarding_skip"), []);
+  const again = await mount(Onboarding, "/start?step=paths", { ...answers("off"), onboarding_get: { ...ONBOARDING, skipped: true } });
+  assert.deepEqual(marks(again).map(([, mark]) => mark), ["done", "skipped", "skipped", "skipped", "skipped", "skipped"]);
+});
+
+// #2634. Mutation: the refusal not drawn at the field (the step reads no error and goes on).
+test("a typed address that is no address is refused at its field, and the step stays", async () => {
+  const refused = { ...SAVED, errors: [{ kind: null, id: null, field: "qbittorrent.url", message: "an address starting http:// or https://" }] };
+  const page = await mount(Onboarding, "/start?step=client", { ...answers(), settings_save: refused });
+  await page.type(page.find<HTMLInputElement>("qbittorrent.url", "input"), "not a url");
+  await page.click(page.find("Next", "button"));
+  assert.match(page.text(), /An address starting http:\/\/ or https:\/\//);
+  assert.equal(page.address(), "/start?step=client");
 });

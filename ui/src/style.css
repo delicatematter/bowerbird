@@ -4158,7 +4158,8 @@ select {
   display: flex;
   flex-direction: column;
   justify-content: flex-start;
-  max-width: 26rem;
+  width: 100%;
+  max-width: calc(26rem + 2 * var(--gutter));
   min-height: 100vh;
   min-height: 100dvh;
   padding-block: clamp(24px, 25vh, 280px) 24px;
@@ -4248,6 +4249,11 @@ select {
 
 .onboarding .sign-in-form {
   max-width: 36rem;
+}
+
+.onboarding .library-scan {
+  justify-content: flex-start;
+  margin-left: 0;
 }
 
 .onboarding-steps {

@@ -103,6 +103,7 @@ function Slots({ item, kinds, onNext }: { item: Record<string, unknown>; kinds: 
                 <input
                   type="text"
                   aria-label={`Folder for ${kindsWord(kind)}`}
+                  autoFocus={at === 0}
                   spellCheck={false}
                   placeholder={`/media/${kindsWord(kind)}`}
                   disabled={same[at]}

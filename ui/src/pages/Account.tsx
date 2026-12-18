@@ -8,7 +8,8 @@ import { FieldError, RequiredMark, useShown } from "../fields";
 import { AddButton, Dialog } from "../form";
 import { followSession, type LiveMessage } from "../live";
 import type { Token, TokenListOutput, User, UserListOutput } from "../types";
-import { displayNameProblem, emailProblem, passwordMismatch, passwordProblem } from "../words";
+import { displayNameProblem, emailProblem, passwordMismatch, passwordProblem, TOKENS_TIP } from "../words";
+import { Help } from "../help";
 
 /** Your display name and password, how people sign in and who can, and the Tokens agents got through MCP login. */
 export function Account({ user, onChanged }: { user: User; onChanged: () => void }) {
@@ -313,7 +314,9 @@ function Tokens() {
 
   return (
     <>
-      <h2 className="section-title">Tokens</h2>
+      <h2 className="section-title">
+        Tokens <Help text={TOKENS_TIP} about="Tokens" />
+      </h2>
       {loaded.status === "ready" && (
         <dl className="fields">
           <McpAddress address={loaded.value.mcp_url} />
