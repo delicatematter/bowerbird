@@ -39,13 +39,13 @@ The deployer's key options:
 **Because:** a Config item or settings file can then be shown, diffed and committed whole.
 
 ### A Secret field left empty takes its own name while that Secret is set (#1852)
-**Chose:** a Secret field left out, `""`, or null where null is not allowed names its own place (`tmdb.api_key`, `tracker.<id>.site.access.username`) when that Secret is set. Null on a nullable field is a choice of none, which Remove writes.
+**Chose:** a Secret field left out, `""`, or null where null is not allowed names its own place (`tmdb.api_key`, `tracker.<id>.site.access.username`) when that Secret is set. A required settings one names it even unset, so its group loads and reads Not set up (#2700). Null on a nullable field is a choice of none, which Remove writes.
 **Over:** a name only when the field holds one; the rule only on the page.
 **Because:** `bowerbird secret set` before the first save, as this file describes, left every page reading the Secret as missing and a new Tracker unsaveable. Null stays none so Remove still lets `secret_remove` go through.
 **Given up:** a setting picks up a Secret set on the command line only at the next start or settings save.
 
 ### A field names only a Secret under `<kind>.<id>.` or its section
-**Chose:** a Config item names only Secrets under `<kind>.<id>.`, checked at save and at load (an item that does not is left out, named in `config_list`); a new id of a kind with a Secret field may not nest under another of its kind (`one.access` under `one`). A setting names only Secrets under its section (`qbittorrent.`): a save refuses another, and a start leaves it out ([settings.md](settings.md#a-secret-field-holding-no-name-is-left-out-at-start)). `settings_save` sets no Secret a locked setting names: the OIDC client secret, and any setting an environment variable sets, whose Secret is then set with `bowerbird secret set`.
+**Chose:** a Config item names only Secrets under `<kind>.<id>.`, checked at save and at load (an item that does not is left out, named in `config_list`); a new id of a kind with a Secret field may not nest under another of its kind (`one.access` under `one`). A setting names only Secrets under its section (`qbittorrent.`): a save refuses another, and a start leaves it out ([settings.md](settings.md#a-secret-field-holding-no-name-is-left-out-at-start)). No Secret field is locked and the environment sets none ([settings.md](settings.md#the-environment-sets-no-secret-field-2700)), so `settings_save` sets every Secret a setting names.
 **Over:** naming any Secret, or a list of Bowerbird's own that no field may name.
 **Because:** any caller, a Token included, can point an item or setting at an address of its choosing, so naming another's Secret, or the Session signing key, would send it there (#854). `<kind>.<id>.` is the name a page already gives a field, so saved items keep loading.
 

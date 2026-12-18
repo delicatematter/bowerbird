@@ -103,10 +103,16 @@ impl SettingsView {
     }
 }
 
+/// The deepest Field at or around `key` decides: a Secret field inside a locked group is not
+/// locked.
 fn locked_at(fields: &[Field], key: &str) -> bool {
-    fields.iter().any(|field| {
-        (field.key == key || key.starts_with(&format!("{}.", field.key)))
-            && (field.locked.is_some() || locked_at(&field.fields, key))
+    let at = |field: &Field| field.key == key || key.starts_with(&format!("{}.", field.key));
+    fields.iter().filter(|field| at(field)).any(|field| {
+        if field.key != key && field.fields.iter().any(at) {
+            locked_at(&field.fields, key)
+        } else {
+            field.locked.is_some()
+        }
     })
 }
 
@@ -144,10 +150,11 @@ impl SavedSettings {
         &self.running
     }
 
-    /// Each key `settings.yaml` holds that no Field names, as the next start reads it.
-    pub fn unknown(&self) -> Result<Vec<String>, SaveError> {
+    /// Each key the next start leaves out as unknown, with where it was set: one
+    /// `settings.yaml` holds that no Field names, or a Secret field the environment sets.
+    pub fn unknown(&self) -> Result<BTreeMap<String, Origin>, SaveError> {
         let next = self.next.lock().map_err(|_| SaveError::Poisoned)?;
-        Ok(next.unknown.keys().cloned().collect())
+        Ok(next.unknown.clone())
     }
 
     pub fn view(&self) -> Result<SettingsView, SaveError> {
@@ -192,8 +199,10 @@ impl SavedSettings {
                 errors.push(ValidationError::new(key, NO_SUCH_SETTING));
                 continue;
             }
-            // A key above a locked one would replace it with its parent.
-            if let Some(why) = listed(key, &next.locked) {
+            // A key above a locked one would replace it with its parent. A Secret field is
+            // never locked: it is filled on the page, never by the environment.
+            let secret = find(&all, key).is_some_and(|field| field.shape == Shape::Secret);
+            if let Some(why) = listed(key, &next.locked).filter(|_| !secret) {
                 errors.push(ValidationError::new(key, format!("locked: {why}")));
             }
         }
@@ -387,6 +396,10 @@ fn mark(field: &mut Field, locked: &BTreeMap<String, String>, restarts: &BTreeMa
         if field.restarts.is_none() {
             field.restarts = inside(restarts);
         }
+    }
+    // Not even inside a locked group: the page fills every Secret (#2700).
+    if field.shape == Shape::Secret {
+        field.locked = None;
     }
     // No save changes a locked key, an environment variable's included.
     if field.locked.is_some() {
@@ -1004,5 +1017,87 @@ mod tests {
             message.starts_with("radarr.workers (from file "),
             "{message}"
         );
+    }
+
+    #[derive(Debug, Default, Serialize, Deserialize, JsonSchema)]
+    #[serde(default, deny_unknown_fields)]
+    struct SignIn {
+        key: Option<bowerbird_secrets::SecretName>,
+        oidc: Option<Oidc>,
+    }
+
+    #[derive(Debug, Serialize, Deserialize, JsonSchema)]
+    #[serde(deny_unknown_fields)]
+    struct Oidc {
+        issuer: String,
+        client_secret: bowerbird_secrets::SecretName,
+    }
+
+    impl SettingsSection for SignIn {
+        const KEY: &'static str = "sign_in";
+    }
+
+    fn sign_in(environment: &[(&str, &str)]) -> (tempfile::TempDir, SavedSettings, Live<SignIn>) {
+        let dir = tempfile::tempdir().unwrap();
+        let environment = (environment.iter()).map(|(k, v)| ((*k).to_owned(), (*v).to_owned()));
+        let mut settings = Settings::from_sources(dir.path(), None, environment).unwrap();
+        let live = settings.section::<SignIn>().unwrap();
+        (dir, SavedSettings::new(settings.finish().unwrap()), live)
+    }
+
+    /// #2700: the environment sets no Secret field, one by one or inside a group it sets
+    /// whole. Each is left out as unknown, by its key, the start goes on, a required one names
+    /// its own place though that Secret is unset, and none reads locked, so a save fills it.
+    ///
+    /// Mutations: `build` keeping an environment value for a Secret field fails the unknown
+    /// keys; `mark` without its Secret rule fails `is_locked`; `prepare` checking a Secret field
+    /// against a locked group fails the save; a required one naming its place only while set
+    /// fails the start.
+    #[test]
+    fn the_environment_sets_no_secret_field_and_a_save_still_can() {
+        let one_by_one = [
+            ("BOWERBIRD_SIGN_IN__KEY", "sign_in.key"),
+            ("BOWERBIRD_SIGN_IN__OIDC__ISSUER", "https://id.example.com"),
+            ("BOWERBIRD_SIGN_IN__OIDC__CLIENT_SECRET", "typed-value"),
+        ];
+        let whole = [(
+            "BOWERBIRD_SIGN_IN__OIDC",
+            "{issuer: 'https://id.example.com', client_secret: typed-value}",
+        )];
+        for (environment, group_locked) in [(&one_by_one[..], false), (&whole[..], true)] {
+            let (_dir, saved, live) = sign_in(environment);
+            let running = saved.running();
+            let unknown: Vec<(&str, String)> = (running.unknown.iter())
+                .map(|(key, origin)| (key.as_str(), origin.to_string()))
+                .collect();
+            let expected: Vec<(&str, String)> = (environment.iter())
+                .filter(|(name, _)| !name.ends_with("ISSUER"))
+                .map(|(name, _)| {
+                    let key = match *name {
+                        "BOWERBIRD_SIGN_IN__KEY" => "sign_in.key",
+                        _ => "sign_in.oidc.client_secret",
+                    };
+                    (key, format!("environment {name}"))
+                })
+                .collect();
+            assert_eq!(unknown, expected);
+            let section = live.get();
+            assert_eq!(section.key, None);
+            let oidc = section.oidc.as_ref().unwrap();
+            assert_eq!(oidc.issuer, "https://id.example.com");
+            assert_eq!(oidc.client_secret.as_str(), "sign_in.oidc.client_secret");
+
+            let view = saved.view().unwrap();
+            assert!(view.is_locked("sign_in.oidc.issuer"));
+            assert_eq!(view.is_locked("sign_in.oidc"), group_locked);
+            assert!(!view.is_locked("sign_in.oidc.client_secret"));
+            assert!(!view.is_locked("sign_in.key"));
+            let secret = json!({"sign_in.oidc.client_secret": "sign_in.oidc.client_secret"});
+            let set: BTreeMap<String, Value> = serde_json::from_value(secret).unwrap();
+            assert!(saved.prepare(set, Vec::new()).is_ok(), "{environment:?}");
+            let issuer = json!({"sign_in.oidc.issuer": "https://other.example.com"});
+            let set: BTreeMap<String, Value> = serde_json::from_value(issuer).unwrap();
+            assert!(saved.prepare(set, Vec::new()).is_err(), "still locked");
+        }
     }
 }

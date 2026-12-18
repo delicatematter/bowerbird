@@ -120,7 +120,7 @@ A Rate limit's `quota` takes only a day (`1000/d`). `tmdb.rate_limit` in `settin
 **Because:** a product decision. The old key follows the rule above that an old settings key is dropped as unknown; the `per_minute` and `choose_after_hours` rewrites carry a hand-set number, and the backlog search's pace was only ever its default. The cost: a pace set by hand goes back to `15m` until set again.
 
 ### A Secret field holding no name is left out at start
-**Chose:** a start leaves out a Secret field whose value is not a Secret's name under its section, from the file or the environment, and logs its key alone, as an unknown key; the next save writes it out of the file. A Config item file holding one that is neither set nor its own is left out, named in `config_list` by field. A required one (`auth.oidc.client_secret`) stops the start, naming the key.
+**Chose:** a start leaves out a Secret field whose value is not a Secret's name under its section and logs its key alone, as an unknown key; the next save writes it out of the file. A required settings one (`auth.oidc.client_secret`) then names its own place, set or not, so the start goes on and its group reads Not set up until the Secret is filled. A Config item file holding one that is neither set nor its own is left out, named in `config_list` by field.
 **Over:** stopping the start for every one, as a known key of the wrong type does.
 **Because:** such a value is most likely a secret typed in by hand (invariant 6); the start must not serve, log or echo it, and an instance holding one from before must still start. The cost: that setting runs at its default until the name is fixed.
 
@@ -141,7 +141,7 @@ A Rate limit's `quota` takes only a day (`1000/d`). `tmdb.rate_limit` in `settin
 **Because:** restarts are kept to a minimum, components reading settings rather than copies, and an explicit list of what still restarts and why. A watch channel is what Config kinds already use. Sessions, the Live stream and Jobs survive the `exec`, and it needs no supervisor: only `/proc` and `execve`, which no capabilities and no new privileges allow (`tests/restart.rs`, and the published image under a read-only mount and the default seccomp profile in [ci.md](ci.md#the-published-image-restarts-in-place-under-rootless-runc-hardened-as-the-trial-runs-it)). A refused exec exits non-zero after the save is written, so a restart policy is the fallback, not the mechanism.
 **Revisit if:** a restart key starts changing often.
 
-Every key below needs a restart or is locked; every other key applies live. A key an environment variable sets is locked as well, and no save changes it.
+Every key below needs a restart or is locked; every other key applies live. A key an environment variable sets is locked as well, and no save changes it; a Secret field is never locked.
 
 | Key | Applies | Why |
 |---|---|---|
@@ -160,6 +160,11 @@ Every key below needs a restart or is locked; every other key applies live. A ke
 **Chose:** `SettingsSection::LOCKED` lists keys no operation may change, each with a reason; a key the environment or `--log-level` sets is locked too, since a saved value would not apply. They show their value as text; inside a locked group only the group says locked. The table above lists them.
 **Over:** one list in the settings crate.
 **Because:** the crate knows which of its keys could lock a person out or point the store elsewhere.
+
+### The environment sets no Secret field (#2700)
+**Chose:** an environment variable for a Secret field, alone or inside a group set whole, is left out at start: one WARN line by key and an `unknown_key` Warning, reason `environment: <key>`. A Secret field is never locked, also inside a locked group, so the page always fills it through `settings_save`'s `secrets`. A Secret sealed before keeps working by its own name.
+**Over:** a locked Secret field the page cannot fill, set by `bowerbird secret set` alone.
+**Because:** a product decision. A field only names its Secret, so a locked one left the page no way to fill it.
 
 ### One write for settings, Config and Secrets
 **Chose:** `settings_save` in `bowerbird-config` takes setting keys, resets, Config changes and Secrets, checks all of them, then sets the Secrets and, inside the store's call, writes the Config changes and `settings.yaml`. It is the only write for all three; `secret_remove` removes a Secret.

@@ -364,17 +364,33 @@ pub fn take_own_secrets(
     prefix: &str,
     is_set: &dyn Fn(&SecretName) -> bool,
 ) {
-    own_in_group(fields, key, key, group, prefix, is_set);
+    let own = Own {
+        prefix,
+        is_set,
+        required: false,
+    };
+    own_in_group(fields, key, key, group, &own);
 }
 
-fn own_in_group(
-    fields: &[Field],
-    own: &str,
-    key: &str,
-    group: &mut Value,
-    prefix: &str,
-    is_set: &dyn Fn(&SecretName) -> bool,
-) {
+/// Where [`take_own_secrets`] names a Secret field's own place.
+pub(crate) struct Own<'a> {
+    pub(crate) prefix: &'a str,
+    pub(crate) is_set: &'a dyn Fn(&SecretName) -> bool,
+    /// A field that cannot be none names its own place even while that Secret is unset, so
+    /// a settings group loads until its Secret is filled on the page (#2700).
+    pub(crate) required: bool,
+}
+
+impl Own<'_> {
+    /// `<prefix><key>`, when it is a set Secret's name or `field` must name one.
+    fn name(&self, key: &str, field: &Field) -> Option<String> {
+        let name = SecretName::try_new(format!("{}{key}", self.prefix)).ok()?;
+        let always = self.required && field.required && !field.nullable;
+        (always || (self.is_set)(&name)).then(|| name.to_string())
+    }
+}
+
+pub(crate) fn own_in_group(fields: &[Field], own: &str, key: &str, group: &mut Value, names: &Own) {
     let Value::Object(map) = group else {
         return;
     };
@@ -392,9 +408,9 @@ fn own_in_group(
         };
         let at = join(key, name);
         match map.get_mut(name) {
-            Some(value) => field.take_own(&at, value, prefix, is_set),
+            Some(value) => field.take_own(&at, value, names),
             None if field.shape == Shape::Secret => {
-                if let Some(secret) = own_secret(prefix, &at, is_set) {
+                if let Some(secret) = names.name(&at, field) {
                     map.insert(name.to_owned(), Value::String(secret));
                 }
             }
@@ -403,33 +419,21 @@ fn own_in_group(
     }
 }
 
-/// `<prefix><key>`, when it is a set Secret's name.
-fn own_secret(prefix: &str, key: &str, is_set: &dyn Fn(&SecretName) -> bool) -> Option<String> {
-    let name = SecretName::try_new(format!("{prefix}{key}")).ok()?;
-    is_set(&name).then(|| name.to_string())
-}
-
 impl Field {
-    pub(crate) fn take_own(
-        &self,
-        key: &str,
-        value: &mut Value,
-        prefix: &str,
-        is_set: &dyn Fn(&SecretName) -> bool,
-    ) {
+    pub(crate) fn take_own(&self, key: &str, value: &mut Value, names: &Own) {
         match (self.shape, &self.item) {
             (Shape::Secret, _) => {
                 let empty = value == "" || (value.is_null() && !self.nullable);
-                if let Some(secret) = own_secret(prefix, key, is_set).filter(|_| empty) {
+                if let Some(secret) = names.name(key, self).filter(|_| empty) {
                     *value = Value::String(secret);
                 }
             }
             (Shape::Group, _) => {
-                own_in_group(&self.fields, &self.key, key, value, prefix, is_set);
+                own_in_group(&self.fields, &self.key, key, value, names);
             }
             (Shape::Map, Some(item)) => {
                 for (name, entry) in value.as_object_mut().into_iter().flatten() {
-                    item.take_own(&format!("{key}.{name}"), entry, prefix, is_set);
+                    item.take_own(&format!("{key}.{name}"), entry, names);
                 }
             }
             _ => {}

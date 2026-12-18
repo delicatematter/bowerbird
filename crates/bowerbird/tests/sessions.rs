@@ -479,3 +479,97 @@ async fn a_saved_setting_restarts_the_binary_in_place() {
         "{before} then {after}"
     );
 }
+
+/// #2700: an environment variable for a Secret field is left out at start, logged by its
+/// key, and raises the `unknown_key` Warning; the start goes on. A client secret sealed
+/// before keeps single sign-on on with no variable for it, and its field reads not locked
+/// though the environment locks the rest of the group.
+///
+/// Mutation: `build` keeping an environment value for a Secret field fails the Warning.
+#[tokio::test]
+async fn the_environment_sets_no_secret_and_one_sealed_before_keeps_working() {
+    const TYPED: &str = "typed-into-the-environment-c0ffee";
+    let dir = tempfile::tempdir().unwrap();
+    write_settings(
+        dir.path(),
+        &format!("auth: {{public_url: '{PUBLIC_URL}'}}\n"),
+    );
+    let secrets =
+        bowerbird_secrets::Secrets::open(&dir.path().join("key"), &dir.path().join("secrets"))
+            .unwrap();
+    let name = bowerbird_secrets::SecretName::try_new("auth.oidc.client_secret").unwrap();
+    let value = bowerbird_secrets::Plaintext::new(SECRET.to_owned());
+    secrets.set_blocking(&name, &value).unwrap();
+    let mut command = Command::new(env!("CARGO_BIN_EXE_bowerbird"));
+    command.envs([
+        ("BOWERBIRD_AUTH__OIDC__ISSUER", "http://127.0.0.1:9"),
+        ("BOWERBIRD_AUTH__OIDC__CLIENT_ID", "bowerbird"),
+        ("BOWERBIRD_TMDB__API_KEY", TYPED),
+    ]);
+    let log: Arc<Mutex<Vec<String>>> = Arc::default();
+    let (child, url, serving) = serve(command, dir.path(), &log).await;
+    let bowerbird = Bowerbird {
+        child,
+        url,
+        serving,
+        http: reqwest::Client::new(),
+        dir: dir.path().to_owned(),
+        log,
+        answers: Mutex::default(),
+    };
+    let state = bowerbird
+        .http
+        .get(format!("{}/auth/session", bowerbird.url));
+    let state: Value = state.send().await.unwrap().json().await.unwrap();
+    assert_eq!(state["oidc"], json!("single sign-on"), "{state}");
+
+    let warned = bowerbird.log.lock().unwrap().iter().any(|line| {
+        line.contains("left out")
+            && line.contains("tmdb.api_key")
+            && line.contains("BOWERBIRD_TMDB__API_KEY")
+    });
+    assert!(warned, "no WARN line names tmdb.api_key");
+    let session = bowerbird.session("/auth/setup", "first horse").await;
+    let path = "/api/v1/operations/warning_list";
+    let (status, body) = bowerbird.post(path, Some(&session), json!({})).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let warnings: Value = serde_json::from_str(&body).unwrap();
+    let reasons: Vec<&Value> = (warnings["items"].as_array().unwrap().iter())
+        .filter(|warning| warning["kind"] == "unknown_key")
+        .map(|warning| &warning["reason"])
+        .collect();
+    assert_eq!(reasons, [&json!("environment: tmdb.api_key")], "{body}");
+
+    let path = "/api/v1/operations/settings_get";
+    let (status, body) = bowerbird.post(path, Some(&session), json!({})).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let view: Value = serde_json::from_str(&body).unwrap();
+    let mut locked = Vec::new();
+    locked_keys(&view["fields"], &mut locked);
+    assert!(
+        locked.contains(&"auth.oidc.issuer".to_owned()),
+        "{locked:?}"
+    );
+    assert!(
+        !locked
+            .iter()
+            .any(|key| key.contains("secret") || key == "tmdb.api_key"),
+        "{locked:?}"
+    );
+    assert_eq!(
+        view["values"]["auth"]["oidc"]["client_secret"],
+        json!("auth.oidc.client_secret")
+    );
+    assert!(view["values"]["tmdb"]["api_key"].is_null(), "{body}");
+    bowerbird.assert_nowhere(&session, &[TYPED, SECRET]).await;
+}
+
+/// Every Field key under `fields` that reads locked.
+fn locked_keys(fields: &Value, out: &mut Vec<String>) {
+    for field in fields.as_array().into_iter().flatten() {
+        if !field["locked"].is_null() {
+            out.push(field["key"].as_str().unwrap().to_owned());
+        }
+        locked_keys(&field["fields"], out);
+    }
+}

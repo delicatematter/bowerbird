@@ -430,22 +430,14 @@ impl Operation for SettingsSave {
                 notes.extend(said);
             }
         }
-        // What no save may change, the Secret it names included: a Secret named by a locked
-        // setting (an environment variable or the section's LOCKED list) cannot be set.
-        let locked_names: Vec<&(String, SecretName)> = named
-            .iter()
-            .filter(|(field, _)| view.is_locked(field))
-            .collect();
+        // A Secret field is never locked, also inside a locked group.
         for (name, value) in &input.secrets {
-            let message = match own.iter().find(|(own, _)| own == name) {
-                Some(_) => format!("{name} is Bowerbird's own Secret: it is never set"),
-                None => match locked_names.iter().find(|(_, locked)| locked == name) {
-                    Some((field, _)) => {
-                        format!("Secret {name} is used by settings {field}, which is locked")
-                    }
-                    None if value.is_empty() => "a Secret's value is empty".to_owned(),
-                    None => continue,
-                },
+            let message = if own.iter().any(|(own, _)| own == name) {
+                format!("{name} is Bowerbird's own Secret: it is never set")
+            } else if value.is_empty() {
+                "a Secret's value is empty".to_owned()
+            } else {
+                continue;
             };
             errors.push(SaveFieldError::new(None, None, name.to_string(), message));
         }
@@ -756,20 +748,28 @@ mod tests {
         }
     }
 
-    /// The fixture's own `auth` section locks `oidc`; the Secret it names is locked too.
+    /// #2700: the fixture's own `auth` section locks `oidc`, and the Secret its client secret
+    /// names is still set and sealed: a Secret is filled on the page.
+    ///
+    /// Mutation: `mark` without its Secret rule refuses the save as locked.
     #[tokio::test]
-    async fn a_secret_a_locked_setting_names_cannot_be_set() {
+    async fn a_secret_a_locked_group_names_is_set_and_sealed() {
         for caller in callers() {
             let fixture = fixture();
-            let messages = refused(&fixture, &caller, json!({"secrets": {OIDC: "wrong"}})).await;
-            assert_eq!(
-                messages,
-                [format!(
-                    "Secret {OIDC} is used by settings auth.oidc.client_secret, which is locked"
-                )]
-            );
+            let saved = call(
+                &fixture,
+                &caller,
+                json!({"secrets": {OIDC: "from the page"}}),
+            )
+            .await;
+            assert!(saved.errors.is_empty(), "{:?}", saved.errors);
             let oidc = SecretName::try_new(OIDC).unwrap();
-            assert!(!fixture.config.secrets().is_set(&oidc));
+            let secrets = fixture.config.secrets();
+            let value = secrets.peek(&oidc).unwrap();
+            assert_eq!(value.expose(), "from the page");
+            let sealed = fs::read(fixture.dir.path().join(format!("secrets/{OIDC}.sealed")));
+            let sealed = String::from_utf8_lossy(&sealed.unwrap()).into_owned();
+            assert!(!sealed.contains("from the page"), "sealed");
         }
     }
 }

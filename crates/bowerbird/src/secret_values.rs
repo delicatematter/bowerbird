@@ -82,7 +82,7 @@ async fn a_value_in_a_secret_field_of_settings_yaml_is_left_out_at_load() {
             let logs = Logs::capture();
             let app = match crate::try_app_in(dir.path(), crate::SourceConstants::default()) {
                 Ok(app) => app,
-                // A required one left out, as `auth.oidc.client_secret`, stops the start.
+                // A required one, as `auth.oidc.client_secret`, holding no Secret's name stops the start.
                 Err(error) => {
                     let message = format!("{error:#}");
                     assert!(message.contains(key.as_str()), "{key}: {message}");

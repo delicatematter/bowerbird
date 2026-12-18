@@ -34,7 +34,7 @@ import {
   type SettingsDraft,
 } from "./draft";
 import type { Field, SaveFieldError, SecretListOutput, SettingsSaveOutput, Written } from "./types";
-import { capitalized, choiceWords, DEFAULT_HELP, everyError, groupWords, isFrequency, percentValue, rateBytes, REQUIRED, spanSeconds, type FieldMark } from "./words";
+import { capitalized, choiceWords, DEFAULT_HELP, everyError, groupWords, isFrequency, NOT_SET_UP, percentValue, rateBytes, REQUIRED, spanSeconds, type FieldMark } from "./words";
 
 
 /** Why a simple field refuses `value`, before any save: what it takes. */
@@ -697,6 +697,7 @@ function Group(props: { field: Field; access: Access; name: string; value: unkno
           <span className="group-name">{groupWords(lastKey(name))}</span>
           {states.length === 0 && <HelpMark field={field} name={name} id={about} />}
         </span>
+        {field.fields.some(needsSecret) && <NotSetUp field={field} access={inner} />}
         {states.length > 0 && <StateMarks help={field.description} name={name} id={about} states={states} />}
         {refusal}
       </legend>
@@ -714,6 +715,22 @@ function Group(props: { field: Field; access: Access; name: string; value: unkno
       )}
     </fieldset>
   );
+}
+
+const needsSecret = (field: Field) => field.shape === "secret" && field.required && !field.nullable;
+
+/** A group reads Not set up while a Secret it needs is neither set nor typed: it works once that Secret is filled. */
+function NotSetUp({ field, access }: { field: Field; access: Access }) {
+  const draft = useDraft();
+  const list = useSecretList();
+  const prefix = useContext(SecretPrefix);
+  if (list.status !== "ready") return null;
+  const missing = field.fields.filter(needsSecret).some((child) => {
+    const name = secretNamed(access.read(child.key).value, child.nullable, secretName(prefix, child.key));
+    const set = list.value.secrets.some((entry) => entry.name === name && entry.set);
+    return name === null || (!set && draft.secrets[name] === undefined);
+  });
+  return missing ? <span className="pill pill-off">{NOT_SET_UP}</span> : null;
 }
 
 /** The input for one value; `label` names it for a screen reader and is its key, which `errors` takes for a map entry's fields. */
@@ -914,7 +931,6 @@ function SecretInput(props: {
     setBefore(undefined);
     props.onChange(null);
   };
-  if (props.field.locked) return <span className="locked-value">{isSet ? SECRET_MASK : unsetWord(props.field)}</span>;
   return (
     <span className="secret">
       <input

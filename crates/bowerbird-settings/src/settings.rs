@@ -17,7 +17,7 @@ use tokio::sync::watch;
 use bowerbird_secrets::{SecretName, Secrets};
 
 use crate::deserialize_error::message_without_value;
-use crate::field::{Field, drop_secret_values, drop_unknown, fields_of, take_own_secrets};
+use crate::field::{Field, Own, drop_secret_values, drop_unknown, fields_of, own_in_group};
 
 /// In the state folder: the one settings file, read at start and rewritten by `settings_save`.
 pub const SETTINGS_FILE: &str = "settings.yaml";
@@ -278,7 +278,8 @@ impl Settings {
     }
 
     /// A Secret field left empty takes its own key as the name while that Secret is
-    /// set ([`take_own_secrets`]). Call before claiming any section.
+    /// set ([`crate::field::take_own_secrets`]), and always where it cannot be none. Call
+    /// before claiming any section.
     #[must_use]
     pub fn with_secrets(mut self, secrets: Secrets) -> Self {
         self.sources.secrets = Some(secrets);
@@ -351,18 +352,29 @@ impl Settings {
             .filter(|o| o.path[0] == S::KEY);
         for item in overrides {
             let path = &item.path[1..];
-            fill_parents(&mut tree, &default, path);
             let value = if wants_string(&schema, &definitions, path) {
                 Value::String(item.raw.clone())
             } else {
                 serde_saphyr::from_str(&item.raw)
                     .unwrap_or_else(|_| Value::String(item.raw.clone()))
             };
+            // The environment sets no Secret field, also inside a group it sets whole: a
+            // Secret is filled on the page and sealed (#2700).
+            let value = if matches!(item.origin, Origin::Environment(_)) {
+                let mut lone = json!({});
+                set(&mut lone, path, value);
+                for key in drop_secret_values(&fields, S::KEY, &mut lone, &|_| false) {
+                    self.unknown.insert(key, item.origin.clone());
+                }
+                match get(&lone, path) {
+                    Some(value) => value.clone(),
+                    None => continue,
+                }
+            } else {
+                value
+            };
+            fill_parents(&mut tree, &default, path);
             set(&mut tree, path, value);
-        }
-        if let Some(secrets) = &self.sources.secrets {
-            let is_set = |name: &SecretName| secrets.is_set(name);
-            take_own_secrets(&fields, S::KEY, &mut tree, "", &is_set);
         }
         let own = format!("{}.", S::KEY);
         let is_name = |raw: &str| raw.starts_with(&own) && SecretName::try_new(raw).is_ok();
@@ -371,6 +383,15 @@ impl Settings {
             self.not_secret_names
                 .insert(key.clone(), self.origin_of(key));
         }
+        // After the drop, so a required Secret field left out by it still names its place.
+        let secrets = self.sources.secrets.as_ref();
+        let is_set = |name: &SecretName| secrets.is_some_and(|secrets| secrets.is_set(name));
+        let names = Own {
+            prefix: "",
+            is_set: &is_set,
+            required: true,
+        };
+        own_in_group(&fields, S::KEY, S::KEY, &mut tree, &names);
         let mut section: S = serde_path_to_error::deserialize(&tree).map_err(|error| {
             let mut key = S::KEY.to_owned();
             for segment in error.path().iter() {
@@ -644,10 +665,14 @@ impl Effective {
     /// [`Settings::with_secrets`]'s rule for one value a save sets at `key`, before it is
     /// checked: a required Secret it leaves empty is then not missing.
     pub(crate) fn take_own_secrets(&self, field: &Field, key: &str, value: &mut Value) {
-        if let Some(secrets) = &self.sources.secrets {
-            let is_set = |name: &SecretName| secrets.is_set(name);
-            field.take_own(key, value, "", &is_set);
-        }
+        let secrets = self.sources.secrets.as_ref();
+        let is_set = |name: &SecretName| secrets.is_some_and(|secrets| secrets.is_set(name));
+        let names = Own {
+            prefix: "",
+            is_set: &is_set,
+            required: true,
+        };
+        field.take_own(key, value, &names);
     }
 
     /// Sends section `key` as built here to every [`Live`] of it.

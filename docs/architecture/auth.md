@@ -30,7 +30,7 @@
 **Because:** setup assumes an environment nobody else can reach, so it asks for the least. A wrong OIDC setting cannot lock out the password.
 
 ### OIDC needs `auth.public_url`
-**Chose:** `AuthSettings::validate` refuses `auth.oidc` without `auth.public_url`, so the page, `settings_save` and the settings file are refused alike. `auth.oidc` and `auth.public_url` are `RESTART` keys, not `LOCKED`: the page sets both, and the environment still locks what it sets. Settings > Advanced draws `auth.public_url` behind a checkbox; OIDC shows its `Redirect URL`, `auth.public_url` plus `/sign-in`.
+**Chose:** `AuthSettings::validate` refuses `auth.oidc` without `auth.public_url`, so the page, `settings_save` and the settings file are refused alike. `auth.oidc` and `auth.public_url` are `RESTART` keys, not `LOCKED`: the page sets both, and the environment still locks what it sets but the client secret, which it never sets. Settings > Advanced draws `auth.public_url` behind a checkbox; OIDC shows its `Redirect URL`, `auth.public_url` plus `/sign-in`.
 **Over:** a check only at start; keeping both locked to the file.
 **Because:** the project's call (#2681). The provider must be told the redirect address, and one that fails only at start leaves a saved setting that stops the next start.
 **Revisit if:** a wrong OIDC setting can lock out the password.

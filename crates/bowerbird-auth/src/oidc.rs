@@ -192,6 +192,11 @@ impl Oidc {
         &self.provider_name
     }
 
+    /// Its client secret is set: until then single sign-on is not set up.
+    pub(crate) fn ready(&self) -> bool {
+        self.secrets.is_set(&self.client_secret)
+    }
+
     // Fetched on every sign-in rather than cached: three requests per sign-in cost nothing,
     // and a provider that rotates endpoints or keys keeps working.
     async fn discover(&self) -> Result<Discovery, AuthError> {

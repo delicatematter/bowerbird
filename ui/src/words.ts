@@ -1459,9 +1459,12 @@ export type TrackerState = "unset" | "off" | "sign_in_held" | "refused" | "pause
 /** A Feed or a Tracker nothing was read from yet. */
 export const NOT_READ_LABEL = "Not read yet";
 
+/** What is missing a value it needs to work: a Tracker, or a settings group without its required Secret. */
+export const NOT_SET_UP = "Not set up";
+
 /** `unset` says what `CLIENT_STATE_WORDS`' `off` says; `down` and `refused` say what its own say. */
 export const TRACKER_STATE_WORDS: Record<TrackerState, string> = {
-  unset: "Not set up",
+  unset: NOT_SET_UP,
   off: "Off",
   sign_in_held: "Sign-in held",
   refused: "Refused",

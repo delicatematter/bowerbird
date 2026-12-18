@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use bowerbird_config::Config;
 use bowerbird_core::{Event, EventBus};
-use bowerbird_settings::SavedSettings;
+use bowerbird_settings::{Origin, SavedSettings};
 use bowerbird_store::Store;
 use tokio::sync::broadcast::error::RecvError;
 
@@ -24,7 +24,10 @@ impl UnknownKeys {
         let (saved, config) = (Arc::clone(&self.saved), self.config.clone());
         let found = tokio::task::spawn_blocking(move || -> anyhow::Result<BTreeSet<String>> {
             let mut found: BTreeSet<String> = (saved.unknown()?.into_iter())
-                .map(|key| format!("settings.yaml: {key}"))
+                .map(|(key, origin)| match origin {
+                    Origin::Environment(_) => format!("environment: {key}"),
+                    _ => format!("settings.yaml: {key}"),
+                })
                 .collect();
             found.extend(config.unknown_keys()?);
             Ok(found)

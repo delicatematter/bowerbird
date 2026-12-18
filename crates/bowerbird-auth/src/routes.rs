@@ -967,6 +967,8 @@ mod tests {
         email: String,
         /// What goes wrong in the next ID token, if anything.
         wrong: Option<&'static str>,
+        /// The `Authorization` header of the last token request: the client secret's.
+        authorization: Option<String>,
     }
 
     impl Issuer {
@@ -1043,6 +1045,7 @@ mod tests {
             nonce: None,
             email: email.to_owned(),
             wrong: None,
+            authorization: None,
         }));
         let discovery = {
             let issuer = Arc::clone(&issuer);
@@ -1058,8 +1061,11 @@ mod tests {
         };
         let token = {
             let issuer = Arc::clone(&issuer);
-            move || async move {
-                let id_token = issuer.lock().unwrap().id_token();
+            move |headers: HeaderMap| async move {
+                let mut issuer = issuer.lock().unwrap();
+                issuer.authorization = (headers.get(header::AUTHORIZATION))
+                    .map(|value| value.to_str().unwrap().to_owned());
+                let id_token = issuer.id_token();
                 Json(json!({"id_token": id_token, "token_type": "Bearer"}))
             }
         };
@@ -1076,7 +1082,14 @@ mod tests {
     }
 
     async fn oidc_auth(dir: &tempfile::TempDir, issuer: &str) -> Auth {
-        let settings = AuthSettings {
+        let name = SecretName::try_new("auth.oidc.client_secret").unwrap();
+        let value = Plaintext::new("client secret".to_owned());
+        secrets(dir).set(name, value).await.unwrap();
+        started(oidc_settings(issuer), dir).await
+    }
+
+    fn oidc_settings(issuer: &str) -> AuthSettings {
+        AuthSettings {
             public_url: Some("http://127.0.0.1:7979".into()),
             oidc: Some(OidcSettings {
                 issuer: issuer.to_owned(),
@@ -1086,11 +1099,7 @@ mod tests {
                 allowed_domains: vec!["example.com".into()],
             }),
             ..AuthSettings::default()
-        };
-        let name = SecretName::try_new("auth.oidc.client_secret").unwrap();
-        let value = Plaintext::new("client secret".to_owned());
-        secrets(dir).set(name, value).await.unwrap();
-        started(settings, dir).await
+        }
     }
 
     /// Start, the provider's redirect back, and the page finishing with what it kept.
@@ -1967,5 +1976,111 @@ mod tests {
         for password in ["bobs horse", "new white horse", "correct horse"] {
             assert!(!bodies.contains(password), "no password logged");
         }
+    }
+
+    /// #2700: single sign-on whose client secret is unset offers no button and cannot start.
+    /// Once the page seals it, with no restart, the next sign-on sends it.
+    ///
+    /// Mutation: `Auth::oidc` without its `ready` filter fails the first assertion.
+    #[tokio::test]
+    async fn single_sign_on_waits_for_its_client_secret_and_the_next_sign_on_sends_it() {
+        use base64::Engine as _;
+        let issuer = issuer("Ada@Example.com").await;
+        let url = issuer.lock().unwrap().url.clone();
+        let dir = tempfile::tempdir().unwrap();
+        let auth = started(oidc_settings(&url), &dir).await;
+        let app = app(&auth);
+        let state = send(&app, "GET", SESSION_PATH, None, None).await.json();
+        assert_eq!(state["oidc"], Value::Null, "no button: {state}");
+        let start = send(&app, "GET", oidc::START_PATH, None, None).await;
+        assert_eq!(start.status, StatusCode::NOT_FOUND);
+
+        let name = SecretName::try_new("auth.oidc.client_secret").unwrap();
+        let value = Plaintext::new("typed-on-the-page".to_owned());
+        secrets(&dir).set(name, value).await.unwrap();
+        let state = send(&app, "GET", SESSION_PATH, None, None).await.json();
+        assert_eq!(state["oidc"], json!("Example"));
+        assert_eq!(oidc_sign_in(&app, &issuer).await.status, StatusCode::OK);
+        let sent = issuer.lock().unwrap().authorization.clone().unwrap();
+        let basic = base64::engine::general_purpose::STANDARD.encode("bowerbird:typed-on-the-page");
+        assert_eq!(sent, format!("Basic {basic}"));
+    }
+
+    /// #2700: every address MCP login states starts with `auth.public_url`, whatever host
+    /// the request came in under.
+    ///
+    /// Mutation: `McpLogin::new` taking `http://127.0.0.1:7979` for its issuer fails it.
+    #[tokio::test]
+    async fn every_address_mcp_login_states_starts_with_the_dns_name_whatever_the_host() {
+        let dir = tempfile::tempdir().unwrap();
+        let login = login(&dir).await;
+        let elsewhere = |request: axum::http::request::Builder| {
+            request
+                .header(header::HOST, "elsewhere.example:8080")
+                .body(Body::empty())
+                .unwrap()
+        };
+        let mut addresses: Vec<String> = Vec::new();
+        for path in [
+            mcp_login::PROTECTED_RESOURCE_PATH,
+            mcp_login::AUTHORIZATION_SERVER_PATH,
+        ] {
+            let response = login.app.clone().oneshot(elsewhere(Request::get(path)));
+            let response = response.await.unwrap();
+            assert_eq!(response.status(), StatusCode::OK, "{path}");
+            let body = axum::body::to_bytes(response.into_body(), usize::MAX);
+            let metadata: Value = serde_json::from_slice(&body.await.unwrap()).unwrap();
+            let text = metadata.to_string();
+            let found = text.split('"').filter(|piece| piece.contains("://"));
+            addresses.extend(found.map(str::to_owned));
+        }
+        let response = login
+            .app
+            .clone()
+            .oneshot(elsewhere(Request::post(mcp_login::MCP_PATH)));
+        let response = response.await.unwrap();
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+        let challenge = response.headers()[header::WWW_AUTHENTICATE]
+            .to_str()
+            .unwrap();
+        addresses.extend(
+            challenge
+                .split('"')
+                .filter(|piece| piece.contains("://"))
+                .map(str::to_owned),
+        );
+        let listed = login
+            .operation("token_list", &login.session, json!({}))
+            .await
+            .json();
+        addresses.push(listed["mcp_url"].as_str().unwrap().to_owned());
+        // The resource, the authorization server, the issuer, two endpoints, the pointer
+        // to the metadata and the MCP address.
+        assert_eq!(addresses.len(), 7, "{addresses:?}");
+        for address in &addresses {
+            assert!(
+                address == PUBLIC_URL || address.starts_with(&format!("{PUBLIC_URL}/")),
+                "{address}"
+            );
+        }
+    }
+
+    /// #2700: without `auth.public_url` MCP login is off, as before: no metadata and no MCP
+    /// address.
+    #[tokio::test]
+    async fn without_a_dns_name_mcp_login_states_no_address() {
+        let dir = tempfile::tempdir().unwrap();
+        let auth = started(AuthSettings::default(), &dir).await;
+        let app = app(&auth);
+        for path in [
+            mcp_login::PROTECTED_RESOURCE_PATH,
+            mcp_login::AUTHORIZATION_SERVER_PATH,
+        ] {
+            assert_eq!(
+                send(&app, "GET", path, None, None).await.status,
+                StatusCode::NOT_FOUND
+            );
+        }
+        assert!(auth.mcp_login().is_none());
     }
 }

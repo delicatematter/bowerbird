@@ -1,10 +1,10 @@
 import { useState, type ReactNode } from "react";
 import { call } from "../api";
 import { ListHead, PageHead } from "../page-head";
-import { Empty, ErrorBox, Loading, When, useAction, useCopy, useLoad } from "../common";
+import { Empty, ErrorBox, Loading, When, useAction, useLoad } from "../common";
 import { Confirm, useConfirm } from "../confirm";
 import { session, signIn } from "../auth";
-import { FieldError, RequiredMark, useShown } from "../fields";
+import { FieldError, LockedText, RequiredMark, useShown } from "../fields";
 import { AddButton, Dialog } from "../form";
 import { followSession, type LiveMessage } from "../live";
 import type { Token, TokenListOutput, User, UserListOutput } from "../types";
@@ -369,18 +369,14 @@ function Tokens() {
   );
 }
 
-/** The MCP row of a `dl.fields`, with Copy. */
+/** The MCP row of a `dl.fields`: the DNS name and `/mcp`, read-only with Copy, as the Redirect URL row is. */
 export function McpAddress({ address }: { address: string | null }) {
-  const [copied, copy] = useCopy();
   return (
     <>
       <dt>MCP</dt>
       {address ? (
         <dd className="copyable">
-          <code>{address}</code>
-          <button type="button" onClick={() => copy(() => address)}>
-            {copied ?? "Copy"}
-          </button>
+          <LockedText name="MCP" text={address} copy />
         </dd>
       ) : (
         <dd className="muted">Off</dd>

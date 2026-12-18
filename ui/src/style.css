@@ -3990,11 +3990,13 @@ select {
   white-space: nowrap;
 }
 
-.field-value:has(> .locked-value) {
+.field-value:has(> .locked-value),
+.copyable:has(> .locked-value) {
   flex-wrap: nowrap;
 }
 
-.field-value > .locked-value + button {
+.field-value > .locked-value + button,
+.copyable > .locked-value + button {
   flex: none;
 }
 

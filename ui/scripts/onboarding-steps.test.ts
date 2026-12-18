@@ -520,7 +520,8 @@ test("the Agent step shows the MCP address with Copy and the Token count, none a
     const page = await mount(Onboarding, "/start?step=agent", { ...answers(), onboarding_get: ONBOARDING, token_list: { tokens, mcp_url: MCP } });
     assert.deepEqual(agentRows(page), ["MCP", `${MCP}Copy`, "Tokens ?", count]);
     assert.equal(page.find(count, "a").getAttribute("href"), "/settings/account");
-    assert.equal(page.find(MCP, "code").tagName, "CODE");
+    // #2700: read-only, as the Redirect URL row reads.
+    assert.ok(page.find(MCP, "span").classList.contains("locked-value"));
   }
 });
 

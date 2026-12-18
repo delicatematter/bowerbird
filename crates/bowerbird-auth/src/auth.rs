@@ -160,8 +160,9 @@ impl Auth {
         &self.inner.bus
     }
 
+    /// Single sign-on, once its client secret is set: the page sets it with no restart.
     pub(crate) fn oidc(&self) -> Option<&Oidc> {
-        self.inner.oidc.as_ref()
+        self.inner.oidc.as_ref().filter(|oidc| oidc.ready())
     }
 
     pub(crate) fn mcp_login(&self) -> Option<&McpLogin> {
