@@ -15,7 +15,7 @@ use std::process::{Command, Stdio};
 const FOLDERS: [&str; 4] = ["state", "secrets", "cache", "key"];
 const MADE: &str = "made a key for Secrets";
 /// `serve` makes it before it binds, so every first start leaves one Secret.
-const SIGNING_KEY: &str = "session-signing-key.sealed";
+const SIGNING_KEY: &str = "auth.session_signing_key.sealed";
 
 struct Folders {
     _dir: tempfile::TempDir,
@@ -185,12 +185,12 @@ fn the_secret_command_sets_lists_and_removes() {
     let listed = secret(&["ls"], "");
     assert_eq!(
         String::from_utf8(listed.stdout).unwrap(),
-        "session-signing-key\ntracker.x.access.api_key\n"
+        "auth.session_signing_key\ntracker.x.access.api_key\n"
     );
     let secrets =
         bowerbird_secrets::Secrets::open(&folders.path("key"), &folders.path("secrets")).unwrap();
     let name = bowerbird_secrets::SecretName::try_new("tracker.x.access.api_key").unwrap();
-    assert!(secrets.get(&name).unwrap().expose() == "from a pipe");
+    assert!(secrets.peek(&name).unwrap().expose() == "from a pipe");
 
     let empty = secret(&["set", "y"], "\n");
     assert!(!empty.status.success(), "an empty value was set");

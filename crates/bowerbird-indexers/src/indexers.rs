@@ -8,7 +8,7 @@ use bowerbird_core::plugin::IndexerProtocol;
 use bowerbird_core::{ConfigKind, ErrorKind, OperationError, ValidationError};
 use bowerbird_http::{HttpClient, RateLimitKey};
 use bowerbird_script::{ScriptHost, ScriptLimits};
-use bowerbird_secrets::{Plaintext, SecretName, Secrets};
+use bowerbird_secrets::{Plaintext, SecretName, SecretUse, Secrets};
 use bowerbird_store::Store;
 
 use crate::adapter::{Adapter, Adapters, check_source};
@@ -172,8 +172,9 @@ impl Indexers {
 
     /// Config loads an Indexer only once its Secrets are set; one deleted since is
     /// refused here.
-    fn secret(&self, name: &SecretName) -> Result<Plaintext, OperationError> {
-        self.secrets.get(name).ok_or_else(|| {
+    fn secret(&self, id: &IndexerId, name: &SecretName) -> Result<Plaintext, OperationError> {
+        let by = SecretUse::item(Tracker::KEY, id.clone());
+        self.secrets.get(name, by).ok_or_else(|| {
             OperationError::new(ErrorKind::InvalidInput, format!("Secret {name} is not set"))
                 .with_hint("settings_save's `secrets` sets it")
         })
@@ -186,7 +187,7 @@ impl Indexers {
             return StandingDetail::None;
         };
         let Some(values) = (indexer.site.access.iter())
-            .map(|(access, name)| Some((access.clone(), self.secrets.get(name)?)))
+            .map(|(access, name)| Some((access.clone(), self.secrets.peek(name)?)))
             .collect::<Option<BTreeMap<String, Plaintext>>>()
         else {
             return StandingDetail::None;
@@ -294,7 +295,7 @@ impl Indexers {
             .site
             .access
             .iter()
-            .map(|(access, name)| Ok((access.clone(), self.secret(name)?)))
+            .map(|(access, name)| Ok((access.clone(), self.secret(id, name)?)))
             .collect::<Result<BTreeMap<String, Plaintext>, OperationError>>()?;
         // Every Site request and link fetch goes out through the AdapterIndexer's client.
         let http = match &indexer.site.proxy {

@@ -874,7 +874,10 @@ mod tests {
         let error = Auth::new(live, store(&dir), EventBus::default(), secrets)
             .unwrap_err()
             .to_string();
-        assert!(error.contains("session-signing-key"), "names it: {error}");
+        assert!(
+            error.contains("auth.session_signing_key"),
+            "names it: {error}"
+        );
     }
 
     #[test]

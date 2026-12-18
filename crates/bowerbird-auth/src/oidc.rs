@@ -4,7 +4,7 @@
 use std::time::Duration;
 
 use aws_lc_rs::signature::{RSA_PKCS1_2048_8192_SHA256, RsaPublicKeyComponents};
-use bowerbird_secrets::{SecretName, Secrets};
+use bowerbird_secrets::{SecretName, SecretUse, Secrets};
 use serde::Deserialize;
 use sha2::{Digest as _, Sha256};
 use url::Url;
@@ -245,7 +245,7 @@ impl Oidc {
         let user: String = encode(&self.client_id);
         let secret = self
             .secrets
-            .get(&self.client_secret)
+            .get(&self.client_secret, SecretUse::part("oidc"))
             .ok_or_else(|| AuthError::Oidc(format!("Secret {} is not set", self.client_secret)))?;
         let password: String = encode(secret.expose());
         let response: TokenResponse = self

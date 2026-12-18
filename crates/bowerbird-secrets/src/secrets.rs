@@ -1,16 +1,16 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fmt;
 use std::fs;
 use std::io::{self, Write as _};
 use std::os::unix::fs::OpenOptionsExt as _;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use aws_lc_rs::aead::{AES_256_GCM_SIV, Aad, NONCE_LEN, Nonce, RandomizedNonceKey};
 use bowerbird_core::{ErrorKind, OperationError, confined};
 use zeroize::{Zeroize as _, Zeroizing};
 
-use crate::{Plaintext, SecretName};
+use crate::{LastUse, Plaintext, SecretName, SecretUse};
 
 /// The key's file in the key folder: 32 random bytes.
 pub const KEY_FILE: &str = "key";
@@ -100,6 +100,9 @@ struct Inner {
     skipped: Vec<PathBuf>,
     /// Files an instance sealed with `age` left, which are not read.
     age_files: usize,
+    last_uses: Mutex<HashMap<SecretName, LastUse>>,
+    /// Unix seconds now.
+    clock: fn() -> i64,
 }
 
 impl fmt::Debug for Secrets {
@@ -115,6 +118,10 @@ impl Secrets {
     /// writable and `folder` holds no Secret, then opens every Secret in `folder` once.
     /// Refuses rather than make a key over Secrets it cannot open. Blocks on file I/O.
     pub fn open(key_folder: &Path, folder: &Path) -> Result<Self, SecretsError> {
+        Self::open_at(key_folder, folder, bowerbird_core::date::now_seconds)
+    }
+
+    fn open_at(key_folder: &Path, folder: &Path, clock: fn() -> i64) -> Result<Self, SecretsError> {
         let found = sealed_files(folder)?;
         let key_path = key_folder.join(KEY_FILE);
         let first = found.sealed.values().next().cloned();
@@ -159,6 +166,8 @@ impl Secrets {
             made_key,
             skipped: found.skipped,
             age_files,
+            last_uses: Mutex::default(),
+            clock,
         }));
         for (name, path) in &found.sealed {
             secrets.open_file(name, path)?;
@@ -184,9 +193,26 @@ impl Secrets {
         }
     }
 
-    /// The Secret's value, read from its file: a blocking read of under 1 KB, allowed in an
-    /// `async fn` (rust.md). A file the key does not open reads as unset, logged by its path.
-    pub fn get(&self, name: &SecretName) -> Option<Plaintext> {
+    /// The Secret's value for `by` to use, kept as its [`LastUse`]. A blocking read of under
+    /// 1 KB, allowed in an `async fn` (rust.md).
+    pub fn get(&self, name: &SecretName, by: SecretUse) -> Option<Plaintext> {
+        let value = self.peek(name)?;
+        let used = LastUse {
+            at: (self.0.clock)(),
+            by,
+        };
+        (self
+            .0
+            .last_uses
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner))
+        .insert(name.clone(), used);
+        Some(value)
+    }
+
+    /// The Secret's value, read to compare and not to use: no [`LastUse`]. A file the key
+    /// does not open reads as unset, logged by its path.
+    pub fn peek(&self, name: &SecretName) -> Option<Plaintext> {
         let path = self.path(name);
         match self.open_file(name, &path) {
             Ok(value) => Some(value),
@@ -198,6 +224,16 @@ impl Secrets {
                 None
             }
         }
+    }
+
+    /// Its last [`get`](Self::get) since start.
+    pub fn last_use(&self, name: &SecretName) -> Option<LastUse> {
+        let last_uses = self
+            .0
+            .last_uses
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        last_uses.get(name).cloned()
     }
 
     pub fn is_set(&self, name: &SecretName) -> bool {
@@ -501,7 +537,7 @@ mod tests {
 
         let again = Secrets::open(&at.key, &at.secrets).unwrap();
         assert_eq!(again.names(), [name("tmdb.api_key")]);
-        assert!(again.get(&name("tmdb.api_key")).unwrap().expose() == "hunter2");
+        assert!(again.peek(&name("tmdb.api_key")).unwrap().expose() == "hunter2");
     }
 
     /// What `bowerbird secret set` does beside a running `serve`.
@@ -511,11 +547,11 @@ mod tests {
         let running = Secrets::open(&at.key, &at.secrets).unwrap();
         let other = Secrets::open(&at.key, &at.secrets).unwrap();
         other.set_blocking(&name("a"), &value("one")).unwrap();
-        assert!(running.get(&name("a")).unwrap().expose() == "one");
+        assert!(running.peek(&name("a")).unwrap().expose() == "one");
         other.set_blocking(&name("a"), &value("two")).unwrap();
-        assert!(running.get(&name("a")).unwrap().expose() == "two");
+        assert!(running.peek(&name("a")).unwrap().expose() == "two");
         other.delete_blocking(&name("a")).unwrap();
-        assert!(running.get(&name("a")).is_none());
+        assert!(running.peek(&name("a")).is_none());
     }
 
     #[test]
@@ -550,7 +586,7 @@ mod tests {
         secrets.set_blocking(&name("a"), &value("v")).unwrap();
         let renamed = at.secrets.join("b.sealed");
         fs::rename(at.secrets.join("a.sealed"), &renamed).unwrap();
-        assert!(secrets.get(&name("b")).is_none());
+        assert!(secrets.peek(&name("b")).is_none());
         let error = Secrets::open(&at.key, &at.secrets).err().unwrap();
         assert!(
             matches!(&error, SecretsError::WrongKey { file, .. } if *file == renamed),
@@ -657,6 +693,32 @@ mod tests {
         fs::write(at.secrets.join("Not Safe.sealed"), "x").unwrap();
         let error = Secrets::open(&at.key, &at.secrets).err().unwrap();
         assert!(matches!(error, SecretsError::BadName { .. }), "{error}");
+    }
+
+    /// #2662: only a read for use is kept, with its time and what used it.
+    #[test]
+    fn a_read_for_use_keeps_its_time_and_user_and_a_listing_keeps_nothing() {
+        let at = folders();
+        let secrets = Secrets::open_at(&at.key, &at.secrets, || 1_000).unwrap();
+        let key = name("tracker.two.access.api_key");
+        secrets.set_blocking(&key, &value("v")).unwrap();
+
+        assert_eq!(secrets.names(), std::slice::from_ref(&key));
+        assert!(secrets.is_set(&key));
+        assert!(secrets.peek(&key).is_some());
+        assert_eq!(secrets.last_use(&key), None, "a listing kept a use");
+
+        let td = SecretUse::item(
+            "tracker",
+            bowerbird_core::id::ConfigItemId::try_new("two").unwrap(),
+        );
+        assert!(secrets.get(&key, td.clone()).is_some());
+        let used = secrets.last_use(&key).unwrap();
+        assert_eq!((used.at, used.by), (1_000, td));
+
+        let unset = name("unset");
+        assert!(secrets.get(&unset, SecretUse::part("tmdb")).is_none());
+        assert_eq!(secrets.last_use(&unset), None, "an unset Secret was used");
     }
 
     #[tokio::test]

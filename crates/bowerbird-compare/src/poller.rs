@@ -7,7 +7,7 @@ use bowerbird_engine::Engine;
 use bowerbird_http::HttpClient;
 use bowerbird_import::{ApiKey, Arr, ArrAccess, FileCutoff, ImportInput, ImportSource, Importer};
 use bowerbird_rules::{LanguagesOf, Profiles};
-use bowerbird_secrets::Secrets;
+use bowerbird_secrets::{SecretUse, Secrets};
 use bowerbird_settings::Live;
 use bowerbird_store::Store;
 use bowerbird_wants::warning;
@@ -184,7 +184,7 @@ impl Poller {
     fn access(&self, source: ImportSource) -> Option<ArrAccess> {
         let settings = self.settings.get();
         let (url, name) = settings.of(source).given()?;
-        let key = self.secrets.get(name)?;
+        let key = self.secrets.get(name, SecretUse::part(source.as_str()))?;
         Some(ArrAccess {
             url: url.to_owned(),
             api_key: ApiKey::new(key.expose().to_owned()),

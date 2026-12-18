@@ -234,8 +234,8 @@ async fn a_session_outlives_a_restart_and_ends_at_sign_out_or_a_new_password() {
     let secrets =
         bowerbird_secrets::Secrets::open(&dir.path().join("key"), &dir.path().join("secrets"))
             .unwrap();
-    let name = bowerbird_secrets::SecretName::try_new("session-signing-key").unwrap();
-    let base64 = secrets.get(&name).unwrap().expose().to_owned();
+    let name = bowerbird_secrets::SecretName::try_new("auth.session_signing_key").unwrap();
+    let base64 = secrets.peek(&name).unwrap().expose().to_owned();
     let key = base64::engine::general_purpose::URL_SAFE_NO_PAD
         .decode(&base64)
         .unwrap();

@@ -66,14 +66,14 @@
 **Because:** one Site request per grab instead of two, and no new protocol step.
 **Revisit if:** Tracker Three's list pages stop carrying the template; grabs would then fail `unavailable` after a restart, or as a site refusal while a stale key is still held.
 
-### A Site session is kept sealed, so a restart costs no sign-in ([#1799](https://github.com/delicatematter/bowerbird/issues/1799))
-**Chose:** the cookies a form sign-in got live in `SiteSessions`, per Tracker, and in `indexer_site_session`, sealed with the Secrets' key (secrets.md).
-**Over:** memory alone, signing in at every start; a session file in the Secrets folder; an Argon2 hash of the Access beside it, as a Sign-in hold keeps.
-**Because:** an instance may restart often, and a site that sees a new sign-in at each start may answer with a CAPTCHA or a hold; the first poll after a start took 98 seconds. A file in the Secrets folder would show in `secret_list` as a Secret nothing names. Binding the Access into the seal needs no stored hash and no CPU, and a stale session simply fails to open.
-**Revisit if:** sites tie a session to the client's address, so a kept one rarely survives a restart.
+### A Site session lives in memory alone ([#2662](https://github.com/delicatematter/bowerbird/issues/2662))
+**Chose:** the cookies a form sign-in got live in `SiteSessions`, per Tracker, and nowhere else. After a start the first call that needs the Tracker signs in, under the session's lock, so calls waiting on it share that one sign-in.
+**Over:** the cookies sealed in `indexer_site_session` across a restart (#1799).
+**Because:** a product decision. The day's cap (below) still bounds what restarts cost a site. A row an older build sealed with cookies is never opened for them; the next count written replaces it.
+**Revisit if:** restarts spend a site's day's sign-ins, so a Tracker sits signed out until the next UTC day.
 
 ### The day's sign-ins ride in the kept session's row, stored before the sign-in ([#1801](https://github.com/delicatematter/bowerbird/issues/1801))
-**Chose:** `KeptSession.sign_ins`, plain beside the sealed cookies, in the same row; the row stays when the site ends the session, sealing an empty Jar. A count is stored before its sign-in is sent, and one that cannot be stored fails the call.
+**Chose:** `KeptSession.sign_ins`, plain beside a sealed empty Jar, in the same row. A count is stored before its sign-in is sent, and one that cannot be stored fails the call.
 **Over:** a table of its own; the count inside the seal; warning and signing in anyway.
 **Because:** the row already opens only with its Access, so a count made with another password goes with it, as an Access change resets the count in memory. Plain needs no new seal shape. The cap is a promise to the site: a sign-in Bowerbird could forget at a restart is one it must not make.
 **Revisit if:** a site counts sign-ins per account across Access changes, so a password change must not reset the count.

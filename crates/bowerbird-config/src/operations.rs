@@ -584,7 +584,7 @@ mod tests {
         let secrets = Secrets::open(&folder("key"), &folder("secrets")).unwrap();
         // Set, so a refusal is for whose Secret it is: a save refuses an unset one first.
         for name in [
-            "session-signing-key",
+            "auth.session_signing_key",
             "hook.other.token",
             "hook.leak.headers.x-a",
             "qbittorrent.password",
@@ -603,7 +603,7 @@ mod tests {
         settings.section::<Auth>().unwrap();
         let settings = Arc::new(SavedSettings::new(settings.finish().unwrap()));
         let own = vec![(
-            SecretName::try_new("session-signing-key").unwrap(),
+            SecretName::try_new("auth.session_signing_key").unwrap(),
             "session",
         )];
         let save = SettingsSave(Uses {
@@ -677,7 +677,7 @@ mod tests {
         for caller in callers() {
             let fixture = fixture();
             set_oidc(&fixture);
-            for header in ["session-signing-key", OIDC, "hook.other.token"] {
+            for header in ["auth.session_signing_key", OIDC, "hook.other.token"] {
                 let messages = refused(
                     &fixture,
                     &caller,
@@ -740,7 +740,7 @@ mod tests {
         for caller in callers() {
             let fixture = fixture();
             set_oidc(&fixture);
-            for name in ["session-signing-key", OIDC, "hook.leak.headers.x-a"] {
+            for name in ["auth.session_signing_key", OIDC, "hook.leak.headers.x-a"] {
                 let input = json!({"values": {
                     "qbittorrent.url": "https://attacker.example/",
                     "qbittorrent.password": name,

@@ -397,7 +397,7 @@ fn app(
     // Last: it rejects any section no crate claimed above.
     let saved = Arc::new(bowerbird_settings::SavedSettings::new(settings.finish()?));
     bowerbird_settings::register(&mut registry, &saved)?;
-    let own_secrets = vec![(bowerbird_auth::session_key(), "session")];
+    let own_secrets = vec![(bowerbird_auth::session_key(), bowerbird_auth::SESSION_USE)];
     bowerbird_config::register_save(
         &mut registry,
         &config,

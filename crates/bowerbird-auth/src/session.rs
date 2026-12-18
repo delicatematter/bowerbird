@@ -2,7 +2,7 @@
 
 use std::fmt;
 
-use bowerbird_secrets::{Plaintext, SecretName, Secrets, SecretsError};
+use bowerbird_secrets::{Plaintext, SecretName, SecretUse, Secrets, SecretsError};
 use hmac::{Hmac, KeyInit as _, Mac as _};
 use serde::Serialize;
 use sha2::Sha256;
@@ -38,7 +38,10 @@ pub enum KeyError {
 }
 
 /// The Secret Sessions are signed under.
-pub const SESSION_KEY: &str = "session-signing-key";
+pub const SESSION_KEY: &str = "auth.session_signing_key";
+
+/// What the Secrets page names its use by.
+pub const SESSION_USE: &str = "session";
 
 #[allow(
     clippy::expect_used,
@@ -53,11 +56,13 @@ impl SigningKey {
     /// file I/O.
     pub fn load_or_create(secrets: &Secrets) -> Result<Self, KeyError> {
         let name = session_key();
-        if let Some(value) = secrets.get(&name) {
+        let read = || secrets.get(&name, SecretUse::part(SESSION_USE));
+        if let Some(value) = read() {
             return Self::from_secret(&value);
         }
-        let made = Plaintext::new(random(KEY_BYTES)?);
-        secrets.set_blocking(&name, &made)?;
+        secrets.set_blocking(&name, &Plaintext::new(random(KEY_BYTES)?))?;
+        // Read back, so a made key shows its use as a read one does.
+        let made = read().ok_or_else(|| SecretsError::NotFound(name.clone()))?;
         Self::from_secret(&made)
     }
 

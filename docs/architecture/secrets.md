@@ -2,7 +2,7 @@
 
 How [invariant 6](../../INVARIANTS.md), no plaintext secrets, holds.
 
-What this protects: a copy of the secrets folder without the key, such as a backup, opens nothing. Nor do the Site sessions the database keeps, sealed with the same key ([indexers.md](indexers.md#a-site-session-is-kept-sealed-so-a-restart-costs-no-sign-in-1799)). Without the key, a copy still shows how many Secrets there are, their names and each value's length. Values are not padded. A screenshot, a log or an answer never shows a value. What it does not: anyone who can read the key folder, or Bowerbird's memory, reads every value.
+What this protects: a copy of the secrets folder without the key, such as a backup, opens nothing. Without the key, a copy still shows how many Secrets there are, their names and each value's length. Values are not padded. A screenshot, a log or an answer never shows a value. What it does not: anyone who can read the key folder, or Bowerbird's memory, reads every value.
 
 The deployer's key options:
 
@@ -66,9 +66,15 @@ The deployer's key options:
 **Because:** swap is the host's to encrypt; `mlock` is capped low in containers.
 
 ### Secret operations live in bowerbird-config
-**Chose:** `secret_list` and `secret_remove` register from `bowerbird-config`, not `bowerbird-secrets`; an operation sets a Secret only through `settings_save`'s `secrets`, which refuses Bowerbird's own (`session-signing-key`) with `secret_remove`'s wording. On the machine, `bowerbird secret set|rm|ls` works on the files alone: `rm` does not check what names a Secret.
+**Chose:** `secret_list` and `secret_remove` register from `bowerbird-config`, not `bowerbird-secrets`; an operation sets a Secret only through `settings_save`'s `secrets`, which refuses Bowerbird's own (`auth.session_signing_key`) with `secret_remove`'s wording. On the machine, `bowerbird secret set|rm|ls` works on the files alone: `rm` does not check what names a Secret.
 **Over:** the area's own crate.
 **Because:** they need what names each Secret, which only Config and settings know.
+
+### A Secret's last use is kept in memory ([#2662](https://github.com/delicatematter/bowerbird/issues/2662))
+**Chose:** `Secrets::get` takes what reads the value (`SecretUse`) and keeps the time and that use per name, in memory; `secret_list` serves it as `last_use`. `peek` reads without one, for a save's comparison and a Tracker's state.
+**Over:** a store table written at each read.
+**Because:** a Secret has no store record to carry an optional field, and a Tracker or metadata source reads its key at every call, so a stored last use would be a write per call. Since start is enough to see what still reads a Secret.
+**Revisit if:** people need a Secret's last use from before the last restart, such as to retire one no part has read in months.
 
 ## Secrets sealed with age
 

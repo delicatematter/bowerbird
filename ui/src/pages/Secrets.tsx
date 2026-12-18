@@ -1,39 +1,32 @@
-// Settings > Advanced: every Secret with what names it.
-import { Fragment } from "react";
+// Settings > Advanced: every Secret with its last use.
 import { call } from "../api";
-import { Empty, ErrorBox, Loading, useAction } from "../common";
+import { Empty, ErrorBox, Loading, useAction, When } from "../common";
 import { Confirm, useConfirm } from "../confirm";
 import { useSecretList } from "../fields";
 import { Link } from "../router";
 import type { SecretUse } from "../types";
-import { type Names, useNames } from "../tracker-names";
-import { configItemWords } from "../words";
-import { SETTINGS } from "./Settings";
-import { homeOf, kindHome, type SettingsPage } from "./SettingsBlocks";
+import { useNames } from "../tracker-names";
+import { choiceWords, configItemWords, DOWNLOAD_CLIENT_NAME, METADATA_SOURCE_LABEL } from "../words";
+import { kindHome } from "./SettingsBlocks";
 
-/** What a Secret's use reads as, and the page that edits it. A setting keyed as the Secret is named reads as its page. */
-function whereUsed(name: string, use: SecretUse, names: Names): { words: string; page?: SettingsPage } {
-  if (use.by === "session") return { words: "Sessions", page: "account" };
-  if (use.by === "settings" && use.field) {
-    const page = homeOf(use.field);
-    const label = SETTINGS.find((entry) => entry.page === page)?.label;
-    return { words: use.field === name && label ? label : use.field, page };
-  }
-  if (use.id) return { words: configItemWords(use.by, use.id, names.item(use.by, use.id)), page: kindHome(use.by) };
-  return { words: use.by };
-}
+/** A part of Bowerbird that reads a Secret, by `SecretUse.by`. */
+const PART_WORDS: Record<string, string> = {
+  ...METADATA_SOURCE_LABEL,
+  qbittorrent: DOWNLOAD_CLIENT_NAME,
+  oidc: choiceWords("oidc"),
+  sonarr: "Sonarr",
+  radarr: "Radarr",
+  jellyfin: "Jellyfin",
+};
 
-function UsedBy({ name, uses }: { name: string; uses: SecretUse[] }) {
+/** What read a Secret: a Config item by its name, linked to its page; Sessions to Account. */
+function By({ use }: { use: SecretUse }) {
   const names = useNames();
-  return uses.map((use, index) => {
-    const { words, page } = whereUsed(name, use, names);
-    return (
-      <Fragment key={index}>
-        {index > 0 && ", "}
-        {page ? <Link to={`/settings/${page}`}>{words}</Link> : words}
-      </Fragment>
-    );
-  });
+  if (use.by === "session") return <Link to="/settings/account">Sessions</Link>;
+  if (!use.id) return PART_WORDS[use.by] ?? use.by;
+  const words = configItemWords(use.by, use.id, names.item(use.by, use.id));
+  const page = kindHome(use.by);
+  return page ? <Link to={`/settings/${page}`}>{words}</Link> : words;
 }
 
 export function Secrets() {
@@ -56,7 +49,8 @@ export function Secrets() {
                 <tr>
                   <th>Name</th>
                   <th>State</th>
-                  <th>Used by</th>
+                  <th>Last used</th>
+                  <th>By</th>
                   <th />
                 </tr>
               </thead>
@@ -69,7 +63,8 @@ export function Secrets() {
                     <td>
                       <span className={secret.set ? "pill" : "pill pill-off"}>{secret.set ? "Set" : "Unset"}</span>
                     </td>
-                    <td>{secret.used_by.length === 0 ? <span className="muted">unused</span> : <UsedBy name={secret.name} uses={secret.used_by} />}</td>
+                    <td>{secret.last_use && <When at={secret.last_use.at} />}</td>
+                    <td>{secret.last_use && <By use={secret.last_use} />}</td>
                     <td>
                       {secret.set && secret.used_by.length === 0 && <RemoveSecret name={secret.name} action={action} />}
                     </td>

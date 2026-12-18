@@ -1530,6 +1530,21 @@ export type LastScan = {
   unmatched: number;
 };
 
+/** A Secret's last read for use since start: in memory alone (secrets.md). */
+export type LastUse = {
+  at: string;
+  /**
+   * A Config kind (`tracker`) or a part of Bowerbird (`session`, `tmdb`, `tvdb`,
+   * `qbittorrent`, `oidc`, `sonarr`, `radarr`, `jellyfin`). `settings` appears in
+   * `used_by` alone; no read records it as a last use.
+   */
+  by: string;
+  /** The item's dotted field, or the setting's key. */
+  field?: string | null;
+  /** The Config item. */
+  id?: ConfigItemId | null;
+};
+
 /** One rung of a Profile. Sizes are per hour of running time. */
 export type Level = {
   /**
@@ -3319,6 +3334,8 @@ export type Searching = {
 };
 
 export type SecretEntry = {
+  /** Its last read for use since start, and what read it. Absent: none since start. */
+  last_use?: LastUse | null;
   name: SecretName;
   /** Unset: a setting names it and it has no value. */
   set: boolean;
@@ -3327,9 +3344,13 @@ export type SecretEntry = {
 
 export type SecretName = string;
 
-/** What names a Secret. */
+/** What names a Secret, or what read it to use it. */
 export type SecretUse = {
-  /** A Config kind (`tracker`), `settings`, or what Bowerbird keeps itself (`session`). */
+  /**
+   * A Config kind (`tracker`) or a part of Bowerbird (`session`, `tmdb`, `tvdb`,
+   * `qbittorrent`, `oidc`, `sonarr`, `radarr`, `jellyfin`). `settings` appears in
+   * `used_by` alone; no read records it as a last use.
+   */
   by: string;
   /** The item's dotted field, or the setting's key. */
   field?: string | null;

@@ -8,7 +8,7 @@ use bowerbird_core::plugin::{
 };
 use bowerbird_core::{ErrorKind, OperationError, Release};
 use bowerbird_http::{HttpClient, HttpError, MAX_BODY_BYTES, MAX_LIST_BYTES, read_body};
-use bowerbird_secrets::{Plaintext, Secrets};
+use bowerbird_secrets::{Plaintext, SecretUse, Secrets};
 use bowerbird_settings::Live;
 use futures::FutureExt;
 use futures::future::BoxFuture;
@@ -202,7 +202,10 @@ impl Qbittorrent {
         {
             return Ok(Some(current.to_owned()));
         }
-        let password = self.secrets.get(&login.password).ok_or_else(|| {
+        let password = (self
+            .secrets
+            .get(&login.password, SecretUse::part("qbittorrent")))
+        .ok_or_else(|| {
             OperationError::new(
                 ErrorKind::Unavailable,
                 format!("Secret {} is not set", login.password),

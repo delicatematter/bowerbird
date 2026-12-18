@@ -108,7 +108,7 @@
 **Revisit if:** something other than Bowerbird must verify a Session or a Token.
 
 ### The signing key is a Secret
-**Chose:** the Secret `session-signing-key`, 32 random bytes as base64url, made at the first start and read at every start. `settings_save` and `secret_remove` refuse it. A wrong size stops the start.
+**Chose:** the Secret `auth.session_signing_key`, named in `auth` as every other Secret is under its part, 32 random bytes as base64url, made at the first start and read at every start. `settings_save` and `secret_remove` refuse it. A wrong size stops the start.
 **Over:** a file of its own beside the database; a key in settings, or one made at every start.
 **Because:** a restart must keep everyone signed in, and the key is then encrypted at rest like every other ([secrets.md](secrets.md)). Deleting it signs everyone out.
 **Revisit if:** two instances must accept each other's Sessions.

@@ -26,7 +26,7 @@ pub use routes::{
     ANONYMOUS_PATHS, AUTH_PATH, Consented, OidcStarted, SETUP_PATH, SessionState, SignedIn,
     authenticate, authenticate_agent, page_takes_get, router,
 };
-pub use session::session_key;
+pub use session::{SESSION_USE, session_key};
 pub use token::Token;
 pub use user::{Email, User};
 pub use value::TokenValue;

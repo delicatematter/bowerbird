@@ -1,4 +1,4 @@
-use bowerbird_secrets::{Plaintext, SecretName, Secrets};
+use bowerbird_secrets::{Plaintext, SecretName, SecretUse, Secrets};
 use std::fmt;
 
 use bowerbird_core::ConfigKind;
@@ -46,6 +46,6 @@ pub enum SinkError {
 /// A Sink's Secret, or why it cannot send.
 pub(crate) fn secret(secrets: &Secrets, name: &SecretName) -> Result<Plaintext, SinkError> {
     secrets
-        .get(name)
+        .get(name, SecretUse::part("jellyfin"))
         .ok_or_else(|| SinkError::Unset(name.clone()))
 }

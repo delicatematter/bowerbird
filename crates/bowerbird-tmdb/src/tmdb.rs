@@ -5,7 +5,7 @@ use bowerbird_cache::{CacheError, Caches, FileCache};
 use bowerbird_core::plugin::{MetadataSource, MetadataSourceName, TitleMetadata, TitleQuery};
 use bowerbird_core::{ErrorKind, ExternalIds, Frequency, Kind, OperationError};
 use bowerbird_http::{HttpClient, MetadataClient, RateLimitKey, RelayAddress, SourceKey};
-use bowerbird_secrets::{Plaintext, Secrets};
+use bowerbird_secrets::{Plaintext, SecretUse, Secrets};
 use bowerbird_settings::Live;
 use futures::FutureExt as _;
 use futures::future::BoxFuture;
@@ -204,7 +204,7 @@ impl Tmdb {
                     .with_hint(NO_KEY_HINT),
             );
         };
-        let key = secrets.get(name).ok_or_else(|| {
+        let key = secrets.get(name, SecretUse::part("tmdb")).ok_or_else(|| {
             OperationError::new(ErrorKind::Unavailable, format!("Secret {name} is not set"))
                 .with_hint(format!("settings_save sets it in `secrets` as {name}"))
         })?;

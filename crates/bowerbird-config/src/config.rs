@@ -741,7 +741,7 @@ impl Config {
         }
         let secrets: Vec<(SecretName, Plaintext)> = secrets
             .into_iter()
-            .filter(|(name, value)| self.secrets.get(name).as_ref() != Some(value))
+            .filter(|(name, value)| self.secrets.peek(name).as_ref() != Some(value))
             .collect();
         // Before the Config naming them, so it loads with them.
         let refresh = !secrets.is_empty();
@@ -1822,9 +1822,9 @@ mod tests {
     #[tokio::test]
     async fn an_item_naming_a_secret_not_its_own_is_left_out_at_load() {
         let dir = TempDir::new().unwrap();
-        write(&dir, "films", "path: /f\nkey: session-signing-key\n");
+        write(&dir, "films", "path: /f\nkey: auth.session_signing_key\n");
         let (config, libraries) = config(&dir);
-        let name = SecretName::try_new("session-signing-key").unwrap();
+        let name = SecretName::try_new("auth.session_signing_key").unwrap();
         config
             .secrets()
             .set(name, Plaintext::new("hunter2".to_owned()))
@@ -1837,7 +1837,7 @@ mod tests {
             listed.errors,
             [ValidationError::new(
                 "key",
-                "Secret session-signing-key is not this item's: name one under library.films."
+                "Secret auth.session_signing_key is not this item's: name one under library.films."
             )]
         );
     }

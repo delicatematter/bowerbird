@@ -1,5 +1,5 @@
-//! Site sessions: the cookies a form sign-in got, kept per Indexer in memory and sealed in
-//! the Store, and its Sign-in hold, stored too.
+//! Site sessions: the cookies a form sign-in got, kept per Indexer in memory alone (#2662),
+//! and its day's sign-ins and Sign-in hold, stored.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -97,9 +97,9 @@ impl SiteSessions {
     }
 
     /// Makes `session` the one for `access`. On its first use since start, or once the
-    /// Access changed, it starts afresh from the Store: with the hold and the kept session
-    /// made with this Access, and either made with another deleted. Once the Tracker
-    /// switched Adapter, its cookies end, and its hold and day's sign-ins stay (#1819).
+    /// Access changed, it starts with no cookies and with the stored hold and day's sign-ins
+    /// made with this Access; either made with another is deleted. Once the Tracker switched
+    /// Adapter, its cookies end, and its hold and day's sign-ins stay (#1819).
     pub(crate) async fn settle(
         &self,
         indexer_id: &IndexerId,
@@ -110,10 +110,7 @@ impl SiteSessions {
         if session.access.as_ref() == Some(access) {
             if session.adapter.as_ref() != Some(adapter) {
                 session.adapter = Some(adapter.clone());
-                if !session.cookies.is_empty() {
-                    session.cookies = Jar::default();
-                    self.write(indexer_id, session).await?;
-                }
+                session.cookies = Jar::default();
             }
             return Ok(());
         }
@@ -139,42 +136,26 @@ impl SiteSessions {
             }
             None => None,
         };
-        // A count made with another Access goes with its cookies: a person acted.
-        let (cookies, sign_ins) = match kept {
-            Some(kept) => match kept.open(&self.secrets, access) {
-                Some(cookies) => (cookies, kept.sign_ins()),
-                None => {
-                    let id = indexer_id.clone();
-                    (self.store)
-                        .call(move |c| kept_session::delete(c, &id))
-                        .await?;
-                    (Jar::default(), SignIns::default())
-                }
-            },
-            None => (Jar::default(), SignIns::default()),
+        // A count made with another Access goes: a person acted.
+        let sign_ins = match kept {
+            Some(kept) if kept.made_with(&self.secrets, access) => kept.sign_ins(),
+            Some(_) => {
+                let id = indexer_id.clone();
+                (self.store)
+                    .call(move |c| kept_session::delete(c, &id))
+                    .await?;
+                SignIns::default()
+            }
+            None => SignIns::default(),
         };
         *session = SiteSession {
             access: Some(access.clone()),
             adapter: Some(adapter.clone()),
-            cookies,
+            cookies: Jar::default(),
             sign_ins,
             held,
         };
         Ok(())
-    }
-
-    /// Makes `cookies` the session's, sealed in the Store too so a restart keeps it. Call
-    /// only on a settled session.
-    pub(crate) async fn keep(
-        &self,
-        indexer_id: &IndexerId,
-        session: &mut SiteSession,
-        cookies: Jar,
-    ) {
-        session.cookies = cookies;
-        if let Err(error) = self.write(indexer_id, session).await {
-            tracing::warn!(indexer_id = %indexer_id, %error, "keeping a Site session failed");
-        }
     }
 
     /// Counts a sign-in against `day` (days since the epoch, UTC), or `false` when the
@@ -197,7 +178,7 @@ impl SiteSessions {
     pub(crate) async fn uncount_sign_in(&self, indexer_id: &IndexerId, session: &mut SiteSession) {
         session.sign_ins.uncount();
         if let Err(error) = self.write(indexer_id, session).await {
-            tracing::warn!(indexer_id = %indexer_id, %error, "keeping a Site session failed");
+            tracing::warn!(indexer_id = %indexer_id, %error, "storing the day's sign-ins failed");
         }
     }
 
@@ -209,21 +190,17 @@ impl SiteSessions {
         let Some(access) = &session.access else {
             return Ok(());
         };
-        let kept = KeptSession::seal(
-            &self.secrets,
-            indexer_id,
-            access,
-            &session.cookies,
-            session.sign_ins,
-        )
-        .ok_or_else(|| OperationError::new(ErrorKind::Internal, "sealing a Site session failed"))?;
+        let kept = KeptSession::seal(&self.secrets, indexer_id, access, session.sign_ins)
+            .ok_or_else(|| {
+                OperationError::new(ErrorKind::Internal, "sealing the day's sign-ins failed")
+            })?;
         (self.store)
             .call(move |c| kept_session::write(c, &kept))
             .await?;
         Ok(())
     }
 
-    /// Drops the Site session of every Indexer but `ids`, the kept one included.
+    /// Drops the Site session of every Indexer but `ids`, and its stored day's sign-ins.
     pub(crate) async fn forget_all_but(&self, ids: BTreeSet<IndexerId>) {
         (self.sessions.lock().unwrap_or_else(PoisonError::into_inner))
             .retain(|id, _| ids.contains(id));
@@ -530,7 +507,7 @@ mod tests {
             .settle(&id, &mut session, &access, &adapter)
             .await
             .unwrap();
-        (sessions.keep(&id, &mut session, Jar::from_header("sid=x"))).await;
+        session.cookies = Jar::from_header("sid=x");
         sessions
             .settle(&id, &mut session, &access, &adapter)
             .await

@@ -11,24 +11,6 @@ after(done);
 
 const { TrackerPage } = await load<{ TrackerPage: ComponentType<{ id: string }> }>("pages/TrackerPage.tsx");
 const { SECRET_MASK } = await load<{ SECRET_MASK: string }>("fields.tsx");
-const { Secrets } = await load<{ Secrets: ComponentType }>("pages/Secrets.tsx");
-
-test("Advanced names a setting keyed as its Secret by its page, not the same name again", async () => {
-  const use = (field: string) => ({ by: "settings", field });
-  const page = await mount(() => createElement(Secrets), "/settings/advanced", {
-    secret_list: {
-      secrets: [
-        { name: "tmdb.api_key", set: true, used_by: [use("tmdb.api_key")] },
-        { name: "tvdb.spare", set: true, used_by: [use("tvdb.api_key")] },
-      ],
-    },
-    adapter_list: { adapters: [] }, tracker_list: { trackers: [] },
-    config_list: { kinds: [] },
-  });
-  const usedBy = (name: string) => page.findAll((element) => element.tagName === "TR" && element.textContent?.startsWith(name) === true)[0]?.lastElementChild?.previousElementSibling?.textContent;
-  assert.equal(usedBy("tmdb.api_key"), "Metadata");
-  assert.equal(usedBy("tvdb.spare"), "tvdb.api_key");
-});
 
 const field = (key: string, shape: Field["shape"], more: Partial<Field> = {}): Field =>
   ({ key, shape, nullable: false, required: false, default: null, choices: [], fields: [], item: null, locked: null, restarts: null, expects: "text", ...more }) as Field;

@@ -771,6 +771,40 @@ async fn an_indexer_without_its_secret_is_off_and_with_it_ready() {
     );
 }
 
+/// #2662: the signing key, read at start, shows its last use by `session`; a Secret only
+/// listed, or read for a Tracker's state, shows none.
+#[tokio::test]
+async fn secret_list_shows_a_last_use_and_a_listing_keeps_none() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let app = start(dir.path());
+    let (indexer, secrets) = tracker_three();
+    let input = json!({"config": [indexer], "secrets": secrets});
+    let answer = call(&app, "settings_save", input).await;
+    assert_eq!(answer["errors"], json!([]), "{answer}");
+    call(&app, "tracker_list", json!({})).await;
+    call(&app, "secret_list", json!({})).await;
+
+    let listed = call(&app, "secret_list", json!({})).await;
+    let last_uses: Vec<(&str, Option<&Value>)> = listed["secrets"]
+        .as_array()
+        .expect("secrets")
+        .iter()
+        .map(|secret| {
+            (
+                secret["name"].as_str().unwrap_or(""),
+                secret.get("last_use"),
+            )
+        })
+        .collect();
+    let [(key, Some(used)), (_, None), (_, None)] = last_uses.as_slice() else {
+        panic!("{listed}");
+    };
+    assert_eq!(*key, "auth.session_signing_key");
+    assert_eq!(used["by"], "session", "{listed}");
+    let at = used["at"].as_str().unwrap_or("");
+    assert!(bowerbird_core::date::seconds(at).is_some(), "{listed}");
+}
+
 /// #604: `secret_remove` refuses a Secret anything names, naming what; Bowerbird's own
 /// without a hint, and `settings_save` refuses to set that one (#751). One nothing names is
 /// removed.
@@ -798,19 +832,22 @@ async fn a_secret_in_use_is_refused_and_an_unused_one_removed() {
         }
     };
 
-    let (kind, message, hint) = refused("session-signing-key").await;
+    let (kind, message, hint) = refused("auth.session_signing_key").await;
     assert_eq!(kind, bowerbird_core::ErrorKind::Conflict);
-    assert_eq!(message, "Secret session-signing-key is used by session");
+    assert_eq!(
+        message,
+        "Secret auth.session_signing_key is used by session"
+    );
     assert_eq!(hint, None);
     let answer = call(
         &app,
         "settings_save",
-        json!({"secrets": {"session-signing-key": "x"}}),
+        json!({"secrets": {"auth.session_signing_key": "x"}}),
     )
     .await;
     assert_eq!(
         answer["errors"],
-        json!([{"kind": null, "id": null, "field": "session-signing-key", "message": "session-signing-key is Bowerbird's own Secret: it is never set"}]),
+        json!([{"kind": null, "id": null, "field": "auth.session_signing_key", "message": "auth.session_signing_key is Bowerbird's own Secret: it is never set"}]),
         "{answer}"
     );
     let (kind, message, hint) = refused("tracker.ok.access.password").await;
@@ -835,7 +872,7 @@ async fn a_secret_in_use_is_refused_and_an_unused_one_removed() {
     assert_eq!(
         names,
         [
-            "session-signing-key",
+            "auth.session_signing_key",
             "tracker.ok.access.password",
             "tracker.ok.access.username",
         ]

@@ -17,4 +17,4 @@ pub use config::{
 pub use operations::{
     ItemNote, Joint, JointCheck, JointSave, SaveFieldError, SaveNote, register, register_save,
 };
-pub use secret_operations::{SecretEntry, SecretListOutput, SecretUse};
+pub use secret_operations::{SecretEntry, SecretListOutput};

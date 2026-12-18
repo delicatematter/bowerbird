@@ -1,10 +1,8 @@
 use std::collections::BTreeMap;
-use std::fmt;
 use std::sync::Arc;
 
-use bowerbird_core::id::ConfigItemId;
 use bowerbird_core::{CallContext, ErrorKind, NoInput, Operation, OperationError};
-use bowerbird_secrets::SecretName;
+use bowerbird_secrets::{LastUse, SecretName, SecretUse};
 use bowerbird_settings::SavedSettings;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -13,35 +11,6 @@ use serde_json::Value;
 use crate::config::{Config, ConfigError};
 use crate::operations::blocking;
 use crate::secret_fields::secret_fields;
-
-/// What names a Secret.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
-pub struct SecretUse {
-    /// A Config kind (`tracker`), `settings`, or what Bowerbird keeps itself (`session`).
-    pub by: String,
-    /// The Config item.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub id: Option<ConfigItemId>,
-    /// The item's dotted field, or the setting's key.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub field: Option<String>,
-}
-
-impl fmt::Display for SecretUse {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.by)?;
-        for part in [
-            self.id.as_ref().map(ConfigItemId::as_str),
-            self.field.as_deref(),
-        ]
-        .into_iter()
-        .flatten()
-        {
-            write!(f, " {part}")?;
-        }
-        Ok(())
-    }
-}
 
 /// Who uses which Secret: Config items, settings, and Bowerbird's own.
 #[derive(Clone)]
@@ -60,17 +29,14 @@ impl Uses {
             uses.entry(name).or_default();
         }
         for (name, by) in &self.own {
-            uses.entry(name.clone()).or_default().push(SecretUse {
-                by: (*by).to_owned(),
-                id: None,
-                field: None,
-            });
+            uses.entry(name.clone())
+                .or_default()
+                .push(SecretUse::part(by));
         }
         for found in self.config.item_secrets()? {
             uses.entry(found.name).or_default().push(SecretUse {
-                by: found.kind.to_owned(),
-                id: Some(found.id),
                 field: Some(found.field),
+                ..SecretUse::item(found.kind, found.id)
             });
         }
         let view = self.settings.view()?;
@@ -92,6 +58,9 @@ pub struct SecretEntry {
     /// Unset: a setting names it and it has no value.
     pub set: bool,
     pub used_by: Vec<SecretUse>,
+    /// Its last read for use since start, and what read it. Absent: none since start.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub last_use: Option<LastUse>,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -103,7 +72,7 @@ pub struct SecretList(pub(crate) Uses);
 
 impl Operation for SecretList {
     const NAME: &'static str = "secret_list";
-    const DESCRIPTION: &'static str = "Every Secret set, or named by a setting, whether it is set, and what uses each: Config items by kind, id and field, settings by key. An item naming an unset Secret is in config_list's errors. Never a value. settings_save's `secrets` sets one.";
+    const DESCRIPTION: &'static str = "Every Secret set, or named by a setting, whether it is set, and what uses each: Config items by kind, id and field, settings by key; and its last use since start. An item naming an unset Secret is in config_list's errors. Never a value. settings_save's `secrets` sets one.";
     const READ_ONLY: bool = true;
     type Input = NoInput;
     type Output = SecretListOutput;
@@ -117,6 +86,7 @@ impl Operation for SecretList {
                 .into_iter()
                 .map(|(name, used_by)| SecretEntry {
                     set: secrets.is_set(&name),
+                    last_use: secrets.last_use(&name),
                     name,
                     used_by,
                 })
@@ -166,26 +136,5 @@ impl Operation for SecretRemove {
             .await?;
         let config = self.0.config.clone();
         blocking(move || config.refresh()).await
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_use_reads_as_what_and_where() {
-        let item = SecretUse {
-            by: "tracker".to_owned(),
-            id: Some(ConfigItemId::try_new("one").unwrap()),
-            field: Some("access.api_key".to_owned()),
-        };
-        assert_eq!(item.to_string(), "tracker one access.api_key");
-        let own = SecretUse {
-            by: "session".to_owned(),
-            id: None,
-            field: None,
-        };
-        assert_eq!(own.to_string(), "session");
     }
 }

@@ -6,7 +6,7 @@ use bowerbird_engine::EngineSettings;
 use bowerbird_http::HttpClient;
 use bowerbird_import::{ApiKey, Arr, ArrAccess, ImportSource};
 use bowerbird_rules::{DecideOf, Profiles, ReleaseExplain};
-use bowerbird_secrets::Secrets;
+use bowerbird_secrets::{SecretUse, Secrets};
 use bowerbird_settings::Live;
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -81,7 +81,7 @@ impl Shared {
         let settings = self.settings.get();
         let (url, name) = settings.of(source).given()?;
         // Only a hand edit leaves the Secret unset (a save refuses it): nothing to ask with.
-        let key = self.secrets.get(name)?;
+        let key = self.secrets.get(name, SecretUse::part(source.as_str()))?;
         let access = ArrAccess {
             url: url.to_owned(),
             api_key: ApiKey::new(key.expose().to_owned()),

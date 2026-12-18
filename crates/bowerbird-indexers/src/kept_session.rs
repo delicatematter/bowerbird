@@ -1,5 +1,6 @@
-//! Site sessions in the Store, sealed with the Secrets' key, so a restart costs no sign-in
-//! (#1799) and keeps the day's sign-ins (#1801).
+//! A Tracker's day's sign-ins in the Store, so a restart keeps them (#1801). Its Site
+//! session is never stored (#2662): the row seals an empty Jar, which binds the count to the
+//! Access.
 
 use std::collections::BTreeSet;
 
@@ -19,8 +20,8 @@ use crate::sign_in::{Jar, SignIns};
 #[derive(Serialize, Deserialize)]
 pub(crate) struct KeptSession {
     indexer_id: IndexerId,
-    /// The Jar's cookies as JSON, sealed under [`associated`]: base64. An empty Jar too,
-    /// so a row that only counts still opens only with its Access.
+    /// An empty Jar as JSON, sealed under [`associated`]: base64. A row an older build
+    /// wrote holds its cookies, never read.
     sealed: String,
     /// Zero in a row kept before #1801: its build counted in memory alone, so the row
     /// grants no more than that build did.
@@ -33,10 +34,9 @@ impl KeptSession {
         secrets: &Secrets,
         indexer_id: &IndexerId,
         access: &Access,
-        jar: &Jar,
         sign_ins: SignIns,
     ) -> Option<Self> {
-        let cookies = Plaintext::new(serde_json::to_string(jar).ok()?);
+        let cookies = Plaintext::new(serde_json::to_string(&Jar::default()).ok()?);
         let sealed = secrets
             .seal_value(&associated(indexer_id, access), &cookies)
             .ok()?;
@@ -47,12 +47,13 @@ impl KeptSession {
         })
     }
 
-    /// `None` when it was sealed under another key, for another Indexer or with another
-    /// Access. Never says why: serde's error would quote the cookies.
-    pub(crate) fn open(&self, secrets: &Secrets, access: &Access) -> Option<Jar> {
-        let sealed = STANDARD.decode(&self.sealed).ok()?;
-        let cookies = secrets.open_value(&associated(&self.indexer_id, access), &sealed)?;
-        serde_json::from_str(cookies.expose()).ok()
+    /// False when it was sealed under another key, for another Indexer or with another
+    /// Access.
+    pub(crate) fn made_with(&self, secrets: &Secrets, access: &Access) -> bool {
+        let Ok(sealed) = STANDARD.decode(&self.sealed) else {
+            return false;
+        };
+        (secrets.open_value(&associated(&self.indexer_id, access), &sealed)).is_some()
     }
 
     pub(crate) fn sign_ins(&self) -> SignIns {

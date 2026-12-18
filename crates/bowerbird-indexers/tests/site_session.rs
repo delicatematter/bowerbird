@@ -1,5 +1,6 @@
-//! A form Tracker's Site session across a restart (#1799): the stand-in site counts its
-//! sign-ins, and each restart builds the Indexers again on the same Store and key.
+//! A form Tracker's Site session, kept in memory alone (#2662), and its day's sign-ins across
+//! a restart (#1801): the stand-in site counts its sign-ins, and each restart builds the
+//! Indexers again on the same Store and key.
 #![allow(clippy::unwrap_used, reason = "test helpers; a failure should be loud")]
 #![allow(clippy::disallowed_methods, reason = "the test reads the Store's file")]
 
@@ -12,9 +13,10 @@ use axum::Router;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{AppendHeaders, IntoResponse};
 use axum::routing::{get, post};
+use base64::Engine as _;
 use bowerbird_core::id::{AdapterId, IndexerId, UserId};
 use bowerbird_core::plugin::FeedPage;
-use bowerbird_core::{CallContext, Caller, EventBus, OperationError, Registry};
+use bowerbird_core::{Access, CallContext, Caller, EventBus, OperationError, Registry};
 use bowerbird_http::HttpClient;
 use bowerbird_indexers::{Adapter, Adapters, Indexers, SIGN_INS_PER_DAY, TABLES, Tracker};
 use bowerbird_script::{ScriptHost, ScriptLimits};
@@ -137,6 +139,29 @@ impl Folders {
                 row.get(0)
             })
             .unwrap()
+    }
+
+    /// What Tracker `id`'s row seals, opened as `KeptSession::seal` binds it.
+    fn sealed_of(&self, id: &str) -> String {
+        let connection = rusqlite::Connection::open(&self.db).unwrap();
+        let body: String = connection
+            .query_row(
+                "SELECT body FROM indexer_site_session WHERE indexer_id = ?1",
+                [id],
+                |row| row.get(0),
+            )
+            .unwrap();
+        let body: Value = serde_json::from_str(&body).unwrap();
+        let sealed = base64::engine::general_purpose::STANDARD
+            .decode(body["sealed"].as_str().unwrap())
+            .unwrap();
+        let access = Access::default()
+            .with("password", "correct horse")
+            .with("username", "ada");
+        let associated = format!("indexer_site_session\0{id}\0{}", access.hash_input());
+        let secrets = Secrets::open(&self.key, &self.secrets).unwrap();
+        let opened = secrets.open_value(associated.as_bytes(), &sealed).unwrap();
+        opened.expose().to_owned()
     }
 
     /// Whether Tracker `id` has a kept session in the Store.
@@ -295,45 +320,55 @@ async fn until_kept(folders: &Folders, kept: i64) {
     assert!(settled.is_ok(), "kept sessions: {}", folders.kept());
 }
 
+/// #2662: a sign-in's session is never stored. A restart signs in at the first call that
+/// needs the Tracker, not at start, and once for ten calls waiting on it.
 #[tokio::test]
-async fn a_restart_with_a_live_session_costs_no_sign_in() {
+async fn a_restart_signs_in_once_at_first_need_however_many_wait() {
     let (url, site) = stand_in().await;
     let folders = Folders::new();
     let first = Instance::start(&folders, &url, true);
     first.poll().await;
     first.poll().await;
     assert_eq!(sign_ins(&site), 1);
+    assert_eq!(folders.sealed_of("two"), "{}", "the Store keeps no session");
     drop(first);
 
-    let restarted = Instance::start(&folders, &url, true);
-    assert_eq!(restarted.standing().await, "signed_in", "before any call");
-    restarted.poll().await;
-    assert_eq!(sign_ins(&site), 1, "the kept session was used");
+    let restarted = Arc::new(Instance::start(&folders, &url, true));
+    assert_eq!(restarted.standing().await, "none", "before any call");
+    assert_eq!(sign_ins(&site), 1, "no sign-in at start");
+    let mut waiting = tokio::task::JoinSet::new();
+    for _ in 0..10 {
+        let restarted = Arc::clone(&restarted);
+        waiting.spawn(async move { restarted.poll().await });
+    }
+    waiting.join_all().await;
+    assert_eq!(sign_ins(&site), 2);
+    assert_eq!(restarted.standing().await, "signed_in");
 }
 
 #[tokio::test]
-async fn a_kept_session_the_site_ended_costs_one_sign_in() {
+async fn a_session_the_site_ended_costs_one_sign_in() {
     let (url, site) = stand_in().await;
     let folders = Folders::new();
-    Instance::start(&folders, &url, true).poll().await;
+    let instance = Instance::start(&folders, &url, true);
+    instance.poll().await;
     site.lock().unwrap().live.clear();
 
-    let restarted = Instance::start(&folders, &url, true);
-    restarted.poll().await;
-    restarted.poll().await;
+    instance.poll().await;
+    instance.poll().await;
     assert_eq!(sign_ins(&site), 2);
 }
 
 #[tokio::test]
-async fn a_kept_session_made_with_another_password_is_dropped() {
+async fn a_session_made_with_another_password_is_dropped() {
     let (url, site) = stand_in().await;
     let folders = Folders::new();
-    Instance::start(&folders, &url, true).poll().await;
+    let instance = Instance::start(&folders, &url, true);
+    instance.poll().await;
     folders.set("password", "another horse");
 
-    let restarted = Instance::start(&folders, &url, true);
-    assert_eq!(restarted.standing().await, "none");
-    restarted.poll().await;
+    assert_eq!(instance.standing().await, "none");
+    instance.poll().await;
     assert_eq!(sign_ins(&site), 2);
 }
 
@@ -361,25 +396,24 @@ async fn a_tracker_file_that_fails_to_load_keeps_its_session() {
     let (url, site) = stand_in().await;
     let folders = Folders::new();
     let both = &["gone", "two"];
-    let first = Instance::with(&folders, &url, both, both);
-    first.poll().await;
-    first.feed_of("gone").await.unwrap();
+    let instance = Instance::with(&folders, &url, both, both);
+    instance.poll().await;
+    instance.feed_of("gone").await.unwrap();
     assert_eq!(sign_ins(&site), 2);
-    drop(first);
 
-    let broken = Instance::with(&folders, &url, &[], &["two"]);
-    // One delete drops every forgotten session: `gone`'s going proves the cleanup ran.
+    instance.save(&[], &["two"]);
+    // One delete drops every forgotten row: `gone`'s going proves the cleanup ran.
     let cleaned = tokio::time::timeout(Duration::from_secs(5), async {
         while folders.kept_of("gone") {
             tokio::task::yield_now().await;
         }
     });
-    assert!(cleaned.await.is_ok(), "gone's session was kept");
-    assert!(folders.kept_of("two"), "td's session was forgotten");
+    assert!(cleaned.await.is_ok(), "gone's row was kept");
+    assert!(folders.kept_of("two"), "td's row was forgotten");
 
-    broken.save(&["two"], &["two"]);
-    assert_eq!(broken.standing().await, "signed_in");
-    broken.poll().await;
+    instance.save(&["two"], &["two"]);
+    assert_eq!(instance.standing().await, "signed_in");
+    instance.poll().await;
     assert_eq!(sign_ins(&site), 2, "fixing the file cost a sign-in");
 }
 
@@ -393,30 +427,6 @@ async fn a_tracker_deleted_by_a_save_loses_its_session() {
 
     instance.save(&[], &[]);
     until_kept(&folders, 0).await;
-}
-
-#[tokio::test]
-async fn a_kept_session_is_unreadable_without_the_key() {
-    let (url, site) = stand_in().await;
-    let folders = Folders::new();
-    Instance::start(&folders, &url, true).poll().await;
-    assert_eq!(folders.kept(), 1);
-    let plain = b"made-up-session-0001";
-    for entry in std::fs::read_dir(folders.db.parent().unwrap()).unwrap() {
-        let path = entry.unwrap().path();
-        if path.is_file() {
-            let bytes = std::fs::read(&path).unwrap();
-            let found = bytes.windows(plain.len()).any(|window| window == plain);
-            assert!(!found, "the session in plain text in {}", path.display());
-        }
-    }
-
-    let mut new_key = Folders::new();
-    new_key.db.clone_from(&folders.db);
-    let restarted = Instance::start(&new_key, &url, true);
-    assert_eq!(restarted.standing().await, "none");
-    restarted.poll().await;
-    assert_eq!(sign_ins(&site), 2);
 }
 
 /// A site that ends every session gets its day's sign-ins once, however often Bowerbird
