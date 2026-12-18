@@ -1913,16 +1913,20 @@ td .field-error {
 
 /* ---- Title page */
 
+/* Name, actions, Tags and facts share one left edge at every width above 900 px. The poster spans two rows:
+ * the facts row takes its spare height, not the gap above it. */
 .title-head {
   display: grid;
-  /* The middle's 48rem holds six head actions in one row (#2197, #2191). */
-  grid-template-columns: 176px minmax(48rem, 1fr) minmax(0, 36rem);
+  grid-template-columns: 176px minmax(0, 1fr);
+  grid-template-rows: auto 1fr;
   gap: 20px 28px;
   align-items: start;
   margin-bottom: 28px;
 }
 
 .title-head > .gate {
+  /* In the first row alone, a poster taller than the name and tags left a band above the facts (#2465). */
+  grid-row: span 2;
   border-radius: var(--radius);
   box-shadow: 0 0 0 1px var(--edge);
 }
@@ -1970,11 +1974,10 @@ td .field-error {
 }
 
 .title-head .facts {
+  grid-column: 2;
   grid-template-columns: 7.5rem minmax(0, 1fr);
   min-width: 15rem;
   margin: 6px 0 0;
-  padding-left: clamp(20px, 2.4vw, 40px);
-  border-left: 1px solid var(--rule);
 }
 
 /* A head label never wraps (#2005): the column fits the longest, "Never upgrade". */
@@ -2130,7 +2133,7 @@ td .field-error {
  * or not the season before it has a switch or a Pick Release. Episode columns are `EPISODE_COLUMNS` in TitlePage.tsx. */
 .season > summary {
   display: grid;
-  grid-template-columns: 10px 8rem 6.5rem 8.5rem max-content minmax(0, 1fr);
+  grid-template-columns: 10px 8rem 7.5rem 8.5rem max-content minmax(0, 1fr);
   align-items: center;
   gap: 8px 14px;
   min-height: 60px;
@@ -2321,6 +2324,13 @@ td .field-error {
   color: var(--mute);
 }
 
+/* One Pick Release per level in view: an episode's shows while its row is hovered or focused. */
+@media (hover: hover) {
+  .episodes tr:not(:hover, :focus-within) .episode-pick {
+    opacity: 0;
+  }
+}
+
 /* Row height stays the table's. */
 .episodes .act button {
   min-height: 28px;
@@ -2455,7 +2465,7 @@ td.num {
 }
 
 .file-facts {
-  width: auto;
+  width: 100%;
 }
 
 .file-facts .file-path td,
@@ -2640,6 +2650,36 @@ tr.arrived {
 .scope .switch-room {
   flex: none;
   width: 44px;
+}
+
+/* A long name wraps beside In Library, never under it. */
+.scope .check.held > span:not(.switch-room, .pill) {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.scope .check.held > .pill {
+  flex: none;
+}
+
+/* The Want dialog grows with its episode list and the window scrolls it, so no row is cut at a scroll box's edge; Add
+ * and Cancel stay in view at its foot. */
+.dialog.add-dialog {
+  max-height: none;
+}
+
+.add-dialog > .dialog-scroll {
+  overflow-y: visible;
+}
+
+.add-dialog > .actions {
+  position: sticky;
+  bottom: 0;
+  margin: 0 -24px -20px;
+  padding: 12px 24px 20px;
+  border-radius: 0 0 var(--radius) var(--radius);
+  background: var(--graphite);
+  box-shadow: 0 -1px 0 var(--rule);
 }
 
 .scope-head {
@@ -4467,26 +4507,6 @@ select {
   }
 }
 
-/* Beside the head actions' 48rem, the facts would cut a Profile's name and bars: they go under the name (#2197). */
-@media (min-width: 901px) and (max-width: 1499px) {
-  .title-head {
-    grid-template-columns: 176px minmax(0, 1fr);
-    /* The poster spans two rows: the facts row takes its spare height, not the gap above it. */
-    grid-template-rows: auto 1fr;
-  }
-
-  /* In the first row alone, a poster taller than the name and tags left a band above the facts (#2465). */
-  .title-head > .gate {
-    grid-row: span 2;
-  }
-
-  .title-head .facts {
-    grid-column: 2;
-    padding-left: 0;
-    border-left: 0;
-  }
-}
-
 /* ---- Narrow windows: usable, nothing more. */
 
 @media (max-width: 900px) {
@@ -4548,7 +4568,12 @@ select {
 
   .title-head {
     grid-template-columns: 96px minmax(0, 1fr);
+    grid-template-rows: none;
     gap: 16px;
+  }
+
+  .title-head > .gate {
+    grid-row: auto;
   }
 
   .title-head h1 {

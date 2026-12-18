@@ -87,3 +87,22 @@ test("a broken file already wanted again offers nothing more", async () => {
   const page = await mount(() => createElement(TitlePage, { titleId: TITLE_ID, onTab: () => {} }), `/titles/${TITLE_ID}`, answers("film", []));
   assert.throws(() => page.find("Want it again", "BUTTON"));
 });
+
+// #2619: the server offers no `want` on a Title with no match (`a_broken_file_on_a_title_with_no_match_offers_no_want_it_again`).
+// Mutation: `wantableAgain` ignoring `answers`: the No match film offers it.
+test("a No match Title has no Want it again", async () => {
+  const served = answers("film", []);
+  const unmatched = { ...title("film"), ids: { imdb_id: null, tmdb_id: null, tvdb_id: null } };
+  served.title_get = { ...(served.title_get as object), title: unmatched };
+  served.match_attempt_list = {
+    items: [{
+      attempted_at: "2026-12-16T00:00:00Z", attempts: 1, candidates: [], file: null, kind: "film", name: "Paper Lantern", not_found: true,
+      reason: "", title_id: TITLE_ID, want_id: null, year: 2011,
+    }],
+    total: 1,
+    next_offset: null,
+  };
+  const page = await mount(() => createElement(TitlePage, { titleId: TITLE_ID, onTab: () => {} }), `/titles/${TITLE_ID}`, served);
+  assert.match(page.text(), /No match/);
+  assert.throws(() => page.find("Want it again", "BUTTON"));
+});

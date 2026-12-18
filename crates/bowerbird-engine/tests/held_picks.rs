@@ -591,6 +591,53 @@ async fn a_profile_for_a_held_film_with_no_want_asks_for_it() {
     assert_eq!(lib.events("want_added").await, 1);
 }
 
+/// #2619: None on a held film given a Profile puts it back as it was: its Want canceled, so
+/// nothing is looked for, and no Profile. A Profile picked again asks on the same Want.
+/// Mutation: `set_no_profile_in` without its `cancel_in`: the Want stays open; `ask_held_in`
+/// making a new Want past a canceled one: a second `want_added` and another Want id.
+#[tokio::test]
+async fn none_puts_a_held_film_back_with_no_open_want_and_can_be_undone() {
+    let lib = lib(false).await;
+    let up = json!({"title_id": lib.title, "profile_id": "up"});
+    let asked = lib.call("title_set", up.clone()).await.unwrap();
+    let want_id = asked["want_added"].clone();
+    let none = json!({"title_id": lib.title, "profile_id": null});
+    let answer = lib.call("title_set", none).await.unwrap();
+    assert_eq!(answer["change"], "profile up → none", "{answer:#}");
+    let got = lib
+        .call("title_get", json!({ "title_id": lib.title }))
+        .await
+        .unwrap();
+    assert_eq!(got["title"]["profile_id"], Value::Null, "{got:#}");
+    assert_eq!(got["want"]["state"], "canceled", "{got:#}");
+    assert_eq!(got["want_state"], Value::Null, "reads as never asked for");
+    assert_eq!(lib.events("want_canceled").await, 1);
+
+    let again = lib.call("title_set", up).await.unwrap();
+    assert_eq!(again["want_added"], want_id, "{again:#}");
+    let got = lib
+        .call("title_get", json!({ "title_id": lib.title }))
+        .await
+        .unwrap();
+    assert_eq!(got["title"]["profile_id"], "up", "{got:#}");
+    assert_eq!(got["want"]["state"], "available", "{got:#}");
+    assert_eq!(lib.events("want_added").await, 1);
+}
+
+/// #2619: None on a Title that holds no file is refused: there is nothing to put back.
+#[tokio::test]
+async fn none_on_a_title_holding_no_file_is_refused() {
+    let lib = lib(true).await;
+    let part = lib.part.clone();
+    lib.store
+        .call(move |c| want::set_part_state(c, &part, PartState::Missing))
+        .await
+        .unwrap();
+    let none = json!({"title_id": lib.title, "profile_id": null});
+    let refused = lib.call("title_set", none).await.unwrap_err();
+    assert_eq!(refused.kind, ErrorKind::Conflict, "{refused:?}");
+}
+
 /// #1802: never upgrade is a switch beside the Profile: on and off, the Profile and the
 /// Want stay.
 /// Mutation: `set_title_in` drops the Profile with never upgrade: `profile_id` is null.

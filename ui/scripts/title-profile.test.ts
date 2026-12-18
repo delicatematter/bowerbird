@@ -41,7 +41,7 @@ test("a Title that never upgrades names its Profile and its switch is on", async
   const shown = await page({ profile_id: "1080p", never_upgrade: true });
   const select = shown.find<HTMLSelectElement>("Profile", "select");
   assert.equal(select.value, "1080p");
-  assert.deepEqual(options(select), ["1080p", "4k", "everyday"]);
+  assert.deepEqual(options(select), ["None", "1080p", "4k", "everyday"]);
   assert.equal(select.getAttribute("aria-invalid"), null, "no error on a valid value");
   const never = shown.find("Never upgrade", "button");
   assert.equal(never.getAttribute("aria-checked"), "true");
@@ -65,7 +65,7 @@ test("a Profile from Config is named, and one gone from Config stays listed", as
   const gone = await page({ profile_id: "retired" });
   const select = gone.find<HTMLSelectElement>("Profile", "select");
   assert.equal(select.value, "retired");
-  assert.deepEqual(options(select), ["retired", "1080p", "4k", "everyday"]);
+  assert.deepEqual(options(select), ["None", "retired", "1080p", "4k", "everyday"]);
   assert.equal(gone.find("Never upgrade", "button").getAttribute("aria-checked"), "false");
 });
 
@@ -76,4 +76,36 @@ test("a Profile list that fails to load keeps the Profile's name and says why", 
   assert.equal(select.getAttribute("aria-invalid"), "true");
   assert.ok(select.disabled);
   assert.match(shown.text(), /No answer for profile_list/);
+});
+
+// #2619: None stays a choice on a held Title given a Profile, and picking it sends null (BEHAVIORS 2.17).
+test("None can be chosen again on a held Title", async () => {
+  const shown = await page({ profile_id: "4k" });
+  const select = shown.find<HTMLSelectElement>("Profile", "select");
+  assert.deepEqual(options(select), ["None", "1080p", "4k", "everyday"]);
+  await shown.choose(select, "");
+  assert.deepEqual(sets(), [{ title_id: TITLE_ID, profile_id: null }]);
+});
+
+test("a Title holding no file offers no None beside its Profile", async () => {
+  const shown = await page({ profile_id: "4k" }, { profile_list, title_get: { ...titleGet({ profile_id: "4k" }), parts_available: 0 } });
+  assert.deepEqual(options(shown.find<HTMLSelectElement>("Profile", "select")), ["1080p", "4k", "everyday"]);
+});
+
+// #2619: 34 subtitle tracks read one line per format, not a row each.
+// Mutation: `trackLines` pushing a line per subtitle track: 34 Subtitles rows.
+test("a file with 34 subtitle tracks draws at most one line per kind", async () => {
+  const languages = ["en", "fr", "de", "es", "es-419", "pt", "pt-BR", "it", "nl", "sv", "no", "da", "fi", "pl", "cs", "hu", "ro"];
+  const subtitles = [...languages, ...languages].map((language) => ({ format: "srt", language }));
+  const file = {
+    id: "file_1", part_id: "part_film", media_path_id: "films", path: "Quillmere (2019)/Quillmere (2019).mkv", bytes: 4_000_000_000,
+    quality: { resolution: "1080p", source: "web_dl", modifier: null }, revision: { version: 1, real: 0 }, added_at: "2026-12-16T00:00:00Z",
+    unchecked: null, header: {}, not_found: false,
+    tracks: { video: { codec: "h264" }, audio: [{ codec: "eac3", channels: 6, language: "en" }], subtitles },
+  };
+  assert.equal(subtitles.length, 34);
+  const shown = await page({ profile_id: null }, { profile_list, title_get: { ...titleGet({ profile_id: null }), media_files: [file] } });
+  const kinds = shown.findAll((element) => element.matches(".file-track .muted")).map((cell) => cell.textContent);
+  assert.deepEqual(kinds, ["Video", "Audio", "Subtitles"]);
+  assert.match(shown.text(), /SRT · English, French, German, Spanish, Latin American Spanish/);
 });

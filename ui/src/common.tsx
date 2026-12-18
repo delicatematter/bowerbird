@@ -497,7 +497,8 @@ export function AttemptFacts({ want, missed = [] }: { want: WantDetail; missed?:
   // The server dates a matched attempt at `searched_at`; a canceled Want has `searched_at` and no attempt.
   const last = attempt?.at ?? want.searched_at;
   const next = want.matched ? want.search_at : want.match_at;
-  const when = <Joined parts={[last ? <When at={last} /> : "Never", ...(attempt ? [<AttemptWord outcome={attempt.outcome} />] : [])]} />;
+  const said = attempt && !(want.state === "available" && attempt.outcome === "nothing_found_yet") ? attempt : undefined;
+  const when = <Joined parts={[last ? <When at={last} /> : "Never", ...(said ? [<AttemptWord outcome={said.outcome} />] : [])]} />;
   return (
     <>
       {(last || want.matched) && (
@@ -687,8 +688,8 @@ export function Bar({ held, fetching }: { held: number; fetching: number }) {
   );
 }
 
-/** One cell per frame; `done` is how far the fetching frames are filled, when known. */
-export function Frames({ frames, labels, done }: { frames: Frame[]; labels?: string[]; done?: number }) {
+/** One cell per frame; `done` is how far the fetching frames are filled, when known; `tips`, each frame's on hover. */
+export function Frames({ frames, labels, done, tips }: { frames: Frame[]; labels?: string[]; done?: number; tips?: string[] }) {
   return (
     <span className="frames" data-mark="track" aria-hidden="true">
       {frames.map((frame, at) => (
@@ -696,6 +697,7 @@ export function Frames({ frames, labels, done }: { frames: Frame[]; labels?: str
           key={at}
           className={`frame-${frame}`}
           data-mark={frame}
+          title={tips?.[at]}
           style={frame === "fetching" && done !== undefined ? ({ "--done": `${done * 100}%` } as CSSProperties) : undefined}
         >
           {labels?.[at] && <span>{labels[at]}</span>}

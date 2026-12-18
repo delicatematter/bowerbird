@@ -311,14 +311,21 @@ pub fn get(connection: &Connection, id: &WarningId) -> Result<Warning, StoreErro
             Err(error) => return Err(error),
         }
     }
-    let answers = offered(warning.kind, warning.release_id.as_ref(), &parts);
+    let title = warning
+        .title_id
+        .map(|title_id| want::title(connection, &title_id))
+        .transpose()?;
+    let mut answers = offered(warning.kind, warning.release_id.as_ref(), &parts);
+    if warning.kind == WarningKind::FileIncomplete
+        && let Some(title) = &title
+        && want::unmatched(connection, &title.id)?
+    {
+        answers.retain(|answer| *answer != WarningAnswer::Want);
+    }
     Ok(Warning {
         id: warning.id,
         kind: warning.kind,
-        title: warning
-            .title_id
-            .map(|title_id| want::title(connection, &title_id))
-            .transpose()?,
+        title,
         media_path_id: warning.media_path_id,
         metadata_source: warning.metadata_source,
         indexer_id: warning.indexer_id,

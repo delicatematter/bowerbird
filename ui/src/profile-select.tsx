@@ -17,8 +17,10 @@ export function ProfileSelect(props: {
   beside?: ReactNode;
   /** A film's running time: its Levels read in GB. */
   minutes?: number | null;
+  /** None stays a choice beside a chosen Profile. */
+  none?: boolean;
 }) {
-  const { value, onChange, disabled, id, label = "Profile", describedBy, beside, minutes } = props;
+  const { value, onChange, disabled, id, label = "Profile", describedBy, beside, minutes, none } = props;
   const choices = useChoices();
   if (choices.status === "loading") return <Loading />;
   const profiles = choices.status === "ready" ? choices.value.profiles : [];
@@ -41,7 +43,7 @@ export function ProfileSelect(props: {
           disabled={disabled || failed}
           onChange={(e) => onChange(e.target.value)}
         >
-          {value === "" && <option value="">None</option>}
+          {(value === "" || none) && <option value="">None</option>}
           {ids.map((profileId) => (
             <option key={profileId} value={profileId}>
               {profileId === defaultId ? `${profileId} · ${DEFAULT_PROFILE_LABEL}` : profileId}
@@ -62,15 +64,16 @@ export function ProfileSelect(props: {
   );
 }
 
-/** A Profile saved as soon as it is picked, saying what it did; `current` null is none yet. */
+/** A Profile saved as soon as it is picked, saying what it did; `current` null is none yet, and "" is None picked. */
 export function ProfileSetting(props: {
   title: Titled;
   current: string | null;
   onChoose: (profileId: string) => Promise<Changed>;
   beside?: ReactNode;
   minutes?: number | null;
+  none?: boolean;
 }) {
-  const { title, onChoose, beside, minutes } = props;
+  const { title, onChoose, beside, minutes, none } = props;
   const current = props.current ?? "";
   const action = useAction();
   const [picked, setPicked] = useState<string>();
@@ -82,7 +85,7 @@ export function ProfileSetting(props: {
   };
   return (
     <>
-      <ProfileSelect value={picked ?? current} onChange={choose} disabled={action.pending} beside={beside} minutes={minutes} />
+      <ProfileSelect value={picked ?? current} onChange={choose} disabled={action.pending} beside={beside} minutes={minutes} none={none} />
       {action.error && <ErrorBox error={action.error} />}
     </>
   );

@@ -2194,22 +2194,26 @@ pub fn give_adopted_profile(
     };
     let mut logged = Vec::with_capacity(ids.len());
     for id in ids {
-        logged.extend(ask_held_in(transaction, &id, profile_id, follow, None)?);
+        if let Some((_, added)) = ask_held_in(transaction, &id, profile_id, follow, None)? {
+            logged.extend(added);
+        }
     }
     Ok(logged)
 }
 
-/// Gives a Title with no Want its one Want over the Parts it holds, under `profile_id`; a
-/// show's `future` is `follow`. Its `want_added` is to publish after commit. `None` when it
-/// holds nothing, or only files with no season and number: a film's Scope covers it whole,
-/// which with nothing held would be an ask, and an empty Scope would read Canceled.
+/// Gives a Title with no Want, or a canceled one, its Want over the Parts it holds, under
+/// `profile_id`; a show's `future` is `follow`. A canceled Want is asked again, not made anew:
+/// it is the Title's one for life (1.4). A new one's `want_added` is to publish after commit.
+/// `None` when it holds nothing, or only files with no season and number: a film's Scope
+/// covers it whole, which with nothing held would be an ask, and an empty Scope would read
+/// Canceled.
 pub fn ask_held_in(
     transaction: &Connection,
     id: &TitleId,
     profile_id: &ProfileId,
     follow: bool,
     by: Option<String>,
-) -> Result<Option<LoggedEvent>, StoreError> {
+) -> Result<Option<(WantId, Vec<LoggedEvent>)>, StoreError> {
     let now = date::timestamp(date::now_seconds());
     let mut title = read_title(transaction, id)?;
     let held = parts_where(
@@ -2226,9 +2230,26 @@ pub fn ask_held_in(
     }
     title.profile_id = Some(profile_id.clone());
     write_title(transaction, &title)?;
-    let mut record = WantRecord {
-        held_scope: true,
-        ..WantRecord::new(id.clone(), &scope, Some(now.clone()))
+    let canceled = held_by(transaction, id, None)?;
+    let mut record = match &canceled {
+        Some(want_id) => {
+            if !read_want(transaction, want_id)?.scope().is_empty() {
+                return Err(StoreError::Conflict(format!(
+                    "{} is asked for already",
+                    title.name
+                )));
+            }
+            set_scope(transaction, want_id, &scope, &date::today(), Moves::Both)?;
+            WantRecord {
+                held_scope: true,
+                done_at: None,
+                ..read_want(transaction, want_id)?
+            }
+        }
+        None => WantRecord {
+            held_scope: true,
+            ..WantRecord::new(id.clone(), &scope, Some(now.clone()))
+        },
     };
     write_want(transaction, &record)?;
     let mut want = get(transaction, &record.id)?;
@@ -2237,8 +2258,54 @@ pub fn ask_held_in(
         write_want(transaction, &record)?;
         want = get(transaction, &record.id)?;
     }
+    if canceled.is_some() {
+        return Ok(Some((record.id, Vec::new())));
+    }
     let logged = event_log::append(transaction, &Event::WantAdded { by, want })?;
-    Ok(Some(logged))
+    Ok(Some((record.id, vec![logged])))
+}
+
+/// Takes a held Title's Profile away, and sets its never-upgrade when given, in the caller's
+/// transaction. Its Want, if open, is canceled as [`cancel_in`] cancels it, so nothing more is
+/// looked for and it reads as never asked for (1.29). The Want stays, the Title's one for life
+/// (1.4): a Profile given again asks for what it holds on it ([`ask_held_in`]). Answers the
+/// Title and the Events to publish after commit.
+pub fn set_no_profile_in(
+    transaction: &Connection,
+    id: &TitleId,
+    never_upgrade: Option<bool>,
+    by: &str,
+) -> Result<(Title, Vec<LoggedEvent>), StoreError> {
+    let mut record = read_title(transaction, id)?;
+    if record.removed_at.is_some() {
+        return Err(StoreError::Conflict(format!(
+            "{} is removed; want_add brings it back",
+            record.name
+        )));
+    }
+    let held = parts_where(
+        transaction,
+        "title_id = ?1 AND json_extract(body, '$.state') = ?2",
+        params![id, PartState::Available.as_str()],
+    )?;
+    if held.is_empty() {
+        return Err(StoreError::Conflict(format!(
+            "{} holds no file: want_cancel cancels its Want",
+            record.name
+        )));
+    }
+    let mut logged = Vec::new();
+    if let Some(want_id) = held_by(transaction, id, None)? {
+        logged.extend(cancel_in(transaction, &want_id, by)?.1);
+        record = read_title(transaction, id)?;
+    }
+    record.profile_id = None;
+    if let Some(never_upgrade) = never_upgrade {
+        record.never_upgrade = never_upgrade;
+        record.never_upgrade_chosen = true;
+    }
+    write_title(transaction, &record)?;
+    Ok((record.title(), logged))
 }
 
 /// A Scope of the `held` Parts and no others, which a show's new episodes join when `future`.
@@ -3344,6 +3411,13 @@ pub fn set_title_in(
     }
     write_title(transaction, &record)?;
     Ok(record.title())
+}
+
+/// No metadata source matched the Title and it has no id to search by: Want it again
+/// has nothing to look for.
+pub fn unmatched(connection: &Connection, id: &TitleId) -> Result<bool, StoreError> {
+    let title = read_title(connection, id)?;
+    Ok(title.metadata_at.is_none() && title.ids.is_empty())
 }
 
 /// Whether a person set the Title's never-upgrade ([`set_title_in`]).

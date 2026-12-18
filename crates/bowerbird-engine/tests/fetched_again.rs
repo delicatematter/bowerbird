@@ -509,3 +509,25 @@ async fn a_canceled_wants_broken_file_warning_closes_once_the_file_is_gone_or_wh
         );
     }
 }
+
+/// #2619: a broken file on a Title no metadata source matched offers no `want`: with no id
+/// there is nothing to search for, and `warning_answer` refuses it.
+/// Mutation: `get` without its `unmatched` check: the Warning offers `want`.
+#[tokio::test]
+async fn a_broken_file_on_a_title_with_no_match_offers_no_want_it_again() {
+    let library = Library::new(
+        &[(SHORT_FILM, cut_short(98 * MINUTE))],
+        vec![release("Paper.Lantern.2011.1080p.WEB-DL-GROUP")],
+    )
+    .await;
+    let warning = library.incomplete().await;
+    assert_eq!(warning["answers"], json!([]), "{warning:#}");
+    let registry = library.world.registry_with(&profiles(), &library.engine);
+    let context = CallContext {
+        caller: library.owner.clone(),
+    };
+    let input = json!({ "warning_id": warning["id"], "answer": "want" });
+    let refused = registry.call(context, "warning_answer", input).await;
+    assert!(refused.is_err(), "{refused:?}");
+    assert!(library.taken().is_empty());
+}

@@ -6292,7 +6292,8 @@ export type TitleSetInput = {
   never_upgrade?: boolean | null;
   /**
    * The Profile upgrades and new episodes are looked for with. A Title with no Want
-   * gets one over the Parts it holds, as the Library's `adopted_profile` gives it.
+   * gets one over the Parts it holds, as the Library's `adopted_profile` gives it. null
+   * takes a held Title's Profile away and cancels its Want.
    */
   profile_id?: ProfileId | null;
   title_id: TitleId;

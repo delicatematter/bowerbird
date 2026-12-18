@@ -175,3 +175,16 @@ test("a Missing film's page that still looks reads Missing and Nothing found onc
   const last = page.find("Last search", "dt").nextElementSibling!;
   assert.deepEqual([...last.children].map(words), ["2 h ago · Nothing found yet?", "asked Juniper Bay Lantern Field 2019"]);
 });
+
+// #2619: done since by a scan, the Want's last search no longer says Nothing found yet.
+// Mutation: `AttemptFacts` keeping the attempt's word for a done Want: Nothing found yet reads.
+test("a Done Want does not read a stale Nothing found yet", async () => {
+  const doneWant = { ...want, state: "available", missed: [], summary: { ...want.summary, want_state: "available" } };
+  const page = await mount(Wants, "/wants", {
+    want_list: { items: [doneWant], total: 1, next_offset: null, by_state: [{ state: "available", wants: 1 }], open: 0 },
+    adapter_list: { adapters: [] }, tracker_list: { trackers: [] },
+  });
+  const card = words(page.findAll((element) => element.classList.contains("card-facts"))[0]!.parentElement!);
+  assert.match(card, /Last search2 h ago/);
+  assert.doesNotMatch(card, /Nothing found/);
+});

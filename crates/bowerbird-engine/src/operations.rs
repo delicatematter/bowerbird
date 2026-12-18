@@ -898,14 +898,24 @@ impl Operation for WarningAnswerOp {
 pub struct TitleSetInput {
     pub title_id: TitleId,
     /// The Profile upgrades and new episodes are looked for with. A Title with no Want
-    /// gets one over the Parts it holds, as the Library's `adopted_profile` gives it.
-    #[serde(default)]
-    pub profile_id: Option<ProfileId>,
+    /// gets one over the Parts it holds, as the Library's `adopted_profile` gives it. null
+    /// takes a held Title's Profile away and cancels its Want.
+    #[serde(default, deserialize_with = "given")]
+    #[schemars(with = "Option<ProfileId>")]
+    pub profile_id: Option<Option<ProfileId>>,
     /// True: its held files are never replaced, while its Want's missing Parts are still
     /// fetched under its Profile, which it keeps; no scan gives it the Library's
     /// `adopted_profile`. False clears that. An Import then leaves it as set here.
     #[serde(default)]
     pub never_upgrade: Option<bool>,
+}
+
+/// A field given, null included: `Some(None)` apart from a field left out, which `default`
+/// reads as `None`.
+fn given<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
+    deserializer: D,
+) -> Result<Option<T>, D::Error> {
+    T::deserialize(deserializer).map(Some)
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -938,14 +948,28 @@ impl Operation for TitleSet {
         context: CallContext,
         input: TitleSetInput,
     ) -> Result<TitleSetOutput, OperationError> {
+        let by = context.caller.to_string();
+        let profile_id = match input.profile_id {
+            Some(None) => {
+                let (title, changed) = self
+                    .engine
+                    .set_no_profile(input.title_id, input.never_upgrade, by)
+                    .await?;
+                return Ok(TitleSetOutput {
+                    title,
+                    changed,
+                    want_added: None,
+                });
+            }
+            Some(Some(profile_id)) => Some(profile_id),
+            None => None,
+        };
         let change = want::TitleChange {
-            profile_id: input.profile_id,
+            profile_id,
             never_upgrade: input.never_upgrade,
         };
-        let (title, changed, want_added) = self
-            .engine
-            .set_title(input.title_id, change, context.caller.to_string())
-            .await?;
+        let (title, changed, want_added) =
+            self.engine.set_title(input.title_id, change, by).await?;
         Ok(TitleSetOutput {
             title,
             changed,

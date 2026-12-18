@@ -755,7 +755,17 @@ function languageName(tag: string): string {
   }
 }
 
-/** One dense line per track a file's headers state, video first: "TrueHD 7.1 · English · Default · Main". */
+/** A track's name beside its language, unless the language's name says it already ("Brazilian" beside Brazilian Portuguese). */
+function trackName(language: string | undefined, name: string | null | undefined): string | undefined {
+  const said = language?.toLowerCase();
+  const own = name?.toLowerCase();
+  return name && !(said === own || said?.split(" ").includes(own ?? "")) ? name : undefined;
+}
+
+/**
+ * One dense line per video and audio track a file's headers state, video first: "TrueHD 7.1 · English · Default · Main";
+ * subtitles one line per format, each language once: "SRT · English (SDH), Portuguese (Brazilian)".
+ */
 export function trackLines(tracks: Tracks | null | undefined): { kind: string; line: string }[] {
   if (!tracks) return [];
   const join = (parts: (string | false | null | undefined)[]) => parts.filter(Boolean).join(" \u00b7 ");
@@ -768,24 +778,22 @@ export function trackLines(tracks: Tracks | null | undefined): { kind: string; l
   }
   for (const audio of tracks.audio ?? []) {
     const codec = [audio.codec && AUDIO_WORDS[audio.codec], audio.channels != null && channelsLabel(audio.channels)];
-    const line = join([
-      codec.filter(Boolean).join(" "),
-      audio.atmos && "Atmos",
-      audio.language && languageName(audio.language),
-      audio.default && "Default",
-      audio.name,
-    ]);
+    const language = audio.language ? languageName(audio.language) : undefined;
+    const line = join([codec.filter(Boolean).join(" "), audio.atmos && "Atmos", language, audio.default && "Default", trackName(language, audio.name)]);
     lines.push({ kind: "Audio", line });
   }
+  const byFormat = new Map<string, Set<string>>();
   for (const subtitle of tracks.subtitles ?? []) {
-    const line = join([
-      subtitle.format && SUBTITLE_FORMAT_WORDS[subtitle.format],
-      subtitle.language && languageName(subtitle.language),
-      subtitle.forced && "Forced",
-      subtitle.default && "Default",
-      subtitle.name,
-    ]);
-    lines.push({ kind: "Subtitles", line });
+    const format = subtitle.format ? SUBTITLE_FORMAT_WORDS[subtitle.format] : "";
+    const language = subtitle.language ? languageName(subtitle.language) : undefined;
+    const marks = [trackName(language, subtitle.name), subtitle.forced && "Forced"].filter(Boolean).join(", ");
+    const said = [language, marks && (language ? `(${marks})` : marks)].filter(Boolean).join(" ");
+    const languages = byFormat.get(format) ?? new Set<string>();
+    if (said) languages.add(said);
+    byFormat.set(format, languages);
+  }
+  for (const [format, languages] of byFormat) {
+    lines.push({ kind: "Subtitles", line: join([format, [...languages].join(", ")]) });
   }
   return lines;
 }

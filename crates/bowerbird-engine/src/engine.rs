@@ -2575,13 +2575,17 @@ impl Engine {
                 .call(move |c| {
                     bowerbird_wants::recheck_profile(&profiles, &profile_id)?;
                     let transaction = c.transaction()?;
-                    if want::of_title(&transaction, &id)?.is_some() {
+                    let before = want::title(&transaction, &id)?;
+                    // A Title set to no Profile kept its Want canceled (1.4, 1.29): a Profile
+                    // asks again on it for what it holds.
+                    if want::of_title(&transaction, &id)?
+                        .is_some_and(|want| !want.scope.is_empty() || before.profile_id.is_some())
+                    {
                         return Ok(None);
                     }
-                    let before = want::title(&transaction, &id)?;
                     let added =
                         want::ask_held_in(&transaction, &id, &profile_id, false, Some(by.clone()))?;
-                    let Some(added) = added else {
+                    let Some((_, added)) = added else {
                         return Err(StoreError::Conflict(format!(
                             "{} holds no file a Want could cover: ask for it with want_add",
                             before.name
@@ -2617,7 +2621,8 @@ impl Engine {
                         want,
                         change: said.clone(),
                     };
-                    let events = vec![added, event_log::append(&transaction, &event)?];
+                    let mut events = added;
+                    events.push(event_log::append(&transaction, &event)?);
                     transaction.commit()?;
                     Ok(Some((title, events, said, started, want_id)))
                 })
@@ -2644,6 +2649,51 @@ impl Engine {
             }
             tracing::info!(%title_id, "the Job or its Title changed while judging; judging again");
         }
+    }
+
+    /// `title_set` with no Profile: [`want::set_no_profile_in`], logging the change as
+    /// `title_changed`.
+    pub async fn set_no_profile(
+        &self,
+        title_id: TitleId,
+        never_upgrade: Option<bool>,
+        by: String,
+    ) -> Result<(Title, Changed), OperationError> {
+        let (title, change, events) = self
+            .inner
+            .store
+            .call(move |c| {
+                let transaction = c.transaction()?;
+                let before = want::title(&transaction, &title_id)?;
+                let (title, mut events) =
+                    want::set_no_profile_in(&transaction, &title_id, never_upgrade, &by)?;
+                let said: Vec<String> = before
+                    .profile_id
+                    .iter()
+                    .map(|from| format!("profile {from} → none"))
+                    .chain(settings_words(&before, &title))
+                    .collect();
+                let change = (!said.is_empty()).then(|| said.join(" · "));
+                if let Some(change) = &change {
+                    let event = Event::TitleChanged {
+                        by: Some(by),
+                        title: title.clone(),
+                        change: change.clone(),
+                    };
+                    events.push(event_log::append(&transaction, &event)?);
+                }
+                transaction.commit()?;
+                Ok((title, change, events))
+            })
+            .await?;
+        for event in events {
+            self.inner.bus.publish(event);
+        }
+        let changed = Changed {
+            change,
+            ..Changed::default()
+        };
+        Ok((title, changed))
     }
 
     /// [`Engine::set_title`], or `None` with nothing written when a Job it judged again

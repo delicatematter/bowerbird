@@ -760,9 +760,29 @@ test("#2565: one dense line per track, languages by name, unknown facts left out
     { kind: "Audio", line: "TrueHD 7.1 · Atmos · English · Default · Main" },
     { kind: "Audio", line: "AC-3 5.1 · Brazilian Portuguese" },
     { kind: "Audio", line: "Cantonese" },
-    { kind: "Subtitles", line: "PGS · Hungarian · Forced" },
+    { kind: "Subtitles", line: "PGS · Hungarian (Forced)" },
     { kind: "Subtitles", line: "" },
   ]);
   assert.deepEqual(trackLines(undefined), []);
   assert.deepEqual(trackLines({ video: { frame_rate: 25000 } }), [{ kind: "Video", line: "25 fps" }]);
+});
+
+test("#2619: subtitles read one line per format, each language once, a name its language says left out", () => {
+  const lines = trackLines({
+    subtitles: [
+      { format: "srt", language: "en", name: "SDH", default: true },
+      { format: "srt", language: "pt-BR", name: "Brazilian" },
+      { format: "srt", language: "pt", name: "Brazilian" },
+      { format: "srt", language: "fr" },
+      { format: "srt", language: "fr" },
+      { format: "pgs", language: "en", forced: true },
+      { format: "pgs", language: "de", name: "man" },
+    ],
+    audio: [{ codec: "ac3", channels: 6, language: "pt-BR", name: "Brazilian" }],
+  });
+  assert.deepEqual(lines, [
+    { kind: "Audio", line: "AC-3 5.1 · Brazilian Portuguese" },
+    { kind: "Subtitles", line: "SRT · English (SDH), Brazilian Portuguese, Portuguese (Brazilian), French" },
+    { kind: "Subtitles", line: "PGS · English (Forced), German (man)" },
+  ]);
 });

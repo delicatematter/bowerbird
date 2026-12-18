@@ -73,6 +73,7 @@ import {
   pillClass,
   isShow,
   partNumbers,
+  partWord,
   countOf,
   countsWords,
   inClientWords,
@@ -536,7 +537,9 @@ function Facts(props: {
         <ProfileSetting
           title={title}
           current={title.profile_id}
-          onChoose={(profile_id) => call<TitleSetOutput>("title_set", { title_id: title.id, profile_id })}
+          // None puts a held Title back with no Profile and its Want canceled (BEHAVIORS 2.17).
+          onChoose={(profile_id) => call<TitleSetOutput>("title_set", { title_id: title.id, profile_id: profile_id || null })}
+          none={summary.parts_available > 0}
           minutes={spanMinutes(part?.running)}
           beside={held && <UpgradePill file={held} profiled={!title.never_upgrade && title.profile_id != null} />}
         />
@@ -820,6 +823,7 @@ function Season(
               labels={
                 frames.length <= LABELED_FRAMES ? parts.map((part) => (part.number == null ? "" : String(part.number))) : undefined
               }
+              tips={parts.map((part) => `${episodeCode(part.season, part.number)} ${partWord(part)}`)}
             />
           </span>
         ) : (
@@ -931,11 +935,11 @@ function Episodes(props: EpisodeProps & { parts: DatedPart[]; want?: WantPart })
               <Fragment key={part.id}>
                 <tr className={part.state === "skipped" ? "off" : upcoming ? "upcoming" : undefined}>
                   <td className="code">{episodeCode(part.season, part.number)}</td>
-                  <td className="name">
-                    <span title={name}>{name}</span>
-                  </td>
                   <td className="state">
                     <PartWord part={part} download={download} gone={gone} upgrade={upgrades.get(part.id)} />
+                  </td>
+                  <td className="name">
+                    <span title={name}>{name}</span>
                   </td>
                   {/* A column each, beside the state: a button stays put whether or not the other is there. */}
                   <td className="act">
@@ -954,6 +958,7 @@ function Episodes(props: EpisodeProps & { parts: DatedPart[]; want?: WantPart })
                     {onPick && part.out && part.season != null && part.number != null && (
                       <button
                         type="button"
+                        className={picksHere ? undefined : "episode-pick"}
                         aria-label={`${RELEASE_CHOICE_LABEL.pick} ${episodeCode(part.season, part.number)}`}
                         onClick={() => onPick({ season: part.season ?? undefined, episode: part.number ?? undefined })}
                       >
@@ -996,9 +1001,9 @@ function Episodes(props: EpisodeProps & { parts: DatedPart[]; want?: WantPart })
   );
 }
 
-/** Code, name, state, Want, Pick Release, file or date: every season of every show on one grid. Season
+/** Code, state, name, Want, Pick Release, file or date: every season of every show on one grid. Season
  * head widths are `.season > summary` in style.css; below 900 px episodes stack instead. */
-const EPISODE_COLUMNS: Columns = { name: "episodes", widths: ["6.5rem", null, "9.5rem", "5.5rem", "8.5rem", "24%"] };
+const EPISODE_COLUMNS: Columns = { name: "episodes", widths: ["6.5rem", "9.5rem", null, "5.5rem", "8.5rem", "24%"] };
 
 const FRAME_OF: Record<PartState, Frame> = {
   available: "held",
