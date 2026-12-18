@@ -1082,6 +1082,9 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Tests: `ui/scripts/color-off.test.ts`
   - Code: `Switch` (`ui/src/switch.tsx`); the `forced-colors` block in `ui/src/style.css`
   - Mutated: `style.css` as before #2085 failed both tests; the forced rules for the current Settings entry, the kind mark and a pressed button each dropped failed the color-off test, and so did a pressed button whose text sat on the browser's backplate; a Switch on drawn in `--red` failed the red test; each of a fetching frame, a fetching bar, a wanted frame, a Level's target, its handle (read from its CSS rules: Chrome computes no style for a thumb) and the action notice drawn as before #2154 failed the red test, and a fetching frame drawn solid or the notice without its edge with color off failed the color-off test
+- **9.33** The id `new` is refused when saved as an item of any kind, because `/settings/<kind>/new` is the page that adds an Adapter, a Tracker or a Profile. The refusal is on the item as a whole. An item already stored under `new` keeps loading and working. Its page opens the add form, so it is changed through an agent or its file.
+  - Tests: `an_adapter_saved_under_the_id_new_is_refused`, `a_tracker_saved_under_the_id_new_is_refused`, `a_profile_saved_under_the_id_new_is_refused`
+  - Mutated: the check never refusing failed all three
 
 ## 10. Not yet
 

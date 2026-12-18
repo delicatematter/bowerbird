@@ -1018,6 +1018,10 @@ impl<K: ConfigKind> AnyKind for TypedKind<K> {
         before: Option<&Value>,
         save_items: &SaveItems,
     ) -> Vec<ValidationError> {
+        // Save only: an item already stored under `new` keeps loading (BEHAVIORS 9.33).
+        if id.as_str() == "new" {
+            return vec![ValidationError::new("", "id `new` is reserved")];
+        }
         match self.parse(id, item, save_items) {
             // A file that does not load counts as no item before.
             Ok(parsed) => (self.on_save)(

@@ -271,7 +271,7 @@ async fn an_empty_tracker_field_is_refused_as_required() {
             "required",
         ),
     ] {
-        let tracker = json!({"kind": "tracker", "id": "new", "item": item});
+        let tracker = json!({"kind": "tracker", "id": "added", "item": item});
         let answer = call(&app, "settings_save", json!({"config": [tracker]})).await;
         let refused: Vec<(&str, &str)> = answer["errors"]
             .as_array()
@@ -1624,6 +1624,47 @@ async fn saving_an_adapter_under_a_built_in_id_is_refused() {
         Some((&json!("builtin"), &json!("Tracker Three"))),
         "{listed}"
     );
+}
+
+async fn saving_under_new_is_refused(kind: &str, item: Value, secrets: Value) {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let app = start(dir.path());
+    let change = json!({"kind": kind, "id": "new", "item": item});
+    let answer = call(
+        &app,
+        "settings_save",
+        json!({"config": [change], "secrets": secrets}),
+    )
+    .await;
+    assert_eq!(
+        answer["errors"],
+        json!([{
+            "kind": kind,
+            "id": "new",
+            "field": "",
+            "message": "id `new` is reserved",
+        }]),
+        "{answer}"
+    );
+    let listed = call(&app, "config_list", json!({"kind": kind})).await;
+    assert_eq!(listed["kinds"][0]["items"], json!([]), "{listed}");
+}
+
+#[tokio::test]
+async fn an_adapter_saved_under_the_id_new_is_refused() {
+    saving_under_new_is_refused("adapter", adapter("My Adapter"), json!({})).await;
+}
+
+#[tokio::test]
+async fn a_tracker_saved_under_the_id_new_is_refused() {
+    let (tracker, secrets) = tracker_three();
+    saving_under_new_is_refused("tracker", tracker["item"].clone(), secrets).await;
+}
+
+#[tokio::test]
+async fn a_profile_saved_under_the_id_new_is_refused() {
+    let profile = json!({"levels": [{"resolution": "1080p", "target": "5GB/h"}]});
+    saving_under_new_is_refused("profile", profile, json!({})).await;
 }
 
 /// #1815: a file an older build saved over a built-in is refused at start, so its Trackers run

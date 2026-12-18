@@ -48,7 +48,7 @@ A client points its base address at the relay: `https://api.themoviedb.org/3` be
 
 One run at a time: the relay is one copy. The run reads `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` from repository secrets. The source keys are Worker secrets and never reach CI. Cloudflare's registry takes the push from crane, signed in with `wrangler containers registries credentials`, so the runner needs no Docker.
 
-**By hand**, from `deploy/relay/` after `pnpm install`, with Docker, crane and jq: `./release.sh laptop`. It builds the binary with the `Dockerfile`, then publishes to Cloudflare's registry and deploys as the workflow does. It pushes nothing to GHCR. The first deploy also passes `--secrets-file <file>`, a JSON file with `TMDB_TOKEN` and `TVDB_KEY`: `wrangler secret put` works only on a Worker that exists.
+**By hand**, from `deploy/relay/` after `pnpm install`, with Docker, crane and jq: `./release.sh laptop`. It builds the binary with the `Dockerfile`, then publishes to Cloudflare's registry and deploys as the workflow does. It pushes nothing to GHCR. The first deploy also needs the secrets: see **First deploy** below.
 
 `wrangler.jsonc` names no account and no digest. `release.sh deploy` fills both into a copy it deploys from, so `wrangler` refuses the file as it is.
 
@@ -69,10 +69,12 @@ flowchart LR
 - **One copy:** every miss goes to the Durable Object named `relay`, which runs the one container. The relay's budgets toward the sources live in its memory, so a second copy would double them.
 - **Size and sleep:** the `lite` instance, 1/16 vCPU, 256 MiB and 2 GB of disk. It sleeps after 10 idle minutes and wakes in 1 to 3 seconds by Cloudflare's docs; the first cold miss measured 8 seconds. Its disk is lost on sleep: the relay's own copies and the traffic count start again. `cache_max_bytes` is 1.5 GB, under the disk the image shares.
 - **Rollout:** a deploy brings a new image. The next miss finds the old one running, sends it SIGTERM, waits up to 40 seconds for its answers in flight, and starts the new one.
-- **Keys:** two Worker secrets, passed to the container as environment variables at start. `start.sh` writes them to the key files and starts the relay without them in its environment.
+- **Keys:** two Worker secrets, passed to the container as environment variables at start. `start.sh` writes them to the key files and starts the relay without them in its environment. A changed secret reaches the container only when it next starts: after a sleep or a deploy.
+- **First deploy:** `./release.sh laptop --secrets-file <file>` with both secrets as `NAME=value` lines. Wrangler refuses a new Worker whose required secrets are unset, and `wrangler secret put` needs the Worker to exist. Keep the file at mode 0600 and delete it after. Later deploys need no file.
+- **Logs:** `wrangler tail bowerbird-relay` shows the Worker's. The container's own output is in the Cloudflare dashboard, under the container's logs.
 - **Config:** `deploy/relay/cloudflare.toml`, built into the image. Its upstreams are the example's, without TheTVDB's pin.
 
-The Worker expects these bindings; the values, the custom domain and the rate limit rule wait on #2108:
+The Worker expects these bindings:
 
 | Binding | Kind | Holds |
 | --- | --- | --- |
