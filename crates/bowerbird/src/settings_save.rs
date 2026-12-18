@@ -680,6 +680,70 @@ async fn a_saved_setting_restarts_serve_and_is_in_force_after() {
     assert_eq!(view["values"]["serve"]["mode"], "shadow");
 }
 
+/// #2681: OIDC builds its Redirect URL from `auth.public_url`, so it is refused without one:
+/// by a save turning it on, by a save removing the URL under it, and by a settings file.
+#[tokio::test]
+async fn oidc_needs_a_public_url_by_every_way_it_is_set() {
+    let oidc = json!({
+        "issuer": "https://id.example.com",
+        "client_id": "bowerbird",
+        "client_secret": "auth.oidc.client_secret",
+    });
+    let dir = tempfile::tempdir().expect("temp dir");
+    let app = start(dir.path());
+    let serve = app.saved.restart();
+    let alone = json!({"values": {"auth.oidc": oidc}, "secrets": {"auth.oidc.client_secret": "x"}});
+    let answer = call(&app, "settings_save", alone).await;
+    assert_eq!(
+        refusals(&answer).first().map(|(field, _)| field.as_str()),
+        Some("auth.oidc"),
+        "{answer}"
+    );
+    assert!(
+        answer["errors"][0]["message"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("auth.public_url"),
+        "{answer}"
+    );
+    let view = call(&app, "settings_get", json!({})).await;
+    assert!(
+        view["values"]["auth"]["oidc"].is_null(),
+        "nothing saved: {view}"
+    );
+
+    let both = json!({
+        "values": {"auth.oidc": oidc, "auth.public_url": "https://bowerbird.example.com"},
+        "secrets": {"auth.oidc.client_secret": "x"},
+    });
+    let answer = call(&app, "settings_save", both).await;
+    assert_eq!(answer["errors"], json!([]), "{answer}");
+    assert_eq!(answer["restarting"], true);
+    drop(serve);
+
+    let answer = call(&app, "settings_save", json!({"reset": ["auth.public_url"]})).await;
+    assert_eq!(
+        refusals(&answer).first().map(|(field, _)| field.as_str()),
+        Some("auth.oidc"),
+        "{answer}"
+    );
+    drop(app);
+
+    let dir = tempfile::tempdir().expect("temp dir");
+    let state = dir.path().join("state");
+    std::fs::create_dir_all(&state).expect("state folder");
+    std::fs::write(
+        state.join(bowerbird_settings::SETTINGS_FILE),
+        "auth:\n  oidc:\n    issuer: 'https://id.example.com'\n    client_id: c\n    client_secret: auth.oidc.client_secret\n",
+    )
+    .expect("settings.yaml");
+    let error = match crate::try_app_in(dir.path(), crate::SourceConstants::default()) {
+        Ok(_) => panic!("started with oidc and no public_url"),
+        Err(error) => format!("{error:#}"),
+    };
+    assert!(error.contains("auth.public_url"), "{error}");
+}
+
 /// Config written by hand, as a save refuses one naming an unset Secret.
 fn hand_written(dir: &Path, folder: &str, id: &str, text: &str) {
     let folder = dir.join("state/config").join(folder);

@@ -430,8 +430,8 @@ impl Operation for SettingsSave {
                 notes.extend(said);
             }
         }
-        // What no save may change, the Secret it names included: the OIDC client secret while
-        // `auth.oidc` is locked.
+        // What no save may change, the Secret it names included: a Secret named by a locked
+        // setting (an environment variable or the section's LOCKED list) cannot be set.
         let locked_names: Vec<&(String, SecretName)> = named
             .iter()
             .filter(|(field, _)| view.is_locked(field))
@@ -756,7 +756,7 @@ mod tests {
         }
     }
 
-    /// `auth.oidc` is locked so a wrong value cannot lock everyone out; its Secret is too.
+    /// The fixture's own `auth` section locks `oidc`; the Secret it names is locked too.
     #[tokio::test]
     async fn a_secret_a_locked_setting_names_cannot_be_set() {
         for caller in callers() {

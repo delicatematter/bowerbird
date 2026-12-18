@@ -212,7 +212,7 @@ function Users({ user }: { user: User }) {
       {people.status === "loading" && <Loading />}
       {people.status === "failed" && <ErrorBox error={people.error} />}
       {people.status === "ready" && (
-        <table className="list stack">
+        <table className="list stack account-list">
           <thead>
             <tr>
               <th>Email</th>
@@ -330,7 +330,7 @@ function Tokens() {
         (loaded.value.tokens.length === 0 ? (
           <Empty title="No Tokens" />
         ) : (
-          <table className="list stack">
+          <table className="list stack account-list">
             <thead>
               <tr>
                 <th>Name</th>
@@ -351,7 +351,7 @@ function Tokens() {
                   <td className="muted" data-label="Ends">
                     <When at={token.expires_at} />
                   </td>
-                  <td>
+                  <td className="row-actions">
                     <AskFirst
                       label="Revoke"
                       busyLabel="Revoking…"

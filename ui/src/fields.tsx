@@ -2,7 +2,7 @@
 // edits wait in one Draft until its Save sends them all in one settings_save.
 import { createContext, Fragment, useContext, useEffect, useId, useState, type KeyboardEvent, type ReactNode } from "react";
 import { call, type OperationError } from "./api";
-import { ErrorBox, announceChange, toOperationError, useLoad, withCode } from "./common";
+import { ErrorBox, announceChange, toOperationError, useCopy, useLoad, withCode } from "./common";
 import { ProfileSelect } from "./profile-select";
 import { secretNamed, secretTyped, type SecretTyping } from "./secret-typed";
 import { Switch } from "./switch";
@@ -373,6 +373,8 @@ export type Access = {
   /** A page's own input for a Field, such as a Profile's Levels as bars; undefined draws the shape's. */
   input?: (props: InputProps) => ReactNode;
   disabled?: boolean;
+  /** Rows drawn after a group's keys, such as a value the keys give rise to. */
+  rows?: (field: Field) => ReactNode;
   /** The ids a `media_path` Field picks from: the Library item's Media paths, as edited. */
   media_paths?: string[];
 };
@@ -401,7 +403,7 @@ export function errorLookup(errors: SaveFieldError[]): ErrorLookup {
 }
 
 /** A condition's Switch before its value; off, the value is hidden. */
-type Check = { on: boolean; onChange: (on: boolean) => void };
+type Check = { on: boolean; onChange: (on: boolean) => void; disabled?: boolean };
 
 /** A Field and everything under it, labeled with its whole key (#1805). `above`: the group it sits in. */
 export function FieldEditor(props: { field: Field; access: Access; label?: string; above?: Field; check?: Check }) {
@@ -438,10 +440,10 @@ export function FieldEditor(props: { field: Field; access: Access; label?: strin
         {changed && <span className="visually-hidden"> changed</span>}
       </FieldKey>
       <div className="field-value">
-        {check && <Switch on={check.on} label={`Use ${name}`} disabled={disabled} onChange={check.onChange} />}
+        {check && <Switch on={check.on} label={`Use ${name}`} disabled={disabled || check.disabled} onChange={check.onChange} />}
         {/* A locked value reads whole: an input would clip it. */}
         {off ? null : field.locked && lockedText(field, value) !== undefined ? (
-          <span className="locked-value">{lockedText(field, value)}</span>
+          <LockedText name={name} text={lockedText(field, value) ?? ""} />
         ) : (
           (access.input?.({ field, value, disabled, describedBy: described, errors: access, onChange: (v) => access.write(field.key, v) }) ?? (
             <Input
@@ -578,6 +580,23 @@ function lockedText(field: Field, value: unknown): string | undefined {
   return items.length === 0 ? "none" : items.map((entry) => shownValue(item, entry)).join(", ");
 }
 
+/** A locked value on one line, cut with an ellipsis, whole in its title; `copy` adds Copy. */
+export function LockedText({ name, text, copy = false }: { name: string; text: string; copy?: boolean }) {
+  const [copied, copyText] = useCopy();
+  return (
+    <>
+      <span className="locked-value" title={text}>
+        {text}
+      </span>
+      {copy && (
+        <button type="button" aria-label={`Copy ${name}`} onClick={() => copyText(() => text)}>
+          {copied ?? "Copy"}
+        </button>
+      )}
+    </>
+  );
+}
+
 function ResetButton(props: { field: Field; value: unknown; disabled: boolean; pinned: boolean; onReset: () => void }) {
   const fallback = props.field.default ?? null;
   const words = `Reset to: ${shownValue(props.field, fallback)}`;
@@ -666,6 +685,7 @@ function Group(props: { field: Field; access: Access; name: string; value: unkno
       {field.fields.map((child) => (
         <FieldEditor key={child.key} field={child} access={inner} above={field} />
       ))}
+      {access.rows?.(field)}
       {/* After the keys, never where Edit was: a second click there removes nothing (#2200). */}
       {field.nullable && !field.locked && (
         <div className="group-end">

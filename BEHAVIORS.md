@@ -1150,6 +1150,10 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Tests: `a_read_for_use_keeps_its_time_and_user_and_a_listing_keeps_nothing` (`crates/bowerbird-secrets/src/secrets.rs`); `secret_list_shows_a_last_use_and_a_listing_keeps_none` (`crates/bowerbird/src/settings_save.rs`); `ui/scripts/secret-last-use.test.ts`
   - Code: `Secrets::get`, `Secrets::peek`, `Secrets::last_use` (`bowerbird-secrets/src/secrets.rs`); `SecretList` (`bowerbird-config/src/secret_operations.rs`); `By` (`ui/src/pages/Secrets.tsx`)
   - Mutated: the use kept with time 0 (the secrets test read 0, not 1000); a Tracker's state read with `get` (the settings_save test saw a Tracker's Secret used); the Last used cell left empty (the page test fails)
+- **9.37** Single sign-on needs the DNS name, `auth.public_url`. Settings > Advanced draws it behind a switch that is off while it is unset. Turning the switch off clears it, and that is refused while single sign-on is set. Single sign-on cannot be turned on without it. The refusal names `auth.public_url` and holds on the page, in `settings_save` and in the settings file. The single sign-on settings show a read-only Redirect URL, the DNS name and `/sign-in`, with Copy. That is the address to allow at the provider. A product decision. A setting the environment fixes still reads locked.
+  - Tests: `oidc_without_a_public_url_is_refused_by_the_oidc_key_naming_the_url` (`crates/bowerbird-auth/src/auth_settings.rs`); `oidc_needs_a_public_url_by_every_way_it_is_set` (`crates/bowerbird/src/settings_save.rs`); `ui/scripts/dns-name.test.ts`
+  - Code: `AuthSettings::validate` (`bowerbird-auth/src/auth_settings.rs`); `DnsName`, `RedirectUrl` (`ui/src/pages/SettingsBlocks.tsx`)
+  - Mutated: the check dropped (both Rust tests failed); the switch writing nothing on off, enabled with single sign-on set, and a trailing slash kept in the Redirect URL each failed `dns-name.test.ts`
 
 ## 10. Not yet
 

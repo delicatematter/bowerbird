@@ -147,8 +147,8 @@ Every key below needs a restart or is locked; every other key applies live. A ke
 |---|---|---|
 | `serve.mode` | restart | Shadow is read once at start |
 | `serve.listen` | next start; locked | could leave no way in |
-| `auth.oidc` | next start; locked | could lock everyone out |
-| `auth.public_url` | next start; locked | could lock everyone out |
+| `auth.oidc` | restart | Built once at start |
+| `auth.public_url` | restart | Built once at start |
 
 ### A restart waits 3 seconds and the server counts it
 **Chose:** `serve` holds a restart for `RESTART_HOLD`, a constant, from the first save that needs it, and sends a `restarting` Nudge each second; a later save does not move it. `settings_save` answers `restart_in`; `system_info.started_at` tells the new process from the old.

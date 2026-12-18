@@ -25,10 +25,15 @@
 **Revisit if:** an instance is reachable by people the operator does not trust.
 
 ### Setup sets up no sign-in method
-**Chose:** the setup page offers email and password, and the OIDC button when `auth.oidc` is set. OIDC stays in the settings file.
+**Chose:** the setup page offers email and password, and the OIDC button when `auth.oidc` is set. OIDC is set afterward, on Settings > Sign-in and Tokens.
 **Over:** typing a provider's settings into the setup page.
-**Because:** these settings are locked: a wrong one could lock everyone out.
-**Revisit if:** `auth.oidc` is unlocked.
+**Because:** setup assumes an environment nobody else can reach, so it asks for the least. A wrong OIDC setting cannot lock out the password.
+
+### OIDC needs `auth.public_url`
+**Chose:** `AuthSettings::validate` refuses `auth.oidc` without `auth.public_url`, so the page, `settings_save` and the settings file are refused alike. `auth.oidc` and `auth.public_url` are `RESTART` keys, not `LOCKED`: the page sets both, and the environment still locks what it sets. Settings > Advanced draws `auth.public_url` behind a checkbox; OIDC shows its `Redirect URL`, `auth.public_url` plus `/sign-in`.
+**Over:** a check only at start; keeping both locked to the file.
+**Because:** the project's call (#2681). The provider must be told the redirect address, and one that fails only at start leaves a saved setting that stops the next start.
+**Revisit if:** a wrong OIDC setting can lock out the password.
 
 ### Onboarding comes after Setup
 **Chose:** once signed in, a person whose Library has no Media path lands on `/start` (Onboarding): add media paths, add a Tracker, import from Radarr and Sonarr, set the download client, time the first scan, then connect an agent (the MCP address and the Token count; a Token comes only from MCP login). The Media paths step is Settings > Storage's list and Add dialog. The Tracker step is the Site part of Settings > Trackers' add page. Import names its keys `url` and `api_key`, as Connections does. The download client step is Settings > Downloads' `qbittorrent.url` and `qbittorrent.login` under that page's head and Test. Unfinished means no Media path and not skipped (`onboarding_get`, which also counts the Trackers that load); `onboarding_skip` stops the redirect for good, is refused while the Library has no Media path (#2024), and is called only by the last step's Skip (a step's Skip goes on to the next, #2205; the Media paths step has none), and Settings > Storage links back, to the start and to the Import step. Onboarding calls signed-in operations only, no new anonymous route; `ANONYMOUS_PATHS` is unchanged. An agent does the same through `settings_save` (the Library item's `media_paths`, then a `tracker` item and its Secrets), `import_run`, `settings_save` of `qbittorrent.url` and `qbittorrent.login` with its Secret, then `schedule_set` or `schedule_run` on `library_scan`.

@@ -70,8 +70,8 @@ impl std::fmt::Debug for Auth {
 struct Inner {
     store: Store,
     bus: EventBus,
-    /// Only `token_lifetime` is read from it: `public_url` and `oidc` are locked, and
-    /// built into `oidc` and `mcp_login` at start.
+    /// Only `token_lifetime` is read live: `public_url` and `oidc` are built into `oidc`
+    /// and `mcp_login` at start.
     settings: Live<AuthSettings>,
     key: SigningKey,
     oidc: Option<Oidc>,
@@ -132,7 +132,7 @@ impl Auth {
             }
             (Some(_), None) => {
                 return Err(AuthError::Settings(
-                    "oidc needs public_url, to build its redirect URL".into(),
+                    "auth.oidc needs auth.public_url, to build its Redirect URL".into(),
                 ));
             }
         };

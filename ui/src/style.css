@@ -3966,10 +3966,23 @@ select {
   padding-top: 10px;
 }
 
+/* One line, cut with an ellipsis; the title holds the whole value (#2681). */
 .locked-value {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
   font-family: var(--mono);
   font-size: var(--type-m);
-  overflow-wrap: anywhere;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.field-value:has(> .locked-value) {
+  flex-wrap: nowrap;
+}
+
+.field-value > .locked-value + button {
+  flex: none;
 }
 
 .number input {
@@ -4104,6 +4117,31 @@ select {
 
 .field-group > .field-group {
   margin-left: 16px;
+}
+
+/* OIDC's keys: one column on the key grid of the keys around it, so every value starts at the same left edge (#2681). */
+.field-group[data-key="auth.oidc"] {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.field-group[data-key="auth.oidc"] > .field {
+  padding-left: 0;
+  border-top: 1px solid var(--rule);
+  box-shadow: none;
+}
+
+.field-group[data-key="auth.oidc"] > .field::before {
+  left: -10px;
+}
+
+.field-group[data-key="auth.oidc"] > .group-end {
+  padding-left: 0;
+  box-shadow: none;
+}
+
+/* A Sign-in list that ends its section leaves the gap other blocks leave before the next (#2681). */
+section > table.account-list:last-child {
+  margin-bottom: 12px;
 }
 
 .group-end {

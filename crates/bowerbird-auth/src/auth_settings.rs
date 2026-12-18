@@ -13,7 +13,7 @@ pub struct AuthSettings {
     /// The address people open Bowerbird at.
     ///
     /// Like `https://bowerbird.example.com`. Without it, agents cannot use MCP login and `oidc`
-    /// cannot be set.
+    /// cannot be turned on. Its `/sign-in` is the address to allow at the OIDC provider.
     #[schemars(example = "https://bowerbird.example")]
     pub public_url: Option<String>,
     /// Sign in with Google, Authentik or another OpenID provider.
@@ -35,9 +35,9 @@ impl Default for AuthSettings {
 
 impl SettingsSection for AuthSettings {
     const KEY: &'static str = "auth";
-    const LOCKED: &'static [(&'static str, &'static str)] = &[
-        ("oidc", "could lock everyone out"),
-        ("public_url", "could lock everyone out"),
+    const RESTART: &'static [(&'static str, &'static str)] = &[
+        ("oidc", "Built once at start"),
+        ("public_url", "Built once at start"),
     ];
 
     fn validate(&self) -> Vec<ValidationError> {
@@ -53,7 +53,18 @@ impl SettingsSection for AuthSettings {
         let lifetime = self.token_lifetime.is_zero().then(|| {
             ValidationError::new("auth.token_lifetime", "a length of time over 0s, like 6h")
         });
-        lifetime.into_iter().chain(public).chain(issuer).collect()
+        let needs_url = (self.oidc.is_some() && self.public_url.is_none()).then(|| {
+            ValidationError::new(
+                "auth.oidc",
+                "needs auth.public_url, to build its Redirect URL",
+            )
+        });
+        lifetime
+            .into_iter()
+            .chain(public)
+            .chain(issuer)
+            .chain(needs_url)
+            .collect()
     }
 }
 
@@ -100,5 +111,26 @@ mod tests {
         };
         let fields: Vec<String> = settings.validate().into_iter().map(|e| e.field).collect();
         assert_eq!(fields, ["auth.token_lifetime"]);
+    }
+
+    #[test]
+    fn oidc_without_a_public_url_is_refused_by_the_oidc_key_naming_the_url() {
+        let oidc = OidcSettings {
+            issuer: "https://id.example.com".into(),
+            client_id: "bowerbird".into(),
+            client_secret: SecretName::try_new("auth.oidc.client_secret").unwrap(),
+            provider_name: default_provider_name(),
+            allowed_domains: Vec::new(),
+        };
+        let mut settings = AuthSettings {
+            oidc: Some(oidc),
+            ..AuthSettings::default()
+        };
+        let errors = settings.validate();
+        assert_eq!(errors.len(), 1);
+        assert_eq!(errors[0].field, "auth.oidc");
+        assert!(errors[0].message.contains("auth.public_url"), "{errors:?}");
+        settings.public_url = Some("https://bowerbird.example.com".into());
+        assert!(settings.validate().is_empty());
     }
 }

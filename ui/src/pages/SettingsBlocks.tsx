@@ -9,7 +9,7 @@ import { FolderState, folderOf, overlapOf, useFolderCheck } from "../folder-chec
 import { RULE_KINDS, defaultKey, kindsWord, movedPast, put, ruleOf, tagSuggestions, type RuleKind } from "../placement-rules";
 import { useLocation } from "../router";
 import { refusalWords as scanRefusalWords } from "../scan";
-import { DraftProvider, FieldEditor, useSecretList, FieldError, FieldKey, HelpMark, type InForce, RequiredMark, SecretNamesUnder, errorLookup, useDraft, useShown, type Access } from "../fields";
+import { DraftProvider, FieldEditor, LockedText, useSecretList, FieldError, FieldKey, HelpMark, type InForce, RequiredMark, SecretNamesUnder, errorLookup, useDraft, useShown, type Access } from "../fields";
 import { defaults, same } from "../draft";
 import { AddButton, DraftDialog, DraftPage } from "../form";
 import { ListHead } from "../page-head";
@@ -102,6 +102,9 @@ export function fieldAt(fields: Field[], key: string): Field | undefined {
   return undefined;
 }
 
+/** Keys a page draws with a block of its own, so the sections leave them out. */
+const APART = ["auth.public_url"];
+
 /** Every setting homed on `page`, by section, as fields; with `only`, just those keys in that order, in one panel. */
 export function SettingValues({ page, only }: { page: SettingsPage; only?: string[] }) {
   return HOMES[page].settings.length === 0 ? null : <Values page={page} only={only} />;
@@ -133,7 +136,7 @@ function Values({ page, only }: { page: SettingsPage; only?: string[] }) {
       </div>
     );
   }
-  const sections = fields.filter((section) => homedOn(section, page));
+  const sections = fields.filter((section) => homedOn(section, page) && section.fields.some((field) => !APART.includes(field.key) && homedOn(field, page)));
   return (
     <>
       {sections.map((section) => (
@@ -145,9 +148,7 @@ function Values({ page, only }: { page: SettingsPage; only?: string[] }) {
           refused={draft.errors.some((error) => error.kind == null && (error.field === section.key || error.field.startsWith(`${section.key}.`)))}
           title={<span className="group-name">{groupWords(section.key)}</span>}
         >
-          {section.fields.map((field) => (
-            <FieldEditor key={field.key} field={field} access={access} />
-          ))}
+          {section.fields.map((field) => (APART.includes(field.key) ? null : <FieldEditor key={field.key} field={field} access={access} />))}
         </Fold>
       ))}
     </>
@@ -170,7 +171,50 @@ function settingsAccess({ values, origins }: SettingsGetOutput, draft: ReturnTyp
     ...errorLookup(draft.errors.filter((error) => error.kind == null)),
     shows: (field) => homedOn(field, page),
     origin: (key) => origins[key] ?? null,
+    rows: (field) => (field.key === "auth.oidc" ? <RedirectUrl publicUrl={read("auth.public_url").value} /> : undefined),
   };
+}
+
+/** The address a person allows at the OIDC provider: the DNS name and `/sign-in`. */
+function RedirectUrl({ publicUrl }: { publicUrl: unknown }) {
+  const address = typeof publicUrl === "string" && publicUrl !== "" ? `${publicUrl.replace(/\/+$/, "")}/sign-in` : undefined;
+  return (
+    <div className="field">
+      <span className="field-key">Redirect URL</span>
+      <div className="field-value">{address ? <LockedText name="Redirect URL" text={address} copy /> : <span className="muted">Unset</span>}</div>
+    </div>
+  );
+}
+
+/** `auth.public_url` behind a switch, off while unset; OIDC needs it, so it stays on while OIDC is. */
+export function DnsName() {
+  const loaded = useSettings();
+  const draft = useDraft();
+  const [asked, setAsked] = useState(false);
+  if (loaded.status === "loading") return <Loading />;
+  if (loaded.status === "failed") return <ErrorBox error={loaded.error} />;
+  const field = fieldAt(loaded.value.fields, "auth.public_url");
+  if (!field) return null;
+  const access = settingsAccess(loaded.value, draft, "advanced");
+  const value = access.read(field.key).value;
+  const on = asked || (typeof value === "string" && value !== "");
+  const needed = access.read("auth.oidc").value != null;
+  return (
+    <div className="panel settings-form">
+      <FieldEditor
+        field={field}
+        access={access}
+        check={{
+          on,
+          disabled: needed && on,
+          onChange: (next) => {
+            setAsked(next);
+            if (!next) access.write(field.key, undefined);
+          },
+        }}
+      />
+    </div>
+  );
 }
 
 /**

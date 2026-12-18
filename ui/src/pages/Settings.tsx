@@ -12,7 +12,7 @@ import { ClientHead } from "./Downloads";
 import { TrackersAndAdapters } from "./Adapters";
 import { Profiles } from "./Profiles";
 import { ORGANIZER } from "./Organizer";
-import { ConfigItems, MediaPaths, MetadataSources, SettingValues, type SettingsPage } from "./SettingsBlocks";
+import { ConfigItems, DnsName, MediaPaths, MetadataSources, SettingValues, type SettingsPage } from "./SettingsBlocks";
 import { Schedules } from "./Schedules";
 import { Stats } from "./Stats";
 import { Secrets } from "./Secrets";
@@ -202,6 +202,7 @@ function Blocks({ page, user, onChanged }: { page: SettingsPage; user: User; onC
       return (
         <Subpage page={page} head={<PageHead title="Advanced" />}>
           <Build />
+          <DnsName />
           <Secrets />
         </Subpage>
       );
