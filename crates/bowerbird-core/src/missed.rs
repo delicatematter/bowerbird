@@ -85,6 +85,8 @@ pub struct SearchTerms {
     /// The words or filter the search sent: `Made Up Show S01E07`.
     pub terms: String,
     /// The Releases it brought.
+    // Terms stored before #2636 were kept only for a search that found nothing.
+    #[serde(default)]
     pub releases: usize,
 }
 
@@ -307,5 +309,15 @@ mod tests {
             assert_eq!(ruled_out.words(rule), words);
             assert_eq!(ruled_out.short(rule), short);
         }
+    }
+
+    /// #2640: terms stored before `releases` existed still read. Mutation: the default
+    /// removed fails it.
+    #[test]
+    fn stored_terms_without_releases_read_as_none_brought() {
+        let terms: SearchTerms =
+            serde_json::from_str(r#"{"indexer_id":"site","terms":"tt0000042"}"#)
+                .expect("an older body reads");
+        assert_eq!(terms.releases, 0);
     }
 }
