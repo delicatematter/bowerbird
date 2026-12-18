@@ -9,6 +9,7 @@ import { calls, done, load, mount, settle, words, type Answers, type Page } from
 after(done);
 
 const { Organizer } = await load<{ Organizer: ComponentType }>("pages/Organizer.tsx");
+const { applyWords } = await load<{ applyWords: (plan: object) => string }>("organizer.ts");
 
 const GB = 1_000_000_000;
 const counts = { parts_available: 1, parts_missing: 0, parts_needs_help: 0, parts_out: 1, parts_out_all: 1, parts_processing: 0, parts_unreleased: 0 };
@@ -88,7 +89,7 @@ test("marks survive a reload in the same browser", async () => {
   await first.click(cell(first, "Dusk Ward", "Remove"));
   const again = await open();
   assert.equal(cell(again, "Dusk Ward", "Remove").getAttribute("aria-pressed"), "true");
-  assert.equal(words(apply(again)), "Apply · 1 removal 5GB");
+  assert.equal(words(apply(again)), "Apply · 1 removal");
 });
 
 // Mutation: `pickRange` adds only the clicked row: two are picked, not three.
@@ -191,7 +192,7 @@ test("Apply lists the three groups, the confirmation covers the removals, and on
   await page.click(cell(page, "Amber Coast", "Profile uhd"));
   await page.click(cell(page, "Birch Lane", "Media path archive"));
   await page.click(cell(page, "Dusk Ward", "Remove"));
-  assert.equal(words(apply(page)), "Apply · 1 Profile · 1 move 40GB · 1 removal 5GB");
+  assert.equal(words(apply(page)), "Apply · 1 Profile · 1 move · 1 removal");
   assert.deepEqual(sent(), []);
   await page.click(apply(page));
   const dialog = document.querySelector("[role=dialog]") as HTMLElement;
@@ -223,7 +224,7 @@ test("Apply lists the three groups, the confirmation covers the removals, and on
   // Mutation: `queued` keeps every mark: a second Apply would queue the accepted changes again.
   assert.equal(cell(page, "Amber Coast", "Profile uhd").getAttribute("aria-pressed"), "false");
   assert.equal(cell(page, "Dusk Ward", "Remove").getAttribute("aria-pressed"), "false");
-  assert.equal(words(apply(page)), "Apply · 1 move 40GB");
+  assert.equal(words(apply(page)), "Apply · 1 move");
   // Mutation: the refusal ignores the mark: Refused stays after the mark is cleared.
   await page.click(cell(page, "Birch Lane", "Media path archive"));
   assert.equal(rowOf(page, "Birch Lane").querySelector(".task-word"), null);
@@ -317,4 +318,11 @@ test("the Profile columns follow the Tuner's order", async () => {
   const page = await open();
   const heads = [...headsOf(page).querySelectorAll<HTMLElement>("[data-box=profile] .angled-name")].map(words);
   assert.deepEqual(heads, ["hd", "uhd"]);
+});
+
+// Mutation: `applyWords` adds `sizeLabel(...)` after the move count: the words carry a size.
+test("Apply's words hold counts only, so the toolbar line is never cut", () => {
+  const many = (n: number) => Array.from({ length: n }, (_, i) => ({ row: ROWS[i % ROWS.length], to: "films" }));
+  const plan = { profiles: many(120), moves: many(250), removals: many(111).map(({ row }) => row) };
+  assert.equal(applyWords(plan), "120 Profiles · 250 moves · 111 removals");
 });

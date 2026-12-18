@@ -423,7 +423,7 @@ function Board(props: {
           Unmark all
         </button>
         <button type="button" className="primary organizer-apply" disabled={!words} title={words || undefined} onClick={() => setPlanning(true)}>
-          <span>{words ? `Apply · ${words}` : "Apply"}</span>
+          {words ? `Apply · ${words}` : "Apply"}
         </button>
       </div>
       <div className="organizer-card">

@@ -5889,7 +5889,7 @@ tr.pick-row:hover {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  gap: 4px;
 }
 
 .organizer-bar input[type="search"] {
@@ -5902,31 +5902,20 @@ tr.pick-row:hover {
   flex: none;
 }
 
-/* A long Profile or Media path name is cut in the select, whole in its list. */
+/* A long Profile or Media path name is cut in the select, whole in its list. The selects give way before Apply does. */
 .organizer-bar select {
-  flex: none;
-  max-width: 132px;
-}
-
-/* Apply with all three counts gives way before anything else does: its words are in the dialog too. */
-.organizer-bar button.organizer-apply {
   flex: 0 1 auto;
-  min-width: 0;
-}
-
-.organizer-apply > span {
-  overflow: hidden;
-  text-overflow: ellipsis;
+  min-width: 92px;
+  max-width: 124px;
+  padding-left: 8px;
+  padding-right: 26px;
+  background-position: right 8px center;
 }
 
 /* One line, as the window allows: below this the bar wraps. */
 @media (min-width: 1200px) {
   .organizer-bar {
     flex-wrap: nowrap;
-  }
-
-  .organizer-bar button.organizer-apply {
-    min-width: 96px;
   }
 }
 

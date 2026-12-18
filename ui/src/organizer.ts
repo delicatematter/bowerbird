@@ -1,7 +1,7 @@
 // The Organizer's rules (#2660): marks, the plan Apply sends, filters, sorts and the footer's sums. Marks live in the
 // browser until Apply, which hands the whole plan to `task_add`.
 import type { ListedTitle, MediaPathId, ProfileId, Resolution, TaskChange, TitleId } from "./types";
-import { countOf, sizeLabel } from "./words";
+import { countOf } from "./words";
 
 /** What a row is marked for; an empty mark is no mark. */
 export type Mark = { profile?: ProfileId; mediaPath?: MediaPathId; remove?: true };
@@ -128,15 +128,12 @@ export function changesOf(plan: Plan): TaskChange[] {
   ];
 }
 
-const bytesOf = (rows: ListedTitle[]) => rows.reduce((sum, row) => sum + row.bytes, 0);
-
-/** Apply's words: `3 Profiles · 2 moves 14.2GB · 1 removal 8.1GB`; empty with nothing marked. */
+/** Apply's words: `3 Profiles · 2 moves · 1 removal`, counts only so the toolbar line never cuts; empty with nothing marked. */
 export function applyWords(plan: Plan): string {
-  const moved = plan.moves.map(({ row }) => row);
   return [
     plan.profiles.length > 0 && countOf(plan.profiles.length, "Profile"),
-    plan.moves.length > 0 && `${countOf(plan.moves.length, "move")} ${sizeLabel(bytesOf(moved))}`,
-    plan.removals.length > 0 && `${countOf(plan.removals.length, "removal")} ${sizeLabel(bytesOf(plan.removals))}`,
+    plan.moves.length > 0 && countOf(plan.moves.length, "move"),
+    plan.removals.length > 0 && countOf(plan.removals.length, "removal"),
   ]
     .filter(Boolean)
     .join(" · ");
