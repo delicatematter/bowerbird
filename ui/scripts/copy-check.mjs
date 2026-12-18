@@ -253,6 +253,8 @@ function strings(file, code) {
         if (typeof node.value === "string") add(node.value, node.start);
         return;
       case "TemplateLiteral":
+        // A CSS value, `minmax(${a}px, …)`, is never read.
+        if (/^[a-z-]+\(/.test(node.quasis[0]?.value.raw ?? "")) break;
         add(node.quasis.map((q) => q.value.cooked ?? q.value.raw).join(" x "), node.start);
         break;
       case "JSXElement":

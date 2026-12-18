@@ -151,7 +151,6 @@ export type Filter = {
   mediaPath: string;
   genre: string;
   year: string;
-  rating: string;
   size: string;
   resolution: string;
   hdr: string;
@@ -167,7 +166,6 @@ export const NO_FILTER: Filter = {
   mediaPath: "",
   genre: "",
   year: "",
-  rating: "",
   size: "",
   resolution: "",
   hdr: "",
@@ -183,7 +181,6 @@ const DAY = 86_400_000;
 export const CHOICES = {
   kind: [["film", "Films"], ["show", "Shows"]],
   year: [["2020s", "2020s"], ["2010s", "2010s"], ["2000s", "2000s"], ["1990s", "1990s"], ["older", "Older"], ["none", "No year"]],
-  rating: [["8", "8+"], ["7", "7–8"], ["6", "6–7"], ["0", "Under 6"], ["none", "No rating"]],
   size: [["1", "Under 5GB"], ["2", "5–20GB"], ["3", "20–60GB"], ["4", "Over 60GB"]],
   resolution: [["2160p", "2160p"], ["1080p", "1080p"], ["720p", "720p"], ["sd", "576p and lower"], ["unknown", "Unknown"]],
   hdr: [["hdr", "HDR"], ["sdr", "SDR"], ["unread", "Unread"]],
@@ -227,11 +224,6 @@ export function passes(row: ListedTitle, filter: Filter, marks: Marks, tolerance
     const year = title.year;
     if (f.year === "none" ? year != null : year == null || (f.year === "older" ? year >= 1990 : `${Math.floor(year / 10) * 10}s` !== f.year)) return false;
   }
-  if (f.rating) {
-    const rating = title.rating;
-    if (f.rating === "none" ? rating != null : rating == null || (f.rating === "8" ? rating < 8 : f.rating === "0" ? rating >= 6 : rating < +f.rating || rating >= +f.rating + 1))
-      return false;
-  }
   if (f.size) {
     const [low, high] = SIZES[+f.size] ?? [0, Infinity];
     if (row.bytes < low || row.bytes >= high) return false;
@@ -259,7 +251,6 @@ export function passes(row: ListedTitle, filter: Filter, marks: Marks, tolerance
 export const SORTS = [
   ["name", "Name"],
   ["year", "Year"],
-  ["rating", "Rating"],
   ["size", "Size"],
   ["added", "Added"],
   ["resolution", "Resolution"],
@@ -272,7 +263,6 @@ const NAMES = new Intl.Collator(undefined, { sensitivity: "base", numeric: true 
 
 const sortKey: Record<Exclude<Sort, "name">, (row: ListedTitle) => number> = {
   year: (row) => row.title.year ?? -Infinity,
-  rating: (row) => row.title.rating ?? -Infinity,
   size: (row) => row.bytes,
   added: (row) => (row.added_at ? Date.parse(row.added_at) : -Infinity),
   resolution: (row) => (row.held ? RESOLUTION_ORDER.indexOf(row.resolution ?? "480p") + (row.resolution ? 1 : 0) : -2),

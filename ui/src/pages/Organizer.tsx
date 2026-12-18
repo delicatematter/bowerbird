@@ -1,10 +1,10 @@
 // Settings > Organizer (#2660): the whole Library in one dense list, marked for a new Profile, a move or a removal.
 // Nothing changes until Apply, which queues every mark as one list of Tasks; the top menu's bar shows them run.
-import { useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type UIEvent } from "react";
 import { MAX_PAGE, call } from "../api";
 import { ErrorBox, Loading, announceChange, toOperationError, useChoices, useLoad, useMediaPaths } from "../common";
 import { Confirm } from "../confirm";
-import { DENSE_HEAD, DENSE_ROW, DenseLayout, denseGrid, pinnedLeft, useShownRows, type DenseColumn } from "../dense";
+import { DENSE_ROW, DenseLayout, denseGrid, pinnedLeft, useShownRows, type DenseColumn } from "../dense";
 import { Help } from "../help";
 import { Modal } from "../modal";
 import {
@@ -64,22 +64,45 @@ const KEYS = [
 ];
 
 type Column =
-  | DenseColumn & { key: "kind" | "title" | "resolution" | "hdr" | "size" | "target" | "rating" | "remove" | "state" | "pad" }
-  | DenseColumn & { key: "profile" | "mediaPath"; value: string };
+  | (DenseColumn & { key: "kind" | "title" | "resolution" | "hdr" | "size" | "target" | "remove" | "pad" })
+  | (DenseColumn & { key: "profile" | "mediaPath"; values: string[] });
+
+/** A Profile or Media path column is this wide, in px; its head is drawn at ANGLE, reading upward to the right. */
+const DOT = 20;
+const ANGLE = 70;
+const BOX_MIN = 60;
+const HEAD_LETTER = 5.8;
+const HEAD_BASE = 20;
+/** The head box's thin scrollbar takes its height from the names. */
+const HEAD_SCROLLBAR = 8;
+
+const nameLength = (values: string[]) => Math.max(0, ...values.map((value) => value.length)) * HEAD_LETTER;
+
+/** The room the longest name needs to the right of its column, so a head and its rows scroll the same distance. */
+const tailOf = (values: string[]) => (values.length > 0 ? Math.ceil(nameLength(values) * Math.cos((ANGLE * Math.PI) / 180)) + 6 : 0);
+const trackOf = (values: string[]) => values.length * DOT + tailOf(values);
+
+/** How tall the head row must be for the longest name at its angle. */
+const headHeight = (columns: Column[]) =>
+  Math.max(
+    28,
+    ...columns.map((column) =>
+      "values" in column ? Math.ceil(HEAD_BASE + HEAD_SCROLLBAR + nameLength(column.values) * Math.sin((ANGLE * Math.PI) / 180) + 6) : 0,
+    ),
+  );
 
 function columnsOf(profiles: string[], mediaPaths: string[]): Column[] {
+  const box = (values: string[]) => (values.length > 0 ? `minmax(${BOX_MIN}px, ${trackOf(values)}px)` : "0px");
   return [
     { key: "kind", width: "44px", pinned: true },
-    { key: "title", width: "240px", pinned: true },
-    ...profiles.map((value): Column => ({ key: "profile", value, width: "56px" })),
-    ...mediaPaths.map((value): Column => ({ key: "mediaPath", value, width: "64px" })),
+    { key: "title", width: "280px", pinned: true },
+    { key: "profile", values: profiles, width: box(profiles) },
+    { key: "mediaPath", values: mediaPaths, width: box(mediaPaths) },
     { key: "resolution", width: "52px" },
     { key: "hdr", width: "72px" },
     { key: "size", width: "72px" },
     { key: "target", width: "56px" },
-    { key: "rating", width: "48px" },
     { key: "remove", width: "56px" },
-    { key: "state", width: "72px" },
     { key: "pad", width: "1fr" },
   ];
 }
@@ -93,14 +116,22 @@ const HEADS: Record<Column["key"], string> = {
   hdr: "HDR",
   size: "Size",
   target: "Target",
-  rating: "Rating",
   remove: "Remove",
-  state: "State",
   pad: "",
 };
 
 const startsGroup = (columns: Column[], index: number) =>
-  index > 0 && ["profile", "mediaPath", "resolution", "remove"].includes(columns[index].key) && columns[index - 1].key !== columns[index].key;
+  index > 0 && ["profile", "mediaPath", "resolution", "remove"].includes(columns[index].key);
+
+/** The row grid; the width below which the list scrolls as a whole counts each box at its least. */
+function gridOf(columns: Column[]): CSSProperties {
+  const grid = denseGrid(columns) as Record<string, string>;
+  const boxes = columns.filter((column) => "values" in column && column.values.length > 0).length;
+  return { ...grid, "--dense-width": `${(parseInt(grid["--dense-width"], 10) || 0) + boxes * BOX_MIN}px` } as CSSProperties;
+}
+
+/** A box scrolls by itself; its head and every row's copy keep the same place. */
+type Sideways = (which: "profile" | "mediaPath") => { "data-box": string; ref: (element: HTMLDivElement | null) => void; onScroll: (event: UIEvent<HTMLDivElement>) => void };
 
 const titlesChanged = (change: { kind: string; event?: { name: string } }) =>
   change.kind === "event" && /^(title_|want_|library_|tag_)/.test(change.event?.name ?? "");
@@ -139,7 +170,8 @@ function Board(props: {
   tasks: Task[];
 }) {
   const { rows, profiles, mediaPaths, deletes, tasks } = props;
-  const profileIds = useMemo(() => profiles.map((profile) => profile.id), [profiles]);
+  // The Profiles page's order: by id.
+  const profileIds = useMemo(() => profiles.map((profile) => profile.id).sort(), [profiles]);
   const pathIds = useMemo(() => mediaPaths.map((path) => path.media_path_id), [mediaPaths]);
   const byId = useMemo(() => new Map(rows.map((row) => [row.title.id, row])), [rows]);
   const tolerance = (id: string | null) => profiles.find((profile) => profile.id === id)?.tolerance ?? 0;
@@ -174,7 +206,28 @@ function Board(props: {
   const taskOf = useMemo(() => new Map(tasks.map((task) => [task.change.title_id, task])), [tasks]);
 
   const columns = useMemo(() => columnsOf(profileIds, pathIds), [profileIds, pathIds]);
+  const head = useMemo(() => headHeight(columns), [columns]);
   const box = useRef<HTMLDivElement>(null);
+  const place = useRef({ profile: 0, mediaPath: 0 });
+  // Built once, so React keeps each box's ref instead of re-attaching it every render.
+  const sideways: Sideways = useMemo(() => {
+    const of = (which: "profile" | "mediaPath") => ({
+      "data-box": which,
+      ref: (element: HTMLDivElement | null) => {
+        if (element) element.scrollLeft = place.current[which];
+      },
+      onScroll: (event: UIEvent<HTMLDivElement>) => {
+        const left = event.currentTarget.scrollLeft;
+        if (place.current[which] === left) return;
+        place.current[which] = left;
+        for (const other of box.current?.querySelectorAll<HTMLElement>(`[data-box="${which}"]`) ?? []) {
+          if (other.scrollLeft !== left) other.scrollLeft = left;
+        }
+      },
+    });
+    const both = { profile: of("profile"), mediaPath: of("mediaPath") };
+    return (which) => both[which];
+  }, []);
   const [first, last] = useShownRows(box, shown.length, DENSE_ROW);
   useEffect(() => box.current?.focus({ preventScroll: true }), []);
 
@@ -192,7 +245,6 @@ function Board(props: {
     const element = box.current;
     if (!element) return;
     const top = next * DENSE_ROW;
-    const head = DENSE_HEAD;
     if (top < element.scrollTop) element.scrollTop = top;
     else if (top + DENSE_ROW + head > element.scrollTop + element.clientHeight) element.scrollTop = top + DENSE_ROW + head - element.clientHeight;
   };
@@ -304,7 +356,7 @@ function Board(props: {
   const pickedCount = picked.size;
   const filtered = Object.values(filter).some(Boolean);
   const setOne = (key: keyof Filter) => (value: string) => setFilter({ ...filter, [key]: value });
-  const grid = denseGrid(columns);
+  const grid = gridOf(columns);
 
   const bars = (
     <>
@@ -323,7 +375,6 @@ function Board(props: {
         <Pick label="Media path" all="All Media paths" value={filter.mediaPath} onChange={setOne("mediaPath")} choices={pathIds.map((id) => [id, id])} />
         <Pick label="Genre" all="All genres" value={filter.genre} onChange={setOne("genre")} choices={genres.map((genre) => [genre, genre])} />
         <Pick label="Year" all="All years" value={filter.year} onChange={setOne("year")} choices={CHOICES.year} />
-        <Pick label="Rating" all="All ratings" value={filter.rating} onChange={setOne("rating")} choices={CHOICES.rating} />
         <Pick label="Size" all="All sizes" value={filter.size} onChange={setOne("size")} choices={CHOICES.size} />
         <Pick label="Resolution" all="All resolutions" value={filter.resolution} onChange={setOne("resolution")} choices={CHOICES.resolution} />
         <Pick label="HDR" all="Any HDR" value={filter.hdr} onChange={setOne("hdr")} choices={CHOICES.hdr} />
@@ -368,9 +419,9 @@ function Board(props: {
   return (
     <DenseLayout label="Organizer" bars={bars} foot={foot}>
       <div className="dense-scroll organizer" ref={box} tabIndex={0} aria-label="Titles" onClick={onClick} onContextMenu={onContextMenu}>
-        <div className="dense-row dense-head" style={grid}>
+        <div className="dense-row dense-head" style={{ ...grid, height: head }}>
           {columns.map((column, index) => (
-            <Head key={`${column.key}:${"value" in column ? column.value : ""}`} column={column} index={index} columns={columns} />
+            <Head key={column.key} column={column} index={index} columns={columns} sideways={sideways} />
           ))}
         </div>
         <div className="dense-body" style={{ height: shown.length * DENSE_ROW }}>
@@ -388,7 +439,8 @@ function Board(props: {
               <div key={row.title.id} className={classes.filter(Boolean).join(" ")} data-row={index} style={{ ...grid, top: index * DENSE_ROW }}>
                 {columns.map((column, i) => (
                   <Cell
-                    key={`${column.key}:${"value" in column ? column.value : ""}`}
+                    key={column.key}
+                    sideways={sideways}
                     column={column}
                     index={i}
                     columns={columns}
@@ -457,21 +509,30 @@ function KeyList() {
   );
 }
 
-function Head({ column, index, columns }: { column: Column; index: number; columns: Column[] }) {
+function Head({ column, index, columns, sideways }: { column: Column; index: number; columns: Column[]; sideways: Sideways }) {
   const classes = [column.pinned ? "dense-pin" : "", startsGroup(columns, index) ? "dense-group" : ""];
   const style = column.pinned ? pinnedLeft(columns, index) : undefined;
   if (column.key === "profile" || column.key === "mediaPath") {
-    const same = columns.filter((c) => c.key === column.key);
-    const n = same.indexOf(column) + 1;
-    const key = n <= 9 ? (column.key === "profile" ? String(n) : `⇧${n}`) : undefined;
     return (
-      <div className={[...classes, "dense-center"].join(" ")} title={`${HEADS[column.key]} ${column.value}`}>
-        <span className="dense-head-name">{column.value}</span>
-        {key && <kbd>{key}</kbd>}
+      <div className={[...classes, "organizer-box"].join(" ")} {...sideways(column.key)}>
+        <div className="organizer-track" style={{ width: trackOf(column.values) }}>
+          {column.values.map((value, at) => {
+            const n = at + 1;
+            const key = n <= 9 ? (column.key === "profile" ? String(n) : `⇧${n}`) : undefined;
+            return (
+              <div key={value} className="angled" title={`${HEADS[column.key]} ${value}`}>
+                <span className="angled-name" style={{ transform: `rotate(-${ANGLE}deg)` }}>
+                  {value}
+                </span>
+                {key && <kbd>{key}</kbd>}
+              </div>
+            );
+          })}
+        </div>
       </div>
     );
   }
-  const right = ["size", "target", "rating"].includes(column.key);
+  const right = ["size", "target"].includes(column.key);
   return (
     <div className={[...classes, right ? "dense-right" : ""].join(" ")} style={style}>
       <span>{HEADS[column.key]}</span>
@@ -489,8 +550,9 @@ function Cell(props: {
   tolerance: number;
   task: Task | undefined;
   refused: string | undefined;
+  sideways: Sideways;
 }) {
-  const { column, index, columns, row, mark, tolerance, task, refused } = props;
+  const { column, index, columns, row, mark, tolerance, task, refused, sideways } = props;
   const group = startsGroup(columns, index) ? " dense-group" : "";
   const { title } = row;
   switch (column.key) {
@@ -500,29 +562,47 @@ function Cell(props: {
           {kindWord(title.kind)}
         </div>
       );
-    case "title":
+    case "title": {
+      const said = refused ? { word: "Refused", why: refused } : task && (task.state === "queued" || task.state === "running" || task.state === "failed") ? { word: TASK_WORDS[task.state], why: task.reason } : undefined;
       return (
         <div className={`dense-pin organizer-title${group}`} style={pinnedLeft(columns, index)} title={title.year ? `${title.name} (${title.year})` : title.name}>
-          {title.name}
-          {title.year != null && <span className="dense-dim"> {title.year}</span>}
+          <span className="organizer-name">
+            {title.name}
+            {title.year != null && <span className="dense-dim"> {title.year}</span>}
+          </span>
+          {said && (
+            <span className="task-word">
+              <Said word={said.word} why={said.why} about={title.name} />
+            </span>
+          )}
         </div>
       );
+    }
     case "profile":
     case "mediaPath": {
       const now = column.key === "profile" ? title.profile_id : row.media_path_id;
       const to = column.key === "profile" ? mark.profile : mark.mediaPath;
-      const state = column.value === now ? (to && to !== now ? "was" : "now") : to === column.value ? "to" : "";
-      const name = `${HEADS[column.key]} ${column.value}`;
       return (
-        <div
-          className={`dot${state ? ` dot-${state}` : ""}${group}`}
-          data-mark={column.key}
-          data-value={column.value}
-          role="button"
-          aria-label={name}
-          aria-pressed={state === "to"}
-          title={name}
-        />
+        <div className={`organizer-box${group}`} {...sideways(column.key)}>
+          <div className="organizer-track" style={{ width: trackOf(column.values) }}>
+            {column.values.map((value) => {
+              const state = value === now ? (to && to !== now ? "was" : "now") : to === value ? "to" : "";
+              const name = `${HEADS[column.key]} ${value}`;
+              return (
+                <div
+                  key={value}
+                  className={`dot${state ? ` dot-${state}` : ""}`}
+                  data-mark={column.key}
+                  data-value={value}
+                  role="button"
+                  aria-label={name}
+                  aria-pressed={state === "to"}
+                  title={name}
+                />
+              );
+            })}
+          </div>
+        </div>
       );
     }
     case "resolution":
@@ -542,15 +622,23 @@ function Cell(props: {
         </div>
       );
     }
-    case "rating":
-      return <div className="dense-right dense-dim">{title.rating != null ? title.rating.toFixed(1) : ""}</div>;
     case "remove":
-      return <div className={`remove-mark${mark.remove ? " remove-on" : ""}${group}`} data-mark="remove" role="button" aria-label="Remove" aria-pressed={!!mark.remove} />;
-    case "state":
-      return <div className="task-word">{refused ? <Said word="Refused" why={refused} about={title.name} /> : task ? <Said word={TASK_WORDS[task.state]} why={task.reason} about={title.name} /> : null}</div>;
+      return (
+        <div className={`remove-mark${mark.remove ? " remove-on" : ""}${group}`} data-mark="remove" role="button" aria-label="Remove" aria-pressed={!!mark.remove}>
+          <Bin />
+        </div>
+      );
     case "pad":
       return <div />;
   }
+}
+
+function Bin() {
+  return (
+    <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M2.5 4h11M6 4V2.5h4V4M4 4l.7 9.5h6.6L12 4M6.5 6.5v4.5M9.5 6.5v4.5" />
+    </svg>
+  );
 }
 
 function Said({ word, why, about }: { word: string; why: string | null; about: string }) {

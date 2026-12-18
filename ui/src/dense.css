@@ -266,9 +266,10 @@ main.dense-main {
   opacity: 0.3;
 }
 
-/* Where a Title is now is filled; what it is marked for is lit; now with a mark elsewhere is a ring. */
+/* Where a Title is now is filled; what it is marked for is a red dot; now with a mark in its group is a red ring. */
 .dot {
   display: flex;
+  flex: 0 0 20px;
   align-items: center;
   justify-content: center;
   cursor: pointer;
@@ -287,29 +288,81 @@ main.dense-main {
   background: var(--dim);
 }
 
-.dot-was::after {
-  border-color: var(--dim);
+.organizer .dot-was::after {
+  border-color: var(--redhi);
 }
 
-.dot-to::after {
-  border-color: var(--dense-mark);
-  background: var(--dense-mark);
+.organizer .dot-to::after {
+  border-color: var(--redhi);
+  background: var(--redhi);
+}
+
+/* A Profile or Media path box scrolls sideways by itself, its head and every row's copy together. */
+.organizer .dense-row > .organizer-box {
+  display: flex;
+  padding: 0;
+  overflow: auto hidden;
+  scrollbar-width: none;
+  text-overflow: clip;
+}
+
+.organizer .dense-head > .organizer-box {
+  scrollbar-width: thin;
+}
+
+.organizer-track {
+  position: relative;
+  display: flex;
+  flex: 0 0 auto;
+  height: 100%;
+}
+
+.angled {
+  position: relative;
+  flex: 0 0 20px;
+  height: 100%;
+}
+
+.angled-name {
+  position: absolute;
+  bottom: 18px;
+  left: 8px;
+  font-size: var(--dense-small);
+  line-height: 1;
+  transform-origin: 0 100%;
+  white-space: nowrap;
+}
+
+.organizer .dense-head .angled kbd {
+  position: absolute;
+  right: 0;
+  bottom: 6px;
+  left: 0;
+  text-align: center;
+}
+
+.organizer .dense-row > .organizer-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.organizer-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .remove-mark {
-  color: var(--seam);
-  font-size: var(--dense-type);
-  text-align: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--dim);
   cursor: pointer;
-}
-
-.remove-mark::after {
-  content: "×";
 }
 
 .remove-on {
   color: var(--dense-remove);
-  font-weight: 700;
 }
 
 .off-target {
@@ -318,8 +371,10 @@ main.dense-main {
 
 .task-word {
   display: flex;
+  flex: 0 0 auto;
   align-items: center;
   gap: 4px;
+  margin-left: auto;
   color: var(--dim);
 }
 

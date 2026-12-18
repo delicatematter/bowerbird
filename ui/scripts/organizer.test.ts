@@ -41,7 +41,7 @@ function answers(more: Answers = {}): Answers {
     title_list: { items: ROWS, total: ROWS.length, next_offset: null, all: ROWS.length, media_paths: [] },
     profile_list: {
       new_want_profile_id: "hd", remove_refused: {}, titles: {},
-      profiles: ["hd", "uhd"].map((id) => ({ id, tolerance: "10%", levels: [], item: { levels: [] }, choose_after: "1h", description: null, origin: "builtin" })),
+      profiles: ["uhd", "hd"].map((id) => ({ id, tolerance: "10%", levels: [], item: { levels: [] }, choose_after: "1h", description: null, origin: "builtin" })),
     },
     // films and shows share one disk: the same free bytes.
     media_path_list: { held: { bytes: 0, files: 0, titles: 0 }, tags: [], media_paths: [mediaPath("films", "1TB"), mediaPath("shows", "1TB"), mediaPath("archive", "2TB")] },
@@ -142,7 +142,8 @@ test("Apply lists the three groups, the confirmation covers the removals, and on
   ]);
   // The refused move shows on its row; its mark stays.
   const state = rowOf(page, "Birch Lane").querySelector(".task-word") as HTMLElement;
-  assert.equal(words(state).replace("?", ""), "Refused");
+  // The ? is the word's Help button.
+  assert.equal(words(state), "Refused?");
   assert.equal(state.querySelector("button")?.getAttribute("aria-label"), "About Birch Lane");
   assert.equal(cell(page, "Birch Lane", "Media path archive").getAttribute("aria-pressed"), "true");
   // Mutation: `queued` keeps every mark: a second Apply would queue the accepted changes again.
@@ -151,7 +152,7 @@ test("Apply lists the three groups, the confirmation covers the removals, and on
   assert.equal(words(apply(page)), "Apply · 1 move 40GB");
   // Mutation: the refusal ignores the mark: Refused stays after the mark is cleared.
   await page.click(cell(page, "Birch Lane", "Media path archive"));
-  assert.equal(words(rowOf(page, "Birch Lane").querySelector(".task-word") as HTMLElement), "");
+  assert.equal(rowOf(page, "Birch Lane").querySelector(".task-word"), null);
 });
 
 // Mutation: a move's bytes are not taken from the disk it goes to: archive's Free stays.
@@ -174,4 +175,62 @@ test("a queued Task's state shows on its row", async () => {
   const task = { id: "task_1", change: { kind: "profile", title_id: "title_amber", profile_id: "uhd" }, name: "Amber Coast", state: "running", reason: null, queued_at: "2026-01-01T00:00:00Z", ended_at: null };
   const page = await open({ task_list: { items: [task], total: 1, next_offset: null, queued: 0, running: task, done: 0, failed: 0, canceled: 0 } });
   assert.equal(words(rowOf(page, "Amber Coast").querySelector(".task-word") as HTMLElement), "Running");
+});
+
+const headsOf = (page: Page) => page.findAll((element) => element.matches(".dense-head"))[0];
+
+// Mutation: the ring drawn on the mark and the dot on where the row is now: the classes swap.
+test("a marked dot is dot-to and where the row is now is dot-was", async () => {
+  const page = await open();
+  await page.click(cell(page, "Amber Coast", "Profile uhd"));
+  assert.match(cell(page, "Amber Coast", "Profile uhd").className, /dot-to/);
+  assert.match(cell(page, "Amber Coast", "Profile hd").className, /dot-was/);
+});
+
+// Mutation: the bin drawn once for both states: the class and press state do not change.
+test("Remove is a grey bin that turns red when marked", async () => {
+  const page = await open();
+  const remove = cell(page, "Dusk Ward", "Remove");
+  assert.equal(remove.querySelector("svg") !== null, true);
+  assert.equal(words(remove), "");
+  assert.equal(remove.classList.contains("remove-on"), false);
+  await page.click(remove);
+  assert.equal(cell(page, "Dusk Ward", "Remove").classList.contains("remove-on"), true);
+  assert.equal(words(headsOf(page)).includes("Remove"), true);
+});
+
+// Mutation: the State or Rating column put back: its head is found.
+test("there is no State or Rating column, filter or sort", async () => {
+  const page = await open();
+  const head = words(headsOf(page));
+  assert.doesNotMatch(head, /State|Rating/);
+  assert.equal(page.findAll((element) => element.getAttribute("aria-label") === "Rating").length, 0);
+  const sorts = [...(page.find("Sort", "SELECT") as HTMLSelectElement).options].map((option) => option.text);
+  assert.equal(sorts.includes("Rating"), false);
+});
+
+// Mutation: a done Task is drawn too: the word shows.
+test("a failed Task is one word in the title cell, and a done Task says nothing", async () => {
+  const task = (id: string, state: string, reason: string | null) => ({ id, change: { kind: "profile", title_id: id, profile_id: "uhd" }, name: id, state, reason, queued_at: "2026-01-01T00:00:00Z", ended_at: null });
+  const items = [task("title_amber", "failed", "no room"), task("title_birch", "done", null)];
+  const page = await open({ task_list: { items, total: 2, next_offset: null, queued: 0, running: null, done: 1, failed: 1, canceled: 0 } });
+  const amber = titleOf(page, "Amber Coast");
+  assert.equal(words(amber.querySelector(".task-word") as HTMLElement), "Failed?");
+  assert.equal(titleOf(page, "Birch Lane").querySelector(".task-word"), null);
+});
+
+// Mutation: the Profile and Media path columns share one box: the head holds one box, not two.
+test("the Profile columns and the Media path columns each sit in a box that scrolls by itself", async () => {
+  const page = await open();
+  const boxes = (from: HTMLElement) => [...from.querySelectorAll<HTMLElement>("[data-box]")].map((box) => box.dataset.box);
+  assert.deepEqual(boxes(headsOf(page)), ["profile", "mediaPath"]);
+  assert.deepEqual(boxes(rowOf(page, "Amber Coast")), ["profile", "mediaPath"]);
+  assert.equal(words(headsOf(page)).includes("Kind"), true);
+});
+
+// Mutation: the ids kept in the server's order: uhd is first, not hd.
+test("the Profile columns follow the Profiles page's order", async () => {
+  const page = await open();
+  const heads = [...headsOf(page).querySelectorAll<HTMLElement>("[data-box=profile] .angled-name")].map(words);
+  assert.deepEqual(heads, ["hd", "uhd"]);
 });
