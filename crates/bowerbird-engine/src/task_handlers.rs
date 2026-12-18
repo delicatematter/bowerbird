@@ -4,14 +4,13 @@
 use bowerbird_core::id::{MediaPathId, ProfileId, TitleId};
 use bowerbird_core::{ErrorKind, OperationError};
 use bowerbird_wants::want::{self, Commit};
+use futures::future::BoxFuture;
 use schemars::{JsonSchema, Schema, SchemaGenerator};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 
 use crate::engine::Engine;
 use crate::task::{TaskChange, TaskRecord};
-
-pub(crate) type BoxFuture<'a, T> = std::pin::Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
 /// Every kind's handler. A new kind is a handler and a line here.
 pub(crate) static HANDLERS: &[&dyn TaskHandler] = &[&FileMove, &TitleSetProfile, &TitleRemove];

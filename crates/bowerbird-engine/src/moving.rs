@@ -1276,8 +1276,8 @@ pub(crate) mod testing {
     use super::*;
     use crate::{DownloadSettings, EngineSettings, Plugins, TrackerSettings};
 
-    const FILM: &str = "Salt Meridian (2015)/Salt Meridian (2015).mkv";
-    const FOLDER: &str = "Salt Meridian (2015)";
+    pub(crate) const FILM: &str = "Salt Meridian (2015)/Salt Meridian (2015).mkv";
+    pub(crate) const FOLDER: &str = "Salt Meridian (2015)";
 
     /// An engine with a held film in `films`, and an empty `archive`.
     pub(crate) struct Held {
@@ -1395,11 +1395,8 @@ mod tests {
     use bowerbird_core::{Limit, Offset};
     use bowerbird_store::Store;
 
-    use super::testing::{Held, held};
+    use super::testing::{FILM, FOLDER, Held, held};
     use super::*;
-
-    const FOLDER: &str = "Salt Meridian (2015)";
-    const FILM: &str = "Salt Meridian (2015)/Salt Meridian (2015).mkv";
 
     struct Crashed {
         dir: tempfile::TempDir,

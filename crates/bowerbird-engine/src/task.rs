@@ -1034,7 +1034,7 @@ mod tests {
             _: &'a Engine,
             change: &'a TaskChange,
             by: &'a str,
-        ) -> crate::task_handlers::BoxFuture<'a, Result<Vec<TaskRecord>, OperationError>> {
+        ) -> futures::future::BoxFuture<'a, Result<Vec<TaskRecord>, OperationError>> {
             Box::pin(async move { Ok(vec![TaskRecord::new(change.clone(), by)]) })
         }
 
@@ -1042,7 +1042,7 @@ mod tests {
             &'a self,
             _: &'a Engine,
             _: &'a TaskRecord,
-        ) -> crate::task_handlers::BoxFuture<'a, Result<Option<String>, String>> {
+        ) -> futures::future::BoxFuture<'a, Result<Option<String>, String>> {
             Box::pin(async move {
                 self.started.notify_one();
                 self.permits.acquire().await.unwrap().forget();
