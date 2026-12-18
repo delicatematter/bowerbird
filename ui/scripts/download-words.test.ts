@@ -341,14 +341,15 @@ test("a Downloads row reads the same speed and seeders as its Want page", async 
   assert.match(panel, /↓ 1\.5MB\/s/);
   assert.match(panel, /12 seeders/);
   const downloads = await mount(Downloads, "/downloads", moving());
-  assert.equal(cell(downloads, "Speed"), "↓ 1.5MB/s");
-  assert.equal(cell(downloads, "Seeders"), "12");
+  const figures = cell(downloads, "Download");
+  assert.match(figures, /↓ 1\.5MB\/s/);
+  assert.match(figures, /12 seeders/);
 
   const stalled = () => reported(FIGURES, false);
   const stalledPanel = under(await mount(() => createElement(WantPage, { wantId: WANT_ID }), `/wants/${WANT_ID}`, stalled()), "Downloads");
   assert.doesNotMatch(stalledPanel, /MB\/s/);
   assert.match(stalledPanel, /12 seeders/);
   const stalledRow = await mount(Downloads, "/downloads", stalled());
-  assert.equal(cell(stalledRow, "Speed"), "");
-  assert.equal(cell(stalledRow, "Seeders"), "12");
+  assert.doesNotMatch(cell(stalledRow, "Download"), /MB\/s/);
+  assert.match(cell(stalledRow, "Download"), /12 seeders/);
 });

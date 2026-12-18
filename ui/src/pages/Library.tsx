@@ -18,7 +18,7 @@ import {
 } from "../library-filter";
 import { FilterChips, MoreOnScroll, TextFilter, usePagedList } from "../paged-list";
 import { TitleCard } from "../title-card";
-import { UnmatchedTab, useUnmatched } from "../unmatched";
+import { UnmatchedTab, useNoMatch, useUnmatched } from "../unmatched";
 import { HardErrors } from "../hard-errors";
 import { countOfWhole, unmatchedWords } from "../words";
 import { tagSuggestions, tagsOf } from "../placement-rules";
@@ -86,6 +86,7 @@ export function Library() {
   const knownTags = mediaPaths.status === "ready" ? mediaPaths.value.tags : [];
 
   const unmatched = useUnmatched();
+  const noMatch = useNoMatch();
   const onUnmatched = query.has("unmatched");
   // Adopting the last of it, with nothing set aside, empties the tab, which then goes.
   useEffect(() => {
@@ -219,7 +220,7 @@ export function Library() {
       )}
       <ul className="grid">
         {titles.map((summary) => (
-          <TitleCard key={summary.title.id} summary={summary} />
+          <TitleCard key={summary.title.id} summary={summary} noMatch={noMatch.has(summary.title.id)} />
         ))}
       </ul>
       {list.loading && titles.length === 0 && <Loading />}

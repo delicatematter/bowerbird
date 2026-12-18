@@ -19,6 +19,12 @@ export const tagOf = (raw: string) =>
     .replace(/[^\p{Alphabetic}\p{N}]+/gu, "-")
     .replace(/^-+|-+$/g, "");
 
+/** A Tag as typed so far, in the form it is saved in; a hyphen just typed stays, as a name's does. */
+export const typedTag = (raw: string) => {
+  const form = tagOf(raw);
+  return form !== "" && /[^\p{Alphabetic}\p{N}]$/u.test(raw) ? `${form}-` : form;
+};
+
 /** The most characters a Tag a person adds may hold (Rust `Tag::MAX_CHARS`). */
 export const TAG_MAX_CHARS = 40;
 

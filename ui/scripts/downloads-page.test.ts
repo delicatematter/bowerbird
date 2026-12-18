@@ -175,3 +175,12 @@ test("a Downloads row with its speed and seeders stays on its line", { skip: noC
     widths.map((width) => ({ wrapped: [], wide: false, heads: width > 390 })),
   );
 });
+
+// #2620. Mutation: `Settings` lit again on /start: its link is the page.
+test("on /start the header lights no entry, as no entry is the page", async () => {
+  const page = await mount(App, "/start", { ...shell, media_path_list: { held: { bytes: 0, files: 0, titles: 0 }, media_paths: [], tags: [] } });
+  assert.equal(page.address(), "/start");
+  assert.deepEqual(page.findAll((element) => element.matches(".site-header nav [aria-current]")), []);
+  const settings = await mount(App, "/settings/library", shell);
+  assert.equal(settings.find("Settings", "A").getAttribute("aria-current"), "page");
+});

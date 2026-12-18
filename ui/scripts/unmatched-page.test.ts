@@ -417,3 +417,38 @@ test("#2172: a restored film a scan would take in is listed at once as Unscanned
   const row = section(page, "Not recognized")?.rows.find((row) => words(row).startsWith(film.path));
   assert.equal(row && words(row), "Strandtag (2019)/Strandtag (2019).mkvmovies · UnscannedSay what it is…Ignore");
 });
+
+// #2620. Mutation: `TitleSearch` without the scroll effect: no row is scrolled to when its results come.
+test("a search's results bring their file's row into view in the box that scrolls", async () => {
+  const shown: Element[] = [];
+  const proto = Element.prototype as { scrollIntoView?: (this: Element) => void };
+  const before = proto.scrollIntoView;
+  proto.scrollIntoView = function (this: Element) {
+    shown.push(this);
+  };
+  try {
+    const page = await mount(Library, "/?unmatched", answers());
+    await page.click(page.find("Search…", "button"));
+    await settle();
+    assert.equal(shown.length, 1);
+    assert.match(words(shown[0]!), /^Garden Fete 2019/);
+    assert.ok(shown[0]!.matches("li.disk-file"));
+    assert.ok(shown[0]!.querySelector(".results"), "its results are in that row");
+  } finally {
+    proto.scrollIntoView = before;
+  }
+});
+
+// #2620. Mutation: `useHeldSeconds` answering undefined: no length shows before a pick.
+test("a pick list shows the file's length and Shorter or Longer as Change match does", async () => {
+  const listed = (minutes: number) => ({ ...metadata("Lantern Bay", 1931, 101), parts: [{ running_minutes: minutes }] });
+  const pick = attempt("title_pick", "Lantern Bay", 1931, "Lantern Bay (1931)/Lantern Bay.mkv", false, [listed(131), listed(48)]);
+  const page = await mount(Library, "/?unmatched", {
+    ...answers(FILES, [pick], []),
+    title_get: { media_files: [{ piece: null, not_found: false, running_seconds: 48 * 60 }] },
+  });
+  const row = section(page, "Needs a match")?.rows[0];
+  const lengths = all(row!, (e) => e.className === "result").map(words);
+  assert.match(lengths[0]!, /2 h 11 min · File 48 min Longer$/);
+  assert.doesNotMatch(lengths[1]!, /Shorter|Longer/, "the listed 48 min is the file's own");
+});

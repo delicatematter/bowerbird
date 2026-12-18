@@ -1083,9 +1083,12 @@ td .field-error {
   margin: 0;
 }
 
+/* A set scrollbar color keeps the bar drawn, so the box shows it scrolls. */
 .scroll-box {
   max-height: 60vh;
   overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--seam) transparent;
 }
 
 .filter-chips {
@@ -1598,6 +1601,13 @@ td .field-error {
   display: none;
 }
 
+/* Open reads as a filled segment does: on apart from off in grayscale too. */
+.filters-fold[aria-expanded="true"],
+.filters-fold[aria-expanded="true"]:hover {
+  background: var(--ink);
+  color: var(--ground);
+}
+
 .grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(12rem, 100%), 1fr));
@@ -2035,16 +2045,6 @@ td .field-error {
 /* Sent, and waiting for the server to agree. */
 .tag.pending {
   opacity: 0.55;
-}
-
-/* Add tag's preview of what tag_add keeps. */
-.tag.tag-form {
-  border-style: dashed;
-}
-
-.tag.tag-form.too-long {
-  border-color: var(--redhi);
-  color: var(--redhi);
 }
 
 .confirm {
@@ -2644,8 +2644,8 @@ tr.arrived {
   gap: 4px;
 }
 
-/* A Want's facts under its card, outside the card's link, so their links stay their own. Each
-   value runs on beside its label and wraps under it. */
+/* A Want's facts under its card, outside the card's link, so their links stay their own. The
+   labels are one column, the values another. */
 .card-facts {
   display: flex;
   flex-direction: column;
@@ -2655,19 +2655,28 @@ tr.arrived {
 }
 
 .want-facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 3px 10px;
   margin: 0;
 }
 
 .want-facts dt {
-  float: left;
-  clear: left;
-  margin-right: 6px;
   color: var(--mute);
 }
 
 .want-facts dd {
-  margin: 0 0 3px;
+  margin: 0;
   overflow-wrap: anywhere;
+}
+
+/* A long fact takes the card's width, its label above, so it does not squeeze the column. */
+.want-facts .wide {
+  grid-column: 1 / -1;
+}
+
+.want-facts dt.wide + dd.wide {
+  margin-top: -3px;
 }
 
 .want-facts .pill {
@@ -3311,6 +3320,17 @@ code.path > span {
 .row-actions.asking > *,
 .cancel-download.asking > * {
   visibility: hidden;
+}
+
+/* Cancel's own column, so no row is taller for it. */
+.cancel-cell {
+  width: 1%;
+  white-space: nowrap;
+  text-align: right;
+}
+
+.data .download {
+  margin: 0;
 }
 
 .move {

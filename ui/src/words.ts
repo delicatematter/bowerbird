@@ -431,9 +431,9 @@ export function wantLine(
   if (!want.matched || state === "canceled") return { words: [], refused: 0 };
   const words: string[] = [];
   const out = progress.parts - progress.unreleased;
-  if (isShow(want.title.kind) && out > 0) {
-    if (progress.available >= out) words.push(`all ${out} here`);
-    else if (progress.missing > 0) words.push(`${progress.missing} missing`);
+  // Held and out are on the card and Title page ("1 of 1"); only what is short is said here.
+  if (isShow(want.title.kind) && out > 0 && progress.available < out && progress.missing > 0) {
+    words.push(`${progress.missing} missing`);
   }
   // A done Want is searched only for a file off target, so only those count.
   if (state === "off_target") words.push(`${progress.off_target} to upgrade`);
@@ -1714,6 +1714,9 @@ const STUCK_LABEL: Record<StuckKind, string> = {
   stalled: WANT_STATE_LABEL.stalled,
 };
 
+/** A Download as a page draws it: the client's figures, with the stream's age when it has one. */
+export type DownloadShown = Omit<DownloadProgress, "part_ids" | "reported_at"> & { reported_at?: string };
+
 /** What `downloadWord` reads: a Download as `title_get`, `job_list` and `download_list` serve it. */
 export type DownloadWordOf = Pick<DownloadProgress, "state" | "stopping" | "stuck">;
 
@@ -1809,7 +1812,7 @@ export function downloadFigures(
  * person watches: percent, down speed and time left while it moves, else `downloadWord`, a stuck one's with how
  * long. `rest` follows muted.
  */
-export function downloadWords(d: DownloadProgress, now: number): { lead: string[]; rest: string[] } {
+export function downloadWords(d: DownloadShown, now: number, stated = false): { lead: string[]; rest: string[] } {
   const word = downloadWord(d);
   if (d.stopping) return { lead: [word], rest: [] };
   const downloading = d.state === "downloading";
@@ -1831,7 +1834,7 @@ export function downloadWords(d: DownloadProgress, now: number): { lead: string[
     d.bytes && d.bytes_done != null ? `${sizeLabel(d.bytes_done)} of ${sizeLabel(d.bytes)}` : d.bytes ? sizeLabel(d.bytes) : null,
   ];
   const given = (word: string | null): word is string => !!word;
-  return { lead: lead.filter(given), rest: rest.filter(given) };
+  return { lead: lead.filter(given).filter((part) => !stated || part !== word), rest: rest.filter(given) };
 }
 
 /** The Live read asks every 2 s (`live_progress::READ_EVERY`); older than this, the figures stopped moving. */

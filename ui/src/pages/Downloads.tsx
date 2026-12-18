@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { call, type OperationError } from "../api";
 import { PageHead } from "../page-head";
 import { useCancelDownload } from "../cancel-download";
-import { ClientWord, Empty, ErrorBox, Loading, ReleaseName, SeedingWords, sameRelease, When, toOperationError } from "../common";
+import { ClientWord, DownloadBar, Empty, ErrorBox, Loading, ReleaseName, SeedingWords, sameRelease, When, toOperationError } from "../common";
 import { useDraft } from "../fields";
 import { Help } from "../help";
 import { liveSummary, rereadsDownloadList, useNow } from "../live";
@@ -11,7 +11,7 @@ import { MoreOnScroll, usePagedList } from "../paged-list";
 import { Link } from "../router";
 import { TestButton } from "../test-button";
 import type { DownloadListOutput, DownloadSummary } from "../types";
-import { CLIENT_STATE_WORDS, DOWNLOAD_CLIENT_NAME, DOWNLOAD_WORDS, PART_STATE_LABEL, TEST_FAILED, clientTone, downloadFigures, downloadTone, downloadWord, nameAndYear, percent, pillClass, sizeLabel, speedWords } from "../words";
+import { CLIENT_STATE_WORDS, DOWNLOAD_CLIENT_NAME, DOWNLOAD_WORDS, PART_STATE_LABEL, TEST_FAILED, clientTone, downloadTone, downloadWord, nameAndYear, pillClass } from "../words";
 
 const PAGE = 100;
 
@@ -122,11 +122,11 @@ function DownloadList({ list }: { list: ReturnType<typeof useDownloads> }) {
             <tr>
               <th>Title</th>
               <th>State</th>
-              <th className="num">Progress</th>
-              <th className="num">Speed</th>
-              <th className="num">Seeders</th>
-              <th className="num">Size</th>
+              <th>Download</th>
               {seeding && <th>Seeding since</th>}
+              <th className="cancel-cell">
+                <span className="visually-hidden">Cancel</span>
+              </th>
             </tr>
           </thead>
           <tbody>
@@ -149,7 +149,7 @@ function Row(props: RowProps) {
     <CancelableRow {...props} jobId={jobId} titleId={title.id} />
   ) : (
     <tr>
-      <Cells {...props} />
+      <Cells {...props} cancel={<td className="cancel-cell" />} />
     </tr>
   );
 }
@@ -158,10 +158,12 @@ function CancelableRow(props: RowProps & { jobId: string; titleId: string }) {
   const { opener, asking, error } = useCancelDownload(props);
   // Hidden, not gone, while asked: its row keeps its height, and Keep gives it focus back.
   const cancel = (
-    <div className={asking ? "cancel-download asking" : "cancel-download"}>
-      {opener}
-      {!asking && error}
-    </div>
+    <td className="cancel-cell">
+      <div className={asking ? "cancel-download asking" : "cancel-download"}>
+        {opener}
+        {!asking && error}
+      </div>
+    </td>
   );
   return (
     <>
@@ -170,7 +172,7 @@ function CancelableRow(props: RowProps & { jobId: string; titleId: string }) {
       </tr>
       {asking && (
         <tr className="confirm-row">
-          <td colSpan={props.seeding ? 7 : 6}>
+          <td colSpan={props.seeding ? 5 : 4}>
             {asking}
             {error}
           </td>
@@ -190,7 +192,6 @@ function DownloadName({ download, className }: { download: DownloadSummary; clas
 function Cells({ download, seeding, cancel }: RowProps & { cancel?: ReactNode }) {
   const { title } = download;
   const seeds = !download.stopping && download.seeding_since && download.state === "completed";
-  const { speed, seeders } = downloadFigures(download);
   return (
     <>
       <td data-label="Title">
@@ -208,19 +209,9 @@ function Cells({ download, seeding, cancel }: RowProps & { cancel?: ReactNode })
       <td data-label="State">
         <span className={pillClass(downloadTone(download))}>{seeds ? DOWNLOAD_WORDS.seeding : downloadWord(download)}</span>
         <ClientWord download={download} />
-        {cancel}
       </td>
-      <td data-label="Progress" className="num">
-        {percent(download.progress)}
-      </td>
-      <td data-label="Speed" className="num">
-        {speed != null ? speedWords("down", speed) : ""}
-      </td>
-      <td data-label="Seeders" className="num">
-        {seeders ?? ""}
-      </td>
-      <td data-label="Size" className="num">
-        {download.bytes ? sizeLabel(download.bytes) : ""}
+      <td data-label="Download">
+        <DownloadBar download={download} stated />
       </td>
       {seeding && (
         <td data-label="Seeding since">
@@ -232,6 +223,7 @@ function Cells({ download, seeding, cancel }: RowProps & { cancel?: ReactNode })
           )}
         </td>
       )}
+      {cancel}
     </>
   );
 }

@@ -9,7 +9,7 @@ import { FieldError } from "./fields";
 import { named } from "./live";
 import { MissedWords, missedMore } from "./missed-words";
 import { say, titleNamed } from "./notice";
-import { TAG_MAX_CHARS, tagOf, tagSuggestions, tagTooLong } from "./placement-rules";
+import { TAG_MAX_CHARS, tagOf, tagSuggestions, tagTooLong, typedTag } from "./placement-rules";
 import type { PickAt } from "./release-pick";
 import { useFocusBack } from "./panel";
 import { heldRunningSeconds, offersRematch, rematchInput } from "./rematch";
@@ -514,7 +514,7 @@ export function TagEditor({ title }: { title: Title }) {
     if (action.error) setRemoving([]);
   }, [action.error]);
   const adder = useAction();
-  // What tag_add will keep, shown before it is sent.
+  // The box holds what tag_add will keep, as it is typed.
   const form = tagOf(typed);
   const tooLong = tagTooLong(form);
   const mediaPaths = useMediaPaths();
@@ -563,7 +563,7 @@ export function TagEditor({ title }: { title: Title }) {
           value={typed}
           aria-invalid={tooLong || undefined}
           onChange={(event) => {
-            setTyped(event.target.value);
+            setTyped(typedTag(event.target.value));
             adder.clear();
           }}
         />
@@ -572,11 +572,6 @@ export function TagEditor({ title }: { title: Title }) {
             <option key={tag} value={tag} />
           ))}
         </datalist>
-        {form && form !== typed.trim() && (
-          <span className={tooLong ? "tag tag-form too-long" : "tag tag-form"} aria-label={`Saved as ${form}`}>
-            {form}
-          </span>
-        )}
         <button type="submit" disabled={!form || tooLong || adder.pending}>
           Add
         </button>

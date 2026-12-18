@@ -1,6 +1,6 @@
 import { Fragment } from "react";
 import { call } from "../api";
-import { AttemptFacts, Empty, ErrorBox, Joined, Loading, NoMatches, WantLine, When, mediaPathPage, remember, remembered } from "../common";
+import { AttemptFacts, DownloadBar, Empty, ErrorBox, Joined, Loading, NoMatches, WantLine, When, mediaPathPage, remember, remembered } from "../common";
 import { type LiveMessage, wordChanged } from "../live";
 import { FilterChips, MoreOnScroll, TextFilter, usePagedList } from "../paged-list";
 import { Link, redirect, useLocation } from "../router";
@@ -182,6 +182,9 @@ function WantCard({ want }: { want: ListedWant }) {
   return (
     <TitleCard summary={want.summary} to={`/wants/${want.id}`} counted={want.progress}>
       <div className="card-facts">
+        {want.summary.downloads.map((download) => (
+          <DownloadBar key={download.client_download_id} download={download} stated bar={false} />
+        ))}
         <WantLine want={want} />
         <WantFacts want={want} />
       </div>
@@ -219,8 +222,8 @@ function WantFacts({ want }: { want: WantDetail }) {
       <AttemptFacts want={want} />
       {want.best_seen.map((seen) => (
         <Fragment key={seen.season ?? "film"}>
-          <dt>{seen.season == null ? "Best seen" : `Best seen, ${seasonLabel(seen.season)}`}</dt>
-          <dd>
+          <dt className="wide">{seen.season == null ? "Best seen" : `Best seen, ${seasonLabel(seen.season)}`}</dt>
+          <dd className="wide">
             <BestSeenWords seen={seen} />
           </dd>
         </Fragment>

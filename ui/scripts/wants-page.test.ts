@@ -307,3 +307,86 @@ test("an Off target Want counts under its own tab, not Open", async () => {
   assert.equal(head(page), "1 Want · Open");
   assert.match(page.find("State").textContent ?? "", /^Open1Missing1Off target1All2$/);
 });
+
+const { Downloads } = await load<{ Downloads: ComponentType }>("pages/Downloads.tsx");
+
+// #2620. Mutation: `pill` hiding the held words on a Want's card: the Done card has no state.
+test("every Want's card says its state, Done too", async () => {
+  const of = { ...title, id: "title_finished000000", name: "Finished" };
+  const finished = {
+    ...want,
+    best_seen: [],
+    id: "want_finished0000",
+    state: "available",
+    title: of,
+    progress: { ...want.progress, available: 1, missing: 0 },
+    summary: summaryOf(of, { parts_available: 1, parts_missing: 0, held: true, bytes: 2_000_000_000, want_state: "available" }),
+  };
+  const page = await mount(Wants, "/wants?state=available", { ...answers, want_list: { ...answers.want_list, items: [finished] } });
+  assert.match(words(cards(page)[0].querySelector(".card-state")!), /^Done/);
+});
+
+// #2620. Mutation: `wantLine` saying "all 1 here" again.
+test("a Want's facts do not repeat the card's count", async () => {
+  const show = { ...title, id: "title_showdone0000000", name: "Showdone", kind: "show" };
+  const finished = {
+    ...want,
+    best_seen: [],
+    id: "want_showdone0000",
+    state: "available",
+    title: show,
+    progress: { ...want.progress, available: 1, missing: 0, parts: 1 },
+    summary: summaryOf(show, { parts_available: 1, parts_missing: 0, held: true, want_state: "available" }),
+  };
+  const page = await mount(Wants, "/wants?state=available", { ...answers, want_list: { ...answers.want_list, items: [finished] } });
+  assert.doesNotMatch(page.text(), /all 1 here/);
+  assert.match(words(cards(page)[0].querySelector(".card-state")!), /1 of 1/);
+});
+
+// #2620. Mutation: the card's facts drawn by a copy of `DownloadBar` without the seeders: the texts differ.
+test("a Download reads the same facts in the same order on Downloads and the Want's card", async () => {
+  const moving = { ...download("larkspur", "downloading", 0.42), reported_at: at(0), bytes_per_second: 12_500_000, seeders: 148, leechers: 9, seconds_left: 840 };
+  const of = { ...title, id: "title_larkspur0000000", name: "Larkspur" };
+  const item = { ...want, best_seen: [], id: "want_larkspur00000", state: "downloading", title: of, summary: summaryOf(of, { downloads: [moving], want_state: "downloading" }) };
+  const wants = await mount(Wants, "/wants", { ...answers, want_list: { items: [item], total: 1, next_offset: null, by_state: [], open: 1 } });
+  const onCard = words(wants.findAll((element) => element.classList.contains("download"))[0]);
+  const { part_ids: _parts, reported_at: _at, ...listed } = moving;
+  const row = { ...listed, indexer_id: null, job_id: null, name: "Larkspur.2020.WEB-DL", release_name: null, needs_help: false, seeding: null, seeding_since: null, title: of };
+  const downloads = await mount(Downloads, "/downloads", {
+    ...answers,
+    download_list: { client: "ready", error: null, items: [row], total: 1, next_offset: null },
+  });
+  const inRow = words(downloads.findAll((element) => element.classList.contains("download"))[0]);
+  assert.match(onCard, /42%.*12\.5MB\/s.*14 min left.*148 seeders.*9 leechers/);
+  assert.equal(inRow, onCard);
+});
+
+// #2620. Mutation: the Library card ignoring `noMatch`: Broken reads no state.
+test("a Library card for a Title the metadata source found nothing for says No match", async () => {
+  const lost = { ...title, id: "title_broken0000000", name: "Broken", ids: { imdb_id: null, tmdb_id: null, tvdb_id: null }, poster: null };
+  const summary = summaryOf(lost, { held: true, bytes: 300_000_000, want_state: null, parts_available: 1, parts_missing: 0, resolution: "1080p" });
+  const notFound = { title_id: lost.id, kind: "film", name: "Broken", year: 2001, file: null, candidates: [], not_found: true, attempts: 1, reason: "", attempted_at: at(-60), want_id: null };
+  const page = await mount(Library, "/", {
+    ...library,
+    title_list: { all: 1, items: [summary], media_paths: [], total: 1, next_offset: null },
+    match_attempt_list: (args: Record<string, unknown>) => ({ ...library.match_attempt_list, items: args.not_found ? [notFound] : [], total: args.not_found ? 1 : 0 }),
+  });
+  assert.match(words(cards(page)[0].querySelector(".card-state")!), /^No match/);
+  const other = await mount(Library, "/", { ...library, title_list: { all: 1, items: [summary], media_paths: [], total: 1, next_offset: null } });
+  assert.doesNotMatch(words(cards(other)[0]), /No match/);
+});
+
+// #2620. Mutation: `Toggle` without aria-pressed; `FilterBar`'s button without aria-expanded.
+test("the Library's toggles and its Filters button show which is on", async () => {
+  const page = await mount(Library, "/", library);
+  const never = page.find("Never upgrade", "button");
+  assert.equal(never.getAttribute("aria-pressed"), "false");
+  await page.click(never);
+  assert.equal(page.address(), "/?never_upgrade");
+  assert.equal(page.find("Never upgrade", "button").getAttribute("aria-pressed"), "true");
+  assert.equal(page.find("Warning", "button").getAttribute("aria-pressed"), "false");
+  const fold = page.find("Filters", "button");
+  assert.equal(fold.getAttribute("aria-expanded"), "false");
+  await page.click(fold);
+  assert.equal(page.find("Filters", "button").getAttribute("aria-expanded"), "true");
+});

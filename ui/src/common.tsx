@@ -33,6 +33,7 @@ import {
   COPY_WORDS,
   downloadWord,
   downloadWords,
+  type DownloadShown,
   type DownloadWordOf,
   errorWords,
   reportAgeLabel,
@@ -265,37 +266,47 @@ export function Joined({ parts }: { parts: ReactNode[] }) {
   );
 }
 
-/** A running Download as the client last reported it, and its age once stale; or that it is queued. */
-export function DownloadBar(props: { download: DownloadProgress }) {
+const streamed = (download: DownloadShown): download is DownloadProgress => "part_ids" in download;
+
+/**
+ * A Download as the client last reported it, and its age once stale; or that it is queued. The one
+ * component of a Download's facts, in one order, on Downloads, Activity and the Want's page and card.
+ * `stated`: a state word beside it already says the word. `bar` false: a bar beside it already draws the fill.
+ */
+export function DownloadBar(props: { download: DownloadShown; stated?: boolean; bar?: boolean }) {
   // Ticks each second, which also picks up the stream's newest copy.
   const now = useNow();
-  const download = liveDownload(props.download);
+  // A `download_list` row was drawn over the stream by `liveSummary`.
+  const download = streamed(props.download) ? liveDownload(props.download) : props.download;
   const queued = download.state === "queued";
-  const { lead, rest } = downloadWords(download, now);
-  const age = reportAgeLabel(download.reported_at, now);
+  const { lead, rest } = downloadWords(download, now, props.stated);
+  const reported = download.reported_at;
+  const age = reported ? reportAgeLabel(reported, now) : null;
   return (
     <div className="download">
-      <div
-        className="bar"
-        data-mark="track"
-        role="progressbar"
-        aria-valuemin={0}
-        aria-valuemax={100}
-        aria-valuenow={Math.round(download.progress * 100)}
-      >
+      {props.bar !== false && (
         <div
-          className={queued ? "bar-fill queued" : "bar-fill fetching"}
-          data-mark={queued ? "queued" : "fetching"}
-          style={{ width: `${download.progress * 100}%` }}
-        />
-      </div>
+          className="bar"
+          data-mark="track"
+          role="progressbar"
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={Math.round(download.progress * 100)}
+        >
+          <div
+            className={queued ? "bar-fill queued" : "bar-fill fetching"}
+            data-mark={queued ? "queued" : "fetching"}
+            style={{ width: `${download.progress * 100}%` }}
+          />
+        </div>
+      )}
       <span className="download-words">
         <Joined parts={lead} />
         <ClientWord download={download} />
-        {age && (
+        {age && reported && (
           <>
             {SEPARATOR}
-            <time dateTime={download.reported_at} title={timeLabel(download.reported_at)}>
+            <time dateTime={reported} title={timeLabel(reported)}>
               {age}
             </time>
           </>

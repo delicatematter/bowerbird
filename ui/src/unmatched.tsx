@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { call, type OperationError } from "./api";
 import { Empty, ErrorBox, Loading, announceChange, toOperationError, useAction, useLoad } from "./common";
+import { heldRunningSeconds } from "./rematch";
 import { type LiveMessage } from "./live";
 import { MoreOnScroll, ScrollBox, usePagedList } from "./paged-list";
 import { useFocusBack } from "./panel";
@@ -12,6 +13,7 @@ import type {
   LibraryUnmatchedOutput,
   MatchAttempt,
   MatchAttemptListOutput,
+  TitleGetOutput,
   TitleMetadata,
   TitleSearchOutput,
   Unmatchable,
@@ -89,6 +91,24 @@ function loadPicks(offset: number, limit: number) {
  */
 function loadNotFound(offset: number, limit: number) {
   return call<MatchAttemptListOutput>("match_attempt_list", { not_found: true, offset, limit });
+}
+
+/** The ids of the Titles the metadata source found nothing for, every page of them: what a Library card reads `No match` by. */
+export function useNoMatch(): Set<string> {
+  const loaded = useLoad(
+    "match_attempt_list:not_found_ids",
+    async () => {
+      const ids = new Set<string>();
+      for (let offset: number | null = 0; offset !== null; ) {
+        const page: MatchAttemptListOutput = await loadNotFound(offset, 500);
+        page.items.forEach((attempt) => ids.add(attempt.title_id));
+        offset = page.next_offset ?? null;
+      }
+      return ids;
+    },
+    picksChanged,
+  );
+  return loaded.status === "ready" ? loaded.value : new Set();
 }
 
 /**
@@ -332,6 +352,17 @@ function PickRow({ attempt }: { attempt: MatchAttempt }) {
   );
 }
 
+/** A film taken in from disk: its file's running time, so a pick shows File 48 min and Shorter as Change match does. */
+function useHeldSeconds(attempt: MatchAttempt): number | undefined {
+  const film = attempt.kind === "film";
+  const loaded = useLoad(
+    `title_get:file:${attempt.title_id}`,
+    () => (film ? call<TitleGetOutput>("title_get", { title_id: attempt.title_id }) : Promise.resolve(undefined)),
+    false,
+  );
+  return loaded.status === "ready" && loaded.value ? heldRunningSeconds(loaded.value.media_files) : undefined;
+}
+
 /**
  * Pick the match of a Title taken in from disk: from the attempt's candidates, or a search.
  * Picking calls `title_refresh`, whose `title_changed` takes the Title off every list.
@@ -346,6 +377,7 @@ export function AttemptPick({ attempt, head }: { attempt: MatchAttempt; head: Re
   };
   const filling = pick.pending || (picked !== undefined && !pick.error);
   const some = attempt.candidates.length > 0;
+  const held = useHeldSeconds(attempt);
   return (
     <>
       <div className="disk-file-head">
@@ -375,13 +407,14 @@ export function AttemptPick({ attempt, head }: { attempt: MatchAttempt; head: Re
           onPick={choose}
           onClose={() => setSearching(false)}
           busy={filling}
+          heldSeconds={held}
         />
       ) : (
         !filling &&
         some && (
           <>
             {attempt.not_found && <p className="muted">Close matches</p>}
-            <Candidates found={attempt.candidates.map((title) => ({ title, known: null }))} onPick={choose} />
+            <Candidates found={attempt.candidates.map((title) => ({ title, known: null }))} onPick={choose} heldSeconds={held} />
           </>
         )
       )}
@@ -465,6 +498,10 @@ export function TitleSearch(props: {
   const [error, setError] = useState<OperationError>();
   const typedYear = /^\d{4}$/.test(year.trim()) ? Number(year.trim()) : undefined;
   const panel = useFocusBack<HTMLDivElement>();
+  // A list in a box that scrolls: its file's row, the search and its results come into view together.
+  useEffect(() => {
+    if (results && !busy) panel.current?.closest("li.disk-file")?.scrollIntoView?.({ block: "start" });
+  }, [results, busy]);
 
   const search = (event?: FormEvent) => {
     event?.preventDefault();

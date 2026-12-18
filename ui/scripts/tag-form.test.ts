@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import { after, test } from "node:test";
 import { createElement, type ComponentType, useState } from "react";
 import { measureAll, noChrome } from "./chrome-frame.ts";
-import { calls, done, load, mount, words } from "./page.ts";
+import { calls, done, load, mount } from "./page.ts";
 
 after(done);
 
@@ -33,12 +33,12 @@ const answers = {
 const open = () => mount(() => createElement(TagEditor, { title: TITLE }), `/titles/${TITLE.id}`, answers);
 const added = () => calls.filter((call) => call.name === "tag_add").map((call) => call.args.tag);
 
-// Mutation: the preview chip left out: "favorite-films" is not on the page before saving.
-test("typing Favorite Films!! reads favorite-films before it is added, and adds that", async () => {
+// #2620. Mutation: `onChange` keeping the raw text: the box reads "Favorite Films!!".
+test("typing Favorite Films!! shows favorite-films- in the box as it goes, and adds favorite-films", async () => {
   const page = await open();
   const input = page.find<HTMLInputElement>("Add Tag", "input");
   await page.type(input, "Favorite Films!!");
-  assert.equal(words(page.find("Saved as favorite-films")), "favorite-films");
+  assert.equal(input.value, "favorite-films-");
   assert.deepEqual(added(), [], "nothing is sent while typing");
   await page.click(page.find("Add", "button"));
   assert.deepEqual(added(), ["favorite-films"]);

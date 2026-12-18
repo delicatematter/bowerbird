@@ -227,10 +227,10 @@ test("a Want's second line: what is missing, to upgrade and next", () => {
     "next 14 Jan 2027",
   ]);
   const all = progress({ parts: 24, available: 24, wants_better: 6 });
-  assert.deepEqual(line("may_return", { progress: all }).words, ["all 24 here", "6 to upgrade"]);
-  assert.deepEqual(line("available", { progress: all }).words, ["all 24 here"], "a done Want upgrades nothing");
+  assert.deepEqual(line("may_return", { progress: all }).words, ["6 to upgrade"]);
+  assert.deepEqual(line("available", { progress: all }).words, [], "#2620: a done Want says no count, the card says 24 of 24, and it upgrades nothing");
   const off = progress({ parts: 24, available: 24, wants_better: 6, off_target: 2 });
-  assert.deepEqual(line("off_target", { progress: off }).words, ["all 24 here", "2 to upgrade"], "#2142: only the files off target");
+  assert.deepEqual(line("off_target", { progress: off }).words, ["2 to upgrade"], "#2142: only the files off target");
   assert.deepEqual(line("canceled", { progress: all }).words, []);
   assert.deepEqual(line("not_matched", { matched: false }).words, []);
   assert.deepEqual(line("unreleased", { title: { kind: "film" }, out_date: "2027-03-02" }).words, ["out 2 Mar 2027"]);

@@ -11,10 +11,12 @@ import {
   WANT_STATE_LABEL,
   helpLabel,
   notFoundLabel,
+  NO_MATCH_LABEL,
   notWhole,
   pillClass,
   sizeLabel,
   titleState,
+  tone,
   withoutYear,
 } from "./words";
 
@@ -28,6 +30,8 @@ type CardProps = {
   summary: TitleSummary;
   to?: string;
   counted?: Pick<WantProgress, "available" | "parts" | "unreleased">;
+  /** The metadata source found nothing for it: its state reads No match. */
+  noMatch?: boolean;
   children?: ReactNode;
 };
 
@@ -41,7 +45,7 @@ function DownloadingCard({ summary, ...rest }: CardProps) {
   return <Card summary={{ ...summary, downloads: summary.downloads.map(liveDownload) }} {...rest} />;
 }
 
-function Card({ summary, to, counted, children }: CardProps) {
+function Card({ summary, to, counted, noMatch, children }: CardProps) {
   const { title, downloads } = summary;
   const { available, parts: base, unreleased } = counted ?? {
     available: summary.parts_available,
@@ -59,9 +63,9 @@ function Card({ summary, to, counted, children }: CardProps) {
   const fetchingParts = running.reduce((sum, d) => sum + d.part_ids.length, processing);
   const fetched = running.reduce((sum, d) => sum + d.progress * d.part_ids.length, processing);
   const frames = countedFrames(base, available, fetchingParts, summary.want_state != null ? "wanted" : "empty", counted ? unreleased : 0);
-  const state = titleState(summary);
-  // Held is what the Library is, so held and done say nothing.
-  const pill = !HELD_WORDS.includes(state.word);
+  const state = noMatch ? { word: NO_MATCH_LABEL, tone: tone("needs_pick") } : titleState(summary);
+  // Held goes unsaid in the Library; a Want's card always says its state, Done too.
+  const pill = counted !== undefined || !HELD_WORDS.includes(state.word);
   return (
     <li>
       <Link to={to ?? `/titles/${title.id}`} className={`card card-${title.kind}`}>

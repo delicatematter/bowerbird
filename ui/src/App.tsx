@@ -85,7 +85,7 @@ function Shell({ user, onChanged }: { user: User; onChanged: () => void }) {
   const tab = titleTab !== undefined && path === `/titles/${titleTab.titleId}` ? titleTab.tab : undefined;
   const on = (prefix: string) => path === prefix || path.startsWith(`${prefix}/`);
   const warnings = useOpenWarnings();
-  // With no Warnings entry, its page lights Settings, where its side list entry is. Onboarding sets up Settings.
+  // With no Warnings entry, its page lights Settings, where its side list entry is. /start is on no entry.
   const onWarnings = warnings > 0 && on(WARNINGS_PATH);
   return (
     <>
@@ -115,7 +115,7 @@ function Shell({ user, onChanged }: { user: User; onChanged: () => void }) {
             </Link>
           )}
           {warnings > 0 && <WarningsLink open={warnings} current={onWarnings} />}
-          <Link to="/settings" current={!onWarnings && (on("/settings") || path === ONBOARDING_PATH)}>
+          <Link to="/settings" current={!onWarnings && on("/settings")}>
             Settings
           </Link>
         </nav>
