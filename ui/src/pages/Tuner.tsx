@@ -1,9 +1,10 @@
-// Settings > Tuner (#2658): the ranking numbers, the Trackers' numbers and the Profiles on the left, and real Titles
-// ranked under them on the right. Every edit re-ranks through `release_rank`; nothing is written before Apply.
+// Settings > Tuner (#2658): the ranking numbers, the Trackers' numbers and the Profiles on the left,
+// real Titles ranked under them in one column on the right, each pane scrolling by itself.
+// Every edit re-ranks through `release_rank`; nothing is written before Apply.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { call } from "../api";
-import { ErrorBox, Loading, announceChange, refusalWords, toOperationError, useChoices, useLoad } from "../common";
-import { DenseLayout } from "../dense";
+import { ErrorBox, Loading, ReleaseName, announceChange, refusalWords, toOperationError, useChoices, useLoad } from "../common";
+import { ColumnTable, type Columns } from "../columns";
 import { FieldError, Input } from "../fields";
 import { Help } from "../help";
 import { onChange, type LiveMessage } from "../live";
@@ -42,8 +43,6 @@ import type {
 } from "../types";
 import { DEFAULT_PROFILE_LABEL, HDR_SHORT, PREFER_HDR_WORD, qualityLead, rateBytes, sizeLabel, typedName } from "../words";
 import { fieldAt, useSettings } from "./SettingsBlocks";
-
-export { TUNER, TUNER_PATH } from "../tuner";
 
 const RESOLUTIONS: LevelResolution[] = ["2160p", "1080p", "720p", "sd", "any"];
 const CARDS_EACH = 5;
@@ -150,18 +149,17 @@ function Board({ saved, fields, band, removeRefused }: BoardProps) {
   };
 
   const differing = Object.values(differs).filter(Boolean).length;
-  const bars = (
-    <div className="dense-bar">
-      <h1 className="dense-title">Tuner</h1>
+  const bar = (
+    <div className="tuner-bar">
       <TitleSearch onPick={add} />
-      <span className="dense-count">
+      <span className="tuner-count">
         <b>{differing}</b> differ
       </span>
-      <span className="dense-spring" />
+      <span className="tuner-spring" />
       <button type="button" disabled={changes === 0 || busy} onClick={reset}>
         Reset
       </button>
-      <button type="button" className="dense-apply" disabled={changes === 0 || busy} aria-busy={busy || undefined} onClick={apply}>
+      <button type="button" className="primary" disabled={changes === 0 || busy} aria-busy={busy || undefined} onClick={apply}>
         {changes > 0 ? `Apply · ${changes}` : "Apply"}
       </button>
     </div>
@@ -176,7 +174,9 @@ function Board({ saved, fields, band, removeRefused }: BoardProps) {
   );
   const elsewhere = refusals.filter((refusal) => !shownKeys.has(refusalKey(refusal)));
   return (
-    <DenseLayout label="Tuner" bars={bars} foot={null}>
+    <section className="tuner-page" aria-label="Tuner">
+      <h1 className="visually-hidden">Tuner</h1>
+      {bar}
       <div className="tuner">
         {left}
         <div className="tuner-cards" aria-label="Titles">
@@ -200,7 +200,7 @@ function Board({ saved, fields, band, removeRefused }: BoardProps) {
           )}
         </div>
       </div>
-    </DenseLayout>
+    </section>
   );
 }
 
@@ -309,7 +309,7 @@ function Dials({ draft, saved, fields, band, removeRefused, edit, refusalAt }: D
     if (!field) return null;
     const refused = refusalAt(label);
     return (
-      <div className="tuner-row tuner-setting">
+      <div className={`tuner-row tuner-setting${field.shape === "list" ? " tuner-stack" : ""}`}>
         <span>
           {key}
           <Help about={label} text={field.description} />
@@ -324,7 +324,7 @@ function Dials({ draft, saved, fields, band, removeRefused, edit, refusalAt }: D
   return (
     <div className="tuner-dials" aria-label="Ranking">
       <section>
-        <h2 className="tuner-head">Points</h2>
+        <h2>Scoring</h2>
         {POINTS.map(([key, label]) => (
           <div key={key} className="tuner-row">
             <span>
@@ -342,11 +342,12 @@ function Dials({ draft, saved, fields, band, removeRefused, edit, refusalAt }: D
       </section>
       {trackers.length > 0 && (
         <section>
-          <h2 className="tuner-head tuner-row tuner-trackers">
-            <span>Trackers</span>
+          <h2>Trackers</h2>
+          <div className="tuner-row tuner-trackers tuner-columns" aria-hidden="true">
+            <span />
             <span>Films</span>
             <span>Shows</span>
-          </h2>
+          </div>
           {trackers.map((id) => (
             <div key={id} className="tuner-row tuner-trackers">
               <span>{names.tracker(id)}</span>
@@ -364,7 +365,7 @@ function Dials({ draft, saved, fields, band, removeRefused, edit, refusalAt }: D
         </section>
       )}
       <section>
-        <h2 className="tuner-head tuner-row">
+        <h2 className="tuner-head">
           <span>Profiles</span>
           <button type="button" aria-label="Add Profile" onClick={() => setAdding(true)}>
             Add
@@ -372,7 +373,7 @@ function Dials({ draft, saved, fields, band, removeRefused, edit, refusalAt }: D
         </h2>
         {setting("languages")}
         {setting("upgrade_language_when_done")}
-        <div className="tuner-row tuner-level tuner-level-head" aria-hidden="true">
+        <div className="tuner-row tuner-level tuner-columns" aria-hidden="true">
           <span />
           <span>Min</span>
           <span>Target</span>
@@ -426,10 +427,12 @@ function ProfileRows(props: {
   return (
     <div className={`tuner-profile${props.changed ? " tuner-changed" : ""}${profile ? "" : " tuner-removed"}`} data-profile={id}>
       <div className="tuner-row tuner-profile-head">
-        <button type="button" className="tuner-name" onClick={props.onOpen}>
-          {id}
-        </button>
-        {props.isDefault && <span className="tuner-mark">{DEFAULT_PROFILE_LABEL}</span>}
+        <span className="tuner-title">
+          <button type="button" className="tuner-name" onClick={props.onOpen}>
+            {id}
+          </button>
+          {props.isDefault && <span className="tuner-mark">{DEFAULT_PROFILE_LABEL}</span>}
+        </span>
         {profile && (
           <>
             <span className="tuner-band">
@@ -516,7 +519,7 @@ function AddProfile({ draft, onClose, onAdd }: { draft: Draft; onClose: () => vo
   return (
     <Modal
       label="Add Profile"
-      className="dense-dialog tuner-dialog"
+      className="tuner-dialog"
       onClose={onClose}
       onSubmit={(event) => {
         event.preventDefault();
@@ -547,8 +550,8 @@ function AddProfile({ draft, onClose, onAdd }: { draft: Draft; onClose: () => vo
           </select>
         </div>
       </div>
-      <div className="apply-actions">
-        <button type="submit" className="dense-apply" disabled={!id}>
+      <div className="actions">
+        <button type="submit" className="primary" disabled={!id}>
           Add
         </button>
         <button type="button" onClick={onClose}>
@@ -588,7 +591,7 @@ function ProfileDialog(props: {
     );
   };
   return (
-    <Modal label={id} className="dense-dialog tuner-dialog" onClose={props.onClose}>
+    <Modal label={id} className="tuner-dialog" onClose={props.onClose}>
       <h2>{id}</h2>
       {profile && (
         <>
@@ -606,7 +609,7 @@ function ProfileDialog(props: {
         </>
       )}
       {props.refused.length > 0 && <p className="trouble">{refusalWords(props.refused)}</p>}
-      <div className="apply-actions">
+      <div className="actions">
         {profile && draft.default !== id && (
           <button type="button" onClick={() => edit((d) => void (d.default = id))}>
             Make default
@@ -677,17 +680,17 @@ function TitleCard(props: {
     <article className={`tuner-card${differs ? " tuner-differs" : ""}`} aria-label={card.title.name} aria-busy={searching || undefined} data-title={card.title.id}>
       <header className="tuner-card-head">
         <h3>{card.title.name}</h3>
-        {card.title.year != null && <span className="dense-dim">{card.title.year}</span>}
-        <span className="dense-dim">{rank?.profile_id ?? card.title.profile_id}</span>
+        {card.title.year != null && <span className="muted">{card.title.year}</span>}
+        <span className="muted">{rank?.profile_id ?? card.title.profile_id}</span>
         {differs && <span className="tuner-mark" aria-label="Differs">≠</span>}
         {searching && <span className="tuner-spinner" aria-label="Searching" />}
-        <span className="dense-spring" />
+        <span className="tuner-spring" />
         <button type="button" className="tuner-x" aria-label={`Remove ${card.title.name}`} onClick={props.onRemove}>
           ×
         </button>
       </header>
       {rank === undefined ? null : rank.releases.length === 0 ? (
-        !searching && <p className="tuner-empty">{rank.searched_at ? "Nothing" : "Unsearched"}</p>
+        !searching && <p className="muted tuner-empty">{rank.searched_at ? "Nothing" : "Unsearched"}</p>
       ) : (
         <Releases releases={rank.releases} levels={profile?.levels ?? []} />
       )}
@@ -695,61 +698,83 @@ function TitleCard(props: {
   );
 }
 
+const COLUMNS: Columns = { name: "tuner-releases", widths: [null, "9rem", "8rem", "3.5rem", "11rem"] };
+
 function Releases({ releases, levels }: { releases: RankedRelease[]; levels: Level[] }) {
-  const rows: ReactNode[] = [];
+  const bodies: ReactNode[] = [];
   let shown: number | null | undefined;
+  let rows: ReactNode[] = [];
+  const close = () => {
+    if (rows.length > 0) bodies.push(<tbody key={bodies.length}>{rows}</tbody>);
+    rows = [];
+  };
   for (const release of releases) {
+    if (release.level !== shown) close();
     if (release.level !== null && release.level !== shown) {
       const level = levels[release.level - 1];
       rows.push(
-        <div key={`level-${release.level}`} className="tuner-level-name">
-          Level {release.level}
-          {level && ` · ${level.resolution === "sd" ? "SD" : level.resolution === "any" ? "Any" : level.resolution}`}
-        </div>,
+        <tr key={`level-${release.level}`} className="tuner-level-name">
+          <th colSpan={COLUMNS.widths.length} scope="rowgroup">
+            Level {release.level}
+            {level && ` · ${level.resolution === "sd" ? "SD" : level.resolution === "any" ? "Any" : level.resolution}`}
+          </th>
+        </tr>,
       );
     }
     shown = release.level;
     const level = release.level === null ? undefined : levels[release.level - 1];
     rows.push(<ReleaseRow key={release.name} release={release} target={level?.target} />);
   }
-  return <div className="tuner-releases">{rows}</div>;
+  close();
+  return (
+    <ColumnTable columns={COLUMNS} className="data tuner-releases">
+      <thead>
+        <tr>
+          <th>Release</th>
+          <th className="num">Size</th>
+          <th>Quality</th>
+          <th className="num">Score</th>
+          <th>Scoring</th>
+        </tr>
+      </thead>
+      {bodies}
+    </ColumnTable>
+  );
 }
 
 function ReleaseRow({ release, target }: { release: RankedRelease; target?: string | null }) {
   const goal = target ? rateBytes(target) : null;
   const off = release.per_hour != null && goal ? Math.round(((release.per_hour - goal) / goal) * 100) : null;
-  const marks = [qualityLead(release.quality), release.quality.hdr && HDR_SHORT[release.quality.hdr], release.quality.upscaled && "upscaled"].filter(Boolean);
+  const quality = [qualityLead(release.quality), release.quality.hdr && HDR_SHORT[release.quality.hdr], release.quality.upscaled && "upscaled"].filter(Boolean).join(", ");
   const out = release.ruled_out !== null;
   return (
-    <div className={`tuner-release${release.best ? " tuner-best" : ""}${out ? " tuner-out" : ""}`} data-release={release.name}>
-      <span className="tuner-release-name" title={release.name}>
-        {release.name}
-      </span>
-      <span className="tuner-size">
+    <tr className={`${release.best ? "tuner-best" : ""}${out ? " off" : ""}`} data-release={release.name}>
+      <td title={release.name}>
+        <ReleaseName name={release.name} />
+      </td>
+      <td className="num">
         {release.per_hour != null && `${sizeLabel(release.per_hour)}/h`}
-        {off !== null && <small> {signed(off)}%</small>}
-      </span>
-      <span className="tuner-marks">
-        {marks.map((mark) => (
-          <span key={String(mark)} className="tuner-tag">
-            {mark}
-          </span>
-        ))}
-      </span>
+        {off !== null && <span className="per-hour"> {signed(off)}%</span>}
+      </td>
+      <td className="tuner-quality" title={quality}>
+        {quality}
+      </td>
       {out ? (
-        <span className="tuner-refusal">{release.ruled_out}</span>
+        <td colSpan={2}>
+          <span className="trouble">{release.ruled_out}</span>
+        </td>
       ) : (
         <>
-          <span className="tuner-score">{release.score?.total ?? ""}</span>
-          <span className="tuner-parts">
+          <td className="num tuner-score">{release.score?.total ?? ""}</td>
+          <td className="tuner-parts">
             {release.score?.parts.map((part) => (
               <span key={part.point} title={POINT_NAMES[part.point] ?? part.point} aria-label={`${POINT_NAMES[part.point] ?? part.point} ${signed(part.points)}`}>
                 {signed(part.points)}
               </span>
             ))}
-          </span>
+          </td>
         </>
       )}
-    </div>
+    </tr>
   );
 }

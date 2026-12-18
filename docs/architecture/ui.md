@@ -630,7 +630,7 @@ A list of things (Compare connections, Jellyfin servers, users) is rows with not
 **Revisit if:** the head shrinks enough that the editor always opens in view.
 
 ### The Organizer: the product's list style inside Settings, marks in the browser
-**Chose:** the Organizer draws as the product's ordinary list (44 px rows, 15 px type, card surface) inside the Settings layout, one toolbar line, sorting in the column heads. Marks live in local storage until Apply, which sends them as one `task_add`. Only the rows in view are drawn (#2695). The Tuner (#2658) keeps `DenseLayout`.
+**Chose:** the Organizer draws as the product's ordinary list (44 px rows, 15 px type, card surface) inside the Settings layout, one toolbar line, sorting in the column heads. Marks live in local storage until Apply, which sends them as one `task_add`. Only the rows in view are drawn (#2695). The Tuner draws the same way (#2701), so no page keeps a dense layout.
 **Over:** the dense layout it had (#2660), 18 px rows and no Settings menu, which showed 35 rows or more at 1440 by 900; marks stored on the server.
 **Because:** a product decision. About 8 to 10 rows show at 1440 by 900 a known cost. Apply with all three kinds of marks is cut with an ellipsis at 1440; its words are in the dialog and its `title`.
 **Revisit if:** the row count hurts real use, or Apply's words need the room.

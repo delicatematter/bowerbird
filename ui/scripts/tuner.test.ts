@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { act, type ComponentType } from "react";
 import type { Field } from "../src/types.ts";
+import { measure, noChrome } from "./chrome-frame.ts";
 import { calls, done, load, mount, settle, words, type Answers, type Page } from "./page.ts";
 
 after(done);
@@ -79,15 +80,44 @@ const cards = (page: Page) => page.findAll((element) => element.matches("article
 const card = (page: Page, name: string) => page.findAll((element) => element.matches("article.tuner-card") && element.getAttribute("aria-label") === name)[0];
 const pick = (page: Page, name: string) => card(page, name)?.querySelector(".tuner-best")?.getAttribute("data-release");
 const sent = (name: string) => calls.filter((call) => call.name === name).map((call) => call.args);
-const apply = (page: Page) => page.findAll((element) => element.matches("button.dense-apply"))[0] as HTMLButtonElement;
+const apply = (page: Page) => page.findAll((element) => element.matches("button.primary"))[0] as HTMLButtonElement;
 const dialog = () => document.querySelector<HTMLElement>("[role=dialog]") as HTMLElement;
 const inDialog = (name: string) =>
   [...dialog().querySelectorAll<HTMLElement>("button, input, select, label")].find((element) => words(element) === name || element.getAttribute("aria-label") === name) as HTMLElement;
 
+// Mutation: the heading or the parts column back to `Points`, or the page's h1 drawn visibly again, or a `dense-` class on the page.
+test("no page title is drawn; the numbers are headed Scoring; nothing reads the dense layout (#2701)", async () => {
+  const page = await open();
+  // The browser's tab title and screen readers still get the page's one h1.
+  assert.deepEqual(page.findAll((element) => element.matches("h1")).map((head) => head.className), ["visually-hidden"]);
+  const heads = page.findAll((element) => element.matches("h2")).map((head) => words(head).replace(/Add$/, ""));
+  assert.deepEqual(heads, ["Scoring", "Trackers", "Profiles"]);
+  const columns = page.findAll((element) => element.matches(".tuner-releases thead th")).map(words);
+  assert.deepEqual([...new Set(columns)], ["Release", "Size", "Quality", "Score", "Scoring"]);
+  assert.deepEqual(page.findAll((element) => /\bdense-/.test(element.className)), []);
+});
+
+const COLUMN = `(() => {
+  const cards = [...document.querySelectorAll("article.tuner-card")].map((card) => card.getBoundingClientRect());
+  const pane = document.querySelector(".tuner-cards").getBoundingClientRect();
+  return { lefts: [...new Set(cards.map((box) => Math.round(box.left)))], widths: [...new Set(cards.map((box) => Math.round(box.width)))], pane: Math.round(pane.width), wide: document.documentElement.scrollWidth };
+})()`;
+
+// Mutation: `.tuner-cards` back to `columns: 480px`, or `grid-template-columns: repeat(2, minmax(0, 1fr))`.
+test("the cards are one column, each as wide as its pane, and nothing scrolls sideways at 1440", { skip: noChrome }, async () => {
+  const page = await open();
+  // `mount` draws into the jsdom global, so `document` holds the page.
+  const html = document.querySelector(".tuner-page")?.outerHTML ?? "";
+  const seen = await measure<{ lefts: number[]; widths: number[]; pane: number; wide: number }>(`<div style="display:flex;flex-direction:column;height:800px">${html}</div>`, 1440, COLUMN, { height: 800 });
+  assert.equal(seen.lefts.length, 1, JSON.stringify(seen));
+  assert.deepEqual(seen.widths, [seen.pane]);
+  assert.ok(seen.wide <= 1440, JSON.stringify(seen));
+  assert.equal(cards(page).length, 10);
+});
+
 // Mutation: `sort: "released"` dropped from the default list: it opens on the first names.
 test("it opens on the 5 newest shows and 5 newest films, each ranked from its stored search, and searches nothing", async () => {
   const page = await open();
-  assert.equal(words(page.find("Tuner", "H1")), "Tuner");
   assert.deepEqual(
     sent("title_list").map(({ kinds, sort, limit }) => [kinds, sort, limit]),
     [[["show"], "released", 5], [["film"], "released", 5]],
@@ -143,13 +173,13 @@ test("a card whose search found nothing says so in one word", async () => {
 // Mutation: `rankInput` sending the saved numbers: the pick never moves.
 test("an edit ranks every card again through release_rank and writes nothing; each changed pick is marked and counted", async () => {
   const page = await open();
-  assert.equal(words(page.findAll((element) => element.matches(".dense-count"))[0]), "0 differ");
+  assert.equal(words(page.findAll((element) => element.matches(".tuner-count"))[0]), "0 differ");
   await page.type(page.find<HTMLInputElement>("Recorded from TV", "input"), "-800");
   const last = sent("release_rank").at(-1) as { engine: { points: typeof POINTS } };
   assert.equal(last.engine.points.recorded_from_tv, -800);
   assert.equal(pick(page, "Show 1"), "Made.Up.WEB-DL");
   assert.equal(card(page, "Show 1").querySelector(".tuner-mark")?.getAttribute("aria-label"), "Differs");
-  assert.equal(words(page.findAll((element) => element.matches(".dense-count"))[0]), "10 differ");
+  assert.equal(words(page.findAll((element) => element.matches(".tuner-count"))[0]), "10 differ");
   assert.deepEqual(sent("settings_save"), []);
   assert.equal(words(apply(page)), "Apply · 1");
 });

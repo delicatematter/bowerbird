@@ -11,7 +11,7 @@ import { Account } from "./Account";
 import { ClientHead } from "./Downloads";
 import { TrackersAndAdapters } from "./Adapters";
 import { ORGANIZER } from "./Organizer";
-import { TUNER } from "../tuner";
+import { Tuner } from "./Tuner";
 import { ConfigItems, DnsName, MediaPaths, MetadataSources, SettingValues, type SettingsPage } from "./SettingsBlocks";
 import { Schedules } from "./Schedules";
 import { Stats } from "./Stats";
@@ -23,7 +23,7 @@ import { CompareConnections } from "./CompareConnections";
 type Entry = { page: SettingsPage | typeof ORGANIZER; label: string };
 
 /** Routed to their own component, outside the subpage switch. */
-const OWN_ROUTE: string[] = [ORGANIZER, TUNER];
+const OWN_ROUTE: string[] = [ORGANIZER];
 
 /** The subpages in the side list. */
 export const SETTINGS: Entry[] = [
@@ -151,7 +151,7 @@ function Blocks({ page, user, onChanged }: { page: SettingsPage; user: User; onC
         </Subpage>
       );
     case "tuner":
-      return null;
+      return <Tuner />;
     case "trackers":
       return <TrackersAndAdapters />;
     case "downloads":
