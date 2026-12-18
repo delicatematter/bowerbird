@@ -205,7 +205,10 @@ impl Life {
     /// The source lists `title` now, and a `title_refresh` run reads it if due.
     async fn refresh(&mut self, title: TitleMetadata) {
         self.source.lists(title);
-        self.engine.refresh_titles_since(self.now).await.unwrap();
+        self.engine
+            .refresh_titles_since(self.now, false)
+            .await
+            .unwrap();
         self.run().await;
     }
 

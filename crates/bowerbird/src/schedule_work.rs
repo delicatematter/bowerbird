@@ -88,7 +88,7 @@ fn title_refresh(e: Engine) -> Work {
         let engine = e.clone();
         async move {
             let titles = engine
-                .refresh_titles_since(run.started_at)
+                .refresh_titles_since(run.started_at, run.asked)
                 .await
                 .map_err(|e| e.to_string())?;
             // Due, not refreshed: the worker looks them up at its own pace (#1910).

@@ -145,8 +145,9 @@ pub(crate) struct Inner {
     /// The start of the last `missing_search` run: a missing Part last searched before it
     /// is due.
     missing_search_since: Mutex<Option<i64>>,
-    /// The same for `title_refresh` and the Titles it refreshes.
-    refresh_since: Mutex<Option<i64>>,
+    /// The same for `title_refresh` and the Titles it refreshes, and whether it was a Run now,
+    /// which makes every filled Title due.
+    refresh_since: Mutex<Option<(i64, bool)>>,
     /// Each running Download's progress as the stall check last saw it, by Job.
     watches: Mutex<HashMap<JobId, Watch>>,
     /// What the Title's Profile last said of each running Download's Release, by Job.
@@ -256,22 +257,30 @@ struct ProbeFailure {
 /// What `title_refresh` looks up, each with its rest ([`pacing::refresh_rest`]) and its fill
 /// time from `filled` ([`want::filled_titles`]): shows a lookup may add to or redate, and
 /// films waiting on a date (#1788), until out. Every other filled Title is looked up by age
-/// ([`AgedRefresh`]).
+/// ([`AgedRefresh`]), or, with `every` (a Run now), once in the run (#2644).
 fn refreshed_titles(
     connection: &rusqlite::Connection,
     now: i64,
     filled: &[(Title, i64)],
+    every: bool,
 ) -> Result<Vec<(Title, i64, Option<i64>)>, StoreError> {
     let mut titles = want::refreshed_shows(connection)?;
     titles.extend(want::unreleased_films(connection)?);
-    let filled: HashMap<&TitleId, i64> = filled.iter().map(|(t, at)| (&t.id, *at)).collect();
+    let filled_at: HashMap<&TitleId, i64> = filled.iter().map(|(t, at)| (&t.id, *at)).collect();
     let mut rested = Vec::with_capacity(titles.len());
     for title in titles {
         let parts = want::parts(connection, &title.id)?;
         if let Some(rest) = pacing::refresh_rest(&title, &parts, now) {
-            let filled_at = filled.get(&title.id).copied();
-            rested.push((title, rest, filled_at));
+            let at = filled_at.get(&title.id).copied();
+            rested.push((title, rest, at));
         }
+    }
+    if every {
+        let others: Vec<_> = (filled.iter())
+            .filter(|(title, _)| !rested.iter().any(|(t, _, _)| t.id == title.id))
+            .map(|(title, at)| (title.clone(), 0, Some(*at)))
+            .collect();
+        rested.extend(others);
     }
     Ok(rested)
 }
@@ -996,13 +1005,14 @@ impl Engine {
     }
 
     /// The `title_refresh` run started at `since`: every Title whose rest is over is due,
-    /// paced with matches. Answers how many are due.
-    pub async fn refresh_titles_since(&self, since: i64) -> Result<usize, StoreError> {
-        *self.inner.refresh_since.lock().await = Some(since);
+    /// paced with matches; with `every` (a Run now), every filled Title. Answers how many
+    /// are due.
+    pub async fn refresh_titles_since(&self, since: i64, every: bool) -> Result<usize, StoreError> {
+        *self.inner.refresh_since.lock().await = Some((since, every));
         let titles = self
             .inner
             .store
-            .call(move |c| refreshed_titles(c, since, &want::filled_titles(c)?))
+            .call(move |c| refreshed_titles(c, since, &want::filled_titles(c)?, every))
             .await?;
         let due = self.refreshes_due(titles, since, since).await;
         self.inner.wake.notify_one();
@@ -1922,16 +1932,18 @@ impl Engine {
         if !pacer.ready(now) {
             return Ok(());
         }
+        let run = *self.inner.refresh_since.lock().await;
+        let every = run.is_some_and(|(_, every)| every);
         let (titles, filled) = self
             .inner
             .store
             .call(move |c| {
                 let filled = want::filled_titles(c)?;
-                Ok((refreshed_titles(c, now, &filled)?, filled))
+                Ok((refreshed_titles(c, now, &filled, every)?, filled))
             })
             .await?;
         self.warn_expired(&filled, now).await?;
-        let Some(since) = *self.inner.refresh_since.lock().await else {
+        let Some((since, _)) = run else {
             return Ok(());
         };
         (self.inner.refreshed.lock().await)

@@ -441,6 +441,73 @@ async fn a_name_filter_reads_past_punctuation_and_case() {
     }
 }
 
+/// #2644: `title_list` serves each Title's rating, and a lowest rating lists only the Titles
+/// at or above it; one with no rating is left out.
+#[tokio::test]
+async fn a_lowest_rating_lists_only_titles_at_or_above_it() {
+    let world = World::new();
+    world
+        .store
+        .call(|c| {
+            for (name, rating) in [
+                ("Harbor Lights", Some(8.3)),
+                ("Pier Nine", Some(8.0)),
+                ("Quay Road", Some(7.9)),
+                ("Dock Song", None),
+            ] {
+                let (id, _) =
+                    want::title_for(c, Kind::Film, name, Some(2001), &ExternalIds::default())?
+                        .unwrap();
+                if let Some(rating) = rating {
+                    c.execute(
+                        "UPDATE title SET body = json_set(body, '$.rating', ?2) WHERE id = ?1",
+                        (&id, rating),
+                    )?;
+                }
+            }
+            Ok(())
+        })
+        .await
+        .unwrap();
+    let listed = async |input: Value| -> Vec<(String, Value)> {
+        let answer = call(&world, input).await;
+        (answer["items"].as_array().unwrap().iter())
+            .map(|item| {
+                let title = &item["title"];
+                (
+                    title["name"].as_str().unwrap().to_owned(),
+                    title["rating"].clone(),
+                )
+            })
+            .collect()
+    };
+    let named = |rows: &[(&str, Value)]| -> Vec<(String, Value)> {
+        rows.iter()
+            .map(|(n, r)| ((*n).to_owned(), r.clone()))
+            .collect()
+    };
+
+    assert_eq!(
+        listed(json!({"held": null, "min_rating": 8.0})).await,
+        named(&[("Harbor Lights", json!(8.3)), ("Pier Nine", json!(8.0))])
+    );
+    assert_eq!(
+        listed(json!({"held": null, "min_rating": 8.3})).await,
+        named(&[("Harbor Lights", json!(8.3))]),
+        "at the rating itself"
+    );
+    assert_eq!(
+        listed(json!({"held": null})).await.len(),
+        4,
+        "no lowest rating: every Title, unrated too"
+    );
+    assert_eq!(
+        listed(json!({"held": null, "min_rating": 0})).await.len(),
+        3,
+        "an unrated Title is below every rating"
+    );
+}
+
 /// One episode of a held show: its stored state, its air date and whether a file holds it.
 #[derive(Clone)]
 struct Episode {

@@ -6181,6 +6181,8 @@ export type TitleListInput = {
    * want_add, else the first with a placement rule they match.
    */
   media_path_id?: MediaPathId | null;
+  /** Only Titles rated at least this; one with no rating is left out. */
+  min_rating?: number | null;
   /**
    * Only Titles whose every file on disk is at least this resolution; a file whose
    * resolution is unknown is below every one.

@@ -1313,7 +1313,7 @@ async fn a_show_episode_goes_from_want_to_its_season_folder() {
     // E02 announced since: the Want's `future` takes it, and the worker searches it.
     let later = shows(show("Severance", 2));
     let at = bowerbird_core::date::now_seconds() + WEEK;
-    later.refresh_titles_since(at).await.unwrap();
+    later.refresh_titles_since(at, false).await.unwrap();
     later.pace_at(at).await;
     let title_id = want.title.id;
     let parts = h
@@ -1465,7 +1465,7 @@ async fn a_chosen_season_fetches_its_episode_announced_later() {
         &[(2, 1, AIRED), (3, 1, AIRED), (3, 2, AIRED), (4, 1, AIRED)],
     ));
     let at = bowerbird_core::date::now_seconds() + WEEK;
-    later.refresh_titles_since(at).await.unwrap();
+    later.refresh_titles_since(at, false).await.unwrap();
     later.pace_at(at).await;
     later.tick().await.unwrap();
     let title_id = want.title.id.clone();
@@ -1640,7 +1640,7 @@ impl ShowLife {
     async fn refresh(&self, metadata: Arc<dyn MetadataSource>) -> Engine {
         let engine = self.engine(metadata);
         let at = bowerbird_core::date::now_seconds() + WEEK;
-        engine.refresh_titles_since(at).await.unwrap();
+        engine.refresh_titles_since(at, false).await.unwrap();
         engine.pace_at(at).await;
         engine
     }
@@ -1909,7 +1909,7 @@ impl ShowLife {
         let mut seen = Vec::new();
         for day in days {
             let at = start + day * 86_400;
-            engine.refresh_titles_since(at).await.unwrap();
+            engine.refresh_titles_since(at, false).await.unwrap();
             engine.pace_at(at).await;
             seen.push(counted.requests_sent());
         }
@@ -2113,7 +2113,10 @@ async fn a_renamed_show_matches_either_name_and_keeps_its_folder() {
     indexer.find(Vec::new());
     let later = shows(show("The Night Ferry", 3));
     let refreshed_at = common::now() + WEEK;
-    later.refresh_titles_since(refreshed_at).await.unwrap();
+    later
+        .refresh_titles_since(refreshed_at, false)
+        .await
+        .unwrap();
     later.pace_at(refreshed_at).await;
     later.tick().await.unwrap();
     let title_id = want.title.id;

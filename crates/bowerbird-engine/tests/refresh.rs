@@ -43,7 +43,7 @@ async fn episodes(world: &World, title_id: &TitleId) -> Vec<(u32, u32, String)> 
 
 /// The `title_refresh` run started at `at`, and the worker's pace at `at`.
 async fn run(engine: &Engine, at: i64) {
-    engine.refresh_titles_since(at).await.unwrap();
+    engine.refresh_titles_since(at, false).await.unwrap();
     engine.pace_at(at).await;
 }
 

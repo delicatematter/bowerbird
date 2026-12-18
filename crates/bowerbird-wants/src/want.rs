@@ -4019,6 +4019,8 @@ pub struct TitleFilter {
     pub min_year: Option<u16>,
     /// Titles of this year or earlier; one with no year is left out.
     pub max_year: Option<u16>,
+    /// Titles rated at least this; one with no rating is left out.
+    pub min_rating: Option<Rating>,
     /// Only Never upgrade Titles.
     pub never_upgrade: bool,
     /// Only Titles with an open Warning, a dismissed one included.
@@ -4272,6 +4274,7 @@ const TITLE_FILTER: &str = concat!(
          AND (:profile IS NULL OR json_extract(title.body, '$.profile_id') = :profile)
          AND (:min_year IS NULL OR json_extract(title.body, '$.year') >= :min_year)
          AND (:max_year IS NULL OR json_extract(title.body, '$.year') <= :max_year)
+         AND (:min_rating IS NULL OR json_extract(title.body, '$.rating') >= :min_rating)
          AND (NOT :never_upgrade OR json_extract(title.body, '$.never_upgrade'))
          AND (NOT :warned OR EXISTS (SELECT 1 FROM warning WHERE warning.title_id = title.id))
          AND (:complete IS NULL
@@ -4289,6 +4292,8 @@ struct FilterParams<'a> {
     title_ids: Option<String>,
     profile: Option<String>,
     incomplete: Option<String>,
+    /// Stored as its score, so compared as one.
+    min_rating: Option<f64>,
 }
 
 impl<'a> FilterParams<'a> {
@@ -4322,6 +4327,7 @@ impl<'a> FilterParams<'a> {
                 .map(serde_json::to_string)
                 .transpose()?,
             profile: filter.profile_id.as_ref().map(|id| id.as_str().to_owned()),
+            min_rating: filter.min_rating.map(Rating::score),
             incomplete: match filter.complete {
                 Some(_) => Some(serde_json::to_string(&incomplete_titles(connection)?)?),
                 None => None,
@@ -4329,7 +4335,7 @@ impl<'a> FilterParams<'a> {
         })
     }
 
-    fn bound(&self) -> [(&'static str, &dyn ToSql); 15] {
+    fn bound(&self) -> [(&'static str, &dyn ToSql); 16] {
         [
             (":kinds", &self.kinds),
             (":name", &self.name),
@@ -4342,6 +4348,7 @@ impl<'a> FilterParams<'a> {
             (":profile", &self.profile),
             (":min_year", &self.filter.min_year),
             (":max_year", &self.filter.max_year),
+            (":min_rating", &self.min_rating),
             (":never_upgrade", &self.filter.never_upgrade),
             (":warned", &self.filter.warned),
             (":complete", &self.filter.complete),

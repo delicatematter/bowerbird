@@ -265,7 +265,10 @@ async fn a_title_stored_with_no_genre_gains_one_at_its_refresh() {
     assert_eq!(h.filled(&title_id).await["genre"], Value::Null);
 
     let start = now() + WEEK;
-    assert_eq!(h.engine.refresh_titles_since(start).await.unwrap(), 1);
+    assert_eq!(
+        h.engine.refresh_titles_since(start, false).await.unwrap(),
+        1
+    );
     h.run(start).await;
 
     assert_eq!(h.filled(&title_id).await["genre"], "Drama");

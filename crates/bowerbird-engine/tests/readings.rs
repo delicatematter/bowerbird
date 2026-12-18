@@ -1474,7 +1474,10 @@ async fn parcel_pack_ending_during_download(torrent: bool) -> Lib {
         titles: vec![ended],
     };
     lib.now += WEEK;
-    lib.engine.refresh_titles_since(lib.now).await.unwrap();
+    lib.engine
+        .refresh_titles_since(lib.now, false)
+        .await
+        .unwrap();
     lib.settle().await;
     let input = json!({"title_id": lib.title});
     let title = lib.call("title_get", input).await.unwrap();

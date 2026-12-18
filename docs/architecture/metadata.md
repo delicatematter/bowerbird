@@ -143,6 +143,12 @@ TMDB's terms (read once at themoviedb.org/api-terms-of-use, 2026-12-12) ask for 
 **Because:** TMDB's terms cap how long its data is kept. The store does not say which source filled a Title, every film source is TMDB's data, and a show can switch sources; refreshing a TheTVDB show too costs about one call a day for 150 shows. Spacing over 30 days finishes a library that aged on one day before the limit; spreading over five months would not, on a first start. In memory, a restart costs one lookup at once, never a burst.
 **Revisit if:** a source's terms set a shorter limit, or the store records which source filled a Title.
 
+### Run now of `title_refresh` looks up every filled Title once ([#2644](https://github.com/delicatematter/bowerbird/issues/2644))
+**Chose:** a `schedule_run` of `title_refresh` makes every filled Title due, whatever its age, at the worker's start spacing (one a minute by default). An on-time run keeps the five-month age.
+**Over:** a shorter age for every Title; a second Schedule for source facts; `title_refresh` without an id taking films too, which refreshes back to back.
+**Because:** the project ruled that a Title already out is fetched only as its license needs (#2245). What a newer build stores, such as a rating, would wait five months; Run now fills it in hours, paced with matches.
+**Revisit if:** the project wants facts such as the rating renewed more often than the license needs.
+
 ### Source text nothing refreshes is dropped at five months ([#2149](https://github.com/delicatematter/bowerbird/issues/2149), [#2150](https://github.com/delicatematter/bowerbird/issues/2150))
 **Chose:** the rule is one: no text a source describes a Title with (`title::DESCRIBED`) is kept past `METADATA_REFRESH_AGE` unless refreshed, whichever source sent it. An Event never stores it; Retention drops it from Events logged before and from removed Titles, deleting and re-inserting each such Event with its id and `seq`. A removed Title keeps `metadata_at`, so asked for again it is refreshed by age at once.
 **Over:** deleting those Events (an open Want's history would go); dropping a Title's text at its removal (asked again within five months it would lose its aliases for nothing); clearing `metadata_at` so asking again matches anew (a canceled Want keeps its match, so nothing would ever refill it); a start rewrite.

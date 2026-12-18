@@ -8,7 +8,7 @@ use bowerbird_core::id::{
     IndexerId, JobId, MediaPathId, PartId, ProfileId, RefusalId, TitleId, WantId, WarningId,
 };
 use bowerbird_core::plugin::{
-    ClientDownload, ClientDownloadId, ClientState, EpisodeOrder, ReleaseDates, Stuck,
+    ClientDownload, ClientDownloadId, ClientState, EpisodeOrder, Rating, ReleaseDates, Stuck,
 };
 use bowerbird_core::{
     CallContext, ErrorKind, EventBus, JobOutcome, Kind, Language, LibraryPath, Limit, NoInput,
@@ -1022,6 +1022,9 @@ pub struct TitleListInput {
     /// Only Titles of this year or earlier; one with no year is left out.
     #[serde(default)]
     pub max_year: Option<u16>,
+    /// Only Titles rated at least this; one with no rating is left out.
+    #[serde(default)]
+    pub min_rating: Option<Rating>,
     /// true: only Never upgrade Titles.
     #[serde(default)]
     pub never_upgrade: bool,
@@ -1103,6 +1106,7 @@ impl Operation for TitleList {
             profile_id: input.profile_id,
             min_year: input.min_year,
             max_year: input.max_year,
+            min_rating: input.min_rating,
             never_upgrade: input.never_upgrade,
             warned: input.warned,
             complete: input.complete,
