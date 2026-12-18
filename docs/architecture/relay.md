@@ -12,6 +12,12 @@
 **Because:** a Secrets Store binding names its store's id in `wrangler.jsonc`, and the repository is public. A Worker secret needs nothing here.
 **Revisit if:** another Worker needs the same keys.
 
+### A changed key replaces the container ([#2584](https://github.com/delicatematter/bowerbird/issues/2584))
+**Chose:** the Durable Object stores a SHA-256 of the keys at each start and replaces a running container whose hash differs, by the same drain as a new image.
+**Over:** a label on the container.
+**Because:** a secret put changes the Worker but not the running container, and under steady traffic it never sleeps. A label goes to Cloudflare's container service with the container; the Durable Object's storage stays with the Worker.
+**Revisit if:** Cloudflare restarts a container when its Worker's secrets change.
+
 ### A shell turns the keys into files on Cloudflare
 **Chose:** a `busybox` base for the hosted image, whose `start.sh` writes the keys to the relay's key files and starts it without them in its environment.
 **Over:** the relay reading keys from its environment.
