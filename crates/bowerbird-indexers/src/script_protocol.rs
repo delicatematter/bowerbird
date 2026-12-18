@@ -577,15 +577,15 @@ impl AdapterIndexer {
         let counted = (self.sessions)
             .count_sign_in(&self.indexer_id, &mut session, day)
             .await?;
-        if !counted {
+        let Some(kind) = counted else {
             return Err(OperationError::new(
                 ErrorKind::Forbidden,
-                format!("signed out: {SIGN_INS_PER_DAY} sign-ins today, each ended by the site"),
+                format!("signed out: today's {SIGN_INS_PER_DAY} sign-ins are spent"),
             )
             .with_hint(
-                "sign in to the site in a browser to see why; Bowerbird signs in again tomorrow, or once the Tracker's access changes",
+                "sign in to the site in a browser to check the account; Bowerbird signs in again at 00:00 UTC, or once the Tracker's access changes",
             ));
-        }
+        };
         let signed_in = self.sign_in().await;
         tracing::debug!(
             indexer_id = %self.indexer_id,
@@ -613,7 +613,7 @@ impl AdapterIndexer {
                 };
                 if !access_sent {
                     (self.sessions)
-                        .uncount_sign_in(&self.indexer_id, &mut session)
+                        .uncount_sign_in(&self.indexer_id, &mut session, kind)
                         .await;
                 }
                 if refused || access_sent {

@@ -429,9 +429,9 @@ async fn a_tracker_deleted_by_a_save_loses_its_session() {
     until_sign_in_rows(&folders, 0).await;
 }
 
-/// A site that ends every session gets its day's sign-ins once, however often Bowerbird
-/// restarts. Not on the paused clock: idle on the stand-in's socket, it fires the HTTP
-/// timeouts.
+/// A site that ends every session gets its day's sign-ins once, and the first start's,
+/// however often Bowerbird restarts. Not on the paused clock: idle on the stand-in's socket,
+/// it fires the HTTP timeouts.
 #[tokio::test]
 async fn a_restart_keeps_the_days_sign_ins() {
     let (url, site) = stand_in().await;
@@ -444,7 +444,98 @@ async fn a_restart_keeps_the_days_sign_ins() {
             assert!(refused.message.starts_with("signed out"), "{refused}");
         }
     }
-    assert_eq!(sign_ins(&site), usize::try_from(SIGN_INS_PER_DAY).unwrap());
+    assert_eq!(
+        sign_ins(&site),
+        usize::try_from(SIGN_INS_PER_DAY).unwrap() + 1
+    );
+}
+
+const SPENT: &str = "signed out: today's 3 sign-ins are spent";
+
+/// The site ends the session while Bowerbird runs; the next poll signs in again.
+async fn ended_and_polled(instance: &Instance, site: &Shared) -> Result<FeedPage, OperationError> {
+    site.lock().unwrap().live.clear();
+    instance.feed().await
+}
+
+/// #2717: a start's sign-in uses none of the day's. Five starts, then the day's three.
+#[tokio::test]
+async fn a_starts_sign_in_is_free() {
+    let (url, site) = stand_in().await;
+    let folders = Folders::new();
+    for _ in 0..5 {
+        Instance::start(&folders, &url, true).poll().await;
+    }
+    let instance = Instance::start(&folders, &url, true);
+    instance.poll().await;
+    for _ in 0..SIGN_INS_PER_DAY {
+        ended_and_polled(&instance, &site).await.unwrap();
+    }
+    assert_eq!(
+        sign_ins(&site),
+        6 + usize::try_from(SIGN_INS_PER_DAY).unwrap()
+    );
+}
+
+/// Every sign-in after the start's counts. The Warning says the day's are spent, never
+/// why: the site did not end the start's session.
+#[tokio::test]
+async fn three_counted_sign_ins_hold() {
+    let (url, site) = stand_in().await;
+    let folders = Folders::new();
+    let instance = Instance::start(&folders, &url, true);
+    instance.poll().await;
+    for _ in 0..SIGN_INS_PER_DAY {
+        ended_and_polled(&instance, &site).await.unwrap();
+    }
+    let spent = ended_and_polled(&instance, &site).await.unwrap_err();
+    assert_eq!(spent.message, SPENT);
+    let before = sign_ins(&site);
+    let spent = instance.feed().await.unwrap_err();
+    assert_eq!(spent.message, SPENT);
+    let hint = spent.hint.unwrap_or_default();
+    assert!(
+        hint.contains("00:00 UTC") && !hint.contains("ended"),
+        "{hint}"
+    );
+    assert_eq!(sign_ins(&site), before, "a held Tracker signed in");
+}
+
+/// A start after the day's are spent signs in nothing, not even its own sign-in.
+#[tokio::test]
+async fn a_hold_stands_across_a_start() {
+    let (url, site) = stand_in().await;
+    let folders = Folders::new();
+    let instance = Instance::start(&folders, &url, true);
+    instance.poll().await;
+    for _ in 0..=SIGN_INS_PER_DAY {
+        let _ = ended_and_polled(&instance, &site).await;
+    }
+    drop(instance);
+    let before = sign_ins(&site);
+
+    let restarted = Instance::start(&folders, &url, true);
+    restarted.feed().await.unwrap_err();
+    assert_eq!(sign_ins(&site), before);
+}
+
+/// One counted in the first run leaves two after a start.
+#[tokio::test]
+async fn the_count_survives_a_start() {
+    let (url, site) = stand_in().await;
+    let folders = Folders::new();
+    let first = Instance::start(&folders, &url, true);
+    first.poll().await;
+    ended_and_polled(&first, &site).await.unwrap();
+    drop(first);
+
+    let restarted = Instance::start(&folders, &url, true);
+    restarted.poll().await;
+    for _ in 1..SIGN_INS_PER_DAY {
+        ended_and_polled(&restarted, &site).await.unwrap();
+    }
+    let spent = ended_and_polled(&restarted, &site).await.unwrap_err();
+    assert_eq!(spent.message, SPENT);
 }
 
 /// BEHAVIORS 3.8 (#1819): the old Adapter's session is not the new one's.

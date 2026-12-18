@@ -15,9 +15,9 @@ use crate::days_sign_ins::{self, DaysSignIns};
 use crate::link_access::LinkAccess;
 use crate::sign_in_hold::{self, Hold, SignInHold, SignInHoldRecord};
 
-/// Form sign-ins an Indexer may make in a UTC day, its first included. Each is a few
-/// Site requests counted against the daily quota, and sites lock accounts that sign in
-/// too often.
+/// Form sign-ins an Indexer may make in a UTC day, beside the one after each start
+/// (#2717). Each is a few Site requests counted against the daily quota, and sites lock
+/// accounts that sign in too often.
 pub const SIGN_INS_PER_DAY: u32 = 3;
 
 /// Requests one sign-in may take: a form token, the form, a redirect or two.
@@ -154,29 +154,44 @@ impl SiteSessions {
             cookies: Jar::default(),
             sign_ins,
             held,
+            start_signed_in: session.start_signed_in,
         };
         Ok(())
     }
 
-    /// Counts a sign-in against `day` (days since the epoch, UTC), or `false` when the
-    /// day's are spent. Stored before the site is asked, so a restart cannot grant more:
-    /// one that cannot be stored fails, and stays spent in memory.
+    /// Counts a sign-in against `day` (days since the epoch, UTC), or `None` when the
+    /// day's are spent. The first since start is free, unless the day's are spent (#2717).
+    /// Stored before the site is asked, so a restart cannot grant more: one that cannot be
+    /// stored fails, and stays spent in memory.
     pub(crate) async fn count_sign_in(
         &self,
         indexer_id: &IndexerId,
         session: &mut SiteSession,
         day: i64,
-    ) -> Result<bool, OperationError> {
-        if !session.sign_ins.count(day) {
-            return Ok(false);
-        }
+    ) -> Result<Option<SignInKind>, OperationError> {
+        let kind = if !session.start_signed_in && !session.sign_ins.spent(day) {
+            session.start_signed_in = true;
+            SignInKind::Free
+        } else if session.sign_ins.count(day) {
+            SignInKind::Counted
+        } else {
+            return Ok(None);
+        };
         self.write(indexer_id, session).await?;
-        Ok(true)
+        Ok(Some(kind))
     }
 
     /// Gives back a sign-in that never reached the site's answer.
-    pub(crate) async fn uncount_sign_in(&self, indexer_id: &IndexerId, session: &mut SiteSession) {
-        session.sign_ins.uncount();
+    pub(crate) async fn uncount_sign_in(
+        &self,
+        indexer_id: &IndexerId,
+        session: &mut SiteSession,
+        kind: SignInKind,
+    ) {
+        match kind {
+            SignInKind::Free => session.start_signed_in = false,
+            SignInKind::Counted => session.sign_ins.uncount(),
+        }
         if let Err(error) = self.write(indexer_id, session).await {
             tracing::warn!(indexer_id = %indexer_id, %error, "storing the day's sign-ins failed");
         }
@@ -344,6 +359,16 @@ pub(crate) struct SiteSession {
     sign_ins: SignIns,
     /// Trying again would only count against the account.
     pub(crate) held: Option<Hold>,
+    /// The free sign-in after start is made. In memory alone, kept across an Access change.
+    start_signed_in: bool,
+}
+
+/// A sign-in [`SiteSessions::count_sign_in`] granted.
+#[derive(Clone, Copy)]
+pub(crate) enum SignInKind {
+    /// The first since start, outside the day's count.
+    Free,
+    Counted,
 }
 
 /// A UTC day's form sign-ins, at most [`SIGN_INS_PER_DAY`].
@@ -356,11 +381,15 @@ pub(crate) struct SignIns {
 }
 
 impl SignIns {
+    fn spent(&self, day: i64) -> bool {
+        self.day == day && self.count >= SIGN_INS_PER_DAY
+    }
+
     fn count(&mut self, day: i64) -> bool {
         if self.day != day {
             *self = Self { day, count: 0 };
         }
-        if self.count >= SIGN_INS_PER_DAY {
+        if self.spent(day) {
             return false;
         }
         self.count += 1;
@@ -524,6 +553,30 @@ mod tests {
             .await
             .unwrap();
         assert!(session.cookies.is_empty(), "the row was deleted");
+    }
+
+    /// #2717: else a start whose first sign-in never left loses its free one.
+    #[tokio::test]
+    async fn a_starts_sign_in_that_never_reached_the_site_is_given_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let sessions = SiteSessions::new(
+            Store::open(dir.path().join("bowerbird.db"), &[crate::TABLES]).unwrap(),
+            bowerbird_secrets::testing::secrets().1,
+        );
+        let id = IndexerId::new("two");
+        let access = Access::default().with("password", "one");
+        let mut session = SiteSession::default();
+        sessions
+            .settle(&id, &mut session, &access, &AdapterId::new("form"))
+            .await
+            .unwrap();
+        let start = sessions.count_sign_in(&id, &mut session, 10).await.unwrap();
+        assert!(matches!(start, Some(SignInKind::Free)));
+        sessions
+            .uncount_sign_in(&id, &mut session, SignInKind::Free)
+            .await;
+        let again = sessions.count_sign_in(&id, &mut session, 10).await.unwrap();
+        assert!(matches!(again, Some(SignInKind::Free)), "given back");
     }
 
     #[test]
