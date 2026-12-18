@@ -68,9 +68,14 @@ fn read_headers(path: &Path) -> Result<Option<Container>, ReadFailure> {
                 declared,
                 read.ok().and_then(|container| container.color),
             )),
-            _ => read.map(Some).map_err(|error| {
-                ReadFailure::unreadable(format!("not a readable {format} file: {error}"))
-            }),
+            _ => read
+                .map(|mut container| {
+                    crate::tracks::kinds_from_names(&mut container.tracks);
+                    Some(container)
+                })
+                .map_err(|error| {
+                    ReadFailure::unreadable(format!("not a readable {format} file: {error}"))
+                }),
         };
     if avi {
         let head = read_at(&mut file, 0, avi::HEAD).map_err(cannot_open)?;
@@ -139,6 +144,7 @@ mod tests {
                 color: Some(bowerbird_core::plugin::Color {
                     dolby_vision: false,
                     hdr: None,
+                    silent: false,
                 }),
                 // #2565: its one audio track states `und`.
                 tracks: Tracks {
@@ -363,7 +369,13 @@ mod tests {
 
         use crate::testing::{self, Video};
 
-        let color = |dolby_vision, hdr| Some(Color { dolby_vision, hdr });
+        let color = |dolby_vision, hdr| {
+            Some(Color {
+                dolby_vision,
+                hdr,
+                silent: false,
+            })
+        };
         let cases = [
             (
                 "a Blu-ray remux in HDR10",
@@ -440,6 +452,7 @@ mod tests {
         Some(bowerbird_core::plugin::Color {
             dolby_vision: false,
             hdr: Some(bowerbird_core::Hdr::Hdr10),
+            silent: false,
         })
     }
 
@@ -447,6 +460,7 @@ mod tests {
         Some(bowerbird_core::plugin::Color {
             dolby_vision: false,
             hdr: None,
+            silent: false,
         })
     }
 
@@ -525,7 +539,8 @@ mod tests {
                 color_of("film.m2ts", &ts).await,
                 Some(Color {
                     dolby_vision: true,
-                    hdr
+                    hdr,
+                    silent: false,
                 }),
                 "{descriptor:02x?}"
             );
@@ -576,9 +591,16 @@ mod tests {
         }
     }
 
+    /// #2625: a 10-bit stream whose container, sequence header and first frame state no
+    /// transfer (or an unspecified one), no record, no RPU and no HDR10+ is not HDR. The
+    /// same MP4 with its first sample not found stays not known.
+    ///
+    /// Mutation: `color` without the silence rule: every read case reads not known. The
+    /// rule not asking for the frame: the MP4 without its sample table reads not HDR.
     #[tokio::test]
-    async fn ten_bits_with_nothing_stated_reads_not_known() {
+    async fn ten_bits_with_nothing_stated_in_a_read_first_frame_reads_not_hdr() {
         use crate::sequence_header::build::Hevc;
+        use crate::testing::{mp4_box, mp4_track};
         let nothing = Hevc {
             transfer: None,
             ..Hevc::pq()
@@ -594,9 +616,18 @@ mod tests {
                 ("film.mp4", crate::testing::mp4(stream_only(sps))),
                 ("film.ts", ts),
             ];
+            let silent = Some(bowerbird_core::plugin::Color {
+                silent: true,
+                ..not_hdr().unwrap()
+            });
             for (name, bytes) in cases {
-                assert_eq!(color_of(name, &bytes).await, None, "{name}, {sps:?}");
+                assert_eq!(color_of(name, &bytes).await, silent, "{name}, {sps:?}");
             }
+            let hvcc = mp4_box(b"hvcC", &crate::sequence_header::build::hvcc(sps));
+            let mut no_sample = mp4_track(b"hvc1", &hvcc, &[0; 40]);
+            let at = no_sample.windows(4).position(|w| w == b"stco").unwrap();
+            no_sample[at..at + 4].copy_from_slice(b"skip");
+            assert_eq!(color_of("film.mp4", &no_sample).await, None, "{sps:?}");
         }
     }
 
@@ -670,6 +701,7 @@ mod tests {
         let want = Some(Color {
             dolby_vision: false,
             hdr: Some(Hdr::Hlg),
+            silent: false,
         });
         // The stream states 14; then the container does too, as some muxers copy it.
         for container in [None, Some(14)] {
@@ -713,7 +745,8 @@ mod tests {
                     color_of(name, &bytes).await,
                     Some(Color {
                         dolby_vision: true,
-                        hdr
+                        hdr,
+                        silent: false,
                     }),
                     "{name}, {sps:?}"
                 );
@@ -732,7 +765,13 @@ mod tests {
             hdr10_plus: true,
             ..FrameColor::default()
         };
-        let color = |dolby_vision, hdr| Some(Color { dolby_vision, hdr });
+        let color = |dolby_vision, hdr| {
+            Some(Color {
+                dolby_vision,
+                hdr,
+                silent: false,
+            })
+        };
         for (name, bytes) in with_frame(None, None, Hevc::pq(), plus) {
             assert_eq!(
                 color_of(name, &bytes).await,
@@ -779,6 +818,7 @@ mod tests {
         Some(bowerbird_core::plugin::Color {
             dolby_vision: false,
             hdr: Some(bowerbird_core::Hdr::Hlg),
+            silent: false,
         })
     }
 
@@ -948,7 +988,8 @@ mod tests {
             failure.color,
             Some(Color {
                 dolby_vision: true,
-                hdr: None
+                hdr: None,
+                silent: false,
             })
         );
     }
@@ -986,6 +1027,7 @@ mod tests {
                 Some(Color {
                     dolby_vision: false,
                     hdr: Some(Hdr::Hdr10Plus),
+                    silent: false,
                 }),
             ),
             (bare.clone(), bt709, not_hdr()),

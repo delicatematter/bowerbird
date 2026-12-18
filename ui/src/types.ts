@@ -319,13 +319,15 @@ export type Audio = "aac" | "ac3" | "eac3" | "dts_hd_ma" | "dts_hd_hra" | "dts_e
 
 export type AudioTrack = {
   /**
-   * Dolby Atmos: only MP4's E-AC-3 configuration states it; TrueHD and Matroska state it
-   * in the frames, which are not read.
+   * Dolby Atmos: MP4's E-AC-3 configuration, or the first frame of E-AC-3 (its JOC flag)
+   * or TrueHD (its 16-channel presentation).
    */
   atmos?: boolean | null;
   /** Channels with the LFE: 6 is 5.1. */
   channels?: number | null;
   codec?: Audio | null;
+  /** The container's commentary flag, or the whole word `Commentary` in its name. */
+  commentary?: boolean | null;
   default?: boolean | null;
   /** A BCP 47 tag, ISO 639-1 where the language has one: `en`, `pt-BR`, `yue`. */
   language?: string | null;
@@ -3685,9 +3687,14 @@ export type StuckKind = "not_started" | "stalled";
 export type SubtitleFormat = "srt" | "webvtt" | "pgs" | "vobsub" | "dvb" | "teletext" | "ass" | "timed_text";
 
 export type SubtitleTrack = {
+  /** As [`AudioTrack::commentary`]. */
+  commentary?: boolean | null;
   default?: boolean | null;
+  /** The container's forced flag, or the whole word `Forced` in its name. */
   forced?: boolean | null;
   format?: SubtitleFormat | null;
+  /** The container's hearing-impaired flag, or `SDH` or `hearing impaired` in its name. */
+  hearing_impaired?: boolean | null;
   /** As [`AudioTrack::language`]. */
   language?: string | null;
   name?: string | null;

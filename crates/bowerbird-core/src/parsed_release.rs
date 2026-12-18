@@ -262,7 +262,7 @@ text_enum! {
         Aac = "aac",
         Ac3 = "ac3",
         Eac3 = "eac3",
-        /// DTS whose kind is not stated: core, or HD in Matroska's `A_DTS`.
+        /// DTS whose kind is not stated, or a core alone as its first frame states.
         Dts = "dts",
         /// DTS-HD whose kind is not stated: every DTS-HD a name reads, `MA` too.
         DtsHd = "dts_hd",

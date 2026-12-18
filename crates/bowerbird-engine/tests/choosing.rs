@@ -2947,6 +2947,7 @@ fn reads_sdr() -> Reads {
         color: Some(Color {
             dolby_vision: false,
             hdr: None,
+            silent: false,
         }),
         ..Reads::DUNE
     }

@@ -14,9 +14,10 @@ use bowerbird_core::plugin::{
 };
 use bowerbird_core::{Audio, Codec};
 
+use crate::audio_frame;
 use crate::bounded_file::BoundedFile;
 use crate::color::{DOLBY_VISION, StreamColor, color, eight_bit_fourcc};
-use crate::first_frame::{self, FirstFrame, Units};
+use crate::first_frame::{self, Units};
 use crate::header_reader::{non_empty, year};
 use crate::sequence_header::{self, Record};
 use crate::tracks::{fourcc_codec, frame_rate, keep, wave_codec};
@@ -44,6 +45,8 @@ const BITS_PER_CHANNEL: u32 = 0x55B2;
 const TRACK_TYPE: u32 = 0x83;
 const FLAG_DEFAULT: u32 = 0x88;
 const FLAG_FORCED: u32 = 0x55AA;
+const FLAG_HEARING_IMPAIRED: u32 = 0x55AB;
+const FLAG_COMMENTARY: u32 = 0x55AF;
 const NAME: u32 = 0x536E;
 const LANGUAGE: u32 = 0x22_B59C;
 const LANGUAGE_BCP47: u32 = 0x22_B59D;
@@ -146,23 +149,60 @@ pub(crate) fn read<R: Read + Seek>(file: &mut BoundedFile<R>) -> Result<Containe
     let info = bodies.info.ok_or("no Info")?;
     let mut container = Container::default();
     read_info(&info, &mut container)?;
+    let mut audio_numbers = Vec::new();
     if let Some(tracks) = &bodies.tracks {
-        (container.tracks.audio, container.tracks.subtitles) = audio_and_subtitles(tracks)?;
+        let (audio, subtitles) = audio_and_subtitles(tracks)?;
+        (audio_numbers, container.tracks.audio) = audio.into_iter().unzip();
+        container.tracks.subtitles = subtitles;
     }
-    if let Some(tracks) = bodies.tracks
-        && let Some(track) = video(&tracks)?
-    {
-        // A frame that does not parse says nothing; the headers still read.
-        let frame = cluster
-            .zip(track.number.zip(track.units))
-            .map(|(cluster, (number, units))| {
-                first_video_frame(file, &cluster, segment_end, number, units)
-            })
-            .and_then(Result::ok)
-            .unwrap_or_default();
-        let stream = track.stream.or(frame.stream);
+    let video_entry = match &bodies.tracks {
+        Some(tracks) => video(tracks)?,
+        None => None,
+    };
+    // Each first block the frames are read from; a Cluster that does not parse gives none.
+    let mut numbers: Vec<u64> = (container.tracks.audio.iter())
+        .zip(&audio_numbers)
+        .filter(|(track, _)| audio_frame::wanted(track.codec))
+        .filter_map(|(_, number)| *number)
+        .collect();
+    numbers.extend(video_entry.as_ref().and_then(|track| track.number));
+    let blocks = match &cluster {
+        Some(cluster) => first_blocks(file, cluster, segment_end, &numbers).unwrap_or_default(),
+        None => Vec::new(),
+    };
+    let block_of = |number: Option<u64>| {
+        blocks
+            .iter()
+            .find(|block| Some(block.track) == number)
+            .map(|block| (block.frames, block.end, block.laced))
+    };
+    for (track, number) in container.tracks.audio.iter_mut().zip(&audio_numbers) {
+        if !audio_frame::wanted(track.codec) {
+            continue;
+        }
+        // A laced block's frames follow its lacing header; each reader finds its sync.
+        if let Some((frames, end, _)) = block_of(*number) {
+            let length = end.saturating_sub(frames).min(audio_frame::HEAD);
+            if let Ok(data) = file.read(frames, length) {
+                *track = audio_frame::read(track.codec, &data).over(track.clone());
+            }
+        }
+    }
+    if let Some(track) = video_entry {
+        // A frame that does not parse says nothing; the headers still read. A laced video
+        // block is not walked: video is not laced.
+        let frame = block_of(track.number)
+            .filter(|(_, _, laced)| !laced)
+            .zip(track.units)
+            .and_then(|((frames, end, _), units)| first_frame::read(file, frames, end, units).ok());
+        let stream = track.stream.or(frame.unwrap_or_default().stream);
         container.picture = Some(track.picture);
-        container.color = color(track.transfer, track.dolby_vision, stream, frame.color);
+        container.color = color(
+            track.transfer,
+            track.dolby_vision,
+            stream,
+            frame.map(|frame| frame.color),
+        );
         container.tracks.video = Some(VideoTrack {
             codec: track.codec,
             bit_depth: stream.bits.or(track.bits_per_channel),
@@ -481,10 +521,14 @@ fn video(tracks: &[u8]) -> Result<Option<VideoEntry<'_>>, String> {
     Ok(None)
 }
 
-/// Every audio and subtitle track entry. Matroska's schema states what an absent element
-/// means: `Language` is `eng`, `FlagDefault` 1, `FlagForced` 0, `Channels` 1. mkvmerge
-/// leaves out an element equal to its default, so those absences are statements.
-fn audio_and_subtitles(tracks: &[u8]) -> Result<(Vec<AudioTrack>, Vec<SubtitleTrack>), String> {
+/// Every audio and subtitle track entry, each audio track with its number. Matroska's schema
+/// states what an absent element means: `Language` is `eng`, `FlagDefault` 1, `FlagForced`
+/// 0, `Channels` 1. mkvmerge leaves out an element equal to its default, so those absences
+/// are statements. `FlagHearingImpaired` and `FlagCommentary` have no default.
+#[expect(clippy::type_complexity, reason = "one caller unpacks it at once")]
+fn audio_and_subtitles(
+    tracks: &[u8],
+) -> Result<(Vec<(Option<u64>, AudioTrack)>, Vec<SubtitleTrack>), String> {
     const AUDIO_TYPE: u64 = 2;
     const SUBTITLE_TYPE: u64 = 17;
     let mut audio = Vec::new();
@@ -499,6 +543,7 @@ fn audio_and_subtitles(tracks: &[u8]) -> Result<(Vec<AudioTrack>, Vec<SubtitleTr
         };
         let field = |wanted| entry.iter().find(|(id, _)| *id == wanted).map(|f| f.1);
         let flag = |wanted, absent| Some(field(wanted).and_then(uint).map_or(absent, |n| n != 0));
+        let stated = |wanted| field(wanted).and_then(uint).map(|n| n != 0);
         let language = match field(LANGUAGE_BCP47) {
             Some(tag) => language_tag(&text(tag)),
             None => language_tag(&field(LANGUAGE).map_or_else(|| "eng".to_owned(), text)),
@@ -523,15 +568,19 @@ fn audio_and_subtitles(tracks: &[u8]) -> Result<(Vec<AudioTrack>, Vec<SubtitleTr
                 };
                 keep(
                     &mut audio,
-                    AudioTrack {
-                        codec: audio_codec(&codec_id)
-                            .or_else(|| (codec_id == "A_MS/ACM").then(wave).flatten()),
-                        channels,
-                        language,
-                        atmos: None,
-                        default: flag(FLAG_DEFAULT, true),
-                        name,
-                    },
+                    (
+                        field(TRACK_NUMBER).and_then(uint),
+                        AudioTrack {
+                            codec: audio_codec(&codec_id)
+                                .or_else(|| (codec_id == "A_MS/ACM").then(wave).flatten()),
+                            channels,
+                            language,
+                            atmos: None,
+                            default: flag(FLAG_DEFAULT, true),
+                            commentary: stated(FLAG_COMMENTARY),
+                            name,
+                        },
+                    ),
                 );
             }
             Some(SUBTITLE_TYPE) => keep(
@@ -540,6 +589,8 @@ fn audio_and_subtitles(tracks: &[u8]) -> Result<(Vec<AudioTrack>, Vec<SubtitleTr
                     format: subtitle_format(&codec_id),
                     language,
                     forced: flag(FLAG_FORCED, false),
+                    hearing_impaired: stated(FLAG_HEARING_IMPAIRED),
+                    commentary: stated(FLAG_COMMENTARY),
                     default: flag(FLAG_DEFAULT, true),
                     name,
                 },
@@ -555,7 +606,7 @@ fn audio_codec(codec_id: &str) -> Option<Audio> {
     Some(match codec_id {
         "A_AC3" | "A_AC3/BSID9" | "A_AC3/BSID10" => A::Ac3,
         "A_EAC3" => A::Eac3,
-        // mkvmerge writes `A_DTS` for DTS-HD MA too.
+        // mkvmerge writes `A_DTS` for every kind; the first frame tells them apart.
         "A_DTS" => A::Dts,
         "A_DTS/EXPRESS" => A::DtsExpress,
         "A_DTS/LOSSLESS" => A::DtsHdMa,
@@ -584,22 +635,23 @@ fn subtitle_format(codec_id: &str) -> Option<SubtitleFormat> {
     })
 }
 
-/// The facts of track `number`'s first frame: its first block in `cluster`.
-fn first_video_frame<R: Read + Seek>(
+/// Where each of `numbers`' first block in `cluster` holds its frames: the frames' start,
+/// the block's end and whether it is laced. A track with no block there is left out.
+fn first_blocks<R: Read + Seek>(
     file: &mut BoundedFile<R>,
     cluster: &Element,
     segment_end: u64,
-    number: u64,
-    units: Units,
-) -> Result<FirstFrame, String> {
+    numbers: &[u64],
+) -> Result<Vec<FirstBlock>, String> {
     // A live muxer leaves a Cluster's size unknown.
     let end = cluster
         .size
         .and_then(|size| cluster.body.checked_add(size))
         .map_or(segment_end, |end| end.min(segment_end));
+    let mut found: Vec<FirstBlock> = Vec::new();
     let mut at = cluster.body;
     for _ in 0..CLUSTER_ELEMENTS {
-        if at >= end {
+        if at >= end || found.len() == numbers.len() {
             break;
         }
         let Some(element) = element_at(file, at)? else {
@@ -618,17 +670,24 @@ fn first_video_frame<R: Read + Seek>(
         let head = file.header(block.body, 8 + 3)?;
         let (track, length) = vint(&head, 8).ok_or("a bad block track number")?;
         let flags = *head.get(length + 2).ok_or("cut short in a block header")?;
-        if track != number {
+        if !numbers.contains(&track) || found.iter().any(|block| block.track == track) {
             continue;
         }
-        // A laced video block is not walked: video is not laced.
-        if flags & 0x06 != 0 {
-            break;
-        }
-        let frame = block.body + length as u64 + 3;
-        return first_frame::read(file, frame, block.end()?, units);
+        found.push(FirstBlock {
+            track,
+            frames: block.body + length as u64 + 3,
+            end: block.end()?,
+            laced: flags & 0x06 != 0,
+        });
     }
-    Ok(FirstFrame::default())
+    Ok(found)
+}
+
+struct FirstBlock {
+    track: u64,
+    frames: u64,
+    end: u64,
+    laced: bool,
 }
 
 /// A BlockGroup's Block.

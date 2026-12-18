@@ -169,12 +169,15 @@ pub struct AudioTrack {
     /// A BCP 47 tag, ISO 639-1 where the language has one: `en`, `pt-BR`, `yue`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub language: Option<String>,
-    /// Dolby Atmos: only MP4's E-AC-3 configuration states it; TrueHD and Matroska state it
-    /// in the frames, which are not read.
+    /// Dolby Atmos: MP4's E-AC-3 configuration, or the first frame of E-AC-3 (its JOC flag)
+    /// or TrueHD (its 16-channel presentation).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub atmos: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default: Option<bool>,
+    /// The container's commentary flag, or the whole word `Commentary` in its name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub commentary: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
 }
@@ -186,8 +189,15 @@ pub struct SubtitleTrack {
     /// As [`AudioTrack::language`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub language: Option<String>,
+    /// The container's forced flag, or the whole word `Forced` in its name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub forced: Option<bool>,
+    /// The container's hearing-impaired flag, or `SDH` or `hearing impaired` in its name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hearing_impaired: Option<bool>,
+    /// As [`AudioTrack::commentary`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub commentary: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -253,6 +263,9 @@ pub struct Color {
     /// HDR10, HDR10+ or HLG; `None` for an SDR picture or a Dolby Vision layer with no HDR
     /// base.
     pub hdr: Option<Hdr>,
+    /// Headers read through the first frame that state no color at all: not HDR, unless the
+    /// file's name says so (BEHAVIORS 8.1).
+    pub silent: bool,
 }
 
 impl Color {
@@ -260,6 +273,9 @@ impl Color {
     /// stays on a PQ picture and its Dolby Vision on an HDR picture: the reader sees only the
     /// first frame.
     pub fn over(self, named: Option<Hdr>) -> Option<Hdr> {
+        if self.silent {
+            return named;
+        }
         let (named_dolby_vision, named_base) = named.map_or((false, None), Hdr::facts);
         let base = match (self.hdr, named_base) {
             (Some(Hdr::Hdr10), Some(Hdr::Hdr10Plus)) => Some(Hdr::Hdr10Plus),

@@ -17,6 +17,9 @@ pub(crate) struct StreamColor {
     pub transfer: Option<u8>,
     /// Bits per luma sample.
     pub bits: Option<u8>,
+    /// A sequence header parsed through its color description, so an absent transfer is
+    /// one it does not state, not one past where the parse stopped.
+    pub read: bool,
 }
 
 impl StreamColor {
@@ -25,6 +28,7 @@ impl StreamColor {
     pub const EIGHT_BITS: Self = Self {
         transfer: None,
         bits: Some(8),
+        read: false,
     };
 
     /// Each fact `self` leaves unstated taken from `other`.
@@ -32,6 +36,7 @@ impl StreamColor {
         Self {
             transfer: self.transfer.or(other.transfer),
             bits: self.bits.or(other.bits),
+            read: self.read || other.read,
         }
     }
 }
@@ -49,15 +54,18 @@ pub(crate) fn eight_bit_fourcc(fourcc: &[u8]) -> bool {
         .any(|code| code.eq_ignore_ascii_case(fourcc))
 }
 
-/// `None` when nothing stated says anything: an unspecified transfer is unknown, never
-/// SDR. The container's transfer wins over the stream's, and the first frame's HDR
-/// alternative transfer over both (BEHAVIORS 8.1).
+/// `None` when what was read says nothing. The container's transfer wins over the
+/// stream's, and the first frame's HDR alternative transfer over both (BEHAVIORS 8.1).
+/// `frame` is `None` when the first frame was not read: then a silent stream of 10 bits is
+/// not known, since the frame alone may carry HDR10+ or an RPU.
 pub(crate) fn color(
     transfer: Option<u64>,
     dolby_vision: Option<&[u8]>,
     stream: StreamColor,
-    frame: FrameColor,
+    frame: Option<FrameColor>,
 ) -> Option<Color> {
+    let frame_read = frame.is_some();
+    let frame = frame.unwrap_or_default();
     let from_transfer = reading(frame.alternative_transfer.map(u64::from))
         .filter(Option::is_some)
         .or_else(|| reading(transfer))
@@ -75,9 +83,13 @@ pub(crate) fn color(
     };
     // An RPU with no record says nothing of the base: an empty record.
     let Some(record) = dolby_vision.or(frame.dolby_vision.then_some(&[][..])) else {
-        return with_plus.map(|hdr| Color {
+        // A player shows a stream whose sequence header and first frame state no transfer,
+        // no HDR10+ and no Dolby Vision as SDR (#2625).
+        let silent = with_plus.is_none() && frame_read && stream.read;
+        return with_plus.or(silent.then_some(None)).map(|hdr| Color {
             dolby_vision: false,
             hdr,
+            silent,
         });
     };
     // The base layer's signal compatibility, the high nibble of the fifth byte.
@@ -90,6 +102,7 @@ pub(crate) fn color(
     Some(Color {
         dolby_vision: true,
         hdr: base,
+        silent: false,
     })
 }
 

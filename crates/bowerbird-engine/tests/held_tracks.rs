@@ -169,3 +169,88 @@ async fn a_record_written_before_tracks_reads_and_gains_them_at_the_next_scan() 
     tracks["video"] = json!({ "frame_rate": 23976 });
     assert_eq!(after["tracks"], tracks, "{after:#}");
 }
+
+/// The tracks of `bytes`, held as a film's file, as `title_get` serves them after a scan.
+async fn scanned_tracks(bytes: Vec<u8>) -> Value {
+    let world = World::new();
+    let plugins = Plugins {
+        profiles: common::profiles(uhd()),
+        container_reader: Arc::new(bowerbird_process::HeaderReader),
+        ..world.plugins()
+    };
+    let engine = world.engine(world.settings(), plugins);
+    let (want, _) = world
+        .matched_film("Paper Lantern", 2011, "uhd", PartState::Missing, Some(120))
+        .await;
+    let path = world
+        .path("films")
+        .join("Paper Lantern (2011)/Paper Lantern (2011) Remux-2160p.mkv");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, bytes).unwrap();
+    scan(&engine).await;
+    served(&world, &engine, &want.title.id).await["tracks"].clone()
+}
+
+/// #2625: a scanned remux serves what its first frames state: TrueHD Atmos with its 7.1,
+/// and the DTS:X Matroska names only `A_DTS`.
+///
+/// Mutation: `matroska::read` reading no audio block: TrueHD reads no Atmos, DTS:X reads dts.
+#[tokio::test(start_paused = true)]
+async fn a_scanned_remux_serves_truehd_atmos_and_dts_x_from_their_first_frames() {
+    use testing::audio_frame as frame;
+    let tracks = [
+        Track {
+            codec: "A_TRUEHD",
+            channels: Some(8),
+            frame: frame::truehd(0b100_1111, true),
+            ..Track::default()
+        },
+        Track {
+            codec: "A_DTS",
+            channels: Some(8),
+            frame: frame::dts(9, Some((8, &[&frame::xll(true)]))),
+            ..Track::default()
+        },
+    ];
+    let video = Video {
+        hevc: Some(testing::sequence_header::Hevc::pq()),
+        ..Video::uhd()
+    };
+    let tracks = scanned_tracks(testing::matroska_tracks(video, None, &tracks)).await;
+    assert_eq!(
+        tracks["audio"],
+        json!([
+            { "codec": "truehd", "channels": 8, "language": "en", "atmos": true,
+              "default": true },
+            { "codec": "dts_x", "channels": 8, "language": "en", "default": true },
+        ]),
+        "{tracks:#}"
+    );
+}
+
+/// #2625: a PGS track named "English (Forced)" whose forced flag is not set reads forced;
+/// one named "English SDH" reads hearing impaired.
+///
+/// Mutation: `kinds_from_names` not called: neither kind is served.
+#[tokio::test(start_paused = true)]
+async fn a_subtitle_named_english_forced_with_no_forced_flag_reads_forced() {
+    let named = |name| Track {
+        subtitles: true,
+        codec: "S_HDMV/PGS",
+        default: Some(false),
+        name: Some(name),
+        ..Track::default()
+    };
+    let tracks = [named("English (Forced)"), named("English SDH")];
+    let tracks = scanned_tracks(testing::matroska_tracks(Video::uhd(), None, &tracks)).await;
+    assert_eq!(
+        tracks["subtitles"],
+        json!([
+            { "format": "pgs", "language": "en", "forced": true, "default": false,
+              "name": "English (Forced)" },
+            { "format": "pgs", "language": "en", "forced": false, "hearing_impaired": true,
+              "default": false, "name": "English SDH" },
+        ]),
+        "{tracks:#}"
+    );
+}

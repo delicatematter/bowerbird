@@ -30,7 +30,7 @@ pub(crate) enum Record {
 pub(crate) struct SequenceHeader {
     pub picture: Picture,
     pub color: StreamColor,
-    /// Frames in 1000 seconds; only MPEG-1/2 state it here.
+    /// Frames in 1000 seconds: MPEG-1/2's code, H.264's and HEVC's VUI timing.
     pub frame_rate: Option<u32>,
 }
 
@@ -289,12 +289,14 @@ fn h264(sps: &[u8]) -> Option<SequenceHeader> {
         width = width.checked_sub(left.checked_add(right)?.checked_mul(unit_x)?)?;
         height = height.checked_sub(top.checked_add(bottom)?.checked_mul(unit_y)?)?;
     }
+    let vui = vui(&mut bits, Syntax::H264);
     Some(SequenceHeader {
         picture: Picture { width, height },
-        frame_rate: None,
+        frame_rate: vui.and_then(|vui| vui.frame_rate),
         color: StreamColor {
-            transfer: vui_transfer(&mut bits),
+            transfer: vui.and_then(|vui| vui.transfer),
             bits: depth,
+            read: vui.is_some(),
         },
     })
 }
@@ -348,13 +350,14 @@ fn hevc(sps: &[u8]) -> Option<SequenceHeader> {
         height = height.checked_sub(top.checked_add(bottom)?.checked_mul(unit_y)?)?;
     }
     let depth = bit_depth(&mut bits);
-    let transfer = depth.and_then(|_| hevc_transfer(&mut bits, sub_layers));
+    let vui = depth.and_then(|_| hevc_vui(&mut bits, sub_layers));
     Some(SequenceHeader {
         picture: Picture { width, height },
-        frame_rate: None,
+        frame_rate: vui.and_then(|vui| vui.frame_rate),
         color: StreamColor {
-            transfer,
+            transfer: vui.and_then(|vui| vui.transfer),
             bits: depth,
+            read: vui.is_some(),
         },
     })
 }
@@ -363,8 +366,8 @@ fn hevc(sps: &[u8]) -> Option<SequenceHeader> {
 const SHORT_TERM_SETS: u32 = 64;
 const PICTURES_IN_SET: u32 = 16;
 
-/// The VUI's transfer, read past the SPS fields between the bit depth and it.
-fn hevc_transfer(bits: &mut Bits<'_>, sub_layers: usize) -> Option<u8> {
+/// The VUI, read past the SPS fields between the bit depth and it.
+fn hevc_vui(bits: &mut Bits<'_>, sub_layers: usize) -> Option<Vui> {
     bits.ue()?;
     let order_count_bits = bits.ue()?.checked_add(4).filter(|&n| n <= 16)?;
     let orderings = if bits.flag()? { sub_layers + 1 } else { 1 };
@@ -426,7 +429,7 @@ fn hevc_transfer(bits: &mut Bits<'_>, sub_layers: usize) -> Option<u8> {
         }
     }
     bits.skip(2)?;
-    vui_transfer(bits)
+    vui(bits, Syntax::Hevc)
 }
 
 fn hevc_scaling_lists(bits: &mut Bits<'_>) -> Option<()> {
@@ -448,11 +451,18 @@ fn hevc_scaling_lists(bits: &mut Bits<'_>) -> Option<()> {
     Some(())
 }
 
-/// `vui_parameters_present_flag`, then the VUI's opening fields up to the transfer; the
-/// same in H.264 and HEVC.
-fn vui_transfer(bits: &mut Bits<'_>) -> Option<u8> {
+/// What a VUI states; `None` from [`vui`] when it is cut short before its color.
+#[derive(Debug, Clone, Copy, Default)]
+struct Vui {
+    transfer: Option<u8>,
+    frame_rate: Option<u32>,
+}
+
+/// `vui_parameters_present_flag`, then the VUI through its timing info, H.264 and HEVC
+/// Annex E. A header with no VUI states neither fact.
+fn vui(bits: &mut Bits<'_>, syntax: Syntax) -> Option<Vui> {
     if !bits.flag()? {
-        return None;
+        return Some(Vui::default());
     }
     if bits.flag()? && bits.read(8)? == 255 {
         bits.skip(32)?;
@@ -460,16 +470,53 @@ fn vui_transfer(bits: &mut Bits<'_>) -> Option<u8> {
     if bits.flag()? {
         bits.skip(1)?;
     }
-    // video_signal_type_present_flag, then the format and range.
+    let mut transfer = None;
+    // video_signal_type_present_flag: the format and range, then the color description.
+    if bits.flag()? {
+        bits.skip(4)?;
+        if bits.flag()? {
+            bits.skip(8)?;
+            transfer = Some(u8::try_from(bits.read(8)?).ok()?);
+            bits.skip(8)?;
+        }
+    }
+    Some(Vui {
+        transfer,
+        frame_rate: vui_frame_rate(bits, syntax),
+    })
+}
+
+/// The VUI's timing info as frames in 1000 seconds. H.264 counts a tick per field and
+/// states whether the rate is fixed; HEVC counts one per picture, and a stream coded as
+/// fields states the field rate, so it is not read.
+fn vui_frame_rate(bits: &mut Bits<'_>, syntax: Syntax) -> Option<u32> {
+    if bits.flag()? {
+        bits.ue()?;
+        bits.ue()?;
+    }
+    if syntax == Syntax::Hevc {
+        bits.skip(1)?;
+        if bits.flag()? {
+            return None;
+        }
+        bits.skip(1)?;
+        if bits.flag()? {
+            for _ in 0..4 {
+                bits.ue()?;
+            }
+        }
+    }
     if !bits.flag()? {
         return None;
     }
-    bits.skip(4)?;
-    if !bits.flag()? {
-        return None;
-    }
-    bits.skip(8)?;
-    u8::try_from(bits.read(8)?).ok()
+    let units = u64::from(bits.read(32)?);
+    let scale = u64::from(bits.read(32)?);
+    let ticks = match syntax {
+        Syntax::H264 if bits.flag()? => units.checked_mul(2)?,
+        Syntax::H264 => return None,
+        _ => units,
+    };
+    crate::tracks::frame_rate(ticks, scale)
 }
 
 /// An `av1C` record: its bits per sample, and the transfer of the sequence header OBU it
@@ -484,17 +531,17 @@ fn av1(record: &[u8]) -> StreamColor {
         (true, true) => 12,
     };
     let mut rest = record.get(4..).unwrap_or_default();
-    let transfer = std::iter::from_fn(|| {
+    let header = std::iter::from_fn(|| {
         let (kind, header, size) = obu(rest, rest.len())?;
         let payload = rest.get(header..header.checked_add(size)?)?;
         rest = rest.get(header + size..).unwrap_or_default();
         Some((kind, payload))
     })
     .find(|(kind, _)| *kind == AV1_SEQUENCE_HEADER)
-    .and_then(|(_, header)| av1_color(header)?.transfer);
+    .and_then(|(_, header)| av1_color(header));
     StreamColor {
-        transfer,
         bits: Some(bits),
+        ..header.unwrap_or_default()
     }
 }
 
@@ -606,21 +653,22 @@ pub(crate) fn av1_color(header: &[u8]) -> Option<StreamColor> {
     Some(StreamColor {
         transfer,
         bits: Some(depth),
+        read: true,
     })
 }
 
 /// Reads bits most significant first; `None` past the end.
-struct Bits<'a> {
+pub(crate) struct Bits<'a> {
     data: &'a [u8],
     at: usize,
 }
 
 impl<'a> Bits<'a> {
-    fn new(data: &'a [u8]) -> Self {
+    pub(crate) fn new(data: &'a [u8]) -> Self {
         Self { data, at: 0 }
     }
 
-    fn flag(&mut self) -> Option<bool> {
+    pub(crate) fn flag(&mut self) -> Option<bool> {
         let byte = self.data.get(self.at / 8)?;
         let bit = (byte >> (7 - self.at % 8)) & 1;
         self.at += 1;
@@ -628,7 +676,7 @@ impl<'a> Bits<'a> {
     }
 
     /// Up to 32 bits.
-    fn read(&mut self, count: u32) -> Option<u32> {
+    pub(crate) fn read(&mut self, count: u32) -> Option<u32> {
         let mut value = 0u32;
         for _ in 0..count.min(32) {
             value = (value << 1) | u32::from(self.flag()?);
@@ -636,13 +684,13 @@ impl<'a> Bits<'a> {
         Some(value)
     }
 
-    fn skip(&mut self, count: usize) -> Option<()> {
+    pub(crate) fn skip(&mut self, count: usize) -> Option<()> {
         let at = self.at.checked_add(count)?;
         (at <= self.data.len() * 8).then(|| self.at = at)
     }
 
     /// Exp-Golomb, unsigned.
-    fn ue(&mut self) -> Option<u32> {
+    pub(crate) fn ue(&mut self) -> Option<u32> {
         let mut zeros = 0;
         while !self.flag()? {
             zeros += 1;
@@ -654,7 +702,7 @@ impl<'a> Bits<'a> {
         ((1u64 << zeros) - 1 + u64::from(rest)).try_into().ok()
     }
 
-    fn se(&mut self) -> Option<i32> {
+    pub(crate) fn se(&mut self) -> Option<i32> {
         let code = i64::from(self.ue()?);
         let value = if code % 2 == 1 {
             (code + 1) / 2
@@ -670,13 +718,13 @@ impl<'a> Bits<'a> {
 pub mod build {
     /// Writes bits most significant first.
     #[derive(Default)]
-    struct Writer {
+    pub struct Writer {
         bytes: Vec<u8>,
         bits: usize,
     }
 
     impl Writer {
-        fn put(&mut self, count: u32, value: u32) {
+        pub fn put(&mut self, count: u32, value: u32) {
             for i in (0..count).rev() {
                 if self.bits.is_multiple_of(8) {
                     self.bytes.push(0);
@@ -712,7 +760,7 @@ pub mod build {
         }
 
         /// The bytes as they are, with no stop bit: an OBU's payload.
-        fn bytes(self) -> Vec<u8> {
+        pub fn bytes(self) -> Vec<u8> {
             self.bytes
         }
     }
@@ -731,9 +779,14 @@ pub mod build {
         out
     }
 
-    /// The VUI up to the color description: a sample aspect ratio, then the video signal
-    /// with `transfer`, or none when `None`.
-    fn vui(w: &mut Writer, transfer: Option<u8>) {
+    /// The VUI: a sample aspect ratio, the video signal with `transfer` (none when `None`),
+    /// then `timing`, each frame's ticks and the ticks a second, as `syntax` counts them.
+    fn vui(
+        w: &mut Writer,
+        transfer: Option<u8>,
+        timing: Option<(u32, u32)>,
+        syntax: super::Syntax,
+    ) {
         w.put(1, 1);
         w.put(1, 1);
         w.put(8, 255);
@@ -751,7 +804,26 @@ pub mod build {
             }
             None => w.put(1, 0),
         }
-        // The rest of the VUI: timing, bitstream restriction and the like, all off.
+        w.put(1, 0);
+        if syntax == super::Syntax::Hevc {
+            w.put(4, 0);
+        }
+        match timing {
+            Some((ticks, scale)) => {
+                w.put(1, 1);
+                // H.264 ticks once a field and states its rate fixed.
+                if syntax == super::Syntax::H264 {
+                    w.put(32, ticks);
+                    w.put(32, scale * 2);
+                    w.put(1, 1);
+                } else {
+                    w.put(32, ticks);
+                    w.put(32, scale);
+                }
+            }
+            None => w.put(1, 0),
+        }
+        // The rest of the VUI: HRD, bitstream restriction and the like, all off.
         w.put(8, 0);
     }
 
@@ -765,6 +837,17 @@ pub mod build {
 
     /// An H.264 High profile SPS NAL of 8 bits, with a VUI stating `transfer`.
     pub fn h264_nal(width: u32, height: u32, transfer: Option<u8>) -> Vec<u8> {
+        h264_nal_timed(width, height, transfer, None)
+    }
+
+    /// As [`h264_nal`], its VUI's timing stating `timing`, as [`Hevc::timing`]. A VUI is
+    /// written when either is stated.
+    pub fn h264_nal_timed(
+        width: u32,
+        height: u32,
+        transfer: Option<u8>,
+        timing: Option<(u32, u32)>,
+    ) -> Vec<u8> {
         let mut w = Writer::default();
         w.put(8, 100);
         w.put(16, 0x0028);
@@ -794,9 +877,10 @@ pub mod build {
         } else {
             w.put(1, 0);
         }
-        match transfer {
-            Some(_) => vui(&mut w, transfer),
-            None => w.put(1, 0),
+        if transfer.is_some() || timing.is_some() {
+            vui(&mut w, transfer, timing, super::Syntax::H264);
+        } else {
+            w.put(1, 0);
         }
         let mut nal = vec![0x67];
         nal.extend(w.finish());
@@ -815,6 +899,8 @@ pub mod build {
         pub transfer: Option<u8>,
         /// Temporal sub-layers past the first, each with its own profile and level.
         pub sub_layers: u8,
+        /// The VUI's timing: each frame's ticks and the ticks a second, as `(1001, 24000)`.
+        pub timing: Option<(u32, u32)>,
     }
 
     impl Hevc {
@@ -826,6 +912,7 @@ pub mod build {
                 bits: 10,
                 transfer: Some(16),
                 sub_layers: 0,
+                timing: None,
             }
         }
     }
@@ -840,6 +927,7 @@ pub mod build {
             bits: 8,
             transfer: None,
             sub_layers: 0,
+            timing: None,
         }));
         nal
     }
@@ -948,7 +1036,7 @@ pub mod build {
         w.put(1, 1);
         // Temporal motion vectors, strong intra smoothing.
         w.put(2, 0b11);
-        vui(&mut w, sps.transfer);
+        vui(&mut w, sps.transfer, sps.timing, super::Syntax::Hevc);
         let mut nal = vec![0x42, 0x01];
         nal.extend(w.finish());
         nal
@@ -1219,6 +1307,7 @@ mod tests {
         let color = |transfer, bits| StreamColor {
             transfer,
             bits: Some(bits),
+            read: true,
         };
         let cases = [
             (Hevc::pq(), color(Some(16), 10)),
@@ -1272,14 +1361,16 @@ mod tests {
             record_color(Record::H264, &build::avcc(3840, 2160, Some(1))),
             StreamColor {
                 transfer: Some(1),
-                bits: Some(8)
+                bits: Some(8),
+                read: true,
             }
         );
         assert_eq!(
             record_color(Record::H264, &build::avcc(3840, 2160, None)),
             StreamColor {
                 transfer: None,
-                bits: Some(8)
+                bits: Some(8),
+                read: true,
             }
         );
         for (bits, transfer) in [(10, Some(16)), (10, None), (8, Some(1))] {
@@ -1287,7 +1378,8 @@ mod tests {
                 record_color(Record::Av1, &build::av1c(bits, transfer)),
                 StreamColor {
                     transfer,
-                    bits: Some(bits)
+                    bits: Some(bits),
+                    read: true,
                 },
                 "{bits} bits, {transfer:?}"
             );

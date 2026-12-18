@@ -9,6 +9,7 @@ use bowerbird_core::plugin::{
 };
 use bowerbird_core::{Audio, Codec};
 
+use crate::audio_frame;
 use crate::color::color;
 use crate::first_frame::FrameColor;
 use crate::sequence_header;
@@ -73,9 +74,21 @@ pub(crate) fn read(head: &[u8], tail: &[u8]) -> Result<Container, String> {
         }
         _ => None,
     };
+    let audio = (program.audio.into_iter())
+        .map(|(pid, track)| {
+            let stream = elementary_stream(&head_packets, pid, true, audio_frame::HEAD as usize);
+            match track.codec {
+                Some(Audio::Pcm) => AudioTrack {
+                    channels: lpcm_channels(&stream),
+                    ..track
+                },
+                codec => audio_frame::read(codec, &stream).over(track),
+            }
+        })
+        .collect();
     let mut tracks = Tracks {
         video: None,
-        audio: program.audio,
+        audio,
         subtitles: program.subtitles,
     };
     let Some(video) = program.video else {
@@ -91,7 +104,7 @@ pub(crate) fn read(head: &[u8], tail: &[u8]) -> Result<Container, String> {
             video.stream_type
         )
     })?;
-    let stream = elementary_stream(&head_packets, video.pid);
+    let stream = elementary_stream(&head_packets, video.pid, false, ELEMENTARY_STREAM_MAX);
     let header = sequence_header::first(syntax, sequence_header::annex_b(&stream))
         .ok_or("no sequence header for the video stream")?;
     // Every unit of the head: a capture may start mid-picture, before its first whole frame.
@@ -110,7 +123,7 @@ pub(crate) fn read(head: &[u8], tail: &[u8]) -> Result<Container, String> {
             None,
             program.dolby_vision.as_ref().map(|r| &r[..]),
             header.color,
-            frame,
+            Some(frame),
         ),
         ..Container::default()
     })
@@ -244,7 +257,8 @@ struct Program {
     /// A Dolby Vision descriptor's fields laid out as a configuration record's first five
     /// bytes.
     dolby_vision: Option<[u8; 5]>,
-    audio: Vec<AudioTrack>,
+    /// Each with its pid.
+    audio: Vec<(u16, AudioTrack)>,
     subtitles: Vec<SubtitleTrack>,
 }
 
@@ -277,6 +291,7 @@ fn pmt(section: &[u8], blu_ray: bool) -> Option<Program> {
         let descriptors = rest.get(..length).unwrap_or_default();
         dolby_vision = dolby_vision.or_else(|| dolby_vision_descriptor(rest.get(..length)?));
         streams = rest.get(length..).unwrap_or_default();
+        let pid = (u16::from(p1 & 0x1F) << 8) | u16::from(*p2);
         let (syntax, named) = match stream_type {
             0x01 => (Some(sequence_header::Syntax::Mpeg2), Some(Codec::Mpeg1)),
             0x02 => (Some(sequence_header::Syntax::Mpeg2), Some(Codec::Mpeg2)),
@@ -289,7 +304,7 @@ fn pmt(section: &[u8], blu_ray: bool) -> Option<Program> {
             0x42 | 0xD1 => (None, None),
             _ => {
                 other_stream(
-                    *stream_type,
+                    (pid, *stream_type),
                     descriptors,
                     blu_ray,
                     &mut audio,
@@ -299,7 +314,7 @@ fn pmt(section: &[u8], blu_ray: bool) -> Option<Program> {
             }
         };
         video = video.or(Some(Video {
-            pid: (u16::from(p1 & 0x1F) << 8) | u16::from(*p2),
+            pid,
             stream_type: *stream_type,
             syntax,
             named,
@@ -314,13 +329,13 @@ fn pmt(section: &[u8], blu_ray: bool) -> Option<Program> {
     })
 }
 
-/// An audio or subtitle stream, by its type and descriptors. A transport stream states no
-/// channels, default or name; MPEG audio (0x03, 0x04) names no layer.
+/// An audio or subtitle stream, by its pid, type and descriptors. A transport stream states
+/// no default or name; MPEG audio (0x03, 0x04) names no layer.
 fn other_stream(
-    stream_type: u8,
+    (pid, stream_type): (u16, u8),
     descriptors: &[u8],
     blu_ray: bool,
-    audio: &mut Vec<AudioTrack>,
+    audio: &mut Vec<(u16, AudioTrack)>,
     subtitles: &mut Vec<SubtitleTrack>,
 ) {
     use Audio as A;
@@ -387,11 +402,14 @@ fn other_stream(
     if let Some(codec) = codec {
         keep(
             audio,
-            AudioTrack {
-                codec,
-                language,
-                ..AudioTrack::default()
-            },
+            (
+                pid,
+                AudioTrack {
+                    codec,
+                    language,
+                    ..AudioTrack::default()
+                },
+            ),
         );
     } else if let Some((format, stated)) = subtitle
         && matches!(stream_type, 0x06 | 0x90)
@@ -440,10 +458,16 @@ fn section_body(section: &[u8], header: usize) -> Option<&[u8]> {
     section.get(header..end)
 }
 
-/// The video's payload with PES headers removed, from the head only.
-fn elementary_stream(packets: &[Packet<'_>], pid: u16) -> Vec<u8> {
+/// A stream's payload with PES headers removed, from the head only, up to about `most`
+/// bytes. `from_start`: from its first PES on, as an audio frame's header needs.
+fn elementary_stream(packets: &[Packet<'_>], pid: u16, from_start: bool, most: usize) -> Vec<u8> {
     let mut stream = Vec::new();
+    let mut started = !from_start;
     for packet in packets.iter().filter(|p| p.pid == pid) {
+        started |= packet.unit_start;
+        if !started {
+            continue;
+        }
         let mut payload = packet.payload;
         if packet.unit_start && payload.get(..3) == Some(&[0, 0, 1]) {
             let header = payload
@@ -452,11 +476,19 @@ fn elementary_stream(packets: &[Packet<'_>], pid: u16) -> Vec<u8> {
             payload = payload.get(header..).unwrap_or_default();
         }
         stream.extend_from_slice(payload);
-        if stream.len() >= ELEMENTARY_STREAM_MAX {
+        if stream.len() >= most {
             break;
         }
     }
     stream
+}
+
+/// Blu-ray LPCM's channels: `channel_assignment`, the high nibble of the third byte of the
+/// header that opens each PES payload.
+fn lpcm_channels(stream: &[u8]) -> Option<u8> {
+    const ASSIGNED: [u8; 12] = [0, 1, 0, 2, 3, 3, 4, 4, 5, 6, 7, 8];
+    let assignment = usize::from(stream.get(2)? >> 4);
+    ASSIGNED.get(assignment).copied().filter(|n| *n > 0)
 }
 
 /// Builds tiny transport streams for tests.
@@ -542,13 +574,27 @@ pub(crate) mod build {
     /// video stream in the program map.
     pub(crate) fn with_streams(
         seconds: u64,
-        (stream_type, sequence_header, descriptors): (u8, &[u8], &[u8]),
+        video: (u8, &[u8], &[u8]),
         m2ts: bool,
         others: &[(u8, &[u8])],
     ) -> Vec<u8> {
+        let others: Vec<(u8, &[u8], &[u8])> = (others.iter())
+            .map(|(kind, described)| (*kind, *described, &[][..]))
+            .collect();
+        with_payloads(seconds, video, m2ts, &others)
+    }
+
+    /// As [`with_streams`], each other stream's first PES holding its third field, when
+    /// that is not empty.
+    pub(crate) fn with_payloads(
+        seconds: u64,
+        (stream_type, sequence_header, descriptors): (u8, &[u8], &[u8]),
+        m2ts: bool,
+        others: &[(u8, &[u8], &[u8])],
+    ) -> Vec<u8> {
         let pat = section(0, &[0, 1, 0xE0 | (PMT_PID >> 8) as u8, PMT_PID as u8]);
         let mut map = vec![0xE0 | (VIDEO_PID >> 8) as u8, VIDEO_PID as u8, 0xF0, 0];
-        for (pid, (other, described)) in (0x11u8..).zip(others) {
+        for (pid, (other, described, _)) in (0x11u8..).zip(others) {
             map.extend([*other, 0xE0, pid, 0xF0, described.len() as u8]);
             map.extend_from_slice(described);
         }
@@ -569,20 +615,30 @@ pub(crate) mod build {
         let (head, rest) = pes.split_at(pes.len().min(PACKET - 12));
         let mut rest = rest.chunks(PACKET - 6);
         let mut next = || rest.next().unwrap_or(&[0; 100][..]);
-        let packets = [
+        let mut packets = vec![
             packet(0, true, None, &pat),
             packet(PMT_PID, true, None, &pmt),
             packet(VIDEO_PID, true, Some(start), head),
             packet(VIDEO_PID, false, None, next()),
             packet(VIDEO_PID, false, None, next()),
             packet(VIDEO_PID, false, None, next()),
-            packet(
-                VIDEO_PID,
-                false,
-                Some(start + seconds * 27_000_000),
-                &[0; 10],
-            ),
         ];
+        for (pid, (_, _, payload)) in (0x11u16..).zip(others) {
+            if payload.is_empty() {
+                continue;
+            }
+            let mut pes = vec![0, 0, 1, 0xBD, 0, 0, 0x80, 0x80, 5, 0x21, 0, 1, 0, 1];
+            pes.extend_from_slice(payload);
+            for (index, chunk) in pes.chunks(PACKET - 6).enumerate() {
+                packets.push(packet(pid, index == 0, None, chunk));
+            }
+        }
+        packets.push(packet(
+            VIDEO_PID,
+            false,
+            Some(start + seconds * 27_000_000),
+            &[0; 10],
+        ));
         let mut out = Vec::new();
         for packet in packets {
             if m2ts {

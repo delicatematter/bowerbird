@@ -472,6 +472,46 @@ async fn a_stated_transfer_that_is_not_hdr_reads_not_hdr() {
     assert_eq!(reading, (Value::Null, json!(false)));
 }
 
+/// #2625: a 10-bit HEVC Matroska file whose container, sequence header and first frame
+/// state no color is not HDR.
+/// builder's caution); a player shows it as SDR.
+///
+/// Mutation: `color` without the silence rule: reads not known.
+#[tokio::test(start_paused = true)]
+async fn a_fully_read_10_bit_file_stating_no_color_reads_not_hdr() {
+    let file = scanned("WEBDL-2160p", testing::matroska(silent_10_bit()), false).await;
+    assert_eq!(file["quality"]["hdr"], Value::Null);
+    assert_eq!(file["hdr_unread"], json!(false));
+}
+
+/// #2625: the same file named with `HDR10` keeps HDR10: a name's HDR word stands over
+/// silent headers (8.1).
+///
+/// Mutation: `Color::over` taking a silent read as a stated one: reads null.
+#[tokio::test(start_paused = true)]
+async fn a_fully_read_10_bit_file_stating_no_color_keeps_its_names_hdr10() {
+    let file = scanned(
+        "WEBDL-2160p HDR10",
+        testing::matroska(silent_10_bit()),
+        false,
+    )
+    .await;
+    assert_eq!(file["quality"]["hdr"], json!("hdr10"));
+    assert_eq!(file["hdr_unread"], json!(false));
+}
+
+/// An episode's 10-bit HEVC whose record and first frame state no color.
+fn silent_10_bit() -> Video {
+    Video {
+        seconds: 50 * 60,
+        hevc: Some(testing::sequence_header::Hevc {
+            transfer: None,
+            ..testing::sequence_header::Hevc::pq()
+        }),
+        ..Video::uhd()
+    }
+}
+
 /// #2408: a file this version read before `color_stated` was stored is read again at the
 /// next scan, so its stated BT.709 proves it is not HDR.
 ///

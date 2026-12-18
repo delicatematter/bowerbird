@@ -1,6 +1,7 @@
 //! The Process stage's plugins: `Unpack` extracts a Download's archives into the
 //! Unpack folder, `HeaderReader` reads the container headers Verify checks.
 
+pub(crate) mod audio_frame;
 mod avi;
 mod bounded_file;
 mod color;

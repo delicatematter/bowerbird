@@ -66,6 +66,18 @@
 **Because:** the RPU comes after the slices, and a 4K frame is megabytes. On local sample files, the headers cost 0.5 to 13 KB, and the first frame 76 to 2,460 bytes more, mostly an encoder's settings message. MPEG-TS reads nothing more. On #2494's real heads, the whole read is 0.5 to 3 KB a file: the first frame's sequence header adds about 60 bytes, an H.264 encoder's settings message up to 800. Only the first frame is read, so a signal absent there may still come later.
 **Revisit if:** a real first video block sits past 64 Cluster elements, or a fragmented MP4 (no `stco` sample) carries a signal only in its frames.
 
+### A silent 10-bit stream read through its first frame is not HDR
+**Chose:** a stream whose container, sequence header and first frame are all read and state no transfer, no Dolby Vision and no HDR10+ reads not HDR (`Color::silent`), and a name's HDR word still stands over it. A stream whose first frame was not read stays not known (#2625).
+**Over:** keeping every silent 10-bit stream not known (#2408's own caution, no project ruling).
+**Because:** a player shows such a stream as SDR, and such streams read not known, so Prefer HDR could never better them. HDR10 and Dolby Vision state themselves in the headers or the first frame; HDR10+ metadata appearing only in a later frame is the one miss, and the name's word covers it.
+**Revisit if:** a real HDR stream states its HDR only after the first frame and its name has no HDR word.
+
+### Audio facts from the first frame, by sync word
+**Chose:** `audio_frame.rs` reads the first block (Matroska), first sample (MP4) or first 64 KiB of the head (MPEG-TS) of each AC-3, E-AC-3, DTS and TrueHD track. DTS's kind is the extension substream's components by sync word; DTS:X is the X sync word at a 4-byte step after the lossless component's, as ffmpeg finds it (#2625).
+**Over:** parsing each asset descriptor through its coding-component mask, and decoding XLL band data to find the X mark where ffmpeg does.
+**Because:** the descriptor's mask sits behind dynamic metadata of variable layout; sync words are 32 bits, so a false match in 64 KiB of random bytes is about one in ten thousand, and an extension substream with no component found reads `dts_hd`, kind not known.
+**Revisit if:** a real track's first frame sits past the read (a Matroska block or MP4 sample not first, or past 64 KiB in MPEG-TS).
+
 ### A file shorter than its container says is cut short
 **Chose:** compare the size the container declares (Matroska's Segment, MP4's top-level boxes, AVI's first RIFF) with the file's; larger is `cut_short`, with the declared size kept on the media file, and 0 bytes is `empty`. A transport stream declares no size, so it is never cut short. A cut file's color is still read and kept: a Matroska SeekHead entry for Tags or a SeekHead past its end is skipped (#2494).
 **Over:** reading what the cut file still holds and storing its Header; leaving it `unreadable`; dropping its color too.

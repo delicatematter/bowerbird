@@ -1,6 +1,6 @@
 //! Codec names shared by the containers that borrow Video for Windows' and WAVE's codes.
 
-use bowerbird_core::plugin::TRACKS_KEPT;
+use bowerbird_core::plugin::{TRACKS_KEPT, Tracks};
 use bowerbird_core::{Audio, Codec};
 
 /// The codec a Video for Windows FourCC names; case is ignored. MS MPEG-4 v3 (`DIV3`) is
@@ -62,5 +62,39 @@ pub(crate) fn frame_rate(units: u64, per_second: u64) -> Option<u32> {
 pub(crate) fn keep<T>(tracks: &mut Vec<T>, track: T) {
     if tracks.len() < TRACKS_KEPT {
         tracks.push(track);
+    }
+}
+
+/// Each track's kinds its name states where its container's flag does not: the whole word
+/// `Forced`, `SDH` or `hearing impaired`, `Commentary`, in any case.
+pub(crate) fn kinds_from_names(tracks: &mut Tracks) {
+    for track in &mut tracks.audio {
+        let words = words(track.name.as_deref());
+        set_if_named(&mut track.commentary, &words, &["commentary"]);
+    }
+    for track in &mut tracks.subtitles {
+        let words = words(track.name.as_deref());
+        set_if_named(&mut track.forced, &words, &["forced"]);
+        set_if_named(&mut track.hearing_impaired, &words, &["sdh"]);
+        set_if_named(
+            &mut track.hearing_impaired,
+            &words,
+            &["hearing", "impaired"],
+        );
+        set_if_named(&mut track.commentary, &words, &["commentary"]);
+    }
+}
+
+fn words(name: Option<&str>) -> Vec<String> {
+    name.unwrap_or_default()
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .map(str::to_lowercase)
+        .collect()
+}
+
+fn set_if_named(flag: &mut Option<bool>, words: &[String], named: &[&str]) {
+    if words.windows(named.len()).any(|run| run == named) {
+        *flag = Some(true);
     }
 }

@@ -4535,6 +4535,7 @@ mod tests {
                         color: Some(bowerbird_core::plugin::Color {
                             dolby_vision: false,
                             hdr: None,
+                            silent: false,
                         }),
                         ..Default::default()
                     })),

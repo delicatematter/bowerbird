@@ -1,6 +1,7 @@
 //! Matroska and MP4 heads built byte by byte, for tests that read a video's color: muxers
 //! write a Dolby Vision record only when one comes in.
 
+pub use crate::audio_frame::build as audio_frame;
 pub use crate::first_frame::FrameColor;
 // Public so the `testing` feature's lib build does not flag builders only unit tests call.
 pub use crate::sequence_header::build as sequence_header;
@@ -106,7 +107,12 @@ pub struct Track {
     /// Matroska's `FlagDefault`, MP4's `tkhd` enabled flag.
     pub default: Option<bool>,
     pub forced: Option<bool>,
+    /// Matroska's `FlagHearingImpaired` and `FlagCommentary`.
+    pub hearing_impaired: Option<bool>,
+    pub commentary: Option<bool>,
     pub name: Option<&'static str>,
+    /// The first frame: a Matroska SimpleBlock in the first Cluster, MP4's first sample.
+    pub frame: Vec<u8>,
 }
 
 /// As [`matroska`], its video track lasting `frame_nanos` a frame, then `tracks`.
@@ -146,21 +152,29 @@ pub fn matroska_tracks(video: Video, frame_nanos: Option<u64>, tracks: &[Track])
     for (number, track) in (2u16..).zip(tracks) {
         entries.extend(element(&[0xAE], &matroska_entry(number, track)));
     }
+    // A one-byte track number in a block reaches 126.
+    let framed = (2u8..=126).zip(tracks);
     let tracks = element(&[0x16, 0x54, 0xAE, 0x6B], &entries);
     let mut segment = [info, tracks].concat();
-    if video.hevc.is_some() {
-        // Track 2's block first, then track 1's in a BlockGroup: track, timestamp, flags.
-        let other = element(&[0xA3], &[0x82, 0, 0, 0x80, 0xFF, 0xF1]);
-        let block = element(
-            &[0xA1],
-            &[[0x81, 0, 0, 0].as_slice(), &frame(video.frame)].concat(),
-        );
-        let group = element(&[0xA0], &block);
-        let timestamp = element(&[0xE7], &[0]);
-        segment.extend(element(
-            &[0x1F, 0x43, 0xB6, 0x75],
-            &[timestamp, other, group].concat(),
-        ));
+    let framed = framed.filter(|(_, track)| !track.frame.is_empty());
+    if video.hevc.is_some() || framed.clone().next().is_some() {
+        // Other tracks' blocks first, then track 1's in a BlockGroup: track, timestamp, flags.
+        let mut cluster = element(&[0xE7], &[0]);
+        if framed.clone().next().is_none() {
+            cluster.extend(element(&[0xA3], &[0x82, 0, 0, 0x80, 0xFF, 0xF1]));
+        }
+        for (number, track) in framed {
+            let header = [0x80 | number, 0, 0, 0x80];
+            cluster.extend(element(&[0xA3], &[&header[..], &track.frame].concat()));
+        }
+        if video.hevc.is_some() {
+            let block = element(
+                &[0xA1],
+                &[[0x81, 0, 0, 0].as_slice(), &frame(video.frame)].concat(),
+            );
+            cluster.extend(element(&[0xA0], &block));
+        }
+        segment.extend(element(&[0x1F, 0x43, 0xB6, 0x75], &cluster));
     }
     [
         element(
@@ -353,6 +367,12 @@ fn matroska_entry(number: u16, track: &Track) -> Vec<u8> {
     if let Some(forced) = track.forced {
         entry.extend(element(&[0x55, 0xAA], &[u8::from(forced)]));
     }
+    if let Some(flag) = track.hearing_impaired {
+        entry.extend(element(&[0x55, 0xAB], &[u8::from(flag)]));
+    }
+    if let Some(flag) = track.commentary {
+        entry.extend(element(&[0x55, 0xAF], &[u8::from(flag)]));
+    }
     if let Some(name) = track.name {
         entry.extend(element(&[0x53, 0x6E], name.as_bytes()));
     }
@@ -363,19 +383,38 @@ fn matroska_entry(number: u16, track: &Track) -> Vec<u8> {
 }
 
 /// As [`mp4`] with no first frame, its video track lasting `frame_units` of 24000 a frame,
-/// then `tracks`.
+/// then `tracks`; their frames in an `mdat` after `moov`.
 pub fn mp4_tracks(video: Video, frame_units: Option<u32>, tracks: &[Track]) -> Vec<u8> {
     let ftyp = mp4_box(b"ftyp", b"isom\0\0\x02\0isom");
-    let mut moov = moov(video, b"hvc1", &[], None, frame_units);
+    let moov_with = |offsets: &[u32]| {
+        let mut moov = moov(video, b"hvc1", &[], None, frame_units);
+        for (track, offset) in tracks.iter().zip(offsets) {
+            moov.extend(mp4_trak(track, *offset));
+        }
+        let size = u32::try_from(moov.len()).unwrap_or(u32::MAX);
+        moov[..4].copy_from_slice(&size.to_be_bytes());
+        moov
+    };
+    // The tables' sizes do not change with the offsets they hold.
+    let mut at = ftyp.len() + moov_with(&vec![0; tracks.len()]).len() + 8;
+    let mut offsets = Vec::new();
     for track in tracks {
-        moov.extend(mp4_trak(track));
+        offsets.push(u32::try_from(at).unwrap_or(u32::MAX));
+        at += track.frame.len();
     }
-    let size = u32::try_from(moov.len()).unwrap_or(u32::MAX);
-    moov[..4].copy_from_slice(&size.to_be_bytes());
-    [ftyp, moov].concat()
+    let frames: Vec<u8> = tracks
+        .iter()
+        .flat_map(|track| track.frame.clone())
+        .collect();
+    let mut file = [ftyp, moov_with(&offsets)].concat();
+    if !frames.is_empty() {
+        file.extend(mp4_box(b"mdat", &frames));
+    }
+    file
 }
 
-fn mp4_trak(track: &Track) -> Vec<u8> {
+/// `offset`: where its frame starts, written with its size as `stco` and `stsz`.
+fn mp4_trak(track: &Track, offset: u32) -> Vec<u8> {
     let mut tkhd = vec![0; 84];
     tkhd[3] = track.default.map_or(0, u8::from);
     let mut mdhd = vec![0; 24];
@@ -396,7 +435,15 @@ fn mp4_trak(track: &Track) -> Vec<u8> {
     entry.extend_from_slice(&track.config);
     let kind: [u8; 4] = track.codec.as_bytes().try_into().unwrap_or(*b"????");
     let stsd = [&[0, 0, 0, 0, 0, 0, 0, 1][..], &mp4_box(&kind, &entry)].concat();
-    let minf = mp4_box(b"stbl", &mp4_box(b"stsd", &stsd));
+    let mut tables = mp4_box(b"stsd", &stsd);
+    if !track.frame.is_empty() {
+        let size = u32::try_from(track.frame.len()).unwrap_or(u32::MAX);
+        let stsz = [[0; 4], [0; 4], 1u32.to_be_bytes(), size.to_be_bytes()].concat();
+        let stco = [[0; 4], 1u32.to_be_bytes(), offset.to_be_bytes()].concat();
+        tables.extend(mp4_box(b"stsz", &stsz));
+        tables.extend(mp4_box(b"stco", &stco));
+    }
+    let minf = mp4_box(b"stbl", &tables);
     let mdia = [
         mp4_box(b"mdhd", &mdhd),
         mp4_box(b"hdlr", &hdlr),

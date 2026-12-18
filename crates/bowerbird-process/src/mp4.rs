@@ -14,9 +14,10 @@ use bowerbird_core::plugin::{
 };
 use bowerbird_core::{Audio, Codec};
 
+use crate::audio_frame;
 use crate::bounded_file::BoundedFile;
 use crate::color::{DOLBY_VISION, StreamColor, color};
-use crate::first_frame::{self, FirstFrame, Units};
+use crate::first_frame::{self, Units};
 use crate::header_reader::{non_empty, year};
 use crate::sequence_header::{self, Record};
 use crate::tracks::{frame_rate, keep};
@@ -431,11 +432,12 @@ fn video_sample<R: Read + Seek>(
         (Some(units), Some(sizes), Some(offsets)) => first_sample(file, sizes, offsets)
             .ok()
             .flatten()
-            .and_then(|(at, size)| first_frame::read(file, at, at.saturating_add(size), units).ok())
-            .unwrap_or_default(),
-        _ => FirstFrame::default(),
+            .and_then(|(at, size)| {
+                first_frame::read(file, at, at.saturating_add(size), units).ok()
+            }),
+        _ => None,
     };
-    let stream = stream.or(frame.stream);
+    let stream = stream.or(frame.unwrap_or_default().stream);
     let frame_units = match table(b"stts") {
         // A full box and the entry count, then each run's sample count and length.
         Some(stts) => {
@@ -448,7 +450,12 @@ fn video_sample<R: Read + Seek>(
         None => None,
     };
     Ok(Some(VideoSample {
-        color: color(transfer, dolby_vision.as_deref(), stream, frame.color),
+        color: color(
+            transfer,
+            dolby_vision.as_deref(),
+            stream,
+            frame.map(|frame| frame.color),
+        ),
         codec,
         bits: stream.bits,
         frame_units,
@@ -460,17 +467,37 @@ fn other_track<R: Read + Seek>(
     file: &mut BoundedFile<R>,
     trak: Trak,
 ) -> Result<Option<OtherTrack>, String> {
-    let entry = match &trak.minf {
-        Some(minf) => sample_entry(file, minf)?.map(|(_, entry)| entry),
-        None => None,
+    let (tables, entry) = match &trak.minf {
+        Some(minf) => sample_entry(file, minf)?.unzip(),
+        None => (None, None),
     };
     let kind = entry.as_ref().map(|entry| entry.kind);
     match trak.handler.as_ref() {
         Some(b"soun") => {
-            let sound = match &entry {
+            let mut sound = match &entry {
                 Some(entry) => sound(file, entry)?,
                 None => AudioTrack::default(),
             };
+            if audio_frame::wanted(sound.codec) {
+                let tables = tables.unwrap_or_default();
+                let table = |kind: &[u8; 4]| tables.iter().find(|b| &b.kind == kind);
+                // A first sample that does not read says nothing; the track still reads.
+                let sample = match (table(b"stsz"), table(b"stco").or(table(b"co64"))) {
+                    (Some(sizes), Some(offsets)) => {
+                        first_sample(file, sizes, offsets).ok().flatten()
+                    }
+                    _ => None,
+                };
+                let data = sample.and_then(|(at, size)| {
+                    let length = size
+                        .min(audio_frame::HEAD)
+                        .min(file.len().saturating_sub(at));
+                    file.read(at, length).ok()
+                });
+                if let Some(data) = data {
+                    sound = audio_frame::read(sound.codec, &data).over(sound);
+                }
+            }
             Ok(Some(OtherTrack::Audio(AudioTrack {
                 language: trak.language,
                 default: trak.enabled,
@@ -500,6 +527,7 @@ fn other_track<R: Read + Seek>(
                 forced,
                 default: trak.enabled,
                 name: trak.name,
+                ..SubtitleTrack::default()
             })))
         }
         _ => Ok(None),

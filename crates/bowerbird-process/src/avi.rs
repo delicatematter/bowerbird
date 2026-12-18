@@ -8,7 +8,6 @@ use bowerbird_core::plugin::{
 };
 
 use crate::color::{StreamColor, color, eight_bit_fourcc};
-use crate::first_frame::FrameColor;
 use crate::tracks::{fourcc_codec, frame_rate, keep, wave_codec};
 
 /// How much of the file's start is read: `hdrl` sits there, before the frames.
@@ -93,7 +92,7 @@ pub(crate) fn read(head: &[u8]) -> Result<Container, String> {
     Ok(Container {
         duration,
         picture,
-        color: color(None, None, stream, FrameColor::default()),
+        color: color(None, None, stream, None),
         tracks,
         ..Container::default()
     })
@@ -272,7 +271,8 @@ mod tests {
             read(FILM).unwrap().color,
             Some(Color {
                 dolby_vision: false,
-                hdr: None
+                hdr: None,
+                silent: false,
             })
         );
         let mut h264 = FILM.to_vec();
