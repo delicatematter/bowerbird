@@ -770,3 +770,171 @@ fn the_version_is_the_workspaces_x_y_0_and_stated_from_one_constant() {
         "state bowerbird_core::build::VERSION: {stated:#?}"
     );
 }
+
+/// #2425: no detail of a private server or a person is in the tree. Each entry names a file
+/// and the one text a rule may find there.
+const ALLOWED_SERVER_TEXT: &[(&str, &str)] = &[
+    // The runner image's own user, not the operator's.
+    (".github/workflows/ci-image.yml", "/home/runner"),
+    // This file spells the patterns it checks.
+    ("crates/bowerbird/tests/source_rules.rs", ""),
+    // The local setup's own Docker network, not an address of the operator's.
+    ("local/compose.yaml", "172.31.79."),
+];
+
+/// Domains reserved for examples and tests (RFC 2606), plus the one the first sign-in creates
+/// (`root@root.local`). An entry covers its subdomains.
+const ALLOWED_EMAIL_DOMAINS: &[&str] = &[
+    "example.com",
+    "example.org",
+    "example.net",
+    "example",
+    "test",
+    "invalid",
+    "root.local",
+];
+
+/// Build output, dependencies and lock files hold nothing of ours.
+fn not_ours(p: &Path) -> bool {
+    p.components().any(|c| {
+        matches!(
+            c.as_os_str().to_str(),
+            Some("target" | "node_modules" | "dist")
+        )
+    }) || p.file_name().is_some_and(|f| {
+        let f = f.to_string_lossy();
+        f.ends_with(".lock") || f.contains("-lock.") || f == "pnpm-lock.yaml"
+    })
+}
+
+fn server_text_files() -> Vec<(String, String)> {
+    let mut files = Vec::new();
+    let root = workspace();
+    for entry in fs::read_dir(&root).unwrap() {
+        let path = entry.unwrap().path();
+        let name = path.file_name().unwrap().to_string_lossy().into_owned();
+        if name.starts_with('.') && name != ".github" {
+            continue;
+        }
+        if not_ours(&path) {
+            continue;
+        }
+        if path.is_dir() {
+            walk(&path, |p| !not_ours(p), &mut files);
+        } else {
+            files.push(path);
+        }
+    }
+    with_text(files)
+}
+
+fn is_private_address(a: [u8; 4]) -> bool {
+    a[0] == 10
+        || (a[0] == 192 && a[1] == 168)
+        || (a[0] == 172 && (16..=31).contains(&a[1]))
+        || (a[0] == 100 && (64..=127).contains(&a[1]))
+        || (a[0] == 169 && a[1] == 254)
+}
+
+/// What a line holds that the server rules forbid, as the text found.
+fn server_text(relative: &str, line: &str, in_tests: bool) -> Vec<String> {
+    let mut found = Vec::new();
+    let words = |is: fn(char) -> bool| line.split(move |c: char| !is(c)).filter(|w| !w.is_empty());
+    for word in words(|c| c.is_ascii_digit() || c == '.') {
+        let word = word.trim_matches('.');
+        let parts: Vec<&str> = word.split('.').collect();
+        if let [a, b, c, d] = parts[..]
+            && let (Ok(a), Ok(b), Ok(c), Ok(d)) = (a.parse(), b.parse(), c.parse(), d.parse())
+            && is_private_address([a, b, c, d])
+        {
+            found.push(word.to_owned());
+        }
+    }
+    for home in ["/Users/", "/home/"] {
+        let mut rest = line;
+        while let Some(at) = rest.find(home) {
+            let tail = &rest[at..];
+            if tail[home.len()..].starts_with(|c: char| c.is_ascii_alphabetic()) {
+                let end = tail.find(|c: char| c.is_whitespace() || "\"'`)".contains(c));
+                found.push(tail[..end.unwrap_or(tail.len())].to_owned());
+            }
+            rest = &rest[at + home.len()..];
+        }
+    }
+    for word in words(|c| c.is_ascii_alphanumeric() || "@._%+-".contains(c)) {
+        if let Some((local, domain)) = word.split_once('@')
+            && !local.is_empty()
+            && let Some((_, tld)) = domain.rsplit_once('.')
+            && tld.len() >= 2
+            && tld.chars().all(|c| c.is_ascii_alphabetic())
+            && !ALLOWED_EMAIL_DOMAINS.iter().any(|allowed| {
+                let domain = domain.to_ascii_lowercase();
+                domain == *allowed || domain.ends_with(&format!(".{allowed}"))
+            })
+        {
+            found.push(word.to_owned());
+        }
+    }
+    if !in_tests && !relative.contains("/fixtures/") {
+        for word in words(|c| c.is_ascii_hexdigit()) {
+            // A commit pinned after `@` (an action, a source reference) is not an info hash.
+            let pinned = line.contains(&format!("@{word}"));
+            if word.len() == 40 && !pinned {
+                found.push(word.to_owned());
+            }
+        }
+    }
+    found
+        .into_iter()
+        .filter(|f| {
+            !ALLOWED_SERVER_TEXT
+                .iter()
+                .any(|(file, text)| *file == relative && (text.is_empty() || f.starts_with(text)))
+        })
+        .collect()
+}
+
+#[test]
+fn nothing_about_the_operators_server_is_in_the_tree() {
+    let mut faults = Vec::new();
+    for (relative, text) in server_text_files() {
+        let tests_from = if relative.contains("/tests/") {
+            0
+        } else {
+            tests_start(&text).unwrap_or(text.len())
+        };
+        let mut at = 0;
+        for (number, line) in text.lines().enumerate() {
+            let in_tests = at >= tests_from;
+            at += line.len() + 1;
+            for found in server_text(&relative, line, in_tests) {
+                faults.push(format!("{relative}:{}: {found}", number + 1));
+            }
+        }
+    }
+    assert!(faults.is_empty(), "{}", faults.join("\n"));
+}
+
+#[test]
+fn server_text_is_found() {
+    let hash = "ab".repeat(20);
+    let line = |text: &str| server_text("docs/x.md", text, false);
+    assert_eq!(line("host 192.168.1.20 up"), ["192.168.1.20"]);
+    assert_eq!(line("addr 100.101.2.3."), ["100.101.2.3"]);
+    assert!(line("addr 8.8.8.8 and 172.32.0.1 and 1.2.3.4.5").is_empty());
+    assert_eq!(line("see /home/user/src"), ["/home/user/src"]);
+    assert!(line("a /home/ directory").is_empty());
+    assert_eq!(line("write to a@mail.org now"), ["a@mail.org"]);
+    assert!(line("ada@example.com and @scope/pkg and x@1.2.3 and a@b.test").is_empty());
+    assert!(line(&format!("uses: actions/checkout@{hash}")).is_empty());
+    assert_eq!(line(&format!("hash {hash}")), std::slice::from_ref(&hash));
+    assert!(server_text("crates/x/tests/t.rs", &hash, true).is_empty());
+    assert!(
+        server_text(
+            ".github/workflows/ci-image.yml",
+            "-path /home/runner \\",
+            false
+        )
+        .is_empty()
+    );
+}

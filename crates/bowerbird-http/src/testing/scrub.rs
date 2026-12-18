@@ -617,7 +617,7 @@ mod tests {
     #[test]
     fn as_is_markers_and_names_are_left() {
         let fixture = json!({
-            "hash": "2a58af6c349fb369fa5441618d12125cff47a7e2",
+            "hash": "00112233445566778899aabbccddeeff00112233",
             "poster_path": "/madeUpPosterPath00000000000.jpg",
             "name": "Dune.2021.1080p.BluRay.x264-PLUME; Love Is in the N2-O2-Ar-CO2-Ne-He-CH4",
             "link": "https://site.example/torrents.php?action=download&id=12&authkey=⟦access:authkey⟧",

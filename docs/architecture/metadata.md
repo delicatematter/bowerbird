@@ -58,7 +58,7 @@
 **Revisit if:** a library shows this list ranking a right result below a wrong one: change the list, not a rule beside it.
 
 ### Show and film tests run on answers recorded from TMDB
-**Chose:** about forty real calls, recorded through Bowerbird's own client and rate limit by an ignored test (`tests/record.rs`, which says how to run it), trimmed of fields the client never reads and stored compact (about 400 KB) in `crates/bowerbird-tmdb/tests/fixtures/recorded`. Each title is there for a shape: 38 seasons, specials, an anime, a daily show, a miniseries, no TVDB id, shared names, an accent, an ampersand. The film fixtures for Dune stay hand-written.
+**Chose:** about forty real calls, recorded through Bowerbird's own client and rate limit by an ignored test (`tests/record.rs`, which says how to run it), trimmed of fields the client never reads and stored compact (about 400 KB) in `crates/bowerbird-tmdb/tests/fixtures/recorded`. Overviews, extra images and episode names are then replaced by made-up text (#2425); everything else is as served. Each title is there for a shape: 38 seasons, specials, an anime, a daily show, a miniseries, no TVDB id, shared names, an accent, an ampersand. The film fixtures for Dune stay hand-written.
 **Over:** hand-written show answers, which had the wrong air dates (a day late), no specials and no announced-but-empty season; recording on every CI run.
 **Because:** only real answers show the shapes the client must survive, and CI must not need a key or the network.
 **Revisit if:** the client starts reading a field the trim drops (`BULKY` in `tests/record.rs`), or the answers go stale enough to mislead.
@@ -315,10 +315,16 @@ Neither Skyhook nor Radarr's metadata service publishes terms for other apps. Bo
 **Revisit if:** a source gives numbers for only some regular episodes, leaving the rest unfindable by number.
 
 ### Source answers recorded once, by hand
-**Chose:** 27 real calls (18 to Skyhook, 9 to Radarr's metadata service) made once with curl, one second apart, trimmed and stored under each crate's `tests/fixtures/recorded`, whose README names every call. Each crate's tests serve them back to its client.
+**Chose:** 27 real calls (18 to Skyhook, 9 to Radarr's metadata service) made once with curl, one second apart, trimmed and stored under each crate's `tests/fixtures/recorded`, whose README names every call. Overviews, extra images and episode names are replaced as in TMDB's (#2425). Each crate's tests serve them back to its client.
 **Over:** a recording test like TMDB's `record.rs`.
 **Because:** neither service needs a key, and a recording test that runs again is a load on those services.
 **Revisit if:** the clients start reading a field the trim drops.
+
+### Recorded answers keep their shape, not their licensed text
+**Chose:** keep the recorded files and rewrite the licensed text in them: overviews read "Made-up overview.", episodes are "Episode SxE", one poster is kept.
+**Over:** deleting the recordings and writing every answer by hand.
+**Because:** the shapes (air dates, specials, ids, numbering) are what the tests need and only real answers have them; the overviews, names and images are the source's licensed content in bulk, which the repository must not hold (#2425).
+**Revisit if:** a test starts reading an overview, episode name or second image.
 
 ### A refresh of every show answers as it starts and ends with an Event
 **Chose:** `title_refresh` with no `title_id` answers how many shows it refreshes; the refresh goes on in a task and logs `shows_refreshed` with counts and each show that failed. A second call while it runs is refused. One Title is still refreshed in the call.

@@ -711,7 +711,7 @@ test("a product noun keeps its capital in a label, a count and a state", async (
 test("a changed value hides a URL's password and reads an empty string as unset", async () => {
   const { changedValueWords } = await import("../src/words.ts");
   assert.equal(changedValueWords("http://user:pw@host:8080/x"), "http://host:8080/x");
-  assert.equal(changedValueWords("see a@b.org"), "see a@b.org");
+  assert.equal(changedValueWords("see a@example.org"), "see a@example.org");
   assert.equal(changedValueWords(""), "unset");
 });
 
