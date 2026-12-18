@@ -114,7 +114,7 @@ impl Operation for SystemInfo {
         let hard_errors = self
             .store
             .call(move |connection| {
-                let open = bowerbird_wants::warning::list(connection)?;
+                let open = bowerbird_wants::warning::open_of_kinds(connection, &HARD_ERROR_KINDS)?;
                 let (media_paths, absent) = match &library {
                     Some(library) => (
                         library.media_paths.iter().map(|m| m.id.clone()).collect(),
@@ -154,6 +154,16 @@ fn defaults_missing(library: &Library) -> Option<HardError> {
         client: None,
     })
 }
+
+/// Every kind [`hard_errors`] reads: a Library's thousands of open `file_incomplete` made
+/// reading all of them slow (#2545).
+const HARD_ERROR_KINDS: [WarningKind; 5] = [
+    WarningKind::ClientUnavailable,
+    WarningKind::ReadOnly,
+    WarningKind::ScanRefused,
+    WarningKind::IndexerFailing,
+    WarningKind::TrackerUnavailable,
+];
 
 /// Read off the open Warnings and what is set: a Hard error is never stored.
 fn hard_errors(
