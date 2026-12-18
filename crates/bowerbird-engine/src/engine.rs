@@ -6411,6 +6411,10 @@ impl Engine {
                 }
             };
             let checked = checked.and_then(|(reason, quality, measured)| {
+                // A pick comes with no Profile: it is taken in any language (4.8).
+                if let Some(why) = profile.and_then(|_| wrong_language(&languages, &read)) {
+                    return Err((RefusalCause::WrongLanguage, why, None));
+                }
                 let short = profile.and_then(|profile| {
                     falls_short(
                         profile,
@@ -8634,6 +8638,22 @@ fn needed_unread<'a>(
     unread
         .iter()
         .find(|archive| archive.bytes.saturating_mul(10) >= smallest)
+}
+
+/// The file's headers over the Release's name (#2566): a video whose every audio track
+/// states a language, none of them taken. Its reason holds the languages heard and taken.
+fn wrong_language(languages: &Languages, read: &[Container]) -> Option<String> {
+    read.iter().find_map(|container| {
+        let heard = bowerbird_core::language::heard(&container.tracks.audio)?;
+        languages.takes_none_of(&heard).then(|| {
+            format!(
+                "{} · {} audio · takes {}",
+                RefusalCause::WrongLanguage.as_str(),
+                bowerbird_core::languages_words(&heard),
+                bowerbird_core::languages_words(&languages.taken()),
+            )
+        })
+    })
 }
 
 /// The Release cannot give its Parts what it claimed: refused for every Part still wanted.

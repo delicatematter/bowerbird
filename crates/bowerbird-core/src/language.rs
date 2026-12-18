@@ -104,6 +104,33 @@ impl Languages {
     pub fn several(&self) -> bool {
         self.order.len() > 1
     }
+
+    /// Whether a downloaded file's audio, every track stating one of `heard` ([`heard`]),
+    /// holds no language taken (#2566). Never while `original` is taken and the Title's own
+    /// language is not known: any heard one may be it.
+    pub fn takes_none_of(&self, heard: &[Language]) -> bool {
+        if self.own.is_empty() && self.order.contains(&Language::Original) {
+            return false;
+        }
+        (self.audio(heard).into_iter()).all(|language| self.place(language).is_none())
+    }
+
+    /// The languages taken, best first, `original` as the Title's own where known.
+    pub fn taken(&self) -> Vec<Language> {
+        let mut taken = Vec::new();
+        for language in &self.order {
+            let named = match language {
+                Language::Original if !self.own.is_empty() => self.own.clone(),
+                language => vec![*language],
+            };
+            for language in named {
+                if !taken.contains(&language) {
+                    taken.push(language);
+                }
+            }
+        }
+        taken
+    }
 }
 
 /// A file's or a Release's language, and where one Title's list puts it.
@@ -296,5 +323,40 @@ mod tests {
             let languages = Languages::new(&[Language::Original], &title_in(own));
             assert_eq!(languages.of(&[Language::NotEnglish]), is, "{own}");
         }
+    }
+
+    /// #2566: a file whose every audio track states a language takes none only when no
+    /// track is in a taken one. A Title of no known language may be in any.
+    #[test]
+    fn heard_audio_takes_none_only_with_no_track_taken() {
+        use Language::{English, Hungarian, Original, PortugueseBr};
+        for (order, own, heard, none) in [
+            (&[Original][..], "english", &[Hungarian][..], true),
+            (&[Original], "english", &[Hungarian, English], false),
+            (&[Original], "portuguese", &[PortugueseBr], false),
+            (&[Original], "drama", &[Hungarian], false),
+            (&[English], "drama", &[Hungarian], true),
+            (&[Hungarian], "english", &[English], true),
+            (&[Hungarian, Original], "english", &[English], false),
+        ] {
+            let languages = Languages::new(order, &title_in(own));
+            assert_eq!(
+                languages.takes_none_of(heard),
+                none,
+                "{order:?} {own} {heard:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn taken_reads_original_as_the_titles_own_where_known() {
+        use Language::{English, Hungarian, Original};
+        let taken = |order: &[Language], own| Languages::new(order, &title_in(own)).taken();
+        assert_eq!(
+            taken(&[Hungarian, Original], "english"),
+            [Hungarian, English]
+        );
+        assert_eq!(taken(&[Original, English], "english"), [English]);
+        assert_eq!(taken(&[Original], "drama"), [Original]);
     }
 }

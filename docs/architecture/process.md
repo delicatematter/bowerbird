@@ -36,6 +36,12 @@
 **Because:** a single-episode Download often names only the show or hides its name, and those are right. A name that cleanly says another episode is a mislabeled torrent. The Release's own name passed Decide for these Parts, so a file agreeing with it is no new doubt. Scene names abbreviate shows, and one abbreviated name refused a whole pack; a file naming a clearly other show is still a mixed-up pack, number match or not. Scene rips name the video inside the archive group first, and a pack can hold another group's episodes, so any one-word prefix is dropped, not only the Release's group; what follows must still be the Title.
 **Revisit if:** right files are refused for abbreviations this does not cover (`svu` for Law & Order: Special Victims Unit), or a file of another show passes because its name abbreviates the Title's, or a hyphenated show passes because its second half is the Title (`loud-meadow` for Meadow).
 
+### A video heard only in languages not taken is refused
+**Chose:** a video is refused as `wrong_language` when every audio track states a language Bowerbird names (`language::heard`) and none is taken (#2566). This is Verify's path, so a pack refuses whole and the Download seeds out as for a sample. It is skipped for a pick, and for a Title whose own language is not known while `original` is taken.
+**Over:** a list of dubbing groups; refusing a video with any track in a language not taken; judging a video with an unstated track by the tracks that do state one.
+**Because:** a product decision. An unstated track may be the one that counts, as `heard` already rules for a held file. With no known own language, any heard language may be the original.
+**Revisit if:** right videos are refused because a muxer left out the Matroska `Language` element (read as English, 8.36) on a track in another language.
+
 ### A container Bowerbird does not read is refused by default
 **Chose:** a video in any other container (a disc image or folder, WMV, FLV) is refused as `unchecked`; `engine.place_unchecked` places it with only its size held to the Profile's Levels, and marks the media file `unchecked`.
 **Over:** placing it unread; a reader for every container.

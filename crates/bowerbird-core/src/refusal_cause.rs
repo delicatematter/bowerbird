@@ -26,6 +26,8 @@ text_enum! {
         NoVideo = "no_video",
         /// Its video's name says another episode or show.
         WrongVideo = "wrong_video",
+        /// Every audio track of its video states a language, and none is taken (#2566).
+        WrongLanguage = "wrong_language",
         /// Its video's container is not read (a disc image, WMV, …) and
         /// `engine.place_unchecked` is off.
         Unchecked = "unchecked",
