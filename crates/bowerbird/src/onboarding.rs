@@ -7,28 +7,6 @@ use bowerbird_core::date;
 use bowerbird_core::{CallContext, Caller, Registry};
 use serde_json::{Value, json};
 
-use crate::{App, SourceConstants};
-
-/// Every Metadata source on a closed port: nothing here may reach a real one.
-fn offline(dir: &Path) -> App {
-    let closed = "http://127.0.0.1:9".to_owned();
-    let sources = SourceConstants {
-        radarr: bowerbird_radarr_metadata::RadarrMetadataSettings {
-            url: closed.clone(),
-            ..Default::default()
-        },
-        skyhook: bowerbird_skyhook::SkyhookSettings {
-            url: closed.clone(),
-            ..Default::default()
-        },
-        tmdb_url: Some(closed.clone()),
-        tvdb_url: Some(closed),
-        project_relay: None,
-        relay_clock: None,
-    };
-    crate::app_with_sources(dir, sources)
-}
-
 async fn call(registry: &Registry, name: &str, input: Value) -> Value {
     let context = CallContext {
         caller: Caller::User(bowerbird_core::id::UserId::generate()),
@@ -116,7 +94,7 @@ async fn adding_a_folder_and_its_first_scan_change_no_file_in_it() {
             format!("serve:\n  mode: {mode}\n"),
         )
         .unwrap();
-        let app = offline(dir.path());
+        let app = crate::app_offline(dir.path());
         let registry = &app.registry;
         let media = dir.path().join("media");
         touch(&media, "Paper Lanterns (2019)/Paper Lanterns (2019).mkv");
@@ -159,7 +137,7 @@ async fn adding_a_folder_and_its_first_scan_change_no_file_in_it() {
 #[tokio::test]
 async fn the_library_fills_when_onboarding_timed_the_first_scan() {
     let dir = tempfile::tempdir().unwrap();
-    let app = offline(dir.path());
+    let app = crate::app_offline(dir.path());
     let registry = &app.registry;
     let media = dir.path().join("media");
     touch(&media, "Paper Lanterns (2019)/Paper Lanterns (2019).mkv");
@@ -193,7 +171,7 @@ async fn the_library_fills_when_onboarding_timed_the_first_scan() {
 #[tokio::test]
 async fn onboarding_is_skipped_only_once_a_media_path_exists() {
     let dir = tempfile::tempdir().unwrap();
-    let registry = &offline(dir.path()).registry;
+    let registry = &crate::app_offline(dir.path()).registry;
     let media = dir.path().join("media");
     std::fs::create_dir_all(&media).unwrap();
 
@@ -236,7 +214,7 @@ async fn onboarding_is_skipped_only_once_a_media_path_exists() {
 #[tokio::test]
 async fn onboarding_says_whether_a_tracker_is_set() {
     let dir = tempfile::tempdir().unwrap();
-    let registry = &offline(dir.path()).registry;
+    let registry = &crate::app_offline(dir.path()).registry;
     let state = call(registry, "onboarding_get", json!({})).await;
     assert_eq!(state["trackers"], 0, "{state}");
 
@@ -268,7 +246,7 @@ async fn onboarding_says_whether_a_tracker_is_set() {
 #[tokio::test]
 async fn a_removed_media_path_keeps_its_titles_and_files_and_is_not_scanned() {
     let dir = tempfile::tempdir().unwrap();
-    let app = offline(dir.path());
+    let app = crate::app_offline(dir.path());
     let registry = &app.registry;
     let films = dir.path().join("films");
     touch(&films, "Paper Lanterns (2019)/Paper Lanterns (2019).mkv");
@@ -313,7 +291,7 @@ async fn a_removed_media_path_keeps_its_titles_and_files_and_is_not_scanned() {
 #[tokio::test]
 async fn a_removed_media_paths_titles_are_under_no_tab_and_every_count_agrees() {
     let dir = tempfile::tempdir().unwrap();
-    let app = offline(dir.path());
+    let app = crate::app_offline(dir.path());
     let registry = &app.registry;
     let films = dir.path().join("films");
     touch(&films, "Paper Lanterns (2019)/Paper Lanterns (2019).mkv");
@@ -353,7 +331,7 @@ async fn a_removed_media_paths_titles_are_under_no_tab_and_every_count_agrees() 
 #[tokio::test]
 async fn a_media_path_saved_with_only_an_id_and_a_folder_takes_nothing_new() {
     let dir = tempfile::tempdir().unwrap();
-    let registry = &offline(dir.path()).registry;
+    let registry = &crate::app_offline(dir.path()).registry;
     let films = dir.path().join("films");
     let standup = dir.path().join("standup");
     std::fs::create_dir_all(&films).unwrap();
@@ -390,7 +368,7 @@ async fn a_media_path_saved_with_only_an_id_and_a_folder_takes_nothing_new() {
 #[tokio::test]
 async fn the_download_client_step_saves_a_secret_and_its_test_answers() {
     let dir = tempfile::tempdir().unwrap();
-    let registry = &offline(dir.path()).registry;
+    let registry = &crate::app_offline(dir.path()).registry;
     let (_client, url) = crate::settings_save::stand_in().await;
     let test = || call(registry, "download_list", json!({"limit": 1}));
     assert_eq!(test().await["client"], "off");
@@ -431,7 +409,7 @@ async fn the_download_client_step_saves_a_secret_and_its_test_answers() {
 #[tokio::test]
 async fn a_client_address_saves_whether_or_not_it_answers_and_its_test_says_which() {
     let dir = tempfile::tempdir().unwrap();
-    let registry = &offline(dir.path()).registry;
+    let registry = &crate::app_offline(dir.path()).registry;
     let (_client, answering) = crate::settings_save::stand_in().await;
     let save_and_test = |url: String| async move {
         let saved = call(
@@ -464,7 +442,7 @@ async fn a_client_address_saves_whether_or_not_it_answers_and_its_test_says_whic
 #[tokio::test]
 async fn an_onboarding_ended_without_a_download_client_leaves_it_off() {
     let dir = tempfile::tempdir().unwrap();
-    let registry = &offline(dir.path()).registry;
+    let registry = &crate::app_offline(dir.path()).registry;
     let media = dir.path().join("media");
     std::fs::create_dir_all(&media).unwrap();
     save_media_paths(registry, &[("media", &media)]).await;
@@ -499,7 +477,7 @@ async fn hard_errors(registry: &Registry) -> Vec<String> {
 #[tokio::test]
 async fn what_onboarding_has_not_set_up_waits_for_it_to_end() {
     let dir = tempfile::tempdir().unwrap();
-    let app = offline(dir.path());
+    let app = crate::app_offline(dir.path());
     let registry = &app.registry;
     let start = date::now_seconds();
     app.engine.check_client_configured().await;
@@ -524,7 +502,7 @@ async fn what_onboarding_has_not_set_up_waits_for_it_to_end() {
 #[tokio::test]
 async fn the_folder_check_probes_a_folder_and_records_nothing() {
     let dir = tempfile::tempdir().unwrap();
-    let registry = &offline(dir.path()).registry;
+    let registry = &crate::app_offline(dir.path()).registry;
     let films = dir.path().join("films");
     std::fs::create_dir_all(&films).unwrap();
     let check = |path: &Path| call(registry, "media_path_check", json!({"path": path}));

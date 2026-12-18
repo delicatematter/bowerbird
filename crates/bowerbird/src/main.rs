@@ -810,6 +810,20 @@ pub(crate) fn app_with_sources(dir: &std::path::Path, sources: SourceConstants) 
     try_app_in(dir, sources).expect("app builds")
 }
 
+/// [`app_in`] with every Metadata source on a closed port: nothing may reach a real one.
+#[cfg(test)]
+pub(crate) fn app_offline(dir: &std::path::Path) -> App {
+    let closed = "http://127.0.0.1:9".to_owned();
+    let mut sources = SourceConstants {
+        tmdb_url: Some(closed.clone()),
+        tvdb_url: Some(closed.clone()),
+        ..Default::default()
+    };
+    sources.radarr.url = closed.clone();
+    sources.skyhook.url = closed;
+    app_with_sources(dir, sources)
+}
+
 /// [`app_with_sources`], or why the start refused.
 #[cfg(test)]
 pub(crate) fn try_app_in(

@@ -345,27 +345,13 @@ mod tests {
         assert_eq!(runs.len(), 2, "a restart runs nothing: {runs:?}");
     }
 
-    /// Every Metadata source on a closed port: nothing here may reach a real one.
-    fn offline(dir: &std::path::Path) -> crate::App {
-        let closed = "http://127.0.0.1:9".to_owned();
-        let mut sources = crate::SourceConstants {
-            tmdb_url: Some(closed.clone()),
-            tvdb_url: Some(closed.clone()),
-            project_relay: Some(closed.clone()),
-            ..Default::default()
-        };
-        sources.radarr.url = closed.clone();
-        sources.skyhook.url = closed;
-        crate::app_with_sources(dir, sources)
-    }
-
     /// #2654: a start resumes the last Run now of `title_refresh`. The film it left due is
     /// still due after the restart, and an on-time run there counts it.
     #[tokio::test]
     async fn a_start_resumes_the_last_run_now_of_title_refresh() {
         let dir = tempfile::tempdir().unwrap();
         let now = bowerbird_core::date::now_seconds();
-        let app = offline(dir.path());
+        let app = crate::app_offline(dir.path());
         let media = dir.path().join("media");
         std::fs::create_dir_all(&media).unwrap();
         let library = json!({"config": [{"kind": "library", "id": "library", "item": {
@@ -394,7 +380,7 @@ mod tests {
         assert_eq!(run["outcome"], "1 Title due", "{run}");
         drop(app);
 
-        let app = offline(dir.path());
+        let app = crate::app_offline(dir.path());
         super::resume(&app.engine, &app.schedules).await;
         let due = app.engine.refresh_titles_since(now + 60, false).await;
         assert_eq!(due.unwrap(), 1, "the Run now goes on");
