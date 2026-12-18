@@ -1427,7 +1427,7 @@ fn seal_moved_session(dir: &Path) {
     let access = bowerbird_core::Access::default()
         .with("password", "moved")
         .with("username", "moved");
-    // What `KeptSession::seal` binds a session to.
+    // What `DaysSignIns::seal` binds a session to.
     let associated = format!("indexer_site_session\0example\0{}", access.hash_input());
     let no_cookies = bowerbird_secrets::Plaintext::new("{}".to_owned());
     let sealed = secrets

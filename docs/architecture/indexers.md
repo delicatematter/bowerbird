@@ -72,8 +72,8 @@
 **Because:** a product decision. The day's cap (below) still bounds what restarts cost a site. A row an older build sealed with cookies is never opened for them; the next count written replaces it.
 **Revisit if:** restarts spend a site's day's sign-ins, so a Tracker sits signed out until the next UTC day.
 
-### The day's sign-ins ride in the kept session's row, stored before the sign-in ([#1801](https://github.com/delicatematter/bowerbird/issues/1801))
-**Chose:** `KeptSession.sign_ins`, plain beside a sealed empty Jar, in the same row. A count is stored before its sign-in is sent, and one that cannot be stored fails the call.
+### The day's sign-ins ride in the DaysSignIns row, stored before the sign-in ([#1801](https://github.com/delicatematter/bowerbird/issues/1801))
+**Chose:** `DaysSignIns.sign_ins`, plain beside a sealed empty Jar, in the same row. A count is stored before its sign-in is sent, and one that cannot be stored fails the call.
 **Over:** a table of its own; the count inside the seal; warning and signing in anyway.
 **Because:** the row already opens only with its Access, so a count made with another password goes with it, as an Access change resets the count in memory. Plain needs no new seal shape. The cap is a promise to the site: a sign-in Bowerbird could forget at a restart is one it must not make.
 **Revisit if:** a site counts sign-ins per account across Access changes, so a password change must not reset the count.

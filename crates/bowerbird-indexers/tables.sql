@@ -13,7 +13,7 @@ CREATE TABLE IF NOT EXISTS indexer_sign_in_hold (
 ) STRICT;
 
 -- Each Indexer's day's sign-ins, so a restart keeps them (#1801). `body` is its
--- `KeptSession`. The Site session itself is never stored (#2662).
+-- `DaysSignIns`. The Site session itself is never stored (#2662).
 CREATE TABLE IF NOT EXISTS indexer_site_session (
     indexer_id TEXT PRIMARY KEY,
     body TEXT NOT NULL CHECK (json_valid(body))

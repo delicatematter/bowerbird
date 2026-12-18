@@ -299,20 +299,20 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Mutated: the ended session not dropped failed it
 - **3.19** A session made with another user name or password is dropped unread, and so is the day's sign-in count made with it.
   - Tests: `a_session_made_with_another_password_is_dropped`
-  - Code: `SiteSessions::settle` (`bowerbird-indexers/src/sign_in.rs`), `kept_session::associated` (`bowerbird-indexers/src/kept_session.rs`)
+  - Code: `SiteSessions::settle` (`bowerbird-indexers/src/sign_in.rs`), `days_sign_ins::associated` (`bowerbird-indexers/src/days_sign_ins.rs`)
   - Mutated: `settle` keeping a session made with another Access: the test read Signed in
 - **3.20** A tracker's sign-in session is never stored, not even sealed. Only the day's sign-in count is stored, so a restart keeps it (3.22). A password or key you entered stays a stored secret.
   - Tests: `a_restart_signs_in_once_at_first_need_however_many_wait` (`crates/bowerbird-indexers/tests/site_session.rs`)
-  - Code: `KeptSession::seal` (`bowerbird-indexers/src/kept_session.rs`)
+  - Code: `DaysSignIns::seal` (`bowerbird-indexers/src/days_sign_ins.rs`)
   - Mutated: a cookie sealed into the row in place of the empty Jar: the test read it back
 - **3.21** A tracker whose file is removed from Config loses its session and its stored day's sign-ins, at a save or at the next start.
-  - Tests: `a_tracker_left_out_of_config_loses_its_kept_session`, `a_tracker_deleted_by_a_save_loses_its_session`
+  - Tests: `a_tracker_left_out_of_config_loses_its_days_sign_ins`, `a_tracker_deleted_by_a_save_loses_its_session`
   - Code: `SiteSessions::forget_all_but`, `follow_config` (`bowerbird-indexers/src/indexers.rs`), `Config::ids_on_disk`
   - Mutated: `forget_all_but` deleting nothing failed it; no forget after a change failed `a_tracker_deleted_by_a_save_loses_its_session`
 - **3.22** Bowerbird signs in to a tracker at most three times a UTC day. A restart does not reset that count.
   - Tests: `a_restart_keeps_the_days_sign_ins` (`crates/bowerbird-indexers/tests/site_session.rs`); `sign_ins_are_counted_per_day`, `a_sign_in_that_never_reached_the_site_is_given_back` (`crates/bowerbird-indexers/src/sign_in.rs`)
-  - Code: `SiteSessions::count_sign_in`, `SiteSessions::settle` (`bowerbird-indexers/src/sign_in.rs`), `KeptSession.sign_ins` (`bowerbird-indexers/src/kept_session.rs`)
-  - Mutated: `settle` not taking the kept count, and the row deleted when the site ended the session, each failed `a_restart_keeps_the_days_sign_ins` (9 sign-ins over three starts, not 3)
+  - Code: `SiteSessions::count_sign_in`, `SiteSessions::settle` (`bowerbird-indexers/src/sign_in.rs`), `DaysSignIns.sign_ins` (`bowerbird-indexers/src/days_sign_ins.rs`)
+  - Mutated: `settle` not taking the stored day's sign-ins, and the row deleted when the site ended the session, each failed `a_restart_keeps_the_days_sign_ins` (9 sign-ins over three starts, not 3)
 - **3.23** A search says what each tracker was asked, in the words sent, and how many releases each query brought: `tt0000042 · 0`. The request's Last search row says it, and so does Pick Release. So a site with nothing reads apart from a query it does not understand. Tracker Three asks for one episode as the show's name and `SxxEyy`.
   - Tests: `an_empty_list_says_what_each_tracker_was_asked`; #2636: `the_pick_list_serves_each_query_with_its_releases` (`crates/bowerbird-engine/tests/name_after_id.rs`); `a_want_that_found_nothing_says_what_each_tracker_was_asked`; `nothing_on_offer_says_what_each_tracker_was_asked`; `the_search_terms_are_the_words_sent`; `tracker_three_finds_one_episode_by_its_name_and_tag`; `tracker_one_finds_an_episode_by_its_own_torrents`; `ui/scripts/pick-nothing-found.test.ts`
   - Code: `IndexerProtocol::search_terms`, `SiteRequest::terms`, `Missed::write_words`, `engine::asked_terms`

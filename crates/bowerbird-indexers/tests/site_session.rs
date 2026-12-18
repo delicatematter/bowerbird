@@ -131,8 +131,8 @@ impl Folders {
             .unwrap();
     }
 
-    /// Kept sessions in the Store.
-    fn kept(&self) -> i64 {
+    /// Rows of the day's sign-ins in the Store.
+    fn sign_in_rows(&self) -> i64 {
         let connection = rusqlite::Connection::open(&self.db).unwrap();
         connection
             .query_row("SELECT count(*) FROM indexer_site_session", [], |row| {
@@ -141,7 +141,7 @@ impl Folders {
             .unwrap()
     }
 
-    /// What Tracker `id`'s row seals, opened as `KeptSession::seal` binds it.
+    /// What Tracker `id`'s row seals, opened as `DaysSignIns::seal` binds it.
     fn sealed_of(&self, id: &str) -> String {
         let connection = rusqlite::Connection::open(&self.db).unwrap();
         let body: String = connection
@@ -164,8 +164,8 @@ impl Folders {
         opened.expose().to_owned()
     }
 
-    /// Whether Tracker `id` has a kept session in the Store.
-    fn kept_of(&self, id: &str) -> bool {
+    /// Whether Tracker `id` has a row of sign-ins in the Store.
+    fn has_sign_ins(&self, id: &str) -> bool {
         let connection = rusqlite::Connection::open(&self.db).unwrap();
         connection
             .query_row(
@@ -310,14 +310,14 @@ fn sign_ins(site: &Shared) -> usize {
 }
 
 /// Waits for the start's cleanup, which runs beside the first calls.
-async fn until_kept(folders: &Folders, kept: i64) {
+async fn until_sign_in_rows(folders: &Folders, rows: i64) {
     let settled = tokio::time::timeout(Duration::from_secs(5), async {
-        while folders.kept() != kept {
+        while folders.sign_in_rows() != rows {
             tokio::task::yield_now().await;
         }
     })
     .await;
-    assert!(settled.is_ok(), "kept sessions: {}", folders.kept());
+    assert!(settled.is_ok(), "sign-in rows: {}", folders.sign_in_rows());
 }
 
 /// #2662: a sign-in's session is never stored. A restart signs in at the first call that
@@ -374,14 +374,14 @@ async fn a_session_made_with_another_password_is_dropped() {
 
 /// Its file removed while Bowerbird was stopped.
 #[tokio::test]
-async fn a_tracker_left_out_of_config_loses_its_kept_session() {
+async fn a_tracker_left_out_of_config_loses_its_days_sign_ins() {
     let (url, site) = stand_in().await;
     let folders = Folders::new();
     Instance::start(&folders, &url, true).poll().await;
-    assert_eq!(folders.kept(), 1);
+    assert_eq!(folders.sign_in_rows(), 1);
 
     let without = Instance::start(&folders, &url, false);
-    until_kept(&folders, 0).await;
+    until_sign_in_rows(&folders, 0).await;
     drop(without);
 
     let back = Instance::start(&folders, &url, true);
@@ -404,12 +404,12 @@ async fn a_tracker_file_that_fails_to_load_keeps_its_session() {
     instance.save(&[], &["two"]);
     // One delete drops every forgotten row: `gone`'s going proves the cleanup ran.
     let cleaned = tokio::time::timeout(Duration::from_secs(5), async {
-        while folders.kept_of("gone") {
+        while folders.has_sign_ins("gone") {
             tokio::task::yield_now().await;
         }
     });
     assert!(cleaned.await.is_ok(), "gone's row was kept");
-    assert!(folders.kept_of("two"), "td's row was forgotten");
+    assert!(folders.has_sign_ins("two"), "td's row was forgotten");
 
     instance.save(&["two"], &["two"]);
     assert_eq!(instance.standing().await, "signed_in");
@@ -423,10 +423,10 @@ async fn a_tracker_deleted_by_a_save_loses_its_session() {
     let folders = Folders::new();
     let instance = Instance::start(&folders, &url, true);
     instance.poll().await;
-    assert_eq!(folders.kept(), 1);
+    assert_eq!(folders.sign_in_rows(), 1);
 
     instance.save(&[], &[]);
-    until_kept(&folders, 0).await;
+    until_sign_in_rows(&folders, 0).await;
 }
 
 /// A site that ends every session gets its day's sign-ins once, however often Bowerbird

@@ -11,7 +11,7 @@ use bowerbird_store::{Store, event_log};
 use reqwest::header::{HeaderMap, SET_COOKIE};
 use serde::{Deserialize, Serialize};
 
-use crate::kept_session::{self, KeptSession};
+use crate::days_sign_ins::{self, DaysSignIns};
 use crate::link_access::LinkAccess;
 use crate::sign_in_hold::{self, Hold, SignInHold, SignInHoldRecord};
 
@@ -115,14 +115,14 @@ impl SiteSessions {
             return Ok(());
         }
         let id = indexer_id.clone();
-        let (stored, kept) = (self.store)
+        let (stored, days) = (self.store)
             .call(move |c| {
                 // One that cannot be read is dropped, not every call failing; its day's count restarts at zero.
-                let kept = kept_session::read(c, &id).unwrap_or_else(|error| {
-                    tracing::warn!(indexer_id = %id, %error, "a kept Site session cannot be read");
+                let days = days_sign_ins::read(c, &id).unwrap_or_else(|error| {
+                    tracing::warn!(indexer_id = %id, %error, "the day's sign-ins cannot be read");
                     None
                 });
-                Ok((sign_in_hold::read(c, &id)?, kept))
+                Ok((sign_in_hold::read(c, &id)?, days))
             })
             .await?;
         let held = match stored {
@@ -137,12 +137,12 @@ impl SiteSessions {
             None => None,
         };
         // A count made with another Access goes: a person acted.
-        let sign_ins = match kept {
-            Some(kept) if kept.made_with(&self.secrets, access) => kept.sign_ins(),
+        let sign_ins = match days {
+            Some(days) if days.made_with(&self.secrets, access) => days.sign_ins(),
             Some(_) => {
                 let id = indexer_id.clone();
                 (self.store)
-                    .call(move |c| kept_session::delete(c, &id))
+                    .call(move |c| days_sign_ins::delete(c, &id))
                     .await?;
                 SignIns::default()
             }
@@ -190,12 +190,12 @@ impl SiteSessions {
         let Some(access) = &session.access else {
             return Ok(());
         };
-        let kept = KeptSession::seal(&self.secrets, indexer_id, access, session.sign_ins)
+        let days = DaysSignIns::seal(&self.secrets, indexer_id, access, session.sign_ins)
             .ok_or_else(|| {
                 OperationError::new(ErrorKind::Internal, "sealing the day's sign-ins failed")
             })?;
         (self.store)
-            .call(move |c| kept_session::write(c, &kept))
+            .call(move |c| days_sign_ins::write(c, &days))
             .await?;
         Ok(())
     }
@@ -205,7 +205,7 @@ impl SiteSessions {
         (self.sessions.lock().unwrap_or_else(PoisonError::into_inner))
             .retain(|id, _| ids.contains(id));
         let deleted = (self.store)
-            .call(move |c| kept_session::delete_all_but(c, &ids))
+            .call(move |c| days_sign_ins::delete_all_but(c, &ids))
             .await;
         if let Err(error) = deleted {
             tracing::warn!(%error, "deleting the Site sessions of removed Trackers failed");
@@ -523,7 +523,7 @@ mod tests {
             .settle(&id, &mut session, &access, &adapter)
             .await
             .unwrap();
-        assert!(session.cookies.is_empty(), "the kept one was deleted");
+        assert!(session.cookies.is_empty(), "the row was deleted");
     }
 
     #[test]

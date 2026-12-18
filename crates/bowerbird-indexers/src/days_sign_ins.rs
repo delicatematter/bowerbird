@@ -18,7 +18,7 @@ use crate::sign_in::{Jar, SignIns};
 
 /// An `indexer_site_session` body.
 #[derive(Serialize, Deserialize)]
-pub(crate) struct KeptSession {
+pub(crate) struct DaysSignIns {
     indexer_id: IndexerId,
     /// An empty Jar as JSON, sealed under [`associated`]: base64. A row an older build
     /// wrote holds its cookies, never read.
@@ -29,7 +29,7 @@ pub(crate) struct KeptSession {
     sign_ins: SignIns,
 }
 
-impl KeptSession {
+impl DaysSignIns {
     pub(crate) fn seal(
         secrets: &Secrets,
         indexer_id: &IndexerId,
@@ -71,7 +71,7 @@ fn associated(indexer_id: &IndexerId, access: &Access) -> Zeroizing<Vec<u8>> {
     Zeroizing::new(text.into_bytes())
 }
 
-pub(crate) fn read(c: &Connection, indexer: &IndexerId) -> Result<Option<KeptSession>, StoreError> {
+pub(crate) fn read(c: &Connection, indexer: &IndexerId) -> Result<Option<DaysSignIns>, StoreError> {
     c.query_row(
         "SELECT body FROM indexer_site_session WHERE indexer_id = ?1",
         [indexer.as_str()],
@@ -82,11 +82,11 @@ pub(crate) fn read(c: &Connection, indexer: &IndexerId) -> Result<Option<KeptSes
     .transpose()
 }
 
-pub(crate) fn write(c: &Connection, kept: &KeptSession) -> Result<(), StoreError> {
+pub(crate) fn write(c: &Connection, days: &DaysSignIns) -> Result<(), StoreError> {
     c.execute(
         "INSERT INTO indexer_site_session (indexer_id, body) VALUES (?1, ?2)
          ON CONFLICT (indexer_id) DO UPDATE SET body = excluded.body",
-        params![kept.indexer_id.as_str(), record::encode(kept)?],
+        params![days.indexer_id.as_str(), record::encode(days)?],
     )?;
     Ok(())
 }
@@ -99,13 +99,13 @@ pub(crate) fn delete(c: &Connection, indexer: &IndexerId) -> Result<(), StoreErr
     Ok(())
 }
 
-/// Deletes every kept session but those of `kept`.
-pub(crate) fn delete_all_but(c: &Connection, kept: &BTreeSet<IndexerId>) -> Result<(), StoreError> {
-    let kept: Vec<&str> = kept.iter().map(IndexerId::as_str).collect();
+/// Deletes every row but those of `ids`.
+pub(crate) fn delete_all_but(c: &Connection, ids: &BTreeSet<IndexerId>) -> Result<(), StoreError> {
+    let ids: Vec<&str> = ids.iter().map(IndexerId::as_str).collect();
     c.execute(
         "DELETE FROM indexer_site_session
          WHERE indexer_id NOT IN (SELECT value FROM json_each(?1))",
-        [serde_json::to_string(&kept)?],
+        [serde_json::to_string(&ids)?],
     )?;
     Ok(())
 }
