@@ -15,7 +15,7 @@ use crate::days_sign_ins::{self, DaysSignIns};
 use crate::link_access::LinkAccess;
 use crate::sign_in_hold::{self, Hold, SignInHold, SignInHoldRecord};
 
-/// Form sign-ins an Indexer may make in a UTC day, beside the one after each start
+/// Form sign-ins an Indexer may make in a UTC day, besides the one after each start
 /// (#2717). Each is a few Site requests counted against the daily quota, and sites lock
 /// accounts that sign in too often.
 pub const SIGN_INS_PER_DAY: u32 = 3;
