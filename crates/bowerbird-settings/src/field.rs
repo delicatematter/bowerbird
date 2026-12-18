@@ -90,15 +90,7 @@ pub struct Field {
 
 impl Field {
     fn wording(&self) -> String {
-        let range = |kind: &str| {
-            let n = |bound: f64| bound.to_string();
-            match (self.minimum, self.maximum) {
-                (Some(min), Some(max)) => format!("{kind} from {} to {}", n(min), n(max)),
-                (Some(min), None) => format!("{kind}, at least {}", n(min)),
-                (None, Some(max)) => format!("{kind}, at most {}", n(max)),
-                (None, None) => kind.to_owned(),
-            }
-        };
+        let range = |kind: &str| self.range(kind, "");
         match self.shape {
             Shape::Text => "text".to_owned(),
             Shape::Integer => range("a whole number"),
@@ -106,7 +98,10 @@ impl Field {
             Shape::Switch => "on or off".to_owned(),
             Shape::Span => Span::EXPECTS.to_owned(),
             Shape::Rate => Rate::EXPECTS.to_owned(),
-            Shape::Percent => Percent::EXPECTS.to_owned(),
+            Shape::Percent if self.minimum.is_none() && self.maximum.is_none() => {
+                Percent::EXPECTS.to_owned()
+            }
+            Shape::Percent => self.range("a percentage", "%"),
             Shape::Frequency => Frequency::EXPECTS.to_owned(),
             Shape::Choice if self.choices.is_empty() => "nothing".to_owned(),
             Shape::Choice => format!("one of {}", self.choices.join(", ")),
@@ -116,6 +111,17 @@ impl Field {
             Shape::List => "a list".to_owned(),
             Shape::Map | Shape::Group => "keys and values".to_owned(),
             Shape::Any => "a value".to_owned(),
+        }
+    }
+
+    /// `kind` with its bounds, each followed by `unit`: "a whole number, at least 0".
+    fn range(&self, kind: &str, unit: &str) -> String {
+        let n = |bound: f64| format!("{bound}{unit}");
+        match (self.minimum, self.maximum) {
+            (Some(min), Some(max)) => format!("{kind} from {} to {}", n(min), n(max)),
+            (Some(min), None) => format!("{kind}, at least {}", n(min)),
+            (None, Some(max)) => format!("{kind}, at most {}", n(max)),
+            (None, None) => kind.to_owned(),
         }
     }
 
@@ -188,7 +194,8 @@ impl Field {
                 .is_some_and(|text| text.parse::<Rate>().is_ok()),
             Shape::Percent => value
                 .as_str()
-                .is_some_and(|text| text.parse::<Percent>().is_ok()),
+                .and_then(|text| text.parse::<Percent>().ok())
+                .is_some_and(|percent| within(percent.value())),
             Shape::Frequency => value
                 .as_str()
                 .is_some_and(|text| text.parse::<Frequency>().is_ok()),
@@ -615,6 +622,8 @@ impl Walker<'_> {
                 return field;
             }
         }
+        // A key's own bounds sit beside its type's `$ref`: `max_gone`'s at most 100%.
+        let bounds = schema;
         let (schema, name) = self.resolve(schema);
         if name == Some("SecretName") {
             field.shape = Shape::Secret;
@@ -637,6 +646,8 @@ impl Walker<'_> {
         };
         if let Some(shape) = written {
             field.shape = shape;
+            field.minimum = bounds.get("minimum").and_then(Value::as_f64);
+            field.maximum = bounds.get("maximum").and_then(Value::as_f64);
             return field;
         }
         let mut types: Vec<&str> = match schema.get("type") {

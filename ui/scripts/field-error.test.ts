@@ -116,3 +116,23 @@ test("sign-in sent empty says Required at each field, with no browser bubble", a
   await page.type(page.find<HTMLInputElement>("EmailRequired", "label").querySelector("input") as HTMLInputElement, "ada@example.org");
   assert.deepEqual(refusals(page).map(words), ["Required"], "the filled field's refusal goes");
 });
+
+// #2607: `max_gone`'s bound is its Field's, so the typed check says what a save would. Mutation: `invalid` reads only the
+// percent's form, not `maximum`: 150% passes until Save.
+test("max_gone over 100% is refused once its field is left, in the save's words", async () => {
+  const library = await mount(() => createElement(SettingsSubpage, { page: "library", user: {} as User, onChanged: () => {} }), "/settings/library", {
+    media_path_list: { held: { bytes: 0, files: 0, titles: 0 }, media_paths: [], tags: [] },
+    config_list: { kinds: [{ kind: "library", folder: "library", items: [{ id: "library", errors: [], item: { media_paths: [], max_gone: "10%" } }] }] },
+    config_schema: { fields: { library: [MEDIA_PATHS, field("max_gone", "percent", { default: "10%", maximum: 100, expects: "a percentage, at most 100%" })] }, kinds: {} },
+    settings_get: { fields: [], values: {}, origins: {} },
+  });
+  const input = library.find<HTMLInputElement>("max_gone", "input");
+  for (const [typed, refused] of [
+    ["150%", ["A percentage, at most 100%"]],
+    ["12.5%", []],
+  ] as const) {
+    await library.type(input, typed);
+    await library.leave(input);
+    assert.deepEqual(refusals(library).map(words), refused, typed);
+  }
+});

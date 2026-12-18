@@ -44,6 +44,7 @@ function invalid(field: Field, value: unknown): string | undefined {
   // As settings_save refuses it: an emptied required text is missing, not text.
   if (value === "" && field.required && field.shape === "text") return REQUIRED;
   const within = (n: number) => (field.minimum == null || n >= field.minimum) && (field.maximum == null || n <= field.maximum);
+  const percent = typeof value === "string" ? percentValue(value) : null;
   const fits =
     field.shape === "integer"
       ? typeof value === "number" && Number.isInteger(value) && within(value)
@@ -56,7 +57,7 @@ function invalid(field: Field, value: unknown): string | undefined {
             : field.shape === "rate"
               ? typeof value === "string" && rateBytes(value) !== null
               : field.shape === "percent"
-                ? typeof value === "string" && percentValue(value) !== null
+                ? percent !== null && within(percent)
                 : field.shape === "frequency"
                   ? typeof value === "string" && isFrequency(value)
                   : true;

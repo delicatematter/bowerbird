@@ -70,16 +70,7 @@ pub fn placed_path(
             return Ok(LibraryPath::new(format!("{folder}/{file}")));
         }
         Some(ExistingFolder::Show(folder)) => folder.to_string(),
-        None if title.year.is_none() => {
-            return Err(NamingError(format!(
-                "{} has no year yet, and a folder Bowerbird makes always has one",
-                title.name
-            )));
-        }
-        None => {
-            let id = folder_id::suffix(title).unwrap_or_default();
-            format!("{}{id}", tidy(&format!("{bare} ({year})"))?)
-        }
+        None => new_folder(title)?,
     };
     if let Some(season) = part.season {
         return Ok(LibraryPath::new(format!(
@@ -87,6 +78,22 @@ pub fn placed_path(
         )));
     }
     Ok(LibraryPath::new(format!("{folder}/{file}")))
+}
+
+/// The folder Bowerbird makes for a Title with none in the Media path: `Title (Year)`, then the
+/// folder id when it is not the first of that name and year.
+pub fn new_folder(title: &Title) -> Result<String, NamingError> {
+    let Some(year) = title.year else {
+        return Err(NamingError(format!(
+            "{} has no year yet, and a folder Bowerbird makes always has one",
+            title.name
+        )));
+    };
+    let bare = clip(&safe(without_year(&title.name, title.year)), TITLE_BYTES).to_owned();
+    let id = folder_id::suffix(title).unwrap_or_default();
+    let folder = tidy(&format!("{bare} ({year})"))
+        .ok_or_else(|| NamingError(format!("{} gives an empty name", title.name)))?;
+    Ok(format!("{folder}{id}"))
 }
 
 /// A film's numbered piece: ` - cd2` or ` - part2` before the extension, as Jellyfin stacks

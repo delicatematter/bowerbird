@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use crate::gauges::Statting;
 use crate::library_config::LibraryConfig;
 use crate::library_scan::{LibraryScan, LibraryUnmatched, no_library};
-use crate::media_path_choice::MediaPathChoice;
+use crate::media_path_choice::{ByRules, MediaPathChoice};
 use crate::media_path_storage::MediaPathList;
 use crate::unmatched::{LibraryAdopt, LibraryIgnore};
 
@@ -222,6 +222,9 @@ pub struct PlacementExplainOutput {
     pub title: Title,
     /// Null when no Media path takes the Title.
     pub choice: Option<MediaPathChoice>,
+    /// Where a new Title of its Kind and Tags goes: each Media path with a rule for its Kind,
+    /// top to bottom, then the default.
+    pub by_rules: ByRules,
 }
 
 pub struct PlacementExplain {
@@ -255,7 +258,12 @@ impl Operation for PlacementExplain {
             .await?;
         let library = self.library_config.library().ok_or_else(no_library)?;
         let choice = crate::media_path_choice::choose(&library, &title, &placed);
-        Ok(PlacementExplainOutput { title, choice })
+        let by_rules = crate::media_path_choice::by_rules(&library, &title);
+        Ok(PlacementExplainOutput {
+            title,
+            choice,
+            by_rules,
+        })
     }
 }
 

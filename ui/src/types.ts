@@ -479,6 +479,28 @@ export type BowerbirdNothingCounts = {
   ruled_out: number;
 };
 
+/**
+ * Where a new Title goes by its placement rules alone, its files and pick set aside: [`choose`]
+ * for it step by step, as Move to's By rules and Explain… read it.
+ */
+export type ByRules = {
+  /**
+   * Its Kind's default, tried last; null while a default is missing. A default whose only
+   * rules for the Kind are untagged and end the column is this step, not one of `steps`, as
+   * the board draws it.
+   */
+  default: PlacementStep | null;
+  /**
+   * The folder a new Title gets in the Media path that takes it; null when none takes it or
+   * the Title has no year.
+   */
+  folder: string | null;
+  /** Where the Title lands and by what; null when none takes it. */
+  lands: Landing | null;
+  /** Each Media path with a placement rule for the Title's Kind, top to bottom. */
+  steps: PlacementStep[];
+};
+
 export type CacheKind = "memory" | "file";
 
 export type CacheUsage = {
@@ -1477,6 +1499,14 @@ export type Known = {
   /** Its Want's `state`, by [`WantState::of_title`]. */
   want_state: WantState | null;
 };
+
+/** The Media path that takes a new Title. */
+export type Landing = {
+  by: LandsBy;
+  media_path_id: MediaPathId;
+};
+
+export type LandsBy = "tag" | "kind" | "default";
 
 /** An audio language a release names. */
 export type Language = "afrikaans" | "albanian" | "arabic" | "bengali" | "bulgarian" | "catalan" | "chinese" | "croatian" | "czech" | "danish" | "dutch" | "english" | "estonian" | "finnish" | "flemish" | "french" | "georgian" | "german" | "greek" | "hebrew" | "hindi" | "hungarian" | "icelandic" | "indonesian" | "irish" | "italian" | "japanese" | "kannada" | "korean" | "latvian" | "lithuanian" | "malayalam" | "marathi" | "mongolian" | "norwegian" | "persian" | "polish" | "portuguese" | "portuguese_br" | "romanian" | "romansh" | "russian" | "serbian" | "slovak" | "spanish" | "spanish_latino" | "swedish" | "tagalog" | "tamil" | "telugu" | "thai" | "turkish" | "ukrainian" | "urdu" | "vietnamese" | "original" | "not_english";
@@ -2640,6 +2670,16 @@ export type PlacementRule = {
    */
   tags?: Tag[];
 };
+
+/** One Media path tried for a Title, and what it found. */
+export type PlacementStep = {
+  media_path_id: MediaPathId;
+  /** `takes`: the Tags of the rule it matched. `lacks`: its rules' Tags the Title lacks. */
+  tags: Tag[];
+  verdict: PlacementVerdict;
+};
+
+export type PlacementVerdict = "takes" | "lacks" | "not_reached";
 
 /**
  * What we look for: Levels best first, and how long to collect releases before choosing.
@@ -4737,6 +4777,11 @@ export type OnboardingSkipOutput = {
 };
 
 export type PlacementExplainOutput = {
+  /**
+   * Where a new Title of its Kind and Tags goes: each Media path with a rule for its Kind,
+   * top to bottom, then the default.
+   */
+  by_rules: ByRules;
   /** Null when no Media path takes the Title. */
   choice: MediaPathChoice | null;
   title: Title;

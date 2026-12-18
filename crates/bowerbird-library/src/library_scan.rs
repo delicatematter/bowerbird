@@ -10,7 +10,7 @@ use bowerbird_core::plugin::{Container, ContainerReader, Parser, ReadFailure};
 use bowerbird_core::{
     Announced, CallContext, ConfigKind, ErrorKind, Event, EventBus, ExternalIds, Library,
     LibraryPath, Limit, LoggedEvent, MediaPath, Nudge, Numbering, Offset, Operation,
-    OperationError, Page, ParsedRelease, PartState, ReplacedFile, Resolution, Title, Want,
+    OperationError, Page, ParsedRelease, PartState, Percent, ReplacedFile, Resolution, Title, Want,
     WantState, WarningKind,
 };
 use bowerbird_parser::ShowParser;
@@ -354,7 +354,7 @@ impl LibraryScan {
             let (media_path_id, path) = (media_path.id.clone(), media_path.path.clone());
             let options = ScanOptions {
                 shows_only: library.takes_only(media_path, true),
-                max_gone: library.max_gone_whole(),
+                max_gone: library.max_gone,
                 confirm_gone,
                 auto_adopt,
                 adopted_profile: library.adopted_profile.clone(),
@@ -470,7 +470,7 @@ impl From<StoreError> for Stopped {
     }
 }
 
-fn absent_refusal(absent: &Absent, max_gone: u8) -> ScanRefusal {
+fn absent_refusal(absent: &Absent, max_gone: Percent) -> ScanRefusal {
     let reason = absent.to_string();
     let hint = "check the Media path's path exists and Bowerbird may read it";
     let cause = match absent {
@@ -480,7 +480,7 @@ fn absent_refusal(absent: &Absent, max_gone: u8) -> ScanRefusal {
             let cause = ScanRefusalCause::Empty(GoneCounts {
                 gone: count(recorded),
                 recorded: count(recorded),
-                max_gone: bowerbird_core::Percent::whole(max_gone),
+                max_gone,
             });
             let hint = format!("{CHECK_MOUNTED}, then rerun with confirm_gone: true");
             return ScanRefusal::new(cause, reason, &hint);
@@ -496,7 +496,7 @@ pub fn refuse_absent(
     media_path_id: &MediaPathId,
     path: &Path,
     absent: &Absent,
-    max_gone: u8,
+    max_gone: Percent,
 ) -> Result<Vec<bowerbird_core::LoggedEvent>, StoreError> {
     let refusal = absent_refusal(absent, max_gone);
     scan_refusal::refused(connection, media_path_id, path, &refusal)
@@ -545,7 +545,7 @@ impl Drop for InScan<'_> {
 
 #[derive(Debug, Clone, Default)]
 struct ScanOptions {
-    max_gone: u8,
+    max_gone: Percent,
     confirm_gone: bool,
     auto_adopt: bool,
     adopted_profile: Option<ProfileId>,
@@ -961,20 +961,25 @@ fn on_disk(media_path: &Path, recorded: Vec<LibraryPath>) -> OnDisk {
 /// An unmounted Media path looks like one whose files were all deleted, so marking files gone
 /// stops at more than `max_gone` of the recorded files unless the caller confirms. An empty
 /// one is refused before the walk, as [`Absent`].
-fn check_gone(gone: usize, recorded: usize, max_gone: u8) -> Result<(), ScanRefusal> {
-    if gone == 0 || gone * 100 <= recorded * usize::from(max_gone) {
+fn check_gone(gone: usize, recorded: usize, max_gone: Percent) -> Result<(), ScanRefusal> {
+    #[allow(
+        clippy::cast_precision_loss,
+        reason = "file counts stay far below 2^52"
+    )]
+    let within = (gone * 100) as f64 <= recorded as f64 * max_gone.value();
+    if gone == 0 || within {
         return Ok(());
     }
     let cause = ScanRefusalCause::TooManyGone(GoneCounts {
         gone: count(gone),
         recorded: count(recorded),
-        max_gone: bowerbird_core::Percent::whole(max_gone),
+        max_gone,
     });
     Err(ScanRefusal::new(
         cause,
         format!(
             "{gone} of {recorded} media files are missing from disk with no new file for \
-             their Part, more than max_gone ({max_gone}%)"
+             their Part, more than max_gone ({max_gone})"
         ),
         &format!("{CHECK_MOUNTED}, then rerun with confirm_gone: true"),
     ))
@@ -2721,7 +2726,7 @@ mod tests {
         let missing = missing_from_disk(&media_path, recorded);
         let mut events = bus.subscribe();
         let options = ScanOptions {
-            max_gone: 10,
+            max_gone: Percent::whole(10),
             auto_adopt: true,
             ..ScanOptions::default()
         };
@@ -5852,9 +5857,15 @@ mod tests {
 
     #[test]
     fn marking_gone_stops_at_too_many() {
-        assert!(check_gone(0, 100, 10).is_ok(), "nothing gone");
-        assert!(check_gone(10, 100, 10).is_ok(), "at the limit");
-        let too_many = check_gone(11, 100, 10).unwrap_err();
+        assert!(
+            check_gone(0, 100, Percent::whole(10)).is_ok(),
+            "nothing gone"
+        );
+        assert!(
+            check_gone(10, 100, Percent::whole(10)).is_ok(),
+            "at the limit"
+        );
+        let too_many = check_gone(11, 100, Percent::whole(10)).unwrap_err();
         assert_eq!(
             too_many.cause,
             ScanRefusalCause::TooManyGone(GoneCounts {
@@ -5864,8 +5875,15 @@ mod tests {
             })
         );
         assert!(too_many.reason.contains("11 of 100"), "{too_many:?}");
-        assert!(check_gone(1, 1, 100).is_ok());
-        assert!(check_gone(1, 1, 0).is_err(), "0 asks every time");
+        assert!(check_gone(1, 1, Percent::whole(100)).is_ok());
+        assert!(
+            check_gone(1, 1, Percent::whole(0)).is_err(),
+            "0 asks every time"
+        );
+        // #2607: the bound is at most 100%, a fraction included.
+        let share = "12.5%".parse().unwrap();
+        assert!(check_gone(125, 1000, share).is_ok(), "at 12.5%");
+        assert!(check_gone(126, 1000, share).is_err(), "past 12.5%");
     }
 
     fn numbered(season: u32, number: u32) -> FileNumbering {

@@ -524,7 +524,7 @@ impl Shared {
         let Some(library) = self.library_config.library() else {
             return;
         };
-        let max_gone = library.max_gone_whole();
+        let max_gone = library.max_gone;
         for (media_path_id, held) in held_absent {
             let Some(path) = library.media_path(&media_path_id).map(|m| m.path.clone()) else {
                 continue;

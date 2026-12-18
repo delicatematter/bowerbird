@@ -13,6 +13,7 @@ import { DraftProvider, FieldEditor, FieldError, FieldKey, HelpMark, type InForc
 import { defaults, same } from "../draft";
 import { AddButton, DraftDialog, DraftPage } from "../form";
 import { ListHead } from "../page-head";
+import { ExplainPanel } from "../explain-placement";
 import { useFocusBack } from "../panel";
 import { ReachedState, askRow, useReachTest } from "../reach";
 import { TestButton } from "../test-button";
@@ -31,10 +32,12 @@ import type {
   SaveFieldError,
   SettingsGetOutput,
   SettingsSaveOutput,
+  TitleListOutput,
 } from "../types";
 import {
   COVERED_LABEL,
   DONE_LABEL,
+  EXPLAIN_LABEL,
   FOLDER_STATE_LABEL,
   MEDIA_PATH_PROMISE,
   NOTHING_NEW_LABEL,
@@ -632,6 +635,11 @@ export function MediaPaths(props: { kinds?: readonly string[] }) {
   const loaded = useMediaPaths();
   const list = useLibraryConfig();
   const schema = useLoad("config_schema", () => call<ConfigSchemaOutput>("config_schema", {}), false);
+  // Explain…'s examples: the Titles last added to the Library.
+  const recent = useLoad("title_list/added/3", () => call<TitleListOutput>("title_list", { sort: "added", limit: 3 }));
+  const examples = recent.status === "ready" ? recent.value.items : [];
+  const [explaining, setExplaining] = useState(false);
+  const explained = explaining && examples.length > 0;
   // The page's Draft: unsaved edits of the Library item's own fields.
   const page = useDraft();
   const shown = useLocation().query.get("media_path");
@@ -743,6 +751,13 @@ export function MediaPaths(props: { kinds?: readonly string[] }) {
     return (
       <>
         {refused && <ErrorBox error={refused} />}
+        {explained && (
+          <ExplainPanel
+            lanes={columns.map(({ kind, cards, defaultId }) => ({ kind, cards, defaultId }))}
+            examples={examples}
+            method={(id) => methodOf(placed.find((entry) => entry.id === id)?.status)?.word}
+          />
+        )}
         {ids.length === 0 ? (
           <Empty title="No Media paths" />
         ) : (
@@ -843,7 +858,14 @@ export function MediaPaths(props: { kinds?: readonly string[] }) {
             Media paths <MediaPathOrderHelp />
           </>
         }
-        add={addable && <AddButton thing="Media path" onClick={() => setOpen({})} />}
+        add={
+          <>
+            <button type="button" aria-expanded={explained} disabled={examples.length === 0} onClick={() => setExplaining(!explained)}>
+              {explained ? EXPLAIN_LABEL.shut : EXPLAIN_LABEL.open}
+            </button>
+            {addable && <AddButton thing="Media path" onClick={() => setOpen({})} />}
+          </>
+        }
       />
       {body()}
     </>

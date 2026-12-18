@@ -233,10 +233,53 @@ async fn a_refused_value_says_what_its_field_takes() {
                 "media_paths.movies.storage.filesystem",
                 "one of btrfs, xfs, zfs, plain"
             ),
-            ("max_gone", bowerbird_core::Percent::EXPECTS),
+            ("max_gone", MAX_GONE_EXPECTS),
         ],
         "{answer}"
     );
+}
+
+/// What `max_gone` takes, in the words both its typed check and a save give.
+const MAX_GONE_EXPECTS: &str = "a percentage, at most 100%";
+
+/// #2607: `max_gone` over 100% is refused by its Field's bound, so the page's typed check
+/// (`config_schema`'s `expects` and `maximum`) and a save say it in one text. 12.5% saves.
+#[tokio::test]
+async fn max_gone_over_100_percent_is_refused_in_its_fields_words() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    std::fs::create_dir_all(dir.path().join("m")).expect("media path");
+    let app = start(dir.path());
+    let schema = call(&app, "config_schema", json!({"kind": "library"})).await;
+    let field = schema["fields"]["library"]
+        .as_array()
+        .expect("library fields")
+        .iter()
+        .find(|field| field["key"] == "max_gone")
+        .expect("max_gone");
+    assert_eq!(field["expects"], MAX_GONE_EXPECTS, "{field}");
+    assert_eq!(field["maximum"], 100.0, "{field}");
+    let save = |max_gone: &str| {
+        let item = json!({
+            "media_paths": [{"id": "movies", "path": dir.path().join("m"), "placement": [{"kind": "film"}]}],
+            "default_for_films": "movies",
+            "default_for_shows": "movies",
+            "max_gone": max_gone,
+        });
+        let config = json!([{"kind": "library", "id": "library", "item": item}]);
+        call(
+            &app,
+            "settings_save",
+            json!({"values": {}, "config": config}),
+        )
+    };
+    let refused = save("150%").await;
+    assert_eq!(
+        refused["errors"],
+        json!([{"field": "max_gone", "id": "library", "kind": "library", "message": MAX_GONE_EXPECTS}]),
+        "{refused}"
+    );
+    let saved = save("12.5%").await;
+    assert_eq!(saved["errors"], json!([]), "{saved}");
 }
 
 /// #1473: Add Tracker sends an emptied field as null, or as "" once typed in and erased.

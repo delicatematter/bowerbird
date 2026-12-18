@@ -483,3 +483,120 @@ async fn no_media_path_waits_for_onboarding_to_end() {
     engine.pace_at(common::now()).await;
     assert_eq!(world.open_warnings(WarningKind::NoMediaPath).await.len(), 1);
 }
+
+/// #2520: Explain…'s Media paths for films, each asking for one Tag, then the default `films`.
+fn tagged_columns(world: &World) -> Arc<BTreeMap<LibraryId, Library>> {
+    let asking = |tag: &str| PlacementRule {
+        kind: Kind::Film,
+        tags: vec![Tag::new(tag).unwrap()],
+    };
+    defaulting(
+        world,
+        &[
+            ("stand-up", &[asking("stand-up")]),
+            ("documentaries", &[asking("documentary")]),
+            ("films-4k", &[asking("4k")]),
+            ("films", &[]),
+            ("shows", &[every(Kind::Show)]),
+        ],
+        "films",
+        "shows",
+    )
+}
+
+/// A held film tagged `tag`, its file in Media path `held_in`; `placement_explain`'s answer.
+async fn explained_held(held_in: &'static str, tag: &str) -> (World, Value) {
+    let mut world = World::new();
+    world.library_config = LibraryConfig::new(watch::channel(tagged_columns(&world)).1);
+    let registry = library_registry(&world);
+    let (want, part) = world
+        .matched_film("Paper Lanterns", 2019, "hd", PartState::Available, None)
+        .await;
+    world
+        .store
+        .call(move |c| common::hold(c, &part, held_in, "Paper Lanterns (2019)/a.mkv", 40, "{}"))
+        .await
+        .unwrap();
+    let title_id = json!(want.title.id);
+    call(
+        &registry,
+        "tag_add",
+        json!({"title_id": title_id, "tag": tag}),
+    )
+    .await;
+    let explained = call(
+        &registry,
+        "placement_explain",
+        json!({"title_id": title_id}),
+    )
+    .await;
+    (world, explained)
+}
+
+/// Each step as `(media_path_id, verdict, tags)`.
+fn steps(by_rules: &Value) -> Vec<(String, String, Value)> {
+    by_rules["steps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|step| {
+            (
+                step["media_path_id"].as_str().unwrap().to_owned(),
+                step["verdict"].as_str().unwrap().to_owned(),
+                step["tags"].clone(),
+            )
+        })
+        .collect()
+}
+
+/// #2520: a stand-up film is taken by the first card of the films column, and nothing below it
+/// is tried. Its files in `documentaries` are set aside: that is where it already is.
+#[tokio::test(start_paused = true)]
+async fn explain_traces_a_stand_up_film_to_the_stand_up_media_path() {
+    let (world, explained) = explained_held("documentaries", "stand-up").await;
+    assert_eq!(explained["choice"]["reason"], "already_there");
+    let by_rules = &explained["by_rules"];
+    let step = |id: &str, verdict: &str, tags: Value| (id.to_owned(), verdict.to_owned(), tags);
+    assert_eq!(
+        steps(by_rules),
+        [
+            step("stand-up", "takes", json!(["stand-up"])),
+            step("documentaries", "not_reached", json!([])),
+            step("films-4k", "not_reached", json!([])),
+        ]
+    );
+    assert_eq!(
+        by_rules["default"],
+        json!({"media_path_id": "films", "verdict": "not_reached", "tags": []})
+    );
+    assert_eq!(
+        by_rules["lands"],
+        json!({"media_path_id": "stand-up", "by": "tag"})
+    );
+    let folder = world.path("stand-up").join("Paper Lanterns (2019)");
+    assert_eq!(by_rules["folder"], json!(folder));
+}
+
+/// #2520: a film with none of the Tags asked for misses every card, and the default takes it.
+#[tokio::test(start_paused = true)]
+async fn explain_traces_a_film_no_card_takes_to_the_default() {
+    let (world, explained) = explained_held("stand-up", "space").await;
+    assert_eq!(explained["choice"]["media_path_id"], "stand-up");
+    let by_rules = &explained["by_rules"];
+    let step = |id: &str, tag: &str| (id.to_owned(), "lacks".to_owned(), json!([tag]));
+    assert_eq!(
+        steps(by_rules),
+        [
+            step("stand-up", "stand-up"),
+            step("documentaries", "documentary"),
+            step("films-4k", "4k"),
+        ]
+    );
+    assert_eq!(by_rules["default"]["verdict"], "takes");
+    assert_eq!(
+        by_rules["lands"],
+        json!({"media_path_id": "films", "by": "default"})
+    );
+    let folder = world.path("films").join("Paper Lanterns (2019)");
+    assert_eq!(by_rules["folder"], json!(folder));
+}

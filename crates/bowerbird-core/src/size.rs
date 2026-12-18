@@ -165,7 +165,7 @@ impl FromStr for Rate {
 }
 
 /// A number with `%`: `10%`, `12.5%`. Never negative.
-#[derive(Debug, Clone, Copy, PartialEq, PartialOrd)]
+#[derive(Debug, Clone, Copy, PartialEq, PartialOrd, Default)]
 pub struct Percent(f64);
 
 impl Percent {
@@ -182,16 +182,6 @@ impl Percent {
 
     pub fn value(self) -> f64 {
         self.0
-    }
-
-    /// The whole number it is, when it is one from 0 to 100.
-    pub fn whole_to_100(self) -> Option<u8> {
-        #[allow(
-            clippy::cast_possible_truncation,
-            clippy::cast_sign_loss,
-            reason = "checked whole and 0 to 100"
-        )]
-        (self.0.fract() == 0.0 && self.0 <= 100.0).then_some(self.0 as u8)
     }
 }
 
@@ -375,8 +365,5 @@ mod tests {
         for wrong in ["10", "%", "-1%", "1e2%", ".5%", "5.%", "10 %", "ten%"] {
             assert_eq!(wrong.parse::<Percent>(), Err(NotAPercent), "{wrong:?}");
         }
-        assert_eq!(Percent::whole(20).whole_to_100(), Some(20));
-        assert_eq!("12.5%".parse::<Percent>().unwrap().whole_to_100(), None);
-        assert_eq!("101%".parse::<Percent>().unwrap().whole_to_100(), None);
     }
 }

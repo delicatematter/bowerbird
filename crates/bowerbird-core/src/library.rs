@@ -49,9 +49,9 @@ pub struct Library {
     /// Ask first if a scan finds over this share of files gone.
     ///
     /// Per Media path: the scan stops and asks you to confirm before removing them from the
-    /// library. This guards against a disk that is not mounted. A whole percentage, at most
-    /// 100%.
+    /// library. This guards against a disk that is not mounted.
     #[serde(default = "default_max_gone")]
+    #[schemars(extend("maximum" = 100))]
     pub max_gone: Percent,
     /// Add unknown files found on disk to the Library.
     ///
@@ -165,11 +165,6 @@ fn default_auto_adopt() -> bool {
 impl Library {
     /// The id of the one Library item.
     pub const ID: &'static str = "library";
-
-    /// `max_gone` as the scan counts it; `validate` holds it whole and at most 100, so an invalid Library never loads.
-    pub fn max_gone_whole(&self) -> u8 {
-        self.max_gone.whole_to_100().unwrap_or(100)
-    }
 
     /// The one Library among the loaded items.
     pub fn of(items: &BTreeMap<LibraryId, Library>) -> Option<&Library> {
@@ -328,12 +323,6 @@ impl ConfigKind for Library {
                 "at least one Media path",
             ));
         }
-        if self.max_gone.whole_to_100().is_none() {
-            errors.push(ValidationError::new(
-                "max_gone",
-                "a whole percentage, at most 100%",
-            ));
-        }
         let mut seen: Vec<&MediaPathId> = Vec::new();
         for (index, media_path) in self.media_paths.iter().enumerate() {
             let id = &media_path.id;
@@ -392,21 +381,6 @@ mod tests {
             ]
         );
         assert_eq!(errors[2].message, "taken");
-    }
-
-    #[test]
-    fn max_gone_is_a_whole_percentage_to_100() {
-        for (text, fine) in [
-            ("0%", true),
-            ("100%", true),
-            ("12.5%", false),
-            ("101%", false),
-        ] {
-            let mut checked = library();
-            checked.max_gone = text.parse().unwrap();
-            let fields: Vec<String> = checked.validate().into_iter().map(|e| e.field).collect();
-            assert_eq!(fields.is_empty(), fine, "{text}: {fields:?}");
-        }
     }
 
     #[test]
