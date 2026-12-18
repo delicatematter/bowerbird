@@ -149,6 +149,12 @@ TMDB's terms (read once at themoviedb.org/api-terms-of-use, 2026-12-12) ask for 
 **Because:** the project ruled that a Title already out is fetched only as its license needs (#2245). What a newer build stores, such as a rating, would wait five months; Run now fills it in hours, paced with matches.
 **Revisit if:** the project wants facts such as the rating renewed more often than the license needs.
 
+### A Run now of `title_refresh` resumes at a start from its stored run ([#2654](https://github.com/delicatematter/bowerbird/issues/2654))
+**Chose:** a start resumes the last asked `title_refresh` run that `schedule_run` stored. A filled Title is still due while its `metadata_at` is before that run's start. The Run now ends once none is due.
+**Over:** a stored list of the Titles still due, or a new stored field for the Run now.
+**Because:** the store is frozen, and the run and each Title's `metadata_at` already say what is left. The cost: a Title whose every lookup fails is looked up again at each start, while the run is among the ten a Schedule keeps.
+**Revisit if:** many Titles fail every lookup, or `schedule_run` keeps fewer runs.
+
 ### Source text nothing refreshes is dropped at five months ([#2149](https://github.com/delicatematter/bowerbird/issues/2149), [#2150](https://github.com/delicatematter/bowerbird/issues/2150))
 **Chose:** the rule is one: no text a source describes a Title with (`title::DESCRIBED`) is kept past `METADATA_REFRESH_AGE` unless refreshed, whichever source sent it. An Event never stores it; Retention drops it from Events logged before and from removed Titles, deleting and re-inserting each such Event with its id and `seq`. A removed Title keeps `metadata_at`, so asked for again it is refreshed by age at once.
 **Over:** deleting those Events (an open Want's history would go); dropping a Title's text at its removal (asked again within five months it would lose its aliases for nothing); clearing `metadata_at` so asking again matches anew (a canceled Want keeps its match, so nothing would ever refill it); a start rewrite.

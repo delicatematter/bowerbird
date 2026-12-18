@@ -499,3 +499,44 @@ async fn run_now_looks_up_every_held_title_one_a_minute() {
     engine.pace_at(start + DAY).await;
     assert_eq!(library.source.total(), 5, "an on-time run waits the age");
 }
+
+/// #2654: a restart and an on-time run in the middle of a Run now drop nothing. Every filled
+/// film is looked up once in the end, none twice. Then the Run now is over and age applies.
+#[tokio::test(start_paused = true)]
+async fn run_now_survives_a_restart_and_looks_each_title_up_once() {
+    let start = now();
+    let films: Vec<TitleMetadata> = (0..5)
+        .map(|n| rated(&format!("Quay Film {n}"), 7700 + n, 7.0, "Drama"))
+        .collect();
+    let (library, _) = Library::new(&films, start, DAY).await;
+    let plugins = || Plugins {
+        metadata_source: library.source.clone(),
+        ..library.world.plugins()
+    };
+    let before = library.world.engine(EngineSettings::default(), plugins());
+    before.refresh_titles_since(start, true).await.unwrap();
+    before.pace_at(start).await;
+    before.pace_at(start + 60).await;
+    assert_eq!(library.source.total(), 2, "two before the restart");
+    drop(before);
+
+    let after = library.world.engine(EngineSettings::default(), plugins());
+    after.resume_run_now(start).await;
+    after.pace_at(start + 120).await;
+    after
+        .refresh_titles_since(start + 150, false)
+        .await
+        .unwrap();
+    for minute in 3..120 {
+        after.pace_at(start + minute * 60).await;
+    }
+    let each: Vec<u32> = (7700..7705)
+        .map(|tmdb| library.source.lookups(tmdb))
+        .collect();
+    assert_eq!(each, [1, 1, 1, 1, 1], "each film once");
+
+    let aged = start + 151 * DAY;
+    after.refresh_titles_since(aged, false).await.unwrap();
+    after.pace_at(aged).await;
+    assert_eq!(library.source.total(), 6, "age applies again");
+}

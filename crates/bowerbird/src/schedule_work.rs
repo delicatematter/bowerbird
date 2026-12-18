@@ -1,8 +1,9 @@
 //! What each built-in Schedule runs, and how its outcome reads.
 
+use bowerbird_core::date;
 use bowerbird_core::schedule::ScheduleName;
 use bowerbird_engine::{Engine, MissingSearch, Polls};
-use bowerbird_schedules::{Outcome, Run, Work, work};
+use bowerbird_schedules::{Outcome, Run, Schedules, Work, work};
 use bowerbird_wants::Retention;
 
 pub fn works(engine: Engine, retention: Retention) -> impl Fn(ScheduleName) -> Work {
@@ -96,6 +97,25 @@ fn title_refresh(e: Engine) -> Work {
             Ok(Outcome::nothing_if(titles == 0, said))
         }
     })
+}
+
+/// At a start, the last Run now of `title_refresh` goes on where it stopped (#2654).
+pub async fn resume(engine: &Engine, schedules: &Schedules) {
+    let listed = match schedules.list().await {
+        Ok(listed) => listed,
+        Err(error) => {
+            tracing::error!(%error, "reading the last Run now of title_refresh");
+            return;
+        }
+    };
+    let asked = (listed.iter())
+        .filter(|schedule| schedule.name == ScheduleName::TitleRefresh)
+        .flat_map(|schedule| &schedule.runs)
+        .find(|run| run.by.is_some())
+        .and_then(|run| date::seconds(&run.started_at));
+    if let Some(since) = asked {
+        engine.resume_run_now(since).await;
+    }
 }
 
 fn prune(r: Retention) -> Work {
@@ -323,5 +343,60 @@ mod tests {
         app.schedules.run_due_at(now + 300).await.unwrap();
         let runs = missing_search_runs(&app.registry).await;
         assert_eq!(runs.len(), 2, "a restart runs nothing: {runs:?}");
+    }
+
+    /// Every Metadata source on a closed port: nothing here may reach a real one.
+    fn offline(dir: &std::path::Path) -> crate::App {
+        let closed = "http://127.0.0.1:9".to_owned();
+        let mut sources = crate::SourceConstants {
+            tmdb_url: Some(closed.clone()),
+            tvdb_url: Some(closed.clone()),
+            project_relay: Some(closed.clone()),
+            ..Default::default()
+        };
+        sources.radarr.url = closed.clone();
+        sources.skyhook.url = closed;
+        crate::app_with_sources(dir, sources)
+    }
+
+    /// #2654: a start resumes the last Run now of `title_refresh`. The film it left due is
+    /// still due after the restart, and an on-time run there counts it.
+    #[tokio::test]
+    async fn a_start_resumes_the_last_run_now_of_title_refresh() {
+        let dir = tempfile::tempdir().unwrap();
+        let now = bowerbird_core::date::now_seconds();
+        let app = offline(dir.path());
+        let media = dir.path().join("media");
+        std::fs::create_dir_all(&media).unwrap();
+        let library = json!({"config": [{"kind": "library", "id": "library", "item": {
+            "media_paths": [{"id": "media", "path": media}],
+            "default_for_films": "media", "default_for_shows": "media"}}]});
+        let saved = call(&app.registry, "settings_save", library).await;
+        assert_eq!(saved["errors"], json!([]), "{saved}");
+        let input = json!({"kind": "film", "name": "Harbor Film", "year": 2000,
+            "ids": {"tmdb_id": 7801}, "profile_id": "any"});
+        let added = call(&app.registry, "want_add", input).await;
+        let title_id = added["title"]["id"].as_str().unwrap().to_owned();
+        let day_ago = bowerbird_core::date::timestamp(now - 86_400);
+        app.store
+            .call(move |c| {
+                c.execute(
+                    "UPDATE title SET body = json_set(body, '$.metadata_at', ?2) WHERE id = ?1",
+                    (&title_id, &day_ago),
+                )?;
+                Ok(())
+            })
+            .await
+            .unwrap();
+        let input = json!({"schedule_id": "title_refresh"});
+        let started = call(&app.registry, "schedule_run", input).await;
+        let run = crate::ended(&app, &started).await;
+        assert_eq!(run["outcome"], "1 Title due", "{run}");
+        drop(app);
+
+        let app = offline(dir.path());
+        super::resume(&app.engine, &app.schedules).await;
+        let due = app.engine.refresh_titles_since(now + 60, false).await;
+        assert_eq!(due.unwrap(), 1, "the Run now goes on");
     }
 }

@@ -60,6 +60,14 @@ pub struct Workers {
     pub schedules: Schedules,
 }
 
+impl Workers {
+    pub async fn start(&self) {
+        crate::schedule_work::resume(&self.engine, &self.schedules).await;
+        self.engine.start();
+        self.schedules.start().await;
+    }
+}
+
 #[allow(clippy::too_many_arguments, reason = "what `run` built, passed once")]
 pub async fn serve(
     registry: Arc<Registry>,
@@ -88,8 +96,7 @@ pub async fn serve(
         .await
         .with_context(|| format!("binding {listen}"))?;
     outlets.start_sinks().await?;
-    workers.engine.start();
-    workers.schedules.start().await;
+    workers.start().await;
     // The bound address, so `serve.listen` with port 0 says which port it got.
     let listen = listener.local_addr().unwrap_or(listen);
     tracing::info!(%listen, "serving");

@@ -145,9 +145,11 @@ pub(crate) struct Inner {
     /// The start of the last `missing_search` run: a missing Part last searched before it
     /// is due.
     missing_search_since: Mutex<Option<i64>>,
-    /// The same for `title_refresh` and the Titles it refreshes, and whether it was a Run now,
-    /// which makes every filled Title due.
-    refresh_since: Mutex<Option<(i64, bool)>>,
+    /// The same for `title_refresh` and the Titles it refreshes.
+    refresh_since: Mutex<Option<i64>>,
+    /// The start of the Run now of `title_refresh` still going: every filled Title last looked
+    /// up before it is due (#2644). An on-time run leaves it; a start resumes it (#2654).
+    run_now_since: Mutex<Option<i64>>,
     /// Each running Download's progress as the stall check last saw it, by Job.
     watches: Mutex<HashMap<JobId, Watch>>,
     /// What the Title's Profile last said of each running Download's Release, by Job.
@@ -254,16 +256,20 @@ struct ProbeFailure {
     error: String,
 }
 
+/// A Title `title_refresh` looks up, its rest (none for a Run now's) and its fill time.
+type Refreshable = (Title, Option<i64>, Option<i64>);
+
 /// What `title_refresh` looks up, each with its rest ([`pacing::refresh_rest`]) and its fill
 /// time from `filled` ([`want::filled_titles`]): shows a lookup may add to or redate, and
 /// films waiting on a date (#1788), until out. Every other filled Title is looked up by age
-/// ([`AgedRefresh`]), or, with `every` (a Run now), once in the run (#2644).
+/// ([`AgedRefresh`]), or, with `every` (a Run now going on), once in the run (#2644): those
+/// have no rest.
 fn refreshed_titles(
     connection: &rusqlite::Connection,
     now: i64,
     filled: &[(Title, i64)],
     every: bool,
-) -> Result<Vec<(Title, i64, Option<i64>)>, StoreError> {
+) -> Result<Vec<Refreshable>, StoreError> {
     let mut titles = want::refreshed_shows(connection)?;
     titles.extend(want::unreleased_films(connection)?);
     let filled_at: HashMap<&TitleId, i64> = filled.iter().map(|(t, at)| (&t.id, *at)).collect();
@@ -272,13 +278,13 @@ fn refreshed_titles(
         let parts = want::parts(connection, &title.id)?;
         if let Some(rest) = pacing::refresh_rest(&title, &parts, now) {
             let at = filled_at.get(&title.id).copied();
-            rested.push((title, rest, at));
+            rested.push((title, Some(rest), at));
         }
     }
     if every {
         let others: Vec<_> = (filled.iter())
             .filter(|(title, _)| !rested.iter().any(|(t, _, _)| t.id == title.id))
-            .map(|(title, at)| (title.clone(), 0, Some(*at)))
+            .map(|(title, at)| (title.clone(), None, Some(*at)))
             .collect();
         rested.extend(others);
     }
@@ -614,6 +620,7 @@ impl Engine {
                 aged: Mutex::default(),
                 missing_search_since: Mutex::default(),
                 refresh_since: Mutex::default(),
+                run_now_since: Mutex::default(),
                 watches: Mutex::default(),
                 judgments: Mutex::default(),
                 judged_from: Mutex::default(),
@@ -1008,33 +1015,56 @@ impl Engine {
     /// paced with matches; with `every` (a Run now), every filled Title. Answers how many
     /// are due.
     pub async fn refresh_titles_since(&self, since: i64, every: bool) -> Result<usize, StoreError> {
-        *self.inner.refresh_since.lock().await = Some((since, every));
+        *self.inner.refresh_since.lock().await = Some(since);
+        if every {
+            *self.inner.run_now_since.lock().await = Some(since);
+        }
+        let run_now = *self.inner.run_now_since.lock().await;
         let titles = self
             .inner
             .store
-            .call(move |c| refreshed_titles(c, since, &want::filled_titles(c)?, every))
+            .call(move |c| refreshed_titles(c, since, &want::filled_titles(c)?, run_now.is_some()))
             .await?;
-        let due = self.refreshes_due(titles, since, since).await;
+        let due = self
+            .refreshes_due(titles, Some(since), run_now, since)
+            .await;
         self.inner.wake.notify_one();
         Ok(due.len())
     }
 
+    /// At a start: the Run now of `title_refresh` that started at `since` goes on. A Title
+    /// looked up since is not due again (#2654).
+    pub async fn resume_run_now(&self, since: i64) {
+        *self.inner.run_now_since.lock().await = Some(since);
+        self.inner.wake.notify_one();
+    }
+
     /// Of `titles` with their rests and fill times, those due a `title_refresh` lookup at
-    /// `now`, most overdue first. A rest counts from this process's last lookup, else from the
-    /// stored fill, so neither a restart nor a match makes a Title due (#2260).
+    /// `now`, most overdue first, each marked when it is the Run now's. A Title is due
+    /// when its last lookup (this process's, else the stored fill) is before `since` and its
+    /// rest has passed, so neither a restart nor a match makes it due (#2260). With no rest,
+    /// `run_now` stands in for `since`.
     async fn refreshes_due(
         &self,
-        titles: Vec<(Title, i64, Option<i64>)>,
-        since: i64,
+        titles: Vec<Refreshable>,
+        since: Option<i64>,
+        run_now: Option<i64>,
         now: i64,
-    ) -> Vec<Title> {
+    ) -> Vec<(Title, bool)> {
         let refreshed = self.inner.refreshed.lock().await;
         pacing::due(
             now,
             titles.into_iter().map(|(title, rest, filled_at)| {
                 let last_at = refreshed.get(&title.id).copied().or(filled_at);
-                let at = pacing::refresh_due_at(last_at, rest, since, now);
-                (title, at)
+                let at = match rest {
+                    Some(rest) => {
+                        since.and_then(|since| pacing::refresh_due_at(last_at, rest, since, now))
+                    }
+                    None => {
+                        run_now.and_then(|since| pacing::refresh_due_at(last_at, 0, since, now))
+                    }
+                };
+                ((title, rest.is_none()), at)
             }),
         )
     }
@@ -1932,20 +1962,23 @@ impl Engine {
         if !pacer.ready(now) {
             return Ok(());
         }
-        let run = *self.inner.refresh_since.lock().await;
-        let every = run.is_some_and(|(_, every)| every);
+        let since = *self.inner.refresh_since.lock().await;
+        let run_now = *self.inner.run_now_since.lock().await;
         let (titles, filled) = self
             .inner
             .store
             .call(move |c| {
                 let filled = want::filled_titles(c)?;
-                Ok((refreshed_titles(c, now, &filled, every)?, filled))
+                Ok((
+                    refreshed_titles(c, now, &filled, run_now.is_some())?,
+                    filled,
+                ))
             })
             .await?;
         self.warn_expired(&filled, now).await?;
-        let Some((since, _)) = run else {
+        if since.is_none() && run_now.is_none() {
             return Ok(());
-        };
+        }
         (self.inner.refreshed.lock().await)
             .retain(|id, _| titles.iter().any(|(title, _, _)| title.id == *id));
         // First, so the pacer always takes it.
@@ -1956,8 +1989,15 @@ impl Engine {
             self.inner.aged.lock().await.due(now, &by_age)
         };
         let mut due: Vec<(Title, bool)> = aged.into_iter().map(|title| (title, true)).collect();
-        let each_run = self.refreshes_due(titles, since, now).await;
-        due.extend(each_run.into_iter().map(|title| (title, false)));
+        let each_run = self.refreshes_due(titles, since, run_now, now).await;
+        if run_now.is_some() && !each_run.iter().any(|(_, by_run_now)| *by_run_now) {
+            // Every filled Title was looked up since: the Run now is over, and age applies again.
+            let mut going = self.inner.run_now_since.lock().await;
+            if *going == run_now {
+                *going = None;
+            }
+        }
+        due.extend(each_run.into_iter().map(|(title, _)| (title, false)));
         let taken = pacer.take(now, due.len());
         drop(pacer);
         if !due.is_empty() {
