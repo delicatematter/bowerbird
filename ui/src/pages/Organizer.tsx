@@ -422,7 +422,7 @@ function Board(props: {
         <button type="button" disabled={Object.keys(marks).length === 0} onClick={() => setMarks({})}>
           Unmark all
         </button>
-        <button type="button" className="primary organizer-apply" disabled={!words} title={words || undefined} onClick={() => setPlanning(true)}>
+        <button type="button" className="primary organizer-apply" disabled={!words} onClick={() => setPlanning(true)}>
           {words ? `Apply · ${words}` : "Apply"}
         </button>
       </div>
