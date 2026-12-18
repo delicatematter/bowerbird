@@ -2729,10 +2729,10 @@ async fn hdr_example(
     }
 }
 
-/// #2252: in a Level that prefers HDR, an HDR copy off target ranks before an SDR one on
-/// target: the HDR line comes before the size lines.
+/// #2252: in a Level that prefers HDR, an HDR copy a little off target, 1130, ranks before
+/// an SDR one on target, 1000.
 ///
-/// Mutation: `Rank`'s HDR line removed: B, on target, is taken.
+/// Mutation: `hdr` read as 0: B, on target, is taken.
 #[tokio::test]
 async fn an_hdr_release_off_target_ranks_before_an_sdr_one_on_target() {
     let offers = [("A", true, 23), ("B", false, 18)];
@@ -2756,10 +2756,10 @@ async fn an_sdr_release_is_taken_when_nothing_else_is_listed() {
     hdr_example(true, None, false, &[("B", false, 30)], Some("B")).await;
 }
 
-/// #2252: a held HDR file is never replaced by an SDR copy, even off target with the copy
-/// on target.
+/// #2252: a held HDR file off target, 1033, is not replaced by an SDR copy on target, 1000:
+/// short of the margin.
 ///
-/// Mutation: `by_hdr`'s arm for a held HDR file removed: B replaces it.
+/// Mutation: `hdr` read as 0: B replaces it.
 #[tokio::test]
 async fn an_sdr_release_never_replaces_held_hdr() {
     let held = Some((30, Some("hdr10"), true));
@@ -2929,17 +2929,15 @@ async fn a_release_claiming_hdr_whose_file_has_none_leaves_a_held_file_on_target
 /// #2252: a held file whose HDR is not known yet may have it, so HDR does not better it.
 /// On target, an HDR copy on target too takes nothing.
 ///
-/// Mutation: `lacks_hdr` and `by_hdr` reading an unread file as SDR: A replaces it.
+/// Mutation: `lacks_hdr` reading an unread file as SDR: A replaces it.
 #[tokio::test]
 async fn held_unread_is_not_bettered_by_an_hdr_release_at_a_target_equal_size() {
     let held = Some((18, None, false));
     hdr_example(true, held, false, &[("A", true, 19)], None).await;
 }
 
-/// #2252: off target, the size rule alone decides for an unread file: an HDR copy nearer
-/// the target by more than the band replaces it.
-///
-/// Mutation: `by_hdr` refusing an HDR Release against an unread file: nothing is taken.
+/// #2252: off target, an unread file is scored from its name, 833, and an HDR copy on
+/// target, 1200, replaces it.
 #[tokio::test]
 async fn held_unread_off_target_takes_an_hdr_release_nearer_the_target() {
     let held = Some((30, None, false));

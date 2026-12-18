@@ -144,7 +144,7 @@ fn hdr(hdr: Hdr) -> &'static str {
     }
 }
 
-/// A comparison's one line: `hdr_gain · SDR → HDR10 · S03E07–E09`. The reason, the
+/// A comparison's one line: `score_up · 0 → 250 · S04E01–E03`. The reason, the
 /// deciding row held then Release, and the Parts.
 pub fn comparison_line(comparison: &Comparison) -> String {
     let mut line = comparison.reason.as_str().to_owned();

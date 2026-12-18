@@ -234,7 +234,7 @@ mod tests {
     }
 
     #[test]
-    fn a_tracker_saved_before_used_for_and_preferred_for_reads_with_neither() {
+    fn a_tracker_saved_before_used_for_and_points_reads_with_neither() {
         let saved = tracker(json!({"searching": {"priority": 1, "feed": false}}));
         assert!(saved.searching.used_for.is_empty());
         assert_eq!((saved.points(Kind::Film), saved.points(Kind::Show)), (0, 0));
@@ -267,7 +267,7 @@ mod tests {
     }
 
     #[test]
-    fn used_for_and_preferred_for_follow_the_issues_examples() {
+    fn used_for_follows_the_issues_examples() {
         let film = title(Kind::Film, &[]);
         let show = title(Kind::Show, &[]);
         let anime = title(Kind::Show, &["anime"]);
