@@ -356,7 +356,7 @@ impl Schedules {
             .map_or(true, |running| running.contains_key(&name))
     }
 
-    /// Records the run, moves the next one on when it ran on time, and runs the work in a
+    /// Records the run, counts the next one from its start, and runs the work in a
     /// task of its own, so a panic in it still ends the run. Answers the run as started.
     async fn begin(
         &self,
@@ -369,7 +369,9 @@ impl Schedules {
         let work = Arc::clone(work);
         let claim = self.claim(schedule.name, now)?;
         let asked = by.is_some();
-        let next = (!asked && schedule.on).then(|| schedule::next_after(schedule.when, now));
+        let next = schedule
+            .on
+            .then(|| schedule::next_after(schedule.when, now));
         let run = ScheduleRun {
             id: ScheduleRunId::generate(),
             schedule_id: schedule.id.clone(),

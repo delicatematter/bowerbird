@@ -787,6 +787,21 @@ test("#2619: subtitles read one line per format, each language once, a name its 
   ]);
 });
 
+// #2633: the reader and the page read one file, so a word added there is dropped here. Mutation: KIND_WORDS a copy
+// without "impaired": the hearing-impaired track's name "hearing impaired" shows twice.
+test("#2633: a name made of a kind's words is left out beside that kind, whatever the reader's file lists", async () => {
+  const { default: file } = await import("../../crates/bowerbird-process/src/track_kind_words.json", { with: { type: "json" } });
+  const { KIND_WORDS } = await import("../src/words.ts");
+  assert.deepEqual(Object.keys(KIND_WORDS).sort(), Object.keys(file).sort());
+  for (const [kind, phrases] of Object.entries(file) as [keyof typeof KIND_WORDS, string[][]][]) {
+    for (const phrase of phrases) {
+      const named = trackLines({ subtitles: [{ format: "srt", language: "en", name: phrase.join(" ").toUpperCase(), [kind]: true }] });
+      const bare = trackLines({ subtitles: [{ format: "srt", language: "en", [kind]: true }] });
+      assert.deepEqual(named, bare, `${kind}: ${phrase.join(" ")}`);
+    }
+  }
+});
+
 test("#2629: a flagged subtitle and audio track read their kind once, named or not", () => {
   const lines = trackLines({
     audio: [

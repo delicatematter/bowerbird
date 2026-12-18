@@ -5,6 +5,7 @@ import { type LiveMessage, wordChanged } from "../live";
 import { FilterChips, MoreOnScroll, TextFilter, usePagedList } from "../paged-list";
 import { Link, redirect, useLocation } from "../router";
 import { SearchButton } from "../search";
+import { SearchNowButton } from "../title-head";
 import { TitleCard } from "../title-card";
 import { TrackerNames } from "../tracker-names";
 import type {
@@ -187,6 +188,7 @@ function WantCard({ want }: { want: ListedWant }) {
         ))}
         <WantLine want={want} />
         <WantFacts want={want} />
+        {want.state === "stopped" && <SearchNowButton title={want.summary.title} />}
       </div>
     </TitleCard>
   );

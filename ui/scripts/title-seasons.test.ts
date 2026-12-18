@@ -107,7 +107,7 @@ test("a season's switch carries the visible word Wanted", async () => {
   const toggle = shown.find("Season 2 wanted", "button");
   const label = toggle.closest("label");
   assert.ok(label, "the switch sits in a label");
-  assert.equal(words(label), "Wanted");
+  assert.equal(words(label), "Not wanted", "an off switch reads the state the rows read");
 });
 
 // Mutation: Folded without its specials term reads "1 season · 10 episodes".
@@ -201,7 +201,7 @@ test("no two buttons on a show's page share a name, and an episode's Want names 
   const shown = await page();
   const names = shown.findAll((element) => element.tagName === "BUTTON").map((button) => button.getAttribute("aria-label") ?? words(button));
   assert.deepEqual(names.filter((name, at) => names.indexOf(name) !== at), []);
-  assert.ok(names.includes("Want S01E10"));
+  assert.ok(names.includes("Want… S01E10"), "its name holds its visible word");
   assert.ok(names.includes("Pick Release S02E01"));
 });
 
@@ -209,13 +209,13 @@ test("no two buttons on a show's page share a name, and an episode's Want names 
 // ignoring `asks` (Want… while the show's Want adds it at once); the switch's word back to Want.
 test("an episode's Want ends in … only where it opens the add dialog, and no season switch shares its word", async () => {
   type Shown = Awaited<ReturnType<typeof page>>;
-  const visible = (shown: Shown, code: string) => words(shown.find(`Want ${code}`, "button"));
+  const visible = (shown: Shown, code: string, asks = true) => words(shown.find(`${asks ? "Want…" : "Want"} ${code}`, "button"));
   const switches = (shown: Shown) => shown.findAll((element) => element.classList.contains("season-want")).map((element) => words(element));
 
   const asking = await page();
   assert.equal(visible(asking, "S01E10"), "Want…");
   assert.ok(switches(asking).length > 0);
-  assert.deepEqual([...new Set(switches(asking))], ["Wanted"]);
+  assert.deepEqual([...new Set(switches(asking))], ["Not wanted"], "off reads Not wanted, as the rows do");
 
   const want = { id: "want_1", matched: true, state: "missing", scope: { selection: { seasons: [2], parts: [], seasonless: false }, future: false, specials: false } };
   const open = await mount(() => createElement(TitlePage, { titleId: TITLE_ID, onTab: () => {} }), `/titles/${TITLE_ID}`, {
@@ -223,6 +223,6 @@ test("an episode's Want ends in … only where it opens the add dialog, and no s
     adapter_list: { adapters: [] }, tracker_list: { trackers: [] },
     profile_list: { new_want_profile_id: "any", new_want_users: {}, profiles: [], titles: {} },
   });
-  assert.equal(visible(open, "S01E10"), "Want");
-  assert.deepEqual([...new Set(switches(open))], ["Wanted"]);
+  assert.equal(visible(open, "S01E10", false), "Want");
+  assert.deepEqual([...new Set(switches(open))].sort(), ["Not wanted", "Wanted"]);
 });

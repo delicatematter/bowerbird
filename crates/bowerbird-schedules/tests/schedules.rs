@@ -207,6 +207,22 @@ async fn retiming_moves_the_next_run_and_it_runs_at_its_new_time() {
     assert!((before + 2 * 86_400..=after + 2 * 86_400).contains(&next));
 }
 
+/// #2635: Run now left the next run where it was, so the page read "now" a moment after.
+#[tokio::test]
+async fn run_now_counts_the_next_run_from_that_run() {
+    let h = harness();
+    let scan = h.schedule(ScheduleName::LibraryScan).await;
+    let seeded = h.next_run(ScheduleName::LibraryScan).await.unwrap();
+    let before = date::now_seconds();
+    h.run_to_end(&scan.id).await;
+    let next = h.next_run(ScheduleName::LibraryScan).await.unwrap();
+    assert!(seeded <= before + 1, "a new Schedule is due at once");
+    assert!(
+        next >= before + scan.when.as_i64(),
+        "one cadence from the run"
+    );
+}
+
 /// #865: the time it has already, set again, keeps the next run and logs nothing.
 #[tokio::test]
 async fn setting_what_a_schedule_has_changes_nothing() {

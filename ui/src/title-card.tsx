@@ -63,8 +63,8 @@ function Card({ summary, to, counted, noMatch, children }: CardProps) {
   const fetchingParts = running.reduce((sum, d) => sum + d.part_ids.length, processing);
   const fetched = running.reduce((sum, d) => sum + d.progress * d.part_ids.length, processing);
   const frames = countedFrames(base, available, fetchingParts, summary.want_state != null ? "wanted" : "empty", counted ? unreleased : 0);
-  const state = noMatch ? { word: NO_MATCH_LABEL, tone: tone("needs_pick") } : titleState(summary);
-  // Held goes unsaid in the Library; a Want's card always says its state, Done too.
+  const state = noMatch ? { word: NO_MATCH_LABEL, tone: tone("needs_pick") } : titleState(summary, counted === undefined);
+  // A Want's card: its Downloads' lines under it say the percent. Held goes unsaid in the Library; it always says its state, Done too.
   const pill = counted !== undefined || !HELD_WORDS.includes(state.word);
   return (
     <li>

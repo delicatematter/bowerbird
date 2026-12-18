@@ -152,8 +152,9 @@ export function HeadActions(props: {
     <>
       {want && detail?.ask_again && offers(want.state, "ask_again") && <AskAgain want={want} scope={detail.ask_again} />}
       <SearchNow title={title} want={want} parts={parts} planned={plan?.part_ids ?? []} refused={refused} />
-      {pickable && (
-        <button type="button" aria-pressed={picking} disabled={refused && !picking} onClick={() => onPanel(picking ? undefined : { pick: {} })}>
+      {/* No search can run: a pick would list nothing, so no button. */}
+      {pickable && (!refused || picking) && (
+        <button type="button" aria-pressed={picking} onClick={() => onPanel(picking ? undefined : { pick: {} })}>
           {RELEASE_CHOICE_LABEL.pick}
         </button>
       )}
@@ -208,10 +209,15 @@ export function searchedNotice({ jobs, not_searched }: WantSearchOutput): string
  */
 function SearchNow(props: { title: Title; want: Want | null; parts: Part[]; planned: Part["id"][]; refused: boolean }) {
   const { title, want, parts, planned, refused } = props;
-  const action = useAction();
   const missing = !!want?.matched && offers(want.state, "search") && parts.some((part) => part.state === "missing");
   const better = parts.some((part) => part.state === "available" && planned.includes(part.id));
   if (!missing && !better) return null;
+  return <SearchNowButton title={title} disabled={refused} />;
+}
+
+/** The one Search now button: the Title's page and a Stopped Want's card draw it. */
+export function SearchNowButton({ title, disabled }: { title: Title; disabled?: boolean }) {
+  const action = useAction();
   const search = () =>
     action.run(
       () => call<WantSearchOutput>("want_search", { title_id: title.id }),
@@ -222,7 +228,7 @@ function SearchNow(props: { title: Title; want: Want | null; parts: Part[]; plan
     );
   return (
     <>
-      <button type="button" disabled={action.pending || refused} onClick={search}>
+      <button type="button" disabled={action.pending || disabled} onClick={search}>
         Search now
       </button>
       {action.error && <ErrorBox error={action.error} />}

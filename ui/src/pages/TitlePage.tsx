@@ -51,6 +51,7 @@ import {
   UNCHECKED_WORD,
   UNMATCHABLE_SHORT,
   WANT_STATE_LABEL,
+  PART_STATE_LABEL,
   WANTED_LABEL,
   containerLabel,
   dateLabel,
@@ -883,7 +884,7 @@ function SeasonSwitch(props: { title: Title; label: string; on: boolean; cancels
             busy={action.pending}
             onChange={(next) => (cancels && !next ? confirm.ask(true) : click(next))}
           />
-          <span>{WANTED_LABEL}</span>
+          <span>{(clicked ?? on) ? WANTED_LABEL : PART_STATE_LABEL.skipped}</span>
         </label>
       )}
       {action.error && <ErrorBox error={action.error} />}
@@ -946,7 +947,7 @@ function Episodes(props: EpisodeProps & { parts: DatedPart[]; want?: WantPart })
                     {want && part.state === "skipped" && part.number != null && (
                       <button
                         type="button"
-                        aria-label={`${wantLabel(false)} ${episodeCode(part.season, part.number)}`}
+                        aria-label={`${wantLabel(wantAsks)} ${episodeCode(part.season, part.number)}`}
                         disabled={action.pending}
                         onClick={() => part.number != null && ask(part.number)}
                       >

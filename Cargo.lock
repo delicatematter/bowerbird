@@ -721,6 +721,7 @@ dependencies = [
  "crc32fast",
  "futures",
  "rar-reader",
+ "serde_json",
  "tempfile",
  "tokio",
  "tracing",

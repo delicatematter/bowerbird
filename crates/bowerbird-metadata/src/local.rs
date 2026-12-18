@@ -277,7 +277,21 @@ pub(crate) fn local(
     });
     ranked.extend(answers);
     ranked.sort_by(Ranked::order);
-    ranked.truncate(query.limit);
+    // Remembered answers fill only what our own Titles leave: as the Searched cache fills,
+    // the same text must not lose its Library row to better-fitting strangers.
+    let ours = ranked.iter().filter(|r| r.found.known.is_some()).count();
+    let mut ours_left = query.limit;
+    let mut others_left = query.limit.saturating_sub(ours);
+    ranked.retain(|ranked| {
+        let left = if ranked.found.known.is_some() {
+            &mut ours_left
+        } else {
+            &mut others_left
+        };
+        let keep = *left > 0;
+        *left = left.saturating_sub(1);
+        keep
+    });
     ranked.into_iter().map(|ranked| ranked.found).collect()
 }
 
@@ -420,6 +434,64 @@ mod tests {
         let orders: Vec<_> = orders.into_iter().collect();
         let best_known = [900002, 900001, 900004, 900003].map(Some).to_vec();
         assert_eq!(orders, [best_known]);
+    }
+
+    fn ours(name: &str) -> KnownTitle {
+        KnownTitle {
+            title: bowerbird_core::title::Title {
+                id: bowerbird_core::id::TitleId::generate(),
+                kind: Kind::Film,
+                name: name.into(),
+                year: Some(2004),
+                ids: bowerbird_core::ExternalIds::default(),
+                poster: None,
+                aliases: Vec::new(),
+                profile_id: None,
+                never_upgrade: false,
+                removed: false,
+                needs_pick: false,
+                tags: Vec::new(),
+                show_type: None,
+                status: None,
+                namesakes: None,
+                genre: None,
+                rating: None,
+            },
+            want_id: None,
+            held: true,
+            gone: false,
+            kept: 0,
+        }
+    }
+
+    /// The header search gave "In Library" on the first run and lost it once the Searched
+    /// cache held more names starting with the text.
+    #[test]
+    fn a_library_title_stays_in_the_answer_as_the_searched_cache_fills() {
+        let query = Query {
+            kind: None,
+            name: "treasure",
+            year: None,
+            limit: 8,
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let cache = searched_cache(&Caches::new(dir.path().to_owned())).unwrap();
+        let first = local(vec![ours("National Treasure")], &cache, &query);
+        assert_eq!(first.len(), 1);
+        let strangers: Vec<_> = (0..12)
+            .map(|n| {
+                let mut found = answer(900_100 + n, Some(100));
+                found.title.name = format!("Treasure {n}");
+                found
+            })
+            .collect();
+        remember(&cache, &strangers);
+        let later = local(vec![ours("National Treasure")], &cache, &query);
+        assert_eq!(later.len(), 8);
+        assert!(
+            later.iter().any(|found| found.known.is_some()),
+            "the Library row is still listed"
+        );
     }
 
     #[test]

@@ -96,7 +96,7 @@ const answers: Answers = {
 // Mutation: `.card-meta .genre` without `overflow: hidden`: the genre spills out of its line.
 test("a downloading Want's card fits 390 px", { skip: noChrome }, async () => {
   const page = await mount(Wants, "/wants", answers);
-  assert.match(page.text(), /Downloading 3%/);
+  assert.match(page.text(), /Downloading0 of 83% · /);
   const section = page.findAll((element) => element.tagName === "SECTION")[0];
   const seen = await measure<{ width: number; culprits: string[] }>(section.outerHTML, NARROW, OVERFLOW(NARROW));
   assert.ok(seen.width <= NARROW, `${seen.width} px wide: ${seen.culprits.join("; ")}`);

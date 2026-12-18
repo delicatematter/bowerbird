@@ -212,12 +212,26 @@ test("a Want's Download reads its word on the card with its fill, queued ones to
   const page = await mount(Wants, "/wants", { ...answers, want_list: { items, total: 3, next_offset: null, by_state: [], open: 3 } });
   const [running, rechecking, waiting] = cards(page);
   assert.deepEqual([running, rechecking, waiting].map((card) => words(card.querySelector(".card-state")!)), [
-    "Downloading 42%",
+    "Downloading",
     "Queued",
     "Queued",
   ]);
+  assert.match(words(running.parentElement!), /Downloading.*42%/, "the percent is said once, on the Download's line");
+  assert.equal(words(running.parentElement!).match(/42%/g)?.length, 1);
   assert.deepEqual([running, rechecking, waiting].map(filled), ["42%", "30%", undefined]);
   assert.ok(!calls.some((call) => call.name === "job_list"), "progress comes with the list, as the Library's does");
+});
+
+// #2635. Mutations: the card offering Search now in every state (the Missing card has one too); the button not drawn.
+test("a Stopped Want's card offers Search now, as its page does, and another state's card does not", async () => {
+  const stopped = { ...want, best_seen: [], id: "want_stopped000000", state: "stopped", title: { ...title, id: "title_stopped0000000", name: "Stopped Film" }, summary: summaryOf({ ...title, id: "title_stopped0000000", name: "Stopped Film" }, { want_state: "stopped" }) };
+  const page = await mount(Wants, "/wants", { ...answers, want_list: { items: [stopped, want], total: 2, next_offset: null, by_state: [], open: 2 }, want_search: { jobs: [], not_searched: null, part_ids: [] } });
+  const [first, second] = cards(page);
+  const searches = (card: HTMLElement) => [...card.parentElement!.querySelectorAll("button")].filter((button) => words(button) === "Search now");
+  assert.equal(searches(first).length, 1);
+  assert.equal(searches(second).length, 0);
+  await page.click(searches(first)[0]);
+  assert.deepEqual(calls.filter((call) => call.name === "want_search").map((call) => call.args.title_id), ["title_stopped0000000"]);
 });
 
 // #2212: a Wants card counts its Want's Scope, as the Want page does; the Library's counts the show.

@@ -12,7 +12,7 @@ export default defineConfig({
   server: {
     // The brand SVGs live in ../assets so the README shares the one copy.
     // Setting `allow` replaces Vite's default, so the project root is listed too.
-    fs: { allow: ["../assets/brand", "."] },
+    fs: { allow: ["../assets/brand", "../crates/bowerbird-process/src", "."] },
     proxy: { "/api": SERVER, "/auth": SERVER, "/.well-known": SERVER },
   },
 });

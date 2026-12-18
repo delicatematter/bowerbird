@@ -233,6 +233,21 @@ mod tests {
         assert_eq!(run(&waiting), Some((StuckKind::NotStarted, true)));
     }
 
+    /// BEHAVIORS 5.32: the word stays Downloading for the first
+    /// 10 minutes, so a torrent between two pieces does not flicker.
+    #[test]
+    fn a_download_reads_stuck_only_after_ten_minutes_without_a_byte() {
+        let start = Instant::now();
+        let watch = observe(None, Downloading, 0, start);
+        let at = |minutes: u64| start + Duration::from_secs(minutes * 60);
+        let watch = observe(Some(watch), Downloading, 0, at(5));
+        assert_eq!(stuck(&watch, at(5)), None, "5 minutes");
+        assert_eq!(
+            stuck(&watch, at(10)),
+            Some((StuckKind::NotStarted, Duration::from_secs(600)))
+        );
+    }
+
     #[test]
     fn a_restart_keeps_counting_from_the_stored_time() {
         let now = Instant::now() + hours(200);

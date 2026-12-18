@@ -79,6 +79,7 @@ import type {
   PlacementVerdict,
 } from "./types";
 import type { UnmatchedCounts } from "./unmatched-tab";
+import KIND_PHRASES from "../../crates/bowerbird-process/src/track_kind_words.json" with { type: "json" };
 
 export const kindWord = (kind: Kind) => (isShow(kind) ? "Show" : "Film");
 
@@ -755,12 +756,10 @@ function languageName(tag: string): string {
   }
 }
 
-/** Words of a name that state a kind the track's served flags already draw. */
-const KIND_WORDS: Record<"hearing_impaired" | "commentary" | "forced", string[]> = {
-  hearing_impaired: ["sdh", "hearing", "impaired"],
-  commentary: ["commentary"],
-  forced: ["forced"],
-};
+/** Words of a name that state a kind the track's served flags already draw: shared with the file reader (#2633). */
+export const KIND_WORDS: Record<"hearing_impaired" | "commentary" | "forced", string[]> = Object.fromEntries(
+  Object.entries(KIND_PHRASES).map(([kind, phrases]) => [kind, phrases.flat()]),
+) as Record<"hearing_impaired" | "commentary" | "forced", string[]>;
 
 /**
  * A track's name beside its language and kinds, only where it says more: "Brazilian" beside Brazilian Portuguese,
@@ -1712,9 +1711,10 @@ export function titleState(
     | "upgrading"
     | "unchecked"
   >,
+  withPercent = true,
 ): { word: string; tone?: Tone } {
   const { title, parts_out: out, parts_available: available, parts_unreleased: unreleased } = summary;
-  const downloading = downloadsLabel(summary.downloads);
+  const downloading = downloadsLabel(summary.downloads, withPercent);
   // A matched show may list no Part yet (#1777).
   if (out === 0 && unreleased === 0 && summary.want_state == null) return { word: "Not wanted", tone: "off" };
   if (summary.parts_needs_help > 0 && title.kind === "film") {
@@ -1902,7 +1902,7 @@ const FIRST_DOWNLOAD_WORDS = [DOWNLOAD_WORDS.error, STUCK_LABEL.stalled, STUCK_L
  * Several Downloads' one word, in the Want's order: Error, Stalled, Not started or Paused while one is, Queued
  * while every one waits, Stopping while every one is, else "Downloading 61%".
  */
-export function downloadsLabel(served: DownloadProgress[]): string | undefined {
+export function downloadsLabel(served: DownloadProgress[], withPercent = true): string | undefined {
   if (served.length === 0) return undefined;
   const downloads = served.filter((d) => !d.stopping);
   if (downloads.length === 0) return DOWNLOAD_WORDS.stopping;
@@ -1910,7 +1910,7 @@ export function downloadsLabel(served: DownloadProgress[]): string | undefined {
   const first = FIRST_DOWNLOAD_WORDS.find((word) => words.includes(word));
   if (first) return first;
   if (words.every((word) => word === DOWNLOAD_WORDS.queued)) return DOWNLOAD_WORDS.queued;
-  return `${DOWNLOAD_WORDS.downloading} ${percent(downloadsFraction(downloads))}`;
+  return withPercent ? `${DOWNLOAD_WORDS.downloading} ${percent(downloadsFraction(downloads))}` : DOWNLOAD_WORDS.downloading;
 }
 
 /** A Job's Step in words, never its name; `null` hides it. An unknown Step reads as its Stage. */
