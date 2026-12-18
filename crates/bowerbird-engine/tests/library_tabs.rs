@@ -53,8 +53,9 @@ async fn call(world: &World, input: Value) -> Value {
         .unwrap()
 }
 
-/// Under its files' Media path, else its pick, else the first with a rule it matches; one in a
-/// Media path no longer in Config, or picked for one, goes by rule.
+/// Under its files' Media path, else its pick, else the first with a rule it matches; one picked
+/// for a Media path no longer in Config goes by rule. One whose files are in such a Media path is
+/// under none (#2604).
 #[tokio::test]
 async fn a_title_is_under_the_media_path_it_belongs_to() {
     let mut world = World::new();
@@ -100,6 +101,13 @@ async fn a_title_is_under_the_media_path_it_belongs_to() {
             kind: Kind::Film,
             tags: &[],
             file_in: Some("gone"),
+            picked: Some("gone"),
+        },
+        Made {
+            name: "Found",
+            kind: Kind::Film,
+            tags: &[],
+            file_in: None,
             picked: Some("gone"),
         },
     ];
@@ -159,7 +167,11 @@ async fn a_title_is_under_the_media_path_it_belongs_to() {
             ("series", vec!["Severance".to_owned()]),
             (
                 "movies",
-                vec!["Dune".to_owned(), "Lost".to_owned(), "Tamborine".to_owned()]
+                vec![
+                    "Dune".to_owned(),
+                    "Found".to_owned(),
+                    "Tamborine".to_owned()
+                ]
             ),
         ]
     );
@@ -178,7 +190,7 @@ async fn a_title_is_under_the_media_path_it_belongs_to() {
                 {"media_path_id": "series", "titles": 1},
                 {"media_path_id": "movies", "titles": 3},
             ]),
-            json!(6),
+            json!(7),
             json!(1),
         ),
         "every Media path counted, whichever is asked for"

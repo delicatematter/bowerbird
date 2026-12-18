@@ -1113,10 +1113,9 @@ impl Operation for TitleList {
                 let mut counts: HashMap<Option<MediaPathId>, u32> = HashMap::new();
                 let mut under = Vec::new();
                 for (title, placed) in want::titles_to_place(connection, &filter)? {
-                    let chosen = library
-                        .as_ref()
-                        .and_then(|library| media_path_choice::choose(library, &title, &placed))
-                        .map(|choice| choice.media_path_id);
+                    let chosen = library.as_ref().and_then(|library| {
+                        media_path_choice::listed_under(library, &title, &placed)
+                    });
                     if chosen == asked {
                         under.push(title.id);
                     }

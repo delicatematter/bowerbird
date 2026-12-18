@@ -2857,6 +2857,8 @@ span.nowrap {
 .media-board {
   display: grid;
   grid-template-columns: repeat(var(--kinds), minmax(0, 1fr));
+  /* A column as tall as its cards: a short one leaves no gap above its default (#2604). */
+  align-items: start;
   gap: 12px;
   margin-bottom: 12px;
 }
@@ -5016,11 +5018,20 @@ td.row-actions {
   border-top: 0;
 }
 
+/* The folder check under a Media path's path, in its value column. */
+.dialog .folder-state {
+  margin: -4px 0 8px calc(11rem + 16px);
+}
+
 /* On a phone the key sits above its value, and a row's actions take a line of their own. */
 @media (max-width: 40rem) {
   .dialog .field {
     grid-template-columns: minmax(0, 1fr);
     gap: 6px;
+  }
+
+  .dialog .folder-state {
+    margin-left: 0;
   }
 
   .stack td.row-actions {

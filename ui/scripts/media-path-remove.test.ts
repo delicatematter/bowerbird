@@ -51,6 +51,7 @@ function library(ids: string[], refused: Record<string, string[]>, errors: SaveF
         fields: { library: [field("media_paths", "list", { item: field("", "group", { fields: [field("id", "text"), field("path", "text")] }) })] },
         kinds: {},
       },
+      media_path_check: { folder: true },
       settings_get: { fields: [], values: {}, origins: {} },
       settings_save: () => {
         saves++;
@@ -153,6 +154,7 @@ test("an Edit refusal of a path reads without media_paths.", async () => {
   const path = [...(dialog()?.querySelectorAll<HTMLInputElement>("input") ?? [])].find((input) => input.getAttribute("aria-label") === "path");
   assert.ok(path);
   await page.type(path, "/srv/media/shows/films");
+  await page.leave(path);
   const save = [...(dialog()?.querySelectorAll<HTMLButtonElement>("button") ?? [])].find((button) => button.textContent?.trim() === "Save");
   assert.ok(save);
   await page.click(save);

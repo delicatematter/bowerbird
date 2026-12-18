@@ -170,6 +170,24 @@ pub fn choose(
     })
 }
 
+/// The Media path a Title is listed under: the one its files are in, else where [`choose`] puts
+/// it. `None` while its files are in a Media path no longer in the Library: they stay in the
+/// Library but in no Media path (BEHAVIORS 8.13), as `media_path_list` counts them.
+pub fn listed_under(
+    library: &Library,
+    title: &Title,
+    placed: &TitleMediaPaths,
+) -> Option<MediaPathId> {
+    if placed
+        .current
+        .as_ref()
+        .is_some_and(|current| library.media_path(current).is_none())
+    {
+        return None;
+    }
+    choose(library, title, placed).map(|choice| choice.media_path_id)
+}
+
 /// The Media paths a person may pick for `title` at want_add, in the order offered: `choice`'s,
 /// its other matches, the rest in order. One whose every rule names the other Kind is left out.
 /// Only `choice`'s when the files are already there.

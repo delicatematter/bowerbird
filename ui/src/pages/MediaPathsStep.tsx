@@ -1,20 +1,14 @@
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { useState, type CSSProperties } from "react";
 import { call } from "../api";
-import { ErrorBox, Loading, toOperationError, useAction, useLibraryConfig } from "../common";
+import { ErrorBox, Loading, useAction, useLibraryConfig } from "../common";
+import { FolderState, folderOf, useFolderCheck } from "../folder-check";
 import { FieldError, RequiredMark } from "../fields";
-import { Help } from "../help";
 import { RULE_KINDS, defaultKey, kindsWord } from "../placement-rules";
 import { Link } from "../router";
 import { Switch } from "../switch";
 import { ItemErrors, MediaPathPromise } from "./SettingsBlocks";
-import type { MediaPathCheckOutput, SaveFieldError, SettingsSaveOutput } from "../types";
-import { FOLDER_STATE_LABEL, PLACEMENT_METHOD_LABEL, PLACEMENT_METHOD_WORDS, capitalized, listWords, typedName } from "../words";
-
-/** How long typing rests before the folder is checked. */
-const PAUSE = 400;
-
-/** A check's answer, or `failed` when the call itself failed and nothing was learned about the folder. */
-type Check = MediaPathCheckOutput & { failed?: boolean };
+import type { SaveFieldError, SettingsSaveOutput } from "../types";
+import { capitalized, listWords, typedName } from "../words";
 
 type Entry = { id: string; path: string };
 
@@ -23,9 +17,6 @@ const entriesOf = (item: Record<string, unknown>): Entry[] =>
     const { id, path } = (entry ?? {}) as Record<string, unknown>;
     return typeof id === "string" && typeof path === "string" ? [{ id, path }] : [];
   });
-
-/** A folder as typed, without a trailing `/`. */
-const folderOf = (typed: string) => typed.trim().replace(/(?<=.)\/+$/, "");
 
 /**
  * Onboarding's Media paths step: one folder for each kind's default, later ones able to share the first's (#2519).
@@ -46,28 +37,10 @@ function Slots({ item, kinds, onNext }: { item: Record<string, unknown>; kinds: 
   const first = kinds[0] ?? "";
   const [typed, setTyped] = useState<string[]>(() => kinds.map(savedPath));
   const [same, setSame] = useState<boolean[]>(() => kinds.map((kind, at) => at > 0 && savedPath(kind) !== "" && item[defaultKey(kind)] === item[defaultKey(first)]));
-  const [checks, setChecks] = useState<Record<string, Check>>({});
   const [refused, setRefused] = useState<SaveFieldError[]>([]);
   const save = useAction();
   const folders = kinds.map((_, at) => folderOf(same[at] ? (typed[0] ?? "") : (typed[at] ?? "")));
-  // Folders in flight or found, so the pause and leaving the field ask once. A folder not found
-  // is dropped: made on the host after "No folder", the next pause or blur finds it.
-  const asked = useRef(new Set<string>());
-  const check = (folder: string) => {
-    if (folder === "" || asked.current.has(folder)) return;
-    asked.current.add(folder);
-    const answered = (answer: Check) => {
-      if (!answer.folder) asked.current.delete(folder);
-      setChecks((was) => ({ ...was, [folder]: answer }));
-    };
-    void call<MediaPathCheckOutput>("media_path_check", { path: folder }).then(answered, (error: unknown) =>
-      answered({ folder: false, failed: true, error: toOperationError(error).message }),
-    );
-  };
-  useEffect(() => {
-    const timer = setTimeout(() => folders.forEach(check), PAUSE);
-    return () => clearTimeout(timer);
-  }, [folders.join("\n")]);
+  const { checks, check } = useFolderCheck(folders);
   const nameOf = (folder: string) => entries.find((entry) => entry.path === folder)?.id ?? typedName(folder.split("/").at(-1) ?? "");
   const ready = (kind: string, folder: string) => folder !== "" && (folder === savedPath(kind) || checks[folder]?.folder === true);
   const allReady = kinds.every((kind, at) => ready(kind, folders[at] ?? ""));
@@ -163,33 +136,5 @@ function Slots({ item, kinds, onNext }: { item: Record<string, unknown>; kinds: 
         {!allReady && <span className="muted">Pick a folder {listWords(plural.map((kind) => `for ${kind}`))}</span>}
       </p>
     </div>
-  );
-}
-
-/** Not picked, the check's word and the first method, or a saved folder's Found while its check is out. */
-function FolderState({ folder, check, saved }: { folder: string; check?: Check; saved: boolean }) {
-  if (folder === "") return <>{FOLDER_STATE_LABEL.unpicked}</>;
-  if (!check) return <>{saved ? FOLDER_STATE_LABEL.found : FOLDER_STATE_LABEL.checking}</>;
-  if (check.failed) return <Worded word={FOLDER_STATE_LABEL.failed} tip={check.error ?? undefined} />;
-  if (!check.folder) return <Worded word={FOLDER_STATE_LABEL.missing} tip={check.error ?? undefined} />;
-  if (check.found?.read_only) return <Worded word={FOLDER_STATE_LABEL.read_only} />;
-  if (check.error) return <Worded word={FOLDER_STATE_LABEL.failed} tip={check.error} />;
-  const method = check.found?.methods[0];
-  if (!method) return <>{FOLDER_STATE_LABEL.found}</>;
-  return (
-    <>
-      {FOLDER_STATE_LABEL.found} · {PLACEMENT_METHOD_LABEL[method]}
-      <Help text={PLACEMENT_METHOD_WORDS[method]} about={`${PLACEMENT_METHOD_LABEL[method]} in ${folder}`} />
-    </>
-  );
-}
-
-/** A state word that keeps nothing from the step, its cause behind a mark. */
-function Worded({ word, tip }: { word: string; tip?: string }) {
-  return (
-    <span className="trouble">
-      {word}
-      {tip && <Help text={tip} about={word} />}
-    </span>
   );
 }

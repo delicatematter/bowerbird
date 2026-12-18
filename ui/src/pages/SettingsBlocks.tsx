@@ -5,9 +5,10 @@ import { ApiError, call, type OperationError } from "../api";
 import { Confirm, useConfirm } from "../confirm";
 import { Empty, ErrorBox, ItemTrouble, Loading, NotFound, PathName, announceChange, toOperationError, useAction, useLibraryConfig, useLoad, useMediaPaths, refusalWords } from "../common";
 import { ruleWords } from "../placement-rule-list";
-import { DEFAULT_TAKES, rulesOf } from "../media-path-takes";
+import { FolderState, folderOf, useFolderCheck } from "../folder-check";
 import { RULE_KINDS, defaultKey, kindsWord, movedPast, put, ruleOf, tagSuggestions, type RuleKind } from "../placement-rules";
 import { useLocation } from "../router";
+import { refusalWords as scanRefusalWords } from "../scan";
 import { DraftProvider, FieldEditor, FieldError, FieldKey, HelpMark, type InForce, RequiredMark, SecretNamesUnder, errorLookup, useDraft, useShown, type Access } from "../fields";
 import { defaults, same } from "../draft";
 import { AddButton, DraftDialog, DraftPage } from "../form";
@@ -40,6 +41,7 @@ import {
   NOT_VALID_YAML,
   PLACEMENT_METHOD_LABEL,
   PLACEMENT_METHOD_WORDS,
+  WARNING_KIND_LABEL,
   ordinal,
   configItemWords,
   configKindMany,
@@ -861,15 +863,33 @@ function methodOf(status?: MediaPathStatus): { word: string; detail?: string; tr
   return undefined;
 }
 
-function MethodWord({ id, status, suffix }: { id: string; status?: MediaPathStatus; suffix: string }) {
+/** Its scan's refusal, as the Library head reads it, then how files are put there. */
+function PathState({ id, status, suffix }: { id: string; status?: MediaPathStatus; suffix: string }) {
   const method = methodOf(status);
-  if (!method) return null;
+  const refused = status?.refused && !status.scanning ? status.refused : undefined;
   return (
-    <span className="nowrap media-method">
-      <span className={method.trouble}>{method.word}</span>
-      <Help text={method.detail} about={`${method.word} on ${id}${suffix}`} />
-    </span>
+    <>
+      {refused && (
+        <span className="nowrap media-method">
+          <span className="pill pill-trouble">{WARNING_KIND_LABEL.scan_refused}</span>
+          <Help text={scanRefusalWords(refused)} about={`${WARNING_KIND_LABEL.scan_refused} on ${id}${suffix}`} />
+        </span>
+      )}
+      {method && (
+        <span className="nowrap media-method">
+          <span className={method.trouble}>{method.word}</span>
+          <Help text={method.detail} about={`${method.word} on ${id}${suffix}`} />
+        </span>
+      )}
+    </>
   );
+}
+
+/** What a Media path takes, by rule or as a default, when that is only Kinds other than `kind`. */
+function OtherKinds({ kind, entry }: { kind: string; entry: Placed }) {
+  const takes = [...new Set([...entry.rules.map((rule) => rule.kind), ...(entry.status?.default_for ?? [])])];
+  if (takes.length === 0 || takes.includes(kind as RuleKind)) return null;
+  return <> · {takes.map(kindsWord).join(", ")}</>;
 }
 
 /** A Media path's Tags for one Kind, each rule's joined by `+`; none when a rule takes the whole Kind. */
@@ -965,7 +985,7 @@ function useRemove(props: Removal) {
             {held && (
               <>
                 {" "}
-                {countOf(held.titles, "Title")} · {countOf(held.files, "file")} · stays on disk
+                {countOf(held.titles, "Title")} · {countOf(held.files, "file")} · on disk · in Library · not scanned
               </>
             )}
             {defaultOf.map((kind) => (
@@ -1055,7 +1075,7 @@ function MediaPathCard(props: {
       </span>
       <span className="media-card-line media-card-sub">
         {entry.path && <PathName path={entry.path} />}
-        <MethodWord id={id} status={entry.status} suffix={suffix} />
+        <PathState id={id} status={entry.status} suffix={suffix} />
         {props.also.length > 0 && <span className="muted">· also {props.also.map(kindsWord).join(", ")}</span>}
       </span>
       {remove.confirm}
@@ -1078,7 +1098,6 @@ function DefaultCard(props: {
 }) {
   const { kind, entry, suffix } = props;
   const [changing, setChanging] = useState(false);
-  const panel = useFocusBack<HTMLDivElement>();
   const remove = useRemove(props.removal ?? { id: "", named: "", others: [], defaultOf: [], onRemove: () => {} });
   const words = everyOther(kind);
   return (
@@ -1088,31 +1107,20 @@ function DefaultCard(props: {
           {words}
           <Help text={`A ${kind} no card above takes`} about={words} />
         </span>
-        {entry && <MethodWord id={entry.id} status={entry.status} suffix={suffix} />}
+        {entry && <PathState id={entry.id} status={entry.status} suffix={suffix} />}
       </span>
       {changing ? (
-        <div ref={panel} className="media-default-picks" role="group" aria-label={`Change ${words}`}>
-          {props.placed.filter((other) => other.editable).map((other) => (
-            <button
-              key={other.id}
-              type="button"
-              className="media-default-pick"
-              aria-pressed={other.id === entry?.id}
-              onClick={() => {
-                setChanging(false);
-                if (other.id !== entry?.id) props.onChange(other.id);
-              }}
-            >
-              <span className="radio" aria-hidden="true" />
-              <span className="row-name">{other.id}</span>
-              {other.path && <PathName path={other.path} />}
-              <span className="muted">{methodOf(other.status)?.word}</span>
-            </button>
-          ))}
-          <button type="button" className="link" onClick={() => setChanging(false)}>
-            Cancel
-          </button>
-        </div>
+        <DefaultPicks
+          kind={kind}
+          words={words}
+          entry={entry}
+          placed={props.placed}
+          onClose={() => setChanging(false)}
+          onPick={(id) => {
+            setChanging(false);
+            if (id !== entry?.id) props.onChange(id);
+          }}
+        />
       ) : (
         <span className="media-card-line">
           <span className="muted" aria-hidden="true">
@@ -1145,6 +1153,45 @@ function DefaultCard(props: {
   );
 }
 
+/** Change's picks. It takes focus, so Escape closes it as it closes a dialog, and gives focus back to Change. */
+function DefaultPicks(props: { kind: string; words: string; entry?: Placed; placed: Placed[]; onPick: (id: string) => void; onClose: () => void }) {
+  const { kind, entry } = props;
+  const panel = useFocusBack<HTMLDivElement>();
+  useEffect(() => {
+    const picks = panel.current?.querySelectorAll<HTMLButtonElement>(".media-default-pick");
+    ([...(picks ?? [])].find((pick) => pick.getAttribute("aria-pressed") === "true") ?? picks?.[0])?.focus();
+  }, []);
+  return (
+    <div
+      ref={panel}
+      className="media-default-picks"
+      role="group"
+      aria-label={`Change ${props.words}`}
+      onKeyDown={(event) => {
+        if (event.key !== "Escape") return;
+        event.preventDefault();
+        event.stopPropagation();
+        props.onClose();
+      }}
+    >
+      {props.placed.filter((other) => other.editable).map((other) => (
+        <button key={other.id} type="button" className="media-default-pick" aria-pressed={other.id === entry?.id} onClick={() => props.onPick(other.id)}>
+          <span className="radio" aria-hidden="true" />
+          <span className="row-name">{other.id}</span>
+          {other.path && <PathName path={other.path} />}
+          <span className="muted">
+            {methodOf(other.status)?.word}
+            <OtherKinds kind={kind} entry={other} />
+          </span>
+        </button>
+      ))}
+      <button type="button" className="link" onClick={props.onClose}>
+        Cancel
+      </button>
+    </div>
+  );
+}
+
 function TrayCard(props: { entry: Placed; onEdit: () => void; removal: Removal }) {
   const { entry } = props;
   const remove = useRemove(props.removal);
@@ -1153,7 +1200,7 @@ function TrayCard(props: { entry: Placed; onEdit: () => void; removal: Removal }
       <span className="media-card-line">
         <span className="row-name">{entry.id}</span>
         {entry.path && <PathName path={entry.path} />}
-        <MethodWord id={entry.id} status={entry.status} suffix="" />
+        <PathState id={entry.id} status={entry.status} suffix="" />
       </span>
       <span className={remove.asking ? "row-actions asking" : "row-actions"}>
         {entry.editable && (
@@ -1169,6 +1216,8 @@ function TrayCard(props: { entry: Placed; onEdit: () => void; removal: Removal }
     </li>
   );
 }
+
+const BLANK_MEDIA_PATH = { id: "", path: "" };
 
 /**
  * Add (no `id`) or edit one Media path: it saves the Library item with it in place, or last when new. `onDone` has
@@ -1200,7 +1249,8 @@ function MediaPathFields(props: Parameters<typeof MediaPathDialog>[0] & { latest
   const was = mediaPathList(at(base, "media_paths")) ?? [];
   const current = mapping(draft.items[`${LIBRARY}/${LIBRARY}`]?.item) ?? base;
   const drafted = mediaPathList(at(draft.items[`${LIBRARY}/${LIBRARY}`]?.item, "media_paths"));
-  const [added, setAdded] = useState<Record<string, unknown>>({ id: "", path: "", placement: rulesOf(DEFAULT_TAKES) });
+  // No placement: what a save with only an id and a folder makes, a Media path that takes nothing new (#2604).
+  const [added, setAdded] = useState<Record<string, unknown>>(BLANK_MEDIA_PATH);
   const id = adding ? idOf(added) : (props.id ?? "");
   const before = was.find((entry) => idOf(entry) === id);
   const value = adding ? added : (drafted?.find((entry) => idOf(entry) === id) ?? before);
@@ -1244,13 +1294,19 @@ function MediaPathFields(props: Parameters<typeof MediaPathDialog>[0] & { latest
     (error) => !error.field.startsWith(`${own}.`) && !unset.some((child) => child.key === error.field) && !half(error),
   );
   const nameError = (taken && shown ? "taken" : undefined) ?? lookup.errorOf("id");
+  const typedFolder = at(value, "path");
+  const folder = folderOf(typeof typedFolder === "string" ? typedFolder : "");
+  const savedFolder = at(before, "path");
+  const { checks, check } = useFolderCheck([folder]);
+  // As onboarding's step: a folder is added or moved only once it is found (BEHAVIORS 8.10).
+  const folderReady = folder !== "" && (folder === savedFolder || checks[folder]?.folder === true);
   return (
     <DraftDialog
       label={adding ? "Add Media path" : `Media path ${id}`}
       name={id}
-      dirty={adding ? !same(added, { id: "", path: "", placement: rulesOf(DEFAULT_TAKES) }) : draft.changes > 0}
+      dirty={adding ? !same(added, BLANK_MEDIA_PATH) : draft.changes > 0}
       submit={adding ? "Add" : "Save"}
-      ready={id !== "" && !taken}
+      ready={id !== "" && !taken && folderReady}
       onClose={() => props.onDone()}
     >
       <ItemErrors errors={elsewhere} fields={[]} />
@@ -1268,9 +1324,18 @@ function MediaPathFields(props: Parameters<typeof MediaPathDialog>[0] & { latest
       )}
       {field.fields
         .filter((child) => child !== storage && child !== placementField && child.key !== "id")
-        .map((child) => (
-          <FieldEditor key={child.key} field={child} access={access} />
-        ))}
+        .map((child) =>
+          child.key === "path" ? (
+            <div key={child.key} onBlur={() => check(folder)}>
+              <FieldEditor field={child} access={access} />
+              <p className="folder-state">
+                <FolderState folder={folder} check={checks[folder]} saved={folder !== "" && folder === savedFolder} />
+              </p>
+            </div>
+          ) : (
+            <FieldEditor key={child.key} field={child} access={access} />
+          ),
+        )}
       {placementField && (
         <Rules
           id={id}

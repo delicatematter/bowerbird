@@ -111,6 +111,7 @@ function library(answers: SaveFieldError[][], media_paths = [{ id: "library", pa
       fields: { library: [field("media_paths", "list", { item: field("", "group", { fields: [field("id", "text"), field("path", "text")] }) })] },
       kinds: {},
     },
+    media_path_check: { folder: true },
     settings_get: { fields: [], values: {}, origins: {} },
     settings_save: (args: Record<string, unknown>) => {
       const errors = answers.shift() ?? [];
@@ -127,6 +128,7 @@ async function addFilms(page: Page) {
   await page.click(page.find("Add Media path", "button"));
   await page.type(inDialog("id") as HTMLInputElement, "films");
   await page.type(inDialog("path") as HTMLInputElement, "/srv/media/films");
+  await page.leave(inDialog("path") as HTMLInputElement);
   await page.click(inDialog("Add"));
   const box = dialog();
   assert.ok(box, "the dialog stays open");
@@ -197,6 +199,7 @@ test("a refused Remove's banner goes once a later save of the Media paths succee
   assert.match(page.text(), new RegExp(INSIDE, "i"));
   await page.click(page.find("Edit Media path films", "button"));
   await page.type(inDialog("path") as HTMLInputElement, "/srv/films");
+  await page.leave(inDialog("path") as HTMLInputElement);
   await page.click(inDialog("Save"));
   assert.equal(dialog(), null);
   assert.doesNotMatch(page.text(), new RegExp(INSIDE, "i"));

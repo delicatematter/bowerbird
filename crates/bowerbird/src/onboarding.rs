@@ -308,6 +308,82 @@ async fn a_removed_media_path_keeps_its_titles_and_files_and_is_not_scanned() {
     );
 }
 
+/// #2604: a removed Media path's Titles are under no Media path. The Library's tabs, its header
+/// and a Media path's Remove count them the same way: in the Library, in no tab.
+#[tokio::test]
+async fn a_removed_media_paths_titles_are_under_no_tab_and_every_count_agrees() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = offline(dir.path());
+    let registry = &app.registry;
+    let films = dir.path().join("films");
+    touch(&films, "Paper Lanterns (2019)/Paper Lanterns (2019).mkv");
+    let standup = dir.path().join("standup");
+    touch(&standup, "Quiet Orchard (2021)/Quiet Orchard (2021).mkv");
+    save_media_paths(registry, &[("films", &films), ("standup", &standup)]).await;
+    let started = call(
+        registry,
+        "schedule_run",
+        json!({"schedule_id": "library_scan"}),
+    )
+    .await;
+    crate::ended(&app, &started).await;
+
+    save_media_paths(registry, &[("films", &films)]).await;
+    let tabs = call(registry, "title_list", json!({"limit": 1})).await;
+    let listed = call(registry, "media_path_list", json!({})).await;
+    assert_eq!(
+        (
+            &tabs["media_paths"],
+            &tabs["all"],
+            &listed["media_paths"][0]["held"]["titles"],
+            &listed["held"]["titles"],
+        ),
+        (
+            &json!([{"media_path_id": "films", "titles": 1}]),
+            &json!(2),
+            &json!(1),
+            &json!(1),
+        ),
+        "{tabs} {listed}"
+    );
+}
+
+/// #2604: a Media path saved with only an id and a folder takes nothing new, so no default it
+/// joins reads Covered. The page's Add starts from the same save.
+#[tokio::test]
+async fn a_media_path_saved_with_only_an_id_and_a_folder_takes_nothing_new() {
+    let dir = tempfile::tempdir().unwrap();
+    let registry = &offline(dir.path()).registry;
+    let films = dir.path().join("films");
+    let standup = dir.path().join("standup");
+    std::fs::create_dir_all(&films).unwrap();
+    std::fs::create_dir_all(&standup).unwrap();
+    save_media_paths(registry, &[("films", &films), ("standup", &standup)]).await;
+    let listed = call(registry, "media_path_list", json!({})).await;
+    let takes = |at: usize| {
+        let status = &listed["media_paths"][at];
+        (
+            status["media_path_id"].clone(),
+            status["placement"].clone(),
+            status["takes_untagged"].clone(),
+            status["covered_by"].clone(),
+        )
+    };
+    assert_eq!(
+        [takes(0), takes(1)],
+        [
+            (
+                json!("films"),
+                json!([]),
+                json!(["film", "show"]),
+                json!([])
+            ),
+            (json!("standup"), json!([]), json!([]), json!([])),
+        ],
+        "{listed}"
+    );
+}
+
 /// The download client step saves through `settings_save`, its password a Secret that
 /// settings.yaml only names. `download_list` is its Test: refused with a wrong password,
 /// answering with the right one.

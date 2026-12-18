@@ -182,6 +182,7 @@ const library = (paths: [string, Rules][] = SEVEN, defaults: Record<string, stri
     media_path_list: { held: NONE, media_paths: paths.map(([id, placement]) => status(id, placement)), tags: [] },
     config_list: () => ({ kinds: [{ kind: "library", folder: "library", items: [{ id: "library", errors: [], item }] }] }),
     config_schema: { fields: { library: [MEDIA_PATH_FIELD] }, kinds: {} },
+    media_path_check: { folder: true },
     settings_get: NO_SETTINGS,
     settings_save: (args: Record<string, unknown>) => {
       item = (args.config as { item: unknown }[])[0].item;
@@ -308,10 +309,9 @@ test("adding a Media path puts it last in the one order", async () => {
   await page.click(page.find("Add Media path", "button"));
   await page.type(inDialog("id") as HTMLInputElement, "anime");
   await page.type(inDialog("path") as HTMLInputElement, "/srv/anime");
+  await page.leave(inDialog("path") as HTMLInputElement);
   await page.click(inDialog("Add"));
   assert.deepEqual(orders(), [[...SEVEN.map(([id]) => id), "anime"]]);
-  const added = (lastSaved() as { media_paths: { id: string; placement: unknown }[] }).media_paths.at(-1);
-  assert.deepEqual(added?.placement, [{ kind: "film" }, { kind: "show" }]);
 });
 
 // #2127: a save without both defaults is refused, so Add asks for those the Library lacks. Mutation: `unset` always empty.
@@ -323,12 +323,89 @@ test("adding a Media path to a Library without defaults picks them in the same d
   await page.click(page.find("Add Media path", "button"));
   await page.type(inDialog("id") as HTMLInputElement, "media");
   await page.type(inDialog("path") as HTMLInputElement, "/srv/media");
+  await page.leave(inDialog("path") as HTMLInputElement);
   const select = (key: string) => dialog()?.querySelector<HTMLSelectElement>(`select[aria-label="${key}"]`) as HTMLSelectElement;
   await page.choose(select("default_for_films"), "media");
   await page.choose(select("default_for_shows"), "films");
   await page.click(inDialog("Add"));
   assert.deepEqual([lastSaved().default_for_films, lastSaved().default_for_shows], ["media", "films"]);
   assert.deepEqual(orders(), [["films", "shows", "extra", "media"]]);
+});
+
+// #2604, statement 5.31. Mutation: the dialog starting with a rule for each Kind: the saved entry holds a placement.
+test("a Media path added with only an id and a folder takes nothing new", async () => {
+  const page = await mount(subpage("library"), "/settings/library", library());
+  await page.click(page.find("Add Media path", "button"));
+  await page.type(inDialog("id") as HTMLInputElement, "comedy");
+  await page.type(inDialog("path") as HTMLInputElement, "/srv/comedy");
+  await page.leave(inDialog("path") as HTMLInputElement);
+  await page.click(inDialog("Add"));
+  const saved = lastSaved();
+  assert.deepEqual((saved.media_paths as unknown[]).at(-1), { id: "comedy", path: "/srv/comedy" });
+  assert.deepEqual([saved.default_for_films, saved.default_for_shows], ["films", "shows"]);
+});
+
+// #2604, statement 8.10: the Add dialog checks the folder as onboarding's step does. Mutation: `folderReady` always true:
+// Add is on for the relative path.
+test("the Add dialog checks the folder as typed, and Add waits until it is found", async () => {
+  const answers = library();
+  answers.media_path_check = ({ path }) =>
+    path === "/srv/comedy"
+      ? { folder: true, found: { filesystem: "zfs", methods: ["hardlink"], fell_back: [], read_only: false } }
+      : { folder: false, error: "an absolute path, like /media/films" };
+  const page = await mount(subpage("library"), "/settings/library", answers);
+  await page.click(page.find("Add Media path", "button"));
+  await page.type(inDialog("id") as HTMLInputElement, "comedy");
+  const path = inDialog("path") as HTMLInputElement;
+  await page.type(path, "comedy");
+  await page.leave(path);
+  assert.match(words(dialog() as HTMLElement), /No folder/);
+  assert.equal((inDialog("Add") as HTMLButtonElement).disabled, true);
+  await page.type(path, "/srv/comedy");
+  await page.leave(path);
+  assert.match(words(dialog() as HTMLElement), /Found · Hard link/);
+  assert.equal((inDialog("Add") as HTMLButtonElement).disabled, false);
+});
+
+// #2604. Mutations: no Escape on the picker, or the picker taking no focus: it stays open; `OtherKinds` dropped: the shows path reads no Kind.
+test("Escape closes the Change picker, and a pick that takes only the other Kind says so", async () => {
+  const paths: [string, Rules][] = [["films", []], ["shows", [{ kind: "show" }]]];
+  const page = await mount(subpage("library"), "/settings/library", library(paths));
+  // A browser focuses a clicked button; happy-dom does not.
+  page.find<HTMLButtonElement>("Change Every other film", "button").focus();
+  await page.click(page.find("Change Every other film", "button"));
+  const picks = page.findAll((element) => element.matches(".media-default-pick"));
+  assert.deepEqual(
+    picks.map((pick) => /· shows$/.test(words(pick))),
+    [false, true],
+  );
+  assert.equal(document.activeElement, picks[0], "the picker takes focus, on the Default it has");
+  await page.press(document.activeElement as HTMLElement, "Escape");
+  assert.deepEqual(page.findAll((element) => element.matches(".media-default-picks")), []);
+  assert.equal(document.activeElement, page.find("Change Every other film", "button"));
+  assert.deepEqual(saves(), []);
+});
+
+// #2604. Mutation: `PathState` without the refusal: the card reads no Scan refused.
+test("a Media path whose scan is refused says so on its card", async () => {
+  const answers = library();
+  const listed = answers.media_path_list as { media_paths: { media_path_id: string; refused?: unknown }[] };
+  const kids = listed.media_paths.find((entry) => entry.media_path_id === "kids");
+  if (kids) kids.refused = { cause: "empty", recorded: 10 };
+  await mount(subpage("library"), "/settings/library", answers);
+  assert.match(words(card("show", "kids")), /Scan refused/);
+  assert.doesNotMatch(words(card("show", "cartoons")), /Scan refused/);
+});
+
+// #2604, statement 8.13. Mutation: the confirm without what happens to the Titles.
+test("a Media path's Remove says its Titles and files stay on disk and in the Library, no longer scanned", async () => {
+  const answers = library();
+  const listed = answers.media_path_list as { media_paths: { media_path_id: string; held: unknown }[] };
+  const kids = listed.media_paths.find((entry) => entry.media_path_id === "kids");
+  if (kids) kids.held = { bytes: 3, files: 3, titles: 3 };
+  const page = await mount(subpage("library"), "/settings/library", answers);
+  await page.click(page.find("Remove Media path kids", "button"));
+  assert.match(page.text(), /Remove kids\? 3 Titles · 3 files · on disk · in Library · not scanned/);
 });
 
 // #2144: an edit is refused while a default is missing, so a Media path's own dialog picks the missing one; a set one

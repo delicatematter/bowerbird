@@ -26,6 +26,7 @@ const answers: Answers = {
     fields: { library: [field("media_paths", "list", { item: field("", "group", { fields: [field("id", "text"), field("path", "text")] }) })] },
     kinds: {},
   },
+  media_path_check: { folder: true },
   settings_save: saved,
 };
 
@@ -35,6 +36,10 @@ const fill = async (page: Page, name: string) => {
   if (!dialog()) await page.click(page.find("Add Media path", "button"));
   const input = dialog()?.querySelector<HTMLInputElement>("input[aria-label=id]") as HTMLInputElement;
   await page.type(input, name);
+  // Add waits for a found folder (#2604).
+  const path = dialog()?.querySelector<HTMLInputElement>("input[aria-label=path]") as HTMLInputElement;
+  await page.type(path, "/srv/films");
+  await page.leave(path);
   return input;
 };
 
