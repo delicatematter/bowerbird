@@ -10,14 +10,10 @@
 mod common;
 
 use std::os::unix::fs::MetadataExt;
-use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
 
-use bowerbird_core::id::{JobId, MediaPathId, PartId, TitleId};
-use bowerbird_core::plugin::{
-    DestinationPath, Placed, PlacementMethod, Placer, Retire, SourcePath, StorageProbe,
-};
+use bowerbird_core::id::{MediaPathId, PartId, TitleId};
+use bowerbird_core::plugin::{Placer, StorageProbe};
 use bowerbird_core::{
     CallContext, Caller, Kind, Mode, OperationError, PartState, PlacementRule, Registry,
 };
@@ -25,68 +21,15 @@ use bowerbird_engine::{Engine, Plugins};
 use bowerbird_library::gauges::Statting;
 use bowerbird_library::{LibraryConfig, media_path_storage};
 use bowerbird_placer::FilePlacer;
-use common::{World, read};
-use futures::FutureExt as _;
-use futures::future::BoxFuture;
+use common::{Across, World, read};
 use serde_json::{Value, json};
-use tokio::sync::{Notify, watch};
+use tokio::sync::watch;
 
 const FILM: &str = "Copper Harbor (2019)/Copper Harbor (2019).mkv";
 const SUBTITLE: &str = "Copper Harbor (2019)/Copper Harbor (2019).en.srt";
 const FOLDER: &str = "Copper Harbor (2019)";
 const VIDEO: &[u8] = b"the film itself, on disk before the move";
 const TEXT: &[u8] = b"1\n00:00:01,000 --> 00:00:02,000\nHello\n";
-
-/// The FilePlacer, answering that every two folders are on two filesystems. With `differ`, each
-/// copy it writes is one byte off; with `stall`, the copy of that file (counting from 1) never
-/// ends, as in a process cut short.
-#[derive(Default)]
-struct Across {
-    differ: bool,
-    stall: Option<usize>,
-    placed: AtomicUsize,
-    stalled: Notify,
-}
-
-impl Placer for Across {
-    fn place(
-        &self,
-        source: SourcePath,
-        destination: DestinationPath,
-        job: &JobId,
-        methods: &[PlacementMethod],
-        retire: Option<Retire>,
-    ) -> BoxFuture<'_, Result<Placed, OperationError>> {
-        let job = job.clone();
-        let methods = methods.to_vec();
-        async move {
-            let n = self.placed.fetch_add(1, Ordering::SeqCst) + 1;
-            if self.stall == Some(n) {
-                self.stalled.notify_one();
-                return futures::future::pending().await;
-            }
-            let path = destination.as_path().to_path_buf();
-            let placed = FilePlacer
-                .place(source, destination, &job, &methods, retire)
-                .await?;
-            if self.differ {
-                let mut bytes = std::fs::read(&path).unwrap();
-                bytes[0] ^= 1;
-                std::fs::write(&path, bytes).unwrap();
-            }
-            Ok(placed)
-        }
-        .boxed()
-    }
-
-    fn probe(&self, dir: PathBuf) -> BoxFuture<'_, Result<StorageProbe, OperationError>> {
-        FilePlacer.probe(dir)
-    }
-
-    fn same_filesystem(&self, _: &Path, _: &Path) -> std::io::Result<bool> {
-        Ok(false)
-    }
-}
 
 struct Lib {
     world: World,

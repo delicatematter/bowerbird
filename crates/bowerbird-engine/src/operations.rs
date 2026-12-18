@@ -106,6 +106,15 @@ pub fn register(
         })?
         .register(MediaPathCheck {
             engine: engine.clone(),
+        })?
+        .register(crate::task::TaskAdd {
+            engine: engine.clone(),
+        })?
+        .register(crate::task::TaskList {
+            engine: engine.clone(),
+        })?
+        .register(crate::task::TaskCancel {
+            engine: engine.clone(),
         })?;
     Ok(())
 }

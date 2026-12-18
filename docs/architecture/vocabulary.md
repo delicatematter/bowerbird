@@ -10,7 +10,7 @@ Text a person reads is sentence case, and a product noun keeps its capital where
 
 | Case | Words |
 |---|---|
-| Product noun | Adapter, Event, Feed, Job, Level, Library, Media path, Profile, Refusal, Release, Schedule, Secret, Shadow, Tag, Title, Token, Tracker, User, Want, Warning |
+| Product noun | Adapter, Event, Feed, Job, Level, Library, Media path, Profile, Refusal, Release, Schedule, Secret, Shadow, Tag, Task, Title, Token, Tracker, User, Want, Warning |
 | Plain word | client secret, download, download client, episode, file, film, folder, key, log level, metadata source, rule, scan, season, setting, show, state, user name |
 
 ## Model
@@ -92,6 +92,7 @@ Text a person reads is sentence case, and a product noun keeps its capital where
 | Release id | `ReleaseId`, `ReleaseId::with_site_id` | `release_id` | A Release's stable id, hashed from its Tracker's id, name and Site id. |
 | Download | | `download`, `release_name` (`download_list`) | A Release handed to a download client. Pages name it by its Release's name; `name` is the client's. |
 | Job | `Job`, `JobId`, `JobSummary`, `Placed` | `job`, `job_id`, `job_part` | One attempt to get Parts through the Stages, or a Move to: one Title's folder to another Media path, with no Want or Parts (Stage `move`). `JobSummary` is a Job as `job_list` serves it. |
+| Task | `Task`, `TaskId`, `TaskChange`, `TaskState`, `TaskAdded`, `Engine::add_tasks`, `Engine::run_tasks`; UI `TaskBar` | `task`, `task_id`, `task_add`, `task_list`, `task_cancel`, `queued`, `running`, `done`, `failed`, `canceled`, `run` | One change to one Title from a queued list: a Profile (`profile`), a Move to (`move`) or a removal (`remove`), stored and run one at a time in the order queued. A run is the Tasks queued while any was waiting (engine.md). Not a Job, which a move Task still starts. |
 | Offered | `JobRow::fed` | `job.offered`, `job.found_by` | Releases a Job judges instead of searching: a Feed's, or those the Job `found_by` names found. Only a Feed's wait before choosing. |
 | From feed | `JobRecord::from_feed`, `JobRow::unsearched` | `job.from_feed` | Releases a Feed brought a Job yet to search or judge, or that it was offered when a person asked for a search. It judges them with what it finds, and forgets them. |
 | Fold | `Job::searches` | `searches` | A failed Job that chose nothing replacing the same failed Job before it. |

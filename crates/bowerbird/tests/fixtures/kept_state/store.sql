@@ -475,4 +475,10 @@ CREATE TABLE adapter_fixture (
     PRIMARY KEY (adapter_id, name)
 ) STRICT;
 INSERT INTO adapter_fixture VALUES('example','feed-signed-out','{"adapter_id":"example","name":"feed-signed-out","function":"feed_request","response":{"status":200,"url":"http://127.0.0.1:9/torrents.php","headers":{"content-type":"text/html; charset=utf-8","set-cookie":"<set-cookie>"},"body":"<html><form action=\"login.php\"></form></html>","state":null},"expect":{"failure":"signed_out"},"kept_at":"2026-12-17T10:00:00Z","by":"user_0VdiXxBmOlyfS6ISf"}');
+CREATE TABLE task (
+    id TEXT PRIMARY KEY,
+    run TEXT NOT NULL,
+    body TEXT NOT NULL CHECK (json_valid(body))
+) STRICT;
+INSERT INTO task VALUES('task_0VdydslcM5axCbP2E','task_0VdydslcM5axCbP2E','{"id":"task_0VdydslcM5axCbP2E","change":{"kind":"move","title_id":"title_0VdiXxKILCbPcajs5","media_path_id":"standup"},"state":"done","by":"user_0VdiXxBmOlyfS6ISf","queued_at":"2026-12-16T14:49:28Z","ended_at":"2026-12-16T14:49:29Z","files":[{"path":"Paper Lanterns (2016)/Paper.Lanterns.2016.2160p.WEB-DL.DDP5.1.HDR.H.265-GRP.mkv","bytes":0,"method":"rename","seeding":false}]}');
 COMMIT;

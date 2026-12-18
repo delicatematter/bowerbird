@@ -115,6 +115,21 @@ pub struct TitleMoveOutput {
     pub kept: Vec<String>,
 }
 
+/// A plan's refusals as one line; none when it may move.
+pub(crate) fn refusal_words(refused: &[MoveRefusal]) -> Option<String> {
+    let reasons: Vec<String> = refused
+        .iter()
+        .map(|r| {
+            if r.reason.is_empty() {
+                r.cause.to_string()
+            } else {
+                format!("{}: {}", r.cause, r.reason)
+            }
+        })
+        .collect();
+    (!reasons.is_empty()).then(|| reasons.join("; "))
+}
+
 /// A Move to Job's move, stored on the Job.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub(crate) struct Moving {
@@ -220,19 +235,8 @@ impl Engine {
                 reason: "changed since the plan".into(),
             });
         }
-        if !output.refused.is_empty() {
-            let reasons: Vec<String> = output
-                .refused
-                .iter()
-                .map(|r| {
-                    if r.reason.is_empty() {
-                        r.cause.to_string()
-                    } else {
-                        format!("{}: {}", r.cause, r.reason)
-                    }
-                })
-                .collect();
-            return Err(OperationError::new(ErrorKind::Conflict, reasons.join("; "))
+        if let Some(reasons) = refusal_words(&output.refused) {
+            return Err(OperationError::new(ErrorKind::Conflict, reasons)
                 .with_hint("plan again for the move as it stands"));
         }
         let folder = output.folder.clone();

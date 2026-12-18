@@ -3744,6 +3744,44 @@ export type Target = {
   tolerance: Percent;
 };
 
+/** A Task as `task_list` serves it. */
+export type Task = {
+  change: TaskChange;
+  ended_at: string | null;
+  id: TaskId;
+  /** The Title's name. */
+  name: string;
+  queued_at: string;
+  reason: string | null;
+  state: TaskState;
+};
+
+/** One change of a `task_add`, in the order given. */
+export type TaskAdded = {
+  /** Why it was refused, as its single-title operation says it. */
+  refused: string | null;
+  /** Null when refused. */
+  task_id: TaskId | null;
+};
+
+export type TaskChange = {
+  kind: "profile";
+  profile_id: ProfileId;
+  title_id: TitleId;
+} | {
+  kind: "move";
+  media_path_id: MediaPathId;
+  title_id: TitleId;
+} | {
+  kind: "remove";
+  title_id: TitleId;
+};
+
+/** A Task's id, `task_` and 17 letters or digits. */
+export type TaskId = string;
+
+export type TaskState = "queued" | "running" | "done" | "failed" | "canceled";
+
 export type TestedResponse = {
   function: RequestFunction;
   /**
@@ -5195,6 +5233,28 @@ export type TagRemoveOutput = {
   year: number | null;
 };
 
+export type TaskAddOutput = {
+  items: TaskAdded[];
+};
+
+export type TaskCancelOutput = {
+  task_id: TaskId;
+};
+
+export type TaskListOutput = {
+  canceled: number;
+  done: number;
+  failed: number;
+  items: Task[];
+  /** The `offset` of the next page; null on the last. */
+  next_offset: number | null;
+  queued: number;
+  /** Also when not on this page. */
+  running: Task | null;
+  /** Across every page. */
+  total: number;
+};
+
 export type TitleGetOutput = {
   /** Bytes of its files on disk, a multi-episode file once. */
   bytes: number;
@@ -6177,6 +6237,22 @@ export type TagRemoveInput = {
   title_id: TitleId;
 };
 
+export type TaskAddInput = {
+  /** Run in this order. */
+  changes: TaskChange[];
+};
+
+export type TaskCancelInput = {
+  task_id: TaskId;
+};
+
+export type TaskListInput = {
+  /** At most this many, 1 to 500. Default 100. */
+  limit?: number;
+  /** Skip this many. A page's `next_offset` reads the next. */
+  offset?: number;
+};
+
 export type TitleGetInput = {
   /**
    * Every season, with the Parts and media files of each with a Part held or wanted:
@@ -6609,6 +6685,8 @@ export type Nudge = {
   seconds: number;
 } | {
   name: "new_want_profile";
+} | {
+  name: "task";
 };
 
 /**

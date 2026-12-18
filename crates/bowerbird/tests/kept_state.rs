@@ -955,6 +955,12 @@ async fn a_newer_build_reads_every_kept_row() {
         "{fixtures}"
     );
     assert!(fixture["by"]["name"].is_string(), "its keeper: {fixtures}");
+    let tasks = bowerbird.call("task_list", json!({})).await;
+    assert_eq!(
+        (&tasks["done"], &tasks["items"][0]["name"]),
+        (&json!(1), &json!("Paper Lanterns")),
+        "{tasks}"
+    );
     let profile = config["kinds"]
         .as_array()
         .unwrap()

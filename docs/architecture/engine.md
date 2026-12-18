@@ -389,3 +389,9 @@
 **Over:** expression indexes on `state`, `want_id`, `seeding_since`, `updated_at`.
 **Because:** at 10,000 Jobs and 100,000 step results the slowest shape, a `job_list` page, takes 21 ms and a worker tick's `running` 8 ms (#616), under the 50 ms that would earn an index.
 **Revisit if:** a Job query passes 50 ms; then `CREATE INDEX IF NOT EXISTS` on the same `json_extract` expression the query uses.
+
+### Tasks are their own stored queue, not Jobs (#2663)
+**Chose:** a list of changes becomes Tasks in table `task`, run one at a time in the order queued by one worker, each through its single-title operation. A run is the Tasks queued while any was waiting: the top menu's bar counts one, and `Nudge::Task` tells open pages a Task moved. A move Task starts a Move to Job as `title_move` does. At start, after the moves a restart cut short are ended and the start's sweep has run, a running Task is queued again; each kind's run is safe to repeat. A new Profile's searches stay search Jobs.
+**Over:** Tasks as a Job Stage; a queue only in memory.
+**Because:** a Job is an attempt at Parts with no waiting state and no order: the worker advances every running Job each round. A Profile change or a removal as a Job would show on every page that reads Jobs. Search Jobs are already the stored, paced queue for searches, so making them Tasks too would be a second queue. Running Tasks one at a time costs speed on a list of Profile changes, which are quick; it keeps two copies off one disk at once.
+**Revisit if:** a list of Profile changes waits long behind slow copies.

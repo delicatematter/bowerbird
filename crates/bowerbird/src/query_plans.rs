@@ -183,6 +183,11 @@ fn screens(title_id: &str, event_id: &str) -> Vec<Screen> {
             walks: JOBS,
         },
         Screen {
+            name: "Tasks, on every page",
+            run: Run::Operation("task_list", json!({"limit": 1})),
+            walks: &[],
+        },
+        Screen {
             name: "A Title's Jobs",
             run: Run::Operation("job_list", json!({"title_id": title_id})),
             walks: &[],

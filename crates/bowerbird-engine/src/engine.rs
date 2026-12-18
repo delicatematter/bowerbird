@@ -176,6 +176,8 @@ pub(crate) struct Inner {
     /// The Titles Move to is moving now. Not `file_work`: a copy may take hours, and holding
     /// that slot would stop every other Title's placing.
     pub(crate) moving: std::sync::Mutex<HashSet<TitleId>>,
+    /// Wakes the Task worker.
+    pub(crate) tasks: Notify,
 }
 
 /// One Job's Process and Place, in a task of its own so the round goes on meanwhile.
@@ -642,6 +644,7 @@ impl Engine {
                 library_config,
                 mode,
                 wake: Notify::new(),
+                tasks: Notify::new(),
             }),
         }
     }
@@ -768,6 +771,9 @@ impl Engine {
             engine.end_interrupted_moves().await;
             engine.remove_placing_leftovers().await;
             engine.remove_unpack_folders(None).await;
+            // After the sweep: it would remove a move's folder a Task had just begun.
+            let tasks = engine.clone();
+            tokio::spawn(async move { tasks.work_tasks().await });
             engine.check_client_configured().await;
             engine.wait_for_client().await;
             loop {

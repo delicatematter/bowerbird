@@ -675,6 +675,68 @@ button[aria-busy="true"] {
   font-size: var(--type-s);
 }
 
+.task-bar {
+  padding: 4px max(var(--gutter), calc((100% - var(--max)) / 2 + var(--gutter)));
+  background: var(--graphite);
+  border-bottom: 1px solid var(--edge);
+  font-size: var(--type-s);
+}
+
+.task-progress,
+.task-progress:hover {
+  display: flex;
+  justify-content: flex-start;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 24px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--dim);
+  font: inherit;
+  text-align: left;
+}
+
+.task-progress .bar {
+  flex: 0 1 240px;
+}
+
+.task-count {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.task-name {
+  overflow: hidden;
+  color: var(--ink);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.task-list {
+  width: auto;
+  margin: 6px 0 2px;
+  border-collapse: collapse;
+}
+
+.task-list td {
+  height: 26px;
+  padding: 2px 16px 2px 0;
+  color: var(--dim);
+  white-space: nowrap;
+}
+
+.task-list .task-running td,
+.task-list .task-failed td:nth-child(3) {
+  color: var(--ink);
+}
+
+.task-list button {
+  min-height: 22px;
+  padding: 0 8px;
+}
+
 main {
   max-width: var(--max);
   margin: 0 auto;

@@ -85,3 +85,12 @@ CREATE TABLE IF NOT EXISTS comb (
     id INTEGER PRIMARY KEY CHECK (id = 1),
     body TEXT NOT NULL CHECK (json_valid(body))
 ) STRICT;
+
+-- `body` is its `TaskRecord`. `run` is the first Task of its run (task.rs).
+CREATE TABLE IF NOT EXISTS task (
+    id TEXT PRIMARY KEY,
+    run TEXT NOT NULL,
+    body TEXT NOT NULL CHECK (json_valid(body))
+) STRICT;
+
+CREATE INDEX IF NOT EXISTS task_run ON task (run, id);

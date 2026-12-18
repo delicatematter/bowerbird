@@ -28,6 +28,7 @@ import { Help } from "./help";
 import { Notice } from "./notice";
 import { countOf } from "./words";
 import { followPageName } from "./page-name";
+import { TaskBar } from "./task-bar";
 
 /** Setup, sign-in or the display-name prompt until someone is signed in with a name. */
 export function App() {
@@ -128,6 +129,7 @@ function Shell({ user, onChanged }: { user: User; onChanged: () => void }) {
           <SignOut onDone={onChanged} />
         </span>
       </header>
+      <TaskBar />
       {line && (
         <p className="restart-line" role="status">
           {line}

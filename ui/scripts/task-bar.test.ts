@@ -1,0 +1,111 @@
+// pnpm test
+// #2663: the top menu's Task bar, on every page while a Task waits, gone once none does; a click
+// lists the run's Tasks with their states, and a queued one can be canceled.
+import assert from "node:assert/strict";
+import { after, test } from "node:test";
+import type { ComponentType } from "react";
+import { act } from "react";
+import { calls, done, load, mount, stepped, type Answers } from "./page.ts";
+
+after(done);
+
+const { App } = await load<{ App: ComponentType }>("App.tsx");
+const { emit } = await load<{ emit: (change: unknown) => void }>("live.ts");
+
+const AT = "2026-12-14T10:00:00Z";
+
+const task = (id: string, name: string, change: object, state: string, reason: string | null = null) => ({
+  id,
+  name,
+  change: { title_id: `title_${id}`, ...change },
+  state,
+  queued_at: AT,
+  ended_at: null,
+  reason,
+});
+
+const TASKS = [
+  task("t1", "Amber Field", { kind: "profile", profile_id: "uhd" }, "done"),
+  task("t2", "Birch Lane", { kind: "move", media_path_id: "archive" }, "failed", "changed since the plan"),
+  task("t3", "Cedar Point", { kind: "remove" }, "running"),
+  task("t4", "Dune Road", { kind: "move", media_path_id: "archive" }, "queued"),
+];
+
+const run = (tasks: typeof TASKS) => ({
+  queued: tasks.filter((t) => t.state === "queued").length,
+  running: tasks.find((t) => t.state === "running") ?? null,
+  done: tasks.filter((t) => t.state === "done").length,
+  failed: tasks.filter((t) => t.state === "failed").length,
+  canceled: tasks.filter((t) => t.state === "canceled").length,
+  items: tasks,
+  total: tasks.length,
+  next_offset: null,
+});
+
+let tasks = TASKS;
+
+const answers: Answers = {
+  "/auth/session": {
+    oidc: null,
+    setup: false,
+    user: { added_at: AT, display_name: "Wren", email: "wren@example.invalid", id: "user_1", password: true },
+  },
+  system_info: { hard_errors: [], mode: "live", started_at: AT },
+  onboarding_get: { media_paths: 1, metadata: null, skipped: false, unfinished: false },
+  want_list: { items: [], total: 0, next_offset: null, by_state: [], open: 0 },
+  job_list: { items: [], total: 0, next_offset: null },
+  warning_list: { items: [], total: 0, next_offset: null },
+  task_list: () => run(tasks),
+  task_cancel: (args) => {
+    tasks = tasks.map((t) => (t.id === args.task_id ? { ...t, state: "canceled" } : t));
+    return { task_id: args.task_id };
+  },
+};
+
+const bar = () => document.querySelector(".task-bar");
+// A Nudge's re-read waits a moment, so the clock is moved past it.
+const nudge = () => stepped(() => act(async () => emit({ kind: "nudge", nudge: { name: "task" } })));
+
+for (const page of ["/wants", "/activity", "/settings/account"]) {
+  test(`on ${page} the bar shows the Tasks ended of all and the one running`, async () => {
+    tasks = TASKS;
+    await mount(App, page, answers);
+    assert.equal(bar()?.querySelector(".task-progress")?.textContent, "2 / 4Cedar Point");
+  });
+}
+
+test("a click lists the run's Tasks with their states; a failed one says why behind its mark", async () => {
+  tasks = TASKS;
+  const page = await mount(App, "/wants", answers);
+  await page.click(page.find("2 / 4Cedar Point", "button"));
+  const rows = [...document.querySelectorAll(".task-list tr")].map((row) => {
+    const cells = [...row.querySelectorAll("td")];
+    return [cells[0]?.textContent, cells[1]?.textContent, row.querySelector(".task-state")?.textContent];
+  });
+  assert.deepEqual(rows, [
+    ["Amber Field", "Profile uhd", "Done"],
+    ["Birch Lane", "Move to archive", "Failed"],
+    ["Cedar Point", "Remove", "Running"],
+    ["Dune Road", "Move to archive", "Queued"],
+  ]);
+  assert.ok(document.querySelector(".task-failed .help-mark"), "the reason's mark");
+});
+
+test("a queued Task's Cancel cancels it", async () => {
+  tasks = TASKS;
+  const page = await mount(App, "/wants", answers);
+  await page.click(page.find("2 / 4Cedar Point", "button"));
+  await page.click(page.find("Cancel", "button"));
+  assert.deepEqual(calls.filter((c) => c.name === "task_cancel").map((c) => c.args), [{ task_id: "t4" }]);
+  await nudge();
+  assert.equal(document.querySelector(".task-list .task-canceled td")?.textContent, "Dune Road");
+});
+
+test("the bar is gone once no Task waits", async () => {
+  tasks = TASKS;
+  await mount(App, "/wants", answers);
+  assert.ok(bar());
+  tasks = TASKS.map((t) => (t.state === "running" || t.state === "queued" ? { ...t, state: "done" } : t));
+  await nudge();
+  assert.equal(bar(), null);
+});

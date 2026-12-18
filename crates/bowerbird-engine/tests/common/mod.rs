@@ -8,17 +8,19 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
 use bowerbird_core::LibraryPath;
 use bowerbird_core::fake::{
     FakeContainerReader, FakeDownloadClient, FakeMetadataSource, FakePlacer,
 };
 use bowerbird_core::id::{
-    IndexerId, LibraryId, MediaFileId, MediaPathId, PartId, ProfileId, ReleaseId, TitleId, UserId,
+    IndexerId, JobId, LibraryId, MediaFileId, MediaPathId, PartId, ProfileId, ReleaseId, TitleId,
+    UserId,
 };
 use bowerbird_core::plugin::{
-    DownloadClient, IndexerProtocol, MetadataSource, PartMetadata, ReleaseDates, ShowStatus,
+    DestinationPath, DownloadClient, IndexerProtocol, MetadataSource, PartMetadata, Placed,
+    PlacementMethod, Placer, ReleaseDates, Retire, ShowStatus, SourcePath, StorageProbe,
     TitleFacts, TitleMetadata, TitleQuery,
 };
 use bowerbird_core::{
@@ -32,6 +34,7 @@ use bowerbird_engine::{
 };
 use bowerbird_library::media_file::{self, NewMediaFile};
 use bowerbird_library::{LibraryConfig, media_path_storage};
+use bowerbird_placer::FilePlacer;
 use bowerbird_rules::Profiles;
 use bowerbird_settings::{Live, SavedSettings, Settings};
 use bowerbird_store::{Store, StoreError};
@@ -40,7 +43,7 @@ use bowerbird_wants::{WantSettings, warning};
 use futures::FutureExt as _;
 use futures::future::BoxFuture;
 use tempfile::TempDir;
-use tokio::sync::watch;
+use tokio::sync::{Notify, watch};
 
 pub struct World {
     pub dir: TempDir,
@@ -810,5 +813,56 @@ impl World {
             })
             .await
             .unwrap()
+    }
+}
+
+/// The FilePlacer, answering that every two folders are on two filesystems. With `differ`, each
+/// copy it writes is one byte off; with `stall`, the copy of that file (counting from 1) never
+/// ends, as in a process cut short.
+#[derive(Default)]
+pub struct Across {
+    pub differ: bool,
+    pub stall: Option<usize>,
+    pub placed: AtomicUsize,
+    pub stalled: Notify,
+}
+
+impl Placer for Across {
+    fn place(
+        &self,
+        source: SourcePath,
+        destination: DestinationPath,
+        job: &JobId,
+        methods: &[PlacementMethod],
+        retire: Option<Retire>,
+    ) -> BoxFuture<'_, Result<Placed, OperationError>> {
+        let job = job.clone();
+        let methods = methods.to_vec();
+        async move {
+            let n = self.placed.fetch_add(1, Ordering::SeqCst) + 1;
+            if self.stall == Some(n) {
+                self.stalled.notify_one();
+                return futures::future::pending().await;
+            }
+            let path = destination.as_path().to_path_buf();
+            let placed = FilePlacer
+                .place(source, destination, &job, &methods, retire)
+                .await?;
+            if self.differ {
+                let mut bytes = std::fs::read(&path).unwrap();
+                bytes[0] ^= 1;
+                std::fs::write(&path, bytes).unwrap();
+            }
+            Ok(placed)
+        }
+        .boxed()
+    }
+
+    fn probe(&self, dir: PathBuf) -> BoxFuture<'_, Result<StorageProbe, OperationError>> {
+        FilePlacer.probe(dir)
+    }
+
+    fn same_filesystem(&self, _: &Path, _: &Path) -> std::io::Result<bool> {
+        Ok(false)
     }
 }

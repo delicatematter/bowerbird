@@ -339,6 +339,8 @@ entity_id! {
     ScheduleId = "schedule",
     /// One run of a Schedule, `schedule_run_` and 17 letters or digits.
     ScheduleRunId = "schedule_run",
+    /// A Task's id, `task_` and 17 letters or digits.
+    TaskId = "task",
 }
 
 generated_id! {
@@ -356,6 +358,7 @@ generated_id! {
     WarningId,
     ScheduleId,
     ScheduleRunId,
+    TaskId,
 }
 
 impl ReleaseId {
