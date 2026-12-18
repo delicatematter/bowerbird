@@ -255,31 +255,31 @@ pub fn replace_all(pieces: &[(Cleared, PathBuf)]) -> io::Result<()> {
     Ok(())
 }
 
-/// Where the Title folder `folder` of a Media path is on disk, its folders resolved, while the
-/// Media path is not refused and the folder stays inside it.
-pub fn folder(
+/// Where `path` of a Media path is on disk, its folders resolved, while the Media path is not
+/// refused and the path stays inside it.
+pub fn path_of(
     guard: &Guard,
     media_path_id: &MediaPathId,
-    folder: &LibraryPath,
+    path: &LibraryPath,
 ) -> Result<PathBuf, String> {
-    locate(guard, media_path_id, folder).map(|located| located.path)
+    locate(guard, media_path_id, path).map(|located| located.path)
 }
 
-/// Renames the folder `from` to `folder` in the Media path, in one rename that never replaces
-/// anything there (#2128). `from` is a Title folder [`folder`] gave, or a move's copy of one.
-/// Where the filesystem has no rename that refuses to replace, nothing is renamed.
-pub fn move_folder(
+/// Renames the file `from` to `path` in the Media path, in one rename that never replaces
+/// anything there (#2685). `from` is a file [`path_of`] gave, or a move's copy of one. Where
+/// the filesystem has no rename that refuses to replace, nothing is renamed.
+pub fn move_file(
     guard: &Guard,
     from: &Path,
     media_path_id: &MediaPathId,
-    folder: &LibraryPath,
+    path: &LibraryPath,
 ) -> io::Result<()> {
-    let to = locate(guard, media_path_id, folder)
+    let to = locate(guard, media_path_id, path)
         .map_err(|reason| io::Error::new(io::ErrorKind::PermissionDenied, reason))?;
-    if !fs::symlink_metadata(from)?.is_dir() {
+    if !fs::symlink_metadata(from)?.is_file() {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
-            format!("{} is not a folder", from.display()),
+            format!("{} is not a file", from.display()),
         ));
     }
     if let Some(parent) = to.path.parent() {
@@ -295,9 +295,9 @@ pub fn move_folder(
     .map_err(io::Error::from)
 }
 
-/// After a move has recorded its files in their new place: whether the old file at `path`,
-/// which the move copied, may be deleted. Only while it is still the file copied
-/// (`identity`), a regular file inside its Media path, and the file of no live row.
+/// After a move has recorded a copied file in its new place: whether the old file at `path`
+/// may be deleted. Only while it is still the file copied (`identity`), a regular file inside
+/// its Media path, and the file of no live row.
 pub fn clear_copied(
     connection: &Connection,
     guard: &Guard,

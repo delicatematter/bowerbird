@@ -2007,11 +2007,6 @@ export type LoggedEvent = {
   from: MediaPathId;
   /** The Title's folder before and after the move, absolute. */
   from_folder: string;
-  /**
-   * What stayed in the old place, each with why: a file the Guard kept, a folder not
-   * empty.
-   */
-  kept: string[];
   name: "title_moved";
   title: Title;
   to: MediaPathId;
@@ -3822,10 +3817,13 @@ export type Target = {
 export type Task = {
   change: TaskChange;
   ended_at: string | null;
+  /** A move's file. */
+  file: LibraryPath | null;
   id: TaskId;
-  /** The Title's name. */
+  /** Its Title's name. */
   name: string;
   queued_at: string;
+  /** Why it failed, or what a done one kept. */
   reason: string | null;
   state: TaskState;
 };
@@ -3834,8 +3832,8 @@ export type Task = {
 export type TaskAdded = {
   /** Why it was refused, as its single-title operation says it. */
   refused: string | null;
-  /** Null when refused. */
-  task_id: TaskId | null;
+  /** Its Tasks, one per file for a move; empty when refused. */
+  task_ids: TaskId[];
 };
 
 export type TaskChange = {
@@ -4165,6 +4163,16 @@ export type TitleSummary = {
 export type TitleTag = {
   origin: TagOrigin;
   tag: Tag;
+};
+
+/** A Title's Tasks in the newest run; canceled ones left out. */
+export type TitleTasks = {
+  done: number;
+  failed: number;
+  /** The last failed one's reason. */
+  reason: string | null;
+  tasks: number;
+  title_id: TitleId;
 };
 
 /** A Token as the list shows it. */
@@ -5346,6 +5354,8 @@ export type TaskListOutput = {
   queued: number;
   /** Also when not on this page. */
   running: Task | null;
+  /** With `titles`; else empty. */
+  titles: TitleTasks[];
   /** Across every page. */
   total: number;
 };
@@ -5473,15 +5483,15 @@ export type TitleLookupOutput = {
 };
 
 export type TitleMoveOutput = {
-  /** False for a plan. */
+  /** False for a plan; true once its Tasks are queued. */
   applied: boolean;
   /** The Media path the placement rules pick for it now; null when none does. */
   by_rules: MediaPathId | null;
   /** Another filesystem: each file is copied, checked, then deleted from `from`. */
   copies: boolean;
-  /** The old folder, absolute, removed once its files are deleted; null for a rename. */
-  deletes_folder: string | null;
-  /** Every file in the folder with a UTF-8 name. */
+  /** The old folder, absolute, removed once its last file left. */
+  deletes_folder: string;
+  /** Every file still in the folder at `from` with a UTF-8 name. */
   files: MoveFile[];
   /** The Title's folder, the same name in both. */
   folder: LibraryPath;
@@ -5489,10 +5499,6 @@ export type TitleMoveOutput = {
   free_bytes: number | null;
   /** Where its files are. */
   from: MediaPathId;
-  /** The Move to Job; null for a plan. */
-  job_id: JobId | null;
-  /** What stayed at `from`, each with why: a file the Guard kept, a folder not empty. */
-  kept: string[];
   /** What a copy needs at `to`; 0 for a rename. */
   needs_bytes: number;
   /**
@@ -5502,6 +5508,8 @@ export type TitleMoveOutput = {
   offered: MediaPathId[];
   /** Empty when it may move. */
   refused: MoveRefusal[];
+  /** One Task per file; empty for a plan. */
+  task_ids: TaskId[];
   title: Title;
   to: MediaPathId;
 };
@@ -6359,6 +6367,8 @@ export type TaskListInput = {
   limit?: number;
   /** Skip this many. A page's `next_offset` reads the next. */
   offset?: number;
+  /** Also each Title's counts. */
+  titles?: boolean;
 };
 
 export type TitleGetInput = {

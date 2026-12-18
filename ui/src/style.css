@@ -714,6 +714,11 @@ button[aria-busy="true"] {
   white-space: nowrap;
 }
 
+.task-scroll {
+  max-height: 60vh;
+  overflow-y: auto;
+}
+
 .task-list {
   width: auto;
   margin: 6px 0 2px;
@@ -728,7 +733,7 @@ button[aria-busy="true"] {
 }
 
 .task-list .task-running td,
-.task-list .task-failed td:nth-child(3) {
+.task-list .task-failed td:nth-child(4) {
   color: var(--ink);
 }
 

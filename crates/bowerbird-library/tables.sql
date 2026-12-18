@@ -80,6 +80,7 @@ CREATE TABLE IF NOT EXISTS media_path_storage (
 -- A Job's destinations, from before anything is placed there until the Job's next
 -- transition commits: a scan leaves them to the Job, after a restart too (#1285). Every
 -- transition clears a Job's rows, so none outlives its Job: no foreign key or retention rule.
+-- `job_id` is a move's Task id while it renames a file into place (#2685).
 CREATE TABLE IF NOT EXISTS in_flight (
     media_path_id TEXT NOT NULL,
     path TEXT NOT NULL,

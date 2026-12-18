@@ -6,6 +6,7 @@ import { after, test } from "node:test";
 import type { ComponentType } from "react";
 import { act } from "react";
 import { calls, done, load, mount, stepped, type Answers } from "./page.ts";
+import { scrollToEnd, scrollToTop } from "./scroll.ts";
 
 after(done);
 
@@ -14,9 +15,10 @@ const { emit } = await load<{ emit: (change: unknown) => void }>("live.ts");
 
 const AT = "2026-12-14T10:00:00Z";
 
-const task = (id: string, name: string, change: object, state: string, reason: string | null = null) => ({
+const task = (id: string, name: string, change: object, state: string, reason: string | null = null, file: string | null = null) => ({
   id,
   name,
+  file,
   change: { title_id: `title_${id}`, ...change },
   state,
   queued_at: AT,
@@ -26,9 +28,9 @@ const task = (id: string, name: string, change: object, state: string, reason: s
 
 const TASKS = [
   task("t1", "Amber Field", { kind: "profile", profile_id: "uhd" }, "done"),
-  task("t2", "Birch Lane", { kind: "move", media_path_id: "archive" }, "failed", "changed since the plan"),
+  task("t2", "Birch Lane", { kind: "move", media_path_id: "archive" }, "failed", "changed since the plan", "Birch Lane (2019)/Birch Lane (2019).mkv"),
   task("t3", "Cedar Point", { kind: "remove" }, "running"),
-  task("t4", "Dune Road", { kind: "move", media_path_id: "archive" }, "queued"),
+  task("t4", "Dune Road", { kind: "move", media_path_id: "archive" }, "queued", null, "Dune Road (2019)/Dune Road (2019).en.srt"),
 ];
 
 const run = (tasks: typeof TASKS) => ({
@@ -37,10 +39,19 @@ const run = (tasks: typeof TASKS) => ({
   done: tasks.filter((t) => t.state === "done").length,
   failed: tasks.filter((t) => t.state === "failed").length,
   canceled: tasks.filter((t) => t.state === "canceled").length,
+  titles: [],
   items: tasks,
   total: tasks.length,
   next_offset: null,
 });
+
+/** `run`'s answer cut to one page, as the engine pages it. */
+const paged = (tasks: typeof TASKS, args: Record<string, unknown>) => {
+  const offset = (args.offset as number | undefined) ?? 0;
+  const limit = (args.limit as number | undefined) ?? 100;
+  const end = Math.min(offset + limit, tasks.length);
+  return { ...run(tasks), items: tasks.slice(offset, end), next_offset: end < tasks.length ? end : null };
+};
 
 let tasks = TASKS;
 
@@ -55,7 +66,7 @@ const answers: Answers = {
   want_list: { items: [], total: 0, next_offset: null, by_state: [], open: 0 },
   job_list: { items: [], total: 0, next_offset: null },
   warning_list: { items: [], total: 0, next_offset: null },
-  task_list: () => run(tasks),
+  task_list: (args: Record<string, unknown>) => paged(tasks, args),
   task_cancel: (args) => {
     tasks = tasks.map((t) => (t.id === args.task_id ? { ...t, state: "canceled" } : t));
     return { task_id: args.task_id };
@@ -80,13 +91,13 @@ test("a click lists the run's Tasks with their states; a failed one says why beh
   await page.click(page.find("2 / 4Cedar Point", "button"));
   const rows = [...document.querySelectorAll(".task-list tr")].map((row) => {
     const cells = [...row.querySelectorAll("td")];
-    return [cells[0]?.textContent, cells[1]?.textContent, row.querySelector(".task-state")?.textContent];
+    return [cells[0]?.textContent, cells[1]?.textContent, cells[2]?.textContent, row.querySelector(".task-state")?.textContent];
   });
   assert.deepEqual(rows, [
-    ["Amber Field", "Profile uhd", "Done"],
-    ["Birch Lane", "Move to archive", "Failed"],
-    ["Cedar Point", "Remove", "Running"],
-    ["Dune Road", "Move to archive", "Queued"],
+    ["Amber Field", "Profile uhd", "", "Done"],
+    ["Birch Lane", "Move to archive", "Birch Lane (2019).mkv", "Failed"],
+    ["Cedar Point", "Remove", "", "Running"],
+    ["Dune Road", "Move to archive", "Dune Road (2019).en.srt", "Queued"],
   ]);
   assert.ok(document.querySelector(".task-failed .help-mark"), "the reason's mark");
 });
@@ -108,4 +119,15 @@ test("the bar is gone once no Task waits", async () => {
   tasks = TASKS.map((t) => (t.state === "running" || t.state === "queued" ? { ...t, state: "done" } : t));
   await nudge();
   assert.equal(bar(), null);
+});
+
+// #2673. Mutation: TaskTable reading one page: the list stops at 200.
+test("the list of a run of 600 Tasks reads on past its first page as it scrolls", async () => {
+  tasks = Array.from({ length: 600 }, (_, n) => task(`t${n}`, `Title ${n}`, { kind: "remove" }, n === 0 ? "running" : "queued"));
+  scrollToTop();
+  const page = await mount(App, "/wants", answers);
+  await page.click(page.find("0 / 600Title 0", "button"));
+  assert.equal(document.querySelectorAll(".task-list tr").length, 200);
+  await scrollToEnd();
+  assert.equal(document.querySelectorAll(".task-list tr").length, 600);
 });

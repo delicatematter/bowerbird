@@ -242,6 +242,12 @@ fn old_names_copy() -> tempfile::TempDir {
         [],
     )
     .unwrap();
+    // A run ended 30 days before is pruned at start; this copy's never ages.
+    db.execute_batch(
+        "UPDATE task SET body = json_set(body, '$.ended_at', '2999-01-01T00:00:00Z');
+         UPDATE task_counts SET ended_at = 32472144000;",
+    )
+    .unwrap();
     drop(db);
     std::fs::create_dir_all(dir.path().join("cache")).unwrap();
     seal_moved_secrets(dir.path());
@@ -1672,4 +1678,40 @@ async fn decisions_stored_before_the_points_ranking_read() {
         "releases": [{"name": "Salt.Meridian.2021.1080p.WEB-DL-GRP", "bytes": 8_000_000_000_u64}],
     });
     bowerbird.call("release_explain", explain).await;
+}
+
+/// #2685: a store from before a move was a Task per file: its done move Task holds `files`
+/// with no `placed`, and no run is counted. The start counts the run, and a move of that
+/// Title still plans.
+///
+/// Mutation: no counting at start: `task_list` serves no run.
+#[tokio::test]
+async fn tasks_stored_before_one_task_per_file_list_and_a_move_still_plans() {
+    let dir = fixture_copy();
+    let db = rusqlite::Connection::open(dir.path().join("state/bowerbird.db")).unwrap();
+    db.execute_batch("DELETE FROM task_counts; DELETE FROM task_title_counts;")
+        .unwrap();
+    drop(db);
+    let log = Arc::new(Mutex::new(Vec::new()));
+    let bowerbird = started(dir.path(), &log).await;
+
+    let tasks = bowerbird.call("task_list", json!({"titles": true})).await;
+    assert_eq!(
+        (
+            &tasks["done"],
+            &tasks["items"][0]["name"],
+            &tasks["items"][0]["file"]
+        ),
+        (&json!(1), &json!("Paper Lanterns"), &Value::Null),
+        "{tasks}"
+    );
+    assert_eq!(
+        (&tasks["titles"][0]["tasks"], &tasks["titles"][0]["done"]),
+        (&json!(1), &json!(1)),
+        "{tasks}"
+    );
+    let title_id = &tasks["items"][0]["change"]["title_id"];
+    let plan = json!({"title_id": title_id, "media_path_id": "standup", "plan": true});
+    let plan = bowerbird.call("title_move", plan).await;
+    assert_eq!(plan["to"], "standup", "{plan}");
 }

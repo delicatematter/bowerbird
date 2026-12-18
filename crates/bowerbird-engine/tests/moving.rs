@@ -137,12 +137,29 @@ impl Lib {
         .unwrap()
     }
 
+    /// `title_move`'s apply, then its Tasks run.
     async fn apply(&self, to: &str, shown: &Value) -> Result<Value, OperationError> {
-        self.call(
-            "title_move",
-            json!({"title_id": self.title, "media_path_id": to, "files": shown["files"]}),
-        )
-        .await
+        let queued = self
+            .call(
+                "title_move",
+                json!({"title_id": self.title, "media_path_id": to, "files": shown["files"]}),
+            )
+            .await?;
+        self.engine.run_tasks().await;
+        Ok(queued)
+    }
+
+    /// The newest run's Tasks: `(state, reason)`.
+    async fn tasks(&self) -> Vec<(String, String)> {
+        let listed = self.call("task_list", json!({})).await.unwrap();
+        (listed["items"].as_array().unwrap().iter())
+            .map(|task| {
+                (
+                    task["state"].as_str().unwrap().to_owned(),
+                    task["reason"].as_str().unwrap_or_default().to_owned(),
+                )
+            })
+            .collect()
     }
 
     /// The Media path `placement_explain` gives the Title's files, and why.
@@ -259,11 +276,10 @@ async fn a_move_on_one_filesystem_renames_the_folder_and_keeps_its_hard_links() 
 
     let moved = lib.apply("archive", &plan).await.unwrap();
     assert_eq!(moved["applied"], json!(true));
-    assert!(moved["job_id"].is_string(), "{moved}");
-    assert_eq!(
-        lib.jobs().await,
-        [("move".to_owned(), "succeeded".to_owned())]
-    );
+    assert_eq!(moved["task_ids"].as_array().unwrap().len(), 2, "{moved}");
+    let done = ("done".to_owned(), String::new());
+    assert_eq!(lib.tasks().await, [done.clone(), done]);
+    assert_eq!(lib.jobs().await, Vec::new(), "a move is no Job");
     assert_eq!(
         moved["files"], plan["files"],
         "the move did what the plan showed"
@@ -312,8 +328,9 @@ async fn a_move_to_another_filesystem_copies_checks_and_deletes_the_old_files() 
         .collect();
     assert_eq!(methods, ["copy", "copy"]);
 
-    let moved = lib.apply("archive", &plan).await.unwrap();
-    assert_eq!(moved["kept"], json!([]));
+    lib.apply("archive", &plan).await.unwrap();
+    let done = ("done".to_owned(), String::new());
+    assert_eq!(lib.tasks().await, [done.clone(), done], "nothing kept");
     assert_eq!(read(&lib.path(format!("archive/{FILM}"))), VIDEO);
     assert_eq!(read(&lib.path(format!("archive/{SUBTITLE}"))), TEXT);
     assert!(
@@ -343,8 +360,14 @@ async fn a_copy_that_differs_deletes_nothing_and_removes_the_copy() {
     }))
     .await;
     let plan = lib.plan("archive").await;
-    let refused = lib.apply("archive", &plan).await.unwrap_err();
-    assert!(refused.message.contains("differs"), "{refused:?}");
+    lib.apply("archive", &plan).await.unwrap();
+    let tasks = lib.tasks().await;
+    assert!(
+        tasks
+            .iter()
+            .all(|(state, reason)| state == "failed" && reason.contains("differs")),
+        "{tasks:?}"
+    );
     lib.untouched();
     assert!(
         lib.archive_entries().is_empty(),
@@ -353,36 +376,35 @@ async fn a_copy_that_differs_deletes_nothing_and_removes_the_copy() {
     );
     assert_eq!(lib.placed().await.0, "films");
     assert_eq!(lib.files().await, [format!("films:{FILM}")]);
-    assert_eq!(lib.jobs().await, [("move".to_owned(), "failed".to_owned())]);
 }
 
 /// A copy cut short: meanwhile the Title reads Busy. A fresh Engine's start, as `serve` runs
-/// it, ends the move failed, removes the partial copy and deletes nothing; the Title stays.
+/// it, removes the partial copy and deletes nothing; the Title stays.
 #[tokio::test]
 async fn a_copy_cut_short_by_a_restart_deletes_nothing_and_the_title_stays() {
     let across = Arc::new(Across {
-        stall: Some(2),
+        stall: Some(1),
         ..Across::default()
     });
     let lib = lib(across.clone()).await;
     let plan = lib.plan("archive").await;
-    let registry = registry(&lib.world, &lib.engine);
-    let files = plan["files"].clone();
-    let title = lib.title.clone();
-    let moving = tokio::spawn(async move {
-        let input = json!({"title_id": title, "media_path_id": "archive", "files": files});
-        let context = CallContext {
-            caller: Caller::User(bowerbird_core::id::UserId::generate()),
-        };
-        registry.call(context, "title_move", input).await
-    });
+    let input = json!({"title_id": lib.title, "media_path_id": "archive", "files": plan["files"]});
+    let queued = lib.call("title_move", input).await.unwrap();
+    let running = lib.engine.clone();
+    let moving = tokio::spawn(async move { running.run_tasks().await });
     across.stalled.notified().await;
     assert_eq!(Lib::causes(&lib.plan("archive").await), ["busy"]);
-    assert_eq!(lib.archive_entries().len(), 1, "the copy's own folder");
+    // What the copy had written when the process died.
+    let task = queued["task_ids"][0].as_str().unwrap();
+    write(
+        &lib,
+        &format!("archive/.bowerbird-move-{task}/{SUBTITLE}"),
+        &TEXT[..4],
+    );
+    moving.abort();
 
     // `Engine::start`'s first steps.
     let restarted = engine(&lib.world, Arc::new(Across::default()));
-    restarted.end_interrupted_moves().await;
     restarted.remove_placing_leftovers().await;
     restarted.remove_unpack_folders(None).await;
     lib.untouched();
@@ -391,10 +413,8 @@ async fn a_copy_cut_short_by_a_restart_deletes_nothing_and_the_title_stays() {
         "{:?}",
         lib.archive_entries()
     );
-    assert_eq!(lib.jobs().await, [("move".to_owned(), "failed".to_owned())]);
     assert_eq!(lib.placed().await.0, "films");
     assert_eq!(lib.files().await, [format!("films:{FILM}")]);
-    moving.abort();
 }
 
 /// A plan writes nothing, on disk or in the store.

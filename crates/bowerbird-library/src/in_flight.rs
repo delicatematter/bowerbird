@@ -1,31 +1,31 @@
-//! Table `in_flight`: destinations a Job has named and not yet recorded. Stored, not in
+//! Table `in_flight`: destinations a Job or a move's Task has named and not yet recorded. Stored, not in
 //! memory, so a scan after a crash leaves them to the Job too (#1285). See
 //! docs/architecture/library.md.
 
 use std::collections::HashSet;
 
 use bowerbird_core::LibraryPath;
-use bowerbird_core::id::{JobId, MediaPathId};
+use bowerbird_core::id::MediaPathId;
 use bowerbird_store::StoreError;
 use rusqlite::{Connection, OptionalExtension};
 
-/// Before anything is placed at `path`.
+/// Before anything is placed at `path`. `owner` is the Job's or Task's id.
 pub fn record(
     connection: &Connection,
-    job: &JobId,
+    owner: &str,
     media_path_id: &MediaPathId,
     path: &LibraryPath,
 ) -> Result<(), StoreError> {
     connection.execute(
         "INSERT OR REPLACE INTO in_flight (media_path_id, path, job_id) VALUES (?1, ?2, ?3)",
-        (media_path_id.as_str(), path.as_str(), job.as_str()),
+        (media_path_id.as_str(), path.as_str(), owner),
     )?;
     Ok(())
 }
 
-/// In the transaction of `job`'s next transition: it placed, or will not.
-pub fn forget(connection: &Connection, job: &JobId) -> Result<(), StoreError> {
-    connection.execute("DELETE FROM in_flight WHERE job_id = ?1", [job.as_str()])?;
+/// In the transaction of `owner`'s next transition: it placed, or will not.
+pub fn forget(connection: &Connection, owner: &str) -> Result<(), StoreError> {
+    connection.execute("DELETE FROM in_flight WHERE job_id = ?1", [owner])?;
     Ok(())
 }
 

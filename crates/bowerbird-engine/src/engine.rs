@@ -769,10 +769,9 @@ impl Engine {
         tokio::spawn(self.search_on_profile_saves());
         let engine = self.clone();
         tokio::spawn(async move {
-            engine.end_interrupted_moves().await;
             engine.remove_placing_leftovers().await;
             engine.remove_unpack_folders(None).await;
-            // After the sweep: it would remove a move's folder a Task had just begun.
+            // After the sweep: it would remove a move's copy folder a Task had just begun.
             let tasks = engine.clone();
             tokio::spawn(async move { tasks.work_tasks().await });
             engine.check_client_configured().await;
@@ -6054,6 +6053,7 @@ impl Engine {
         let job_id = job.id.clone();
         // Two rounds at once (a test's `tick` while the worker runs) start one task. A Title
         // that is moving places nothing until the move ends.
+        // #2693: also wait while a move of the Title is queued (`task::moving`).
         let mut slot = self.inner.file_work.lock().await;
         if slot.is_some() || self.is_moving(&title.id) {
             return;
@@ -6775,7 +6775,7 @@ impl Engine {
             let recorded = self
                 .inner
                 .store
-                .call(move |c| in_flight::record(c, &holding.0, &holding.1, &holding.2))
+                .call(move |c| in_flight::record(c, holding.0.as_str(), &holding.1, &holding.2))
                 .await;
             if let Err(error) = recorded {
                 steps.push(NewStepResult::new(

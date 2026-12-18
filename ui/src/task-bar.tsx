@@ -1,8 +1,9 @@
 // The Task queue's progress under the top menu (#2663): drawn only while a Task waits.
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { call } from "./api";
 import { Bar, toOperationError, useLoad } from "./common";
 import { Help } from "./help";
+import { MoreOnScroll, usePagedList } from "./paged-list";
 import type { LiveMessage } from "./live";
 import type { Task, TaskChange, TaskListOutput } from "./types";
 import { TASK_WORDS } from "./words";
@@ -31,26 +32,43 @@ export function TaskBar() {
         <span className="task-count">
           {ended} / {total}
         </span>
-        {running && <span className="task-name">{running.name}</span>}
+        {running && <span className="task-name">{[running.name, fileOf(running)].filter(Boolean).join(" · ")}</span>}
       </button>
       {open && <TaskTable />}
     </div>
   );
 }
 
+const PAGE = 200;
+
 function TaskTable() {
-  // #2673: paging past 500.
-  const listed = useLoad("task_list:all", () => call<TaskListOutput>("task_list", { limit: 500 }), tasksChanged);
-  if (listed.status !== "ready") return null;
+  const box = useRef<HTMLDivElement>(null);
+  const list = usePagedList<Task, TaskListOutput>({
+    key: "task_list",
+    page: PAGE,
+    read: (offset, limit) => call<TaskListOutput>("task_list", { offset, limit }),
+    rereadOn: tasksChanged,
+    idOf: (task) => task.id,
+  });
+  if (!list.items) return null;
   return (
-    <table className="task-list">
-      <tbody>
-        {listed.value.items.map((task) => (
-          <TaskRow key={task.id} task={task} />
-        ))}
-      </tbody>
-    </table>
+    <div ref={box} className="task-scroll">
+      <table className="task-list">
+        <tbody>
+          {list.items.map((task) => (
+            <TaskRow key={task.id} task={task} />
+          ))}
+        </tbody>
+      </table>
+      <MoreOnScroll list={list.scroll} root={box} />
+    </div>
   );
+}
+
+/** A move's Task names its file; the folder is the Title's. */
+function fileOf(task: Task): string | undefined {
+  const path = task.file;
+  return path == null ? undefined : path.slice(path.lastIndexOf("/") + 1);
 }
 
 function TaskRow({ task }: { task: Task }) {
@@ -65,6 +83,7 @@ function TaskRow({ task }: { task: Task }) {
     <tr className={`task-${task.state}`}>
       <td>{task.name}</td>
       <td>{changeWords(task.change)}</td>
+      <td className="task-file">{fileOf(task)}</td>
       <td>
         <span className="task-state">{TASK_WORDS[task.state]}</span>
         {why && <Help text={why} about={task.name} />}

@@ -46,8 +46,16 @@ function answers(more: Answers = {}): Answers {
     // films and shows share one disk: the same free bytes.
     media_path_list: { held: { bytes: 0, files: 0, titles: 0 }, tags: [], media_paths: [mediaPath("films", "1TB"), mediaPath("shows", "1TB"), mediaPath("archive", "2TB")] },
     settings_get: { fields: [], origins: {}, restarting: false, values: { engine: { delete_removed_files: true } } },
-    task_list: { items: [], total: 0, next_offset: null, queued: 0, running: null, done: 0, failed: 0, canceled: 0 },
+    task_list: run([], null),
     ...more,
+  };
+}
+
+/** `task_list`'s answer with `titles`: each Title's counts, and the Task running. */
+function run(titles: { title_id: string; tasks: number; done: number; failed: number; reason?: string }[], running: object | null) {
+  return {
+    items: [], total: 0, next_offset: null, queued: 0, running, done: 0, failed: 0, canceled: 0,
+    titles: titles.map((counts) => ({ reason: null, ...counts })),
   };
 }
 
@@ -113,7 +121,7 @@ test("filters narrow the list and Clear filters brings it back", async () => {
 
 // Mutation: `changesOf` puts removals first: the order differs.
 test("Apply lists the three groups, the confirmation covers the removals, and one task_add carries them in order", async () => {
-  const page = await open({ task_add: { items: [{ task_id: "task_1", refused: null }, { task_id: null, refused: "no room on archive" }, { task_id: "task_3", refused: null }] } });
+  const page = await open({ task_add: { items: [{ task_ids: ["task_1"], refused: null }, { task_ids: [], refused: "no room on archive" }, { task_ids: ["task_3"], refused: null }] } });
   await page.click(cell(page, "Amber Coast", "Profile uhd"));
   await page.click(cell(page, "Birch Lane", "Media path archive"));
   await page.click(cell(page, "Dusk Ward", "Remove"));
@@ -172,9 +180,16 @@ test("the footer sums each Profile, Media path and disk before and after the mar
 
 // Mutation: the Task's state is not drawn: the cell is empty.
 test("a queued Task's state shows on its row", async () => {
-  const task = { id: "task_1", change: { kind: "profile", title_id: "title_amber", profile_id: "uhd" }, name: "Amber Coast", state: "running", reason: null, queued_at: "2026-01-01T00:00:00Z", ended_at: null };
-  const page = await open({ task_list: { items: [task], total: 1, next_offset: null, queued: 0, running: task, done: 0, failed: 0, canceled: 0 } });
+  const task = { id: "task_1", change: { kind: "profile", title_id: "title_amber", profile_id: "uhd" }, name: "Amber Coast", files: [], state: "running", reason: null, queued_at: "2026-01-01T00:00:00Z", ended_at: null };
+  const page = await open({ task_list: run([{ title_id: "title_amber", tasks: 1, done: 0, failed: 0 }, { title_id: "title_birch", tasks: 1, done: 0, failed: 0 }], task) });
   assert.equal(words(rowOf(page, "Amber Coast").querySelector(".task-word") as HTMLElement), "Running");
+  assert.equal(words(rowOf(page, "Birch Lane").querySelector(".task-word") as HTMLElement), "Queued");
+});
+
+// #2685. Mutation: `taskSaid` drawing the word of one Task: the count reads Queued.
+test("a Title's several Tasks read as one count, done of all", async () => {
+  const page = await open({ task_list: run([{ title_id: "title_birch", tasks: 5, done: 2, failed: 0 }], null) });
+  assert.equal(words(rowOf(page, "Birch Lane").querySelector(".task-word") as HTMLElement), "2 / 5");
 });
 
 const headsOf = (page: Page) => page.findAll((element) => element.matches(".dense-head"))[0];
@@ -211,9 +226,11 @@ test("there is no State or Rating column, filter or sort", async () => {
 
 // Mutation: a done Task is drawn too: the word shows.
 test("a failed Task is one word in the title cell, and a done Task says nothing", async () => {
-  const task = (id: string, state: string, reason: string | null) => ({ id, change: { kind: "profile", title_id: id, profile_id: "uhd" }, name: id, state, reason, queued_at: "2026-01-01T00:00:00Z", ended_at: null });
-  const items = [task("title_amber", "failed", "no room"), task("title_birch", "done", null)];
-  const page = await open({ task_list: { items, total: 2, next_offset: null, queued: 0, running: null, done: 1, failed: 1, canceled: 0 } });
+  const titles = [
+    { title_id: "title_amber", tasks: 5, done: 4, failed: 1, reason: "no room" },
+    { title_id: "title_birch", tasks: 1, done: 1, failed: 0 },
+  ];
+  const page = await open({ task_list: run(titles, null) });
   const amber = titleOf(page, "Amber Coast");
   assert.equal(words(amber.querySelector(".task-word") as HTMLElement), "Failed?");
   assert.equal(titleOf(page, "Birch Lane").querySelector(".task-word"), null);

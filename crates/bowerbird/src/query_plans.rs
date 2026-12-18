@@ -48,13 +48,16 @@ const fn walk_of(table: &'static str, by: &'static str) -> Walk {
     Walk { table, by }
 }
 
+/// The newest run: its key read backward, which stops at the first row.
+const TASKS: &[Walk] = &[walk_of(
+    "task_counts",
+    "FROM task_counts ORDER BY id DESC LIMIT 1",
+)];
+
 /// Every filter reads the body: the Titles placed for the counts by Media path, the count and
 /// the page.
 const LIBRARY: &[Walk] = &[
-    walk_of(
-        "title",
-        "ORDER BY media_file.id DESC LIMIT 1) FROM title WHERE",
-    ),
+    walk_of("title", "media_file.id DESC LIMIT 1) FROM title WHERE"),
     walk_of("title", "SELECT count(*) FROM title"),
     walk_of("title", "SELECT title.id AS page_id FROM title"),
 ];
@@ -185,7 +188,7 @@ fn screens(title_id: &str, event_id: &str) -> Vec<Screen> {
         Screen {
             name: "Tasks, on every page",
             run: Run::Operation("task_list", json!({"limit": 1})),
-            walks: &[],
+            walks: TASKS,
         },
         Screen {
             name: "A Title's Jobs",

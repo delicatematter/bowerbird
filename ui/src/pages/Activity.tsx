@@ -685,7 +685,6 @@ function describe(event: LoggedEvent, who: Who) {
       return (
         <>
           {who(event.by)} moved <TitleName title={event.title} /> from <b>{event.from}</b> to <b>{event.to}</b>
-          {event.kept.length > 0 && " · old folder kept"}
         </>
       );
     case "warning_raised":

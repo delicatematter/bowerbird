@@ -250,8 +250,8 @@ const MODE_ASKED: &[(&str, usize, &str)] = &[
     ),
     (
         "crates/bowerbird-engine/src/moving.rs",
-        1,
-        "Move to is refused in Shadow",
+        2,
+        "Move to is refused in Shadow, at the plan and at each file's Task queued before a restart",
     ),
     (
         "crates/bowerbird-library/src/media_path_storage.rs",

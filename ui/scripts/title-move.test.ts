@@ -44,7 +44,7 @@ function plan(to: string, applied: boolean) {
     copies: true, files: FILES, needs_bytes: 4 * GB + 41_000, free_bytes: full ? 2 * GB : 900 * GB,
     deletes_folder: "/media/films/Quillmere (2019)",
     refused: full ? [{ cause: "no_room", reason: "the copy needs 4.00GB, Media path cold has 2.00GB free" }] : [],
-    applied, job_id: null, kept: [],
+    applied, task_ids: applied ? ["task_1", "task_2"] : [],
   };
 }
 

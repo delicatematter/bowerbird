@@ -124,9 +124,6 @@ pub enum Event {
         files: u32,
         /// Copied to another file system, then the old files deleted; else one rename.
         copied: bool,
-        /// What stayed in the old place, each with why: a file the Guard kept, a folder not
-        /// empty.
-        kept: Vec<String>,
     },
     WarningRaised {
         warning: Warning,

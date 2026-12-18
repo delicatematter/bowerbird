@@ -4488,17 +4488,21 @@ pub fn titles(
 pub struct TitleMediaPaths {
     /// The Media path its live files are in.
     pub current: Option<MediaPathId>,
-    /// The Media path a person picked at want_add.
+    /// The Media path a person picked at want_add, or a move's Tasks move it to.
     pub picked: Option<MediaPathId>,
 }
 
-/// The Media path of the Title's newest live file, where its next ones go too.
+/// The Media path of the Title's newest live file, where its next ones go too. While a file is
+/// outside the picked Media path, the newest of those: a Title whose move is part done stays
+/// where it is moving from (#2685).
 const NEWEST_FILE_MEDIA_PATH: &str = "(SELECT media_file.media_path_id
      FROM part CROSS JOIN media_file ON media_file.part_id = part.id
      WHERE part.title_id = title.id
      AND json_extract(media_file.body, '$.replaced_by') IS NULL
      AND json_extract(media_file.body, '$.gone_at') IS NULL
-     ORDER BY media_file.id DESC LIMIT 1)";
+     ORDER BY media_file.media_path_id IS json_extract(title.body, '$.picked_media_path_id'),
+         media_file.id DESC
+     LIMIT 1)";
 
 /// The Title's Media paths; none for a Title not stored.
 pub fn media_paths_of_title(

@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use bowerbird_core::id::{PartId, TitleId, UserId};
 use bowerbird_core::plugin::Placer;
-use bowerbird_core::{CallContext, Caller, LoggedEvent, OperationError, PartState, Registry};
+use bowerbird_core::{CallContext, Caller, LoggedEvent, Mode, OperationError, PartState, Registry};
 use bowerbird_engine::{Engine, Plugins};
 use bowerbird_placer::FilePlacer;
 use bowerbird_rules::Profiles;
@@ -153,7 +153,6 @@ async fn hold(world: &World, part: &PartId, path: String) {
 /// steps.
 async fn restart(lib: &Lib) -> Engine {
     let restarted = engine(&lib.world, Arc::new(Across::default()));
-    restarted.end_interrupted_moves().await;
     restarted.remove_placing_leftovers().await;
     restarted.remove_unpack_folders(None).await;
     restarted.requeue_cut_short_tasks().await;
@@ -182,7 +181,12 @@ async fn a_list_of_mixed_changes_runs_in_order_and_each_ends_done_or_failed() {
             {"kind": "move", "title_id": a.id, "media_path_id": "films"},
         ]))
         .await;
-    assert!(added[..4].iter().all(|item| item["task_id"].is_string()));
+    assert!(
+        added[..4]
+            .iter()
+            .all(|item| item["task_ids"].as_array().unwrap().len() == 1),
+        "{added:?}"
+    );
     assert!(
         added[4]["refused"].as_str().unwrap().contains("already"),
         "{added:?}"
@@ -306,7 +310,7 @@ async fn a_queued_task_canceled_never_runs() {
             {"kind": "profile", "title_id": a.id, "profile_id": "uhd"},
         ]))
         .await;
-    let task = |n: usize| json!({"task_id": added[n]["task_id"]});
+    let task = |n: usize| json!({"task_id": added[n]["task_ids"][0]});
     lib.call("task_cancel", task(1)).await.unwrap();
 
     lib.engine.run_tasks().await;
@@ -316,4 +320,338 @@ async fn a_queued_task_canceled_never_runs() {
     assert_eq!(lib.profile_of(&a).await, "hd");
     let refused = lib.call("task_cancel", task(0)).await.unwrap_err();
     assert!(refused.message.contains("done"), "{refused:?}");
+}
+
+/// The five files of `Fives (2019)`'s folder, in the order a move takes them; the store
+/// records each as a piece of the film.
+const FIVES: [&str; 5] = [
+    "Fives (2019)/1 cover.jpg",
+    "Fives (2019)/2 fanart.jpg",
+    "Fives (2019)/3 Fives (2019).mkv",
+    "Fives (2019)/4 Fives (2019).en.srt",
+    "Fives (2019)/5 Fives (2019).nfo",
+];
+
+impl Lib {
+    /// A held film in `films` whose folder holds [`FIVES`], each holding its own name.
+    async fn fives(&self) -> TitleId {
+        let (want, part) = self
+            .world
+            .matched_film("Fives", 2019, "hd", PartState::Available, None)
+            .await;
+        for file in FIVES {
+            let path = self.world.path(format!("films/{file}"));
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, file.as_bytes()).unwrap();
+        }
+        for file in FIVES {
+            hold(&self.world, &part, file.to_owned()).await;
+        }
+        want.title.id
+    }
+
+    /// Which of [`FIVES`] are whole in `media_path`, by number from 1.
+    fn whole_in(&self, media_path: &str) -> Vec<usize> {
+        (FIVES.iter().enumerate())
+            .filter(|(_, file)| {
+                std::fs::read(self.world.path(format!("{media_path}/{file}")))
+                    .is_ok_and(|bytes| bytes == file.as_bytes())
+            })
+            .map(|(n, _)| n + 1)
+            .collect()
+    }
+
+    /// The Media path `title_list` lists the Title under.
+    async fn listed_under(&self, title: &TitleId) -> String {
+        let listed = self.call("title_list", json!({})).await.unwrap();
+        let item = (listed["items"].as_array().unwrap().iter())
+            .find(|item| item["title"]["id"] == json!(title))
+            .unwrap();
+        item["media_path_id"].as_str().unwrap().to_owned()
+    }
+
+    /// Where `title_get` has the Title's files: `media_path:path`, by path.
+    async fn files_of(&self, title: &TitleId) -> Vec<String> {
+        let got = self
+            .call("title_get", json!({"title_id": title}))
+            .await
+            .unwrap();
+        let mut files: Vec<(String, String)> = (got["media_files"].as_array().unwrap().iter())
+            .map(|file| {
+                let text = |key: &str| file[key].as_str().unwrap().to_owned();
+                (text("path"), text("media_path_id"))
+            })
+            .collect();
+        files.sort();
+        files
+            .into_iter()
+            .map(|(path, media_path)| format!("{media_path}:{path}"))
+            .collect()
+    }
+
+    async fn move_to_archive(&self, title: &TitleId) -> Vec<Value> {
+        let added = self
+            .add(json!([{"kind": "move", "title_id": title, "media_path_id": "archive"}]))
+            .await;
+        added[0]["task_ids"].as_array().unwrap().clone()
+    }
+}
+
+/// #2685: a move of a Title with five files queues five Tasks, one per file, and they run in
+/// the order of the plan's files. Mutation: `walk` sorting the files in reverse: the order
+/// fails.
+#[tokio::test]
+async fn a_move_of_five_files_queues_five_tasks_that_run_in_order() {
+    let across = Arc::new(Across::default());
+    let lib = lib(across.clone()).await;
+    let title = lib.fives().await;
+
+    assert_eq!(lib.move_to_archive(&title).await.len(), 5);
+    let listed = lib.call("task_list", json!({})).await.unwrap();
+    let files: Vec<&str> = (listed["items"].as_array().unwrap().iter())
+        .map(|task| task["file"].as_str().unwrap())
+        .collect();
+    assert_eq!(files, FIVES);
+
+    lib.engine.run_tasks().await;
+
+    let states: Vec<String> = lib.tasks().await.into_iter().map(|t| t.1).collect();
+    assert_eq!(states, ["done"; 5]);
+    let copied: Vec<String> = (across.sources.lock().unwrap().iter())
+        .map(|source| source.file_name().unwrap().to_string_lossy().into_owned())
+        .collect();
+    let names: Vec<&str> = FIVES.iter().map(|file| &file[13..]).collect();
+    assert_eq!(copied, names);
+    assert_eq!(lib.whole_in("archive"), [1, 2, 3, 4, 5]);
+    assert_eq!(lib.listed_under(&title).await, "archive");
+}
+
+/// #2685: of [`FIVES`] only the film is a file of the Title's in the store; the rest ride
+/// along. Its Task goes last, so with it canceled the other four move and the Title is still
+/// listed under `films`. Mutation: the recorded files not put last: the film moves third and
+/// the Title is listed under `archive`.
+#[tokio::test]
+async fn a_titles_recorded_file_moves_last_so_it_is_listed_where_it_was_until_then() {
+    let lib = lib(Arc::new(Across::default())).await;
+    let (want, part) = lib
+        .world
+        .matched_film("Fives", 2019, "hd", PartState::Available, None)
+        .await;
+    for file in FIVES {
+        let path = lib.world.path(format!("films/{file}"));
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, file.as_bytes()).unwrap();
+    }
+    hold(&lib.world, &part, FIVES[2].to_owned()).await;
+    let title = want.title.id;
+
+    let task_ids = lib.move_to_archive(&title).await;
+    let listed = lib.call("task_list", json!({})).await.unwrap();
+    let files: Vec<&str> = (listed["items"].as_array().unwrap().iter())
+        .map(|task| task["file"].as_str().unwrap())
+        .collect();
+    assert_eq!(files, [FIVES[0], FIVES[1], FIVES[3], FIVES[4], FIVES[2]]);
+    lib.call("task_cancel", json!({"task_id": task_ids[4]}))
+        .await
+        .unwrap();
+    lib.engine.run_tasks().await;
+
+    assert_eq!(lib.whole_in("archive"), [1, 2, 4, 5]);
+    assert_eq!(lib.whole_in("films"), [3]);
+    assert_eq!(lib.listed_under(&title).await, "films");
+}
+
+/// #2685: a move queued while Active and run after a restart in Shadow moves nothing: each
+/// file's Task fails and every file stays whole where it was. Mutation: `move_file` without
+/// its Shadow check: the files move.
+#[tokio::test]
+async fn a_move_queued_before_a_restart_in_shadow_moves_nothing() {
+    let mut lib = lib(Arc::new(Across::default())).await;
+    let title = lib.fives().await;
+    lib.move_to_archive(&title).await;
+
+    lib.world.mode = Mode::Shadow;
+    restart(&lib).await.run_tasks().await;
+
+    let states: Vec<String> = lib.tasks().await.into_iter().map(|t| t.1).collect();
+    assert_eq!(states, ["failed"; 5]);
+    assert_eq!(lib.whole_in("films"), [1, 2, 3, 4, 5]);
+    assert_eq!(lib.whole_in("archive"), Vec::<usize>::new());
+}
+
+/// Queues the move of [`FIVES`] to `archive` and runs it with a stranger's file where the third
+/// goes, so its Task fails.
+async fn third_failed() -> (Lib, TitleId) {
+    let lib = lib(Arc::new(Across::default())).await;
+    let title = lib.fives().await;
+    lib.move_to_archive(&title).await;
+    let stranger = lib.world.path(format!("archive/{}", FIVES[2]));
+    std::fs::create_dir_all(stranger.parent().unwrap()).unwrap();
+    std::fs::write(&stranger, b"a stranger's file").unwrap();
+    lib.engine.run_tasks().await;
+    (lib, title)
+}
+
+/// #2685: the third file's Task fails, here on a file already at its destination. The other
+/// files go on; the third is whole in its old place, the stranger's file is untouched, and
+/// the Title is still listed under its old Media path while each file reads where it is.
+/// Mutation: `NEWEST_FILE_MEDIA_PATH` ordered by id alone: the Title is listed under
+/// `archive`, where its newest file is.
+#[tokio::test]
+async fn the_third_files_task_failing_leaves_it_whole_and_the_rest_move() {
+    let (lib, title) = third_failed().await;
+
+    let tasks = lib.tasks().await;
+    let states: Vec<&str> = tasks.iter().map(|t| t.1.as_str()).collect();
+    assert_eq!(states, ["done", "done", "failed", "done", "done"]);
+    assert!(tasks[2].2.contains("taken"), "{tasks:?}");
+    assert_eq!(lib.whole_in("archive"), [1, 2, 4, 5]);
+    assert_eq!(lib.whole_in("films"), [3]);
+    assert_eq!(
+        read(&lib.world.path(format!("archive/{}", FIVES[2]))),
+        b"a stranger's file"
+    );
+    assert_eq!(lib.listed_under(&title).await, "films");
+    let at = |n: usize| if n == 2 { "films" } else { "archive" };
+    let expected: Vec<String> = (FIVES.iter().enumerate())
+        .map(|(n, file)| format!("{}:{file}", at(n)))
+        .collect();
+    assert_eq!(lib.files_of(&title).await, expected);
+}
+
+/// #2685: queuing that move again, once the stranger's file is gone, makes one Task, for the
+/// file still in its old place; after it the Title is listed under the new Media path and the
+/// old folder is gone. Mutation: the plan's `taken` refusing the move's own folder at the
+/// destination: the second move is refused.
+#[tokio::test]
+async fn queuing_the_move_again_makes_one_task_and_lands_the_title() {
+    let (mut lib, title) = third_failed().await;
+    std::fs::remove_file(lib.world.path(format!("archive/{}", FIVES[2]))).unwrap();
+    lib.logged();
+
+    assert_eq!(lib.move_to_archive(&title).await.len(), 1);
+    lib.engine.run_tasks().await;
+
+    let states: Vec<String> = lib.tasks().await.into_iter().map(|t| t.1).collect();
+    assert_eq!(states, ["done"], "a run of its own");
+    assert_eq!(lib.whole_in("archive"), [1, 2, 3, 4, 5]);
+    assert!(!lib.world.path("films/Fives (2019)").exists());
+    assert_eq!(lib.listed_under(&title).await, "archive");
+    let expected: Vec<String> = FIVES.iter().map(|file| format!("archive:{file}")).collect();
+    assert_eq!(lib.files_of(&title).await, expected);
+    assert_eq!(lib.logged(), ["title_moved"]);
+}
+
+/// #2685: a restart during the third file's copy leaves that file whole in its old place,
+/// with no partial copy; the first two are in their new place and the last two in their old.
+/// After the start the move finishes. Mutation: `requeue_cut_short_tasks` leaving running
+/// Tasks: the third never runs again.
+#[tokio::test]
+async fn a_restart_during_the_third_files_copy_leaves_it_whole_and_the_move_finishes() {
+    let across = Arc::new(Across {
+        stall: Some(3),
+        ..Across::default()
+    });
+    let lib = lib(across.clone()).await;
+    let title = lib.fives().await;
+    lib.move_to_archive(&title).await;
+    let engine = lib.engine.clone();
+    let running = tokio::spawn(async move { engine.run_tasks().await });
+    across.stalled.notified().await;
+    running.abort();
+
+    let restarted = restart(&lib).await;
+    assert_eq!(lib.whole_in("films"), [3, 4, 5]);
+    assert_eq!(lib.whole_in("archive"), [1, 2]);
+    let archive: Vec<String> = std::fs::read_dir(lib.world.path("archive"))
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(
+        archive,
+        ["Fives (2019)"],
+        "the partial copy's folder is gone"
+    );
+    assert_eq!(lib.listed_under(&title).await, "films");
+
+    restarted.run_tasks().await;
+    let states: Vec<String> = lib.tasks().await.into_iter().map(|t| t.1).collect();
+    assert_eq!(states, ["done"; 5]);
+    assert_eq!(lib.whole_in("archive"), [1, 2, 3, 4, 5]);
+    assert!(!lib.world.path("films/Fives (2019)").exists());
+    assert_eq!(lib.listed_under(&title).await, "archive");
+}
+
+/// #2673: a run of 600 Tasks (a move of 600 files) lists in pages of at most 500.
+/// Mutation: the page read without its OFFSET: the second page repeats the first.
+#[tokio::test]
+async fn the_task_list_pages_past_500() {
+    let lib = lib(Arc::new(FilePlacer)).await;
+    let film = lib.film("Many Parts").await;
+    for n in 0..599 {
+        let path = lib
+            .world
+            .path(format!("films/{}/extra {n:03}.txt", film.folder));
+        std::fs::write(path, b"x").unwrap();
+    }
+    assert_eq!(lib.move_to_archive(&film.id).await.len(), 600);
+
+    let first = lib.call("task_list", json!({"limit": 500})).await.unwrap();
+    assert_eq!(first["items"].as_array().unwrap().len(), 500);
+    assert_eq!(
+        (&first["total"], &first["queued"]),
+        (&json!(600), &json!(600))
+    );
+    let next = &first["next_offset"];
+    let second = lib
+        .call("task_list", json!({"offset": next, "limit": 500}))
+        .await
+        .unwrap();
+    let items = second["items"].as_array().unwrap();
+    assert_eq!(items.len(), 100);
+    assert_ne!(items[0]["id"], first["items"][0]["id"]);
+    assert_eq!(second["next_offset"], json!(null));
+}
+
+/// #2673: a run that ended more than 30 days ago is deleted with its Tasks; one younger stays.
+/// Mutation: `prune` comparing with `now` instead of 30 days before it: the first prune
+/// deletes the run.
+#[tokio::test]
+async fn tasks_of_a_run_ended_30_days_ago_are_deleted() {
+    let lib = lib(Arc::new(FilePlacer)).await;
+    let film = lib.film("Amber Field").await;
+    lib.add(json!([{"kind": "profile", "title_id": film.id, "profile_id": "uhd"}]))
+        .await;
+    lib.engine.run_tasks().await;
+    let day = 24 * 60 * 60;
+    let now = bowerbird_core::date::now_seconds();
+
+    lib.engine.prune_tasks(now + 29 * day).await;
+    assert_eq!(lib.tasks().await.len(), 1);
+    lib.engine.prune_tasks(now + 31 * day).await;
+    assert_eq!(lib.tasks().await, []);
+}
+
+/// The Organizer's count of a Title's Tasks: one move of five files, the third failed, reads
+/// four done of five, failed, with why. Mutation: `counted` not counting a failure: `failed`
+/// reads 0.
+#[tokio::test]
+async fn a_titles_tasks_count_as_one_done_of_all_and_failed() {
+    let (lib, title) = third_failed().await;
+    let listed = lib
+        .call("task_list", json!({"limit": 1, "titles": true}))
+        .await
+        .unwrap();
+    let counts = &listed["titles"][0];
+    assert_eq!(counts["title_id"], json!(title));
+    assert_eq!(
+        (&counts["tasks"], &counts["done"], &counts["failed"]),
+        (&json!(5), &json!(4), &json!(1))
+    );
+    assert!(
+        counts["reason"].as_str().unwrap().contains("taken"),
+        "{listed}"
+    );
+    let plain = lib.call("task_list", json!({"limit": 1})).await.unwrap();
+    assert_eq!(plain["titles"], json!([]));
 }

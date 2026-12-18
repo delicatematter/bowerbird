@@ -1977,10 +1977,10 @@ pub struct TitleMove {
 
 impl Operation for TitleMove {
     const NAME: &'static str = "title_move";
-    const DESCRIPTION: &'static str = "Move a Title's folder to another Media path. Call \
-        with plan: true first; apply with the plan's files, which refuses when they changed. \
-        Same filesystem renames, keeping hard links; another copies, checks each file, then \
-        deletes the old ones.";
+    const DESCRIPTION: &'static str = "Move a Title's files to another Media path. Call \
+        with plan: true first; apply with the plan's files, which refuses when they changed, \
+        and queues a Task per file. Same filesystem renames, keeping hard links; another \
+        copies, checks, then deletes the old file.";
     type Input = TitleMoveInput;
     type Output = TitleMoveOutput;
 

@@ -1859,25 +1859,24 @@ pub fn other_titles_in(
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
-/// Points the Title's live rows under `folder` in Media path `from` at the same paths in `to`,
-/// once a move put the folder there. A gone or replaced row of the same Part at a new path is
-/// deleted: it would break the path's uniqueness.
-pub fn move_folder(
+/// Points the Title's live rows at `path` in Media path `from` at the same path in `to`, once a
+/// move put the file there; how many. A gone or replaced row of the same Part at the new path
+/// is deleted: it would break the path's uniqueness.
+pub fn move_file(
     connection: &Connection,
     title_id: &TitleId,
     from: &MediaPathId,
-    folder: &LibraryPath,
+    path: &LibraryPath,
     to: &MediaPathId,
-) -> Result<(), StoreError> {
+) -> Result<usize, StoreError> {
     let moving = read(
         connection,
         "SELECT media_file.id, media_file.body
          FROM part CROSS JOIN media_file ON media_file.part_id = part.id
-         WHERE part.title_id = ?1 AND media_file.media_path_id = ?2
-             AND substr(media_file.path, 1, length(?3) + 1) = ?3 || '/'
+         WHERE part.title_id = ?1 AND media_file.media_path_id = ?2 AND media_file.path = ?3
              AND json_extract(media_file.body, '$.replaced_by') IS NULL
              AND json_extract(media_file.body, '$.gone_at') IS NULL",
-        (title_id, from.as_str(), folder.as_str()),
+        (title_id, from.as_str(), path.as_str()),
     )?;
     for row in &moving {
         clear_retired(connection, to, &row.path, &row.part_id)?;
@@ -1889,7 +1888,23 @@ pub fn move_folder(
             },
         )?;
     }
-    Ok(())
+    Ok(moving.len())
+}
+
+/// Whether the Title has a live row in Media path `media_path_id`.
+pub fn title_has_file_in(
+    connection: &Connection,
+    title_id: &TitleId,
+    media_path_id: &MediaPathId,
+) -> Result<bool, StoreError> {
+    Ok(connection.query_row(
+        "SELECT EXISTS (SELECT 1 FROM part CROSS JOIN media_file ON media_file.part_id = part.id
+             WHERE part.title_id = ?1 AND media_file.media_path_id = ?2
+             AND json_extract(media_file.body, '$.replaced_by') IS NULL
+             AND json_extract(media_file.body, '$.gone_at') IS NULL)",
+        (title_id, media_path_id.as_str()),
+        |row| row.get(0),
+    )?)
 }
 
 /// Whether no file was ever recorded in the Media path, live, replaced or gone.

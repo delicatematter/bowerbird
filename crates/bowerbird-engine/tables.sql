@@ -94,3 +94,31 @@ CREATE TABLE IF NOT EXISTS task (
 ) STRICT;
 
 CREATE INDEX IF NOT EXISTS task_run ON task (run, id);
+-- The next queued Task and the running one, without reading the run.
+CREATE INDEX IF NOT EXISTS task_state ON task (run, json_extract(body, '$.state'), id);
+-- A Title's waiting move.
+CREATE INDEX IF NOT EXISTS task_title_id ON task (json_extract(body, '$.change.title_id'), id);
+
+-- A run's counts by state, kept with each Task's change so counting reads one row; `ended_at`
+-- is set once none waits, and a run ended 30 days is deleted with its Tasks.
+CREATE TABLE IF NOT EXISTS task_counts (
+    id TEXT PRIMARY KEY,
+    queued INTEGER NOT NULL,
+    running INTEGER NOT NULL,
+    done INTEGER NOT NULL,
+    failed INTEGER NOT NULL,
+    canceled INTEGER NOT NULL,
+    ended_at INTEGER
+) STRICT;
+
+-- Each Title's Tasks of a run, as the Organizer's row counts them: canceled ones left out.
+-- `reason` is the last failed one's.
+CREATE TABLE IF NOT EXISTS task_title_counts (
+    run TEXT NOT NULL,
+    title_id TEXT NOT NULL,
+    tasks INTEGER NOT NULL,
+    done INTEGER NOT NULL,
+    failed INTEGER NOT NULL,
+    reason TEXT,
+    PRIMARY KEY (run, title_id)
+) STRICT;

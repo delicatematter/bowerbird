@@ -828,13 +828,14 @@ impl World {
 
 /// The FilePlacer, answering that every two folders are on two filesystems. With `differ`, each
 /// copy it writes is one byte off; with `stall`, the copy of that file (counting from 1) never
-/// ends, as in a process cut short.
+/// ends, as in a process cut short. `sources` are the files it was asked to copy, in order.
 #[derive(Default)]
 pub struct Across {
     pub differ: bool,
     pub stall: Option<usize>,
     pub placed: AtomicUsize,
     pub stalled: Notify,
+    pub sources: std::sync::Mutex<Vec<PathBuf>>,
 }
 
 impl Placer for Across {
@@ -850,6 +851,10 @@ impl Placer for Across {
         let methods = methods.to_vec();
         async move {
             let n = self.placed.fetch_add(1, Ordering::SeqCst) + 1;
+            self.sources
+                .lock()
+                .unwrap()
+                .push(source.as_path().to_path_buf());
             if self.stall == Some(n) {
                 self.stalled.notify_one();
                 return futures::future::pending().await;

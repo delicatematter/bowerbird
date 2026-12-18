@@ -487,4 +487,24 @@ INSERT INTO step_result VALUES('step_result_0VdiYHxRNZ87wngKL','job_0VdiYHxQU2Xy
 INSERT INTO step_result VALUES('step_result_0VdiYHxRNZ87wngKM','job_0VdiYHxQU2XywSZjz','{"id":"step_result_0VdiYHxRNZ87wngKM","job_id":"job_0VdiYHxQU2XywSZjz","stage":"decide","step":"rule chain","outcome":"rejected","reason":"made up","release_name":"Salt.Meridian.2021.720p.HDTV-GRP","detail":{"name":"judged","indexer_id":"example","level":1,"level_name":"level 1, 1080p","on_target":true,"per_hour":"2.0 GB/h","running_assumed":true,"parts":1,"revision":2,"seeders":40,"size":4000000000,"rules":[],"compared":[{"reason":"nearer_target","better":true,"decided":"size","held":{"level":1,"resolution":"1080p","source":"web_dl","hdr":"sdr","bytes_per_hour":3000000000,"language":"original","beside_another":false,"tracker":null,"preferred":false},"release":{"level":1,"resolution":"1080p","source":"web_dl","hdr":"sdr","bytes_per_hour":2000000000,"language":"original","beside_another":false,"tracker":null,"preferred":false},"target":{"rate":"2GB/h","tolerance":"20%"},"parts":null}]},"happened_at":"2026-12-13T20:46:54Z"}');
 INSERT INTO step_result VALUES('step_result_0VdiYHxRNZ87wngKN','job_0VdiYHxQU2XywSZjz','{"id":"step_result_0VdiYHxRNZ87wngKN","job_id":"job_0VdiYHxQU2XywSZjz","stage":"decide","step":"rule chain","outcome":"rejected","reason":"made up","release_name":"Salt.Meridian.2021.1080p.BluRay-GRP","detail":{"name":"judged","indexer_id":"example","level":1,"level_name":"level 1, 1080p","on_target":true,"per_hour":"2.0 GB/h","running_assumed":true,"parts":1,"revision":2,"seeders":40,"size":4000000000,"rules":[],"compared":[{"reason":"not_nearer_target","better":false,"decided":"size","held":{"level":1,"resolution":"1080p","source":"web_dl","hdr":"sdr","bytes_per_hour":2000000000,"language":"original","beside_another":false,"tracker":null,"preferred":false},"release":{"level":1,"resolution":"1080p","source":"web_dl","hdr":"sdr","bytes_per_hour":3000000000,"language":"original","beside_another":false,"tracker":null,"preferred":false},"target":{"rate":"2GB/h","tolerance":"20%"},"parts":null}]},"happened_at":"2026-12-13T20:46:54Z"}');
 INSERT INTO step_result VALUES('step_result_0VdiYHxRNZ87wngKO','job_0VdiYHxQU2XywSZjz','{"id":"step_result_0VdiYHxRNZ87wngKO","job_id":"job_0VdiYHxQU2XywSZjz","stage":"decide","step":"choose","outcome":"accepted","reason":"made up","release_name":"Salt.Meridian.2021.1080p.WEB-DL-GRP","detail":{"name":"chosen","found":3,"distinct":2,"acceptable":1,"level":1,"level_name":"level 1, 1080p","levels":2,"on_target":true,"largest":false,"decided_by":"distance"},"happened_at":"2026-12-13T20:46:54Z"}');
+CREATE TABLE task_counts (
+    id TEXT PRIMARY KEY,
+    queued INTEGER NOT NULL,
+    running INTEGER NOT NULL,
+    done INTEGER NOT NULL,
+    failed INTEGER NOT NULL,
+    canceled INTEGER NOT NULL,
+    ended_at INTEGER
+) STRICT;
+INSERT INTO task_counts VALUES('task_0VdydslcM5axCbP2E',0,0,1,0,0,1797432569);
+CREATE TABLE task_title_counts (
+    run TEXT NOT NULL,
+    title_id TEXT NOT NULL,
+    tasks INTEGER NOT NULL,
+    done INTEGER NOT NULL,
+    failed INTEGER NOT NULL,
+    reason TEXT,
+    PRIMARY KEY (run, title_id)
+) STRICT;
+INSERT INTO task_title_counts VALUES('task_0VdydslcM5axCbP2E','title_0VdiXxKILCbPcajs5',1,1,0,NULL);
 COMMIT;

@@ -41,7 +41,6 @@ import {
   BY_RULES_LABEL,
   DOWNLOAD_WORDS,
   METADATA_SOURCE_LABEL,
-  MOVED_LABEL,
   MOVE_METHOD_LABEL,
   MOVE_REFUSED_LABEL,
   NO_MEDIA_PATH_LABEL,
@@ -49,6 +48,7 @@ import {
   RELEASE_CHOICE_LABEL,
   REMOVED_LABEL,
   SHOW_STATUS_LABEL,
+  TASK_WORDS,
   WANT_STATE_LABEL,
   episodesLabel,
   isShow,
@@ -302,7 +302,7 @@ export function MoveTo({ title, onDone }: { title: Title; onDone: () => void }) 
         () => call<TitleMoveOutput>("title_move", { title_id: title.id, media_path_id: shown.to, files: shown.files }),
         () => {
           onDone();
-          say({ word: MOVED_LABEL, ...titleNamed(title) });
+          say({ word: TASK_WORDS.queued, ...titleNamed(title) });
         },
       )
       .then((moved) => {

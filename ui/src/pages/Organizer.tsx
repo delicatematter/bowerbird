@@ -32,7 +32,7 @@ import {
   type Plan,
   type Sort,
 } from "../organizer";
-import type { ListedTitle, OperationError, Task, TaskAddOutput, TaskListOutput, TitleId, TitleListOutput } from "../types";
+import type { ListedTitle, OperationError, Task, TaskAddOutput, TaskListOutput, TitleId, TitleListOutput, TitleTasks } from "../types";
 import { HDR_SHORT, KEEP_LABEL, TASK_WORDS, countOf, kindWord, rateLabel, sizeLabel } from "../words";
 import { useSettings } from "./SettingsBlocks";
 
@@ -143,7 +143,7 @@ export function Organizer() {
   const settings = useSettings();
   const tasks = useLoad(
     "task_list:organizer",
-    () => call<TaskListOutput>("task_list", { limit: MAX_PAGE }),
+    () => call<TaskListOutput>("task_list", { limit: 1, titles: true }),
     (change) => change.kind === "nudge" && change.nudge.name === "task",
   );
   if (titles.status === "failed") return <ErrorBox error={titles.error} />;
@@ -157,9 +157,20 @@ export function Organizer() {
       profiles={choices.value.profiles.map((profile) => ({ id: profile.id, tolerance: parseFloat(profile.tolerance) || 0 }))}
       mediaPaths={mediaPaths.value.media_paths}
       deletes={engine?.delete_removed_files === true}
-      tasks={tasks.status === "ready" ? tasks.value.items : []}
+      tasks={tasks.status === "ready" ? tasks.value.titles : []}
+      running={tasks.status === "ready" ? tasks.value.running : null}
     />
   );
+}
+
+type RowWord = { word: string; why: string | null };
+
+/** A Title's Tasks of the run as its row says them: Failed when any failed, else done of all, one Task by its state; none once all are done. */
+function taskSaid(counts: TitleTasks, running: Task | null): RowWord | undefined {
+  if (counts.failed > 0) return { word: TASK_WORDS.failed, why: counts.reason };
+  if (counts.done >= counts.tasks) return undefined;
+  if (counts.tasks > 1) return { word: `${counts.done} / ${counts.tasks}`, why: null };
+  return { word: TASK_WORDS[running?.change.title_id === counts.title_id ? "running" : "queued"], why: null };
 }
 
 function Board(props: {
@@ -167,9 +178,10 @@ function Board(props: {
   profiles: { id: string; tolerance: number }[];
   mediaPaths: Parameters<typeof footerOf>[3];
   deletes: boolean;
-  tasks: Task[];
+  tasks: TitleTasks[];
+  running: Task | null;
 }) {
-  const { rows, profiles, mediaPaths, deletes, tasks } = props;
+  const { rows, profiles, mediaPaths, deletes, tasks, running } = props;
   // The Tuner's order: by id.
   const profileIds = useMemo(() => profiles.map((profile) => profile.id).sort(), [profiles]);
   const pathIds = useMemo(() => mediaPaths.map((path) => path.media_path_id), [mediaPaths]);
@@ -203,7 +215,7 @@ function Board(props: {
   const plan = useMemo(() => planOf(marks, rows), [marks, rows]);
   const footer = useMemo(() => footerOf(rows, marks, profileIds, mediaPaths, deletes), [rows, marks, profileIds, mediaPaths, deletes]);
   const genres = useMemo(() => [...new Set(rows.flatMap((row) => (row.title.genre ? [row.title.genre] : [])))].sort(), [rows]);
-  const taskOf = useMemo(() => new Map(tasks.map((task) => [task.change.title_id, task])), [tasks]);
+  const taskOf = useMemo(() => new Map(tasks.map((counts) => [counts.title_id, taskSaid(counts, running)])), [tasks, running]);
 
   const columns = useMemo(() => columnsOf(profileIds, pathIds), [profileIds, pathIds]);
   const head = useMemo(() => headHeight(columns), [columns]);
@@ -548,7 +560,7 @@ function Cell(props: {
   row: ListedTitle;
   mark: Marks[string];
   tolerance: number;
-  task: Task | undefined;
+  task: RowWord | undefined;
   refused: string | undefined;
   sideways: Sideways;
 }) {
@@ -563,7 +575,7 @@ function Cell(props: {
         </div>
       );
     case "title": {
-      const said = refused ? { word: "Refused", why: refused } : task && (task.state === "queued" || task.state === "running" || task.state === "failed") ? { word: TASK_WORDS[task.state], why: task.reason } : undefined;
+      const said = refused ? { word: "Refused", why: refused } : task;
       return (
         <div className={`dense-pin organizer-title${group}`} style={pinnedLeft(columns, index)} title={title.year ? `${title.name} (${title.year})` : title.name}>
           <span className="organizer-name">

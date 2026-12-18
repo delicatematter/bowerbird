@@ -1698,7 +1698,7 @@ const STAGE_LABEL: Record<Stage, string> = {
   move: "Moving",
 };
 
-/** A Move to Job that ended with the Title in its new Media path. */
+/** A move that ended with the Title in its new Media path: its Event, or a Move to Job stored before #2685. */
 export const MOVED_LABEL = "Moved";
 
 /** How Move to takes each file: a rename on one filesystem, a checked copy to another. */
