@@ -75,6 +75,8 @@ import type {
   WarningAnswer,
   WarningKind,
   FixtureExpect,
+  LandsBy,
+  PlacementVerdict,
 } from "./types";
 import type { UnmatchedCounts } from "./unmatched-tab";
 
@@ -164,11 +166,11 @@ export const EXPLAIN_HEAD = "Explain";
 export const EXPLAIN_STAGE = { example: "Example", title: "Title", kind: "Kind", tags: "Tags", default: "Default", lands: "Lands in" } as const;
 
 /** A step of `placement_explain`'s `by_rules`: its mark, and its word from the Tags it has or lacks. */
-export const PLACEMENT_VERDICT_MARK = { takes: "✓", lacks: "×", not_reached: "·" } as const;
-export const placementVerdictWord = (verdict: "takes" | "lacks" | "not_reached", tags: string[], kind: string) =>
+export const PLACEMENT_VERDICT_MARK = { takes: "✓", lacks: "×", not_reached: "·" } as const satisfies Record<PlacementVerdict, string>;
+export const placementVerdictWord = (verdict: PlacementVerdict, tags: string[], kind: string) =>
   verdict === "not_reached" ? "Not reached" : verdict === "lacks" ? `No ${tags.join(", ")}` : tags.length > 0 ? `Has ${tags.join(", ")}` : `Every ${kind}`;
 /** `by_rules.lands.by`, and no Media path taking the Title. */
-export const LANDS_BY = { tag: "By Tag", kind: "By Kind", default: "Default" } as const;
+export const LANDS_BY = { tag: "By Tag", kind: "By Kind", default: "Default" } as const satisfies Record<LandsBy, string>;
 export const LANDS_NOWHERE = "none";
 
 /** Every confirm's safe choice (#1870). */
