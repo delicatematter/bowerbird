@@ -200,9 +200,9 @@ A list of things (Profiles, Compare connections, Jellyfin servers, users) is row
 **Because:** a product decision. Named sections keep the sign-in, the Adapter, the Rate limit and seeding apart as more settings arrive. The backlog search paces every search, not one Tracker, and the list holds no input but the `site.on` Switch.
 **Revisit if:** one section grows taller than the rest of the page together; then it gets a page of its own.
 
-### Settings > Adapters is one table
-**Chose:** built-in and added Adapters share one table at `/settings/adapters`, Origin a column (#1820). Remove shows only on an added Adapter no Tracker uses. A Config file the load refused gets a row of its own, so it can still be removed.
-**Over:** the Adapters section on Settings > Trackers, which held only the added ones.
+### Adapters are one table under the Trackers
+**Chose:** built-in and added Adapters share one table under the Adapters headline of Settings > Trackers, Origin a column (#1820, #2659). The old list address `/settings/adapters` redirects to `/settings/trackers#adapters`; an Adapter's own page stays at `/settings/adapters/<id>`. Remove shows only on an added Adapter no Tracker uses. A Config file the load refused gets a row of its own, so it can still be removed.
+**Over:** a Settings > Adapters page of its own; before that, an Adapters section on Settings > Trackers that held only the added ones.
 **Because:** a Tracker picks from both, and the issue asks for every Adapter in the same rows. A refused file runs as no Adapter, so `adapter_list` alone would hide it.
 **Revisit if:** Adapters gain actions that differ by origin beyond Remove; then the rows split.
 

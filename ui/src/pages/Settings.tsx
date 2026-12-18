@@ -9,8 +9,7 @@ import { useKeyColumn } from "../key-column";
 import type { SystemInfoOutput, User } from "../types";
 import { Account } from "./Account";
 import { ClientHead } from "./Downloads";
-import { Trackers } from "./Trackers";
-import { Adapters } from "./Adapters";
+import { TrackersAndAdapters } from "./Adapters";
 import { Profiles } from "./Profiles";
 import { ConfigItems, MediaPaths, SettingValues, type SettingsPage } from "./SettingsBlocks";
 import { Schedules } from "./Schedules";
@@ -27,7 +26,6 @@ export const SETTINGS: Entry[] = [
   { page: "library", label: "Library" },
   { page: "profiles", label: "Profiles" },
   { page: "trackers", label: "Trackers" },
-  { page: "adapters", label: "Adapters" },
   { page: "downloads", label: "Downloads" },
   { page: "metadata", label: "Metadata" },
   { page: "account", label: "Sign-in and Tokens" },
@@ -148,9 +146,7 @@ function Blocks({ page, user, onChanged }: { page: SettingsPage; user: User; onC
         </>
       );
     case "trackers":
-      return <Trackers />;
-    case "adapters":
-      return <Adapters />;
+      return <TrackersAndAdapters />;
     case "downloads":
       return <Subpage page={page} head={<ClientHead title="Downloads" />} />;
     case "metadata":

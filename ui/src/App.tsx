@@ -11,7 +11,8 @@ import { showsCompare } from "./nav";
 import { Library } from "./pages/Library";
 import { ProfilePage } from "./pages/Profiles";
 import { TrackerPage } from "./pages/TrackerPage";
-import { AdapterPage } from "./pages/AdapterPage";
+import { ADAPTERS, AdapterPage } from "./pages/AdapterPage";
+import { AdaptersAddress } from "./pages/Adapters";
 import { AUTHORIZE_PAGE, ChooseName, Consent, SETUP_PAGE, Setup, SignIn } from "./pages/SignIn";
 import { TitlePage, type LitTab } from "./pages/TitlePage";
 import { WantPage } from "./pages/WantPage";
@@ -222,6 +223,7 @@ function Page(props: {
   if (path === DOWNLOADS_PATH) return <Downloads />;
   if (path === "/activity") return <Activity />;
   if (path === COMPARE_PATH) return !mode ? <Loading /> : showsCompare(mode) ? <Compare /> : <NotFound />;
+  if (path === ADAPTERS) return <AdaptersAddress />;
   const settings = /^\/settings\/([a-z]+)$/.exec(path)?.[1];
   if (settings && isSettingsPage(settings)) return <SettingsSubpage page={settings} user={user} onChanged={onChanged} />;
   const warning = itemId(path, WARNINGS_PATH, "warning");

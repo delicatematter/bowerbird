@@ -28,6 +28,9 @@ export const TRACKERS = "/settings/trackers";
 /** The add page's address. */
 export const NEW_TRACKER = "new";
 
+/** The Adapters headline on the Trackers page; the old Adapters list address lands here. */
+export const ADAPTERS_LIST = "/settings/trackers#adapters";
+
 export const trackerPage = (id?: string) => `${TRACKERS}/${encodeURIComponent(id ?? NEW_TRACKER)}`;
 
 /** A Tracker item's `on`: absent is on. */

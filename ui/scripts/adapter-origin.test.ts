@@ -9,7 +9,7 @@ import type { AdapterListOutput, ConfigListOutput, ConfigSchemaOutput, FeedListO
 after(done);
 
 const { Trackers } = await load<{ Trackers: ComponentType }>("pages/Trackers.tsx");
-const { Adapters } = await load<{ Adapters: ComponentType }>("pages/Adapters.tsx");
+const { TrackersAndAdapters: Adapters } = await load<{ TrackersAndAdapters: ComponentType }>("pages/Adapters.tsx");
 const { TrackerPage } = await load<{ TrackerPage: ComponentType<{ id: string }> }>("pages/TrackerPage.tsx");
 const { momentLabel } = await load<{ momentLabel: (rfc3339: string, now: number) => string }>("words.ts");
 
@@ -77,13 +77,13 @@ test("the Tracker list marks an added Adapter, and a built-in one not at all", a
 });
 
 test("Settings > Adapters says each added Adapter's word, who saved it and when", async () => {
-  const page = await mount(Adapters, "/settings/adapters", answers);
+  const page = await mount(Adapters, "/settings/trackers", answers);
   assert.deepEqual(parts(item(page, "adapter/quietarchive")), ["Site quietarchive", "Added", "Passes", saver("agent-one"), "DuplicateRemove"]);
 });
 
 // #1815. Mutation: the row's Remove given `reset` for a built-in's id: it reads Reset.
 test("a refused file under a built-in's id reads Remove, as deleting it brings nothing back", async () => {
-  const page = await mount(Adapters, "/settings/adapters", answers);
+  const page = await mount(Adapters, "/settings/trackers", answers);
   item(page, "adapter/lanternhall");
   const row = parts(item(page, "file/lanternhall"));
   assert.equal(row.at(-1), "Remove", String(row));

@@ -24,7 +24,7 @@ import type {
 } from "../types";
 import { ADAPTER_CHECK_WORDS, ADAPTER_ORIGIN_WORDS, BUILT_IN_CHANGED, HOSTS_ADDED, adapterCheckWords, fixtureExpectWords, pillClass } from "../words";
 import { ItemErrors, RemoveItem, useItemAccess } from "./SettingsBlocks";
-import { trackerPage, useConfigList } from "./Trackers";
+import { ADAPTERS_LIST, trackerPage, useConfigList } from "./Trackers";
 
 export const ADAPTERS = "/settings/adapters";
 // #2575: an Adapter whose id is `new` never opens its page.
@@ -124,10 +124,10 @@ function AdapterForm({ id: address, from, saved }: { id: string; from?: string; 
 
   const failed = [listed, configured, schema, contract].find((load) => load.status === "failed");
   if (failed?.status === "failed") {
-    return failed === contract && failed.error.kind === "not_found" ? <NotFound back={{ to: ADAPTERS, label: "Adapters" }} /> : <ErrorBox error={failed.error} />;
+    return failed === contract && failed.error.kind === "not_found" ? <NotFound back={{ to: ADAPTERS_LIST, label: "Adapters" }} /> : <ErrorBox error={failed.error} />;
   }
   if (listed.status !== "ready" || configured.status !== "ready" || schema.status !== "ready" || contract.status !== "ready" || !shipped) return <Loading />;
-  if (!adapter || (!builtIn && !adding && !file) || item === undefined) return adding ? <Loading /> : <NotFound back={{ to: ADAPTERS, label: "Adapters" }} />;
+  if (!adapter || (!builtIn && !adding && !file) || item === undefined) return adding ? <Loading /> : <NotFound back={{ to: ADAPTERS_LIST, label: "Adapters" }} />;
 
   const fields = schema.value.fields[KIND] ?? [];
   const access: Access = { ...own.access, disabled: builtIn };
@@ -161,7 +161,7 @@ function AdapterForm({ id: address, from, saved }: { id: string; from?: string; 
         {!adding && <CopyForAgent id={source} />}
       </span>
     ),
-    back: { to: ADAPTERS, label: "Adapters" },
+    back: { to: ADAPTERS_LIST, label: "Adapters" },
   };
   const body = (
     <>
@@ -209,7 +209,7 @@ function AdapterForm({ id: address, from, saved }: { id: string; from?: string; 
     return (
       <section className="form-page">
         <p className="form-page-back">
-          <Link to={ADAPTERS}>← Adapters</Link>
+          <Link to={ADAPTERS_LIST}>← Adapters</Link>
         </p>
         <PageHead title={head.title} summary={head.summary} actions={head.side} />
         {body}
@@ -476,7 +476,7 @@ function CopyForAgent({ id }: { id: AdapterId }) {
 function RemoveAdapter({ id, name }: { id: AdapterId; name: string }): ReactNode {
   return (
     <div className="tracker-remove">
-      <RemoveItem kind={KIND} id={id} name={name} onDone={() => redirect(ADAPTERS)} />
+      <RemoveItem kind={KIND} id={id} name={name} onDone={() => redirect(ADAPTERS_LIST)} />
     </div>
   );
 }

@@ -1,28 +1,45 @@
-// Settings > Adapters: every Adapter, built in and added, in the same rows (#1820); a row opens its page (#1821).
-import { PageHead } from "../page-head";
+// Settings > Trackers, under the Adapters headline: every Adapter, built in and added, in the same rows (#1820); a row opens its page (#1821).
+import { useEffect, useRef } from "react";
+import { ListHead } from "../page-head";
 import { ErrorBox, ItemTrouble, Loading } from "../common";
 import { Named, TrackerNames, namesOf, useAdapterList, useTrackerList } from "../tracker-names";
 import type { Item, ListedAdapter } from "../types";
 import { ADAPTER_ORIGIN_WORDS, BUILT_IN_CHANGED, adapterCheckWords, adapterSavedWords } from "../words";
 import { RemoveItem } from "./SettingsBlocks";
-import { trackerPage, useConfigList } from "./Trackers";
+import { ADAPTERS_LIST, Trackers, trackerPage, useConfigList } from "./Trackers";
 import { adapterPage, duplicatePage } from "./AdapterPage";
-import { Link, navigate } from "../router";
+import { Link, navigate, redirect } from "../router";
+
+/** Settings > Trackers: the Trackers, then the Adapters under their own headline. */
+export function TrackersAndAdapters() {
+  return (
+    <>
+      <Trackers />
+      <Adapters />
+    </>
+  );
+}
+
+/** The old Adapters list address: opens the Trackers page at the Adapters headline. */
+export function AdaptersAddress() {
+  useEffect(() => redirect(ADAPTERS_LIST), []);
+  return null;
+}
 
 export function Adapters() {
   const adapterList = useAdapterList();
   const trackerList = useTrackerList();
   const configured = useConfigList("adapter");
-  const head = <PageHead title="Adapters" />;
+  const head = <ListHead title="Adapters" />;
   if (adapterList.status === "failed") return <ErrorBox error={adapterList.error} />;
   if (trackerList.status === "failed") return <ErrorBox error={trackerList.error} />;
   if (configured.status === "failed") return <ErrorBox error={configured.error} />;
   if (adapterList.status !== "ready" || trackerList.status !== "ready" || configured.status !== "ready") {
     return (
-      <section>
+      <Anchored drawn={false}>
         {head}
         <Loading />
-      </section>
+      </Anchored>
     );
   }
   const { adapters } = adapterList.value;
@@ -34,7 +51,7 @@ export function Adapters() {
   // A column empty for every row is not drawn.
   const columns = { usedBy: adapters.some((adapter) => adapter.used_by.length > 0), saved: adapters.some((adapter) => adapterSavedWords(adapter, Date.now()) !== null) };
   return (
-    <section>
+    <Anchored drawn>
       {head}
       <table className="list stack config-rows">
         <thead>
@@ -56,6 +73,19 @@ export function Adapters() {
           ))}
         </tbody>
       </table>
+    </Anchored>
+  );
+}
+
+/** The section scrolls into view once its rows are drawn when the address names it. */
+function Anchored({ drawn, children }: { drawn: boolean; children: React.ReactNode }) {
+  const section = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (drawn && location.hash === "#adapters") section.current?.scrollIntoView();
+  }, [drawn]);
+  return (
+    <section id="adapters" ref={section}>
+      {children}
     </section>
   );
 }
