@@ -610,8 +610,8 @@ Compare: in Shadow, Bowerbird's Shadow choices set against what Sonarr and Radar
 |---|---|---|---|
 | User | `User`, `UserId`, `Email` | `user`, `user_id`, `email`, `user_add`, `user_list`, `user_set`, `user_remove`, `user_added`, `user_changed`, `user_removed`, `user_name` (what Activity called them: display name, else email; for `user_changed`, before the change) | Someone who signs in, known by their email; no roles. |
 | Display name | | `display_name` | What the UI calls a User. |
-| Sign-in method | | `auth.oidc` | How people sign in: email and password, and OIDC when set. |
-| Password sign-in | `AuthSettings::password_sign_in`, `Auth::passwords_on`, `Claims::Ui` `by_oidc`, `Caller::OidcUser`, `WarningKind::PasswordSignIn` | `auth.password_sign_in`, `password_sign_in`, `by_oidc` | Whether a password signs in or may be set. Off only while `auth.oidc` is set, and only a Session made by OIDC (`by_oidc`) turns it off by a save; the file and the environment set it either way. Its Warning, word On, is open while OIDC runs and it is on. |
+| Sign-in method | | `auth.oidc`, `auth.password_sign_in` | How people sign in: email and password unless Password sign-in is off, and OIDC when set. A save never turns off the method its own Session was made with. |
+| Password sign-in | `AuthSettings::password_sign_in`, `Auth::passwords_on`, `Claims::Ui` `by_oidc`, `Caller::OidcUser`, `WarningKind::PasswordSignIn` | `auth.password_sign_in`, `password_sign_in`, `by_oidc` | Whether a password signs in or may be set. Off only while `auth.oidc` is set. Its Warning is open while OIDC runs and it is on. |
 | DNS name | | `auth.public_url` | The address people open Bowerbird at. Settings > Advanced draws it behind a switch. |
 | Redirect URL | `SIGN_IN_PAGE` | `/sign-in` | The DNS name plus `/sign-in`: where the OIDC provider sends the browser back, and what a person allows there. |
 | Setup | `SETUP_PATH`, `ANONYMOUS_PATHS` | `/auth/setup`, `/setup` | Creating the first User while none exists: the one write without a sign-in. |
