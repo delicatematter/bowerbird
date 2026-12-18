@@ -5,7 +5,7 @@ use crate::id::{ProfileId, TitleId};
 use crate::plugin::{Rating, ShowStatus, ShowType};
 use crate::tag::Tag;
 pub use bowerbird_metadata_types::title::{
-    ExternalIds, Kind, aliases, comparable, imdb_id, non_empty, original_name,
+    ExternalIds, Kind, aliases, comparable, imdb_id, non_empty, original_name, release_spelling,
 };
 
 /// How a show's Parts are searched and matched, from its Tags.

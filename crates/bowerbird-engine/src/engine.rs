@@ -7693,7 +7693,7 @@ fn search_query(title: &Title, held: &[Part], parts: &[Part]) -> SearchQuery {
         } else {
             Kind::Film
         },
-        name: title.bare_name().into(),
+        name: bowerbird_core::title::release_spelling(title.bare_name()),
         year: title.year,
         ids: title.ids.clone(),
         season: part

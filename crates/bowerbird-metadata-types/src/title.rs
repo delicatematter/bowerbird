@@ -75,32 +75,78 @@ pub fn imdb_id(raw: &str) -> Option<String> {
 /// `Spider-Man: No Way Home`.
 pub fn comparable(name: &str) -> String {
     let mut out = String::with_capacity(name.len());
-    let mut decomposed = Vec::new();
     for c in name.chars().flat_map(char::to_lowercase) {
-        if let Some(spelled) = ascii_spelling(c) {
-            out.push_str(spelled);
+        spell(c, &mut out);
+    }
+    out.make_ascii_lowercase();
+    out
+}
+
+/// The words a name search sends for `name`: its letters folded as [`comparable`] folds
+/// them, case kept, and no punctuation a release name never holds. An apostrophe goes
+/// with no space (`What's` as `Whats`); any other mark between words is one space. A
+/// hyphen inside a word stays, as release names keep `9-1-1` and `Spider-Man`. A name of
+/// marks alone is sent as it is.
+pub fn release_spelling(name: &str) -> String {
+    let mut out = String::with_capacity(name.len());
+    let mut chars = name.chars().peekable();
+    let mut after_word = false;
+    while let Some(c) = chars.next() {
+        let next_word = chars.peek().is_some_and(|next| next.is_alphanumeric());
+        if matches!(c, '\'' | '\u{2019}' | '\u{2018}' | '`' | '\u{2bc}') {
             continue;
         }
-        // Symbols like '™' have an ASCII decomposition ("TM") but are not part of a name.
-        if !c.is_alphanumeric() {
-            continue;
-        }
-        decomposed.clear();
-        unicode_normalization::char::decompose_compatible(c, |d| decomposed.push(d));
-        // Only a letter that decomposes onto ASCII loses its marks: stripping them from
-        // kana or Cyrillic would make different names equal.
-        if decomposed.first().is_some_and(char::is_ascii) {
-            out.extend(
-                decomposed
-                    .iter()
-                    .filter(|d| d.is_ascii_alphanumeric())
-                    .map(char::to_ascii_lowercase),
-            );
-        } else {
+        if c == '-' && after_word && next_word {
             out.push(c);
+            continue;
+        }
+        let at = out.len();
+        // `ascii_spelling` knows lowercase letters only: `Æ` is spelled as `æ`, then raised.
+        let spelled = (c.to_lowercase().next())
+            .filter(|lower| c.is_uppercase() && ascii_spelling(*lower).is_some());
+        if let Some(lower) = spelled {
+            spell(lower, &mut out);
+            out[at..].make_ascii_uppercase();
+        } else {
+            spell(c, &mut out);
+        }
+        after_word = out.len() > at;
+        if !after_word && !out.ends_with(' ') && !out.is_empty() {
+            out.push(' ');
         }
     }
-    out
+    let words = out.trim_end_matches([' ', '-']);
+    if words.is_empty() {
+        return name.to_owned();
+    }
+    words.to_owned()
+}
+
+/// Writes `c` to `out` as release names spell it when it is a letter, digit or `&`;
+/// anything else writes nothing.
+fn spell(c: char, out: &mut String) {
+    if let Some(spelled) = ascii_spelling(c) {
+        out.push_str(spelled);
+        return;
+    }
+    // Symbols like '™' have an ASCII decomposition ("TM") but are not part of a name.
+    if !c.is_alphanumeric() {
+        return;
+    }
+    let at = out.len();
+    let mut onto_ascii = None;
+    unicode_normalization::char::decompose_compatible(c, |d| {
+        onto_ascii.get_or_insert(d.is_ascii());
+        if d.is_ascii_alphanumeric() {
+            out.push(d);
+        }
+    });
+    // Only a letter that decomposes onto ASCII loses its marks: stripping them from
+    // kana or Cyrillic would make different names equal.
+    if onto_ascii != Some(true) {
+        out.truncate(at);
+        out.push(c);
+    }
 }
 
 /// `None` for blank text: sources send `""` or spaces for an unknown name, date or id.
@@ -158,7 +204,7 @@ fn ascii_spelling(c: char) -> Option<&'static str> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Kind, comparable};
+    use super::{Kind, comparable, release_spelling};
 
     #[test]
     fn series_is_refused_naming_show() {
@@ -231,5 +277,32 @@ mod tests {
             comparable("Spider.Man.No.Way.Home"),
             comparable("Spider Man: No Way Home")
         );
+    }
+
+    // #2643: names with the words their name search sends.
+    #[test]
+    fn a_name_is_sent_as_release_names_spell_it() {
+        for (name, words) in [
+            (
+                "Nora Quill: What's in a Lantern?",
+                "Nora Quill Whats in a Lantern",
+            ),
+            (
+                "Marvel's Agents of S.H.I.E.L.D.",
+                "Marvels Agents of S H I E L D",
+            ),
+            (
+                "Mission: Impossible - Dead Reckoning Part One",
+                "Mission Impossible Dead Reckoning Part One",
+            ),
+            ("WALL·E", "WALL E"),
+            ("Love, Death & Robots", "Love Death and Robots"),
+            ("9-1-1", "9-1-1"),
+            ("Amélie", "Amelie"),
+            ("Æon Flux", "AEon Flux"),
+            ("?!", "?!"),
+        ] {
+            assert_eq!(release_spelling(name), words, "{name}");
+        }
     }
 }
