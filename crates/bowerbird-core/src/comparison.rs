@@ -34,6 +34,9 @@ text_enum! {
         HdrUnread = "hdr_unread",
         /// Nearer the held Level's target than the file by more than the band.
         NearerTarget = "nearer_target",
+        /// Nearer the held Level's target than the file, by no more than the band (#2648).
+        NearerWithinBand = "nearer_within_band",
+        /// As far from the held Level's target as the file, or farther.
         NotNearerTarget = "not_nearer_target",
         OnTarget = "on_target",
         /// No size in the Level's range is on its target.
@@ -89,6 +92,7 @@ impl ComparisonReason {
             Self::TrackerPreferred | Self::TrackerHeld => Some(Fact::Tracker),
             Self::HdrGain | Self::HdrLoss | Self::HdrUnread => Some(Fact::Hdr),
             Self::NearerTarget
+            | Self::NearerWithinBand
             | Self::NotNearerTarget
             | Self::OnTarget
             | Self::TargetUnreachable => Some(Fact::Size),

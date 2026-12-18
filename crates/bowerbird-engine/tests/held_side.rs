@@ -554,3 +554,81 @@ async fn a_placed_file_verify_read_as_sdr_still_loses_to_hdr() {
     }
     assert_eq!(taken, [offered.name]);
 }
+
+/// #2648: `4k-web`'s 1080p Level, 1 to 10 GB/h near 3: the band is 2.4 to 3.6 GB/h and its
+/// width 0.6. A two-hour film held at `held` GB/h against a Release of `offered`, in
+/// hundredths: every reader serves `reason`, and the Release is taken exactly when it is better.
+async fn judged_across_the_target(held: u64, offered: u64, reason: &str) {
+    // Two hours: a hundredth of a GB/h is 20 MB.
+    let sized = |name: &str, hundredths: u64| Release {
+        bytes: Some(hundredths * 20_000_000),
+        ..common::release_from("fake", name)
+    };
+    let (served, taken) = placed_against(
+        json!([{ "resolution": "2160p", "min": "4GB/h", "max": "45GB/h", "target": "10GB/h",
+                 "prefer_hdr": true },
+               { "resolution": "1080p", "min": "1GB/h", "max": "10GB/h", "target": "3GB/h" }]),
+        (
+            sized("Glass.Orchard.2019.1080p.WEB-DL-GRP", held),
+            "Glass Orchard (2019)/Glass Orchard (2019) [WEBDL-1080p].mkv",
+            None,
+        ),
+        &sized(
+            "Glass.Orchard.2019.1080p.AMZN.WEB-DL.DDP5.1.H.264-KyoGo",
+            offered,
+        ),
+    )
+    .await;
+    served.agree(reason);
+    for (reader, compared) in served.each() {
+        assert_eq!(
+            compared["target"]["rate"], "3GB/h",
+            "{reader}: {compared:#}"
+        );
+    }
+    let better = served.step["better"].as_bool().unwrap();
+    assert_eq!(!taken.is_empty(), better, "{reason}: {taken:?}");
+}
+
+/// #2648: the file 2 GB/h below the target, the Release 1.6 above.
+/// The Release is nearer, by 0.4 GB/h, not more than the band's 0.6 (#2106): it is not
+/// taken, and the reason says it is nearer within the band.
+///
+/// Mutation: the `nearer_within_band` branch removed from `upgrade`: every reader serves
+/// `not_nearer_target`.
+#[tokio::test]
+async fn a_release_above_the_target_nearer_than_a_file_below_by_less_than_the_band_is_kept_out() {
+    judged_across_the_target(100, 460, "nearer_within_band").await;
+}
+
+/// #2648: the file 2 GB/h below the target, the Release 0.8 above: nearer by more than
+/// the band, so it replaces the file.
+///
+/// Mutation: a Fit's distance counting only sizes above the target: the file reads
+/// `on_target` and nothing is taken.
+#[tokio::test]
+async fn a_release_above_the_target_a_band_nearer_than_a_file_below_replaces_it() {
+    judged_across_the_target(100, 380, "nearer_target").await;
+}
+
+/// #2648: the file 5 GB/h above the target, the Release 0.8 below, replaces it; one 1.6
+/// below against a file 2 above is nearer by only 0.4.
+#[tokio::test]
+async fn a_release_below_the_target_against_a_file_above_is_judged_by_distance_alone() {
+    judged_across_the_target(800, 220, "nearer_target").await;
+    judged_across_the_target(500, 140, "nearer_within_band").await;
+}
+
+/// #2648: both below the target. 2.0 GB/h is 0.9 nearer than 1.1 and replaces it; 1.2 is
+/// farther than 1.5 and is not nearer.
+#[tokio::test]
+async fn on_one_side_of_the_target_the_nearer_by_a_band_replaces_and_a_farther_one_does_not() {
+    judged_across_the_target(110, 200, "nearer_target").await;
+    judged_across_the_target(150, 120, "not_nearer_target").await;
+}
+
+/// #2648: 2 GB/h and 4 GB/h are each 1 from the target: the Release is not nearer.
+#[tokio::test]
+async fn a_release_as_far_from_the_target_as_the_file_on_its_other_side_is_not_nearer() {
+    judged_across_the_target(200, 400, "not_nearer_target").await;
+}

@@ -429,6 +429,8 @@ impl CompiledProfile {
                 ComparisonReason::OnTarget
             } else if self.nearer_by_a_band(&held, candidate, target) {
                 ComparisonReason::NearerTarget
+            } else if gain(&held, candidate) > 0 {
+                ComparisonReason::NearerWithinBand
             } else {
                 ComparisonReason::NotNearerTarget
             }
@@ -462,13 +464,8 @@ impl CompiledProfile {
     /// (#2106).
     fn nearer_by_a_band(&self, held: &Fit, candidate: &Fit, target: Rate) -> bool {
         let band = self.band(target.gb_per_hour());
-        // A Level with a target has both ends, so an unsized file fails `fit`.
-        let gain = held
-            .distance
-            .zip(candidate.distance)
-            .map_or(0, |(h, c)| h.saturating_sub(c));
         #[allow(clippy::cast_precision_loss, reason = "bytes per hour fit an f64")]
-        let nearer = gain as f64 / BYTES_PER_GB > band + EPSILON;
+        let nearer = gain(held, candidate) as f64 / BYTES_PER_GB > band + EPSILON;
         nearer
     }
 
@@ -594,6 +591,15 @@ impl CompiledProfile {
 
 /// Room for rounding, so a size exactly on a bound counts as within it.
 const EPSILON: f64 = 1e-9;
+
+/// How much nearer the target candidate is than held, in bytes per hour; 0 when not nearer.
+/// Distance is absolute, so either side of the target counts alike (#2648). A Level with a
+/// target has both ends, so an unsized file fails `fit`.
+fn gain(held: &Fit, candidate: &Fit) -> u64 {
+    held.distance
+        .zip(candidate.distance)
+        .map_or(0, |(h, c)| h.saturating_sub(c))
+}
 
 /// GB to bytes, for `words`.
 fn bytes(gb: f64) -> u64 {
@@ -850,8 +856,17 @@ mod tests {
                 (&uhd, film(30), ORIGINAL),
                 any(),
                 false,
-                ComparisonReason::NotNearerTarget,
+                ComparisonReason::NearerWithinBand,
                 ["13GB/h", "15GB/h"],
+            ),
+            (
+                &four_k,
+                (&uhd, film(26), ORIGINAL),
+                (&uhd, film(20), ORIGINAL),
+                any(),
+                false,
+                ComparisonReason::NotNearerTarget,
+                ["13GB/h", "10GB/h"],
             ),
             (
                 &four_k,

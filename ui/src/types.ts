@@ -766,7 +766,7 @@ export type Comparison = {
  * Why a Release betters, or does not better, the file it would replace: one per rung of
  * replacing (BEHAVIORS 2.3).
  */
-export type ComparisonReason = "level_up" | "level_down" | "language_up" | "language_down" | "hdr_gain" | "hdr_loss" | "not_nearer_target" | "on_target" | "held_pre_release" | "held_no_level" | "language_unlisted" | "tracker_preferred" | "tracker_held" | "hdr_unread" | "nearer_target" | "target_unreachable" | "in_range" | "done" | "file_shared" | "picked" | "never_upgrade";
+export type ComparisonReason = "level_up" | "level_down" | "language_up" | "language_down" | "hdr_gain" | "hdr_loss" | "on_target" | "held_pre_release" | "held_no_level" | "language_unlisted" | "tracker_preferred" | "tracker_held" | "hdr_unread" | "nearer_target" | "nearer_within_band" | "not_nearer_target" | "target_unreachable" | "in_range" | "done" | "file_shared" | "picked" | "never_upgrade";
 
 export type ConfigAction = "create" | "delete" | "update" | "reset";
 

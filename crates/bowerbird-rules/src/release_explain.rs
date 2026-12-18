@@ -786,7 +786,7 @@ mod tests {
             ],
             "{ranked:#?}"
         );
-        assert_eq!(ranked[1].why, "not_nearer_target · 7GB/h → 6.8GB/h");
+        assert_eq!(ranked[1].why, "nearer_within_band · 7GB/h → 6.8GB/h");
     }
 
     #[test]
