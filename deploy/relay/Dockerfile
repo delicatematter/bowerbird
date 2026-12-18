@@ -9,6 +9,7 @@ COPY rust-toolchain.toml ./
 RUN rustup toolchain install
 COPY . .
 ARG BOWERBIRD_RELAY_BUILD
+ARG BOWERBIRD_VERSION
 RUN cargo build --locked --profile relay -p bowerbird-relay
 
 FROM scratch

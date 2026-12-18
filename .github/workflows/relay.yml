@@ -38,6 +38,14 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # version.sh counts commits on main
+
+      - name: version
+        id: version
+        run: |
+          v=$(.github/version.sh)
+          echo "version=$v" | tee -a "$GITHUB_OUTPUT"
 
       - name: Relay build, and its image if published
         id: built
@@ -58,6 +66,7 @@ jobs:
         if: ${{ !steps.built.outputs.digest }}
         env:
           BOWERBIRD_RELAY_BUILD: ${{ steps.built.outputs.id }}
+          BOWERBIRD_VERSION: ${{ steps.version.outputs.version }}
         run: |
           cargo build --locked --profile relay -p bowerbird-relay
           bin=target/$CARGO_BUILD_TARGET/relay/bowerbird-relay

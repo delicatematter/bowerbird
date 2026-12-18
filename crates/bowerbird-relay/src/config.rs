@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use serde::Deserialize;
 
 use crate::names::UpstreamName;
-use crate::version::Version;
+use bowerbird_metadata_types::build::Version;
 
 #[derive(Debug, thiserror::Error)]
 pub enum ConfigError {

@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use std::sync::Mutex;
 use std::time::Duration;
 
+use bowerbird_core::build::Version;
 use bowerbird_core::plugin::MetadataSourceName;
 use bowerbird_core::{Frequency, Kind, Span};
 use bowerbird_upstream::relay::{OWN_FILM_PATHS, OWN_SHOW_PATHS};
@@ -133,8 +134,8 @@ impl RelayConfig {
 
     /// Below the served `min_version`. One that does not read as a version refuses nothing.
     fn refuses(&self, version: &str) -> bool {
-        let served = self.min_version.as_deref().and_then(parsed);
-        served.is_some_and(|served| parsed(version).is_none_or(|own| own < served))
+        let served = self.min_version.as_deref().and_then(Version::parse);
+        served.is_some_and(|served| Version::parse(version).is_none_or(|own| own < served))
     }
 
     /// `None` from a relay that serves no paths: Bowerbird's own are taken as served. With no
@@ -159,12 +160,6 @@ impl RelayConfig {
         own.iter()
             .all(|prefix| rules.iter().any(|rule| rule.prefix == *prefix))
     }
-}
-
-fn parsed(version: &str) -> Option<(u64, u64, u64)> {
-    let mut parts = version.trim().splitn(3, '.').map(str::parse::<u64>);
-    let (major, minor, patch) = (parts.next()?, parts.next()?, parts.next()?);
-    Some((major.ok()?, minor.ok()?, patch.ok()?))
 }
 
 /// The header that carries this Bowerbird's version on every call to a relay.
@@ -261,7 +256,7 @@ impl RelayAddress {
             address: address.trim_end_matches('/').to_owned(),
             pooled: http.reading_within(read_deadline, Connections::Pooled)?,
             one_use: http.reading_within(read_deadline, Connections::OneUse)?,
-            version: env!("CARGO_PKG_VERSION").to_owned(),
+            version: bowerbird_core::build::VERSION.to_owned(),
             install,
             clock,
             state: Mutex::default(),
@@ -603,6 +598,34 @@ mod tests {
         ] {
             let served = address(json!({"upstreams": [], "min_version": min_version}));
             assert_eq!(served.too_old(), too_old, "{min_version}");
+        }
+    }
+
+    /// #2577: a relay's minimum reads this build's own version; an unstamped one reads as its
+    /// `X.Y.0`.
+    #[test]
+    fn a_relay_minimum_reads_this_builds_version() {
+        let own = Version::parse(bowerbird_core::build::VERSION)
+            .unwrap()
+            .to_string();
+        for (min_version, too_old) in [
+            ("0.0.0".to_owned(), false),
+            (own.clone(), false),
+            ("999999.0.0".to_owned(), true),
+        ] {
+            let http = HttpClient::new().unwrap();
+            let clock: Clock = std::sync::Arc::new(|| 0);
+            let address = RelayAddress::new(
+                "http://relay.example",
+                &http,
+                Duration::from_secs(1),
+                clock,
+                InstallId::parse("made-up-install").unwrap(),
+            )
+            .unwrap();
+            let document = json!({"upstreams": [], "min_version": min_version});
+            address.follow_fetched(serde_json::from_value(document).unwrap());
+            assert_eq!(address.too_old(), too_old, "{min_version} against {own}");
         }
     }
 

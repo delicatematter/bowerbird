@@ -10,12 +10,6 @@ use crate::rate_limiter::{
     Quota, RateLimit, RateLimitError, RateLimitKey, RateLimitStore, RateLimiter, retry_after,
 };
 
-pub const USER_AGENT: &str = concat!(
-    "bowerbird/",
-    env!("CARGO_PKG_VERSION"),
-    " (+https://github.com/delicatematter/bowerbird)"
-);
-
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 /// For one whole request, answer included.
 const TIMEOUT: Duration = Duration::from_secs(30);
@@ -273,7 +267,7 @@ pub fn client_builder() -> Result<reqwest::ClientBuilder, HttpError> {
     }
     Ok(reqwest::Client::builder()
         .tls_certs_only(roots)
-        .user_agent(USER_AGENT)
+        .user_agent(bowerbird_core::build::user_agent())
         // reqwest reads HTTP_PROXY and its kin, which send every host through one proxy:
         // only a Tracker names a proxy (#1763).
         .no_proxy())

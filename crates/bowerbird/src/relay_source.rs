@@ -15,11 +15,11 @@ use axum::Router;
 use axum::extract::State;
 use axum::http::{HeaderMap, Method, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
+use bowerbird_core::build::Version;
 use bowerbird_core::{CallContext, Caller};
 use bowerbird_http::testing::{Answer, replay};
 use bowerbird_relay::clock::ManualClock;
 use bowerbird_relay::config::{Attach, Config, Pace, UpstreamConfig};
-use bowerbird_relay::version::Version;
 use bowerbird_relay::{Deps, Relay, connections, server};
 use bowerbird_tvdb::testing::{KEY, TOKEN};
 use serde_json::{Value, json};
@@ -309,7 +309,7 @@ impl TestRelay {
     /// traffic, and is not among [`Self::seen`].
     pub(crate) async fn spend(&self, target: &str) {
         let url = self.door.relay_url();
-        let agent = format!("bowerbird/{}", env!("CARGO_PKG_VERSION"));
+        let agent = bowerbird_core::build::user_agent();
         let answer = (self.door.client.get(format!("{url}{target}")))
             .header(header::USER_AGENT, agent)
             .send()
@@ -772,7 +772,10 @@ async fn the_install_id_is_the_same_on_every_relay_call_and_survives_a_restart()
     let calls = relay.door.seen.lock().expect("seen").clone();
     assert!(calls.len() >= 4, "two documents and two lookups: {calls:?}");
     let install = format!("\"bowerbird-install\": \"{id}\"");
-    let version = format!("\"bowerbird-version\": \"{}\"", env!("CARGO_PKG_VERSION"));
+    let version = format!(
+        "\"bowerbird-version\": \"{}\"",
+        bowerbird_core::build::VERSION
+    );
     for (_, call) in &calls {
         assert!(call.contains(&install), "{call}");
         assert!(call.contains(&version), "{call}");
@@ -898,7 +901,10 @@ async fn a_served_pace_is_the_addresss_rate_limit() {
             "call {at} came {spacing:?} after call {earlier}"
         );
     }
-    let ua = format!("\"user-agent\": \"bowerbird/{}", env!("CARGO_PKG_VERSION"));
+    let ua = format!(
+        "\"user-agent\": \"bowerbird/{} (+",
+        bowerbird_core::build::VERSION
+    );
     let every = relay.door.seen.lock().expect("seen").clone();
     for (_, request) in every {
         assert!(request.contains(&ua), "no name and version: {request}");

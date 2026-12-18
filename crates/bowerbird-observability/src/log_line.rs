@@ -80,7 +80,7 @@ where
         line.insert("service.name".to_owned(), "bowerbird".into());
         line.insert(
             "service.version".to_owned(),
-            env!("CARGO_PKG_VERSION").into(),
+            bowerbird_metadata_types::build::VERSION.into(),
         );
         line.insert("commit".to_owned(), self.commit.as_str().into());
         let text = serde_json::to_string(&line).map_err(|_| fmt::Error)?;
@@ -196,7 +196,10 @@ mod tests {
             ("operation", json!("wants_add")),
             ("code.file.path", json!(file!())),
             ("service.name", json!("bowerbird")),
-            ("service.version", json!(env!("CARGO_PKG_VERSION"))),
+            (
+                "service.version",
+                json!(bowerbird_metadata_types::build::VERSION),
+            ),
             ("commit", json!("abc123")),
         ] {
             assert_eq!(line[field], value, "{field} in {line}");

@@ -13,7 +13,7 @@ use std::sync::{Mutex, MutexGuard};
 
 pub use http_client::{
     CHALLENGE_HINT, HttpClient, HttpError, MAX_BODY_BYTES, MAX_LIST_BYTES, MITIGATED, Turn,
-    USER_AGENT, client_builder, is_challenge, read_body, refused_for_good, refuses_the_key,
+    client_builder, is_challenge, read_body, refused_for_good, refuses_the_key,
 };
 pub use key_scan::{KeyRun, key_runs};
 pub use metadata_client::{MetadataClient, SourceKey};

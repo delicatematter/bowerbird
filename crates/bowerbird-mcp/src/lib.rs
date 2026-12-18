@@ -85,7 +85,10 @@ const INSTRUCTIONS: &str = "Every tool answers JSON text. GET /api/v1/operations
 impl ServerHandler for McpServer {
     fn get_info(&self) -> ServerConfig {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
-            .with_server_info(Implementation::new("bowerbird", env!("CARGO_PKG_VERSION")))
+            .with_server_info(Implementation::new(
+                "bowerbird",
+                bowerbird_core::build::VERSION,
+            ))
             .with_protocol_version(SERVED)
             .with_instructions(INSTRUCTIONS)
     }

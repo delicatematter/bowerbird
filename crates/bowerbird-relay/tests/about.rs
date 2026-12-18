@@ -56,6 +56,10 @@ async fn about_serves_the_pace_paths_minimum_version_and_how_long_to_keep_it() {
     );
     assert_eq!(document["min_version"], "1.0.0", "as configured");
     assert_eq!(document["keep_secs"], 3600, "the default hour");
+    assert_eq!(
+        document["version"],
+        bowerbird_metadata_types::build::VERSION
+    );
     assert_eq!(tmdb["paths"][0]["prefix"], "/movie/", "the router's rules");
     assert_eq!(
         tmdb["paths"][0]["values"]["append_to_response"][0], "release_dates",
@@ -361,7 +365,10 @@ async fn the_merged_client_asks_and_reads_as_the_relay_serves() {
     // One workspace, one version: the relay serves the Bowerbird built beside it.
     setup.config = setup.config.replace(
         r#"min_version = "1.0.0""#,
-        &format!(r#"min_version = "{}""#, env!("CARGO_PKG_VERSION")),
+        &format!(
+            r#"min_version = "{}""#,
+            bowerbird_metadata_types::build::VERSION
+        ),
     );
     common::tvdb_show(&setup.tvdb).await;
     setup

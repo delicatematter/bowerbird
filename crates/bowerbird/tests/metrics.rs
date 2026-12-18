@@ -154,7 +154,7 @@ async fn a_small_run_scrapes_every_new_name_with_a_true_value() {
     let _ = child.kill();
     let _ = child.wait();
 
-    let version = env!("CARGO_PKG_VERSION");
+    let version = bowerbird_core::build::VERSION;
     assert_eq!(
         value(
             &scrape,

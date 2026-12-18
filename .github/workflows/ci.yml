@@ -56,6 +56,9 @@ jobs:
       - name: image.yml moves :main only forward
         run: .github/main-tag-test.sh
 
+      - name: version.sh counts merges since the version last changed
+        run: .github/version-test.sh
+
       - name: relay.yml builds the relay only when what it is made of changed
         run: deploy/relay/release-test.sh
 

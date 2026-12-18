@@ -725,3 +725,48 @@ fn the_project_relay_address_is_spelled_once() {
         "{address} spelled outside its constant"
     );
 }
+
+/// #2577: a person edits only the workspace's `X.Y.0`; `.github/version.sh` counts the rest,
+/// and every place that states a version reads `bowerbird_core::build::VERSION`.
+#[test]
+fn the_version_is_the_workspaces_x_y_0_and_stated_from_one_constant() {
+    let manifest = fs::read_to_string(workspace().join("Cargo.toml")).unwrap();
+    let package = manifest.split("[workspace.package]").nth(1).unwrap();
+    let version = package
+        .lines()
+        .take_while(|line| !line.starts_with('['))
+        .find_map(|line| line.strip_prefix("version = "))
+        .unwrap()
+        .trim_matches('"');
+    let parts: Vec<&str> = version.split('.').collect();
+    assert!(
+        parts.len() == 3 && parts.iter().all(|p| p.parse::<u64>().is_ok()) && parts[2] == "0",
+        "the workspace version is X.Y.0, not {version}"
+    );
+
+    let mut own = Vec::new();
+    for entry in fs::read_dir(workspace().join("crates")).unwrap() {
+        let manifest = entry.unwrap().path().join("Cargo.toml");
+        let Ok(text) = fs::read_to_string(&manifest) else {
+            continue;
+        };
+        if !text.lines().any(|line| line == "version.workspace = true") {
+            own.push(manifest.display().to_string());
+        }
+    }
+    assert!(own.is_empty(), "sets its own version: {own:#?}");
+
+    // Split, or this file would name itself.
+    let cargos = concat!("CARGO_PKG", "_VERSION");
+    let stated: Vec<String> = sources(&["src", "tests", "benches"])
+        .into_iter()
+        .filter(|(relative, text)| {
+            text.contains(cargos) && !relative.ends_with("bowerbird-metadata-types/src/build.rs")
+        })
+        .map(|(relative, _)| relative)
+        .collect();
+    assert!(
+        stated.is_empty(),
+        "state bowerbird_core::build::VERSION: {stated:#?}"
+    );
+}

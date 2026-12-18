@@ -8,7 +8,7 @@ use serde::Serialize;
 use crate::config::{Config, Pace, PathRule};
 use crate::relay::titles::{FILMS, SHOWS, paths};
 use crate::upstream::Upstream;
-use crate::version::Version;
+use bowerbird_metadata_types::build::Version;
 
 #[derive(Serialize)]
 pub struct Document<'a> {
@@ -18,6 +18,8 @@ pub struct Document<'a> {
     pace: ServedPace,
     min_version: Version,
     keep_secs: u64,
+    /// This relay's own version, as `bowerbird_metadata_types::build::VERSION` states it.
+    version: &'static str,
     /// The Relay build this binary was made from, which a deploy waits to see served.
     #[serde(skip_serializing_if = "Option::is_none")]
     build: Option<&'static str>,
@@ -147,6 +149,7 @@ impl<'a> Document<'a> {
             pace: ServedPace::from(&config.pace),
             min_version: config.min_version,
             keep_secs: config.keep_secs,
+            version: bowerbird_metadata_types::build::VERSION,
             build: BUILD,
         }
     }

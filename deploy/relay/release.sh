@@ -10,8 +10,8 @@
 #
 # Flags go to `wrangler deploy`. Cloudflare's registry and wrangler need CLOUDFLARE_API_TOKEN and
 # CLOUDFLARE_ACCOUNT_ID; GHCR is pushed only with GHCR_TOKEN (CI).
-# A Mac's bash 3.2 has no inherit_errexit: only build_id runs inside $(...), and its status is
-# its last pipeline's.
+# A Mac's bash 3.2 has no inherit_errexit: only build_id and version.sh run inside $(...), and
+# each status is its last pipeline's.
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd -P)
@@ -181,10 +181,12 @@ deploy() {
 }
 
 laptop() {
-  local id out
+  local id version out
   id=$(build_id)
+  version=$("$root/.github/version.sh")
   out="$work/binary"
   docker build --platform linux/amd64 -f "$here/Dockerfile" --build-arg BOWERBIRD_RELAY_BUILD="$id" \
+    --build-arg BOWERBIRD_VERSION="$version" \
     --output "type=local,dest=$out" "$root" >&2
   publish "$out"
   deploy "$DIGEST" "$@"

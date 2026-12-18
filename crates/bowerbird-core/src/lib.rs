@@ -3,7 +3,6 @@
 //! them. Tables and engine stages live in their own crates.
 
 mod access;
-pub mod build;
 pub mod comparison;
 pub mod config;
 pub mod confined;
@@ -44,7 +43,7 @@ pub mod warning;
 pub mod words;
 
 pub use access::{Access, FilledLink, SecretMarker, mark_unlisted, percent_encode_marked};
-pub use bowerbird_metadata_types::{UnknownVariant, date, text_enum};
+pub use bowerbird_metadata_types::{UnknownVariant, build, date, text_enum};
 pub use comparison::{Comparison, ComparisonReason, Fact, Facts, HdrSeen, Target};
 pub use config::{
     ChangedValue, ConfigAction, ConfigChange, ConfigKind, InSave, KindReceiver, RemoveRefusedOf,

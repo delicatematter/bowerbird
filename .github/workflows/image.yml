@@ -43,7 +43,13 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0 # main-tag.sh compares commits on main
+          fetch-depth: 0 # main-tag.sh compares commits on main; version.sh counts them
+
+      - name: version
+        id: version
+        run: |
+          v=$(.github/version.sh)
+          echo "version=$v" | tee -a "$GITHUB_OUTPUT"
 
       # Same UI build as ci.yml: bowerbird-ui embeds ui/dist at compile time.
       - name: UI build
@@ -65,9 +71,12 @@ jobs:
       - name: cargo build --release
         env:
           BOWERBIRD_COMMIT: ${{ github.sha }}
+          BOWERBIRD_VERSION: ${{ steps.version.outputs.version }}
         run: cargo build --locked --release -p bowerbird
 
       - name: the binary is statically linked and runs
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
         run: |
           bin=target/$CARGO_BUILD_TARGET/release/bowerbird
           file -b "$bin"
@@ -76,12 +85,13 @@ jobs:
           if readelf -lW "$bin" | grep -q INTERP || readelf -dW "$bin" | grep -q '(NEEDED)'; then
             echo "::error::$bin links a shared library"; exit 1
           fi
-          "$bin" --version | tee /dev/stderr | grep -q "($GITHUB_SHA)"
+          "$bin" --version | tee /dev/stderr | grep -qxF "bowerbird $VERSION ($GITHUB_SHA)"
 
       - name: push images
         id: push
         env:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.version.outputs.version }}
         run: |
           # push() runs in $(...), which drops -e without this.
           shopt -s inherit_errexit
@@ -112,11 +122,14 @@ jobs:
               --user 65534:65534 \
               -l org.opencontainers.image.source="https://github.com/$GITHUB_REPOSITORY" \
               -l org.opencontainers.image.revision="$GITHUB_SHA" \
+              -l org.opencontainers.image.version="$VERSION" \
               "$@" >&2
             local digest
             digest=$(crane digest "$build:final")
             # Only the final image ever gets a tag: consumers pin <sha>@<digest>.
             crane copy "$build:final" "$image:$GITHUB_SHA" >&2
+            # A branch's X.Y.0+branch is no tag: `+` is not allowed, and it names no one build.
+            case $VERSION in *+*) ;; *) crane copy "$build:final" "$image:$VERSION" >&2 ;; esac
             local config current
             if ! config=$(crane config "$image:main"); then
               echo ":main stays: cannot read it from the registry" | tee -a "$GITHUB_STEP_SUMMARY" >&2

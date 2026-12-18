@@ -24,7 +24,7 @@ use crate::names::{CacheKey, UpstreamName};
 use crate::plaintext::Plaintext;
 use crate::unsent::{Handover, Unsent};
 use crate::upstream::{Budget, Conditional, FetchError, KeyError, Share, Upstream};
-use crate::version::Version;
+use bowerbird_metadata_types::build::Version;
 
 pub type Body = Full<Bytes>;
 
@@ -116,7 +116,10 @@ impl Relay {
         let client = reqwest::Client::builder()
             .no_gzip()
             .redirect(reqwest::redirect::Policy::none())
-            .user_agent(concat!("bowerbird-relay/", env!("CARGO_PKG_VERSION")))
+            .user_agent(format!(
+                "bowerbird-relay/{}",
+                bowerbird_metadata_types::build::VERSION
+            ))
             .build()
             .map_err(|e| StartError::Client(e.without_url().to_string()))?;
         let mut upstreams = HashMap::new();

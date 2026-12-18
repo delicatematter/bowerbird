@@ -872,7 +872,7 @@ mod tests {
         let _: serde_json::Value = relayed.get("/film/tmdb/1", &[], None).await.unwrap();
         let _: serde_json::Value = direct.get("/movie/1", &[], None).await.unwrap();
 
-        let version = Some(env!("CARGO_PKG_VERSION").to_owned());
+        let version = Some(bowerbird_core::build::VERSION.to_owned());
         let id = Some("made-up-install".to_owned());
         let calls = headers.lock().unwrap().clone();
         assert_eq!(

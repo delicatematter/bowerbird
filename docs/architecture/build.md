@@ -53,3 +53,9 @@
 **Over:** the workspace's release profile (thin LTO).
 **Because:** the relay is small, so its slower link costs little. Fat LTO makes it 5.5 MB, not 7.4 MB. Bowerbird, ten times larger, keeps thin LTO for its link time.
 **Revisit if:** the relay's link time matters.
+
+### The version is counted by CI and compiled in
+**Chose:** `.github/version.sh` counts commits on main since the workspace version's value last changed; CI hands the result in as `BOWERBIRD_VERSION`, which `option_env!` bakes into `build::VERSION`. Without it a build reads `X.Y.0+unstamped`; a commit off main reads `X.Y.0+branch`. Both order as `X.Y.0`. `build` lives in `bowerbird-metadata-types`, re-exported from `bowerbird-core`.
+**Over:** a `build.rs` that runs git; a version read from the environment at run time; an unstamped build reading as `0.0.0` or refused by a relay.
+**Because:** the project: one edit of `Cargo.toml` (and the lock lines it implies), and the binary states the same version whatever it runs in. A `build.rs` running git would rebuild the workspace on every local commit and fail in a tree without `.git`. `X.Y.0` is the floor of every build of that minor, so a relay's `min_version` of `X.Y.0` takes local and branch builds and the in-process test relays keep passing.
+**Revisit if:** a relay must tell local builds apart, or main stops squash-merging (a merge commit would count once on the first-parent line, its branch's commits not at all).
