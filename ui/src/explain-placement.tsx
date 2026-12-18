@@ -1,4 +1,4 @@
-// Explain… on Settings > Library (#2520): one Title traced down its Kind's column to where it lands. Every verdict, the
+// Explain… on Settings > Storage (#2520): one Title traced down its Kind's column to where it lands. Every verdict, the
 // Default card's step and where it lands are `placement_explain`'s `by_rules`; the page never judges a rule (BEHAVIORS 5.35).
 import { useState, type CSSProperties, type ReactNode } from "react";
 import { call } from "./api";

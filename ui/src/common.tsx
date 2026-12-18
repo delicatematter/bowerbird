@@ -565,8 +565,8 @@ export function WantLine({ want, linked = true }: { want: WantDetail; linked?: b
   );
 }
 
-/** A Media path's panel in Settings > Library. */
-export const mediaPathPage = (media_path: MediaPathId) => `/settings/library?media_path=${encodeURIComponent(media_path)}`;
+/** A Media path's panel in Settings > Storage. */
+export const mediaPathPage = (media_path: MediaPathId) => `/settings/storage?media_path=${encodeURIComponent(media_path)}`;
 
 /** A Media path's Library tab. */
 export const libraryTab = (media_path: MediaPathId) => `/?media_path=${encodeURIComponent(media_path)}`;

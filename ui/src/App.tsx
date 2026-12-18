@@ -18,6 +18,7 @@ import { TitlePage, type LitTab } from "./pages/TitlePage";
 import { WantPage } from "./pages/WantPage";
 import { Wants } from "./pages/Wants";
 import { FIRST_SETTINGS, SettingsLayout, SettingsSubpage, isSettingsPage } from "./pages/Settings";
+import { ORGANIZER_PATH, Organizer } from "./pages/Organizer";
 import { WARNINGS_PATH, WarningPage, useOpenWarnings } from "./pages/Warnings";
 import { Link, navigate, redirect, useLocation } from "./router";
 import { SearchBar } from "./search";
@@ -135,8 +136,10 @@ function Shell({ user, onChanged }: { user: User; onChanged: () => void }) {
           {line}
         </p>
       )}
-      <main id="main" tabIndex={-1}>
-        {path === "/settings" ? null : path.startsWith("/settings/") ? (
+      <main id="main" tabIndex={-1} className={path === ORGANIZER_PATH ? "dense-main" : undefined}>
+        {path === "/settings" ? null : path === ORGANIZER_PATH ? (
+          <Organizer />
+        ) : path.startsWith("/settings/") ? (
           <SettingsLayout path={path}>
             <Page path={path} mode={mode} user={user} onChanged={onChanged} onTitleTab={setTitleTab} />
           </SettingsLayout>

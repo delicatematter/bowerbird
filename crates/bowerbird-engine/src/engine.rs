@@ -8653,7 +8653,7 @@ fn on_disk(
 }
 
 /// [`on_disk`]'s `file`, its Title's `kind` and `running` minutes already read.
-fn held_on_disk(
+pub(crate) fn held_on_disk(
     connection: &rusqlite::Connection,
     part: &Part,
     file: &media_file::MediaFile,

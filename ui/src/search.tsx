@@ -609,7 +609,7 @@ export function AddDialog(props: {
           <>
             <dt>Media path</dt>
             <dd>
-              <Link to="/settings/library">{NO_MEDIA_PATH_LABEL}</Link>
+              <Link to="/settings/storage">{NO_MEDIA_PATH_LABEL}</Link>
             </dd>
           </>
         )}

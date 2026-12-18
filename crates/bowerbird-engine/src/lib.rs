@@ -9,6 +9,7 @@ mod engine_settings;
 mod feed;
 mod follow;
 mod gauges;
+mod held_rate;
 mod job;
 mod live_progress;
 mod match_attempt;

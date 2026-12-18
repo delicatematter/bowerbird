@@ -136,7 +136,7 @@ pub struct NoMediaPath {
 
 /// The refusal of every way a Want is made while the Library has no Media path (#2496).
 pub const NO_MEDIA_PATH_AT_ALL: &str =
-    "the Library has no Media path: add one in Settings > Library";
+    "the Library has no Media path: add one in Settings > Storage";
 
 impl NoMediaPath {
     /// "films" or "shows": one `no_media_path` Warning each. Rules match a Kind first, and Tags
@@ -166,7 +166,7 @@ impl NoMediaPath {
             format!(" (Tags: {})", tags.join(", "))
         };
         format!(
-            "no Media path takes this {}{tags}: add a placement rule in Settings > Library, or \
+            "no Media path takes this {}{tags}: add a placement rule in Settings > Storage, or \
              give want_add a media_path_id",
             self.kind
         )
@@ -4061,9 +4061,7 @@ impl TitleSort {
                  json_extract(title.body, '$.year') DESC, {SORT_NAME}, title.id"
             ),
             // Not the Title's id: a wanted Title's dates from its Want, not its first file.
-            Self::Added => {
-                format!("coalesce(min({KEPT}, {FIRST}), {FIRST}, {KEPT}) DESC, title.id DESC")
-            }
+            Self::Added => format!("{} DESC, title.id DESC", added()),
             Self::Size => format!("{HELD_BYTES} DESC, {SORT_NAME}, title.id"),
         }
     }
@@ -4074,6 +4072,38 @@ const FIRST: &str = "(SELECT MIN(media_file.id) FROM part CROSS JOIN media_file
     ON media_file.part_id = part.id WHERE part.title_id = title.id)";
 /// The stored copy of [`FIRST`] that outlives deleted or re-id'd rows.
 const KEPT: &str = "json_extract(title.body, '$.first_file_id')";
+
+/// The id of the Title's first file, which the Added order and `added_at` read.
+fn added() -> String {
+    format!("coalesce(min({KEPT}, {FIRST}), {FIRST}, {KEPT})")
+}
+
+/// When each Title's first file arrived, in Unix seconds; a Title never holding one is left
+/// out.
+pub fn added_at(
+    connection: &Connection,
+    title_ids: &[&TitleId],
+) -> Result<HashMap<TitleId, i64>, StoreError> {
+    let ids = serde_json::to_string(&title_ids.iter().map(|id| id.as_str()).collect::<Vec<_>>())?;
+    let mut statement = connection.prepare(&format!(
+        "SELECT title.id, {} FROM title WHERE title.id IN (SELECT value FROM json_each(?1))",
+        added()
+    ))?;
+    let rows = statement.query_map([ids], |row| {
+        Ok((
+            row.get::<_, TitleId>(0)?,
+            row.get::<_, Option<MediaFileId>>(1)?,
+        ))
+    })?;
+    let mut added = HashMap::new();
+    for row in rows {
+        let (id, first) = row?;
+        if let Some(seconds) = first.and_then(|first| first.made_at()) {
+            added.insert(id, seconds);
+        }
+    }
+    Ok(added)
+}
 
 /// Keeps the Title's oldest media file id on the Title, the first time one of its rows is
 /// to be deleted or given a new id, so Recently added keeps its place (#2466).

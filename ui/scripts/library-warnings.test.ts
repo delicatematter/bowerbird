@@ -126,7 +126,7 @@ test("the Library's top names each Hard error and links to where it is fixed", a
     ["No Tracker on", "Trackers"],
   ]);
   assert.equal(page.find("Downloads", "A").getAttribute("href"), "/settings/downloads");
-  assert.equal(page.find("Media paths", "A").getAttribute("href"), "/settings/library");
+  assert.equal(page.find("Media paths", "A").getAttribute("href"), "/settings/storage");
   assert.equal(page.find("Trackers", "A").getAttribute("href"), "/settings/trackers");
 });
 
@@ -146,5 +146,5 @@ test("a missing default Media path is a Hard error naming its Kind", async () =>
   const { given } = answers([], [{ kind: "media_path_defaults", warning_ids: [], missing: ["film", "show"] }]);
   const page = await mount(Library, "/", given);
   assert.deepEqual(strip(page), [["No default for films or shows", "Media paths"]]);
-  assert.equal(page.find("Media paths", "A").getAttribute("href"), "/settings/library");
+  assert.equal(page.find("Media paths", "A").getAttribute("href"), "/settings/storage");
 });

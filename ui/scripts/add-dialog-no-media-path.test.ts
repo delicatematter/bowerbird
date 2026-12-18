@@ -38,7 +38,7 @@ const add = () => [...document.querySelectorAll("button")].find((b) => b.textCon
 // Mutation: `noMediaPath` always false fails both asserts of the first test.
 test("with no Media path the add dialog reads No Media path, links to Settings, and offers no Add", async () => {
   await open([]);
-  assert.equal(link()?.getAttribute("href"), "/settings/library");
+  assert.equal(link()?.getAttribute("href"), "/settings/storage");
   assert.equal(add()?.disabled, true);
 });
 

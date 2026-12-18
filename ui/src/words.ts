@@ -9,6 +9,8 @@ import type {
   Fact,
   Facts,
   Hdr,
+  HdrSeen,
+  TaskState,
   Missed,
   Span,
   BowerbirdNothing,
@@ -161,7 +163,7 @@ export const everyOther = (kind: string) => `Every other ${kind}`;
 /** A Media path with no rule that is no default: only a pick or a move puts a Title there. */
 export const NOTHING_NEW_LABEL = "Takes nothing new";
 
-/** Explain… on Settings > Library (#2520): its button, open and shut, and its heads. */
+/** Explain… on Settings > Storage (#2520): its button, open and shut, and its heads. */
 export const EXPLAIN_LABEL = { open: "Explain…", shut: "Hide" } as const;
 export const EXPLAIN_HEAD = "Explain";
 export const EXPLAIN_STAGE = { example: "Example", title: "Title", kind: "Kind", tags: "Tags", default: "Default", lands: "Lands in" } as const;
@@ -553,6 +555,27 @@ export const HDR_WORDS: Record<Hdr, string> = {
 };
 
 export const SDR_WORD = "SDR";
+
+/** A held file's HDR in a dense column (#2660). */
+export const HDR_SHORT: Record<HdrSeen, string> = {
+  sdr: SDR_WORD,
+  unread: "?",
+  hdr10: "HDR10",
+  hdr10_plus: "HDR10+",
+  dolby_vision: "DV",
+  hlg: "HLG",
+  dolby_vision_hdr10: "DV HDR10",
+  dolby_vision_hdr10_plus: "DV HDR10+",
+  dolby_vision_hlg: "DV HLG",
+};
+
+export const TASK_WORDS: Record<TaskState, string> = {
+  queued: "Queued",
+  running: "Running",
+  done: "Done",
+  failed: "Failed",
+  canceled: "Canceled",
+};
 
 export const hdrLabel = (hdr: Hdr | null | undefined) => (hdr ? HDR_WORDS[hdr] : undefined);
 

@@ -1,5 +1,5 @@
 {
-  "library": {
+  "storage": {
     "settings": ["engine.delete_removed_files", "engine.place_unchecked"],
     "config": ["library"]
   },

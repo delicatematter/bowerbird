@@ -597,8 +597,8 @@ export function MediaPathValue({ title }: { title: Title }) {
   );
   if (loaded.status === "loading") return null;
   if (loaded.status === "failed")
-    return loaded.error.kind === "not_found" ? <Link to="/settings/library">{NO_MEDIA_PATH_LABEL}</Link> : <ErrorBox error={loaded.error} />;
-  if (!loaded.value.choice) return <Link to="/settings/library">None</Link>;
+    return loaded.error.kind === "not_found" ? <Link to="/settings/storage">{NO_MEDIA_PATH_LABEL}</Link> : <ErrorBox error={loaded.error} />;
+  if (!loaded.value.choice) return <Link to="/settings/storage">None</Link>;
   const { media_path_id, path } = loaded.value.choice;
   return (
     <>

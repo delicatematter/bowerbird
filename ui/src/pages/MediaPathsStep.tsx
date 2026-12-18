@@ -130,7 +130,7 @@ function Slots({ item, kinds, onNext }: { item: Record<string, unknown>; kinds: 
       </div>
       <MediaPathPromise />
       <p>
-        Folders for stand-up, documentaries or kids: add them after setup in <Link to="/settings/library">Settings › Library</Link>.
+        Folders for stand-up, documentaries or kids: add them after setup in <Link to="/settings/storage">Settings › Library</Link>.
       </p>
       <ItemErrors errors={elsewhere} fields={[]} />
       {save.error && <ErrorBox error={save.error} />}

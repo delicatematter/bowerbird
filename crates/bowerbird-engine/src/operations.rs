@@ -11,9 +11,9 @@ use bowerbird_core::plugin::{
     ClientDownload, ClientDownloadId, ClientState, EpisodeOrder, Rating, ReleaseDates, Stuck,
 };
 use bowerbird_core::{
-    CallContext, ErrorKind, EventBus, JobOutcome, Kind, Language, LibraryPath, Limit, NoInput,
-    NotSearched, Offset, Operation, OperationError, Page, Part, PartNumber, PartState, Quality,
-    Registry, RegistryError, ReplacedFile, Resolution, Size, Tag, Title, Want, Warning,
+    CallContext, ErrorKind, EventBus, HdrSeen, JobOutcome, Kind, Language, LibraryPath, Limit,
+    NoInput, NotSearched, Offset, Operation, OperationError, Page, Part, PartNumber, PartState,
+    Quality, Registry, RegistryError, ReplacedFile, Resolution, Size, Tag, Title, Want, Warning,
     WarningAnswer, WarningKind, date,
 };
 use bowerbird_library::LibraryConfig;
@@ -33,6 +33,7 @@ use crate::engine::{
     Changed, Engine, FolderCheck, Looking, judge_held, wanting_better, wanting_better_when_done,
 };
 use crate::feed::Feed;
+use crate::held_rate::held_rates;
 use crate::job::{self, Job, JobRow, JobState, StepDetail, StepResult};
 use crate::match_attempt::{self, MatchAttempt};
 use crate::moving::{MoveFile, TitleMoveOutput};
@@ -1060,12 +1061,31 @@ fn held_default() -> Option<bool> {
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct TitleListOutput {
     #[serde(flatten)]
-    pub page: Page<TitleSummary>,
+    pub page: Page<ListedTitle>,
     /// Every Media path in order, with how many Titles the filter lists under it with
     /// `media_path_id` left out.
     pub media_paths: Vec<MediaPathTitles>,
     /// What `total` is with `media_path_id` left out, Titles under no Media path included.
     pub all: u32,
+}
+
+/// A Title as `title_list` lists it.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct ListedTitle {
+    #[serde(flatten)]
+    pub summary: TitleSummary,
+    /// The Media path `media_paths` counts it under.
+    pub media_path_id: Option<MediaPathId>,
+    /// RFC 3339, UTC: when its first file arrived; null when it never held one.
+    pub added_at: Option<String>,
+    /// Of its files on disk: `unread` when one is, else `sdr` when one has none; null with
+    /// none on disk.
+    pub hdr: Option<HdrSeen>,
+    /// Bytes per hour of its files on disk at the Levels of its Profile they meet, a show's
+    /// averaged over its episodes; null when none meets a Level with a `target`.
+    pub per_hour: Option<u64>,
+    /// Those Levels' `target` in bytes per hour, averaged as `per_hour` is.
+    pub target: Option<u64>,
 }
 
 /// A Media path and how many Titles `title_list` lists under it.
@@ -1149,20 +1169,47 @@ impl Operation for TitleList {
                 // Placed here, not in SQL, so a tab never disagrees with where files go.
                 let mut counts: HashMap<Option<MediaPathId>, u32> = HashMap::new();
                 let mut under = Vec::new();
+                let mut listed_under = HashMap::new();
                 for (title, placed) in want::titles_to_place(connection, &filter)? {
                     let chosen = library.as_ref().and_then(|library| {
                         media_path_choice::listed_under(library, &title, &placed)
                     });
                     if chosen == asked {
-                        under.push(title.id);
+                        under.push(title.id.clone());
                     }
-                    *counts.entry(chosen).or_default() += 1;
+                    *counts.entry(chosen.clone()).or_default() += 1;
+                    listed_under.insert(title.id, chosen);
                 }
                 if asked.is_some() {
                     filter.title_ids = Some(under);
                 }
                 let page = want::titles(connection, &served, &filter)?;
-                Ok((page, counts))
+                let held: Vec<&Title> = (page.titles.iter())
+                    .filter(|summary| summary.held)
+                    .map(|summary| &summary.title)
+                    .collect();
+                let mut rates = held_rates(connection, &profiles, &held)?;
+                let ids: Vec<&TitleId> = page
+                    .titles
+                    .iter()
+                    .map(|summary| &summary.title.id)
+                    .collect();
+                let mut added = want::added_at(connection, &ids)?;
+                let titles = (page.titles.into_iter())
+                    .map(|summary| {
+                        let id = &summary.title.id;
+                        let rate = rates.remove(id).unwrap_or_default();
+                        ListedTitle {
+                            media_path_id: listed_under.remove(id).flatten(),
+                            added_at: added.remove(id).map(date::timestamp),
+                            hdr: rate.hdr,
+                            per_hour: rate.per_hour,
+                            target: rate.target,
+                            summary,
+                        }
+                    })
+                    .collect();
+                Ok(((titles, page.total), counts))
             })
             .await?;
         let all = counts.values().sum();
@@ -1173,8 +1220,9 @@ impl Operation for TitleList {
                 media_path_id,
             })
             .collect();
+        let (titles, total) = page;
         Ok(TitleListOutput {
-            page: Page::new(page.titles, page.total, offset),
+            page: Page::new(titles, total, offset),
             media_paths,
             all,
         })

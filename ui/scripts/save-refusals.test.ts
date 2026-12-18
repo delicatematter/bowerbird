@@ -139,8 +139,8 @@ async function addFilms(page: Page) {
 test("a refused Media path shows every refusal the save gave", async () => {
   const other = "Media path library holds the cache folder";
   const page = await mount(
-    subpage("library"),
-    "/settings/library",
+    subpage("storage"),
+    "/settings/storage",
     library([[refused("media_paths.films.path", INSIDE), refused("media_paths.library.path", INSIDE), refused("media_paths.library.path", other)]]),
   );
   const box = await addFilms(page);
@@ -153,8 +153,8 @@ test("an overlap's other half, in words of its own, does not read again in the p
   const hold = "A folder that does not hold Media path films";
   const elsewhere = "A folder that does not hold Media path films-hd";
   const page = await mount(
-    subpage("library"),
-    "/settings/library",
+    subpage("storage"),
+    "/settings/storage",
     library([[refused("media_paths.films.path", outside), refused("media_paths.library.path", hold), refused("media_paths.other.path", elsewhere)]]),
   );
   const box = await addFilms(page);
@@ -165,7 +165,7 @@ test("an overlap's other half, in words of its own, does not read again in the p
 test("a Library save refused at a Media path shows that refusal", async () => {
   const fixture = library([[refused("media_paths.library.path", INSIDE)]]);
   fixture.config_schema.fields.library.push(field("note", "text"));
-  const page = await mount(subpage("library"), "/settings/library", fixture);
+  const page = await mount(subpage("storage"), "/settings/storage", fixture);
   await page.type(page.find<HTMLInputElement>("note", "input"), "changed");
   await page.click(page.find("Save", "button"));
   assert.match(page.text(), new RegExp(`media_paths\\.library\\.path ${INSIDE}`));
@@ -173,7 +173,7 @@ test("a Library save refused at a Media path shows that refusal", async () => {
 
 // The saved Media path's half goes too: as saved it was refused only for the one edited.
 test("both halves of an overlap go once the edited Media path changes", async () => {
-  const page = await mount(subpage("library"), "/settings/library", library([[refused("media_paths.films.path", INSIDE), refused("media_paths.library.path", INSIDE)]]));
+  const page = await mount(subpage("storage"), "/settings/storage", library([[refused("media_paths.films.path", INSIDE), refused("media_paths.library.path", INSIDE)]]));
   const box = await addFilms(page);
   assert.deepEqual(refusals(box), [INSIDE]);
   await page.type(inDialog("path") as HTMLInputElement, "/srv/films");
@@ -193,7 +193,7 @@ test("a refused Remove's banner goes once a later save of the Media paths succee
     { id: "library", path: "/srv/media" },
     { id: "films", path: "/srv/media/films" },
   ];
-  const page = await mount(subpage("library"), "/settings/library", library([[refused("media_paths", INSIDE)]], paths));
+  const page = await mount(subpage("storage"), "/settings/storage", library([[refused("media_paths", INSIDE)]], paths));
   await page.click(page.find("Remove Media path library", "button"));
   await page.click(page.findAll((element) => element.matches(".confirm button.danger"))[0] as HTMLElement);
   assert.match(page.text(), new RegExp(INSIDE, "i"));

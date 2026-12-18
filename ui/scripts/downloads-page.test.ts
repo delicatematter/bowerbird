@@ -181,6 +181,6 @@ test("on /start the header lights no entry, as no entry is the page", async () =
   const page = await mount(App, "/start", { ...shell, media_path_list: { held: { bytes: 0, files: 0, titles: 0 }, media_paths: [], tags: [] } });
   assert.equal(page.address(), "/start");
   assert.deepEqual(page.findAll((element) => element.matches(".site-header nav [aria-current]")), []);
-  const settings = await mount(App, "/settings/library", shell);
+  const settings = await mount(App, "/settings/storage", shell);
   assert.equal(settings.find("Settings", "A").getAttribute("aria-current"), "page");
 });

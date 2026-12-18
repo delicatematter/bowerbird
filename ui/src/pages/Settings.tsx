@@ -11,6 +11,7 @@ import { Account } from "./Account";
 import { ClientHead } from "./Downloads";
 import { TrackersAndAdapters } from "./Adapters";
 import { Profiles } from "./Profiles";
+import { ORGANIZER } from "./Organizer";
 import { ConfigItems, MediaPaths, MetadataSources, SettingValues, type SettingsPage } from "./SettingsBlocks";
 import { Schedules } from "./Schedules";
 import { Stats } from "./Stats";
@@ -19,11 +20,12 @@ import { IMPORT_STEP_PATH, ONBOARDING_PATH } from "../onboarding";
 import { Warnings } from "./Warnings";
 import { CompareConnections } from "./CompareConnections";
 
-type Entry = { page: SettingsPage; label: string };
+type Entry = { page: SettingsPage | typeof ORGANIZER; label: string };
 
-/** The subpages in the side list; the first is where `/settings` lands. */
+/** The subpages in the side list. */
 export const SETTINGS: Entry[] = [
-  { page: "library", label: "Library" },
+  { page: ORGANIZER, label: "Organizer" },
+  { page: "storage", label: "Storage" },
   { page: "profiles", label: "Profiles" },
   { page: "trackers", label: "Trackers" },
   { page: "downloads", label: "Downloads" },
@@ -36,10 +38,11 @@ export const SETTINGS: Entry[] = [
   { page: "advanced", label: "Advanced" },
 ];
 
-export const FIRST_SETTINGS = `/settings/${SETTINGS[0]?.page ?? "library"}`;
+/** Where `/settings` lands: the Organizer draws no side list to go on from. */
+export const FIRST_SETTINGS = "/settings/storage";
 
 export function isSettingsPage(page: string): page is SettingsPage {
-  return SETTINGS.some((entry) => entry.page === page);
+  return page !== ORGANIZER && SETTINGS.some((entry) => entry.page === page);
 }
 
 /** A side list of the subpages beside the one open; a list across the top on a narrow window. */
@@ -135,9 +138,9 @@ export function SettingsSubpage(props: { page: SettingsPage; user: User; onChang
 
 function Blocks({ page, user, onChanged }: { page: SettingsPage; user: User; onChanged: () => void }) {
   switch (page) {
-    case "library":
+    case "storage":
       return (
-        <Subpage page={page} head={<PageHead title="Library" />}>
+        <Subpage page={page} head={<PageHead title="Storage" />}>
           <MediaPaths />
           <p>
             <Link to={ONBOARDING_PATH}>Onboarding</Link> · <Link to={IMPORT_STEP_PATH}>Import</Link>

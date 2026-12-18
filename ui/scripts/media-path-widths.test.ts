@@ -1,5 +1,5 @@
 // pnpm test
-// #2190: Settings > Library's Media paths stay readable at every width, and Remove's confirm moves no column.
+// #2190: Settings > Storage's Media paths stay readable at every width, and Remove's confirm moves no column.
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { createElement, type ComponentType, type ReactNode } from "react";
@@ -129,8 +129,8 @@ const SEEN = `(() => {
 // grid cell of its own: the card's other parts change width.
 test("each Media path reads whole or broken after a /, the board fits, Reset keeps its line, and Remove's confirm moves no card's width", { skip: noChrome }, async () => {
   const page = await mount(
-    () => createElement(SettingsLayout, { path: "/settings/library" }, createElement(SettingsSubpage, { page: "library", user: {} as User, onChanged: () => {} })),
-    "/settings/library",
+    () => createElement(SettingsLayout, { path: "/settings/storage" }, createElement(SettingsSubpage, { page: "storage", user: {} as User, onChanged: () => {} })),
+    "/settings/storage",
     ANSWERS,
   );
   const fits = (width: number) => ({ width, paths: [], marks: [], wide: [], resets: [] });

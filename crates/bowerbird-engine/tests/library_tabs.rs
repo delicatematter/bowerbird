@@ -135,11 +135,7 @@ async fn a_title_is_under_the_media_path_it_belongs_to() {
                     continue;
                 };
                 let part = want::film_part(c, &title)?;
-                c.execute(
-                    "INSERT INTO media_file (id, part_id, media_path_id, path, body)
-                     VALUES (?1, ?2, ?3, ?1, '{}')",
-                    (format!("file_{n}"), &part, media_path),
-                )?;
+                common::hold(c, &part, media_path, &format!("file_{n}"), 1, "{}")?;
             }
             Ok(())
         })

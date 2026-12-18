@@ -4,17 +4,11 @@ import { call } from "./api";
 import { Bar, toOperationError, useLoad } from "./common";
 import { Help } from "./help";
 import type { LiveMessage } from "./live";
-import type { Task, TaskChange, TaskListOutput, TaskState } from "./types";
+import type { Task, TaskChange, TaskListOutput } from "./types";
+import { TASK_WORDS } from "./words";
 
 const tasksChanged = (change: LiveMessage) => change.kind === "nudge" && change.nudge.name === "task";
 
-const STATE_WORDS: Record<TaskState, string> = {
-  queued: "Queued",
-  running: "Running",
-  done: "Done",
-  failed: "Failed",
-  canceled: "Canceled",
-};
 
 function changeWords(change: TaskChange): string {
   if (change.kind === "profile") return `Profile ${change.profile_id}`;
@@ -72,7 +66,7 @@ function TaskRow({ task }: { task: Task }) {
       <td>{task.name}</td>
       <td>{changeWords(task.change)}</td>
       <td>
-        <span className="task-state">{STATE_WORDS[task.state]}</span>
+        <span className="task-state">{TASK_WORDS[task.state]}</span>
         {why && <Help text={why} about={task.name} />}
       </td>
       <td>

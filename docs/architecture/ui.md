@@ -184,7 +184,7 @@ A list of things (Profiles, Compare connections, Jellyfin servers, users) is row
 **Revisit if:** a set width cuts a value people need: widen that column, not the free one.
 
 ### A new Media path goes last
-**Chose:** Settings > Library and onboarding add a Media path at the bottom of the order (`put`), its rule taking films and shows unless the person picks otherwise (#1945).
+**Chose:** Settings > Storage and onboarding add a Media path at the bottom of the order (`put`), its rule taking films and shows unless the person picks otherwise (#1945).
 **Over:** first in the order, which with that rule took every new film and show ahead of the Media paths set up before; first with no rule.
 **Because:** order is the only priority (placement.md), so last is the one place where a new Media path takes only what nothing before it takes. Adding one never moves where a Kind goes; ↑ does, when the person chooses it. A first Media path is also the last, so a one-folder Library still takes everything with no rule to write. With no rule, a second folder would take nothing until edited.
 **Revisit if:** people mostly add a narrow Media path, such as one for a Tag, that should come before the catch-alls.
@@ -225,7 +225,7 @@ A list of things (Profiles, Compare connections, Jellyfin servers, users) is row
 **Revisit if:** the project asks for checkboxes here by name.
 
 ### The scan lives in the Library
-**Chose:** no Settings page of its own for the scan and what no Title holds. The scan sits in the Library head, per Media path tab; what waits for a person is the Library's Unmatched tab, whose head has Scan for all. `/settings/disk` is an unknown address. A Media path's row in Settings > Library shows no scan.
+**Chose:** no Settings page of its own for the scan and what no Title holds. The scan sits in the Library head, per Media path tab; what waits for a person is the Library's Unmatched tab, whose head has Scan for all. `/settings/disk` is an unknown address. A Media path's row in Settings > Storage shows no scan.
 **Over:** Settings > On disk beside the Library; a redirect from its old address.
 **Because:** the project's call (#967): two pages showed one Library. A scan changes what the Library holds, so it belongs on that page. The not-found page links to the Library.
 
@@ -623,3 +623,9 @@ A list of things (Profiles, Compare connections, Jellyfin servers, users) is row
 **Over:** the editor last on the page; drawing it inside the facts grid beside its button.
 **Because:** #2431: it opened below the fold, so the button seemed to do nothing. Even straight under the head it can sit below the fold at 1440 x 900, so placing it alone is not enough. The facts grid is too narrow for a season list.
 **Revisit if:** the head shrinks enough that the editor always opens in view.
+
+### The Organizer: a dense layout of its own, marks in the browser, disks told apart by free bytes
+**Chose:** the Organizer (and the Tuner, #2658) draw in `DenseLayout` (`ui/src/dense.tsx`, `dense.css`): 12 px type and 18 px rows outside the type scale, no Settings side list, only the rows in view drawn. Marks live in local storage until Apply, which sends them as one `task_add`. Media paths with the same free byte count are drawn as one disk in the footer (#2660).
+**Over:** the type scale and the Settings frame, which fit far fewer rows; marks stored on the server; a filesystem id per Media path.
+**Because:** 35 rows or more fit at 1440 by 900 and nothing written before Apply. ZFS datasets of one pool share their free space but each has its own filesystem id, so the id would draw a pool once per dataset.
+**Revisit if:** two disks show the same free bytes, or a mark should follow a person to another browser.

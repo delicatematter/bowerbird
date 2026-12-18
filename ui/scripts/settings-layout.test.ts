@@ -58,7 +58,8 @@ const answers: Answers = {
 
 // Mutation: `Values` draws `<h2>Settings</h2>` above its sections again; or Account's head says "Account"; or
 // Account's user list is headed "Sign-in" again, the name of the `auth` group below it (#2462).
-for (const { page: name, label } of SETTINGS) {
+// The Organizer is a page of its own, without the side list (organizer.test.ts).
+for (const { page: name, label } of SETTINGS.filter((entry) => entry.page !== "organizer")) {
   test(`Settings > ${label}: one heading, its side-list name, none under it says Settings, no two alike`, BOUNDED, async () => {
     const page = await mount(subpage(name), `/settings/${name}`, answers);
     const heads = page.findAll((element) => element.matches("h1"));

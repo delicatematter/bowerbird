@@ -61,7 +61,7 @@ test("a refusal on a Settings page and one in a dialog have one markup and one c
   assert.equal(words(onPage), "A length of time, like 1w2d, 6h or 90s");
   const page = shape(onPage);
 
-  const library = await mount(() => createElement(SettingsSubpage, { page: "library", user: {} as User, onChanged: () => {} }), "/settings/library", {
+  const library = await mount(() => createElement(SettingsSubpage, { page: "storage", user: {} as User, onChanged: () => {} }), "/settings/storage", {
     media_path_list: { held: { bytes: 0, files: 0, titles: 0 }, media_paths: [], tags: [] },
     config_list: { kinds: [{ kind: "library", folder: "library", items: [] }] },
     config_schema: { fields: { library: [MEDIA_PATHS] }, kinds: {} },
@@ -86,7 +86,7 @@ test("a refusal on a Settings page and one in a dialog have one markup and one c
 
 test("#2206, #2435: Add Media path shows what the path takes, naming the save path, under the path", async () => {
   const overlap = "A folder that does not hold the save path (/library/downloads)";
-  const library = await mount(() => createElement(SettingsSubpage, { page: "library", user: {} as User, onChanged: () => {} }), "/settings/library", {
+  const library = await mount(() => createElement(SettingsSubpage, { page: "storage", user: {} as User, onChanged: () => {} }), "/settings/storage", {
     media_path_list: { held: { bytes: 0, files: 0, titles: 0 }, media_paths: [], tags: [] },
     config_list: { kinds: [{ kind: "library", folder: "library", items: [] }] },
     config_schema: { fields: { library: [MEDIA_PATHS] }, kinds: {} },
@@ -120,7 +120,7 @@ test("sign-in sent empty says Required at each field, with no browser bubble", a
 // #2607: `max_gone`'s bound is its Field's, so the typed check says what a save would. Mutation: `invalid` reads only the
 // percent's form, not `maximum`: 150% passes until Save.
 test("max_gone over 100% is refused once its field is left, in the save's words", async () => {
-  const library = await mount(() => createElement(SettingsSubpage, { page: "library", user: {} as User, onChanged: () => {} }), "/settings/library", {
+  const library = await mount(() => createElement(SettingsSubpage, { page: "storage", user: {} as User, onChanged: () => {} }), "/settings/storage", {
     media_path_list: { held: { bytes: 0, files: 0, titles: 0 }, media_paths: [], tags: [] },
     config_list: { kinds: [{ kind: "library", folder: "library", items: [{ id: "library", errors: [], item: { media_paths: [], max_gone: "10%" } }] }] },
     config_schema: { fields: { library: [MEDIA_PATHS, field("max_gone", "percent", { default: "10%", maximum: 100, expects: "a percentage, at most 100%" })] }, kinds: {} },

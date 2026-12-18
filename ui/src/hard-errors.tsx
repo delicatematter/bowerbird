@@ -9,9 +9,9 @@ import { CLIENT_STATE_WORDS, NO_MEDIA_PATH_LABEL, listWords } from "./words";
 /** `unset`: the words when nothing is set, so no Warning stands behind it. */
 const HARD_ERROR: Record<HardErrorKind, { broken: string; unset?: string; to: string; fix: string }> = {
   download_client: { broken: "Download client unavailable", to: "/settings/downloads", fix: "Downloads" },
-  media_paths: { broken: "No Media path usable", unset: NO_MEDIA_PATH_LABEL, to: "/settings/library", fix: "Media paths" },
+  media_paths: { broken: "No Media path usable", unset: NO_MEDIA_PATH_LABEL, to: "/settings/storage", fix: "Media paths" },
   trackers: { broken: "No Tracker working", unset: "No Tracker on", to: "/settings/trackers", fix: "Trackers" },
-  media_path_defaults: { broken: "No default", to: "/settings/library", fix: "Media paths" },
+  media_path_defaults: { broken: "No default", to: "/settings/storage", fix: "Media paths" },
 };
 
 function hardErrorWords({ kind, warning_ids, missing, client }: HardError): string {

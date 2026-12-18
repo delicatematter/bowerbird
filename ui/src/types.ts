@@ -1713,6 +1713,73 @@ export type ListedRelease = {
   size: Size | null;
 };
 
+/** A Title as `title_list` lists it. */
+export type ListedTitle = {
+  /** RFC 3339, UTC: when its first file arrived; null when it never held one. */
+  added_at: string | null;
+  /** Bytes of its files on disk, a multi-episode file once. */
+  bytes: number;
+  /** Its running Downloads, one each, by the first episode each covers. */
+  downloads: DownloadProgress[];
+  /**
+   * Of its files on disk: `unread` when one is, else `sdr` when one has none; null with
+   * none on disk.
+   */
+  hdr: HdrSeen | null;
+  /**
+   * In the Library: at least one of its files is on disk. A Title wanted with nothing
+   * held yet is only a Want.
+   */
+  held: boolean;
+  /** The Media path `media_paths` counts it under. */
+  media_path_id: MediaPathId | null;
+  /**
+   * How many of its files a refused scan found missing from their path, until a scan
+   * finds them moved or marks them gone.
+   */
+  not_found: number;
+  /** Of `parts_out`, the ones `available`. */
+  parts_available: number;
+  /** Parts `missing`. */
+  parts_missing: number;
+  /** Of `parts_out`, the ones in `needs_help`. */
+  parts_needs_help: number;
+  /**
+   * Parts out and not `skipped`, whether a Want covers them or they are already in the
+   * Library.
+   */
+  parts_out: number;
+  /**
+   * What held Parts count against, on the card and by [`PartCounts::complete`]: the Parts
+   * [`counted_out`]. Every episode out, `skipped` ones too, and a Special only once wanted
+   * or held; a show's seasons add up to its Title's.
+   */
+  parts_out_all: number;
+  /** Parts `processing`: fetched, their files being put in place. */
+  parts_processing: number;
+  /** Parts not out yet and not `skipped`; not in `parts_out`. */
+  parts_unreleased: number;
+  /**
+   * Bytes per hour of its files on disk at the Levels of its Profile they meet, a show's
+   * averaged over its episodes; null when none meets a Level with a `target`.
+   */
+  per_hour: number | null;
+  /**
+   * The lowest resolution of its files on disk; null when one of them has none read,
+   * or none is on disk.
+   */
+  resolution: Resolution | null;
+  /** Those Levels' `target` in bytes per hour, averaged as `per_hour` is. */
+  target: number | null;
+  title: Title;
+  /** `cut_short`, `empty` or `unreadable` when one of its files on disk is: not whole. */
+  unchecked: Unchecked | null;
+  /** A running Job holds one of its `available` Parts: an upgrade. */
+  upgrading: boolean;
+  /** Its Want's `state`, by [`WantState::of_title`]. */
+  want_state: WantState | null;
+};
+
 export type ListedTracker = {
   id: IndexerId;
   /** What a page calls it: its Adapter's site `name`, else its id. */
@@ -5332,7 +5399,7 @@ export type TitleGetOutput = {
 export type TitleListOutput = {
   /** What `total` is with `media_path_id` left out, Titles under no Media path included. */
   all: number;
-  items: TitleSummary[];
+  items: ListedTitle[];
   /**
    * Every Media path in order, with how many Titles the filter lists under it with
    * `media_path_id` left out.

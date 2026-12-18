@@ -57,7 +57,7 @@ const answers = (covered: ByPath, untagged: ByPath = { films: ["film"], shows: [
   settings_get: { fields: [], values: {}, origins: {} },
 });
 
-const settings = () => createElement(SettingsSubpage, { page: "library", user: USER, onChanged: () => {} });
+const settings = () => createElement(SettingsSubpage, { page: "storage", user: USER, onChanged: () => {} });
 
 /** Every card of the Media path, in each column it shows in. */
 const cards = (id: string) => [...document.querySelectorAll<HTMLElement>(`.media-card[data-media-path="${id}"]`)];
@@ -69,7 +69,7 @@ const tip = (page: Page, about: string) =>
 
 // Mutation: drop the Covered pill from `MediaPathCard`: the standup cards read only their Tags.
 for (const [where, page, address] of [
-  ["Settings > Library", settings, "/settings/library"],
+  ["Settings > Storage", settings, "/settings/storage"],
 ] as const) {
   test(`${where}: a Media path the paths above it cover reads Covered, its mark naming them`, async () => {
     const shown = await mount(page, address, answers({ standup: ["films", "shows"] }));
@@ -82,17 +82,17 @@ for (const [where, page, address] of [
 
 // Mutation: judge the rules on the page (an earlier rule of the Kind with no Tag covers it): the row reads Covered.
 test("the same rules read no Covered when the server serves no verdict", async () => {
-  await mount(settings, "/settings/library", answers({}));
+  await mount(settings, "/settings/storage", answers({}));
   for (const [id] of RULES) assert.doesNotMatch(row(id), /Covered/, id);
 });
 
 // #1890: a screen reader lists controls by name, so a row's control names its row. Mutations: the placement mark's
 // `about` back to `${id} placement`: the tip lookup fails; Remove… with no row in its name: the repeat check fails.
-test("no two controls on Settings > Library share a name, and a placement mark names its method and Media path", async () => {
+test("no two controls on Settings > Storage share a name, and a placement mark names its method and Media path", async () => {
   const given = answers({});
   // A filesystem from Config makes the methods known, so the row shows its first one.
   for (const path of (given.media_path_list as { media_paths: { storage: object }[] }).media_paths) path.storage = { filesystem: "ext4" };
-  const page = await mount(settings, "/settings/library", given);
+  const page = await mount(settings, "/settings/storage", given);
   const names = page
     .findAll((element) => element.tagName === "BUTTON" && !(element as HTMLButtonElement).disabled)
     .map((button) => button.getAttribute("aria-label") ?? words(button));
@@ -108,7 +108,7 @@ test("a Default the server passes over for a Catch-all reads Covered, its mark n
   const given = answers({}, { standup: ["film"], shows: ["show"] }, { films: ["film", "show"] });
   const items = (given.config_list as { kinds: { items: { item: Record<string, unknown> }[] }[] }).kinds[0].items[0].item;
   Object.assign(items, { default_for_films: "films", default_for_shows: "shows" });
-  const page = await mount(settings, "/settings/library", given);
+  const page = await mount(settings, "/settings/storage", given);
   assert.match(words(fallback("film")), /Covered/);
   assert.equal(tip(page, "films covered in Every other film"), "Its Titles go to standup first");
   assert.doesNotMatch(words(fallback("show")), /Covered/);

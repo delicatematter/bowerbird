@@ -1,5 +1,5 @@
 // pnpm test
-// #2520: Explain… on Settings > Library traces a Title down its Kind's column to where it lands. Every verdict is
+// #2520: Explain… on Settings > Storage traces a Title down its Kind's column to where it lands. Every verdict is
 // `placement_explain`'s; the page never judges a rule.
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
@@ -96,7 +96,7 @@ const answers = (paths: [string, Rules][] = SEVEN, examples = [ORBIT, GRAVITY, H
   placement_explain: (args: Record<string, unknown>) => ({ title: {}, choice: null, by_rules: BY_RULES[args.title_id as string] }),
 });
 
-const settings = () => createElement(SettingsSubpage, { page: "library", user: {} as User, onChanged: () => {} });
+const settings = () => createElement(SettingsSubpage, { page: "storage", user: {} as User, onChanged: () => {} });
 const panel = () => document.querySelector<HTMLElement>(".explain");
 /** A step's cells, a space apart. */
 const cells = (element: Element) => [...element.children].map(words).filter(Boolean).join(" ");
@@ -108,7 +108,7 @@ const rung = (kind: string, id: string) => cells(lane(kind).querySelector(`[data
 // Mutations: the panel in a dialog; the picker's choice ignored (Traced always the first example); a lit step judged on
 // the page (the first card whose Tags the Title has) in place of the answer's verdict: Small Harbor lights standup.
 test("Explain… opens the panel in place above the board, the Example picker swaps the Title, and the lit step is the answer's", async () => {
-  const page = await mount(settings, "/settings/library", answers());
+  const page = await mount(settings, "/settings/storage", answers());
   assert.equal(panel(), null);
   await page.click(page.find("Explain…", "button"));
   assert.equal(document.querySelector("[role=dialog]"), null);
@@ -140,7 +140,7 @@ test("a board fed three Kinds draws three lanes and three Kind pills", async () 
   const { DraftProvider } = await load<{ DraftProvider: ComponentType<{ children: unknown }> }>("fields.tsx");
   const paths: [string, Rules][] = [["comics", [{ kind: "book", tags: ["comics"] }]], ...SEVEN, ["books", [{ kind: "book" }]]];
   const board = () => createElement(DraftProvider, null, createElement(MediaPaths, { kinds: ["film", "show", "book"] }));
-  const page = await mount(board, "/settings/library", answers(paths, undefined, { default_for_films: "films", default_for_shows: "shows", default_for_books: "books" }));
+  const page = await mount(board, "/settings/storage", answers(paths, undefined, { default_for_films: "films", default_for_shows: "shows", default_for_books: "books" }));
   await page.click(page.find("Explain…", "button"));
   assert.deepEqual(
     [...document.querySelectorAll<HTMLElement>(".explain-lane")].map((section) => section.dataset.kind),
@@ -152,6 +152,6 @@ test("a board fed three Kinds draws three lanes and three Kind pills", async () 
 
 // Mutation: Explain… enabled whatever `title_list` answers: it opens on nothing.
 test("with an empty Library Explain… is disabled", async () => {
-  const page = await mount(settings, "/settings/library", answers(SEVEN, []));
+  const page = await mount(settings, "/settings/storage", answers(SEVEN, []));
   assert.equal(page.find<HTMLButtonElement>("Explain…", "button").disabled, true);
 });

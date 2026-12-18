@@ -12,7 +12,7 @@ type Subpage = ComponentType<{ page: string; user: User; onChanged: () => void }
 const { SettingsSubpage } = await load<{ SettingsSubpage: Subpage }>("pages/Settings.tsx");
 const { MEDIA_PATH_PROMISE } = await load<typeof import("../src/words.ts")>("words.ts");
 const USER = { id: "u1", email: "someone@example.invalid", name: "Someone" } as unknown as User;
-const settings = () => createElement(SettingsSubpage, { page: "library", user: USER, onChanged: () => {} });
+const settings = () => createElement(SettingsSubpage, { page: "storage", user: USER, onChanged: () => {} });
 
 const field = (key: string, shape: Field["shape"], more: Partial<Field> = {}): Field =>
   ({ key, shape, nullable: false, required: false, default: null, choices: [], fields: [], item: null, locked: null, restarts: null, expects: "text", ...more }) as Field;
@@ -54,7 +54,7 @@ const sentIds = () =>
     .map((call) => (call.args as { config: { item: { media_paths: { id: string }[] } }[] }).config[0]?.item.media_paths[0]?.id);
 
 test("a name typed with capitals and a space is taken lowercase, a space as -", async () => {
-  const page = await mount(settings, "/settings/library", answers);
+  const page = await mount(settings, "/settings/storage", answers);
   const name = await fill(page, "My Films");
   assert.equal(name.value, "my-films");
   assert.equal(beside(), undefined);
@@ -64,7 +64,7 @@ test("a name typed with capitals and a space is taken lowercase, a space as -", 
 
 // #1911: the Name follows the one rule a Profile's does, so nothing typed is half made and then refused.
 test("a name typed with brackets and other signs is made whole and sent", async () => {
-  const page = await mount(settings, "/settings/library", answers);
+  const page = await mount(settings, "/settings/storage", answers);
   const name = await fill(page, "_Films (HD)!");
   assert.equal(name.value, "films-hd");
   assert.equal(beside(), undefined);
@@ -75,7 +75,7 @@ test("a name typed with brackets and other signs is made whole and sent", async 
 // #2558: the promise onboarding's Media paths step makes, from its one constant.
 // Mutation: the dialog without MediaPathPromise.
 test("the Add Media path dialog says what onboarding says about files already in the folder", async () => {
-  const page = await mount(settings, "/settings/library", answers);
+  const page = await mount(settings, "/settings/storage", answers);
   await fill(page, "films");
   const promise = dialog()?.querySelector(".media-path-promise");
   assert.deepEqual(
@@ -87,7 +87,7 @@ test("the Add Media path dialog says what onboarding says about files already in
 // #2618, mutation: Add enabled whatever the check's `overlaps` says: Add is live and the refusal is not drawn.
 test("a folder the check says overlaps another Media path or an own folder is refused before Add is live", async () => {
   const why = "A folder that does not hold Media path standup";
-  const page = await mount(settings, "/settings/library", { ...answers, media_path_check: { folder: true, overlaps: why } });
+  const page = await mount(settings, "/settings/storage", { ...answers, media_path_check: { folder: true, overlaps: why } });
   await fill(page, "everything");
   assert.equal(dialog()?.querySelector(".folder-state")?.firstChild?.textContent, "Overlaps");
   assert.equal(dialog()?.querySelector(".folder-state .field-error")?.textContent, why);

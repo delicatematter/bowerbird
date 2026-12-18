@@ -94,7 +94,7 @@ async fn want_add_refuses_a_film_no_rule_takes_unless_a_media_path_is_picked() {
     assert_eq!(refused.kind, ErrorKind::Conflict);
     assert_eq!(
         refused.message,
-        "no Media path takes this film: add a placement rule in Settings > Library, or give \
+        "no Media path takes this film: add a placement rule in Settings > Storage, or give \
          want_add a media_path_id"
     );
 
@@ -135,7 +135,7 @@ async fn want_add_is_refused_while_no_media_path_exists_and_taken_with_one() {
             (refused.kind, refused.message.as_str()),
             (
                 ErrorKind::Conflict,
-                "the Library has no Media path: add one in Settings > Library"
+                "the Library has no Media path: add one in Settings > Storage"
             )
         );
     }

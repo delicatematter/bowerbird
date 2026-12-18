@@ -227,7 +227,12 @@ async fn want_list_serves_each_wants_title_as_title_list_counts_it() {
     .await;
     let summary = &listed["items"][0]["summary"];
     assert_eq!(listed["items"][0]["id"], serde_json::json!(want.id));
-    assert_eq!(*summary, titles["items"][0], "{listed}");
+    // title_list adds what only its rows serve (`ListedTitle`).
+    let mut listed_title = titles["items"][0].clone();
+    for field in ["media_path_id", "added_at", "hdr", "per_hour", "target"] {
+        listed_title.as_object_mut().unwrap().remove(field);
+    }
+    assert_eq!(*summary, listed_title, "{listed}");
     assert_eq!(summary["downloads"][0]["state"], "queued");
     assert_eq!(summary["want_state"], listed["items"][0]["state"]);
 }

@@ -118,8 +118,8 @@ const libraryAnswers = {
 // Mutation: MediaPathFields' `nameError` without `left`: "films" is refused on the way to films-hd.
 test("a new Media path's id passing a taken one says Taken only once left", async () => {
   const page = await mount(
-    () => createElement(SettingsSubpage, { page: "library", user: {} as User, onChanged: () => {} }),
-    "/settings/library",
+    () => createElement(SettingsSubpage, { page: "storage", user: {} as User, onChanged: () => {} }),
+    "/settings/storage",
     libraryAnswers,
   );
   await page.click(page.find("Add Media path", "button"));

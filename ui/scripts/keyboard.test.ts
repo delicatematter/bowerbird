@@ -103,7 +103,7 @@ test("Back with a dialog open closes the dialog and keeps the page", async () =>
   await page.click(page.find("Edit den", "button"));
   assert.ok(dialog());
   // What Back does: the browser has moved, then says so.
-  history.replaceState(null, "", "/settings/library");
+  history.replaceState(null, "", "/settings/storage");
   await act(async () => window.dispatchEvent(new PopStateEvent("popstate")));
   await settle();
   const [open, address] = [dialog() !== null, page.address()];

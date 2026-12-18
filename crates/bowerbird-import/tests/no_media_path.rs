@@ -35,6 +35,6 @@ async fn an_import_is_refused_while_no_media_path_exists() {
     assert_eq!(refused.kind, ErrorKind::Conflict);
     assert_eq!(
         refused.message,
-        "the Library has no Media path: add one in Settings > Library"
+        "the Library has no Media path: add one in Settings > Storage"
     );
 }

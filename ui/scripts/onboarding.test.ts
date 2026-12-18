@@ -8,7 +8,7 @@ const state = (unfinished: boolean) => ({ media_paths: 0, trackers: 0, skipped: 
 test("only the home page opens onboarding, while it is unfinished", () => {
   assert.equal(opensOnboarding(state(true), "/"), true);
   assert.equal(opensOnboarding(state(false), "/"), false);
-  assert.equal(opensOnboarding(state(true), "/settings/library"), false);
+  assert.equal(opensOnboarding(state(true), "/settings/storage"), false);
 });
 
 test("?step= opens that step, an unknown or missing one opens the first", () => {
