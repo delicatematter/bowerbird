@@ -21,7 +21,9 @@ use bowerbird_core::id::{ProfileId, UserId};
 use bowerbird_core::plugin::{
     EpisodeOrder, EpisodeOrderName, OrderedEpisode, PartMetadata, ReleaseDates, TitleMetadata,
 };
-use bowerbird_core::{CallContext, Caller, ExternalIds, Kind, Mode, PartState, Profile, Release};
+use bowerbird_core::{
+    CallContext, Caller, ExternalIds, Kind, Mode, PartState, Points, Profile, Release,
+};
 use bowerbird_engine::{Engine, Plugins};
 use bowerbird_rules::Profiles;
 use common::{World, now};
@@ -83,7 +85,12 @@ impl Harness {
     async fn built(prefer_hdr: bool, files: [File; 6], alternate: bool) -> Self {
         let world = World::new();
         let (save, read) = watch::channel(profile(prefer_hdr));
-        let profiles = Profiles::new(read);
+        // HDR weighs a whole target here, so an HDR10+ file off target outscores the SDR pack on
+        // target: 1410 against 1000.
+        let profiles = Profiles::new(read).with_points(Arc::new(|| Points {
+            hdr: 1000,
+            ..Points::default()
+        }));
         let want = world.matched_metadata(reed_hollow(alternate), "hdr").await;
         if alternate {
             let title_id = want.title.id.clone();
@@ -383,7 +390,7 @@ async fn a_pack_worse_than_every_held_file_is_not_chosen() {
     for (job, _) in &jobs {
         let step = pack_step(job);
         assert_eq!(step["outcome"], "rejected", "{step}");
-        assert_eq!(step["detail"]["compared"][0]["reason"], "hdr_loss");
+        assert_eq!(step["detail"]["compared"][0]["reason"], "score_short");
     }
 }
 
@@ -407,7 +414,7 @@ async fn a_pack_judged_again_worse_than_every_held_file_ends() {
     assert_eq!(job["job"]["state"], "canceled", "{job}");
     let step = pack_step(&job);
     assert_eq!(step["outcome"], "rejected", "{step}");
-    assert_eq!(step["detail"]["compared"][0]["reason"], "hdr_loss");
+    assert_eq!(step["detail"]["compared"][0]["reason"], "score_short");
     assert!(h.chose_pack().await.is_none());
 }
 
@@ -442,7 +449,7 @@ async fn a_pack_taken_for_missing_parts_keeps_the_better_held_files() {
 /// The Job that takes it holds the four it brings; its Comparisons name those, never the
 /// HDR10+ two. No Job's pack step names a Part outside it.
 ///
-/// Mutation: `PackParts::judge` showing every Comparison: `S01E01–E02` reads `hdr_loss` on
+/// Mutation: `PackParts::judge` showing every Comparison: `S01E01–E02` reads `score_short` on
 /// the Job holding S01E03 to S01E06.
 #[tokio::test(start_paused = true)]
 async fn a_comparisons_parts_are_its_jobs_parts() {

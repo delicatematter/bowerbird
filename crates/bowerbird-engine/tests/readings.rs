@@ -815,8 +815,8 @@ impl IndexerProtocol for TagSearch {
         true
     }
 
-    fn preferred_for(&self, _: &Title) -> bool {
-        false
+    fn points(&self, _: Kind) -> i64 {
+        0
     }
 
     fn feed_page<'a>(

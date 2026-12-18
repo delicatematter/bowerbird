@@ -1055,8 +1055,8 @@ impl IndexerProtocol for AdapterIndexer {
         self.indexer.used_for(title, &self.adapter.search)
     }
 
-    fn preferred_for(&self, title: &Title) -> bool {
-        self.indexer.preferred_for(title)
+    fn points(&self, kind: Kind) -> i64 {
+        self.indexer.points(kind)
     }
 
     fn feed_page<'a>(

@@ -11,13 +11,13 @@ use bowerbird_core::id::{
 use bowerbird_core::plugin::{ClientDownloadId, DownloadProgress, Verdict};
 use bowerbird_core::{
     Comparison, ErrorKind, Event, Kind, Languages, LoggedEvent, Missed, OperationError, PartState,
-    Quality, Release, ReplacedFile, date, text_enum,
+    Quality, Release, ReplacedFile, Score, date, text_enum,
 };
 use bowerbird_library::LibraryConfig;
 use bowerbird_library::NewMediaFile;
 use bowerbird_library::guard::{self, Clearance, Cleared, Guard};
 use bowerbird_library::{in_flight, media_file};
-use bowerbird_rules::{DecidedBy, Fit, Rank, RuleDecision, TrackerOrder};
+use bowerbird_rules::{CompiledProfile, DecidedBy, Fit, Rank, RuleDecision, TrackerOrder};
 use bowerbird_store::{StoreError, Tables, event_log, record};
 use bowerbird_wants::want;
 use bowerbird_wants::warning::{self, NewWarning};
@@ -488,6 +488,12 @@ pub enum StepDetail {
         #[serde(default)]
         largest: bool,
         decided_by: DecidedBy,
+        /// Absent on a step stored before #2657.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        score: Option<Score>,
+        /// The next best's; absent when it was the only one.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        next_score: Option<Score>,
     },
     /// Something better than what is held appeared: the Job collects what else appears
     /// and chooses at `choose_at`.
@@ -616,8 +622,6 @@ pub(crate) struct Collected {
     /// The Level it meets, 0 best.
     pub level: usize,
     pub on_target: bool,
-    /// From the Level's target, bytes per hour.
-    pub distance: Option<u64>,
     pub bytes_per_hour: Option<u64>,
     /// `Fit::hdr_preferred`.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -630,7 +634,9 @@ pub(crate) struct Collected {
 /// domain term.
 #[derive(Debug, Clone)]
 pub(crate) struct Ranking {
-    /// Which parser reads a PROPER or REPACK from the name.
+    /// Scores each Release.
+    pub profile: CompiledProfile,
+    /// Which parser reads the name.
     pub kind: Kind,
     pub languages: Languages,
     pub order: TrackerOrder,
@@ -642,11 +648,11 @@ impl Ranking {
         let fit = Fit {
             level: kept.level,
             on_target: kept.on_target,
-            distance: kept.distance,
             bytes_per_hour: kept.bytes_per_hour,
             hdr_preferred: kept.hdr_preferred,
         };
         Rank::collected(
+            &self.profile,
             self.kind,
             &self.languages,
             &release.name,
@@ -2812,17 +2818,10 @@ mod tests {
                 // Indexer priority ranks them, lower first; the last kept is not ranked.
                 let rank = |release: &Release, priority: u32| {
                     let rank = Rank {
-                        parts: 1,
-                        fit: None,
-                        language: bowerbird_core::Spoken {
-                            language: bowerbird_core::Language::Original,
-                            place: None,
-                            alone: true,
-                        },
-                        preferred: false,
-                        capture: false,
-                        upscaled: false,
-                        hdr_base: false,
+                        level: 0,
+                        place: None,
+                        score: bowerbird_core::Score::default(),
+                        bytes_per_hour: None,
                         revision: 1,
                         seeders: Some(12),
                         indexer_priority: Some(priority),
@@ -2850,7 +2849,12 @@ mod tests {
     }
 
     fn ranking() -> Ranking {
+        let (id, profile) = bowerbird_rules::builtin_profiles()
+            .into_iter()
+            .next()
+            .unwrap();
         Ranking {
+            profile: CompiledProfile::new(&id, &profile).unwrap(),
             kind: Kind::Film,
             languages: Languages::default(),
             order: TrackerOrder::default(),
@@ -3232,6 +3236,7 @@ mod tests {
                             hdr_unread: false,
                         },
                         compared: Vec::new(),
+                        score: None,
                     };
                     crate::engine::judged_step(&judged, &profile)
                 };
@@ -3271,20 +3276,16 @@ mod tests {
     #[tokio::test]
     async fn a_choosing_jobs_releases_survive_a_restart() {
         let dir = tempfile::tempdir().unwrap();
-        let kept = |name: &str, level: usize, distance: Option<u64>| Collected {
+        let kept = |name: &str, level: usize| Collected {
             release: release(name),
             published_at: 1_781_258_115,
             level,
             on_target: level == 0,
-            distance,
             bytes_per_hour: Some(4_000_000_000),
             hdr_preferred: false,
             quality: Quality::default(),
         };
-        let releases = vec![
-            kept("Dune.2021.1080p-B", 1, Some(10)),
-            kept("Dune.2021.2160p-A", 0, None),
-        ];
+        let releases = vec![kept("Dune.2021.1080p-B", 1), kept("Dune.2021.2160p-A", 0)];
         let store = testing::store(&dir);
         let written = releases.clone();
         let part_id = store
@@ -3335,7 +3336,6 @@ mod tests {
             published_at,
             level: 0,
             on_target: true,
-            distance: None,
             bytes_per_hour: None,
             hdr_preferred: false,
             quality: Quality::default(),

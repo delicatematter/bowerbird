@@ -65,8 +65,8 @@ impl IndexerProtocol for SpellingTracker {
         true
     }
 
-    fn preferred_for(&self, _title: &Title) -> bool {
-        false
+    fn points(&self, _kind: Kind) -> i64 {
+        0
     }
 
     fn feed_page<'a>(

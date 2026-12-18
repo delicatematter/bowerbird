@@ -23,7 +23,7 @@ use bowerbird_rules::{
 use bowerbird_settings::Live;
 use bowerbird_store::feed_reject::{self, FeedReject};
 use bowerbird_store::{Store, StoreError, record};
-use bowerbird_wants::want;
+use bowerbird_wants::want::{self, TrackerOrderOf};
 use rusqlite::Connection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -132,7 +132,7 @@ pub enum BowerbirdNothing {
     /// No Release Bowerbird stores has their name.
     NotSeen {
         /// Absent with no grab of theirs, or no Profile to judge by.
-        verdict: Option<CompareVerdict>,
+        verdict: Option<Box<CompareVerdict>>,
     },
 }
 
@@ -505,6 +505,7 @@ pub(crate) struct CompareList {
     pub(crate) store: Store,
     pub(crate) explain: ReleaseExplain,
     pub(crate) engine_settings: Live<EngineSettings>,
+    pub(crate) order_of: TrackerOrderOf,
 }
 
 impl Operation for CompareList {
@@ -544,6 +545,7 @@ impl Operation for CompareList {
         let (profiles, languages) = (self.explain.profiles(), self.explain.languages());
         let when_done = self.engine_settings.get().when_done();
         let (store_profiles, store_languages) = (profiles.clone(), languages.clone());
+        let order_of = self.order_of.clone();
         let (found, warnings, reads) = self
             .store
             .call(move |connection| {
@@ -560,7 +562,7 @@ impl Operation for CompareList {
                 };
                 let found = compare(
                     connection,
-                    &store_profiles,
+                    (&store_profiles, &order_of),
                     (&store_languages, when_done),
                     since,
                     &sources,
@@ -656,7 +658,7 @@ impl CompareCounts {
         } = nothing
         {
             let by = &mut by.not_seen_by;
-            *match verdict {
+            *match &**verdict {
                 CompareVerdict::Takes { .. } => &mut by.takes,
                 CompareVerdict::TurnedDown { by: rule, .. } => {
                     let counts = &mut by.turned_down_by;
@@ -956,7 +958,7 @@ fn same_tracker(ours: &IndexerId, theirs: &str) -> bool {
 /// the records of `sources`.
 fn compare(
     connection: &Connection,
-    profiles: &Profiles,
+    profiles: (&Profiles, &TrackerOrderOf),
     (languages, when_done): (&[Language], WhenDone),
     since: i64,
     sources: &[ImportSource],
@@ -1261,7 +1263,6 @@ impl Group {
                             name: unseen.name,
                             seeders: None,
                             part_count: Some(part_count),
-                            preferred: false,
                             // Their history names no Category of ours.
                             category_language: None,
                             published_at: None,
@@ -1307,7 +1308,6 @@ impl Group {
                             bytes: reject.bytes,
                             seeders: reject.seeders,
                             part_count: None,
-                            preferred: false,
                             category_language: reject.category_language,
                             published_at: None,
                         }],
@@ -1640,7 +1640,7 @@ type WhyNothings = HashMap<Key, (WhyNothing, Option<u32>)>;
 /// with a file held at their grab also gets that file's side.
 fn why_nothing(
     connection: &Connection,
-    profiles: &Profiles,
+    (profiles, order_of): (&Profiles, &TrackerOrderOf),
     (languages, when_done): (&[Language], WhenDone),
     missed: &[(&Key, &Joined)],
 ) -> Result<(WhyNothings, HashMap<Key, Facts>), StoreError> {
@@ -1699,8 +1699,13 @@ fn why_nothing(
             _ => None,
         };
         if let (Some(part), Some(file)) = (part, &file)
-            && let Some(side) =
-                bowerbird_engine::held_facts(connection, profiles, languages, &part.part_id, file)?
+            && let Some(side) = bowerbird_engine::held_facts(
+                connection,
+                profiles,
+                (languages, order_of),
+                &part.part_id,
+                file,
+            )?
         {
             sides.insert((*key).clone(), side);
         }
@@ -1820,7 +1825,9 @@ fn judge_unseen(
                     .as_ref()
             });
             let verdict = profile.and_then(|profile| verdict(profile, languages, &judging));
-            row.bowerbird.nothing = Some(BowerbirdNothing::NotSeen { verdict });
+            row.bowerbird.nothing = Some(BowerbirdNothing::NotSeen {
+                verdict: verdict.map(Box::new),
+            });
             (row, Pending::Nothing)
         })
         .collect()

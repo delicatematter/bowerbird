@@ -70,6 +70,9 @@ impl World {
                     std::sync::Arc::new(std::collections::BTreeMap::new),
                     profiles.clone(),
                 ),
+                bowerbird_engine::tracker_order_of(std::sync::Arc::new(
+                    std::collections::BTreeMap::new,
+                )),
             ),
             engine_settings,
         )
@@ -1853,9 +1856,9 @@ async fn a_bowerbird_choice_says_what_it_replaces_and_the_counts_and_bytes_match
     let job = world
         .choose_sized(2.0, &same, &[part], release, Some(10 * GB))
         .await;
-    let nearer = json!([{"reason": "nearer_target", "better": true, "decided": "size",
+    let scored = json!([{"reason": "score_up", "better": true, "decided": "score",
         "held": side(1, "1080p"), "release": side(1, "1080p"), "target": null}]);
-    world.decided((&job, &same), release, 1, nearer).await;
+    world.decided((&job, &same), release, 1, scored).await;
     let (missing, part) = world.film("Open Field", 23).await;
     let release = "Open.Field.2024.1080p.WEB-DL-GRP";
     world
@@ -2146,11 +2149,7 @@ async fn a_not_seen_grab_carries_bowerbirds_verdict_and_each_is_counted() {
             ("Wide Shore".to_owned(), takes.clone()),
             (
                 "Long Shore".to_owned(),
-                turned_down(
-                    "upgrade",
-                    level_1.clone(),
-                    "not_nearer_target · 7GB/h → 8GB/h"
-                )
+                turned_down("upgrade", level_1.clone(), "score_short · 429 → 286")
             ),
             (
                 "Iron Bridge".to_owned(),
@@ -2179,13 +2178,21 @@ async fn a_not_seen_grab_carries_bowerbirds_verdict_and_each_is_counted() {
                 {"by": "reject_hardcoded_subs", "words": "Hardcoded subs", "count": 1},
                 {"by": "upgrade", "words": "Not better", "count": 1}]})
     );
-    // #2488: the held file against their Release, the size deciding.
+    // #2488, #2657: the held file against their Release, the score deciding.
     let long_shore = (list["items"].as_array().unwrap().iter())
         .find(|row| row["name"] == "Long Shore")
         .unwrap();
     let compared = &long_shore["bowerbird"]["nothing"]["verdict"]["compared"];
-    assert_eq!(compared["reason"], "not_nearer_target", "{compared}");
-    assert_eq!(compared["decided"], "size", "{compared}");
+    assert_eq!(compared["reason"], "score_short", "{compared}");
+    assert_eq!(compared["decided"], "score", "{compared}");
+    assert_eq!(
+        (
+            &compared["held"]["score"]["total"],
+            &compared["release"]["score"]["total"]
+        ),
+        (&json!(429), &json!(286)),
+        "{compared}"
+    );
     assert_eq!(compared["target"]["rate"], "3GB/h", "{compared}");
     assert_eq!(long_shore["bowerbird"]["held"]["level"], 1, "{long_shore}");
 }

@@ -26,7 +26,7 @@ const SCHEMA: ConfigSchemaOutput = {
           field("site.access", "map", { expects: "keys and values", item: field("", "secret", { expects: "a Secret's name" }) }),
         ],
       }),
-      field("searching", "group", { fields: [field("searching.used_for", "list"), field("searching.preferred_for", "list")] }),
+      field("searching", "group", { fields: [field("searching.used_for", "list")] }),
     ],
   },
   kinds: {},
@@ -166,11 +166,10 @@ test("a Tracker with no Feed and no Site session reads Ready once a search answe
 const ruleField = (shown: Page, key: string) => words(shown.findAll((element) => element.dataset.key === key)[0] as HTMLElement);
 
 // #2208, mutation: `RuleRows` dropping `empty`: used_for reads None.
-test("an empty used_for reads what the Tracker is searched for; an empty preferred_for reads None", async () => {
+test("an empty used_for reads what the Tracker is searched for", async () => {
   const shown = await page(answers({ standing: "none" }));
   assert.match(ruleField(shown, "searching.used_for"), /Shows/);
   assert.doesNotMatch(ruleField(shown, "searching.used_for"), /None/);
-  assert.match(ruleField(shown, "searching.preferred_for"), /None/);
 });
 
 const noTracker = (given: Answers): Answers => ({

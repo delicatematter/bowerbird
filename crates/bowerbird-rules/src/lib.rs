@@ -16,13 +16,14 @@ mod running;
 pub use builtin::EXTRAS_REFUSED;
 pub use builtin_profiles::{builtin_profiles, default_profile};
 pub use compiled_profile::{
-    CompiledProfile, Fit, HeldFile, LevelCheck, OfferedFit, Trackers, Unmet, WhenDone, pre_release,
+    CompiledProfile, Fit, HeldFile, LevelCheck, OfferedFit, Provenance, Unmet, WhenDone,
+    pre_release,
 };
 pub use operations::register;
 pub use profile_check::{ProfileCheck, ProfileCheckInput, ProfileCheckOutput};
 pub use profile_summary::{LevelSummary, ProfileSummary, TwoHours};
-pub use profiles::Profiles;
-pub use rank::{DecidedBy, Rank, TrackerOrder, capture, hdr_base};
+pub use profiles::{PointsOf, Profiles};
+pub use rank::{DecidedBy, Listed, Rank, Scored, TrackerOrder, capture};
 pub use release_explain::{
     DecideOf, Decided, ExplainedRelease, HeldFiles, LanguagesOf, OnDisk, ReleaseExplain,
     ReleaseExplainInput, ReleaseExplainOutput, ReleaseInput, TitleOf, judge,

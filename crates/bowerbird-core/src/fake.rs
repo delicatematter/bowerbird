@@ -135,7 +135,8 @@ pub struct FakeFeed {
     pub priority: Option<u32>,
     /// Empty: used for every Title, as no Adapter bounds it by Kind.
     pub used_for: Vec<PlacementRule>,
-    pub preferred_for: Vec<PlacementRule>,
+    pub film_points: i64,
+    pub show_points: i64,
     pub torrents: Mutex<HashMap<String, TorrentFile>>,
     pub fetched: Mutex<Vec<String>>,
     /// What `search_terms` answers for any query.
@@ -253,8 +254,11 @@ impl IndexerProtocol for FakeFeed {
         self.used_for.is_empty() || self.used_for.iter().any(|rule| rule.matches(title))
     }
 
-    fn preferred_for(&self, title: &Title) -> bool {
-        self.preferred_for.iter().any(|rule| rule.matches(title))
+    fn points(&self, kind: Kind) -> i64 {
+        match kind {
+            Kind::Film => self.film_points,
+            Kind::Show => self.show_points,
+        }
     }
 
     fn feed_page<'a>(

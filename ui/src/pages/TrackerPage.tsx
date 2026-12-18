@@ -153,8 +153,8 @@ function TrackerForm({ id: address, picked, setPicked }: { id: string; picked?: 
                   id !== "" && (
                     <Panel key={section} section={section}>
                       {[...(section === "site" ? fields.filter((field) => field.key === "adapter") : []), ...sectionFields(fields, section)].map((field) =>
-                        RULE_KEYS.includes(field.key) ? (
-                          <RuleRows key={field.key} field={field} access={access} tags={tags} empty={field.key === USED_FOR ? adapter && usedForWords(adapter) : undefined} />
+                        field.key === USED_FOR ? (
+                          <RuleRows key={field.key} field={field} access={access} tags={tags} empty={adapter && usedForWords(adapter)} />
                         ) : (
                           <FieldEditor key={field.key} field={field} access={access} />
                         ),
@@ -262,9 +262,6 @@ function AccessRows({ field, item, names, value, disabled, errors, onChange }: I
 }
 
 const USED_FOR = "searching.used_for";
-
-/** Keys whose value is a list of placement rules: a Kind and the Tags a Title needs. */
-const RULE_KEYS = [USED_FOR, "searching.preferred_for"];
 
 /** An empty `used_for` is not None: it is every Kind the Adapter's `used_for` serves (#2208). */
 const usedForWords = (adapter: Pick<ListedAdapter, "used_for">) => adapter.used_for.map((kind) => ruleWords({ kind })).join(", ");

@@ -1,25 +1,26 @@
 use bowerbird_core::id::{IndexerId, ProfileId};
 use bowerbird_core::words;
 use bowerbird_core::{
-    Comparison, ComparisonReason, Facts, HdrSeen, Level, LevelResolution, Percent, Profile,
-    Quality, Rate, Resolution, RuledOut, Size, Source, Span, Spoken, Target, ValidationError,
+    Comparison, ComparisonReason, Facts, Hdr, HdrSeen, Level, LevelResolution, Percent, Point,
+    Points, Profile, Quality, Rate, Resolution, RuledOut, Score, Size, Source, Span, Spoken,
+    Target, ValidationError,
 };
 use schemars::JsonSchema;
 use serde::Serialize;
 
-use std::cmp::Ordering;
-
-use crate::rank::standing;
+use crate::rank::{Scored, capture, lower_first};
 use crate::running::Measured;
 
 const BYTES_PER_GB: f64 = 1e9;
 
 /// A Profile with its numbers resolved, ready to judge a Quality.
+#[derive(Debug, Clone)]
 pub struct CompiledProfile {
     id: ProfileId,
     levels: Vec<Level>,
     tolerance_percent: f64,
     choose_after: Span,
+    points: Points,
 }
 
 /// The Level a release or file meets, and how it sits against the Level's target.
@@ -28,10 +29,8 @@ pub struct Fit {
     /// Best being 0.
     pub level: usize,
     pub on_target: bool,
-    /// From the target in bytes per hour; `None` when the Level has no target.
-    pub distance: Option<u64>,
     pub bytes_per_hour: Option<u64>,
-    /// Its Level prefers HDR and it has HDR: `Rank`'s HDR line.
+    /// Its Level prefers HDR and it has HDR: the score's HDR rows count.
     pub hdr_preferred: bool,
 }
 
@@ -81,17 +80,16 @@ impl Unmet {
     }
 }
 
-/// The Tracker the file held and the Release offered each came from, which their Facts
-/// name, and whether each is preferred for the Title: `Rank`'s rung between language and size.
+/// Where the file held and the Release offered each came from: the Tracker their Facts name
+/// with its number for the Title's Kind. A file's are its Release's.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Trackers {
+pub struct Provenance {
     /// `None` when not known, as an adopted file's.
     pub held: Option<IndexerId>,
-    /// `None` when the file's Tracker is not known: the rung is skipped.
-    pub held_preferred: Option<bool>,
+    pub held_tracker: i64,
     /// `None` for `release_explain`'s, which names none.
     pub offered: Option<IndexerId>,
-    pub offered_preferred: bool,
+    pub offered_tracker: i64,
 }
 
 /// The file held: its Quality with size per Part, its measure, its language standing.
@@ -141,7 +139,84 @@ impl CompiledProfile {
             levels: profile.levels.clone(),
             tolerance_percent: profile.tolerance().value(),
             choose_after: profile.choose_after(),
+            points: Points::default(),
         })
+    }
+
+    /// Scores by `points` in place of the defaults.
+    #[must_use]
+    pub fn with_points(self, points: Points) -> Self {
+        Self { points, ..self }
+    }
+
+    /// The sum of the points that apply (BEHAVIORS 4.3): every reader's one score.
+    pub fn score(&self, scored: Scored<'_>) -> Score {
+        let (points, quality) = (&self.points, scored.quality);
+        let mut score = Score::default();
+        let mut add = |point, applies: bool, value: i32| {
+            if applies {
+                score.add(point, i64::from(value));
+            }
+        };
+        add(Point::FullSeason, scored.full_season, points.full_season);
+        add(Point::Upscaled, quality.upscaled, points.upscaled);
+        add(
+            Point::Multilanguage,
+            !scored.spoken.alone,
+            points.multilanguage,
+        );
+        add(
+            Point::RecordedFromTv,
+            capture(quality.source),
+            points.recorded_from_tv,
+        );
+        if let Some(hdr) = quality.hdr.filter(|_| scored.fit.hdr_preferred) {
+            let (dolby_vision, base) = hdr.facts();
+            add(Point::Hdr, true, points.hdr);
+            add(Point::DolbyVision, dolby_vision, points.dolby_vision);
+            add(
+                Point::Hdr10Plus,
+                base == Some(Hdr::Hdr10Plus),
+                points.hdr10_plus,
+            );
+            add(
+                Point::DolbyVisionAlone,
+                dolby_vision && base.is_none(),
+                points.dolby_vision_alone,
+            );
+        }
+        score.add(Point::OnTarget, self.on_target_points(scored.fit));
+        score.add(Point::Tracker, scored.tracker);
+        score
+    }
+
+    /// `on_target` in full at the Level's target, falling in a straight line to 0 at its min
+    /// below and its max above.
+    fn on_target_points(&self, fit: &Fit) -> i64 {
+        let Some(level) = self.levels.get(fit.level) else {
+            return 0;
+        };
+        let (Some(target), Some(bytes)) = (level.target_gb(), fit.bytes_per_hour) else {
+            return 0;
+        };
+        #[allow(clippy::cast_precision_loss, reason = "bytes per hour fit an f64")]
+        let size = bytes as f64 / BYTES_PER_GB;
+        let (min, max) = level.ends();
+        let end = if size <= target { min } else { max }.map(Rate::gb_per_hour);
+        // `ends` fills a missing end from the target, so `None` is never met with a target.
+        let share = end.map_or(1.0, |end| {
+            if (target - end).abs() < EPSILON {
+                1.0
+            } else {
+                ((size - end) / (target - end)).clamp(0.0, 1.0)
+            }
+        });
+        #[allow(
+            clippy::cast_possible_truncation,
+            reason = "a share of an i32 fits an i64"
+        )]
+        let points = (f64::from(self.points.on_target) * share).round() as i64;
+        points
     }
 
     pub fn id(&self) -> &ProfileId {
@@ -224,19 +299,17 @@ impl CompiledProfile {
     fn fitted(&self, index: usize, bytes_per_hour: Option<u64>, quality: &Quality) -> Fit {
         let level = &self.levels[index];
         let target = level.target_gb();
-        let (on_target, distance) = match (target, bytes_per_hour) {
+        let on_target = match (target, bytes_per_hour) {
             (Some(target), Some(bytes)) => {
-                let distance = bytes.abs_diff(self::bytes(target));
                 #[allow(clippy::cast_precision_loss, reason = "bytes per hour fit an f64")]
-                let off = distance as f64 / BYTES_PER_GB;
-                (off <= self.band(target) + EPSILON, Some(distance))
+                let off = bytes.abs_diff(self::bytes(target)) as f64 / BYTES_PER_GB;
+                off <= self.band(target) + EPSILON
             }
-            _ => (false, None),
+            _ => false,
         };
         Fit {
             level: index,
             on_target,
-            distance,
             bytes_per_hour,
             hdr_preferred: level.prefer_hdr && quality.hdr.is_some(),
         }
@@ -295,18 +368,17 @@ impl CompiledProfile {
     }
 
     /// [`CompiledProfile::upgrade`] for a done Want: a higher Level, any Level for a file that
-    /// meets none, a Release nearer the target by more than the band for a file off target,
-    /// HDR for a file without at a Level that prefers it, and with
-    /// [`WhenDone::LevelOrLanguage`] a better language standing. Never a preferred Tracker's
-    /// copy alone.
+    /// meets none, and with [`WhenDone::LevelOrLanguage`] a better language standing. At the
+    /// same Level and standing, a higher score only for a file off target, or for one known
+    /// to lack HDR at a Level that prefers it when the Release has HDR.
     pub fn upgrade_when_done(
         &self,
         held: HeldFile<'_>,
         candidate: OfferedFit<'_>,
-        trackers: &Trackers,
+        provenance: &Provenance,
         when_done: WhenDone,
     ) -> Comparison {
-        let upgrade = self.upgrade(held, candidate, trackers);
+        let upgrade = self.upgrade(held, candidate, provenance);
         let (on_disk, measured, held_in) = held;
         let (_, fit, candidate_in) = candidate;
         let better_language = when_done == WhenDone::LevelOrLanguage
@@ -320,11 +392,9 @@ impl CompiledProfile {
                     && !better_language
                     && !better_hdr =>
             {
-                if let Some(target) = self.levels.get(held_fit.level).and_then(|l| l.target)
-                    && !held_fit.on_target
+                if !held_fit.on_target
                     && self.can_be_on_target(held_fit.level)
                     && standing(candidate_in) == standing(held_in)
-                    && self.nearer_by_a_band(&held_fit, fit, target)
                 {
                     return upgrade;
                 }
@@ -340,15 +410,12 @@ impl CompiledProfile {
             .is_some_and(|l| l.can_be_on_target(self.tolerance_percent))
     }
 
-    /// A held file's facts as a comparison shows them, with its Tracker and whether that is
-    /// preferred for the Title.
-    pub fn facts(
-        &self,
-        (quality, measured, spoken): HeldFile<'_>,
-        (tracker, preferred): (Option<IndexerId>, Option<bool>),
-    ) -> Facts {
+    /// A held file's facts as a comparison shows them, with its score where it meets a Level.
+    pub fn facts(&self, held: HeldFile<'_>, provenance: &Provenance) -> Facts {
+        let (quality, measured, spoken) = held;
+        let fit = self.fit(quality, measured).ok();
         Facts {
-            level: self.fit(quality, measured).ok().map(|fit| fit.level + 1),
+            level: fit.map(|fit| fit.level + 1),
             resolution: quality.resolution,
             source: quality.source,
             upscaled: quality.upscaled,
@@ -358,28 +425,41 @@ impl CompiledProfile {
             bytes_per_hour_up_to: None,
             language: spoken.language,
             beside_another: !spoken.alone,
-            tracker,
-            preferred,
+            tracker: provenance.held.clone(),
+            score: fit.map(|fit| {
+                self.score(Scored {
+                    quality,
+                    fit: &fit,
+                    spoken,
+                    full_season: false,
+                    tracker: provenance.held_tracker,
+                })
+            }),
         }
     }
 
-    /// Better ranks above the file as a Release ranks (`Rank`): a higher Level, then at the
-    /// same Level a better language standing ([`standing`]), then a preferred Tracker's over
-    /// another's, then HDR at a Level that prefers it ([`CompiledProfile::by_hdr`]), then,
-    /// for a file off target, nearer the target by more than the band. An upscaled Release
-    /// stops before HDR against a file that is not. A language the list does not take
-    /// betters nothing, not even a CAM.
+    /// Better as a Release ranks (BEHAVIORS 2.3): a higher Level, then at the same Level an
+    /// earlier language, then a score higher than the file's by `REPLACE_MARGIN`. A file on
+    /// target, or in range at a Level with no target, is kept, except by HDR for a file known
+    /// to lack it (2.5) and by its language alone for one held beside another. Neither side counts
+    /// `full_season`: an episode is no better for coming in a pack (4.5). A language the list
+    /// does not take betters nothing, not even a CAM.
     pub fn upgrade(
         &self,
-        (on_disk, measured, held_in): HeldFile<'_>,
+        held: HeldFile<'_>,
         (quality, candidate, candidate_in): OfferedFit<'_>,
-        trackers: &Trackers,
+        provenance: &Provenance,
     ) -> Comparison {
+        let (on_disk, measured, held_in) = held;
         let fitted = self.fit(on_disk, measured);
-        let held_facts = self.facts(
-            (on_disk, measured, held_in),
-            (trackers.held.clone(), trackers.held_preferred),
-        );
+        let held_facts = self.facts(held, provenance);
+        let score = self.score(Scored {
+            quality,
+            fit: candidate,
+            spoken: candidate_in,
+            full_season: false,
+            tracker: provenance.offered_tracker,
+        });
         let candidate_facts = Facts {
             level: Some(candidate.level + 1),
             resolution: quality.resolution,
@@ -391,88 +471,50 @@ impl CompiledProfile {
             bytes_per_hour_up_to: None,
             language: candidate_in.language,
             beside_another: !candidate_in.alone,
-            tracker: trackers.offered.clone(),
-            preferred: Some(trackers.offered_preferred),
+            tracker: provenance.offered.clone(),
+            score: Some(score.clone()),
         };
         let target = (fitted.ok())
             .and_then(|held| self.levels.get(held.level)?.target)
             .zip(Percent::new(self.tolerance_percent))
             .map(|(rate, tolerance)| Target { rate, tolerance });
-        let compared =
-            |reason| Comparison::new(reason, held_facts.clone(), candidate_facts.clone(), target);
-        if candidate_in.place.is_none() {
-            return compared(ComparisonReason::LanguageUnlisted);
-        }
-        if pre_release(on_disk).is_some() {
-            return compared(ComparisonReason::HeldPreRelease);
-        }
-        let Ok(held) = fitted else {
-            return compared(ComparisonReason::HeldNoLevel);
-        };
-        // Rank's own language order, so choosing and replacing cannot disagree.
-        let language = standing(candidate_in).cmp(&standing(held_in));
-        let reason = if candidate.level < held.level {
-            ComparisonReason::LevelUp
-        } else if candidate.level > held.level {
-            ComparisonReason::LevelDown
-        } else if language == Ordering::Greater {
-            ComparisonReason::LanguageUp
-        } else if language == Ordering::Less {
-            ComparisonReason::LanguageDown
-        } else if trackers.held_preferred == Some(true) && !trackers.offered_preferred {
-            ComparisonReason::TrackerHeld
-        } else if trackers.held_preferred == Some(false) && trackers.offered_preferred {
-            ComparisonReason::TrackerPreferred
-        } else if quality.upscaled && !on_disk.upscaled {
-            // One way only, as the capture line: a held upscaled file is judged on below.
-            ComparisonReason::Upscaled
-        } else if let Some(reason) = self.by_hdr(&held, measured.hdr_unread, candidate) {
-            reason
-        } else if let Some(target) = self.levels.get(held.level).and_then(|l| l.target) {
-            if !self.can_be_on_target(held.level) {
-                ComparisonReason::TargetUnreachable
+        let reason = if candidate_in.place.is_none() {
+            ComparisonReason::LanguageUnlisted
+        } else if pre_release(on_disk).is_some() {
+            ComparisonReason::HeldPreRelease
+        } else if let (Ok(held), Some(held_score)) = (fitted, &held_facts.score) {
+            // Rank's own order, so choosing and replacing cannot disagree.
+            let language = lower_first(candidate_in.place).cmp(&lower_first(held_in.place));
+            if candidate.level != held.level {
+                if candidate.level < held.level {
+                    ComparisonReason::LevelUp
+                } else {
+                    ComparisonReason::LevelDown
+                }
+            } else if language.is_gt() {
+                ComparisonReason::LanguageUp
+            } else if language.is_lt() {
+                ComparisonReason::LanguageDown
+            } else if candidate.hdr_preferred && self.lacks_hdr(on_disk, measured)
+                || standing(candidate_in) > standing(held_in)
+            {
+                score_verdict(&score, held_score)
+            } else if !self.can_be_on_target(held.level) {
+                ComparisonReason::InRange
             } else if held.on_target {
                 ComparisonReason::OnTarget
-            } else if self.nearer_by_a_band(&held, candidate, target) {
-                ComparisonReason::NearerTarget
-            } else if gain(&held, candidate) > 0 {
-                ComparisonReason::NearerWithinBand
             } else {
-                ComparisonReason::NotNearerTarget
+                score_verdict(&score, held_score)
             }
         } else {
-            ComparisonReason::InRange
+            ComparisonReason::HeldNoLevel
         };
-        compared(reason)
-    }
-
-    /// At a Level that prefers HDR, HDR betters a file without. A Release without never
-    /// betters a file with HDR, nor one whose HDR is not read yet: it may have it. `None`
-    /// leaves it to the size.
-    fn by_hdr(&self, held: &Fit, held_unread: bool, candidate: &Fit) -> Option<ComparisonReason> {
-        if !self.prefers_hdr(held.level) {
-            return None;
-        }
-        match (candidate.hdr_preferred, held.hdr_preferred, held_unread) {
-            (true, false, false) => Some(ComparisonReason::HdrGain),
-            (false, true, _) => Some(ComparisonReason::HdrLoss),
-            (false, false, true) => Some(ComparisonReason::HdrUnread),
-            _ => None,
-        }
+        Comparison::new(reason, held_facts, candidate_facts, target)
     }
 
     /// The band's width: how far from `target_gb` still counts as on target.
     fn band(&self, target_gb: f64) -> f64 {
         target_gb * self.tolerance_percent / 100.0
-    }
-
-    /// Whether candidate is nearer the held Level's target than held by more than the band
-    /// (#2106).
-    fn nearer_by_a_band(&self, held: &Fit, candidate: &Fit, target: Rate) -> bool {
-        let band = self.band(target.gb_per_hour());
-        #[allow(clippy::cast_precision_loss, reason = "bytes per hour fit an f64")]
-        let nearer = gain(held, candidate) as f64 / BYTES_PER_GB > band + EPSILON;
-        nearer
     }
 
     /// Read after the Quality, short as a page shows it: `32.9GB/h, max 30GB/h`. The
@@ -598,13 +640,18 @@ impl CompiledProfile {
 /// Room for rounding, so a size exactly on a bound counts as within it.
 const EPSILON: f64 = 1e-9;
 
-/// How much nearer the target candidate is than held, in bytes per hour; 0 when not nearer.
-/// Distance is absolute, so either side of the target counts alike (#2648). A Level with a
-/// target has both ends, so an unsized file fails `fit`.
-fn gain(held: &Fit, candidate: &Fit) -> u64 {
-    held.distance
-        .zip(candidate.distance)
-        .map_or(0, |(h, c)| h.saturating_sub(c))
+fn score_verdict(score: &Score, held: &Score) -> ComparisonReason {
+    if score.replaces(held) {
+        ComparisonReason::ScoreUp
+    } else {
+        ComparisonReason::ScoreShort
+    }
+}
+
+/// A done Want's language order: earlier on `engine.languages`, then at the same place one
+/// held alone over one beside another (#2103).
+fn standing(spoken: Spoken) -> impl Ord {
+    (lower_first(spoken.place), spoken.alone)
 }
 
 /// GB to bytes, for `words`.
@@ -645,19 +692,20 @@ mod tests {
     use bowerbird_core::Kind;
 
     const GB: u64 = 1_000_000_000;
-    /// Neither the file's Tracker nor a preference known: the rung is skipped.
-    const UNKNOWN: Trackers = Trackers {
+    /// No Tracker known on either side, neither a whole season.
+    const UNKNOWN: Provenance = Provenance {
         held: None,
-        held_preferred: None,
+        held_tracker: 0,
         offered: None,
-        offered_preferred: false,
+        offered_tracker: 0,
     };
 
-    fn pref(held_preferred: Option<bool>, offered_preferred: bool) -> Trackers {
-        Trackers {
-            held_preferred,
-            offered_preferred,
-            ..Trackers::default()
+    /// Each side's Tracker number.
+    fn pref(held_tracker: i64, offered_tracker: i64) -> Provenance {
+        Provenance {
+            held_tracker,
+            offered_tracker,
+            ..Provenance::default()
         }
     }
     const ORIGINAL: Spoken = Spoken {
@@ -699,7 +747,7 @@ mod tests {
 
     /// #2488: each rung of replacing serves its reason, the row that decided, and that row's
     /// held and candidate cells. `file_shared`, `picked` and `never_upgrade` are Decide's.
-    /// Mutation: `by_hdr` answering `hdr_loss` for a gain: `hdr_gain` fails.
+    /// Mutation: `upgrade` without its HDR arm: the HDR10 case reads `in_range`.
     #[test]
     fn each_reason_serves_its_constant_and_the_deciding_fact() {
         use bowerbird_core::Language::{French, Hungarian, Original};
@@ -720,12 +768,16 @@ mod tests {
             ..film(40)
         };
         let any = || UNKNOWN;
-        // Profile, held, candidate, preferred, done, reason, the deciding row's cells.
+        let beside = Spoken {
+            alone: false,
+            ..ORIGINAL
+        };
+        // Profile, held, candidate, Trackers, done, reason, the deciding row's cells.
         type Case<'a> = (
             &'a CompiledProfile,
             HeldFile<'a>,
             HeldFile<'a>,
-            Trackers,
+            Provenance,
             bool,
             ComparisonReason,
             [&'a str; 2],
@@ -796,21 +848,21 @@ mod tests {
             ),
             (
                 &four_k,
-                (&uhd, film(40), ORIGINAL),
-                (&uhd, film(40), ORIGINAL),
-                pref(Some(false), true),
+                (&uhd, film(26), ORIGINAL),
+                (&uhd, film(26), ORIGINAL),
+                pref(0, 200),
                 false,
-                ComparisonReason::TrackerPreferred,
-                ["not preferred", "preferred"],
+                ComparisonReason::ScoreUp,
+                ["300", "500"],
             ),
             (
                 &four_k,
-                (&uhd, film(40), ORIGINAL),
-                (&uhd, film(40), ORIGINAL),
-                pref(Some(true), false),
+                (&uhd, film(26), ORIGINAL),
+                (&uhd, film(26), ORIGINAL),
+                pref(200, 0),
                 false,
-                ComparisonReason::TrackerHeld,
-                ["preferred", "not preferred"],
+                ComparisonReason::ScoreShort,
+                ["500", "300"],
             ),
             (
                 &hdr_level,
@@ -818,8 +870,8 @@ mod tests {
                 (&upscaled, film(40), ORIGINAL),
                 any(),
                 false,
-                ComparisonReason::Upscaled,
-                ["WEB-DL", "WEB-DL upscaled"],
+                ComparisonReason::ScoreShort,
+                ["0", "-800"],
             ),
             (
                 &hdr_level,
@@ -827,8 +879,8 @@ mod tests {
                 (&hdr10, film(40), ORIGINAL),
                 any(),
                 false,
-                ComparisonReason::HdrGain,
-                ["SDR", "HDR10"],
+                ComparisonReason::ScoreUp,
+                ["0", "200"],
             ),
             (
                 &hdr_level,
@@ -836,22 +888,13 @@ mod tests {
                 (&uhd, film(40), ORIGINAL),
                 any(),
                 false,
-                ComparisonReason::HdrLoss,
-                ["HDR10", "SDR"],
+                ComparisonReason::InRange,
+                ["Level 1, 2160p", "Level 1, 2160p"],
             ),
             (
                 &hdr_level,
                 (&uhd, unread, ORIGINAL),
-                (&uhd, film(40), ORIGINAL),
-                any(),
-                false,
-                ComparisonReason::HdrUnread,
-                ["unread", "SDR"],
-            ),
-            (
-                &hdr_level,
-                (&uhd, film(40), ORIGINAL),
-                (&uhd, film(40), ORIGINAL),
+                (&hdr10, film(40), ORIGINAL),
                 any(),
                 false,
                 ComparisonReason::InRange,
@@ -863,17 +906,17 @@ mod tests {
                 (&uhd, film(40), ORIGINAL),
                 any(),
                 false,
-                ComparisonReason::NearerTarget,
-                ["13GB/h", "20GB/h"],
+                ComparisonReason::ScoreUp,
+                ["300", "1000"],
             ),
             (
                 &four_k,
                 (&uhd, film(26), ORIGINAL),
-                (&uhd, film(30), ORIGINAL),
+                (&uhd, film(27), ORIGINAL),
                 any(),
                 false,
-                ComparisonReason::NearerWithinBand,
-                ["13GB/h", "15GB/h"],
+                ComparisonReason::ScoreShort,
+                ["300", "350"],
             ),
             (
                 &four_k,
@@ -881,8 +924,8 @@ mod tests {
                 (&uhd, film(20), ORIGINAL),
                 any(),
                 false,
-                ComparisonReason::NotNearerTarget,
-                ["13GB/h", "10GB/h"],
+                ComparisonReason::ScoreShort,
+                ["300", "0"],
             ),
             (
                 &four_k,
@@ -899,14 +942,14 @@ mod tests {
                 (&uhd, film(18), ORIGINAL),
                 any(),
                 false,
-                ComparisonReason::TargetUnreachable,
-                ["8GB/h", "9GB/h"],
+                ComparisonReason::InRange,
+                ["Level 1, 2160p", "Level 1, 2160p"],
             ),
             (
                 &four_k,
+                (&uhd, film(40), beside),
                 (&uhd, film(40), ORIGINAL),
-                (&uhd, film(40), ORIGINAL),
-                pref(Some(false), true),
+                any(),
                 true,
                 ComparisonReason::Done,
                 ["Level 1, 2160p", "Level 1, 2160p"],
@@ -1049,13 +1092,14 @@ mod tests {
     }
 
     #[test]
-    fn better_is_a_higher_level_or_a_band_nearer_the_target() {
+    fn better_is_a_higher_level_or_a_score_higher_by_the_margin() {
         let profile = four_k();
         // Held, offered, whether it replaces the file: choosing.md's held rows.
         let cases = [
             ((uhd(), 42), (uhd(), 41), false),
             ((uhd(), 26), (uhd(), 39), true),
-            ((uhd(), 22), (uhd(), 30), false),
+            ((uhd(), 22), (uhd(), 30), true),
+            ((uhd(), 22), (uhd(), 23), false),
             ((hd(), 10), (uhd(), 30), true),
             ((uhd(), 30), (hd(), 10), false),
             ((uhd(), 40), (uhd(), 40), false),
@@ -1225,12 +1269,12 @@ mod tests {
         assert!(done.better, "{done:?}");
     }
 
-    /// #2142: a done Want's file off target still wants a Release a band nearer at its Level;
-    /// one on target, or at a Level with no target, wants nothing there.
+    /// #2142: a done Want's file off target still wants a Release scoring higher by the margin
+    /// at its Level; one on target, or at a Level with no target, wants nothing there.
     ///
     /// Mutation: `off_target` always false: the 11 GB/h rows fail.
     #[test]
-    fn a_done_wants_file_off_target_takes_one_a_band_nearer() {
+    fn a_done_wants_file_off_target_takes_one_scoring_higher_by_the_margin() {
         let profile = four_k();
         // Target 20 GB/h, band 16 to 24: film(22) is 11 GB/h, film(40) 20, film(31) 15.5.
         let wants = |gb| profile.wants_better_when_done(&uhd(), film(gb), ORIGINAL, LevelOnly);
@@ -1248,8 +1292,9 @@ mod tests {
             .better
         };
         assert!(takes(22, 40), "on target replaces off target");
-        assert!(takes(22, 31), "a band nearer");
-        assert!(!takes(22, 28), "nearer by less than the band");
+        assert!(takes(22, 31), "550 over 100");
+        assert!(takes(22, 28), "400 over 100");
+        assert!(!takes(22, 23), "150 over 100: short of the margin");
         assert!(!takes(40, 42), "on target is never swapped");
         assert!(!takes(42, 40), "on target is never swapped");
         let plain = plain();
@@ -1377,7 +1422,7 @@ mod tests {
         assert!(any.wants_better(&cam, film(2), ORIGINAL));
         let small = any.fit(&hd(), film(4)).unwrap();
         assert!(
-            largest.distance < small.distance,
+            any.on_target_points(&largest) > any.on_target_points(&small),
             "the largest is closest (#311)"
         );
     }
@@ -1404,19 +1449,27 @@ mod tests {
         use crate::rank::Rank;
         use bowerbird_core::id::{IndexerId, ReleaseId};
         let ranked = sizes.iter().enumerate().map(|(index, &size)| {
-            let rank = Rank {
-                parts: 1,
-                fit: Some(profile.fit(&hd(), at(size)).unwrap()),
-                language: ORIGINAL,
-                preferred: false,
-                capture: false,
-                upscaled: false,
-                hdr_base: false,
+            let quality = hd();
+            let fit = profile.fit(&quality, at(size)).unwrap();
+            let scored = Scored {
+                quality: &quality,
+                fit: &fit,
+                spoken: ORIGINAL,
+                full_season: false,
+                tracker: 0,
+            };
+            let listed = crate::rank::Listed {
                 revision: 1,
                 seeders: Some(10_u32.pow(4 - u32::try_from(index).unwrap())),
-                indexer_priority: None,
+                indexer_id: None,
                 release_id: ReleaseId::of(&IndexerId::new("a"), &index.to_string()),
             };
+            let rank = Rank::new(
+                profile,
+                scored,
+                listed,
+                &crate::rank::TrackerOrder::default(),
+            );
             (rank, size)
         });
         ranked.max_by(|a, b| a.0.cmp(&b.0)).unwrap().1
@@ -1453,9 +1506,9 @@ mod tests {
     }
 
     /// #2106's table: 1080p of 1.8 to 10 GB/h, target 5, the default tolerance: the band is 4
-    /// to 6 GB/h and its width 1 GB/h.
+    /// to 6 GB/h. Outside it, a Release scoring higher by the margin replaces the file.
     #[test]
-    fn outside_the_band_only_a_release_nearer_the_target_by_a_band_replaces() {
+    fn outside_the_band_a_release_scoring_higher_by_the_margin_replaces() {
         let level = |target: Option<&str>| {
             let mut level = json!({ "resolution": "1080p", "min": "1.8GB/h", "max": "10GB/h" });
             if let Some(target) = target {
@@ -1469,8 +1522,8 @@ mod tests {
             (3.0, 3.3, Some("5GB/h"), false),
             (9.0, 6.0, Some("5GB/h"), true),
             (3.0, 8.0, None, false),
-            // Exactly one band nearer is not more than one.
-            (2.0, 3.0, Some("5GB/h"), false),
+            // 375 over 62.
+            (2.0, 3.0, Some("5GB/h"), true),
         ];
         for (held, offered, target, expected) in cases {
             let profile = level(target);
@@ -1489,10 +1542,10 @@ mod tests {
             (&Quality::default(), &fit, ORIGINAL),
             &UNKNOWN,
         );
-        assert_eq!(upgrade.reason, ComparisonReason::NearerTarget);
+        assert_eq!(upgrade.reason, ComparisonReason::ScoreUp);
         assert_eq!(
             bowerbird_core::words::comparison_line(&upgrade),
-            "nearer_target · 2GB/h → 3.5GB/h"
+            "score_up · 62 → 531"
         );
         assert_eq!(
             upgrade.target.map(|t| t.rate.to_string()),
@@ -1500,21 +1553,22 @@ mod tests {
         );
     }
 
-    /// #1664: at the same Level and language a preferred Tracker's copy ranks above another's
-    /// whatever its size, as `Rank` ranks them.
+    /// #1664, #2657: at the same Level and language each side's Tracker number adds to its score,
+    /// as `Rank` adds it. A file on target is still kept.
     #[test]
-    fn at_a_level_and_language_a_preferred_tracker_outranks_size() {
+    fn at_a_level_and_language_a_trackers_number_adds_to_the_score() {
         use bowerbird_core::Language::{Hungarian, Original};
         let profile = four_k();
         let on_target = profile.fit(&hd(), at(5.0)).unwrap();
         let off_target = profile.fit(&hd(), at(3.0)).unwrap();
-        let preferred = |held, offered| pref(held, offered);
+        let preferred = pref;
+        // 1080p, target 5: 3 GB/h is 200, 5 GB/h 1000.
         let cases = [
-            ((at(3.0), Some(true)), (on_target, false), false),
-            ((at(5.0), Some(false)), (off_target, true), true),
-            ((at(3.0), None), (on_target, false), true),
-            ((at(3.0), Some(true)), (on_target, true), true),
-            ((at(5.0), Some(true)), (off_target, true), false),
+            ((at(3.0), 1000), (on_target, 0), false),
+            ((at(5.0), 0), (off_target, 1000), false),
+            ((at(3.0), 0), (on_target, 0), true),
+            ((at(3.0), 1000), (on_target, 1000), true),
+            ((at(5.0), 1000), (off_target, 1000), false),
         ];
         for ((held, held_preferred), (offered, offered_preferred), expected) in cases {
             let upgrade = profile.upgrade(
@@ -1528,19 +1582,19 @@ mod tests {
         let upgrade = profile.upgrade(
             (&hd(), at(3.0), ORIGINAL),
             (&Quality::default(), &higher, ORIGINAL),
-            &preferred(Some(true), false),
+            &preferred(1000, 0),
         );
         assert!(upgrade.better, "a higher Level from any Tracker");
         let upgrade = profile.upgrade(
             (&hd(), at(3.0), spoken(Hungarian)),
             (&Quality::default(), &on_target, spoken(Original)),
-            &preferred(Some(true), false),
+            &preferred(1000, 0),
         );
         assert!(upgrade.better, "an earlier language from any Tracker");
         let done = profile.upgrade_when_done(
             (&hd(), at(5.0), ORIGINAL),
             (&Quality::default(), &off_target, ORIGINAL),
-            &preferred(Some(false), true),
+            &preferred(0, 1000),
             LevelOrLanguage,
         );
         assert!(!done.better, "a done Want takes a Level or language only");
@@ -1669,5 +1723,102 @@ mod tests {
             profile.unreachable(),
             ["Level 2, 1080p is never met: Level 1, any takes everything it would"]
         );
+    }
+
+    /// `profile`'s score for `quality` measured as `measured`, alone in the original language,
+    /// from no Tracker.
+    fn scored(profile: &CompiledProfile, quality: &Quality, measured: Measured) -> Score {
+        let fit = profile.fit(quality, measured).unwrap();
+        profile.score(Scored {
+            quality,
+            fit: &fit,
+            spoken: ORIGINAL,
+            full_season: false,
+            tracker: 0,
+        })
+    }
+
+    /// #2657: `on_target` in full at the target, falling in a straight line to 0 at the min
+    /// and at the max. In a Level of 4 to 45 GB/h near 10, 7 and 27.5 each get half.
+    ///
+    /// Mutation: the share measured from the min on both sides: 27.5 GB/h reads 1000.
+    #[test]
+    fn on_target_is_graded_down_to_the_levels_ends() {
+        let level = |target: Option<&str>| {
+            let mut level = json!({ "resolution": "2160p", "min": "4GB/h", "max": "45GB/h" });
+            if let Some(target) = target {
+                level["target"] = json!(target);
+            }
+            compiled(json!({ "levels": [level] }))
+        };
+        let profile = level(Some("10GB/h"));
+        let on_target =
+            |gb_per_hour: f64| scored(&profile, &uhd(), at(gb_per_hour)).of(Point::OnTarget);
+        assert_eq!(
+            [10.0, 7.0, 27.5, 4.0, 45.0].map(on_target),
+            [1000, 500, 500, 0, 0]
+        );
+        let no_target = level(None);
+        assert_eq!(scored(&no_target, &uhd(), at(10.0)), Score::default());
+    }
+
+    /// #2657: under `4k-web`, 2160p Dolby Vision over HDR10 at 12.97 GB/h scores
+    /// 1165 (915 + 200 + 50) and ranks first; plain HDR10 at 9.6 GB/h scores 1133 (933 + 200).
+    ///
+    /// Mutation: `dolby_vision` read as 0: 1115 ranks second.
+    #[test]
+    fn dolby_vision_ranks_over_hdr10_by_its_score() {
+        let profile = (crate::Profiles::builtin())
+            .compiled(&ProfileId::new("4k-web"))
+            .unwrap();
+        let q = |name: &str| FilmParser.parse(name).quality;
+        let dolby_vision = q("Glass.Orchard.2019.2160p.WEB-DL.DV.HDR10.H.265-GRP");
+        let hdr10 = q("Glass.Orchard.2019.2160p.WEB-DL.HDR10.H.265-GRP");
+        let (dv, plain) = (
+            scored(&profile, &dolby_vision, at(12.97)),
+            scored(&profile, &hdr10, at(9.6)),
+        );
+        assert_eq!((dv.total, plain.total), (1165, 1133), "{dv:?} {plain:?}");
+        assert_eq!(dv.of(Point::DolbyVision), 50);
+    }
+
+    /// #2657: each number may be negative or positive, and 0 turns its row off.
+    ///
+    /// Mutation: `Score::add` keeping a row of 0: the 0 case lists `hdr`.
+    #[test]
+    fn each_number_is_signed_and_zero_turns_its_row_off() {
+        let hdr10 = FilmParser.parse("Dune.2021.2160p.WEB-DL.HDR10-A").quality;
+        for hdr in [-200, 300, 0] {
+            let profile =
+                compiled(json!({ "levels": [{ "resolution": "2160p", "prefer_hdr": true }] }))
+                    .with_points(Points {
+                        hdr,
+                        ..Points::default()
+                    });
+            let score = scored(&profile, &hdr10, film(40));
+            assert_eq!(score.total, i64::from(hdr), "{score:?}");
+            let rows: Vec<Point> = score.parts.iter().map(|part| part.point).collect();
+            assert_eq!(rows.contains(&Point::Hdr), hdr != 0, "{score:?}");
+        }
+    }
+
+    /// #2253, #2657: at a Level that prefers HDR, a base under Dolby Vision scores 250 and
+    /// Dolby Vision alone 150, still above no HDR. A Level that does not prefer HDR scores
+    /// neither.
+    ///
+    /// Mutation: `dolby_vision_alone` added with a base too: the first total reads 150.
+    #[test]
+    fn a_base_ranks_before_dolby_vision_alone_only_inside_the_hdr_line() {
+        let q = |name: &str| FilmParser.parse(name).quality;
+        let over_base = q("Dune.2021.2160p.WEB-DL.DV.HDR10-A");
+        let alone = q("Dune.2021.2160p.WEB-DL.DV-A");
+        let level = |prefer_hdr: bool| {
+            compiled(json!({ "levels": [{ "resolution": "2160p", "prefer_hdr": prefer_hdr }] }))
+        };
+        let totals = |profile: &CompiledProfile| {
+            [&over_base, &alone, &uhd()].map(|quality| scored(profile, quality, film(40)).total)
+        };
+        assert_eq!(totals(&level(true)), [250, 150, 0]);
+        assert_eq!(totals(&level(false)), [0, 0, 0]);
     }
 }

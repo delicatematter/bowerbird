@@ -762,11 +762,8 @@ export type Comparison = {
   target: Target | null;
 };
 
-/**
- * Why a Release betters, or does not better, the file it would replace: one per rung of
- * replacing (BEHAVIORS 2.3).
- */
-export type ComparisonReason = "level_up" | "level_down" | "language_up" | "language_down" | "hdr_gain" | "hdr_loss" | "on_target" | "held_pre_release" | "held_no_level" | "language_unlisted" | "tracker_preferred" | "tracker_held" | "upscaled" | "hdr_unread" | "nearer_target" | "nearer_within_band" | "not_nearer_target" | "target_unreachable" | "in_range" | "done" | "file_shared" | "picked" | "never_upgrade";
+/** Why a Release betters, or does not better, the file it would replace (BEHAVIORS 2.3). */
+export type ComparisonReason = "level_up" | "level_down" | "language_up" | "language_down" | "on_target" | "held_pre_release" | "held_no_level" | "language_unlisted" | "in_range" | "score_up" | "score_short" | "done" | "file_shared" | "picked" | "never_upgrade";
 
 export type ConfigAction = "create" | "delete" | "update" | "reset";
 
@@ -840,7 +837,7 @@ export type DatedPart = {
 };
 
 /** The first rung of the ranking on which the chosen Release beat the next best. */
-export type DecidedBy = "only" | "parts" | "level" | "language" | "preferred" | "capture" | "upscaled" | "hdr" | "hdr_base" | "on_target" | "distance" | "size" | "revision" | "seeders" | "indexer" | "tie";
+export type DecidedBy = "only" | "level" | "language" | "score" | "size" | "revision" | "seeders" | "indexer" | "tie";
 
 /** Who set a Warning aside, and when. Not an answer. */
 export type Dismissal = {
@@ -1005,6 +1002,8 @@ export type ExplainedRelease = {
   rank: number;
   /** One per Rule, in chain order. */
   rules: RuleDecision[];
+  /** What ranks it inside its Level and language; absent when it meets no Level. */
+  score: Score | null;
   /**
    * The Release against the held file it would replace, the first it does not better;
    * absent without one. A Release that is not better ranks with the refused, as Decide
@@ -1041,7 +1040,7 @@ export type ExternalIdsInput = {
 };
 
 /** One row of a comparison. */
-export type Fact = "level" | "source" | "hdr" | "size" | "language" | "tracker";
+export type Fact = "level" | "source" | "hdr" | "size" | "language" | "tracker" | "score";
 
 /** The facts of the held file or the Release, as the comparison read them. */
 export type Facts = {
@@ -1057,9 +1056,9 @@ export type Facts = {
   language: Language;
   /** 1 is best; absent when it meets no Level. */
   level: number | null;
-  /** From a Tracker preferred for the Title; absent when its Tracker is not known. */
-  preferred: boolean | null;
   resolution: Resolution | null;
+  /** Absent for a file that meets no Level. */
+  score?: Score | null;
   source: Source | null;
   /** Absent when not known: an adopted file's, and `release_explain`'s. */
   tracker: IndexerId | null;
@@ -2767,6 +2766,9 @@ export type PlacementStep = {
 
 export type PlacementVerdict = "takes" | "lacks" | "not_reached";
 
+/** One row of a score. */
+export type Point = "full_season" | "upscaled" | "multilanguage" | "recorded_from_tv" | "hdr" | "dolby_vision" | "hdr10_plus" | "dolby_vision_alone" | "on_target" | "tracker";
+
 /**
  * What we look for: Levels best first, and how long to collect releases before choosing.
  * No id field: as a Config item its id is the file name.
@@ -3095,8 +3097,6 @@ export type ReleaseInput = {
    * pack. A Title's Parts are read as Decide reads them.
    */
   part_count?: number | null;
-  /** From a Tracker preferred for this film or show (a Tracker's `searching.preferred_for`). */
-  preferred?: boolean;
   /**
    * When its Tracker published it, RFC 3339: where a Title's Episode orders read the name
    * differently, Decide reads it by this date.
@@ -3302,6 +3302,18 @@ export type ScopeInput = {
   specials?: boolean;
 };
 
+/** A Release's or a held file's score: the sum of its parts. A row that adds 0 is left out. */
+export type Score = {
+  parts: ScorePart[];
+  total: number;
+};
+
+/** One row that applied, and what it added. */
+export type ScorePart = {
+  point: Point;
+  points: number;
+};
+
 /** A script failure, located in the source where Rhai knows the spot. */
 export type ScriptError = {
   /** 1-based. */
@@ -3375,15 +3387,10 @@ export type Searching = {
    * instead.
    */
   feed?: boolean;
+  /** Points added to the score of its Releases of films. */
+  film_points?: number;
   /** The most pages of results to read per search. */
   max_pages?: number;
-  /**
-   * The films and shows its Releases win for, inside a Level.
-   * 
-   * Its Release beats other Trackers' before size and seeders count. A higher Level from
-   * any Tracker still wins. If empty, preferred for nothing.
-   */
-  preferred_for?: PlacementRule[];
   /**
    * Breaks ties: the lower number wins.
    * 
@@ -3391,6 +3398,8 @@ export type Searching = {
    * lower number is taken. A Tracker without a number comes after every one that has one.
    */
   priority?: number | null;
+  /** Points added to the score of its Releases of shows. */
+  show_points?: number;
   /**
    * The films and shows it is searched for.
    * 
@@ -3698,7 +3707,11 @@ export type StepDetail = {
   /** Levels in the Profile. */
   levels: number;
   name: "chosen";
+  /** The next best's; absent when it was the only one. */
+  next_score?: Score | null;
   on_target: boolean;
+  /** Absent on a step stored before #2657. */
+  score?: Score | null;
 } | {
   /** The best of them so far, and the Level it meets. */
   best: string;

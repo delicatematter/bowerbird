@@ -200,7 +200,8 @@ fn app(
     let mut config =
         bowerbird_config::Config::new(config_dir, store.clone(), bus.clone(), secrets.clone());
     // Before the Library, whose `adopted_profile` names one.
-    let profiles = Profiles::new(config.kind()?);
+    let profiles = Profiles::new(config.kind()?)
+        .with_points(bowerbird_engine::points_of(engine_settings.clone()));
     config.builtins::<bowerbird_core::Profile>(bowerbird_rules::builtin_profiles().into_keys());
     let libraries = config.kind_checked(
         bowerbird_library::validate_library(&own_folders, profiles.clone()),
@@ -283,7 +284,11 @@ fn app(
         &http,
         &secrets,
         &store,
-        (&profiles, decide_of),
+        (
+            &profiles,
+            decide_of,
+            bowerbird_engine::tracker_order_of(Arc::clone(&indexers)),
+        ),
         engine_settings.clone(),
     )?;
     let download_settings = settings.section::<bowerbird_engine::DownloadSettings>()?;

@@ -20,7 +20,7 @@ use bowerbird_core::plugin::{
     SearchQuery,
 };
 use bowerbird_core::{
-    ErrorKind, OperationError, Release, Title, Want, WantDetail, WantState, date,
+    ErrorKind, Kind, OperationError, Release, Title, Want, WantDetail, WantState, date,
 };
 use bowerbird_engine::{Engine, EngineSettings, Indexers, Plugins};
 use bowerbird_library::media_file;
@@ -517,11 +517,13 @@ impl Harness {
     async fn want(&self) -> WantDetail {
         let title_id = self.title_id.clone();
         let order_of = bowerbird_engine::tracker_order_of(self.indexers.clone());
+        let profiles = common::profiles(self.profiles.clone());
         self.store
             .call(move |c| {
                 let mut want = WantDetail::from(want::of_title(c, &title_id)?.unwrap());
                 let languages = [bowerbird_core::Language::Original];
-                want::with_choosing(c, &order_of, &languages, std::slice::from_mut(&mut want))?;
+                let wants = std::slice::from_mut(&mut want);
+                want::with_choosing(c, &profiles, &order_of, &languages, wants)?;
                 Ok(want)
             })
             .await
@@ -709,12 +711,27 @@ async fn a_file_off_target_is_replaced_by_one_on_target() {
     .await;
 }
 
+/// #2657: off target, 500 betters 100 by more than the margin.
 #[tokio::test]
-async fn closer_but_still_off_target_replaces_nothing() {
+async fn nearer_the_target_by_the_margin_replaces_a_file_off_target() {
     example(
         json!([uhd()]),
         Some(("2160p", 22)),
         &[("A", "2160p", 30, 0)],
+        Some("A"),
+    )
+    .await;
+}
+
+/// #2657: a 23 GB copy, 150, does not replace a 22 GB file, 100: short of the margin.
+///
+/// Mutation: `REPLACE_MARGIN` 0: A replaces it.
+#[tokio::test]
+async fn a_copy_a_gigabyte_larger_replaces_nothing() {
+    example(
+        json!([uhd()]),
+        Some(("2160p", 22)),
+        &[("A", "2160p", 23, 0)],
         None,
     )
     .await;
@@ -2033,8 +2050,8 @@ impl IndexerProtocol for Paused {
         self.tracker.used_for(title)
     }
 
-    fn preferred_for(&self, title: &Title) -> bool {
-        self.tracker.preferred_for(title)
+    fn points(&self, kind: Kind) -> i64 {
+        self.tracker.points(kind)
     }
 
     fn fetch_link<'a>(
@@ -2270,7 +2287,7 @@ async fn a_replacement_that_measures_no_better_than_the_file_held_is_refused() {
         })
         .await
         .unwrap();
-    assert!(reason.contains("not_nearer_target · "), "{reason}");
+    assert!(reason.contains("score_short · "), "{reason}");
 }
 
 /// #1210: the 45 GB file held runs three hours, 15 GB/h, off target. A 40 GB Release is
@@ -2749,28 +2766,28 @@ async fn an_sdr_release_never_replaces_held_hdr() {
     hdr_example(true, held, false, &[("B", false, 18)], None).await;
 }
 
-/// #2252: a done Want's SDR file on target takes an HDR copy further from the target, from
-/// a Feed and from the project's ask.
+/// #2252: a done Want's SDR file on target, 1000, takes an HDR copy a little further from
+/// the target, 1186, from a Feed and from a person's ask.
 ///
 /// Mutation: `lacks_hdr` always false: the done Want takes nothing.
 #[tokio::test]
 async fn an_hdr_release_replaces_held_sdr_on_target_from_a_feed() {
     let held = Some((18, None, true));
-    hdr_example(true, held, true, &[("A", true, 23)], Some("A")).await;
+    hdr_example(true, held, true, &[("A", true, 19)], Some("A")).await;
 }
 
-/// #2252: a held file whose headers no scan has read may have HDR: an SDR copy does not
-/// replace it, even on target where it is off. Once read as SDR, the same copy does.
+/// #2657: a held file whose headers no scan has read is scored from its name, which states
+/// no HDR: off target, 833, an SDR copy on target, 1000, replaces it, as once read as SDR.
 ///
-/// Mutation: `by_hdr`'s unread arm removed: B replaces the unread file.
+/// Mutation: an unread file scored with `hdr`: 1033 keeps it.
 #[tokio::test]
-async fn held_hdr_unread_is_not_replaced_by_a_release_stating_none() {
+async fn held_hdr_unread_is_scored_from_its_name() {
     hdr_example(
         true,
         Some((30, None, false)),
         false,
         &[("B", false, 18)],
-        None,
+        Some("B"),
     )
     .await;
     hdr_example(
@@ -2807,12 +2824,10 @@ async fn a_held_file_with_unread_headers_and_no_hdr_in_its_name_reads_not_known(
     assert_eq!(h.served_hdr().await, hdr, "HDR by its name");
 }
 
-/// #2252: a held file whose headers could not be read is not known to lack HDR: an SDR
-/// copy on target does not replace it off target.
-///
-/// Mutation: `hdr_unread` taking any read as stated: B replaces the file.
+/// #2657: a held file whose headers could not be read is scored from its name: an SDR copy
+/// on target, 1000, replaces it off target, 833.
 #[tokio::test]
-async fn a_held_file_whose_header_read_failed_is_not_replaced_by_a_release_stating_none() {
+async fn a_held_file_whose_header_read_failed_is_scored_from_its_name() {
     for way in [Way::Feed, Way::Search] {
         let h = Harness::new(way, profile(hdr_level(true), "1h")).await;
         h.hold_2160p(30, None, false).await;
@@ -2820,7 +2835,7 @@ async fn a_held_file_whose_header_read_failed_is_not_replaced_by_a_release_stati
         let start = now();
         h.at(start, vec![web("B", false, 18, start)]).await;
         h.at(start + HOUR + MINUTE, vec![]).await;
-        assert!(h.taken().is_empty(), "{way:?}: {:?}", h.taken());
+        assert_eq!(h.taken(), [web_name("B", false)], "{way:?}");
     }
 }
 
@@ -2861,19 +2876,19 @@ async fn held_sdr_on_target_reads_done_and_is_not_searched() {
     assert_eq!(word, "available");
 }
 
-/// #2252: a done Want's HDR file off target reads Off target and takes an HDR copy nearer
-/// the target, never the SDR one on it.
+/// #2252: a done Want's HDR file off target, 1033, reads Off target and takes an HDR copy on
+/// target, 1200, never the SDR one on it, 1000.
 ///
-/// Mutation: `by_hdr`'s arm for a held HDR file removed: B alone is taken.
+/// Mutation: `hdr` read as 0: B is taken.
 #[tokio::test]
 async fn held_hdr_off_target_reads_off_target_and_takes_an_hdr_copy_nearer() {
     let h = Harness::new(Way::Feed, profile(hdr_level(true), "1h")).await;
-    let held = Some((30, Some("dolby_vision_hdr10"), true));
-    h.hold_2160p(30, Some("dolby_vision_hdr10"), true).await;
+    let held = Some((30, Some("hdr10"), true));
+    h.hold_2160p(30, Some("hdr10"), true).await;
     h.fulfill().await;
     assert_eq!(h.want_word().await, "off_target");
     hdr_example(true, held, true, &[("B", false, 18)], None).await;
-    let offers = [("A", true, 20), ("B", false, 18)];
+    let offers = [("A", true, 18), ("B", false, 18)];
     hdr_example(true, held, true, &offers, Some("A")).await;
 }
 
@@ -2890,9 +2905,9 @@ async fn a_release_claiming_hdr_whose_file_has_none_leaves_a_held_file_on_target
     h.fulfill().await;
     h.read_containers_as(reads_sdr());
     let start = now();
-    h.at(start, vec![web("A", true, 23, start)]).await;
+    h.at(start, vec![web("A", true, 19, start)]).await;
     assert_eq!(h.taken(), [web_name("A", true)]);
-    h.complete(start + HOUR, 23).await;
+    h.complete(start + HOUR, 19).await;
     assert_eq!(h.jobs("succeeded").await, 0, "not placed");
     let reason: String = h
         .store
@@ -2938,7 +2953,7 @@ async fn held_unread_off_target_takes_an_hdr_release_nearer_the_target() {
 #[tokio::test]
 async fn held_read_as_sdr_is_bettered_by_an_hdr_release() {
     let held = Some((18, None, true));
-    hdr_example(true, held, false, &[("A", true, 23)], Some("A")).await;
+    hdr_example(true, held, false, &[("A", true, 19)], Some("A")).await;
 }
 
 /// Container reads whose headers show no HDR.

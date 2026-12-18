@@ -134,8 +134,8 @@ impl IndexerProtocol for ImportsMidSearch {
         self.feed.used_for(title)
     }
 
-    fn preferred_for(&self, title: &Title) -> bool {
-        self.feed.preferred_for(title)
+    fn points(&self, kind: Kind) -> i64 {
+        self.feed.points(kind)
     }
 
     fn feed_page<'a>(

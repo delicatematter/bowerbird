@@ -121,7 +121,8 @@ async fn web_and_blu_ray_rank_first_each_under_its_own_profile() {
             )
             .await;
             let release = explained["releases"][0].clone();
-            assert!(release["why"].as_str().unwrap().ends_with("on target"));
+            let why = release["why"].as_str().unwrap();
+            assert!(why.contains(", on target"), "{why}");
             release["name"].as_str().unwrap().to_owned()
         }
     };

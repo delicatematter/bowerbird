@@ -124,7 +124,6 @@ impl ProfileCheck {
             bytes: input.bytes,
             seeders: None,
             part_count: input.part_count,
-            preferred: false,
             category_language: input.category_language,
             published_at: None,
         };

@@ -63,6 +63,7 @@ pub fn register(
         .register(WantList {
             store: store.clone(),
             served: served.clone(),
+            profiles: profiles.clone(),
             order_of: order_of.clone(),
             languages_of: languages_of.clone(),
             match_at_of: match_at_of.clone(),
@@ -71,6 +72,7 @@ pub fn register(
         .register(WantGet {
             store: store.clone(),
             served: served.clone(),
+            profiles: profiles.clone(),
             order_of: order_of.clone(),
             languages_of: languages_of.clone(),
             match_at_of: match_at_of.clone(),
@@ -646,6 +648,7 @@ pub struct ListedWant {
 pub struct WantList {
     store: Store,
     served: want::Served,
+    profiles: Profiles,
     order_of: want::TrackerOrderOf,
     languages_of: LanguagesOf,
     match_at_of: want::MatchAtOf,
@@ -673,6 +676,7 @@ impl Operation for WantList {
         let name = input.name.filter(|name| !name.trim().is_empty());
         let served = self.served.clone();
         let order_of = self.order_of.clone();
+        let profiles = self.profiles.clone();
         let languages = (self.languages_of)();
         let due = want::Due::of(&self.match_at_of, &self.search_at_of).await?;
         let listed = self
@@ -688,7 +692,13 @@ impl Operation for WantList {
                     offset.get(),
                     limit,
                 )?;
-                want::with_detail(connection, &order_of, &languages, &mut listed.wants)?;
+                want::with_detail(
+                    connection,
+                    &profiles,
+                    &order_of,
+                    &languages,
+                    &mut listed.wants,
+                )?;
                 let summaries = want::want_summaries(connection, &listed.wants)?;
                 Ok((listed, summaries))
             })
@@ -824,6 +834,7 @@ pub fn by_season(
 pub struct WantGet {
     store: Store,
     served: want::Served,
+    profiles: Profiles,
     order_of: want::TrackerOrderOf,
     languages_of: LanguagesOf,
     match_at_of: want::MatchAtOf,
@@ -850,6 +861,7 @@ impl Operation for WantGet {
     ) -> Result<WantGetOutput, OperationError> {
         let served = self.served.clone();
         let order_of = self.order_of.clone();
+        let profiles = self.profiles.clone();
         let languages = (self.languages_of)();
         let mut output = self
             .store
@@ -867,6 +879,7 @@ impl Operation for WantGet {
                 want::with_state(connection, &served, std::slice::from_mut(&mut want))?;
                 want::with_detail(
                     connection,
+                    &profiles,
                     &order_of,
                     &languages,
                     std::slice::from_mut(&mut want),

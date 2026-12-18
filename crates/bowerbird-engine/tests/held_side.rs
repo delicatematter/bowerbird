@@ -181,7 +181,7 @@ async fn a_held_file_named_without_quality_is_compared_at_its_stored_level_by_ev
 }
 
 /// An episode held at 2160p whose headers proved it SDR, against an HDR copy at a Level
-/// that prefers HDR: every reader serves `hdr_gain`.
+/// that prefers HDR: every reader serves `score_up`, 1200 over 1000.
 ///
 /// Mutation: `held_files` serving each file's HDR as not read: `release_explain` reads
 /// `on_target`.
@@ -235,7 +235,7 @@ async fn a_held_episode_proven_sdr_by_its_headers_loses_to_hdr_in_every_reader()
         }),
     )
     .await;
-    served.agree("hdr_gain");
+    served.agree("score_up");
 }
 
 /// #2565: a film held under a name that states no language, whose audio tracks state
@@ -309,8 +309,8 @@ async fn a_held_film_whose_audio_tracks_state_a_dub_is_judged_by_them_in_every_r
 
 /// #2562: a held Dolby Vision over HDR10 episode against a 2160p Blu-ray copy whose name
 /// states no HDR. The copy reads HDR10 from its source in every reader, so it is no
-/// `hdr_loss`: two HDR copies are judged by size, and the copy on target replaces the file
-/// off target.
+/// `hdr_loss`: two HDR copies are judged by score, and the HDR10 copy on target, 1200, is
+/// short of the Dolby Vision file at 15 GB/h, 1083, by more than 33.
 ///
 /// Mutation: the parser's source reading removed: every reader serves `hdr_loss` and
 /// nothing is taken.
@@ -365,7 +365,7 @@ async fn a_held_dolby_vision_file_is_no_hdr_loss_against_a_2160p_disc_silent_on_
         }),
     )
     .await;
-    served.agree("nearer_target");
+    served.agree("score_short");
     for compared in [&served.step, &served.listed, &served.explained] {
         let release = &compared["release"];
         assert_eq!(
@@ -377,7 +377,7 @@ async fn a_held_dolby_vision_file_is_no_hdr_loss_against_a_2160p_disc_silent_on_
     let taken: Vec<String> = (world.client.added().into_iter())
         .map(|release| release.name)
         .collect();
-    assert_eq!(taken, [offered.name]);
+    assert!(taken.is_empty(), "{taken:?}");
 }
 
 /// #2583: a film a Job placed from `release` as the file at `path`, recorded as placing
@@ -464,8 +464,8 @@ fn release(name: &str, gb: u64) -> Release {
 
 /// #2583: a full UHD disc image placed, so its headers are never read, against an HDR10
 /// remux of the same disc. The held disc reads HDR10 from its source as its Release did
-/// (BEHAVIORS 2.1), so the two are judged by size: the remux is no nearer the target, and
-/// nothing is taken.
+/// (BEHAVIORS 2.1), so the two are judged by score: the remux, 478, is short of the disc,
+/// 617, and nothing is taken.
 ///
 /// Mutation: `Quality::as_file` dropping a disc image's source reading: the held side
 /// reads `unread`. On main before #2583 it read `sdr` and `hdr_gain` took the remux.
@@ -488,10 +488,7 @@ async fn a_held_uhd_disc_image_is_no_hdr_gain_for_an_hdr_release_of_the_same_dis
     )
     .await;
     for (reader, compared) in served.each() {
-        assert_eq!(
-            compared["reason"], "not_nearer_target",
-            "{reader}: {compared:#}"
-        );
+        assert_eq!(compared["reason"], "score_short", "{reader}: {compared:#}");
         assert_eq!(
             (&compared["held"]["hdr"], &compared["held"]["hdr_from"]),
             (&json!("hdr10"), &json!("source")),
@@ -531,7 +528,7 @@ async fn a_held_1080p_disc_image_reads_hdr_unread_and_a_level_up_still_replaces_
 }
 
 /// #2583: an ordinary file placed and read by Verify, its name silent on HDR: it reads SDR
-/// as before, and an HDR Release is `hdr_gain` in every reader.
+/// as before, and an HDR Release is `score_up` in every reader.
 ///
 /// Mutation: `hdr_unread` ignoring `verified`: the held side reads `unread`.
 #[tokio::test]
@@ -549,14 +546,14 @@ async fn a_placed_file_verify_read_as_sdr_still_loses_to_hdr() {
     )
     .await;
     for (reader, compared) in served.each() {
-        assert_eq!(compared["reason"], "hdr_gain", "{reader}: {compared:#}");
+        assert_eq!(compared["reason"], "score_up", "{reader}: {compared:#}");
         assert_eq!(compared["held"]["hdr"], "sdr", "{reader}: {compared:#}");
     }
     assert_eq!(taken, [offered.name]);
 }
 
-/// #2648: `4k-web`'s 1080p Level, 1 to 10 GB/h near 3: the band is 2.4 to 3.6 GB/h and its
-/// width 0.6. A two-hour film held at `held` GB/h against a Release of `offered`, in
+/// #2648: `4k-web`'s 1080p Level, 1 to 10 GB/h near 3: `on_target` falls from 1000 at 3 to 0
+/// at 1 below and at 10 above. A two-hour film held at `held` GB/h against a Release of `offered`, in
 /// hundredths: every reader serves `reason`, and the Release is taken exactly when it is better.
 async fn judged_across_the_target(held: u64, offered: u64, reason: &str) {
     // Two hours: a hundredth of a GB/h is 20 MB.
@@ -590,45 +587,43 @@ async fn judged_across_the_target(held: u64, offered: u64, reason: &str) {
     assert_eq!(!taken.is_empty(), better, "{reason}: {taken:?}");
 }
 
-/// #2648: the file 2 GB/h below the target, the Release 1.6 above.
-/// The Release is nearer, by 0.4 GB/h, not more than the band's 0.6 (#2106): it is not
-/// taken, and the reason says it is nearer within the band.
+/// #2648: the file at 1.01 GB/h, 5, against the Release at 4.58, 774. The
+/// Release replaces it (#2657).
 ///
-/// Mutation: the `nearer_within_band` branch removed from `upgrade`: every reader serves
-/// `not_nearer_target`.
+/// Mutation: `REPLACE_MARGIN` 800: nothing is taken.
 #[tokio::test]
-async fn a_release_above_the_target_nearer_than_a_file_below_by_less_than_the_band_is_kept_out() {
-    judged_across_the_target(100, 460, "nearer_within_band").await;
+async fn a_release_above_the_target_outscores_a_file_far_below() {
+    judged_across_the_target(100, 460, "score_up").await;
 }
 
-/// #2648: the file 2 GB/h below the target, the Release 0.8 above: nearer by more than
-/// the band, so it replaces the file.
+/// #2648: the file at 1.01 GB/h, 5, against the Release at 3.8, 886: it replaces the file.
 ///
 /// Mutation: a Fit's distance counting only sizes above the target: the file reads
 /// `on_target` and nothing is taken.
 #[tokio::test]
-async fn a_release_above_the_target_a_band_nearer_than_a_file_below_replaces_it() {
-    judged_across_the_target(100, 380, "nearer_target").await;
+async fn a_release_above_the_target_replaces_a_file_below_by_score() {
+    judged_across_the_target(100, 380, "score_up").await;
 }
 
-/// #2648: the file 5 GB/h above the target, the Release 0.8 below, replaces it; one 1.6
-/// below against a file 2 above is nearer by only 0.4.
+/// #2648: the file at 8 GB/h, 286, against the Release at 2.2, 600: it replaces the file.
+/// The Release at 1.4, 200, against the file at 5, 714, does not.
 #[tokio::test]
-async fn a_release_below_the_target_against_a_file_above_is_judged_by_distance_alone() {
-    judged_across_the_target(800, 220, "nearer_target").await;
-    judged_across_the_target(500, 140, "nearer_within_band").await;
+async fn a_release_below_the_target_against_a_file_above_is_judged_by_score() {
+    judged_across_the_target(800, 220, "score_up").await;
+    judged_across_the_target(500, 140, "score_short").await;
 }
 
-/// #2648: both below the target. 2.0 GB/h is 0.9 nearer than 1.1 and replaces it; 1.2 is
-/// farther than 1.5 and is not nearer.
+/// #2648: both below the target. 2.0 GB/h, 500, replaces 1.1, 50; 1.2, 100, does not replace
+/// 1.5, 250.
 #[tokio::test]
-async fn on_one_side_of_the_target_the_nearer_by_a_band_replaces_and_a_farther_one_does_not() {
-    judged_across_the_target(110, 200, "nearer_target").await;
-    judged_across_the_target(150, 120, "not_nearer_target").await;
+async fn on_one_side_of_the_target_the_higher_score_replaces_and_a_lower_does_not() {
+    judged_across_the_target(110, 200, "score_up").await;
+    judged_across_the_target(150, 120, "score_short").await;
 }
 
-/// #2648: 2 GB/h and 4 GB/h are each 1 from the target: the Release is not nearer.
+/// #2657: 2 GB/h and 4 GB/h are each 1 from the target, but the Level's max is farther than
+/// its min: 4 GB/h, 857, replaces 2, 500.
 #[tokio::test]
-async fn a_release_as_far_from_the_target_as_the_file_on_its_other_side_is_not_nearer() {
-    judged_across_the_target(200, 400, "not_nearer_target").await;
+async fn a_release_as_far_above_the_target_as_the_file_below_outscores_it() {
+    judged_across_the_target(200, 400, "score_up").await;
 }

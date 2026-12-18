@@ -6,6 +6,7 @@ import type { Comparison, Fact, Feed, LevelSummary, ListedTracker, Missed, Quali
 import {
   comparisonLine,
   factCell,
+  scoreParts,
   sizeTextLabel,
   episodeName,
   spanMinutes,
@@ -743,6 +744,20 @@ test("#2488: a comparison's line and cells read as the server writes them", () =
       assert.equal(factCell(fact, c.comparison.release), release, `${c.line} ${fact}`);
     }
   }
+});
+
+// #2657, mutation: `scoreParts` leaving out the key: the line reads numbers alone.
+test("#2657: a score's parts read by key, signed", () => {
+  const score = {
+    total: 1150,
+    parts: [
+      { point: "on_target", points: 1000 },
+      { point: "hdr", points: 200 },
+      { point: "dolby_vision", points: 50 },
+      { point: "dolby_vision_alone", points: -100 },
+    ],
+  } as const;
+  assert.equal(scoreParts({ ...score, parts: [...score.parts] }), "on_target 1000 · hdr 200 · dolby_vision 50 · dolby_vision_alone -100");
 });
 
 test("#2565: one dense line per track, languages by name, unknown facts left out", () => {

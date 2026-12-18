@@ -664,7 +664,6 @@ fn decided(judged: Judged) -> Decided {
     Decided {
         quality: judged.quality,
         measured: judged.measured,
-        parts: judged.held.len(),
         upgrade,
     }
 }
@@ -722,13 +721,13 @@ pub fn decide_of(
     })
 }
 
-/// [`decide_of`]'s judging of `offered`, each with whether its Tracker is preferred.
+/// [`decide_of`]'s judging of `offered`.
 fn explained(
     mut subject: Subject,
     profile: &CompiledProfile,
     order: &TrackerOrder,
     (languages, when_done): (Languages, WhenDone),
-    offered: Vec<(Release, bool)>,
+    offered: Vec<Release>,
 ) -> Vec<Decided> {
     let parser = bowerbird_parser::for_kind(subject.title.kind);
     // A running Download does not change what Decide makes of a Release: the Parts it holds
@@ -736,7 +735,7 @@ fn explained(
     subject.elsewhere.clear();
     let stored = subject.parts.clone();
     let mut decided = Vec::with_capacity(offered.len());
-    for (release, preferred) in offered {
+    for release in offered {
         let orders = &subject.inputs.orders;
         let asked = named(&subject.title, &stored, orders, &release.name)
             .map(|(named, _)| named)
@@ -746,8 +745,8 @@ fn explained(
         let job_parts = subject.job_parts(&asked);
         let orders = Orders::new(&subject.inputs.orders, &subject.parts);
         let wanted = subject.wanted((&languages, &orders), &asked, &job_parts, when_done);
-        let listed = ListedBy::Nobody { preferred };
-        let judged = decide::judge_offered(parser, profile, &wanted, order, release, listed);
+        let judged =
+            decide::judge_offered(parser, profile, &wanted, order, release, ListedBy::Nobody);
         decided.push(self::decided(judged));
     }
     decided

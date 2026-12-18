@@ -8,6 +8,7 @@ use bowerbird_import::{ApiKey, Arr, ArrAccess, ImportSource};
 use bowerbird_rules::{DecideOf, Profiles, ReleaseExplain};
 use bowerbird_secrets::{SecretUse, Secrets};
 use bowerbird_settings::Live;
+use bowerbird_wants::want::TrackerOrderOf;
 use schemars::JsonSchema;
 use serde::Serialize;
 
@@ -23,7 +24,7 @@ pub fn register(
     secrets: &Secrets,
     store: &Store,
     // What judges a Release: the Profiles, and Decide's reading of a stored Title.
-    (profiles, decide_of): (&Profiles, DecideOf),
+    (profiles, decide_of, order_of): (&Profiles, DecideOf, TrackerOrderOf),
     engine_settings: Live<EngineSettings>,
 ) -> Result<(), RegistryError> {
     registry.register(CompareList {
@@ -36,6 +37,7 @@ pub fn register(
             decide_of,
         ),
         engine_settings,
+        order_of,
     })?;
     registry.register(CompareTest(Arc::new(Shared {
         settings,
@@ -170,7 +172,11 @@ mod tests {
             &http,
             secrets,
             &store,
-            (&profiles, decide_of),
+            (
+                &profiles,
+                decide_of,
+                bowerbird_engine::tracker_order_of(Arc::new(std::collections::BTreeMap::new)),
+            ),
             engine_settings,
         )
         .expect("registers");

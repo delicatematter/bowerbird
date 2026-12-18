@@ -33,7 +33,7 @@ use bowerbird_library::{
 };
 use bowerbird_metadata::{Matched, NoMatch};
 use bowerbird_rules::{
-    CompiledProfile, Measured, OnDisk, Profiles, Running, TrackerOrder, Trackers, WhenDone,
+    CompiledProfile, Measured, OnDisk, Profiles, Provenance, Running, TrackerOrder, WhenDone,
 };
 use bowerbird_settings::Live;
 use bowerbird_store::{Store, StoreError, event_log};
@@ -3315,15 +3315,36 @@ impl Engine {
         let used = decide::used(plugins.indexers.as_ref(), title);
         let languages = self.languages(title);
         let when_done = self.when_done();
-        let ranking = Ranking {
-            kind: title.kind,
-            languages: languages.clone(),
-            order: order.clone(),
-        };
         let mut steps = Vec::new();
         let mut releases = Vec::new();
         let mut unsearched = Vec::new();
         let mut asked = BTreeSet::new();
+        let Some(profile_id) = &title.profile_id else {
+            steps.push(NewStepResult::new(
+                Stage::Decide,
+                "profile",
+                StepOutcome::Failed,
+                "the Title has no Profile; give it one with title_set",
+            ));
+            return ended(Stage::Decide, JobState::Failed, PartState::Missing, steps);
+        };
+        let profile = match plugins.profiles.compiled(profile_id) {
+            Ok(compiled) => compiled,
+            Err(error) => {
+                steps.push(NewStepResult::failed(
+                    Stage::Decide,
+                    format!("profile {profile_id}"),
+                    error,
+                ));
+                return ended(Stage::Decide, JobState::Failed, PartState::Missing, steps);
+            }
+        };
+        let ranking = Ranking {
+            profile: profile.clone(),
+            kind: title.kind,
+            languages: languages.clone(),
+            order: order.clone(),
+        };
         let job_parts = job.part_ids.clone();
         let collected = match self
             .inner
@@ -3395,26 +3416,6 @@ impl Engine {
         }
         asked.extend(releases.iter().map(|release| release.indexer_id.clone()));
         let asked = asked.len();
-        let Some(profile_id) = &title.profile_id else {
-            steps.push(NewStepResult::new(
-                Stage::Decide,
-                "profile",
-                StepOutcome::Failed,
-                "the Title has no Profile; give it one with title_set",
-            ));
-            return ended(Stage::Decide, JobState::Failed, PartState::Missing, steps);
-        };
-        let profile = match plugins.profiles.compiled(profile_id) {
-            Ok(compiled) => compiled,
-            Err(error) => {
-                steps.push(NewStepResult::failed(
-                    Stage::Decide,
-                    format!("profile {profile_id}"),
-                    error,
-                ));
-                return ended(Stage::Decide, JobState::Failed, PartState::Missing, steps);
-            }
-        };
         if judging == Judging::NewProfile {
             steps.push(NewStepResult::new(
                 Stage::Decide,
@@ -3486,7 +3487,8 @@ impl Engine {
                     terms,
                 )),
                 Some((best, fit)) => {
-                    let (decided_by, acceptable) = decide::decided_by(&judged, best, &order);
+                    let (decided_by, acceptable, next_score) =
+                        decide::decided(&judged, best, &order);
                     let distinct = decide::distinct(&judged);
                     let others = decide::best_first(judged.clone(), &order);
                     let level = decide::chosen_words(
@@ -3511,6 +3513,8 @@ impl Engine {
                             on_target: fit.on_target,
                             largest: profile.takes_largest(fit.level),
                             decided_by,
+                            score: judged[best].score.clone(),
+                            next_score,
                         },
                     }
                 }
@@ -4199,11 +4203,11 @@ impl Engine {
                 let upgrade = profile.upgrade(
                     (&chosen.quality, chosen.measured, chosen.spoken),
                     (&candidate.quality, &fit, candidate.spoken),
-                    &Trackers {
+                    &Provenance {
                         held: Some(held.clone()),
-                        held_preferred: Some(order.preferred(held)),
+                        held_tracker: order.points(Some(held)),
                         offered: Some(offered.clone()),
-                        offered_preferred: order.preferred(offered),
+                        offered_tracker: order.points(Some(offered)),
                     },
                 );
                 (covers && upgrade.better).then(|| {
@@ -8118,7 +8122,6 @@ fn falls_short(
             fit: &fit,
             spoken: release_in,
             tracker: Some(indexer_id),
-            preferred: order.preferred(indexer_id),
             order,
         };
         let comparison = decide::betters(
@@ -8575,7 +8578,7 @@ pub fn looks_for_better(
 pub fn held_facts(
     connection: &rusqlite::Connection,
     profiles: &Profiles,
-    order: &[Language],
+    (order, order_of): (&[Language], &want::TrackerOrderOf),
     part_id: &PartId,
     file: &media_file::MediaFile,
 ) -> Result<Option<bowerbird_core::Facts>, StoreError> {
@@ -8591,11 +8594,12 @@ pub fn held_facts(
     let running = want::running_minutes(connection, &title.id)?;
     let held = held_on_disk(connection, &part, file, title.kind, &running)?;
     let spoken = held.spoken(&Languages::new(order, &title));
-    // No Tracker order here: whether its Tracker is preferred is not served.
-    let side = profile.facts(
-        (&held.quality, held.measured, spoken),
-        (held.indexer_id, None),
-    );
+    let provenance = Provenance {
+        held_tracker: order_of(&title).points(held.indexer_id.as_ref()),
+        held: held.indexer_id,
+        ..Provenance::default()
+    };
+    let side = profile.facts((&held.quality, held.measured, spoken), &provenance);
     Ok(Some(side))
 }
 

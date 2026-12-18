@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
-use bowerbird_core::{Frequency, Language, Span, ValidationError, language_words};
-use bowerbird_rules::{LanguagesOf, WhenDone};
+use bowerbird_core::{Frequency, Language, Points, Span, ValidationError, language_words};
+use bowerbird_rules::{LanguagesOf, PointsOf, WhenDone};
 use bowerbird_settings::{Live, SettingsSection};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -10,7 +10,7 @@ use crate::pacing::{Backoff, CallBudget, Pacer};
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
-#[schemars(extend("x-order" = ["delete_removed_files", "place_unchecked", "languages", "upgrade_language_when_done"]))]
+#[schemars(extend("x-order" = ["delete_removed_files", "place_unchecked", "languages", "upgrade_language_when_done", "points"]))]
 pub struct EngineSettings {
     /// Constant: how often the worker looks at unfinished Jobs when nothing wakes it.
     #[serde(skip)]
@@ -51,6 +51,10 @@ pub struct EngineSettings {
     /// `languages`, or the same one alone where the file holds it beside another. When off, a
     /// done Want takes only a higher Level. An open Want is the same either way.
     pub upgrade_language_when_done: bool,
+    /// Points that rank Releases inside a Level and language.
+    ///
+    /// A Release's score is the sum of those that apply to it. A higher Level always wins first.
+    pub points: Points,
 }
 
 /// Every Language but `not_english`: only a Tracker Category says it (#1795), and a person
@@ -78,6 +82,7 @@ impl Default for EngineSettings {
             place_unchecked: false,
             languages: vec![Language::Original],
             upgrade_language_when_done: true,
+            points: Points::default(),
         }
     }
 }
@@ -126,6 +131,11 @@ fn backoff(first_minutes: u64, max_minutes: u64) -> Backoff {
 /// `languages` as saved now, for the areas that rank Releases outside the engine.
 pub fn languages_of(settings: Live<EngineSettings>) -> LanguagesOf {
     Arc::new(move || settings.get().languages.clone())
+}
+
+/// `points` as saved now, for `Profiles` to score by.
+pub fn points_of(settings: Live<EngineSettings>) -> PointsOf {
+    Arc::new(move || settings.get().points)
 }
 
 impl SettingsSection for EngineSettings {

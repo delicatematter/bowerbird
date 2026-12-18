@@ -16,14 +16,13 @@ A Profile is a short list of levels, best first, each a resolution with a size r
 ## The rule
 
 1. A release **meets** a level when it has that resolution and its size is between that level's min and max. A release that meets none is not taken, however long nothing else appears.
-2. A release or file is **on target** when its size is within `tolerance` of `target`. Everything on target counts as equally good, apart from HDR at a level with `prefer_hdr`.
-3. A release is **better** than what is held when it ranks above it as releases rank: a higher level; or the same level and a better language standing: an earlier language on `engine.languages`, then a name stating that language alone, with no `MULTi` or `DUAL`; or the same level and language standing, from a Tracker preferred for the title while the held file's is not; or, at a level with `prefer_hdr`, the same level, language and preference, with HDR where the held file has none; or the same level, language, preference and HDR, and nearer the target than the held file by more than the band, while the held file is off target. Below language and preference, an upscaled release never betters a held file of its level that is not upscaled. At such a level a release without HDR never betters a held file with HDR, nor one whose HDR no scan has read yet. The band is `tolerance` around `target`, the same zone as on target. A file keeps the Tracker it came from; an adopted file has none, so the preference is skipped for it. A file on target is replaced within its level and language only by a preferred Tracker's release, and only when its own Tracker is not preferred, or by HDR at a level with `prefer_hdr` where the held file is known to have none.
+2. A release or file is **on target** when its size is within `tolerance` of `target`. A file on target is kept within its level and language, apart from HDR at a level with `prefer_hdr` where the file is known to have none.
+3. A release ranks by level, then language, then **score**: a plain sum of the points in `engine.points` (BEHAVIORS 4.3). `on_target` gives 1000 at the target, falling in a straight line to 0 at the level's min and max. HDR, Dolby Vision, a capture, an upscale, a second language, a whole season and the Tracker's number for the Kind each add their own row. A release is **better** than what is held when it has a higher level, or the same level and an earlier language, or the same level and language and a score at least `REPLACE_MARGIN` (150) above the held file's. The held file is scored from what it measures; its HDR from its headers once read, else its name. It keeps the Tracker it came from. `full_season` never counts in replacing. A file on target, or in range at a level with no target, is kept, except by HDR as above or by a name stating its language alone where the file states another too.
 4. When a Feed first brings a better release, Bowerbird does not take it at once. It collects what else appears and chooses `choose_after` later, counted from when that release was published. A search takes the best it found at once.
-5. It takes the highest level on offer; within it, a release of better language standing first, then one from a Tracker preferred for the title ([indexers.md](indexers.md)), then not a capture, then not upscaled, then HDR at a level with `prefer_hdr`, then on target, then closest to `target`.
+5. It takes the highest level on offer; within it, the earliest language, then the highest score, then the larger.
 6. A file held is **measured** over its own running time when its container gives one, a placed one at the resolution Verify read. A placed file that measures below the level its release claimed, or no better than the file it would replace, is refused for that Part, and its release is never taken again. A release to replace a held file is judged over that file's running time.
 
-At equal distance, or in a level with no target, the larger wins.
-
+At equal scores the larger wins, then a proper, then the better seeded, then the Tracker's priority.
 ```mermaid
 flowchart TD
   seen["A release for something wanted"] --> fits{"Meets a level?"}
@@ -31,7 +30,7 @@ flowchart TD
   fits -- "yes" --> higher{"Better than what is held?"}
   higher -- "no" --> keep["Not taken; what is held stays"]
   higher -- "yes" --> wait["Collect until choose_after has passed since it was published"]
-  wait --> pick["Take the highest level on offer: on target first, then closest"]
+  wait --> pick["Take the highest level on offer, then the highest score"]
 ```
 
 ## Examples
@@ -40,30 +39,32 @@ Each row is a test in `crates/bowerbird-engine/tests/choosing.rs`, through the F
 
 | On offer when it chooses, or held | Taken | Why |
 |---|---|---|
-| 30 GB and 50 GB | 50 GB | neither on target, same distance; the larger wins |
-| 32 GB and 50 GB | 32 GB | on target |
+| 30 GB and 50 GB | 50 GB | 500 each; the larger wins |
+| 32 GB and 50 GB | 32 GB | 600 over 500 |
 | 120 GB only | nothing | over the max; keep waiting |
 | 120 GB, then 26 GB a week later | 26 GB | the first that meets it |
 | 42 GB held; 41 GB appears | nothing | already on target |
-| 26 GB held; 39 GB appears | 39 GB | held is off target, this is on target |
-| 22 GB held; 30 GB appears | nothing | nearer by exactly the band (8 GB) |
+| 26 GB held; 39 GB appears | 39 GB | 950 over 300 |
+| 22 GB held; 30 GB appears | 30 GB | 500 over 100 |
+| 22 GB held; 23 GB appears | nothing | 150 over 100, short of 150 more |
 | 1080p 10 GB held; 2160p 30 GB appears | 2160p 30 GB, once `choose_after` has passed | higher level |
 
 Without a target, the same level is 20 to 60 GB:
 
 | On offer when it chooses, or held | Taken | Why |
 |---|---|---|
-| 26, 39, 55 and 61 GB | 55 GB | the largest in range; 61 is over the max |
+| 26, 39, 55 and 61 GB | 55 GB | all score 0; the largest in range; 61 is over the max |
 | 26 GB held; 55 GB appears | nothing | the file is in range |
 
-A Level of 1080p, 1.8 to 10 GB/h, target 5 GB/h ([#2106](https://github.com/delicatematter/bowerbird/issues/2106)). The band is 4 to 6 GB/h, 1 GB/h wide.
+A Level of 1080p, 1.8 to 10 GB/h, target 5 GB/h ([#2106](https://github.com/delicatematter/bowerbird/issues/2106)). The band is 4 to 6 GB/h.
 
 | Held | Appears | Taken | Why |
 |---|---|---|---|
 | 5.3 GB/h | 5.0 GB/h | nothing | the file is inside the band |
-| 2.0 GB/h | 3.5 GB/h | 3.5 GB/h | nearer by 1.5, more than 1 |
-| 3.0 GB/h | 3.3 GB/h | nothing | nearer by only 0.3 |
-| 9.0 GB/h | 6.0 GB/h | 6.0 GB/h | nearer by 3.0 |
+| 2.0 GB/h | 3.5 GB/h | 3.5 GB/h | 531 over 62 |
+| 2.0 GB/h | 3.0 GB/h | 3.0 GB/h | 375 over 62 |
+| 3.0 GB/h | 3.3 GB/h | nothing | 469 over 375, short of 150 more |
+| 9.0 GB/h | 6.0 GB/h | 6.0 GB/h | 800 over 200 |
 | 3.0 GB/h, no target | 8.0 GB/h | nothing | in range |
 
 Two levels may share a resolution. Wanting the disc copy but taking the web copy meanwhile:
@@ -97,11 +98,11 @@ Numbers are from the [measured timings](https://github.com/delicatematter/bowerb
 | A size range stands in for source | size alone tells remux from web, so a level needs no source | 2160p web about 9 GB/h, 4K remux a median 32 GB/h (6 of 8 films). Web and a Blu-ray encode overlap, so each gets its own built-in Profile: `1080p` and `1080p-bluray`, `4k` and `4k-bluray` (sizes in [rules.md](rules.md#the-built-in-levels), #2105). Cams and telesyncs are always refused |
 | `choose_after`, counted from publish time | taking the first release at once downloads twice when a better one follows minutes later | double downloads fall from 24 to 12 of 53 episodes after 1 h; the 12 left are broadcast shows whose 4K comes 1 to 12 days later, which no wait fixes. Air time is no clock: the first release ranged from 14 days before it to 24 h after |
 | Default 1 hour, films and episodes alike | catches most of both | streaming 1080p and 2160p web episodes land a median 4 min apart, 23 of 25 within 1 h. Films: the copy worth keeping came at the same moment in 9 of 14, within 6 h in 13; 1 h catches 4 of the 6 web doubles, 6 h all of them (28 downloads fall to 22 for 15 films) |
-| Tolerance, and within a level a replacement only when it comes nearer the target by more than the band | a product decision One number to set. Its default is 20% ([#2378](https://github.com/delicatematter/bowerbird/issues/2378)) The cost: a file above the band is replaced by a smaller one, and a clearly nearer release counts though it is not on target | re-downloading freely within a level (a 48 h upgrade window) cost 21 more downloads (2 films, 19 episodes) for 18 GB more kept |
-| An upscaled Release keeps its level and ranks after every other Release of it, above HDR; it never betters a held file of its level that is not upscaled (#2650) | a product decision Above HDR, because an upscale can be a Dolby Vision remux that beat SDR web on HDR alone | a small SDR web copy beats a large HDR upscale. A held file whose name never said upscaled counts as not upscaled, so an upscale never replaces it at its level |
-| HDR is a level's option, ranked after the capture line and before size, never required (#2252) | a product decision HDR copies of one stream run about 15 % larger than SDR, so with size first an SDR copy on target replaced the HDR file held. The cost: an HDR copy far from the target beats an SDR one on it, and a file whose HDR is not yet read keeps until a scan reads it | an SDR pack was chosen over the HDR and Dolby Vision packs over the HDR and Dolby Vision packs |
+| A file on target is kept; off target, a replacement must score `REPLACE_MARGIN` (150) more (#2657) | a product decision The band is the tolerance, default 20% ([#2378](https://github.com/delicatematter/bowerbird/issues/2378)) The margin is a constant until #2658 decides whether it is a setting | re-downloading freely within a level (a 48 h upgrade window) cost 21 more downloads (2 films, 19 episodes) for 18 GB more kept |
+| An upscaled Release keeps its level and scores `upscaled` −1000, held or offered (#2650, #2657) | a product decision | a small SDR web copy beats a large HDR upscale |
+| HDR is a level's option worth `hdr` +200, never required (#2252, #2657) | a product decision HDR copies of one stream run about 15 % larger than SDR, so with size alone an SDR copy on target replaced the HDR file held. Points let HDR outweigh a little size and not a lot | an SDR pack was chosen over the HDR and Dolby Vision packs over the HDR and Dolby Vision packs |
 | Nothing outside every level's range is taken, however long the wait | a person reads a Profile and predicts what it fetches (BEHAVIORS.md, rules.md) | the 120 GB rows above |
-| Closest by distance in GB, the larger at equal distance | a product decision | |
+| Level, then language, then a plain sum of points; `on_target` graded from 1000 at the target to 0 at the level's ends, the larger at equal scores (#2657) | an ordered list let one line outweigh every line below, however small its gain; a sum weighs them on one scale, and each part is shown. A product decision. | 35 and 45 GB score 750 each, so the larger wins; 36 GB scores 800 |
 
 ## Considered and dropped
 
@@ -110,7 +111,7 @@ Earlier versions: [the long first brainstorm](https://github.com/delicatematter/
 | Dropped | Why |
 |---|---|
 | Tiers as scripted conditions over seven quality fields, and a Cutoff | a level is a resolution and a size range; upgrading stops at the top level |
-| One scoring function | unpredictable on sight: "score 71.3 vs 70.9" explains nothing; removed once already in #168 |
+| A score of weighted, hidden factors | unpredictable on sight: "score 71.3 vs 70.9" explains nothing; removed in #168. The #2657 score differs: whole points under named keys, each part shown |
 | A free-form choosing script | predictable only by running it, and needs list fixtures to test |
 | Named presets (soon, balanced, quality, space) | different numbers in the same three settings do the same |
 | Waiting until the Feed is quiet | a slow trickle hits the cap every time, and a 15-minute Feed makes "quiet" coarse |
@@ -130,15 +131,15 @@ Earlier versions: [the long first brainstorm](https://github.com/delicatematter/
 |---|---|
 | `choose_after` defaults to `1h` for films and episodes alike | the evidence above; one number to read |
 | A Want added after release chooses at once | the clock runs from the publish time, which is long past |
-| After distance and size: a proper or repack, then seeders by magnitude, then the Tracker's priority, then the Release id | a proper fixes a broken release; seeders in magnitudes (10 against 12 is no difference) decide speed; the id makes the order the same every run. A proper is never a reason to download again: it changes no level and no target |
+| After the score and size: a proper or repack, then seeders by magnitude, then the Tracker's priority, then the Release id | a proper fixes a broken release; seeders in magnitudes (10 against 12 is no difference) decide speed; the id makes the order the same every run. A proper is never a reason to download again: it changes no level and no target |
 | A running time comes from the metadata source, a film's and each episode's; a season pack's is the sum of its episodes. Unknown, a film is taken as 120 minutes and an episode as 45, and the reason says it was assumed. A release ruled out for its episodes is measured over the episodes it names, with no assumed running time ([#1423](https://github.com/delicatematter/bowerbird/issues/1423)) | sizes are per hour, so a guess is needed; a typical length errs least, and saying so lets a person check. A release already ruled out needs no guess, and a guessed rate there reads as a measurement |
 | A file is held, and its replacement judged, at what Verify measured, and a file short of what its release claimed is refused ([#1210](https://github.com/delicatematter/bowerbird/issues/1210)) | judged on what it claimed, a file that measures outside its level is replaced by the next release like it, and that one too, without end. Refusing a file one level below its claim can leave a Part empty that the lower level would fill; a release that misstates its resolution is not trusted with the Part |
-| A level with no target has no on-target zone: nothing within it replaces what it holds but a preferred Tracker's release (#1664, below) | there is no sweet spot to get closer to, so a replacement there would only download again |
-| An upgrade judges language as the ranking does: inside a level, an earlier language replaces a file and a later one never does, on target or not. A file's language is its release's, else its own name's; one off the list comes last ([#1565](https://github.com/delicatematter/bowerbird/issues/1565)) | judged by size alone, an on-target dub replaced the original, and the original never came back for a dub. One order for choosing and replacing means a replacement never loses the next choice. A file in a language the list does not take is no better than having none in it. A done Want takes a higher level or, with `engine.upgrade_language_when_done`, a better language standing (#1585, below; [#2103](https://github.com/delicatematter/bowerbird/issues/2103)); for a file off target, also a Release nearer the target by more than the band ([#2142](https://github.com/delicatematter/bowerbird/issues/2142)) |
-| An upgrade judges the preferred Tracker as the ranking does: at one level and language, another Tracker's release never replaces a preferred Tracker's file, and a preferred Tracker's release replaces another's, on target or not. A placed file keeps its Tracker (`MediaFile::indexer_id`); an adopted file has none and is judged by size ([#1664](https://github.com/delicatematter/bowerbird/issues/1664)) | judged by size alone, the other Tracker's on-target copy replaced the preferred one's: two downloads where the first choice was right, and the preference undone. The cost: a preferred Tracker's release replaces another's file once, though that file is on target |
+| A level with no target has no on-target zone: nothing within it replaces what it holds but HDR or language standing, by score (#2657) | there is no sweet spot to get closer to, so a replacement there would only download again |
+| An upgrade judges language as the ranking does: inside a level, an earlier language replaces a file and a later one never does, on target or not. A file's language is its release's, else its own name's; one off the list comes last ([#1565](https://github.com/delicatematter/bowerbird/issues/1565)) | judged by size alone, an on-target dub replaced the original, and the original never came back for a dub. One order for choosing and replacing means a replacement never loses the next choice. A file in a language the list does not take is no better than having none in it. A done Want takes a higher level or, with `engine.upgrade_language_when_done`, a better language standing (#1585, below; [#2103](https://github.com/delicatematter/bowerbird/issues/2103)); for a file off target, also a Release scoring at least `REPLACE_MARGIN` more ([#2142](https://github.com/delicatematter/bowerbird/issues/2142)) |
+| An upgrade judges the Tracker as the ranking does: each side's Tracker adds its number to that side's score. A placed file keeps its Tracker (`MediaFile::indexer_id`); an adopted file has none ([#1664](https://github.com/delicatematter/bowerbird/issues/1664), [#2657](https://github.com/delicatematter/bowerbird/issues/2657)) | judged by size alone, the other Tracker's on-target copy replaced the liked one's: two downloads where the first choice was right. A number on both sides keeps the liking without a rung no other point can outweigh |
 | A file is good enough only at the top level and in the first language on `engine.languages`. A file in a later language wants better, so the backlog search looks for it while the Want is open, and a done Want takes an earlier language from a Feed while `engine.upgrade_language_when_done` is on. A file in a language off the list is left alone ([#1585](https://github.com/delicatematter/bowerbird/issues/1585)) | language counts toward good enough as level does; one order for a first choice, an upgrade and done. Off the list is left alone so the default `[original]` searches nothing new: such a file came in by hand or from an import, or its language was dropped from `engine.languages`, and a name that states a language is a weak sign on a Title with no language Tag. It costs one backlog search per file in a later language |
 | Season packs are judged per episode: a pack is taken when the episodes it fills or betters number more than one, and replaces only those | a full season still wins for a missing season, but not for one missing episode; an episode already good enough is not downloaded again |
-| Nothing collected is kept past the choice, and at most 100 per Part, the best by Decide's rank without the Parts rung | a choice needs few, and a Feed that floods one title must not grow the store |
+| Nothing collected is kept past the choice, and at most 100 per Part, the best by Decide's rank | a choice needs few, and a Feed that floods one title must not grow the store |
 | A Profile change while collecting judges what was collected again with the new levels and takes the best at once; it does not search again ([#370](https://github.com/delicatematter/bowerbird/issues/370), [#1386](https://github.com/delicatematter/bowerbird/issues/1386)). A Feed's Job not yet judged judges what it was offered the same way ([#1670](https://github.com/delicatematter/bowerbird/issues/1670)) | a change is an ask, and an ask ends the wait. It costs no Tracker call. What the old Profile turned down was never collected, so if nothing collected fits the new one the Job fails and the Part, missing again, is searched at once |
 
 ## Pick Release, settled in #1499

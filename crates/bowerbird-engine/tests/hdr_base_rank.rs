@@ -1,6 +1,6 @@
-//! BEHAVIORS.md 4.3 (#2253): in a Level that prefers HDR, HDR with a base layer ranks
-//! before Dolby Vision alone, as one more step of the HDR line. Dolby Vision alone still
-//! ranks before no HDR, and a held Dolby Vision-only file is not replaced for its base alone.
+//! BEHAVIORS.md 4.3 (#2253, #2657): in a Level that prefers HDR, Dolby Vision alone scores
+//! `dolby_vision_alone` less than HDR with a base layer. Dolby Vision alone still has `hdr`,
+//! and a held Dolby Vision-only file is not replaced for its base alone.
 #![allow(
     clippy::unwrap_used,
     reason = "test helpers, outside #[test] functions"
@@ -12,9 +12,7 @@ use std::sync::Arc;
 
 use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::id::{IndexerId, ReleaseId, TitleId, UserId};
-use bowerbird_core::{
-    CallContext, Caller, Kind, PartState, PlacementRule, Release, Tag, TagOrigin,
-};
+use bowerbird_core::{CallContext, Caller, PartState, Release, Tag, TagOrigin};
 use bowerbird_engine::{Engine, Plugins};
 use bowerbird_rules::Profiles;
 use bowerbird_wants::tag;
@@ -178,12 +176,11 @@ impl Harness {
     }
 }
 
-/// Dolby Vision over a base ranks before Dolby Vision alone at the same size, in the pick
-/// list, `release_explain` and a search.
+/// Dolby Vision over a base, 1250, ranks before Dolby Vision alone, 1150, at the same size,
+/// in the pick list, `release_explain` and a search.
 ///
-/// Mutation: the `HdrBase` rung removed from `Rank`: A, the lower Release id, is taken;
-/// this test and the next three fail. `DecidedBy::HdrBase` worded as nothing: the `why`
-/// lacks `, HDR base`.
+/// Mutation: `dolby_vision_alone` read as 0: the two tie and A, the lower Release id, is
+/// taken.
 #[tokio::test]
 async fn dolby_vision_over_a_base_ranks_before_dolby_vision_alone() {
     let h = Harness::finding(vec![offer("t", ALONE, ON), offer("t", OVER_BASE, ON)]);
@@ -202,25 +199,28 @@ async fn dolby_vision_over_a_base_ranks_before_dolby_vision_alone() {
     let first = &explained["releases"][0];
     assert_eq!(first["name"], OVER_BASE, "{explained:#}");
     assert!(
-        first["why"].as_str().unwrap().ends_with(", HDR base"),
+        first["why"]
+            .as_str()
+            .unwrap()
+            .ends_with(", score 1250 over 1150"),
         "{first:#}"
     );
 
     assert_eq!(
         h.search(&title_id).await,
-        (vec![OVER_BASE.into()], json!("hdr_base"))
+        (vec![OVER_BASE.into()], json!("score"))
     );
 }
 
-/// HDR10 off target ranks before Dolby Vision alone on target: the base is a step of the
-/// HDR line, which comes before the size lines.
+/// #2657: Dolby Vision alone on target, 1150, beats HDR10 at 12 GB/h, 1117: the base weighs
+/// less than the distance.
 #[tokio::test]
-async fn hdr10_off_target_ranks_before_dolby_vision_alone_on_target() {
+async fn dolby_vision_alone_on_target_beats_hdr10_off_target() {
     let h = Harness::finding(vec![offer("t", ALONE, ON), offer("t", HDR10, OFF)]);
     let title_id = h.film("uhd").await;
     assert_eq!(
         h.search(&title_id).await,
-        (vec![HDR10.into()], json!("hdr_base"))
+        (vec![ALONE.into()], json!("score"))
     );
 }
 
@@ -242,8 +242,8 @@ async fn a_feed_takes_hdr10_over_dolby_vision_alone() {
     assert_eq!(taken, [HDR10]);
 }
 
-/// A 4K season: the pack with an HDR10 base is taken over the Dolby Vision-only pack on
-/// target.
+/// A 4K season: the pack with an HDR10 base at 12 GB/h, 2167, is taken over the Dolby
+/// Vision-only pack on target, 2150.
 #[tokio::test]
 async fn a_season_takes_the_pack_with_a_base_over_a_dolby_vision_only_pack() {
     let alone = "Cinder.Coast.S01.2160p.WEB-DL.DV.x265-A";
@@ -263,11 +263,12 @@ async fn a_season_takes_the_pack_with_a_base_over_a_dolby_vision_only_pack() {
     h.english(&want.title.id).await;
     assert_eq!(
         h.search(&want.title.id).await,
-        (vec![based.into()], json!("hdr_base"))
+        (vec![based.into()], json!("score"))
     );
 }
 
-/// Dolby Vision alone still counts as HDR: it ranks before no HDR on target.
+/// Dolby Vision alone still counts as HDR: at 12 GB/h, 1067, it ranks before no HDR on
+/// target, 1000.
 ///
 /// Mutation: `Fit::hdr_preferred` false for Dolby Vision alone: D is taken.
 #[tokio::test]
@@ -276,34 +277,31 @@ async fn dolby_vision_alone_still_ranks_before_no_hdr() {
     let title_id = h.film("uhd").await;
     assert_eq!(
         h.search(&title_id).await,
-        (vec![ALONE.into()], json!("hdr"))
+        (vec![ALONE.into()], json!("score"))
     );
 }
 
 /// A Level that does not prefer HDR reads no base either: the copy on target is taken.
 ///
-/// Mutation: the `HdrBase` rung reading the base without `Fit::hdr_preferred`: C is taken.
+/// Mutation: the HDR rows read without `Fit::hdr_preferred`: C, 1117, is taken over 1000.
 #[tokio::test]
 async fn a_level_without_prefer_hdr_reads_no_base() {
     let h = Harness::finding(vec![offer("t", ALONE, ON), offer("t", HDR10, OFF)]);
     let title_id = h.film("uhd_plain").await;
     assert_eq!(
         h.search(&title_id).await,
-        (vec![ALONE.into()], json!("on_target"))
+        (vec![ALONE.into()], json!("score"))
     );
 }
 
-/// The base never crosses a higher line: a preferred Tracker's Dolby Vision alone ranks
-/// before another Tracker's HDR10.
+/// A Tracker worth 100 lifts its Dolby Vision alone, 1250, over another Tracker's HDR10,
+/// 1200.
 ///
-/// Mutation: the `HdrBase` rung moved above Preferred: C is taken.
+/// Mutation: the Tracker row left out of the score: C is taken.
 #[tokio::test]
-async fn a_preferred_tracker_outranks_the_base() {
+async fn a_trackers_number_outweighs_the_base() {
     let liked = Arc::new(FakeFeed {
-        preferred_for: vec![PlacementRule {
-            kind: Kind::Film,
-            tags: Vec::new(),
-        }],
+        film_points: 100,
         ..FakeFeed::default()
     });
     let general = Arc::new(FakeFeed::default());
@@ -313,7 +311,7 @@ async fn a_preferred_tracker_outranks_the_base() {
     let title_id = h.film("uhd").await;
     assert_eq!(
         h.search(&title_id).await,
-        (vec![ALONE.into()], json!("preferred"))
+        (vec![ALONE.into()], json!("score"))
     );
 }
 

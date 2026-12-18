@@ -12,10 +12,10 @@ use bowerbird_core::{
     AbsoluteNumbers, BestMissed, Kind, Language, Languages, MissCause, Missed, ParsedRelease, Part,
     PartState, Quality, Release, SearchTerms, Spoken, Title, language_words,
 };
-use bowerbird_core::{Comparison, ComparisonReason, Fact, words};
+use bowerbird_core::{Comparison, ComparisonReason, Fact, Score, words};
 use bowerbird_rules::{
-    ChainDecision, CompiledProfile, DecidedBy, Fit, Measured, OnDisk, Rank, Running, SAME_NAMED,
-    TrackerOrder, Trackers, Unmet, WhenDone,
+    ChainDecision, CompiledProfile, DecidedBy, Fit, Measured, OnDisk, Provenance, Rank, Running,
+    SAME_NAMED, Scored, TrackerOrder, Unmet, WhenDone,
 };
 use bowerbird_wants::want::TrackerOrderOf;
 
@@ -59,6 +59,8 @@ pub(crate) struct Judged {
     pub measured: Measured,
     /// Against each held file it would replace, Parts that share a verdict as one.
     pub compared: Vec<Comparison>,
+    /// Where it meets a Level.
+    pub score: Option<Score>,
 }
 
 impl Judged {
@@ -69,19 +71,16 @@ impl Judged {
             .or_else(|| self.unmet.and_then(Unmet::level))
     }
 
+    /// Read only for an accepted one, which meets a Level and has a score.
     pub(crate) fn rank(&self, order: &TrackerOrder) -> Rank {
-        let indexer_id = &self.release.indexer_id;
         Rank {
-            parts: self.held.len(),
-            fit: self.fit,
-            language: self.spoken,
-            preferred: order.preferred(indexer_id),
-            capture: bowerbird_rules::capture(self.quality.source),
-            upscaled: self.quality.upscaled,
-            hdr_base: bowerbird_rules::hdr_base(self.quality.hdr),
+            level: self.fit.map_or(usize::MAX, |fit| fit.level),
+            place: self.spoken.place,
+            score: self.score.clone().unwrap_or_default(),
+            bytes_per_hour: self.fit.and_then(|fit| fit.bytes_per_hour),
             revision: self.revision,
             seeders: self.release.seeders,
-            indexer_priority: order.priority(indexer_id),
+            indexer_priority: order.priority(&self.release.indexer_id),
             release_id: self.release.id.clone(),
         }
     }
@@ -142,19 +141,17 @@ pub(crate) struct Offered<'a> {
     pub spoken: Spoken,
     /// `None` for `release_explain`'s, which no Tracker listed.
     pub tracker: Option<&'a IndexerId>,
-    /// From a Tracker preferred for the Title.
-    pub preferred: bool,
-    /// Whose order reads the held file's Tracker.
+    /// Whose order reads each side's Tracker number.
     pub order: &'a TrackerOrder,
 }
 
 impl Offered<'_> {
-    fn trackers(&self, held: &Held) -> Trackers {
-        Trackers {
+    fn provenance(&self, held: &Held) -> Provenance {
+        Provenance {
             held: held.indexer_id.clone(),
-            held_preferred: (held.indexer_id.as_ref()).map(|id| self.order.preferred(id)),
+            held_tracker: self.order.points(held.indexer_id.as_ref()),
             offered: self.tracker.cloned(),
-            offered_preferred: self.preferred,
+            offered_tracker: self.order.points(self.tracker),
         }
     }
 }
@@ -262,8 +259,9 @@ pub(crate) fn tracker_order(indexers: &Indexers, title: &Title) -> TrackerOrder 
         if let Some(priority) = indexer.priority() {
             order.priorities.insert(id.clone(), priority);
         }
-        if indexer.preferred_for(title) {
-            order.preferred.insert(id);
+        let points = indexer.points(title.kind);
+        if points != 0 {
+            order.points.insert(id, points);
         }
     }
     order
@@ -313,7 +311,7 @@ pub(crate) fn decide(
 
 /// The Jobs accepted Releases start, one Part in one Job (#1017): the best Release's Parts
 /// get a Job with every Release that holds any of them, and the rest go round again. A
-/// Release holding two episodes outranks the single ones, so it and they share one Job.
+/// pack and the singles it covers so share one Job, whichever ranks first.
 pub(crate) fn jobs(accepted: Vec<Judged>, order: &TrackerOrder) -> Vec<(Vec<PartId>, Vec<Judged>)> {
     let mut left = accepted;
     let mut jobs = Vec::new();
@@ -357,7 +355,6 @@ pub(crate) fn collect<'a>(
                 published_at: published(judged),
                 level: fit.level,
                 on_target: fit.on_target,
-                distance: fit.distance,
                 bytes_per_hour: fit.bytes_per_hour,
                 hdr_preferred: fit.hdr_preferred,
                 quality: judged.quality,
@@ -375,11 +372,22 @@ pub(crate) fn collect<'a>(
 /// The first rung on which `judged[best]` beat the next best accepted Release, and how
 /// many distinct Releases were accepted. The same name from another Indexer is the same
 /// Release, not a rival.
+#[cfg(test)]
 pub(crate) fn decided_by(
     judged: &[Judged],
     best: usize,
     order: &TrackerOrder,
 ) -> (DecidedBy, usize) {
+    let (by, acceptable, _) = decided(judged, best, order);
+    (by, acceptable)
+}
+
+/// [`decided_by`], with the next best's score.
+pub(crate) fn decided(
+    judged: &[Judged],
+    best: usize,
+    order: &TrackerOrder,
+) -> (DecidedBy, usize, Option<Score>) {
     let chosen = &judged[best];
     let mut rivals: Vec<&Judged> = Vec::new();
     for candidate in judged {
@@ -391,9 +399,10 @@ pub(crate) fn decided_by(
         }
     }
     let Some(next) = rivals.iter().map(|rival| rival.rank(order)).max() else {
-        return (DecidedBy::Only, 1);
+        return (DecidedBy::Only, 1, None);
     };
-    (chosen.rank(order).decided_by(&next), rivals.len() + 1)
+    let by = chosen.rank(order).decided_by(&next);
+    (by, rivals.len() + 1, Some(next.score))
 }
 
 /// Releases by name: the same name from another Indexer is the same Release.
@@ -541,10 +550,10 @@ fn judge(
 /// Who listed a Release that Decide judges.
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum ListedBy {
-    /// Its own Tracker, preferred or not by the Title's [`TrackerOrder`].
+    /// Its own Tracker, whose number the Title's [`TrackerOrder`] holds.
     Tracker,
     /// Nobody (`release_explain`'s): its comparisons name no Tracker for it.
-    Nobody { preferred: bool },
+    Nobody,
 }
 
 /// [`judge`] of a Release `listed` by whom.
@@ -578,7 +587,14 @@ pub(crate) fn judge_offered(
         quality,
         measured,
         compared: Vec::new(),
+        score: None,
     };
+    let tracker = match listed {
+        ListedBy::Tracker => Some(&release.indexer_id),
+        ListedBy::Nobody => None,
+    }
+    .cloned();
+    let full_season = parsed.is_season_pack();
     let decision = ChainDecision::of(&Candidate {
         release: &release,
         parsed: &parsed,
@@ -661,6 +677,15 @@ pub(crate) fn judge_offered(
     }
     let fit = profile.fit(&quality, measured);
     let revision = parsed.revision.version;
+    let score = fit.ok().map(|fit| {
+        profile.score(Scored {
+            quality: &quality,
+            fit: &fit,
+            spoken,
+            full_season,
+            tracker: order.points(tracker.as_ref()),
+        })
+    });
     let judged = |outcome, reason, ruled_out, decision, held| Judged {
         release: release.clone(),
         outcome,
@@ -680,6 +705,7 @@ pub(crate) fn judge_offered(
         quality,
         measured,
         compared: Vec::new(),
+        score: score.clone(),
     };
     // Only a fitting Release is accepted: `decide` and `collect` skip a Judged without a fit.
     // A name more than one Title fits reads so at every size.
@@ -713,22 +739,14 @@ pub(crate) fn judge_offered(
     if revision > 1 {
         reason.push_str(&format!(", revision {revision}"));
     }
-    let (tracker, preferred) = match listed {
-        ListedBy::Tracker => (
-            Some(&release.indexer_id),
-            order.preferred(&release.indexer_id),
-        ),
-        ListedBy::Nobody { preferred } => (None, preferred),
-    };
     let offered = Offered {
         quality: &quality,
         fit: &fit,
         spoken,
-        tracker,
-        preferred,
+        tracker: tracker.as_ref(),
         order,
     };
-    if parsed.is_season_pack() {
+    if full_season {
         let pack = PackParts::of(wanted, &held);
         let (outcome, why, ruled_out, taking, compared) =
             pack.judge(profile, wanted, &held, offered);
@@ -1034,12 +1052,12 @@ pub(crate) fn betters(
     (held, languages): (&Held, &Languages),
     offered: Offered<'_>,
 ) -> Comparison {
-    let trackers = offered.trackers(held);
+    let provenance = offered.provenance(held);
     let on_disk = (&held.quality, held.measured, held.spoken(languages));
     let candidate = (offered.quality, offered.fit, offered.spoken);
     match done {
-        Some(when_done) => profile.upgrade_when_done(on_disk, candidate, &trackers, when_done),
-        None => profile.upgrade(on_disk, candidate, &trackers),
+        Some(when_done) => profile.upgrade_when_done(on_disk, candidate, &provenance, when_done),
+        None => profile.upgrade(on_disk, candidate, &provenance),
     }
 }
 
@@ -1850,17 +1868,16 @@ mod tests {
     }
 
     #[test]
-    fn a_pack_beats_singles_of_a_higher_level() {
+    fn a_single_of_a_higher_level_beats_a_pack() {
         let names = [
             "Show.S04E01.1080p.WEB-DL-A",
             "Show.S04.720p.WEB-DL-B",
             "Show.S04E02.1080p.WEB-DL-C",
         ];
         let (judged, best) = run_show(&HashMap::new(), &HashMap::new(), &names);
-        assert_eq!(
-            best,
-            Some(1),
-            "a lower Level, but both episodes: {judged:?}"
+        assert!(
+            matches!(best, Some(0 | 2)),
+            "a pack of a lower Level loses: {judged:?}"
         );
         assert_eq!(judged[1].held, [part_id(9), part_id(10)]);
 
@@ -2077,9 +2094,9 @@ mod tests {
         };
         assert_eq!(
             words::comparison_line(one),
-            "hdr_gain · SDR → Dolby Vision + HDR10 · S04E01–E03"
+            "score_up · 0 → 250 · S04E01–E03"
         );
-        assert_eq!(one.decided, Some(Fact::Hdr));
+        assert_eq!(one.decided, Some(Fact::Score));
         assert_eq!(
             (one.held.bytes_per_hour, one.held.bytes_per_hour_up_to),
             (Some(61 * GB / 10), Some(64 * GB / 10))
@@ -2177,11 +2194,11 @@ mod tests {
         );
         assert_eq!(
             pick(vec![sized(a, 32), sized(b, 50)]),
-            (a.to_owned(), DecidedBy::OnTarget)
+            (a.to_owned(), DecidedBy::Score)
         );
         assert_eq!(
             pick(vec![sized(a, 26), sized(b, 56)]),
-            (a.to_owned(), DecidedBy::Distance)
+            (a.to_owned(), DecidedBy::Score)
         );
         assert_eq!(
             pick(vec![sized(a, 40), sized("Dune.2021.1080p.WEB-DL-C", 10)]),
@@ -2380,9 +2397,9 @@ mod tests {
         assert_eq!(share(None, pack, pack), None, "unsized: the file's own");
     }
 
-    /// choosing.md's held rows: only a higher Level, or on target where the file is not.
+    /// choosing.md's held rows: a higher Level, or a score higher by `REPLACE_MARGIN`.
     #[test]
-    fn better_is_a_higher_level_or_on_target_once() {
+    fn better_is_a_higher_level_or_a_score_higher_by_the_margin() {
         let profile = four_k();
         let uhd = "Dune.2021.2160p.WEB-DL-A";
         // Held, offered, whether it is taken.
@@ -2400,6 +2417,11 @@ mod tests {
             (
                 on_disk(uhd, 26),
                 sized("Dune.2021.2160p.WEB-DL-B", 30),
+                true,
+            ),
+            (
+                on_disk(uhd, 22),
+                sized("Dune.2021.2160p.WEB-DL-B", 23),
                 false,
             ),
             (
@@ -2429,10 +2451,10 @@ mod tests {
     }
 
     #[test]
-    fn among_equals_a_preferred_tracker_a_proper_then_seeders_then_the_indexer_decide() {
+    fn among_equals_a_trackers_points_a_proper_then_seeders_then_the_indexer_decide() {
         let order = TrackerOrder {
             priorities: HashMap::from([(IndexerId::new("first"), 1)]),
-            preferred: HashSet::from([IndexerId::new("liked")]),
+            points: HashMap::from([(IndexerId::new("liked"), 100)]),
         };
         let offered = |indexer: &str, name: &str, seeders| {
             let indexer_id = IndexerId::new(indexer);
@@ -2470,7 +2492,7 @@ mod tests {
                 offered("first", "Dune.2021.REPACK.2160p.WEB-DL-A", Some(5000)),
                 offered("liked", b, Some(5)),
                 1,
-                DecidedBy::Preferred,
+                DecidedBy::Score,
             ),
         ];
         let profile = four_k();

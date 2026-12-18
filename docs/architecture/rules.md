@@ -15,7 +15,7 @@
 ### A PROPER does not replace a file of its Level
 **Chose:** a PROPER or REPACK only ranks Releases; it never replaces a file already placed. Nor do seeders or the Tracker.
 **Over:** a revision upgrade within the Level.
-**Because:** only a higher Level, or nearer the target by more than the band where the file is off target, is better, so the rule stays one a person can predict.
+**Because:** only a higher Level, or a score at least `REPLACE_MARGIN` higher where the file is off target, is better, so the rule stays one a person can predict.
 **Revisit if:** broken first releases that a REPACK fixes are common in practice.
 
 ### The chain runs every Rule, even after a reject
@@ -72,7 +72,7 @@
 **Revisit if:** a Tracker states its Releases' audio tracks.
 
 ### A language alone stands above it beside another; a done Want upgrades to it by a switch
-**Chose:** better language standing is one order, `rank::standing`: an earlier place on `engine.languages` first, then at the same place a name stating only that language over one stating another too. A name saying `MULTi` or `DUAL` states others, listed or not (#2135). Choosing and replacing both compare it. `engine.upgrade_language_when_done` (default on) lets a done Want take a Feed copy of better standing at the same Level; off, a done Want takes only a higher Level. Either way, a done Want also takes a Release nearer the target by more than the band for a file off target (#2142). An open Want's search is the same either way: a file beside another language is good enough and is never searched for (#2103).
+**Chose:** better language standing is one order, `rank::standing`: an earlier place on `engine.languages` first, then at the same place a name stating only that language over one stating another too. A name saying `MULTi` or `DUAL` states others, listed or not (#2135). Choosing and replacing both compare it. `engine.upgrade_language_when_done` (default on) lets a done Want take a Feed copy of better standing at the same Level; off, a done Want takes only a higher Level. Either way, a done Want also takes a Release scoring at least `REPLACE_MARGIN` more for a file off target (#2142). An open Want's search is the same either way: a file beside another language is good enough and is never searched for (#2103).
 **Over:** upgrading for it always; a stripper that removes the other audio track after download; searching open Wants for a file alone; a bare `MULTi` counted alone, which let a done Want swap a file stating two languages for it, or a bare `MULTi` counted unknown, which would turn down what was taken before (#2135).
 **Because:** a product decision. On by default from that stated preference. A Feed costs no Tracker call; a search for a file alone would.
 **Revisit if:** people want the extra track kept, or ask open Wants to search for it as well.

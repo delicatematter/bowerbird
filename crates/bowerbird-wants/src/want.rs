@@ -1280,6 +1280,7 @@ pub type SearchAtOf = Arc<
 /// What `want_list` and `want_get` add to a Want beyond its state and when it is due.
 pub fn with_detail(
     connection: &Connection,
+    profiles: &Profiles,
     order_of: &TrackerOrderOf,
     languages: &[Language],
     wants: &mut [WantDetail],
@@ -1294,13 +1295,14 @@ pub fn with_detail(
     with_refusals(connection, wants)?;
     with_picked(connection, wants)?;
     with_ask_again(connection, wants)?;
-    with_choosing(connection, order_of, languages, wants)
+    with_choosing(connection, profiles, order_of, languages, wants)
 }
 
 /// Fills `choosing` from the engine's choosing Jobs for each Want's Title, ranked as
 /// the Job ranks them.
 pub fn with_choosing(
     connection: &Connection,
+    profiles: &Profiles,
     order_of: &TrackerOrderOf,
     languages: &[Language],
     wants: &mut [WantDetail],
@@ -1321,7 +1323,6 @@ pub fn with_choosing(
              min(json_extract(body, '$.level')), max(json_extract(body, '$.on_target')),
              max(json_extract(body, '$.quality')), max(json_extract(body, '$.bytes_per_hour')),
              max(json_extract(body, '$.release.info_hash')),
-             min(json_extract(body, '$.distance')),
              max(json_extract(body, '$.release.seeders')), release_id,
              max(json_extract(body, '$.release.category_language')),
              max(json_extract(body, '$.hdr_preferred'))
@@ -1331,6 +1332,12 @@ pub fn with_choosing(
     )?;
     for want in wants {
         let order = order_of(&want.want.title);
+        // A Profile that does not compile chose nothing: nothing to rank.
+        let profile = (want.want.title.profile_id.as_ref()).map(|id| profiles.compiled(id));
+        let Some(Ok(profile)) = profile else {
+            want.choosing.clear();
+            continue;
+        };
         let title_languages = Languages::new(languages, &want.want.title);
         let found = jobs
             .query_map([&want.want.title.id], |row| {
@@ -1348,17 +1355,16 @@ pub fn with_choosing(
                     let name: String = row.get(0)?;
                     let level: i64 = row.get(3)?;
                     let on_target: bool = row.get(4)?;
-                    let distance: Option<i64> = row.get(8)?;
                     let fit = Fit {
                         level: usize::try_from(level).unwrap_or(usize::MAX),
                         on_target,
-                        distance: distance.and_then(|d| u64::try_from(d).ok()),
                         bytes_per_hour: bytes_per_hour.and_then(|b| u64::try_from(b).ok()),
-                        hdr_preferred: row.get::<_, Option<bool>>(12)?.unwrap_or(false),
+                        hdr_preferred: row.get::<_, Option<bool>>(11)?.unwrap_or(false),
                     };
-                    let seeders: Option<i64> = row.get(9)?;
-                    let category_language: Option<String> = row.get(11)?;
+                    let seeders: Option<i64> = row.get(8)?;
+                    let category_language: Option<String> = row.get(10)?;
                     let rank = Rank::collected(
+                        &profile,
                         want.want.title.kind,
                         &title_languages,
                         &name,
@@ -1367,7 +1373,7 @@ pub fn with_choosing(
                         seeders.and_then(|s| u32::try_from(s).ok()),
                         &indexer,
                         &order,
-                        row.get(10)?,
+                        row.get(9)?,
                     );
                     let release = CollectedRelease {
                         name,

@@ -226,7 +226,7 @@ impl Harness {
 /// size, though the other is better seeded. The pick list, `release_explain` and the
 /// search agree.
 ///
-/// Mutation: `standing` without its `alone` rung: the better-seeded `ENG.HUN` is best.
+/// Mutation: `multilanguage` read as 0: the better-seeded `ENG.HUN` is best.
 #[tokio::test(start_paused = true)]
 async fn an_open_want_ranks_a_language_alone_above_it_beside_another() {
     ranks_alone_first(BESIDE).await;
@@ -277,10 +277,7 @@ async fn ranks_alone_first(beside: &str) {
         "{beside}: release_explain: {explained:#}"
     );
     assert!(
-        first["why"]
-            .as_str()
-            .unwrap()
-            .contains("Original audio alone"),
+        first["why"].as_str().unwrap().contains(", score "),
         "{first:#}"
     );
 

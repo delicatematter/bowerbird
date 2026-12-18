@@ -5,16 +5,16 @@ use std::sync::Arc;
 
 use bowerbird_core::{
     CallContext, Comparison, DownloadLink, ErrorKind, ExternalIds, Kind, Language, Languages,
-    Operation, OperationError, ParsedRelease, Quality, Release, ReleaseLanguage, Size, Span, Tag,
-    Title, language_words, words,
+    Operation, OperationError, ParsedRelease, Quality, Release, ReleaseLanguage, Score, Size, Span,
+    Spoken, Tag, Title, language_words, words,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::compiled_profile::{CompiledProfile, Fit, Trackers, Unmet};
+use crate::compiled_profile::{CompiledProfile, Fit, Provenance, Unmet};
 use crate::profile_check::invalid;
 use crate::profiles::Profiles;
-use crate::rank::{DecidedBy, Rank};
+use crate::rank::{DecidedBy, Listed, Rank, Scored, TrackerOrder};
 use crate::rule_chain::{ChainDecision, SAME_NAMED};
 use crate::running::{Measured, Running};
 
@@ -72,9 +72,6 @@ pub struct ReleaseInput {
     /// pack. A Title's Parts are read as Decide reads them.
     #[serde(default)]
     pub part_count: Option<u32>,
-    /// From a Tracker preferred for this film or show (a Tracker's `searching.preferred_for`).
-    #[serde(default)]
-    pub preferred: bool,
     /// The audio language its Tracker's Category states, held beside those the name states.
     #[serde(default)]
     pub category_language: Option<Language>,
@@ -101,6 +98,8 @@ pub struct ExplainedRelease {
     pub why: String,
     /// The Level it meets, 1 being best; absent when the Profile refuses it.
     pub level: Option<usize>,
+    /// What ranks it inside its Level and language; absent when it meets no Level.
+    pub score: Option<Score>,
     pub on_target: bool,
     /// A Rate, `17.5GB/h`, to the places its Level's ends have; absent when the size is
     /// unknown.
@@ -125,7 +124,9 @@ pub struct ExplainedRelease {
     #[serde(skip)]
     level_name: String,
     #[serde(skip)]
-    ranked: Rank,
+    ranked: Option<Rank>,
+    #[serde(skip)]
+    spoken: Spoken,
 }
 
 /// `engine.languages` as saved now; a closure because the engine depends on this crate.
@@ -136,11 +137,9 @@ pub type LanguagesOf = Arc<dyn Fn() -> Vec<Language> + Send + Sync>;
 pub type TitleOf = Arc<dyn Fn(TitleId) -> TitleRead + Send + Sync>;
 type TitleRead = Pin<Box<dyn Future<Output = Result<(Title, Vec<Title>), OperationError>> + Send>>;
 
-/// What Decide makes of each Release, with whether its Tracker is preferred, for a stored
-/// Title under a Profile, each read as Pick Release reads it by name; a closure because the
-/// engine depends on this crate.
-pub type DecideOf =
-    Arc<dyn Fn(TitleId, ProfileId, Vec<(Release, bool)>) -> DecideRead + Send + Sync>;
+/// What Decide makes of each Release for a stored Title under a Profile, each read as Pick
+/// Release reads it by name; a closure because the engine depends on this crate.
+pub type DecideOf = Arc<dyn Fn(TitleId, ProfileId, Vec<Release>) -> DecideRead + Send + Sync>;
 type DecideRead = Pin<Box<dyn Future<Output = Result<Vec<Decided>, OperationError>> + Send>>;
 
 /// What Decide makes of a Release for a stored Title.
@@ -149,8 +148,6 @@ pub struct Decided {
     /// Size per Part it is measured over.
     pub quality: Quality,
     pub measured: Measured,
-    /// The Parts it holds.
-    pub parts: usize,
     /// Against a held file it would replace: the one it does not better when Decide refuses
     /// it for that, else the first it betters; absent when Decide compared it with none.
     pub upgrade: Option<Comparison>,
@@ -223,9 +220,7 @@ impl Operation for ReleaseExplain {
             }
             Some(id) => {
                 let (title, same_named) = (self.title_of)(id.clone()).await?;
-                let offered = (input.releases.iter())
-                    .map(|given| (release_of(given), given.preferred))
-                    .collect();
+                let offered = (input.releases.iter()).map(release_of).collect();
                 let decided = (self.decide_of)(id.clone(), input.profile_id.clone(), offered);
                 (title, same_named, HeldFiles::Decided(decided.await?))
             }
@@ -393,8 +388,8 @@ pub fn judge(
             HeldFiles::Decided(decided) => (decided.get(index), &[][..]),
             HeldFiles::Named(files) => (None, &files[..]),
         };
-        let (part_count, quality, measured) = match decided {
-            Some(decided) => (decided.parts.max(1), decided.quality, decided.measured),
+        let (quality, measured) = match decided {
+            Some(decided) => (decided.quality, decided.measured),
             None => {
                 // Without stored Parts, the name says how many it holds.
                 let named = parsed.numbers.len().max(parsed.absolute_numbers.len());
@@ -408,24 +403,28 @@ pub fn judge(
                     running: running(part_count),
                     hdr_unread: false,
                 };
-                (part_count, quality, measured)
+                (quality, measured)
             }
         };
         let fit = profile.fit(&quality, measured);
         let spoken = languages.spoken_of(&parsed.languages, parsed.several_tracks);
-        let ranked = Rank {
-            parts: part_count,
-            fit: fit.ok(),
-            language: spoken,
-            preferred: given.preferred,
-            capture: crate::rank::capture(parsed.quality.source),
-            upscaled: parsed.quality.upscaled,
-            hdr_base: crate::rank::hdr_base(parsed.quality.hdr),
-            revision: parsed.revision.version,
-            seeders: release.seeders,
-            indexer_priority: None,
-            release_id: release.id.clone(),
-        };
+        // No Tracker listed it: no Tracker number, no priority.
+        let ranked = fit.ok().map(|fit| {
+            let scored = Scored {
+                quality: &quality,
+                fit: &fit,
+                spoken,
+                full_season: parsed.is_season_pack(),
+                tracker: 0,
+            };
+            let listed = Listed {
+                revision: parsed.revision.version,
+                seeders: release.seeders,
+                indexer_id: None,
+                release_id: release.id.clone(),
+            };
+            Rank::new(profile, scored, listed, &TrackerOrder::default())
+        });
         let decision = ChainDecision::of(&Candidate {
             release: &release,
             parsed: &parsed,
@@ -437,15 +436,15 @@ pub fn judge(
             Some(decided) => decided.upgrade.clone(),
             None => fit.ok().and_then(|fit| {
                 let offered = (&quality, &fit, spoken);
-                // A file named by hand has no Tracker: the rung is skipped.
-                let trackers = Trackers {
-                    offered_preferred: given.preferred,
-                    ..Trackers::default()
-                };
                 let compared: Vec<Comparison> = (files.iter())
                     .map(|file| {
                         let spoken = languages.spoken_of(&file.stated, file.several_tracks);
-                        profile.upgrade((&file.quality, file.measured, spoken), offered, &trackers)
+                        // A file named by hand has no Tracker.
+                        profile.upgrade(
+                            (&file.quality, file.measured, spoken),
+                            offered,
+                            &Provenance::default(),
+                        )
                     })
                     .collect();
                 // It must better every file it replaces, as Decide holds it.
@@ -459,6 +458,7 @@ pub fn judge(
             name: release.name,
             why: String::new(),
             level: fit.ok().map(|fit| fit.level + 1),
+            score: ranked.as_ref().map(|ranked| ranked.score.clone()),
             on_target: fit.is_ok_and(|fit| fit.on_target),
             per_hour: measured.bytes_per_hour().map(|bytes| {
                 let level = fit.map_or_else(Unmet::level, |fit| Some(fit.level));
@@ -476,6 +476,7 @@ pub fn judge(
                 .map(|fit| fit_words(profile, &fit))
                 .unwrap_or_default(),
             ranked,
+            spoken,
         });
     }
     rank(&mut explained, &|level| profile.takes_largest(level));
@@ -503,7 +504,7 @@ impl ExplainedRelease {
     }
 
     fn takeable(&self) -> bool {
-        self.ranked.fit.is_some()
+        self.ranked.is_some()
             && self.decision.verdict == Verdict::Accept
             && self.upgrade.as_ref().is_none_or(|u| u.better)
     }
@@ -519,32 +520,23 @@ fn rank(releases: &mut [ExplainedRelease], takes_largest: &dyn Fn(usize) -> bool
     // Level, on target and revision are already in `why`.
     let won_on = match releases {
         [best, next, ..] if best.takeable() && next.takeable() => {
-            let largest = (best.ranked.fit).is_some_and(|fit| takes_largest(fit.level));
-            match best.ranked.decided_by(&next.ranked) {
-                DecidedBy::Distance | DecidedBy::Size if largest => ", the largest".into(),
-                DecidedBy::Parts => ", holds more Parts".into(),
-                DecidedBy::Language => {
-                    let (best, next) = (best.ranked.language, next.ranked.language);
-                    let alone = if best.place == next.place {
-                        " alone"
-                    } else {
-                        ""
-                    };
-                    format!(", {} audio{alone}", language_words(best.language))
-                }
-                DecidedBy::Preferred => ", preferred".into(),
-                DecidedBy::Capture => ", not a capture".into(),
-                DecidedBy::Upscaled => ", not upscaled".into(),
-                DecidedBy::Hdr => ", HDR".into(),
-                DecidedBy::HdrBase => ", HDR base".into(),
-                DecidedBy::Distance => ", closer to the target".into(),
-                DecidedBy::Size => ", as close to the target and larger".into(),
-                DecidedBy::Seeders => ", more seeders".into(),
-                DecidedBy::Indexer => ", from the Tracker with the lower priority".into(),
-                DecidedBy::Tie => ", equal on every count: the lower Release id".into(),
-                DecidedBy::Only | DecidedBy::Level | DecidedBy::OnTarget | DecidedBy::Revision => {
-                    String::new()
-                }
+            match (&best.ranked, &next.ranked) {
+                (Some(ranked), Some(other)) => match ranked.decided_by(other) {
+                    DecidedBy::Language => {
+                        format!(", {} audio", language_words(best.spoken.language))
+                    }
+                    DecidedBy::Score => {
+                        format!(", score {} over {}", ranked.score.total, other.score.total)
+                    }
+                    DecidedBy::Size if takes_largest(ranked.level) => ", the largest".into(),
+                    DecidedBy::Size => ", the same score and larger".into(),
+                    DecidedBy::Seeders => ", more seeders".into(),
+                    DecidedBy::Indexer => ", from the Tracker with the lower priority".into(),
+                    DecidedBy::Tie => ", equal on every count: the lower Release id".into(),
+                    // Level and revision are in `why`; the others no ranking gives since #2657.
+                    _ => String::new(),
+                },
+                _ => String::new(),
             }
         }
         _ => String::new(),
@@ -632,7 +624,6 @@ mod tests {
                     bytes: Some(*bytes),
                     seeders: Some(*seeders),
                     part_count: None,
-                    preferred: false,
                     category_language: None,
                     published_at: None,
                 })
@@ -699,8 +690,8 @@ mod tests {
     }
 
     #[test]
-    fn closest_to_target_then_the_larger_then_a_proper() {
-        // 4k-web's 2160p target is 10 GB/h: 20 GB for two hours, on target 16 to 24.
+    fn the_higher_score_then_a_proper() {
+        // 4k-web's 2160p Level is 4 to 45 GB/h near 10: 7 GB/h is 500, 17 is 800, 13 is 914.
         let uhd = |group: &str| format!("Alien.1979.2160p.WEB-DL.x265-{group}");
         let (a, b, c) = (uhd("A"), uhd("B"), uhd("C"));
         let ranked = run_over(
@@ -708,11 +699,8 @@ mod tests {
             &[(&a, 14 * GB, 50), (&b, 34 * GB, 50), (&c, 26 * GB, 50)],
             None,
         );
-        assert_eq!(names(&ranked), [&c, &a, &b], "{ranked:#?}");
-        assert_eq!(
-            ranked[0].why,
-            "best: Level 1, 2160p, as close to the target and larger"
-        );
+        assert_eq!(names(&ranked), [&c, &b, &a], "{ranked:#?}");
+        assert_eq!(ranked[0].why, "best: Level 1, 2160p, score 914 over 800");
         let proper = "Alien.1979.PROPER.2160p.WEB-DL.x265-D";
         let ranked = run_over("4k-web", &[(&a, 18 * GB, 5000), (proper, 18 * GB, 5)], None);
         assert_eq!(ranked[0].name, proper, "{ranked:#?}");
@@ -720,14 +708,13 @@ mod tests {
     }
 
     #[test]
-    fn a_preferred_trackers_release_wins_inside_its_level_only() {
+    fn the_higher_score_wins_inside_its_level_only() {
         let (id, compiled) = compiled("4k-web");
-        let release = |name: &str, bytes: u64, seeders: u32, preferred: bool| ReleaseInput {
+        let release = |name: &str, bytes: u64, seeders: u32| ReleaseInput {
             name: name.to_owned(),
             bytes: Some(bytes),
             seeders: Some(seeders),
             part_count: None,
-            preferred,
             category_language: None,
             published_at: None,
         };
@@ -751,15 +738,18 @@ mod tests {
             "Glass.Orchard.2019.2160p.WEB-DL.x265-B",
         );
         let ranked = explained(vec![
-            release(on_target, 18 * GB, 5000, false),
-            release(off_target, 30 * GB, 5, true),
+            release(on_target, 20 * GB, 5),
+            release(off_target, 30 * GB, 5000),
         ]);
-        assert_eq!(ranked[0].name, off_target, "{ranked:#?}");
-        assert_eq!(ranked[0].why, "best: Level 1, 2160p, preferred");
+        assert_eq!(ranked[0].name, on_target, "{ranked:#?}");
+        assert_eq!(
+            ranked[0].why,
+            "best: Level 1, 2160p, on target, score 1000 over 857"
+        );
         let hd = "Glass.Orchard.2019.1080p.WEB-DL.x264-C";
         let ranked = explained(vec![
-            release(hd, 10 * GB, 5000, true),
-            release(off_target, 30 * GB, 5, false),
+            release(hd, 18 * GB, 5000),
+            release(off_target, 30 * GB, 5),
         ]);
         assert_eq!(ranked[0].name, off_target, "a higher Level still wins");
     }
@@ -788,7 +778,7 @@ mod tests {
             ],
             "{ranked:#?}"
         );
-        assert_eq!(ranked[1].why, "nearer_within_band · 7GB/h → 6.8GB/h");
+        assert_eq!(ranked[1].why, "score_short · 429 → 457");
     }
 
     #[test]
@@ -807,7 +797,6 @@ mod tests {
                     bytes: Some(10 * GB),
                     seeders: Some(50),
                     part_count: None,
-                    preferred: false,
                     category_language: None,
                     published_at: None,
                 }],
@@ -848,7 +837,6 @@ mod tests {
             bytes: Some(6 * GB),
             seeders: Some(50),
             part_count: Some(10),
-            preferred: false,
             category_language: None,
             published_at: None,
         };
@@ -874,20 +862,20 @@ mod tests {
         assert!(!ranked[0].parsed.extras, "{ranked:#?}");
     }
 
-    /// #2252: 4k-web's 2160p Level prefers HDR. HDR off target ranks first and says
-    /// so, and an SDR copy on target is not better than an HDR file off it.
+    /// #2252: 4k-web's 2160p Level prefers HDR. HDR off target, 1129, ranks first and says
+    /// its score, and an SDR copy is not better than an HDR file off target.
     ///
-    /// Mutation: `DecidedBy::Hdr` worded as nothing: the first `why` lacks `, HDR`.
+    /// Mutation: `DecidedBy::Score` worded as nothing: the first `why` lacks the score.
     #[test]
     fn says_when_hdr_decided() {
         let hdr = "Alien.1979.2160p.WEB-DL.HDR10.x265-A";
         let sdr = "Alien.1979.2160p.WEB-DL.x265-B";
         let ranked = run_over("4k-web", &[(sdr, 18 * GB, 50), (hdr, 25 * GB, 50)], None);
         assert_eq!(names(&ranked), [hdr, sdr], "{ranked:#?}");
-        assert_eq!(ranked[0].why, "best: Level 1, 2160p, HDR");
+        assert_eq!(ranked[0].why, "best: Level 1, 2160p, score 1129 over 833");
         let on_disk = Some(("Alien (1979) [WEBDL-2160p][HDR10].mkv", 30 * GB));
         let ranked = run_over("4k-web", &[(sdr, 18 * GB, 50)], on_disk);
-        assert_eq!(ranked[0].why, "hdr_loss · HDR10 → SDR");
+        assert_eq!(ranked[0].why, "score_short · 1057 → 833");
     }
 
     #[test]

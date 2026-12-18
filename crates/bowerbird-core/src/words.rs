@@ -198,12 +198,12 @@ pub fn fact_cell(fact: Fact, side: &Facts) -> String {
             let more = if side.beside_another { "+" } else { "" };
             format!("{}{more}", side.language)
         }
-        Fact::Tracker => match (&side.tracker, side.preferred) {
-            (Some(tracker), _) => tracker.to_string(),
-            (None, Some(true)) => "preferred".to_owned(),
-            (None, Some(false)) => "not preferred".to_owned(),
-            (None, None) => UNKNOWN.to_owned(),
-        },
+        Fact::Tracker => {
+            (side.tracker.as_ref()).map_or_else(|| UNKNOWN.to_owned(), |t| t.to_string())
+        }
+        Fact::Score => {
+            (side.score.as_ref()).map_or_else(|| UNKNOWN.to_owned(), |s| s.total.to_string())
+        }
     }
 }
 

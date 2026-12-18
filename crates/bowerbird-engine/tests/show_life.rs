@@ -491,25 +491,30 @@ async fn a_pack_missing_an_episode_places_the_rest_and_a_later_search_finds_it()
 #[tokio::test]
 async fn a_double_episode_file_serves_both_parts() {
     let mut show = Show::new(5, false).await;
-    // Covering the most wanted episodes, the double is chosen first (BEHAVIORS.md 4.3); the
-    // single then fills its own episode (4.7).
+    // A double is no full season, so it scores as the single (#2657): each fills its own
+    // episodes (4.7), the single first.
     assert_eq!(
         show.search(&["S01E01.1080p", "S01E04E05.1080p"]).await,
-        names(&["S01E04E05.1080p", "S01E01.1080p"])
+        names(&["S01E01.1080p", "S01E04E05.1080p"])
     );
+    show.complete(&[("S01E01", Video::FullHd)]).await;
     show.complete(&[("S01E04E05", Video::FullHd)]).await;
 
     // The name gives both episodes (#1013).
+    let single = episode(1, "S01E01", "1080p");
     let file = episode(1, "S01E04-E05", "1080p");
-    assert_eq!(show.tree(), std::slice::from_ref(&file));
+    assert_eq!(show.tree(), [single.clone(), file.clone()]);
     assert_eq!(
         show.files().await,
-        [(file, vec!["S01E04".to_owned(), "S01E05".to_owned()])]
+        [
+            (single, vec!["S01E01".to_owned()]),
+            (file, vec!["S01E04".to_owned(), "S01E05".to_owned()])
+        ]
     );
     assert_eq!(
         show.states().await,
         [
-            "S01E01 downloading",
+            "S01E01 available",
             "S01E02 missing",
             "S01E03 missing",
             "S01E04 available",

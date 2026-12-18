@@ -355,10 +355,10 @@
 **Because:** every reader (the Rule, the ranking, an upgrade, Compare, a placed file) already takes a Release's language from `category_language` through `Languages::audio`: one judging place, no new stored field. The cost: one Language a person cannot pick.
 **Revisit if:** a category names a few languages but not which, such as "Nordic".
 
-### Used for and Preferred for are Placement rules ([#1526](https://github.com/delicatematter/bowerbird/issues/1526))
-**Chose:** a Tracker's `searching.used_for` and `searching.preferred_for` are lists of Placement rules, as a Media path's `placement`. The Kinds its Adapter's `search` lists bound it; a person's rule narrows it. Preferred is a rung of the ranking right after Level, before size and seeders. A Feed's Release a Tracker is not used for is kept as a Feed reject, `passed_over`.
-**Over:** a rule shape of their own; folding Preferred into `searching.priority`; dropping such a Feed Release unkept.
-**Because:** one shape matches one way and gets one form on the page. The project wanted a preferred Tracker to win inside a Level whatever its size; `searching.priority` sits below seeders and cannot. `tracker_one` lists only `show`, so it stays out of film searches with no setting. Unkept, Compare would read a grab from that Tracker as not seen.
+### Used for is a list of Placement rules ([#1526](https://github.com/delicatematter/bowerbird/issues/1526)); a Tracker's liking is two numbers ([#2657](https://github.com/delicatematter/bowerbird/issues/2657))
+**Chose:** a Tracker's `searching.used_for` is a list of Placement rules, as a Media path's `placement`. The Kinds its Adapter's `search` lists bound it; a person's rule narrows it. `searching.film_points` and `searching.show_points` add to the score of each Release it lists for that Kind, and to a file it gave (BEHAVIORS 4.11). A Feed's Release a Tracker is not used for is kept as a Feed reject, `passed_over`.
+**Over:** a rule shape of their own; `preferred_for` rules as a rung right after Level, which no size, HDR or other point could outweigh; folding a liking into `searching.priority`; dropping such a Feed Release unkept.
+**Because:** one shape matches one way and gets one form on the page. A number weighs against the other points on one scale, so a liked Tracker wins inside a Level unless a copy elsewhere is clearly better. Two numbers, one per Kind. `tracker_one` lists only `show`, so it stays out of film searches with no setting. Unkept, Compare would read a grab from that Tracker as not seen. A saved `preferred_for` is an unknown key: it raises a Warning, so the liking is set again as a number.
 **Revisit if:** a Tracker needs a condition a Kind and Tags cannot say.
 
 ### A seeding rule lives only on its Tracker ([#1217](https://github.com/delicatematter/bowerbird/issues/1217))

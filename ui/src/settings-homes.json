@@ -4,7 +4,7 @@
     "config": ["library"]
   },
   "profiles": {
-    "settings": ["engine.languages", "engine.upgrade_language_when_done"],
+    "settings": ["engine.languages", "engine.upgrade_language_when_done", "engine.points"],
     "config": ["profile"]
   },
   "trackers": { "settings": [], "config": ["tracker", "adapter"] },

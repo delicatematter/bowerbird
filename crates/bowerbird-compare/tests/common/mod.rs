@@ -266,6 +266,9 @@ impl World {
                     std::sync::Arc::new(std::collections::BTreeMap::new),
                     bowerbird_rules::Profiles::builtin().clone(),
                 ),
+                bowerbird_engine::tracker_order_of(std::sync::Arc::new(
+                    std::collections::BTreeMap::new,
+                )),
             ),
             engine_settings,
         )

@@ -68,7 +68,7 @@ pub struct Site {
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-#[schemars(extend("x-order" = ["feed", "max_pages", "priority", "used_for", "preferred_for"]))]
+#[schemars(extend("x-order" = ["feed", "max_pages", "priority", "used_for", "film_points", "show_points"]))]
 pub struct Searching {
     /// Check this site's newest Releases regularly.
     ///
@@ -94,12 +94,14 @@ pub struct Searching {
     /// empty, every one of them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub used_for: Vec<PlacementRule>,
-    /// The films and shows its Releases win for, inside a Level.
-    ///
-    /// Its Release beats other Trackers' before size and seeders count. A higher Level from
-    /// any Tracker still wins. If empty, preferred for nothing.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub preferred_for: Vec<PlacementRule>,
+    /// Points added to the score of its Releases of films.
+    #[schemars(example = 200)]
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub film_points: i64,
+    /// Points added to the score of its Releases of shows.
+    #[schemars(example = -100)]
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub show_points: i64,
 }
 
 impl Default for Searching {
@@ -109,7 +111,8 @@ impl Default for Searching {
             max_pages: default_max_pages(),
             priority: None,
             used_for: Vec::new(),
-            preferred_for: Vec::new(),
+            film_points: 0,
+            show_points: 0,
         }
     }
 }
@@ -132,8 +135,11 @@ impl Tracker {
             && (rules.is_empty() || rules.iter().any(|r| r.matches(title)))
     }
 
-    pub fn preferred_for(&self, title: &Title) -> bool {
-        (self.searching.preferred_for.iter()).any(|rule| rule.matches(title))
+    pub fn points(&self, kind: Kind) -> i64 {
+        match kind {
+            Kind::Film => self.searching.film_points,
+            Kind::Show => self.searching.show_points,
+        }
     }
 }
 
@@ -146,6 +152,10 @@ pub fn kinds_used_for(searches: &[Kind]) -> &[Kind] {
     } else {
         searches
     }
+}
+
+fn is_zero(points: &i64) -> bool {
+    *points == 0
 }
 
 fn default_true() -> bool {
@@ -227,7 +237,7 @@ mod tests {
     fn a_tracker_saved_before_used_for_and_preferred_for_reads_with_neither() {
         let saved = tracker(json!({"searching": {"priority": 1, "feed": false}}));
         assert!(saved.searching.used_for.is_empty());
-        assert!(saved.searching.preferred_for.is_empty());
+        assert_eq!((saved.points(Kind::Film), saved.points(Kind::Show)), (0, 0));
     }
 
     /// #1763: a Tracker saved before `proxy` reaches its site directly.
@@ -262,22 +272,21 @@ mod tests {
         let show = title(Kind::Show, &[]);
         let anime = title(Kind::Show, &["anime"]);
         let both = [Kind::Film, Kind::Show];
-        // Shows only: used and preferred for shows alone.
-        let shows = tracker(
-            json!({"searching": {"used_for": [{"kind": "show"}], "preferred_for": [{"kind": "show"}]}}),
-        );
+        // Shows only.
+        let shows = tracker(json!({"searching": {"used_for": [{"kind": "show"}]}}));
         assert!(!shows.used_for(&film, &both));
         assert!(shows.used_for(&show, &both) && shows.used_for(&anime, &both));
-        assert!(!shows.preferred_for(&film) && shows.preferred_for(&show));
-        // General, best for anime.
-        let general =
-            tracker(json!({"searching": {"preferred_for": [{"kind": "show", "tags": ["anime"]}]}}));
-        assert!(general.used_for(&film, &both) && general.used_for(&show, &both));
-        assert!(general.preferred_for(&anime) && !general.preferred_for(&show));
-        // General: used for everything, preferred for nothing.
+        // General: used for everything.
         let plain = tracker(json!({}));
         assert!(plain.used_for(&film, &both) && plain.used_for(&anime, &both));
-        assert!(!plain.preferred_for(&film) && !plain.preferred_for(&anime));
+    }
+
+    /// #2657: each Kind reads its own number, and a negative one stays negative.
+    #[test]
+    fn a_trackers_show_points_are_for_shows_and_its_film_points_for_films() {
+        let both = tracker(json!({"searching": {"film_points": -40, "show_points": 300}}));
+        assert_eq!(both.points(Kind::Show), 300);
+        assert_eq!(both.points(Kind::Film), -40);
     }
 
     #[test]

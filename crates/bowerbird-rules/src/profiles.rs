@@ -4,7 +4,7 @@ use std::sync::Arc;
 use bowerbird_core::config::{ItemOrigin, with_origins};
 use bowerbird_core::id::ProfileId;
 use bowerbird_core::{
-    ErrorKind, InSave, KindReceiver, OperationError, Profile, SaveItems, ValidationError,
+    ErrorKind, InSave, KindReceiver, OperationError, Points, Profile, SaveItems, ValidationError,
 };
 
 use crate::builtin_profiles::builtin_profiles;
@@ -16,14 +16,25 @@ use crate::compiled_profile::CompiledProfile;
 pub struct Profiles {
     config: KindReceiver<Profile>,
     builtin: Arc<BTreeMap<ProfileId, Profile>>,
+    points: PointsOf,
 }
+
+/// `engine.points` as saved now; a closure because the engine depends on this crate.
+pub type PointsOf = Arc<dyn Fn() -> Points + Send + Sync>;
 
 impl Profiles {
     pub fn new(config: KindReceiver<Profile>) -> Self {
         Self {
             config,
             builtin: Arc::new(builtin_profiles()),
+            points: Arc::new(Points::default),
         }
+    }
+
+    /// Every Profile it compiles scores by `points`, read at each compile.
+    #[must_use]
+    pub fn with_points(self, points: PointsOf) -> Self {
+        Self { points, ..self }
     }
 
     /// The built-in Profiles alone, `1080p` among them.
@@ -74,16 +85,18 @@ impl Profiles {
         id: &ProfileId,
         profile: &Profile,
     ) -> Result<CompiledProfile, OperationError> {
-        CompiledProfile::new(id, profile).map_err(|errors| {
-            let errors: Vec<String> = errors
-                .iter()
-                .map(|e| format!("{}: {}", e.field, e.message))
-                .collect();
-            OperationError::new(
-                ErrorKind::InvalidInput,
-                format!("Profile {id} is invalid: {}", errors.join("; ")),
-            )
-        })
+        CompiledProfile::new(id, profile)
+            .map(|compiled| compiled.with_points((self.points)()))
+            .map_err(|errors| {
+                let errors: Vec<String> = errors
+                    .iter()
+                    .map(|e| format!("{}: {}", e.field, e.message))
+                    .collect();
+                OperationError::new(
+                    ErrorKind::InvalidInput,
+                    format!("Profile {id} is invalid: {}", errors.join("; ")),
+                )
+            })
     }
 
     /// For a Config item's check: the error when `field` names `id` and no Profile has that id

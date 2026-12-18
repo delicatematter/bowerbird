@@ -106,7 +106,8 @@ mod tests {
 
     /// BEHAVIORS 9.12: a store written with names a later build renamed still starts. Each
     /// old key raises one Warning naming it, a second start raises none again, and a save
-    /// that writes the file without it closes it.
+    /// that writes the file without it closes it. #2657: a Tracker's `preferred_for` is one, so
+    /// a preference saved before points never vanishes unseen.
     #[tokio::test]
     async fn a_store_with_old_names_starts_and_warns_once_per_key() {
         let dir = tempfile::tempdir().expect("temp dir");
@@ -119,11 +120,13 @@ mod tests {
         )
         .expect("settings.yaml");
         let old = "adapter: tracker_three\nurl: https://tracker.example/\nfeed: false\n\
+                   searching:\n  preferred_for:\n  - kind: show\n\
                    seeding:\n  managed: true\n  ratio: 2\n  when: all\n";
         std::fs::write(trackers.join("old.yaml"), old).expect("a Tracker");
         let expected = [
             "settings.yaml: retention.events_days",
             "trackers/old.yaml: feed",
+            "trackers/old.yaml: searching.preferred_for",
             "trackers/old.yaml: seeding.when",
             "trackers/old.yaml: url",
         ];

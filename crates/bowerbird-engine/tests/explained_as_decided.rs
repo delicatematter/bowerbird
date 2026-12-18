@@ -310,8 +310,10 @@ async fn a_placed_files_tracker_is_on_the_held_side_in_every_reader() {
         .await;
     served.agree("level_up");
     let held = &served.explained["held"];
+    assert_eq!(held["tracker"], "fake");
     assert_eq!(
-        [&held["tracker"], &held["preferred"]],
-        [&json!("fake"), &json!(false)]
+        held["preferred"],
+        Value::Null,
+        "written by no reader since #2657"
     );
 }

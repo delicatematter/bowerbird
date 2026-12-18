@@ -15,7 +15,9 @@ use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::id::PartId;
 use bowerbird_core::id::TitleId;
 use bowerbird_core::plugin::{FeedPage, FetchedLink, IndexerProtocol, PageToken, SearchQuery};
-use bowerbird_core::{CallContext, Caller, OperationError, PartState, Registry, Release, Title};
+use bowerbird_core::{
+    CallContext, Caller, Kind, OperationError, PartState, Registry, Release, Title,
+};
 use bowerbird_engine::{Engine, Plugins};
 use bowerbird_rules::Profiles;
 use bowerbird_wants::want;
@@ -67,8 +69,8 @@ impl IndexerProtocol for PacksOnly {
         true
     }
 
-    fn preferred_for(&self, _: &Title) -> bool {
-        false
+    fn points(&self, _: Kind) -> i64 {
+        0
     }
 
     fn feed_page<'a>(

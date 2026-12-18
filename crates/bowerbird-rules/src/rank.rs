@@ -1,42 +1,27 @@
-//! How acceptable Releases are ordered: the one ranking Decide and `release_explain`
-//! share. Only `CompiledProfile::upgrade` decides whether a Release replaces
-//! a file; every rung here only picks among Releases.
+//! How acceptable Releases are ordered: the one ranking Decide, a choosing Job and
+//! `release_explain` share (BEHAVIORS 4.3). Only `CompiledProfile::upgrade` decides whether
+//! a Release replaces a file.
 
 use std::cmp::{Ordering, Reverse};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use bowerbird_core::id::{IndexerId, ReleaseId};
-use bowerbird_core::{Hdr, Kind, Language, Languages, Source, Spoken, text_enum};
+use bowerbird_core::{Kind, Language, Languages, Quality, Score, Source, Spoken, text_enum};
 
-use crate::compiled_profile::Fit;
+use crate::compiled_profile::{CompiledProfile, Fit};
 
 text_enum! {
     /// The first rung of the ranking on which the chosen Release beat the next best.
     pub enum DecidedBy ("decided by") {
         /// No other Release was acceptable.
         Only = "only",
-        /// It holds more Parts: a season pack over single episodes.
-        Parts = "parts",
         /// A better Level of the Profile.
         Level = "level",
-        /// In a better language standing: earlier on `engine.languages`, or alone.
+        /// Earlier on `engine.languages`.
         Language = "language",
-        /// From a Tracker preferred for the Title.
-        Preferred = "preferred",
-        /// Not a broadcast capture where the other is.
-        Capture = "capture",
-        /// Not upscaled where the other is (#2650).
-        Upscaled = "upscaled",
-        /// HDR where the other has none, in a Level that prefers HDR.
-        Hdr = "hdr",
-        /// HDR with a base layer where the other is Dolby Vision alone, in a Level that
-        /// prefers HDR.
-        HdrBase = "hdr_base",
-        /// On target where the other is not.
-        OnTarget = "on_target",
-        /// Closer to the Level's target.
-        Distance = "distance",
-        /// Larger, as close to the target or with no target.
+        /// A higher score (#2657).
+        Score = "score",
+        /// Larger, at an equal score.
         Size = "size",
         /// A PROPER or REPACK over the first release.
         Revision = "revision",
@@ -49,13 +34,14 @@ text_enum! {
     }
 }
 
-/// The Trackers' rungs for one Title: each one's `priority`, and those preferred for it.
+/// The Trackers' numbers for one Title: each one's `priority`, and the points it adds to a
+/// Release of the Title's Kind.
 #[derive(Debug, Clone, Default)]
 pub struct TrackerOrder {
     /// Where a Tracker set one.
     pub priorities: HashMap<IndexerId, u32>,
-    /// Its `searching.preferred_for` matches the Title.
-    pub preferred: HashSet<IndexerId>,
+    /// Where a Tracker's number for the Title's Kind is not 0.
+    pub points: HashMap<IndexerId, i64>,
 }
 
 impl TrackerOrder {
@@ -63,28 +49,34 @@ impl TrackerOrder {
         self.priorities.get(id).copied()
     }
 
-    pub fn preferred(&self, id: &IndexerId) -> bool {
-        self.preferred.contains(id)
+    /// 0 for a Tracker with no number, and for none.
+    pub fn points(&self, id: Option<&IndexerId>) -> i64 {
+        id.and_then(|id| self.points.get(id)).copied().unwrap_or(0)
     }
+}
+
+/// What a score reads of a Release or a held file.
+#[derive(Debug, Clone, Copy)]
+pub struct Scored<'a> {
+    pub quality: &'a Quality,
+    pub fit: &'a Fit,
+    pub spoken: Spoken,
+    /// It came as a whole season in one download.
+    pub full_season: bool,
+    /// Its Tracker's number for the Title's Kind.
+    pub tracker: i64,
 }
 
 /// What a Release is ranked on. `Ord`: greater is better.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Rank {
-    /// Parts it holds, so a pack beats the singles it covers.
-    pub parts: usize,
-    /// The Level it meets.
-    pub fit: Option<Fit>,
-    /// Its language standing, as [`standing`] orders it.
-    pub language: Spoken,
-    /// From a Tracker preferred for the Title.
-    pub preferred: bool,
-    /// See [`capture`].
-    pub capture: bool,
-    /// Its name says upscaled: it ranks after every Release of its Level that is not.
-    pub upscaled: bool,
-    /// See [`hdr_base`]. Counts only where `Fit::hdr_preferred`.
-    pub hdr_base: bool,
+    /// Best being 0.
+    pub level: usize,
+    /// Its place on `engine.languages`; `None` when the list does not take it.
+    pub place: Option<usize>,
+    pub score: Score,
+    /// Breaks an equal score: larger first.
+    pub bytes_per_hour: Option<u64>,
     /// Higher for a PROPER or REPACK.
     pub revision: u8,
     /// `None` when the Indexer did not say.
@@ -95,14 +87,41 @@ pub struct Rank {
     pub release_id: ReleaseId,
 }
 
+/// A Release's own facts besides its score.
+#[derive(Debug, Clone)]
+pub struct Listed {
+    pub revision: u8,
+    pub seeders: Option<u32>,
+    pub indexer_id: Option<IndexerId>,
+    pub release_id: ReleaseId,
+}
+
 impl Rank {
-    /// A Release a choosing Job kept, named `name`, with its category's language. Kept per
-    /// Part, so the Parts rung ties at 0.
+    pub fn new(
+        profile: &CompiledProfile,
+        scored: Scored<'_>,
+        listed: Listed,
+        order: &TrackerOrder,
+    ) -> Rank {
+        Rank {
+            level: scored.fit.level,
+            place: scored.spoken.place,
+            score: profile.score(scored),
+            bytes_per_hour: scored.fit.bytes_per_hour,
+            revision: listed.revision,
+            seeders: listed.seeders,
+            indexer_priority: (listed.indexer_id.as_ref()).and_then(|id| order.priority(id)),
+            release_id: listed.release_id,
+        }
+    }
+
+    /// A Release a choosing Job kept, named `name`, with its category's language.
     #[allow(
         clippy::too_many_arguments,
         reason = "a stored row's columns and the Title's two orders"
     )]
     pub fn collected(
+        profile: &CompiledProfile,
         kind: Kind,
         languages: &Languages,
         name: &str,
@@ -116,19 +135,20 @@ impl Rank {
         let parsed = bowerbird_parser::for_kind(kind)
             .parse(name)
             .in_category(category_language);
-        Rank {
-            parts: 0,
-            fit: Some(fit),
-            language: languages.spoken_of(&parsed.languages, parsed.several_tracks),
-            preferred: order.preferred(indexer_id),
-            capture: capture(parsed.quality.source),
-            upscaled: parsed.quality.upscaled,
-            hdr_base: hdr_base(parsed.quality.hdr),
+        let scored = Scored {
+            quality: &parsed.quality,
+            fit: &fit,
+            spoken: languages.spoken_of(&parsed.languages, parsed.several_tracks),
+            full_season: parsed.is_season_pack(),
+            tracker: order.points(Some(indexer_id)),
+        };
+        let listed = Listed {
             revision: parsed.revision.version,
             seeders,
-            indexer_priority: order.priority(indexer_id),
+            indexer_id: Some(indexer_id.clone()),
             release_id,
-        }
+        };
+        Rank::new(profile, scored, listed, order)
     }
 
     /// The first rung on which `self` and `other` differ.
@@ -138,29 +158,20 @@ impl Rank {
     }
 
     fn first_difference(&self, other: &Rank) -> Option<(Ordering, DecidedBy)> {
-        let (mine, theirs) = (self.fit.as_ref(), other.fit.as_ref());
         let rungs = [
-            (self.parts.cmp(&other.parts), DecidedBy::Parts),
-            (level(mine).cmp(&level(theirs)), DecidedBy::Level),
             (
-                standing(self.language).cmp(&standing(other.language)),
+                Reverse(self.level).cmp(&Reverse(other.level)),
+                DecidedBy::Level,
+            ),
+            (
+                lower_first(self.place).cmp(&lower_first(other.place)),
                 DecidedBy::Language,
             ),
-            (self.preferred.cmp(&other.preferred), DecidedBy::Preferred),
-            (other.capture.cmp(&self.capture), DecidedBy::Capture),
-            (other.upscaled.cmp(&self.upscaled), DecidedBy::Upscaled),
-            (hdr(mine).cmp(&hdr(theirs)), DecidedBy::Hdr),
+            (self.score.total.cmp(&other.score.total), DecidedBy::Score),
             (
-                (hdr(mine) && self.hdr_base).cmp(&(hdr(theirs) && other.hdr_base)),
-                DecidedBy::HdrBase,
+                self.bytes_per_hour.cmp(&other.bytes_per_hour),
+                DecidedBy::Size,
             ),
-            (on_target(mine).cmp(&on_target(theirs)), DecidedBy::OnTarget),
-            (
-                lower_first(mine.and_then(|f| f.distance))
-                    .cmp(&lower_first(theirs.and_then(|f| f.distance))),
-                DecidedBy::Distance,
-            ),
-            (larger(mine).cmp(&larger(theirs)), DecidedBy::Size),
             (self.revision.cmp(&other.revision), DecidedBy::Revision),
             (
                 seeders(self.seeders).cmp(&seeders(other.seeders)),
@@ -198,32 +209,6 @@ pub fn capture(source: Option<Source>) -> bool {
     source == Some(Source::Tv)
 }
 
-/// HDR with a base layer (HDR10, HDR10+ or HLG, alone or under Dolby Vision): it plays
-/// right on a screen without Dolby Vision, where Dolby Vision alone shows wrong colors
-/// (#2253).
-pub fn hdr_base(hdr: Option<Hdr>) -> bool {
-    hdr.is_some_and(|hdr| {
-        let (_, base) = hdr.facts();
-        base.is_some()
-    })
-}
-
-fn level(fit: Option<&Fit>) -> Reverse<usize> {
-    Reverse(fit.map_or(usize::MAX, |fit| fit.level))
-}
-
-fn hdr(fit: Option<&Fit>) -> bool {
-    fit.is_some_and(|fit| fit.hdr_preferred)
-}
-
-fn on_target(fit: Option<&Fit>) -> bool {
-    fit.is_some_and(|fit| fit.on_target)
-}
-
-fn larger(fit: Option<&Fit>) -> Option<u64> {
-    fit.and_then(|fit| fit.bytes_per_hour)
-}
-
 /// Seeders by order of magnitude, so near-equal counts decide nothing: none, unknown, 1 to
 /// 9, 10 to 99, 100 to 999, 1000 and up. Unknown sits above none: the Indexer may simply
 /// not report them (Usenet never does), while none is a dead torrent.
@@ -238,13 +223,6 @@ fn seeders(seeders: Option<u32>) -> u8 {
     }
 }
 
-/// Better language standing, greater first: a language earlier on `engine.languages`, then
-/// at the same place one held alone over one beside another (#2103). The one order both
-/// choosing and replacing compare.
-pub fn standing(spoken: Spoken) -> impl Ord {
-    (lower_first(spoken.place), spoken.alone)
-}
-
 /// Greater for a smaller value, least for none.
 pub(crate) fn lower_first<T: Ord>(value: Option<T>) -> Reverse<(bool, Option<T>)> {
     Reverse((value.is_none(), value))
@@ -253,6 +231,7 @@ pub(crate) fn lower_first<T: Ord>(value: Option<T>) -> Reverse<(bool, Option<T>)
 #[cfg(test)]
 mod tests {
     use bowerbird_core::id::IndexerId;
+    use bowerbird_core::{Point, ScorePart};
 
     use super::*;
 
@@ -260,23 +239,10 @@ mod tests {
 
     fn rank(name: &str) -> Rank {
         Rank {
-            parts: 1,
-            fit: Some(Fit {
-                level: 1,
-                on_target: false,
-                distance: Some(5 * GB),
-                bytes_per_hour: Some(15 * GB),
-                hdr_preferred: false,
-            }),
-            language: Spoken {
-                language: Language::Hungarian,
-                place: Some(1),
-                alone: false,
-            },
-            preferred: false,
-            capture: true,
-            upscaled: true,
-            hdr_base: false,
+            level: 1,
+            place: Some(1),
+            score: Score::default(),
+            bytes_per_hour: Some(15 * GB),
             revision: 1,
             seeders: Some(50),
             indexer_priority: None,
@@ -284,8 +250,14 @@ mod tests {
         }
     }
 
-    fn fit(rank: &mut Rank) -> &mut Fit {
-        rank.fit.as_mut().unwrap()
+    fn score(total: i64) -> Score {
+        Score {
+            total,
+            parts: vec![ScorePart {
+                point: Point::OnTarget,
+                points: total,
+            }],
+        }
     }
 
     #[test]
@@ -295,17 +267,10 @@ mod tests {
         // that outweighs it.
         type Change = fn(&mut Rank);
         let cases: &[(Change, DecidedBy)] = &[
-            (|r| r.parts = 2, DecidedBy::Parts),
-            (|r| fit(r).level = 0, DecidedBy::Level),
-            (|r| r.language.place = Some(0), DecidedBy::Language),
-            (|r| r.language.alone = true, DecidedBy::Language),
-            (|r| r.preferred = true, DecidedBy::Preferred),
-            (|r| r.capture = false, DecidedBy::Capture),
-            (|r| r.upscaled = false, DecidedBy::Upscaled),
-            (|r| fit(r).hdr_preferred = true, DecidedBy::Hdr),
-            (|r| fit(r).on_target = true, DecidedBy::OnTarget),
-            (|r| fit(r).distance = Some(GB), DecidedBy::Distance),
-            (|r| fit(r).bytes_per_hour = Some(25 * GB), DecidedBy::Size),
+            (|r| r.level = 0, DecidedBy::Level),
+            (|r| r.place = Some(0), DecidedBy::Language),
+            (|r| r.score = score(5000), DecidedBy::Score),
+            (|r| r.bytes_per_hour = Some(25 * GB), DecidedBy::Size),
             (|r| r.revision = 2, DecidedBy::Revision),
             (|r| r.seeders = Some(100), DecidedBy::Seeders),
             (|r| r.indexer_priority = Some(1), DecidedBy::Indexer),
@@ -325,46 +290,28 @@ mod tests {
         }
     }
 
-    /// #2253: inside the HDR line a base ranks before Dolby Vision alone, Dolby Vision alone
-    /// still before no HDR, and the base counts only where HDR does.
+    /// #2657: a lower score never lifts a Release over a higher Level, however far apart.
     #[test]
-    fn a_base_ranks_before_dolby_vision_alone_only_inside_the_hdr_line() {
-        let hdr = |hdr_preferred, hdr_base| {
-            let mut rank = rank("x");
-            fit(&mut rank).hdr_preferred = hdr_preferred;
-            rank.hdr_base = hdr_base;
-            rank
+    fn a_higher_level_wins_whatever_the_scores() {
+        let higher = Rank {
+            level: 0,
+            score: score(-100_000),
+            ..rank("x")
         };
-        let (base, alone, none) = (hdr(true, true), hdr(true, false), hdr(false, false));
-        assert!(base > alone);
-        assert_eq!(base.decided_by(&alone), DecidedBy::HdrBase);
-        assert!(alone > none);
-        assert_eq!(alone.decided_by(&none), DecidedBy::Hdr);
-        assert_eq!(hdr(false, true).decided_by(&none), DecidedBy::Tie);
-        let on_target = {
-            let mut rank = alone.clone();
-            fit(&mut rank).on_target = true;
-            rank
+        let lower = Rank {
+            score: score(100_000),
+            ..rank("y")
         };
-        assert_eq!(base.decided_by(&on_target), DecidedBy::HdrBase);
-        let preferred = Rank {
-            preferred: true,
-            ..alone
-        };
-        assert!(preferred > base);
-        assert_eq!(preferred.decided_by(&base), DecidedBy::Preferred);
+        assert!(higher > lower);
+        assert_eq!(higher.decided_by(&lower), DecidedBy::Level);
     }
 
+    /// A Level with no target gives no `on_target` points, so its scores tie and the larger
+    /// wins before seeders count.
     #[test]
     fn without_a_target_the_larger_wins() {
         let without = |bytes| Rank {
-            fit: Some(Fit {
-                level: 0,
-                on_target: false,
-                distance: None,
-                bytes_per_hour: Some(bytes),
-                hdr_preferred: false,
-            }),
+            bytes_per_hour: Some(bytes),
             ..rank("x")
         };
         let more_seeders = Rank {
@@ -412,5 +359,58 @@ mod tests {
         let lower = a.release_id.clone().min(b.release_id.clone());
         assert_eq!(a.clone().max(b.clone()).release_id, lower);
         assert_eq!(b.max(a).release_id, lower, "whatever the order given");
+    }
+
+    /// #2657: under `4k-web`: the whole-season pack gets `full_season`
+    /// once, not per episode, and a 2160p single still ranks before the 1080p pack.
+    ///
+    /// Mutation: the score ranked before the Level: the pack, 1000 more, ranks first.
+    #[test]
+    fn a_season_pack_gets_full_season_once_and_a_2160p_single_still_wins() {
+        use crate::running::{Measured, Running};
+        use bowerbird_core::id::ProfileId;
+        let profile = (crate::Profiles::builtin())
+            .compiled(&ProfileId::new("4k-web"))
+            .unwrap();
+        let languages = Languages::default();
+        let ranked = |name: &str, gb_per_episode: u64| {
+            let quality = bowerbird_parser::for_kind(Kind::Show).parse(name).quality;
+            let measured = Measured {
+                bytes: Some(gb_per_episode * GB),
+                running: Running::known(60),
+                hdr_unread: false,
+            };
+            let fit = profile.fit(&quality, measured).unwrap();
+            let order = TrackerOrder::default();
+            let release_id = ReleaseId::of(&IndexerId::new("a"), name);
+            let indexer = IndexerId::new("a");
+            Rank::collected(
+                &profile,
+                Kind::Show,
+                &languages,
+                name,
+                None,
+                fit,
+                Some(50),
+                &indexer,
+                &order,
+                release_id,
+            )
+        };
+        let pack = ranked("Cinder.Coast.S02.1080p.WEB-DL.DDP5.1.H.264-GRP", 3);
+        let single = ranked("Cinder.Coast.S02E01.2160p.WEB-DL.DDP5.1.H.265-GRP", 10);
+        let full_season: Vec<&ScorePart> = (pack.score.parts.iter())
+            .filter(|part| part.point == Point::FullSeason)
+            .collect();
+        assert_eq!(
+            full_season,
+            [&ScorePart {
+                point: Point::FullSeason,
+                points: 1000
+            }]
+        );
+        assert_eq!(single.score.of(Point::FullSeason), 0);
+        assert!(single > pack, "{single:?} {pack:?}");
+        assert_eq!(single.decided_by(&pack), DecidedBy::Level);
     }
 }

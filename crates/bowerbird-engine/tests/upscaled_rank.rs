@@ -1,8 +1,5 @@
-//! BEHAVIORS.md 4.3 and 2.3 (#2650): inside one Level a Release marked upscaled ranks after
-//! every Release that is not, below the capture line and above HDR. It keeps its Level and
-//! its size judgment, so it is taken when it is all its Level has. It never betters a held
-//! file of its Level that is not upscaled, and a held upscaled file is not replaced for its
-//! mark alone.
+//! BEHAVIORS.md 4.3 and 2.3 (#2650, #2657): a Release marked upscaled scores `upscaled`,
+//! -1000. It keeps its Level, so it is taken when it is all its Level has.
 #![allow(
     clippy::unwrap_used,
     reason = "test helpers, outside #[test] functions"
@@ -228,7 +225,7 @@ impl Harness {
 /// upscaled one keeps its Level and is taken, in the search, the pick list and
 /// `release_explain`.
 ///
-/// Mutation: the upscaled rung moved above the Level rung: the 1080p one is taken.
+/// Mutation: the score ranked before the Level: the 1080p one, 271 against -46, is taken.
 #[tokio::test]
 async fn hot_tub_time_machine_takes_the_upscaled_4k_when_no_other_4k_is_out() {
     let (upscaled, hd) = (
@@ -243,10 +240,11 @@ async fn hot_tub_time_machine_takes_the_upscaled_4k_when_no_other_4k_is_out() {
     assert_eq!((taken, decided_by), (vec![UPSCALED.into()], json!("level")));
 }
 
-/// The trial's case with a 4K Release that is not upscaled also out: that one is taken,
-/// though it has no HDR and is farther from the target, decided by the upscaled line.
+/// The trial's case with a 4K Release that is not upscaled also out: that one, 33, is taken
+/// over the upscaled one, -46 (704 + 250 - 1000), though it has no HDR and is farther from
+/// the target.
 ///
-/// Mutation: the upscaled rung removed from `Rank`: the upscaled Release is taken on `hdr`.
+/// Mutation: `upscaled` read as 0: the upscaled Release, 954, is taken.
 #[tokio::test]
 async fn hot_tub_time_machine_takes_the_4k_that_is_not_upscaled_over_the_upscaled_one() {
     let found = [
@@ -260,11 +258,14 @@ async fn hot_tub_time_machine_takes_the_4k_that_is_not_upscaled_over_the_upscale
     let first = &explained["releases"][0];
     assert_eq!(first["name"], UHD, "{explained:#}");
     assert!(
-        first["why"].as_str().unwrap().ends_with(", not upscaled"),
+        first["why"]
+            .as_str()
+            .unwrap()
+            .ends_with(", score 33 over -46"),
         "{first:#}"
     );
     let (taken, decided_by, _) = h.search().await;
-    assert_eq!((taken, decided_by), (vec![UHD.into()], json!("upscaled")));
+    assert_eq!((taken, decided_by), (vec![UHD.into()], json!("score")));
 }
 
 /// A 1080p file held, the upscaled 4K a Level up in every
@@ -281,23 +282,22 @@ async fn a_held_1080p_file_is_replaced_by_the_upscaled_4k() {
     assert_eq!(taken, [UPSCALED]);
 }
 
-/// A held 4K file from a Release that is not upscaled, off target, against the upscaled
-/// Release on target with HDR: never better, in every reader, and the source row shows the
-/// mark.
+/// #2657: a held 4K file from a Release that is not upscaled, far off target, 33, against the
+/// upscaled Release on target with HDR, 244: better in every reader, and the Release side
+/// shows the mark.
 ///
-/// Mutation: the upscaled branch removed from `CompiledProfile::upgrade`: every reader
-/// serves `hdr_gain`.
+/// Mutation: `upscaled` read as -1500: every reader serves `score_short`.
 #[tokio::test]
-async fn an_upscaled_release_never_betters_a_held_4k_file_that_is_not_upscaled() {
+async fn an_upscaled_release_on_target_betters_a_held_4k_file_far_off_target() {
     // 10.2 GB/h: on target.
     let upscaled = release(UPSCALED, 17_000_000_000);
     let h = Harness::finding(vec![upscaled.clone()]).await;
     h.place(&release(UHD, 7_000_000_000)).await;
     let (served, taken) = h.held_against(&upscaled).await;
     for (reader, compared) in &served {
-        assert_eq!(compared["reason"], "upscaled", "{reader}: {compared:#}");
-        assert_eq!(compared["better"], false, "{reader}: {compared:#}");
-        assert_eq!(compared["decided"], "source", "{reader}: {compared:#}");
+        assert_eq!(compared["reason"], "score_up", "{reader}: {compared:#}");
+        assert_eq!(compared["better"], true, "{reader}: {compared:#}");
+        assert_eq!(compared["decided"], "score", "{reader}: {compared:#}");
         assert_eq!(
             (
                 &compared["held"]["upscaled"],
@@ -307,17 +307,15 @@ async fn an_upscaled_release_never_betters_a_held_4k_file_that_is_not_upscaled()
             "{reader}: {compared:#}"
         );
     }
-    assert!(taken.is_empty(), "{taken:?}");
+    assert_eq!(taken, [upscaled.name]);
 }
 
-/// A file held from the upscaled Release at 20.4 GB/h, off target, against a 4K Release
-/// that is not upscaled at 19 GB/h with the same HDR: nearer by 1.4, within the band of 2, so
-/// kept, as a held capture is (#2214).
+/// #2657: a file held from the upscaled Release at 20.4 GB/h, off target, -46, against a 4K
+/// Release that is not upscaled at 19 GB/h with the same HDR, 993: replaced in every reader.
 ///
-/// Mutation: the upscaled branch of `upgrade` read both ways: every reader serves
-/// `upscaled`.
+/// Mutation: the held side scored without `upscaled`: 954 is short and nothing is taken.
 #[tokio::test]
-async fn a_held_upscaled_file_is_not_replaced_for_its_mark_alone() {
+async fn a_held_upscaled_file_off_target_is_replaced_by_a_4k_copy_that_is_not() {
     let web = release(
         "Hot.Tub.Time.Machine.2010.2160p.WEB-DL.DDP5.1.DV.HDR10.H.265-GRP",
         31_666_666_667,
@@ -326,11 +324,8 @@ async fn a_held_upscaled_file_is_not_replaced_for_its_mark_alone() {
     h.place(&release(UPSCALED, UPSCALED_BYTES)).await;
     let (served, taken) = h.held_against(&web).await;
     for (reader, compared) in &served {
-        assert_eq!(
-            compared["reason"], "nearer_within_band",
-            "{reader}: {compared:#}"
-        );
+        assert_eq!(compared["reason"], "score_up", "{reader}: {compared:#}");
         assert_eq!(compared["held"]["upscaled"], true, "{reader}: {compared:#}");
     }
-    assert!(taken.is_empty(), "{taken:?}");
+    assert_eq!(taken, [web.name]);
 }

@@ -223,33 +223,37 @@ fn hdr() -> Value {
 
 const HDR: &str = "Lark.Meadow.2021.2160p.WEB-DL.HDR10.x265-GRP";
 
-/// A held 2160p file of 30 GB, its HDR not known: an HDR copy on target is chosen as nearer
-/// the target. A scan then reads its headers, which state no HDR: judged again, the choice
-/// reads `hdr_gain`.
+/// A held 2160p file of 30 GB, its HDR not known: scored from its name, 833, an HDR copy on
+/// target, 1200, is chosen. A scan then reads HDR10 from its headers: judged again, the held
+/// side scores 1033 and the choice stands.
 ///
-/// Mutation: the held files left out of `JudgedFrom`: the step still reads `nearer_target`.
+/// Mutation: the held files left out of `JudgedFrom`: the step still reads 833.
 #[tokio::test(start_paused = true)]
-async fn a_held_file_read_as_sdr_makes_the_waiting_choice_an_hdr_gain() {
+async fn a_held_file_read_as_hdr10_is_scored_again_under_the_waiting_choice() {
     let h = Harness::shadow(hdr());
     let quality = json!({"source": "web_dl", "resolution": "2160p"});
     h.held_film("hdr", quality, 30).await;
     let start = now();
     h.run(start).await;
     h.chosen(HDR, 18, start + MINUTE).await;
-    let reasons = |judged: &[Value]| -> Vec<Value> {
+    let compared = |judged: &[Value]| -> Vec<(Value, Value)> {
         (judged.last().unwrap()["detail"]["compared"]
             .as_array()
             .unwrap()
             .iter())
-        .map(|compared| compared["reason"].clone())
+        .map(|compared| {
+            let held = compared["held"]["score"]["total"].clone();
+            (compared["reason"].clone(), held)
+        })
         .collect()
     };
-    assert_eq!(reasons(&h.judged(HDR).await), [json!("nearer_target")]);
+    let first = compared(&h.judged(HDR).await);
+    assert_eq!(first, [(json!("score_up"), json!(833))]);
 
     h.store
         .call(|c| {
             c.execute(
-                "UPDATE media_file SET body = json_set(body,
+                "UPDATE media_file SET body = json_set(body, '$.quality.hdr', 'hdr10',
                      '$.headers_read', json_object('version', '0.1.0', 'color_stated', json('true')))",
                 [],
             )?;
@@ -259,7 +263,8 @@ async fn a_held_file_read_as_sdr_makes_the_waiting_choice_an_hdr_gain() {
         .unwrap();
     h.run(start + 10 * MINUTE).await;
     let judged = h.judged(HDR).await;
-    assert_eq!(reasons(&judged), [json!("hdr_gain")], "{judged:?}");
+    let again = compared(&judged);
+    assert_eq!(again, [(json!("score_up"), json!(1033))], "{judged:?}");
     assert_eq!(judged.last().unwrap()["outcome"], "accepted");
     let job = h.chosen_job().await;
     assert_eq!(job["job"]["stage"], "fetch", "the choice stands: {job}");

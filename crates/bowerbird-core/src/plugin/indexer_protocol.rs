@@ -32,8 +32,8 @@ pub trait IndexerProtocol: Send + Sync {
     /// Whether it is searched for `title`, and its Feed's Releases count for it.
     fn used_for(&self, title: &Title) -> bool;
 
-    /// Whether its Releases beat other Trackers' inside one Level for `title`.
-    fn preferred_for(&self, title: &Title) -> bool;
+    /// The points it adds to a Release of a Title of `kind`.
+    fn points(&self, kind: Kind) -> i64;
 
     /// One page of the Feed, newest Release first. `next` is `None` for the newest page,
     /// then the previous page's `next` handed back unchanged; a page without one is the

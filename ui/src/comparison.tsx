@@ -1,7 +1,7 @@
 // #2488: a Release held against a file, everywhere one is shown: its line, and opened, the table.
-import type { Comparison, Facts } from "./types";
+import type { Comparison, Fact, Facts } from "./types";
 import { useNames } from "./tracker-names";
-import { COMPARISON_COLUMN_LABEL, DECIDED_LABEL, FACT_LABEL, FACTS, comparisonLine, factCell, targetLabel } from "./words";
+import { COMPARISON_COLUMN_LABEL, DECIDED_LABEL, FACT_LABEL, FACTS, comparisonLine, factCell, scoreParts, targetLabel } from "./words";
 
 /** Each comparison's line; opened, held against the Release one row per fact, the deciding row marked. */
 export function Comparisons({ compared }: { compared: Comparison[] }) {
@@ -41,8 +41,8 @@ function Table({ comparison, tracker }: { comparison: Comparison; tracker: (id: 
             return (
               <tr key={fact} className={decided ? "decided" : undefined}>
                 <th scope="row">{FACT_LABEL[fact]}</th>
-                <td>{factCell(fact, comparison.held, tracker)}</td>
-                <td>{factCell(fact, comparison.release, tracker)}</td>
+                <Cell fact={fact} side={comparison.held} tracker={tracker} />
+                <Cell fact={fact} side={comparison.release} tracker={tracker} />
                 <td className="muted">
                   {decided ? DECIDED_LABEL : fact === "size" && comparison.target ? targetLabel(comparison.target) : null}
                 </td>
@@ -52,6 +52,16 @@ function Table({ comparison, tracker }: { comparison: Comparison; tracker: (id: 
         </tbody>
       </table>
     </div>
+  );
+}
+
+/** One side's fact; a score lists its parts under its total (#2657). */
+function Cell({ fact, side, tracker }: { fact: Fact; side: Facts; tracker: (id: string) => string }) {
+  return (
+    <td>
+      {factCell(fact, side, tracker)}
+      {fact === "score" && side.score && side.score.parts.length > 0 && <div className="muted">{scoreParts(side.score)}</div>}
+    </td>
   );
 }
 
@@ -69,7 +79,7 @@ export function HeldFacts({ held }: { held: Facts }) {
             {FACTS.map((fact) => (
               <tr key={fact}>
                 <th scope="row">{FACT_LABEL[fact]}</th>
-                <td>{factCell(fact, held, names.tracker)}</td>
+                <Cell fact={fact} side={held} tracker={names.tracker} />
               </tr>
             ))}
           </tbody>

@@ -13,10 +13,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::id::{IndexerId, ReleaseId, TitleId};
 use bowerbird_core::plugin::IndexerProtocol;
-use bowerbird_core::{CallContext, Kind, PartState, PlacementRule, Release, Tag, TagOrigin};
+use bowerbird_core::{CallContext, Kind, PartState, PlacementRule, Release, Tag};
 use bowerbird_engine::{Engine, EngineSettings, Indexers, Plugins};
 use bowerbird_store::feed_reject;
-use bowerbird_wants::{tag, want};
+use bowerbird_wants::want;
 use common::{World, now};
 use serde_json::json;
 
@@ -29,12 +29,20 @@ fn rule(kind: Kind, tags: &[&str]) -> PlacementRule {
     }
 }
 
-/// A Tracker with a Feed, and `searching.used_for` and `searching.preferred_for` as given.
-fn tracker(used_for: Vec<PlacementRule>, preferred_for: Vec<PlacementRule>) -> Arc<FakeFeed> {
+/// A Tracker's `(searching.film_points, searching.show_points)`: none.
+const NONE: (i64, i64) = (0, 0);
+/// Liked for films.
+const FILMS: (i64, i64) = (500, 0);
+/// Liked for shows.
+const SHOWS: (i64, i64) = (0, 500);
+
+/// A Tracker with a Feed, its `searching.used_for` and its points as given.
+fn tracker(used_for: Vec<PlacementRule>, (film_points, show_points): (i64, i64)) -> Arc<FakeFeed> {
     Arc::new(FakeFeed {
         has_feed: true,
         used_for,
-        preferred_for,
+        film_points,
+        show_points,
         ..FakeFeed::default()
     })
 }
@@ -80,15 +88,6 @@ async fn film(world: &World, name: &str) -> TitleId {
     want.title.id
 }
 
-async fn add_tag(world: &World, title_id: &TitleId, tag: &str) {
-    let (id, tag) = (title_id.clone(), Tag::new(tag).unwrap());
-    world
-        .store
-        .call(move |c| tag::set(c, &id, &tag, TagOrigin::Added))
-        .await
-        .unwrap();
-}
-
 /// A search for the Title, then the worker until it chose; the names sent to the client.
 async fn search(world: &World, engine: &Engine, title_id: &TitleId) -> Vec<String> {
     engine.search_title(title_id.clone()).await.unwrap();
@@ -103,8 +102,8 @@ async fn search(world: &World, engine: &Engine, title_id: &TitleId) -> Vec<Strin
 #[tokio::test]
 async fn a_tracker_used_for_shows_only_is_never_searched_for_a_film() {
     let world = World::new();
-    let shows = tracker(vec![rule(Kind::Show, &[])], Vec::new());
-    let general = tracker(Vec::new(), Vec::new());
+    let shows = tracker(vec![rule(Kind::Show, &[])], NONE);
+    let general = tracker(Vec::new(), NONE);
     let engine = engine(&world, &[("shows", &shows), ("general", &general)]);
     let title_id = film(&world, "Glass Orchard").await;
     let name = "Glass.Orchard.2019.2160p.WEB-DL.x265-A";
@@ -123,7 +122,7 @@ async fn a_tracker_used_for_shows_only_is_never_searched_for_a_film() {
 #[tokio::test]
 async fn a_pick_with_no_tracker_used_for_the_title_is_refused() {
     let world = World::new();
-    let shows = tracker(vec![rule(Kind::Show, &[])], Vec::new());
+    let shows = tracker(vec![rule(Kind::Show, &[])], NONE);
     let engine = engine(&world, &[("shows", &shows)]);
     let (want, part_id) = world
         .matched_film("Glass Orchard", 2019, "p", PartState::Missing, Some(120))
@@ -157,7 +156,7 @@ async fn a_pick_with_no_tracker_used_for_the_title_is_refused() {
 #[tokio::test]
 async fn a_feed_release_from_a_tracker_not_used_for_the_title_is_passed_over() {
     let world = World::new();
-    let shows = tracker(vec![rule(Kind::Show, &[])], Vec::new());
+    let shows = tracker(vec![rule(Kind::Show, &[])], NONE);
     let engine = engine(&world, &[("shows", &shows)]);
     let start = now();
     engine.follow(start).await;
@@ -186,7 +185,7 @@ async fn a_feed_release_from_a_tracker_not_used_for_the_title_is_passed_over() {
 #[tokio::test]
 async fn a_feed_release_counts_for_a_title_the_tracker_is_used_for() {
     let world = World::new();
-    let films = tracker(vec![rule(Kind::Film, &[])], Vec::new());
+    let films = tracker(vec![rule(Kind::Film, &[])], NONE);
     let engine = engine(&world, &[("films", &films)]);
     let start = now();
     engine.follow(start).await;
@@ -205,8 +204,8 @@ async fn a_feed_release_counts_for_a_title_the_tracker_is_used_for() {
 #[tokio::test]
 async fn a_preferred_trackers_release_wins_inside_a_level() {
     let world = World::new();
-    let liked = tracker(Vec::new(), vec![rule(Kind::Film, &[])]);
-    let general = tracker(Vec::new(), Vec::new());
+    let liked = tracker(Vec::new(), FILMS);
+    let general = tracker(Vec::new(), NONE);
     let engine = engine(&world, &[("liked", &liked), ("general", &general)]);
     let title_id = film(&world, "Glass Orchard").await;
     let small = "Glass.Orchard.2019.2160p.WEB-DL.x265-A";
@@ -226,8 +225,8 @@ async fn a_preferred_trackers_release_wins_inside_a_level() {
 #[tokio::test]
 async fn a_higher_level_beats_a_preferred_tracker() {
     let world = World::new();
-    let liked = tracker(Vec::new(), vec![rule(Kind::Film, &[])]);
-    let general = tracker(Vec::new(), Vec::new());
+    let liked = tracker(Vec::new(), FILMS);
+    let general = tracker(Vec::new(), NONE);
     let engine = engine(&world, &[("liked", &liked), ("general", &general)]);
     let title_id = film(&world, "Glass Orchard").await;
     let uhd = "Glass.Orchard.2019.2160p.WEB-DL.x265-B";
@@ -242,19 +241,18 @@ async fn a_higher_level_beats_a_preferred_tracker() {
     assert_eq!(search(&world, &engine, &title_id).await, [uhd]);
 }
 
-/// A rule's Tags must all be on the Title: preferred for anime, a film without the Tag ranks
-/// its Releases as any other's, and one with it prefers them.
+/// #2657: a Tracker's show number adds nothing to a film's Release; its film number does.
+/// Without it the larger wins.
+///
+/// Mutation: `FakeFeed::points` answering `show_points` for a film: A is taken under SHOWS.
 #[tokio::test]
-async fn preferred_for_needs_the_rules_tags() {
-    for (anime, expected) in [(false, "B"), (true, "A")] {
+async fn a_trackers_show_number_adds_to_a_shows_release_and_not_to_a_films() {
+    for (points, expected) in [(SHOWS, "B"), (FILMS, "A")] {
         let world = World::new();
-        let liked = tracker(Vec::new(), vec![rule(Kind::Film, &["anime"])]);
-        let general = tracker(Vec::new(), Vec::new());
+        let liked = tracker(Vec::new(), points);
+        let general = tracker(Vec::new(), NONE);
         let engine = engine(&world, &[("liked", &liked), ("general", &general)]);
         let title_id = film(&world, "Glass Orchard").await;
-        if anime {
-            add_tag(&world, &title_id, "anime").await;
-        }
         let name = |group: &str| format!("Glass.Orchard.2019.2160p.WEB-DL.x265-{group}");
         liked.find(vec![offer("liked", &name("A"), 10, 50)]);
         general.find(vec![offer("general", &name("B"), 40, 50)]);
@@ -262,7 +260,7 @@ async fn preferred_for_needs_the_rules_tags() {
         assert_eq!(
             search(&world, &engine, &title_id).await,
             [name(expected)],
-            "anime {anime}"
+            "{points:?}"
         );
     }
 }
@@ -319,11 +317,8 @@ fn context() -> CallContext {
 #[tokio::test(start_paused = true)]
 async fn a_title_no_tracker_is_used_for_reads_no_tracker_and_starts_no_search() {
     let world = World::new();
-    let shows = tracker(vec![rule(Kind::Show, &[])], Vec::new());
-    let both = tracker(
-        vec![rule(Kind::Show, &[]), rule(Kind::Film, &[])],
-        Vec::new(),
-    );
+    let shows = tracker(vec![rule(Kind::Show, &[])], NONE);
+    let both = tracker(vec![rule(Kind::Show, &[]), rule(Kind::Film, &[])], NONE);
     let widened = Arc::new(AtomicBool::new(false));
     let plugins = Plugins {
         indexers: widening(&shows, &both, &widened),
@@ -382,8 +377,8 @@ async fn replacing(
     general_offers: (&str, u64),
 ) -> Vec<String> {
     let world = World::new();
-    let liked = tracker(Vec::new(), vec![rule(Kind::Show, &[])]);
-    let general = tracker(Vec::new(), Vec::new());
+    let liked = tracker(Vec::new(), SHOWS);
+    let general = tracker(Vec::new(), NONE);
     let indexers = vec![
         ("liked", Arc::clone(&liked) as _),
         ("general", Arc::clone(&general) as _),

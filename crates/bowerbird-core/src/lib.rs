@@ -23,6 +23,7 @@ pub mod parsed_release;
 pub mod part;
 pub mod path_mapping;
 pub mod plugin;
+pub mod points;
 pub mod profile;
 mod reached;
 pub mod reading;
@@ -67,6 +68,7 @@ pub use parsed_release::{
     ReleaseLanguage, Resolution, Revision, Source,
 };
 pub use part::{AbsoluteNumbers, Part, PartState};
+pub use points::{Point, Points, REPLACE_MARGIN, Score, ScorePart};
 pub use profile::{Level, LevelResolution, Profile};
 pub use reached::Reached;
 pub use refusal_cause::RefusalCause;

@@ -12,9 +12,7 @@ use std::sync::Arc;
 
 use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::id::{IndexerId, ReleaseId, TitleId, UserId};
-use bowerbird_core::{
-    CallContext, Caller, Kind, PartState, PlacementRule, Release, Tag, TagOrigin,
-};
+use bowerbird_core::{CallContext, Caller, PartState, Release, Tag, TagOrigin};
 use bowerbird_engine::{Engine, Plugins};
 use bowerbird_rules::Profiles;
 use bowerbird_wants::tag;
@@ -135,13 +133,12 @@ impl Harness {
     }
 }
 
-/// A capture on target loses to an off-target web Release of its Level in the search, the
-/// pick list and `release_explain`, decided by the capture rung.
+/// #2657: a capture on target, 1000 less 300, beats a web Release at 8 GB/h, 400, in the
+/// search, the pick list and `release_explain`.
 ///
-/// Mutation: the capture rung removed from `Rank`: this test, the Feed's, the unknown
-/// source's and the two web Releases' fail.
+/// Mutation: `recorded_from_tv` read as 0: `release_explain` says 1000 over 400.
 #[tokio::test]
-async fn a_capture_nearer_the_target_loses_to_a_web_release_of_its_level() {
+async fn a_capture_on_target_beats_a_web_release_far_off_target() {
     let found = vec![offer("t", CAPTURE, 10), offer("t", WEB, 16)];
     let h = Harness::finding(found);
     let title_id = h.film().await;
@@ -153,7 +150,7 @@ async fn a_capture_nearer_the_target_loses_to_a_web_release_of_its_level() {
         .filter(|row| row["best"] == true)
         .map(|row| &row["name"])
         .collect();
-    assert_eq!(best, [WEB], "the pick list: {list:#}");
+    assert_eq!(best, [CAPTURE], "the pick list: {list:#}");
 
     let explained = h
         .call(
@@ -168,22 +165,28 @@ async fn a_capture_nearer_the_target_loses_to_a_web_release_of_its_level() {
         )
         .await;
     let first = &explained["releases"][0];
-    assert_eq!(first["name"], WEB, "release_explain: {explained:#}");
+    assert_eq!(first["name"], CAPTURE, "release_explain: {explained:#}");
     assert!(
-        first["why"].as_str().unwrap().ends_with(", not a capture"),
+        first["why"]
+            .as_str()
+            .unwrap()
+            .ends_with(", score 700 over 400"),
         "{first:#}"
     );
-    assert_eq!(explained["releases"][1]["on_target"], true, "{explained:#}");
+    assert_eq!(
+        explained["releases"][1]["on_target"], false,
+        "{explained:#}"
+    );
 
     assert_eq!(
         h.search(&title_id).await,
-        (vec![WEB.into()], json!("capture"))
+        (vec![CAPTURE.into()], json!("score"))
     );
 }
 
-/// A Feed bringing both takes the web Release too.
+/// A Feed bringing both takes the capture too.
 #[tokio::test]
-async fn a_feed_takes_the_web_release_over_a_capture() {
+async fn a_feed_ranks_a_capture_as_a_search_does() {
     let tracker = FakeFeed::new(true);
     let h = Harness::new(&[("t", &tracker)]);
     let start = now();
@@ -196,7 +199,7 @@ async fn a_feed_takes_the_web_release_over_a_capture() {
     let taken: Vec<String> = (h.world.client.added().into_iter())
         .map(|r| r.name)
         .collect();
-    assert_eq!(taken, [WEB]);
+    assert_eq!(taken, [CAPTURE]);
 }
 
 /// Two web Releases still rank by their distance to the target, a capture on target beside
@@ -213,7 +216,7 @@ async fn two_web_releases_still_rank_by_size() {
     let title_id = h.film().await;
     assert_eq!(
         h.search(&title_id).await,
-        (vec![near.into()], json!("on_target"))
+        (vec![near.into()], json!("score"))
     );
 }
 
@@ -229,40 +232,39 @@ async fn a_capture_is_taken_when_it_is_all_there_is() {
     );
 }
 
-/// A name with no source read is not a capture: it beats one on target.
+/// A name with no source read is not a capture: at the same size it beats one by 300.
 ///
-/// Mutation: `capture` reading `None` as a capture: the capture is taken on `on_target`.
+/// Mutation: `capture` reading `None` as a capture: the two tie and the score decides nothing.
 #[tokio::test]
 async fn an_unknown_source_is_not_a_capture() {
     let unknown = "Glass.Orchard.2019.1080p.x264-D";
-    let h = Harness::finding(vec![offer("t", CAPTURE, 10), offer("t", unknown, 16)]);
+    let h = Harness::finding(vec![offer("t", CAPTURE, 10), offer("t", unknown, 10)]);
     let title_id = h.film().await;
     assert_eq!(
         h.search(&title_id).await,
-        (vec![unknown.into()], json!("capture"))
+        (vec![unknown.into()], json!("score"))
     );
 }
 
-/// Language and a preferred Tracker rank above the source.
+/// `multilanguage` and a Tracker's number weigh against the source: a capture alone in its
+/// language, 700, beats a web Release beside another, -100; a capture at 8 GB/h from a
+/// Tracker worth 1000, 1100, beats a web Release on target, 1000.
 ///
-/// Mutation: the capture rung moved above Preferred: the web Release is taken in the second
+/// Mutation: the Tracker row left out of the score: the web Release is taken in the second
 /// case.
 #[tokio::test]
-async fn language_and_a_preferred_tracker_still_outrank_the_source() {
+async fn multilanguage_and_a_trackers_number_weigh_against_the_source() {
     let alone = "Glass.Orchard.2019.1080p.HDTV.ENG.x264-A";
     let beside = "Glass.Orchard.2019.1080p.WEB-DL.ENG.HUN.x264-B";
     let h = Harness::finding(vec![offer("t", alone, 10), offer("t", beside, 16)]);
     let title_id = h.film().await;
     assert_eq!(
         h.search(&title_id).await,
-        (vec![alone.into()], json!("language"))
+        (vec![alone.into()], json!("score"))
     );
 
     let liked = Arc::new(FakeFeed {
-        preferred_for: vec![PlacementRule {
-            kind: Kind::Film,
-            tags: Vec::new(),
-        }],
+        film_points: 1000,
         ..FakeFeed::default()
     });
     let general = Arc::new(FakeFeed::default());
@@ -272,14 +274,14 @@ async fn language_and_a_preferred_tracker_still_outrank_the_source() {
     let title_id = h.film().await;
     assert_eq!(
         h.search(&title_id).await,
-        (vec![CAPTURE.into()], json!("preferred"))
+        (vec![CAPTURE.into()], json!("score"))
     );
 }
 
-/// A file held as a capture on target is not bettered by a web Release on target: the band
-/// rule reads no source.
+/// A file held as a capture on target is not bettered by a web Release on target: a file on
+/// target is kept whatever the scores.
 ///
-/// Mutation: `CompiledProfile::upgrade` bettering a held capture with any other source.
+/// Mutation: `upgrade` without its on-target arm: the web Release, 1000 over 700, replaces it.
 #[tokio::test]
 async fn a_held_capture_is_not_replaced_for_its_source_alone() {
     let h = Harness::finding(Vec::new());

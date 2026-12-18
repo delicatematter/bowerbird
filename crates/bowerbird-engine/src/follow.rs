@@ -10,7 +10,7 @@ use bowerbird_core::plugin::{Dropped, IndexerProtocol};
 use bowerbird_core::reading::Orders;
 use bowerbird_core::title::comparable;
 use bowerbird_core::{Announced, Event, Kind, Nudge, ParsedRelease, Part, Release, Scope, Title};
-use bowerbird_rules::{Rank, TrackerOrder};
+use bowerbird_rules::{CompiledProfile, Rank, TrackerOrder};
 use bowerbird_store::feed_reject::{self, FeedReject};
 use bowerbird_store::{StoreError, event_log};
 use bowerbird_wants::want;
@@ -41,6 +41,7 @@ struct Accepted {
     choose_after: i64,
     /// Read once per pass, so a Config change cannot split it.
     order: TrackerOrder,
+    profile: CompiledProfile,
 }
 
 /// Whether a judgment keeps what it turns down as Feed rejects. A placed Job's alternatives
@@ -500,6 +501,7 @@ impl Engine {
                 judged,
                 choose_after,
                 order,
+                profile,
             }) = self
                 .accepted(&target, releases.clone(), now, rejects)
                 .await?
@@ -544,6 +546,7 @@ impl Engine {
                         .unwrap_or(now)
                 };
                 let ranking = Ranking {
+                    profile,
                     kind: target.title.kind,
                     languages: self.languages(&target.title),
                     order,
@@ -656,10 +659,10 @@ impl Engine {
             };
             let parser = bowerbird_parser::for_kind(title.kind);
             let decided = decide::decide(parser, &profile, &wanted, &order, &used, releases);
-            (decided, order)
+            (decided, order, profile)
         })
         .await;
-        let ((judged, best), order) = match decided {
+        let ((judged, best), order, profile) = match decided {
             Ok(decided) => decided,
             Err(error) => {
                 tracing::warn!(title = %target.title.name, %error,
@@ -681,6 +684,7 @@ impl Engine {
             judged,
             choose_after,
             order,
+            profile,
         }))
     }
 

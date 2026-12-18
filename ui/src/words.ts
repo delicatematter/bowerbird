@@ -8,6 +8,7 @@ import type {
   Comparison,
   Fact,
   Facts,
+  Score,
   Hdr,
   HdrSeen,
   TaskState,
@@ -580,7 +581,7 @@ export const TASK_WORDS: Record<TaskState, string> = {
 export const hdrLabel = (hdr: Hdr | null | undefined) => (hdr ? HDR_WORDS[hdr] : undefined);
 
 /** A comparison's rows, in the order its table shows them. */
-export const FACTS: Fact[] = ["level", "source", "hdr", "size", "language", "tracker"];
+export const FACTS: Fact[] = ["level", "source", "hdr", "size", "language", "tracker", "score"];
 
 export const FACT_LABEL: Record<Fact, string> = {
   level: "Level",
@@ -589,6 +590,7 @@ export const FACT_LABEL: Record<Fact, string> = {
   size: "GB/h",
   language: "Language",
   tracker: "Tracker",
+  score: "Score",
 };
 
 /** A comparison's two columns. */
@@ -619,12 +621,13 @@ export function factCell(fact: Fact, side: Facts, tracker: (id: string) => strin
     case "language":
       return `${side.language}${side.beside_another ? "+" : ""}`;
     case "tracker":
-      if (side.tracker) return tracker(side.tracker);
-      return side.preferred == null ? UNKNOWN_FACT : side.preferred ? "preferred" : "not preferred";
+      return side.tracker ? tracker(side.tracker) : UNKNOWN_FACT;
+    case "score":
+      return side.score ? `${side.score.total}` : UNKNOWN_FACT;
   }
 }
 
-/** A comparison's one line, as `words::comparison_line` writes it: "hdr_gain · SDR → HDR10 · S03E07–E09". */
+/** A comparison's one line, as `words::comparison_line` writes it: "score_up · 0 → 250 · S04E01–E03". */
 export function comparisonLine(comparison: Comparison, tracker?: (id: string) => string): string {
   const decided = comparison.decided;
   return dotJoined([
@@ -633,6 +636,9 @@ export function comparisonLine(comparison: Comparison, tracker?: (id: string) =>
     comparison.parts,
   ]);
 }
+
+/** "on_target 915 · hdr 200 · dolby_vision 50": a score's parts by key, signed where negative. */
+export const scoreParts = (score: Score) => dotJoined(score.parts.map((part) => `${part.point} ${part.points}`));
 
 /** "9GB/h ±20%": the held Level's target beside the size row. */
 export const targetLabel = (target: NonNullable<Comparison["target"]>) => `${target.rate} ±${target.tolerance}`;
@@ -1972,16 +1978,9 @@ export const PREFER_HDR_WORD = "Prefer HDR";
 
 /** What set the picked Release above the next best. */
 export const DECIDED_BY_WORDS: Record<Exclude<DecidedBy, "only">, string> = {
-  parts: "more episodes",
   level: "higher Level",
   language: "better language",
-  preferred: "preferred Tracker",
-  capture: "no capture",
-  upscaled: "not upscaled",
-  hdr: "HDR",
-  hdr_base: "HDR base",
-  on_target: "on target",
-  distance: "closer to target",
+  score: "higher score",
   size: "larger",
   revision: "PROPER or REPACK",
   seeders: "more seeders",

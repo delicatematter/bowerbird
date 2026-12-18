@@ -11,6 +11,7 @@ import {
   WANT_STATE_LABEL,
   countOf,
   listWords,
+  scoreParts,
   sizeLabel,
   stepWords,
 } from "./words";
@@ -130,6 +131,7 @@ function AttemptStory({ steps, choosing }: { steps: StepResult[]; choosing?: Cho
                   <th>Size</th>
                   <th>Per hour</th>
                   <th>Level</th>
+                  <th>Score</th>
                   <th>Seeders</th>
                   <th>Won on</th>
                 </tr>
@@ -145,6 +147,10 @@ function AttemptStory({ steps, choosing }: { steps: StepResult[]; choosing?: Cho
                     Level {chosen.level} of {chosen.levels}
                     {chosen.largest ? ", largest" : chosen.on_target ? ", on target" : ", off target"}
                   </td>
+                  <td data-label="Score" className="num">
+                    {chosen.score ? chosen.score.total : "–"}
+                    {chosen.score && chosen.score.parts.length > 0 && <div className="muted">{scoreParts(chosen.score)}</div>}
+                  </td>
                   <td data-label="Seeders" className="num">{picked?.judged.seeders ?? "–"}</td>
                   <td data-label="Won on">{wonWords(chosen)}</td>
                 </tr>
@@ -159,10 +165,10 @@ function AttemptStory({ steps, choosing }: { steps: StepResult[]; choosing?: Cho
   );
 }
 
-/** "only acceptable", or "closer to target of 4 releases". */
+/** "only acceptable", or "higher score of 4 releases". */
 function wonWords(chosen: Chosen): string {
   if (chosen.decided_by === "only") return "only acceptable";
-  const largest = chosen.largest && (chosen.decided_by === "distance" || chosen.decided_by === "size");
+  const largest = chosen.largest && chosen.decided_by === "size";
   return `${largest ? "largest" : DECIDED_BY_WORDS[chosen.decided_by]} of ${countOf(chosen.acceptable, "Release")}`;
 }
 
