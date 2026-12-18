@@ -75,6 +75,12 @@ impl ChainDecision {
     pub fn rejects(&self, rule: &str) -> bool {
         self.rejections().any(|rejection| rejection.rule == rule)
     }
+
+    /// It holds nothing of this Title: another film or show, or a pack of extras (4.53).
+    /// Decide reads this before anything else.
+    pub fn rejects_whole(&self) -> bool {
+        self.rejects(TITLE_MATCH) || self.rejects(REJECT_EXTRAS)
+    }
 }
 
 #[cfg(test)]

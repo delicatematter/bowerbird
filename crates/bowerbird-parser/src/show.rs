@@ -48,7 +48,9 @@ impl Parser for ShowParser {
         let numbered = !found.numbers.is_empty()
             || !found.absolute_numbers.is_empty()
             || found.air_date.is_some();
-        let extras = !numbered && episode_name.as_deref().is_some_and(names_extras);
+        // An episode may be named `Bonus`, so only a name with no numbers is extras.
+        let extras = !numbered
+            && (episode_name.as_deref()).is_some_and(|n| name::names_extras(n.split_whitespace()));
         ParsedRelease {
             titles,
             year,
@@ -68,29 +70,6 @@ impl Parser for ShowParser {
             extras,
         }
     }
-}
-
-/// What Trackers put after a season to mark its bonus material. Only a name's start counts:
-/// `S01-S05 + Extras` and `S01 incl Extras` are packs that hold the episodes too, and an
-/// episode may be named `Bonus` (hence the caller's no-numbers check).
-const EXTRAS: [&[&str]; 8] = [
-    &["extras"],
-    &["bonus"],
-    &["featurette"],
-    &["featurettes"],
-    &["special", "features"],
-    &["behind", "the", "scenes"],
-    &["making", "of"],
-    &["deleted", "scenes"],
-];
-
-fn names_extras(episode_name: &str) -> bool {
-    let words: Vec<String> = (episode_name.split_whitespace())
-        .map(str::to_lowercase)
-        .collect();
-    EXTRAS
-        .iter()
-        .any(|marker| marker.len() <= words.len() && marker.iter().zip(&words).all(|(m, w)| m == w))
 }
 
 /// A name's body split into words.

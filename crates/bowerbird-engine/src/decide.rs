@@ -15,7 +15,7 @@ use bowerbird_core::{
 use bowerbird_core::{Comparison, ComparisonReason, Fact, words};
 use bowerbird_rules::{
     ChainDecision, CompiledProfile, DecidedBy, Fit, Measured, OnDisk, Rank, Running, SAME_NAMED,
-    TITLE_MATCH, TrackerOrder, Trackers, Unmet, WhenDone,
+    TrackerOrder, Trackers, Unmet, WhenDone,
 };
 use bowerbird_wants::want::TrackerOrderOf;
 
@@ -465,7 +465,7 @@ pub(crate) fn missed(
     let best = distinct
         .iter()
         .filter(|candidate| candidate.ruled_out != Some(RuledOut::Parts))
-        .filter(|candidate| candidate.rule().as_deref() != Some(TITLE_MATCH))
+        .filter(|candidate| (candidate.decision.as_ref()).is_none_or(|d| !d.rejects_whole()))
         .max_by_key(|candidate| {
             (
                 candidate.fit.map(|fit| std::cmp::Reverse(fit.level)),
@@ -585,8 +585,9 @@ pub(crate) fn judge_offered(
         same_named: wanted.same_named,
         languages: wanted.languages,
     });
-    // Another title first: its episodes, a Refusal and its Level are not this Title's to read.
-    if decision.rejects(TITLE_MATCH) {
+    // Another title or extras first: its episodes, a Refusal and its Level are not this
+    // Title's to read.
+    if decision.rejects_whole() {
         let quality = parsed.quality.with_size(release.bytes);
         let measured = own_measure(&parsed, wanted, release.bytes);
         let reason = rejection_reasons(&decision);
@@ -1042,10 +1043,10 @@ pub(crate) fn betters(
 }
 
 /// The Parts a Release holds, at least one of the Job's among them, or why it is
-/// refused. A film Release holds the film. Every Part it holds must be wanted or
-/// available, and one outside the Job must not be another Job's, but a season pack leaves
-/// those to [`PackParts`]. A file that also holds a skipped episode brings back what a person
-/// left out, so it loses to the singles. A season pack may hold one [`LeftOut::ByNobody`]
+/// refused. A film Release holds the film; a pack of extras holds nothing (4.53). Every
+/// Part it holds must be wanted or available, and one outside the Job must not be another
+/// Job's, but a season pack leaves those to [`PackParts`]. A file that also holds a
+/// skipped episode brings back what a person left out, so it loses to the singles. A season pack may hold one [`LeftOut::ByNobody`]
 /// (4.4, #2184); [`PackParts`] leaves it untaken. A Part in `uncounted` is neither held nor refused: an
 /// ended show's episode that never aired does not keep the pack from its season. `named` is
 /// [`named`]'s answer for the name: Unsure when one of its readings is the Job's. A season
@@ -1065,6 +1066,9 @@ pub(crate) fn held(
     left_out: &HashMap<PartId, LeftOut>,
 ) -> Result<HeldParts, (RuledOut, String)> {
     let not_held = |reason: String| (RuledOut::Parts, reason);
+    if parsed.extras {
+        return Err(not_held(bowerbird_rules::EXTRAS_REFUSED.into()));
+    }
     let own: Vec<&Part> = parts.iter().filter(|p| job_parts.contains(&p.id)).collect();
     if own.iter().all(|part| part.season.is_none()) {
         return Ok(HeldParts {
@@ -1082,9 +1086,6 @@ pub(crate) fn held(
         || parsed.air_date.is_some()
         || !parsed.numbers.is_empty()
         || !parsed.absolute_numbers.is_empty();
-    if parsed.extras {
-        return Err(not_held(bowerbird_rules::EXTRAS_REFUSED.into()));
-    }
     if !names_some {
         return Err(not_held("names no episode".into()));
     }

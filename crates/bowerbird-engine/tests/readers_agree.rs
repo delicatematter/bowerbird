@@ -22,7 +22,7 @@ use serde_json::{Value, json};
 
 /// Name, its Tracker category's language, and whether a language is named at all. `MULTi`
 /// or Dual Audio alone names none (#2135).
-const NAMES: [(&str, Option<Language>, bool); 12] = [
+const NAMES: [(&str, Option<Language>, bool); 13] = [
     ("Glass.Orchard.2019.1080p.WEB-DL-GRP", None, false),
     ("Glass.Orchard.2019.1080p.WEB-DL.ENG-GRP", None, true),
     ("Glass.Orchard.2019.1080p.WEB-DL.ITA-GRP", None, true),
@@ -51,6 +51,7 @@ const NAMES: [(&str, Option<Language>, bool); 12] = [
     ),
     ("Glass.Orchard.2019.3D.1080p.BluRay-GRP", None, false),
     ("Glass.Orchard.2019.1080p.WEB-DL.HC-GRP", None, false),
+    ("Glass.Orchard.2019.EXTRAS.1080p.BluRay-GRP", None, false),
 ];
 
 const BYTES: u64 = 4_000_000_000;

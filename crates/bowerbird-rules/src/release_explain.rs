@@ -15,7 +15,7 @@ use crate::compiled_profile::{CompiledProfile, Fit, Trackers, Unmet};
 use crate::profile_check::invalid;
 use crate::profiles::Profiles;
 use crate::rank::{DecidedBy, Rank};
-use crate::rule_chain::{ChainDecision, SAME_NAMED, TITLE_MATCH};
+use crate::rule_chain::{ChainDecision, SAME_NAMED};
 use crate::running::{Measured, Running};
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -557,10 +557,9 @@ fn rank(releases: &mut [ExplainedRelease], takes_largest: &dyn Fn(usize) -> bool
         let refusal = (release.upgrade.as_ref())
             .filter(|upgrade| !upgrade.better)
             .map(words::comparison_line);
-        // Decide reads another Title, or a name more than one Title fits, before the Level.
-        let title_first = [TITLE_MATCH, SAME_NAMED]
-            .iter()
-            .any(|rule| release.decision.rejects(rule));
+        // Decide reads another Title, extras, or a name more than one Title fits, before
+        // the Level.
+        let title_first = release.decision.rejects_whole() || release.decision.rejects(SAME_NAMED);
         release.why = if let (Some(lacked), false) = (&release.lacked, title_first) {
             format!("meets no Level: {}, {lacked}", release.quality)
         } else if release.decision.verdict == Verdict::Reject {
