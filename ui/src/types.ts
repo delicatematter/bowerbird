@@ -1534,8 +1534,8 @@ export type LastScan = {
 export type LastUse = {
   at: string;
   /**
-   * A Config kind (`tracker`) or a part of Bowerbird (`session`, `tmdb`, `tvdb`,
-   * `qbittorrent`, `oidc`, `sonarr`, `radarr`, `jellyfin`). `settings` appears in
+   * A Config kind (`tracker`, `jellyfin_sink`) or a part of Bowerbird (`session`, `tmdb`,
+   * `tvdb`, `qbittorrent`, `oidc`, `sonarr`, `radarr`). `settings` appears in
    * `used_by` alone; no read records it as a last use.
    */
   by: string;
@@ -3347,8 +3347,8 @@ export type SecretName = string;
 /** What names a Secret, or what read it to use it. */
 export type SecretUse = {
   /**
-   * A Config kind (`tracker`) or a part of Bowerbird (`session`, `tmdb`, `tvdb`,
-   * `qbittorrent`, `oidc`, `sonarr`, `radarr`, `jellyfin`). `settings` appears in
+   * A Config kind (`tracker`, `jellyfin_sink`) or a part of Bowerbird (`session`, `tmdb`,
+   * `tvdb`, `qbittorrent`, `oidc`, `sonarr`, `radarr`). `settings` appears in
    * `used_by` alone; no read records it as a last use.
    */
   by: string;

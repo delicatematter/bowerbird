@@ -16,7 +16,6 @@ const PART_WORDS: Record<string, string> = {
   oidc: choiceWords("oidc"),
   sonarr: "Sonarr",
   radarr: "Radarr",
-  jellyfin: "Jellyfin",
 };
 
 /** What read a Secret: a Config item by its name, linked to its page; Sessions to Account. */

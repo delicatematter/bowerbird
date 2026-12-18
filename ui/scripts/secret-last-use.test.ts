@@ -16,6 +16,7 @@ test("Advanced shows Last used and By, empty for a Secret never used", async () 
         { name: "auth.session_signing_key", set: true, used_by: [{ by: "session" }], last_use: { at: "2026-12-18T10:00:00Z", by: "session" } },
         { name: "tmdb.api_key", set: true, used_by: [{ by: "settings", field: "tmdb.api_key" }], last_use: { at: "2026-12-18T10:00:00Z", by: "tmdb" } },
         { name: "tracker.two.access.password", set: true, used_by: [{ by: "tracker", id: "two", field: "site.access.password" }], last_use: { at: "2026-12-18T10:00:00Z", by: "tracker", id: "two" } },
+        { name: "jellyfin_sink.den.api_key", set: true, used_by: [{ by: "jellyfin_sink", id: "den", field: "api_key" }], last_use: { at: "2026-12-18T10:00:00Z", by: "jellyfin_sink", id: "den" } },
         { name: "spare", set: true, used_by: [] },
       ],
     },
@@ -35,6 +36,7 @@ test("Advanced shows Last used and By, empty for a Secret never used", async () 
   assert.equal(key.by, "Sessions");
   assert.equal(row("tmdb.api_key").by, "TMDB");
   assert.equal(row("tracker.two.access.password").by, "Tracker Quiet Archive");
+  assert.equal(row("jellyfin_sink.den.api_key").by, "Jellyfin server den");
   const spare = row("spare");
   assert.equal(words(spare.used), "");
   assert.equal(spare.by, "");

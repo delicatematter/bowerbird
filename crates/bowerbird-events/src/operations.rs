@@ -16,6 +16,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::jellyfin_sink::{Jellyfin, JellyfinSink};
 use crate::outlets::Outlets;
+use crate::sink::SinkName;
 use crate::sink_runner;
 
 pub fn register(
@@ -186,7 +187,9 @@ impl Operation for JellyfinTest {
     async fn call(&self, _: CallContext, _: NoInput) -> Result<JellyfinTestOutput, OperationError> {
         let sinks = Arc::clone(&self.sinks.borrow());
         let tests = sinks.iter().map(|(id, sink)| async move {
-            let jellyfin = Jellyfin::new(sink.clone(), self.http.clone(), self.secrets.clone());
+            let name = SinkName::of::<JellyfinSink>(id);
+            let jellyfin =
+                Jellyfin::new(name, sink.clone(), self.http.clone(), self.secrets.clone());
             (id.clone(), jellyfin.reach().await)
         });
         Ok(JellyfinTestOutput {

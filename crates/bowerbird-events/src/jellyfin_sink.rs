@@ -219,6 +219,7 @@ impl Batch {
 }
 
 pub(crate) struct Jellyfin {
+    name: SinkName,
     sink: JellyfinSink,
     http: HttpClient,
     secrets: Secrets,
@@ -247,8 +248,14 @@ struct SystemInfo {
 }
 
 impl Jellyfin {
-    pub(crate) fn new(sink: JellyfinSink, http: HttpClient, secrets: Secrets) -> Self {
+    pub(crate) fn new(
+        name: SinkName,
+        sink: JellyfinSink,
+        http: HttpClient,
+        secrets: Secrets,
+    ) -> Self {
         Self {
+            name,
             sink,
             http,
             secrets,
@@ -304,7 +311,7 @@ impl Jellyfin {
 
     fn request(&self, method: Method, path: &str) -> Result<reqwest::RequestBuilder, SinkError> {
         let url = format!("{}{path}", self.sink.url.trim_end_matches('/'));
-        let api_key = secret(&self.secrets, &self.sink.api_key)?;
+        let api_key = secret(&self.secrets, &self.name, &self.sink.api_key)?;
         Ok(self.http.request(method, &url).header(
             AUTHORIZATION,
             format!("MediaBrowser Token=\"{}\"", api_key.expose()),

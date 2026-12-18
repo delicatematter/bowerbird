@@ -43,9 +43,13 @@ pub enum SinkError {
     Unset(SecretName),
 }
 
-/// A Sink's Secret, or why it cannot send.
-pub(crate) fn secret(secrets: &Secrets, name: &SecretName) -> Result<Plaintext, SinkError> {
+/// Sink `sink`'s Secret, or why it cannot send.
+pub(crate) fn secret(
+    secrets: &Secrets,
+    sink: &SinkName,
+    name: &SecretName,
+) -> Result<Plaintext, SinkError> {
     secrets
-        .get(name, SecretUse::part("jellyfin"))
+        .get(name, SecretUse::item(sink.kind, sink.id.clone()))
         .ok_or_else(|| SinkError::Unset(name.clone()))
 }

@@ -8,8 +8,8 @@ use serde::Serialize;
 /// What names a Secret, or what read it to use it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct SecretUse {
-    /// A Config kind (`tracker`) or a part of Bowerbird (`session`, `tmdb`, `tvdb`,
-    /// `qbittorrent`, `oidc`, `sonarr`, `radarr`, `jellyfin`). `settings` appears in
+    /// A Config kind (`tracker`, `jellyfin_sink`) or a part of Bowerbird (`session`, `tmdb`,
+    /// `tvdb`, `qbittorrent`, `oidc`, `sonarr`, `radarr`). `settings` appears in
     /// `used_by` alone; no read records it as a last use.
     pub by: String,
     /// The Config item.

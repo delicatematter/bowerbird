@@ -53,8 +53,13 @@ impl Outlets {
                 jellyfin_sink::run(
                     runner.store.clone(),
                     runner.bus.clone(),
-                    name,
-                    Jellyfin::new(sink.clone(), runner.http.clone(), runner.secrets.clone()),
+                    name.clone(),
+                    Jellyfin::new(
+                        name,
+                        sink.clone(),
+                        runner.http.clone(),
+                        runner.secrets.clone(),
+                    ),
                     cursor,
                 )
             })
