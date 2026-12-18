@@ -2456,8 +2456,8 @@ export type Missed = {
   /** Distinct Releases judged: one two Indexers offered counts once. */
   releases: number;
   /**
-   * What each search that found nothing was asked, so an empty site reads apart from a
-   * query it does not understand.
+   * What each search asked and how many Releases it brought, so an empty site reads
+   * apart from a query it does not understand.
    */
   terms: SearchTerms[];
   /** Indexers that could not be searched, so `releases` may be short. */
@@ -3273,6 +3273,8 @@ export type SearchQuery = {
 /** The Search terms one Tracker was sent. */
 export type SearchTerms = {
   indexer_id: IndexerId;
+  /** The Releases it brought. */
+  releases: number;
   /** The words or filter the search sent: `Made Up Show S01E07`. */
   terms: string;
 };
@@ -3541,7 +3543,7 @@ export type StepDetail = {
   indexer_ids: IndexerId[];
   name: "searched";
   releases: number;
-  /** The Search terms a search that found nothing sent. */
+  /** The Search terms the search sent. */
   terms?: string | null;
 } | {
   /** Against each held file it would replace, Parts that share a verdict as one. */
@@ -4885,7 +4887,7 @@ export type ReleaseListOutput = {
   releases: ListedRelease[];
   /** The Release a running Download holds everything asked for with: a pick replaces it. */
   running_release: string | null;
-  /** What each search that found nothing was asked. */
+  /** What each search asked and how many Releases it brought. */
   terms: SearchTerms[];
   /** Trackers whose search failed: what they have is not listed. */
   unsearched: IndexerId[];

@@ -65,7 +65,7 @@ fn harness() -> Harness {
         store.clone(),
         EventBus::default(),
         works,
-        Arc::new(|| false),
+        Arc::new(std::collections::BTreeMap::new),
     );
     Harness {
         _dir: dir,

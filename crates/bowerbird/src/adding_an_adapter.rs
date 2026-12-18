@@ -199,6 +199,44 @@ async fn a_tracker_switched_off_is_never_called_and_on_again_is() {
     assert_eq!(asked.lock().expect("not poisoned").len(), 1);
 }
 
+/// #2636: a Tracker added to a running instance has its Feed read at once, not at the next
+/// `feed_poll`; a start reads it again.
+#[tokio::test]
+async fn a_new_trackers_feed_is_read_at_once() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let now = bowerbird_core::date::now_seconds();
+    let app = crate::app_in(dir.path());
+    let adapter: Value = serde_saphyr::from_str(block("adapter")).expect("the Adapter is YAML");
+    let recorded = input("adapter_check", &adapter, SITE);
+    let secrets = input("settings_save secrets", &adapter, SITE);
+    let body = recorded["responses"][0]["response"]["body"].as_str();
+    let key = secrets["secrets"]["tracker.example.access.api_key"].as_str();
+    let (url, asked) = stand_in(
+        body.expect("a body").to_owned(),
+        key.expect("the key").to_owned(),
+    )
+    .await;
+    let reads = || asked.lock().expect("not poisoned").len();
+    app.schedules.run_due_at(now).await.expect("runs");
+
+    let saved = call(&app, "settings_save", secrets).await;
+    assert_eq!(saved["errors"], json!([]), "{saved}");
+    let mut save = input("settings_save", &adapter, &url);
+    // A restart charges calls ahead: a fast limit keeps the start's read from waiting.
+    save["config"][1]["item"]["rate_limit"] = json!({"calls": "600/m", "burst": 5});
+    let saved = call(&app, "settings_save", save).await;
+    assert_eq!(saved["errors"], json!([]), "{saved}");
+    app.schedules.run_due_at(now + 60).await.expect("runs");
+    assert_eq!(reads(), 1, "read at once");
+    app.schedules.run_due_at(now + 120).await.expect("runs");
+    assert_eq!(reads(), 1, "once");
+    drop(app);
+
+    let app = crate::app_in(dir.path());
+    app.schedules.run_due_at(now + 180).await.expect("runs");
+    assert_eq!(reads(), 2, "a start reads it");
+}
+
 /// The sign-in section: its `login` on a page with a CAPTCHA, and on the redirect a good
 /// sign-in answers.
 #[tokio::test]

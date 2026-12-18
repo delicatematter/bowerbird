@@ -174,7 +174,7 @@ pub struct ReleaseListOutput {
     pub releases: Vec<ListedRelease>,
     /// Trackers whose search failed: what they have is not listed.
     pub unsearched: Vec<IndexerId>,
-    /// What each search that found nothing was asked.
+    /// What each search asked and how many Releases it brought.
     pub terms: Vec<SearchTerms>,
     /// False when nothing asked for is out yet: no Tracker was asked, and there is nothing
     /// to pick.

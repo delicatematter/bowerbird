@@ -61,3 +61,9 @@
 **Over:** an Event for every run.
 **Because:** `feed_poll` alone ran 96 times a day, burying Activity in runs that changed nothing. The table keeps the last 10 runs, so the history of a Schedule that mostly does nothing is short but its last run is always there.
 **Revisit if:** someone needs proof such a Schedule ran on a given day.
+
+### A new Feed starts `feed_poll` at once ([#2636](https://github.com/delicatematter/bowerbird/issues/2636))
+**Chose:** each look compares the Trackers whose Feed is on with the last look; one more starts `feed_poll` at once. The first look after a start counts every Feed as new.
+**Over:** reading the one new Feed from the save itself; a run at every Tracker save.
+**Because:** `feed_poll` keeps one run at a time, so a read at once never overlaps a timed one and a Feed's cursor is read by one pass. An edit that adds no Feed costs the site nothing. A start costs one Feed read per Tracker.
+**Revisit if:** restarts come often enough that their Feed reads count against a site's limit.

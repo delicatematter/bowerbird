@@ -2353,6 +2353,7 @@ mod tests {
         let terms = |indexer: &str| SearchTerms {
             indexer_id: IndexerId::new(indexer),
             terms: "Made Up Show S01E07".to_owned(),
+            releases: 0,
         };
         let both = vec![terms("tracker_three"), terms("tracker_two")];
         let miss = missed(

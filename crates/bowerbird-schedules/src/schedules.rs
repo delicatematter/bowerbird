@@ -1,11 +1,11 @@
-use std::collections::HashMap;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use bowerbird_core::Span;
-use bowerbird_core::id::{ScheduleId, ScheduleRunId};
+use bowerbird_core::id::{IndexerId, ScheduleId, ScheduleRunId};
 use bowerbird_core::schedule::{self, RunCause, ScheduleName};
 use bowerbird_core::{ErrorKind, Event, EventBus, Nudge, OperationError, date};
 use bowerbird_store::{Store, StoreError, event_log, record};
@@ -164,17 +164,27 @@ struct Inner {
     /// second run.
     running: Mutex<HashMap<ScheduleName, i64>>,
     wake: Notify,
-    any_tracker: AnyTracker,
+    trackers_on: TrackersOn,
     first_tracker: Mutex<FirstTracker>,
+    new_feeds: Mutex<NewFeeds>,
 }
 
-/// Whether any Tracker is on now: the one check `missing_search` answers `no Tracker` by.
-pub type AnyTracker = Arc<dyn Fn() -> bool + Send + Sync>;
+/// The Trackers on now, each with whether it has a Feed: `missing_search` answers
+/// `no Tracker` by none on.
+pub type TrackersOn = Arc<dyn Fn() -> BTreeMap<IndexerId, bool> + Send + Sync>;
 
 /// `missing_search` runs once when no Tracker is on and then one is (#2216). `were` starts
 /// as the start found it, so a restart runs nothing.
 struct FirstTracker {
     were: bool,
+    due: bool,
+}
+
+/// `feed_poll` runs at once when a Feed is on that was not at the last look (#2636).
+/// `seen` starts empty, so a start reads every Feed.
+#[derive(Default)]
+struct NewFeeds {
+    seen: BTreeSet<IndexerId>,
     due: bool,
 }
 
@@ -184,7 +194,7 @@ impl Schedules {
         store: Store,
         bus: EventBus,
         works: impl Fn(ScheduleName) -> Work,
-        any_tracker: AnyTracker,
+        trackers_on: TrackersOn,
     ) -> Self {
         let defaults = BUILT_IN
             .iter()
@@ -199,10 +209,11 @@ impl Schedules {
                 running: Mutex::default(),
                 wake: Notify::new(),
                 first_tracker: Mutex::new(FirstTracker {
-                    were: any_tracker(),
+                    were: !trackers_on().is_empty(),
                     due: false,
                 }),
-                any_tracker,
+                new_feeds: Mutex::default(),
+                trackers_on,
             }),
         }
     }
@@ -257,31 +268,30 @@ impl Schedules {
         now: i64,
     ) -> Result<(Vec<JoinHandle<ScheduleRun>>, Option<i64>), StoreError> {
         let rows = self.records(now).await?;
-        let first_tracker = self.first_tracker_due();
+        let trackers = (self.inner.trackers_on)();
+        let first_tracker = self.first_tracker_due(!trackers.is_empty());
+        let new_feed = self.new_feed_due(&trackers);
         let mut started = Vec::new();
         let mut next = None::<i64>;
         for (record, (_, work)) in rows {
             let cause = (first_tracker && record.name == ScheduleName::MissingSearch)
                 .then_some(RunCause::FirstTracker);
+            let feed = new_feed && record.name == ScheduleName::FeedPoll;
             let Some(at) = record.next_run_at.filter(|_| record.on) else {
-                if cause.is_some() {
-                    self.first_tracker_ran();
-                }
+                self.at_once_ran(cause, feed);
                 continue;
             };
             // Kept due: it starts once the run going on ends.
             if self.is_running(record.name) {
                 continue;
             }
-            if at > now && cause.is_none() {
+            if at > now && cause.is_none() && !feed {
                 next = Some(next.map_or(at, |next| next.min(at)));
                 continue;
             }
             match self.begin(&record, work, now, None, cause).await {
                 Ok((_, handle)) => {
-                    if cause.is_some() {
-                        self.first_tracker_ran();
-                    }
+                    self.at_once_ran(cause, feed);
                     started.push(handle);
                 }
                 // `schedule_run` started it since `is_running`; looked at again within `LOOK_AGAIN`.
@@ -296,8 +306,7 @@ impl Schedules {
 
     /// Whether `missing_search` is owed its first Tracker's run. A Tracker gone again
     /// before it starts owes none.
-    fn first_tracker_due(&self) -> bool {
-        let any = (self.inner.any_tracker)();
+    fn first_tracker_due(&self, any: bool) -> bool {
         let Ok(mut first) = self.inner.first_tracker.lock() else {
             return false;
         };
@@ -306,9 +315,31 @@ impl Schedules {
         first.due
     }
 
-    fn first_tracker_ran(&self) {
-        if let Ok(mut first) = self.inner.first_tracker.lock() {
+    /// Whether `feed_poll` is owed a run for a Feed on since the last look. Every Feed gone
+    /// again before it starts owes none.
+    fn new_feed_due(&self, trackers: &BTreeMap<IndexerId, bool>) -> bool {
+        let feeds: BTreeSet<IndexerId> = (trackers.iter())
+            .filter(|(_, feed)| **feed)
+            .map(|(id, _)| id.clone())
+            .collect();
+        let Ok(mut new) = self.inner.new_feeds.lock() else {
+            return false;
+        };
+        new.due = !feeds.is_empty() && (new.due || !feeds.is_subset(&new.seen));
+        new.seen = feeds;
+        new.due
+    }
+
+    /// The first Tracker's `missing_search` run (`cause`) or a new Feed's `feed_poll` run
+    /// (`feed`) started, or is owed no more: that Schedule is off.
+    fn at_once_ran(&self, cause: Option<RunCause>, feed: bool) {
+        if cause.is_some()
+            && let Ok(mut first) = self.inner.first_tracker.lock()
+        {
             first.due = false;
+        }
+        if feed && let Ok(mut new) = self.inner.new_feeds.lock() {
+            new.due = false;
         }
     }
 
@@ -867,7 +898,7 @@ mod tests {
             store.clone(),
             EventBus::default(),
             move |_| nothing.clone(),
-            Arc::new(|| false),
+            Arc::new(BTreeMap::new),
         );
         let rows = schedules.records(date::now_seconds()).await.unwrap();
         let (record, (_, work)) = &rows[0];
@@ -905,7 +936,7 @@ mod tests {
             store.clone(),
             EventBus::default(),
             move |_| nothing.clone(),
-            Arc::new(|| false),
+            Arc::new(BTreeMap::new),
         );
         let listed = schedules.list().await.unwrap();
         let (id, name) = (listed[0].id.clone(), listed[0].name);
@@ -967,7 +998,7 @@ mod tests {
             store.clone(),
             EventBus::default(),
             move |_| nothing.clone(),
-            Arc::new(|| false),
+            Arc::new(BTreeMap::new),
         );
         let listed = schedules.list().await.unwrap();
         let name = listed[0].name;

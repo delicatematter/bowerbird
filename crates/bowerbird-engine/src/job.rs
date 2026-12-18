@@ -425,7 +425,7 @@ pub enum StepDetail {
         indexer_ids: Vec<IndexerId>,
         releases: usize,
         feed: bool,
-        /// The Search terms a search that found nothing sent.
+        /// The Search terms the search sent.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         terms: Option<String>,
     },

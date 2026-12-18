@@ -33,7 +33,7 @@ const JUDGED = missed({
   },
   unsearched: ["juniperbay"],
 });
-const EMPTY = missed({ job_id: "job_empty", releases: 0, lead: "Nothing found", terms: [{ indexer_id: "juniperbay", terms: "tt0000001" }] });
+const EMPTY = missed({ job_id: "job_empty", releases: 0, lead: "Nothing found", terms: [{ indexer_id: "juniperbay", terms: "tt0000001", releases: 0 }] });
 const UNSEARCHED = missed({ job_id: "job_unsearched", releases: 0, asked: 0, lead: "Not searched: juniperbay", unsearched: ["juniperbay"] });
 
 const step = (one: { lead: string }) => ({
@@ -106,7 +106,7 @@ test("a miss's step names the closest quality and each Tracker by name", async (
   for (const one of JOBS) await page.click(rowOf(page, one.id));
   const text = page.text();
   assert.match(text, new RegExp(`${LEAD} · closest: WEB-DL 2160p, no Level for 2160p · not searched: Juniper Bay`));
-  assert.match(text, /Nothing found · asked Juniper Bay tt0000001/);
+  assert.match(text, /Nothing found · asked Juniper Bay tt0000001 · 0/);
   assert.doesNotMatch(text, /juniperbay/);
   assert.deepEqual(lines(document.body).filter((line) => /·$/.test(line)), []);
 });

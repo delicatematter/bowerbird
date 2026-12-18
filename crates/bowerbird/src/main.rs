@@ -360,12 +360,16 @@ fn app(
     bowerbird_onboarding::register(&mut registry, &store, &bus, &config, &metadata_source)?;
     bowerbird_config::register(&mut registry, &config)?;
     bowerbird_engine::register(&mut registry, &engine, &store)?;
-    let any_tracker = engine.clone();
+    let trackers_on = Arc::clone(&indexers);
     let schedules = Schedules::new(
         store.clone(),
         bus.clone(),
         schedule_work::works(engine.clone(), retention),
-        Arc::new(move || any_tracker.any_tracker()),
+        Arc::new(move || {
+            (trackers_on().into_iter())
+                .map(|(id, tracker)| (id, tracker.has_feed()))
+                .collect()
+        }),
     );
     // `app` also runs in plain tests, outside any runtime.
     if let Ok(runtime) = tokio::runtime::Handle::try_current() {

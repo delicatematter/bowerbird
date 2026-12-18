@@ -368,7 +368,13 @@
 **Revisit if:** sites ship Adapters whose hit-and-run rule people keep copying by hand.
 
 ### An Adapter names its Search terms ([#1856](https://github.com/delicatematter/bowerbird/issues/1856))
-**Chose:** `search_request` may set `terms`, the words it asks the site, which is never sent. When a Tracker's search finds nothing, the Engine asks the Adapter again for the same first page and keeps its `terms` on the Search step. A search that finds something asks nothing more.
+**Chose:** `search_request` may set `terms`, the words it asks the site, which is never sent. Before each search the Engine asks the Adapter for the same first page and keeps its `terms` on the Search step with the Releases it brought (#2636).
 **Over:** `IndexerProtocol::search` answering its terms beside its Releases; showing the request URL.
 **Because:** `search_request` is pure, so the second call returns what was sent (the Engine asks with `every_category` off, which holds while no Adapter puts categories into its terms), and only the Adapters and the Engine learn a new method. A URL hides the words among categories and markers; only the Adapter knows which parameter holds them (`words` on Tracker Three, a JSON filter on Tracker One).
 **Revisit if:** an Adapter's `search_request` depends on something besides its input.
+
+### A film not found by id is asked by name, by the Adapter's own words ([#2636](https://github.com/delicatematter/bowerbird/issues/2636))
+**Chose:** a film query with an id that brings nothing is followed by the same query with no ids. It is sent only when the Adapter names `terms` for it that differ from the first query's.
+**Over:** a header flag saying the Adapter searches by id; asking by name first; asking both every time.
+**Because:** the Adapter alone decides whether ids reach the site, and `search_request` is pure, so equal terms mean the same request. No header grows a field, and an Adapter that ignores ids is asked once. The id search stays first: it brings no other film of the same name.
+**Revisit if:** an Adapter that searches by id names no `terms`: it gets no name search.

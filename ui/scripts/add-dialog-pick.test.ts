@@ -22,7 +22,7 @@ const title_lookup = {
   tags: [],
   title: { kind: "film", name: "Quillmere", year: 2019, ids, parts: [{ season: null, number: null, running_minutes: 110 }] },
 };
-const terms = [{ indexer_id: "juniperbay", terms: "tt0000001" }];
+const terms = [{ indexer_id: "juniperbay", terms: "tt0000001", releases: 0 }];
 const release = {
   best: false, held: false, indexer_id: "juniperbay", name: "Quillmere.2019.1080p.WEB-DL-X", pickable: false,
   quality: { resolution: "1080p", source: "web_dl", modifier: null }, ruled_out: null, reason: null, seeders: 9, size: "4GB",

@@ -68,8 +68,8 @@ pub struct Missed {
     // Rewritten on every read, so older steps get it.
     #[serde(default, skip_deserializing)]
     pub lead: String,
-    /// What each search that found nothing was asked, so an empty site reads apart from a
-    /// query it does not understand.
+    /// What each search asked and how many Releases it brought, so an empty site reads
+    /// apart from a query it does not understand.
     #[serde(default)]
     pub terms: Vec<SearchTerms>,
     /// What the search came to: `failed` when no Tracker answered.
@@ -84,6 +84,8 @@ pub struct SearchTerms {
     pub indexer_id: IndexerId,
     /// The words or filter the search sent: `Made Up Show S01E07`.
     pub terms: String,
+    /// The Releases it brought.
+    pub releases: usize,
 }
 
 impl Missed {

@@ -140,6 +140,10 @@ pub struct FakeFeed {
     pub fetched: Mutex<Vec<String>>,
     /// What `search_terms` answers for any query.
     pub terms: Option<String>,
+    /// Set, the Tracker searches as an Adapter whose film search asks by IMDb id: a query
+    /// with one finds these, one without finds `found`. Its `search_terms` with no `terms`
+    /// set is the id, else the name and year.
+    pub by_id: Option<Vec<Release>>,
 }
 
 impl FakeFeed {
@@ -212,13 +216,29 @@ impl IndexerProtocol for FakeFeed {
         let answer = if *lock(&self.down) {
             Err(tracker_down())
         } else {
-            Ok(lock(&self.found).clone())
+            match (&self.by_id, &query.ids.imdb_id) {
+                (Some(by_id), Some(_)) => Ok(by_id.clone()),
+                _ => Ok(lock(&self.found).clone()),
+            }
         };
         future::ready(answer).boxed()
     }
 
-    fn search_terms<'a>(&'a self, _query: &'a SearchQuery) -> BoxFuture<'a, Option<String>> {
-        future::ready(self.terms.clone()).boxed()
+    fn search_terms<'a>(&'a self, query: &'a SearchQuery) -> BoxFuture<'a, Option<String>> {
+        let terms = self.terms.clone().or_else(|| {
+            self.by_id.as_ref()?;
+            Some(
+                query
+                    .ids
+                    .imdb_id
+                    .clone()
+                    .unwrap_or_else(|| match query.year {
+                        Some(year) => format!("{} {year}", query.name),
+                        None => query.name.clone(),
+                    }),
+            )
+        });
+        future::ready(terms).boxed()
     }
 
     fn has_feed(&self) -> bool {

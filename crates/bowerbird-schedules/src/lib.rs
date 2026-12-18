@@ -11,7 +11,7 @@ use bowerbird_store::Tables;
 pub use built_in::{BUILT_IN, BuiltIn};
 pub use operations::{ScheduleIdInput, ScheduleListOutput, ScheduleSetInput, register};
 pub use schedules::{
-    AnyTracker, Outcome, Run, Schedule, ScheduleRef, ScheduleRun, Schedules, Work, work,
+    Outcome, Run, Schedule, ScheduleRef, ScheduleRun, Schedules, TrackersOn, Work, work,
 };
 
 pub const TABLES: Tables = Tables {

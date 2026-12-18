@@ -153,7 +153,7 @@ const part = {
 const counts = { parts_available: 0, parts_missing: 1, parts_needs_help: 0, parts_out: 1, parts_out_all: 1, parts_processing: 0, parts_unreleased: 0 };
 const asked = {
   ...want.missed[0], best: null, causes: [], lead: "Nothing found", part_ids: [part.id], profile_id: "uhd",
-  terms: [{ indexer_id: "juniperbay", terms: "Lantern Field 2019" }], unsearched: [], unsure: [],
+  terms: [{ indexer_id: "juniperbay", terms: "Lantern Field 2019", releases: 0 }], unsearched: [], unsure: [],
 };
 
 // #2197: the page read Missing in its state and as the label of the row below, and Nothing found under the
@@ -173,7 +173,7 @@ test("a Missing film's page that still looks reads Missing and Nothing found onc
   assert.equal(times(facts, "Nothing found"), 1, facts);
   assert.equal(times(facts, "Missing"), 1, facts);
   const last = page.find("Last search", "dt").nextElementSibling!;
-  assert.deepEqual([...last.children].map(words), ["2 h ago · Nothing found yet?", "asked Juniper Bay Lantern Field 2019"]);
+  assert.deepEqual([...last.children].map(words), ["2 h ago · Nothing found yet?", "asked Juniper Bay Lantern Field 2019 · 0"]);
 });
 
 // #2619: done since by a scan, the Want's last search no longer says Nothing found yet.

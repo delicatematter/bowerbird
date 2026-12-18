@@ -44,12 +44,12 @@ export function TrackerName({ id }: { id: string }) {
   return <Named id={id} name={useNames().tracker(id)} />;
 }
 
-/** Each Tracker a search asked, by name, with the terms it was sent. */
+/** Each Tracker a search asked, by name, with the terms it was sent and the Releases they brought. */
 export function AskedTerms({ terms }: { terms: SearchTerms[] }) {
   return terms.map((one, index) => (
     <span key={index}>
       {index > 0 && ", "}
-      <TrackerName id={one.indexer_id} /> <code>{one.terms}</code>
+      <TrackerName id={one.indexer_id} /> <code>{one.terms}</code> · {one.releases}
     </span>
   ));
 }

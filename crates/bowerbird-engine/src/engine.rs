@@ -19,10 +19,10 @@ use bowerbird_core::plugin::{
 use bowerbird_core::reading::{Evidence, Orders, PackRead, Read};
 use bowerbird_core::start::{self, START_WAITS};
 use bowerbird_core::{
-    ErrorKind, Event, EventBus, Frequency, Incomplete, Kind, Language, Languages, Library,
-    LibraryPath, Mode, NotSearched, Nudge, Numbering, OperationError, Part, PartNumber, PartState,
-    Profile, Quality, RefusalCause, Release, SearchTerms, SeedingRule, Size, Spoken, Title,
-    TorrentHashes, Want, Warning, WarningKind, date, torrent_files,
+    ErrorKind, Event, EventBus, ExternalIds, Frequency, Incomplete, Kind, Language, Languages,
+    Library, LibraryPath, Mode, NotSearched, Nudge, Numbering, OperationError, Part, PartNumber,
+    PartState, Profile, Quality, RefusalCause, Release, SearchTerms, SeedingRule, Size, Spoken,
+    Title, TorrentHashes, Want, Warning, WarningKind, date, torrent_files,
 };
 use bowerbird_library::guard::{self, Clearance, Cleared, Guard, Overwrite};
 use bowerbird_library::media_file::Header;
@@ -3624,8 +3624,16 @@ impl Engine {
         let mut answered = BTreeSet::new();
         for (id, indexer) in &indexers {
             let step = format!("indexer {id}");
+            let terms = indexer.search_terms(&query).await;
             let Some(first) = self
-                .search_on(id, indexer.as_ref(), &query, &step, steps, now)
+                .search_on(
+                    id,
+                    indexer.as_ref(),
+                    (&query, terms.clone()),
+                    &step,
+                    steps,
+                    now,
+                )
                 .await
             else {
                 found.push(Err(id.clone()));
@@ -3639,9 +3647,23 @@ impl Engine {
                 if any_held(title, held, parts, &episode_orders, &releases).await {
                     break;
                 }
+                let asked_terms = indexer.search_terms(asked).await;
+                // Only where the Adapter names other words: one that ignores ids would send
+                // the same request again.
+                let by_name = asked.ids.is_empty() && !query.ids.is_empty();
+                if by_name && asked_terms == terms {
+                    continue;
+                }
                 let step = format!("indexer {id} ({label})");
                 let mut more = (self
-                    .search_on(id, indexer.as_ref(), asked, &step, steps, now)
+                    .search_on(
+                        id,
+                        indexer.as_ref(),
+                        (asked, asked_terms),
+                        &step,
+                        steps,
+                        now,
+                    )
                     .await)
                     .unwrap_or_default();
                 // A Tracker that ignores the episode tag answers the same twice.
@@ -3687,12 +3709,13 @@ impl Engine {
         }
     }
 
-    /// One search of `indexer`, recorded as a Search step; `None` when it failed.
+    /// One search of `indexer` for `query` with its Search `terms`, recorded as a Search
+    /// step; `None` when it failed.
     async fn search_on(
         &self,
         id: &IndexerId,
         indexer: &dyn IndexerProtocol,
-        query: &SearchQuery,
+        (query, terms): (&SearchQuery, Option<String>),
         step: &str,
         steps: &mut Vec<NewStepResult>,
         now: i64,
@@ -3700,11 +3723,6 @@ impl Engine {
         match indexer.search(query).await {
             Ok(releases) => {
                 let reason = format!("{} Releases", releases.len());
-                let terms = if releases.is_empty() {
-                    indexer.search_terms(query).await
-                } else {
-                    None
-                };
                 let mut step = NewStepResult::new(Stage::Search, step, StepOutcome::Ok, reason);
                 step.detail = Some(Box::new(StepDetail::Searched {
                     indexer_ids: vec![id.clone()],
@@ -7610,17 +7628,19 @@ fn let_go_starts(job_parts: &[PartId], chosen: &Judged, judged: &[Judged]) -> Op
     })
 }
 
-/// Each Tracker that found nothing, with the Search terms it was sent.
+/// Each search a Tracker answered, with the Search terms it was sent.
 pub(crate) fn asked_terms(steps: &[NewStepResult]) -> Vec<SearchTerms> {
     (steps.iter())
         .filter_map(|step| match step.detail.as_deref() {
             Some(StepDetail::Searched {
                 indexer_ids,
                 terms: Some(terms),
+                releases,
                 ..
             }) => Some(SearchTerms {
                 indexer_id: indexer_ids.first()?.clone(),
                 terms: terms.clone(),
+                releases: *releases,
             }),
             _ => None,
         })
@@ -7747,16 +7767,25 @@ fn read_as(
 }
 
 /// The queries a search sends a Tracker after `query`, in turn, each only while nothing found
-/// holds the Parts (BEHAVIORS.md 3.4, 4.14, 4.24): an anime episode as `SxxEyy`, then each other
-/// Episode order's numbers for `held` where they differ from every earlier query, order by
-/// order. A season group is searched by each season the order spreads it over. A query with
-/// no season (a film, a daily show, an anime batch) has no other order's query.
+/// holds the Parts (BEHAVIORS.md 3.4, 3.32, 4.14, 4.24): a film with an id by its name and
+/// year alone, an anime episode as `SxxEyy`, then each other Episode order's numbers for
+/// `held` where they differ from every earlier query, order by order. A season group is
+/// searched by each season the order spreads it over. A query with no season (a film, a
+/// daily show, an anime batch) has no other order's query.
 fn queries_after(
     query: &SearchQuery,
     held: &[Part],
     orders: &Orders<'_>,
 ) -> Vec<(String, SearchQuery)> {
     let mut queries = Vec::new();
+    // A Tracker whose rows lack the id finds the film only by name.
+    if query.kind == Kind::Film && !query.ids.is_empty() {
+        let asked = SearchQuery {
+            ids: ExternalIds::default(),
+            ..query.clone()
+        };
+        queries.push(("name".to_owned(), asked));
+    }
     if query.absolute.is_some() {
         let asked = SearchQuery {
             absolute: None,

@@ -35,9 +35,9 @@ async function picked(release_list: unknown) {
 
 // Mutation: ReleasePicker draws no terms line: the "Asked" match fails.
 test("Pick Release that finds nothing says what each Tracker was asked (#1856)", async () => {
-  const text = await picked({ out: true, releases: [], unsearched: [], terms: [{ indexer_id: "juniperbay", terms: "tt0000001" }] });
+  const text = await picked({ out: true, releases: [], unsearched: [], terms: [{ indexer_id: "juniperbay", terms: "tt0000001", releases: 0 }] });
   assert.match(text, /Nothing found/);
-  assert.match(text, /Asked Juniper Bay tt0000001/);
+  assert.match(text, /Asked Juniper Bay tt0000001 · 0/);
 });
 
 test("Pick Release that finds something does not say what was asked", async () => {

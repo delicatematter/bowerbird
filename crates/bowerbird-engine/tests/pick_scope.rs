@@ -290,8 +290,7 @@ async fn a_restart_leaves_a_pack_a_pick_shrank_downloading() {
     assert_eq!(refusals["refusals"], json!([]), "{refusals:#}");
 }
 
-/// #1856: a list that finds nothing says what each Tracker was asked; one that finds
-/// something does not.
+/// #1856, #2636: a list says what each Tracker was asked and how many Releases it brought.
 #[tokio::test(start_paused = true)]
 async fn an_empty_list_says_what_each_tracker_was_asked() {
     let h = Harness::new();
@@ -300,13 +299,16 @@ async fn an_empty_list_says_what_each_tracker_was_asked() {
     let listed = h.call("release_list", input).await.unwrap();
     assert_eq!(
         listed["terms"],
-        json!([{"indexer_id": "tracker", "terms": "Fernhollow S02E01"}])
+        json!([{"indexer_id": "tracker", "terms": "Fernhollow S02E01", "releases": 0}])
     );
     let name = "Fernhollow.S02E02.1080p.WEB-DL-GRP";
     h.tracker.find(vec![common::release_from("tracker", name)]);
     let input = json!({"title_id": title_id, "season": 2, "episode": 2});
     let listed = h.call("release_list", input).await.unwrap();
-    assert_eq!(listed["terms"], json!([]));
+    assert_eq!(
+        listed["terms"],
+        json!([{"indexer_id": "tracker", "terms": "Fernhollow S02E01", "releases": 1}])
+    );
 }
 
 /// #1856: a Want whose search found nothing says what each Tracker was asked.
@@ -326,7 +328,7 @@ async fn a_want_that_found_nothing_says_what_each_tracker_was_asked() {
         assert_eq!(one["lead"], "Nothing found", "{one}");
         assert_eq!(
             one["terms"],
-            json!([{ "indexer_id": "tracker", "terms": "Fernhollow S02E01" }]),
+            json!([{ "indexer_id": "tracker", "terms": "Fernhollow S02E01", "releases": 0 }]),
             "{one}"
         );
     }

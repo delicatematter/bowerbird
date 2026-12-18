@@ -247,7 +247,8 @@ mod tests {
         );
     }
 
-    /// A Tracker on a closed port: nothing here reaches a site.
+    /// A Tracker on a closed port: nothing here reaches a site. A restart charges calls
+    /// ahead, so a fast limit keeps the start's Feed read from waiting.
     async fn add_tracker(registry: &Registry, id: &str) {
         let secret = |field: &str| format!("tracker.{id}.access.{field}");
         let saved = call(
@@ -259,6 +260,7 @@ mod tests {
                     "site": {"url": "http://127.0.0.1:9/", "access": {
                         "username": secret("username"), "password": secret("password"),
                     }},
+                    "rate_limit": {"calls": "600/m", "burst": 5},
                 }}],
                 "secrets": {secret("username"): "x", secret("password"): "x"},
             }),
