@@ -756,6 +756,40 @@ async fn want_list_leaves_out_an_off_target_want_unless_named() {
     assert_eq!(off["open"], 1, "`open` does not depend on `states`");
 }
 
+/// #2610: the default list, its `total` and `open` count the states the description names:
+/// every state but available, canceled and off_target (BEHAVIORS 1.12), so they equal the
+/// sum of `by_state` over those states.
+///
+/// Mutation: `shown` with no `states` keeping off_target: `total` is 2, the open-state sum is 1.
+#[tokio::test(start_paused = true)]
+async fn the_default_lists_total_is_the_open_states_of_by_state() {
+    let h = Harness::new();
+    h.engine.follow(now()).await;
+    h.done_film().await;
+    h.world
+        .matched_film("Copper Street", 2019, "two", PartState::Missing, Some(120))
+        .await;
+    let registry = h.world.registry_with(&profiles(), &h.engine);
+    let context = CallContext {
+        caller: Caller::User(bowerbird_core::id::UserId::generate()),
+    };
+    let listed = registry
+        .call(context, "want_list", json!({}))
+        .await
+        .unwrap();
+    let rows = listed["by_state"].as_array().unwrap();
+    let states: Vec<&str> = rows.iter().map(|r| r["state"].as_str().unwrap()).collect();
+    assert!(states.contains(&"off_target"), "{listed}");
+    let open: u64 = (rows.iter())
+        .filter(|r| {
+            !["available", "canceled", "off_target"].contains(&r["state"].as_str().unwrap())
+        })
+        .map(|r| r["wants"].as_u64().unwrap())
+        .sum();
+    assert_eq!(listed["total"], open, "{listed}");
+    assert_eq!(listed["open"], open, "{listed}");
+}
+
 /// #2142: a file on target, or in range at a Level with no target, leaves the Want Done,
 /// and the backlog search never searches it.
 #[tokio::test(start_paused = true)]

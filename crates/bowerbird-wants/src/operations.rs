@@ -610,8 +610,8 @@ pub struct WantListInput {
     /// Only Wants whose Title's name contains this, case and punctuation aside.
     #[serde(default)]
     pub name: Option<String>,
-    /// Only Wants in these states. Default: the open ones, neither fulfilled (`done_at`)
-    /// nor canceled.
+    /// Only Wants in these states. Default: the open ones, neither fulfilled (`done_at`,
+    /// an `off_target` Want too) nor canceled.
     #[serde(default)]
     pub states: Option<Vec<WantState>>,
     /// Orders the whole list before paging; ties go by `state`.
@@ -655,8 +655,8 @@ pub struct WantList {
 impl Operation for WantList {
     const NAME: &'static str = "want_list";
     const DESCRIPTION: &'static str = "List Wants, needing a person first; `states` keeps \
-        only those states, by default the open ones (not fulfilled or canceled), and `name` those \
-        whose name contains it. `by_state` counts every Want of that name by state. \
+        only those states, by default the open ones (not fulfilled, off_target too, and not \
+        canceled), and `name` those whose name contains it. `by_state` counts every Want of that name by state. \
         `needs_pick`: pass the chosen tmdb_id to want_match. Each says why its last search \
         took nothing, the best Release it saw, and when the worker matches or searches it \
         next.";

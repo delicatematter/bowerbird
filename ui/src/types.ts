@@ -6346,8 +6346,8 @@ export type WantListInput = {
   /** Orders the whole list before paging; ties go by `state`. */
   sort?: WantSort;
   /**
-   * Only Wants in these states. Default: the open ones, neither fulfilled (`done_at`)
-   * nor canceled.
+   * Only Wants in these states. Default: the open ones, neither fulfilled (`done_at`,
+   * an `off_target` Want too) nor canceled.
    */
   states?: WantState[] | null;
 };

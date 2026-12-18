@@ -78,10 +78,11 @@ jobs:
         working-directory: ui
         run: pnpm test
 
-      # Under the UI tests' limits. No install: the test imports only the Worker's own source.
-      - name: relay Worker sends every request to the one relay
+      # The Worker's own test command lists every test file, under the UI tests' limits. No
+      # install: they import only the Worker's own source.
+      - name: relay Worker tests
         working-directory: deploy/relay
-        run: node ../../ui/scripts/run.ts worker/forward.test.ts
+        run: pnpm test
 
       - name: prune old Rust caches
         if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
