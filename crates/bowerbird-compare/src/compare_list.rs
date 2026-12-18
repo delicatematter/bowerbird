@@ -5,6 +5,7 @@ use std::collections::hash_map::Entry;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
+use bowerbird_core::comparison::episode_span;
 use bowerbird_core::id::{IndexerId, JobId, PartId, ProfileId, TitleId};
 use bowerbird_core::plugin::Verdict;
 use bowerbird_core::want::{Announced, Scope};
@@ -1383,15 +1384,6 @@ fn episodes(first: &Key, last: &Key) -> Option<String> {
         _ => *number,
     };
     Some(episode_span(*season, *number, end))
-}
-
-/// `S02E01–E10`, or `S02E01` when `first` is `last`.
-fn episode_span(season: u32, first: u32, last: u32) -> String {
-    if first == last {
-        format!("S{season:02}E{first:02}")
-    } else {
-        format!("S{season:02}E{first:02}–E{last:02}")
-    }
 }
 
 /// What a Shadow choice made at `at` does for `part`, read off `compared`, its step's

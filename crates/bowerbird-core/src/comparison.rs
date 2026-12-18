@@ -233,15 +233,18 @@ pub fn episode_runs(mut numbers: Vec<(u32, u32)>) -> Option<String> {
         }
     }
     let words: Vec<String> = (runs.into_iter())
-        .map(|(season, first, last)| {
-            if first == last {
-                format!("S{season:02}E{first:02}")
-            } else {
-                format!("S{season:02}E{first:02}–E{last:02}")
-            }
-        })
+        .map(|(season, first, last)| episode_span(season, first, last))
         .collect();
     (!words.is_empty()).then(|| words.join(", "))
+}
+
+/// `S02E01–E10`, or `S02E01` when `first` is `last`.
+pub fn episode_span(season: u32, first: u32, last: u32) -> String {
+    if first == last {
+        format!("S{season:02}E{first:02}")
+    } else {
+        format!("S{season:02}E{first:02}–E{last:02}")
+    }
 }
 
 #[cfg(test)]
