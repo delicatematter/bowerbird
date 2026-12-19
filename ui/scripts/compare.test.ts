@@ -197,11 +197,12 @@ test("every cause of Bowerbird's nothing has a word and a question mark", () => 
     "refused",
     "ruled_out",
     "choosing",
+    "same_as_their_file",
     "not_seen",
   ];
   assert.deepEqual(
     causes.map((cause) => BOWERBIRD_NOTHING_WORDS[cause]),
-    ["Not wanted", "Not matched", "Not listed", "Refused", "Ruled out", "Choosing", "Not seen"],
+    ["Not wanted", "Not matched", "Not listed", "Refused", "Ruled out", "Choosing", "Same file", "Not seen"],
   );
   assert.deepEqual(Object.keys(BOWERBIRD_NOTHING_HELP).sort(), [...causes].sort());
 });
@@ -246,6 +247,8 @@ test("opening a row shows the Job behind Bowerbird's nothing, else behind its la
   assert.equal(openedJob(ROWS.bowerbirdNothing), "job_07");
   assert.equal(openedJob(ROWS.release), "job_06");
   assert.equal(openedJob(ROWS.theirNothing), "job_19");
+  const same = { lines: [], nothing: { cause: "same_as_their_file", job_id: "job_23" } } as const;
+  assert.equal(openedJob(row("matched", { bowerbird: same, theirs: ROWS.bowerbirdNothing.theirs })), "job_23");
   const unseen = { lines: [], nothing: { cause: "not_seen", verdict: null } } as const;
   assert.equal(openedJob(row("differed", { bowerbird: unseen, theirs: ROWS.bowerbirdNothing.theirs })), undefined);
   const feed: BowerbirdNothing = {

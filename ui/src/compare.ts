@@ -222,6 +222,7 @@ export function theirWhy(line: TheirLine): string[] {
 export function openedJob(row: CompareRow): string | undefined {
   const nothing = row.bowerbird.nothing;
   if (nothing?.cause === "choosing") return nothing.job_id;
+  if (nothing?.cause === "same_as_their_file") return nothing.job_id;
   if (nothing?.cause === "ruled_out" && nothing.by.kind === "job") return nothing.by.job_id;
   return [...row.bowerbird.lines].reverse().find((line) => line.job_id)?.job_id ?? undefined;
 }

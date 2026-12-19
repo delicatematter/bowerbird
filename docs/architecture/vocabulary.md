@@ -479,7 +479,7 @@ The data the plugin-point traits take and return. `Release`, `ParsedRelease`, `P
 | Gap | `Event::FeedGap`, `FeedRow::catching_up_since`, `FEED_GAP_LABEL` | `gap_open`, `feed_gap` | A poll that did not reach its Cursor within 10 pages. The gap stays open, and the backlog search hurries, for `trackers.backlog_catch_up_hours`. |
 | Backlog search | `BacklogSearch`, `pacing::backlog_queue`, `pacing::search_groups`, `backlog_search::read`; stored in the `comb` table | `trackers.backlog_search` | The worker's steady search over everything missing or wanting better, one search per `trackers.backlog_search` Span (a season's due Parts are one search), the longest unsearched first. Not a Schedule. A season search's leftovers are searched alone next. |
 | Seen | `feed::SEEN_FOR` | `release_seen` | A Release id a Feed showed: not judged again for 14 days. |
-| Feed reject | `FeedReject`, `feed_reject::for_title` | `feed_reject` | A Feed Release Decide turned down for a Title with an open Want, one its Tracker is not used for (Passed over), or one naming an episode its show does not list (Not listed). Not a Refusal. Kept 14 days, at most 200 per Title. `compare_list` reads them. |
+| Feed reject | `FeedReject`, `feed_reject::for_title` | `feed_reject` | A Feed Release Decide turned down for a Title with an open Want, one its Tracker is not used for (Passed over), or one naming an episode its show does not list (Not listed). Not a Refusal. Keeps the `ids` its Tracker gave, so `release_explain` matches it again by them. Kept 14 days, at most 200 per Title. `compare_list` reads them. |
 | Daily quota | `RateLimit::quota`, `Quota`, `QuotaToday` | `quota`, `used`, `reserved`, `left`, `resets_at` | Calls a Tracker may take from 00:00 UTC to the next. |
 | Category | | `categories`, `site_categories`, `every_category` | A site's own word in an Adapter's header, mapped to a Kind. A Release carries none, only the audio language a Category states (`Release::category_language`). |
 
@@ -549,7 +549,7 @@ Compare: in Shadow, Bowerbird's Shadow choices set against what Sonarr and Radar
 | Named (Compare) | `NamedNumbers`, `namedWords` | `named`, `named_differs` | What the Release name of their grab numbers, as its Kind's Parser reads it. `named_differs`: its season and episode are none of the row's, the scene numbering gap (#1518). |
 | Compare outcome | `CompareOutcome`, `CompareCounts` | `outcome`, `matched`, `differed` | A Compare row's one word, below. |
 | Differs | `CompareDiff`, `CompareDiffCounts` | `differs`, `differed_by`, `release`, `quality`, `hdr`, `tracker`, `size`, `bowerbird_nothing`, `their_nothing` | What differs between the two sides' latest choices on a Differed row, each a field the page marks: in both cells, or for `bowerbird_nothing` and `their_nothing` the one side's Nothing. Quality: the source, resolution or remux the two names read to. HDR: the HDR the two names read to, or that one reads none; a line with none reads SDR. Tracker: their indexer's name does not hold the Tracker's id. Size and Tracker differ only when both sides give them. `bowerbird_nothing`: only they grabbed; `their_nothing`: only Bowerbird chose. |
-| Bowerbird's nothing | `BowerbirdNothing`, `BowerbirdNothingCounts` | `nothing`, `bowerbird_nothing_by`, `not_wanted`, `not_matched`, `not_listed`, `refused`, `ruled_out`, `choosing`, `not_seen` | Why Bowerbird chose nothing where they grabbed, read at the time of the call, but for the file held at their grab. A kept Compare search that every Tracker answered comes first; otherwise the first that holds, below. |
+| Bowerbird's nothing | `BowerbirdNothing`, `BowerbirdNothingCounts`, `SameAsTheirFile` | `nothing`, `bowerbird_nothing_by`, `not_wanted`, `not_matched`, `not_listed`, `refused`, `ruled_out`, `choosing`, `same_as_their_file`, `not_seen` | Why Bowerbird chose nothing where they grabbed, read at the time of the call, but for the file held at their grab. A kept Compare search that every Tracker answered comes first; otherwise the first that holds, below. |
 | Choice kind | `ChoiceKind`, `ChoiceKindCounts` | `kind`, `choice_by`, `missing`, `higher_level`, `same_level` | What a Shadow choice does for its Part: fills it, or replaces the file held at the choice from a higher Level or the same one. `choice_by` counts the rows they chose nothing on. Not a media Kind. |
 | Their nothing | `TheirNothing`, `TheirNothingCounts`, `FileCutoff`, `their_nothing` | `nothing`, `their_nothing_by`, `compare_cutoff`, `compare_cutoff_read`, `met`, `not_met`, `no_file`, `not_read`, `not_connected` | Why Sonarr or Radarr chose nothing where Bowerbird chose: no grab in their history, and what the hourly Import last read of their file. Met or Not met: its `qualityCutoffNotMet`. No file. Not read: no whole read yet, or no ids to join their file. Not connected: no source stored for its Kind. |
 | Ruled out by | `RuledOutBy` | `by` | Who judged a Ruled out Release: a Job, a Feed whose reject `release_explain` judges again now unless Passed over or Not listed, or a Compare search. Not the Rules' `RuledOut`. |
@@ -557,7 +557,7 @@ Compare: in Shadow, Bowerbird's Shadow choices set against what Sonarr and Radar
 
 | Outcome | snake_case | When |
 |---|---|---|
-| Matched | `matched` | Both chose, and their latest choices have the same name, case aside. Not a Want's Matched (metadata match). |
+| Matched | `matched` | Both chose, and their latest choices have the same name, case aside; or they grabbed and Bowerbird's nothing is Same file, with nothing else differing. Not a Want's Matched (metadata match). |
 | Differed | `differed` | Their latest choices differ, or one side chose nothing. |
 
 | Bowerbird's nothing | snake_case | When |
@@ -566,8 +566,9 @@ Compare: in Shadow, Bowerbird's Shadow choices set against what Sonarr and Radar
 | Not matched | `not_matched` | Its Want waits for a metadata match. |
 | Not listed | `not_listed` | No Part has the episode yet, and the Want's Scope takes it once a refresh lists it; or, where it would read Not seen, its Part was made after their grab and its Title before. Also `FeedReject::not_listed`: a Feed Release kept because the source still did not list it after a refresh past the File cache at the poll (`Engine::refresh_not_listed`); Compare reads it as ruled out for that reason. |
 | Refused | `refused` | A Refusal names their Release. |
-| Ruled out | `ruled_out` | A Job judged their Release and took another or none, or a Feed showed it and Decide turned it down or passed it over, or a Compare search listed it and would take another or none. |
+| Ruled out | `ruled_out` | A Job judged their Release and took another or none for a cause other than `not_upgrade`, or a Feed showed it and Decide turned it down or passed it over, or a Compare search listed it and would take another or none. |
 | Choosing | `choosing` | A Job judged their Release and is still choosing. |
+| Same file | `same_as_their_file` | A Job judged their Release and ruled it out as `not_upgrade`: no better than the file held. Both sides kept one file, so the row reads Matched. |
 | Not seen | `not_seen` | No Refusal, Job judgment or Feed reject names their Release, or a Compare search that every Tracker answered did not list it. It carries a Compare verdict. |
 
 ## Operations and surfaces

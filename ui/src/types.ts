@@ -487,6 +487,9 @@ export type BowerbirdNothing = {
   cause: "choosing";
   job_id: JobId;
 } | {
+  cause: "same_as_their_file";
+  job_id: JobId;
+} | {
   cause: "not_seen";
   /** Absent with no grab of theirs, or no Profile to judge by. */
   verdict: CompareVerdict | null;
@@ -502,6 +505,7 @@ export type BowerbirdNothingCounts = {
   not_wanted: number;
   refused: number;
   ruled_out: number;
+  same_as_their_file: number;
 };
 
 /**
@@ -3109,6 +3113,8 @@ export type ReleaseInput = {
   bytes?: number | null;
   /** The audio language its Tracker's Category states, held beside those the name states. */
   category_language?: Language | null;
+  /** The ids its Tracker gave; they settle the Title match as in a search. */
+  ids?: ExternalIdsInput;
   /** The Release's name. */
   name: string;
   /**

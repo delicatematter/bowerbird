@@ -64,7 +64,8 @@ pub struct CompareListInput {
 bowerbird_core::text_enum! {
     /// How the two sides' choices compare.
     pub enum CompareOutcome ("outcome") {
-        /// Their latest choices have the same name, case aside.
+        /// Their latest choices have the same name, case aside. Or Bowerbird judged their
+        /// Release no better than the file held.
         Matched = "matched",
         /// Their latest choices differ, or one side chose nothing.
         Differed = "differed",
@@ -129,6 +130,9 @@ pub enum BowerbirdNothing {
     },
     /// A Job judged their Release and is still choosing.
     Choosing { job_id: JobId },
+    /// A Job judged their Release and found it no better than the file held, as Bowerbird
+    /// would have kept that file too. The row reads Matched.
+    SameAsTheirFile { job_id: JobId },
     /// No Release Bowerbird stores has their name.
     NotSeen {
         /// Absent with no grab of theirs, or no Profile to judge by.
@@ -251,6 +255,7 @@ pub struct BowerbirdNothingCounts {
     pub refused: u32,
     pub ruled_out: u32,
     pub choosing: u32,
+    pub same_as_their_file: u32,
     pub not_seen: u32,
     /// `not_seen` by verdict.
     pub not_seen_by: CompareVerdictCounts,
@@ -651,6 +656,7 @@ impl CompareCounts {
             BowerbirdNothing::Refused => &mut by.refused,
             BowerbirdNothing::RuledOut { .. } => &mut by.ruled_out,
             BowerbirdNothing::Choosing { .. } => &mut by.choosing,
+            BowerbirdNothing::SameAsTheirFile { .. } => &mut by.same_as_their_file,
             BowerbirdNothing::NotSeen { .. } => &mut by.not_seen,
         } += 1;
         if let BowerbirdNothing::NotSeen {
@@ -1128,10 +1134,20 @@ fn compare(
     // Consecutive episodes whose sides name the same Releases fold into one row.
     let mut groups: Vec<Group> = Vec::new();
     for (key, entry) in joined {
-        let Some((outcome, differs)) = entry.compared() else {
+        let Some((mut outcome, mut differs)) = entry.compared() else {
             continue;
         };
         let (missed, running_minutes) = why.remove(&key).unzip();
+        // Both sides kept the same file: the Job judged their Release as not better.
+        if matches!(
+            &missed,
+            Some(WhyNothing::Known(cause)) if matches!(**cause, BowerbirdNothing::SameAsTheirFile { .. })
+        ) {
+            differs.retain(|diff| *diff != CompareDiff::BowerbirdNothing);
+            if differs.is_empty() {
+                outcome = CompareOutcome::Matched;
+            }
+        }
         let held = held.remove(&key);
         let their_nothing = match key.ids() {
             _ if !differs.contains(&CompareDiff::TheirNothing) => None,
@@ -1266,6 +1282,7 @@ impl Group {
                             // Their history names no Category of ours.
                             category_language: None,
                             published_at: None,
+                            ids: Default::default(),
                         },
                         held: unseen.held,
                         other_part: latest
@@ -1310,6 +1327,7 @@ impl Group {
                             part_count: None,
                             category_language: reject.category_language,
                             published_at: None,
+                            ids: reject.ids.clone(),
                         }],
                         on_disk_name: None,
                         on_disk: None,
@@ -2006,6 +2024,8 @@ struct Judged {
     choosing: bool,
     took: Option<String>,
     rejected: bool,
+    /// Its ruled-out cause was `not_upgrade`.
+    not_upgrade: bool,
     reason: String,
     judged_at: String,
 }
@@ -2014,6 +2034,11 @@ impl Judged {
     fn why(&self, name: &str) -> BowerbirdNothing {
         if self.choosing {
             return BowerbirdNothing::Choosing {
+                job_id: self.job_id.clone(),
+            };
+        }
+        if self.not_upgrade {
+            return BowerbirdNothing::SameAsTheirFile {
                 job_id: self.job_id.clone(),
             };
         }
@@ -2041,6 +2066,7 @@ fn judged(
                  AND json_extract(job.body, '$.stage') IN ('search', 'decide'),
              json_extract(job.body, '$.release.name'),
              json_extract(step_result.body, '$.outcome') = 'rejected',
+             coalesce(json_extract(step_result.body, '$.detail.ruled_out') = 'not_upgrade', 0),
              json_extract(step_result.body, '$.reason'),
              json_extract(step_result.body, '$.happened_at')
          FROM job_part
@@ -2063,8 +2089,9 @@ fn judged(
                 choosing: row.get(3)?,
                 took: row.get(4)?,
                 rejected: row.get(5)?,
-                reason: row.get(6)?,
-                judged_at: row.get(7)?,
+                not_upgrade: row.get(6)?,
+                reason: row.get(7)?,
+                judged_at: row.get(8)?,
             },
         );
     }

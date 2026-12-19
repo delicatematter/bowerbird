@@ -2116,6 +2116,7 @@ export const BOWERBIRD_NOTHING_WORDS: Record<BowerbirdNothing["cause"], string> 
   refused: "Refused",
   ruled_out: RULED_OUT_LABEL,
   choosing: WANT_STATE_LABEL.choosing,
+  same_as_their_file: "Same file",
   not_seen: "Not seen",
 };
 
@@ -2126,6 +2127,7 @@ export const BOWERBIRD_NOTHING_HELP: Record<BowerbirdNothing["cause"], string> =
   refused: "A Refusal names their Release",
   ruled_out: "Judged, and not taken",
   choosing: "Judged, and still choosing",
+  same_as_their_file: "Judged, and no better than the file held",
   not_seen: "No stored Release has their name",
 };
 

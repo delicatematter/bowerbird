@@ -129,6 +129,7 @@ impl ProfileCheck {
             part_count: input.part_count,
             category_language: input.category_language,
             published_at: None,
+            ids: Default::default(),
         };
         let explained = judge(
             profile,

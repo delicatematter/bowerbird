@@ -824,3 +824,106 @@ async fn profile_check_given_a_title_judges_its_language_as_pick_release_does() 
         .unwrap();
     assert_eq!(hun["ruled_out"], "Hungarian audio", "{hun}");
 }
+
+/// #2760: a Release under a foreign title whose Tracker id is the Title's is taken by the
+/// search, and `release_explain` given that id gives the same Title match. Without the id,
+/// or with another film's, it is another Title.
+///
+/// Mutations: `release_of` dropping `ids` fails on the id case; `ids` read as an empty
+/// default in the input fails the same; the id compared by name only fails on the other
+/// film's id.
+#[tokio::test]
+async fn release_explain_given_a_trackers_id_matches_a_foreign_title_as_the_search_does() {
+    const NAME: &str = "Hungarian.Orchard.2019.1080p.WEB-DL-GRP";
+    let world = World::new();
+    let ids = |imdb: &str| bowerbird_core::ExternalIds {
+        imdb_id: Some(imdb.to_owned()),
+        ..Default::default()
+    };
+    let tracker = FakeFeed::finding(vec![Release {
+        bytes: Some(BYTES),
+        ids: ids("tt0000042"),
+        ..common::release_from("fake", NAME)
+    }]);
+    let profiles = common::profiles(json!({"hd": {
+        "levels": [{ "resolution": "1080p" }],
+        "choose_after": "0s",
+    }}));
+    let plugins = Plugins {
+        indexers: common::indexers(vec![("fake", tracker)]),
+        profiles: profiles.clone(),
+        ..world.plugins()
+    };
+    let engine = world.engine(world.settings(), plugins);
+    let (want, _) = world
+        .matched_film("Glass Orchard", 2019, "hd", PartState::Missing, Some(120))
+        .await;
+    let title_id = want.title.id.clone();
+    let id = title_id.clone();
+    world
+        .store
+        .call(move |c| {
+            c.execute(
+                "UPDATE title SET body = json_set(body, '$.ids.imdb_id', 'tt0000042')
+                 WHERE id = ?1",
+                [&id],
+            )?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+    let mut registry = world.registry_with(&profiles, &engine);
+    bowerbird_rules::register(
+        &mut registry,
+        &profiles,
+        bowerbird_wants::testing::default_languages(),
+        want::title_of(world.store.clone()),
+        engine.decide_of(),
+    )
+    .unwrap();
+
+    let jobs = engine.search_title(title_id.clone()).await.unwrap();
+    engine.tick_at(common::now()).await.unwrap();
+    let steps = world.job_output(&engine, &jobs[0]).await["steps"].clone();
+    let judged = (steps.as_array().unwrap().iter())
+        .find(|step| step["release_name"] == NAME && step["detail"]["name"] == "judged")
+        .unwrap_or_else(|| panic!("not judged: {steps:#}"));
+    let title_match = |rules: &Value| {
+        (rules.as_array().unwrap().iter())
+            .find(|rule| rule["rule"] == "title_match")
+            .unwrap()
+            .clone()
+    };
+    let decided = title_match(&judged["detail"]["rules"]);
+    assert_eq!(decided["verdict"], "accept", "Decide: {judged:#}");
+
+    let explain = async |release: Value| {
+        let explained = registry
+            .call(
+                context(),
+                "release_explain",
+                json!({ "profile_id": "hd", "title_id": title_id, "releases": [release] }),
+            )
+            .await
+            .unwrap_or_else(|error| panic!("release_explain: {}", error.message));
+        explained["releases"][0].clone()
+    };
+    let given = explain(json!({
+        "name": NAME, "bytes": BYTES, "ids": { "imdb_id": "tt0000042" }
+    }))
+    .await;
+    assert_eq!(title_match(&given["rules"]), decided, "{given:#}");
+    assert_eq!(given["verdict"], "accept", "{given:#}");
+
+    let bare = explain(json!({ "name": NAME, "bytes": BYTES })).await;
+    assert_eq!(title_match(&bare["rules"])["verdict"], "reject", "{bare:#}");
+    let other = explain(json!({
+        "name": NAME, "bytes": BYTES, "ids": { "imdb_id": "tt0000043" }
+    }))
+    .await;
+    assert_eq!(
+        title_match(&other["rules"])["verdict"],
+        "reject",
+        "{other:#}"
+    );
+}

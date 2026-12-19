@@ -80,6 +80,9 @@ pub struct ReleaseInput {
     /// differently, Decide reads it by this date.
     #[serde(default)]
     pub published_at: Option<String>,
+    /// The ids its Tracker gave; they settle the Title match as in a search.
+    #[serde(default)]
+    pub ids: ExternalIds,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -286,7 +289,7 @@ fn release_of(given: &ReleaseInput) -> Release {
         seeders: given.seeders,
         peers: None,
         published_at: given.published_at.clone(),
-        ids: ExternalIds::default(),
+        ids: given.ids.clone(),
         info_url: None,
         info_hash: None,
         category_language: given.category_language,
@@ -627,6 +630,7 @@ mod tests {
                     part_count: None,
                     category_language: None,
                     published_at: None,
+                    ids: Default::default(),
                 })
                 .collect(),
             on_disk_name: on_disk.map(|(name, _)| name.to_owned()),
@@ -718,6 +722,7 @@ mod tests {
             part_count: None,
             category_language: None,
             published_at: None,
+            ids: Default::default(),
         };
         let explained = |releases: Vec<ReleaseInput>| {
             let input = ReleaseExplainInput {
@@ -800,6 +805,7 @@ mod tests {
                     part_count: None,
                     category_language: None,
                     published_at: None,
+                    ids: Default::default(),
                 }],
                 on_disk_name: Some(on_disk.to_owned()),
                 on_disk: Some(Size::from_bytes(10 * GB)),
@@ -840,6 +846,7 @@ mod tests {
             part_count: Some(10),
             category_language: None,
             published_at: None,
+            ids: Default::default(),
         };
         let input = ReleaseExplainInput {
             profile_id: id,

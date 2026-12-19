@@ -262,8 +262,15 @@ impl World {
 
     /// A Feed reject of `release` for `title`, seen `hours` ago, with `info_url`.
     async fn feed_reject(&self, hours: f64, title: &Title, release: &str, info_url: &str) {
-        self.kept_reject(hours, title, release, info_url, FeedReject::of, None)
-            .await;
+        self.kept_reject(
+            hours,
+            title,
+            release,
+            info_url,
+            FeedReject::of,
+            (None, ExternalIds::default()),
+        )
+        .await;
     }
 
     /// [`World::feed_reject`], kept as `kept` keeps it, from a Category that states
@@ -275,7 +282,7 @@ impl World {
         release: &str,
         info_url: &str,
         kept: fn(&TitleId, &Release, i64) -> FeedReject,
-        category_language: Option<bowerbird_core::Language>,
+        (category_language, ids): (Option<bowerbird_core::Language>, ExternalIds),
     ) {
         let indexer_id = IndexerId::new("tracker");
         let found = Release {
@@ -287,7 +294,7 @@ impl World {
             seeders: Some(30),
             peers: None,
             published_at: None,
-            ids: ExternalIds::default(),
+            ids,
             info_url: Some(info_url.to_owned()),
             info_hash: None,
             category_language,
@@ -997,7 +1004,7 @@ async fn bowerbird_nothing_says_why_and_each_cause_is_counted() {
     assert_eq!(
         list["counts"]["bowerbird_nothing_by"],
         json!({"not_wanted": 1, "not_matched": 1, "not_listed": 1, "refused": 1,
-            "ruled_out": 3, "choosing": 1, "not_seen": 1, "not_seen_by": {"takes": 0,
+            "ruled_out": 3, "choosing": 1, "same_as_their_file": 0, "not_seen": 1, "not_seen_by": {"takes": 0,
                 "turned_down": 0, "other_title": 0, "other_part": 0, "size_unknown": 1,
                 "turned_down_by": []}})
     );
@@ -1109,7 +1116,7 @@ async fn a_grab_from_a_tracker_not_used_for_the_title_reads_ruled_out() {
             name,
             "https://tracker.example/t/24",
             FeedReject::passed_over,
-            None,
+            (None, ExternalIds::default()),
         )
         .await;
     world.grab(1.0, film(24), name).await;
@@ -1140,7 +1147,7 @@ async fn a_grab_a_feed_kept_as_not_listed_reads_ruled_out_for_that_reason() {
             name,
             "https://tracker.example/t/76",
             FeedReject::not_listed,
-            None,
+            (None, ExternalIds::default()),
         )
         .await;
     world.grab(1.0, episode(76, 2), name).await;
@@ -1259,7 +1266,14 @@ async fn a_feed_rejects_category_language_gives_its_reason() {
     let link = "https://tracker.example/t/42";
     let hungarian = Some(bowerbird_core::Language::Hungarian);
     world
-        .kept_reject(20.0, &title, name, link, FeedReject::of, hungarian)
+        .kept_reject(
+            20.0,
+            &title,
+            name,
+            link,
+            FeedReject::of,
+            (hungarian, ExternalIds::default()),
+        )
         .await;
     world.grab(2.0, film(42), name).await;
 
@@ -2555,5 +2569,140 @@ async fn a_not_seen_grab_naming_no_year_is_turned_down_for_two_same_named_films(
             ),
         ],
         "{list}"
+    );
+}
+
+/// #2760: a Feed reject under a foreign title carries its Tracker's ids, so a re-judging
+/// reads the Title match as the search did.
+///
+/// Mutations: `Group::row` giving the explain input no `ids` fails on the first row; `release_of`
+/// dropping them fails the same.
+#[tokio::test]
+async fn a_feed_reject_under_a_foreign_title_is_judged_by_its_tracker_ids() {
+    let world = World::new(true);
+    let ids = |tmdb_id| ExternalIds {
+        tmdb_id: Some(tmdb_id),
+        ..ExternalIds::default()
+    };
+    let name = "Hosszu.Dagaly.2024.1080p.WEB-DL-GRP";
+    let (same, _) = world.film("Long Tide", 20).await;
+    world
+        .kept_reject(
+            20.0,
+            &same,
+            name,
+            "https://tracker.example/t/20",
+            FeedReject::of,
+            (None, ids(20)),
+        )
+        .await;
+    world.grab(3.0, film(20), name).await;
+    let (other, _) = world.film("Brass Avenue", 21).await;
+    world
+        .kept_reject(
+            20.0,
+            &other,
+            name,
+            "https://tracker.example/t/21",
+            FeedReject::of,
+            (None, ids(99)),
+        )
+        .await;
+    world.grab(2.0, film(21), name).await;
+    let (bare, _) = world.film("Iron Lake", 22).await;
+    world
+        .feed_reject(20.0, &bare, name, "https://tracker.example/t/22")
+        .await;
+    world.grab(1.0, film(22), name).await;
+
+    let list = world.list(json!({"differs": "bowerbird_nothing"})).await;
+
+    let reasons: Vec<(&Value, &Value)> = (list["items"].as_array().unwrap().iter())
+        .map(|row| (&row["name"], &row["bowerbird"]["nothing"]["reason"]))
+        .collect();
+    let reason_of = |name: &str| {
+        reasons
+            .iter()
+            .find(|(row, _)| **row == name)
+            .map(|(_, reason)| (*reason).clone())
+            .unwrap()
+    };
+    assert!(reason_of("Long Tide").is_null(), "{list}");
+    assert_eq!(
+        reason_of("Brass Avenue"),
+        json!("turned down: tmdb id 99, not 21"),
+        "{list}"
+    );
+    assert_eq!(
+        reason_of("Iron Lake"),
+        json!("turned down: names \"Hosszu Dagaly\", not \"Iron Lake\""),
+        "{list}"
+    );
+}
+
+/// A Job's `rule chain` step that ruled `release` out as no better than the file held.
+async fn not_better(world: &World, part: &Part, release: &str) -> JobId {
+    let job = world.judged(part, release, "rejected", Judged::ENDED).await;
+    world
+        .step(
+            &job,
+            json!({"stage": "decide", "step": "rule chain", "outcome": "rejected",
+                "reason": "no better than the file held", "release_name": release,
+                "detail": {"name": "judged", "ruled_out": "not_upgrade"},
+                "happened_at": "2026-12-10T09:00:00Z"}),
+        )
+        .await;
+    job
+}
+
+/// #2762: both sides kept one file when Bowerbird's Job judged their grab's name as no
+/// better than the file held. A Job that judged another name says nothing of it.
+///
+/// Mutations: `Judged::why` never returning `SameAsTheirFile` fails on the Matched row;
+/// the SQL reading every judged name as `not_upgrade` fails in
+/// `bowerbird_nothing_says_why_and_each_cause_is_counted`; the row left Differed fails on
+/// the first row's outcome.
+#[tokio::test]
+async fn a_job_that_judged_their_name_as_no_better_matches_and_another_names_does_not() {
+    let world = World::new(true);
+    let (_, part) = world.film("Long Tide", 30).await;
+    world.file(&part, Resolution::P720, 4, 10.0).await;
+    let job = not_better(&world, &part, "Long.Tide.2024.1080p-GRP").await;
+    world.grab(2.0, film(30), "Long.Tide.2024.1080p-GRP").await;
+    let (_, part) = world.film("Brass Avenue", 31).await;
+    world.file(&part, Resolution::P720, 4, 10.0).await;
+    not_better(&world, &part, "Brass.Avenue.2024.720p-GRP").await;
+    world
+        .grab(1.0, film(31), "Brass.Avenue.2024.1080p-GRP")
+        .await;
+
+    let list = world.list(json!({})).await;
+
+    let row = |name: &str| {
+        (list["items"].as_array().unwrap().iter())
+            .find(|row| row["name"] == name)
+            .unwrap_or_else(|| panic!("{name}: {list}"))
+    };
+    let same = row("Long Tide");
+    assert_eq!(same["outcome"], "matched", "{list}");
+    assert_eq!(same["differs"], json!([]), "{list}");
+    assert_eq!(
+        same["bowerbird"]["nothing"],
+        json!({"cause": "same_as_their_file", "job_id": job}),
+        "{list}"
+    );
+    let other = row("Brass Avenue");
+    assert_eq!(other["outcome"], "differed", "{list}");
+    assert_eq!(other["differs"], json!(["bowerbird_nothing"]), "{list}");
+    assert_eq!(other["bowerbird"]["nothing"]["cause"], "not_seen", "{list}");
+    let counts = &list["counts"];
+    assert_eq!(
+        (&counts["matched"], &counts["differed"]),
+        (&json!(1), &json!(1))
+    );
+    let by = &counts["bowerbird_nothing_by"];
+    assert_eq!(
+        (&by["same_as_their_file"], &by["not_seen"]),
+        (&json!(1), &json!(1))
     );
 }

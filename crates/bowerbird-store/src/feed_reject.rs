@@ -3,7 +3,7 @@
 //! never seen.
 
 use bowerbird_core::id::{IndexerId, ReleaseId, TitleId};
-use bowerbird_core::{DownloadLink, Language, Release, date};
+use bowerbird_core::{DownloadLink, ExternalIds, Language, Release, date};
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 
@@ -30,6 +30,9 @@ pub struct FeedReject {
     pub info_url: Option<String>,
     #[serde(default)]
     pub category_language: Option<Language>,
+    /// The ids its Tracker gave: a Release in another language matches the Title by them.
+    #[serde(default, skip_serializing_if = "ExternalIds::is_empty")]
+    pub ids: ExternalIds,
     #[serde(with = "date::stored")]
     pub seen_at: i64,
     /// Its Tracker is not used for the Title: Decide never judged it.
@@ -53,6 +56,7 @@ impl FeedReject {
             link: release.link.clone(),
             info_url: release.info_url.clone(),
             category_language: release.category_language,
+            ids: release.ids.clone(),
             seen_at,
             passed_over: false,
             not_listed: false,
