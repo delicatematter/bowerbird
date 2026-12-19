@@ -51,7 +51,7 @@ pub struct ProfileMapped {
     pub profile_id: Option<ProfileId>,
     /// How the Profile differs from it, when it does.
     pub unlike: Option<String>,
-    /// The source upgrades a file it holds. Off: its items are never upgraded here.
+    /// The source upgrades a file it holds. Off: its items are Locked here.
     pub upgrades: bool,
 }
 

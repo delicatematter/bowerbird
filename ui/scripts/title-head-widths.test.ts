@@ -18,7 +18,7 @@ const TITLE_ID = "title_wrenfield00000000";
 const WANT_ID = "want_wrenfield000000000";
 const title = {
   id: TITLE_ID, ids: { imdb_id: null, tmdb_id: 7, tvdb_id: null }, kind: "film", name: "Wrenfield", needs_pick: false,
-  never_upgrade: false, profile_id: "made-up-uhd", removed: false, tags: ["film"], year: 2021,
+  locked: false, profile_id: "made-up-uhd", removed: false, tags: ["film"], year: 2021,
 };
 const part = {
   absolute: null, choosing: false, id: "part_film", name: null, number: null, out: true, out_date: "2021-06-01", queued: false,
@@ -106,7 +106,7 @@ test("a Want page's five head actions sit in one row from 901 px up, and its fac
 
   const title = {
     id: TITLE_ID, ids: { imdb_id: "tt0000001", tmdb_id: 7, tvdb_id: null }, kind: "show", name: NAME, needs_pick: false,
-    never_upgrade: false, profile_id: "hd", removed: false, status: "continuing", tags: ["show", "documentary", "nature"], year: 2021,
+    locked: false, profile_id: "hd", removed: false, status: "continuing", tags: ["show", "documentary", "nature"], year: 2021,
   };
   const part = (season: number, number: number, state: string) => ({
     absolute: null, choosing: false, id: `part_s${season}e${number}`, name: `Chapter ${number}`, number, out: true, out_date: "2021-03-02",

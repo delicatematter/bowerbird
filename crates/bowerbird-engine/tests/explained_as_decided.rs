@@ -215,24 +215,23 @@ async fn a_picked_films_file_reads_picked_in_every_reader() {
     served.agree("picked");
 }
 
-/// A Title never upgraded keeps its held episode: a double episode over it and a missing
-/// one reads `never_upgrade` in every reader.
+/// A Locked Title keeps its held episode: a double episode over it and a missing
+/// one reads `locked` in every reader.
 ///
-/// Mutation: `explained` reading the Title with `never_upgrade` off: `release_explain`
+/// Mutation: `explained` reading the Title with `locked` off: `release_explain`
 /// reads `level_up`.
 #[tokio::test]
-async fn a_never_upgraded_titles_held_episode_reads_never_upgrade_in_every_reader() {
+async fn a_locked_titles_held_episode_reads_locked_in_every_reader() {
     let case = Case::new("Copper.Kettle.S01E01E02.2160p.WEB-DL-GRP", 20 * GB);
     let (title_id, parts) = case.show(2).await;
     let path = "Copper Kettle/Season 01/Copper Kettle - S01E02.mkv";
     case.hold_episodes(&parts[1..], path).await;
     let id = title_id.clone();
-    case.store(move |c| want::set_never_upgrade_in(c, &id, true))
-        .await;
+    case.store(move |c| want::set_locked_in(c, &id, true)).await;
     // Searches E01 alone: E02's file wants nothing better.
     case.engine.search_title(title_id.clone()).await.unwrap();
     let list = json!({ "title_id": title_id, "season": 1 });
-    case.served(&title_id, list).await.agree("never_upgrade");
+    case.served(&title_id, list).await.agree("locked");
 }
 
 /// One file holds E02 and E03: a double episode of E01 and E02 would leave E03 without it,

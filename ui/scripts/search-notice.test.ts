@@ -25,7 +25,7 @@ const titleGet = (state: string, title: object = {}) => {
   return {
     ...counts, bytes: 0, downloads: [], file_gone: [], held: held > 0, jobs: [], media_files: [], not_found: 0, resolution: null,
     seasons: [{ ...counts, bytes: 0, first_out_date: "2021-03-02", last_out_date: "2021-03-02", parts: [1, 2, 3, 4, 5, 6, 7, 8].map(part(state)), parts_total: 8, season: 1 }],
-    title: { id: TITLE_ID, ids: { imdb_id: null, tmdb_id: 7, tvdb_id: null }, kind: "show", name: "Brackwater", needs_pick: false, never_upgrade: false, profile_id: null, removed: false, tags: [], year: 2021, ...title },
+    title: { id: TITLE_ID, ids: { imdb_id: null, tmdb_id: 7, tvdb_id: null }, kind: "show", name: "Brackwater", needs_pick: false, locked: false, profile_id: null, removed: false, tags: [], year: 2021, ...title },
     unchecked: null, upgrades: [], upgrading: false, want: null,
   };
 };

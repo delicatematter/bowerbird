@@ -103,14 +103,14 @@ test("a filter chosen on the page is written to the address", async () => {
   const page = await mount(Library, "/?sort=year", answers(3));
   await page.choose(page.find<HTMLSelectElement>("Kind", "SELECT"), "film");
   await page.choose(page.find<HTMLSelectElement>("State", "SELECT"), "wants-better");
-  await page.click(page.find("Never upgrade", "BUTTON"));
+  await page.click(page.find("Locked", "BUTTON"));
   const year = page.find<HTMLInputElement>("Year", "INPUT");
   await page.type(year, "1994");
   await page.press(year, "Enter");
-  assert.equal(page.address(), "/?kind=film&state=wants-better&year=1994&never_upgrade&sort=year");
+  assert.equal(page.address(), "/?kind=film&state=wants-better&year=1994&locked&sort=year");
   const last = calls.filter((call) => call.name === "title_list" && call.args.limit !== 1).at(-1)?.args;
   assert.deepEqual(
-    [last?.kinds, last?.wants_better, last?.min_year, last?.max_year, last?.never_upgrade, last?.sort],
+    [last?.kinds, last?.wants_better, last?.min_year, last?.max_year, last?.locked, last?.sort],
     [["film"], true, 1994, 1994, true, "year"],
   );
 });

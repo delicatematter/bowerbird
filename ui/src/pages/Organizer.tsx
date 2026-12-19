@@ -1,43 +1,38 @@
-// Settings > Organizer (#2660): the whole Library in one list, marked for a new Profile, a move or a removal.
-// Nothing changes until Apply, which queues every mark as one list of Tasks; the top menu's bar shows them run.
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject, type UIEvent } from "react";
+// The Library page's Organize mode (#2660, #2758): the Library's rows as one table, marked for a new Profile, Locked,
+// a move or a removal. Nothing changes until Apply, which queues every mark as one list of Tasks; the top menu's bar
+// shows them run.
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type Dispatch, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject, type SetStateAction, type UIEvent } from "react";
 import { MAX_PAGE, call } from "../api";
 import { ErrorBox, Loading, announceChange, toOperationError, useChoices, useLoad, useMediaPaths } from "../common";
 import { Confirm } from "../confirm";
 import { Help } from "../help";
 import { Modal } from "../modal";
 import {
-  CHOICES,
-  NO_FILTER,
   applyWords,
   changesOf,
   footerOf,
-  keepMarks,
-  keptMarks,
+  lockMarked,
   marked,
   offTarget,
-  passes,
   planOf,
   queued,
   removeMarked,
-  sorted,
   targetSide,
   tidied,
   unmarked,
-  type Filter,
   type Marks,
   type Pair,
   type Plan,
-  type Sort,
 } from "../organizer";
-import type { AddedChange, ListedTitle, OperationError, Task, TaskAdded, TaskAddOutput, TaskListOutput, TitleId, TitleListOutput, TitleTasks } from "../types";
+import type { AddedChange, ListedTitle, OperationError, Task, TaskAdded, TaskAddOutput, TaskListOutput, TitleId, TitleListInput, TitleListOutput, TitleTasks } from "../types";
 import { HDR_SHORT, TASK_WORDS, countOf, dotJoined, removalFilesWords, kindWord, rateLabel, sizeLabel } from "../words";
 
-async function everyTitle(): Promise<ListedTitle[]> {
+/** Every Title `title_list` lists for `ask`, page by page, in its order. */
+async function everyTitle(ask: TitleListInput): Promise<ListedTitle[]> {
   const rows: ListedTitle[] = [];
   let offset = 0;
   for (;;) {
-    const page = await call<TitleListOutput>("title_list", { held: true, limit: MAX_PAGE, offset });
+    const page = await call<TitleListOutput>("title_list", { ...ask, limit: MAX_PAGE, offset });
     rows.push(...page.items);
     if (page.next_offset == null || page.next_offset <= offset) return rows;
     offset = page.next_offset;
@@ -50,6 +45,7 @@ const KEYS = [
   ["Space", "Pick"],
   ["1–9", "Profile"],
   ["Shift 1–9", "Media path"],
+  ["L", "Locked"],
   ["X", "Remove"],
   ["0", "Unmark"],
   ["⌘A", "Pick all shown"],
@@ -60,7 +56,7 @@ const KEYS = [
 /** A column: its CSS width, the least it takes in px, and whether it stays in place as the list scrolls sideways. */
 type Sized = { width: string; min: number; pinned?: boolean };
 type Column =
-  | (Sized & { key: "kind" | "title" | "resolution" | "hdr" | "size" | "target" | "remove" })
+  | (Sized & { key: "kind" | "title" | "locked" | "resolution" | "hdr" | "size" | "target" | "remove" })
   | (Sized & { key: "profile" | "mediaPath"; values: string[] });
 
 /** Row and column sizes in px: the product's list row, and a dot in its column. */
@@ -98,6 +94,7 @@ function columnsOf(profiles: string[], mediaPaths: string[]): Column[] {
     { key: "title", width: "minmax(260px, 1fr)", min: 260, pinned: true },
     { key: "profile", values: profiles, ...box(profiles) },
     { key: "mediaPath", values: mediaPaths, ...box(mediaPaths) },
+    { key: "locked", width: "72px", min: 72 },
     { key: "resolution", width: "84px", min: 84 },
     { key: "hdr", width: "104px", min: 104 },
     { key: "size", width: "80px", min: 80 },
@@ -115,6 +112,7 @@ const HEADS: Record<Column["key"], string> = {
   title: "Title",
   profile: "Profile",
   mediaPath: "Media path",
+  locked: "Locked",
   resolution: "Res",
   hdr: "HDR",
   size: "Size",
@@ -123,7 +121,7 @@ const HEADS: Record<Column["key"], string> = {
 };
 
 const startsGroup = (columns: Column[], index: number) =>
-  index > 0 && ["profile", "mediaPath", "resolution", "remove"].includes(columns[index].key);
+  index > 0 && ["profile", "mediaPath", "locked", "resolution", "remove"].includes(columns[index].key);
 
 /** The row grid; the list scrolls as a whole below the width its columns need at their least. */
 const gridOf = (columns: Column[]): CSSProperties =>
@@ -158,8 +156,20 @@ type Sideways = (which: "profile" | "mediaPath") => { "data-box": string; ref: (
 const titlesChanged = (change: { kind: string; event?: { name: string } }) =>
   change.kind === "event" && /^(title_|want_|library_|tag_)/.test(change.event?.name ?? "");
 
-export function Organizer() {
-  const titles = useLoad("organizer:titles", everyTitle, titlesChanged);
+/** The Library's marks, kept by the page so they outlive Organize turned off. */
+export type MarksState = [Marks, Dispatch<SetStateAction<Marks>>];
+
+/**
+ * The rows `ask` lists, as the Library's filters and sort choose them, drawn as the Organizer's table. Marks, the plan and
+ * the footer read every held Title, so a mark on a row the filters hide still counts. `bar` draws the Library's toolbar
+ * with Apply at its end.
+ */
+export function Organizer(props: { ask: TitleListInput; marks: MarksState; bar: (actions: ReactNode) => ReactNode }) {
+  const titles = useLoad("organizer:titles", () => everyTitle({ held: true }), titlesChanged);
+  const listed = useLoad(`organizer:shown:${JSON.stringify(props.ask)}`, () => everyTitle(props.ask), titlesChanged);
+  // The rows shown last stay while another filter's list loads.
+  const last = useRef<ListedTitle[]>(undefined);
+  if (listed.status === "ready") last.current = listed.value;
   const choices = useChoices();
   const mediaPaths = useMediaPaths();
   const tasks = useLoad(
@@ -167,13 +177,22 @@ export function Organizer() {
     () => call<TaskListOutput>("task_list", { limit: 1, titles: true }),
     (change) => change.kind === "nudge" && change.nudge.name === "task",
   );
-  if (titles.status === "failed") return <ErrorBox error={titles.error} />;
-  if (choices.status === "failed") return <ErrorBox error={choices.error} />;
-  if (mediaPaths.status === "failed") return <ErrorBox error={mediaPaths.error} />;
-  if (titles.status !== "ready" || choices.status !== "ready" || mediaPaths.status !== "ready") return <Loading />;
+  const failed = [titles, listed, choices, mediaPaths].find((loaded) => loaded.status === "failed");
+  const shown = last.current;
+  if (titles.status !== "ready" || choices.status !== "ready" || mediaPaths.status !== "ready" || !shown) {
+    return (
+      <>
+        {props.bar(null)}
+        {failed?.status === "failed" ? <ErrorBox error={failed.error} /> : <Loading />}
+      </>
+    );
+  }
   return (
     <Board
       rows={titles.value}
+      shown={shown}
+      marks={props.marks}
+      bar={props.bar}
       profiles={choices.value.profiles.map((profile) => ({ id: profile.id, tolerance: parseFloat(profile.tolerance) || 0 }))}
       pathIds={mediaPaths.value.media_paths.map((path) => path.media_path_id)}
       tasks={tasks.status === "ready" ? tasks.value.titles : []}
@@ -195,25 +214,24 @@ function taskSaid(counts: TitleTasks, running: Task | null): RowWord | undefined
 
 function Board(props: {
   rows: ListedTitle[];
+  shown: ListedTitle[];
+  marks: MarksState;
+  bar: (actions: ReactNode) => ReactNode;
   profiles: { id: string; tolerance: number }[];
   pathIds: string[];
   tasks: TitleTasks[];
   running: Task | null;
 }) {
-  const { rows, profiles, pathIds, tasks, running } = props;
+  const { rows, shown, profiles, pathIds, tasks, running } = props;
+  const [marks, setMarks] = props.marks;
   // The Tuner's order: by id.
   const profileIds = useMemo(() => profiles.map((profile) => profile.id).sort(), [profiles]);
   const byId = useMemo(() => new Map(rows.map((row) => [row.title.id, row])), [rows]);
   const tolerance = (id: string | null) => profiles.find((profile) => profile.id === id)?.tolerance ?? 0;
 
-  const [marks, setMarks] = useState<Marks>(() => tidied(keptMarks(), byId));
   // A done change drops its mark: the re-read Title already holds what was marked.
-  useEffect(() => setMarks((before) => tidied(before, byId)), [byId]);
-  useEffect(() => keepMarks(marks), [marks]);
+  useEffect(() => setMarks((before) => tidied(before, byId)), [byId, setMarks]);
 
-  const [filter, setFilter] = useState<Filter>(NO_FILTER);
-  const [sort, setSort] = useState<Sort>("name");
-  const [up, setUp] = useState(true);
   const [picked, setPicked] = useState<Set<TitleId>>(new Set());
   const [focus, setFocus] = useState(0);
   const anchor = useRef(-1);
@@ -225,10 +243,6 @@ function Board(props: {
   };
   const [planning, setPlanning] = useState(false);
 
-  const shown = useMemo(
-    () => sorted(rows.filter((row) => passes(row, filter, marks, tolerance)), sort, up),
-    [rows, filter, sort, up, marks],
-  );
   const plan = useMemo(() => planOf(marks, rows), [marks, rows]);
   const footer = useMemo(() => footerOf(rows, marks, profileIds), [rows, marks, profileIds]);
   const taskOf = useMemo(() => new Map(tasks.map((counts) => [counts.title_id, taskSaid(counts, running)])), [tasks, running]);
@@ -332,6 +346,7 @@ function Board(props: {
       setMarks(marked(marks, marking(), event.shiftKey ? "mediaPath" : "profile", value));
       return;
     }
+    if (event.key === "l" || event.key === "L") setMarks(lockMarked(marks, marking(), row));
     if (event.key === "x" || event.key === "X" || event.key === "Delete") setMarks(removeMarked(marks, marking()));
   };
   useEffect(() => {
@@ -354,6 +369,7 @@ function Board(props: {
       if (!picked.has(row.title.id)) setPicked(new Set());
       const field = cell.dataset.mark;
       if (field === "remove") setMarks(removeMarked(marks, rowsMarked));
+      else if (field === "locked") setMarks(lockMarked(marks, rowsMarked, row));
       else if (field === "profile" || field === "mediaPath") setMarks(marked(marks, rowsMarked, field, cell.dataset.value ?? ""));
       setFocus(index);
       return;
@@ -382,48 +398,20 @@ function Board(props: {
 
   const words = applyWords(plan);
   const pickedCount = picked.size;
-  const filtered = Object.values(filter).some(Boolean);
-  const setOne = (key: keyof Filter) => (value: string) => setFilter({ ...filter, [key]: value });
   const grid = gridOf(columns);
-  // A click on the head that sorts turns the order; a click on another sorts by it, smallest first.
-  const sortBy = (by: Sort) => {
-    if (by === sort) setUp(!up);
-    else {
-      setSort(by);
-      setUp(true);
-    }
-  };
 
   return (
-    <section className="organizer-page fill-window" aria-label="Organizer">
-      <h1 className="visually-hidden">Organizer</h1>
-      <div className="organizer-bar">
-        <input
-          type="search"
-          aria-label="Name"
-          placeholder="Filter"
-          value={filter.name}
-          onChange={(event) => setOne("name")(event.target.value)}
-          autoComplete="off"
-        />
-        <Pick label="Kind" all="Kind" value={filter.kind} onChange={setOne("kind")} choices={CHOICES.kind} />
-        <Pick label="Profile" all="Profile" value={filter.profile} onChange={setOne("profile")} choices={profileIds.map((id) => [id, id])} />
-        <Pick label="Media path" all="Media path" value={filter.mediaPath} onChange={setOne("mediaPath")} choices={pathIds.map((id) => [id, id])} />
-        <Pick label="Target" all="Target" value={filter.target} onChange={setOne("target")} choices={CHOICES.target} />
-        <Pick label="Marked" all="Marks" value={filter.state} onChange={setOne("state")} choices={CHOICES.state} />
-        {filtered && (
-          <button type="button" className="organizer-clear" aria-label="Clear filters" title="Clear filters" onClick={() => setFilter(NO_FILTER)}>
-            ×
+    <>
+      {props.bar(
+        <>
+          <button type="button" disabled={Object.keys(marks).length === 0} onClick={() => setMarks({})}>
+            Unmark all
           </button>
-        )}
-        <span className="organizer-spring" />
-        <button type="button" disabled={Object.keys(marks).length === 0} onClick={() => setMarks({})}>
-          Unmark all
-        </button>
-        <button type="button" className="primary organizer-apply" disabled={!words} onClick={() => setPlanning(true)}>
-          {words ? `Apply · ${words}` : "Apply"}
-        </button>
-      </div>
+          <button type="button" className="primary organizer-apply" disabled={!words} onClick={() => setPlanning(true)}>
+            {words ? `Apply · ${words}` : "Apply"}
+          </button>
+        </>,
+      )}
       <div className="organizer-card">
         <div className="organizer-scroll" ref={box} tabIndex={0} aria-label="Titles" onClick={onClick} onContextMenu={onContextMenu}>
           <div className="organizer-row organizer-head" style={{ ...grid, height: head }}>
@@ -434,9 +422,6 @@ function Board(props: {
                 index={index}
                 columns={columns}
                 sideways={sideways}
-                sort={sort}
-                up={up}
-                onSort={sortBy}
                 picking={
                   <>
                     <span className="organizer-count">
@@ -511,26 +496,7 @@ function Board(props: {
           }}
         />
       )}
-    </section>
-  );
-}
-
-function Pick(props: {
-  label: string;
-  all?: string;
-  value: string;
-  onChange: (value: string) => void;
-  choices: readonly (readonly [string, string])[];
-}) {
-  return (
-    <select aria-label={props.label} value={props.value} onChange={(event) => props.onChange(event.target.value)}>
-      {props.all !== undefined && <option value="">{props.all}</option>}
-      {props.choices.map(([value, label]) => (
-        <option key={value} value={value}>
-          {label}
-        </option>
-      ))}
-    </select>
+    </>
   );
 }
 
@@ -551,12 +517,9 @@ function Head(props: {
   index: number;
   columns: Column[];
   sideways: Sideways;
-  sort: Sort;
-  up: boolean;
-  onSort: (by: Sort) => void;
   picking: ReactNode;
 }) {
-  const { column, index, columns, sideways, sort, up, onSort, picking } = props;
+  const { column, index, columns, sideways, picking } = props;
   const classes = [column.pinned ? "organizer-pin" : "", startsGroup(columns, index) ? "organizer-group" : ""];
   const style = column.pinned ? pinnedLeft(columns, index) : undefined;
   if (column.key === "profile" || column.key === "mediaPath") {
@@ -580,20 +543,10 @@ function Head(props: {
     );
   }
   const right = ["size", "target"].includes(column.key);
-  const sorts = column.key === "title" ? "name" : column.key === "resolution" || column.key === "size" || column.key === "target" ? column.key : undefined;
-  const label = sorts && (
-    <button type="button" className="organizer-sort" onClick={() => onSort(sorts)}>
-      {HEADS[column.key]}
-      {sort === sorts && <span aria-hidden="true">{up ? " ↑" : " ↓"}</span>}
-    </button>
-  );
   return (
-    <div
-      className={[...classes, right ? "organizer-right" : "", column.key === "title" ? "organizer-title-head" : ""].join(" ")}
-      style={style}
-      aria-sort={sorts && sort === sorts ? (up ? "ascending" : "descending") : undefined}
-    >
-      {label ?? <span>{HEADS[column.key]}</span>}
+    <div className={[...classes, right ? "organizer-right" : "", column.key === "title" ? "organizer-title-head" : ""].join(" ")} style={style}>
+      <span>{HEADS[column.key]}</span>
+      {column.key === "locked" && <kbd>L</kbd>}
       {column.key === "remove" && <kbd>X</kbd>}
       {column.key === "title" && <div className="organizer-picking">{picking}</div>}
     </div>
@@ -664,6 +617,23 @@ function Cell(props: {
         </div>
       );
     }
+    case "locked": {
+      // As a Profile dot: filled where it is Locked now, a red ring once marked off, red when marked on.
+      const to = mark.locked;
+      const state = title.locked ? (to === false ? "was" : "now") : to ? "to" : "";
+      return (
+        <div className={`organizer-lock${group}`}>
+          <div
+            className={`dot${state ? ` dot-${state}` : ""}`}
+            data-mark="locked"
+            role="button"
+            aria-label="Locked"
+            aria-pressed={to ?? title.locked}
+            title="Locked"
+          />
+        </div>
+      );
+    }
     case "resolution":
       return <div className={`organizer-dim${group}`}>{row.held ? (row.resolution ?? "?") : ""}</div>;
     case "hdr":
@@ -717,7 +687,9 @@ function PairWords({ pair, size }: { pair: Pair; size?: boolean }) {
   );
 }
 
+/** Only the Profiles whose count of Titles the marks change; none, no line. */
 function Foot({ footer }: { footer: ReturnType<typeof footerOf> }) {
+  if (footer.length === 0) return null;
   return (
     <footer className="organizer-foot">
       <span className="organizer-foot-label">Profile</span>
@@ -730,7 +702,10 @@ function Foot({ footer }: { footer: ReturnType<typeof footerOf> }) {
   );
 }
 
-/** The one list of everything Apply does, in three groups, and the one confirmation, which covers the removals. */
+const searchCount = (items: TaskAdded[] | undefined) =>
+  items && countOf(items.reduce((sum, item) => sum + (item.searches ?? 0), 0), "search", "searches");
+
+/** The one list of everything Apply does, in groups, and the one confirmation, which covers the removals. */
 function ApplyList({ plan, onClose, onQueued }: { plan: Plan; onClose: () => void; onQueued: (answer: TaskAddOutput, changes: ReturnType<typeof changesOf>) => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<OperationError>();
@@ -749,7 +724,6 @@ function ApplyList({ plan, onClose, onQueued }: { plan: Plan; onClose: () => voi
   const moved = plan.moves.reduce((sum, { row }) => sum + row.bytes, 0);
   const { planned, failed } = usePlanned(plan);
   const shown = error ?? failed;
-  const searches = planned && planned.profiles.reduce((sum, item) => sum + (item.searches ?? 0), 0);
   const deletes = (i: number) => planned?.removals[i]?.deletes_files;
   const bytesWhere = (deleting: boolean) => plan.removals.reduce((sum, row, i) => sum + (deletes(i) === deleting ? row.bytes : 0), 0);
   const removalFiles = removalFilesWords(bytesWhere(true), bytesWhere(false));
@@ -758,8 +732,12 @@ function ApplyList({ plan, onClose, onQueued }: { plan: Plan; onClose: () => voi
       <h2>Apply</h2>
       <div className="apply-list">
         <Group
-          head={dotJoined([`Profiles · ${plan.profiles.length}`, searches !== undefined && countOf(searches, "search", "searches")])}
+          head={dotJoined([`Profiles · ${plan.profiles.length}`, searchCount(planned?.profiles)])}
           lines={plan.profiles.map(({ row, to }) => [row, `${row.title.profile_id ?? "None"} → ${to}`])}
+        />
+        <Group
+          head={dotJoined([`Locked · ${plan.locks.length}`, searchCount(planned?.locks)])}
+          lines={plan.locks.map(({ row, to }) => [row, to ? "Lock" : "Unlock"])}
         />
         <Group
           head={`Moves · ${plan.moves.length} · ${sizeLabel(moved)}`}
@@ -786,28 +764,37 @@ function ApplyList({ plan, onClose, onQueued }: { plan: Plan; onClose: () => voi
   );
 }
 
+type Planned = { profiles: TaskAdded[]; locks: TaskAdded[]; removals: TaskAdded[] };
+
 /**
- * `task_add`'s plan of the Profile changes and removals, which says each change's searches and whether
+ * `task_add`'s plan of the Profile and Locked changes and the removals, which says each change's searches and whether
  * a removal deletes files; undefined until it answers. Moves are left out: their plan walks every file.
  * A removal is not confirmed before the plan says whether it deletes files.
  */
-function usePlanned(plan: Plan): { planned?: { profiles: TaskAdded[]; removals: TaskAdded[] }; failed?: OperationError } {
-  const [planned, setPlanned] = useState<{ profiles: TaskAdded[]; removals: TaskAdded[] }>();
+function usePlanned(plan: Plan): { planned?: Planned; failed?: OperationError } {
+  const [planned, setPlanned] = useState<Planned>();
   const [failed, setFailed] = useState<OperationError>();
-  const changes = JSON.stringify(changesOf({ profiles: plan.profiles, moves: [], removals: plan.removals }));
+  const changes = JSON.stringify(changesOf({ ...plan, moves: [] }));
   const profiles = plan.profiles.length;
+  const locks = plan.locks.length;
   useEffect(() => {
     const asked = JSON.parse(changes) as AddedChange[];
     if (asked.length === 0) return;
     let current = true;
     call<TaskAddOutput>("task_add", { changes: asked, plan: true }).then(
-      (answer) => current && setPlanned({ profiles: answer.items.slice(0, profiles), removals: answer.items.slice(profiles) }),
+      (answer) =>
+        current &&
+        setPlanned({
+          profiles: answer.items.slice(0, profiles),
+          locks: answer.items.slice(profiles, profiles + locks),
+          removals: answer.items.slice(profiles + locks),
+        }),
       (error: unknown) => current && setFailed(toOperationError(error)),
     );
     return () => {
       current = false;
     };
-  }, [changes, profiles]);
+  }, [changes, profiles, locks]);
   return { planned, failed };
 }
 

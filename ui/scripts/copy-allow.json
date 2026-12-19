@@ -1,6 +1,11 @@
 [
   {
     "file": "src/words.ts",
+    "text": "The files held are kept. No Release replaces them.",
+    "reason": "Locked needs an explanation, in one help line (#2757)."
+  },
+  {
+    "file": "src/words.ts",
     "text": "Select different Release",
     "reason": "Says exactly what the choice does (#1899)."
   },

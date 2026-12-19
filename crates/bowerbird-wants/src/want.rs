@@ -2188,7 +2188,7 @@ const ADOPTED_UNMATCHED: &str = concat!(
 );
 
 /// Gives every matched Title the Library holds that has no Want, no Profile and no
-/// `never_upgrade` its one Want over the Parts it holds, under `profile_id`; a show's
+/// `locked` its one Want over the Parts it holds, under `profile_id`; a show's
 /// `future` is `follow`. One `want_added` each, by no one, to publish after commit. A Want
 /// done at once is marked done without `want_fulfilled`: nothing was fetched. An unmatched or
 /// `needs_pick` Title is known only by a guessed name, so a Release for another film could
@@ -2283,7 +2283,7 @@ pub fn ask_held_in(
     Ok(Some((record.id, vec![logged])))
 }
 
-/// Takes a held Title's Profile away, and sets its never-upgrade when given, in the caller's
+/// Takes a held Title's Profile away, and sets its Locked when given, in the caller's
 /// transaction. Its Want, if open, is canceled as [`cancel_in`] cancels it, so nothing more is
 /// looked for and it reads as never asked for (1.29). The Want stays, the Title's one for life
 /// (1.4): a Profile given again asks for what it holds on it ([`ask_held_in`]). Answers the
@@ -2291,7 +2291,7 @@ pub fn ask_held_in(
 pub fn set_no_profile_in(
     transaction: &Connection,
     id: &TitleId,
-    never_upgrade: Option<bool>,
+    locked: Option<bool>,
     by: &str,
 ) -> Result<(Title, Vec<LoggedEvent>), StoreError> {
     let mut record = read_title(transaction, id)?;
@@ -2318,9 +2318,9 @@ pub fn set_no_profile_in(
         record = read_title(transaction, id)?;
     }
     record.profile_id = None;
-    if let Some(never_upgrade) = never_upgrade {
-        record.never_upgrade = never_upgrade;
-        record.never_upgrade_chosen = true;
+    if let Some(locked) = locked {
+        record.locked = locked;
+        record.locked_chosen = true;
     }
     write_title(transaction, &record)?;
     Ok((record.title(), logged))
@@ -2880,7 +2880,7 @@ pub fn widen_in(
 
 /// A pick is an ask: the Title's one Want widened to the Parts picked for, which reopens a
 /// done or canceled one, else a new matched Want of just those Parts (#1057). The Title's
-/// Profile, or its never-upgrade, stays. A new Want of held Parts is done at once, without
+/// Profile, or its Locked, stays. A new Want of held Parts is done at once, without
 /// `want_fulfilled`: nothing is fetched yet, as in [`give_adopted_profile`]. Answers the
 /// episodes it unskipped, in order, and the Events to publish after commit.
 pub fn ask_pick(
@@ -3044,7 +3044,7 @@ macro_rules! picked {
 }
 
 /// A Part whose file nothing betters: a person picked it, or canceled its upgrade
-/// ([`PartRecord::stopped`]), or its Title is never upgraded.
+/// ([`PartRecord::stopped`]), or its Title is Locked.
 macro_rules! kept_as_is {
     () => {
         concat!(
@@ -3396,12 +3396,12 @@ pub(crate) fn cancel_in(
 pub struct TitleChange {
     pub profile_id: Option<ProfileId>,
     /// Keeps the Profile, under which the Want's missing Parts are still fetched.
-    pub never_upgrade: Option<bool>,
+    pub locked: Option<bool>,
 }
 
-/// Changes a Title's Profile or never-upgrade, each apart, in the caller's transaction,
+/// Changes a Title's Profile or Locked, each apart, in the caller's transaction,
 /// logging nothing: the caller logs `title_changed`. Its Want, if any, looks with that
-/// Profile. A never-upgrade set here is a person's, which an Import leaves alone.
+/// Profile. A Locked set here is a person's, which an Import leaves alone.
 pub fn set_title_in(
     transaction: &Connection,
     id: &TitleId,
@@ -3415,7 +3415,7 @@ pub fn set_title_in(
         )));
     }
     let profile_id = change.profile_id.clone().or(title.profile_id.clone());
-    if profile_id.is_none() && change.never_upgrade.is_none() {
+    if profile_id.is_none() && change.locked.is_none() {
         return Err(StoreError::Conflict(format!(
             "{} has no Profile; give profile_id",
             title.name
@@ -3423,9 +3423,9 @@ pub fn set_title_in(
     }
     let mut record = read_title(transaction, id)?;
     record.profile_id = profile_id;
-    if let Some(never_upgrade) = change.never_upgrade {
-        record.never_upgrade = never_upgrade;
-        record.never_upgrade_chosen = true;
+    if let Some(locked) = change.locked {
+        record.locked = locked;
+        record.locked_chosen = true;
     }
     write_title(transaction, &record)?;
     Ok(record.title())
@@ -3438,21 +3438,21 @@ pub fn unmatched(connection: &Connection, id: &TitleId) -> Result<bool, StoreErr
     Ok(title.metadata_at.is_none() && title.ids.is_empty())
 }
 
-/// Whether a person set the Title's never-upgrade ([`set_title_in`]).
-pub fn never_upgrade_chosen(connection: &Connection, id: &TitleId) -> Result<bool, StoreError> {
-    Ok(read_title(connection, id)?.never_upgrade_chosen)
+/// Whether a person set the Title's Locked ([`set_title_in`]).
+pub fn locked_chosen(connection: &Connection, id: &TitleId) -> Result<bool, StoreError> {
+    Ok(read_title(connection, id)?.locked_chosen)
 }
 
-/// Sets the Title's never-upgrade and keeps its Profile, in the caller's transaction,
+/// Sets the Title's Locked and keeps its Profile, in the caller's transaction,
 /// logging nothing: an Import following its source's upgrades switch. Its held files are
 /// then never replaced, while its missing Parts are still fetched under the Profile.
-pub fn set_never_upgrade_in(
+pub fn set_locked_in(
     connection: &Connection,
     id: &TitleId,
-    never_upgrade: bool,
+    locked: bool,
 ) -> Result<Title, StoreError> {
     let mut record = read_title(connection, id)?;
-    record.never_upgrade = never_upgrade;
+    record.locked = locked;
     write_title(connection, &record)?;
     Ok(record.title())
 }
@@ -4054,8 +4054,8 @@ pub struct TitleFilter {
     pub max_year: Option<u16>,
     /// Titles rated at least this; one with no rating is left out.
     pub min_rating: Option<Rating>,
-    /// Only Never upgrade Titles.
-    pub never_upgrade: bool,
+    /// Only Locked Titles.
+    pub locked: bool,
     /// Only Titles with an open Warning, a dismissed one included.
     pub warned: bool,
     /// `Some(true)`: only Titles [`PartCounts::complete`]; `Some(false)`: only those not.
@@ -4314,7 +4314,7 @@ const SORT_NAME: &str = "CASE
 
 /// Every filter of a [`TitleFilter`], bound by [`FilterParams`]. `CROSS JOIN` keeps SQLite off
 /// the live-by-Media-path index, which walks every live file for each Title (wants.md has the
-/// timings).
+/// timings). Locked is read at its stored key, `$.never_upgrade`.
 const TITLE_FILTER: &str = concat!(
     "json_extract(title.body, '$.removed_at') IS NULL
          AND (:kinds IS NULL
@@ -4354,7 +4354,7 @@ const TITLE_FILTER: &str = concat!(
          AND (:min_year IS NULL OR json_extract(title.body, '$.year') >= :min_year)
          AND (:max_year IS NULL OR json_extract(title.body, '$.year') <= :max_year)
          AND (:min_rating IS NULL OR json_extract(title.body, '$.rating') >= :min_rating)
-         AND (NOT :never_upgrade OR json_extract(title.body, '$.never_upgrade'))
+         AND (NOT :locked OR json_extract(title.body, '$.never_upgrade'))
          AND (NOT :warned OR EXISTS (SELECT 1 FROM warning WHERE warning.title_id = title.id))
          AND (:complete IS NULL
              OR :complete = (title.id NOT IN (SELECT value FROM json_each(:incomplete))))"
@@ -4428,7 +4428,7 @@ impl<'a> FilterParams<'a> {
             (":min_year", &self.filter.min_year),
             (":max_year", &self.filter.max_year),
             (":min_rating", &self.min_rating),
-            (":never_upgrade", &self.filter.never_upgrade),
+            (":locked", &self.filter.locked),
             (":warned", &self.filter.warned),
             (":complete", &self.filter.complete),
             (":incomplete", &self.incomplete),
@@ -5297,8 +5297,8 @@ fn insert_title(connection: &Connection, named: &Named<'_>) -> Result<TitleId, S
         show_type: None,
         status: None,
         profile_id: None,
-        never_upgrade: false,
-        never_upgrade_chosen: false,
+        locked: false,
+        locked_chosen: false,
         picked_media_path_id: None,
         removed_at: None,
         needs_pick: false,
@@ -5480,8 +5480,8 @@ fn kept_apart_by(
     let name = name_and_year(&other.name, other.year);
     let chosen = if other.profile_id.is_some() {
         Some("has a Profile")
-    } else if other.never_upgrade {
-        Some("never upgrades")
+    } else if other.locked {
+        Some("is Locked")
     } else if other.picked_media_path_id.is_some() {
         Some("has a picked Media path")
     } else if other.removed_at.is_some() {
@@ -6148,12 +6148,18 @@ pub(crate) struct TitleRecord {
     pub status: Option<ShowStatus>,
     /// Set by a Want and kept after it; `None` for a Title only adopted from disk.
     pub profile_id: Option<ProfileId>,
-    /// Its held files are never replaced, and a scan's adopted_profile passes it by.
-    pub never_upgrade: bool,
-    /// A person set `never_upgrade`, on or off ([`set_title_in`]): an Import no longer
-    /// follows its source's upgrades switch for it.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub never_upgrade_chosen: bool,
+    /// Its held files are never replaced, and a scan's adopted_profile passes it by. Stored
+    /// under its first name.
+    #[serde(rename = "never_upgrade")]
+    pub locked: bool,
+    /// A person set `locked`, on or off ([`set_title_in`]): an Import no longer follows its
+    /// source's upgrades switch for it.
+    #[serde(
+        rename = "never_upgrade_chosen",
+        default,
+        skip_serializing_if = "std::ops::Not::not"
+    )]
+    pub locked_chosen: bool,
     /// The Media path a person picked at want_add; files already in a Media path win over it.
     pub picked_media_path_id: Option<MediaPathId>,
     /// Taken out of the Library; a scan does not take its files in again.
@@ -6208,7 +6214,7 @@ impl TitleRecord {
             poster: self.poster.clone(),
             aliases: self.aliases.clone(),
             profile_id: self.profile_id.clone(),
-            never_upgrade: self.never_upgrade,
+            locked: self.locked,
             removed: self.removed_at.is_some(),
             needs_pick: self.needs_pick,
             tags: self
@@ -6762,8 +6768,8 @@ mod tests {
             show_type: None,
             status: None,
             profile_id: None,
-            never_upgrade: false,
-            never_upgrade_chosen: false,
+            locked: false,
+            locked_chosen: false,
             picked_media_path_id: None,
             removed_at: None,
             needs_pick: false,
@@ -9130,8 +9136,8 @@ mod tests {
             show_type: None,
             status: None,
             profile_id: None,
-            never_upgrade: false,
-            never_upgrade_chosen: false,
+            locked: false,
+            locked_chosen: false,
             picked_media_path_id: None,
             removed_at: None,
             needs_pick: false,
@@ -9253,7 +9259,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_want_keeps_never_upgrade_on_the_title_it_moves_to() {
+    async fn a_want_keeps_locked_on_the_title_it_moves_to() {
         with_store(|connection| {
             let bus = EventBus::default();
             let (adopted, _) = title_for(
@@ -9264,7 +9270,7 @@ mod tests {
                 &ExternalIds::default(),
             )?
             .unwrap();
-            edit_title(connection, &adopted, |title| title.never_upgrade = true)?;
+            edit_title(connection, &adopted, |title| title.locked = true)?;
             let mut undated = input();
             undated.year = None;
             let undated = add(connection, &bus, undated, "local")?;
@@ -9282,7 +9288,7 @@ mod tests {
             assert_eq!(matched.title.id, adopted);
             let title = title(connection, &adopted)?;
             assert_eq!(title.profile_id, Some(ProfileId::new("hd")));
-            assert!(title.never_upgrade, "an ask keeps never upgrade (#1898)");
+            assert!(title.locked, "an ask keeps Locked (#1898)");
             Ok(())
         })
         .await;
@@ -10116,5 +10122,32 @@ mod tests {
         )
         .unwrap();
         assert_eq!(part.part.tvdb_id, None);
+    }
+
+    /// #2757: a Title an older build stored reads Locked, is served as
+    /// `locked`, and is stored again under the key it was read from; so is an Event's Title.
+    /// Mutation: the record's `rename` dropped: the stored row fails to read.
+    #[test]
+    fn an_old_stored_title_reads_locked() {
+        let stored = r#"{"id":"title_0VdiXxKILCbPcajs5","kind":"film","name":"Paper Lanterns","year":2016,"ids":{"tmdb_id":null,"imdb_id":null,"tvdb_id":null},"poster":null,"aliases":[],"show_type":null,"status":null,"profile_id":"hd","never_upgrade":true,"never_upgrade_chosen":true,"picked_media_path_id":null,"follow":false,"removed_at":null,"needs_pick":false,"metadata_at":null,"tags":{}}"#;
+        let record: TitleRecord =
+            record::decode("title", "title_0VdiXxKILCbPcajs5", stored).unwrap();
+        assert!(record.locked && record.locked_chosen);
+        let served = serde_json::to_value(record.title()).unwrap();
+        assert_eq!(
+            (served["locked"].clone(), served.get("never_upgrade")),
+            (serde_json::json!(true), None)
+        );
+        let again = serde_json::to_value(&record).unwrap();
+        assert_eq!(
+            (again["never_upgrade"].clone(), again.get("locked")),
+            (serde_json::json!(true), None)
+        );
+        // An Event holds the served Title. Mutation: its `alias` dropped: the old one fails to read.
+        let mut old = served.clone();
+        old.as_object_mut().unwrap().remove("locked");
+        old["never_upgrade"] = serde_json::json!(true);
+        let logged: Title = serde_json::from_value(old).unwrap();
+        assert!(logged.locked);
     }
 }

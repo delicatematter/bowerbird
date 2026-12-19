@@ -20,7 +20,7 @@ const progress = { available: 0, choosing: 0, downloading: 0, missing: 0, needs_
 
 function answers(kind: "film" | "show", dates: object, state = "unreleased") {
   const title = {
-    id: TITLE_ID, ids: { imdb_id: null, tmdb_id: 7, tvdb_id: null }, kind, name: "Larchmont", needs_pick: false, never_upgrade: false,
+    id: TITLE_ID, ids: { imdb_id: null, tmdb_id: 7, tvdb_id: null }, kind, name: "Larchmont", needs_pick: false, locked: false,
     profile_id: "1080p", removed: false, tags: [], year: 2026, status: "continuing",
   };
   const part = {

@@ -20,7 +20,7 @@ const PHONE = { width: 390, height: 844 };
 const AT = "2026-12-14T10:00:00Z";
 
 const card = (id: string, name: string) => ({
-  title: { id, kind: "film", name, year: 2019, ids: {}, profile_id: null, never_upgrade: false, removed: false, needs_pick: false, tags: [] },
+  title: { id, kind: "film", name, year: 2019, ids: {}, profile_id: null, locked: false, removed: false, needs_pick: false, tags: [] },
   bytes: 2_000_000_000,
   downloads: [],
   held: true,

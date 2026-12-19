@@ -24,6 +24,10 @@ import { countOfWhole, unmatchedWords } from "../words";
 import { tagSuggestions, tagsOf } from "../placement-rules";
 import { ScanHead } from "../scan";
 import { PageHead } from "../page-head";
+import { useLeaveGuard } from "../fields";
+import type { Marks } from "../organizer";
+import { Switch } from "../switch";
+import { Organizer } from "./Organizer";
 
 const PAGE = 60;
 const TABS = "title_list:media_paths";
@@ -49,6 +53,9 @@ export function Library() {
   // Chips or a tab: only decides whether the summary counts against the whole Library.
   const filtered = chipped || !!filters.mediaPath;
   const setFilters = (next: Partial<LibraryFilter>) => redirect(addressOf({ ...filters, ...next }));
+  // Kept here, so they outlive Organize turned off; leaving the page with any asks first.
+  const marks = useState<Marks>({});
+  const leaving = useLeaveGuard(Object.keys(marks[0]).length > 0);
 
   const list = usePagedList<TitleSummary, Answer>({
     key: `title_list:${address}`,
@@ -76,7 +83,7 @@ export function Library() {
   const tabs = remembered<Tabs>(TABS);
   const total = list.total;
   const all = list.last?.library;
-  const clear = () => redirect(addressOf({ ...filterOf(new URLSearchParams()), sort: filters.sort }));
+  const clear = () => redirect(addressOf({ ...filterOf(new URLSearchParams()), sort: filters.sort, organize: filters.organize }));
   const chips = chipsOf(filters).map((chip) => ({
     key: chip.key,
     label: chip.label,
@@ -151,8 +158,9 @@ export function Library() {
   if (filters.profile) profiles.add(filters.profile);
   // With no Title at all there is nothing to filter or sort (#2204).
   const none = total === 0 && !chipped;
-  return (
-    <section>
+  const organizing = filters.organize && !none;
+  const head = (
+    <>
       <PageHead
         title="Library"
         summary={total !== undefined && countOfWhole(total, filtered ? all : undefined, "Title")}
@@ -160,7 +168,11 @@ export function Library() {
         tabs={tabRow}
       />
       <HardErrors />
-      {!none && (
+    </>
+  );
+  const bar = (actions: ReactNode) =>
+    !none && (
+      <>
         <FilterBar>
           <TextFilter label="Filter by name" value={filters.name} onChange={(name) => setFilters({ name })} />
           <Choice label="Kind" value={filters.kind} options={KINDS} onChange={(kind) => setFilters({ kind })} />
@@ -199,9 +211,9 @@ export function Library() {
           />
           <div className="segmented" role="group" aria-label="Only">
             <Toggle
-              label="Never upgrade"
-              on={filters.neverUpgrade}
-              onChange={(neverUpgrade) => setFilters({ neverUpgrade })}
+              label="Locked"
+              on={filters.locked}
+              onChange={(locked) => setFilters({ locked })}
             />
             <Toggle label="Warning" on={filters.warned} onChange={(warned) => setFilters({ warned })} />
           </div>
@@ -211,9 +223,28 @@ export function Library() {
             options={SORTS}
             onChange={(sort: TitleSort) => setFilters({ sort })}
           />
+          <span className="organize-switch">
+            Organize
+            <Switch label="Organize" on={filters.organize} onChange={(organize) => setFilters({ organize })} />
+          </span>
+          {actions}
         </FilterBar>
-      )}
-      <FilterChips chips={chips} clear={total ? clear : undefined} />
+        <FilterChips chips={chips} clear={total ? clear : undefined} />
+      </>
+    );
+  if (organizing) {
+    return (
+      <section className="organizer-page fill-window">
+        {head}
+        <Organizer ask={askOf(filters)} marks={marks} bar={bar} />
+        {leaving}
+      </section>
+    );
+  }
+  return (
+    <section>
+      {head}
+      {bar(null)}
       {list.error && <ErrorBox error={list.error} />}
       {!list.error && total === 0 && !list.loading && (
         chipped ? <NoMatches clear={clear} /> : <Empty title="No Titles" />
@@ -225,6 +256,7 @@ export function Library() {
       </ul>
       {list.loading && titles.length === 0 && <Loading />}
       {titles.length > 0 && <MoreOnScroll list={list.scroll} />}
+      {leaving}
     </section>
   );
 }

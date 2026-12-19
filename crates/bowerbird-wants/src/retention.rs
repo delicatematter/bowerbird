@@ -759,7 +759,7 @@ mod tests {
             poster: Some("https://image.example/p.jpg".into()),
             aliases: vec!["Other Name".into()],
             profile_id: None,
-            never_upgrade: false,
+            locked: false,
             removed: false,
             needs_pick: false,
             tags: Vec::new(),

@@ -20,7 +20,7 @@ const title = {
   kind: "film",
   name: "Salt Meridian",
   needs_pick: false,
-  never_upgrade: false,
+  locked: false,
   poster: "https://images.example/salt-meridian.jpg",
   profile_id: "uhd",
   removed: false,
@@ -393,11 +393,11 @@ test("a Library card for a Title the metadata source found nothing for says No m
 // #2620. Mutation: `Toggle` without aria-pressed; `FilterBar`'s button without aria-expanded.
 test("the Library's toggles and its Filters button show which is on", async () => {
   const page = await mount(Library, "/", library);
-  const never = page.find("Never upgrade", "button");
+  const never = page.find("Locked", "button");
   assert.equal(never.getAttribute("aria-pressed"), "false");
   await page.click(never);
-  assert.equal(page.address(), "/?never_upgrade");
-  assert.equal(page.find("Never upgrade", "button").getAttribute("aria-pressed"), "true");
+  assert.equal(page.address(), "/?locked");
+  assert.equal(page.find("Locked", "button").getAttribute("aria-pressed"), "true");
   assert.equal(page.find("Warning", "button").getAttribute("aria-pressed"), "false");
   const fold = page.find("Filters", "button");
   assert.equal(fold.getAttribute("aria-expanded"), "false");

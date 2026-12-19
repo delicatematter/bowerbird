@@ -50,7 +50,7 @@ async fn a_film_matched_by_name_costs_one_request() {
         poster: None,
         aliases: Vec::new(),
         profile_id: None,
-        never_upgrade: false,
+        locked: false,
         removed: false,
         needs_pick: false,
         tags: Vec::new(),

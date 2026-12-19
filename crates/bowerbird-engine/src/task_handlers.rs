@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bowerbird_core::id::{MediaPathId, ProfileId, TaskId, TitleId};
-use bowerbird_core::{CallContext, ErrorKind, Nudge, Operation, OperationError};
+use bowerbird_core::{CallContext, ErrorKind, Nudge, Operation, OperationError, Title};
 use bowerbird_library::{LibraryScanInput, LibraryScanStarted};
 use bowerbird_wants::want::{self, Commit};
 use futures::future::BoxFuture;
@@ -25,6 +25,7 @@ use crate::task::{OWN, QUEUED_ALREADY, TaskChange, TaskRecord};
 pub(crate) static HANDLERS: &[&dyn TaskHandler] = &[
     &FileMove,
     &TitleSetProfile,
+    &TitleSetLocked,
     &TitleRemove,
     &TitleRefreshTask,
     &MediaPathScanTask,
@@ -214,18 +215,7 @@ impl TaskHandler for TitleSetProfile {
         Box::pin(async move {
             let set: TitleSetProfileChange = read(change).map_err(invalid)?;
             bowerbird_wants::check_profile(&engine.inner.plugins.profiles, &set.profile_id)?;
-            let id = set.title_id.clone();
-            let title = engine
-                .inner
-                .store
-                .call(move |c| want::title(c, &id))
-                .await?;
-            if title.removed {
-                return Err(OperationError::new(
-                    ErrorKind::Conflict,
-                    format!("{} is removed; want_add brings it back", title.name),
-                ));
-            }
+            listed_title(engine, &set.title_id).await?;
             let mut task = TaskRecord::new(change.clone(), by);
             task.searches = Some(
                 engine
@@ -245,28 +235,112 @@ impl TaskHandler for TitleSetProfile {
             let set: TitleSetProfileChange = read(&task.change)?;
             let change = want::TitleChange {
                 profile_id: Some(set.profile_id),
-                never_upgrade: None,
+                locked: None,
             };
-            // It waits while any search of the Title runs, one already running included: so
-            // a run again after a restart starts nothing and waits for the cut-short run's.
-            let setting = async {
-                (engine.set_title(set.title_id.clone(), change, task.by.clone()))
-                    .await
-                    .map_err(|error| error.message)?;
-                // The bar reads Searching now, not at the next alive mark.
-                engine.inner.bus.nudge(Nudge::Task);
-                loop {
-                    let id = set.title_id.clone();
-                    let searching = (engine.inner.store.call(move |c| job::searching(c, &id)))
-                        .await
-                        .map_err(|error| error.to_string())?;
-                    if !searching {
-                        return Ok(None);
-                    }
-                    tokio::time::sleep(SEARCH_CHECK_EVERY).await;
-                }
-            };
+            let setting = set_and_wait(engine, set.title_id, change, &task.by);
             within(SET_PROFILE_QUIT_AFTER, SET_PROFILE_QUIT, setting).await
+        })
+    }
+}
+
+/// `title_set`'s `change`, then waits while any search of the Title runs, one already running
+/// included: so a run again after a restart starts nothing and waits for the cut-short run's.
+async fn set_and_wait(
+    engine: &Engine,
+    title_id: TitleId,
+    change: want::TitleChange,
+    by: &str,
+) -> Result<Option<String>, String> {
+    (engine.set_title(title_id.clone(), change, by.to_owned()))
+        .await
+        .map_err(|error| error.message)?;
+    // The bar reads Searching now, not at the next alive mark.
+    engine.inner.bus.nudge(Nudge::Task);
+    loop {
+        let id = title_id.clone();
+        let searching = (engine.inner.store.call(move |c| job::searching(c, &id)))
+            .await
+            .map_err(|error| error.to_string())?;
+        if !searching {
+            return Ok(None);
+        }
+        tokio::time::sleep(SEARCH_CHECK_EVERY).await;
+    }
+}
+
+/// The Title a change names, refused when removed, as `title_set` refuses it.
+async fn listed_title(engine: &Engine, title_id: &TitleId) -> Result<Title, OperationError> {
+    let id = title_id.clone();
+    let title = (engine.inner.store)
+        .call(move |c| want::title(c, &id))
+        .await?;
+    if title.removed {
+        return Err(OperationError::new(
+            ErrorKind::Conflict,
+            format!("{} is removed; want_add brings it back", title.name),
+        ));
+    }
+    Ok(title)
+}
+
+/// How long a Locked change may run, the search unlocking starts included: as for a Profile
+/// change, one still running after an hour is stuck.
+pub(crate) const SET_LOCKED_QUIT_AFTER: Duration = Duration::from_secs(60 * 60);
+
+/// Why a Locked change quit.
+pub(crate) const SET_LOCKED_QUIT: &str = "the Locked change and its search did not end in an hour";
+
+/// Locks or unlocks a Title, as `title_set` does; unlocking searches as a Profile change does.
+pub(crate) struct TitleSetLocked;
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct TitleSetLockedChange {
+    title_id: TitleId,
+    locked: bool,
+}
+
+impl TaskHandler for TitleSetLocked {
+    fn kind(&self) -> &'static str {
+        "title.set_locked"
+    }
+
+    fn searches(&self) -> bool {
+        true
+    }
+
+    fn schema(&self, generator: &mut SchemaGenerator) -> Schema {
+        tagged::<TitleSetLockedChange>(generator, self.kind())
+    }
+
+    fn plan<'a>(
+        &'a self,
+        engine: &'a Engine,
+        change: &'a TaskChange,
+        by: &'a str,
+    ) -> BoxFuture<'a, Result<Vec<TaskRecord>, OperationError>> {
+        Box::pin(async move {
+            let set: TitleSetLockedChange = read(change).map_err(invalid)?;
+            listed_title(engine, &set.title_id).await?;
+            let mut task = TaskRecord::new(change.clone(), by);
+            task.searches = Some(engine.locked_searches(&set.title_id, set.locked).await?);
+            Ok(vec![task])
+        })
+    }
+
+    fn run<'a>(
+        &'a self,
+        engine: &'a Engine,
+        task: &'a TaskRecord,
+    ) -> BoxFuture<'a, Result<Option<String>, String>> {
+        Box::pin(async move {
+            let set: TitleSetLockedChange = read(&task.change)?;
+            let change = want::TitleChange {
+                profile_id: None,
+                locked: Some(set.locked),
+            };
+            let setting = set_and_wait(engine, set.title_id, change, &task.by);
+            within(SET_LOCKED_QUIT_AFTER, SET_LOCKED_QUIT, setting).await
         })
     }
 }

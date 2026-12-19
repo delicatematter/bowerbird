@@ -31,7 +31,7 @@ pub struct ImportCounts {
     pub done: u32,
     pub titles_added: u32,
     pub wants_added: u32,
-    pub never_upgrade: u32,
+    pub locked: u32,
     pub files_adopted: u32,
     /// Already in the Library.
     pub files_known: u32,
@@ -53,7 +53,7 @@ impl ImportCounts {
     pub fn add(&mut self, other: &Self) {
         self.titles_added += other.titles_added;
         self.wants_added += other.wants_added;
-        self.never_upgrade += other.never_upgrade;
+        self.locked += other.locked;
         self.files_adopted += other.files_adopted;
         self.files_known += other.files_known;
         self.files_moved += other.files_moved;
@@ -83,9 +83,9 @@ bowerbird_core::text_enum! {
         NothingWanted = "nothing_wanted",
         /// A show that has ended, monitored for no episode it has, and no file of it here.
         Ended = "ended",
-        /// Monitored, but set never to upgrade here: no Want. The Title still takes the
+        /// Monitored, but set Locked here: no Want. The Title still takes the
         /// item's files and tags.
-        NeverUpgrade = "never_upgrade",
+        Locked = "locked",
     }
 }
 
@@ -352,25 +352,25 @@ pub fn import_item(
     let held = want::of_title(connection, &title_id)?;
     let Some(scope) = scope else {
         // #2582: a Want an earlier run made for an ended show asking nothing stays as it is.
-        // Never-upgrade stands for good, so only what the source wants decides it. A Scope
+        // Locked stands for good, so only what the source wants decides it. A Scope
         // left empty by files this run cannot see stays undecided until a run that can.
         let wants_nothing = want_scope(item, &[], true).is_none();
         if wants_nothing
             && held.is_none()
             && untouched(&title)
-            && !want::never_upgrade_chosen(connection, &title_id)?
+            && !want::locked_chosen(connection, &title_id)?
             && holds_any(connection, &title_id)?
         {
-            want::set_never_upgrade_in(connection, &title_id, true)?;
-            brought.counts.never_upgrade = 1;
+            want::set_locked_in(connection, &title_id, true)?;
+            brought.counts.locked = 1;
         }
         return Ok(brought);
     };
-    // A never-upgrade with no Profile stands, as a cancel does: a person's, or the import's
+    // A Locked with no Profile stands, as a cancel does: a person's, or the import's
     // for a held item the source did not monitor, which nothing tells apart.
-    if title.never_upgrade && title.profile_id.is_none() {
-        brought.counts.skipped_by = BTreeMap::from([(SkipReason::NeverUpgrade, 1)]);
-        brought.skipped = Some(SkipReason::NeverUpgrade);
+    if title.locked && title.profile_id.is_none() {
+        brought.counts.skipped_by = BTreeMap::from([(SkipReason::Locked, 1)]);
+        brought.skipped = Some(SkipReason::Locked);
         return Ok(brought);
     }
     match held {
@@ -424,9 +424,9 @@ pub struct Mapped<'a> {
     pub upgrades: Upgrades,
 }
 
-/// Gives the Title the source's upgrades switch: off, never upgrade beside its Profile, so
+/// Gives the Title the source's upgrades switch: off, Locked beside its Profile, so
 /// its missing Parts are still fetched under it; back on, upgrades again. A Profile other
-/// than the mapped one is someone's choice, and stays upgraded; so does a never-upgrade a
+/// than the mapped one is someone's choice, and stays upgraded; so does a Locked a
 /// person set, either way.
 fn follow_upgrades(
     connection: &Connection,
@@ -436,22 +436,22 @@ fn follow_upgrades(
     by: Option<&str>,
     brought: &mut Brought,
 ) -> Result<(), StoreError> {
-    if want::never_upgrade_chosen(connection, title_id)? {
+    if want::locked_chosen(connection, title_id)? {
         return Ok(());
     }
     let title = want::title(connection, title_id)?;
-    let never_upgrade = match (&title.profile_id, mapped.upgrades) {
-        (Some(_), Upgrades::On) if title.never_upgrade => false,
-        (Some(own), Upgrades::Off) if !title.never_upgrade && own == mapped.profile_id => true,
+    let locked = match (&title.profile_id, mapped.upgrades) {
+        (Some(_), Upgrades::On) if title.locked => false,
+        (Some(own), Upgrades::Off) if !title.locked && own == mapped.profile_id => true,
         _ => return Ok(()),
     };
-    let title = want::set_never_upgrade_in(connection, title_id, never_upgrade)?;
-    brought.counts.never_upgrade = u32::from(never_upgrade);
+    let title = want::set_locked_in(connection, title_id, locked)?;
+    brought.counts.locked = u32::from(locked);
     let source = source.display_name();
-    let change = if never_upgrade {
-        format!("never upgrade on: {source} does not upgrade it")
+    let change = if locked {
+        format!("locked on: {source} does not upgrade it")
     } else {
-        format!("never upgrade off: {source} upgrades it")
+        format!("locked off: {source} upgrades it")
     };
     let event = Event::TitleChanged {
         by: by.map(str::to_owned),
@@ -495,9 +495,9 @@ fn described(title: &Title) -> String {
     said
 }
 
-/// Nobody decided on it: no Profile and not set never to upgrade.
+/// Nobody decided on it: no Profile and not set Locked.
 fn untouched(title: &Title) -> bool {
-    title.profile_id.is_none() && !title.never_upgrade
+    title.profile_id.is_none() && !title.locked
 }
 
 fn holds_any(connection: &Connection, title_id: &TitleId) -> Result<bool, StoreError> {
@@ -789,7 +789,7 @@ mod tests {
                     first.titles_added,
                     first.files_adopted,
                     first.wants_added,
-                    first.never_upgrade,
+                    first.locked,
                     first.skipped_by.values().sum::<u32>()
                 ),
                 (4, 3, 3, 1, 1),
@@ -831,7 +831,7 @@ mod tests {
                 &ExternalIds::default(),
             )?
             .unwrap();
-            assert!(gump.never_upgrade, "unmonitored and held: never upgraded");
+            assert!(gump.locked, "unmonitored and held: Locked");
 
             // A person takes the Tag off and gives The Matrix another Profile.
             tag::set(
@@ -1743,14 +1743,14 @@ mod tests {
         Ok(media_file::titles_at(connection, &media_path_id, &path)?.remove(0))
     }
 
-    /// A person set a show a scan adopted never to be upgraded; Sonarr monitors it. The
+    /// A person set a show a scan adopted Locked; Sonarr monitors it. The
     /// import leaves the person's choice as it is.
     #[tokio::test]
-    async fn an_import_keeps_a_persons_never_upgrade() {
+    async fn an_import_keeps_a_persons_locked() {
         with_store(|connection| {
             let title_id = scanned(connection)?;
             let change = want::TitleChange {
-                never_upgrade: Some(true),
+                locked: Some(true),
                 ..want::TitleChange::default()
             };
             want::set_title_in(connection, &title_id, &change)?;
@@ -1759,43 +1759,43 @@ mod tests {
             let title = want::title(connection, &title_id)?;
             let held = want::of_title(connection, &title_id)?;
             assert!(
-                title.never_upgrade && held.is_none(),
-                "never_upgrade {} profile {:?} want {:?} {first:?}",
-                title.never_upgrade,
+                title.locked && held.is_none(),
+                "locked {} profile {:?} want {:?} {first:?}",
+                title.locked,
                 title.profile_id,
                 held.map(|w| w.state)
             );
             assert_eq!(
                 (first.wants_added, first.files_known, &first.skipped_by),
-                (0, 2, &BTreeMap::from([(SkipReason::NeverUpgrade, 1)])),
+                (0, 2, &BTreeMap::from([(SkipReason::Locked, 1)])),
                 "{first:?}"
             );
             assert_eq!(title.ids.tvdb_id, Some(COPPER_STREET), "still named");
             let again = run(connection, &items);
             assert_eq!(again.wants_added, 0, "{again:?}");
-            assert!(want::title(connection, &title_id)?.never_upgrade);
+            assert!(want::title(connection, &title_id)?.locked);
             Ok(())
         })
         .await;
     }
 
-    /// A held film the first import set never to upgrade, which the source then monitors:
-    /// the import cannot tell its own never-upgrade from a person's, so both stand.
+    /// A held film the first import set Locked, which the source then monitors:
+    /// the import cannot tell its own Locked from a person's, so both stand.
     #[tokio::test]
-    async fn an_import_keeps_its_own_never_upgrade_when_the_source_starts_to_monitor() {
+    async fn an_import_keeps_its_own_locked_when_the_source_starts_to_monitor() {
         with_store(|connection| {
             let file = || vec![found("Gull Harbour (1999)/Gull Harbour (1999).mkv", &[])];
             let item = film("Gull Harbour", 41, false);
             run(connection, &[(item.clone(), file())]);
             let title = want::find(connection, item.kind, &item.name, item.year, &item.ids)?;
             let title = title.unwrap();
-            assert!(title.never_upgrade, "unmonitored and held");
+            assert!(title.locked, "unmonitored and held");
 
             let monitored = film("Gull Harbour", 41, true);
             let again = run(connection, &[(monitored, file())]);
             assert_eq!(
                 (again.wants_added, &again.skipped_by),
-                (0, &BTreeMap::from([(SkipReason::NeverUpgrade, 1)])),
+                (0, &BTreeMap::from([(SkipReason::Locked, 1)])),
                 "{again:?}"
             );
             assert!(want::of_title(connection, &title.id)?.is_none());
@@ -1805,8 +1805,7 @@ mod tests {
     }
 
     /// A scan adopted a show Sonarr monitors and holds whole. An Import runs while its
-    /// Media path is not mounted, so nothing is asked for. It must not set the show never to
-    /// upgrade: once the Media path is back, the next Import gives it its Want (8.16).
+    /// Media path is not mounted, so nothing is asked for. It must not lock the show: once the Media path is back, the next Import gives it its Want (8.16).
     #[tokio::test]
     async fn an_import_while_unmounted_does_not_set_a_monitored_show_never_to_upgrade() {
         with_store(|connection| {
@@ -1847,7 +1846,7 @@ mod tests {
                 &item.ids,
             )?
             .expect("the scan's Title");
-            assert!(!title.never_upgrade, "unmounted: {:?}", absent.counts);
+            assert!(!title.locked, "unmounted: {:?}", absent.counts);
 
             let back = run(connection, &[(item, copper_street_files())]);
             assert!(
@@ -1860,7 +1859,7 @@ mod tests {
     }
 
     /// A scan adopted a film Radarr monitors, and its file was deleted before a scan noticed.
-    /// The Import finds nothing, but Radarr still wants the film: no never-upgrade.
+    /// The Import finds nothing, but Radarr still wants the film: no Locked.
     #[tokio::test]
     async fn an_import_that_finds_no_file_does_not_set_a_monitored_film_never_to_upgrade() {
         with_store(|connection| {
@@ -1895,13 +1894,13 @@ mod tests {
             let counts = run(connection, &[(item.clone(), Vec::new())]);
             let title = want::find(connection, item.kind, &item.name, item.year, &item.ids)?
                 .expect("the scan's Title");
-            assert!(!title.never_upgrade, "{counts:?}");
+            assert!(!title.locked, "{counts:?}");
             Ok(())
         })
         .await;
     }
 
-    /// The source names a show but monitors none of it: never-upgrade, as for an unmonitored
+    /// The source names a show but monitors none of it: Locked, as for an unmonitored
     /// one.
     #[tokio::test]
     async fn a_held_show_the_source_monitors_no_episode_of_is_set_never_to_upgrade() {
@@ -1913,11 +1912,7 @@ mod tests {
                 episode.monitored = false;
             }
             let counts = run(connection, &[(item, copper_street_files())]);
-            assert_eq!(
-                (counts.never_upgrade, counts.wants_added),
-                (1, 0),
-                "{counts:?}"
-            );
+            assert_eq!((counts.locked, counts.wants_added), (1, 0), "{counts:?}");
             Ok(())
         })
         .await;
@@ -2085,25 +2080,21 @@ mod tests {
     const TIDE_MILL: &str = "Tide Mill (1999)/Tide Mill (1999).mkv";
 
     /// #1780: a held film whose source has upgrades off gets its Want under the mapped
-    /// Profile, set never to upgrade. A second run changes nothing.
+    /// Profile, set Locked. A second run changes nothing.
     /// Mutation: `follow_upgrades` returning at once: the film is upgraded.
     #[tokio::test]
-    async fn a_film_its_source_does_not_upgrade_is_never_upgraded_under_its_profile() {
+    async fn a_film_its_source_does_not_upgrade_is_locked_under_its_profile() {
         with_store(|connection| {
             let item = film("Tide Mill", 77, true);
             let (title, first) = run_upgrading(connection, &item, TIDE_MILL, Upgrades::Off)?;
-            assert!(title.never_upgrade, "{first:?}");
+            assert!(title.locked, "{first:?}");
             assert_eq!(title.profile_id, Some(ProfileId::new("1080p")));
-            assert_eq!((first.wants_added, first.never_upgrade), (1, 1));
-            let set = ["never upgrade on: Radarr does not upgrade it"];
+            assert_eq!((first.wants_added, first.locked), (1, 1));
+            let set = ["locked on: Radarr does not upgrade it"];
             assert_eq!(changes(connection), set);
             let (title, again) = run_upgrading(connection, &item, TIDE_MILL, Upgrades::Off)?;
-            assert!(title.never_upgrade);
-            assert_eq!(
-                (again.wants_added, again.never_upgrade),
-                (0, 0),
-                "{again:?}"
-            );
+            assert!(title.locked);
+            assert_eq!((again.wants_added, again.locked), (0, 0), "{again:?}");
             assert_eq!(changes(connection), set, "nothing new");
             Ok(())
         })
@@ -2111,25 +2102,25 @@ mod tests {
     }
 
     /// A film imported while its source upgraded follows the switch at each later run: off,
-    /// never upgrade beside its Profile; on again, upgraded.
-    /// Mutation: the arm that turns it back on dropped: the film stays never upgrade.
+    /// Locked beside its Profile; on again, upgraded.
+    /// Mutation: the arm that turns it back on dropped: the film stays Locked.
     #[tokio::test]
     async fn an_imported_film_follows_its_sources_upgrades_switch() {
         with_store(|connection| {
             let item = film("Tide Mill", 77, true);
             let (title, _) = run_upgrading(connection, &item, TIDE_MILL, Upgrades::On)?;
-            assert!(!title.never_upgrade);
+            assert!(!title.locked);
             let (title, off) = run_upgrading(connection, &item, TIDE_MILL, Upgrades::Off)?;
-            assert!(title.never_upgrade, "{off:?}");
+            assert!(title.locked, "{off:?}");
             assert_eq!(title.profile_id, Some(ProfileId::new("1080p")), "kept");
-            assert_eq!(off.never_upgrade, 1);
+            assert_eq!(off.locked, 1);
             let (title, _) = run_upgrading(connection, &item, TIDE_MILL, Upgrades::On)?;
-            assert!(!title.never_upgrade);
+            assert!(!title.locked);
             assert_eq!(
                 changes(connection),
                 [
-                    "never upgrade on: Radarr does not upgrade it",
-                    "never upgrade off: Radarr upgrades it"
+                    "locked on: Radarr does not upgrade it",
+                    "locked off: Radarr upgrades it"
                 ]
             );
             Ok(())
@@ -2138,7 +2129,7 @@ mod tests {
     }
 
     /// A Profile other than the mapped one is someone's choice: it stays upgraded.
-    /// Mutation: `follow_upgrades` without its Profile check: the film is set never upgrade.
+    /// Mutation: `follow_upgrades` without its Profile check: the film is set Locked.
     #[tokio::test]
     async fn a_profile_other_than_the_mapped_one_stays_upgraded() {
         with_store(|connection| {
@@ -2150,40 +2141,40 @@ mod tests {
             };
             want::set_title_in(connection, &title.id, &change)?;
             let (title, counts) = run_upgrading(connection, &item, TIDE_MILL, Upgrades::Off)?;
-            assert!(!title.never_upgrade, "{counts:?}");
+            assert!(!title.locked, "{counts:?}");
             assert_eq!(title.profile_id, Some(ProfileId::new("4k")));
             Ok(())
         })
         .await;
     }
 
-    /// #1802: never upgrade a person set, on or off, stands against the source's switch,
+    /// #1802: Locked a person set, on or off, stands against the source's switch,
     /// under the mapped Profile too.
-    /// Mutation: `follow_upgrades` without its `never_upgrade_chosen` check: both flip.
+    /// Mutation: `follow_upgrades` without its `locked_chosen` check: both flip.
     #[tokio::test]
-    async fn a_persons_never_upgrade_stands_against_the_sources_switch() {
+    async fn a_persons_locked_stands_against_the_sources_switch() {
         with_store(|connection| {
             let item = film("Tide Mill", 77, true);
             let (title, _) = run_upgrading(connection, &item, TIDE_MILL, Upgrades::On)?;
-            let set = |never_upgrade| want::TitleChange {
-                never_upgrade: Some(never_upgrade),
+            let set = |locked| want::TitleChange {
+                locked: Some(locked),
                 ..want::TitleChange::default()
             };
             want::set_title_in(connection, &title.id, &set(true))?;
             let (title, _) = run_upgrading(connection, &item, TIDE_MILL, Upgrades::On)?;
-            assert!(title.never_upgrade, "on stands");
+            assert!(title.locked, "on stands");
             assert_eq!(title.profile_id, Some(ProfileId::new("1080p")), "kept");
             want::set_title_in(connection, &title.id, &set(false))?;
             let (title, _) = run_upgrading(connection, &item, TIDE_MILL, Upgrades::Off)?;
-            assert!(!title.never_upgrade, "off stands");
+            assert!(!title.locked, "off stands");
             Ok(())
         })
         .await;
     }
 
-    /// #1802: an unmonitored held film the import set never to upgrade; the person turns it
+    /// #1802: an unmonitored held film the import set Locked; the person turns it
     /// off, and the next import leaves it off.
-    /// Mutation: the no-Scope arm without its `never_upgrade_chosen` check: it turns back on.
+    /// Mutation: the no-Scope arm without its `locked_chosen` check: it turns back on.
     #[tokio::test]
     async fn a_persons_off_stands_for_an_unmonitored_held_film() {
         with_store(|connection| {
@@ -2192,14 +2183,14 @@ mod tests {
             run(connection, &[(item.clone(), file())]);
             let title = want::find(connection, item.kind, &item.name, item.year, &item.ids)?;
             let title = title.unwrap();
-            assert!(title.never_upgrade, "unmonitored and held");
+            assert!(title.locked, "unmonitored and held");
             let change = want::TitleChange {
-                never_upgrade: Some(false),
+                locked: Some(false),
                 ..want::TitleChange::default()
             };
             want::set_title_in(connection, &title.id, &change)?;
             run(connection, &[(item, file())]);
-            assert!(!want::title(connection, &title.id)?.never_upgrade);
+            assert!(!want::title(connection, &title.id)?.locked);
             Ok(())
         })
         .await;

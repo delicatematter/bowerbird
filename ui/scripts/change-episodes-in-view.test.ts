@@ -14,7 +14,7 @@ const WANT_ID = "want_marrowdale00000000";
 
 const title = {
   id: TITLE_ID, ids: { imdb_id: null, tmdb_id: 7, tvdb_id: 9 }, kind: "show", name: "Marrowdale", needs_pick: false,
-  never_upgrade: false, profile_id: "hd", removed: false, tags: [], year: 2021,
+  locked: false, profile_id: "hd", removed: false, tags: [], year: 2021,
 };
 const part = (number: number, state: string) => ({
   absolute: null, choosing: false, id: `part_s1e${number}`, name: null, number, out: true, out_date: "2021-06-01", queued: false,

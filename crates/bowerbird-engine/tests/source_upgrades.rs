@@ -159,7 +159,7 @@ struct Harness {
     registry: Registry,
     tracker: Arc<ImportsMidSearch>,
     held: Vec<u32>,
-    /// False: Sonarr does not monitor the show, so it comes in never upgraded with no Profile
+    /// False: Sonarr does not monitor the show, so it comes in Locked with no Profile
     /// and no Want.
     monitored: bool,
 }
@@ -369,7 +369,7 @@ impl Harness {
 /// Mutation: `judged_of` reads only picks: `want_list` counts 3; `judge_held` reads only a
 /// pick: `title_get` says `true`.
 #[tokio::test(start_paused = true)]
-async fn a_never_upgrade_shows_held_files_do_not_want_better() {
+async fn a_locked_shows_held_files_do_not_want_better() {
     let h = Harness::new(&[1, 2, 3], &[]);
     h.import(Upgrades::On).await;
     let upgraded = (json!(3), vec![json!(true); 3], json!(1));
@@ -377,14 +377,14 @@ async fn a_never_upgrade_shows_held_files_do_not_want_better() {
 
     h.import(Upgrades::Off).await;
     let kept = (json!(0), vec![json!(false); 3], json!(0));
-    assert_eq!(h.wanting_better().await, kept, "never upgrade");
+    assert_eq!(h.wanting_better().await, kept, "Locked");
 }
 
-/// #1847: an upgrade Job started before the Import sets never upgrade, still waiting for its
+/// #1847: an upgrade Job started before the Import sets Locked, still waiting for its
 /// search, ends without one.
-/// Mutation: `stop_reason` without its never-upgrade arm: the Tracker is searched.
+/// Mutation: `stop_reason` without its Locked arm: the Tracker is searched.
 #[tokio::test(start_paused = true)]
-async fn an_upgrade_waiting_to_search_when_the_import_sets_never_upgrade_never_searches() {
+async fn an_upgrade_waiting_to_search_when_the_import_sets_locked_never_searches() {
     let h = Harness::new(&[1, 2, 3], &[SINGLE]);
     h.import(Upgrades::On).await;
     h.want_search().await;
@@ -400,11 +400,11 @@ async fn an_upgrade_waiting_to_search_when_the_import_sets_never_upgrade_never_s
     assert_eq!(h.tracker.feed.searches(), 0, "never searched");
 }
 
-/// #1847: an Import that sets never upgrade while the upgrade Job searches ends the Job as
+/// #1847: an Import that sets Locked while the upgrade Job searches ends the Job as
 /// above, not as a failed search judged against the Title it read before.
 /// Mutation: `advance` applies a Decide without `stop_reason` read again: the Job fails.
 #[tokio::test(start_paused = true)]
-async fn an_upgrade_searching_when_the_import_sets_never_upgrade_ends() {
+async fn an_upgrade_searching_when_the_import_sets_locked_ends() {
     let h = Harness::new(&[1, 2, 3], &[]);
     h.import(Upgrades::On).await;
     *h.tracker.during.lock().unwrap() = Some(h.importing(Upgrades::Off));
@@ -418,7 +418,7 @@ async fn an_upgrade_searching_when_the_import_sets_never_upgrade_ends() {
     assert_eq!(h.jobs().await, [ended]);
 }
 
-/// Mutation: Decide's never-upgrade refusal dropped: the pack holds episode 1 too.
+/// Mutation: Decide's Locked refusal dropped: the pack holds episode 1 too.
 #[tokio::test(start_paused = true)]
 async fn a_show_its_source_does_not_upgrade_takes_a_pack_only_for_what_is_missing() {
     let h = Harness::new(&[1], &[PACK]);
@@ -437,7 +437,7 @@ async fn the_same_show_its_source_upgrades_takes_the_pack_for_every_episode() {
     assert_eq!(h.held_by(PACK).await, [1, 2, 3]);
 }
 
-/// Mutation: `want::available` without its never-upgrade filter: the backlog search starts a Job;
+/// Mutation: `want::available` without its Locked filter: the backlog search starts a Job;
 /// `looks_for_better` without it: `want_search` does.
 #[tokio::test(start_paused = true)]
 async fn a_held_show_its_source_does_not_upgrade_is_never_searched() {
@@ -451,7 +451,7 @@ async fn a_held_show_its_source_does_not_upgrade_is_never_searched() {
 
 /// An upgrade running when the next Import finds upgrades off ends as any Job whose Parts are
 /// no longer wanted, and lets go of its Download.
-/// Mutation: `stop_reason` without its never-upgrade arm: the Job keeps running.
+/// Mutation: `stop_reason` without its Locked arm: the Job keeps running.
 #[tokio::test(start_paused = true)]
 async fn an_upgrade_running_when_the_source_turns_upgrades_off_ends() {
     let h = Harness::new(&[1, 2, 3], &[SINGLE]);
@@ -475,18 +475,18 @@ async fn an_upgrade_running_when_the_source_turns_upgrades_off_ends() {
 /// #1790: turning upgrades back on under the same Profile is an ask, as a new Profile is. The
 /// season is searched at once; each episode it left wanting goes at the backlog search's
 /// spacing. A call that changes nothing searches nothing.
-/// Mutation: `upgrades_on` false: no Job, no search. `upgrades_on` without `before.never_upgrade`:
+/// Mutation: `upgrades_on` false: no Job, no search. `upgrades_on` without `before.locked`:
 /// the second call starts a Job.
 #[tokio::test(start_paused = true)]
 async fn upgrades_turned_back_on_search_at_once() {
     let h = Harness::new(&[1, 2, 3], &[]);
     h.import(Upgrades::Off).await;
     let title_id = h.title_id().await;
-    let on = json!({ "title_id": title_id, "profile_id": "uhd", "never_upgrade": false });
+    let on = json!({ "title_id": title_id, "profile_id": "uhd", "locked": false });
     let answer = h.call("title_set", on.clone()).await;
     assert_eq!(answer["jobs"].as_array().unwrap().len(), 1, "{answer:#}");
     assert_eq!(
-        answer["change"], "never upgrade off · searching 3 for better",
+        answer["change"], "locked off · searching 3 for better",
         "{answer:#}"
     );
     h.engine.pace_at(now()).await;
@@ -512,11 +512,11 @@ async fn upgrades_turned_back_on_search_at_once() {
     );
 }
 
-/// #2163: one `title_set` with a Profile and never upgrade off searches a held show at once
+/// #2163: one `title_set` with a Profile and locked off searches a held show at once
 /// with one season search, whether it had that Profile and a Want or neither. `want_get` and
 /// Activity say so alike. Called again it searches nothing: one search per season per change.
 /// Mutation: the adopted arm of `set_title` starting no Jobs: the show with none answers
-/// `profile none → uhd · never upgrade off` and no Job; that arm logging no `want_changed`:
+/// `profile none → uhd · locked off` and no Job; that arm logging no `want_changed`:
 /// Activity says nothing.
 #[tokio::test(start_paused = true)]
 async fn upgrades_turned_on_with_a_profile_search_alike_with_a_want_or_none() {
@@ -529,11 +529,11 @@ async fn upgrades_turned_on_with_a_profile_search_alike_with_a_want_or_none() {
         } else {
             "with none"
         };
-        // Matched, as on a live instance; never upgraded, nothing is searched.
+        // Matched, as on a live instance; Locked, nothing is searched.
         h.run(now() - HOUR, 1).await;
         assert_eq!(h.tracker.feed.searches(), 0, "{case}");
         let title_id = h.title_id().await;
-        let on = json!({ "title_id": title_id, "profile_id": "uhd", "never_upgrade": false });
+        let on = json!({ "title_id": title_id, "profile_id": "uhd", "locked": false });
         let answer = h.call("title_set", on.clone()).await;
         assert_eq!(
             answer["jobs"].as_array().unwrap().len(),
@@ -542,7 +542,7 @@ async fn upgrades_turned_on_with_a_profile_search_alike_with_a_want_or_none() {
         );
         let said = answer["change"].as_str().unwrap();
         assert!(
-            said.ends_with("never upgrade off · searching 3 for better"),
+            said.ends_with("locked off · searching 3 for better"),
             "{case}: {said}"
         );
         let want_id = answer["jobs"][0]["want_id"].clone();
@@ -589,7 +589,7 @@ async fn a_new_profile_answers_its_search_and_the_want_it_gave() {
         h.import(Upgrades::Off).await;
         h.run(now() - HOUR, 1).await;
         let title_id = h.title_id().await;
-        let on = json!({ "title_id": title_id, "profile_id": "uhd", "never_upgrade": false });
+        let on = json!({ "title_id": title_id, "profile_id": "uhd", "locked": false });
         let answer = h.call("title_set", on.clone()).await;
         assert_eq!(answer["searching"], true, "{answer:#}");
         let want_id = answer["jobs"][0]["want_id"].clone();

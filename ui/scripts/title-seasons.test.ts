@@ -76,7 +76,7 @@ const title_get = {
     kind: "show",
     name: "Saltmarsh Lane",
     needs_pick: false,
-    never_upgrade: false,
+    locked: false,
     profile_id: null,
     removed: false,
     tags: [],

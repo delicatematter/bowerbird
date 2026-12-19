@@ -11,7 +11,7 @@ after(done);
 const { Activity } = await load<{ Activity: ComponentType }>("pages/Activity.tsx");
 
 const AT = "2026-12-14T10:00:00Z";
-const TITLE = { id: "title_saltmeridian00000", ids: {}, kind: "film", name: "Salt Meridian", needs_pick: false, never_upgrade: false, year: 2021 };
+const TITLE = { id: "title_saltmeridian00000", ids: {}, kind: "film", name: "Salt Meridian", needs_pick: false, locked: false, year: 2021 };
 const CHOSEN = "Salt.Meridian.2021.1080p.WEB-DL-GRP";
 const side = (hdr: string) => ({
   level: 1,

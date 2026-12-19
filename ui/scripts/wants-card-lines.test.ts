@@ -20,7 +20,7 @@ const title = {
   kind: "show",
   name: "Tidewater Crossing",
   needs_pick: false,
-  never_upgrade: false,
+  locked: false,
   poster: null,
   profile_id: "uhd",
   removed: false,

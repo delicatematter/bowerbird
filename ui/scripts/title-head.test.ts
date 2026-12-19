@@ -19,7 +19,7 @@ const MISSED = "16 outside the Profile";
 
 const title = {
   id: TITLE_ID, ids: { imdb_id: null, tmdb_id: 7, tvdb_id: null }, kind: "film", name: "Wrenfield", needs_pick: false,
-  never_upgrade: false, profile_id: "hd", removed: false, tags: ["film"], year: 2021,
+  locked: false, profile_id: "hd", removed: false, tags: ["film"], year: 2021,
 };
 const part = {
   absolute: null, choosing: false, id: "part_film", name: null, number: null, out: true, out_date: "2021-06-01", queued: false,
@@ -127,7 +127,7 @@ test("a switch in the facts stands alone; its label is the one before it", async
     title_get: { ...(answers.title_get as object), title: { ...title, kind: "show", tags: ["show"] } },
   });
   const switches = page.findAll((element) => element.getAttribute("role") === "switch" && element.closest(".facts") !== null);
-  assert.equal(switches.length, 2, "Never upgrade and New episodes");
+  assert.equal(switches.length, 2, "Locked and New episodes");
   for (const one of switches) assert.equal(words(one.closest("dd") ?? assert.fail("no dd")), "");
 });
 

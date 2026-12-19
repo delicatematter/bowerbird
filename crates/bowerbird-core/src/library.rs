@@ -61,7 +61,7 @@ pub struct Library {
     /// The Profile for films and shows found on disk.
     ///
     /// A scan makes a Want with it for each one nobody asked for, over the files it has. If
-    /// empty, they are never upgraded. A Profile already given is never replaced.
+    /// empty, nothing replaces their files. A Profile already given is never replaced.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub adopted_profile: Option<ProfileId>,
     /// Also get new episodes of shows found on disk.
@@ -533,7 +533,7 @@ mod tests {
             poster: None,
             aliases: Vec::new(),
             profile_id: None,
-            never_upgrade: false,
+            locked: false,
             removed: false,
             needs_pick: false,
             tags: tags.iter().filter_map(|tag| Tag::new(tag)).collect(),

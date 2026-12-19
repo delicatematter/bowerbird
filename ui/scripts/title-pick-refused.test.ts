@@ -18,7 +18,7 @@ const part = {
 const title_get = {
   ...counts, bytes: 0, downloads: [], file_gone: [], held: true, jobs: [], media_files: [], not_found: 0, resolution: null,
   seasons: [{ ...counts, bytes: 0, first_out_date: "2019-01-01", last_out_date: "2019-01-01", parts: [part], parts_total: 1, season: null }],
-  title: { id: TITLE_ID, ids: { imdb_id: null, tmdb_id: 7, tvdb_id: null }, kind: "film", name: "Quillmere", needs_pick: false, never_upgrade: false, profile_id: "hd", removed: false, tags: [], year: 2019 },
+  title: { id: TITLE_ID, ids: { imdb_id: null, tmdb_id: 7, tvdb_id: null }, kind: "film", name: "Quillmere", needs_pick: false, locked: false, profile_id: "hd", removed: false, tags: [], year: 2019 },
   unchecked: null, upgrades: [], upgrading: false, want: null,
 };
 const RELEASE = "Quillmere.2019.2160p.WEB-DL-X";

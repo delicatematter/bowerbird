@@ -14,7 +14,7 @@ const { Library } = await load<{ Library: ComponentType }>("pages/Library.tsx");
 const LONG = "archive-of-older-documentary-films-and-television-specials-x";
 
 const card = (id: string, name: string, genre: string) => ({
-  title: { id, kind: "film", name, year: 2002, ids: {}, profile_id: null, never_upgrade: false, removed: false, needs_pick: false, tags: [], genre, rating: 6.2 },
+  title: { id, kind: "film", name, year: 2002, ids: {}, profile_id: null, locked: false, removed: false, needs_pick: false, tags: [], genre, rating: 6.2 },
   bytes: 2_000_000_000,
   downloads: [],
   held: true,

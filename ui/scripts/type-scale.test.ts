@@ -48,7 +48,7 @@ test("a figure is set in the text's face", () => {
 });
 
 const IDS = { imdb_id: null, tmdb_id: 7, tvdb_id: null };
-const title = { id: "title_quillmere", ids: IDS, kind: "film", name: "Quillmere", needs_pick: false, never_upgrade: false, profile_id: null, removed: false, tags: [], year: 2019 };
+const title = { id: "title_quillmere", ids: IDS, kind: "film", name: "Quillmere", needs_pick: false, locked: false, profile_id: null, removed: false, tags: [], year: 2019 };
 const counts = { parts_available: 1, parts_missing: 0, parts_needs_help: 0, parts_out: 1, parts_out_all: 1, parts_processing: 0, parts_unreleased: 0 };
 const empty = { items: [], total: 0, next_offset: null };
 const profile_list = { profiles: [], new_want_profile_id: "hd", new_want_users: {}, titles: {} };

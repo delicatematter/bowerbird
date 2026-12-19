@@ -131,7 +131,7 @@ impl Library {
         assert_eq!(films.refused, None, "{scanned:#?}");
     }
 
-    /// The Title the scan adopted, matched as an Import leaves it: no Want, never upgraded,
+    /// The Title the scan adopted, matched as an Import leaves it: no Want, Locked,
     /// with `profile` when given.
     async fn imported(&self, kind: Kind, name: &str, year: u16, profile: Option<&str>) -> TitleId {
         let (name, profile) = (name.to_owned(), profile.map(str::to_owned));
@@ -242,13 +242,13 @@ impl Library {
             .collect()
     }
 
-    /// Its never upgrade and Profile, as `title_get` serves them.
+    /// Its Locked and Profile, as `title_get` serves them.
     async fn title(&self, title_id: &TitleId) -> (bool, Value) {
         let got = self
             .call("title_get", json!({ "title_id": title_id }))
             .await;
         (
-            got["title"]["never_upgrade"].as_bool().unwrap(),
+            got["title"]["locked"].as_bool().unwrap(),
             got["title"]["profile_id"].clone(),
         )
     }
@@ -262,7 +262,7 @@ async fn tick(engine: &Engine) {
 
 const SHORT_FILM: &str = "Paper Lantern (2011)/Paper Lantern (2011) 1080p WEB-DL.mkv";
 
-/// The animated film whose download never finished: 770 MB of 6 GB, never upgraded by the
+/// An animated film whose download never finished: 770 MB of 6 GB, Locked by the
 /// Import, with no Want. Answering its Warning fetches it under `profile`, or the owner's New
 /// Want Profile when the Title has none, and replaces the broken file once the new one is in.
 async fn a_broken_film_is_fetched_again(profile: Option<&str>) {
@@ -326,13 +326,13 @@ async fn a_broken_film_is_fetched_again(profile: Option<&str>) {
     assert_eq!(
         library.title(&title_id).await,
         (true, json!("hd")),
-        "still never upgraded"
+        "still Locked"
     );
 }
 
 /// Mutations: `FileIncomplete` given no answer in `WarningKind::answers` (refused);
-/// `job::settle` reading an incomplete file as held (the Job stops: never upgraded); the
-/// answer turning never upgrade off; the Parts made missing after the Want (`want_fulfilled`).
+/// `job::settle` reading an incomplete file as held (the Job stops: Locked); the
+/// answer turning locked off; the Parts made missing after the Want (`want_fulfilled`).
 #[tokio::test(start_paused = true)]
 async fn an_imported_film_that_never_finished_is_fetched_again_under_its_profile() {
     a_broken_film_is_fetched_again(Some("hd")).await;
@@ -370,13 +370,13 @@ async fn the_broken_file_stays_until_the_new_one_is_placed() {
 
 const SHOW: &str = "Copper Kettle (2024)/Season 01";
 
-/// A never-upgrade show whose second episode never finished: only that episode is fetched
+/// A Locked show whose second episode never finished: only that episode is fetched
 /// again. The first, held at 1080p where the Profile would take 2160p, is not searched or
 /// replaced.
 ///
 /// Mutation: `job::settle` reading an incomplete file as held: nothing is placed.
 #[tokio::test(start_paused = true)]
-async fn one_broken_episode_of_a_never_upgrade_show_is_fetched_again_alone() {
+async fn one_broken_episode_of_a_locked_show_is_fetched_again_alone() {
     let first = format!("{SHOW}/Copper Kettle - S01E01 WEB-DL 1080p.mkv");
     let second = format!("{SHOW}/Copper Kettle - S01E02 WEB-DL 1080p.mkv");
     let library = Library::new(

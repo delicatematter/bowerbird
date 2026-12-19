@@ -2051,7 +2051,7 @@ td .field-error {
   margin: 6px 0 0;
 }
 
-/* A head label never wraps (#2005): the column fits the longest, "Never upgrade". */
+/* A head label never wraps (#2005). */
 .title-head .facts dt {
   white-space: nowrap;
 }
@@ -5886,62 +5886,39 @@ tr.pick-row:hover {
   }
 }
 
-/* ---- Organizer (#2660, #2695): the product's list inside Settings; only the list scrolls. */
+/* ---- Organizer (#2660, #2695, #2758): the Library in Organize mode; only the list scrolls. */
 
 .organizer-page {
   display: flex;
+  flex: 1;
   flex-direction: column;
-  gap: 10px;
+  min-height: 0;
   font-variant-numeric: tabular-nums;
+}
+
+.organizer-page .toolbar {
+  margin-bottom: 10px;
+}
+
+/* The toolbar's right end: Organize, then Apply while it is on. */
+.organize-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+  color: var(--dim);
+}
+
+.organizer-row > .organizer-lock {
+  display: flex;
+  justify-content: center;
+  padding: 0;
 }
 
 @media (width <= 64rem) {
   .organizer-page {
     height: max(420px, 80dvh);
   }
-}
-
-.organizer-bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px;
-}
-
-.organizer-bar input[type="search"] {
-  flex: 1 1 100px;
-  min-width: 80px;
-  max-width: 220px;
-}
-
-.organizer-bar button {
-  flex: none;
-}
-
-/* A long Profile or Media path name is cut in the select, whole in its list. The selects give way before Apply does. */
-.organizer-bar select {
-  flex: 0 1 auto;
-  min-width: 92px;
-  max-width: 124px;
-  padding-left: 8px;
-  padding-right: 26px;
-  background-position: right 8px center;
-}
-
-/* One line, as the window allows: below this the bar wraps. */
-@media (min-width: 1200px) {
-  .organizer-bar {
-    flex-wrap: nowrap;
-  }
-}
-
-.organizer-bar .organizer-clear {
-  width: 40px;
-  padding: 0;
-}
-
-.organizer-spring {
-  flex: 1 0 0;
 }
 
 .organizer-card {
@@ -6027,20 +6004,6 @@ tr.pick-row:hover {
   font: inherit;
   font-size: var(--type-xs);
   opacity: 0.7;
-}
-
-.organizer-head button.organizer-sort {
-  min-height: 0;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: inherit;
-  font: inherit;
-}
-
-.organizer-head button.organizer-sort:hover,
-.organizer-head [aria-sort] button.organizer-sort {
-  color: var(--ink);
 }
 
 .organizer-head > .organizer-title-head {

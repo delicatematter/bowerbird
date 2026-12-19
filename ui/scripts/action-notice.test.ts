@@ -85,7 +85,7 @@ test("a refused save says nothing", async () => {
 
 const TITLE_ID = "title_quillmere00000000";
 const IDS = { imdb_id: null, tmdb_id: 7, tvdb_id: null };
-const TITLE = { id: TITLE_ID, ids: IDS, kind: "film", name: "Quillmere", needs_pick: false, never_upgrade: false, profile_id: "hd", removed: false, tags: [], year: 2019 };
+const TITLE = { id: TITLE_ID, ids: IDS, kind: "film", name: "Quillmere", needs_pick: false, locked: false, profile_id: "hd", removed: false, tags: [], year: 2019 };
 const profile_list = { profiles: [], new_want_profile_id: "hd", new_want_users: {}, titles: {} };
 const title_lookup = {
   known: null,

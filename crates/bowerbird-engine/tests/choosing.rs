@@ -478,7 +478,7 @@ impl Harness {
         assert_eq!(self.want_state().await, Some(WantState::Available), "done");
     }
 
-    /// `never_upgrade` is refused while the Title has a Want.
+    /// `locked` is refused while the Title has a Want.
     async fn cancel_want(&self) {
         let title_id = self.title_id.clone();
         let want = self.store.call(move |c| want::of_title(c, &title_id));
@@ -796,9 +796,9 @@ fn band_level(target: Option<&str>) -> Value {
 #[derive(Clone, Copy, Debug)]
 enum Held {
     Open,
-    NeverUpgrade,
+    Locked,
     Done,
-    DoneNeverUpgrade,
+    DoneLocked,
 }
 
 /// #2106: `held` and `offered` in tenths of a GB/h of the two-hour episode, and whether the
@@ -810,13 +810,13 @@ async fn band_example(target: Option<&str>, held: u64, offered: u64, kind: Held,
         h.hold_bytes("1080p", bytes(held)).await;
         match kind {
             Held::Open => {}
-            Held::NeverUpgrade => {
-                let never = json!({ "title_id": h.title_id, "never_upgrade": true });
+            Held::Locked => {
+                let never = json!({ "title_id": h.title_id, "locked": true });
                 h.call("title_set", never).await.unwrap();
             }
             Held::Done => h.fulfill().await,
-            Held::DoneNeverUpgrade => {
-                let never = json!({ "title_id": h.title_id, "never_upgrade": true });
+            Held::DoneLocked => {
+                let never = json!({ "title_id": h.title_id, "locked": true });
                 h.call("title_set", never).await.unwrap();
                 h.fulfill().await;
             }
@@ -860,8 +860,39 @@ async fn without_a_target_a_file_in_range_is_kept_whatever_is_offered() {
 }
 
 #[tokio::test]
-async fn a_never_upgraded_titles_file_is_kept_though_a_release_is_a_band_nearer() {
-    band_example(Some("5GB/h"), 20, 35, Held::NeverUpgrade, false).await;
+async fn a_locked_titles_file_is_kept_though_a_release_is_a_band_nearer() {
+    band_example(Some("5GB/h"), 20, 35, Held::Locked, false).await;
+}
+
+/// #2757: the smaller copy that replaces an open Want's file over its target.
+#[tokio::test]
+async fn a_locked_titles_file_is_kept_though_a_smaller_copy_is_on_target() {
+    band_example(Some("5GB/h"), 90, 60, Held::Locked, false).await;
+}
+
+/// #2757: a higher Level replaces the file, unless the Title is Locked.
+/// Mutation: `set_title_in` not storing Locked: the Locked run takes A too. Decide, the
+/// wanting-better read and `kept_as_is!` each refuse it, so dropping one alone fails nothing.
+#[tokio::test]
+async fn a_locked_titles_file_is_kept_though_a_release_is_a_higher_level() {
+    let hd = json!({"resolution": "1080p", "min": "2.5GB/h", "max": "10GB/h", "target": "5GB/h"});
+    for locked in [false, true] {
+        let h = Harness::new(Way::Feed, profile(json!([uhd(), hd]), "1h")).await;
+        h.hold("1080p", 10).await;
+        if locked {
+            let set = json!({ "title_id": h.title_id, "locked": true });
+            h.call("title_set", set).await.unwrap();
+        }
+        let start = now();
+        h.at(start, vec![offer("A", "2160p", 30, start)]).await;
+        h.at(start + HOUR + MINUTE, vec![]).await;
+        let taken: &[&str] = if locked {
+            &[]
+        } else {
+            &["Dune.S01E01.2160p.BluRay.x265-A"]
+        };
+        assert_eq!(h.taken(), taken, "locked {locked}");
+    }
 }
 
 /// #2142: a done Want's file off target is not truly done: a Release a band nearer replaces
@@ -877,10 +908,10 @@ async fn a_done_wants_file_on_target_is_kept() {
     band_example(Some("5GB/h"), 50, 54, Held::Done, false).await;
 }
 
-/// #2142: never upgrade still means no swap of any kind.
+/// #2142: Locked still means no swap of any kind.
 #[tokio::test]
-async fn a_never_upgraded_done_titles_file_off_target_is_kept() {
-    band_example(Some("5GB/h"), 20, 35, Held::DoneNeverUpgrade, false).await;
+async fn a_locked_done_titles_file_off_target_is_kept() {
+    band_example(Some("5GB/h"), 20, 35, Held::DoneLocked, false).await;
 }
 
 /// A held Title collecting a same-Level upgrade whose Profile loses its target: the Job
@@ -1674,9 +1705,9 @@ async fn title_get_says_whether_the_profile_wants_better_than_the_held_file() {
     h.set_title_profile("q").await;
     assert_eq!(judged().await, (json!(2), json!(true)), "q: 1080p above it");
     h.cancel_want().await;
-    let never = json!({ "title_id": h.title_id, "never_upgrade": true });
+    let never = json!({ "title_id": h.title_id, "locked": true });
     h.call("title_set", never).await.unwrap();
-    assert_eq!(judged().await, (json!(2), json!(false)), "never upgrade");
+    assert_eq!(judged().await, (json!(2), json!(false)), "Locked");
 }
 
 /// #868: a held file that meets no Level says why, not only `level: null`.
@@ -1946,11 +1977,11 @@ async fn title_set_without_a_new_profile_says_what_changed() {
         h.last_title_change().await
     };
     assert_eq!(
-        set(json!({ "never_upgrade": true })).await.as_deref(),
-        Some("never upgrade on")
+        set(json!({ "locked": true })).await.as_deref(),
+        Some("locked on")
     );
     let logged = h.events("title_changed").await;
-    set(json!({ "never_upgrade": true })).await;
+    set(json!({ "locked": true })).await;
     assert_eq!(
         h.events("title_changed").await,
         logged,

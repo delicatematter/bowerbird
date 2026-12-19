@@ -112,8 +112,8 @@ test("a pressed filter is filled: 3:1 against its group, so it reads apart from 
     warning_list: { items: [], total: 0, next_offset: null },
     profile_list: { new_want_profile_id: "hd", new_want_users: {}, profiles: [{ id: "hd" }], titles: {} },
   });
-  await page.click(page.find("Never upgrade", "button"));
-  const on = page.find("Never upgrade", "button");
+  await page.click(page.find("Locked", "button"));
+  const on = page.find("Locked", "button");
   const off = page.find("Warning", "button");
   assert.equal(on.getAttribute("aria-pressed"), "true");
   assert.equal(off.getAttribute("aria-pressed"), "false");

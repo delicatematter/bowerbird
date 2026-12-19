@@ -17,7 +17,7 @@ const { DONE_LABEL } = await load<{ DONE_LABEL: { Save: string } }>("words.ts");
 const AT = "2026-12-14T10:00:00Z";
 
 const card = (id: string, kind: "film" | "show", name: string, more: Record<string, unknown> = {}) => ({
-  title: { id, kind, name, year: 2019, ids: {}, poster: null, profile_id: null, never_upgrade: false, removed: false, needs_pick: false, tags: [] },
+  title: { id, kind, name, year: 2019, ids: {}, poster: null, profile_id: null, locked: false, removed: false, needs_pick: false, tags: [] },
   bytes: 2_000_000_000,
   downloads: [],
   held: true,
@@ -91,7 +91,7 @@ const answers: Answers = {
 const TITLE_ID = "title_wrenfield00000000";
 const title = {
   id: TITLE_ID, ids: { imdb_id: null, tmdb_id: 7, tvdb_id: null }, kind: "film", name: "Wrenfield", needs_pick: false,
-  never_upgrade: false, profile_id: "hd", removed: false, tags: [], year: 2021,
+  locked: false, profile_id: "hd", removed: false, tags: [], year: 2021,
 };
 const part = {
   absolute: null, choosing: false, id: "part_film", name: null, number: null, out: true, out_date: "2021-06-01", queued: false,

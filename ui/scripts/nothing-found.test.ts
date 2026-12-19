@@ -16,7 +16,7 @@ const { WantPage } = await load<{ WantPage: ComponentType<{ wantId: string }> }>
 
 const AT = "2026-12-14T10:00:00Z";
 const at = (seconds: number) => new Date(Date.now() + seconds * 1000).toISOString();
-const TITLE = { id: "title_lanternfield00000", ids: {}, kind: "film", name: "Lantern Field", needs_pick: false, never_upgrade: false, year: 2019 };
+const TITLE = { id: "title_lanternfield00000", ids: {}, kind: "film", name: "Lantern Field", needs_pick: false, locked: false, year: 2019 };
 
 const missed = (lead: string, outcome: string) => ({
   stage: "decide",

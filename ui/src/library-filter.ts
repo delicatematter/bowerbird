@@ -52,9 +52,11 @@ export type LibraryFilter = {
   profile: string;
   /** `1994` or `1990s`; anything else is no year. */
   year: string;
-  neverUpgrade: boolean;
+  locked: boolean;
   warned: boolean;
   sort: TitleSort;
+  /** The Organize mode: a mode, not a filter, so no chip and no `title_list` ask. */
+  organize: boolean;
 };
 
 /** The years `year` spans, both ends in: `1990s` is 1990 to 1999. */
@@ -81,9 +83,10 @@ export function filterOf(query: URLSearchParams): LibraryFilter {
     state: pick("state", STATES),
     profile: query.get("profile") ?? "",
     year: yearsOf(year) ? year : "",
-    neverUpgrade: query.has("never_upgrade"),
+    locked: query.has("locked"),
     warned: query.has("warned"),
     sort: SORTS.find((s) => s.value === query.get("sort"))?.value ?? "name",
+    organize: query.has("organize"),
   };
 }
 
@@ -98,10 +101,11 @@ export function addressOf(filter: LibraryFilter): string {
   if (filter.state) query.set("state", filter.state);
   if (filter.profile) query.set("profile", filter.profile);
   if (filter.year) query.set("year", filter.year);
-  if (filter.neverUpgrade) query.set("never_upgrade", "");
+  if (filter.locked) query.set("locked", "");
   if (filter.warned) query.set("warned", "");
   if (filter.sort !== "name") query.set("sort", filter.sort);
-  // `never_upgrade=` reads as `never_upgrade`.
+  if (filter.organize) query.set("organize", "");
+  // `locked=` reads as `locked`; so `organize=`.
   const search = query.toString().replace(/=(?=&|$)/g, "");
   return search ? `/?${search}` : "/";
 }
@@ -118,7 +122,7 @@ export function chipsOf(filter: LibraryFilter): { key: string; label: string; wi
     filter.quality && { key: "quality", label: label(QUALITIES, filter.quality), without: { quality: "" } },
     filter.profile && { key: "profile", label: filter.profile, without: { profile: "" } },
     filter.year && { key: "year", label: filter.year, without: { year: "" } },
-    filter.neverUpgrade && { key: "never_upgrade", label: "Never upgrade", without: { neverUpgrade: false } },
+    filter.locked && { key: "locked", label: "Locked", without: { locked: false } },
     filter.warned && { key: "warned", label: "Warning", without: { warned: false } },
   ].filter((chip) => !!chip);
 }
@@ -132,7 +136,7 @@ export function askOf(filter: LibraryFilter) {
     tags: filter.tags,
     kinds: filter.kind ? [filter.kind] : [],
     profile_id: filter.profile || undefined,
-    never_upgrade: filter.neverUpgrade || undefined,
+    locked: filter.locked || undefined,
     warned: filter.warned || undefined,
     ...QUALITIES.find((q) => q.value === filter.quality)?.ask,
     ...STATES.find((s) => s.value === filter.state)?.ask,

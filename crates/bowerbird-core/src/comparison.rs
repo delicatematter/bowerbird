@@ -38,8 +38,8 @@ text_enum! {
         FileShared = "file_shared",
         /// A person picked the file's Release.
         Picked = "picked",
-        /// The Title is Never upgrade.
-        NeverUpgrade = "never_upgrade",
+        /// The Title is Locked.
+        Locked = "locked" (was "never_upgrade"),
     }
 }
 
@@ -102,7 +102,7 @@ impl ComparisonReason {
             Self::LanguageUnlisted | Self::LanguageUp | Self::LanguageDown => Some(Fact::Language),
             Self::OnTarget => Some(Fact::Size),
             Self::ScoreUp | Self::ScoreShort => Some(Fact::Score),
-            Self::FileShared | Self::Picked | Self::NeverUpgrade => None,
+            Self::FileShared | Self::Picked | Self::Locked => None,
         }
     }
 }
@@ -172,7 +172,7 @@ pub struct Comparison {
     // A retired one keeps the `better` and `decided` its build stored (#2682).
     pub reason: Word<ComparisonReason>,
     pub better: bool,
-    /// The row that decided; absent for `file_shared`, `picked` and `never_upgrade`.
+    /// The row that decided; absent for `file_shared`, `picked` and `locked`.
     pub decided: Option<Fact>,
     pub held: Facts,
     pub release: Facts,
@@ -264,6 +264,15 @@ pub fn episode_span(season: u32, first: u32, last: u32) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #2757: a decision an older build stored as `never_upgrade` reads Locked and is served
+    /// as `locked`. Mutation: the `was` word dropped: the stored word is refused.
+    #[test]
+    fn an_old_stored_reason_reads_locked() {
+        let read: ComparisonReason = serde_json::from_str(r#""never_upgrade""#).unwrap();
+        assert_eq!(read, ComparisonReason::Locked);
+        assert_eq!(serde_json::to_string(&read).unwrap(), r#""locked""#);
+    }
 
     #[test]
     fn a_comparison_covers_the_episodes_its_runs_name() {

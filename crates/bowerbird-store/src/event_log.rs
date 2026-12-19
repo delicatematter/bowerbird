@@ -454,7 +454,7 @@ mod tests {
             poster: None,
             aliases: Vec::new(),
             profile_id: None,
-            never_upgrade: false,
+            locked: false,
             removed: false,
             needs_pick: false,
             tags: Vec::new(),
@@ -501,7 +501,7 @@ mod tests {
             Event::TitleChanged {
                 by: None,
                 title: title.clone(),
-                change: "never upgrade on".into(),
+                change: "locked on".into(),
             },
             Event::WantCanceled {
                 by: "user_a".into(),

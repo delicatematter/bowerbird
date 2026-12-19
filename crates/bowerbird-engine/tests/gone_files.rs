@@ -1,7 +1,7 @@
 //! #1000: what a scan finds on disk is fetched only through a Want. A file a person deleted
 //! fetches nothing until its `file_gone` is answered, whatever the Title's Want, which reads
 //! Needs help meanwhile (BEHAVIORS.md 8.4, #1223);
-//! a Title with no Want, or one set never to upgrade, is never searched and takes nothing
+//! a Title with no Want, or one set Locked, is never searched and takes nothing
 //! from a Feed (BEHAVIORS.md 8.8). Real scans and the real Placer over a temp folder.
 #![allow(
     clippy::unwrap_used,
@@ -405,7 +405,7 @@ async fn a_scan_gives_no_adopted_profile_a_save_cleared_during_it() {
     assert_eq!(h.state(&title_id).await, None);
 }
 
-/// A film set never to upgrade keeps no Profile when `adopted_profile` comes: no Want, no
+/// A film set Locked keeps no Profile when `adopted_profile` comes: no Want, no
 /// search, and the Feed's higher Level is not taken.
 #[tokio::test(start_paused = true)]
 async fn a_film_set_never_to_upgrade_gets_no_want_from_adopted_profile() {
@@ -418,7 +418,7 @@ async fn a_film_set_never_to_upgrade_gets_no_want_from_adopted_profile() {
         .store
         .call(move |c| {
             let change = want::TitleChange {
-                never_upgrade: Some(true),
+                locked: Some(true),
                 ..want::TitleChange::default()
             };
             want::set_title_in(c, &id, &change)

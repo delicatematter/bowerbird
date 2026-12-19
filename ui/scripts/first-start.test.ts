@@ -19,7 +19,7 @@ const counts = {
   files_not_found: 0,
   files_outside: 0,
   films: 0,
-  never_upgrade: 0,
+  locked: 0,
   shows: 0,
   skipped_by: {},
   tags_added: 0,

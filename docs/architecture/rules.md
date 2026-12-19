@@ -38,7 +38,7 @@
 ### A file that meets no Level is below every Level
 **Chose:** a media file that meets no Level of its Profile, by resolution or by size, is upgraded like a file below the top Level: an open Want searches for it and takes a Release of any Level, a done one takes any Level from a Feed. A Release that meets no Level is still never taken.
 **Over:** keeping such a file and never replacing it.
-**Because:** a product decision. A file the scan adopted under a plain name may be a remux over a Level's max, and replacing deletes it; a person who wants it kept sets the Title to never upgrade.
+**Because:** a product decision. A file the scan adopted under a plain name may be a remux over a Level's max, and replacing deletes it; a person who wants it kept sets the Title to Locked.
 **Revisit if:** quality is probed from the media rather than read from the name.
 
 ### External ids outrank the name
@@ -85,7 +85,7 @@
 
 ### `release_explain` given a Title serves Decide's own judging
 **Chose:** with `title_id`, the engine runs Decide's `judge` on each Release as a pick of its name would (`bowerbird_engine::decide_of`). Its size per Part, its measure over the stored running time and its comparison come from that; `release_explain` ranks and words the rest. `on_disk_name`, `on_disk`, `running` and a Release's `part_count` are refused beside `title_id`. Its own `published_at` reaches Decide's reading of the name; no Tracker is named on the Release's side (#2541, #2544).
-**Over:** reading the held files in the engine and comparing them in `release_explain`, which needed a second copy of Decide's refusals (a pick, Never upgrade, a shared file), its running time and the held file's Tracker, and drifted from it each time Decide changed.
+**Over:** reading the held files in the engine and comparing them in `release_explain`, which needed a second copy of Decide's refusals (a pick, Locked, a shared file), its running time and the held file's Tracker, and drifted from it each time Decide changed.
 **Because:** one rule has one place. Judging as a pick by name keeps it equal to `release_list` and Pick Release; the Job's step agrees whenever its Job holds the Parts the name gives (#2571 for an other-order season pack).
 **Revisit if:** `release_explain` needs a Tracker for the Release, or a Job's own Parts.
 

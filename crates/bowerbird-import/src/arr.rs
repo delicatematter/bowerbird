@@ -999,13 +999,9 @@ mod tests {
             None,
             "held outside every Media path"
         );
+        assert_eq!((first.wants_added, first.locked), (10, 3), "{first:?}");
         assert_eq!(
-            (first.wants_added, first.never_upgrade),
-            (10, 3),
-            "{first:?}"
-        );
-        assert_eq!(
-            (again.titles_added, again.wants_added, again.never_upgrade),
+            (again.titles_added, again.wants_added, again.locked),
             (0, 0, 0),
             "{again:?}"
         );

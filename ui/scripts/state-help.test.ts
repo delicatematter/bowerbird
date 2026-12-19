@@ -15,7 +15,7 @@ const TITLE_ID = "title_wrenfield00000000";
 
 const film = {
   id: TITLE_ID, ids: { imdb_id: null, tmdb_id: 1, tvdb_id: null }, kind: "film", name: "Wrenfield", needs_pick: false,
-  never_upgrade: false, profile_id: "uhd", removed: false, tags: [], year: 2021,
+  locked: false, profile_id: "uhd", removed: false, tags: [], year: 2021,
 };
 const show = { ...film, kind: "show", ids: { imdb_id: null, tmdb_id: null, tvdb_id: 1 } };
 const counts = {

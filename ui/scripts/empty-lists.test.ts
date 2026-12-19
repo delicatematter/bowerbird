@@ -26,7 +26,7 @@ const wants = {
   want_list: { items: [], total: 0, next_offset: null, by_state: [{ state: "missing", wants: 2 }], open: 2 },
   job_list: { items: [], total: 0, next_offset: null },
 };
-const TITLE = { id: "title_lanternharbor0000", ids: {}, kind: "film", name: "Lantern Harbor", needs_pick: false, never_upgrade: false, year: 2019 };
+const TITLE = { id: "title_lanternharbor0000", ids: {}, kind: "film", name: "Lantern Harbor", needs_pick: false, locked: false, year: 2019 };
 const activity = {
   feed_list: { feeds: [] },
   job_list: { items: [], next_offset: null, total: 0 },

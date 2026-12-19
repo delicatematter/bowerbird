@@ -629,10 +629,10 @@ A list of things (Compare connections, Jellyfin servers, users) is rows with not
 **Because:** #2431: it opened below the fold, so the button seemed to do nothing. Even straight under the head it can sit below the fold at 1440 x 900, so placing it alone is not enough. The facts grid is too narrow for a season list.
 **Revisit if:** the head shrinks enough that the editor always opens in view.
 
-### The Organizer: the product's list style inside Settings, marks in the browser
-**Chose:** the Organizer draws as the product's ordinary list (44 px rows, 15 px type, card surface) inside the Settings layout, one toolbar line, sorting in the column heads. Marks live in local storage until Apply, which sends them as one `task_add`. Only the rows in view are drawn (#2695). The Tuner draws the same way (#2701), so no page keeps a dense layout.
-**Over:** the dense layout it had (#2660), 18 px rows and no Settings menu, which showed 35 rows or more at 1440 by 900; marks stored on the server.
-**Because:** a product decision. About 8 to 10 rows show at 1440 by 900 a known cost. Apply with all three kinds of marks is cut with an ellipsis at 1440; its words are in the dialog and its `title`.
+### The Organizer: an Organize mode of the Library, marks in the page
+**Chose:** the Organizer is the Library drawn as a table, behind an Organize switch at the right end of the Library toolbar (`/?organize`, #2758). The Library's filters, search and sort choose its rows, so it has no filter line of its own. Rows use the product's ordinary list style (44 px rows, 15 px type, card surface), and only the rows in view are drawn (#2695). Marks live in the Library page's state until Apply, which sends them as one `task_add`; they survive the switch, and leaving the page with marks asks first, as the Tuner does. The Tuner draws the same way (#2701), so no page keeps a dense layout.
+**Over:** a Settings > Organizer page with its own filters and head sorts, marks kept in local storage across reloads (#2660); the dense layout it had first, 18 px rows; marks stored on the server.
+**Because:** the project asked for one set of filters and for the Organizer to be a mode of the Library (#2758). The project chose the product style over the dense one About 8 to 10 rows show at 1440 by 900 and a known cost.
 **Revisit if:** the row count hurts real use, or Apply's words need the room.
 
 ### The Tuner ranks through the engine, from stored searches

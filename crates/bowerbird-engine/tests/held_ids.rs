@@ -593,7 +593,7 @@ async fn an_adopted_title_a_person_chose_for_stays_apart() {
     let (scanned, wanted) = scan_want_match_adopted(&world, |c, id, _| {
         let change = want::TitleChange {
             profile_id: None,
-            never_upgrade: Some(true),
+            locked: Some(true),
         };
         want::set_title_in(c, id, &change).unwrap();
     })
@@ -673,7 +673,7 @@ async fn the_join_closes_the_adopted_titles_not_merged() {
     let (scanned, wanted) = scan_want_match_adopted(&world, |c, id, _| {
         let change = want::TitleChange {
             profile_id: None,
-            never_upgrade: Some(true),
+            locked: Some(true),
         };
         want::set_title_in(c, id, &change).unwrap();
     })
@@ -682,7 +682,7 @@ async fn the_join_closes_the_adopted_titles_not_merged() {
     assert_eq!(open.len(), 1);
     assert_eq!(
         open[0].reason.as_deref(),
-        Some("Tin Orchard (2024) never upgrades")
+        Some("Tin Orchard (2024) is Locked")
     );
 
     let id = scanned.clone();
@@ -691,7 +691,7 @@ async fn the_join_closes_the_adopted_titles_not_merged() {
         .call(move |c| {
             let change = want::TitleChange {
                 profile_id: None,
-                never_upgrade: Some(false),
+                locked: Some(false),
             };
             want::set_title_in(c, &id, &change)
         })

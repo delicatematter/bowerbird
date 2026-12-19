@@ -33,7 +33,7 @@ const title = (n: number): Title => ({
   kind: "film",
   name: name(n),
   needs_pick: false,
-  never_upgrade: false,
+  locked: false,
   poster: null,
   profile_id: "hd",
   removed: false,

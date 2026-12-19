@@ -15,7 +15,7 @@ const TITLE_ID = "title_lanternhollow000";
 const WANT_ID = "want_lanternhollow0000";
 const TITLE = {
   id: TITLE_ID, ids: { imdb_id: null, tmdb_id: 1, tvdb_id: null }, kind: "film", name: "Lantern Hollow", needs_pick: false,
-  never_upgrade: false, profile_id: "hd", removed: false, tags: [], year: 2021,
+  locked: false, profile_id: "hd", removed: false, tags: [], year: 2021,
 };
 const TRACKER = { id: "juniperbay", name: "Juniper Bay" };
 // The served lead, as `Missed::write_words` writes it.

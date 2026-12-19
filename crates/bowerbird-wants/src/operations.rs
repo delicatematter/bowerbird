@@ -245,7 +245,7 @@ impl Operation for WantAdd {
         let asked_pick = pick.is_some();
         let pick = match pick {
             Some(name) => {
-                // A Title with no Profile, as one set never to upgrade, takes the caller's New
+                // A Title with no Profile, as one set Locked, takes the caller's New
                 // Want Profile in `again`: check the pick under it.
                 let held = match (&input.profile_id, &named) {
                     (Some(profile_id), _) => Some(profile_id.clone()),
@@ -455,7 +455,7 @@ impl WantAdd {
         }
         let new_profile = match input.profile_id {
             Some(to) => Some(to).filter(|to| want.title.profile_id.as_ref() != Some(to)),
-            // A canceled Want's Title may since have been set to never upgrade.
+            // A canceled Want's Title may since have been set Locked.
             None if want.title.profile_id.is_none() => Some(self.new_want_profile(context).await?),
             None => None,
         };

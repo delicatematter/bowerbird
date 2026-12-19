@@ -76,12 +76,14 @@ pub struct Title {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub aliases: Vec<String>,
     /// What it is looked for and upgraded with. A Want sets it and it stays after the Want
-    /// is gone; `None` for a Title only adopted from disk, which is never upgraded.
+    /// is gone; `None` for a Title only adopted from disk, whose files nothing replaces.
     pub profile_id: Option<ProfileId>,
-    /// Its held files are never replaced, and the Library's `adopted_profile` passes it by.
-    /// A person's has no Profile; an Import's keeps one when the source holds the item but
-    /// does not upgrade it, so its missing Parts are still fetched.
-    pub never_upgrade: bool,
+    /// Locked: its held files are kept and no Release replaces them, and the Library's
+    /// `adopted_profile` passes it by. A person's has no Profile; an Import's keeps one when
+    /// the source holds the item but does not upgrade it, so its missing Parts are still
+    /// fetched. An Event stored before the rename holds it as `never_upgrade`.
+    #[serde(alias = "never_upgrade")]
+    pub locked: bool,
     /// Taken out of the Library: hidden from lists, and a scan does not take its files in.
     pub removed: bool,
     /// Several of the metadata source's Titles fit its name and the source's first does not

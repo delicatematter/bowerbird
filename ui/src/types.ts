@@ -282,6 +282,10 @@ export type AddedChange = {
   profile_id: ProfileId;
   title_id: TitleId;
 } | {
+  kind: "title.set_locked";
+  locked: boolean;
+  title_id: TitleId;
+} | {
   kind: "title.remove";
   title_id: TitleId;
 };
@@ -784,7 +788,7 @@ export type ComparedPart = {
 /** A Release held against a file it would replace. */
 export type Comparison = {
   better: boolean;
-  /** The row that decided; absent for `file_shared`, `picked` and `never_upgrade`. */
+  /** The row that decided; absent for `file_shared`, `picked` and `locked`. */
   decided: Fact | null;
   held: Facts;
   /** The Parts with this verdict and these held facts, `S03E07–E09`; absent for a film. */
@@ -797,7 +801,7 @@ export type Comparison = {
 };
 
 /** Why a Release betters, or does not better, the file it would replace (BEHAVIORS 2.3). */
-export type ComparisonReason = "level_up" | "level_down" | "language_up" | "language_down" | "on_target" | "held_pre_release" | "held_no_level" | "language_unlisted" | "in_range" | "score_up" | "score_short" | "done" | "file_shared" | "picked" | "never_upgrade";
+export type ComparisonReason = "level_up" | "level_down" | "language_up" | "language_down" | "on_target" | "held_pre_release" | "held_no_level" | "language_unlisted" | "in_range" | "score_up" | "score_short" | "done" | "file_shared" | "picked" | "locked";
 
 export type ConfigAction = "create" | "delete" | "update" | "reset";
 
@@ -1315,7 +1319,7 @@ export type ImportCounts = {
   /** Under no Media path: counted, never moved. */
   files_outside: number;
   films: number;
-  never_upgrade: number;
+  locked: number;
   shows: number;
   /** Films and shows left out, by reason. */
   skipped_by: Record<string, number>;
@@ -2003,7 +2007,7 @@ export type LoggedEvent = {
   by: string | null;
   /**
    * What changed, in words: a new Profile and what it did, as `want_changed` says it
-   * (`profile hd → 4k · searching 1 for better`), `never upgrade on`, `matched`,
+   * (`profile hd → 4k · searching 1 for better`), `locked on`, `matched`,
    * `renamed from <old> · tagged <new> · untagged <gone> · new poster`.
    */
   change: string;
@@ -2355,7 +2359,7 @@ export type LoggedEvent = {
   shows: number;
   tags_added: number;
   titles_added: number;
-  /** Set never to upgrade. */
+  /** Set Locked. */
   titles_set: number;
   wants_added: number;
 } | {
@@ -2884,7 +2888,7 @@ export type ProfileMapped = {
   titles: number;
   /** How the Profile differs from it, when it does. */
   unlike: string | null;
-  /** The source upgrades a file it holds. Off: its items are never upgraded here. */
+  /** The source upgrades a file it holds. Off: its items are Locked here. */
   upgrades: boolean;
 };
 
@@ -3621,7 +3625,7 @@ export type SiteText = string | number;
 export type Size = string;
 
 /** Why a run left a film or show out. */
-export type SkipReason = "no_ids" | "removed" | "files_elsewhere" | "unmonitored" | "nothing_wanted" | "ended" | "never_upgrade";
+export type SkipReason = "no_ids" | "removed" | "files_elsewhere" | "unmonitored" | "nothing_wanted" | "ended" | "locked";
 
 /** A film or show a run left out. */
 export type SkippedItem = {
@@ -3894,6 +3898,10 @@ export type TaskChange = {
   profile_id: ProfileId;
   title_id: TitleId;
 } | {
+  kind: "title.set_locked";
+  locked: boolean;
+  title_id: TitleId;
+} | {
   kind: "title.remove";
   title_id: TitleId;
 } | {
@@ -3987,6 +3995,13 @@ export type Title = {
   /** Empty until a metadata source matches the Title. */
   ids: ExternalIds;
   kind: Kind;
+  /**
+   * Locked: its held files are kept and no Release replaces them, and the Library's
+   * `adopted_profile` passes it by. A person's has no Profile; an Import's keeps one when
+   * the source holds the item but does not upgrade it, so its missing Parts are still
+   * fetched. An Event stored before the rename holds it as `never_upgrade`.
+   */
+  locked: boolean;
   name: string;
   /** Set when a search placed it at its match; absent when it was only looked up by id. */
   namesakes?: Namesakes | null;
@@ -3995,17 +4010,11 @@ export type Title = {
    * settle it: nothing matches it on its own until someone picks one.
    */
   needs_pick: boolean;
-  /**
-   * Its held files are never replaced, and the Library's `adopted_profile` passes it by.
-   * A person's has no Profile; an Import's keeps one when the source holds the item but
-   * does not upgrade it, so its missing Parts are still fetched.
-   */
-  never_upgrade: boolean;
   /** An image URL from the metadata source. */
   poster?: string | null;
   /**
    * What it is looked for and upgraded with. A Want sets it and it stays after the Want
-   * is gone; `None` for a Title only adopted from disk, which is never upgraded.
+   * is gone; `None` for a Title only adopted from disk, whose files nothing replaces.
    */
   profile_id: ProfileId | null;
   /** As of the last match or refresh; absent when the source gives none. */
@@ -5300,6 +5309,13 @@ export type TagAddOutput = {
   /** Empty until a metadata source matches the Title. */
   ids: ExternalIds;
   kind: Kind;
+  /**
+   * Locked: its held files are kept and no Release replaces them, and the Library's
+   * `adopted_profile` passes it by. A person's has no Profile; an Import's keeps one when
+   * the source holds the item but does not upgrade it, so its missing Parts are still
+   * fetched. An Event stored before the rename holds it as `never_upgrade`.
+   */
+  locked: boolean;
   name: string;
   /** Set when a search placed it at its match; absent when it was only looked up by id. */
   namesakes?: Namesakes | null;
@@ -5308,17 +5324,11 @@ export type TagAddOutput = {
    * settle it: nothing matches it on its own until someone picks one.
    */
   needs_pick: boolean;
-  /**
-   * Its held files are never replaced, and the Library's `adopted_profile` passes it by.
-   * A person's has no Profile; an Import's keeps one when the source holds the item but
-   * does not upgrade it, so its missing Parts are still fetched.
-   */
-  never_upgrade: boolean;
   /** An image URL from the metadata source. */
   poster?: string | null;
   /**
    * What it is looked for and upgraded with. A Want sets it and it stays after the Want
-   * is gone; `None` for a Title only adopted from disk, which is never upgraded.
+   * is gone; `None` for a Title only adopted from disk, whose files nothing replaces.
    */
   profile_id: ProfileId | null;
   /** As of the last match or refresh; absent when the source gives none. */
@@ -5359,6 +5369,13 @@ export type TagRemoveOutput = {
   /** Empty until a metadata source matches the Title. */
   ids: ExternalIds;
   kind: Kind;
+  /**
+   * Locked: its held files are kept and no Release replaces them, and the Library's
+   * `adopted_profile` passes it by. A person's has no Profile; an Import's keeps one when
+   * the source holds the item but does not upgrade it, so its missing Parts are still
+   * fetched. An Event stored before the rename holds it as `never_upgrade`.
+   */
+  locked: boolean;
   name: string;
   /** Set when a search placed it at its match; absent when it was only looked up by id. */
   namesakes?: Namesakes | null;
@@ -5367,17 +5384,11 @@ export type TagRemoveOutput = {
    * settle it: nothing matches it on its own until someone picks one.
    */
   needs_pick: boolean;
-  /**
-   * Its held files are never replaced, and the Library's `adopted_profile` passes it by.
-   * A person's has no Profile; an Import's keeps one when the source holds the item but
-   * does not upgrade it, so its missing Parts are still fetched.
-   */
-  never_upgrade: boolean;
   /** An image URL from the metadata source. */
   poster?: string | null;
   /**
    * What it is looked for and upgraded with. A Want sets it and it stays after the Want
-   * is gone; `None` for a Title only adopted from disk, which is never upgraded.
+   * is gone; `None` for a Title only adopted from disk, whose files nothing replaces.
    */
   profile_id: ProfileId | null;
   /** As of the last match or refresh; absent when the source gives none. */
@@ -6461,6 +6472,8 @@ export type TitleListInput = {
   kinds?: Kind[];
   /** At most this many, 1 to 500. Default 100. */
   limit?: number;
+  /** true: only Locked Titles. */
+  locked?: boolean;
   /** Only Titles of this year or earlier; one with no year is left out. */
   max_year?: number | null;
   /**
@@ -6479,8 +6492,6 @@ export type TitleListInput = {
   min_year?: number | null;
   /** Only Titles whose name contains this, case and punctuation aside. */
   name?: string | null;
-  /** true: only Never upgrade Titles. */
-  never_upgrade?: boolean;
   /** Skip this many. A page's `next_offset` reads the next. */
   offset?: number;
   /** Only Titles upgraded with this Profile. */
@@ -6583,11 +6594,11 @@ export type TitleSearchInput = {
 
 export type TitleSetInput = {
   /**
-   * True: its held files are never replaced, while its Want's missing Parts are still
-   * fetched under its Profile, which it keeps; no scan gives it the Library's
+   * True: Locked. The files held are kept; no Release replaces them. Its Want's missing
+   * Parts are still fetched under its Profile, which it keeps; no scan gives it the Library's
    * `adopted_profile`. False clears that. An Import then leaves it as set here.
    */
-  never_upgrade?: boolean | null;
+  locked?: boolean | null;
   /**
    * The Profile upgrades and new episodes are looked for with. A Title with no Want
    * gets one over the Parts it holds, as the Library's `adopted_profile` gives it. null

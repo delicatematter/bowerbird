@@ -10,7 +10,6 @@ import type { InstallRotateOutput, SystemInfoOutput, User } from "../types";
 import { Account } from "./Account";
 import { ClientHead } from "./Downloads";
 import { TrackersAndAdapters } from "./Adapters";
-import { Organizer } from "./Organizer";
 import { Tuner } from "./Tuner";
 import { ConfigItems, DnsName, MediaPaths, MetadataSources, SettingValues, type SettingsPage } from "./SettingsBlocks";
 import { Schedules } from "./Schedules";
@@ -24,7 +23,6 @@ type Entry = { page: SettingsPage; label: string };
 
 /** The subpages in the side list. */
 export const SETTINGS: Entry[] = [
-  { page: "organizer", label: "Organizer" },
   { page: "storage", label: "Storage" },
   { page: "tuner", label: "Tuner" },
   { page: "trackers", label: "Trackers" },
@@ -147,8 +145,6 @@ function Blocks({ page, user, onChanged }: { page: SettingsPage; user: User; onC
           </p>
         </Subpage>
       );
-    case "organizer":
-      return <Organizer />;
     case "tuner":
       return <Tuner />;
     case "trackers":

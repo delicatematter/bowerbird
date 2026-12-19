@@ -153,8 +153,8 @@ async fn imported(registry: &Registry) -> Value {
 /// BEHAVIORS.md 8.7, after a scan guessed from the folder names: the films and shows come
 /// in with their files where they lie, and the source's ids win over the scan's guesses.
 /// Each monitored one held inside the Library is asked for; one held only outside is not,
-/// and its files are counted, listed and left. One held but not monitored is never
-/// upgraded. The read is GETs only, nothing on disk changes, and the key is kept nowhere.
+/// and its files are counted, listed and left. One held but not monitored is
+/// Locked. The read is GETs only, nothing on disk changes, and the key is kept nowhere.
 #[tokio::test]
 async fn an_import_brings_in_what_they_hold_and_changes_nothing_else() {
     let dir = tempfile::tempdir().unwrap();
@@ -238,8 +238,8 @@ async fn an_import_brings_in_what_they_hold_and_changes_nothing_else() {
         (&guessed["Flatmates"]["title"]["id"], &json!(800_224)),
         "the scan's Title took Sonarr's ids"
     );
-    assert_eq!(flatmates["never_upgrade"], true, "held, not monitored");
-    assert_eq!(titles["Nosferatu (1922)"]["title"]["never_upgrade"], true);
+    assert_eq!(flatmates["locked"], true, "held, not monitored");
+    assert_eq!(titles["Nosferatu (1922)"]["title"]["locked"], true);
     let film = |name: &str| (&titles[name]["held"], &titles[name]["want_state"]);
     assert_eq!(
         film("Metropolis (1927)").0,

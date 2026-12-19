@@ -1378,7 +1378,7 @@ fn want_again(
 }
 
 /// The incomplete file's Parts are wanted again where it is: `missing`, so its Want, made or
-/// reopened, searches for them and any Release that fits replaces the file. Never upgrade
+/// reopened, searches for them and any Release that fits replaces the file. Locked
 /// stays on: an incomplete file is no copy to better, so it does not hold the swap back.
 fn want_file_again(
     connection: &Connection,

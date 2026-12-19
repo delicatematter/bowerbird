@@ -22,7 +22,7 @@ const title = {
   kind: "show",
   name: "Harbour Lights",
   needs_pick: false,
-  never_upgrade: false,
+  locked: false,
   profile_id: "any",
   removed: false,
   tags: [],

@@ -1441,7 +1441,7 @@ async fn a_grab_for_a_canceled_held_film_reads_not_wanted() {
 }
 
 /// Not wanted only where Bowerbird looks for nothing: a canceled show's held episodes, a
-/// Want canceled before its match, a Title removed, one set never to upgrade, an episode
+/// Want canceled before its match, a Title removed, one set Locked, an episode
 /// narrowed out of the Scope, a file held at their grab that the Want looked for nothing
 /// better than, a picked file. An open Want's held film, a Want asked for again, a file
 /// that wants better, a file adopted after their grab and one gone before it are looked
@@ -1485,13 +1485,13 @@ async fn not_wanted_is_only_where_bowerbird_looks_for_nothing() {
     world
         .grab(7.0, film(82), "Brass.Avenue.2024.1080p-GRP")
         .await;
-    // Never upgrade, its Want canceled.
+    // Locked, its Want canceled.
     let (never, part) = world.film("Glass Orchard", 83).await;
     world
         .with(move |c| {
             held(c, &part.id);
             let change = want::TitleChange {
-                never_upgrade: Some(true),
+                locked: Some(true),
                 ..want::TitleChange::default()
             };
             cancel(c, &never);

@@ -178,7 +178,7 @@ text_enum! {
         /// Cancel the Want.
         Cancel = "cancel",
         /// Want it again: its Parts go missing under the Title's Want, or a new Want. On a
-        /// `file_incomplete`, the file stays until the new one is placed, never upgrade or not.
+        /// `file_incomplete`, the file stays until the new one is placed, Locked or not.
         Want = "want",
         /// Remove the Title from the Library, or for a show with other files on disk, leave
         /// these Parts unwanted.

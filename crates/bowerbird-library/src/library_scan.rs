@@ -7076,7 +7076,7 @@ mod tests {
             .call(move |c| {
                 let change = want::TitleChange {
                     profile_id: Some(ProfileId::new("uhd")),
-                    never_upgrade: None,
+                    locked: None,
                 };
                 want::set_title_in(c, &chosen, &change)
             })

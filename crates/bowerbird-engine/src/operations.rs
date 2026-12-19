@@ -941,11 +941,11 @@ pub struct TitleSetInput {
     #[serde(default, deserialize_with = "given")]
     #[schemars(with = "Option<ProfileId>")]
     pub profile_id: Option<Option<ProfileId>>,
-    /// True: its held files are never replaced, while its Want's missing Parts are still
-    /// fetched under its Profile, which it keeps; no scan gives it the Library's
+    /// True: Locked. The files held are kept; no Release replaces them. Its Want's missing
+    /// Parts are still fetched under its Profile, which it keeps; no scan gives it the Library's
     /// `adopted_profile`. False clears that. An Import then leaves it as set here.
     #[serde(default)]
-    pub never_upgrade: Option<bool>,
+    pub locked: Option<bool>,
 }
 
 /// A field given, null included: `Some(None)` apart from a field left out, which `default`
@@ -971,13 +971,13 @@ pub struct TitleSet {
 
 impl Operation for TitleSet {
     const NAME: &'static str = "title_set";
-    const DESCRIPTION: &'static str = "Change the Profile of a Title in the Library, its never \
-        upgrade, or both; each leaves the other as it is. A new Profile is in effect at once, as with want_set: a choice being \
+    const DESCRIPTION: &'static str = "Change the Profile of a Title in the Library, its Locked, or \
+        both; each leaves the other as it is. A new Profile is in effect at once, as with want_set: a choice being \
         collected for is judged again under it, and missing Parts and each held file it wants \
-        better than are searched for now. Turning never upgrade off searches the same way. Leave out what stays. Answers the Title with what it \
+        better than are searched for now. Unlocking searches the same way. Leave out what stays. Answers the Title with what it \
         did as want_changed (with a Want) or title_changed says it (`change`, null when \
         nothing changed), the Jobs it judged again or started, and `not_searched` (`no_tracker`, \
-        `read_only`, `no_place`) when a new Profile, or never upgrade turned off, searched nothing.";
+        `read_only`, `no_place`) when a new Profile, or unlocking, searched nothing.";
     type Input = TitleSetInput;
     type Output = TitleSetOutput;
 
@@ -991,7 +991,7 @@ impl Operation for TitleSet {
             Some(None) => {
                 let (title, changed) = self
                     .engine
-                    .set_no_profile(input.title_id, input.never_upgrade, by)
+                    .set_no_profile(input.title_id, input.locked, by)
                     .await?;
                 return Ok(TitleSetOutput {
                     title,
@@ -1004,7 +1004,7 @@ impl Operation for TitleSet {
         };
         let change = want::TitleChange {
             profile_id,
-            never_upgrade: input.never_upgrade,
+            locked: input.locked,
         };
         let (title, changed, want_added) =
             self.engine.set_title(input.title_id, change, by).await?;
@@ -1063,9 +1063,9 @@ pub struct TitleListInput {
     /// Only Titles rated at least this; one with no rating is left out.
     #[serde(default)]
     pub min_rating: Option<Rating>,
-    /// true: only Never upgrade Titles.
+    /// true: only Locked Titles.
     #[serde(default)]
-    pub never_upgrade: bool,
+    pub locked: bool,
     /// true: only Titles with an open Warning, a dismissed one included.
     #[serde(default)]
     pub warned: bool,
@@ -1164,7 +1164,7 @@ impl Operation for TitleList {
             min_year: input.min_year,
             max_year: input.max_year,
             min_rating: input.min_rating,
-            never_upgrade: input.never_upgrade,
+            locked: input.locked,
             warned: input.warned,
             complete: input.complete,
             title_ids: None,

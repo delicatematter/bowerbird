@@ -188,6 +188,11 @@ impl Lib {
 
     /// A film with IMDb id `n`, held in `films` at 1080p, which meets `hd`: so `uhd` searches it.
     async fn held(&self, name: &str, n: usize) -> TitleId {
+        self.held_at(name, n, "1080p").await
+    }
+
+    /// A film with IMDb id `n` under `hd`, held in `films` at `resolution`.
+    async fn held_at(&self, name: &str, n: usize, resolution: &'static str) -> TitleId {
         let title_id = self.film(name, n).await;
         let file = format!("{name} (2019)/{name} (2019).mkv");
         let path = self.world.path(format!("films/{file}"));
@@ -198,7 +203,14 @@ impl Lib {
             .call(move |c| {
                 let part_id = want::film_part(c, &id)?;
                 want::set_part_state(c, &part_id, PartState::Available)?;
-                common::hold(c, &part_id, "films", &file, 4, r#"{"resolution":"1080p"}"#)?;
+                common::hold(
+                    c,
+                    &part_id,
+                    "films",
+                    &file,
+                    4,
+                    &format!(r#"{{"resolution":"{resolution}"}}"#),
+                )?;
                 Ok(())
             })
             .await
@@ -525,4 +537,43 @@ async fn a_task_waiting_on_its_search_reads_searching_before_its_alive_mark() {
         read.is_ok(),
         "no nudge read Searching before the alive mark"
     );
+}
+
+/// #2757: turning Locked off for 3 held films whose 720p files meet no Level of `hd` plans
+/// 3 searches and, through the queue, ends with 3, each Task Done once its search ended.
+/// Locking them plans none.
+/// Mutation: `locked_searches` answering 0: the plan says 0; the Locked change not waiting
+/// for its search: the queue empties before every search went.
+#[tokio::test(start_paused = true)]
+async fn unlocking_3_titles_through_the_queue_ends_with_the_3_searches_planned() {
+    let lib = Lib::new();
+    let mut titles = Vec::new();
+    for n in 0..3 {
+        let title_id = lib.held_at(&format!("Film {n}"), n, "720p").await;
+        lib.call("title_set", json!({"title_id": title_id, "locked": true}))
+            .await;
+        titles.push(title_id);
+    }
+    assert_eq!(lib.jobs().await, 0, "Locked searches nothing");
+    let set = |locked: bool| -> Value {
+        (titles.iter())
+            .map(|title_id| json!({"kind": "title.set_locked", "title_id": title_id, "locked": locked}))
+            .collect()
+    };
+    assert_eq!(lib.planned(&set(true)).await, vec![0; 3]);
+    let unlock = set(false);
+    assert_eq!(lib.planned(&unlock).await, vec![1; 3]);
+
+    lib.call("task_add", json!({"changes": unlock})).await;
+    let worker = work(&lib.engine);
+    lib.engine.run_tasks().await;
+    worker.abort();
+
+    assert_eq!(lib.states().await, vec!["done"; 3]);
+    assert_eq!(lib.jobs().await, 3, "the searches the plan counted");
+    assert_eq!(lib.tracker.calls().len(), 6, "two calls a Title, all gone");
+    for title_id in &titles {
+        let got = lib.call("title_get", json!({"title_id": title_id})).await;
+        assert_eq!(got["title"]["locked"], false);
+    }
 }

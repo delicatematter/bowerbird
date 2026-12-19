@@ -385,7 +385,7 @@ const SKIP_LABEL: Record<SkipReason, string> = {
   unmonitored: "Skipped, unmonitored",
   nothing_wanted: "Skipped, nothing wanted",
   ended: "Skipped, ended",
-  never_upgrade: "Skipped, never upgrade here",
+  locked: "Skipped, Locked",
 };
 
 function resultRows(counts: ImportCounts): [string, number][] {
@@ -393,7 +393,7 @@ function resultRows(counts: ImportCounts): [string, number][] {
   const rows: [string, number][] = [
     ["Titles added", counts.titles_added],
     ["Wants added", counts.wants_added],
-    ["Never upgrade", counts.never_upgrade],
+    ["Locked", counts.locked],
     ["Files adopted", counts.files_adopted],
     ["Files known", counts.files_known],
     ["Files moved", counts.files_moved],

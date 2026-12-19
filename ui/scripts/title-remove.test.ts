@@ -31,7 +31,7 @@ const FILE = {
 const titleGet = (removed: boolean) => ({
   ...counts, bytes: 4 * GB, downloads: [], file_gone: [], held: !removed, jobs: [], media_files: removed ? [] : [FILE], not_found: 0, resolution: null,
   seasons: [{ ...counts, bytes: 4 * GB, first_out_date: "2019-01-01", last_out_date: "2019-01-01", parts: [part], parts_total: 1, season: null }],
-  title: { id: TITLE_ID, ids: IDS, kind: "film", name: "Quillmere", needs_pick: false, never_upgrade: false, profile_id: "hd", removed, tags: [], year: 2019 },
+  title: { id: TITLE_ID, ids: IDS, kind: "film", name: "Quillmere", needs_pick: false, locked: false, profile_id: "hd", removed, tags: [], year: 2019 },
   unchecked: null, upgrades: [], upgrading: false, want: null,
 });
 const mediaPaths = (files: number) => ({

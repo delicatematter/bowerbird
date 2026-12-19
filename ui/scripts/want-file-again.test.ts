@@ -14,7 +14,7 @@ const { Warnings } = await load<{ Warnings: ComponentType }>("pages/Warnings.tsx
 const TITLE_ID = "title_lantern0000000000";
 
 const title = (kind: "film" | "show") => ({
-  id: TITLE_ID, ids: { imdb_id: null, tmdb_id: 7, tvdb_id: null }, kind, name: "Paper Lantern", needs_pick: false, never_upgrade: true,
+  id: TITLE_ID, ids: { imdb_id: null, tmdb_id: 7, tvdb_id: null }, kind, name: "Paper Lantern", needs_pick: false, locked: true,
   profile_id: null, removed: false, tags: [], year: 2011,
 });
 

@@ -263,10 +263,10 @@ async fn the_library_narrows_by_every_filter_together_and_sorts_four_ways() {
                 let ids = ExternalIds::default();
                 let (title, _) =
                     want::title_for(c, held.kind, held.name, Some(held.year), &ids)?.unwrap();
-                // Bravo is Never upgrade; Alpha upgrades with 4k.
+                // Bravo is Locked; Alpha upgrades with 4k.
                 let change = match held.name {
                     "Bravo" => want::TitleChange {
-                        never_upgrade: Some(true),
+                        locked: Some(true),
                         ..want::TitleChange::default()
                     },
                     name => want::TitleChange {
@@ -373,7 +373,7 @@ async fn the_library_narrows_by_every_filter_together_and_sorts_four_ways() {
         (json!({"profile_id": "4k"}), vec!["Alpha"]),
         (json!({"min_year": 1980, "max_year": 1989}), vec!["Bravo"]),
         (json!({"min_year": 1997}), vec!["Charlie", "Delta"]),
-        (json!({"never_upgrade": true}), vec!["Bravo"]),
+        (json!({"locked": true}), vec!["Bravo"]),
         (json!({"warned": true}), vec!["Delta"]),
         (json!({"complete": false}), vec!["Delta"]),
         (json!({"complete": true}), vec!["Alpha", "Bravo", "Charlie"]),

@@ -91,7 +91,7 @@ pub enum Event {
         by: Option<String>,
         title: Title,
         /// What changed, in words: a new Profile and what it did, as `want_changed` says it
-        /// (`profile hd → 4k · searching 1 for better`), `never upgrade on`, `matched`,
+        /// (`profile hd → 4k · searching 1 for better`), `locked on`, `matched`,
         /// `renamed from <old> · tagged <new> · untagged <gone> · new poster`.
         change: String,
     },
@@ -479,7 +479,7 @@ pub enum Event {
         shows: u32,
         titles_added: u32,
         wants_added: u32,
-        /// Set never to upgrade.
+        /// Set Locked.
         titles_set: u32,
         files_adopted: u32,
         files_outside: u32,
@@ -656,7 +656,7 @@ mod tests {
             poster: None,
             aliases: Vec::new(),
             profile_id: None,
-            never_upgrade: false,
+            locked: false,
             removed: false,
             needs_pick: false,
             tags: Vec::new(),

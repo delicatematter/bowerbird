@@ -67,7 +67,7 @@ impl std::ops::Deref for Lib {
 }
 
 /// Larkspur held at 1080p from [`HELD`], with a Want under `up` (`wanted`) or only adopted
-/// from disk and set never to upgrade. The Tracker lists [`HELD`] and [`LOW`].
+/// from disk and set Locked. The Tracker lists [`HELD`] and [`LOW`].
 async fn lib(wanted: bool) -> Lib {
     let mut world = World::with_media_paths(|dir| vec![("media", dir.join("media"))]);
     let own_folders =
@@ -147,7 +147,7 @@ async fn lib(wanted: bool) -> Lib {
         part,
     };
     if !wanted {
-        let set = json!({"title_id": lib.title, "never_upgrade": true});
+        let set = json!({"title_id": lib.title, "locked": true});
         lib.call("title_set", set).await.unwrap();
     }
     lib
@@ -352,7 +352,7 @@ async fn a_pick_whose_download_fails_keeps_the_held_file() {
 /// Mutation: `want::ask_pick` calls `fulfill` on the new Want: `want_fulfilled` at the pick.
 /// Mutation: Place retires only under a Profile: the held file stays.
 #[tokio::test(start_paused = true)]
-async fn a_pick_on_a_title_with_no_want_makes_one_and_it_stays_never_upgrade() {
+async fn a_pick_on_a_title_with_no_want_makes_one_and_it_stays_locked() {
     let lib = lib(false).await;
     let listed = lib.list().await;
     // Judged under the caller's New Want Profile, whose size ranges rule out both.
@@ -376,13 +376,13 @@ async fn a_pick_on_a_title_with_no_want_makes_one_and_it_stays_never_upgrade() {
         .call("title_get", json!({ "title_id": lib.title }))
         .await
         .unwrap();
-    assert_eq!(got["title"]["never_upgrade"], true, "{got:#}");
+    assert_eq!(got["title"]["locked"], true, "{got:#}");
     assert_eq!(got["title"]["profile_id"], Value::Null);
     assert!(got["want"].is_object(), "a pick is an ask: {got:#}");
 }
 
 #[tokio::test]
-async fn an_agent_picks_again_on_a_never_upgrade_title_a_pick_gave_a_want() {
+async fn an_agent_picks_again_on_a_locked_title_a_pick_gave_a_want() {
     let lib = lib(false).await;
     lib.pick(LOW).await;
     lib.engine.tick().await.unwrap();
@@ -573,7 +573,7 @@ async fn a_cancel_while_the_pick_places_leaves_its_file_not_picked() {
 }
 
 /// #1802: a Profile picked for a held film with no Want asks for what it holds, a Want done
-/// at once; never upgrade stays as it was.
+/// at once; Locked stays as it was.
 /// Mutation: `set_title` refuses a Title with no Want: the call fails.
 #[tokio::test]
 async fn a_profile_for_a_held_film_with_no_want_asks_for_it() {
@@ -586,7 +586,7 @@ async fn a_profile_for_a_held_film_with_no_want_asks_for_it() {
         .await
         .unwrap();
     assert_eq!(got["title"]["profile_id"], "up", "{got:#}");
-    assert_eq!(got["title"]["never_upgrade"], true);
+    assert_eq!(got["title"]["locked"], true);
     assert_eq!(got["want"]["state"], "available", "{got:#}");
     assert_eq!(lib.events("want_added").await, 1);
 }
@@ -638,20 +638,20 @@ async fn none_on_a_title_holding_no_file_is_refused() {
     assert_eq!(refused.kind, ErrorKind::Conflict, "{refused:?}");
 }
 
-/// #1802: never upgrade is a switch beside the Profile: on and off, the Profile and the
+/// #1802: Locked is a switch beside the Profile: on and off, the Profile and the
 /// Want stay.
-/// Mutation: `set_title_in` drops the Profile with never upgrade: `profile_id` is null.
+/// Mutation: `set_title_in` drops the Profile with Locked: `profile_id` is null.
 #[tokio::test]
-async fn never_upgrade_keeps_the_profile_and_the_want() {
+async fn locked_keeps_the_profile_and_the_want() {
     let lib = lib(true).await;
     for on in [true, false] {
-        let set = json!({"title_id": lib.title, "never_upgrade": on});
+        let set = json!({"title_id": lib.title, "locked": on});
         lib.call("title_set", set).await.unwrap();
         let got = lib
             .call("title_get", json!({ "title_id": lib.title }))
             .await
             .unwrap();
-        assert_eq!(got["title"]["never_upgrade"], on, "{got:#}");
+        assert_eq!(got["title"]["locked"], on, "{got:#}");
         assert_eq!(got["title"]["profile_id"], "up", "{got:#}");
         assert!(got["want"].is_object(), "{got:#}");
     }

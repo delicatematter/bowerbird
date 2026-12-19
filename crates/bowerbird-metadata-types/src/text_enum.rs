@@ -89,13 +89,14 @@ impl<T: schemars::JsonSchema> schemars::JsonSchema for Word<T> {
 /// The one way to write such an enum, in any crate. The calling crate depends on `serde`,
 /// and on `schemars` when this crate's `schemars` feature is on; extra derives
 /// (`PartialOrd`) go in the attributes. `(not "word")` after a variant names a word callers
-/// say for it: refused, with an error naming the right one.
+/// say for it: refused, with an error naming the right one. `(was "word")` names the word a
+/// stored record may still hold for it: read as the variant, never written.
 #[macro_export]
 macro_rules! text_enum {
     (
         $(#[$meta:meta])*
         pub enum $name:ident ($what:literal) {
-            $($(#[$variant_meta:meta])* $variant:ident = $text:literal $((not $wrong:literal))?),+ $(,)?
+            $($(#[$variant_meta:meta])* $variant:ident = $text:literal $((not $wrong:literal))? $((was $old:literal))?),+ $(,)?
         }
     ) => {
         $crate::__json_schema! {
@@ -135,6 +136,7 @@ macro_rules! text_enum {
                 match text {
                     $($text => Ok(Self::$variant),)+
                     $($($wrong => Err(unknown(Some($text))),)?)+
+                    $($($old => Ok(Self::$variant),)?)+
                     _ => Err(unknown(None)),
                 }
             }

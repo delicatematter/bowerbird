@@ -19,7 +19,7 @@ const title = {
   kind: "show",
   name: "Quiet Harbor",
   needs_pick: false,
-  never_upgrade: false,
+  locked: false,
   profile_id: "hd",
   removed: false,
   tags: [],

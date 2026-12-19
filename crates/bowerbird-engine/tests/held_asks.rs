@@ -1,5 +1,5 @@
 //! BEHAVIORS.md 1.4 (#1898): asking for one episode of a show a scan found takes that one
-//! episode. The held ones are not counted, judged or searched, the Title's never upgrade
+//! episode. The held ones are not counted, judged or searched, the Title's Locked
 //! stays, and its Profile changes only when the ask names another. Real scan over a temp
 //! folder.
 #![allow(
@@ -269,17 +269,17 @@ async fn picking_one_held_episode_asks_for_that_episode_alone() {
     assert_eq!(h.job_episodes().await, [2], "{title:#}");
 }
 
-/// Mutation: `ask_in` clearing `never_upgrade` again.
+/// Mutation: `ask_in` clearing `locked` again.
 #[tokio::test(start_paused = true)]
-async fn asking_one_episode_keeps_never_upgrade() {
+async fn asking_one_episode_keeps_locked() {
     let (h, title_id) = Harness::new().await;
-    let set = json!({ "title_id": title_id, "never_upgrade": true });
+    let set = json!({ "title_id": title_id, "locked": true });
     h.call("title_set", set).await;
 
     h.ask_episode_4("two").await;
 
     let title = h.title(&title_id).await;
-    assert_eq!(title["title"]["never_upgrade"], true, "{title:#}");
+    assert_eq!(title["title"]["locked"], true, "{title:#}");
     assert_eq!(title["title"]["profile_id"], "two", "{title:#}");
 }
 

@@ -13,7 +13,7 @@ const { Activity } = await load<{ Activity: ComponentType }>("pages/Activity.tsx
 
 const AT = "2026-12-14T10:00:00Z";
 const TITLE = {
-  id: "title_quietorchard00000", ids: {}, kind: "film", name: "Quiet Orchard", needs_pick: false, never_upgrade: false,
+  id: "title_quietorchard00000", ids: {}, kind: "film", name: "Quiet Orchard", needs_pick: false, locked: false,
   profile_id: "hd", removed: false, tags: [], year: 2021,
 };
 const TRACKER = { id: "juniperbay", name: "Juniper Bay" };

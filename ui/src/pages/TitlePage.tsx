@@ -48,6 +48,7 @@ import type {
   Warning,
 } from "../types";
 import {
+  LOCKED_HELP,
   UNCHECKED_WORD,
   UNMATCHABLE_SHORT,
   WANT_STATE_LABEL,
@@ -542,16 +543,18 @@ function Facts(props: {
           onChoose={(profile_id) => call<TitleSetOutput>("title_set", { title_id: title.id, profile_id: profile_id || null })}
           none={summary.parts_available > 0}
           minutes={spanMinutes(part?.running)}
-          beside={held && <UpgradePill file={held} profiled={!title.never_upgrade && title.profile_id != null} />}
+          beside={held && <UpgradePill file={held} profiled={!title.locked && title.profile_id != null} />}
         />
       </dd>
-      <dt>Never upgrade</dt>
+      <dt>
+        Locked <Help about="Locked" text={LOCKED_HELP} />
+      </dt>
       <dd>
         <SavedSwitch
-          label="Never upgrade"
-          on={title.never_upgrade}
-          onSet={(never_upgrade) =>
-            call<TitleSetOutput>("title_set", { title_id: title.id, never_upgrade }).then((changed) => sayChanged(title, changed))
+          label="Locked"
+          on={title.locked}
+          onSet={(locked) =>
+            call<TitleSetOutput>("title_set", { title_id: title.id, locked }).then((changed) => sayChanged(title, changed))
           }
         />
       </dd>

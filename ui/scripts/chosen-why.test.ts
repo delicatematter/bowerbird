@@ -16,7 +16,7 @@ const { RunningDownload } = await load<{ RunningDownload: ComponentType<{ titleI
 const { TitlePage } = await load<{ TitlePage: ComponentType<{ titleId: string; onTab: () => void }> }>("pages/TitlePage.tsx");
 
 const AT = "2026-12-14T10:00:00Z";
-const TITLE = { id: "title_dunepart20000000", ids: {}, kind: "film", name: "Dune Part Two", needs_pick: false, never_upgrade: false, year: 2024 };
+const TITLE = { id: "title_dunepart20000000", ids: {}, kind: "film", name: "Dune Part Two", needs_pick: false, locked: false, year: 2024 };
 const FIRST = "Dune.Part.Two.2024.2160p.WEB-DL-GRP";
 const SECOND = "Dune.Part.Two.2024.1080p.WEB-DL-OTHER";
 
@@ -179,7 +179,7 @@ const season = (number: number, held: number, out: number) => ({
 const show = {
   bytes: 0, downloads: [], file_gone: [], held: true, jobs: [], media_files: [], not_found: 0, parts_available: 8, parts_missing: 2, parts_needs_help: 0,
   parts_out: 10, parts_out_all: 10, parts_processing: 0, parts_unreleased: 0, resolution: null, seasons: [season(1, 6, 6), season(2, 2, 4), season(3, 1, 4)],
-  title: { id: TITLE_ID, ids: { imdb_id: null, tmdb_id: 7, tvdb_id: null }, kind: "show", name: "Saltmarsh Lane", needs_pick: false, never_upgrade: false, profile_id: null, removed: false, tags: [], year: 2019 },
+  title: { id: TITLE_ID, ids: { imdb_id: null, tmdb_id: 7, tvdb_id: null }, kind: "show", name: "Saltmarsh Lane", needs_pick: false, locked: false, profile_id: null, removed: false, tags: [], year: 2019 },
   unchecked: null, upgrades: [], upgrading: false,
   want: { id: "want_1", matched: true, state: "missing", scope: { selection: { seasons: [2], parts: [], seasonless: false }, future: false, specials: false } },
 };

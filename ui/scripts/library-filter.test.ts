@@ -16,8 +16,10 @@ test("a reload keeps the view: the address it writes reads back the same", () =>
     "/?sort=added",
     "/?sort=size",
     "/?name=alpha&media_path=films&tag=horror&quality=2160p&sort=size",
-    "/?kind=show&state=incomplete&profile=hd&year=1990s&never_upgrade&warned",
+    "/?kind=show&state=incomplete&profile=hd&year=1990s&locked&warned",
     "/?state=wants-better&year=1994",
+    // #2758: a reload keeps Organize on.
+    "/?kind=film&sort=size&organize",
   ]) {
     assert.equal(addressOf(filter(address)), address);
   }
@@ -35,7 +37,7 @@ test("each part of the view narrows or sorts title_list", () => {
     tags: ["horror"],
     kinds: [],
     profile_id: undefined,
-    never_upgrade: undefined,
+    locked: undefined,
     warned: undefined,
     min_resolution: "1080p",
     sort: "added",
@@ -49,13 +51,13 @@ test("each part of the view narrows or sorts title_list", () => {
     tags: [],
     kinds: [],
     profile_id: undefined,
-    never_upgrade: undefined,
+    locked: undefined,
     warned: undefined,
     sort: "name",
   });
-  const every = askOf(filter("/?kind=film&state=incomplete&profile=hd&year=1990s&never_upgrade&warned"));
+  const every = askOf(filter("/?kind=film&state=incomplete&profile=hd&year=1990s&locked&warned"));
   assert.deepEqual(
-    [every.kinds, every.complete, every.profile_id, every.min_year, every.max_year, every.never_upgrade, every.warned],
+    [every.kinds, every.complete, every.profile_id, every.min_year, every.max_year, every.locked, every.warned],
     [["film"], false, "hd", 1990, 1999, true, true],
   );
   assert.equal(askOf(filter("/?state=wants-better")).wants_better, true);

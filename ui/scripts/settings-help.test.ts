@@ -60,7 +60,7 @@ const answers: Answers = {
 
 const drawn = new Map<string, number>();
 // Mutation: a state's `Help` drawn beside the key's `HelpMark` again, in `StateMarks`; or a state word in lowercase.
-for (const { page: name, label } of SETTINGS.filter((entry) => !["organizer", "tuner"].includes(entry.page))) {
+for (const { page: name, label } of SETTINGS.filter((entry) => entry.page !== "tuner")) {
   test(`Settings > ${label}: no row or group head shows two question marks or a lowercase state word`, BOUNDED, async () => {
     const page = await mount(() => createElement(SettingsSubpage, { page: name, user: USER, onChanged: () => {} }), `/settings/${name}`, answers);
     const lines = page.findAll((element) => element.matches(".field, legend"));

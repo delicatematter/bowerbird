@@ -2622,7 +2622,41 @@ impl Engine {
                 }
                 let change = TitleChange {
                     profile_id: Some(to),
-                    never_upgrade: None,
+                    locked: None,
+                };
+                let title = want::set_title_in(&transaction, &id, &change)?;
+                Ok(search_now(&transaction, &profiles, (&languages, when_done), &title)?.len())
+            })
+            .await?;
+        Ok(u32::try_from(searches).unwrap_or(u32::MAX))
+    }
+
+    /// How many searches setting the Title's Locked to `locked` would start now, as
+    /// [`Engine::set_title`] starts them; only unlocking a Locked Title starts any.
+    pub(crate) async fn locked_searches(
+        &self,
+        title_id: &TitleId,
+        locked: bool,
+    ) -> Result<u32, OperationError> {
+        if locked || self.not_searched(title_id).await?.is_some() {
+            return Ok(0);
+        }
+        let id = title_id.clone();
+        let profiles = self.inner.plugins.profiles.clone();
+        let languages = self.language_order();
+        let when_done = self.when_done();
+        let searches = self
+            .inner
+            .store
+            .call(move |c| {
+                // Dropping the transaction rolls it back.
+                let transaction = c.transaction()?;
+                if !want::title(&transaction, &id)?.locked {
+                    return Ok(0);
+                }
+                let change = TitleChange {
+                    profile_id: None,
+                    locked: Some(false),
                 };
                 let title = want::set_title_in(&transaction, &id, &change)?;
                 Ok(search_now(&transaction, &profiles, (&languages, when_done), &title)?.len())
@@ -2659,7 +2693,7 @@ impl Engine {
     /// once (BEHAVIORS.md 2.8): a Job choosing for the Title, or a Feed's Job not yet judged, is
     /// judged again under it and chooses at once, and what [`search_now`] gives is searched like
     /// any search, through the Indexers' rate limits, not when the backlog search reaches it.
-    /// Turning never upgrade off searches the same way under the same Profile (#1790).
+    /// Turning locked off searches the same way under the same Profile (#1790).
     /// `want_changed` says what it did when the Title has a Want, `title_changed` otherwise; a call
     /// that changes nothing logs nothing. A Title given its first Want logs `want_added`, then
     /// `want_changed`. A running Download the new Profile rules out is
@@ -2854,7 +2888,7 @@ impl Engine {
     pub async fn set_no_profile(
         &self,
         title_id: TitleId,
-        never_upgrade: Option<bool>,
+        locked: Option<bool>,
         by: String,
     ) -> Result<(Title, Changed), OperationError> {
         let (title, change, events) = self
@@ -2864,7 +2898,7 @@ impl Engine {
                 let transaction = c.transaction()?;
                 let before = want::title(&transaction, &title_id)?;
                 let (title, mut events) =
-                    want::set_no_profile_in(&transaction, &title_id, never_upgrade, &by)?;
+                    want::set_no_profile_in(&transaction, &title_id, locked, &by)?;
                 let said: Vec<String> = before
                     .profile_id
                     .iter()
@@ -2946,9 +2980,9 @@ impl Engine {
                 rejudged.push((running, seen, transition));
             }
         }
-        // Turning never upgrade off is an ask, as a new Profile is (#1790).
-        let never_upgrade_off = before.never_upgrade && change.never_upgrade == Some(false);
-        let asked = new_profile.is_some() || never_upgrade_off;
+        // Turning locked off is an ask, as a new Profile is (#1790).
+        let unlocked = before.locked && change.locked == Some(false);
+        let asked = new_profile.is_some() || unlocked;
         let unsearched = if asked {
             self.not_searched(&title_id).await?
         } else {
@@ -3064,7 +3098,7 @@ impl Engine {
                         let from = before.profile_id.as_ref().map_or("none", ProfileId::as_str);
                         Some(format!("profile {from} → {to} · {}", did.join(" · ")))
                     }
-                    None if never_upgrade_off => {
+                    None if unlocked => {
                         did.splice(0..0, settings.clone());
                         Some(did.join(" · "))
                     }
@@ -8626,7 +8660,7 @@ pub(crate) fn judge_held(
     let file = on_disk(connection, &part.part, &title)?;
     let languages = Languages::new(order, &title);
     let mut judged = judge_file(profiles, compiled, &part.profile_id, file, &languages);
-    // As the Backlog search skips it: a pick, or a Title never upgraded, wants nothing better.
+    // As the Backlog search skips it: a pick, or a Locked Title, wants nothing better.
     if want::is_kept_as_is(connection, &part.part.id)? {
         judged.want_nothing_better();
     }
@@ -8756,7 +8790,7 @@ fn search_now(
 
 /// Whether the Part's Want looks for better than `file`, a file the Part held: while open,
 /// what its Profile wants better; once done, what `when_done` takes. A pick still held,
-/// a Title never upgraded, or a Profile gone, looks for nothing. `order` is `engine.languages`. The store's thread only.
+/// a Locked Title, or a Profile gone, looks for nothing. `order` is `engine.languages`. The store's thread only.
 pub fn looks_for_better(
     connection: &rusqlite::Connection,
     profiles: &Profiles,
@@ -8778,8 +8812,7 @@ fn looks_for_better_under(
 ) -> Result<bool, StoreError> {
     let part = want::part(connection, part_id)?;
     let title = want::title(connection, &part.title_id)?;
-    let Some(profile_id) =
-        (title.profile_id.as_ref()).filter(|_| !title.removed && !title.never_upgrade)
+    let Some(profile_id) = (title.profile_id.as_ref()).filter(|_| !title.removed && !title.locked)
     else {
         return Ok(false);
     };
@@ -8869,11 +8902,11 @@ pub fn held_measured(
     Ok(held_on_disk(connection, &part, file, title.kind, &running)?.on_disk())
 }
 
-/// What `title_set` changed besides the Profile: `never upgrade on`.
+/// What `title_set` changed besides the Profile: `locked on`.
 fn settings_words(before: &Title, after: &Title) -> Option<String> {
-    (before.never_upgrade != after.never_upgrade).then(|| {
-        let on = if after.never_upgrade { "on" } else { "off" };
-        format!("never upgrade {on}")
+    (before.locked != after.locked).then(|| {
+        let on = if after.locked { "on" } else { "off" };
+        format!("locked {on}")
     })
 }
 
@@ -8924,11 +8957,10 @@ pub(crate) fn held_on_disk(
 /// Why a running Job stops at this Step boundary, if it does: it goes on while any Part
 /// it holds is still wanted. A Re-scope leaving a Part out leaves it `skipped`, held or not
 /// (BEHAVIORS.md 1.28). A `canceled` Want wants none: it leaves a Part with no file
-/// `skipped`, and a held one `available`, which an upgrade holds. A Title never
-/// upgraded wants no better file, unless a person picked one.
+/// `skipped`, and a held one `available`, which an upgrade holds. A Locked Title
+/// wants no better file, unless a person picked one.
 fn stop_reason(job: &Job, title: &Title, held: &[Part], canceled: bool) -> Option<&'static str> {
-    let kept =
-        |part: &Part| title.never_upgrade && !job.picked && part.state == PartState::Available;
+    let kept = |part: &Part| title.locked && !job.picked && part.state == PartState::Available;
     let unwanted = canceled
         || held
             .iter()
@@ -8936,7 +8968,7 @@ fn stop_reason(job: &Job, title: &Title, held: &[Part], canceled: bool) -> Optio
     unwanted.then_some("no Part it holds is wanted any more")
 }
 
-/// [`stop_reason`] read again in the writing transaction: an Import may set never upgrade
+/// [`stop_reason`] read again in the writing transaction: an Import may set Locked
 /// while the Job searches.
 fn stops_now(connection: &rusqlite::Connection, job: &Job) -> Result<bool, StoreError> {
     let title = want::title(connection, &job.title_id)?;
@@ -9316,7 +9348,7 @@ mod tests {
             poster: None,
             aliases: Vec::new(),
             profile_id: None,
-            never_upgrade: false,
+            locked: false,
             removed: false,
             needs_pick: false,
             tags,

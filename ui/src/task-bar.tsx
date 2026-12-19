@@ -15,6 +15,8 @@ function changeWords(change: TaskChange): string {
   switch (change.kind) {
     case "title.set_profile":
       return `Profile ${change.profile_id}`;
+    case "title.set_locked":
+      return change.locked ? "Lock" : "Unlock";
     case "file.move":
       return `Move to ${change.media_path_id}`;
     case "title.remove":

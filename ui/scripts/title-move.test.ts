@@ -25,7 +25,7 @@ const FILE = {
   part_id: "part_film", path: "Quillmere (2019)/Quillmere (2019).mkv", piece: null, level: null, unchecked: null, unmet: null,
   wants_better: false, quality: { resolution: "1080p", source: "bluray" }, revision: { version: 1, repack: false },
 };
-const TITLE = { id: TITLE_ID, ids: IDS, kind: "film", name: "Quillmere", needs_pick: false, never_upgrade: false, profile_id: "hd", removed: false, tags: [], year: 2019 };
+const TITLE = { id: TITLE_ID, ids: IDS, kind: "film", name: "Quillmere", needs_pick: false, locked: false, profile_id: "hd", removed: false, tags: [], year: 2019 };
 const title_get = {
   ...counts, bytes: 4 * GB, downloads: [], file_gone: [], held: true, jobs: [], media_files: [FILE], not_found: 0, resolution: null,
   seasons: [{ ...counts, bytes: 4 * GB, first_out_date: "2019-01-01", last_out_date: "2019-01-01", parts: [part], parts_total: 1, season: null }],

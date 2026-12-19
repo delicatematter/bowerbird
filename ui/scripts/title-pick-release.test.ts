@@ -10,7 +10,7 @@ after(done);
 type Props = { title: unknown; want: unknown; parts: unknown[]; downloads: unknown[]; panel: undefined; onPanel: () => void };
 const { HeadActions } = await load<{ HeadActions: ComponentType<Props> }>("title-head.tsx");
 
-const title = { id: "title_oakridge00000000", ids: { tmdb_id: 7 }, kind: "film", name: "Oakridge", year: 2019, tags: [], needs_pick: false, removed: false, never_upgrade: false, profile_id: null };
+const title = { id: "title_oakridge00000000", ids: { tmdb_id: 7 }, kind: "film", name: "Oakridge", year: 2019, tags: [], needs_pick: false, removed: false, locked: false, profile_id: null };
 const part = { id: "part_film", season: null, number: null, state: "missing", out: true };
 
 const head = (not_searched: string | null) =>

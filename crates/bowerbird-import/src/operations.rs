@@ -334,7 +334,7 @@ impl Shared {
         };
         let changed = counts.titles_added
             + counts.wants_added
-            + counts.never_upgrade
+            + counts.locked
             + counts.files_adopted
             + counts.files_moved
             + counts.tags_added;
@@ -345,7 +345,7 @@ impl Shared {
                 shows: counts.shows,
                 titles_added: counts.titles_added,
                 wants_added: counts.wants_added,
-                titles_set: counts.never_upgrade,
+                titles_set: counts.locked,
                 files_adopted: counts.files_adopted,
                 files_outside: counts.files_outside,
                 tags_added: counts.tags_added,
@@ -642,8 +642,7 @@ impl Operation for ImportRun {
         adopted where they lie (a file under no Media path is listed, never moved), and each \
         monitored one gets its Want, its Scope what the source monitors, under the Profile its \
         quality profile maps to (profile_id when none fits); a quality profile with upgrades \
-        off sets never upgrade, and back on clears it; an unmonitored held one is set never to \
-        upgrade. A Title with a Want widens it; a canceled one stays canceled. A file under a \
+        off sets Locked, and back on clears it; an unmonitored held one is set Locked. A Title with a Want widens it; a canceled one stays canceled. A file under a \
         Media path that may not be mounted counts as held, nothing is wanted for it, and it \
         raises the scan's scan_refused Warning. A \
         Title a scan made for the same files takes the ids rather than a second being made, \

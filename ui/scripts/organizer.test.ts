@@ -1,25 +1,26 @@
 // pnpm test
-// #2660: Settings > Organizer marks Titles for a Profile, a move or a removal; nothing is sent before Apply, which
-// queues the whole list with task_add and shows each refusal on its row.
+// #2660, #2758: the Library's Organize mode marks Titles for a Profile, Locked, a move or a removal; nothing is sent
+// before Apply, which queues the whole list with task_add and shows each refusal on its row.
 import assert from "node:assert/strict";
-import { after, beforeEach, test } from "node:test";
+import { after, test } from "node:test";
 import { act, type ComponentType } from "react";
 import { calls, done, load, mount, refusal, settle, words, type Answers, type Page } from "./page.ts";
 
 after(done);
 
-const { Organizer } = await load<{ Organizer: ComponentType }>("pages/Organizer.tsx");
+const { Library } = await load<{ Library: ComponentType }>("pages/Library.tsx");
 const { applyWords } = await load<{ applyWords: (plan: object) => string }>("organizer.ts");
+const { navigate } = await load<{ navigate: (to: string) => void }>("router.tsx");
 
 const GB = 1_000_000_000;
 const counts = { parts_available: 1, parts_missing: 0, parts_needs_help: 0, parts_out: 1, parts_out_all: 1, parts_processing: 0, parts_unreleased: 0 };
 const IDS = { imdb_id: null, tmdb_id: null, tvdb_id: null };
 
-function row(id: string, name: string, more: { kind?: string; profile?: string; path?: string; gb?: number; res?: string; per?: number } = {}) {
-  const { kind = "film", profile = "hd", path = "films", gb = 10, res = "1080p", per = 5 } = more;
+function row(id: string, name: string, more: { kind?: string; profile?: string; path?: string; gb?: number; res?: string; per?: number; locked?: boolean } = {}) {
+  const { kind = "film", profile = "hd", path = "films", gb = 10, res = "1080p", per = 5, locked = false } = more;
   return {
     ...counts,
-    title: { id, ids: IDS, kind, name, genre: "Drama", needs_pick: false, never_upgrade: false, profile_id: profile, removed: false, tags: [], year: 2001, rating: 7.1 },
+    title: { id, ids: IDS, kind, name, genre: "Drama", needs_pick: false, locked, profile_id: profile, removed: false, tags: [], year: 2001, rating: 7.1 },
     bytes: gb * GB, downloads: [], held: true, not_found: 0, resolution: res, unchecked: null, upgrading: false, want_state: "available",
     media_path_id: path, added_at: "2026-01-01T00:00:00Z", hdr: "sdr", per_hour: per * GB, target: 4 * GB,
   };
@@ -29,7 +30,7 @@ const ROWS = [
   row("title_amber", "Amber Coast"),
   row("title_birch", "Birch Lane", { profile: "uhd", gb: 40, res: "2160p", per: 3 }),
   row("title_cedar", "Cedar Hall", { kind: "show", path: "shows", gb: 100, res: "720p", per: 4 }),
-  row("title_dusk", "Dusk Ward", { gb: 5 }),
+  row("title_dusk", "Dusk Ward", { gb: 5, locked: true }),
 ];
 
 const mediaPath = (id: string, free: string) => ({
@@ -37,9 +38,20 @@ const mediaPath = (id: string, free: string) => ({
   path: `/srv/${id}`, placement: [], remove_refused: [], scanning: false, storage: {}, takes_untagged: [], total: "4TB",
 });
 
+/** `title_list` as the server narrows and sorts: by kind, Profile and Locked, largest first for `size`. */
+function listed(args: Record<string, unknown>) {
+  const kinds = (args.kinds as string[] | undefined) ?? [];
+  const items = ROWS.filter(
+    (r) => (kinds.length === 0 || kinds.includes(r.title.kind)) && (!args.profile_id || r.title.profile_id === args.profile_id) && (!args.locked || r.title.locked),
+  );
+  if (args.sort === "size") items.sort((a, b) => b.bytes - a.bytes);
+  const limit = Number(args.limit ?? 60);
+  return { items: items.slice(0, limit), total: items.length, next_offset: null, all: ROWS.length, media_paths: [] };
+}
+
 function answers(more: Answers = {}): Answers {
   return {
-    title_list: { items: ROWS, total: ROWS.length, next_offset: null, all: ROWS.length, media_paths: [] },
+    title_list: listed,
     profile_list: {
       new_want_profile_id: "hd", remove_refused: {}, titles: {},
       profiles: ["uhd", "hd"].map((id) => ({ id, tolerance: "10%", levels: [], item: { levels: [] }, choose_after: "1h", description: null, origin: "builtin" })),
@@ -47,6 +59,10 @@ function answers(more: Answers = {}): Answers {
     // films and shows share one disk: the same free bytes.
     media_path_list: { held: { bytes: 0, files: 0, titles: 0 }, tags: [], media_paths: [mediaPath("films", "1TB"), mediaPath("shows", "1TB"), mediaPath("archive", "2TB")] },
     task_list: run([], null),
+    onboarding_get: { media_paths: 1, metadata: null, skipped: false, unfinished: false },
+    library_unmatched: { ignored: {}, items: [], media_paths: {}, next_offset: null, reasons: {}, total: 0, waiting: 0 },
+    match_attempt_list: { adopted_needs_pick: 0, adopted_waiting: 0, library_matched: 0, items: [], total: 0, next_offset: null },
+    warning_list: { items: [], total: 0, next_offset: null },
     ...more,
   };
 }
@@ -66,18 +82,20 @@ function run(titles: { title_id: string; tasks: number; done: number; failed: nu
   };
 }
 
-const open = (more?: Answers) => mount(Organizer, "/settings/organizer", answers(more));
+const open = (more?: Answers, address = "/?organize") => mount(Library, address, answers(more));
 const titleOf = (page: Page, name: string) =>
   page.findAll((element) => element.matches(".organizer-title") && words(element).startsWith(name))[0];
 const rowOf = (page: Page, name: string) => titleOf(page, name).closest("[data-row]") as HTMLElement;
 const cell = (page: Page, name: string, label: string) => rowOf(page, name).querySelector<HTMLElement>(`[aria-label="${label}"]`) as HTMLElement;
 const apply = (page: Page) => page.findAll((element) => element.matches("button.organizer-apply"))[0] as HTMLButtonElement;
 const foot = (page: Page, key: string) => words(page.findAll((element) => element.dataset.foot === key)[0]);
-const READS = ["title_list", "profile_list", "media_path_list", "task_list"];
+const feet = (page: Page) => page.findAll((element) => element.dataset.foot !== undefined).map((element) => element.dataset.foot);
+const organize = (page: Page) => page.find<HTMLButtonElement>("Organize", "BUTTON");
 /** What was sent to change something: reads and `task_add`'s plans left out. */
-const sent = () => calls.filter((call) => !READS.includes(call.name) && !(call.args as { plan?: boolean } | undefined)?.plan);
-
-beforeEach(() => localStorage.clear());
+const sent = () => calls.filter((call) => /_(add|set|remove|move|scan)$/.test(call.name) && !(call.args as { plan?: boolean } | undefined)?.plan);
+const shownNames = (page: Page) => page.findAll((element) => element.matches(".organizer-title")).map((element) => words(element).replace(/ 2001.*/, ""));
+const cardNames = (page: Page) => page.findAll((element) => element.className === "card-name").map(words);
+const select = (page: Page, label: string) => page.find(label, "SELECT") as HTMLSelectElement;
 
 // Mutation: `marked` keeps a mark on a second click (no `all` check): the clear fails.
 test("a click marks a Profile, a second click clears it, and nothing is sent", async () => {
@@ -91,13 +109,51 @@ test("a click marks a Profile, a second click clears it, and nothing is sent", a
   assert.deepEqual(sent(), []);
 });
 
-// Mutation: the `keepMarks` effect dropped: the second mount reads no mark.
-test("marks survive a reload in the same browser", async () => {
-  const first = await open();
-  await first.click(cell(first, "Dusk Ward", "Remove"));
-  const again = await open();
-  assert.equal(cell(again, "Dusk Ward", "Remove").getAttribute("aria-pressed"), "true");
-  assert.equal(words(apply(again)), "Apply · 1 removal");
+// #2758. Mutation: the marks kept in the Organizer's own state: they are gone once Organize is on again.
+test("marks survive turning Organize off and on, and leaving the page with marks asks first", async () => {
+  const page = await open();
+  await page.click(cell(page, "Dusk Ward", "Remove"));
+  await page.click(organize(page));
+  assert.equal(page.address(), "/");
+  assert.deepEqual(cardNames(page).length, 4);
+  await page.click(organize(page));
+  assert.equal(page.address(), "/?organize");
+  assert.equal(cell(page, "Dusk Ward", "Remove").getAttribute("aria-pressed"), "true");
+  assert.equal(words(apply(page)), "Apply · 1 removal");
+  // Mutation: `useLeaveGuard` given false: the page leaves at once.
+  await act(async () => navigate("/wants"));
+  await settle();
+  assert.match(words(document.querySelector("[role=dialog]") as HTMLElement), /Leave without saving\?/);
+  assert.equal(page.address(), "/?organize");
+});
+
+// #2758. Mutation: the Organizer listing `{ held: true }` for its rows, not the Library's ask: four rows show.
+test("a Library filter set before Organize narrows its rows, and the cards again once it is off", async () => {
+  const page = await open({}, "/?kind=show");
+  assert.deepEqual(cardNames(page), ["Cedar Hall"]);
+  await page.click(organize(page));
+  assert.deepEqual(shownNames(page), ["Cedar Hall"]);
+  await page.choose(select(page, "Kind"), "film");
+  assert.deepEqual(shownNames(page), ["Amber Coast", "Birch Lane", "Dusk Ward"]);
+  await page.click(organize(page));
+  assert.deepEqual(cardNames(page), ["Amber Coast", "Birch Lane", "Dusk Ward"]);
+  assert.equal(page.address(), "/?kind=film");
+});
+
+// #2758. Mutation: the rows sorted by name in the page: Amber Coast is first.
+test("the rows follow the Library's sort", async () => {
+  const page = await open({}, "/?sort=size&organize");
+  assert.deepEqual(shownNames(page), ["Cedar Hall", "Birch Lane", "Amber Coast", "Dusk Ward"]);
+});
+
+// #2758. Mutation: the plan read from the shown rows: the hidden row's mark is not sent.
+test("a mark on a row a filter then hides still counts in Apply and the footer", async () => {
+  const page = await open();
+  await page.click(cell(page, "Cedar Hall", "Profile uhd"));
+  await page.choose(select(page, "Kind"), "film");
+  assert.equal(titleOf(page, "Cedar Hall"), undefined);
+  assert.equal(words(apply(page)), "Apply · 1 Profile");
+  assert.equal(foot(page, "profile:uhd"), "uhd 1 → 2 40GB → 140GB");
 });
 
 // Mutation: `pickRange` adds only the clicked row: two are picked, not three.
@@ -114,74 +170,11 @@ test("a click and a Shift-click pick a range, and a key marks every picked row",
   assert.equal(words(apply(page)), "Apply · 2 Profiles");
 });
 
-const shownNames = (page: Page) => page.findAll((element) => element.matches(".organizer-title")).map((element) => words(element).replace(/ 2001.*/, ""));
-const select = (page: Page, label: string) => page.find(label, "SELECT") as HTMLSelectElement;
-
-// Mutation: `passes` ignores `kind`: four rows stay.
-test("each filter narrows the list and the clear button brings it back", async () => {
-  const page = await open();
-  assert.equal(page.findAll((element) => element.getAttribute("aria-label") === "Clear filters").length, 0);
-  await page.choose(select(page, "Kind"), "show");
-  assert.deepEqual(shownNames(page), ["Cedar Hall"]);
-  await page.choose(select(page, "Kind"), "");
-  // Mutation: `passes` ignores `profile`.
-  await page.choose(select(page, "Profile"), "uhd");
-  assert.deepEqual(shownNames(page), ["Birch Lane"]);
-  await page.choose(select(page, "Profile"), "");
-  // Mutation: `passes` ignores `mediaPath`.
-  await page.choose(select(page, "Media path"), "shows");
-  assert.deepEqual(shownNames(page), ["Cedar Hall"]);
-  await page.choose(select(page, "Media path"), "");
-  // Mutation: `passes` reads the target side the other way round.
-  await page.choose(select(page, "Target"), "under");
-  assert.deepEqual(shownNames(page), ["Birch Lane"]);
-  await page.choose(select(page, "Target"), "on");
-  assert.deepEqual(shownNames(page), ["Cedar Hall"]);
-  await page.choose(select(page, "Target"), "");
-  // Mutation: the name filter is case sensitive.
-  await page.type(page.find("Name", "INPUT") as HTMLInputElement, "dUSK");
-  assert.deepEqual(shownNames(page), ["Dusk Ward"]);
-  await page.click(page.find("Clear filters", "BUTTON"));
-  assert.equal(shownNames(page).length, 4);
-  // Mutation: `passes` ignores `state`.
-  await page.click(cell(page, "Amber Coast", "Remove"));
-  await page.choose(select(page, "Marked"), "marked");
-  assert.deepEqual(shownNames(page), ["Amber Coast"]);
-  await page.choose(select(page, "Marked"), "unmarked");
-  assert.equal(shownNames(page).length, 3);
-  await page.click(page.find("Clear filters", "BUTTON"));
-  assert.equal(shownNames(page).length, 4);
-});
-
-const headButton = (page: Page, name: string) => page.findAll((element) => element.matches(".organizer-head button.organizer-sort") && words(element).startsWith(name))[0];
-
-// Mutation: `sortBy` keeps the order on a second click: the second read is the first again.
-test("a click on a head sorts, a second click turns the order, and another head sorts by itself", async () => {
-  const page = await open();
-  assert.deepEqual(shownNames(page), ["Amber Coast", "Birch Lane", "Cedar Hall", "Dusk Ward"]);
-  await page.click(headButton(page, "Size"));
-  assert.deepEqual(shownNames(page), ["Dusk Ward", "Amber Coast", "Birch Lane", "Cedar Hall"]);
-  assert.equal(headButton(page, "Size").parentElement?.getAttribute("aria-sort"), "ascending");
-  await page.click(headButton(page, "Size"));
-  assert.deepEqual(shownNames(page), ["Cedar Hall", "Birch Lane", "Amber Coast", "Dusk Ward"]);
-  assert.equal(headButton(page, "Size").parentElement?.getAttribute("aria-sort"), "descending");
-  // Mutation: the Res key sorts the text: 2160p reads before 720p.
-  await page.click(headButton(page, "Res"));
-  assert.deepEqual(shownNames(page), ["Cedar Hall", "Amber Coast", "Dusk Ward", "Birch Lane"]);
-  assert.equal(headButton(page, "Size").parentElement?.getAttribute("aria-sort"), null);
-  await page.click(headButton(page, "Target"));
-  assert.deepEqual(shownNames(page), ["Birch Lane", "Cedar Hall", "Amber Coast", "Dusk Ward"]);
-  await page.click(headButton(page, "Title"));
-  assert.deepEqual(shownNames(page), ["Amber Coast", "Birch Lane", "Cedar Hall", "Dusk Ward"]);
-  await page.click(headButton(page, "Title"));
-  assert.deepEqual(shownNames(page), ["Dusk Ward", "Cedar Hall", "Birch Lane", "Amber Coast"]);
-});
-
 // Mutation: Pick all picks the rows of the whole library, not the shown ones: the count reads 4.
 test("the head row counts the shown and picked rows, Pick all picks the shown, Unpick clears", async () => {
   const page = await open();
   const head = headsOf(page).querySelector(".organizer-title-head") as HTMLElement;
-  const counts = () => [...head.querySelectorAll(".organizer-count")].map(words);
+  const counts = () => [...headsOf(page).querySelectorAll(".organizer-title-head .organizer-count")].map(words);
   assert.deepEqual(counts(), ["4 shown", "0 picked"]);
   assert.equal((page.find("Unpick", "BUTTON") as HTMLButtonElement).disabled, true);
   await page.choose(select(page, "Kind"), "film");
@@ -195,7 +188,7 @@ test("the head row counts the shown and picked rows, Pick all picks the shown, U
 });
 
 // Mutation: `changesOf` puts removals first: the order differs.
-test("Apply lists the three groups, the confirmation covers the removals, and one task_add carries them in order", async () => {
+test("Apply lists the groups, the confirmation covers the removals, and one task_add carries them in order", async () => {
   const queued = { items: [{ task_ids: ["task_1"], refused: null }, { task_ids: [], refused: "no room on archive" }, { task_ids: ["task_3"], refused: null }] };
   const planned = { items: [{ task_ids: [], refused: null, searches: 1, deletes_files: null }, { task_ids: [], refused: null, searches: null, deletes_files: false }] };
   const page = await open({ task_add: (args) => (args.plan ? planned : queued) });
@@ -341,13 +334,21 @@ test("the Profiles group counts the searches the server's plan says the changes 
 });
 
 // Mutation: a removed row still counts in the Profile it had: hd stays at 3.
-test("the footer sums each Profile before and after the marks, and says nothing of Media paths or disks", async () => {
+
+// #2758. Mutation: `footerOf` listing every Profile: uhd shows unchanged.
+test("the footer lists only the Profiles whose count changes, with the count and size after Apply", async () => {
   const page = await open();
-  assert.equal(foot(page, "profile:hd"), "hd 3 115GB");
+  assert.deepEqual(feet(page), []);
+  assert.equal(page.findAll((element) => element.matches(".organizer-foot")).length, 0);
+  // Mutation: a removed row still counts in the Profile it had: hd stays at 3.
   await page.click(cell(page, "Cedar Hall", "Remove"));
+  assert.deepEqual(feet(page), ["profile:hd"]);
   assert.equal(foot(page, "profile:hd"), "hd 3 → 2 115GB → 15GB");
+  await page.click(cell(page, "Amber Coast", "Profile uhd"));
+  assert.deepEqual(feet(page), ["profile:hd", "profile:uhd"]);
+  assert.equal(foot(page, "profile:uhd"), "uhd 1 → 2 40GB → 50GB");
   const line = words(page.findAll((element) => element.matches(".organizer-foot"))[0]);
-  assert.doesNotMatch(line, /Used|Free/);
+  assert.doesNotMatch(line, /Used|Free|films|shows|archive/);
 });
 
 // Mutation: the Task's state is not drawn: the cell is empty.
@@ -386,20 +387,19 @@ test("Remove is a grey bin that turns red when marked", async () => {
   assert.equal(words(headsOf(page)).includes("Remove"), true);
 });
 
-// Mutation: the Rating column, a title, or the removed filters put back: each is found.
-test("the page draws no title, no State or Rating column and none of the removed filters or sorts", async () => {
+
+// #2758. Mutation: the Organizer's own filter line put back: its Target and Marked selects are found.
+test("Organize draws the Library's one set of filters, no filter line of its own, and no State or Rating column", async () => {
   const page = await open();
   const head = words(headsOf(page));
   assert.doesNotMatch(head, /State|Rating/);
-  // The one h1 names the browser tab and is drawn for no one else.
-  assert.deepEqual(page.findAll((element) => element.matches("h1, h2")).map((element) => [element.tagName, element.className]), [["H1", "visually-hidden"]]);
-  for (const label of ["Genre", "Year", "Size", "Resolution", "HDR", "Added", "Sort", "Rating"]) {
-    assert.equal(page.findAll((element) => element.getAttribute("aria-label") === label).length, 0, label);
-  }
-  assert.deepEqual(
-    page.findAll((element) => element.matches(".organizer-bar select")).map((element) => element.getAttribute("aria-label")),
-    ["Kind", "Profile", "Media path", "Target", "Marked"],
-  );
+  const selects = page.findAll((element) => element.tagName === "SELECT").map((element) => element.getAttribute("aria-label"));
+  assert.deepEqual(selects, ["Kind", "State", "Quality held", "Profile", "Sort"]);
+  assert.equal(page.findAll((element) => element.matches(".organizer-sort, [aria-sort]")).length, 0);
+  // Organize at the toolbar's right end, Apply beside it.
+  const bar = page.findAll((element) => element.matches(".toolbar .filter-fields"))[0];
+  const ends = [...bar.children].slice(-3).map((element) => element.getAttribute("aria-label") ?? words(element));
+  assert.deepEqual(ends, ["Organize", "Unmark all", "Apply"]);
 });
 
 // Mutation: a done Task is drawn too: the word shows.
@@ -433,6 +433,67 @@ test("the Profile columns follow the Tuner's order", async () => {
 // Mutation: `applyWords` adds `sizeLabel(...)` after the move count: the words carry a size.
 test("Apply's words hold counts only, so the toolbar line is never cut", () => {
   const many = (n: number) => Array.from({ length: n }, (_, i) => ({ row: ROWS[i % ROWS.length], to: "films" }));
-  const plan = { profiles: many(120), moves: many(250), removals: many(111).map(({ row }) => row) };
-  assert.equal(applyWords(plan), "120 Profiles · 250 moves · 111 removals");
+  const locks = [...many(3).map(({ row }) => ({ row, to: true })), ...many(2).map(({ row }) => ({ row, to: false }))];
+  const plan = { profiles: many(120), locks, moves: many(250), removals: many(111).map(({ row }) => row) };
+  assert.equal(applyWords(plan), "120 Profiles · 3 locks · 2 unlocks · 250 moves · 111 removals");
 });
+
+const locked = (page: Page, name: string) => cell(page, name, "Locked");
+
+// #2757. Mutation: `lockMarked` marking the row's own Locked: Dusk Ward's click marks nothing.
+test("the Locked circle marks a row to be Locked or not, a second click clears it, and nothing is sent", async () => {
+  const page = await open();
+  assert.match(locked(page, "Dusk Ward").className, /dot-now/);
+  assert.equal(locked(page, "Amber Coast").className, "dot");
+  await page.click(locked(page, "Amber Coast"));
+  assert.match(locked(page, "Amber Coast").className, /dot-to/);
+  assert.equal(locked(page, "Amber Coast").getAttribute("aria-pressed"), "true");
+  await page.click(locked(page, "Dusk Ward"));
+  assert.match(locked(page, "Dusk Ward").className, /dot-was/);
+  assert.equal(locked(page, "Dusk Ward").getAttribute("aria-pressed"), "false");
+  assert.equal(words(apply(page)), "Apply · 1 lock · 1 unlock");
+  await page.click(locked(page, "Dusk Ward"));
+  assert.match(locked(page, "Dusk Ward").className, /dot-now/);
+  assert.equal(words(apply(page)), "Apply · 1 lock");
+  assert.deepEqual(sent(), []);
+});
+
+// #2757. Mutation: the key marking only the focused row: one lock, not three.
+test("a click on Locked marks every picked row, and the L key does too", async () => {
+  const page = await open();
+  await page.click(page.find("Pick all", "BUTTON"));
+  await page.click(locked(page, "Amber Coast"));
+  // Dusk Ward is Locked already: only the other three are marked.
+  assert.equal(words(apply(page)), "Apply · 3 locks");
+  // The focused row is now to be Locked, so the key makes every picked row not Locked: Dusk Ward too.
+  await page.press(page.findAll((element) => element.matches(".organizer-scroll"))[0], "l");
+  assert.equal(words(apply(page)), "Apply · 1 unlock");
+});
+
+// #2757. Mutation: `changesOf` leaving the Locked marks out: no title.set_locked is sent.
+test("Apply lists the Locked changes with the searches the plan says, and queues one title.set_locked per Title", async () => {
+  const plans = (args: Record<string, unknown>) =>
+    args.plan
+      ? { items: (args.changes as { kind: string; locked?: boolean }[]).map((change) => ({ task_ids: [], refused: null, searches: change.locked === false ? 3 : 0, deletes_files: null })) }
+      : { items: (args.changes as object[]).map((_, i) => ({ task_ids: [`task_${i}`], refused: null })) };
+  const page = await open({ task_add: plans });
+  await page.click(locked(page, "Amber Coast"));
+  await page.click(locked(page, "Dusk Ward"));
+  await page.click(apply(page));
+  assert.deepEqual(groupHeads(), ["Locked · 2 · 3 searches"]);
+  assert.deepEqual([...dialogOf().querySelectorAll("li")].map(words), ["Amber Coast 2001Lock", "Dusk Ward 2001Unlock"]);
+  await page.click(dialogOf().querySelector<HTMLElement>(".apply-actions button.primary") as HTMLElement);
+  assert.deepEqual(sent(), [
+    {
+      name: "task_add",
+      args: {
+        changes: [
+          { kind: "title.set_locked", title_id: "title_amber", locked: true },
+          { kind: "title.set_locked", title_id: "title_dusk", locked: false },
+        ],
+      },
+    },
+  ]);
+  assert.equal(apply(page).disabled, true);
+});
+

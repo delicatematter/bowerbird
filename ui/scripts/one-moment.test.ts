@@ -25,7 +25,7 @@ const title = {
   kind: "film",
   name: "Tallowmere",
   needs_pick: false,
-  never_upgrade: false,
+  locked: false,
   profile_id: "hd",
   removed: false,
   tags: [],

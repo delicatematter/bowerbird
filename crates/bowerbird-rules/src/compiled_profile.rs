@@ -746,7 +746,7 @@ mod tests {
     }
 
     /// #2488: each rung of replacing serves its reason, the row that decided, and that row's
-    /// held and candidate cells. `file_shared`, `picked` and `never_upgrade` are Decide's.
+    /// held and candidate cells. `file_shared`, `picked` and `locked` are Decide's.
     /// Mutation: `upgrade` without its HDR arm: the HDR10 case reads `in_range`.
     #[test]
     fn each_reason_serves_its_constant_and_the_deciding_fact() {
@@ -981,7 +981,7 @@ mod tests {
         let decide = [
             ComparisonReason::FileShared,
             ComparisonReason::Picked,
-            ComparisonReason::NeverUpgrade,
+            ComparisonReason::Locked,
         ];
         for reason in ComparisonReason::ALL
             .iter()
@@ -1120,7 +1120,7 @@ mod tests {
         use bowerbird_core::{Language, Languages, Title};
         let title: Title = serde_json::from_value(json!({
             "id": bowerbird_core::id::TitleId::generate(), "kind": "film", "name": "Made Up",
-            "year": null, "ids": {}, "profile_id": null, "never_upgrade": false,
+            "year": null, "ids": {}, "profile_id": null, "locked": false,
             "removed": false, "needs_pick": false, "tags": [],
         }))
         .unwrap();

@@ -875,7 +875,7 @@ export function containerLabel(path: string): string | undefined {
 
 /**
  * A held file as its Title's Profile judges it (`title_get`): Upgrade while a better one is looked
- * for, Top at the Profile's best. None without a Profile, set never to upgrade,
+ * for, Top at the Profile's best. None without a Profile, set Locked,
  * or with nothing looked for (a canceled Want). `help` names its Level, or why it meets none.
  */
 export function upgradeWord(file: TitleFile, profiled: boolean): { word: string; help: string } | undefined {
@@ -2178,3 +2178,6 @@ export const CHOSE = "chose";
 
 /** A line from Compare's own search for their grab: what Bowerbird would have taken. */
 export const WOULD_TAKE = "would take";
+
+/** What Locked means, in its one help mark (#2757). */
+export const LOCKED_HELP = "The files held are kept. No Release replaces them.";

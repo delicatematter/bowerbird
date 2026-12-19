@@ -20,7 +20,7 @@ const summary = (id: string, kind: "film" | "show", name: string, more: Record<s
     year: 2019,
     ids: { tmdb_id: null, imdb_id: null, tvdb_id: null },
     profile_id: null,
-    never_upgrade: false,
+    locked: false,
     removed: false,
     needs_pick: false,
     tags: [],

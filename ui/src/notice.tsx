@@ -61,7 +61,7 @@ export type Titled = { id: string; name: string; year?: number | null };
 export type Changed = Pick<TitleSetOutput, "change" | "searching" | "not_searched"> & Partial<Pick<TitleSetOutput, "want_added">>;
 
 /**
- * A Profile or Never upgrade saved: Wanted, linking the Want it gave a Title with none, else Saved; then
+ * A Profile or Locked saved: Wanted, linking the Want it gave a Title with none, else Saved; then
  * whether it searched (#2220).
  */
 export function sayChanged(title: Titled, changed: Changed) {

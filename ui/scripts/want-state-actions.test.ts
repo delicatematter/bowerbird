@@ -21,7 +21,7 @@ const title = {
   kind: "film",
   name: "Marrowby",
   needs_pick: false,
-  never_upgrade: false,
+  locked: false,
   profile_id: "hd",
   removed: false,
   tags: ["film"],

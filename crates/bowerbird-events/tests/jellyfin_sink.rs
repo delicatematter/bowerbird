@@ -100,7 +100,7 @@ impl Harness {
                 poster: None,
                 aliases: Vec::new(),
                 profile_id: None,
-                never_upgrade: false,
+                locked: false,
                 removed: false,
                 needs_pick: false,
                 tags: Vec::new(),

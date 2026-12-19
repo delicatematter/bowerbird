@@ -334,14 +334,14 @@ async fn swaps_only_with_the_switch(held: &[&str]) {
     }
 }
 
-/// Never upgrade wins over the switch.
+/// Locked wins over the switch.
 ///
 /// Mutation: `judge_held` skipping `is_kept_as_is`: the file wants better.
 #[tokio::test(start_paused = true)]
-async fn a_never_upgraded_film_is_never_swapped_for_a_language() {
+async fn a_locked_film_is_never_swapped_for_a_language() {
     let h = Harness::new(true, FakeFeed::new(true));
     let title_id = h.done_film(BESIDE).await;
-    let set = json!({ "title_id": title_id, "never_upgrade": true });
+    let set = json!({ "title_id": title_id, "locked": true });
     h.call("title_set", set).await;
     assert!(!h.wants_better(&title_id).await);
     h.a_day_then_feed(now(), vec![release(ALONE, 5)]).await;

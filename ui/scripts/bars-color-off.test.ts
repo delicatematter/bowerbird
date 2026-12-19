@@ -50,7 +50,7 @@ const download = (progress: number, state = "downloading") => ({
 const summary = (id: string, kind: "film" | "show", out: number, held: number, more: Record<string, unknown> = {}) => ({
   title: {
     id, kind, name: id, year: 2019, ids: { tmdb_id: null, imdb_id: null, tvdb_id: null }, profile_id: null,
-    never_upgrade: false, removed: false, needs_pick: false, tags: [],
+    locked: false, removed: false, needs_pick: false, tags: [],
   },
   bytes: 2e9, downloads: [], held: true, not_found: 0, parts_available: held, parts_missing: out - held, parts_needs_help: 0,
   parts_out: out, parts_out_all: out, parts_processing: 0, parts_unreleased: 0, resolution: "1080p", unchecked: null,
@@ -87,7 +87,7 @@ const want = (id: string) => ({
   progress: { available: 0, choosing: 0, downloading: 1, missing: 0, needs_help: 0, parts: 1, processing: 0, queued: 0, searching: 0, shadowed: 0, unreleased: 0, wants_better: 0 },
   refusals: 0, released: "2021-12-01", scope: { selection: "all", future: false }, search_at: null, searched_at: null,
   state: "downloading",
-  title: { id: `title_${id}`, ids: {}, kind: "film", name: id, needs_pick: false, never_upgrade: false, poster: null, profile_id: null, removed: false, tags: [], year: 2021 },
+  title: { id: `title_${id}`, ids: {}, kind: "film", name: id, needs_pick: false, locked: false, poster: null, profile_id: null, removed: false, tags: [], year: 2021 },
   summary: summary(`title_${id}`, "film", 1, 0, { downloads: [download(0.3)], held: false, want_state: "downloading" }),
 });
 

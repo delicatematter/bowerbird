@@ -24,7 +24,7 @@ const empty = { items: [], total: 0, next_offset: null };
 
 const title = {
   id: TITLE_ID, ids: { imdb_id: null, tmdb_id: 7, tvdb_id: 9 }, kind: "show", name: "Wrenfield", needs_pick: false,
-  never_upgrade: false, profile_id: "hd", removed: false, tags: ["show"], year: 2021,
+  locked: false, profile_id: "hd", removed: false, tags: ["show"], year: 2021,
 };
 const part = {
   absolute: null, choosing: false, id: "part_s1e1", name: null, number: 1, out: true, out_date: "2021-06-01", queued: false,

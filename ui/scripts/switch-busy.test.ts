@@ -17,17 +17,17 @@ const src = join(dirname(fileURLToPath(import.meta.url)), "..", "src");
 type Props = { on: boolean; label: string; onSet: (on: boolean) => Promise<unknown> };
 const { SavedSwitch } = await load<{ SavedSwitch: ComponentType<Props> }>("saved-switch.tsx");
 
-const neverUpgrade = (on: boolean, onSet: Props["onSet"]) =>
-  mount(() => createElement(SavedSwitch, { on, label: "Never upgrade", onSet }), "/titles/made-up", {});
+const locked = (on: boolean, onSet: Props["onSet"]) =>
+  mount(() => createElement(SavedSwitch, { on, label: "Locked", onSet }), "/titles/made-up", {});
 
-const drawn = (page: Page) => page.find<HTMLButtonElement>("Never upgrade", "button");
+const drawn = (page: Page) => page.find<HTMLButtonElement>("Locked", "button");
 
 // Mutation: `SavedSwitch` passes `disabled={action.pending}`: the busy read fails.
 // Mutation: it drops the flip: the Switch reads off while it saves.
-test("Never upgrade clicked on reads on at once, busy, and then as a reload draws it", async () => {
+test("Locked clicked on reads on at once, busy, and then as a reload draws it", async () => {
   let answer = () => {};
   const saving = new Promise<void>((resolve) => (answer = resolve));
-  const page = await neverUpgrade(false, () => saving);
+  const page = await locked(false, () => saving);
   await page.click(drawn(page));
   const pending = drawn(page);
   assert.deepEqual(
@@ -39,7 +39,7 @@ test("Never upgrade clicked on reads on at once, busy, and then as a reload draw
   answer();
   await settle();
   const clicked = drawn(page).outerHTML;
-  const reloaded = await neverUpgrade(true, async () => {});
+  const reloaded = await locked(true, async () => {});
   assert.equal(clicked, drawn(reloaded).outerHTML);
   assert.equal(calls.length, 0);
 });

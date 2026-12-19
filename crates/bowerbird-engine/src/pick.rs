@@ -1276,7 +1276,7 @@ impl Engine {
     }
 
     /// The Profile a list or pick judges by: the Title's, else for a Title with none, such as
-    /// one set never to upgrade, the caller's New Want Profile. The Title keeps none.
+    /// one set Locked, the caller's New Want Profile. The Title keeps none.
     pub(crate) async fn profile_of(
         &self,
         title: &Title,
@@ -1352,7 +1352,7 @@ impl Engine {
             poster: None,
             aliases: metadata.aliases.clone(),
             profile_id: None,
-            never_upgrade: false,
+            locked: false,
             removed: false,
             needs_pick: false,
             tags: all_tags,

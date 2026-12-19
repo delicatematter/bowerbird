@@ -118,7 +118,7 @@ const title_get = {
       release_dates: release_dates(air), season: 1, shadowed: false, state, title_id: SHOW_ID,
     })),
   }],
-  title: { id: SHOW_ID, ids: showIds, kind: "show", name: "Saltmarsh Lane", needs_pick: false, never_upgrade: false, profile_id: null, removed: false, tags: [], year: 2026 },
+  title: { id: SHOW_ID, ids: showIds, kind: "show", name: "Saltmarsh Lane", needs_pick: false, locked: false, profile_id: null, removed: false, tags: [], year: 2026 },
   unchecked: null, upgrades: [], upgrading: false, want: null,
 };
 const showLookup = {

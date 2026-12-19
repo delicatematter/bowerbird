@@ -10,7 +10,7 @@ after(done);
 const { Activity } = await load<{ Activity: ComponentType }>("pages/Activity.tsx");
 
 const AT = "2026-12-14T10:00:00Z";
-const TITLE = { id: "title_lanternharbor0000", ids: {}, kind: "movie", name: "Lantern Harbor", needs_pick: false, never_upgrade: false, year: 2019 };
+const TITLE = { id: "title_lanternharbor0000", ids: {}, kind: "movie", name: "Lantern Harbor", needs_pick: false, locked: false, year: 2019 };
 
 const answers = {
   feed_list: { feeds: [] },

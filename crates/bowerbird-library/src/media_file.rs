@@ -805,7 +805,7 @@ pub fn part_incomplete(connection: &Connection, part_id: &PartId) -> Result<bool
 }
 
 /// Whether the Part is held: it has a live file and none is [`Incomplete`]. An incomplete file
-/// holds nothing, never upgrade or not (#2251).
+/// holds nothing, Locked or not (#2251).
 pub fn holds_whole(connection: &Connection, part_id: &PartId) -> Result<bool, StoreError> {
     Ok(!live(connection, part_id)?.is_empty() && !part_incomplete(connection, part_id)?)
 }

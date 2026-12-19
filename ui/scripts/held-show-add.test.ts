@@ -34,7 +34,7 @@ const titleGet = (title: object, files = [file(1), file(2)]) => ({
     parts_total: 3, season: 1,
   }],
   title: {
-    id: TITLE_ID, ids, kind: "show", name: "Hollowmere", needs_pick: false, never_upgrade: false, profile_id: null, removed: false,
+    id: TITLE_ID, ids, kind: "show", name: "Hollowmere", needs_pick: false, locked: false, profile_id: null, removed: false,
     tags: [], year: 2011, status: "continuing", ...title,
   },
   unchecked: null, upgrades: [], upgrading: false, want: null,

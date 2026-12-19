@@ -1,30 +1,13 @@
-// The Organizer's rules (#2660): marks, the plan Apply sends, filters, sorts and the footer's sums. Marks live in the
-// browser until Apply, which hands the whole plan to `task_add`.
-import type { ListedTitle, MediaPathId, ProfileId, Resolution, AddedChange, TitleId } from "./types";
+// The Organizer's rules (#2660, #2758): marks, the plan Apply sends and the footer's sums. Marks live in the Library
+// page until Apply, which hands the whole plan to `task_add`.
+import type { ListedTitle, MediaPathId, ProfileId, AddedChange, TitleId } from "./types";
 import { countOf } from "./words";
 
-/** What a row is marked for; an empty mark is no mark. */
-export type Mark = { profile?: ProfileId; mediaPath?: MediaPathId; remove?: true };
+/** What a row is marked for; an empty mark is no mark. `locked` is the Locked the row is to have. */
+export type Mark = { profile?: ProfileId; mediaPath?: MediaPathId; locked?: boolean; remove?: true };
 export type Marks = Record<TitleId, Mark>;
 
-export const MARKS_KEY = "bowerbird.organizer";
-
-/** The marks kept in this browser; a broken copy reads as none. */
-export function keptMarks(): Marks {
-  try {
-    const kept = JSON.parse(localStorage.getItem(MARKS_KEY) ?? "{}") as unknown;
-    return kept && typeof kept === "object" && !Array.isArray(kept) ? (kept as Marks) : {};
-  } catch {
-    return {};
-  }
-}
-
-export function keepMarks(marks: Marks) {
-  if (Object.keys(marks).length === 0) localStorage.removeItem(MARKS_KEY);
-  else localStorage.setItem(MARKS_KEY, JSON.stringify(marks));
-}
-
-const empty = (mark: Mark) => !mark.profile && !mark.mediaPath && !mark.remove;
+const empty = (mark: Mark) => !mark.profile && !mark.mediaPath && mark.locked === undefined && !mark.remove;
 
 function put(marks: Marks, id: TitleId, mark: Mark): Marks {
   const next = { ...marks };
@@ -62,6 +45,22 @@ export function removeMarked(marks: Marks, rows: ListedTitle[]): Marks {
   return next;
 }
 
+/** Whether the row is Locked after Apply. */
+export const lockedAfter = (row: ListedTitle, marks: Marks) => marks[row.title.id]?.locked ?? row.title.locked;
+
+/** A click on the Locked circle of `clicked` for `rows`: each is to be the opposite of what `clicked` shows. */
+export function lockMarked(marks: Marks, rows: ListedTitle[], clicked: ListedTitle): Marks {
+  const to = !lockedAfter(clicked, marks);
+  let next = marks;
+  for (const row of rows) {
+    const mark: Mark = { ...marks[row.title.id] };
+    if (to === row.title.locked) delete mark.locked;
+    else mark.locked = to;
+    next = put(next, row.title.id, mark);
+  }
+  return next;
+}
+
 export function unmarked(marks: Marks, ids: Iterable<TitleId>): Marks {
   const next = { ...marks };
   for (const id of ids) delete next[id];
@@ -78,7 +77,8 @@ export function tidied(marks: Marks, byId: Map<TitleId, ListedTitle>): Marks {
     const kept: Mark = row ? { ...mark } : {};
     if (row && kept.profile === row.title.profile_id) delete kept.profile;
     if (row && kept.mediaPath === row.media_path_id) delete kept.mediaPath;
-    if (!row || kept.profile !== mark.profile || kept.mediaPath !== mark.mediaPath) next = put(next, id, kept);
+    if (row && kept.locked === row.title.locked) delete kept.locked;
+    if (!row || kept.profile !== mark.profile || kept.mediaPath !== mark.mediaPath || kept.locked !== mark.locked) next = put(next, id, kept);
   }
   return next;
 }
@@ -90,6 +90,7 @@ export function queued(marks: Marks, changes: AddedChange[], items: { refused: s
     if (items[i]?.refused != null) return;
     const mark: Mark = { ...next[change.title_id] };
     if (change.kind === "title.set_profile") delete mark.profile;
+    else if (change.kind === "title.set_locked") delete mark.locked;
     else if (change.kind === "file.move") delete mark.mediaPath;
     else delete mark.remove;
     next = put(next, change.title_id, change.kind === "title.remove" ? {} : mark);
@@ -100,12 +101,13 @@ export function queued(marks: Marks, changes: AddedChange[], items: { refused: s
 /** What Apply would do, each group in the list's order. A removal makes the row's other marks moot. */
 export type Plan = {
   profiles: { row: ListedTitle; to: ProfileId }[];
+  locks: { row: ListedTitle; to: boolean }[];
   moves: { row: ListedTitle; to: MediaPathId }[];
   removals: ListedTitle[];
 };
 
 export function planOf(marks: Marks, rows: ListedTitle[]): Plan {
-  const plan: Plan = { profiles: [], moves: [], removals: [] };
+  const plan: Plan = { profiles: [], locks: [], moves: [], removals: [] };
   for (const row of rows) {
     const mark = marks[row.title.id];
     if (!mark) continue;
@@ -114,43 +116,36 @@ export function planOf(marks: Marks, rows: ListedTitle[]): Plan {
       continue;
     }
     if (mark.profile && mark.profile !== row.title.profile_id) plan.profiles.push({ row, to: mark.profile });
+    if (mark.locked !== undefined && mark.locked !== row.title.locked) plan.locks.push({ row, to: mark.locked });
     if (mark.mediaPath && mark.mediaPath !== row.media_path_id) plan.moves.push({ row, to: mark.mediaPath });
   }
   return plan;
 }
 
-/** The plan as one `task_add` list: Profiles, then moves, then removals. */
+/** The plan as one `task_add` list: Profiles, Locked, moves, then removals. */
 export function changesOf(plan: Plan): AddedChange[] {
   return [
     ...plan.profiles.map(({ row, to }): AddedChange => ({ kind: "title.set_profile", title_id: row.title.id, profile_id: to })),
+    ...plan.locks.map(({ row, to }): AddedChange => ({ kind: "title.set_locked", title_id: row.title.id, locked: to })),
     ...plan.moves.map(({ row, to }): AddedChange => ({ kind: "file.move", title_id: row.title.id, media_path_id: to })),
     ...plan.removals.map((row): AddedChange => ({ kind: "title.remove", title_id: row.title.id })),
   ];
 }
 
-/** Apply's words: `3 Profiles · 2 moves · 1 removal`, counts only so the toolbar line never cuts; empty with nothing marked. */
+/** Apply's words: `3 Profiles · 1 lock · 2 moves · 1 removal`, counts only so the toolbar line never cuts; empty with nothing marked. */
 export function applyWords(plan: Plan): string {
+  const locks = plan.locks.filter(({ to }) => to).length;
+  const unlocks = plan.locks.length - locks;
   return [
     plan.profiles.length > 0 && countOf(plan.profiles.length, "Profile"),
+    locks > 0 && countOf(locks, "lock"),
+    unlocks > 0 && countOf(unlocks, "unlock"),
     plan.moves.length > 0 && countOf(plan.moves.length, "move"),
     plan.removals.length > 0 && countOf(plan.removals.length, "removal"),
   ]
     .filter(Boolean)
     .join(" · ");
 }
-
-// ---- Filters and sorts
-
-export type Filter = { name: string; kind: string; profile: string; mediaPath: string; target: string; state: string };
-
-export const NO_FILTER: Filter = { name: "", kind: "", profile: "", mediaPath: "", target: "", state: "" };
-
-/** Each select's choices after its All: value and label. */
-export const CHOICES = {
-  kind: [["film", "Films"], ["show", "Shows"]],
-  target: [["over", "Over target"], ["under", "Under target"], ["on", "On target"]],
-  state: [["marked", "Marked"], ["unmarked", "Unmarked"]],
-} as const satisfies Record<string, readonly (readonly [string, string])[]>;
 
 /** How far its size per hour is from its Level's target, in percent; undefined without both. */
 export function offTarget(row: ListedTitle): number | undefined {
@@ -165,46 +160,12 @@ export function targetSide(row: ListedTitle, tolerance: number): "over" | "under
   return off > tolerance ? "over" : off < -tolerance ? "under" : "on";
 }
 
-export function passes(row: ListedTitle, filter: Filter, marks: Marks, tolerance: (profile: ProfileId | null) => number): boolean {
-  const { title } = row;
-  const f = filter;
-  if (f.name && !title.name.toLowerCase().includes(f.name.trim().toLowerCase())) return false;
-  if (f.kind && title.kind !== f.kind) return false;
-  if (f.profile && (title.profile_id ?? "") !== f.profile) return false;
-  if (f.mediaPath && row.media_path_id !== f.mediaPath) return false;
-  if (f.target && targetSide(row, tolerance(title.profile_id)) !== f.target) return false;
-  if (f.state === "marked" && !marks[title.id]) return false;
-  if (f.state === "unmarked" && marks[title.id]) return false;
-  return true;
-}
-
-/** The column heads that sort. */
-export type Sort = "name" | "resolution" | "size" | "target";
-
-const RESOLUTION_ORDER: Resolution[] = ["480p", "576p", "720p", "1080p", "2160p"];
-const NAMES = new Intl.Collator(undefined, { sensitivity: "base", numeric: true });
-
-const sortKey: Record<Exclude<Sort, "name">, (row: ListedTitle) => number> = {
-  size: (row) => row.bytes,
-  resolution: (row) => (row.held ? RESOLUTION_ORDER.indexOf(row.resolution ?? "480p") + (row.resolution ? 1 : 0) : -2),
-  target: (row) => offTarget(row) ?? -Infinity,
-};
-
-/** `rows` in order, ties by name; `up` is ascending. */
-export function sorted(rows: ListedTitle[], sort: Sort, up: boolean): ListedTitle[] {
-  const way = up ? 1 : -1;
-  const byName = (a: ListedTitle, b: ListedTitle) => NAMES.compare(a.title.name, b.title.name);
-  if (sort === "name") return [...rows].sort((a, b) => byName(a, b) * way);
-  const key = sortKey[sort];
-  return [...rows].sort((a, b) => (key(a) - key(b)) * way || byName(a, b));
-}
-
 // ---- The footer
 
 /** A figure now and after Apply. */
 export type Pair = { now: number; after: number };
 
-/** Per Profile, the Titles and bytes held, now and after the marks. */
+/** Per Profile whose count of Titles the marks change, its Titles and bytes held, now and after. */
 export type Footer = { id: ProfileId; titles: Pair; bytes: Pair }[];
 
 export function footerOf(rows: ListedTitle[], marks: Marks, profiles: ProfileId[]): Footer {
@@ -225,5 +186,8 @@ export function footerOf(rows: ListedTitle[], marks: Marks, profiles: ProfileId[
       after.bytes.after += row.bytes;
     }
   }
-  return profiles.map((id) => ({ id, ...(byProfile.get(id) ?? { titles: pair(), bytes: pair() }) }));
+  return profiles.flatMap((id) => {
+    const sums = byProfile.get(id);
+    return sums && sums.titles.now !== sums.titles.after ? [{ id, ...sums }] : [];
+  });
 }

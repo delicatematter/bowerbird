@@ -22,7 +22,7 @@ const field = (key: string, shape: Field["shape"]): Field =>
   ({ key, shape, nullable: false, required: false, default: null, choices: [], fields: [], item: null, locked: null, restarts: null, expects: "text" }) as Field;
 const title = {
   id: TITLE_ID, ids: { imdb_id: null, tmdb_id: 7, tvdb_id: null }, kind: "film", name: "Wrenfield", needs_pick: false,
-  never_upgrade: false, profile_id: "hd", removed: false, tags: [], year: 2021,
+  locked: false, profile_id: "hd", removed: false, tags: [], year: 2021,
 };
 const part = {
   absolute: null, choosing: false, id: "part_film", name: null, number: null, out: true, out_date: "2021-06-01", queued: false,

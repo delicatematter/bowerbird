@@ -1043,8 +1043,8 @@ fn upgrade(
         Some(ComparisonReason::FileShared)
     } else if on_disk.picked {
         Some(ComparisonReason::Picked)
-    } else if wanted.title.never_upgrade {
-        Some(ComparisonReason::NeverUpgrade)
+    } else if wanted.title.locked {
+        Some(ComparisonReason::Locked)
     } else {
         None
     };
@@ -1431,7 +1431,7 @@ mod tests {
             poster: None,
             aliases: Vec::new(),
             profile_id: None,
-            never_upgrade: false,
+            locked: false,
             removed: false,
             needs_pick: false,
             tags: Vec::new(),
