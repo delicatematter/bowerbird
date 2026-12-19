@@ -448,6 +448,7 @@ pub fn judge(
                             (&file.quality, file.measured, spoken),
                             offered,
                             &Provenance::default(),
+                            kind,
                         )
                     })
                     .collect();

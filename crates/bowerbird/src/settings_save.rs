@@ -2653,6 +2653,8 @@ async fn a_live_key_saved_restarts_nothing() {
         ("engine.points.recorded_from_tv", json!(-400)),
         ("engine.points.multilanguage", json!(-600)),
         ("engine.points.upscaled", json!(-900)),
+        ("engine.min_increase.film", json!(250)),
+        ("engine.min_increase.show", json!(50)),
         ("engine.upgrade_language_when_done", json!(false)),
         ("downloads.replace_not_started_after", json!("2d")),
         ("downloads.replace_stalled_after", json!("1d")),

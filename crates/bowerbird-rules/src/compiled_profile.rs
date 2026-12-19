@@ -1,9 +1,9 @@
 use bowerbird_core::id::{IndexerId, ProfileId};
 use bowerbird_core::words;
 use bowerbird_core::{
-    Comparison, ComparisonReason, Facts, Hdr, HdrSeen, Level, LevelResolution, Percent, Point,
-    Points, Profile, Quality, Rate, Resolution, RuledOut, Score, Size, Source, Span, Spoken,
-    Target, ValidationError,
+    Comparison, ComparisonReason, Facts, Hdr, HdrSeen, Kind, Level, LevelResolution, MinIncrease,
+    Percent, Point, Points, Profile, Quality, Rate, Resolution, RuledOut, Score, Size, Source,
+    Span, Spoken, Target, ValidationError,
 };
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -21,6 +21,7 @@ pub struct CompiledProfile {
     tolerance_percent: f64,
     choose_after: Span,
     points: Points,
+    min_increase: MinIncrease,
 }
 
 /// The Level a release or file meets, and how it sits against the Level's target.
@@ -140,6 +141,7 @@ impl CompiledProfile {
             tolerance_percent: profile.tolerance().value(),
             choose_after: profile.choose_after(),
             points: Points::default(),
+            min_increase: MinIncrease::default(),
         })
     }
 
@@ -147,6 +149,15 @@ impl CompiledProfile {
     #[must_use]
     pub fn with_points(self, points: Points) -> Self {
         Self { points, ..self }
+    }
+
+    /// Replaces by `min_increase` in place of the defaults.
+    #[must_use]
+    pub fn with_min_increase(self, min_increase: MinIncrease) -> Self {
+        Self {
+            min_increase,
+            ..self
+        }
     }
 
     /// The sum of the points that apply (BEHAVIORS 4.3): every reader's one score.
@@ -317,22 +328,20 @@ impl CompiledProfile {
 
     /// Whether a better release is still looked for, by an open Want; a done one's is
     /// [`CompiledProfile::wants_better_when_done`]. A file that meets no Level, a cam among
-    /// them, always wants better (#1057). So does one in a later language (#1585),
-    /// and one known to lack HDR at a Level that prefers it (#2252).
+    /// them, always wants better (#1057). So does one in a later language (#1585).
+    /// Points never make a file want better: HDR is points like any other (#2756).
     pub fn wants_better(&self, on_disk: &Quality, measured: Measured, held_in: Spoken) -> bool {
         in_a_later_language(held_in)
             || match self.fit(on_disk, measured) {
                 Ok(fit) => fit.level > 0 || (!fit.on_target && self.can_be_on_target(fit.level)),
                 Err(_) => true,
             }
-            || self.lacks_hdr(on_disk, measured)
     }
 
-    /// What a done Want still takes from a Release: a move up a Level, any Level for a file
-    /// that meets none, a Release nearer the target for a file off target (#2142), HDR for a
-    /// file without at a Level that prefers it (#2252), and with
+    /// What a done Want still looks for: a move up a Level, any Level for a file that meets
+    /// none, a Release nearer the target for a file off target (#2142), and with
     /// [`WhenDone::LevelOrLanguage`] a better language standing. An open Want's is
-    /// [`CompiledProfile::wants_better`].
+    /// [`CompiledProfile::wants_better`]. A Feed judges every held file regardless (#2756).
     pub fn wants_better_when_done(
         &self,
         on_disk: &Quality,
@@ -343,20 +352,6 @@ impl CompiledProfile {
         when_done == WhenDone::LevelOrLanguage && can_stand_better(held_in)
             || !self.fit(on_disk, measured).is_ok_and(|fit| fit.level == 0)
             || self.off_target(on_disk, measured)
-            || self.lacks_hdr(on_disk, measured)
-    }
-
-    /// The file is known to have no HDR, at a Level that prefers it. Only a Feed or an ask
-    /// brings HDR for it once its Want is done: the schedule searches a done Want only while it is off target.
-    fn lacks_hdr(&self, on_disk: &Quality, measured: Measured) -> bool {
-        !measured.hdr_unread
-            && self
-                .fit(on_disk, measured)
-                .is_ok_and(|fit| !fit.hdr_preferred && self.prefers_hdr(fit.level))
-    }
-
-    fn prefers_hdr(&self, level: usize) -> bool {
-        self.levels.get(level).is_some_and(|l| l.prefer_hdr)
     }
 
     /// The file meets a Level whose band it could be in, and is outside it: its Want is not
@@ -368,36 +363,29 @@ impl CompiledProfile {
     }
 
     /// [`CompiledProfile::upgrade`] for a done Want: a higher Level, any Level for a file that
-    /// meets none, and with [`WhenDone::LevelOrLanguage`] a better language standing. At the
-    /// same Level and standing, a higher score only for a file off target, or for one known
-    /// to lack HDR at a Level that prefers it when the Release has HDR.
+    /// meets none, a score higher by the minimum increase at the same Level and language
+    /// standing (#2756), and with [`WhenDone::LevelOrLanguage`] a better language standing.
     pub fn upgrade_when_done(
         &self,
         held: HeldFile<'_>,
         candidate: OfferedFit<'_>,
         provenance: &Provenance,
         when_done: WhenDone,
+        kind: Kind,
     ) -> Comparison {
-        let upgrade = self.upgrade(held, candidate, provenance);
+        let upgrade = self.upgrade(held, candidate, provenance, kind);
         let (on_disk, measured, held_in) = held;
         let (_, fit, candidate_in) = candidate;
         let better_language = when_done == WhenDone::LevelOrLanguage
             && can_stand_better(held_in)
             && standing(candidate_in) > standing(held_in);
-        let better_hdr = fit.hdr_preferred && self.lacks_hdr(on_disk, measured);
         match self.fit(on_disk, measured) {
             Ok(held_fit)
                 if upgrade.better
                     && fit.level >= held_fit.level
                     && !better_language
-                    && !better_hdr =>
+                    && standing(candidate_in) != standing(held_in) =>
             {
-                if !held_fit.on_target
-                    && self.can_be_on_target(held_fit.level)
-                    && standing(candidate_in) == standing(held_in)
-                {
-                    return upgrade;
-                }
                 upgrade.with_reason(ComparisonReason::Done)
             }
             _ => upgrade,
@@ -439,16 +427,16 @@ impl CompiledProfile {
     }
 
     /// Better as a Release ranks (BEHAVIORS 2.3): a higher Level, then at the same Level an
-    /// earlier language, then a score higher than the file's by `REPLACE_MARGIN`. A file on
-    /// target, or in range at a Level with no target, is kept, except by HDR for a file known
-    /// to lack it (2.5) and by its language alone for one held beside another. Neither side counts
-    /// `full_season`: an episode is no better for coming in a pack (4.5). A language the list
-    /// does not take betters nothing, not even a CAM.
+    /// earlier language, then a score higher than the file's by `engine.min_increase` for `kind`,
+    /// on target or not (2.5). Neither side counts `full_season`: an episode is no better for
+    /// coming in a pack (4.5). A language the list does not take betters nothing, not even a
+    /// CAM.
     pub fn upgrade(
         &self,
         held: HeldFile<'_>,
         (quality, candidate, candidate_in): OfferedFit<'_>,
         provenance: &Provenance,
+        kind: Kind,
     ) -> Comparison {
         let (on_disk, measured, held_in) = held;
         let fitted = self.fit(on_disk, measured);
@@ -495,16 +483,10 @@ impl CompiledProfile {
                 ComparisonReason::LanguageUp
             } else if language.is_lt() {
                 ComparisonReason::LanguageDown
-            } else if candidate.hdr_preferred && self.lacks_hdr(on_disk, measured)
-                || standing(candidate_in) > standing(held_in)
-            {
-                score_verdict(&score, held_score)
-            } else if !self.can_be_on_target(held.level) {
-                ComparisonReason::InRange
-            } else if held.on_target {
-                ComparisonReason::OnTarget
+            } else if score.replaces(held_score, self.min_increase.of(kind)) {
+                ComparisonReason::ScoreUp
             } else {
-                score_verdict(&score, held_score)
+                ComparisonReason::ScoreShort
             }
         } else {
             ComparisonReason::HeldNoLevel
@@ -640,14 +622,6 @@ impl CompiledProfile {
 /// Room for rounding, so a size exactly on a bound counts as within it.
 const EPSILON: f64 = 1e-9;
 
-fn score_verdict(score: &Score, held: &Score) -> ComparisonReason {
-    if score.replaces(held) {
-        ComparisonReason::ScoreUp
-    } else {
-        ComparisonReason::ScoreShort
-    }
-}
-
 /// A done Want's language order: earlier on `engine.languages`, then at the same place one
 /// held alone over one beside another (#2103).
 fn standing(spoken: Spoken) -> impl Ord {
@@ -689,7 +663,6 @@ mod tests {
     use crate::builtin_profiles;
     use crate::running::Running;
     use WhenDone::{LevelOnly, LevelOrLanguage};
-    use bowerbird_core::Kind;
 
     const GB: u64 = 1_000_000_000;
     /// No Tracker known on either side, neither a whole season.
@@ -747,7 +720,6 @@ mod tests {
 
     /// #2488: each rung of replacing serves its reason, the row that decided, and that row's
     /// held and candidate cells. `file_shared`, `picked` and `locked` are Decide's.
-    /// Mutation: `upgrade` without its HDR arm: the HDR10 case reads `in_range`.
     #[test]
     fn each_reason_serves_its_constant_and_the_deciding_fact() {
         use bowerbird_core::Language::{French, Hungarian, Original};
@@ -888,8 +860,8 @@ mod tests {
                 (&uhd, film(40), ORIGINAL),
                 any(),
                 false,
-                ComparisonReason::InRange,
-                ["Level 1, 2160p", "Level 1, 2160p"],
+                ComparisonReason::ScoreShort,
+                ["200", "0"],
             ),
             (
                 &hdr_level,
@@ -897,8 +869,8 @@ mod tests {
                 (&hdr10, film(40), ORIGINAL),
                 any(),
                 false,
-                ComparisonReason::InRange,
-                ["Level 1, 2160p", "Level 1, 2160p"],
+                ComparisonReason::ScoreUp,
+                ["0", "200"],
             ),
             (
                 &four_k,
@@ -933,8 +905,8 @@ mod tests {
                 (&uhd, film(41), ORIGINAL),
                 any(),
                 false,
-                ComparisonReason::OnTarget,
-                ["20GB/h", "20.5GB/h"],
+                ComparisonReason::ScoreShort,
+                ["1000", "950"],
             ),
             (
                 &largest,
@@ -942,8 +914,8 @@ mod tests {
                 (&uhd, film(18), ORIGINAL),
                 any(),
                 false,
-                ComparisonReason::InRange,
-                ["Level 1, 2160p", "Level 1, 2160p"],
+                ComparisonReason::ScoreShort,
+                ["120", "160"],
             ),
             (
                 &four_k,
@@ -961,9 +933,9 @@ mod tests {
                 .unwrap_or_else(|unmet| panic!("{reason}: {unmet:?}"));
             let candidate = (quality, &fit, spoken);
             let compared = if done {
-                profile.upgrade_when_done(held, candidate, &preferred, LevelOnly)
+                profile.upgrade_when_done(held, candidate, &preferred, LevelOnly, Kind::Film)
             } else {
-                profile.upgrade(held, candidate, &preferred)
+                profile.upgrade(held, candidate, &preferred, Kind::Film)
             };
             assert_eq!(compared.reason, reason, "{compared:?}");
             assert_eq!(compared.better, reason.better(), "{reason}");
@@ -1110,6 +1082,7 @@ mod tests {
                 (&held, film(held_gb), ORIGINAL),
                 (&Quality::default(), &fit, ORIGINAL),
                 &UNKNOWN,
+                Kind::Film,
             );
             assert_eq!(upgrade.better, expected, "{held_gb} -> {gb}: {upgrade:?}");
         }
@@ -1147,6 +1120,7 @@ mod tests {
                 (&uhd(), film(held_gb), spoken(held_in)),
                 (&Quality::default(), &fit, spoken(offered_in)),
                 &UNKNOWN,
+                Kind::Film,
             );
             assert_eq!(
                 upgrade.better, expected,
@@ -1165,6 +1139,7 @@ mod tests {
             held,
             (&Quality::default(), &fit, spoken(Hungarian)),
             &UNKNOWN,
+            Kind::Film,
         );
         assert!(upgrade.better, "{upgrade:?}");
         let done = profile.upgrade_when_done(
@@ -1172,6 +1147,7 @@ mod tests {
             (&Quality::default(), &fit, spoken(Hungarian)),
             &UNKNOWN,
             LevelOrLanguage,
+            Kind::Film,
         );
         assert!(done.better, "{done:?}");
     }
@@ -1209,6 +1185,7 @@ mod tests {
             (&Quality::default(), &fit, spoken(Original)),
             &UNKNOWN,
             LevelOrLanguage,
+            Kind::Film,
         );
         assert!(done.better, "{done:?}");
         let off_target = (&uhd(), film(26), spoken(Original));
@@ -1217,6 +1194,7 @@ mod tests {
             (&Quality::default(), &fit, spoken(Original)),
             &UNKNOWN,
             LevelOrLanguage,
+            Kind::Film,
         );
         assert!(done.better, "{done:?}");
         let lower = profile.fit(&hd(), film(10)).unwrap();
@@ -1225,6 +1203,7 @@ mod tests {
             (&Quality::default(), &lower, spoken(Original)),
             &UNKNOWN,
             LevelOrLanguage,
+            Kind::Film,
         );
         assert!(!done.better, "{done:?}");
     }
@@ -1251,6 +1230,7 @@ mod tests {
                     (&Quality::default(), &fit, spoken(Original)),
                     &UNKNOWN,
                     when_done,
+                    Kind::Film,
                 );
                 assert_eq!(done.better, takes, "{held_in:?} {when_done:?}: {done:?}");
                 assert_eq!(
@@ -1265,16 +1245,19 @@ mod tests {
             (&Quality::default(), &fit, beside),
             &UNKNOWN,
             LevelOnly,
+            Kind::Film,
         );
         assert!(done.better, "{done:?}");
     }
 
-    /// #2142: a done Want's file off target still wants a Release scoring higher by the margin
-    /// at its Level; one on target, or at a Level with no target, wants nothing there.
+    /// #2142: a done Want's file off target still wants a Release scoring higher by the
+    /// minimum increase at its Level; one on target, or at a Level with no target, wants
+    /// nothing there. A Release that comes takes a file on target by score too (#2756).
     ///
-    /// Mutation: `off_target` always false: the 11 GB/h rows fail.
+    /// Mutation: `off_target` always false: the 11 GB/h rows fail. `upgrade_when_done`
+    /// keeping a file on target: the 42 GB row fails.
     #[test]
-    fn a_done_wants_file_off_target_takes_one_scoring_higher_by_the_margin() {
+    fn a_done_wants_file_takes_one_scoring_higher_by_the_minimum_increase() {
         let profile = four_k();
         // Target 20 GB/h, band 16 to 24: film(22) is 11 GB/h, film(40) 20, film(31) 15.5.
         let wants = |gb| profile.wants_better_when_done(&uhd(), film(gb), ORIGINAL, LevelOnly);
@@ -1288,15 +1271,16 @@ mod tests {
                 (&Quality::default(), &fit, ORIGINAL),
                 &UNKNOWN,
                 LevelOnly,
+                Kind::Film,
             ))
             .better
         };
         assert!(takes(22, 40), "on target replaces off target");
         assert!(takes(22, 31), "550 over 100");
         assert!(takes(22, 28), "400 over 100");
-        assert!(!takes(22, 23), "150 over 100: short of the margin");
-        assert!(!takes(40, 42), "on target is never swapped");
-        assert!(!takes(42, 40), "on target is never swapped");
+        assert!(!takes(22, 23), "150 over 100: short of 100 more");
+        assert!(takes(42, 40), "on target: 1000 over 900");
+        assert!(!takes(40, 42), "on target: 900 under 1000");
         let plain = plain();
         assert!(!plain.off_target(&hd(), at(3.0)), "no target");
         assert!(!plain.wants_better_when_done(&hd(), at(3.0), ORIGINAL, LevelOnly));
@@ -1325,28 +1309,101 @@ mod tests {
         assert!(!profile.wants_better(&disc, film(60), ORIGINAL));
     }
 
+    /// #2756: a file on target wants nothing better, but a copy at its Level scoring 100 more
+    /// replaces it, open or done, and one 99 more does not.
+    ///
+    /// Mutation: `Score::replaces` with `>` for `>=`: the 100 row is kept. `upgrade` keeping
+    /// a file on target: every row is kept.
     #[test]
-    fn a_file_on_target_is_never_replaced_within_its_level() {
+    fn a_file_on_target_is_replaced_by_a_copy_scoring_100_more_and_kept_by_99() {
         let profile = four_k();
-        for held_gb in 36..=44 {
-            assert!(
-                !profile.wants_better(&uhd(), film(held_gb), ORIGINAL),
-                "{held_gb}"
-            );
-            for gb in 1..=200 {
-                if let Ok(fit) = profile.fit(&uhd(), film(gb)) {
-                    assert!(
-                        !profile
-                            .upgrade(
-                                (&uhd(), film(held_gb), ORIGINAL),
-                                (&Quality::default(), &fit, ORIGINAL),
-                                &UNKNOWN
-                            )
-                            .better
-                    );
-                }
-            }
+        let held = (&uhd(), film(40), ORIGINAL);
+        assert!(
+            !profile.wants_better(&uhd(), film(40), ORIGINAL),
+            "on target"
+        );
+        let fit = profile.fit(&uhd(), film(40)).unwrap();
+        let offered = (&Quality::default(), &fit, ORIGINAL);
+        for (more, expected) in [(100, true), (99, false)] {
+            let upgrade = profile.upgrade(held, offered, &pref(0, more), Kind::Film);
+            assert_eq!(upgrade.better, expected, "{more}: {upgrade:?}");
+            let done =
+                profile.upgrade_when_done(held, offered, &pref(0, more), LevelOnly, Kind::Film);
+            assert_eq!(done.better, expected, "done, {more}: {done:?}");
         }
+    }
+
+    /// #2756: HDR is points like any other. At a Level that prefers it, against a file read
+    /// as without HDR on target, 1000, an HDR10 copy at 21.5 GB/h, 1050, is kept out and one
+    /// at 21 GB/h, 1100, replaces it.
+    ///
+    /// Mutation: `upgrade` answering `score_up` for HDR over a file without it at a Level
+    /// that prefers it: the 43 GB copy replaces.
+    #[test]
+    fn an_hdr_copy_less_than_100_above_a_file_without_hdr_does_not_replace_it() {
+        let profile = compiled(json!({ "levels": [
+            { "resolution": "2160p", "min": "10GB/h", "max": "30GB/h", "target": "20GB/h",
+              "prefer_hdr": true },
+        ] }));
+        let hdr10 = FilmParser.parse("Dune.2021.2160p.WEB-DL.HDR10-A").quality;
+        for (gb, expected) in [(43, false), (42, true)] {
+            let fit = profile.fit(&hdr10, film(gb)).unwrap();
+            let upgrade = profile.upgrade(
+                (&uhd(), film(40), ORIGINAL),
+                (&hdr10, &fit, ORIGINAL),
+                &UNKNOWN,
+                Kind::Film,
+            );
+            assert_eq!(upgrade.better, expected, "{gb} GB: {upgrade:?}");
+        }
+    }
+
+    /// #2756: the minimum increase is the Title's Kind's: 100 for films, 300 for shows, a
+    /// copy 200 more replaces a film and not an episode.
+    ///
+    /// Mutation: `min_increase` reading the film's number for every Kind: the show row
+    /// replaces.
+    #[test]
+    fn films_and_shows_each_use_their_own_minimum_increase() {
+        let increase: MinIncrease =
+            serde_json::from_value(json!({ "film": 100, "show": 300 })).unwrap();
+        let profile = four_k().with_min_increase(increase);
+        let fit = profile.fit(&uhd(), film(40)).unwrap();
+        for (kind, expected) in [(Kind::Film, true), (Kind::Show, false)] {
+            let upgrade = profile.upgrade(
+                (&uhd(), film(40), ORIGINAL),
+                (&Quality::default(), &fit, ORIGINAL),
+                &pref(0, 200),
+                kind,
+            );
+            assert_eq!(upgrade.better, expected, "{kind}: {upgrade:?}");
+        }
+    }
+
+    /// #2756, BEHAVIORS 2.3: a higher Level replaces a lower one whatever the scores, and a
+    /// lower Level never replaces a higher one.
+    ///
+    /// Mutation: `upgrade` judging the score before the Level: the 1080p file at 3000 keeps
+    /// the 4K copy out.
+    #[test]
+    fn a_higher_level_replaces_a_lower_one_whatever_the_scores() {
+        let profile = four_k();
+        let uhd_fit = profile.fit(&uhd(), film(22)).unwrap();
+        let hd_fit = profile.fit(&hd(), at(5.0)).unwrap();
+        let up = profile.upgrade(
+            (&hd(), at(5.0), ORIGINAL),
+            (&Quality::default(), &uhd_fit, ORIGINAL),
+            &pref(2000, -1000),
+            Kind::Film,
+        );
+        assert_eq!(up.reason, ComparisonReason::LevelUp, "{up:?}");
+        let down = profile.upgrade(
+            (&uhd(), film(22), ORIGINAL),
+            (&Quality::default(), &hd_fit, ORIGINAL),
+            &pref(-1000, 2000),
+            Kind::Film,
+        );
+        assert_eq!(down.reason, ComparisonReason::LevelDown, "{down:?}");
     }
 
     #[test]
@@ -1374,7 +1431,8 @@ mod tests {
             !any.upgrade(
                 (&held, film(10), ORIGINAL),
                 (&Quality::default(), &fit, ORIGINAL),
-                &UNKNOWN
+                &UNKNOWN,
+                Kind::Film
             )
             .better
         );
@@ -1393,7 +1451,8 @@ mod tests {
             any.upgrade(
                 (&cam, film(1), ORIGINAL),
                 (&Quality::default(), &fit, ORIGINAL),
-                &UNKNOWN
+                &UNKNOWN,
+                Kind::Film
             )
             .better
         );
@@ -1414,7 +1473,8 @@ mod tests {
             !any.upgrade(
                 (&hd(), film(10), ORIGINAL),
                 (&Quality::default(), &largest, ORIGINAL),
-                &UNKNOWN
+                &UNKNOWN,
+                Kind::Film
             )
             .better
         );
@@ -1491,22 +1551,30 @@ mod tests {
         assert!(!profile.takes_largest(0) && !profile.takes_largest(1));
     }
 
+    /// #2756: at a Level with no target a file in range wants nothing better, and a copy
+    /// replaces it by the score and the minimum increase alone: larger alone is no better.
+    ///
+    /// Mutation: `upgrade` keeping a file at a Level with no target: the tracker row reads
+    /// `score_short`.
     #[test]
-    fn without_a_target_a_file_in_range_is_kept() {
+    fn without_a_target_the_score_and_the_minimum_increase_decide() {
         let profile = plain();
         assert!(!profile.wants_better(&hd(), at(2.7), ORIGINAL));
         let larger = profile.fit(&hd(), at(6.0)).unwrap();
-        let upgrade = profile.upgrade(
-            (&hd(), at(2.7), ORIGINAL),
-            (&Quality::default(), &larger, ORIGINAL),
-            &UNKNOWN,
-        );
-        assert!(!upgrade.better);
-        assert_eq!(upgrade.reason, ComparisonReason::InRange);
+        let judged = |offered_tracker| {
+            profile.upgrade(
+                (&hd(), at(2.7), ORIGINAL),
+                (&Quality::default(), &larger, ORIGINAL),
+                &pref(0, offered_tracker),
+                Kind::Film,
+            )
+        };
+        assert_eq!(judged(0).reason, ComparisonReason::ScoreShort);
+        assert_eq!(judged(100).reason, ComparisonReason::ScoreUp);
     }
 
     /// #2106's table: 1080p of 1.8 to 10 GB/h, target 5, the default tolerance: the band is 4
-    /// to 6 GB/h. Outside it, a Release scoring higher by the margin replaces the file.
+    /// to 6 GB/h. A Release scoring higher by the minimum increase replaces the file.
     #[test]
     fn outside_the_band_a_release_scoring_higher_by_the_margin_replaces() {
         let level = |target: Option<&str>| {
@@ -1532,6 +1600,7 @@ mod tests {
                 (&hd(), at(held), ORIGINAL),
                 (&Quality::default(), &fit, ORIGINAL),
                 &UNKNOWN,
+                Kind::Film,
             );
             assert_eq!(upgrade.better, expected, "{held} -> {offered}: {upgrade:?}");
         }
@@ -1541,6 +1610,7 @@ mod tests {
             (&hd(), at(2.0), ORIGINAL),
             (&Quality::default(), &fit, ORIGINAL),
             &UNKNOWN,
+            Kind::Film,
         );
         assert_eq!(upgrade.reason, ComparisonReason::ScoreUp);
         assert_eq!(
@@ -1554,7 +1624,7 @@ mod tests {
     }
 
     /// #1664, #2657: at the same Level and language each side's Tracker number adds to its score,
-    /// as `Rank` adds it. A file on target is still kept.
+    /// as `Rank` adds it. A file on target is judged by score too (#2756).
     #[test]
     fn at_a_level_and_language_a_trackers_number_adds_to_the_score() {
         use bowerbird_core::Language::{Hungarian, Original};
@@ -1565,7 +1635,7 @@ mod tests {
         // 1080p, target 5: 3 GB/h is 200, 5 GB/h 1000.
         let cases = [
             ((at(3.0), 1000), (on_target, 0), false),
-            ((at(5.0), 0), (off_target, 1000), false),
+            ((at(5.0), 0), (off_target, 1000), true),
             ((at(3.0), 0), (on_target, 0), true),
             ((at(3.0), 1000), (on_target, 1000), true),
             ((at(5.0), 1000), (off_target, 1000), false),
@@ -1575,6 +1645,7 @@ mod tests {
                 (&hd(), held, ORIGINAL),
                 (&Quality::default(), &offered, ORIGINAL),
                 &preferred(held_preferred, offered_preferred),
+                Kind::Film,
             );
             assert_eq!(upgrade.better, expected, "{upgrade:?}");
         }
@@ -1583,12 +1654,14 @@ mod tests {
             (&hd(), at(3.0), ORIGINAL),
             (&Quality::default(), &higher, ORIGINAL),
             &preferred(1000, 0),
+            Kind::Film,
         );
         assert!(upgrade.better, "a higher Level from any Tracker");
         let upgrade = profile.upgrade(
             (&hd(), at(3.0), spoken(Hungarian)),
             (&Quality::default(), &on_target, spoken(Original)),
             &preferred(1000, 0),
+            Kind::Film,
         );
         assert!(upgrade.better, "an earlier language from any Tracker");
         let done = profile.upgrade_when_done(
@@ -1596,8 +1669,9 @@ mod tests {
             (&Quality::default(), &off_target, ORIGINAL),
             &preferred(0, 1000),
             LevelOrLanguage,
+            Kind::Film,
         );
-        assert!(!done.better, "a done Want takes a Level or language only");
+        assert!(done.better, "a done Want takes 1200 over 1000 too");
     }
 
     #[test]
@@ -1611,7 +1685,8 @@ mod tests {
                 .upgrade(
                     (&held, at(3.0), ORIGINAL),
                     (&Quality::default(), &offered, ORIGINAL),
-                    &UNKNOWN
+                    &UNKNOWN,
+                    Kind::Film
                 )
                 .better
         );
@@ -1637,6 +1712,7 @@ mod tests {
                 (&hd(), at(size), ORIGINAL),
                 (&Quality::default(), &offered, ORIGINAL),
                 &UNKNOWN,
+                Kind::Film,
             );
             assert!(upgrade.better, "{size}");
             assert_eq!(upgrade.reason, ComparisonReason::HeldNoLevel, "{upgrade:?}");
@@ -1646,7 +1722,8 @@ mod tests {
                         (&hd(), at(size), ORIGINAL),
                         (&Quality::default(), &offered, ORIGINAL),
                         &UNKNOWN,
-                        LevelOrLanguage
+                        LevelOrLanguage,
+                        Kind::Film
                     )
                     .better
             );
@@ -1662,7 +1739,8 @@ mod tests {
                     (&hd(), at(2.7), ORIGINAL),
                     (&Quality::default(), &held, ORIGINAL),
                     &UNKNOWN,
-                    LevelOrLanguage
+                    LevelOrLanguage,
+                    Kind::Film
                 )
                 .better
         );

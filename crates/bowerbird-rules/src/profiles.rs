@@ -4,7 +4,8 @@ use std::sync::Arc;
 use bowerbird_core::config::{ItemOrigin, with_origins};
 use bowerbird_core::id::ProfileId;
 use bowerbird_core::{
-    ErrorKind, InSave, KindReceiver, OperationError, Points, Profile, SaveItems, ValidationError,
+    ErrorKind, InSave, KindReceiver, MinIncrease, OperationError, Points, Profile, SaveItems,
+    ValidationError,
 };
 
 use crate::builtin_profiles::builtin_profiles;
@@ -17,10 +18,14 @@ pub struct Profiles {
     config: KindReceiver<Profile>,
     builtin: Arc<BTreeMap<ProfileId, Profile>>,
     points: PointsOf,
+    min_increase: MinIncreaseOf,
 }
 
 /// `engine.points` as saved now; a closure because the engine depends on this crate.
 pub type PointsOf = Arc<dyn Fn() -> Points + Send + Sync>;
+
+/// `engine.min_increase` as saved now, as [`PointsOf`].
+pub type MinIncreaseOf = Arc<dyn Fn() -> MinIncrease + Send + Sync>;
 
 impl Profiles {
     pub fn new(config: KindReceiver<Profile>) -> Self {
@@ -28,6 +33,7 @@ impl Profiles {
             config,
             builtin: Arc::new(builtin_profiles()),
             points: Arc::new(Points::default),
+            min_increase: Arc::new(MinIncrease::default),
         }
     }
 
@@ -35,6 +41,15 @@ impl Profiles {
     #[must_use]
     pub fn with_points(self, points: PointsOf) -> Self {
         Self { points, ..self }
+    }
+
+    /// Every Profile it compiles replaces by `min_increase`, read at each compile.
+    #[must_use]
+    pub fn with_min_increase(self, min_increase: MinIncreaseOf) -> Self {
+        Self {
+            min_increase,
+            ..self
+        }
     }
 
     /// Config's Profiles as saved, to wait for a save on.
@@ -96,7 +111,9 @@ impl Profiles {
         profile: &Profile,
     ) -> Result<CompiledProfile, OperationError> {
         CompiledProfile::new(id, profile)
-            .map(|compiled| compiled.with_points((self.points)()))
+            .map(|compiled| {
+                (compiled.with_points((self.points)())).with_min_increase((self.min_increase)())
+            })
             .map_err(|errors| {
                 let errors: Vec<String> = errors
                     .iter()

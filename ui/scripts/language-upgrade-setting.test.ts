@@ -28,7 +28,7 @@ const ENGINE = field("engine", "group", {
 const { Tuner } = await load<{ Tuner: ComponentType }>("pages/Tuner.tsx");
 
 test("the switch shows on the Tuner with its help mark, and Apply sends it", async () => {
-  const values = { engine: { delete_removed_files: false, points: {}, languages: ["original"], upgrade_language_when_done: true } };
+  const values = { engine: { delete_removed_files: false, points: {}, min_increase: { film: 100, show: 100 }, languages: ["original"], upgrade_language_when_done: true } };
   const page = await mount(Tuner, "/settings/tuner", {
     profile_list: { profiles: [], new_want_profile_id: "made-up", titles: {}, remove_refused: {} },
     config_list: { kinds: [] },

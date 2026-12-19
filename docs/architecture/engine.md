@@ -73,7 +73,7 @@
 **Revisit if:** done Wants' files below the top Level or in a later language make the Feed's matching slow.
 
 ### The backlog search also takes a fulfilled Want's file off target (#2142)
-**Chose:** the backlog search also takes each fulfilled Want's Part whose file is off its Level's target (`backlog_wanted`), after every other Part and never while catching up. Such a Want takes a Release at the same Level scoring at least `REPLACE_MARGIN` more (#2657).
+**Chose:** the backlog search also takes each fulfilled Want's Part whose file is off its Level's target (`backlog_wanted`), after every other Part and never while catching up. Such a Want takes a Release at the same Level scoring at least `engine.min_increase` more (#2657, #2756).
 **Over:** leaving an off-target file to the Feed alone, as other done Wants are.
 **Because:** a product decision. The cost is up to the full backlog pace, about 96 searches a day, while any Part is off target: the ceiling missing Parts already use. Adopted files outside the bands are searched too.
 **Revisit if:** off-target Parts crowd out missing ones, or the Tracker load is too high.

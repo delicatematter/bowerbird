@@ -14,7 +14,7 @@ use std::sync::Arc;
 use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::id::{IndexerId, ProfileId, ReleaseId, TitleId, UserId};
 use bowerbird_core::{CallContext, Caller, PartState, Profile, Release, Tag, TagOrigin};
-use bowerbird_engine::{Engine, Plugins, points_of};
+use bowerbird_engine::{Engine, Plugins, min_increase_of, points_of};
 use bowerbird_rules::Profiles;
 use bowerbird_wants::tag;
 use common::{Saving, World, now};
@@ -67,7 +67,9 @@ impl Harness {
         let (save_profiles, config) = watch::channel(saved(hd("5GB/h")));
         let mut kept = None;
         let (engine, saving) = world.saving_engine_with(|settings| {
-            let profiles = Profiles::new(config).with_points(points_of(settings.clone()));
+            let profiles = Profiles::new(config)
+                .with_points(points_of(settings.clone()))
+                .with_min_increase(min_increase_of(settings.clone()));
             kept = Some(profiles.clone());
             Plugins {
                 indexers: common::indexers(vec![("t", Arc::clone(&tracker) as _)]),
@@ -198,4 +200,62 @@ async fn a_title_never_searched_ranks_nothing_and_asks_no_tracker() {
     assert_eq!(answer["searched_at"], Value::Null);
     assert_eq!(answer["releases"], json!([]));
     assert_eq!(h.tracker.searches(), 0);
+}
+
+/// Each row's name, whether it is the one taken, and why it is ruled out.
+fn verdicts(answer: &Value) -> Vec<(String, bool, Value)> {
+    (answer["releases"].as_array().unwrap().iter())
+        .map(|row| {
+            let name = row["name"].as_str().unwrap().to_owned();
+            (name, row["best"] == true, row["ruled_out"].clone())
+        })
+        .collect()
+}
+
+/// #2756: with a web file held at 3.4 GB/h, 600, the capture, 700, replaces it under a
+/// tried minimum increase of 100 for films and not under 101, whatever the shows' number,
+/// before anything is saved. Saved, the number ranks as tried.
+///
+/// Mutation: `tried` dropping `with_min_increase`: the tried 101 still takes the capture.
+/// `Offered::kind` read as a show: the 101-for-films row takes it.
+#[tokio::test]
+async fn a_tried_minimum_increase_decides_which_rows_replace_the_held_file() {
+    let h = Harness::new();
+    let title_id = h.film().await;
+    h.search(&title_id).await;
+    let id = title_id.clone();
+    h.world
+        .store
+        .call(move |c| {
+            let part_id = bowerbird_wants::want::parts(c, &id)?.remove(0).id;
+            bowerbird_wants::want::set_part_state(c, &part_id, PartState::Available)?;
+            let quality = json!({"source": "web_dl", "resolution": "1080p"}).to_string();
+            let path = "Glass Orchard (2019)/Glass Orchard (2019).mkv";
+            common::hold(c, &part_id, "films", path, 6_800_000_000, &quality)?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+    let not_better = json!("Not better");
+    let tried = |film: u32, show: u32| json!({ "title_id": title_id, "engine": { "min_increase": { "film": film, "show": show } } });
+    assert_eq!(
+        verdicts(&h.rank(tried(100, 500)).await),
+        [
+            (CAPTURE.to_owned(), true, Value::Null),
+            (WEB.to_owned(), false, not_better.clone())
+        ]
+    );
+    let kept = [
+        (CAPTURE.to_owned(), false, not_better.clone()),
+        (WEB.to_owned(), false, not_better),
+    ];
+    let answer = h.rank(tried(101, 100)).await;
+    assert_eq!(verdicts(&answer), kept);
+    assert_eq!(answer["saved_best"], CAPTURE, "nothing is written");
+
+    h.saving
+        .save("engine.min_increase", json!({ "film": 101, "show": 100 }));
+    let saved = h.rank(json!({ "title_id": title_id })).await;
+    assert_eq!(verdicts(&saved), kept);
+    assert_eq!(saved["saved_best"], Value::Null);
 }

@@ -68,7 +68,7 @@ pub use parsed_release::{
     ReleaseLanguage, Resolution, Revision, Source,
 };
 pub use part::{AbsoluteNumbers, Part, PartState};
-pub use points::{Point, Points, REPLACE_MARGIN, Score, ScorePart};
+pub use points::{MinIncrease, Point, Points, Score, ScorePart};
 pub use profile::{Level, LevelResolution, Profile};
 pub use reached::Reached;
 pub use refusal_cause::RefusalCause;

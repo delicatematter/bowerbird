@@ -63,7 +63,7 @@ const answers: Answers = {
   config_list: (args: Record<string, unknown>) => ({ kinds: [{ kind: args.kind, folder: `${String(args.kind)}s`, items: [] }] }),
   config_schema: { fields: { profile: [field("levels", "list")] }, kinds: {} },
   feed_list: { feeds: [] },
-  settings_get: { fields: [], values: { engine: { points: {}, languages: ["original"], upgrade_language_when_done: true } }, origins: {} },
+  settings_get: { fields: [], values: { engine: { points: {}, min_increase: { film: 100, show: 100 }, languages: ["original"], upgrade_language_when_done: true } }, origins: {} },
   secret_list: { secrets: [] },
   user_list: { users: [] },
   token_list: { tokens: [], mcp_url: "http://bowerbird.example/mcp" },

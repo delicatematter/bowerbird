@@ -1,7 +1,9 @@
 use std::sync::Arc;
 
-use bowerbird_core::{Frequency, Language, Points, Span, ValidationError, language_words};
-use bowerbird_rules::{LanguagesOf, PointsOf, WhenDone};
+use bowerbird_core::{
+    Frequency, Language, MinIncrease, Points, Span, ValidationError, language_words,
+};
+use bowerbird_rules::{LanguagesOf, MinIncreaseOf, PointsOf, WhenDone};
 use bowerbird_settings::{Live, SettingsSection};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -10,7 +12,7 @@ use crate::pacing::{Backoff, CallBudget, Pacer};
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
-#[schemars(extend("x-order" = ["delete_removed_files", "place_unchecked", "languages", "upgrade_language_when_done", "points"]))]
+#[schemars(extend("x-order" = ["delete_removed_files", "place_unchecked", "languages", "upgrade_language_when_done", "points", "min_increase"]))]
 pub struct EngineSettings {
     /// Constant: how often the worker looks at unfinished Jobs when nothing wakes it.
     #[serde(skip)]
@@ -55,6 +57,10 @@ pub struct EngineSettings {
     ///
     /// A Release's score is the sum of those that apply to it. A higher Level always wins first.
     pub points: Points,
+    /// Points a copy must score above the held file to replace it.
+    ///
+    /// One number per kind. A higher Level always replaces.
+    pub min_increase: MinIncrease,
 }
 
 /// Every Language but `not_english`: only a Tracker Category says it (#1795), and a person
@@ -83,6 +89,7 @@ impl Default for EngineSettings {
             languages: vec![Language::Original],
             upgrade_language_when_done: true,
             points: Points::default(),
+            min_increase: MinIncrease::default(),
         }
     }
 }
@@ -136,6 +143,11 @@ pub fn languages_of(settings: Live<EngineSettings>) -> LanguagesOf {
 /// `points` as saved now, for `Profiles` to score by.
 pub fn points_of(settings: Live<EngineSettings>) -> PointsOf {
     Arc::new(move || settings.get().points)
+}
+
+/// `min_increase` as saved now, as [`points_of`].
+pub fn min_increase_of(settings: Live<EngineSettings>) -> MinIncreaseOf {
+    Arc::new(move || settings.get().min_increase)
 }
 
 impl SettingsSection for EngineSettings {

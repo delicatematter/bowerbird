@@ -18,7 +18,10 @@ export const POINTS: [Numbered, string][] = [
   ["on_target", "On target"],
 ];
 
-export type Engine = { points: Record<string, number>; languages: unknown; upgrade_language_when_done: unknown };
+export type Engine = { points: Record<string, number>; min_increase: Record<string, number>; languages: unknown; upgrade_language_when_done: unknown };
+
+/** A Kind as a column head: `film` reads Films. */
+export const kindsWord = (kind: string) => `${kind.charAt(0).toUpperCase()}${kind.slice(1)}s`;
 
 /** Everything the page edits. A Profile set to null is removed on Apply. */
 export type Draft = {

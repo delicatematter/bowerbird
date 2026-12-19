@@ -229,15 +229,16 @@ async fn a_4k_bluray_level_1_release_replaces_a_held_level_2_file() {
     );
 }
 
-/// A Level 2 file on its target is replaced by nothing else at Level 2.
+/// A Level 2 file on its target is kept against a Level 2 copy further from it: by score,
+/// 375 against 1000 (#2756).
 #[tokio::test]
-async fn a_4k_bluray_level_2_file_on_target_is_kept_against_level_2() {
+async fn a_4k_bluray_level_2_file_on_target_is_kept_against_a_level_2_copy_scoring_less() {
     let held = (UHD_WEB, 20 * GB);
     let other_web = "Dune.2021.2160p.WEB-DL.DDP5.1.HDR.H.265-OTHER";
     let explained =
         bluray_explain(json!([{"name": other_web, "bytes": 30 * GB}]), Some(held)).await;
     let upgrade = &explained["releases"][0]["upgrade"];
-    assert_eq!(upgrade["reason"], "on_target", "{upgrade:#}");
+    assert_eq!(upgrade["reason"], "score_short", "{upgrade:#}");
     assert_eq!(upgrade["better"], false);
 }
 

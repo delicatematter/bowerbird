@@ -221,7 +221,8 @@ impl Engine {
         };
         let profile = profiles
             .compile(profile_id, &profile)?
-            .with_points(settings.points);
+            .with_points(settings.points)
+            .with_min_increase(settings.min_increase);
         let mut by = self.ranked_by(title);
         for (id, numbers) in &input.trackers {
             let points = if title.kind.is_show() {

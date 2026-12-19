@@ -204,7 +204,8 @@ fn app(
         bowerbird_config::Config::new(config_dir, store.clone(), bus.clone(), secrets.clone());
     // Before the Library, whose `adopted_profile` names one.
     let profiles = Profiles::new(config.kind()?)
-        .with_points(bowerbird_engine::points_of(engine_settings.clone()));
+        .with_points(bowerbird_engine::points_of(engine_settings.clone()))
+        .with_min_increase(bowerbird_engine::min_increase_of(engine_settings.clone()));
     config.builtins::<bowerbird_core::Profile>(bowerbird_rules::builtin_profiles().into_keys());
     let libraries = config.kind_checked(
         bowerbird_library::validate_library(&own_folders, profiles.clone()),

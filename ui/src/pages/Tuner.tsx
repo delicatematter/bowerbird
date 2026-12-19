@@ -19,6 +19,7 @@ import {
   changeCount,
   changesOf,
   idRefusal,
+  kindsWord,
   rankInput,
   refusalKey,
   savedOf,
@@ -65,7 +66,7 @@ export function Tuner() {
   if (settings.status !== "ready" || trackers.status !== "ready" || profiles.status !== "ready" || schema.status !== "ready") return <Loading />;
   const engine = settings.value.values.engine as Engine;
   const saved = savedOf(
-    { points: engine.points, languages: engine.languages, upgrade_language_when_done: engine.upgrade_language_when_done },
+    { points: engine.points, min_increase: engine.min_increase, languages: engine.languages, upgrade_language_when_done: engine.upgrade_language_when_done },
     trackers.value.kinds[0]?.items ?? [],
     profiles.value,
   );
@@ -310,6 +311,7 @@ function Dials({ draft, saved, fields, band, removeRefused, edit, refusalAt }: D
   const [adding, setAdding] = useState(false);
   const [open, setOpen] = useState<string>();
   const trackers = Object.keys(draft.trackers).sort();
+  const kinds = Object.keys(draft.engine.min_increase);
   const profiles = Object.keys(draft.profiles).sort();
   // Named by key, as every other setting is; the column shows its last part.
   const setting = (key: "languages" | "upgrade_language_when_done") => {
@@ -348,6 +350,27 @@ function Dials({ draft, saved, fields, band, removeRefused, edit, refusalAt }: D
             />
           </div>
         ))}
+        <div className="tuner-row tuner-kinds tuner-columns" aria-hidden="true">
+          <span />
+          {kinds.map((kind) => (
+            <span key={kind}>{kindsWord(kind)}</span>
+          ))}
+        </div>
+        <div className="tuner-row tuner-kinds">
+          <span>
+            Minimum increase
+            <Help about="Minimum increase" text={fieldAt(fields, "engine.min_increase")?.description} />
+          </span>
+          {kinds.map((kind) => (
+            <NumberBox
+              key={kind}
+              label={`Minimum increase ${kindsWord(kind).toLowerCase()}`}
+              value={draft.engine.min_increase[kind]}
+              refused={refusalAt(`engine.min_increase.${kind}`)}
+              onChange={(value) => edit((d) => void (d.engine.min_increase[kind] = value))}
+            />
+          ))}
+        </div>
       </section>
       {trackers.length > 0 && (
         <section>

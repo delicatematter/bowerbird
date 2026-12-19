@@ -143,6 +143,8 @@ pub(crate) struct Offered<'a> {
     pub tracker: Option<&'a IndexerId>,
     /// Whose order reads each side's Tracker number.
     pub order: &'a TrackerOrder,
+    /// The Title's, whose `engine.min_increase` applies.
+    pub kind: Kind,
 }
 
 impl Offered<'_> {
@@ -759,6 +761,7 @@ pub(crate) fn judge_offered(
         spoken,
         tracker: tracker.as_ref(),
         order,
+        kind: wanted.title.kind,
     };
     if full_season {
         let pack = PackParts::of(wanted, &held);
@@ -1070,8 +1073,10 @@ pub(crate) fn betters(
     let on_disk = (&held.quality, held.measured, held.spoken(languages));
     let candidate = (offered.quality, offered.fit, offered.spoken);
     match done {
-        Some(when_done) => profile.upgrade_when_done(on_disk, candidate, &provenance, when_done),
-        None => profile.upgrade(on_disk, candidate, &provenance),
+        Some(when_done) => {
+            profile.upgrade_when_done(on_disk, candidate, &provenance, when_done, offered.kind)
+        }
+        None => profile.upgrade(on_disk, candidate, &provenance, offered.kind),
     }
 }
 
@@ -2446,7 +2451,7 @@ mod tests {
         assert_eq!(share(None, pack, pack), None, "unsized: the file's own");
     }
 
-    /// choosing.md's held rows: a higher Level, or a score higher by `REPLACE_MARGIN`.
+    /// choosing.md's held rows: a higher Level, or a score higher by the minimum increase.
     #[test]
     fn better_is_a_higher_level_or_a_score_higher_by_the_margin() {
         let profile = four_k();

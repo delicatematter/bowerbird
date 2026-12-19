@@ -1,15 +1,12 @@
 //! The points a Release's score sums (#2657). Inside a Level and language, the higher score
-//! ranks first, and a Release replaces a held file only when its score is higher by
-//! [`REPLACE_MARGIN`].
+//! ranks first, and a Release replaces a held file only when its score is higher by the
+//! [`MinIncrease`] for the Title's Kind (#2756).
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::text_enum;
-
-/// How much higher a Release's score must be than the held file's to replace it. Fixed until
-/// #2658 decides whether it is a setting.
-pub const REPLACE_MARGIN: i64 = 150;
+use crate::title::Kind;
 
 text_enum! {
     /// One row of a score.
@@ -114,8 +111,43 @@ impl Score {
             .sum()
     }
 
-    /// Higher than `held`'s by at least [`REPLACE_MARGIN`].
-    pub fn replaces(&self, held: &Score) -> bool {
-        self.total >= held.total.saturating_add(REPLACE_MARGIN)
+    /// Higher than `held`'s by at least `min_increase`.
+    pub fn replaces(&self, held: &Score, min_increase: i64) -> bool {
+        self.total >= held.total.saturating_add(min_increase)
+    }
+}
+
+/// How much higher a Release's score must be than the held file's to replace it inside a
+/// Level, one number per Kind (#2756). At least 1: 0 would let a copy of the same score
+/// replace the file, and the next like it replace that one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+#[schemars(extend("x-order" = ["film", "show"]))]
+pub struct MinIncrease {
+    /// For films.
+    #[schemars(range(min = 1), example = 200)]
+    pub film: i64,
+    /// For shows.
+    #[schemars(range(min = 1), example = 200)]
+    pub show: i64,
+}
+
+impl MinIncrease {
+    pub const DEFAULT: i64 = 100;
+
+    pub fn of(&self, kind: Kind) -> i64 {
+        match kind {
+            Kind::Film => self.film,
+            Kind::Show => self.show,
+        }
+    }
+}
+
+impl Default for MinIncrease {
+    fn default() -> Self {
+        Self {
+            film: Self::DEFAULT,
+            show: Self::DEFAULT,
+        }
     }
 }

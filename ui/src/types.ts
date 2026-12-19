@@ -801,7 +801,7 @@ export type Comparison = {
 };
 
 /** Why a Release betters, or does not better, the file it would replace (BEHAVIORS 2.3). */
-export type ComparisonReason = "level_up" | "level_down" | "language_up" | "language_down" | "on_target" | "held_pre_release" | "held_no_level" | "language_unlisted" | "in_range" | "score_up" | "score_short" | "done" | "file_shared" | "picked" | "locked";
+export type ComparisonReason = "level_up" | "level_down" | "language_up" | "language_down" | "held_pre_release" | "held_no_level" | "language_unlisted" | "score_up" | "score_short" | "done" | "file_shared" | "picked" | "locked";
 
 export type ConfigAction = "create" | "delete" | "update" | "reset";
 

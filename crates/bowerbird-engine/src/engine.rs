@@ -4395,6 +4395,7 @@ impl Engine {
                         offered: Some(offered.clone()),
                         offered_tracker: order.points(Some(offered)),
                     },
+                    title.kind,
                 );
                 (covers && upgrade.better).then(|| {
                     let step = judged_step(&candidate, &profile);
@@ -6785,6 +6786,7 @@ impl Engine {
                         claim,
                         (&languages, release_in, &release.indexer_id, &order),
                         (&quality, measured),
+                        title.kind,
                     )
                 });
                 match short {
@@ -8333,6 +8335,7 @@ fn falls_short(
     (claimed, claimed_measured): (Quality, Measured),
     (languages, release_in, indexer_id, order): (&Languages, Spoken, &IndexerId, &TrackerOrder),
     (quality, measured): (&Quality, Measured),
+    kind: Kind,
 ) -> Option<String> {
     let fit = profile.fit(quality, measured).ok()?;
     if let Ok(said) = profile.fit(&claimed, claimed_measured)
@@ -8352,6 +8355,7 @@ fn falls_short(
             spoken: release_in,
             tracker: Some(indexer_id),
             order,
+            kind,
         };
         let comparison = decide::betters(
             profile,
@@ -8511,19 +8515,45 @@ pub(crate) fn wanting_better_when_done(
 }
 
 /// Every available Part of a fulfilled Want whose held file, judged as [`judge_held`] does,
-/// `keep`s. Each Title is read once: every Want read foresees the backlog search, over the
-/// whole Library.
+/// `keep`s.
 fn done_parts_where(
     connection: &rusqlite::Connection,
     profiles: &Profiles,
     order: &[Language],
     keep: impl Fn(&HeldJudgment) -> bool,
 ) -> Result<Vec<WantedPart>, StoreError> {
+    let done = want::available_done(connection)?;
+    parts_where(connection, profiles, order, done, keep)
+}
+
+/// Every Part of an open or a done Want whose held file a Profile judges: what a Feed Release
+/// may replace, by Level and then score (#2756). A search looks only for [`backlog_wanted`].
+pub(crate) fn feed_replaceable(
+    connection: &rusqlite::Connection,
+    profiles: &Profiles,
+    order: &[Language],
+) -> Result<Vec<WantedPart>, StoreError> {
+    let mut parts = want::available(connection)?;
+    parts.extend(want::available_done(connection)?);
+    parts_where(connection, profiles, order, parts, |judged| {
+        judged.replaceable
+    })
+}
+
+/// The `parts` whose held file, judged as [`judge_held`] does, `keep`s. Each Title is read
+/// once: every Want read foresees the backlog search, over the whole Library.
+fn parts_where(
+    connection: &rusqlite::Connection,
+    profiles: &Profiles,
+    order: &[Language],
+    parts: Vec<WantedPart>,
+    keep: impl Fn(&HeldJudgment) -> bool,
+) -> Result<Vec<WantedPart>, StoreError> {
     let mut compiled = HashMap::new();
     let mut titles: HashMap<TitleId, (Title, HashMap<PartId, u32>)> = HashMap::new();
     let mut kept = Vec::new();
-    // `available_done` leaves out what `judge_held` would keep as is.
-    for part in want::available_done(connection)? {
+    // `available` and `available_done` leave out what `judge_held` would keep as is.
+    for part in parts {
         let (title, running) = match titles.entry(part.part.title_id.clone()) {
             Entry::Occupied(entry) => entry.into_mut(),
             Entry::Vacant(entry) => {
@@ -8594,6 +8624,9 @@ pub(crate) struct HeldJudgment {
     pub off_target: bool,
     /// Why it meets no Level; never set for a cam, which meets none either.
     pub unmet: Option<String>,
+    /// A Profile judges the file, so a Feed Release may replace it by Level and score,
+    /// wanting better or not (#2756).
+    replaceable: bool,
 }
 
 impl HeldJudgment {
@@ -8613,6 +8646,7 @@ impl HeldJudgment {
             level_or_language: when_done(WhenDone::LevelOrLanguage),
             off_target: profile.off_target(&file.quality, file.measured),
             unmet,
+            replaceable: true,
         }
     }
 
@@ -8632,6 +8666,7 @@ impl HeldJudgment {
         self.level_only = false;
         self.level_or_language = false;
         self.off_target = false;
+        self.replaceable = false;
     }
 
     /// No file or no Profile leaves it good enough: nothing to judge.

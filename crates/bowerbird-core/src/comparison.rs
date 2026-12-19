@@ -24,15 +24,13 @@ text_enum! {
         LanguageUnlisted = "language_unlisted",
         LanguageUp = "language_up",
         LanguageDown = "language_down",
-        OnTarget = "on_target",
-        /// The Level has no target, and nothing above decided.
-        InRange = "in_range",
-        /// The score is higher than the file's by at least `REPLACE_MARGIN` (#2657).
+        /// The score is higher than the file's by at least `engine.min_increase` for the
+        /// Title's Kind (#2756).
         ScoreUp = "score_up",
-        /// The score is not higher than the file's by `REPLACE_MARGIN`.
+        /// The score is not higher than the file's by `engine.min_increase`.
         ScoreShort = "score_short",
-        /// The Want is done: only a higher Level, HDR, a higher score for a file off target or,
-        /// by `engine.upgrade_language_when_done`, a better language replaces.
+        /// The Want is done: a better language standing replaces only by
+        /// `engine.upgrade_language_when_done`.
         Done = "done",
         /// The file also holds a Part the Release does not.
         FileShared = "file_shared",
@@ -96,11 +94,8 @@ impl ComparisonReason {
     pub fn decided(self) -> Option<Fact> {
         match self {
             Self::HeldPreRelease => Some(Fact::Source),
-            Self::HeldNoLevel | Self::LevelUp | Self::LevelDown | Self::InRange | Self::Done => {
-                Some(Fact::Level)
-            }
+            Self::HeldNoLevel | Self::LevelUp | Self::LevelDown | Self::Done => Some(Fact::Level),
             Self::LanguageUnlisted | Self::LanguageUp | Self::LanguageDown => Some(Fact::Language),
-            Self::OnTarget => Some(Fact::Size),
             Self::ScoreUp | Self::ScoreShort => Some(Fact::Score),
             Self::FileShared | Self::Picked | Self::Locked => None,
         }

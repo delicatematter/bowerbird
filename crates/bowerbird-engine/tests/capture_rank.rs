@@ -278,12 +278,12 @@ async fn multilanguage_and_a_trackers_number_weigh_against_the_source() {
     );
 }
 
-/// A file held as a capture on target is not bettered by a web Release on target: a file on
-/// target is kept whatever the scores.
+/// A file held as a capture on target is replaced by a web Release on target: 1000 over 700
+/// clears the minimum increase, on target or not (#2756).
 ///
-/// Mutation: `upgrade` without its on-target arm: the web Release, 1000 over 700, replaces it.
+/// Mutation: `upgrade` keeping a file on target: it reads `score_short`.
 #[tokio::test]
-async fn a_held_capture_is_not_replaced_for_its_source_alone() {
+async fn a_held_capture_on_target_is_replaced_by_a_web_copy_scoring_300_more() {
     let h = Harness::finding(Vec::new());
     let explained = h
         .call(
@@ -296,6 +296,6 @@ async fn a_held_capture_is_not_replaced_for_its_source_alone() {
         )
         .await;
     let upgrade = &explained["releases"][0]["upgrade"];
-    assert_eq!(upgrade["better"], false, "{explained:#}");
-    assert_eq!(upgrade["reason"], "on_target", "{explained:#}");
+    assert_eq!(upgrade["better"], true, "{explained:#}");
+    assert_eq!(upgrade["reason"], "score_up", "{explained:#}");
 }

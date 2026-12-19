@@ -689,8 +689,10 @@ async fn over_the_max_then_one_that_meets_it_a_week_later() {
     .await;
 }
 
+/// A file on target, 900, against one nearer it, 950: 50 more, short of the minimum increase
+/// (#2756).
 #[tokio::test]
-async fn a_file_on_target_is_never_replaced_within_its_level() {
+async fn a_file_on_target_is_kept_against_a_copy_scoring_50_more() {
     example(
         json!([uhd()]),
         Some(("2160p", 42)),
@@ -711,7 +713,7 @@ async fn a_file_off_target_is_replaced_by_one_on_target() {
     .await;
 }
 
-/// #2657: off target, 500 betters 100 by more than the margin.
+/// #2657: off target, 500 betters 100 by more than the minimum increase.
 #[tokio::test]
 async fn nearer_the_target_by_the_margin_replaces_a_file_off_target() {
     example(
@@ -723,9 +725,10 @@ async fn nearer_the_target_by_the_margin_replaces_a_file_off_target() {
     .await;
 }
 
-/// #2657: a 23 GB copy, 150, does not replace a 22 GB file, 100: short of the margin.
+/// #2657: a 23 GB copy, 150, does not replace a 22 GB file, 100: 50 more, short of the
+/// minimum increase of 100 (#2756).
 ///
-/// Mutation: `REPLACE_MARGIN` 0: A replaces it.
+/// Mutation: `MinIncrease::DEFAULT` 50: A replaces it.
 #[tokio::test]
 async fn a_copy_a_gigabyte_larger_replaces_nothing() {
     example(
@@ -771,8 +774,9 @@ async fn without_a_target_the_largest_in_range_is_taken() {
     .await;
 }
 
+/// No target: a larger copy scores no more, so it replaces nothing (#2756).
 #[tokio::test]
-async fn without_a_target_a_file_in_range_is_kept() {
+async fn without_a_target_a_larger_copy_scoring_no_more_replaces_nothing() {
     example(
         json!([uhd_plain()]),
         Some(("2160p", 26)),
@@ -855,7 +859,7 @@ async fn a_file_above_the_band_is_replaced_by_a_smaller_one_nearer_the_target() 
 }
 
 #[tokio::test]
-async fn without_a_target_a_file_in_range_is_kept_whatever_is_offered() {
+async fn without_a_target_a_larger_copy_scoring_the_same_is_kept() {
     band_example(None, 30, 80, Held::Open, false).await;
 }
 
@@ -902,7 +906,8 @@ async fn a_done_wants_file_off_target_is_replaced_from_a_feed_or_a_search() {
     band_example(Some("5GB/h"), 20, 35, Held::Done, true).await;
 }
 
-/// #2142: a file on target is never swapped for another on target.
+/// #2142: a done Want's file on target wants nothing better, so nothing is searched or
+/// taken for it.
 #[tokio::test]
 async fn a_done_wants_file_on_target_is_kept() {
     band_example(Some("5GB/h"), 50, 54, Held::Done, false).await;
@@ -2780,7 +2785,18 @@ async fn hdr_example(
     offers: &[(&str, bool, u64)],
     taken: Option<&str>,
 ) {
-    for way in [Way::Feed, Way::Search] {
+    hdr_ways(prefer_hdr, held, done, offers, [taken, taken]).await;
+}
+
+/// [`hdr_example`] with the group taken through the Feed, then through a search.
+async fn hdr_ways(
+    prefer_hdr: bool,
+    held: Option<(u64, Option<&str>, bool)>,
+    done: bool,
+    offers: &[(&str, bool, u64)],
+    taken_by_way: [Option<&str>; 2],
+) {
+    for (way, taken) in [Way::Feed, Way::Search].into_iter().zip(taken_by_way) {
         let h = Harness::new(way, profile(hdr_level(prefer_hdr), "1h")).await;
         if let Some((gb, hdr, read)) = held {
             h.hold_2160p(gb, hdr, read).await;
@@ -2830,7 +2846,7 @@ async fn an_sdr_release_is_taken_when_nothing_else_is_listed() {
 }
 
 /// #2252: a held HDR file off target, 1033, is not replaced by an SDR copy on target, 1000:
-/// short of the margin.
+/// short of the minimum increase.
 ///
 /// Mutation: `hdr` read as 0: B replaces it.
 #[tokio::test]
@@ -2839,14 +2855,15 @@ async fn an_sdr_release_never_replaces_held_hdr() {
     hdr_example(true, held, false, &[("B", false, 18)], None).await;
 }
 
-/// #2252: a done Want's SDR file on target, 1000, takes an HDR copy a little further from
-/// the target, 1186, from a Feed and from a person's ask.
+/// #2756: points make no file look for better, so a done Want's SDR file on target, 1000,
+/// is not searched for HDR. A Feed judges every held file: its HDR copy, 1186, replaces it.
 ///
-/// Mutation: `lacks_hdr` always false: the done Want takes nothing.
+/// Mutation: `wants_better_when_done` counting a file without HDR at a Level that prefers
+/// it: the search takes A. A Feed judging only files that want better: the Feed takes none.
 #[tokio::test]
-async fn an_hdr_release_replaces_held_sdr_on_target_from_a_feed() {
+async fn a_done_wants_sdr_file_on_target_is_not_searched_for_hdr_but_a_feeds_copy_replaces_it() {
     let held = Some((18, None, true));
-    hdr_example(true, held, true, &[("A", true, 19)], Some("A")).await;
+    hdr_ways(true, held, true, &[("A", true, 19)], [Some("A"), None]).await;
 }
 
 /// #2657: a held file whose headers no scan has read is scored from its name, which states
@@ -2913,12 +2930,16 @@ async fn a_held_file_whose_header_read_failed_is_scored_from_its_name() {
 }
 
 /// #2408: a held file whose headers were read and state no color, named with no HDR word,
-/// has HDR not known: an HDR copy on target does not replace it for HDR alone.
+/// has HDR not known. #2756: it is scored from its name, 1000, so a Feed's HDR copy on
+/// target, 1186, replaces it; a search never looks for one.
 ///
-/// Mutation: `hdr_unread` taking any read as stated: A replaces it.
+/// Mutation: `hdr_unread` taking any read as stated: `title_get` serves `hdr_unread` false.
 #[tokio::test]
-async fn under_prefer_hdr_an_hdr_release_does_not_replace_a_file_whose_headers_state_no_color() {
-    for way in [Way::Feed, Way::Search] {
+async fn under_prefer_hdr_a_feeds_hdr_copy_replaces_a_file_whose_headers_state_no_color_by_score() {
+    for (way, taken) in [
+        (Way::Feed, vec![web_name("A", true)]),
+        (Way::Search, vec![]),
+    ] {
         let h = Harness::new(way, profile(hdr_level(true), "1h")).await;
         h.hold_2160p(18, None, false).await;
         h.headers_read(false).await;
@@ -2926,14 +2947,15 @@ async fn under_prefer_hdr_an_hdr_release_does_not_replace_a_file_whose_headers_s
         let start = now();
         h.at(start, vec![web("A", true, 19, start)]).await;
         h.at(start + HOUR + MINUTE, vec![]).await;
-        assert!(h.taken().is_empty(), "{way:?}: {:?}", h.taken());
+        assert_eq!(h.taken(), taken, "{way:?}");
     }
 }
 
 /// #2252: a done Want's SDR file on target reads Done, and the backlog search never searches
 /// it for HDR.
 ///
-/// Mutation: `lacks_hdr` counted in `off_target`: the Want reads Off target and is searched.
+/// Mutation: a file without HDR at a Level that prefers it counted in `off_target`: the Want
+/// reads Off target and is searched.
 #[tokio::test]
 async fn held_sdr_on_target_reads_done_and_is_not_searched() {
     let h = Harness::new(Way::Feed, profile(hdr_level(true), "1h")).await;
@@ -2965,22 +2987,23 @@ async fn held_hdr_off_target_reads_off_target_and_takes_an_hdr_copy_nearer() {
     hdr_example(true, held, true, &offers, Some("A")).await;
 }
 
-/// #2252 (2.6): a Release taken for its HDR whose file's headers say SDR measures no better
-/// than the SDR file held on target: the held file stays, and an ask does not take it again.
+/// #2252 (2.6): a Release taken for its HDR, 700 over a held SDR file off target at 500,
+/// whose file's headers say SDR measures 500, no better: the held file stays, and an ask
+/// does not take it again.
 ///
 /// Mutation: Verify keeping the claimed HDR: the SDR file is placed over the one held.
 /// The refusal not read by `decide::judge`: the fake client fails it for adding A again and
 /// again.
 #[tokio::test(start_paused = true)]
-async fn a_release_claiming_hdr_whose_file_has_none_leaves_a_held_file_on_target() {
+async fn a_release_claiming_hdr_whose_file_has_none_leaves_a_held_file_it_does_not_better() {
     let mut h = Harness::new(Way::Feed, profile(hdr_level(true), "0s")).await;
-    h.hold_2160p(18, None, true).await;
+    h.hold_2160p(13, None, true).await;
     h.fulfill().await;
     h.read_containers_as(reads_sdr());
     let start = now();
-    h.at(start, vec![web("A", true, 19, start)]).await;
+    h.at(start, vec![web("A", true, 13, start)]).await;
     assert_eq!(h.taken(), [web_name("A", true)]);
-    h.complete(start + HOUR, 19).await;
+    h.complete(start + HOUR, 13).await;
     assert_eq!(h.jobs("succeeded").await, 0, "not placed");
     let reason: String = h
         .store
@@ -2993,20 +3016,22 @@ async fn a_release_claiming_hdr_whose_file_has_none_leaves_a_held_file_on_target
         })
         .await
         .unwrap();
-    assert!(reason.contains("on_target · "), "{reason}");
+    assert!(reason.contains("score_short · "), "{reason}");
     let _ = h.engine.search_title(h.title_id.clone()).await;
     h.tick(start + 2 * HOUR).await;
     assert_eq!(h.taken(), [web_name("A", true)], "not taken again");
 }
 
-/// #2252: a held file whose HDR is not known yet may have it, so HDR does not better it.
-/// On target, an HDR copy on target too takes nothing.
+/// #2252: a held file on target whose HDR is not known yet wants nothing better, so no
+/// search looks for an HDR copy. #2756: scored from its name, 1000, it is replaced by a
+/// Feed's HDR copy on target, 1186.
 ///
-/// Mutation: `lacks_hdr` reading an unread file as SDR: A replaces it.
+/// Mutation: `wants_better` counting a file not known to have HDR at a Level that prefers
+/// it: the search takes A.
 #[tokio::test]
-async fn held_unread_is_not_bettered_by_an_hdr_release_at_a_target_equal_size() {
+async fn held_unread_on_target_is_not_searched_for_hdr_but_a_feeds_copy_replaces_it() {
     let held = Some((18, None, false));
-    hdr_example(true, held, false, &[("A", true, 19)], None).await;
+    hdr_ways(true, held, false, &[("A", true, 19)], [Some("A"), None]).await;
 }
 
 /// #2252: off target, an unread file is scored from its name, 833, and an HDR copy on
@@ -3017,14 +3042,15 @@ async fn held_unread_off_target_takes_an_hdr_release_nearer_the_target() {
     hdr_example(true, held, false, &[("A", true, 18)], Some("A")).await;
 }
 
-/// #2252: an open Want's file read as SDR on target is searched and bettered by HDR, as a
-/// done Want's is from a Feed.
+/// #2756: an open Want's file read as SDR on target wants nothing better for HDR, so no
+/// search looks for an HDR copy. A Feed's HDR copy, 1186, replaces it by score.
 ///
-/// Mutation: `lacks_hdr` left out of `wants_better`: the search takes nothing.
+/// Mutation: `wants_better` counting a file without HDR at a Level that prefers it: the
+/// search takes A. A Feed judging only files that want better: the Feed takes none.
 #[tokio::test]
-async fn held_read_as_sdr_is_bettered_by_an_hdr_release() {
+async fn an_open_wants_sdr_file_on_target_is_not_searched_for_hdr_but_a_feeds_copy_replaces_it() {
     let held = Some((18, None, true));
-    hdr_example(true, held, false, &[("A", true, 19)], Some("A")).await;
+    hdr_ways(true, held, false, &[("A", true, 19)], [Some("A"), None]).await;
 }
 
 /// Container reads whose headers show no HDR.

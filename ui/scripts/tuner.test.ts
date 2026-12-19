@@ -18,9 +18,11 @@ const field = (key: string, shape: Field["shape"], more: Partial<Field> = {}): F
   ({ key, shape, nullable: false, required: false, default: null, choices: [], fields: [], item: null, locked: null, restarts: null, expects: "text", ...more }) as Field;
 
 const POINTS = { full_season: 1000, upscaled: -1000, multilanguage: -500, recorded_from_tv: -300, hdr: 200, dolby_vision: 50, hdr10_plus: 10, dolby_vision_alone: -100, on_target: 1000 };
+const MIN_INCREASE = { film: 100, show: 100 };
 const ENGINE = field("engine", "group", {
   fields: [
     field("engine.points", "group", { fields: Object.keys(POINTS).map((key) => field(`engine.points.${key}`, "number", { description: `About ${key}` })) }),
+    field("engine.min_increase", "group", { description: "About the minimum increase", fields: ["film", "show"].map((kind) => field(`engine.min_increase.${kind}`, "integer")) }),
     field("engine.languages", "list", { item: field("", "choice", { choices: ["original", "english"] }) }),
     field("engine.upgrade_language_when_done", "switch", { default: true }),
   ],
@@ -35,9 +37,14 @@ const quality = { audio: null, codec: null, hdr: null, modifier: null, resolutio
 const release = (name: string, total: number, best: boolean) => ({
   name, indexer_id: "made-up-tracker", level: 1, per_hour: 4e9, quality, ruled_out: null, best, score: { total, parts: [{ point: "on_target", points: total }] },
 });
-/** The engine stand-in: Recorded from TV at -800 or below moves the pick from the capture to the WEB-DL. */
+/** The engine stand-in: Recorded from TV at -800 or below moves the pick from the capture to the WEB-DL; a show's
+ * minimum increase over 100 keeps its held file, so no row replaces it. */
 function ranked(args: Record<string, unknown>) {
-  const points = (args.engine as { points: typeof POINTS }).points;
+  const { points, min_increase } = args.engine as { points: typeof POINTS; min_increase: Record<string, number> };
+  if (String(args.title_id).startsWith("title_show") && min_increase.show > 100) {
+    const kept = (name: string, total: number) => ({ ...release(name, total, false), ruled_out: "Not better" });
+    return { profile_id: "hd", searched_at: "2026-12-01T00:00:00Z", searching: false, saved_best: "Made.Up.HDTV", releases: [kept("Made.Up.HDTV", 700), kept("Made.Up.WEB-DL", 400)] };
+  }
   const web = points.recorded_from_tv <= -800;
   return {
     profile_id: "hd", searched_at: "2026-12-01T00:00:00Z", searching: false, saved_best: "Made.Up.HDTV",
@@ -52,7 +59,7 @@ const SAVED = { change: "1 setting", config: [], errors: [], restarting: false, 
 
 function answers(more: Answers = {}): Answers {
   return {
-    settings_get: { fields: [ENGINE], values: { engine: { points: POINTS, languages: ["original"], upgrade_language_when_done: true } }, origins: {} },
+    settings_get: { fields: [ENGINE], values: { engine: { points: POINTS, min_increase: MIN_INCREASE, languages: ["original"], upgrade_language_when_done: true } }, origins: {} },
     config_schema: { fields: { profile: [BAND] }, kinds: {} },
     config_list: { kinds: [{ kind: "tracker", folder: "trackers", items: [{ id: "made-up-tracker", errors: [], item: { adapter: "made-up", searching: { film_points: 0 } } }] }] },
     profile_list: {
@@ -182,6 +189,26 @@ test("an edit ranks every card again through release_rank and writes nothing; ea
   assert.equal(words(page.findAll((element) => element.matches(".tuner-count"))[0]), "10 Titles differ");
   assert.deepEqual(sent("settings_save"), []);
   assert.equal(words(apply(page)), "Apply · 1 change");
+});
+
+// Mutation: the Minimum increase boxes left out of `Dials`, or their edit not put in `draft.engine`: the shows' cards keep
+// their pick.
+test("Minimum increase is one number per kind beside the points; an edit judges the rows by it before Apply", async () => {
+  const page = await open();
+  const row = page.findAll((element) => element.matches(".tuner-kinds") && !element.matches(".tuner-columns"))[0];
+  assert.equal(words(row), "Minimum increase?", "the label and its help mark");
+  const heads = page.findAll((element) => element.matches(".tuner-kinds.tuner-columns"))[0];
+  assert.deepEqual([...heads.querySelectorAll("span")].map(words), ["", "Films", "Shows"]);
+  assert.equal(page.find<HTMLInputElement>("Minimum increase films", "input").value, "100");
+  await page.type(page.find<HTMLInputElement>("Minimum increase shows", "input"), "150");
+  const last = sent("release_rank").at(-1) as { engine: { min_increase: Record<string, number> } };
+  assert.deepEqual(last.engine.min_increase, { film: 100, show: 150 });
+  assert.equal(pick(page, "Show 1"), undefined);
+  assert.match(words(card(page, "Show 1")), /Not better/);
+  assert.equal(pick(page, "Film 1"), "Made.Up.HDTV");
+  assert.deepEqual(sent("settings_save"), []);
+  await page.click(apply(page));
+  assert.deepEqual((sent("settings_save")[0] as { values: unknown }).values, { "engine.min_increase": { film: 100, show: 150 } });
 });
 
 // Mutation: Reset keeping the draft.

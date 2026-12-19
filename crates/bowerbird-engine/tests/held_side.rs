@@ -180,11 +180,11 @@ async fn a_held_file_named_without_quality_is_compared_at_its_stored_level_by_ev
     served.agree("level_up");
 }
 
-/// An episode held at 2160p whose headers proved it SDR, against an HDR copy at a Level
-/// that prefers HDR: every reader serves `score_up`, 1200 over 1000.
+/// An episode held at 2160p off target whose headers proved it SDR, against an HDR copy at a
+/// Level that prefers HDR: every reader serves `score_up`, 1200 over 500, and holds it SDR.
 ///
-/// Mutation: `held_files` serving each file's HDR as not read: `release_explain` reads
-/// `on_target`.
+/// Mutation: `held_files` serving each file's HDR as not read: `release_explain`'s held
+/// side reads `unread`.
 #[tokio::test]
 async fn a_held_episode_proven_sdr_by_its_headers_loses_to_hdr_in_every_reader() {
     let world = World::new();
@@ -217,7 +217,7 @@ async fn a_held_episode_proven_sdr_by_its_headers_loses_to_hdr_in_every_reader()
     let held = HeldFile {
         path: "Copper Kettle/Season 01/Copper Kettle S01E01 WEBDL-2160p.mkv",
         quality: json!({"source": "web_dl", "resolution": "2160p"}),
-        bytes: 18 * GB,
+        bytes: 13 * GB,
     };
     hold(&world, part_id, held).await;
     let served = served(
@@ -241,8 +241,8 @@ async fn a_held_episode_proven_sdr_by_its_headers_loses_to_hdr_in_every_reader()
 /// #2565: a film held under a name that states no language, whose audio tracks state
 /// Hungarian: every reader holds it as Hungarian, and the original betters it.
 ///
-/// Mutation: `held_file` taking the name's languages over the tracks': the step and the pick list read
-/// `in_range`.
+/// Mutation: `held_file` taking the name's languages over the tracks': the step and the pick
+/// list read `score_short`.
 #[tokio::test]
 async fn a_held_film_whose_audio_tracks_state_a_dub_is_judged_by_them_in_every_reader() {
     let world = World::new();
@@ -310,10 +310,11 @@ async fn a_held_film_whose_audio_tracks_state_a_dub_is_judged_by_them_in_every_r
 /// #2562: a held Dolby Vision over HDR10 episode against a 2160p Blu-ray copy whose name
 /// states no HDR. The copy reads HDR10 from its source in every reader, so it is no
 /// `hdr_loss`: two HDR copies are judged by score, and the HDR10 copy on target, 1200, is
-/// short of the Dolby Vision file at 15 GB/h, 1083, by more than 33.
+/// 117 above the Dolby Vision file at 15 GB/h, 1083: past the minimum increase of 100, it
+/// is taken.
 ///
-/// Mutation: the parser's source reading removed: every reader serves `hdr_loss` and
-/// nothing is taken.
+/// Mutation: the parser's source reading removed: the copy scores no HDR, 1000, and every
+/// reader serves `score_short`.
 #[tokio::test]
 async fn a_held_dolby_vision_file_is_no_hdr_loss_against_a_2160p_disc_silent_on_hdr() {
     let world = World::new();
@@ -365,7 +366,7 @@ async fn a_held_dolby_vision_file_is_no_hdr_loss_against_a_2160p_disc_silent_on_
         }),
     )
     .await;
-    served.agree("score_short");
+    served.agree("score_up");
     for compared in [&served.step, &served.listed, &served.explained] {
         let release = &compared["release"];
         assert_eq!(
@@ -377,7 +378,7 @@ async fn a_held_dolby_vision_file_is_no_hdr_loss_against_a_2160p_disc_silent_on_
     let taken: Vec<String> = (world.client.added().into_iter())
         .map(|release| release.name)
         .collect();
-    assert!(taken.is_empty(), "{taken:?}");
+    assert_eq!(taken, [offered.name], "{taken:?}");
 }
 
 /// #2583: a film a Job placed from `release` as the file at `path`, recorded as placing
@@ -528,15 +529,17 @@ async fn a_held_1080p_disc_image_reads_hdr_unread_and_a_level_up_still_replaces_
 }
 
 /// #2583: an ordinary file placed and read by Verify, its name silent on HDR: it reads SDR
-/// as before, and an HDR Release is `score_up` in every reader.
+/// as before, and an HDR Release on target, 1200, is `score_up` over it off target, 500, in
+/// every reader.
 ///
 /// Mutation: `hdr_unread` ignoring `verified`: the held side reads `unread`.
 #[tokio::test]
 async fn a_placed_file_verify_read_as_sdr_still_loses_to_hdr() {
     let offered = release("Glass.Orchard.2019.2160p.WEB-DL.HDR10.x265-GRP", 18);
-    let held = release("Glass.Orchard.2019.2160p.WEB-DL.x265-GRP", 18);
+    let held = release("Glass.Orchard.2019.2160p.WEB-DL.x265-GRP", 13);
     let (served, taken) = placed_against(
-        json!([{ "resolution": "2160p", "prefer_hdr": true }]),
+        json!([{ "resolution": "2160p", "min": "4GB/h", "max": "45GB/h", "target": "9GB/h",
+                 "prefer_hdr": true }]),
         (
             held,
             "Glass Orchard (2019)/Glass Orchard (2019) [WEBDL-2160p].mkv",
@@ -590,7 +593,7 @@ async fn judged_across_the_target(held: u64, offered: u64, reason: &str) {
 /// #2648: the file at 1.01 GB/h, 5, against the Release at 4.58, 774. The
 /// Release replaces it (#2657).
 ///
-/// Mutation: `REPLACE_MARGIN` 800: nothing is taken.
+/// Mutation: `MinIncrease::DEFAULT` 800: nothing is taken.
 #[tokio::test]
 async fn a_release_above_the_target_outscores_a_file_far_below() {
     judged_across_the_target(100, 460, "score_up").await;

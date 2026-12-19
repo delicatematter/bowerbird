@@ -16,7 +16,7 @@ use bowerbird_store::{StoreError, event_log};
 use bowerbird_wants::want;
 
 use crate::decide::{self, Judged, Wanted};
-use crate::engine::{Engine, decide_inputs, missing_or_wanting_better, wanting_better_when_done};
+use crate::engine::{Engine, decide_inputs, feed_replaceable};
 use crate::engine::{failing_cause, unanswered};
 use crate::feed::{self, Cursor, Feed, Read, Worked};
 use crate::job::{self, JobRow, Ranking, StepOutcome};
@@ -719,21 +719,18 @@ impl Engine {
         }
     }
 
-    /// Every Title with missing Parts, files its open Want's Profile wants better than, or
-    /// files a done Want's could move up a Level, and every choosing Job, whose Parts the
-    /// others leave out.
+    /// Every Title with missing Parts or held files a Release may replace, and every choosing
+    /// Job, whose Parts the others leave out. A Feed costs no Tracker call, so it judges every
+    /// held file, wanting better or not (#2756).
     async fn targets(&self) -> Result<Vec<Target>, StoreError> {
         let profiles = self.inner.plugins.profiles.clone();
         let languages = self.language_order();
-        let when_done = self.when_done();
         self.inner
             .store
             .call(move |c| {
                 let joinable = job::joinable(c)?;
-                let mut wanted = missing_or_wanting_better(c, &profiles, &languages)?;
-                wanted.extend(wanting_better_when_done(
-                    c, &profiles, &languages, when_done,
-                )?);
+                let mut wanted = want::missing(c)?;
+                wanted.extend(feed_replaceable(c, &profiles, &languages)?);
                 let mut by_title: Vec<(TitleId, Target)> = Vec::new();
                 for part in wanted {
                     let held = |row: &JobRow| row.job.part_ids.contains(&part.part.id);

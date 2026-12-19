@@ -15,7 +15,7 @@ const field = (key: string, shape: Field["shape"], more: Partial<Field> = {}): F
 
 /** The Tuner, which draws `engine.languages`, with nothing else to show. */
 const tuner = (fields: Field[]) => ({
-  settings_get: { fields: [field("engine", "group", { fields })], values: { engine: { points: {}, languages: ["english"] } }, origins: {} },
+  settings_get: { fields: [field("engine", "group", { fields })], values: { engine: { points: {}, min_increase: { film: 100, show: 100 }, languages: ["english"] } }, origins: {} },
   profile_list: { profiles: [], new_want_profile_id: "made-up", titles: {}, remove_refused: {} },
   config_list: { kinds: [] },
   config_schema: { fields: {}, kinds: {} },
