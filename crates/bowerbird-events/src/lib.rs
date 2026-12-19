@@ -9,6 +9,7 @@ mod operations;
 mod outlets;
 mod sink;
 mod sink_runner;
+mod watch_history;
 
 pub use jellyfin_sink::{JellyfinSink, PathMapping};
 pub use live::LIVE_PATH;

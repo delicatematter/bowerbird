@@ -29,7 +29,7 @@ use crate::sink_runner::{self, BATCH, POLL};
 // #1919: its keys are bare under the item until the project rules on a prefix.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-#[schemars(extend("x-order" = ["url", "api_key", "path_mappings"]))]
+#[schemars(extend("x-order" = ["url", "api_key", "sync_watch_data", "path_mappings"]))]
 pub struct JellyfinSink {
     /// Jellyfin's address, like `http://jellyfin:8096`.
     ///
@@ -39,6 +39,11 @@ pub struct JellyfinSink {
     pub url: String,
     /// An API key from Jellyfin's Dashboard > API Keys.
     pub api_key: SecretName,
+    /// Reads what was watched in Jellyfin, for the Watched column.
+    ///
+    /// The `watch_sync` Schedule reads every Jellyfin user's plays; any one counts.
+    #[serde(default)]
+    pub sync_watch_data: bool,
     /// Needed when Jellyfin sees your Library at other paths.
     ///
     /// This happens when each runs in its own container. The first entry that matches turns
@@ -219,9 +224,9 @@ impl Batch {
 }
 
 pub(crate) struct Jellyfin {
-    name: SinkName,
+    pub(crate) name: SinkName,
     sink: JellyfinSink,
-    http: HttpClient,
+    pub(crate) http: HttpClient,
     secrets: Secrets,
 }
 
@@ -309,7 +314,11 @@ impl Jellyfin {
         })
     }
 
-    fn request(&self, method: Method, path: &str) -> Result<reqwest::RequestBuilder, SinkError> {
+    pub(crate) fn request(
+        &self,
+        method: Method,
+        path: &str,
+    ) -> Result<reqwest::RequestBuilder, SinkError> {
         let url = format!("{}{path}", self.sink.url.trim_end_matches('/'));
         let api_key = secret(&self.secrets, &self.name, &self.sink.api_key)?;
         Ok(self.http.request(method, &url).header(
@@ -420,8 +429,11 @@ mod tests {
         let keys = |fields: &[bowerbird_settings::Field]| -> Vec<String> {
             fields.iter().map(|field| field.key.clone()).collect()
         };
-        assert_eq!(keys(&fields), ["url", "api_key", "path_mappings"]);
-        let mapping = fields[2].item.as_ref().unwrap();
+        assert_eq!(
+            keys(&fields),
+            ["url", "api_key", "sync_watch_data", "path_mappings"]
+        );
+        let mapping = fields[3].item.as_ref().unwrap();
         assert_eq!(keys(&mapping.fields), ["local", "jellyfin"]);
     }
 

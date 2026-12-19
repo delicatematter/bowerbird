@@ -1,21 +1,82 @@
 //! What each built-in Schedule runs, and how its outcome reads.
 
-use bowerbird_core::schedule::ScheduleName;
+use std::collections::{BTreeMap, BTreeSet};
+
+use bowerbird_config::KindReceiver;
+use bowerbird_core::id::JellyfinSinkId;
+use bowerbird_core::schedule::{RunCause, ScheduleName};
 use bowerbird_core::{ErrorKind, date};
 use bowerbird_engine::{Engine, MissingSearch, OWN, Polls};
+use bowerbird_events::{JellyfinSink, Outlets};
 use bowerbird_library::LibraryScanInput;
 use bowerbird_schedules::{Outcome, Run, Schedules, Work, work};
+use bowerbird_store::Store;
 use bowerbird_wants::Retention;
 
-pub fn works(engine: Engine, retention: Retention) -> impl Fn(ScheduleName) -> Work {
+pub fn works(
+    engine: Engine,
+    retention: Retention,
+    outlets: Outlets,
+    store: Store,
+) -> impl Fn(ScheduleName) -> Work {
     move |name| match name {
         ScheduleName::FeedPoll => feed_poll(engine.clone()),
         ScheduleName::MissingSearch => missing_search(engine.clone()),
         ScheduleName::LibraryScan => library_scan(engine.clone()),
         ScheduleName::TitleRefresh => title_refresh(engine.clone()),
         ScheduleName::Retention => prune(retention.clone()),
+        ScheduleName::WatchSync => watch_sync(outlets.clone(), store.clone()),
     }
 }
+
+/// One pass over every syncing player's watch history, stored whole. Logs `schedule_ran`
+/// only when the watch data changed, so a page re-reads it then and Activity stays quiet.
+fn watch_sync(o: Outlets, s: Store) -> Work {
+    work(move |_: Run| {
+        let (outlets, store) = (o.clone(), s.clone());
+        async move {
+            // With no Jellyfin syncing, an empty history clears what an earlier pass stored.
+            let history = outlets.watch_history().await?;
+            let syncing = history.is_some();
+            let history = history.unwrap_or_default();
+            let stored = store
+                .call(move |connection| bowerbird_wants::watched::store(connection, &history))
+                .await
+                .map_err(|error| error.to_string())?;
+            let said = if syncing {
+                format!("{} watched", count(stored.titles, "Title"))
+            } else {
+                NO_WATCH_SYNC.to_owned()
+            };
+            Ok(Outcome::nothing_if(!stored.changed, said))
+        }
+    })
+}
+
+/// Runs `watch_sync` at once each time a save turns a Jellyfin's `sync_watch_data` on.
+pub async fn watch_sync_on(mut sinks: KindReceiver<JellyfinSink>, schedules: Schedules) {
+    let syncing = |sinks: &BTreeMap<JellyfinSinkId, JellyfinSink>| -> BTreeSet<JellyfinSinkId> {
+        (sinks.iter())
+            .filter(|(_, sink)| sink.sync_watch_data)
+            .map(|(id, _)| id.clone())
+            .collect()
+    };
+    let mut were = syncing(&sinks.borrow_and_update());
+    while sinks.changed().await.is_ok() {
+        let now = syncing(&sinks.borrow_and_update());
+        if !now.is_subset(&were)
+            && let Err(error) = (schedules)
+                .run_for(ScheduleName::WatchSync, RunCause::WatchSyncOn)
+                .await
+        {
+            tracing::warn!(%error, "running watch_sync for a Jellyfin turned on");
+        }
+        were = now;
+    }
+}
+
+/// `watch_sync`'s outcome while no Jellyfin syncs watch data.
+pub const NO_WATCH_SYNC: &str = "no Jellyfin syncs watch data";
 
 fn feed_poll(e: Engine) -> Work {
     work(move |run: Run| {
@@ -237,6 +298,7 @@ mod tests {
         assert_eq!(outcome("library_scan"), "1 Media path queued");
         assert_eq!(outcome("title_refresh"), "0 Titles due");
         assert_eq!(outcome("retention"), "0 Events and 0 Jobs pruned");
+        assert_eq!(outcome("watch_sync"), super::NO_WATCH_SYNC);
         let titles = call(registry, "title_list", json!({})).await;
         assert_eq!(titles["total"], 1, "the scan took it in: {titles}");
 
@@ -392,5 +454,55 @@ mod tests {
         let tasks = call(&app.registry, "task_list", json!({})).await;
         assert_eq!(tasks["queued"], 1, "{tasks}");
         assert_eq!(tasks["items"][0]["change"]["kind"], "media_path.scan");
+    }
+
+    /// #2759: turning a Jellyfin's `sync_watch_data` on runs `watch_sync` at once, saved
+    /// off it runs nothing. The Jellyfin is on a closed port, so the run fails. Mutation:
+    /// `watch_sync_on`'s check made `false`: no run comes.
+    #[tokio::test]
+    async fn turning_watch_sync_on_runs_the_watch_sync_at_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let app = crate::app_offline(dir.path());
+        let save = |sync: bool| {
+            json!({"config": [{"kind": "jellyfin_sink", "id": "home", "item": {
+                "url": "http://127.0.0.1:9", "api_key": "jellyfin_sink.home.api_key",
+                "sync_watch_data": sync}}],
+                "secrets": {"jellyfin_sink.home.api_key": "x"}})
+        };
+        let runs = || async {
+            let listed = call(&app.registry, "schedule_list", json!({})).await;
+            let schedules = listed["schedules"].as_array().cloned().unwrap_or_default();
+            let watch = schedules
+                .iter()
+                .find(|s| s["name"] == "watch_sync")
+                .cloned();
+            watch.and_then(|s| s["runs"].as_array().cloned()).unwrap()
+        };
+        let saved = call(&app.registry, "settings_save", save(false)).await;
+        assert_eq!(saved["errors"], json!([]), "{saved}");
+        let saved = call(&app.registry, "settings_save", save(true)).await;
+        assert_eq!(saved["errors"], json!([]), "{saved}");
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(30);
+        let mut every = tokio::time::interval(std::time::Duration::from_millis(50));
+        let run = loop {
+            every.tick().await;
+            let runs = runs().await;
+            if let Some(run) = runs.iter().find(|run| run["finished_at"].is_string()) {
+                assert_eq!(runs.len(), 1, "saved off, none ran: {runs:?}");
+                break run.clone();
+            }
+            assert!(tokio::time::Instant::now() < deadline, "no run: {runs:?}");
+        };
+        assert_eq!(
+            (&run["cause"], &run["failed"]),
+            (&json!("watch_sync_on"), &json!(true))
+        );
+        assert!(
+            run["outcome"]
+                .as_str()
+                .unwrap()
+                .starts_with("jellyfin_sink/home"),
+            "{run}"
+        );
     }
 }

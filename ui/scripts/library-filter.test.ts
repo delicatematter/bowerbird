@@ -39,6 +39,7 @@ test("each part of the view narrows or sorts title_list", () => {
     profile_id: undefined,
     locked: undefined,
     warned: undefined,
+    unwatched: undefined,
     min_resolution: "1080p",
     sort: "added",
   });
@@ -53,6 +54,7 @@ test("each part of the view narrows or sorts title_list", () => {
     profile_id: undefined,
     locked: undefined,
     warned: undefined,
+    unwatched: undefined,
     sort: "name",
   });
   const every = askOf(filter("/?kind=film&state=incomplete&profile=hd&year=1990s&locked&warned"));

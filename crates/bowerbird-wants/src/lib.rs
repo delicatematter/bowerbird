@@ -15,6 +15,7 @@ pub mod testing;
 pub mod want;
 mod want_settings;
 pub mod warning;
+pub mod watched;
 
 pub use first_start::{FirstStart, first_start};
 pub use operations::{DatedPart, PartGroup, by_season, check_profile, recheck_profile, register};

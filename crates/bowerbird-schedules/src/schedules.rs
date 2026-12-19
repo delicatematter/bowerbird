@@ -647,6 +647,22 @@ impl Schedules {
         Ok(started)
     }
 
+    /// Starts a run of `name` now for `cause`, as long as it is on; refused while it runs.
+    pub async fn run_for(
+        &self,
+        name: ScheduleName,
+        cause: RunCause,
+    ) -> Result<Option<ScheduleRun>, OperationError> {
+        let (schedule, (_, work)) = self.record(&ScheduleRef::Name(name)).await?;
+        if !schedule.on {
+            return Ok(None);
+        }
+        let (started, _) = self
+            .begin(&schedule, work, date::now_seconds(), None, Some(cause))
+            .await?;
+        Ok(Some(started))
+    }
+
     /// Waits for the run to end and answers it as stored, for tests. Watches the bus, as an
     /// open page does: `finish` publishes after it writes. A run pruned past [`KEEP_RUNS`]
     /// answers NotFound.

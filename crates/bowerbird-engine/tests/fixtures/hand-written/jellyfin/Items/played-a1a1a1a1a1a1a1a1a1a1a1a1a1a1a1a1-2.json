@@ -1,0 +1,12 @@
+{
+  "Items": [
+    {"Name": "Pilot", "Id": "1000000000000000000000000000e101", "Type": "Episode", "ProviderIds": {"Tvdb": "8101"},
+     "SeriesId": "1000000000000000000000000000s001", "SeriesName": "Tin Lighthouse", "ParentIndexNumber": 1, "IndexNumber": 1,
+     "UserData": {"PlaybackPositionTicks": 0, "PlayCount": 1, "IsFavorite": false, "Played": true, "LastPlayedDate": "2026-11-01T21:00:00.5Z", "Key": "8101"}},
+    {"Name": "Second", "Id": "1000000000000000000000000000e102", "Type": "Episode", "ProviderIds": {},
+     "SeriesId": "1000000000000000000000000000s001", "SeriesName": "Tin Lighthouse", "ParentIndexNumber": 1, "IndexNumber": 2,
+     "UserData": {"PlaybackPositionTicks": 0, "PlayCount": 2, "IsFavorite": false, "Played": true, "LastPlayedDate": "2026-11-05T21:00:00Z", "Key": "8102"}}
+  ],
+  "TotalRecordCount": 4,
+  "StartIndex": 2
+}

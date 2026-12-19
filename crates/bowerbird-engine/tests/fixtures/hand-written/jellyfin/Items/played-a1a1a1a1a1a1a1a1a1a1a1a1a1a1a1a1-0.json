@@ -1,0 +1,10 @@
+{
+  "Items": [
+    {"Name": "Glass Harbor", "Id": "1000000000000000000000000000f001", "Type": "Movie", "ProviderIds": {"Tmdb": "7101", "Imdb": "tt7100001"},
+     "UserData": {"PlaybackPositionTicks": 0, "PlayCount": 1, "IsFavorite": false, "Played": true, "LastPlayedDate": "2026-10-01T20:00:00.1234567Z", "Key": "7101"}},
+    {"Name": "Night Ferry", "Id": "1000000000000000000000000000f004", "Type": "Movie", "ProviderIds": {"Tmdb": "7999"},
+     "UserData": {"PlaybackPositionTicks": 0, "PlayCount": 1, "IsFavorite": false, "Played": true, "LastPlayedDate": "2026-09-01T20:00:00Z", "Key": "7999"}}
+  ],
+  "TotalRecordCount": 4,
+  "StartIndex": 0
+}

@@ -37,3 +37,10 @@ CREATE TABLE IF NOT EXISTS warning (
 ) STRICT;
 
 CREATE INDEX IF NOT EXISTS warning_title_id ON warning (title_id);
+
+-- Watch data (#2759): what a player last said was watched, one row per Title watched. `body`
+-- is its `WatchData`; each `watch_sync` pass replaces the table whole.
+CREATE TABLE IF NOT EXISTS watched (
+    title_id TEXT PRIMARY KEY REFERENCES title (id) ON DELETE CASCADE,
+    body TEXT NOT NULL CHECK (json_valid(body))
+) STRICT;

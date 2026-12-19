@@ -25,7 +25,7 @@ import {
   type Plan,
 } from "../organizer";
 import type { AddedChange, ListedTitle, OperationError, Task, TaskAdded, TaskAddOutput, TaskListOutput, TitleId, TitleListInput, TitleListOutput, TitleTasks } from "../types";
-import { HDR_SHORT, TASK_WORDS, countOf, dotJoined, removalFilesWords, kindWord, rateLabel, sizeLabel } from "../words";
+import { HDR_SHORT, TASK_WORDS, countOf, dotJoined, removalFilesWords, kindWord, rateLabel, sizeLabel, watchedLabel } from "../words";
 
 /** Every Title `title_list` lists for `ask`, page by page, in its order. */
 async function everyTitle(ask: TitleListInput): Promise<ListedTitle[]> {
@@ -56,7 +56,7 @@ const KEYS = [
 /** A column: its CSS width, the least it takes in px, and whether it stays in place as the list scrolls sideways. */
 type Sized = { width: string; min: number; pinned?: boolean };
 type Column =
-  | (Sized & { key: "kind" | "title" | "locked" | "resolution" | "hdr" | "size" | "target" | "remove" })
+  | (Sized & { key: "kind" | "title" | "locked" | "resolution" | "hdr" | "size" | "target" | "watched" | "remove" })
   | (Sized & { key: "profile" | "mediaPath"; values: string[] });
 
 /** Row and column sizes in px: the product's list row, and a dot in its column. */
@@ -87,7 +87,7 @@ const headHeight = (columns: Column[]) =>
     ),
   );
 
-function columnsOf(profiles: string[], mediaPaths: string[]): Column[] {
+function columnsOf(profiles: string[], mediaPaths: string[], watching: boolean): Column[] {
   const box = (values: string[]) => ({ width: values.length > 0 ? `minmax(${BOX_MIN}px, ${trackOf(values)}px)` : "0px", min: values.length > 0 ? BOX_MIN : 0 });
   return [
     { key: "kind", width: "64px", min: 64, pinned: true },
@@ -99,6 +99,7 @@ function columnsOf(profiles: string[], mediaPaths: string[]): Column[] {
     { key: "hdr", width: "104px", min: 104 },
     { key: "size", width: "80px", min: 80 },
     { key: "target", width: "80px", min: 80 },
+    ...(watching ? [{ key: "watched" as const, width: "148px", min: 148 }] : []),
     { key: "remove", width: "72px", min: 72 },
   ];
 }
@@ -117,6 +118,7 @@ const HEADS: Record<Column["key"], string> = {
   hdr: "HDR",
   size: "Size",
   target: "Target",
+  watched: "Watched",
   remove: "Remove",
 };
 
@@ -153,8 +155,10 @@ function useShownRows(box: RefObject<HTMLElement | null>, count: number, spare =
 /** A box scrolls by itself; its head and every row's copy keep the same place. */
 type Sideways = (which: "profile" | "mediaPath") => { "data-box": string; ref: (element: HTMLDivElement | null) => void; onScroll: (event: UIEvent<HTMLDivElement>) => void };
 
-const titlesChanged = (change: { kind: string; event?: { name: string } }) =>
-  change.kind === "event" && /^(title_|want_|library_|tag_)/.test(change.event?.name ?? "");
+// `watch_sync` logs its run only when the watch data changed.
+const titlesChanged = (change: { kind: string; event?: { name: string; schedule?: string } }) =>
+  change.kind === "event" &&
+  (/^(title_|want_|library_|tag_)/.test(change.event?.name ?? "") || (change.event?.name === "schedule_ran" && change.event.schedule === "watch_sync"));
 
 /** The Library's marks, kept by the page so they outlive Organize turned off. */
 export type MarksState = [Marks, Dispatch<SetStateAction<Marks>>];
@@ -164,7 +168,7 @@ export type MarksState = [Marks, Dispatch<SetStateAction<Marks>>];
  * the footer read every held Title, so a mark on a row the filters hide still counts. `bar` draws the Library's toolbar
  * with Apply at its end.
  */
-export function Organizer(props: { ask: TitleListInput; marks: MarksState; bar: (actions: ReactNode) => ReactNode }) {
+export function Organizer(props: { ask: TitleListInput; watching: boolean; marks: MarksState; bar: (actions: ReactNode) => ReactNode }) {
   const titles = useLoad("organizer:titles", () => everyTitle({ held: true }), titlesChanged);
   const listed = useLoad(`organizer:shown:${JSON.stringify(props.ask)}`, () => everyTitle(props.ask), titlesChanged);
   // The rows shown last stay while another filter's list loads.
@@ -192,6 +196,7 @@ export function Organizer(props: { ask: TitleListInput; marks: MarksState; bar: 
       rows={titles.value}
       shown={shown}
       marks={props.marks}
+      watching={props.watching}
       bar={props.bar}
       profiles={choices.value.profiles.map((profile) => ({ id: profile.id, tolerance: parseFloat(profile.tolerance) || 0 }))}
       pathIds={mediaPaths.value.media_paths.map((path) => path.media_path_id)}
@@ -216,13 +221,14 @@ function Board(props: {
   rows: ListedTitle[];
   shown: ListedTitle[];
   marks: MarksState;
+  watching: boolean;
   bar: (actions: ReactNode) => ReactNode;
   profiles: { id: string; tolerance: number }[];
   pathIds: string[];
   tasks: TitleTasks[];
   running: Task | null;
 }) {
-  const { rows, shown, profiles, pathIds, tasks, running } = props;
+  const { rows, shown, profiles, pathIds, tasks, running, watching } = props;
   const [marks, setMarks] = props.marks;
   // The Tuner's order: by id.
   const profileIds = useMemo(() => profiles.map((profile) => profile.id).sort(), [profiles]);
@@ -247,7 +253,7 @@ function Board(props: {
   const footer = useMemo(() => footerOf(rows, marks, profileIds), [rows, marks, profileIds]);
   const taskOf = useMemo(() => new Map(tasks.map((counts) => [counts.title_id, taskSaid(counts, running)])), [tasks, running]);
 
-  const columns = useMemo(() => columnsOf(profileIds, pathIds), [profileIds, pathIds]);
+  const columns = useMemo(() => columnsOf(profileIds, pathIds, watching), [profileIds, pathIds, watching]);
   const head = useMemo(() => headHeight(columns), [columns]);
   const box = useRef<HTMLDivElement>(null);
   const place = useRef({ profile: 0, mediaPath: 0 });
@@ -651,6 +657,8 @@ function Cell(props: {
         </div>
       );
     }
+    case "watched":
+      return <div className="organizer-dim">{watchedLabel(row)}</div>;
     case "remove":
       return (
         <div className={`remove-mark${mark.remove ? " remove-on" : ""}${group}`} data-mark="remove" role="button" aria-label="Remove" aria-pressed={!!mark.remove}>

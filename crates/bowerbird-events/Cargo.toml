@@ -17,6 +17,7 @@ bowerbird-store.workspace = true
 futures.workspace = true
 metrics.workspace = true
 reqwest = { workspace = true, features = ["http2", "json", "gzip"] }
+url.workspace = true
 rusqlite.workspace = true
 schemars.workspace = true
 serde.workspace = true

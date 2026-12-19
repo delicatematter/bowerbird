@@ -33,6 +33,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::tag;
 use crate::warning;
+use crate::watched::WatchData;
 use bowerbird_store::StoreError;
 use bowerbird_store::event_log;
 use bowerbird_store::record;
@@ -4060,6 +4061,8 @@ pub struct TitleFilter {
     pub warned: bool,
     /// `Some(true)`: only Titles [`PartCounts::complete`]; `Some(false)`: only those not.
     pub complete: Option<bool>,
+    /// Only Titles no player says were watched.
+    pub unwatched: bool,
     /// Only these Titles: the wants crate cannot judge a file against a Profile, nor place a
     /// Title in a Media path, so the caller does.
     pub title_ids: Option<Vec<TitleId>>,
@@ -4084,6 +4087,9 @@ bowerbird_core::text_enum! {
         /// Newest first by the day it first came out, a show by its first episode; one with
         /// no date last.
         Released = "released",
+        /// Latest watched first; one marked watched with no date next, one never watched
+        /// last.
+        Watched = "watched",
     }
 }
 
@@ -4102,6 +4108,9 @@ impl TitleSort {
             Self::Released => {
                 format!("{RELEASED} IS NULL, {RELEASED} DESC, {SORT_NAME}, title.id")
             }
+            Self::Watched => {
+                format!("{WATCHED} IS NULL, {WATCHED} DESC, {SORT_NAME}, title.id")
+            }
         }
     }
 }
@@ -4115,6 +4124,10 @@ const RELEASED: &str = "(SELECT MIN(day.value) FROM part, json_each(json_array(
         json_extract(part.body, '$.release_dates.air'))) AS day
     WHERE part.title_id = title.id AND day.value IS NOT NULL
         AND coalesce(json_extract(part.body, '$.season'), 1) != 0)";
+
+/// When the Title was last watched; `''` when watched with no date, null when never.
+const WATCHED: &str = "(SELECT coalesce(json_extract(watched.body, '$.at'), '')
+    FROM watched WHERE watched.title_id = title.id)";
 
 /// The Title's oldest media file id still stored, live or not.
 const FIRST: &str = "(SELECT MIN(media_file.id) FROM part CROSS JOIN media_file
@@ -4290,6 +4303,9 @@ pub struct TitleSummary {
     /// How many of its files a refused scan found missing from their path, until a scan
     /// finds them moved or marks them gone.
     pub not_found: u32,
+    /// What a player last said was watched of it; null when never watched, or no player
+    /// syncs watch data.
+    pub watched: Option<WatchData>,
 }
 
 /// One page of `title_list`.
@@ -4356,6 +4372,7 @@ const TITLE_FILTER: &str = concat!(
          AND (:min_rating IS NULL OR json_extract(title.body, '$.rating') >= :min_rating)
          AND (NOT :locked OR json_extract(title.body, '$.never_upgrade'))
          AND (NOT :warned OR EXISTS (SELECT 1 FROM warning WHERE warning.title_id = title.id))
+         AND (NOT :unwatched OR NOT EXISTS (SELECT 1 FROM watched WHERE watched.title_id = title.id))
          AND (:complete IS NULL
              OR :complete = (title.id NOT IN (SELECT value FROM json_each(:incomplete))))"
 );
@@ -4414,7 +4431,7 @@ impl<'a> FilterParams<'a> {
         })
     }
 
-    fn bound(&self) -> [(&'static str, &dyn ToSql); 16] {
+    fn bound(&self) -> [(&'static str, &dyn ToSql); 17] {
         [
             (":kinds", &self.kinds),
             (":name", &self.name),
@@ -4430,6 +4447,7 @@ impl<'a> FilterParams<'a> {
             (":min_rating", &self.min_rating),
             (":locked", &self.filter.locked),
             (":warned", &self.filter.warned),
+            (":unwatched", &self.filter.unwatched),
             (":complete", &self.filter.complete),
             (":incomplete", &self.incomplete),
         ]
@@ -4652,6 +4670,7 @@ fn counted(
     let mut counts = part_counts(connection, &ids)?;
     let mut on_disk = on_disk(connection, &ids)?;
     let mut not_found = not_found(connection, &ids)?;
+    let mut watched = crate::watched::of_titles(connection, &ids)?;
     let upgrading: HashSet<TitleId> = upgrades(connection, &ids)?
         .into_iter()
         .map(|upgrade| upgrade.title_id)
@@ -4670,6 +4689,7 @@ fn counted(
                 upgrading: upgrading.contains(&title.id),
                 counts: counts.remove(&title.id).unwrap_or_default(),
                 not_found: not_found.remove(&title.id).unwrap_or_default(),
+                watched: watched.remove(&title.id),
                 title,
                 held,
                 bytes,
@@ -6283,6 +6303,11 @@ fn titles_where(
         .into_iter()
         .map(|record| record.title())
         .collect())
+}
+
+/// Every Title not removed.
+pub(crate) fn live_titles(connection: &Connection) -> Result<Vec<Title>, StoreError> {
+    titles_where(connection, "json_extract(body, '$.removed_at') IS NULL", [])
 }
 
 /// [`titles_where`] as stored.
@@ -10064,8 +10089,13 @@ mod tests {
                     refused("DELETE FROM part WHERE id = ?1", &[&part_id])
                 }),
             ];
-            // A Title nothing names goes; a Want takes its Warnings with it.
+            // A Title nothing names goes, its watch data with it (a merge deletes one); a Want
+            // takes its Warnings with it.
             write_title(connection, &other_title)?;
+            connection.execute(
+                "INSERT INTO watched (title_id, body) VALUES (?1, '{\"parts\":1}')",
+                [&other_title.id],
+            )?;
             connection.execute("DELETE FROM title WHERE id = ?1", [&other_title.id])?;
             assert!(read_title_if_any(connection, &other_title.id)?.is_none());
             warning::raise(

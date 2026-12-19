@@ -29,7 +29,7 @@ axum.workspace = true
 bowerbird-cache.workspace = true
 bowerbird-core = { workspace = true, features = ["fake"] }
 bowerbird-events.workspace = true
-bowerbird-http.workspace = true
+bowerbird-http = { workspace = true, features = ["testing"] }
 bowerbird-import.workspace = true
 bowerbird-indexers.workspace = true
 bowerbird-placer.workspace = true

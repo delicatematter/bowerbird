@@ -370,11 +370,13 @@ fn app(
     bowerbird_onboarding::register(&mut registry, &store, &bus, &config, &metadata_source)?;
     bowerbird_config::register(&mut registry, &config)?;
     bowerbird_engine::register(&mut registry, &engine, &store)?;
+    let syncing = jellyfin_sinks.clone();
+    let outlets = Outlets::new(jellyfin_sinks, store.clone(), bus.clone(), http, secrets);
     let trackers_on = Arc::clone(&indexers);
     let schedules = Schedules::new(
         store.clone(),
         bus.clone(),
-        schedule_work::works(engine.clone(), retention),
+        schedule_work::works(engine.clone(), retention, outlets.clone(), store.clone()),
         Arc::new(move || {
             (trackers_on().into_iter())
                 .map(|(id, tracker)| (id, tracker.has_feed()))
@@ -383,6 +385,7 @@ fn app(
     );
     // `app` also runs in plain tests, outside any runtime.
     if let Ok(runtime) = tokio::runtime::Handle::try_current() {
+        runtime.spawn(schedule_work::watch_sync_on(syncing, schedules.clone()));
         let (mut saved, schedules) = (trackers_saved, schedules.clone());
         runtime.spawn(async move {
             while saved.changed().await.is_ok() {
@@ -391,7 +394,6 @@ fn app(
         });
     }
     bowerbird_schedules::register(&mut registry, &schedules)?;
-    let outlets = Outlets::new(jellyfin_sinks, store.clone(), bus.clone(), http, secrets);
     bowerbird_events::register(&mut registry, &store, &outlets)?;
     system::register(
         &mut registry,

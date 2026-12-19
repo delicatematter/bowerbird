@@ -151,7 +151,7 @@ fn screens(title_id: &str, event_id: &str) -> Vec<Screen> {
             "title_list",
             json!({"kinds": ["film"], "name": "a", "held": null, "tags": ["x"], "media_path_id": "movies",
                 "min_resolution": "1080p", "below_resolution": "1080p",
-                "resolution_unknown": true, "wants_better": true, "sort": sort}),
+                "resolution_unknown": true, "wants_better": true, "unwatched": true, "sort": sort}),
         ),
         walks: LIBRARY,
     };
@@ -160,6 +160,7 @@ fn screens(title_id: &str, event_id: &str) -> Vec<Screen> {
         library("Library by year", "year"),
         library("Library by added", "added"),
         library("Library by size", "size"),
+        library("Library by watched", "watched"),
         Screen {
             name: "Library",
             run: Run::Operation("title_list", json!({"held": null})),

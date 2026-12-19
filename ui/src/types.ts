@@ -1815,6 +1815,11 @@ export type ListedTitle = {
   upgrading: boolean;
   /** Its Want's `state`, by [`WantState::of_title`]. */
   want_state: WantState | null;
+  /**
+   * What a player last said was watched of it; null when never watched, or no player
+   * syncs watch data.
+   */
+  watched: WatchData | null;
 };
 
 export type ListedTracker = {
@@ -3202,7 +3207,7 @@ export type RuledOutBy = {
 };
 
 /** What started a run that neither its time nor a Caller started. */
-export type RunCause = "first_tracker";
+export type RunCause = "first_tracker" | "watch_sync_on";
 
 /**
  * The running time a size is measured against: a film's, or the sum of the episodes a
@@ -3269,8 +3274,8 @@ export type Schedule = {
 /** A Schedule's id, `schedule_` and 17 letters or digits. */
 export type ScheduleId = string;
 
-/** One of the five built-in Schedules. */
-export type ScheduleName = "feed_poll" | "missing_search" | "library_scan" | "title_refresh" | "retention";
+/** One of the built-in Schedules. */
+export type ScheduleName = "feed_poll" | "missing_search" | "library_scan" | "title_refresh" | "retention" | "watch_sync";
 
 /** A Schedule as a caller names it: by its name, as a person would, or by its id. */
 export type ScheduleRef = ScheduleName | ScheduleId;
@@ -4173,7 +4178,7 @@ export type TitleSeason = {
 };
 
 /** The order `title_list` gives Titles in. */
-export type TitleSort = "name" | "year" | "added" | "size" | "released";
+export type TitleSort = "name" | "year" | "added" | "size" | "released" | "watched";
 
 /** A Title with counts of its Parts and Wants, as `title_list` and `title_get` give it. */
 export type TitleSummary = {
@@ -4224,6 +4229,11 @@ export type TitleSummary = {
   upgrading: boolean;
   /** Its Want's `state`, by [`WantState::of_title`]. */
   want_state: WantState | null;
+  /**
+   * What a player last said was watched of it; null when never watched, or no player
+   * syncs watch data.
+   */
+  watched: WatchData | null;
 };
 
 export type TitleTag = {
@@ -4629,6 +4639,17 @@ export type WarningDetail = {
 export type WarningId = string;
 
 export type WarningKind = "still_wanted" | "file_gone" | "videos_beside" | "scan_refused" | "metadata_unavailable" | "parts_unlisted" | "indexer_failing" | "read_only" | "client_unavailable" | "no_media_path" | "file_incomplete" | "not_merged" | "tracker_unavailable" | "history_unreadable" | "unknown_key" | "metadata_expired" | "relay_too_old" | "save_path_overlap" | "password_sign_in";
+
+/** A Title's watch data, stored and served alike. */
+export type WatchData = {
+  /**
+   * RFC 3339, UTC: the latest play by any user; null when it was marked played with no
+   * play.
+   */
+  at: string | null;
+  /** Its held Parts played: 1 for a watched film; for a show, of its `parts_available`. */
+  parts: number;
+};
 
 /** An item a save wrote. */
 export type Written = {
@@ -5500,6 +5521,11 @@ export type TitleGetOutput = {
   want: Want | null;
   /** Its Want's `state`, by [`WantState::of_title`]. */
   want_state: WantState | null;
+  /**
+   * What a player last said was watched of it; null when never watched, or no player
+   * syncs watch data.
+   */
+  watched: WatchData | null;
 };
 
 export type TitleListOutput = {
@@ -6502,6 +6528,8 @@ export type TitleListInput = {
   sort?: TitleSort;
   /** Only Titles with every one of these Tags. */
   tags?: Tag[];
+  /** true: only Titles never `watched`. */
+  unwatched?: boolean;
   /**
    * true: only Titles with a file on disk their Profile wants better than, what the backlog
    * search searches an upgrade for; `title_get` says which file.

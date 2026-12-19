@@ -187,6 +187,7 @@ export const RUNNING_LABEL = "Running";
 /** What started a Schedule's run other than its time or a person (#2216). */
 export const RUN_CAUSE_LABEL: Record<RunCause, string> = {
   first_tracker: "Tracker",
+  watch_sync_on: "Jellyfin",
 };
 
 /** `missing_search`'s outcome with no Tracker, as `MissingSearch::NoTracker` in `bowerbird-core/src/want.rs` words it. */
@@ -956,6 +957,14 @@ export function dateLabel(value: string): string {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
   return `${date.getDate()} ${MONTHS[date.getMonth()]} ${date.getFullYear()}`;
+}
+
+/** A Title's Watched cell: when last watched, a show's held episodes watched beside it; empty when never watched. */
+export function watchedLabel(row: Pick<TitleSummary, "watched" | "parts_available" | "title">): string {
+  const { watched } = row;
+  if (!watched) return "";
+  const when = watched.at ? dateLabel(watched.at) : "Watched";
+  return row.title.kind === "show" ? `${when} · ${watched.parts}/${row.parts_available}` : when;
 }
 
 /**

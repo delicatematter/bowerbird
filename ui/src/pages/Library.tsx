@@ -1,6 +1,6 @@
 import { type ReactNode, useEffect, useId, useState } from "react";
 import { call } from "../api";
-import { Empty, ErrorBox, Loading, NoMatches, remember, remembered, useChoices, useMediaPaths } from "../common";
+import { Empty, ErrorBox, Loading, NoMatches, remember, remembered, useChoices, useMediaPaths, useWatchSync } from "../common";
 import { rereadsLibrary } from "../live";
 import { redirect, useLocation } from "../router";
 import type { MediaPathTitles, TitleListOutput, TitleSort, TitleSummary } from "../types";
@@ -9,6 +9,7 @@ import {
   QUALITIES,
   SORTS,
   STATES,
+  WATCHED_SORT,
   addressOf,
   askOf,
   chipsOf,
@@ -48,8 +49,10 @@ export function Library() {
   const { query } = useLocation();
   const filters = filterOf(query);
   const address = addressOf(filters);
+  // The Watched column, its filter and its sort exist only in Organize while a Jellyfin syncs (#2759).
+  const watching = useWatchSync() && filters.organize;
   // A Media path's tab narrows the list but is no filter: an empty one reads Empty (#2454).
-  const chipped = chipsOf(filters).length > 0;
+  const chipped = chipsOf(filters, watching).length > 0;
   // Chips or a tab: only decides whether the summary counts against the whole Library.
   const filtered = chipped || !!filters.mediaPath;
   const setFilters = (next: Partial<LibraryFilter>) => redirect(addressOf({ ...filters, ...next }));
@@ -84,7 +87,7 @@ export function Library() {
   const total = list.total;
   const all = list.last?.library;
   const clear = () => redirect(addressOf({ ...filterOf(new URLSearchParams()), sort: filters.sort, organize: filters.organize }));
-  const chips = chipsOf(filters).map((chip) => ({
+  const chips = chipsOf(filters, watching).map((chip) => ({
     key: chip.key,
     label: chip.label,
     remove: () => setFilters(chip.without),
@@ -216,11 +219,12 @@ export function Library() {
               onChange={(locked) => setFilters({ locked })}
             />
             <Toggle label="Warning" on={filters.warned} onChange={(warned) => setFilters({ warned })} />
+            {watching && <Toggle label="Never watched" on={filters.unwatched} onChange={(unwatched) => setFilters({ unwatched })} />}
           </div>
           <Choice
             label="Sort"
-            value={filters.sort}
-            options={SORTS}
+            value={askOf(filters, watching).sort}
+            options={watching ? [...SORTS, WATCHED_SORT] : SORTS}
             onChange={(sort: TitleSort) => setFilters({ sort })}
           />
           <span className="organize-switch">
@@ -236,7 +240,7 @@ export function Library() {
     return (
       <section className="organizer-page fill-window">
         {head}
-        <Organizer ask={askOf(filters)} marks={marks} bar={bar} />
+        <Organizer ask={askOf(filters, watching)} watching={watching} marks={marks} bar={bar} />
         {leaving}
       </section>
     );

@@ -660,6 +660,7 @@ Compare: in Shadow, Bowerbird's Shadow choices set against what Sonarr and Radar
 | Live stream | `LIVE_PATH`, `LiveMessage`, `Hub` (UI) | `/api/v1/live` | The server-sent events the UI reads: Logged events, Nudges and `reload`. |
 | Outlets | `Outlets` | | What `serve` runs beside the registry: the Sinks and the Live stream. |
 | Jellyfin sink | `JellyfinSink`, `JellyfinSinkId` | `jellyfin_sink` | A Sink that tells Jellyfin which folders changed. Pages call one a Jellyfin server. |
+| Watch data | `WatchData`, `WatchHistory`, `watched::store` | `watched`, `sync_watch_data`, `watch_sync`, `unwatched` | What a player last said was watched of a Title: the latest play by any user, and its held Parts played (`WatchData`, served as `watched`). `WatchHistory` is the players' plays one `watch_sync` pass read, before matching to Titles. A Jellyfin sink's `sync_watch_data` lets `watch_sync` read it; with none on, a pass clears it. The Organizer's Watched column shows it. Not `bowerbird_metadata::Watched`, the metadata source wrapper. |
 | Jellyfin test | `Jellyfin::reach`, `Reached` | `jellyfin_test` | One call to each Jellyfin sink's `/System/Info` with its key, answered in the Client state's words; `wrong_app`: it answered, but not as Jellyfin. |
 | Script | `Script` | `source` | The Rhai code in an Adapter's `source`. |
 | Script host | `ScriptHost`, `ScriptLimits` | `script_host` | Compiles Scripts and runs them under limits. |

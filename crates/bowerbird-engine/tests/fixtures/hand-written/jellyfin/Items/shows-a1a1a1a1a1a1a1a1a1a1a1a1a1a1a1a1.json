@@ -1,0 +1,7 @@
+{
+  "Items": [
+    {"Name": "Tin Lighthouse", "Id": "1000000000000000000000000000s001", "Type": "Series", "ProviderIds": {"Tmdb": "7201", "Tvdb": "8100"}}
+  ],
+  "TotalRecordCount": 1,
+  "StartIndex": 0
+}

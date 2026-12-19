@@ -7,7 +7,7 @@ use crate::span::Span;
 use crate::text_enum;
 
 text_enum! {
-    /// One of the five built-in Schedules.
+    /// One of the built-in Schedules.
     #[derive(PartialOrd, Ord)]
     pub enum ScheduleName ("schedule") {
         FeedPoll = "feed_poll",
@@ -15,6 +15,7 @@ text_enum! {
         LibraryScan = "library_scan",
         TitleRefresh = "title_refresh",
         Retention = "retention",
+        WatchSync = "watch_sync",
     }
 }
 
@@ -23,6 +24,8 @@ text_enum! {
     pub enum RunCause ("run cause") {
         /// The first Tracker on: `missing_search` runs once (#2216).
         FirstTracker = "first_tracker",
+        /// A Jellyfin connection's `sync_watch_data` turned on: `watch_sync` runs at once.
+        WatchSyncOn = "watch_sync_on",
     }
 }
 

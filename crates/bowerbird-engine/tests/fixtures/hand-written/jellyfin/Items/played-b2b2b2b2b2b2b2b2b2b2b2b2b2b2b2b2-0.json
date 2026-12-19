@@ -1,0 +1,13 @@
+{
+  "Items": [
+    {"Name": "Glass Harbor", "Id": "1000000000000000000000000000f001", "Type": "Movie", "ProviderIds": {"Tmdb": "7101", "Imdb": "tt7100001"},
+     "UserData": {"PlaybackPositionTicks": 0, "PlayCount": 1, "IsFavorite": false, "Played": true, "LastPlayedDate": "2026-12-01T20:00:00.0000000Z", "Key": "7101"}},
+    {"Name": "Paper Moon Road", "Id": "1000000000000000000000000000f002", "Type": "Movie", "ProviderIds": {"Imdb": "tt7100002"},
+     "UserData": {"PlaybackPositionTicks": 0, "PlayCount": 0, "IsFavorite": false, "Played": true, "Key": "tt7100002"}},
+    {"Name": "Third", "Id": "1000000000000000000000000000e103", "Type": "Episode", "ProviderIds": {"Tvdb": "8103"},
+     "SeriesId": "1000000000000000000000000000s001", "SeriesName": "Tin Lighthouse", "ParentIndexNumber": 1, "IndexNumber": 3,
+     "UserData": {"PlaybackPositionTicks": 0, "PlayCount": 1, "IsFavorite": false, "Played": true, "LastPlayedDate": "2026-12-10T22:00:00Z", "Key": "8103"}}
+  ],
+  "TotalRecordCount": 3,
+  "StartIndex": 0
+}

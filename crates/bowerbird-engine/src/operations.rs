@@ -1069,6 +1069,9 @@ pub struct TitleListInput {
     /// true: only Titles with an open Warning, a dismissed one included.
     #[serde(default)]
     pub warned: bool,
+    /// true: only Titles never `watched`.
+    #[serde(default)]
+    pub unwatched: bool,
     /// true: only Titles holding every Part of `parts_out_all`, wanted or not; false: only
     /// those holding fewer, as their card counts them.
     #[serde(default)]
@@ -1166,6 +1169,7 @@ impl Operation for TitleList {
             min_rating: input.min_rating,
             locked: input.locked,
             warned: input.warned,
+            unwatched: input.unwatched,
             complete: input.complete,
             title_ids: None,
             sort: input.sort,

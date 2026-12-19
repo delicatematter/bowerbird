@@ -41,6 +41,7 @@ mod torrent_hashes;
 pub mod url_field;
 pub mod want;
 pub mod warning;
+pub mod watched;
 pub mod words;
 
 pub use access::{Access, FilledLink, SecretMarker, mark_unlisted, percent_encode_marked};
@@ -86,3 +87,4 @@ pub use want::{
     WantDetail, WantFacts, WantProgress, WantState, counts_toward_done,
 };
 pub use warning::{Dismissal, Warning, WarningAnswer, WarningDetail, WarningKind};
+pub use watched::{WatchHistory, WatchedEpisode, WatchedFilm, WatchedShow};

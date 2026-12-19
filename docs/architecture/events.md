@@ -83,3 +83,9 @@
 **Chose:** `ConfigChange.changed` lists the dotted fields an update changed (`access.api_key`), worked out at save, as `settings_saved` lists `keys`; a create, delete or reset lists none. It is `None` on a first save over a built-in, whose old content is not at hand.
 **Over:** showing old and new values on the line.
 **Because:** names fit one line, and the new item is in the Event for whoever needs values. A Secret is stored apart and an item holds only its name, so no field shows a Secret's value.
+
+### Watch data is one whole pass, matched by ids
+**Chose:** `watch_sync` (every 6 hours, and at once when `sync_watch_data` turns on) reads every Jellyfin user's played films and episodes: `GET /Users`, then per user `GET /Items?Filters=IsPlayed`, 500 a page, and `GET /Items?Ids=` for the shows those episodes belong to. It replaces the `watched` table whole, and only when every call worked. A Title matches an item by the ids both hold, none differing; an episode by TheTVDB's id when both hold one, else season and number. A pass past 200 pages for one user quits as failed.
+**Over:** reading each Title's item on its own; merging a pass into the rows before; keeping rows a failed pass did not reach.
+**Because:** one paged read per user is a few calls for any Library. A whole pass is the only way a play taken back in the player goes, and a half-read pass would read as never watched. Names collide; ids do not.
+**Revisit if:** a Library's history takes minutes to read; Plex comes (#2769).

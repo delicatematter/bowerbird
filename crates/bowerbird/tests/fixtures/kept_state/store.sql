@@ -507,4 +507,9 @@ CREATE TABLE task_title_counts (
     PRIMARY KEY (run, title_id)
 ) STRICT;
 INSERT INTO task_title_counts VALUES('task_0VdydslcM5axCbP2E','title_0VdiXxKILCbPcajs5',1,1,0,NULL);
+CREATE TABLE watched (
+    title_id TEXT PRIMARY KEY REFERENCES title (id) ON DELETE CASCADE,
+    body TEXT NOT NULL CHECK (json_valid(body))
+) STRICT;
+INSERT INTO watched VALUES('title_0VdiXxYJJoSKKTmfK','{"at":"2026-12-01T20:00:00Z","parts":1}');
 COMMIT;

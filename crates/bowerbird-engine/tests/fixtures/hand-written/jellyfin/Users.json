@@ -1,0 +1,4 @@
+[
+  {"Name": "Ada", "ServerId": "f00dfeed0000000000000000000000aa", "Id": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1", "HasPassword": true, "Policy": {"IsAdministrator": true}},
+  {"Name": "Bo", "ServerId": "f00dfeed0000000000000000000000aa", "Id": "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2", "HasPassword": true, "Policy": {"IsAdministrator": false}}
+]

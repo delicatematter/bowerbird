@@ -41,6 +41,9 @@ export const SORTS: { label: string; value: TitleSort }[] = [
   { label: "Largest", value: "size" },
 ];
 
+/** The sort that exists only with the Watched column. */
+export const WATCHED_SORT: { label: string; value: TitleSort } = { label: "Last watched", value: "watched" };
+
 /** The Library's filters and sort, as its address holds them (`/?media_path=movies&sort=added`). */
 export type LibraryFilter = {
   name: string;
@@ -54,6 +57,8 @@ export type LibraryFilter = {
   year: string;
   locked: boolean;
   warned: boolean;
+  /** Only Titles never watched; only while the Watched column exists. */
+  unwatched: boolean;
   sort: TitleSort;
   /** The Organize mode: a mode, not a filter, so no chip and no `title_list` ask. */
   organize: boolean;
@@ -85,7 +90,8 @@ export function filterOf(query: URLSearchParams): LibraryFilter {
     year: yearsOf(year) ? year : "",
     locked: query.has("locked"),
     warned: query.has("warned"),
-    sort: SORTS.find((s) => s.value === query.get("sort"))?.value ?? "name",
+    unwatched: query.has("unwatched"),
+    sort: [...SORTS, WATCHED_SORT].find((s) => s.value === query.get("sort"))?.value ?? "name",
     organize: query.has("organize"),
   };
 }
@@ -103,6 +109,7 @@ export function addressOf(filter: LibraryFilter): string {
   if (filter.year) query.set("year", filter.year);
   if (filter.locked) query.set("locked", "");
   if (filter.warned) query.set("warned", "");
+  if (filter.unwatched) query.set("unwatched", "");
   if (filter.sort !== "name") query.set("sort", filter.sort);
   if (filter.organize) query.set("organize", "");
   // `locked=` reads as `locked`; so `organize=`.
@@ -110,8 +117,8 @@ export function addressOf(filter: LibraryFilter): string {
   return search ? `/?${search}` : "/";
 }
 
-/** Each active filter as one chip, and the filter without it. The Media path is a tab, not a chip. */
-export function chipsOf(filter: LibraryFilter): { key: string; label: string; without: Partial<LibraryFilter> }[] {
+/** Each active filter as one chip, and the filter without it. The Media path is a tab, not a chip. `watching`: the Watched column exists. */
+export function chipsOf(filter: LibraryFilter, watching = false): { key: string; label: string; without: Partial<LibraryFilter> }[] {
   const label = <V>(options: { label: string; value: V }[], value: V) =>
     options.find((option) => option.value === value)?.label ?? String(value);
   return [
@@ -124,11 +131,12 @@ export function chipsOf(filter: LibraryFilter): { key: string; label: string; wi
     filter.year && { key: "year", label: filter.year, without: { year: "" } },
     filter.locked && { key: "locked", label: "Locked", without: { locked: false } },
     filter.warned && { key: "warned", label: "Warning", without: { warned: false } },
+    watching && filter.unwatched && { key: "unwatched", label: "Never watched", without: { unwatched: false } },
   ].filter((chip) => !!chip);
 }
 
-/** `title_list`'s input for the filter, the Library being what is held. */
-export function askOf(filter: LibraryFilter) {
+/** `title_list`'s input for the filter, the Library being what is held. Without `watching`, the watch filter and sort ask nothing. */
+export function askOf(filter: LibraryFilter, watching = false) {
   return {
     held: true,
     media_path_id: filter.mediaPath || undefined,
@@ -138,9 +146,10 @@ export function askOf(filter: LibraryFilter) {
     profile_id: filter.profile || undefined,
     locked: filter.locked || undefined,
     warned: filter.warned || undefined,
+    unwatched: (watching && filter.unwatched) || undefined,
     ...QUALITIES.find((q) => q.value === filter.quality)?.ask,
     ...STATES.find((s) => s.value === filter.state)?.ask,
     ...yearsOf(filter.year),
-    sort: filter.sort,
+    sort: watching || filter.sort !== WATCHED_SORT.value ? filter.sort : "name",
   };
 }
