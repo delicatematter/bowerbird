@@ -1627,7 +1627,7 @@ fn warn_gone(
                 message,
             },
         )?);
-        // After the Warning: a gone Part it names keeps a done Want from reading Done.
+        // After the Warning: a gone Part it names keeps a done Want from being `available`.
         logged.extend(want::fulfill(connection, &title_id)?);
     }
     Ok(logged)

@@ -1,4 +1,4 @@
-//! #2437: a held film whose file meets no Level of its Profile. Its Want reads Done (1.6), its
+//! #2437: a held film whose file meets no Level of its Profile. Its Want is `available` (1.6), its
 //! file wants better (2.6, 3.3), and asking for it again searches at once (2.8, 2.11).
 #![allow(
     clippy::unwrap_used,
@@ -163,7 +163,7 @@ async fn the_plain_list_says_the_film_wants_better() {
 }
 
 /// Removed with its file kept, then asked for again under the same
-/// Profile. The kept file is its at once, the Want reads Done, and what the Profile wants
+/// Profile. The kept file is its at once, the Want is `available`, and what the Profile wants
 /// better is searched at once.
 #[tokio::test(start_paused = true)]
 async fn a_removed_film_asked_again_searches_its_kept_file_at_once() {

@@ -869,7 +869,7 @@ async fn a_wants_warnings_list_the_file_gone_about_its_title() {
 }
 
 /// The deleted file of a done film put back: the next scan closes its `file_gone` and the
-/// Want reads Done again, `want_fulfilled` logged once more.
+/// Want is `available` again, `want_fulfilled` logged once more.
 #[tokio::test(start_paused = true)]
 async fn a_done_films_file_put_back_reads_done_again() {
     let h = Harness::new();

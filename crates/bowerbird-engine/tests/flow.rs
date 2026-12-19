@@ -1872,7 +1872,7 @@ async fn an_ended_show_is_not_done_without_an_undated_episode_before_an_aired_on
 }
 
 /// #1172: one answer with no episodes for a show that had them is a failed refresh: nothing
-/// is dropped, the show does not read Done, and its missing episode is still searched.
+/// is dropped, the show is not `available`, and its missing episode is still searched.
 #[tokio::test(start_paused = true)]
 async fn an_empty_refresh_drops_no_episode() {
     let listed = [(2, 4, AIRED), (2, 5, AIRED)];

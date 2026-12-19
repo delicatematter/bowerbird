@@ -3281,7 +3281,7 @@ fn refuse_held(
     )))
 }
 
-/// Marks the Title's Want done when it reads Done, logging `want_fulfilled` with the Parts
+/// Marks the Title's Want done when it is `available`, logging `want_fulfilled` with the Parts
 /// it got, or open again when it no longer does, logging `want_changed` `reopened`. Either
 /// way a `still_wanted` Warning none of whose Parts is still waiting closes, and so does a
 /// `file_gone` whose Parts all have a file again. Every caller that can complete a Want,
@@ -6583,7 +6583,7 @@ impl WantRecord {
     }
 }
 
-/// Whether the Want reads Done once a running upgrade's working word is set aside.
+/// Whether the Want is `available` once a running upgrade's working word is set aside.
 /// `want` must be the store's, unjudged: judged, an off-target file would flip it between
 /// fulfilled and reopened.
 pub(crate) fn reads_done(connection: &Connection, want: &Want) -> Result<bool, StoreError> {
@@ -6683,7 +6683,7 @@ const UPGRADE: &str = "JOIN job_part ON job_part.part_id = part.id
         AND json_extract(job.body, '$.state') = 'running'";
 
 /// An [`UPGRADE`] that gives a done Want a working word: one past Decide, and not a Shadow choice,
-/// which fetches nothing. Search and Decide may yet find nothing, so the Want reads Done until
+/// which fetches nothing. Search and Decide may yet find nothing, so the Want is `available` until
 /// then.
 const WORKING_UPGRADE: &str =
     "AND json_extract(job.body, '$.stage') IN ('fetch', 'process', 'place')

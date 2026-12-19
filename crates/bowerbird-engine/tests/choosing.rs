@@ -2960,7 +2960,7 @@ async fn under_prefer_hdr_a_feeds_hdr_copy_replaces_a_file_whose_headers_state_n
     }
 }
 
-/// #2252: a done Want's SDR file on target reads Done, and the backlog search never searches
+/// #2252: a done Want's SDR file on target is `available`, and the backlog search never searches
 /// it for HDR.
 ///
 /// Mutation: a file without HDR at a Level that prefers it counted in `off_target`: the Want
