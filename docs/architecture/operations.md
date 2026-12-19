@@ -110,7 +110,7 @@
 ### A Schedule is named by its name or its id
 **Chose:** `schedule_id` on `schedule_set` and `schedule_run` takes `missing_search` as readily as the id (`ScheduleRef`).
 **Over:** the name as the id, which re-keys stored Schedules, their runs and Events.
-**Because:** the five names are fixed and unique, and are what a person says; the stored id costs nothing to keep accepting.
+**Because:** the names are fixed and unique, and are what a person says; the stored id costs nothing to keep accepting.
 **Revisit if:** Schedules become user-defined, so a name can repeat.
 
 ### A repeat changes nothing and says so
