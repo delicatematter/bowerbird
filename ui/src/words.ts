@@ -250,11 +250,11 @@ export function removeTitleQuestion(
 }
 
 /**
- * What a removal does to its files, as `removeTitleQuestion` words it: nothing with no bytes,
- * "Deletes 297MB" when `engine.delete_removed_files` is on, else they stay.
+ * What removals do to their files, as `removeTitleQuestion` words it, from the bytes their plans delete
+ * and keep: "Deletes 297MB", "files stay on disk", or nothing with no bytes.
  */
-export const removalFilesWords = (deletes: boolean, bytes: number): string | undefined =>
-  bytes === 0 ? undefined : deletes ? `Deletes ${sizeLabel(bytes)}` : "files stay on disk";
+export const removalFilesWords = (deleted: number, kept: number): string | undefined =>
+  deleted > 0 ? `Deletes ${sizeLabel(deleted)}` : kept > 0 ? "files stay on disk" : undefined;
 
 /** A filtered list's count, "0 of 17 titles"; with no `whole`, plain `countOf`. */
 export const countOfWhole = (n: number, whole: number | undefined, one: string) =>

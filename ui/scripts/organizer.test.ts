@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { after, beforeEach, test } from "node:test";
 import { act, type ComponentType } from "react";
-import { calls, done, load, mount, settle, words, type Answers, type Page } from "./page.ts";
+import { calls, done, load, mount, refusal, settle, words, type Answers, type Page } from "./page.ts";
 
 after(done);
 
@@ -47,13 +47,16 @@ function answers(more: Answers = {}): Answers {
     // films and shows share one disk: the same free bytes.
     media_path_list: { held: { bytes: 0, files: 0, titles: 0 }, tags: [], media_paths: [mediaPath("films", "1TB"), mediaPath("shows", "1TB"), mediaPath("archive", "2TB")] },
     task_list: run([], null),
-    settings_get: settings(false),
     ...more,
   };
 }
 
-/** `settings_get`'s answer with `engine.delete_removed_files` as given. */
-const settings = (deletes: boolean) => ({ fields: [], values: { engine: { delete_removed_files: deletes } }, origins: {}, restarting: false });
+/** `task_add`: a plan answers each removal's `deletes_files` as `deletes` gives it, refused when null; a queue queues nothing. */
+const planning = (deletes: boolean | null) => (args: Record<string, unknown>) => {
+  if (!args.plan) return { items: [] };
+  const removal = (deletes_files: boolean | null) => ({ task_ids: [], refused: deletes_files === null ? "refused" : null, searches: null, deletes_files });
+  return { items: (args.changes as { kind: string }[]).map((change) => (change.kind === "title.remove" ? removal(deletes) : { task_ids: [], refused: null, searches: 0, deletes_files: null })) };
+};
 
 /** `task_list`'s answer with `titles`: each Title's counts, and the Task running. */
 function run(titles: { title_id: string; tasks: number; done: number; failed: number; reason?: string }[], running: object | null) {
@@ -70,7 +73,7 @@ const rowOf = (page: Page, name: string) => titleOf(page, name).closest("[data-r
 const cell = (page: Page, name: string, label: string) => rowOf(page, name).querySelector<HTMLElement>(`[aria-label="${label}"]`) as HTMLElement;
 const apply = (page: Page) => page.findAll((element) => element.matches("button.organizer-apply"))[0] as HTMLButtonElement;
 const foot = (page: Page, key: string) => words(page.findAll((element) => element.dataset.foot === key)[0]);
-const READS = ["title_list", "profile_list", "media_path_list", "task_list", "settings_get"];
+const READS = ["title_list", "profile_list", "media_path_list", "task_list"];
 /** What was sent to change something: reads and `task_add`'s plans left out. */
 const sent = () => calls.filter((call) => !READS.includes(call.name) && !(call.args as { plan?: boolean } | undefined)?.plan);
 
@@ -194,7 +197,7 @@ test("the head row counts the shown and picked rows, Pick all picks the shown, U
 // Mutation: `changesOf` puts removals first: the order differs.
 test("Apply lists the three groups, the confirmation covers the removals, and one task_add carries them in order", async () => {
   const queued = { items: [{ task_ids: ["task_1"], refused: null }, { task_ids: [], refused: "no room on archive" }, { task_ids: ["task_3"], refused: null }] };
-  const planned = { items: [{ task_ids: [], refused: null, searches: 1 }] };
+  const planned = { items: [{ task_ids: [], refused: null, searches: 1, deletes_files: null }, { task_ids: [], refused: null, searches: null, deletes_files: false }] };
   const page = await open({ task_add: (args) => (args.plan ? planned : queued) });
   await page.click(cell(page, "Amber Coast", "Profile uhd"));
   await page.click(cell(page, "Birch Lane", "Media path archive"));
@@ -241,22 +244,31 @@ const dialogOf = () => document.querySelector("[role=dialog]") as HTMLElement;
 const groupHeads = () => [...dialogOf().querySelectorAll("h3")].map(words);
 const buttonsOf = () => [...dialogOf().querySelectorAll(".apply-actions button")].map(words);
 
-// Mutation: the head prints the size whatever the setting says: "Removals · 1 · 5GB" with deleting off.
-test("with deleting off, a removal's group says files stay on disk and lists no size", async () => {
-  const page = await open();
+// #2742. Mutation: `deletes` true for any plan answered: the head reads Deletes 5GB.
+test("a removal whose plan keeps its files reads files stay on disk and lists no size", async () => {
+  const page = await open({ task_add: planning(false) });
   await page.click(cell(page, "Dusk Ward", "Remove"));
   await page.click(apply(page));
   assert.deepEqual(groupHeads(), ["Removals · 1 · files stay on disk"]);
   assert.equal(words(dialogOf().querySelector("li") as HTMLElement), "Dusk Ward 2001");
 });
 
-// Mutation: the head ignores the setting and always says files stay: the Deletes line fails.
-test("with deleting on, a removal's group reads Deletes with the size", async () => {
-  const page = await open({ settings_get: settings(true) });
+// #2742. Mutation: `deletes` false for any plan answered: the head reads files stay on disk.
+test("a removal whose plan deletes its files reads Deletes with the size, and no setting is read", async () => {
+  const page = await open({ task_add: planning(true) });
   await page.click(cell(page, "Dusk Ward", "Remove"));
   await page.click(apply(page));
   assert.deepEqual(groupHeads(), ["Removals · 1 · Deletes 5GB"]);
   assert.equal(words(dialogOf().querySelector("li") as HTMLElement), "Dusk Ward 20015GB");
+  assert.deepEqual(calls.filter((call) => call.name === "settings_get"), []);
+});
+
+// #2742. Mutation: a refused plan's missing `deletes_files` read as false: the head reads files stay on disk.
+test("a removal whose plan is refused says nothing of its files", async () => {
+  const page = await open({ task_add: planning(null) });
+  await page.click(cell(page, "Dusk Ward", "Remove"));
+  await page.click(apply(page));
+  assert.deepEqual(groupHeads(), ["Removals · 1"]);
 });
 
 // Mutation: the Removals group draws with no removals: a head appears.
@@ -279,6 +291,31 @@ test("with a removal marked, the buttons read the confirm's words", async () => 
   await page.click(cell(page, "Dusk Ward", "Remove"));
   await page.click(apply(page));
   assert.deepEqual(buttonsOf(), ["Apply and remove 1 Title", "Keep"]);
+});
+
+const removeButton = () => dialogOf().querySelector<HTMLButtonElement>(".apply-actions button.danger") as HTMLButtonElement;
+
+// #2744. Mutation: `refused={!planned}` dropped: the button is live before the plan says whether files go.
+test("a removal cannot be confirmed before the plan answers, and can once it has", async () => {
+  let answer: (() => void) | undefined;
+  const page = await open({
+    task_add: (args) => (args.plan ? new Promise((resolve) => (answer = () => resolve(planning(true)(args)))) : { items: [] }),
+  });
+  await page.click(cell(page, "Dusk Ward", "Remove"));
+  await page.click(apply(page));
+  assert.equal(removeButton().disabled, true);
+  await act(async () => answer?.());
+  await settle();
+  assert.equal(removeButton().disabled, false);
+});
+
+// #2744. Mutation: the plan's failure swallowed: no error shows and the dialog waits for good.
+test("a failed plan shows its error and the removal stays unconfirmable", async () => {
+  const page = await open({ task_add: () => refusal("internal", "plan broke", 500) });
+  await page.click(cell(page, "Dusk Ward", "Remove"));
+  await page.click(apply(page));
+  assert.notEqual(dialogOf().querySelector(".error-box"), null);
+  assert.equal(removeButton().disabled, true);
 });
 
 // #2736. Mutation: the count taken from the marks, not the plan: "2 searches".

@@ -3847,6 +3847,8 @@ export type Task = {
 
 /** One change of a `task_add`, in the order given. */
 export type TaskAdded = {
+  /** A removal's: whether it deletes the Title's files, as its plan decided. */
+  deletes_files: boolean | null;
   /** Why it was refused, as its single-title operation says it. */
   refused: string | null;
   /** A Profile change's searches, as its plan counts them now. */

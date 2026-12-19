@@ -211,6 +211,8 @@ pub struct TaskAdded {
     pub refused: Option<String>,
     /// A Profile change's searches, as its plan counts them now.
     pub searches: Option<u32>,
+    /// A removal's: whether it deletes the Title's files, as its plan decided.
+    pub deletes_files: Option<bool>,
 }
 
 /// A Title's Tasks in the newest run; canceled ones left out.
@@ -685,6 +687,7 @@ impl Engine {
                         refused: (!plan && task_ids.is_empty()).then(|| QUEUED_ALREADY.into()),
                         searches: (tasks.iter().filter_map(|task| task.searches))
                             .reduce(u32::saturating_add),
+                        deletes_files: tasks.iter().find_map(|task| task.deletes_files),
                         task_ids,
                     }
                 }
@@ -692,6 +695,7 @@ impl Engine {
                     task_ids: Vec::new(),
                     refused: Some(error.message),
                     searches: None,
+                    deletes_files: None,
                 },
             })
             .collect())

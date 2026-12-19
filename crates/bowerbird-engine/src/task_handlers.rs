@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bowerbird_core::id::{MediaPathId, ProfileId, TaskId, TitleId};
-use bowerbird_core::{CallContext, ErrorKind, Operation, OperationError};
+use bowerbird_core::{CallContext, ErrorKind, Nudge, Operation, OperationError};
 use bowerbird_library::{LibraryScanInput, LibraryScanStarted};
 use bowerbird_wants::want::{self, Commit};
 use futures::future::BoxFuture;
@@ -253,6 +253,8 @@ impl TaskHandler for TitleSetProfile {
                 (engine.set_title(set.title_id.clone(), change, task.by.clone()))
                     .await
                     .map_err(|error| error.message)?;
+                // The bar reads Searching now, not at the next alive mark.
+                engine.inner.bus.nudge(Nudge::Task);
                 loop {
                     let id = set.title_id.clone();
                     let searching = (engine.inner.store.call(move |c| job::searching(c, &id)))

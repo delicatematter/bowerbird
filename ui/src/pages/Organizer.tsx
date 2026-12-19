@@ -6,8 +6,6 @@ import { ErrorBox, Loading, announceChange, toOperationError, useChoices, useLoa
 import { Confirm } from "../confirm";
 import { Help } from "../help";
 import { Modal } from "../modal";
-import { at } from "../tree";
-import { useSettings } from "./SettingsBlocks";
 import {
   CHOICES,
   NO_FILTER,
@@ -32,7 +30,7 @@ import {
   type Plan,
   type Sort,
 } from "../organizer";
-import type { AddedChange, ListedTitle, OperationError, Task, TaskAddOutput, TaskListOutput, TitleId, TitleListOutput, TitleTasks } from "../types";
+import type { AddedChange, ListedTitle, OperationError, Task, TaskAdded, TaskAddOutput, TaskListOutput, TitleId, TitleListOutput, TitleTasks } from "../types";
 import { HDR_SHORT, TASK_WORDS, countOf, dotJoined, removalFilesWords, kindWord, rateLabel, sizeLabel } from "../words";
 
 async function everyTitle(): Promise<ListedTitle[]> {
@@ -733,19 +731,7 @@ function Foot({ footer }: { footer: ReturnType<typeof footerOf> }) {
 }
 
 /** The one list of everything Apply does, in three groups, and the one confirmation, which covers the removals. */
-function ApplyList(props: { plan: Plan; onClose: () => void; onQueued: (answer: TaskAddOutput, changes: ReturnType<typeof changesOf>) => void }) {
-  const settings = useSettings();
-  if (settings.status === "ready") return <ApplyDialog {...props} deletes={at(settings.value.values, "engine.delete_removed_files") === true} />;
-  return (
-    <Modal label="Apply" className="organizer-dialog" onClose={props.onClose}>
-      <h2>Apply</h2>
-      {settings.status === "failed" ? <ErrorBox error={settings.error} /> : <Loading />}
-    </Modal>
-  );
-}
-
-/** `deletes`: `engine.delete_removed_files`, which decides whether a removal frees the space it lists. */
-function ApplyDialog({ plan, deletes, onClose, onQueued }: { plan: Plan; deletes: boolean; onClose: () => void; onQueued: (answer: TaskAddOutput, changes: ReturnType<typeof changesOf>) => void }) {
+function ApplyList({ plan, onClose, onQueued }: { plan: Plan; onClose: () => void; onQueued: (answer: TaskAddOutput, changes: ReturnType<typeof changesOf>) => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<OperationError>();
   const removals = plan.removals.length;
@@ -761,9 +747,12 @@ function ApplyDialog({ plan, deletes, onClose, onQueued }: { plan: Plan; deletes
     );
   };
   const moved = plan.moves.reduce((sum, { row }) => sum + row.bytes, 0);
-  const freed = plan.removals.reduce((sum, row) => sum + row.bytes, 0);
-  const removalFiles = removalFilesWords(deletes, freed);
-  const searches = useSearches(plan);
+  const { planned, failed } = usePlanned(plan);
+  const shown = error ?? failed;
+  const searches = planned && planned.profiles.reduce((sum, item) => sum + (item.searches ?? 0), 0);
+  const deletes = (i: number) => planned?.removals[i]?.deletes_files;
+  const bytesWhere = (deleting: boolean) => plan.removals.reduce((sum, row, i) => sum + (deletes(i) === deleting ? row.bytes : 0), 0);
+  const removalFiles = removalFilesWords(bytesWhere(true), bytesWhere(false));
   return (
     <Modal label="Apply" className="organizer-dialog" busy={busy} onClose={onClose}>
       <h2>Apply</h2>
@@ -776,12 +765,12 @@ function ApplyDialog({ plan, deletes, onClose, onQueued }: { plan: Plan; deletes
           head={`Moves · ${plan.moves.length} · ${sizeLabel(moved)}`}
           lines={plan.moves.map(({ row, to }) => [row, `${row.media_path_id ?? "None"} → ${to} · ${sizeLabel(row.bytes)}`])}
         />
-        <Group head={dotJoined([`Removals · ${removals}`, removalFiles])} lines={plan.removals.map((row) => [row, deletes ? sizeLabel(row.bytes) : ""])} />
+        <Group head={dotJoined([`Removals · ${removals}`, removalFiles])} lines={plan.removals.map((row, i) => [row, deletes(i) ? sizeLabel(row.bytes) : ""])} />
       </div>
-      {error && <ErrorBox error={error} />}
+      {shown && <ErrorBox error={shown} />}
       <div className="apply-actions">
         {removals > 0 ? (
-          <Confirm action={`Apply and remove ${countOf(removals, "Title")}`} onConfirm={apply} onBack={onClose} busy={busy} as="div" />
+          <Confirm action={`Apply and remove ${countOf(removals, "Title")}`} onConfirm={apply} onBack={onClose} busy={busy} refused={!planned} as="div" />
         ) : (
           <>
             <button type="button" className="primary" disabled={busy} onClick={apply}>
@@ -797,24 +786,29 @@ function ApplyDialog({ plan, deletes, onClose, onQueued }: { plan: Plan; deletes
   );
 }
 
-/** How many searches the Profile changes start, as `task_add`'s plan counts them; undefined until it answers. */
-function useSearches(plan: Plan): number | undefined {
-  const [searches, setSearches] = useState<number>();
-  const changes = JSON.stringify(changesOf({ profiles: plan.profiles, moves: [], removals: [] }));
+/**
+ * `task_add`'s plan of the Profile changes and removals, which says each change's searches and whether
+ * a removal deletes files; undefined until it answers. Moves are left out: their plan walks every file.
+ * A removal is not confirmed before the plan says whether it deletes files.
+ */
+function usePlanned(plan: Plan): { planned?: { profiles: TaskAdded[]; removals: TaskAdded[] }; failed?: OperationError } {
+  const [planned, setPlanned] = useState<{ profiles: TaskAdded[]; removals: TaskAdded[] }>();
+  const [failed, setFailed] = useState<OperationError>();
+  const changes = JSON.stringify(changesOf({ profiles: plan.profiles, moves: [], removals: plan.removals }));
+  const profiles = plan.profiles.length;
   useEffect(() => {
-    const profiles = JSON.parse(changes) as AddedChange[];
-    if (profiles.length === 0) return;
+    const asked = JSON.parse(changes) as AddedChange[];
+    if (asked.length === 0) return;
     let current = true;
-    call<TaskAddOutput>("task_add", { changes: profiles, plan: true }).then(
-      (answer) => current && setSearches(answer.items.reduce((sum, item) => sum + (item.searches ?? 0), 0)),
-      // Apply says what went wrong.
-      () => {},
+    call<TaskAddOutput>("task_add", { changes: asked, plan: true }).then(
+      (answer) => current && setPlanned({ profiles: answer.items.slice(0, profiles), removals: answer.items.slice(profiles) }),
+      (error: unknown) => current && setFailed(toOperationError(error)),
     );
     return () => {
       current = false;
     };
-  }, [changes]);
-  return searches;
+  }, [changes, profiles]);
+  return { planned, failed };
 }
 
 function Group({ head, lines }: { head: string; lines: [ListedTitle, string][] }) {

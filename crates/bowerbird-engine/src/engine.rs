@@ -2579,15 +2579,13 @@ impl Engine {
     }
 
     /// How many searches giving the Title `profile_id` would start now, as
-    /// [`Engine::set_title`] starts them; nothing is written.
+    /// [`Engine::set_title`] starts them, or its refusal; nothing is written.
     pub(crate) async fn profile_searches(
         &self,
         title_id: &TitleId,
         profile_id: &ProfileId,
     ) -> Result<u32, OperationError> {
-        if self.not_searched(title_id).await?.is_some() {
-            return Ok(0);
-        }
+        let searched = self.not_searched(title_id).await?.is_none();
         let (id, to) = (title_id.clone(), profile_id.clone());
         let profiles = self.inner.plugins.profiles.clone();
         let languages = self.language_order();
@@ -2600,14 +2598,16 @@ impl Engine {
                 let transaction = c.transaction()?;
                 let before = want::title(&transaction, &id)?;
                 if asks_held(&transaction, &before)? {
-                    // `set_title` refuses a Title that holds nothing a Want could cover.
                     if want::ask_held_in(&transaction, &id, &to, false, None)?.is_none() {
-                        return Ok(0);
+                        return Err(holds_nothing_asked(&before));
                     }
                 } else if before.profile_id.as_ref() == Some(&to) {
                     return Ok(0);
                 } else {
                     job::forget_picks(&transaction, &id)?;
+                }
+                if !searched {
+                    return Ok(0);
                 }
                 let change = TitleChange {
                     profile_id: Some(to),
@@ -2684,10 +2684,7 @@ impl Engine {
                     let added =
                         want::ask_held_in(&transaction, &id, &profile_id, false, Some(by.clone()))?;
                     let Some((_, added)) = added else {
-                        return Err(StoreError::Conflict(format!(
-                            "{} holds no file a Want could cover: ask for it with want_add",
-                            before.name
-                        )));
+                        return Err(holds_nothing_asked(&before));
                     };
                     let title = want::set_title_in(&transaction, &id, &change)?;
                     let from = before.profile_id.as_ref().map_or("none", ProfileId::as_str);
@@ -8653,6 +8650,15 @@ pub fn judged_of(profiles: Profiles, settings: Live<EngineSettings>) -> want::Ju
 fn asks_held(connection: &rusqlite::Connection, title: &Title) -> Result<bool, StoreError> {
     Ok(!want::of_title(connection, &title.id)?
         .is_some_and(|want| !want.scope.is_empty() || title.profile_id.is_some()))
+}
+
+/// [`Engine::set_title`]'s refusal of a Title [`asks_held`] finds nothing to ask for in, which
+/// a Profile change's plan answers too (BEHAVIORS 8.39).
+fn holds_nothing_asked(title: &Title) -> StoreError {
+    StoreError::Conflict(format!(
+        "{} holds no file a Want could cover: ask for it with want_add",
+        title.name
+    ))
 }
 
 /// [`search_now`]'s groups started as Jobs, each waiting on its Trackers' Rate limits, so many

@@ -18,7 +18,7 @@ use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::id::{IndexerId, ProfileId, TitleId, UserId};
 use bowerbird_core::plugin::{FeedPage, FetchedLink, IndexerProtocol, PageToken, SearchQuery};
 use bowerbird_core::{
-    CallContext, Caller, ErrorKind, ExternalIds, Kind, OperationError, PartState, Registry,
+    CallContext, Caller, ErrorKind, ExternalIds, Kind, Nudge, OperationError, PartState, Registry,
     Release, Scope, Title,
 };
 use bowerbird_engine::{Engine, Plugins};
@@ -440,31 +440,89 @@ async fn the_plan_counts_the_search_apply_starts_for_a_held_film() {
     assert_eq!(lib.tracker.calls_for("Amber Field"), 2);
 }
 
-/// #2736: a Title `title_set` refuses, with no Want and no file, plans no search, so the
-/// Apply list counts the change and adds no search. Its Task fails saying why, and no
-/// search starts. Mutation: `profile_searches` answering 1 where `set_title` refuses.
-#[tokio::test(start_paused = true)]
-async fn the_plan_promises_no_search_for_a_title_title_set_refuses() {
-    let lib = Lib::new();
-    let title_id = (lib.world.store)
+/// A Title with no Want and no file: `title_set` refuses it.
+async fn unasked(lib: &Lib) -> TitleId {
+    (lib.world.store)
         .call(|c| {
             let heat = want::title_for(c, Kind::Film, "Heat", Some(1995), &ExternalIds::default());
             Ok(heat?.unwrap().0)
         })
         .await
-        .unwrap();
-    let changes = set_uhd(&[title_id]);
-    assert_eq!(lib.planned(&changes).await, [0]);
+        .unwrap()
+}
 
-    lib.call("task_add", json!({"changes": changes})).await;
+/// #2744: the plan refuses a Profile change `title_set` refuses, in its words, and counts no
+/// search. Under #2736 it planned no search and queued a Task that failed at its run.
+/// Mutation: `profile_searches` answering 0 where `set_title` refuses: nothing is refused.
+#[tokio::test(start_paused = true)]
+async fn the_plan_refuses_what_title_set_refuses_in_its_words() {
+    let lib = Lib::new();
+    let title_id = unasked(&lib).await;
+    let context = CallContext {
+        caller: Caller::User(UserId::generate()),
+    };
+    let input = json!({"title_id": title_id, "profile_id": "uhd"});
+    let refusal = lib
+        .registry
+        .call(context, "title_set", input)
+        .await
+        .unwrap_err();
+
+    let changes = set_uhd(&[title_id]);
+    let planned = (lib.call("task_add", json!({"changes": changes, "plan": true}))).await;
+
+    let item = &planned["items"][0];
+    assert_eq!(item["refused"], json!(refusal.message), "{planned}");
+    assert_eq!(item["searches"], Value::Null, "{planned}");
+}
+
+/// #2744: such a change is not queued: `task_add` answers it refused and stores no Task, and
+/// no search starts (BEHAVIORS 8.39). Mutation: as above: its Task is queued and fails.
+#[tokio::test(start_paused = true)]
+async fn a_profile_change_title_set_refuses_is_not_queued() {
+    let lib = Lib::new();
+    let title_id = unasked(&lib).await;
+
+    let added = (lib.call("task_add", json!({"changes": set_uhd(&[title_id])}))).await;
     lib.engine.run_tasks().await;
 
-    let listed = lib.call("task_list", json!({})).await;
-    let task = &listed["items"][0];
-    assert_eq!(task["state"], "failed", "{listed}");
+    let item = &added["items"][0];
     assert!(
-        task["reason"].as_str().unwrap().contains("want_add"),
-        "{listed}"
+        item["refused"].as_str().unwrap().contains("want_add"),
+        "{added}"
     );
+    assert_eq!(item["task_ids"], json!([]), "{added}");
+    assert!(lib.states().await.is_empty());
     assert_eq!(lib.jobs().await, 0);
+}
+
+/// #2744: a Task that starts to wait on its search reads Searching at the nudge it sends
+/// then, not at the once-a-minute alive mark. No worker runs, so the search never ends.
+/// Mutation: no nudge after `set_title`: Searching is first read at the alive mark.
+#[tokio::test(start_paused = true)]
+async fn a_task_waiting_on_its_search_reads_searching_before_its_alive_mark() {
+    let lib = Lib::new();
+    let title_id = lib.film("Amber Field", 0).await;
+    lib.call("task_add", json!({"changes": set_uhd(&[title_id])}))
+        .await;
+    let mut nudges = lib.world.bus.subscribe_nudges();
+    let engine = lib.engine.clone();
+    let running = tokio::spawn(async move { engine.run_tasks().await });
+
+    let searching = async {
+        loop {
+            if nudges.recv().await.unwrap() == Nudge::Task {
+                let listed = lib.call("task_list", json!({})).await;
+                if listed["running"]["searching"] == true {
+                    return;
+                }
+            }
+        }
+    };
+    let read = tokio::time::timeout(Duration::from_secs(59), searching).await;
+    running.abort();
+    assert!(
+        read.is_ok(),
+        "no nudge read Searching before the alive mark"
+    );
 }
