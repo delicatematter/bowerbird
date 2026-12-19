@@ -8711,7 +8711,7 @@ fn parts_where(
             profiles,
             &mut compiled,
             &part.profile_id,
-            held,
+            held.as_ref(),
             &languages,
         )) {
             kept.push(part);
@@ -8845,7 +8845,13 @@ pub(crate) fn judge_held(
     let title = want::title(connection, &part.part.title_id)?;
     let file = on_disk(connection, &part.part, &title)?;
     let languages = Languages::new(order, &title);
-    let mut judged = judge_file(profiles, compiled, &part.profile_id, file, &languages);
+    let mut judged = judge_file(
+        profiles,
+        compiled,
+        &part.profile_id,
+        file.as_ref(),
+        &languages,
+    );
     // As the Backlog search skips it: a pick, or a Locked Title, wants nothing better.
     if want::is_kept_as_is(connection, &part.part.id)? {
         judged.want_nothing_better();
@@ -8858,7 +8864,7 @@ fn judge_file(
     profiles: &Profiles,
     compiled: &mut HashMap<ProfileId, Option<CompiledProfile>>,
     profile_id: &ProfileId,
-    file: Option<Held>,
+    file: Option<&Held>,
     languages: &Languages,
 ) -> HeldJudgment {
     let profile = compiled
@@ -8867,50 +8873,104 @@ fn judge_file(
     let Some((profile, file)) = profile.as_ref().zip(file) else {
         return HeldJudgment::default();
     };
-    HeldJudgment::of(profile, &file, file.spoken(languages))
+    HeldJudgment::of(profile, file, file.spoken(languages))
 }
 
 /// Each held file of the Titles judged as [`judge_held`] does, by what its Want looks for,
 /// for the store's Want reads.
 pub fn judged_of(profiles: Profiles, settings: Live<EngineSettings>) -> want::JudgedOf {
-    Arc::new(move |connection, titles| {
-        let settings = settings.get();
-        let mut compiled = HashMap::new();
-        let mut by_title = HashMap::new();
-        for title in titles {
-            let Some(profile_id) = title.profile_id.as_ref().filter(|_| !title.removed) else {
-                continue;
-            };
-            let looking = Looking::of(connection, &title.id, settings.when_done())?;
-            // Nothing looks for better: every file reads GoodEnough, as an absent Part does.
-            if looking == Looking::Nothing {
-                by_title.insert(title.id.clone(), HashMap::new());
-                continue;
-            }
-            let languages = Languages::new(&settings.languages, title);
-            // Read once per Title, not per Part as `judge_held` does: a page judges many.
-            let running = want::running_minutes(connection, &title.id)?;
-            let kept = want::kept_as_is(connection, &title.id)?;
-            let mut judged = HashMap::new();
-            for part in want::parts(connection, &title.id)? {
-                if part.state != PartState::Available {
+    judging(profiles, settings)(None)
+}
+
+/// A [`judged_of`] reading each Title's files through the [`PageFiles`] given, if any.
+pub(crate) type JudgedThrough = Arc<dyn Fn(Option<PageFiles>) -> want::JudgedOf + Send + Sync>;
+
+pub(crate) fn judging(profiles: Profiles, settings: Live<EngineSettings>) -> JudgedThrough {
+    Arc::new(move |files| {
+        let (profiles, settings) = (profiles.clone(), settings.clone());
+        Arc::new(move |connection, titles| {
+            let settings = settings.get();
+            let mut compiled = HashMap::new();
+            let mut by_title = HashMap::new();
+            for title in titles {
+                let Some(profile_id) = title.profile_id.as_ref().filter(|_| !title.removed) else {
+                    continue;
+                };
+                let looking = Looking::of(connection, &title.id, settings.when_done())?;
+                // Nothing looks for better: every file reads GoodEnough, as an absent Part does.
+                if looking == Looking::Nothing {
+                    by_title.insert(title.id.clone(), HashMap::new());
                     continue;
                 }
-                if kept.contains(&part.id) {
-                    judged.insert(part.id, bowerbird_core::Judged::GoodEnough);
-                    continue;
+                let languages = Languages::new(&settings.languages, title);
+                let kept = want::kept_as_is(connection, &title.id)?;
+                let read = TitleFiles::through(files.as_ref(), connection, title)?;
+                let mut judged = HashMap::new();
+                for part in &read.parts {
+                    if part.state != PartState::Available {
+                        continue;
+                    }
+                    if kept.contains(&part.id) {
+                        judged.insert(part.id.clone(), bowerbird_core::Judged::GoodEnough);
+                        continue;
+                    }
+                    let file = read.on_disk.get(&part.id).map(|(_, held)| held);
+                    let held = judge_file(&profiles, &mut compiled, profile_id, file, &languages);
+                    judged.insert(part.id.clone(), held.judged(looking));
                 }
-                let file = media_file::on_disk(connection, &part.id)?
-                    .map(|file| held_on_disk(connection, &part, &file, title.kind, &running))
-                    .transpose()?;
-                let held = judge_file(&profiles, &mut compiled, profile_id, file, &languages);
-                judged.insert(part.id, held.judged(looking));
+                by_title.insert(title.id.clone(), judged);
             }
-            by_title.insert(title.id.clone(), judged);
-        }
-        Ok(by_title)
+            Ok(by_title)
+        })
     })
 }
+
+/// A Title's Parts and the file each holds on disk, measured as Decide measures a Release.
+pub(crate) struct TitleFiles {
+    pub parts: Vec<Part>,
+    pub on_disk: HashMap<PartId, (media_file::MediaFile, Held)>,
+}
+
+impl TitleFiles {
+    fn read(connection: &rusqlite::Connection, title: &Title) -> Result<Self, StoreError> {
+        let running = want::running_minutes(connection, &title.id)?;
+        let on_disk = media_file::on_disk_of_title(connection, &title.id)?
+            .into_iter()
+            .map(|(part_id, (file, others))| {
+                let held = held_file(&file, &part_id, &others, title.kind, &running);
+                (part_id, (file, held))
+            })
+            .collect();
+        Ok(Self {
+            parts: want::parts(connection, &title.id)?,
+            on_disk,
+        })
+    }
+
+    /// Read once per `files`; read anew without.
+    pub(crate) fn through(
+        files: Option<&PageFiles>,
+        connection: &rusqlite::Connection,
+        title: &Title,
+    ) -> Result<Arc<Self>, StoreError> {
+        let Some(PageFiles(files)) = files else {
+            return Self::read(connection, title).map(Arc::new);
+        };
+        let mut files = files.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(read) = files.get(&title.id) {
+            return Ok(Arc::clone(read));
+        }
+        let read = Arc::new(Self::read(connection, title)?);
+        files.insert(title.id.clone(), Arc::clone(&read));
+        Ok(read)
+    }
+}
+
+/// The [`TitleFiles`] one `title_list` request read: its page's files are judged and
+/// measured from one read (#2813). Made per request and dropped with it, so no write can
+/// leave it stale.
+#[derive(Clone, Default)]
+pub(crate) struct PageFiles(Arc<std::sync::Mutex<HashMap<TitleId, Arc<TitleFiles>>>>);
 
 /// Whether a new Profile on `title` asks for what it holds, as [`Engine::set_title`] gives a
 /// Title with no Want one: a Title set to no Profile kept its Want canceled (1.4, 1.29), and a

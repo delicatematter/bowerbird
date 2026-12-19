@@ -174,5 +174,11 @@ What goes, daily unless said; a setting of `0s` keeps for ever:
 ### A row's Wants better is judged with its page; only the filter judges the library (#2812)
 **Chose:** `want::titles` reads each row's `wants_better` from its Want's progress, which `with_state` already judged, and judges only the page's Titles with no Want. Only the `wants_better` filter judges the whole library.
 **Over:** one whole-library set carried across the pages of a Library read.
-**Because:** it is the smaller change, and nothing outlives a request, so nothing goes stale after a save. A read page by page judges each Title once; timings are on #2818, what is left on #2813.
+**Because:** it is the smaller change, and nothing outlives a request, so nothing goes stale after a save. A read page by page judges each Title once; timings are on #2818.
 **Revisit if:** another page reads the `wants_better` filter page by page.
+
+### A page reads each row's files once; only the first page places the whole library (#2813)
+**Chose:** a `title_list` request reads each row's files once (`PageFiles`, two statements a Title), and both judging and `held_rates` use that read. Every Title the filter matches is placed only for the first page's `media_paths` and `all`, or to filter by `media_path_id`. Other pages place only their rows and serve no counts.
+**Over:** reads or placements kept across requests; counts on every page.
+**Because:** nothing outlives a request, so no write can leave it stale. The Library reads its pages once per load and draws its tabs from the rows. The whole read of 4,960 Titles holding 74,000 files went from 5.4 s to 2.5 s; the timings are on the pull request.
+**Revisit if:** a caller needs the counts on a later page.

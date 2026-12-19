@@ -1838,6 +1838,62 @@ pub fn live_of_title(
     )
 }
 
+/// [`on_disk`] of each of the Title's Parts holding a file, with the Parts it is
+/// [`sharing`] with: two statements a Title, not two a Part (#2813).
+pub fn on_disk_of_title(
+    connection: &Connection,
+    title_id: &TitleId,
+) -> Result<HashMap<PartId, (MediaFile, Vec<PartId>)>, StoreError> {
+    let files = read(
+        connection,
+        "SELECT media_file.id, media_file.body
+         FROM part CROSS JOIN media_file ON media_file.part_id = part.id
+         WHERE part.title_id = ?1 AND json_extract(media_file.body, '$.replaced_by') IS NULL
+             AND json_extract(media_file.body, '$.gone_at') IS NULL
+         ORDER BY part.id, media_file.id DESC",
+        [title_id],
+    )?;
+    let mut by_part: HashMap<PartId, Vec<MediaFile>> = HashMap::new();
+    for file in files {
+        by_part.entry(file.part_id.clone()).or_default().push(file);
+    }
+    let mut on_disk: HashMap<PartId, (MediaFile, Vec<PartId>)> = HashMap::new();
+    let mut weighed_ids = HashMap::new();
+    for (part_id, files) in by_part {
+        if let Some(file) = weighed(&files) {
+            weighed_ids.insert(file.id.clone(), part_id.clone());
+            on_disk.insert(part_id, (file, Vec::new()));
+        }
+    }
+    // Liveness of the other row is selected, as in `sharing`, so the UNIQUE key finds it.
+    let mut statement = connection.prepare(
+        "SELECT file.id, other.part_id, json_extract(other.body, '$.replaced_by') IS NULL
+                 AND json_extract(other.body, '$.gone_at') IS NULL
+         FROM part CROSS JOIN media_file AS file ON file.part_id = part.id
+             CROSS JOIN media_file AS other ON other.media_path_id = file.media_path_id
+                 AND other.path = file.path AND other.part_id != file.part_id
+         WHERE part.title_id = ?1 AND json_extract(file.body, '$.replaced_by') IS NULL
+             AND json_extract(file.body, '$.gone_at') IS NULL
+         ORDER BY other.part_id",
+    )?;
+    let rows = statement.query_map([title_id], |row| {
+        Ok((
+            row.get::<_, MediaFileId>(0)?,
+            row.get::<_, PartId>(1)?,
+            row.get::<_, bool>(2)?,
+        ))
+    })?;
+    for row in rows {
+        let (file_id, other, live) = row?;
+        if let (true, Some(part_id)) = (live, weighed_ids.get(&file_id))
+            && let Some((_, others)) = on_disk.get_mut(part_id)
+        {
+            others.push(other);
+        }
+    }
+    Ok(on_disk)
+}
+
 /// The Titles other than `title_id`, removed ones too, with a live file under `folder` in the
 /// Media path: a move of that folder would take their files along.
 pub fn other_titles_in(

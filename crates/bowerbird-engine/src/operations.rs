@@ -29,7 +29,7 @@ use rusqlite::Connection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::engine::{Changed, Engine, FolderCheck, Looking, judge_held};
+use crate::engine::{Changed, Engine, FolderCheck, JudgedThrough, Looking, PageFiles, judge_held};
 use crate::feed::Feed;
 use crate::held_rate::held_rates;
 use crate::job::{self, Job, JobRow, JobState, StepDetail, StepResult};
@@ -66,6 +66,10 @@ pub fn register(
             store: store.clone(),
             library_config: engine.inner.library_config.clone(),
             served: engine.served(),
+            judging: crate::engine::judging(
+                engine.inner.plugins.profiles.clone(),
+                engine.inner.settings.clone(),
+            ),
             profiles: engine.inner.plugins.profiles.clone(),
         })?
         .register(TitleGet {
@@ -1096,8 +1100,9 @@ pub struct TitleListOutput {
     /// Every Media path in order, with how many Titles the filter lists under it with
     /// `media_path_id` left out.
     pub media_paths: Vec<MediaPathTitles>,
-    /// What `total` is with `media_path_id` left out, Titles under no Media path included.
-    pub all: u32,
+    /// What `total` is with `media_path_id` left out, Titles under no Media path included;
+    /// first page only.
+    pub all: Option<u32>,
 }
 
 /// A Title as `title_list` lists it.
@@ -1127,13 +1132,15 @@ pub struct ListedTitle {
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct MediaPathTitles {
     pub media_path_id: MediaPathId,
-    pub titles: u32,
+    /// On the first page (`offset` 0) only.
+    pub titles: Option<u32>,
 }
 
 pub struct TitleList {
     store: Store,
     library_config: LibraryConfig,
     served: Served,
+    judging: JudgedThrough,
     profiles: Profiles,
 }
 
@@ -1144,8 +1151,8 @@ impl Operation for TitleList {
         nothing on disk instead, `held: null` both. The other filters narrow it further, all \
         together. Each comes with its Part counts, Download progress, the `bytes` and lowest \
         `resolution` of its files on disk, and whether a running Job is `upgrading` one. \
-        Titles adopted by library_scan are here without a Want. `media_paths` counts the \
-        Titles under each Media path.";
+        Titles adopted by library_scan are here without a Want. The first page's `media_paths` \
+        counts the Titles under each Media path.";
     const READ_ONLY: bool = true;
     type Input = TitleListInput;
     type Output = TitleListOutput;
@@ -1179,13 +1186,15 @@ impl Operation for TitleList {
             offset: input.offset.get(),
             limit: input.limit.get(),
         };
+        let first = input.offset.get() == 0;
         let served = self.served.clone();
+        let judging = Arc::clone(&self.judging);
         let profiles = self.profiles.clone();
         let order: Vec<MediaPathId> = library
             .iter()
             .flat_map(|library| library.media_path_ids().cloned())
             .collect();
-        let (page, mut counts) = self
+        let (page, counts) = self
             .store
             .call(move |connection| {
                 // Only this filter judges the whole library: a row's own flag is judged with its
@@ -1195,33 +1204,47 @@ impl Operation for TitleList {
                         Some(want::wanting_better_titles(connection, &served, None)?);
                 }
                 // Placed here, not in SQL, so a tab never disagrees with where files go.
-                let mut counts: HashMap<Option<MediaPathId>, u32> = HashMap::new();
-                let mut under = Vec::new();
-                let mut listed_under = HashMap::new();
-                for (title, placed) in want::titles_to_place(connection, &filter)? {
-                    let chosen = library.as_ref().and_then(|library| {
-                        media_path_choice::listed_under(library, &title, &placed)
-                    });
-                    if chosen == asked {
-                        under.push(title.id.clone());
+                let place = |title: &Title, placed: &want::TitleMediaPaths| {
+                    library
+                        .as_ref()
+                        .and_then(|library| media_path_choice::listed_under(library, title, placed))
+                };
+                // Every Title the filter matches is placed only for the first page's counts and
+                // for a tab's filter, not on every page the Library reads (#2813).
+                let mut counts = None;
+                if first || asked.is_some() {
+                    let mut counted: HashMap<Option<MediaPathId>, u32> = HashMap::new();
+                    let mut under = Vec::new();
+                    for (title, placed) in want::titles_to_place(connection, &filter)? {
+                        let chosen = place(&title, &placed);
+                        if chosen == asked {
+                            under.push(title.id);
+                        }
+                        *counted.entry(chosen).or_default() += 1;
                     }
-                    *counts.entry(chosen.clone()).or_default() += 1;
-                    listed_under.insert(title.id, chosen);
+                    if asked.is_some() {
+                        filter.title_ids = Some(under);
+                    }
+                    counts = first.then_some(counted);
                 }
-                if asked.is_some() {
-                    filter.title_ids = Some(under);
-                }
+                // Judged and measured from one read of each row's files (#2813).
+                let files = PageFiles::default();
+                let served = Served {
+                    judged_of: judging(Some(files.clone())),
+                    ..served
+                };
                 let page = want::titles(connection, &served, &filter)?;
                 let held: Vec<&Title> = (page.titles.iter())
                     .filter(|summary| summary.held)
                     .map(|summary| &summary.title)
                     .collect();
-                let mut rates = held_rates(connection, &profiles, &held)?;
+                let mut rates = held_rates(connection, &profiles, &held, &files)?;
                 let ids: Vec<&TitleId> = page
                     .titles
                     .iter()
                     .map(|summary| &summary.title.id)
                     .collect();
+                let mut placed = want::media_paths_of_titles(connection, &ids)?;
                 let mut added = want::added_at(connection, &ids)?;
                 let warned = want::warned(connection, &ids)?;
                 let wanting = page.wanting_better;
@@ -1230,7 +1253,8 @@ impl Operation for TitleList {
                         let id = &summary.title.id;
                         let rate = rates.remove(id).unwrap_or_default();
                         ListedTitle {
-                            media_path_id: listed_under.remove(id).flatten(),
+                            media_path_id: (placed.remove(id))
+                                .and_then(|placed| place(&summary.title, &placed)),
                             added_at: added.remove(id).map(date::timestamp),
                             hdr: rate.hdr,
                             per_hour: rate.per_hour,
@@ -1244,11 +1268,16 @@ impl Operation for TitleList {
                 Ok(((titles, page.total), counts))
             })
             .await?;
-        let all = counts.values().sum();
+        let all = counts.as_ref().map(|counts| counts.values().sum());
         let media_paths = order
             .into_iter()
             .map(|media_path_id| MediaPathTitles {
-                titles: counts.remove(&Some(media_path_id.clone())).unwrap_or(0),
+                titles: (counts.as_ref()).map(|counts| {
+                    counts
+                        .get(&Some(media_path_id.clone()))
+                        .copied()
+                        .unwrap_or(0)
+                }),
                 media_path_id,
             })
             .collect();
@@ -2411,6 +2440,21 @@ mod tests {
         assert_eq!(out, vec![true, true, false]);
     }
 
+    /// `judging`, adding the Titles each judgment is handed to `judged`.
+    fn counting(
+        judging: JudgedThrough,
+        judged: Arc<std::sync::atomic::AtomicUsize>,
+    ) -> JudgedThrough {
+        Arc::new(move |files| {
+            let judged_of = judging(files);
+            let judged = Arc::clone(&judged);
+            Arc::new(move |connection, titles| {
+                judged.fetch_add(titles.len(), std::sync::atomic::Ordering::Relaxed);
+                judged_of(connection, titles)
+            })
+        })
+    }
+
     /// #2812: the Library reads every held Title page by page. Over the whole read each Title
     /// is judged once, and each row says what the Wants better filter keeps, whatever its Want.
     #[tokio::test]
@@ -2480,11 +2524,13 @@ mod tests {
             .unwrap();
         let profiles = Profiles::new(tokio::sync::watch::channel(Arc::new(profiles)).1);
         let judged = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-        let judging = crate::judged_of(
-            profiles.clone(),
-            Live::fixed(crate::EngineSettings::default()),
+        let judging = counting(
+            crate::engine::judging(
+                profiles.clone(),
+                Live::fixed(crate::EngineSettings::default()),
+            ),
+            Arc::clone(&judged),
         );
-        let counted = Arc::clone(&judged);
         let list = TitleList {
             store,
             library_config: LibraryConfig::new(
@@ -2493,11 +2539,9 @@ mod tests {
             served: Served {
                 unplaceable_of: want::all_placeable(),
                 has_indexer: Arc::new(|_| true),
-                judged_of: Arc::new(move |connection, titles| {
-                    counted.fetch_add(titles.len(), std::sync::atomic::Ordering::Relaxed);
-                    judging(connection, titles)
-                }),
+                judged_of: judging(None),
             },
+            judging,
             profiles,
         };
         let context = || CallContext {
@@ -2542,5 +2586,198 @@ mod tests {
             .collect();
         assert!(!kept.is_empty());
         assert_eq!(flagged, kept);
+    }
+
+    /// #2813: read page by page, each held Title's files are read once, though its page both
+    /// judges and measures them, and every Title is placed for the counts once, on the first
+    /// page. The rows are what one whole read gives.
+    #[tokio::test]
+    async fn reading_the_library_page_by_page_reads_each_file_once_and_places_once() {
+        const FILMS: usize = 12;
+        const SHOWS: usize = 4;
+        let dir = tempfile::tempdir().unwrap();
+        let store = bowerbird_wants::testing::store(&dir);
+        store
+            .call(|connection| {
+                let file = |connection: &rusqlite::Connection, part_id, path: String, n| {
+                    want::set_part_state(connection, &part_id, PartState::Available)?;
+                    let resolution = if n % 3 == 0 { "720p" } else { "1080p" };
+                    media_file::record(
+                        connection,
+                        &NewMediaFile {
+                            part_id,
+                            media_path_id: MediaPathId::new("media"),
+                            path: LibraryPath::new(path),
+                            bytes: 2_000_000_000,
+                            quality: serde_json::from_value(serde_json::json!({
+                                "source": "web_dl", "resolution": resolution,
+                            }))?,
+                            revision: Revision::default(),
+                            unchecked: None,
+                            judged_bytes: None,
+                            header: Default::default(),
+                            tracks: None,
+                            piece: None,
+                        },
+                    )
+                };
+                for n in 0..FILMS + SHOWS {
+                    let kind = if n < FILMS { Kind::Film } else { Kind::Show };
+                    let want = want::add(
+                        connection,
+                        &EventBus::default(),
+                        NewWant {
+                            kind,
+                            name: format!("Title {n}"),
+                            year: Some(2000),
+                            ids: Default::default(),
+                            scope: Scope::default(),
+                            profile_id: ProfileId::new("full"),
+                        },
+                        "local",
+                    )?;
+                    if kind == Kind::Film {
+                        let part_id = want::film_part(connection, &want.title.id)?;
+                        file(connection, part_id, format!("Title {n}/a.mkv"), n)?;
+                    } else {
+                        for episode in 1..=3 {
+                            let metadata = PartMetadata {
+                                season: Some(1),
+                                number: Some(episode),
+                                name: None,
+                                release_dates: ReleaseDates::default(),
+                                running_minutes: Some(45),
+                                absolute: None,
+                                tvdb_id: None,
+                            };
+                            let part_id = want::add_part(
+                                connection,
+                                &want.title.id,
+                                &Scope::default(),
+                                &metadata,
+                                &[],
+                                None,
+                                bowerbird_core::Announced::Before,
+                                "2026-01-01",
+                            )?;
+                            file(
+                                connection,
+                                part_id,
+                                format!("Title {n}/S01E0{episode}.mkv"),
+                                n,
+                            )?;
+                        }
+                    }
+                    // Half have no Want, as library_scan adopts them: only `held_rates` reads those.
+                    if n % 2 == 0 {
+                        connection.execute("DELETE FROM want WHERE id = ?1", [&want.id])?;
+                    }
+                }
+                Ok(())
+            })
+            .await
+            .unwrap();
+        let profiles: BTreeMap<ProfileId, bowerbird_core::Profile> =
+            serde_json::from_value(serde_json::json!({
+                "full": { "levels": [
+                    { "resolution": "2160p", "target": "8GB/h" },
+                    { "resolution": "1080p", "target": "4GB/h" },
+                ] },
+            }))
+            .unwrap();
+        let profiles = Profiles::new(tokio::sync::watch::channel(Arc::new(profiles)).1);
+        let judging = crate::engine::judging(
+            profiles.clone(),
+            Live::fixed(crate::EngineSettings::default()),
+        );
+        let list = TitleList {
+            store: store.clone(),
+            library_config: LibraryConfig::new(
+                tokio::sync::watch::channel(Arc::new(BTreeMap::new())).1,
+            ),
+            served: Served {
+                unplaceable_of: want::all_placeable(),
+                has_indexer: Arc::new(|_| true),
+                judged_of: judging(None),
+            },
+            judging,
+            profiles,
+        };
+        let context = || CallContext {
+            caller: Caller::User(bowerbird_core::id::UserId::generate()),
+        };
+        let input = |value| serde_json::from_value::<TitleListInput>(value).unwrap();
+        let shown = |row: &ListedTitle| {
+            serde_json::json!([
+                row.summary.title.id,
+                row.media_path_id,
+                row.hdr,
+                row.per_hour,
+                row.target,
+                row.wants_better,
+                row.warned
+            ])
+        };
+        let whole = list
+            .call(context(), input(serde_json::json!({ "sort": "added" })))
+            .await
+            .unwrap();
+        let whole: Vec<serde_json::Value> = whole.page.items.iter().map(shown).collect();
+        assert_eq!(whole.len(), FILMS + SHOWS);
+        assert!(whole.iter().any(|row| row[3].is_u64()), "{whole:#?}");
+
+        // Each statement run, whitespace collapsed.
+        let ran = Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+        let sink = Arc::clone(&ran);
+        store
+            .call(move |connection| {
+                connection.trace_v2(
+                    rusqlite::trace::TraceEventCodes::SQLITE_TRACE_STMT,
+                    Some(move |event: rusqlite::trace::TraceEvent<'_>| {
+                        if let rusqlite::trace::TraceEvent::Stmt(statement, _) = event {
+                            let sql = statement.sql();
+                            let sql = sql.split_whitespace().collect::<Vec<_>>().join(" ");
+                            sink.lock().unwrap().push(sql);
+                        }
+                    }),
+                )?;
+                Ok(())
+            })
+            .await
+            .unwrap();
+        let mut paged = Vec::new();
+        let mut counted = Vec::new();
+        let mut offset = 0;
+        loop {
+            let page = list
+                .call(
+                    context(),
+                    input(serde_json::json!({ "sort": "added", "limit": 5, "offset": offset })),
+                )
+                .await
+                .unwrap();
+            paged.extend(page.page.items.iter().map(shown));
+            counted.push(page.all);
+            match page.page.next_offset {
+                Some(next) => offset = next,
+                None => break,
+            }
+        }
+        assert_eq!(paged, whole);
+        assert_eq!(counted[0], Some(u32::try_from(FILMS + SHOWS).unwrap()));
+        assert!(counted[1..].iter().all(Option::is_none), "{counted:?}");
+
+        let ran = ran.lock().unwrap();
+        let runs = |of: &str| ran.iter().filter(|sql| sql.contains(of)).count();
+        assert_eq!(
+            runs("ORDER BY part.id, media_file.id DESC"),
+            FILMS + SHOWS,
+            "each Title's files read once"
+        );
+        assert_eq!(
+            runs("SELECT title.id, title.body, (SELECT media_file.media_path_id"),
+            1,
+            "every Title placed once"
+        );
     }
 }

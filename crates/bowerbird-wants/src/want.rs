@@ -4611,21 +4611,32 @@ pub fn media_paths_of_title(
     connection: &Connection,
     title_id: &TitleId,
 ) -> Result<TitleMediaPaths, StoreError> {
-    let found = connection
-        .query_row(
-            &format!("SELECT title.body, {NEWEST_FILE_MEDIA_PATH} FROM title WHERE title.id = ?1"),
-            [title_id],
-            |row| Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?)),
-        )
-        .optional()?;
-    let Some((body, current)) = found else {
-        return Ok(TitleMediaPaths::default());
-    };
-    let record: TitleRecord = record::decode("title", title_id.as_str(), &body)?;
-    Ok(TitleMediaPaths {
-        current: current.map(MediaPathId::new),
-        picked: record.picked_media_path_id,
-    })
+    Ok(media_paths_of_titles(connection, &[title_id])?
+        .remove(title_id)
+        .unwrap_or_default())
+}
+
+/// Each stored Title's Media paths, in one statement.
+pub fn media_paths_of_titles(
+    connection: &Connection,
+    title_ids: &[&TitleId],
+) -> Result<HashMap<TitleId, TitleMediaPaths>, StoreError> {
+    let ids = serde_json::to_string(&title_ids.iter().map(|id| id.as_str()).collect::<Vec<_>>())?;
+    let mut statement = connection.prepare(&format!(
+        "SELECT title.id, {NEWEST_FILE_MEDIA_PATH},
+             json_extract(title.body, '$.picked_media_path_id')
+         FROM title WHERE title.id IN (SELECT value FROM json_each(?1))"
+    ))?;
+    let rows = statement.query_map([ids], |row| {
+        Ok((
+            row.get::<_, TitleId>(0)?,
+            TitleMediaPaths {
+                current: row.get::<_, Option<String>>(1)?.map(MediaPathId::new),
+                picked: row.get::<_, Option<String>>(2)?.map(MediaPathId::new),
+            },
+        ))
+    })?;
+    Ok(rows.collect::<Result<_, _>>()?)
 }
 
 /// Every Title the filter matches, its paging aside, with its Media paths: for the caller to

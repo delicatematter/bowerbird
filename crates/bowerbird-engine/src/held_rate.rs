@@ -5,12 +5,10 @@ use std::collections::HashMap;
 
 use bowerbird_core::id::TitleId;
 use bowerbird_core::{HdrSeen, Title};
-use bowerbird_library::media_file;
 use bowerbird_rules::Profiles;
 use bowerbird_store::StoreError;
-use bowerbird_wants::want;
 
-use crate::engine::held_on_disk;
+use crate::engine::{PageFiles, TitleFiles};
 
 /// A held Title's files as its Profile measures them.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -22,11 +20,12 @@ pub(crate) struct HeldRate {
     pub target: Option<u64>,
 }
 
-/// Each of `titles` holding a file. The store's thread only.
+/// Each of `titles` holding a file, read through `files`. The store's thread only.
 pub(crate) fn held_rates(
     connection: &rusqlite::Connection,
     profiles: &Profiles,
     titles: &[&Title],
+    files: &PageFiles,
 ) -> Result<HashMap<TitleId, HeldRate>, StoreError> {
     let mut compiled = HashMap::new();
     let mut rates = HashMap::new();
@@ -38,18 +37,17 @@ pub(crate) fn held_rates(
                 .as_ref(),
             None => None,
         };
-        let running = want::running_minutes(connection, &title.id)?;
+        let read = TitleFiles::through(Some(files), connection, title)?;
         let mut hdrs = Vec::new();
         let (mut per_hour, mut target, mut counted) = (0_u128, 0_u128, 0_u128);
-        for part in want::parts(connection, &title.id)? {
-            let Some(file) = media_file::on_disk(connection, &part.id)? else {
+        for part in &read.parts {
+            let Some((file, held)) = read.on_disk.get(&part.id) else {
                 continue;
             };
             hdrs.push(HdrSeen::of(file.quality.hdr, file.hdr_unread()));
             let Some((config, compiled)) = profile else {
                 continue;
             };
-            let held = held_on_disk(connection, &part, &file, title.kind, &running)?;
             let Ok(fit) = compiled.fit(&held.quality, held.measured) else {
                 continue;
             };

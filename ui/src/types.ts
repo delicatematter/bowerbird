@@ -2545,7 +2545,8 @@ export type MediaPathStatus = {
 /** A Media path and how many Titles `title_list` lists under it. */
 export type MediaPathTitles = {
   media_path_id: MediaPathId;
-  titles: number;
+  /** On the first page (`offset` 0) only. */
+  titles: number | null;
 };
 
 /** An `Unmatched` with its Media path, as library_unmatched lists it. */
@@ -5572,8 +5573,11 @@ export type TitleGetOutput = {
 };
 
 export type TitleListOutput = {
-  /** What `total` is with `media_path_id` left out, Titles under no Media path included. */
-  all: number;
+  /**
+   * What `total` is with `media_path_id` left out, Titles under no Media path included;
+   * first page only.
+   */
+  all: number | null;
   items: ListedTitle[];
   /**
    * Every Media path in order, with how many Titles the filter lists under it with
