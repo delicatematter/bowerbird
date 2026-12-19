@@ -319,6 +319,16 @@ impl Subject {
             .collect()
     }
 
+    /// Parts asked for that the Want leaves out read skipped again, as [`Self::covered`]
+    /// read them.
+    fn reskip_uncovered(&mut self, asked: &[PartId], covered: &[PartId]) {
+        for part in &mut self.parts {
+            if asked.contains(&part.id) && !covered.contains(&part.id) {
+                part.state = PartState::Skipped;
+            }
+        }
+    }
+
     /// Parts asked for that the Want leaves out read missing: a pick asks for them.
     pub(crate) fn unskip_asked(&mut self, asked: &[PartId]) {
         for part in &mut self.parts {
@@ -892,10 +902,16 @@ impl Engine {
         let own = own_parts(&job_parts, &asked, &covered);
         let best_for = own.as_deref().unwrap_or(&job_parts);
         let by = self.ranked_by(&subject.title);
+        let narrowed = own.as_ref().is_some_and(|own| *own != job_parts);
+        // As Decide judges the Want: a pack holding an episode it leaves out is not Best (4.4).
+        if narrowed {
+            subject.reskip_uncovered(&asked, &covered);
+        }
         let (judged, best) = judge(&subject, &profile, &by, &asked, best_for, releases.clone());
+        subject.unskip_asked(&asked);
         let best = best.filter(|_| own.is_some());
-        let whole = (own.as_ref().is_some_and(|own| *own != job_parts))
-            .then(|| judge(&subject, &profile, &by, &asked, &job_parts, releases).0);
+        let whole =
+            narrowed.then(|| judge(&subject, &profile, &by, &asked, &job_parts, releases).0);
         let mut rows: Vec<ListedRelease> = Vec::new();
         for (index, one) in judged.iter().enumerate() {
             if rows
@@ -922,16 +938,24 @@ impl Engine {
             let is_running = (running_release.as_ref())
                 .is_some_and(|name| name.eq_ignore_ascii_case(&one.release.name));
             let pickable = pickable && !is_running;
-            let (ruled_out, reason) =
-                if is_running || !pickable && parts_out && holds_running(&subject, one, &asked) {
-                    (Some("Running".to_owned()), None)
-                } else if pickable && !wanted {
-                    (Some("Not wanted".to_owned()), None)
-                } else {
-                    let words = ruled_out_words(verdict, &subject);
-                    let reason = words.is_some().then(|| verdict.reason.clone());
-                    (words, reason)
-                };
+            let (ruled_out, reason) = if is_running
+                || !pickable && parts_out && holds_running(&subject, one, &asked)
+            {
+                (Some("Running".to_owned()), None)
+            } else if pickable && !wanted {
+                (Some("Not wanted".to_owned()), None)
+            } else {
+                // Pickable for every Part asked, it still says why the Want passes it over.
+                let shown =
+                    if verdict.ruled_out.is_none() && one.ruled_out == Some(RuledOut::LeftOut) {
+                        one
+                    } else {
+                        verdict
+                    };
+                let words = ruled_out_words(shown, &subject);
+                let reason = words.is_some().then(|| shown.reason.clone());
+                (words, reason)
+            };
             rows.push(ListedRelease {
                 name: one.release.name.clone(),
                 indexer_id: one.release.indexer_id.clone(),

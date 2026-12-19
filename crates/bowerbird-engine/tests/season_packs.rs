@@ -354,7 +354,10 @@ async fn a_pack_holding_an_episode_left_out_is_never_taken() {
     run.play().await;
     assert_eq!(run.taken(), Vec::<String>::new());
     let missed = run.missed().await;
-    assert!(missed.contains("1 for other episodes"), "{missed}");
+    assert!(
+        missed.contains("1 season pack holds episodes left out"),
+        "{missed}"
+    );
     let mut run = Script {
         episodes: 4,
         wanted: &[1, 2, 3],

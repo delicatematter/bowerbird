@@ -34,8 +34,8 @@ fn release(name: &str) -> Release {
     }
 }
 
-/// One season of two episodes of `running_minutes` each, both out.
-fn fernhollow(running_minutes: Option<u32>) -> TitleMetadata {
+/// One season of `episodes` episodes of `running_minutes` each, all out.
+fn fernhollow(running_minutes: Option<u32>, episodes: u32) -> TitleMetadata {
     let episode = |number| PartMetadata {
         absolute: None,
         tvdb_id: None,
@@ -57,7 +57,7 @@ fn fernhollow(running_minutes: Option<u32>) -> TitleMetadata {
             tmdb_id: Some(SHOW),
             ..ExternalIds::default()
         },
-        parts: vec![episode(1), episode(2)],
+        parts: (1..=episodes).map(episode).collect(),
         poster: None,
         aliases: Vec::new(),
         original_name: None,
@@ -79,11 +79,15 @@ impl Harness {
     }
 
     fn running(running_minutes: Option<u32>) -> Self {
+        Self::of(running_minutes, 2)
+    }
+
+    fn of(running_minutes: Option<u32>, episodes: u32) -> Self {
         let world = World::new();
         let tracker = FakeFeed::new(true);
         let plugins = Plugins {
             metadata_source: Arc::new(FakeMetadataSource {
-                titles: vec![fernhollow(running_minutes)],
+                titles: vec![fernhollow(running_minutes, episodes)],
             }),
             indexers: common::indexers(vec![("tracker", tracker.clone())]),
             profiles: profiles(),
@@ -118,21 +122,28 @@ impl Harness {
 
     /// Fernhollow wanted for S01E01 alone, searched; its Title's id.
     async fn wanted_first_episode(&self) -> Value {
+        self.wanted(&[1]).await["want"]["title"]["id"].clone()
+    }
+
+    /// Fernhollow wanted for these episodes of season 1, the rest left out by hand,
+    /// searched; its `want_get` answer.
+    async fn wanted(&self, episodes: &[u32]) -> Value {
+        let parts: Vec<Value> = (episodes.iter())
+            .map(|number| json!({"season": 1, "number": number}))
+            .collect();
         let input = json!({
             "kind": "show", "name": "Fernhollow", "year": 2021, "ids": {"tmdb_id": SHOW},
             "profile_id": "uhd",
-            "scope": {"selection": {"parts": [{"season": 1, "number": 1}]}, "future": false},
+            "scope": {"selection": {"parts": parts}, "future": false},
         });
         let added = self.call("want_add", input).await.unwrap();
         let start = now();
         for minute in 0..3 {
             self.run(start + minute * MINUTE).await;
         }
-        let got = self
-            .call("want_get", json!({"want_id": added["id"]}))
+        self.call("want_get", json!({"want_id": added["id"]}))
             .await
-            .unwrap();
-        got["want"]["title"]["id"].clone()
+            .unwrap()
     }
 
     async fn season_list(&self, title_id: &Value) -> Vec<Value> {
@@ -234,4 +245,51 @@ async fn a_pack_taken_for_one_episode_answers_the_episodes_it_widened_by() {
         let taken = h.call("want_search", input).await.unwrap();
         assert_eq!(taken["widened"], widened, "{name}: {taken:#?}");
     }
+}
+
+const PACK_UHD: &str = "Fernhollow.S01.2160p.WEB-DL-GROUP";
+
+/// #2747: a Want for two of three episodes whose search finds only a season pack takes
+/// nothing (4.4), and its miss names the cause: the pack holds an episode left out.
+#[tokio::test(start_paused = true)]
+async fn a_want_that_found_only_a_pack_holding_a_left_out_episode_says_so() {
+    let h = Harness::of(Some(60), 3);
+    h.tracker.find(vec![release(PACK_UHD)]);
+    let got = h.wanted(&[1, 2]).await;
+    assert!(h.world.client.added().is_empty(), "{got:#?}");
+    let missed = &got["want"]["missed"][0];
+    assert_eq!(missed["outcome"], "none_fit", "{missed:#?}");
+    assert_eq!(
+        missed["causes"],
+        json!([{"ruled_out": "left_out", "rule": null, "releases": 1}]),
+        "{missed:#?}"
+    );
+    assert_eq!(
+        missed["lead"], "1 season pack holds episodes left out",
+        "{missed:#?}"
+    );
+}
+
+/// #2748: Pick Release on the season of that Want marks the pack, ruled out for the
+/// Want's own Parts, not Best, and leaves it pickable (4.8).
+#[tokio::test(start_paused = true)]
+async fn a_pack_holding_a_left_out_episode_is_not_best_and_stays_pickable() {
+    let h = Harness::of(Some(60), 3);
+    h.tracker.find(vec![release(PACK_UHD)]);
+    let title_id = h.wanted(&[1, 2]).await["want"]["title"]["id"].clone();
+    let rows = h.season_list(&title_id).await;
+    let pack = row(&rows, PACK_UHD);
+    assert_eq!(pack["best"], false, "{rows:#?}");
+    assert_eq!(pack["ruled_out"], "Left out", "{rows:#?}");
+    assert_eq!(pack["pickable"], true, "{rows:#?}");
+}
+
+/// A pack that holds only the Want's Parts is still Best.
+#[tokio::test(start_paused = true)]
+async fn a_pack_holding_only_the_wants_parts_is_best() {
+    let h = Harness::new();
+    let title_id = h.wanted(&[1, 2]).await["want"]["title"]["id"].clone();
+    h.tracker.find(vec![release(PACK_UHD)]);
+    let rows = h.season_list(&title_id).await;
+    assert_eq!(row(&rows, PACK_UHD)["best"], true, "{rows:#?}");
 }

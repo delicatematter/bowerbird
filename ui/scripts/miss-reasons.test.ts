@@ -65,7 +65,7 @@ const part = {
   release_dates: { cinema: null, digital: "2021-01-01", physical: null, air: null }, season: null, shadowed: false,
   state: "missing", title_id: TITLE_ID,
 };
-const wantPage = (misses: object[]) =>
+const wantPage = (misses: object[], over: object = {}) =>
   mount(() => createElement(WantPage, { wantId: WANT_ID }), `/wants/${WANT_ID}`, {
     adapter_list: { adapters: [] }, tracker_list: { trackers: [TRACKER] },
     want_get: {
@@ -74,7 +74,7 @@ const wantPage = (misses: object[]) =>
       want: {
         added_at: AT, choosing: [], id: WANT_ID, matched: true, missed: misses, not_searched: null, picked: [],
         progress: { available: 0, choosing: 0, downloading: 0, missing: 1, needs_help: 0, parts: 1, processing: 0 },
-        refusals: 0, scope: { selection: "all", specials: false, future: false }, state: "missing", title: TITLE,
+        refusals: 0, scope: { selection: "all", specials: false, future: false }, state: "missing", title: TITLE, ...over,
       },
     },
     title_get: {
@@ -121,4 +121,28 @@ test("the Want page's Last search lines read words and Tracker names, the closes
   assert.equal(missing.querySelector("code.release")?.textContent, RELEASE);
   assert.equal(unsearched, "Not searched: Juniper Bay");
   assert.deepEqual(lines(missing).filter((line) => /·$/.test(line)), []);
+});
+
+// #2747: None fits names no cause of its own; the lead beside it does.
+// Mutation: the none_fit tip back to "Releases seen, none within the Profile": both fail.
+// Mutation: `MissedWords` dropping the lead: both fail.
+const NONE_FIT = { last_attempt: { at: AT, outcome: "none_fit" }, searched_at: AT };
+const tipOf = (page: Page) => {
+  const mark = page.find("About None fits", "button");
+  return document.getElementById(mark.getAttribute("aria-describedby")!)?.textContent;
+};
+
+test("a Want that found only packs holding episodes left out reads None fits, none taken, and says why", async () => {
+  const lead = "1 season pack holds episodes left out";
+  const page = await wantPage([missed({ releases: 1, causes: [{ ruled_out: "left_out", rule: null, releases: 1 }], lead })], NONE_FIT);
+  assert.equal(tipOf(page), "Releases seen, none taken");
+  assert.doesNotMatch(page.text(), /within the Profile/);
+  assert.match(page.text(), new RegExp(lead));
+});
+
+test("a Want whose Releases met no Level still says outside the Profile", async () => {
+  const lead = "3 outside the Profile";
+  const page = await wantPage([missed({ releases: 3, causes: [{ ruled_out: "no_level", rule: null, releases: 3 }], lead })], NONE_FIT);
+  assert.equal(tipOf(page), "Releases seen, none taken");
+  assert.match(page.text(), new RegExp(lead));
 });

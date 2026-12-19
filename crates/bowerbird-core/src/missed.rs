@@ -10,6 +10,8 @@ text_enum! {
     pub enum RuledOut ("ruled out") {
         /// Holds none of the Job's Parts, names no episode, or holds a Part it must not.
         Parts = "parts",
+        /// A season pack that holds an episode left out by hand (4.4).
+        LeftOut = "left_out",
         /// A Refusal for a Part it holds.
         Refused = "refused",
         /// A Rule rejected it; `rules` says which.
@@ -108,7 +110,7 @@ impl Missed {
     pub fn write_words(&mut self) {
         self.outcome = Some(self.outcome());
         let holding: Vec<&MissCause> = (self.causes.iter())
-            .filter(|cause| cause.ruled_out != RuledOut::Parts)
+            .filter(|cause| !matches!(cause.ruled_out, RuledOut::Parts | RuledOut::LeftOut))
             .collect();
         let unsearched: Vec<&str> = self.unsearched.iter().map(IndexerId::as_str).collect();
         let unsearched = unsearched.join(", ");
@@ -123,7 +125,10 @@ impl Missed {
             causes => {
                 let groups: Vec<String> = (causes.iter())
                     .map(|cause| {
-                        let why = cause.ruled_out.words(cause.rule.as_deref());
+                        let why = match (cause.ruled_out, cause.releases) {
+                            (RuledOut::LeftOut, 1) => "season pack holds episodes left out",
+                            (ruled_out, _) => ruled_out.words(cause.rule.as_deref()),
+                        };
                         format!("{} {why}", cause.releases)
                     })
                     .collect();
@@ -139,6 +144,7 @@ impl RuledOut {
     pub fn short(self, rule: Option<&str>) -> &'static str {
         match self {
             Self::Parts => "Other episodes",
+            Self::LeftOut => "Left out",
             Self::Refused => "Refused",
             Self::NoLevel => "Outside the Profile",
             Self::NotUpgrade => "Not better",
@@ -153,6 +159,7 @@ impl RuledOut {
     pub fn words(self, rule: Option<&str>) -> &'static str {
         match self {
             Self::Parts => "for other episodes",
+            Self::LeftOut => "season packs hold episodes left out",
             Self::Refused => "already refused",
             Self::NoLevel => "outside the Profile",
             Self::NotUpgrade => "no better than the file held",
@@ -309,6 +316,21 @@ mod tests {
             assert_eq!(ruled_out.words(rule), words);
             assert_eq!(ruled_out.short(rule), short);
         }
+    }
+
+    /// #2747: a pack holding an episode left out reads as its own cause, one pack or many.
+    /// Mutation: the count-1 arm removed fails the first lead.
+    #[test]
+    fn packs_holding_left_out_episodes_read_as_their_own_cause() {
+        for (releases, lead) in [
+            (1, "1 season pack holds episodes left out"),
+            (4, "4 season packs hold episodes left out"),
+        ] {
+            let mut packs = missed(releases, vec![cause(RuledOut::LeftOut, None, releases)]);
+            packs.write_words();
+            assert_eq!(packs.lead, lead);
+        }
+        assert_eq!(RuledOut::LeftOut.short(None), "Left out");
     }
 
     /// #2640: terms stored before `releases` existed still read. Mutation: the default

@@ -474,7 +474,12 @@ pub(crate) fn missed(
         .collect();
     let best = distinct
         .iter()
-        .filter(|candidate| candidate.ruled_out != Some(RuledOut::Parts))
+        .filter(|candidate| {
+            !matches!(
+                candidate.ruled_out,
+                Some(RuledOut::Parts | RuledOut::LeftOut)
+            )
+        })
         .filter(|candidate| (candidate.decision.as_ref()).is_none_or(|d| !d.rejects_whole()))
         .max_by_key(|candidate| {
             (
@@ -1139,12 +1144,17 @@ pub(crate) fn held(
         };
         if refused {
             let also = if in_job { "" } else { "also " };
-            let state = match (part.state, by) {
-                (PartState::Skipped, Some(LeftOut::ByHand)) => "left out by hand".to_owned(),
-                (PartState::Available, _) => "which is being upgraded".to_owned(),
-                (state, _) => format!("which is {state}"),
+            let left_out = part.state == PartState::Skipped && by == Some(LeftOut::ByHand);
+            let state = match part.state {
+                _ if left_out => "left out by hand".to_owned(),
+                PartState::Available => "which is being upgraded".to_owned(),
+                state => format!("which is {state}"),
             };
-            return Err(not_held(format!("{also}holds {}, {state}", label(part))));
+            let reason = format!("{also}holds {}, {state}", label(part));
+            if left_out && pack {
+                return Err((RuledOut::LeftOut, reason));
+            }
+            return Err(not_held(reason));
         }
     }
     let ids = |parts: Vec<&Part>| parts.into_iter().map(|part| part.id.clone()).collect();

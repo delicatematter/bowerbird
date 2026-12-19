@@ -365,7 +365,7 @@ export const JOB_OUTCOME_LABEL: Record<JobOutcome, string> = {
 /** Canceled needs none: who canceled sits beside it. */
 export const JOB_OUTCOME_HELP: Partial<Record<JobOutcome, string>> = {
   nothing_found: "Nothing listed by the Trackers asked",
-  none_fit: "Releases seen, none within the Profile",
+  none_fit: "Releases seen, none taken",
   failed: "An error, or no Tracker answered",
 };
 
