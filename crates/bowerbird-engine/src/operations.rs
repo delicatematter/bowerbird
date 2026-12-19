@@ -119,6 +119,9 @@ pub fn register(
         })?
         .register(crate::task::TaskCancel {
             engine: engine.clone(),
+        })?
+        .register(crate::task_handlers::LibraryScanOp {
+            engine: engine.clone(),
         })?;
     Ok(())
 }

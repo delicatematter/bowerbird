@@ -1,35 +1,58 @@
 //! The Task kinds, one handler each (#2697). The queue (task.rs) names no kind: it looks a
-//! Task's handler up by its kind, and a Task whose kind has none is ignored.
+//! Task's handler up by its kind, and a Task whose kind has none is ignored. Each handler
+//! quits by its own rule, a constant with its reason (#2690).
 
-use bowerbird_core::id::{MediaPathId, ProfileId, TitleId};
-use bowerbird_core::{ErrorKind, OperationError};
+use std::future::Future;
+use std::sync::Arc;
+use std::time::Duration;
+
+use bowerbird_core::id::{MediaPathId, ProfileId, TaskId, TitleId};
+use bowerbird_core::{CallContext, ErrorKind, Operation, OperationError};
+use bowerbird_library::{LibraryScanInput, LibraryScanStarted};
 use bowerbird_wants::want::{self, Commit};
 use futures::future::BoxFuture;
 use schemars::{JsonSchema, Schema, SchemaGenerator};
-use serde::Deserialize;
 use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
+use serde_json::Map;
+use tokio::time::Instant;
 
 use crate::engine::Engine;
-use crate::task::{NotDone, TaskChange, TaskRecord};
+use crate::task::{NotDone, OWN, QUEUED_ALREADY, TaskChange, TaskRecord};
 
 /// Every kind's handler. A new kind is a handler and a line here.
-pub(crate) static HANDLERS: &[&dyn TaskHandler] = &[&FileMove, &TitleSetProfile, &TitleRemove];
+pub(crate) static HANDLERS: &[&dyn TaskHandler] = &[
+    &FileMove,
+    &TitleSetProfile,
+    &TitleRemove,
+    &TitleRefreshTask,
+    &MediaPathScanTask,
+];
 
 /// Everything about one kind of Task.
 pub(crate) trait TaskHandler: Send + Sync {
     /// `entity.action`, lower case, one dot.
     fn kind(&self) -> &'static str;
 
-    /// The change `task_add` takes, `kind` included.
+    /// Its change, `kind` included.
     fn schema(&self, generator: &mut SchemaGenerator) -> Schema;
 
-    /// When added: refused, or its Tasks, each keeping what the plan read.
+    /// Work Bowerbird queues for every Title or Media path, never `task_add`: at most one
+    /// queued or running per Title or Media path, and run after every kind that is not.
+    fn bulk(&self) -> bool {
+        false
+    }
+
+    /// When added by `task_add`: refused, or its Tasks, each keeping what the plan read. A
+    /// bulk kind keeps the default: `add_tasks` refuses it before any plan.
     fn plan<'a>(
         &'a self,
-        engine: &'a Engine,
-        change: &'a TaskChange,
-        by: &'a str,
-    ) -> BoxFuture<'a, Result<Vec<TaskRecord>, OperationError>>;
+        _: &'a Engine,
+        _: &'a TaskChange,
+        _: &'a str,
+    ) -> BoxFuture<'a, Result<Vec<TaskRecord>, OperationError>> {
+        Box::pin(async { Ok(Vec::new()) })
+    }
 
     /// Done with what it kept, failed with why, or queued again. Only this ends the Task: the
     /// queue waits however long it takes, so the handler decides when to quit. A restart runs a
@@ -44,7 +67,9 @@ pub(crate) trait TaskHandler: Send + Sync {
 /// The change as its kind's own type, which holds no `kind`.
 fn read<T: DeserializeOwned>(change: &TaskChange) -> Result<T, String> {
     let mut fields = change.fields.clone();
-    fields.insert("title_id".into(), change.title_id.as_str().into());
+    if let Some(title_id) = &change.title_id {
+        fields.insert("title_id".into(), title_id.as_str().into());
+    }
     serde_json::from_value(fields.into())
         .map_err(|error| format!("{} change: {error}", change.kind))
 }
@@ -69,6 +94,15 @@ fn tagged<T: JsonSchema>(generator: &mut SchemaGenerator, kind: &str) -> Schema 
 
 fn invalid(reason: String) -> OperationError {
     OperationError::new(ErrorKind::InvalidInput, reason)
+}
+
+/// `work`, or `reason` once it has run `limit`.
+async fn within(
+    limit: Duration,
+    reason: &str,
+    work: impl Future<Output = Result<Option<String>, String>>,
+) -> Result<Option<String>, String> {
+    (tokio::time::timeout(limit, work).await).unwrap_or_else(|_| Err(reason.to_owned()))
 }
 
 pub(crate) const FILE_MOVE: &str = "file.move";
@@ -129,6 +163,13 @@ impl TaskHandler for FileMove {
     }
 }
 
+/// How long a Profile change may run. It is store work and a search started, not awaited:
+/// one still running after 10 minutes is stuck, and would hold the queue for good.
+pub(crate) const SET_PROFILE_QUIT_AFTER: Duration = Duration::from_secs(10 * 60);
+
+/// Why a Profile change quit.
+pub(crate) const SET_PROFILE_QUIT: &str = "the Profile change did not end in 10 minutes";
+
 /// Gives a Title another Profile, as `title_set` does.
 pub(crate) struct TitleSetProfile;
 
@@ -184,13 +225,25 @@ impl TaskHandler for TitleSetProfile {
                 profile_id: Some(set.profile_id),
                 never_upgrade: None,
             };
-            (engine.set_title(set.title_id, change, task.by.clone()))
+            let setting = async {
+                (engine.set_title(set.title_id, change, task.by.clone()))
+                    .await
+                    .map(|_| None)
+                    .map_err(|error| error.message)
+            };
+            within(SET_PROFILE_QUIT_AFTER, SET_PROFILE_QUIT, setting)
                 .await
-                .map(|_| None)
-                .map_err(|error| error.message.into())
+                .map_err(NotDone::from)
         })
     }
 }
+
+/// How long a removal may run. Its deletes are a Title's files on one disk: one still running
+/// after 10 minutes is stuck, as on a hung mount.
+pub(crate) const REMOVE_QUIT_AFTER: Duration = Duration::from_secs(10 * 60);
+
+/// Why a removal quit.
+pub(crate) const REMOVE_QUIT: &str = "the removal did not end in 10 minutes";
 
 /// Removes a Title, as `title_remove` does, deleting files only as its plan said.
 pub(crate) struct TitleRemove;
@@ -234,10 +287,298 @@ impl TaskHandler for TitleRemove {
         Box::pin(async move {
             let removing: TitleRemoveChange = read(&task.change)?;
             let by = task.by.clone();
-            (engine.remove_title(removing.title_id, Commit::Apply, by, task.deletes_files))
+            let removal = async {
+                (engine.remove_title(removing.title_id, Commit::Apply, by, task.deletes_files))
+                    .await
+                    .map(|_| None)
+                    .map_err(|error| error.message)
+            };
+            within(REMOVE_QUIT_AFTER, REMOVE_QUIT, removal)
                 .await
-                .map(|_| None)
-                .map_err(|error| error.message.into())
+                .map_err(NotDone::from)
         })
+    }
+}
+
+pub(crate) const TITLE_REFRESH: &str = "title.refresh";
+
+/// Looks one matched Title up again, reading the source's cache, as a refresh of every show
+/// queues it. Its quit rule is the HTTP client's per-call timeout (`bowerbird_http`'s
+/// `TIMEOUT`): a source that stops answering fails the call, so the lookup ends.
+pub(crate) struct TitleRefreshTask;
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct TitleRefreshChange {
+    title_id: TitleId,
+}
+
+impl TaskHandler for TitleRefreshTask {
+    fn kind(&self) -> &'static str {
+        TITLE_REFRESH
+    }
+
+    fn schema(&self, generator: &mut SchemaGenerator) -> Schema {
+        tagged::<TitleRefreshChange>(generator, self.kind())
+    }
+
+    fn bulk(&self) -> bool {
+        true
+    }
+
+    fn run<'a>(
+        &'a self,
+        engine: &'a Engine,
+        task: &'a TaskRecord,
+    ) -> BoxFuture<'a, Result<Option<String>, NotDone>> {
+        Box::pin(async move {
+            let refreshing: TitleRefreshChange = read(&task.change)?;
+            let inner = &engine.inner;
+            bowerbird_metadata::refresh_cached(
+                inner.plugins.metadata_source.as_ref(),
+                &inner.store,
+                &inner.bus,
+                refreshing.title_id,
+            )
+            .await
+            .map(|_| None)
+            .map_err(|error| error.message.into())
+        })
+    }
+}
+
+pub(crate) const MEDIA_PATH_SCAN: &str = "media_path.scan";
+
+/// How long a scan may read no folder entry and no file header before it quits.
+pub(crate) const SCAN_QUIET_AFTER: Duration = Duration::from_secs(10 * 60);
+
+/// How often a scan's reads are counted.
+const SCAN_CHECK_EVERY: Duration = Duration::from_secs(60);
+
+/// Why a scan quit.
+pub(crate) const SCAN_QUIET: &str = "the scan read nothing for 10 minutes";
+
+/// Scans one Media path, as `library_scan` does.
+pub(crate) struct MediaPathScanTask;
+
+/// Serialize too, only so the served schema reads both flags as left out when unset.
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct MediaPathScanChange {
+    media_path_id: MediaPathId,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    confirm_gone: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    auto_adopt: Option<bool>,
+}
+
+impl TaskHandler for MediaPathScanTask {
+    fn kind(&self) -> &'static str {
+        MEDIA_PATH_SCAN
+    }
+
+    fn schema(&self, generator: &mut SchemaGenerator) -> Schema {
+        tagged::<MediaPathScanChange>(generator, self.kind())
+    }
+
+    fn bulk(&self) -> bool {
+        true
+    }
+
+    /// The scan's own refusal, such as a Media path not mounted, fails the Task.
+    fn run<'a>(
+        &'a self,
+        engine: &'a Engine,
+        task: &'a TaskRecord,
+    ) -> BoxFuture<'a, Result<Option<String>, NotDone>> {
+        Box::pin(async move {
+            let scanning: MediaPathScanChange = read(&task.change)?;
+            let input = LibraryScanInput {
+                media_path_id: Some(scanning.media_path_id),
+                confirm_gone: scanning.confirm_gone,
+                auto_adopt: scanning.auto_adopt,
+            };
+            let by = (task.by != OWN).then(|| task.by.clone());
+            match unless_quiet(engine.library_scan().scan_by(input, by)).await {
+                Some(Ok(_)) => Ok(None),
+                Some(Err(error)) => Err(error.message.into()),
+                None => Err(SCAN_QUIET.to_owned().into()),
+            }
+        })
+    }
+}
+
+/// `scan`, unless no scan reads anything for [`SCAN_QUIET_AFTER`]: then None, and `scan` is
+/// dropped. What it adopted stays: a scan commits as it goes. Its walk runs on a blocking
+/// thread and goes on after the drop; it only reads, so a later scan beside it is harmless.
+async fn unless_quiet<T>(scan: impl Future<Output = T>) -> Option<T> {
+    let mut check = tokio::time::interval_at(Instant::now() + SCAN_CHECK_EVERY, SCAN_CHECK_EVERY);
+    let (mut read, mut read_at) = (bowerbird_library::entries_read(), Instant::now());
+    tokio::pin!(scan);
+    loop {
+        tokio::select! {
+            scanned = &mut scan => return Some(scanned),
+            _ = check.tick() => {
+                let now = bowerbird_library::entries_read();
+                if now != read {
+                    (read, read_at) = (now, Instant::now());
+                } else if read_at.elapsed() >= SCAN_QUIET_AFTER {
+                    return None;
+                }
+            }
+        }
+    }
+}
+
+impl Engine {
+    /// Queues a `media_path.scan` Task for the Media path `input` names, or for each in order:
+    /// `library_scan`, its Schedule and an added Media path. One whose scan waits already is
+    /// left out. The Media paths queued.
+    pub async fn queue_scans(
+        &self,
+        input: LibraryScanInput,
+        by: &str,
+    ) -> Result<Vec<MediaPathId>, OperationError> {
+        let scan = self.library_scan();
+        let media_paths = scan.media_paths(input.media_path_id.as_ref())?;
+        if input.media_path_id.is_none() {
+            scan.close_gone_media_paths().await;
+        }
+        let tasks: Vec<TaskRecord> = (media_paths.iter())
+            .map(|media_path_id| {
+                let mut fields =
+                    Map::from_iter([("media_path_id".into(), media_path_id.as_str().into())]);
+                if input.confirm_gone {
+                    fields.insert("confirm_gone".into(), true.into());
+                }
+                if let Some(auto_adopt) = input.auto_adopt {
+                    fields.insert("auto_adopt".into(), auto_adopt.into());
+                }
+                let change = TaskChange {
+                    kind: MEDIA_PATH_SCAN.into(),
+                    title_id: None,
+                    fields,
+                };
+                TaskRecord::new(change, by)
+            })
+            .collect();
+        let queued = self.queue_tasks(tasks.clone()).await?;
+        Ok(media_paths
+            .into_iter()
+            .zip(tasks)
+            .filter(|(_, task)| queued.contains(&task.id))
+            .map(|(media_path_id, _)| media_path_id)
+            .collect())
+    }
+
+    /// Queues a `title.refresh` Task for each of `title_ids`; one waiting already is left out.
+    /// How many it queued.
+    pub async fn queue_refreshes(
+        &self,
+        title_ids: Vec<TitleId>,
+        by: &str,
+    ) -> Result<u32, OperationError> {
+        let tasks = (title_ids.into_iter())
+            .map(|title_id| {
+                let change = TaskChange {
+                    kind: TITLE_REFRESH.into(),
+                    title_id: Some(title_id),
+                    fields: Map::new(),
+                };
+                TaskRecord::new(change, by)
+            })
+            .collect();
+        let queued: Vec<TaskId> = self.queue_tasks(tasks).await?;
+        Ok(u32::try_from(queued.len()).unwrap_or(u32::MAX))
+    }
+
+    /// What `title_refresh` without a `title_id` queues through.
+    pub fn refresh_queue_of(&self) -> want::RefreshQueueOf {
+        let engine = self.clone();
+        Arc::new(move |title_ids, by| {
+            let engine = engine.clone();
+            Box::pin(async move { engine.queue_refreshes(title_ids, &by).await })
+        })
+    }
+}
+
+/// `library_scan`: a `media_path.scan` Task per Media path.
+pub struct LibraryScanOp {
+    pub(crate) engine: Engine,
+}
+
+impl Operation for LibraryScanOp {
+    const NAME: &'static str = "library_scan";
+    const DESCRIPTION: &'static str = "Adopt the films and episodes already in the \
+        Library's Media paths: match each to a Title (creating one if none matches), record \
+        its video files as media files and mark their Parts available. Never changes or \
+        renames files on disk. Safe to rerun; a removed Title's files are never taken in \
+        again. With auto_adopt off, new files are only listed. A recorded file found elsewhere \
+        keeps its record; one missing everywhere is marked gone and raises a file_gone \
+        Warning. A Media path that is empty, unreadable or has more than max_gone missing is \
+        refused unless confirm_gone is set; one that overlaps another Media path or \
+        Bowerbird's own folders always is. The others are still scanned, and a scan_refused \
+        Warning stays open until a scan of that Media path succeeds. Queues a media_path.scan \
+        Task per Media path not already waiting and answers with those; refused when all \
+        wait. Each Media path's result is in media_path_list; title_list, \
+        library_unmatched and warning_list hold what it found. The library_scan Schedule \
+        queues them too.";
+    type Input = LibraryScanInput;
+    type Output = LibraryScanStarted;
+
+    async fn call(
+        &self,
+        context: CallContext,
+        input: LibraryScanInput,
+    ) -> Result<LibraryScanStarted, OperationError> {
+        let started_at = bowerbird_core::date::timestamp(bowerbird_core::date::now_seconds());
+        let by = context.caller.to_string();
+        let configured = (self.engine.library_scan()).media_paths(input.media_path_id.as_ref())?;
+        let media_paths = self.engine.queue_scans(input, &by).await?;
+        if media_paths.is_empty() && !configured.is_empty() {
+            return Err(
+                OperationError::new(ErrorKind::Conflict, QUEUED_ALREADY).with_hint(
+                    "a waiting scan keeps its own confirm_gone and auto_adopt; call again once \
+                     media_path_list shows its last_scan",
+                ),
+            );
+        }
+        Ok(LibraryScanStarted {
+            started_at,
+            media_paths,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Work that never ends, under `limit` and `reason`: how long until it quits, and why.
+    async fn quits(limit: Duration, reason: &str) -> (Result<Option<String>, String>, Duration) {
+        let start = Instant::now();
+        let stuck = within(limit, reason, std::future::pending());
+        let ran = (tokio::time::timeout(Duration::from_secs(60 * 60), stuck))
+            .await
+            .expect("it quit on its own");
+        (ran, start.elapsed())
+    }
+
+    /// #2690: a Profile change still running after 10 minutes quits and says so. A stuck
+    /// store call cannot stand in for it here: a paused clock does not move while a blocking
+    /// thread runs. Mutation: `within` awaiting the work alone: the test's limit fails it.
+    #[tokio::test(start_paused = true)]
+    async fn a_profile_change_that_has_not_ended_in_10_minutes_quits() {
+        let quit = quits(SET_PROFILE_QUIT_AFTER, SET_PROFILE_QUIT).await;
+        let reason = "the Profile change did not end in 10 minutes";
+        assert_eq!(quit, (Err(reason.into()), Duration::from_secs(600)));
+    }
+
+    /// #2690: a removal still running after 10 minutes quits and says so. Mutation: as above.
+    #[tokio::test(start_paused = true)]
+    async fn a_removal_that_has_not_ended_in_10_minutes_quits() {
+        let quit = quits(REMOVE_QUIT_AFTER, REMOVE_QUIT).await;
+        let reason = "the removal did not end in 10 minutes";
+        assert_eq!(quit, (Err(reason.into()), Duration::from_secs(600)));
     }
 }

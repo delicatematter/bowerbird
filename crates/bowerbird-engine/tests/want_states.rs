@@ -351,6 +351,7 @@ fn every_registry(world: &World, indexers: Arc<Indexers>) -> Registry {
         &bowerbird_cache::Caches::new(world.path("cache")),
         &served,
         world.mode,
+        &bowerbird_wants::testing::no_refresh_queue(),
     )
     .unwrap();
     registry

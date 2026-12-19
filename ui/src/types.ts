@@ -273,6 +273,19 @@ export type AdapterProblem = {
  */
 export type AdapterProblemKind = "header" | "syntax" | "runtime" | "limit" | "missing_function" | "input" | "output" | "expect";
 
+export type AddedChange = {
+  kind: "file.move";
+  media_path_id: MediaPathId;
+  title_id: TitleId;
+} | {
+  kind: "title.set_profile";
+  profile_id: ProfileId;
+  title_id: TitleId;
+} | {
+  kind: "title.remove";
+  title_id: TitleId;
+};
+
 /** A file the scan recorded as a media file. */
 export type Adopted = {
   media_file_id: MediaFileId;
@@ -3822,7 +3835,7 @@ export type Task = {
   id: TaskId;
   /** When its handler last worked on it. */
   last_alive_at: string | null;
-  /** Its Title's name. */
+  /** Its Title's name, or its Media path's. */
   name: string;
   queued_at: string;
   /** Why it failed, or what a done one kept. */
@@ -3849,6 +3862,14 @@ export type TaskChange = {
 } | {
   kind: "title.remove";
   title_id: TitleId;
+} | {
+  kind: "title.refresh";
+  title_id: TitleId;
+} | {
+  auto_adopt?: boolean | null;
+  confirm_gone?: boolean;
+  kind: "media_path.scan";
+  media_path_id: MediaPathId;
 };
 
 /** A Task's id, `task_` and 17 letters or digits. */
@@ -5519,7 +5540,7 @@ export type TitleMoveOutput = {
 export type TitleRefreshOutput = {
   /** The Title asked for; empty without `title_id`. */
   refreshed: RefreshedTitle[];
-  /** Without `title_id`: the shows the refresh started on. It goes on after the answer. */
+  /** Without `title_id`: the shows queued, one `title.refresh` Task each. */
   refreshing: number;
 };
 
@@ -6357,7 +6378,7 @@ export type TagRemoveInput = {
 
 export type TaskAddInput = {
   /** Run in this order. */
-  changes: TaskChange[];
+  changes: AddedChange[];
 };
 
 export type TaskCancelInput = {

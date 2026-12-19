@@ -28,7 +28,6 @@ pub fn register(
     remove_refused_of: &bowerbird_core::RemoveRefusedOf<MediaPathId>,
 ) -> Result<(), RegistryError> {
     registry
-        .register(scan.clone())?
         .register(MediaPathList {
             store: store.clone(),
             library_config: library_config.clone(),

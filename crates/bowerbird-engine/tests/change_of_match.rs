@@ -107,6 +107,7 @@ impl Harness {
             &bowerbird_cache::Caches::new("cache".into()),
             &bowerbird_wants::testing::served(),
             Mode::Active,
+            &bowerbird_wants::testing::no_refresh_queue(),
         )
         .unwrap();
         Self {

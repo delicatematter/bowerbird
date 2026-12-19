@@ -942,21 +942,17 @@ impl Engine {
                 return;
             }
         }
-        // Apart, so probing goes on while a large Media path is walked. A refusal also raises a
-        // Warning; either way the Media path waits for the next `library_scan`.
-        let scan = self.inner.scan.clone();
-        tokio::spawn(async move {
-            for media_path_id in added {
-                let input = LibraryScanInput {
-                    media_path_id: Some(media_path_id.clone()),
-                    ..LibraryScanInput::default()
-                };
-                if let Err(error) = scan.scan(input).await {
-                    tracing::info!(media_path = %media_path_id, %error,
-                        "an added Media path was not scanned; it waits for the next Library scan");
-                }
+        // A refusal also raises a Warning; either way the Media path waits for the next scan.
+        for media_path_id in added {
+            let input = LibraryScanInput {
+                media_path_id: Some(media_path_id.clone()),
+                ..LibraryScanInput::default()
+            };
+            if let Err(error) = self.queue_scans(input, crate::task::OWN).await {
+                tracing::info!(media_path = %media_path_id, %error,
+                    "an added Media path was not queued for a scan; it waits for the next Library scan");
             }
-        });
+        }
     }
 
     /// Only for a Media path that never held a file: for one that did, a missing folder is a
@@ -990,8 +986,9 @@ impl Engine {
         }
     }
 
-    /// Scans every Media path: the `library_scan` Schedule's run. One refusing Media path is logged
-    /// by the scan and does not stop the others. `None` while the Library has no Media path.
+    /// Scans every Media path in this call, not as Tasks: an Import's scan. One refusing Media
+    /// path is logged by the scan and does not stop the others. `None` while the Library has
+    /// no Media path.
     pub async fn scan_library(&self) -> Result<Option<LibraryScanOutput>, OperationError> {
         if self.inner.library_config.library().is_none() {
             return Ok(None);
@@ -1003,8 +1000,7 @@ impl Engine {
             .map(Some)
     }
 
-    /// The process's one scan: the `library_scan` operation runs it too, so the Schedule's and a
-    /// call's runs share what `media_path_list` says is scanning.
+    /// The process's one scan: every scan shares what `media_path_list` says is scanning.
     pub fn library_scan(&self) -> &LibraryScan {
         &self.inner.scan
     }
@@ -1852,6 +1848,7 @@ impl Engine {
     /// A Title that failed waits out its own backoff, one the Rate limit refused only until
     /// the refusal ends; the rest go on. Who still waits is in the store, so a restart
     /// resumes where it stopped.
+    // #2726: these lookups become `title.lookup` Tasks.
     pub async fn match_adopted_at(&self, now: i64) -> Result<(), StoreError> {
         let mut budget = self.inner.adopted_budget.lock().await;
         budget.set_calls(self.adopted_cap());
@@ -1982,6 +1979,7 @@ impl Engine {
             .await
     }
 
+    // #2726: the Schedule's lookups become `title.refresh` Tasks.
     async fn refresh_titles(&self, now: i64) -> Result<(), StoreError> {
         let mut pacer = self.inner.match_pacer.lock().await;
         if !pacer.ready(now) {

@@ -471,8 +471,7 @@ pub enum Event {
         files_outside: u32,
         tags_added: u32,
     },
-    /// A `title_refresh` of every show ended. Logged even when nothing changed: the call
-    /// answered as it started, and this is how it went.
+    /// A `title_refresh` of every show ended. Only stored rows hold it: nothing logs it.
     ShowsRefreshed {
         /// The Caller, as `Caller` displays.
         by: String,

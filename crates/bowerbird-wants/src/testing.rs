@@ -39,6 +39,11 @@ pub fn no_remove_refused<Id: Send + 'static>() -> bowerbird_core::RemoveRefusedO
     Arc::new(|_| Box::pin(async { Ok(std::collections::BTreeMap::new()) }))
 }
 
+/// Queues nothing: for a test with no engine, whose Task queue it is.
+pub fn no_refresh_queue() -> crate::want::RefreshQueueOf {
+    Arc::new(|_, _| Box::pin(async { Ok(0) }))
+}
+
 /// `engine.languages` at its default: for a test with no engine, whose setting it is.
 pub fn default_languages() -> bowerbird_rules::LanguagesOf {
     Arc::new(|| vec![bowerbird_core::Language::Original])

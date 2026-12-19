@@ -12,9 +12,18 @@ const tasksChanged = (change: LiveMessage) => change.kind === "nudge" && change.
 
 
 function changeWords(change: TaskChange): string {
-  if (change.kind === "title.set_profile") return `Profile ${change.profile_id}`;
-  if (change.kind === "file.move") return `Move to ${change.media_path_id}`;
-  return "Remove";
+  switch (change.kind) {
+    case "title.set_profile":
+      return `Profile ${change.profile_id}`;
+    case "file.move":
+      return `Move to ${change.media_path_id}`;
+    case "title.remove":
+      return "Remove";
+    case "title.refresh":
+      return "Refresh";
+    case "media_path.scan":
+      return "Scan";
+  }
 }
 
 export function TaskBar() {

@@ -60,6 +60,7 @@ async fn a_long_name_is_found_by_its_start_and_ranked_exact() {
         &Caches::new(dir.path().join("cache")),
         &bowerbird_wants::testing::served(),
         Mode::Active,
+        &bowerbird_wants::testing::no_refresh_queue(),
     )
     .unwrap();
     let search = async |name: &str| {

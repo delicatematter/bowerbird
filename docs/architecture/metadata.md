@@ -338,10 +338,10 @@ Neither Skyhook nor Radarr's metadata service publishes terms for other apps. Bo
 **Because:** the shapes (air dates, specials, ids, numbering) are what the tests need and only real answers have them; the overviews, names and images are the source's licensed content in bulk, which the repository must not hold (#2425).
 **Revisit if:** a test starts reading an overview, episode name or second image.
 
-### A refresh of every show answers as it starts and ends with an Event
-**Chose:** `title_refresh` with no `title_id` answers how many shows it refreshes; the refresh goes on in a task and logs `shows_refreshed` with counts and each show that failed. A second call while it runs is refused. One Title is still refreshed in the call.
-**Over:** answering each show's changes once every lookup is done; no record of the end.
-**Because:** one lookup per show outlasts an MCP call (#1537). Without the Event an agent could not tell when it ended or which show failed. It is not a run of the `title_refresh` Schedule: that refreshes only the shows that are due. The Schedule's refresh may run beside a called one, so a show can be looked up twice.
+### A refresh of every show is a Task per show (#2690)
+**Chose:** `title_refresh` with no `title_id` queues a `title.refresh` Task per show through the engine's `RefreshQueueOf`, leaving out a show whose Task waits, and answers how many it queued. Each Task reads the cache as the old loop did and ends Done or Failed with why. One Title is still refreshed in the call, past the cache. Old `shows_refreshed` Events still read; nothing logs a new one.
+**Over:** one background loop ending in a `shows_refreshed` Event (#1537); a second call refused while it runs.
+**Because:** a Task per show is counted in the bar, resumes after a restart, and keeps each failure on its own Task, which the Event only summed. It is not a run of the `title_refresh` Schedule: that refreshes only the shows that are due (#2726). The Schedule's refresh may run beside the Tasks, so a show can be looked up twice.
 **Revisit if:** a caller needs each show's added Parts by call.
 
 ### A source's first call after a start is tried again

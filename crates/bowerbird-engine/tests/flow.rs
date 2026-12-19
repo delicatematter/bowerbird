@@ -1624,6 +1624,7 @@ impl ShowLife {
             &bowerbird_cache::Caches::new(world.dir.path().join("cache")),
             &bowerbird_wants::testing::served(),
             world.mode,
+            &bowerbird_wants::testing::no_refresh_queue(),
         )
         .unwrap();
         let context = bowerbird_core::CallContext {

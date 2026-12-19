@@ -122,6 +122,7 @@ async fn adding_a_folder_and_its_first_scan_change_no_file_in_it() {
             .run_due_at(date::now_seconds() + 7_200 + 60)
             .await
             .unwrap();
+        app.engine.run_tasks().await;
 
         assert_eq!(
             library(registry).await,
@@ -157,12 +158,14 @@ async fn the_library_fills_when_onboarding_timed_the_first_scan() {
     call(registry, "schedule_set", set).await;
     let now = date::now_seconds();
     app.schedules.run_due_at(now + 7_200 - 60).await.unwrap();
+    app.engine.run_tasks().await;
     assert_eq!(
         library(registry).await,
         Vec::<String>::new(),
         "before it is due"
     );
     app.schedules.run_due_at(now + 7_200 + 60).await.unwrap();
+    app.engine.run_tasks().await;
     assert_eq!(library(registry).await, ["Paper Lanterns"]);
 }
 
@@ -276,7 +279,7 @@ async fn a_removed_media_path_keeps_its_titles_and_files_and_is_not_scanned() {
     assert!(!shows.join(episode).exists());
     let started = call(registry, "schedule_run", scan).await;
     let run = crate::ended(&app, &started).await;
-    assert_eq!(run["outcome"], "no change", "{run}");
+    assert_eq!(run["outcome"], "1 Media path queued", "{run}");
     assert_eq!(library(registry).await, both);
     let listed = call(registry, "media_path_list", json!({})).await;
     assert_eq!(

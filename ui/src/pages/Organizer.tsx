@@ -189,7 +189,8 @@ function taskSaid(counts: TitleTasks, running: Task | null): RowWord | undefined
   if (counts.failed > 0) return { word: TASK_WORDS.failed, why: counts.reason };
   if (counts.done >= counts.tasks) return undefined;
   if (counts.tasks > 1) return { word: `${counts.done} / ${counts.tasks}`, why: null };
-  return { word: TASK_WORDS[running?.change.title_id === counts.title_id ? "running" : "queued"], why: null };
+  const runs = running && "title_id" in running.change && running.change.title_id === counts.title_id;
+  return { word: TASK_WORDS[runs ? "running" : "queued"], why: null };
 }
 
 function Board(props: {

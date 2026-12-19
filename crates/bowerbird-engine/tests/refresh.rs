@@ -12,13 +12,12 @@ use std::sync::atomic::Ordering;
 
 use bowerbird_core::id::TitleId;
 use bowerbird_core::plugin::{MetadataSource, ShowStatus, TitleMetadata, TitleQuery};
-use std::time::Duration;
 
 use bowerbird_core::{
-    CallContext, Caller, ErrorKind, Event, ExternalIds, Kind, OperationError, PartState, Registry,
-    Scope, WantState,
+    CallContext, Caller, ErrorKind, ExternalIds, Kind, Limit, Offset, OperationError, PartState,
+    Registry, Scope, WantState,
 };
-use bowerbird_engine::{Engine, Plugins};
+use bowerbird_engine::{Engine, Plugins, TaskState};
 use bowerbird_wants::want;
 use common::{ChangingSource, WEEK, World, now, show};
 use futures::FutureExt as _;
@@ -192,10 +191,38 @@ impl MetadataSource for Gated {
     }
 }
 
-/// #1537: `title_refresh` with no `title_id` answers as its refresh starts. A second call
-/// while it runs is refused and starts nothing. Its `shows_refreshed` Event says how it went.
+/// The engine's Tasks, each with its state, kind, Title name and reason.
+async fn tasks(engine: &Engine) -> Vec<(TaskState, String, String, Option<String>)> {
+    let listed = engine.list_tasks(Offset::default(), Limit::default(), false);
+    (listed.await.unwrap().page.items.into_iter())
+        .map(|task| (task.state, task.change.kind, task.name, task.reason))
+        .collect()
+}
+
+/// `title_refresh` with the engine's Task queue behind it.
+fn refreshing(world: &World, source: Arc<dyn MetadataSource>, engine: &Engine) -> Registry {
+    let mut registry = Registry::default();
+    bowerbird_metadata::register(
+        &mut registry,
+        &source,
+        &world.store,
+        &world.bus,
+        &world.library_config,
+        &bowerbird_cache::Caches::new(world.dir.path().join("cache")),
+        &bowerbird_wants::testing::served(),
+        bowerbird_core::Mode::Active,
+        &engine.refresh_queue_of(),
+    )
+    .unwrap();
+    registry
+}
+
+/// #1537, #2690: `title_refresh` with no `title_id` queues a `title.refresh` Task per show
+/// and answers before any runs. A second call while they wait queues none twice. Each Task
+/// ends Done, or Failed with why. Mutation: `queue` without `kind_has_task`: the second call
+/// queues 2 more.
 #[tokio::test(start_paused = true)]
-async fn refreshing_every_show_answers_at_once_and_its_event_says_how_it_went() {
+async fn refreshing_every_show_queues_a_task_per_show_and_each_says_how_it_went() {
     let world = World::new();
     let source = Arc::new(ChangingSource::default());
     let running = show(
@@ -226,60 +253,45 @@ async fn refreshing_every_show_answers_at_once_and_its_event_says_how_it_went() 
         looking: tokio::sync::Notify::new(),
         gate: tokio::sync::Semaphore::new(0),
     });
-    let mut registry = Registry::default();
-    bowerbird_metadata::register(
-        &mut registry,
-        &(gated.clone() as Arc<dyn MetadataSource>),
-        &world.store,
-        &world.bus,
-        &world.library_config,
-        &bowerbird_cache::Caches::new(world.dir.path().join("cache")),
-        &bowerbird_wants::testing::served(),
-        bowerbird_core::Mode::Active,
-    )
-    .unwrap();
+    let plugins = Plugins {
+        metadata_source: gated.clone(),
+        ..world.plugins()
+    };
+    let engine = world.engine(world.settings(), plugins);
+    let registry = refreshing(&world, gated.clone(), &engine);
     let context = || CallContext {
         caller: Caller::User(bowerbird_core::id::UserId::generate()),
     };
-    let mut events = world.bus.subscribe();
 
-    let call = registry.call(context(), "title_refresh", json!({}));
-    let started = tokio::time::timeout(Duration::from_secs(1), call)
-        .await
-        .expect("answers within a second, the refresh still going")
-        .unwrap();
-    assert_eq!(started, json!({"refreshed": [], "refreshing": 2}));
-
-    gated.looking.notified().await;
-    let again = registry.call(context(), "title_refresh", json!({}));
-    let refused = again.await.unwrap_err();
-    assert_eq!(refused.kind, ErrorKind::Conflict, "{refused:?}");
+    let started = registry.call(context(), "title_refresh", json!({})).await;
+    assert_eq!(started.unwrap(), json!({"refreshed": [], "refreshing": 2}));
+    let again = registry.call(context(), "title_refresh", json!({})).await;
+    assert_eq!(again.unwrap(), json!({"refreshed": [], "refreshing": 0}));
+    assert_eq!(
+        source.lookups(&running),
+        0,
+        "nothing looked up before a Task runs"
+    );
 
     gated.gate.add_permits(2);
-    let ended = loop {
-        let logged = events.recv().await.unwrap();
-        if let Event::ShowsRefreshed { .. } = logged.event {
-            break logged.event;
-        }
-    };
-    let Event::ShowsRefreshed {
-        refreshed,
-        added,
-        redated,
-        failed,
-        ..
-    } = ended
-    else {
-        unreachable!()
-    };
-    assert_eq!((refreshed, added, redated), (1, 1, 0));
-    let failed: Vec<&str> = failed.iter().map(|f| f.name.as_str()).collect();
-    assert_eq!(failed, ["Copper Street"]);
+    engine.run_tasks().await;
+
+    let refresh = || "title.refresh".to_owned();
+    let mut ended = tasks(&engine).await;
+    ended.sort_by(|a, b| a.2.cmp(&b.2));
     assert_eq!(
-        (source.lookups(&running), source.lookups(&dropped)),
-        (1, 1),
-        "the refused call looked nothing up"
+        ended,
+        [
+            (
+                TaskState::Failed,
+                refresh(),
+                "Copper Street".into(),
+                Some("no such show".into())
+            ),
+            (TaskState::Done, refresh(), "Paper Lanterns".into(), None),
+        ]
     );
+    assert_eq!((source.lookups(&running), source.lookups(&dropped)), (1, 1));
     assert_eq!(
         episodes(&world, &running_id).await,
         [
@@ -384,18 +396,12 @@ async fn refreshing_one_title_asks_past_the_cache_once_and_every_show_does_not()
         ShowStatus::Continuing,
         &[(1, 1, "2025-03-01"), (2, 1, "2099-05-01")],
     ));
-    let mut registry = Registry::default();
-    bowerbird_metadata::register(
-        &mut registry,
-        &(source.clone() as Arc<dyn MetadataSource>),
-        &world.store,
-        &world.bus,
-        &world.library_config,
-        &bowerbird_cache::Caches::new(world.dir.path().join("cache")),
-        &bowerbird_wants::testing::served(),
-        bowerbird_core::Mode::Active,
-    )
-    .unwrap();
+    let plugins = Plugins {
+        metadata_source: source.clone(),
+        ..world.plugins()
+    };
+    let engine = world.engine(world.settings(), plugins);
+    let registry = refreshing(&world, source.clone(), &engine);
     let context = || CallContext {
         caller: Caller::User(bowerbird_core::id::UserId::generate()),
     };
@@ -420,18 +426,9 @@ async fn refreshing_one_title_asks_past_the_cache_once_and_every_show_does_not()
         ]
     );
 
-    let mut events = world.bus.subscribe();
     let every = registry.call(context(), "title_refresh", json!({}));
     every.await.unwrap();
-    while !matches!(
-        events.recv().await.unwrap().event,
-        Event::ShowsRefreshed { .. }
-    ) {}
-    let plugins = Plugins {
-        metadata_source: source.clone(),
-        ..world.plugins()
-    };
-    let engine = world.engine(world.settings(), plugins);
+    engine.run_tasks().await;
     run(&engine, now() + WEEK).await;
     assert_eq!(
         (source.lookups(&lanterns) - before, past()),

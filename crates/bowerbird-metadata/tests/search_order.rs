@@ -114,6 +114,7 @@ fn registry(dir: &tempfile::TempDir, source: Arc<dyn MetadataSource>) -> Registr
         &Caches::new(dir.path().join("cache")),
         &bowerbird_wants::testing::served(),
         Mode::Active,
+        &bowerbird_wants::testing::no_refresh_queue(),
     )
     .unwrap();
     registry

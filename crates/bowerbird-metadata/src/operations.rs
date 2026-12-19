@@ -8,14 +8,13 @@ use bowerbird_core::plugin::{
 };
 use bowerbird_core::tag::{classify, suggested};
 use bowerbird_core::{
-    CallContext, ErrorKind, Event, EventBus, ExternalIds, Kind, Mode, Nudge, Operation,
-    OperationError, Part, RefreshFailure, Registry, RegistryError, Scope, Tag, Title, Want,
-    WantState,
+    CallContext, ErrorKind, EventBus, ExternalIds, Kind, Mode, Nudge, Operation, OperationError,
+    Part, Registry, RegistryError, Scope, Tag, Title, Want, WantState,
 };
 use bowerbird_library::media_file;
 use bowerbird_library::media_path_storage::{self, MediaPathOffer};
 use bowerbird_library::{LibraryConfig, MediaPathChoice, TitleMediaPaths, media_path_choice};
-use bowerbird_store::{Store, StoreError, event_log};
+use bowerbird_store::{Store, StoreError};
 use bowerbird_wants::want;
 use bowerbird_wants::want::Served;
 use futures::future;
@@ -49,6 +48,7 @@ pub fn register(
     caches: &Caches,
     served: &Served,
     mode: Mode,
+    refresh_queue_of: &want::RefreshQueueOf,
 ) -> Result<(), RegisterError> {
     let searched = searched_cache(caches)?;
     registry
@@ -75,7 +75,7 @@ pub fn register(
             source: Arc::clone(source),
             store: store.clone(),
             bus: bus.clone(),
-            every_show: Arc::default(),
+            queue: refresh_queue_of.clone(),
         })?;
     Ok(())
 }
@@ -725,7 +725,7 @@ pub struct TitleRefreshInput {
 pub struct TitleRefreshOutput {
     /// The Title asked for; empty without `title_id`.
     pub refreshed: Vec<RefreshedTitle>,
-    /// Without `title_id`: the shows the refresh started on. It goes on after the answer.
+    /// Without `title_id`: the shows queued, one `title.refresh` Task each.
     pub refreshing: u32,
 }
 
@@ -744,8 +744,7 @@ pub struct TitleRefresh {
     source: Arc<dyn MetadataSource>,
     store: Store,
     bus: EventBus,
-    /// Held by the refresh of every show a call started, so a second call starts none.
-    every_show: Arc<tokio::sync::Mutex<()>>,
+    queue: want::RefreshQueueOf,
 }
 
 impl Operation for TitleRefresh {
@@ -755,10 +754,9 @@ impl Operation for TitleRefresh {
         them) and updates changed release dates, leaving existing Parts' states alone. By \
         title_id alone it asks the source itself, not its cached answer; an answer the store \
         refuses, such as no episodes for a show that has them, changes nothing and is refused. \
-        Without title_id it refreshes every matched show whose Want may still grow and answers \
-        at once with how many; a shows_refreshed Event ends it, and a second is refused while \
-        it runs. A renamed Title keeps its old name as an alias; its folder keeps the old \
-        name. A Title a scan adopted and nothing matched is matched here, with tmdb_id (or \
+        Without title_id it queues a title.refresh Task for every matched show whose Want may \
+        still grow, none already waiting, and answers with how many. A renamed Title keeps \
+        its old name as an alias; its folder keeps the old name. A Title a scan adopted and nothing matched is matched here, with tmdb_id (or \
         tvdb_id or imdb_id) when its name fits several, or joins the Title that already is \
         that entry: the answer's title_id names it. With an id, a matched Title is matched to \
         that entry instead: its name, year and ids follow it, its files stay on the Parts of \
@@ -811,28 +809,13 @@ impl Operation for TitleRefresh {
 }
 
 impl TitleRefresh {
-    /// Answers as the refresh starts: one lookup per show outlasts an MCP call (#1537).
+    /// A Task per show: one lookup per show outlasts an MCP call (#1537).
     async fn refresh_every_show(&self, by: String) -> Result<TitleRefreshOutput, OperationError> {
-        let Ok(held) = Arc::clone(&self.every_show).try_lock_owned() else {
-            return Err(
-                OperationError::new(ErrorKind::Conflict, "a refresh of every show runs")
-                    .with_hint("its shows_refreshed Event says how it went"),
-            );
-        };
         let shows = self.store.call(|c| want::refreshed_shows(c)).await?;
-        let refreshing = u32::try_from(shows.len()).unwrap_or(u32::MAX);
-        let (source, store, bus) = (
-            Arc::clone(&self.source),
-            self.store.clone(),
-            self.bus.clone(),
-        );
-        tokio::spawn(async move {
-            refresh_shows(source.as_ref(), &store, &bus, shows, by).await;
-            drop(held);
-        });
+        let ids = shows.into_iter().map(|show| show.id).collect();
         Ok(TitleRefreshOutput {
             refreshed: Vec::new(),
-            refreshing,
+            refreshing: (self.queue)(ids, by).await?,
         })
     }
 
@@ -1027,42 +1010,16 @@ async fn refresh_one(
     })
 }
 
-/// One show at a time; one that fails does not stop the rest. Ends with `shows_refreshed`.
-async fn refresh_shows(
+/// A `title.refresh` Task's lookup of one Title: unlike [`refresh`], it takes the source's
+/// cached answer.
+pub async fn refresh_cached(
     source: &dyn MetadataSource,
     store: &Store,
     bus: &EventBus,
-    shows: Vec<Title>,
-    by: String,
-) {
-    let today = bowerbird_core::date::today();
-    let count = |n: usize| u32::try_from(n).unwrap_or(u32::MAX);
-    let (mut refreshed, mut added, mut redated, mut failed) = (0, 0, 0, Vec::new());
-    for title in shows {
-        match refresh_one(source, store, bus, &title, &today).await {
-            Ok(done) => {
-                refreshed += 1;
-                added += count(done.added.len());
-                redated += count(done.redated.len());
-            }
-            Err(error) => failed.push(RefreshFailure {
-                title_id: title.id,
-                name: title.name,
-                error: error.message,
-            }),
-        }
-    }
-    let event = Event::ShowsRefreshed {
-        by,
-        refreshed,
-        added,
-        redated,
-        failed,
-    };
-    match store.call(move |c| event_log::append(c, &event)).await {
-        Ok(logged) => bus.publish(logged),
-        Err(error) => tracing::error!(%error, "logging the end of a refresh of every show"),
-    }
+    title_id: TitleId,
+) -> Result<RefreshedTitle, OperationError> {
+    let title = store.call(move |c| want::title(c, &title_id)).await?;
+    refresh_one(source, store, bus, &title, &bowerbird_core::date::today()).await
 }
 
 /// The ids a caller picked a Title by; `None` when it gave none. The IMDb id in the stored

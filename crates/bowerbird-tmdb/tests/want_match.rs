@@ -106,6 +106,7 @@ async fn a_pending_want_becomes_a_title_with_one_part() {
         &caches,
         &bowerbird_wants::testing::served(),
         bowerbird_core::Mode::Active,
+        &bowerbird_wants::testing::no_refresh_queue(),
     )
     .unwrap();
 
@@ -185,6 +186,7 @@ async fn without_a_key_it_says_what_to_set() {
         &caches,
         &bowerbird_wants::testing::served(),
         bowerbird_core::Mode::Active,
+        &bowerbird_wants::testing::no_refresh_queue(),
     )
     .unwrap();
     let found = call(

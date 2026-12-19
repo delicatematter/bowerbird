@@ -235,6 +235,18 @@ pub type MatchAtOf = Arc<
         + Sync,
 >;
 
+/// Queues a `title.refresh` Task for each Title, by the Caller, leaving out one already
+/// waiting; answers how many it queued. The engine area gives it: the Task queue is its.
+pub type RefreshQueueOf = Arc<
+    dyn Fn(
+            Vec<TitleId>,
+            String,
+        )
+            -> futures::future::BoxFuture<'static, Result<u32, bowerbird_core::OperationError>>
+        + Send
+        + Sync,
+>;
+
 /// Finds why a Title is [`Unplaceable`]. The library area gives it: only it knows the Media paths,
 /// their rules and their probes.
 pub type UnplaceableOf =

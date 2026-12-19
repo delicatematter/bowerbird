@@ -256,7 +256,7 @@ impl Engine {
         }
         let change = TaskChange {
             kind: FILE_MOVE.into(),
-            title_id: title_id.clone(),
+            title_id: Some(title_id.clone()),
             fields: serde_json::Map::from_iter([("media_path_id".into(), to.as_str().into())]),
         };
         let mut order: Vec<(&MoveFile, Identity)> = output.files.iter().zip(identities).collect();

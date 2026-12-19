@@ -1,7 +1,8 @@
-//! Tasks: bulk work, stored and run one at a time in the order queued (#2663). Work on files is
-//! one Task per file (#2685): a move of a Title is a Task for each of its files. A change runs
-//! through its single-title operation's rules, so it is refused, and behaves in Shadow, as that
-//! operation does. Why tasks are not Jobs: docs/architecture/engine.md.
+//! Tasks: bulk work, stored and run one at a time in the order queued (#2663), a bulk kind's
+//! after every other kind's (#2690). Work on files is one Task per file (#2685): a move of a
+//! Title is a Task for each of its files. A change runs through its single-title operation's
+//! rules, so it is refused, and behaves in Shadow, as that operation does. Why tasks are not
+//! Jobs: docs/architecture/engine.md.
 
 use std::borrow::Cow;
 use std::future::Future;
@@ -31,7 +32,10 @@ const KEPT_SECONDS: i64 = 30 * 24 * 60 * 60;
 const ALIVE_EVERY: Duration = Duration::from_secs(60);
 
 /// Why a change made no Task: each file it would work on has one queued or running.
-const QUEUED_ALREADY: &str = "queued already";
+pub(crate) const QUEUED_ALREADY: &str = "queued already";
+
+/// What a Task Bowerbird queued on its own keeps as `by`: no Caller asked for it.
+pub const OWN: &str = "bowerbird";
 
 text_enum! {
     pub enum TaskState ("task state") {
@@ -68,9 +72,18 @@ const AGAIN_AFTER: Duration = Duration::from_secs(60);
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TaskChange {
     pub kind: String,
-    pub title_id: TitleId,
+    /// None only for a kind of work on a Media path.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title_id: Option<TitleId>,
     #[serde(flatten)]
     pub fields: Map<String, Value>,
+}
+
+impl TaskChange {
+    /// The Media path a change without a Title works on.
+    pub(crate) fn media_path_id(&self) -> Option<&str> {
+        self.fields.get("media_path_id").and_then(Value::as_str)
+    }
 }
 
 /// One of the handlers' changes. Undocumented in the schema: `task_add`'s description says
@@ -83,6 +96,25 @@ impl JsonSchema for TaskChange {
     fn json_schema(generator: &mut SchemaGenerator) -> Schema {
         let kinds: Vec<Value> = HANDLERS
             .iter()
+            .map(|handler| handler.schema(generator).to_value())
+            .collect();
+        json_schema!({"oneOf": kinds})
+    }
+}
+
+/// A change `task_add` takes: of a kind that is not bulk.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(transparent)]
+pub struct AddedChange(pub TaskChange);
+
+impl JsonSchema for AddedChange {
+    fn schema_name() -> Cow<'static, str> {
+        "AddedChange".into()
+    }
+
+    fn json_schema(generator: &mut SchemaGenerator) -> Schema {
+        let kinds: Vec<Value> = (HANDLERS.iter())
+            .filter(|handler| !handler.bulk())
             .map(|handler| handler.schema(generator).to_value())
             .collect();
         json_schema!({"oneOf": kinds})
@@ -150,7 +182,7 @@ impl TaskRecord {
 pub struct Task {
     pub id: TaskId,
     pub change: TaskChange,
-    /// Its Title's name.
+    /// Its Title's name, or its Media path's.
     pub name: String,
     /// A move's file.
     pub file: Option<LibraryPath>,
@@ -184,9 +216,13 @@ pub struct TitleTasks {
 }
 
 /// The kinds that have a handler, as a JSON array for SQL's `json_each`. Every read of Tasks
-/// takes only these: a row of any other kind is never read, so never fails a decode.
+/// takes only these: a row of any other kind is never read, so never fails a decode. `ahead`
+/// are those not bulk, which run first.
 #[derive(Debug, Clone)]
-pub(crate) struct Kinds(String);
+pub(crate) struct Kinds {
+    handled: String,
+    ahead: Vec<&'static str>,
+}
 
 /// Takes only rows of a handled kind; `?{n}` is a [`Kinds`].
 pub(crate) fn handled(n: u8) -> String {
@@ -247,6 +283,9 @@ fn counted(
         "UPDATE task_counts SET ended_at = CASE WHEN queued + running = 0 THEN ?2 END WHERE id = ?1",
         params![run.as_str(), date::now_seconds()],
     )?;
+    let Some(title_id) = &task.change.title_id else {
+        return Ok(());
+    };
     let (tasks, done, failed) = match (from, to) {
         (None, _) => (1, 0, 0),
         (_, TaskState::Done) => (0, 1, 0),
@@ -261,7 +300,7 @@ fn counted(
              failed = failed + ?5, reason = coalesce(?6, reason)",
         params![
             run.as_str(),
-            task.change.title_id.as_str(),
+            title_id.as_str(),
             tasks,
             done,
             failed,
@@ -274,7 +313,8 @@ fn counted(
 }
 
 /// Queues `tasks` in this order, in the waiting run or a new one, leaving out each whose file
-/// has a queued or running Task. The ids queued.
+/// has a queued or running Task, and each of a bulk kind whose Title or Media path has one of
+/// that kind. The ids queued.
 pub(crate) fn queue(
     connection: &mut Connection,
     kinds: &Kinds,
@@ -284,9 +324,13 @@ pub(crate) fn queue(
     let mut queued = Vec::new();
     let mut run = waiting_run(&transaction, kinds)?;
     for task in tasks {
-        if let Some(file) = &task.file
-            && file_has_task(&transaction, kinds, &task.change.title_id, file)?
-        {
+        let change = &task.change;
+        let waiting = match (&task.file, &change.title_id) {
+            (Some(file), Some(title_id)) => file_has_task(&transaction, kinds, title_id, file)?,
+            _ if kinds.ahead.contains(&change.kind.as_str()) => false,
+            _ => kind_has_task(&transaction, change)?,
+        };
+        if waiting {
             continue;
         }
         let run = run.get_or_insert_with(|| task.id.clone());
@@ -322,8 +366,30 @@ fn file_has_task(
                 title_id.as_str(),
                 file.path.as_str(),
                 file.media_path_id.as_str(),
-                kinds.0
+                kinds.handled
             ],
+            |_| Ok(()),
+        )
+        .optional()?
+        .is_some())
+}
+
+/// Whether a queued or running Task of `change`'s kind works on its Title or Media path.
+fn kind_has_task(connection: &Connection, change: &TaskChange) -> Result<bool, StoreError> {
+    let (on, key) = match (&change.title_id, change.media_path_id()) {
+        (Some(title_id), _) => ("$.change.title_id", title_id.as_str()),
+        (None, Some(media_path_id)) => ("$.change.media_path_id", media_path_id),
+        (None, None) => return Ok(false),
+    };
+    Ok(connection
+        .query_row(
+            &format!(
+                "SELECT 1 FROM task WHERE json_extract(body, '{on}') = ?1
+                     AND json_extract(body, '$.change.kind') = ?2
+                     AND json_extract(body, '$.state') IN ('queued', 'running')
+                 LIMIT 1"
+            ),
+            params![key, change.kind],
             |_| Ok(()),
         )
         .optional()?
@@ -367,7 +433,7 @@ fn newest_run(
                  ORDER BY task_counts.id DESC LIMIT 1",
                 handled(1)
             ),
-            [&kinds.0],
+            [&kinds.handled],
             |row| Ok((row.get(0)?, row.get(1)?)),
         )
         .optional()?)
@@ -390,7 +456,10 @@ fn in_state(
              AND {} ORDER BY id LIMIT ?3",
         handled(4)
     ))?;
-    decoded(statement.query_map(params![run.as_str(), state.as_str(), limit, kinds.0], pair)?)
+    decoded(statement.query_map(
+        params![run.as_str(), state.as_str(), limit, kinds.handled],
+        pair,
+    )?)
 }
 
 pub(crate) fn pair(row: &rusqlite::Row) -> rusqlite::Result<(String, String)> {
@@ -405,6 +474,29 @@ pub(crate) fn decoded(
         record::decode("task", &id, &body)
     })
     .collect()
+}
+
+/// The run's oldest queued Task of a kind that is not bulk, else its oldest queued one: an
+/// index lookup per kind.
+fn next_queued(
+    connection: &Connection,
+    kinds: &Kinds,
+    run: &TaskId,
+) -> Result<Option<TaskRecord>, StoreError> {
+    let mut statement = connection.prepare(
+        "SELECT id, body FROM task WHERE run = ?1 AND json_extract(body, '$.state') = 'queued'
+             AND json_extract(body, '$.change.kind') = ?2 ORDER BY id LIMIT 1",
+    )?;
+    let mut ahead = Vec::new();
+    for kind in &kinds.ahead {
+        ahead.extend(decoded(
+            statement.query_map(params![run.as_str(), kind], pair)?,
+        )?);
+    }
+    if let Some(oldest) = (ahead.into_iter()).min_by(|a, b| a.id.as_str().cmp(b.id.as_str())) {
+        return Ok(Some(oldest));
+    }
+    Ok(in_state(connection, kinds, run, TaskState::Queued, 1)?.pop())
 }
 
 /// A Task and its run.
@@ -431,7 +523,7 @@ fn take_next(
     if !in_state(&transaction, kinds, &run, TaskState::Running, 1)?.is_empty() {
         return Ok(None);
     }
-    let Some(mut task) = in_state(&transaction, kinds, &run, TaskState::Queued, 1)?.pop() else {
+    let Some(mut task) = next_queued(&transaction, kinds, &run)? else {
         return Ok(None);
     };
     task.state = TaskState::Running;
@@ -500,7 +592,7 @@ pub(crate) fn prune(
              WHERE ended_at < ?1 AND {}",
             handled(2)
         ))?
-        .query_map(params![before, kinds.0], |row| row.get(0))?
+        .query_map(params![before, kinds.handled], |row| row.get(0))?
         .collect::<Result<_, _>>()?;
     for run in &ended {
         for table in [
@@ -521,10 +613,14 @@ impl Engine {
     }
 
     pub(crate) fn kinds(&self) -> Kinds {
-        let kinds: Vec<&str> = (self.inner.task_handlers.iter())
-            .map(|handler| handler.kind())
-            .collect();
-        Kinds(Value::from(kinds).to_string())
+        let handlers = self.inner.task_handlers.iter();
+        let kinds: Vec<&str> = handlers.clone().map(|handler| handler.kind()).collect();
+        Kinds {
+            handled: Value::from(kinds).to_string(),
+            ahead: (handlers.filter(|handler| !handler.bulk()))
+                .map(|handler| handler.kind())
+                .collect(),
+        }
     }
 
     fn now(&self) -> i64 {
@@ -540,12 +636,13 @@ impl Engine {
     ) -> Result<Vec<TaskAdded>, OperationError> {
         let mut handlers = Vec::new();
         for change in &changes {
-            let handler = self.handler(&change.kind).ok_or_else(|| {
-                OperationError::new(
-                    ErrorKind::InvalidInput,
-                    format!("no Task kind {}", change.kind),
-                )
-            })?;
+            let handler = (self.handler(&change.kind).filter(|handler| !handler.bulk()))
+                .ok_or_else(|| {
+                    OperationError::new(
+                        ErrorKind::InvalidInput,
+                        format!("no Task kind {}", change.kind),
+                    )
+                })?;
             handlers.push(handler);
         }
         let mut planned = Vec::new();
@@ -783,9 +880,13 @@ fn list(
             },
         )?;
     let served = |task: TaskRecord| -> Result<Task, StoreError> {
+        let name = match &task.change.title_id {
+            Some(title_id) => want::title(connection, title_id)?.name,
+            None => task.change.media_path_id().unwrap_or_default().to_owned(),
+        };
         Ok(Task {
             id: task.id,
-            name: want::title(connection, &task.change.title_id)?.name,
+            name,
             file: task.file.map(|file| file.path),
             change: task.change,
             state: task.state,
@@ -802,7 +903,7 @@ fn list(
         "SELECT id, body FROM task WHERE run = ?1 AND {} ORDER BY id LIMIT ?2 OFFSET ?3",
         handled(4)
     ))?;
-    let page = params![run.as_str(), limit.get(), offset.get(), kinds.0];
+    let page = params![run.as_str(), limit.get(), offset.get(), kinds.handled];
     let items = decoded(statement.query_map(page, pair)?)?
         .into_iter()
         .map(served)
@@ -842,7 +943,7 @@ fn list(
 #[serde(deny_unknown_fields)]
 pub struct TaskAddInput {
     /// Run in this order.
-    pub changes: Vec<TaskChange>,
+    pub changes: Vec<AddedChange>,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -870,7 +971,10 @@ impl Operation for TaskAdd {
     ) -> Result<TaskAddOutput, OperationError> {
         let items = self
             .engine
-            .add_tasks(input.changes, context.caller.to_string())
+            .add_tasks(
+                input.changes.into_iter().map(|change| change.0).collect(),
+                context.caller.to_string(),
+            )
             .await?;
         Ok(TaskAddOutput { items })
     }
@@ -1016,13 +1120,16 @@ mod tests {
                     .map(|_| {
                         let change = TaskChange {
                             kind: "title.remove".into(),
-                            title_id: title_id.clone(),
+                            title_id: Some(title_id.clone()),
                             fields: Map::new(),
                         };
                         TaskRecord::new(change, "ada")
                     })
                     .collect();
-                let kinds = Kinds(r#"["title.remove"]"#.into());
+                let kinds = Kinds {
+                    handled: r#"["title.remove"]"#.into(),
+                    ahead: vec!["title.remove"],
+                };
                 queue(c, &kinds, &tasks)?;
                 let one = Limit::try_from(1).unwrap();
                 let mut most = 0;
@@ -1109,7 +1216,7 @@ mod tests {
         fn change(&self, kind: &str) -> TaskChange {
             TaskChange {
                 kind: kind.into(),
-                title_id: self.held.title_id.clone(),
+                title_id: Some(self.held.title_id.clone()),
                 fields: Map::new(),
             }
         }

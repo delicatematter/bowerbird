@@ -1,6 +1,6 @@
 // The Organizer's rules (#2660): marks, the plan Apply sends, filters, sorts and the footer's sums. Marks live in the
 // browser until Apply, which hands the whole plan to `task_add`.
-import type { ListedTitle, MediaPathId, ProfileId, Resolution, TaskChange, TitleId } from "./types";
+import type { ListedTitle, MediaPathId, ProfileId, Resolution, AddedChange, TitleId } from "./types";
 import { countOf } from "./words";
 
 /** What a row is marked for; an empty mark is no mark. */
@@ -84,7 +84,7 @@ export function tidied(marks: Marks, byId: Map<TitleId, ListedTitle>): Marks {
 }
 
 /** The marks left once `task_add` answered `items` for `changes`: only the refused ones stay. */
-export function queued(marks: Marks, changes: TaskChange[], items: { refused: string | null }[]): Marks {
+export function queued(marks: Marks, changes: AddedChange[], items: { refused: string | null }[]): Marks {
   let next = marks;
   changes.forEach((change, i) => {
     if (items[i]?.refused != null) return;
@@ -120,11 +120,11 @@ export function planOf(marks: Marks, rows: ListedTitle[]): Plan {
 }
 
 /** The plan as one `task_add` list: Profiles, then moves, then removals. */
-export function changesOf(plan: Plan): TaskChange[] {
+export function changesOf(plan: Plan): AddedChange[] {
   return [
-    ...plan.profiles.map(({ row, to }): TaskChange => ({ kind: "title.set_profile", title_id: row.title.id, profile_id: to })),
-    ...plan.moves.map(({ row, to }): TaskChange => ({ kind: "file.move", title_id: row.title.id, media_path_id: to })),
-    ...plan.removals.map((row): TaskChange => ({ kind: "title.remove", title_id: row.title.id })),
+    ...plan.profiles.map(({ row, to }): AddedChange => ({ kind: "title.set_profile", title_id: row.title.id, profile_id: to })),
+    ...plan.moves.map(({ row, to }): AddedChange => ({ kind: "file.move", title_id: row.title.id, media_path_id: to })),
+    ...plan.removals.map((row): AddedChange => ({ kind: "title.remove", title_id: row.title.id })),
   ];
 }
 

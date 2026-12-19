@@ -119,6 +119,7 @@ impl Harness {
             &bowerbird_cache::Caches::new(self.world.path("cache")),
             &bowerbird_wants::testing::served(),
             self.world.mode,
+            &bowerbird_wants::testing::no_refresh_queue(),
         )
         .unwrap();
         let context = CallContext {

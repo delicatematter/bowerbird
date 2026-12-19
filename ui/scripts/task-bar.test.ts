@@ -114,6 +114,21 @@ test("the running Task's row shows when its handler last worked on it", async ()
   assert.equal(document.querySelectorAll(".task-alive").length, 1, "only the running row");
 });
 
+// #2690. Mutation: changeWords without its title.refresh case: the refresh row's cell is empty.
+test("a refresh and a scan read by their kind, the scan named by its Media path", async () => {
+  tasks = [
+    task("t1", "Amber Field", { kind: "title.refresh" }, "done"),
+    task("t2", "archive", { kind: "media_path.scan", media_path_id: "archive" }, "running"),
+  ];
+  const page = await mount(App, "/wants", answers);
+  await page.click(page.find("1 / 2archive", "button"));
+  const rows = [...document.querySelectorAll(".task-list tr")].map((row) => [...row.querySelectorAll("td")].slice(0, 2).map((cell) => cell.textContent));
+  assert.deepEqual(rows, [
+    ["Amber Field", "Refresh"],
+    ["archive", "Scan"],
+  ]);
+});
+
 test("a queued Task's Cancel cancels it", async () => {
   tasks = TASKS;
   const page = await mount(App, "/wants", answers);

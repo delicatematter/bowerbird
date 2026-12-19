@@ -260,6 +260,7 @@ fn registry(
         caches,
         &bowerbird_wants::testing::served(),
         bowerbird_core::Mode::Active,
+        &bowerbird_wants::testing::no_refresh_queue(),
     )
     .unwrap();
     registry

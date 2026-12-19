@@ -1,8 +1,9 @@
 //! What each built-in Schedule runs, and how its outcome reads.
 
-use bowerbird_core::date;
 use bowerbird_core::schedule::ScheduleName;
-use bowerbird_engine::{Engine, MissingSearch, Polls};
+use bowerbird_core::{ErrorKind, date};
+use bowerbird_engine::{Engine, MissingSearch, OWN, Polls};
+use bowerbird_library::LibraryScanInput;
 use bowerbird_schedules::{Outcome, Run, Schedules, Work, work};
 use bowerbird_wants::Retention;
 
@@ -45,40 +46,23 @@ fn missing_search(e: Engine) -> Work {
     })
 }
 
+/// Queues a scan Task per Media path, as `library_scan` does; each Media path's result is
+/// in `media_path_list`.
 fn library_scan(e: Engine) -> Work {
     work(move |_: Run| {
         let engine = e.clone();
         async move {
-            let Some(scanned) = engine.scan_library().await.map_err(|e| e.message)? else {
-                return Ok(Outcome::nothing_if(true, "no Media path"));
-            };
-            let media_paths = scanned.media_paths.values();
-            let (mut adopted, mut gone, mut unmatched, mut refused) = (0, 0, 0, 0);
-            for media_path in media_paths {
-                adopted += media_path.adopted;
-                gone += media_path.gone;
-                unmatched += media_path.unmatched;
-                refused += u32::from(media_path.refused.is_some());
-            }
-            let said = [
-                (adopted, "new"),
-                (gone, "gone from disk"),
-                (unmatched, "not recognized"),
-                (refused, "refused"),
-            ]
-            .iter()
-            .filter(|(n, _)| *n > 0)
-            .map(|(n, what)| format!("{n} {what}"))
-            .collect::<Vec<_>>()
-            .join(", ");
-            let said = if said.is_empty() {
-                "no change".to_owned()
-            } else {
-                said
+            let input = LibraryScanInput::default();
+            let queued = match engine.queue_scans(input, OWN).await {
+                Ok(queued) => queued,
+                Err(error) if error.kind == ErrorKind::NotFound => {
+                    return Ok(Outcome::nothing_if(true, "no Media path"));
+                }
+                Err(error) => return Err(error.message),
             };
             Ok(Outcome::nothing_if(
-                adopted == 0 && gone == 0 && refused == 0,
-                said,
+                queued.is_empty(),
+                format!("{} queued", count(queued.len(), "Media path")),
             ))
         }
     })
@@ -250,7 +234,7 @@ mod tests {
         };
         assert_eq!(outcome("feed_poll"), "no Feed");
         assert_eq!(outcome("missing_search"), "no Tracker");
-        assert_eq!(outcome("library_scan"), "1 new");
+        assert_eq!(outcome("library_scan"), "1 Media path queued");
         assert_eq!(outcome("title_refresh"), "0 Titles due");
         assert_eq!(outcome("retention"), "0 Events and 0 Jobs pruned");
         let titles = call(registry, "title_list", json!({})).await;
@@ -384,5 +368,29 @@ mod tests {
         super::resume(&app.engine, &app.schedules).await;
         let due = app.engine.refresh_titles_since(now + 60, false).await;
         assert_eq!(due.unwrap(), 1, "the Run now goes on");
+    }
+
+    /// #2690: the library scan Schedule queues a scan Task per Media path, as `library_scan`
+    /// does. Fired again while they wait, it queues none twice. Mutation: `queue` without
+    /// `kind_has_task`: the second run queues 1 more.
+    #[tokio::test]
+    async fn a_scan_schedule_fired_while_its_tasks_wait_queues_nothing_twice() {
+        let dir = tempfile::tempdir().unwrap();
+        let app = crate::app_offline(dir.path());
+        let media = dir.path().join("media");
+        std::fs::create_dir_all(&media).unwrap();
+        crate::onboarding::save_media_paths(&app.registry, &[("media", &media)]).await;
+        let input = json!({"schedule_id": "library_scan"});
+        let mut outcomes = Vec::new();
+        for _ in 0..2 {
+            let started = call(&app.registry, "schedule_run", input.clone()).await;
+            let id = serde_json::from_value(started["id"].clone()).unwrap();
+            let run = app.schedules.ended(&id).await.unwrap();
+            outcomes.push(run.outcome.unwrap_or_default());
+        }
+        assert_eq!(outcomes, ["1 Media path queued", "0 Media paths queued"]);
+        let tasks = call(&app.registry, "task_list", json!({})).await;
+        assert_eq!(tasks["queued"], 1, "{tasks}");
+        assert_eq!(tasks["items"][0]["change"]["kind"], "media_path.scan");
     }
 }

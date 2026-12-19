@@ -133,6 +133,7 @@ async fn want_match_after_the_workers_match_answers_the_matched_want() {
         &bowerbird_cache::Caches::new(world.path("cache")),
         &engine.served(),
         world.mode,
+        &bowerbird_wants::testing::no_refresh_queue(),
     )
     .unwrap();
     let call = async |name: &str, input: serde_json::Value| {

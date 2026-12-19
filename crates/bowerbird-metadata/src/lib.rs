@@ -22,7 +22,8 @@ pub use metadata_settings::{
 pub use operations::{
     Found, Known, RefreshedTitle, RegisterError, TitleLookup, TitleLookupInput, TitleLookupOutput,
     TitleRefresh, TitleRefreshInput, TitleRefreshOutput, TitleSearch, TitleSearchInput,
-    TitleSearchOutput, WantMatch, WantMatchInput, WantMatchOutput, refresh, register,
+    TitleSearchOutput, WantMatch, WantMatchInput, WantMatchOutput, refresh, refresh_cached,
+    register,
 };
 pub use pick::{Matched, NoMatch, Pick, find, find_for_want, pick, with_namesakes};
 pub use relay::{Relay, RelayAbout, RelayAboutInput, Through};

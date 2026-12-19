@@ -356,6 +356,7 @@ impl Harness {
             &bowerbird_cache::Caches::new(self.world.path("cache")),
             &served,
             self.world.mode,
+            &bowerbird_wants::testing::no_refresh_queue(),
         )
         .unwrap();
     }

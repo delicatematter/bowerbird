@@ -338,6 +338,7 @@ fn app(
         &caches,
         &served,
         mode,
+        &engine.refresh_queue_of(),
     )?;
     bowerbird_wants::register(
         &mut registry,
@@ -874,6 +875,8 @@ pub(crate) async fn ended(app: &App, started: &serde_json::Value) -> serde_json:
     let id: bowerbird_core::id::ScheduleRunId =
         serde_json::from_value(started["id"].clone()).expect("a run's id");
     let run = app.schedules.ended(&id).await.expect("the run ends");
+    // A test runs no Task worker: the Tasks the run queued run here.
+    app.engine.run_tasks().await;
     serde_json::to_value(run).expect("a run serializes")
 }
 

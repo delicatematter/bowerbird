@@ -98,6 +98,14 @@ CREATE INDEX IF NOT EXISTS task_run ON task (run, id);
 CREATE INDEX IF NOT EXISTS task_state ON task (run, json_extract(body, '$.state'), id);
 -- A Title's waiting move.
 CREATE INDEX IF NOT EXISTS task_title_id ON task (json_extract(body, '$.change.title_id'), id);
+-- A Media path's waiting scan.
+CREATE INDEX IF NOT EXISTS task_media_path_id ON task (
+    json_extract(body, '$.change.media_path_id'), id
+);
+-- The next queued Task of a kind that runs ahead of the bulk kinds (#2690).
+CREATE INDEX IF NOT EXISTS task_kind ON task (
+    run, json_extract(body, '$.state'), json_extract(body, '$.change.kind'), id
+);
 
 -- A run's counts by state, kept with each Task's change so counting reads one row; `ended_at`
 -- is set once none waits, and a run ended 30 days is deleted with its Tasks.
