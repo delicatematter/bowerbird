@@ -16,7 +16,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
-import { CHROME, OVERFLOW } from "./overflow.mjs";
+import { CHROME, CHROME_ARGS, OVERFLOW } from "./overflow.mjs";
 
 const { values: opts } = parseArgs({
   options: {
@@ -66,8 +66,8 @@ class Cdp {
 
 async function launch() {
   const profile = mkdtempSync(join(tmpdir(), "bowerbird-narrow-"));
-  const args = ["--headless=new", `--remote-debugging-port=${opts["debug-port"]}`, `--user-data-dir=${profile}`];
-  const chrome = spawn(opts.chrome, [...args, "--no-first-run", "--hide-scrollbars", "about:blank"], { stdio: "ignore" });
+  const args = [...CHROME_ARGS, `--remote-debugging-port=${opts["debug-port"]}`, `--user-data-dir=${profile}`];
+  const chrome = spawn(opts.chrome, [...args, "about:blank"], { stdio: "ignore" });
   for (let i = 0; i < 50; i++) {
     try {
       const { webSocketDebuggerUrl } = await (await fetch(`http://127.0.0.1:${opts["debug-port"]}/json/version`)).json();

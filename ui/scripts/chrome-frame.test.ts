@@ -1,14 +1,15 @@
 // pnpm test
 // #2341: a test process killed mid-measure takes its Chrome down with it.
 import assert from "node:assert/strict";
-import { spawn, spawnSync } from "node:child_process";
-import { mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { existsSync, mkdtempSync, readdirSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { setTimeout as wait } from "node:timers/promises";
-import { noChrome } from "./chrome-frame.ts";
+import { CHROME, noChrome } from "./chrome-frame.ts";
 import { HEAP_FLAG, LIMITS } from "./limits.ts";
+import { CHROME_ARGS } from "./overflow.mjs";
 
 const ui = new URL("..", import.meta.url).pathname;
 // Without it a child runner reports to this test process instead of running as a runner.
@@ -45,6 +46,60 @@ test("a test process killed mid-measure leaves no Chrome running", { skip: noChr
   } finally {
     measuring.kill("SIGKILL");
     if (profile) for (const pid of running(profile)) spawnSync("kill", ["-KILL", String(pid)]);
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+/** Where macOS Chrome copies its app bundle at each start (#2804); none off macOS. */
+const clones =
+  process.platform === "darwin"
+    ? join(dirname(execFileSync("getconf", ["DARWIN_USER_TEMP_DIR"], { encoding: "utf8" }).trim()), "X", "com.google.Chrome.code_sign_clone")
+    : "";
+
+/** How many clone folders were created from `from` to `to`, in ms. */
+const bornBetween = (from: number, to: number) =>
+  readdirSync(clones).filter((name) => {
+    try {
+      const born = statSync(join(clones, name)).birthtimeMs;
+      return born >= from && born <= to;
+    } catch {
+      return false; // Removed while listed.
+    }
+  }).length;
+
+/** Starts Chrome as every launch does; resolves with when it started and when it was up. */
+async function start(profile: string): Promise<{ from: number; to: number }> {
+  const from = Date.now();
+  const chrome = spawn(CHROME, [...CHROME_ARGS, "--remote-debugging-port=0", `--user-data-dir=${profile}`, "about:blank"], {
+    detached: true,
+    stdio: ["ignore", "ignore", "pipe"],
+  });
+  try {
+    let said = "";
+    await new Promise<void>((up, failed) => {
+      chrome.stderr.setEncoding("utf8").on("data", (chunk: string) => (said += chunk).includes("DevTools listening") && up());
+      chrome.on("close", () => failed(new Error(`Chrome ended before it was up: ${said}`)));
+    });
+    return { from, to: Date.now() };
+  } finally {
+    process.kill(-chrome.pid!, "SIGKILL");
+  }
+}
+
+// Mutation: drop `--disable-features=MacAppCodeSignClone` from `CHROME_ARGS`: every start makes a copy.
+// Chrome copies before it is up, so the window ends there. Other test runs start Chrome too and
+// a copy in one window may be theirs: one clean start of five passes.
+test("a Chrome start makes no copy of Chrome", { skip: noChrome || (!existsSync(clones) && "no clone folder") }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), "bowerbird-2804-"));
+  try {
+    const copies: number[] = [];
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const { from, to } = await start(join(dir, String(attempt)));
+      copies.push(bornBetween(from, to));
+      if (copies.at(-1) === 0) return;
+    }
+    assert.fail(`every start made a copy: ${copies.join(" ")}`);
+  } finally {
     rmSync(dir, { recursive: true, force: true });
   }
 });

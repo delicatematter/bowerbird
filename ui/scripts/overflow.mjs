@@ -2,6 +2,13 @@
 export const CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 
 /**
+ * Every Chrome start passes these. macOS Chrome copies its app bundle (about 2,500 files) at each
+ * start and removes the copy only on a clean exit; the harness kills Chrome (#2804). Chrome honors
+ * only the last `--disable-features`: add to this one, never pass a second.
+ */
+export const CHROME_ARGS = ["--headless=new", "--no-first-run", "--hide-scrollbars", "--disable-features=MacAppCodeSignClone"];
+
+/**
  * An expression for the page: its width and the elements past the right edge, innermost first:
  * what to fix. Not against `innerWidth`: a phone zooms out to fit a wide page, and `innerWidth`
  * grows with it.

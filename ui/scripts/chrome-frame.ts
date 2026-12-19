@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { LIMITS } from "./limits.ts";
-import { CHROME as MAC_CHROME } from "./overflow.mjs";
+import { CHROME_ARGS, CHROME as MAC_CHROME } from "./overflow.mjs";
 
 export const CHROME = process.env.CHROME ?? MAC_CHROME;
 
@@ -78,9 +78,7 @@ async function loaded(at, frame) {
 </script></head><body>${iframes}</body></html>`,
     );
     const chrome = await dump([
-      "--headless=new",
-      "--hide-scrollbars",
-      "--no-first-run",
+      ...CHROME_ARGS,
       "--allow-file-access-from-files",
       ...(colorOff ? ["--force-high-contrast"] : []),
       `--user-data-dir=${join(dir, "profile")}`,
