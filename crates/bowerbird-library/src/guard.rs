@@ -104,8 +104,8 @@ impl Cleared {
 pub enum Overwrite {
     /// Nothing there.
     Free,
-    /// A copy of the source: this placement's own, left by a run a restart cut short.
-    /// Nothing is left to place.
+    /// A copy of the source: left by a run a restart cut short, or the held file of a
+    /// repeat take. Nothing is left to place.
     AlreadyPlaced {
         bytes: u64,
     },
@@ -387,7 +387,7 @@ fn still_there(cleared: &Cleared) -> io::Result<bool> {
 }
 
 /// What placing `source` at `path` in the Media path finds there. Only the Parts' own file may
-/// be retired; a copy of `source` itself is a placement a restart cut short.
+/// be retired; a copy of `source` itself is already placed.
 pub fn overwrite(
     connection: &Connection,
     guard: &Guard,

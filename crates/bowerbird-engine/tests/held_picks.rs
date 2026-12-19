@@ -656,3 +656,48 @@ async fn locked_keeps_the_profile_and_the_want() {
         assert!(got["want"].is_object(), "{got:#}");
     }
 }
+
+/// #2781: the Release a held file came from, taken again, shares its Download and places
+/// nothing. Its Job ends Done, its step says the file was already in place, and the Download
+/// reads seeding since its first Job placed it.
+#[tokio::test(start_paused = true)]
+async fn taking_the_release_a_held_file_came_from_again_places_nothing() {
+    let lib = lib(true).await;
+    let start = now();
+    lib.pick(LOW).await;
+    lib.run(start).await;
+    lib.complete(1, LOW, &format!("{LOW}.avi"), FILM);
+    for _ in 0..3 {
+        lib.run(start).await;
+    }
+    assert_eq!(lib.release_of_live().await, [Some(LOW.to_owned())]);
+    let live = lib.live().await;
+
+    let later = start + 8 * 60;
+    lib.pick(LOW).await;
+    for _ in 0..3 {
+        lib.run(later).await;
+    }
+    assert_eq!(lib.live().await, live, "nothing new is placed");
+    let jobs = lib.call("job_list", json!({})).await.unwrap();
+    let newest = &jobs["items"][0];
+    assert_eq!(newest["state"], "succeeded", "{jobs:#}");
+    let got = lib.call("job_get", json!({ "job_id": newest["id"] }));
+    let got = got.await.unwrap();
+    let placer: Vec<&str> = (got["steps"].as_array().unwrap().iter())
+        .filter(|step| step["step"] == "placer")
+        .map(|step| step["reason"].as_str().unwrap())
+        .collect();
+    assert_eq!(placer.len(), 1, "{got:#}");
+    assert!(placer[0].ends_with(", already in place"), "{got:#}");
+
+    let listed = lib.call("download_list", json!({})).await.unwrap();
+    let items = listed["items"].as_array().unwrap();
+    assert_eq!(items.len(), 1, "{listed:#}");
+    let since = items[0]["seeding_since"].as_str().unwrap();
+    assert_eq!(
+        bowerbird_core::date::seconds(since),
+        Some(start),
+        "{listed:#}"
+    );
+}

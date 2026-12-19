@@ -23,6 +23,24 @@ pub fn record(
     Ok(())
 }
 
+/// Whether `owner` named `path` before and has not moved on since: a run of it a restart
+/// cut short.
+pub fn named_by(
+    connection: &Connection,
+    owner: &str,
+    media_path_id: &MediaPathId,
+    path: &LibraryPath,
+) -> Result<bool, StoreError> {
+    Ok(connection
+        .query_row(
+            "SELECT 1 FROM in_flight WHERE media_path_id = ?1 AND path = ?2 AND job_id = ?3",
+            (media_path_id.as_str(), path.as_str(), owner),
+            |_| Ok(()),
+        )
+        .optional()?
+        .is_some())
+}
+
 /// In the transaction of `owner`'s next transition: it placed, or will not.
 pub fn forget(connection: &Connection, owner: &str) -> Result<(), StoreError> {
     connection.execute("DELETE FROM in_flight WHERE job_id = ?1", [owner])?;

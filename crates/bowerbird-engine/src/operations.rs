@@ -302,7 +302,8 @@ fn held_by(
         job_id: JobId,
         title_id: TitleId,
         release_name: Option<String>,
-        seeding_since: Option<String>,
+        /// Unix seconds.
+        seeding_since: Option<i64>,
         seeding: Option<SeedingRule>,
         indexer_id: Option<IndexerId>,
         needs_help: bool,
@@ -339,13 +340,16 @@ fn held_by(
         if seeding.removal_unanswered {
             continue;
         }
+        // A later Job holding the Download keeps when its seeding began (#2781).
+        let earlier = (holders.get(&seeding.client_download_id)).and_then(|h| h.seeding_since);
+        let since = earlier.map_or(seeding.since, |earlier| earlier.min(seeding.since));
         holders.insert(
             seeding.client_download_id,
             Holder {
                 job_id: seeding.job_id,
                 title_id: seeding.title_id,
                 release_name: seeding.release_name,
-                seeding_since: Some(date::timestamp(seeding.since)),
+                seeding_since: Some(since),
                 seeding: Some((seeding.indexer_id.as_ref()).map_or(SeedingRule::UNMANAGED, rules)),
                 indexer_id: seeding.indexer_id,
                 needs_help: seeding.needs_help,
@@ -376,7 +380,7 @@ fn held_by(
             title: Some(title_of(connection, &mut titles, &holder.title_id)?),
             job_id: Some(holder.job_id),
             release_name: holder.release_name,
-            seeding_since: holder.seeding_since,
+            seeding_since: holder.seeding_since.map(date::timestamp),
             seeding: holder.seeding,
             indexer_id: holder.indexer_id,
             needs_help: holder.needs_help,

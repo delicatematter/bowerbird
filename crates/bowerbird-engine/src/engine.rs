@@ -7010,17 +7010,25 @@ impl Engine {
             let recorded = self
                 .inner
                 .store
-                .call(move |c| in_flight::record(c, holding.0.as_str(), &holding.1, &holding.2))
+                .call(move |c| {
+                    let (job, id, at) = (holding.0.as_str(), &holding.1, &holding.2);
+                    let resumed = in_flight::named_by(c, job, id, at)?;
+                    in_flight::record(c, job, id, at)?;
+                    Ok(resumed)
+                })
                 .await;
-            if let Err(error) = recorded {
-                steps.push(NewStepResult::new(
-                    Stage::Place,
-                    "placer",
-                    StepOutcome::Failed,
-                    format!("recording {placed_path} before placing it: {error}"),
-                ));
-                continue;
-            }
+            let resumed = match recorded {
+                Ok(resumed) => resumed,
+                Err(error) => {
+                    steps.push(NewStepResult::new(
+                        Stage::Place,
+                        "placer",
+                        StepOutcome::Failed,
+                        format!("recording {placed_path} before placing it: {error}"),
+                    ));
+                    continue;
+                }
+            };
             let retiring = match self
                 .overwrite(&guard, &media_path_id, &placed_path, title, &parts, &path)
                 .await
@@ -7032,7 +7040,12 @@ impl Engine {
                         Stage::Place,
                         "placer",
                         StepOutcome::Ok,
-                        format!("{placed_path} in {media_path_id}, placed before a restart"),
+                        // A take of the Release a held file came from finds it too (#2781).
+                        if resumed {
+                            format!("{placed_path} in {media_path_id}, placed before a restart")
+                        } else {
+                            format!("{placed_path} in {media_path_id}, already in place")
+                        },
                     ));
                     media_files.extend(parts.iter().map(|part| NewMediaFile {
                         part_id: part.id.clone(),

@@ -519,6 +519,29 @@ async fn a_restart_while_unpacking_verifying_or_placing_places_the_episode_once(
     }
 }
 
+/// #2781: a crash after the rename, then a restart: the Job's placer step says the file was
+/// placed before a restart, not that a repeat take found it in place.
+#[tokio::test]
+async fn a_restart_after_the_rename_says_the_file_was_placed_before_it() {
+    let s = show();
+    let first = s.wanted().await;
+    first.tick().await.unwrap();
+    s.complete();
+    s.crash(first, Point::Placed).await;
+    let restarted = s.restart().await;
+    let (job, steps) = s.world.job(&restarted, &s.job().await).await;
+    assert_eq!(job.state, JobState::Succeeded, "{steps:#?}");
+    let placer: Vec<&str> = (steps.iter())
+        .filter(|step| step.step == "placer")
+        .map(|step| step.reason.as_str())
+        .collect();
+    assert_eq!(placer.len(), 1, "{steps:#?}");
+    assert!(
+        placer[0].ends_with(", placed before a restart"),
+        "{steps:#?}"
+    );
+}
+
 /// #1285: a crash between the rename and the record leaves the episode in the Library with
 /// no record. A scan after the restart, before the Job's next round, leaves it to the Job,
 /// which then records it as its own.

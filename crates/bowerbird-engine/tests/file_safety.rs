@@ -1797,10 +1797,11 @@ async fn an_upgrade_under_the_same_name_finishes_after_a_crash_at_each_point() {
         assert_eq!(lib.live().await, [format!("films:{NEW_PATH}")], "{crash:?}");
         assert_eq!(lib.state(&part).await, PartState::Available, "{crash:?}");
         assert!(recorded(&lib).await.is_empty(), "{crash:?}");
-        // Already renamed: finished without copying again.
+        // Already renamed: finished without copying again. This crash is made by hand, so no
+        // stored mark says the Job named the destination; restarts.rs crashes a real run.
         let again = steps
             .iter()
-            .any(|s| s.step == "placer" && s.reason.ends_with("placed before a restart"));
+            .any(|s| s.step == "placer" && s.reason.ends_with("already in place"));
         assert_eq!(again, crash == Crash::Renamed, "{crash:?}: {steps:#?}");
     }
 }
