@@ -1115,6 +1115,64 @@ pub fn metadata_expired(
     )?])
 }
 
+/// Tries in a row a Want's ids find nothing before its `no_match` is raised.
+pub const NO_MATCH_AFTER: u32 = 3;
+
+/// Raises a `no_match` about the Want, naming `tried`, unless one is open. Logs in the
+/// caller's transaction.
+pub fn no_match(
+    connection: &Connection,
+    title_id: &TitleId,
+    want_id: &WantId,
+    tried: &[String],
+) -> Result<Option<LoggedEvent>, StoreError> {
+    let kind = WarningKind::NoMatch;
+    if !open_of_want(connection, want_id, kind)?.is_empty() {
+        return Ok(None);
+    }
+    let tried = tried.join(", ");
+    let new = NewWarning {
+        kind,
+        subject: Subject::Title(title_id.clone()),
+        want_id: Some(want_id.clone()),
+        part_ids: Vec::new(),
+        paths: Vec::new(),
+        message: tried.clone(),
+        reason: Some(tried),
+        client: None,
+        release_id: None,
+        release_name: None,
+    };
+    insert(connection, &new, Vec::new()).map(Some)
+}
+
+/// Closes the Want's `no_match`: it matched.
+pub fn close_no_match(
+    connection: &Connection,
+    want_id: &WantId,
+) -> Result<Vec<LoggedEvent>, StoreError> {
+    (open_of_want(connection, want_id, WarningKind::NoMatch)?.iter())
+        .map(|id| close(connection, id))
+        .collect()
+}
+
+fn open_of_want(
+    connection: &Connection,
+    want_id: &WantId,
+    kind: WarningKind,
+) -> Result<Vec<WarningId>, StoreError> {
+    let mut statement = connection.prepare(
+        "SELECT id FROM warning WHERE want_id = ?1 AND json_extract(body, '$.kind') = ?2
+         ORDER BY id",
+    )?;
+    let ids = statement
+        .query_map((want_id.as_str(), kind.as_str()), |row| {
+            row.get::<_, WarningId>(0)
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(ids)
+}
+
 /// Raises a `not_merged` about `title_id` naming `other`, or rewords the open one when
 /// `reason` or its words changed: one per pair. `None` when the open one already says so.
 pub fn not_merged(

@@ -34,6 +34,7 @@ import { trackerPage, useConfigList } from "./Trackers";
 import type { Warning, WarningAnswer, WarningDetail, WarningListOutput } from "../types";
 import {
   DOWNLOAD_CLIENT_NAME,
+  MATCH_BY_HAND_LABEL,
   METADATA_SOURCE_LABEL,
   PASSWORD_SIGN_IN,
   RELEASE_CHOICE_LABEL,
@@ -323,7 +324,7 @@ export function WarningItem({ warning, compact, control }: { warning: WarningDet
         )}
         {warning.reason && !["no_media_path", "unknown_key"].includes(warning.kind) && (
           <>
-            <dt>Reason</dt>
+            <dt>{warning.kind === "no_match" ? "Tried" : "Reason"}</dt>
             <dd>
               {warning.kind === "scan_refused" && warning.media_path_id ? (
                 <RefusalReason mediaPathId={warning.media_path_id} reason={warning.reason} />
@@ -381,7 +382,8 @@ function WarningAnswers({ warning }: { warning: WarningDetail }) {
   const pickable = warning.kind === "file_incomplete" && warning.title && isWantable(warning.title) ? warning.title : undefined;
   // Failed: the answers come back, with the error beside them. One the Warning no longer takes was settled.
   const answered = action.error || !sent || !warning.answers.includes(sent) ? undefined : sent;
-  if (!want && warning.answers.length === 0 && !refusedPath && !pickable) return null;
+  const unmatched = warning.kind === "no_match" ? warning.want_id : undefined;
+  if (!want && warning.answers.length === 0 && !refusedPath && !pickable && !unmatched) return null;
   const episodes = episodesLabel(partNumbers(warning.parts));
   return (
     <div className={choosing || removing || picking || action.error ? "warning-answers open" : "warning-answers"}>
@@ -414,6 +416,11 @@ function WarningAnswers({ warning }: { warning: WarningDetail }) {
             </button>
           ))}
           {refusedPath && <ScanButton mediaPath={refusedPath} />}
+          {unmatched && (
+            <Link className="button" to={`/wants/${unmatched}`}>
+              {MATCH_BY_HAND_LABEL}
+            </Link>
+          )}
           {pickable && (
             <button type="button" onClick={() => setPicking(true)}>
               {RELEASE_CHOICE_LABEL.pick}

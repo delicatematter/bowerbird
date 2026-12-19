@@ -76,7 +76,16 @@ async fn a_want_added_between_rounds_is_matched_at_once() {
     world
         .store
         .call(|c| {
-            bowerbird_metadata::record_attempt(c, &TitleId::generate(), "", &[], true, 0, None)
+            let miss = bowerbird_metadata::NoMatch {
+                reason: String::new(),
+                candidates: Vec::new(),
+                needs_pick: false,
+                kind: bowerbird_core::ErrorKind::NotFound,
+                hint: None,
+                retry_after: None,
+                ids_tried: Vec::new(),
+            };
+            bowerbird_metadata::record_attempt(c, &TitleId::generate(), &miss, 0).map(drop)
         })
         .await
         .unwrap();

@@ -409,3 +409,9 @@ Neither Skyhook nor Radarr's metadata service publishes terms for other apps. Bo
 **Over:** a setting or a version check to pick the format; one switch for both Kinds; the relay's `serves` field.
 **Because:** the document is what the relay says it serves, and it changes under us; a relay with TheTVDB switched off still serves films its own way. One show refresh drops from 6 calls and 8,932 bytes of JSON to 1 call and 414 gzip bytes on the made-up fixture.
 **Revisit if:** the relay drops the pass-through paths, or serves a slug path of its own.
+
+### A Title's ids are each looked up alone after the whole set finds nothing ([#2815](https://github.com/delicatematter/bowerbird/issues/2815))
+**Chose:** the lookup with every id first, then each id alone, the first's id among them.
+**Over:** asking each source which id it reads and skipping that one.
+**Because:** each source reads one id of its own choosing: the relay reads a film's TMDB id, TMDB its TMDB id, TheTVDB its TheTVDB id. The repeat costs one call per No match try, which backs off to one a day. TMDB no longer has the case's TMDB id, as a film or a show.
+**Revisit if:** a source's Rate limit is spent on No match tries.

@@ -36,6 +36,8 @@ pub struct MatchAttempt {
     /// Best first. Pass one's `tmdb_id` to want_match, or for a Title with no Want to
     /// title_refresh.
     pub candidates: Vec<TitleMetadata>,
+    /// The ids looked up one by one, as `tmdb:693423`, when all found nothing.
+    pub ids_tried: Vec<String>,
     /// RFC 3339, UTC.
     pub attempted_at: String,
 }
@@ -230,6 +232,7 @@ pub(crate) fn list(
             reason: attempt.reason,
             not_found: attempt.not_found,
             candidates: attempt.candidates,
+            ids_tried: attempt.ids_tried,
             attempted_at: attempt.attempted_at,
         });
     }

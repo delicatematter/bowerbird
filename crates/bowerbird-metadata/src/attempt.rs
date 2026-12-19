@@ -33,20 +33,23 @@ pub struct MatchAttemptRecord {
     /// `None` on a try the source answered.
     #[serde(with = "date::stored_option")]
     pub refused_until: Option<i64>,
+    /// Tries in a row the source answered and nothing fit; a refused try keeps the count.
+    #[serde(default)]
+    pub not_found_in_row: u32,
+    /// The ids the last try looked up one by one, as `tmdb:693423`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ids_tried: Vec<String>,
 }
 
-/// The one write of a match attempt at `now`: one more try in a row, unless the Rate limit
-/// refused it (`refused_until`, from [`NoMatch::refused_until`]). Both Unix seconds.
+/// The one write of a match attempt at `now`, Unix seconds: one more try in a row, unless
+/// the Rate limit refused it ([`NoMatch::refused_until`]).
 pub fn record_attempt(
     connection: &Connection,
     title_id: &TitleId,
-    reason: &str,
-    candidates: &[TitleMetadata],
-    not_found: bool,
+    miss: &NoMatch,
     now: i64,
-    refused_until: Option<i64>,
-) -> Result<(), StoreError> {
-    let candidates = &candidates[..candidates.len().min(MAX_CANDIDATES)];
+) -> Result<MatchAttemptRecord, StoreError> {
+    let candidates = &miss.candidates[..miss.candidates.len().min(MAX_CANDIDATES)];
     let before: Option<String> = connection
         .query_row(
             "SELECT body FROM match_attempt WHERE title_id = ?1",
@@ -55,32 +58,42 @@ pub fn record_attempt(
         )
         .optional()?;
     let before = match before {
-        Some(body) => {
-            let before: MatchAttemptRecord =
-                record::decode("match_attempt", title_id.as_str(), &body)?;
-            before.attempts
-        }
-        None => 0,
+        Some(body) => Some(record::decode::<MatchAttemptRecord>(
+            "match_attempt",
+            title_id.as_str(),
+            &body,
+        )?),
+        None => None,
     };
+    let (attempts, not_found_in_row) = before.map_or((0, 0), |b| (b.attempts, b.not_found_in_row));
+    let refused_until = miss.refused_until(now);
     let attempt = MatchAttemptRecord {
         title_id: title_id.clone(),
         attempts: if refused_until.is_some() {
-            before
+            attempts
         } else {
-            before.saturating_add(1)
+            attempts.saturating_add(1)
         },
-        reason: reason.to_owned(),
+        reason: miss.reason.clone(),
         candidates: candidates.to_vec(),
-        not_found,
+        not_found: miss.not_found(),
         attempted_at: date::timestamp(now),
         refused_until,
+        not_found_in_row: if miss.not_found() {
+            not_found_in_row.saturating_add(1)
+        } else if refused_until.is_some() {
+            not_found_in_row
+        } else {
+            0
+        },
+        ids_tried: miss.ids_tried.clone(),
     };
     connection.execute(
         "INSERT INTO match_attempt (title_id, body) VALUES (?1, ?2)
          ON CONFLICT (title_id) DO UPDATE SET body = excluded.body",
         (title_id, record::encode(&attempt)?),
     )?;
-    Ok(())
+    Ok(attempt)
 }
 
 /// Forgets the Title's last try, so the worker tries it again at once.
@@ -101,15 +114,7 @@ pub fn leave_adopted_unmatched(
     by: Option<&str>,
 ) -> Result<(), StoreError> {
     let transaction = connection.transaction()?;
-    record_attempt(
-        &transaction,
-        title_id,
-        &miss.reason,
-        &miss.candidates,
-        miss.not_found(),
-        now,
-        miss.refused_until(now),
-    )?;
+    record_attempt(&transaction, title_id, miss, now)?;
     let logged = if miss.needs_pick {
         want::mark_adopted_needs_pick_in(&transaction, title_id, by)?
     } else {
@@ -120,4 +125,17 @@ pub fn leave_adopted_unmatched(
         bus.publish(logged);
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_attempt_an_older_build_stored_reads() {
+        let body = r#"{"title_id":"title_0VdnWzY1RwjrvOwBl","attempts":2,"reason":"r","candidates":[],
+            "not_found":true,"attempted_at":"2026-12-14T00:00:00Z","refused_until":null}"#;
+        let attempt: MatchAttemptRecord = record::decode("match_attempt", "t", body).unwrap();
+        assert_eq!((attempt.not_found_in_row, attempt.ids_tried.len()), (0, 0));
+    }
 }

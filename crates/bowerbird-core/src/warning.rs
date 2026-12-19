@@ -40,7 +40,7 @@ pub struct Warning {
     pub paths: Vec<String>,
     /// Why, for a `scan_refused`, `metadata_unavailable`, `indexer_failing`,
     /// `tracker_unavailable`, `client_unavailable` or `not_merged`; a `file_incomplete`'s
-    /// expected and found.
+    /// expected and found; a `no_match`'s ids tried.
     pub reason: Option<String>,
     /// The Release a `file_incomplete` refused; absent for a file a scan found.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -167,6 +167,9 @@ text_enum! {
         /// It takes no answer and stays dismissed once dismissed: password sign-in off, or OIDC
         /// gone, closes it.
         PasswordSignIn = "password_sign_in",
+        /// A Want's ids found nothing at the Metadata source three tries in a row: one per Want,
+        /// `reason` naming the ids tried. It takes no answer: a match closes it.
+        NoMatch = "no_match",
     }
 }
 
@@ -211,7 +214,8 @@ impl WarningKind {
             | Self::MetadataExpired
             | Self::RelayTooOld
             | Self::SavePathOverlap
-            | Self::PasswordSignIn => &[],
+            | Self::PasswordSignIn
+            | Self::NoMatch => &[],
         }
     }
 }

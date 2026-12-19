@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use bowerbird_core::plugin::{MetadataSource, TitleMetadata, TitleQuery};
 use bowerbird_core::title::{comparable, name_and_year, split_qualifier};
-use bowerbird_core::{ErrorKind, Namesakes, OperationError, Title};
+use bowerbird_core::{ErrorKind, ExternalIds, Kind, Namesakes, OperationError, Title};
 use bowerbird_library::FilesName;
 
 use crate::by_name;
@@ -214,6 +214,8 @@ pub struct NoMatch {
     pub hint: Option<String>,
     /// The failed call's `OperationError::retry_after`.
     pub retry_after: Option<Duration>,
+    /// The Title's ids, as `tmdb:693423`, when looking each up found nothing.
+    pub ids_tried: Vec<String>,
 }
 
 impl NoMatch {
@@ -252,6 +254,7 @@ fn failed(error: OperationError, candidates: Vec<TitleMetadata>) -> NoMatch {
         reason: error.to_string(),
         candidates,
         needs_pick: false,
+        ids_tried: Vec::new(),
     }
 }
 
@@ -278,16 +281,12 @@ async fn find_ranked(
     on_disk: &[(u32, u32)],
 ) -> Result<(Matched, bool), NoMatch> {
     if !title.ids.is_empty() {
-        return match source.lookup(title.kind, &title.ids).await {
-            Ok(metadata) => Ok((
-                Matched {
-                    metadata,
-                    namesakes: None,
-                },
-                false,
-            )),
-            Err(error) => Err(failed(error, Vec::new())),
+        let metadata = by_ids(source, title).await?;
+        let matched = Matched {
+            metadata,
+            namesakes: None,
         };
+        return Ok((matched, false));
     }
     let query = TitleQuery {
         kind: title.kind,
@@ -313,6 +312,7 @@ async fn find_ranked(
                 kind: ErrorKind::NotFound,
                 hint: None,
                 retry_after: None,
+                ids_tried: Vec::new(),
             });
         }
     };
@@ -336,6 +336,74 @@ async fn find_ranked(
         (found.iter()).partition(|t| agree.iter().any(|a| std::ptr::eq(*a, *t)));
     let candidates = first.into_iter().chain(rest).cloned().collect();
     Err(needs_pick(reason, candidates))
+}
+
+/// The Title looked up by all its ids. When the source finds nothing by the one it reads,
+/// each id is looked up alone (#2815): a source may have dropped one id and still know
+/// another. Which id a source reads is its own, so the first lookup's comes again.
+async fn by_ids(source: &dyn MetadataSource, title: &Title) -> Result<TitleMetadata, NoMatch> {
+    let first = match source.lookup(title.kind, &title.ids).await {
+        Ok(metadata) => return Ok(metadata),
+        Err(error) => error,
+    };
+    if first.kind != ErrorKind::NotFound {
+        return Err(failed(first, Vec::new()));
+    }
+    let alone = each_alone(title.kind, &title.ids);
+    let mut miss = failed(first, Vec::new());
+    if alone.len() < 2 {
+        // The one id was the first lookup's.
+        miss.ids_tried = alone.into_iter().map(|(label, _)| label).collect();
+        return Err(miss);
+    }
+    for (label, ids) in alone {
+        match source.lookup(title.kind, &ids).await {
+            Ok(metadata) => return Ok(metadata),
+            // An id the source cannot read is one it does not know.
+            Err(error) if matches!(error.kind, ErrorKind::NotFound | ErrorKind::InvalidInput) => {
+                miss.ids_tried.push(label);
+            }
+            Err(error) => return Err(failed(error, Vec::new())),
+        }
+    }
+    Err(miss)
+}
+
+/// Each of the ids a Kind is looked up by, alone, with its label: a film's TMDB and IMDb
+/// ids, a show's TheTVDB, IMDb and TMDB ids.
+fn each_alone(kind: Kind, ids: &ExternalIds) -> Vec<(String, ExternalIds)> {
+    let none = ExternalIds::default();
+    let tmdb = ids.tmdb_id.map(|id| {
+        let alone = ExternalIds {
+            tmdb_id: Some(id),
+            ..none.clone()
+        };
+        (format!("tmdb:{id}"), alone)
+    });
+    let imdb = ids.imdb_id.clone().map(|id| {
+        (
+            format!("imdb:{id}"),
+            ExternalIds {
+                imdb_id: Some(id),
+                ..none.clone()
+            },
+        )
+    });
+    let tvdb = ids.tvdb_id.filter(|_| kind.is_show()).map(|id| {
+        (
+            format!("tvdb:{id}"),
+            ExternalIds {
+                tvdb_id: Some(id),
+                ..none.clone()
+            },
+        )
+    });
+    let order = if kind.is_show() {
+        [tvdb, imdb, tmdb]
+    } else {
+        [tmdb, imdb, tvdb]
+    };
+    order.into_iter().flatten().collect()
 }
 
 /// Gives the results of the Title's year, at most [`MOST_LOOKED_UP`], their aliases from a
@@ -539,6 +607,7 @@ fn needs_pick(reason: String, candidates: Vec<TitleMetadata>) -> NoMatch {
         kind: ErrorKind::Conflict,
         hint: None,
         retry_after: None,
+        ids_tried: Vec::new(),
     }
 }
 

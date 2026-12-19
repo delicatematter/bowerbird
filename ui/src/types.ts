@@ -2398,6 +2398,8 @@ export type MatchAttempt = {
   candidates: TitleMetadata[];
   /** One of its files on disk, for a Title a scan adopted. */
   file: AttemptFile | null;
+  /** The ids looked up one by one, as `tmdb:693423`, when all found nothing. */
+  ids_tried: string[];
   kind: Kind;
   /** The Title as named. */
   name: string;
@@ -4569,7 +4571,7 @@ export type Warning = {
   /**
    * Why, for a `scan_refused`, `metadata_unavailable`, `indexer_failing`,
    * `tracker_unavailable`, `client_unavailable` or `not_merged`; a `file_incomplete`'s
-   * expected and found.
+   * expected and found; a `no_match`'s ids tried.
    */
   reason: string | null;
   /** The Release a `file_incomplete` refused; absent for a file a scan found. */
@@ -4625,7 +4627,7 @@ export type WarningDetail = {
   /**
    * Why, for a `scan_refused`, `metadata_unavailable`, `indexer_failing`,
    * `tracker_unavailable`, `client_unavailable` or `not_merged`; a `file_incomplete`'s
-   * expected and found.
+   * expected and found; a `no_match`'s ids tried.
    */
   reason: string | null;
   /** The Release a `file_incomplete` refused; absent for a file a scan found. */
@@ -4653,7 +4655,7 @@ export type WarningDetail = {
 /** A Warning's id, `warning_` and 17 letters or digits. */
 export type WarningId = string;
 
-export type WarningKind = "still_wanted" | "file_gone" | "videos_beside" | "scan_refused" | "metadata_unavailable" | "parts_unlisted" | "indexer_failing" | "read_only" | "client_unavailable" | "no_media_path" | "file_incomplete" | "not_merged" | "tracker_unavailable" | "history_unreadable" | "unknown_key" | "metadata_expired" | "relay_too_old" | "save_path_overlap" | "password_sign_in";
+export type WarningKind = "still_wanted" | "file_gone" | "videos_beside" | "scan_refused" | "metadata_unavailable" | "parts_unlisted" | "indexer_failing" | "read_only" | "client_unavailable" | "no_media_path" | "file_incomplete" | "not_merged" | "tracker_unavailable" | "history_unreadable" | "unknown_key" | "metadata_expired" | "relay_too_old" | "save_path_overlap" | "password_sign_in" | "no_match";
 
 /** A Title's watch data, stored and served alike. */
 export type WatchData = {
@@ -5940,7 +5942,7 @@ export type WarningGetOutput = {
   /**
    * Why, for a `scan_refused`, `metadata_unavailable`, `indexer_failing`,
    * `tracker_unavailable`, `client_unavailable` or `not_merged`; a `file_incomplete`'s
-   * expected and found.
+   * expected and found; a `no_match`'s ids tried.
    */
   reason: string | null;
   /** The Release a `file_incomplete` refused; absent for a file a scan found. */

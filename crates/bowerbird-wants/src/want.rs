@@ -842,6 +842,7 @@ pub fn match_title(
         },
     )?);
     logged.extend(unlisted);
+    logged.extend(warning::close_no_match(&transaction, id)?);
     logged.extend(fulfill(&transaction, &want.title.id)?);
     let want = snapshot(&transaction, id, &logged)?;
     transaction.commit()?;

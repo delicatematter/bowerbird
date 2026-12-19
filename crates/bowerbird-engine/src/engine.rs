@@ -1801,41 +1801,27 @@ impl Engine {
                         return Ok(());
                     }
                     // Matched by an agent meanwhile, or a Kind that disagrees.
-                    Err(StoreError::Conflict(reason)) => NoMatch {
-                        reason,
-                        candidates: Vec::new(),
-                        needs_pick: false,
-                        kind: ErrorKind::Conflict,
-                        hint: None,
-                        retry_after: None,
-                    },
+                    Err(StoreError::Conflict(reason)) => store_refused(reason),
                     Err(error) => return Err(error),
                 }
             }
             Err(unmatched) => unmatched,
         };
-        let (not_found, refused_until) = (unmatched.not_found(), unmatched.refused_until(now));
-        let NoMatch {
-            reason,
-            candidates,
-            needs_pick,
-            ..
-        } = unmatched;
-        tracing::info!(%want_id, %reason, needs_pick, "left pending for an agent");
+        tracing::info!(%want_id, reason = %unmatched.reason, needs_pick = unmatched.needs_pick,
+            "left pending for an agent");
+        let by_ids = !want.title.ids.is_empty();
         let bus = self.inner.bus.clone();
         self.inner
             .store
             .call(move |c| {
-                bowerbird_metadata::record_attempt(
-                    c,
-                    &title_id,
-                    &reason,
-                    &candidates,
-                    not_found,
-                    now,
-                    refused_until,
-                )?;
-                if needs_pick {
+                let attempt = bowerbird_metadata::record_attempt(c, &title_id, &unmatched, now)?;
+                if by_ids && attempt.not_found_in_row >= warning::NO_MATCH_AFTER {
+                    let raised = warning::no_match(c, &title_id, &want_id, &attempt.ids_tried)?;
+                    if let Some(raised) = raised {
+                        bus.publish(raised);
+                    }
+                }
+                if unmatched.needs_pick {
                     want::mark_needs_pick(c, &bus, &want_id, None)?;
                 }
                 Ok(())
@@ -1936,29 +1922,15 @@ impl Engine {
                         return Ok(());
                     }
                     // Wanted meanwhile, or another Title it cannot merge into.
-                    Err(StoreError::Conflict(reason)) => NoMatch {
-                        reason,
-                        candidates: Vec::new(),
-                        needs_pick: false,
-                        kind: ErrorKind::Conflict,
-                        hint: None,
-                        retry_after: None,
-                    },
+                    Err(StoreError::Conflict(reason)) => store_refused(reason),
                     // Backs off like a miss, so the Titles behind it go on.
                     Err(error) => {
-                        let reason = error.to_string();
+                        let miss = store_refused(error.to_string());
                         self.inner
                             .store
                             .call(move |c| {
-                                bowerbird_metadata::record_attempt(
-                                    c,
-                                    &title_id,
-                                    &reason,
-                                    &[],
-                                    false,
-                                    now,
-                                    None,
-                                )
+                                bowerbird_metadata::record_attempt(c, &title_id, &miss, now)
+                                    .map(drop)
                             })
                             .await?;
                         return Err(error);
@@ -9495,6 +9467,19 @@ async fn remove_unpack_folder(media_path: PathBuf, dir: PathBuf) {
         Ok(Ok(())) => {}
         Ok(Err(error)) => tracing::warn!(%error, "removing an Unpack folder"),
         Err(error) => tracing::error!(%error, "removing an Unpack folder"),
+    }
+}
+
+/// A match the store refused: nothing to pick from, and no not found.
+fn store_refused(reason: String) -> NoMatch {
+    NoMatch {
+        reason,
+        candidates: Vec::new(),
+        needs_pick: false,
+        kind: ErrorKind::Conflict,
+        hint: None,
+        retry_after: None,
+        ids_tried: Vec::new(),
     }
 }
 

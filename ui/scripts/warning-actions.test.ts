@@ -132,7 +132,7 @@ const ANSWERS: Record<string, string[]> = {
 };
 
 /** Kinds whose row also acts through another operation, with or without an answer. */
-const ACTS = ["scan_refused", "file_incomplete"];
+const ACTS = ["scan_refused", "file_incomplete", "no_match"];
 
 test("every Warning kind that can be acted on has its action on its row, and no row claims an answer it lacks", async () => {
   const kinds = Object.keys(WARNING_KIND_LABEL);
@@ -142,7 +142,7 @@ test("every Warning kind that can be acted on has its action on its row, and no 
     kind,
     answers: ANSWERS[kind] ?? [],
     title: TITLE,
-    want_id: kind === "still_wanted" ? "want_1" : null,
+    want_id: kind === "still_wanted" || kind === "no_match" ? "want_1" : null,
     media_path_id: kind === "scan_refused" || kind === "read_only" ? "films" : undefined,
   }));
   const page = await mount(Warnings, "/settings/warnings", answers(warnings, TOO_MANY));
@@ -174,4 +174,23 @@ test("an unreadable file's Warning reads Unreadable, the word its card uses, and
   assert.deepEqual(actions(row), ["Want it again"]);
   await page.click(page.find("Want it again", "BUTTON"));
   assert.deepEqual(sent("warning_answer"), [{ warning_id: "warning_unreadable", answer: "want" }]);
+});
+
+// #2815: a Want whose ids found nothing three tries in a row.
+const noMatch = {
+  ...base,
+  id: "warning_no_match",
+  kind: "no_match",
+  title: { ...TITLE, kind: "film", name: "Bill Burr: Comedy Central Presents", year: 2003 },
+  want_id: "want_burr",
+  reason: "tmdb:693423, imdb:tt0476972",
+};
+
+test("a Want's No match row names the ids tried and links to its Want to match by hand", async () => {
+  const page = await mount(Warnings, "/settings/warnings", answers([noMatch]));
+  const row = rows(page)[0];
+  assert.deepEqual([...row.querySelectorAll(".pill-trouble")].map(words), ["No match"]);
+  assert.match(words(row), /Triedtmdb:693423, imdb:tt0476972/);
+  assert.deepEqual(actions(row), ["Match by hand"]);
+  assert.equal(row.querySelector(".warning-answers a")?.getAttribute("href"), "/wants/want_burr");
 });

@@ -114,6 +114,9 @@ export const NONE_FITS_LABEL = "None fits";
 /** The metadata source answered and nothing fits the name and year. Never Not found, a media file's. */
 export const NO_MATCH_LABEL = "No match";
 
+/** A `no_match` Warning's action: the Want's page, where a person picks the match. */
+export const MATCH_BY_HAND_LABEL = "Match by hand";
+
 /** The Library has no Media path. */
 export const NO_MEDIA_PATH_LABEL = "No Media path";
 
@@ -1454,6 +1457,7 @@ export const WARNING_KIND_LABEL: Record<WarningKind, string> = {
   relay_too_old: "Too old",
   save_path_overlap: "Overlap",
   password_sign_in: "On",
+  no_match: NO_MATCH_LABEL,
 };
 
 /** A closed Warning's end, after its subject; plain "closed" where no truer word fits every way its kind closes. */
@@ -1478,6 +1482,7 @@ export const WARNING_CLOSED_LABEL: Record<WarningKind, string> = {
   relay_too_old: "closed",
   save_path_overlap: "apart",
   password_sign_in: "closed",
+  no_match: "matched",
 };
 
 /** A Warning's pill: a `client_unavailable` says the client's state, an unreadable file the word its card uses, a file that will not open says so. */
