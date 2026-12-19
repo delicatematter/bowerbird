@@ -1,6 +1,11 @@
 [
   {
     "file": "src/words.ts",
+    "text": "Tracker priority. Number to add to the overall score.",
+    "reason": "The project's own words for the Trackers help line (#2800)."
+  },
+  {
+    "file": "src/words.ts",
     "text": "The files held are kept. No Release replaces them.",
     "reason": "Locked needs an explanation, in one help line (#2757)."
   },

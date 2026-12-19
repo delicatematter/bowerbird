@@ -92,12 +92,48 @@ const dialog = () => document.querySelector<HTMLElement>("[role=dialog]") as HTM
 const inDialog = (name: string) =>
   [...dialog().querySelectorAll<HTMLElement>("button, input, select, label")].find((element) => words(element) === name || element.getAttribute("aria-label") === name) as HTMLElement;
 
+// Mutation: the Help dropped from the Trackers heading, or its text changed.
+test("a help mark by Trackers says what the numbers are", async () => {
+  const page = await open();
+  const heading = page.findAll((element) => element.matches("h2") && words(element).startsWith("Trackers"))[0];
+  const mark = heading.querySelector("button.help-mark") as HTMLElement;
+  assert.equal(mark.getAttribute("aria-label"), "About Trackers");
+  const tip = document.getElementById(mark.getAttribute("aria-describedby") as string) as HTMLElement;
+  assert.equal(words(tip), "Tracker priority. Number to add to the overall score.");
+});
+
+// Mutation: `Language upgrade` back to its key in TUNER_SETTING_NAMES.
+test("no visible text on the page is a snake_case key", async () => {
+  const page = await open();
+  const shown = (node: Node): string[] => {
+    if (node instanceof Text) return [node.data];
+    if (!(node instanceof Element) || node.hasAttribute("hidden")) return [];
+    return [...node.childNodes].flatMap(shown);
+  };
+  const keys = shown(document.body).flatMap((text) => text.match(/\b[a-z]+(?:_[a-z0-9]+)+\b/g) ?? []);
+  assert.deepEqual(keys, []);
+  assert.ok(page.find("Language upgrade", "span"));
+});
+
+// Mutation: a row's bin drawn as `×` again, or the Level's Add as `+`.
+test("a row deletes with the bin icon and a row adds with the word Add", async () => {
+  const page = await open();
+  const buttons = page.findAll((element) => element.matches("button"));
+  const drawn = buttons.map(words);
+  assert.deepEqual(buttons.filter((b) => words(b) === "×").map((b) => b.outerHTML), []);
+  assert.equal(drawn.includes("+"), false);
+  const removes = buttons.filter((button) => (button.getAttribute("aria-label") ?? "").startsWith("Remove "));
+  assert.ok(removes.length > 0);
+  for (const remove of removes) assert.ok(remove.querySelector("svg") && words(remove) === "", remove.outerHTML);
+  assert.equal(words(page.find("Add a Level to hd", "button")), "Add");
+});
+
 // Mutation: the heading or the parts column back to `Points`, or the page's h1 drawn visibly again, or a `dense-` class on the page.
 test("no page title is drawn; the numbers are headed Scoring; nothing reads the dense layout (#2701)", async () => {
   const page = await open();
   // The browser's tab title and screen readers still get the page's one h1.
   assert.deepEqual(page.findAll((element) => element.matches("h1")).map((head) => head.className), ["visually-hidden"]);
-  const heads = page.findAll((element) => element.matches("h2")).map((head) => words(head).replace(/Add$/, ""));
+  const heads = page.findAll((element) => element.matches("h2")).map((head) => words(head).replace(/(Add|\?)$/, ""));
   assert.deepEqual(heads, ["Scoring", "Trackers", "Profiles"]);
   const columns = page.findAll((element) => element.matches(".tuner-releases thead th")).map(words);
   assert.deepEqual([...new Set(columns)], ["Release", "Size", "Quality", "Score", "Scoring"]);
@@ -137,7 +173,7 @@ test("it opens on the 5 newest shows and 5 newest films, each ranked from its st
 });
 
 // Mutation: `remove` keeping the card.
-test("X takes a card off the page and sends nothing", async () => {
+test("A card's bin takes it off the page and sends nothing", async () => {
   const page = await open();
   await page.click(page.find("Remove Show 2", "button"));
   assert.equal(cards(page).includes("Show 2"), false);

@@ -3,6 +3,7 @@
 // shows them run.
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type Dispatch, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject, type SetStateAction, type UIEvent } from "react";
 import { MAX_PAGE, call } from "../api";
+import { Bin } from "../bin";
 import { ErrorBox, KindMark, Loading, announceChange, toOperationError, useChoices, useLoad, useMediaPaths } from "../common";
 import { Confirm } from "../confirm";
 import { Help } from "../help";
@@ -663,14 +664,6 @@ function Cell(props: {
         </div>
       );
   }
-}
-
-function Bin() {
-  return (
-    <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M2.5 4h11M6 4V2.5h4V4M4 4l.7 9.5h6.6L12 4M6.5 6.5v4.5M9.5 6.5v4.5" />
-    </svg>
-  );
 }
 
 function Said({ word, why, about }: { word: string; why: string | null; about: string }) {

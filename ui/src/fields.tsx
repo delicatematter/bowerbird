@@ -2,6 +2,7 @@
 // edits wait in one Draft until its Save sends them all in one settings_save.
 import { createContext, Fragment, useContext, useEffect, useId, useState, type KeyboardEvent, type ReactNode } from "react";
 import { call, type OperationError } from "./api";
+import { Bin } from "./bin";
 import { ErrorBox, announceChange, toOperationError, useCopy, useLoad, withCode } from "./common";
 import { ProfileSelect } from "./profile-select";
 import { secretNamed, secretTyped, type SecretTyping } from "./secret-typed";
@@ -1251,8 +1252,8 @@ export function AddEntryButton(props: { label: string; disabled: boolean; onAdd:
 
 export function RemoveButton(props: { label: string; disabled: boolean; onRemove: () => void }) {
   return (
-    <button type="button" className="remove" title="Remove" aria-label={`Remove ${props.label}`} disabled={props.disabled} onClick={props.onRemove}>
-      ×
+    <button type="button" className="remove bin-button" title="Remove" aria-label={`Remove ${props.label}`} disabled={props.disabled} onClick={props.onRemove}>
+      <Bin />
     </button>
   );
 }

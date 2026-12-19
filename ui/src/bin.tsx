@@ -1,0 +1,16 @@
+// The gray bin that deletes a row; red on hover or press.
+export function Bin() {
+  return (
+    <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M2.5 4h11M6 4V2.5h4V4M4 4l.7 9.5h6.6L12 4M6.5 6.5v4.5M9.5 6.5v4.5" />
+    </svg>
+  );
+}
+
+export function BinButton(props: { label: string; onClick: () => void }) {
+  return (
+    <button type="button" className="bin-button" aria-label={props.label} onClick={props.onClick}>
+      <Bin />
+    </button>
+  );
+}

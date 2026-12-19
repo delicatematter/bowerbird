@@ -31,8 +31,8 @@ async function languages(): Promise<Page> {
   return mount(Tuner, "/settings/tuner", tuner([LANGUAGES]));
 }
 
-const rows = (page: Page) => page.findAll((element) => element.matches("[aria-label='engine.languages'] select")).map((select) => (select as HTMLSelectElement).value);
-const box = (page: Page) => page.find<HTMLInputElement>("Add to engine.languages", "input");
+const rows = (page: Page) => page.findAll((element) => element.matches("[aria-label='Languages'] select")).map((select) => (select as HTMLSelectElement).value);
+const box = (page: Page) => page.find<HTMLInputElement>("Add to Languages", "input");
 const offered = (page: Page) =>
   [...(document.getElementById(box(page).getAttribute("list") ?? "")?.querySelectorAll("option") ?? [])].map((option) => option.value);
 
@@ -75,7 +75,7 @@ test("a choice reads by the name the server serves, in its row and in the Add bo
   await page.type(box(page), "Portuguese (Brazil)");
   await page.click(page.find("Add", "button"));
   assert.deepEqual(rows(page), ["english", "portuguese_br"]);
-  const shown = page.findAll((element) => element.matches("[aria-label='engine.languages'] select")).map((select) => {
+  const shown = page.findAll((element) => element.matches("[aria-label='Languages'] select")).map((select) => {
     const chosen = select as HTMLSelectElement;
     return chosen.options[chosen.selectedIndex]?.textContent;
   });

@@ -41,10 +41,10 @@ test("the switch shows on the Tuner with its help mark, and Apply sends it", asy
   });
 
   assert.ok(TIPS[`settings: ${KEY}`].length <= 60, "a tip of 60 characters at most");
-  assert.equal(page.findAll((element) => element.getAttribute("aria-label") === `About ${KEY}`).length, 1, "its help mark");
+  assert.equal(page.findAll((element) => element.getAttribute("aria-label") === "About Language upgrade").length, 1, "its help mark");
   assert.equal(page.findAll((element) => element.getAttribute("aria-label") === "About engine.delete_removed_files").length, 0, "the Library's key stays there");
 
-  const toggle = page.find(KEY, "button");
+  const toggle = page.find("Language upgrade", "button");
   assert.equal(toggle.getAttribute("aria-checked"), "true", "on");
   await page.click(toggle);
   await page.click(page.find("Apply · 1 change", "button"));

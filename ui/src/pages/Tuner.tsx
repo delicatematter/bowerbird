@@ -6,6 +6,7 @@ import { call } from "../api";
 import { ErrorBox, Loading, ReleaseName, announceChange, refusalWords, toOperationError, useChoices, useLoad } from "../common";
 import { ColumnTable, type Columns } from "../columns";
 import { FieldError, Input, useLeaveGuard } from "../fields";
+import { BinButton } from "../bin";
 import { Help } from "../help";
 import { onChange, type LiveMessage } from "../live";
 import { Modal } from "../modal";
@@ -44,7 +45,7 @@ import type {
   TitleListOutput,
   WantSearchOutput,
 } from "../types";
-import { DEFAULT_PROFILE_LABEL, DONE_LABEL, HDR_SHORT, countOf, PREFER_HDR_WORD, RULED_OUT_LABEL, qualityLead, rateBytes, sizeLabel, typedName } from "../words";
+import { DEFAULT_PROFILE_LABEL, DONE_LABEL, HDR_SHORT, countOf, PREFER_HDR_WORD, RULED_OUT_LABEL, TRACKER_POINTS_HELP, TUNER_SETTING_NAMES, qualityLead, rateBytes, sizeLabel, typedName } from "../words";
 import { fieldAt, useSettings } from "./SettingsBlocks";
 
 const RESOLUTIONS: LevelResolution[] = ["2160p", "1080p", "720p", "sd", "any"];
@@ -325,20 +326,19 @@ function Dials({ draft, saved, fields, band, removeRefused, edit, refusalAt }: D
   const trackers = Object.keys(draft.trackers).sort();
   const kinds = Object.keys(draft.engine.min_increase);
   const profiles = Object.keys(draft.profiles).sort();
-  // Named by key, as every other setting is; the column shows its last part.
   const setting = (key: "languages" | "upgrade_language_when_done") => {
-    const label = `engine.${key}`;
-    const field = fieldAt(fields, label);
+    const field = fieldAt(fields, `engine.${key}`);
     if (!field) return null;
-    const refused = refusalAt(label);
+    const refused = refusalAt(`engine.${key}`);
+    const name = TUNER_SETTING_NAMES[key];
     return (
       <div className={`tuner-row tuner-setting${field.shape === "list" ? " tuner-stack" : ""}`}>
         <span>
-          {key}
-          <Help about={label} text={field.description} />
+          {name}
+          <Help about={name} text={field.description} />
         </span>
         <span>
-          <Input field={field} label={label} value={draft.engine[key]} disabled={false} onChange={(value) => edit((d) => void (d.engine[key] = value))} />
+          <Input field={field} label={name} value={draft.engine[key]} disabled={false} onChange={(value) => edit((d) => void (d.engine[key] = value))} />
           {refused && <FieldError>{refused}</FieldError>}
         </span>
       </div>
@@ -386,7 +386,10 @@ function Dials({ draft, saved, fields, band, removeRefused, edit, refusalAt }: D
       </section>
       {trackers.length > 0 && (
         <section>
-          <h2>Trackers</h2>
+          <h2>
+            Trackers
+            <Help about="Trackers" text={TRACKER_POINTS_HELP} />
+          </h2>
           <div className="tuner-row tuner-trackers tuner-columns" aria-hidden="true">
             <span />
             <span>Films</span>
@@ -495,7 +498,7 @@ function ProfileRows(props: {
               aria-label={`Add a Level to ${id}`}
               onClick={() => edit((p) => void p.levels.push({ resolution: "1080p" }))}
             >
-              +
+              Add
             </button>
           </>
         )}
@@ -539,9 +542,7 @@ function LevelRow(props: {
       {rate("target")}
       {rate("max")}
       <Switch label={`${name} ${PREFER_HDR_WORD}`} on={level.prefer_hdr ?? false} onChange={(on) => set((l) => void (l.prefer_hdr = on || undefined))} />
-      <button type="button" aria-label={`Remove ${name}`} onClick={() => edit((p) => void p.levels.splice(index, 1))}>
-        ×
-      </button>
+      <BinButton label={`Remove ${name}`} onClick={() => edit((p) => void p.levels.splice(index, 1))} />
     </div>
   );
 }
@@ -732,9 +733,7 @@ function TitleCard(props: {
         {differs && <span className="tuner-mark" aria-label="Differs">≠</span>}
         {searching && <span className="tuner-spinner" aria-label="Searching" />}
         <span className="tuner-spring" />
-        <button type="button" className="tuner-x" aria-label={`Remove ${card.title.name}`} onClick={props.onRemove}>
-          ×
-        </button>
+        <BinButton label={`Remove ${card.title.name}`} onClick={props.onRemove} />
       </header>
       {rank === undefined ? null : rank.releases.length === 0 ? (
         !searching && <p className="muted tuner-empty">{rank.searched_at ? "Nothing" : "Unsearched"}</p>
