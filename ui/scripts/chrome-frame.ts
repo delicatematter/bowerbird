@@ -1,14 +1,12 @@
 // A page test's drawn markup laid out in headless Chrome with style.css. Tests skip where Chrome
 // is missing: the self-hosted runner has none.
-import { spawn } from "node:child_process";
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { LIMITS } from "./limits.ts";
-import { CHROME_ARGS, CHROME as MAC_CHROME } from "./overflow.mjs";
+import { BROWSER_ENV, type Browser, CHROME, cdp, startChrome } from "./chrome.ts";
 
-export const CHROME = process.env.CHROME ?? MAC_CHROME;
+export { CHROME };
 
 /** For `test(…, { skip })`: why the test cannot run here, if it cannot. */
 export const noChrome = !existsSync(CHROME) && `no Chrome at ${CHROME}`;
@@ -31,10 +29,22 @@ export async function measure<T>(
   return (await measureAll<[T]>([{ body, width, expression, ...frame }], { colorOff }))[0];
 }
 
+let own: Promise<Browser> | undefined;
+
+/** The run's Chrome (#2805); a file run alone starts one for itself and closes it as it ends. */
+async function browser(): Promise<string> {
+  const shared = process.env[BROWSER_ENV];
+  if (shared) return shared;
+  own ??= startChrome().then((started) => {
+    process.once("beforeExit", () => started.stop());
+    return started;
+  });
+  return (await own).ws;
+}
+
 /**
- * What each frame's `expression` returns, riding in the title; `colorOff` draws in forced colors.
- * One Chrome start for them all (#2299): a start takes from one to over ten seconds
- * on a busy machine, so a test that started one per measure ran past its time limit.
+ * What each frame's `expression` returns; `colorOff` draws in forced colors. All frames share one
+ * tab, in a browser context of its own so parallel files share no page or font state.
  */
 export async function measureAll<T extends unknown[]>(frames: Frame[], { colorOff = false }: { colorOff?: boolean } = {}): Promise<T> {
   const dir = mkdtempSync(join(tmpdir(), "bowerbird-frame-"));
@@ -50,14 +60,15 @@ export async function measureAll<T extends unknown[]>(frames: Frame[], { colorOf
       .map(({ width, height = 900 }, at) => `<iframe src="frame-${at}.html" style="display:block;width:${width}px;height:${height}px;border:0" onload="loaded(${at}, this)"></iframe>`)
       .join("\n");
     // #2299: Chrome asks for a font at the first layout that uses it, often after the load event,
-    // so a measure read the fallback font. Each frame's markup waits until every font is in;
-    // virtual time holds the dump until the waiting is done.
+    // so a measure read the fallback font. Each frame's markup waits until every font is in.
     writeFileSync(
       join(dir, "page.html"),
-      `<!doctype html><html><head><title></title><script>
+      `<!doctype html><html><head><script>
 const EXPRESSIONS = ${JSON.stringify(frames.map(({ expression }) => expression)).replaceAll("<", "\\u003c")};
 const seen = [];
 let left = EXPRESSIONS.length;
+let finish;
+window.measured = new Promise((done) => (finish = done));
 async function measure(at, frame) {
   const page = frame.contentDocument;
   const markup = page.querySelector("template").content;
@@ -73,22 +84,12 @@ async function measure(at, frame) {
 }
 async function loaded(at, frame) {
   seen[at] = await measure(at, frame).catch((error) => ({ failed: String(error) }));
-  if (--left === 0) document.title = encodeURIComponent(JSON.stringify(seen));
+  if (--left === 0) finish(JSON.stringify(seen));
 }
 </script></head><body>${iframes}</body></html>`,
     );
-    const chrome = await dump([
-      ...CHROME_ARGS,
-      "--allow-file-access-from-files",
-      ...(colorOff ? ["--force-high-contrast"] : []),
-      `--user-data-dir=${join(dir, "profile")}`,
-      "--virtual-time-budget=60000",
-      "--dump-dom",
-      pathToFileURL(join(dir, "page.html")).href,
-    ]);
-    const said = /<title>([^<]*)<\/title>/.exec(chrome.stdout)?.[1];
-    if (!said) throw new Error(`Chrome measured nothing: ${chrome.stderr}`);
-    const seen = JSON.parse(decodeURIComponent(said)) as ({ value: unknown } | { unloaded: string[] } | { failed: string })[];
+    const said = await cdp({ ws: await browser(), url: pathToFileURL(join(dir, "page.html")).href, colorOff });
+    const seen = JSON.parse(said) as ({ value: unknown } | { unloaded: string[] } | { failed: string })[];
     return seen.map((one) => {
       if ("unloaded" in one) throw new Error(`Chrome measured without these fonts: ${one.unloaded.join(", ")}`);
       if ("failed" in one) throw new Error(`Chrome could not measure: ${one.failed}`);
@@ -97,37 +98,4 @@ async function loaded(at, frame) {
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
-}
-
-/**
- * Stdin is a pipe from the test process, so it closes however that process ends, SIGKILL included,
- * and the sh then kills its whole group (#2341). Chrome inherits the pipe but never reads it.
- * Not detached, `kill 0` would hit the runner.
- */
-const GROUP = 'exec 3<&0; { read -r _ <&3; kill -s KILL 0; } & "$0" "$@"; kill -s KILL 0';
-
-/**
- * Chrome's `--dump-dom` output. Chrome's process group is killed once the page is whole (#2334): on a busy machine
- * its teardown took 3 to 10 s more, enough to put a one-measure test past its limit. Resolves once
- * every Chrome process has let go of the output, so the profile can be removed.
- */
-function dump(args: string[]): Promise<{ stdout: string; stderr: string }> {
-  return new Promise((resolve, reject) => {
-    const chrome = spawn("/bin/sh", ["-c", GROUP, CHROME, ...args], { detached: true, stdio: ["pipe", "pipe", "pipe"] });
-    const stop = () => chrome.stdin.end();
-    const out = { stdout: "", stderr: "" };
-    // The test's own timeout fires first; this only reaps a Chrome still running after it.
-    const late = setTimeout(stop, LIMITS.testMs);
-    chrome.stdout.setEncoding("utf8").on("data", (chunk: string) => {
-      out.stdout += chunk;
-      // The first `</html>` is the page's end: frames load from files and the script escapes `<`.
-      if (out.stdout.includes("</html>")) stop();
-    });
-    chrome.stderr.setEncoding("utf8").on("data", (chunk: string) => (out.stderr += chunk));
-    chrome.on("error", reject);
-    chrome.on("close", () => {
-      clearTimeout(late);
-      resolve(out);
-    });
-  });
 }

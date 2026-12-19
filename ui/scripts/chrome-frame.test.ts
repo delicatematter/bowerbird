@@ -2,18 +2,20 @@
 // #2341: a test process killed mid-measure takes its Chrome down with it.
 import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, rmSync, statSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { setTimeout as wait } from "node:timers/promises";
+import { BROWSER_ENV, STARTS_ENV } from "./chrome.ts";
 import { CHROME, noChrome } from "./chrome-frame.ts";
 import { HEAP_FLAG, LIMITS } from "./limits.ts";
 import { CHROME_ARGS } from "./overflow.mjs";
 
 const ui = new URL("..", import.meta.url).pathname;
 // Without it a child runner reports to this test process instead of running as a runner.
-const { NODE_TEST_CONTEXT: _, ...env } = process.env;
+// Without the run's Chrome a child starts its own, which is what these tests watch.
+const { NODE_TEST_CONTEXT: _, [BROWSER_ENV]: __, ...env } = process.env;
 
 /** Pids of the processes whose command line names `folder`. */
 const running = (folder: string) =>
@@ -22,7 +24,7 @@ const running = (folder: string) =>
     .filter((line) => line.includes(folder))
     .map((line) => Number.parseInt(line, 10));
 
-// Mutation: `dump` spawns Chrome directly, as before #2341: its Chrome outlives the killed test.
+// Mutation: `startChrome` spawns Chrome directly, as before #2341: its Chrome outlives the killed test.
 test("a test process killed mid-measure leaves no Chrome running", { skip: noChrome }, async () => {
   const dir = mkdtempSync(join(tmpdir(), "bowerbird-2341-"));
   const measuring = spawn(process.execPath, [HEAP_FLAG, "scripts/runaway.ts"], {
@@ -36,7 +38,7 @@ test("a test process killed mid-measure leaves no Chrome running", { skip: noChr
     const started = () => profile && running(profile).length > 3;
     for (let round = 0; round < LIMITS.testMs / 50 && !started(); round++) {
       await wait(50);
-      const frame = readdirSync(dir).find((name) => name.startsWith("bowerbird-frame-"));
+      const frame = readdirSync(dir).find((name) => name.startsWith("bowerbird-chrome-"));
       if (frame) profile = join(dir, frame, "profile");
     }
     assert.ok(started(), "Chrome and a helper started");
@@ -46,6 +48,27 @@ test("a test process killed mid-measure leaves no Chrome running", { skip: noChr
   } finally {
     measuring.kill("SIGKILL");
     if (profile) for (const pid of running(profile)) spawnSync("kill", ["-KILL", String(pid)]);
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// Mutation: `run.ts` starts no Chrome: each file starts its own.
+test("a test run starts one Chrome and leaves nothing of it", { skip: noChrome }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), "bowerbird-2805-"));
+  const starts = join(dir, "starts");
+  try {
+    const run = spawn(process.execPath, ["scripts/run.ts", "scripts/skip-link.test.ts", "scripts/page-width.test.ts"], {
+      cwd: ui,
+      stdio: "ignore",
+      env: { ...env, TMPDIR: dir, [STARTS_ENV]: starts },
+    });
+    const code = await new Promise((done) => run.on("close", done));
+    assert.equal(code, 0, "the run passed");
+    assert.equal(readFileSync(starts, "utf8").trim().split("\n").length, 1, "Chrome starts");
+    assert.deepEqual(running(dir), [], "no Chrome process of the run is left");
+    assert.deepEqual(readdirSync(dir).filter((name) => name.startsWith("bowerbird-")), [], "no temp folder is left");
+  } finally {
+    for (const pid of running(dir)) spawnSync("kill", ["-KILL", String(pid)]);
     rmSync(dir, { recursive: true, force: true });
   }
 });
@@ -100,6 +123,6 @@ test("a Chrome start makes no copy of Chrome", { skip: noChrome || (!existsSync(
     }
     assert.fail(`every start made a copy: ${copies.join(" ")}`);
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
   }
 });
