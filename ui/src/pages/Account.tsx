@@ -2,6 +2,7 @@ import { useState, type ReactNode } from "react";
 import { call } from "../api";
 import { ListHead, PageHead } from "../page-head";
 import { Empty, ErrorBox, Loading, When, useAction, useLoad } from "../common";
+import { BinButton } from "../bin";
 import { Confirm, useConfirm } from "../confirm";
 import { session, signIn } from "../auth";
 import { FieldError, PinnedText, RequiredMark, useShown } from "../fields";
@@ -411,8 +412,6 @@ function AskFirst(props: { label: string; busyLabel: string; about: string; busy
     );
   }
   return (
-    <button ref={confirm.opener} type="button" aria-label={`${label} ${about}`} disabled={busy} onClick={() => confirm.ask(true)}>
-      {label}…
-    </button>
+    <BinButton opener={confirm.opener} label={`${label} ${about}`} disabled={busy} onClick={() => confirm.ask(true)} />
   );
 }

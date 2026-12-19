@@ -163,6 +163,9 @@ export const all = (element: Element, keep: (element: HTMLElement) => boolean) =
 /** Its text, runs of space made one. */
 export const words = (element: Node) => (element.textContent ?? "").replace(/\s+/g, " ").trim();
 
+/** The shared bin: a button with the bin icon and no text. */
+export const isBin = (element: HTMLElement) => element.tagName === "BUTTON" && element.classList.contains("bin-button") && words(element) === "";
+
 export type Page = {
   text: () => string;
   /** The innermost element whose text or aria-label is `name`, with `tag` if given. */

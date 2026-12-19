@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { createElement, type ComponentType } from "react";
 import type { Field, User } from "../src/types.ts";
-import { done, load, mount, words, type Answers } from "./page.ts";
+import { done, isBin, load, mount, words, type Answers } from "./page.ts";
 
 after(done);
 
@@ -50,7 +50,7 @@ const library = (): Answers => ({
 });
 
 const removes = (page: Awaited<ReturnType<typeof mount>>) =>
-  page.findAll((element) => element.tagName === "BUTTON" && words(element) === "Remove").map((button) => button.getAttribute("aria-label") ?? words(button));
+  page.findAll((element) => isBin(element) && (element.getAttribute("aria-label") ?? "").startsWith("Remove ")).map((button) => button.getAttribute("aria-label") ?? words(button));
 
 test("Settings > Storage shows the Library item's fields with no Remove and no file path", async () => {
   const page = await mount(subpage("storage"), "/settings/storage", library());

@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { createElement, type ComponentType } from "react";
-import { calls, done, load, mount, words } from "./page.ts";
+import { calls, done, isBin, load, mount, words } from "./page.ts";
 import type {
   AdapterContractOutput,
   AdapterFixture,
@@ -168,4 +168,15 @@ test("a Duplicate's heading and name agree, and its page draws one Save, Check a
   await shown.click(buttons("Save")[0]!);
   const [written] = calls.find((c) => c.name === "settings_save")?.args.config as { item: Record<string, unknown> }[];
   assert.equal(written?.item.name, "Lantern Hall copy");
+});
+
+// #2823. Mutation: RemoveFixture draws a text Remove button again: this fails.
+test("a fixture row removes with the bin, and a confirmed Remove sends adapter_fixture_remove", async () => {
+  const shown = await mount(page("lanternhall-own"), "/settings/adapters/lanternhall-own", answers());
+  const bin = shown.find("Remove feed", "button");
+  assert.ok(isBin(bin), "the bin");
+  await shown.click(bin);
+  assert.equal(calls.filter((c) => c.name === "adapter_fixture_remove").length, 0, "asks first");
+  await shown.click(shown.findAll((element) => element.matches(".confirm button.danger"))[0] as HTMLElement);
+  assert.deepEqual(calls.filter((c) => c.name === "adapter_fixture_remove").map((c) => c.args), [{ adapter: "lanternhall-own", name: "feed" }]);
 });

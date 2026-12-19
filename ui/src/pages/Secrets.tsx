@@ -1,5 +1,6 @@
 // Settings > Advanced: every Secret with its last use.
 import { call } from "../api";
+import { BinButton } from "../bin";
 import { Empty, ErrorBox, Loading, useAction, When } from "../common";
 import { Confirm, useConfirm } from "../confirm";
 import { useSecretList } from "../fields";
@@ -92,8 +93,6 @@ function RemoveSecret({ name, action }: { name: string; action: ReturnType<typeo
     );
   }
   return (
-    <button ref={confirm.opener} type="button" aria-label={`Remove ${name}`} onClick={() => confirm.ask(true)}>
-      Remove…
-    </button>
+    <BinButton opener={confirm.opener} label={`Remove ${name}`} onClick={() => confirm.ask(true)} />
   );
 }

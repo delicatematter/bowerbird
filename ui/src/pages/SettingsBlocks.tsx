@@ -1095,9 +1095,7 @@ function useRemove(props: Removal) {
       asking: false,
       button: (
         <span className="nowrap">
-          <button type="button" aria-label={label} disabled>
-            Remove
-          </button>
+          <BinButton label={label} disabled />
           <Help text="The last Media path stays" about={label} />
         </span>
       ),
@@ -1110,9 +1108,7 @@ function useRemove(props: Removal) {
   return {
     asking: confirm.asking !== undefined,
     button: (
-      <button ref={confirm.opener} type="button" aria-label={label} onClick={() => confirm.ask(true)}>
-        Remove
-      </button>
+      <BinButton opener={confirm.opener} label={label} onClick={() => confirm.ask(true)} />
     ),
     confirm: confirm.asking && (
       <Confirm

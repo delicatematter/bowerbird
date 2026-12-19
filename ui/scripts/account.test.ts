@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { act, createElement, type ComponentType } from "react";
 import type { User } from "../src/types.ts";
-import { calls, done, load, mount } from "./page.ts";
+import { calls, done, isBin, load, mount } from "./page.ts";
 
 after(done);
 
@@ -105,4 +105,45 @@ test("a refused Copy reads Failed", async () => {
     if (before) Object.defineProperty(navigator, "clipboard", before);
     else delete (navigator as { clipboard?: Clipboard }).clipboard;
   }
+});
+
+const BEA: User = { id: "usr_bea", email: "bea@example.com", display_name: "Bea", password: true, added_at: "2026-01-03T03:04:05Z" };
+
+// #2823. Mutation: AskFirst draws a text button again: both rows fail.
+test("a user row and a token row delete with the bin, each after its confirm", async () => {
+  const token = { id: "tok_1", name: "desk", user: "ada@example.com", added_at: "2026-01-02T03:04:05Z", expires_at: null };
+  const page = await mount(() => createElement(Account, { user: ADA, onChanged: () => {} }), "/settings/account", {
+    "/auth/session": { setup: false, oidc: null, password_sign_in: true, user: ADA, by_oidc: false },
+    user_list: { users: [ADA, BEA] },
+    token_list: { tokens: [token], mcp_url: "http://127.0.0.1:7979/mcp" },
+    user_remove: BEA,
+    token_remove: token,
+  });
+  for (const [label, call] of [
+    ["Remove bea@example.com", "user_remove"],
+    ["Revoke desk", "token_remove"],
+  ]) {
+    const bin = page.find(label, "button");
+    assert.ok(isBin(bin), `${label}: the bin`);
+    await page.click(bin);
+    assert.equal(calls.filter((c) => c.name === call).length, 0, `${label}: asks first`);
+    await page.click(page.findAll((element) => element.matches(".confirm button.danger"))[0] as HTMLElement);
+    assert.equal(calls.filter((c) => c.name === call).length, 1, `${label}: sent`);
+  }
+});
+
+// Mutation: AskFirst drops disabled={busy}: this fails.
+test("while a user removal is in flight, the other rows' bins are disabled", async () => {
+  const CAL: User = { ...BEA, id: "usr_cal", email: "cal@example.com", display_name: "Cal" };
+  let answer: (user: User) => void = () => {};
+  const page = await mount(() => createElement(Account, { user: ADA, onChanged: () => {} }), "/settings/account", {
+    "/auth/session": { setup: false, oidc: null, password_sign_in: true, user: ADA, by_oidc: false },
+    user_list: { users: [ADA, BEA, CAL] },
+    token_list: { tokens: [], mcp_url: "http://127.0.0.1:7979/mcp" },
+    user_remove: () => new Promise<User>((resolve) => (answer = resolve)),
+  });
+  await page.click(page.find("Remove bea@example.com", "button"));
+  await page.click(page.findAll((element) => element.matches(".confirm button.danger"))[0] as HTMLElement);
+  assert.equal(page.find<HTMLButtonElement>("Remove cal@example.com", "button").disabled, true);
+  answer(BEA);
 });

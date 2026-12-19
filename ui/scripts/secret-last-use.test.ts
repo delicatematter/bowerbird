@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { createElement, type ComponentType } from "react";
-import { done, load, mount, words } from "./page.ts";
+import { done, isBin, load, mount, words } from "./page.ts";
 
 after(done);
 
@@ -40,4 +40,16 @@ test("Advanced shows Last used and By, empty for a Secret never used", async () 
   const spare = row("spare");
   assert.equal(words(spare.used), "");
   assert.equal(spare.by, "");
+});
+
+// #2823. Mutation: RemoveSecret draws a text Remove… button again: this fails.
+test("an unused Secret's row removes with the bin", async () => {
+  const page = await mount(() => createElement(Secrets), "/settings/advanced", {
+    secret_list: { secrets: [{ name: "spare", set: true, used_by: [] }] },
+    adapter_list: { adapters: [] },
+    tracker_list: { trackers: [] },
+    config_list: { kinds: [] },
+  });
+  const bin = page.find("Remove spare", "button");
+  assert.ok(isBin(bin), "the bin");
 });

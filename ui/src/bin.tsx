@@ -9,9 +9,9 @@ export function Bin() {
   );
 }
 
-export function BinButton(props: { label: string; onClick: () => void; opener?: Ref<HTMLButtonElement> }) {
+export function BinButton(props: { label: string; onClick?: () => void; opener?: Ref<HTMLButtonElement>; disabled?: boolean }) {
   return (
-    <button ref={props.opener} type="button" className="bin-button" aria-label={props.label} onClick={props.onClick}>
+    <button ref={props.opener} type="button" className="bin-button" aria-label={props.label} disabled={props.disabled} onClick={props.onClick}>
       <Bin />
     </button>
   );

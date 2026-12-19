@@ -1,6 +1,7 @@
 // An Adapter's own page, `/settings/adapters/<id>`, and a Duplicate's at `/settings/adapters/new?from=<id>` (#1821).
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { call } from "../api";
+import { BinButton } from "../bin";
 import { fixturePasses, sourceLine, type CheckResult } from "../adapter-check";
 import { ErrorBox, Loading, NotFound, When, remember, remembered, toOperationError, useAction, useCopy, useLoad, type Loaded } from "../common";
 import { Confirm, useConfirm } from "../confirm";
@@ -374,9 +375,7 @@ function RemoveFixture({ adapter, name }: { adapter: AdapterId; name: string }) 
           Remove {name}?
         </Confirm>
       ) : (
-        <button ref={confirm.opener} type="button" aria-label={`Remove ${name}`} onClick={() => confirm.ask(true)}>
-          Remove
-        </button>
+        <BinButton opener={confirm.opener} label={`Remove ${name}`} onClick={() => confirm.ask(true)} />
       )}
       {action.error && <ErrorBox error={action.error} />}
     </>

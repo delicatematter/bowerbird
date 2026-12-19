@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { createElement, type ComponentType } from "react";
 import type { Field, SaveFieldError, User } from "../src/types.ts";
-import { calls, done, load, mount, words, type Page } from "./page.ts";
+import { calls, done, isBin, load, mount, words, type Page } from "./page.ts";
 
 after(done);
 
@@ -102,7 +102,7 @@ test("Remove on a Default asks for the next one and saves both in one save", asy
 test("Remove on the last Media path is disabled", async () => {
   const fixture = library(["films"], { films: ["at least one Media path"] });
   const page = await mount(subpage, "/settings/storage", fixture.answers);
-  const removes = page.findAll((element) => element.tagName === "BUTTON" && words(element) === "Remove") as HTMLButtonElement[];
+  const removes = page.findAll((element) => isBin(element) && (element.getAttribute("aria-label") ?? "").startsWith("Remove ")) as HTMLButtonElement[];
   assert.ok(removes.length > 0);
   for (const remove of removes) assert.equal(remove.disabled, true);
   assert.equal(fixture.saves(), 0);
@@ -160,4 +160,12 @@ test("an Edit refusal of a path reads without media_paths.", async () => {
   await page.click(save);
   const refusals = [...(dialog()?.querySelectorAll(".field-error") ?? [])].map(words);
   assert.deepEqual(refusals, [inside]);
+});
+
+// #2823. Mutation: the Media path's Remove draws a text button again: this fails.
+test("a Media path's Remove is the bin", async () => {
+  const fixture = library(["films", "standup"], {});
+  const page = await mount(subpage, "/settings/storage", fixture.answers);
+  const bin = page.find("Remove Media path standup", "button");
+  assert.ok(isBin(bin), "the bin");
 });
