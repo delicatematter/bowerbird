@@ -19,6 +19,7 @@ fn open(path: &Path) -> (Store, Registry) {
     let (_, secrets) = bowerbird_secrets::testing::secrets_with(&[]);
     let outlets = Outlets::new(
         sinks,
+        watch::channel(Arc::default()).1,
         store.clone(),
         EventBus::default(),
         HttpClient::new().unwrap(),

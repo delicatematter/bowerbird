@@ -380,16 +380,13 @@ export function useLibraryConfig() {
   );
 }
 
-/** A Jellyfin syncs watch data: only then do the Library's Watched column and filter exist (#2759). */
+/** A Jellyfin or a Plex syncs watch data: only then do the Library's Watched column and filter exist (#2759, #2769). */
 export function useWatchSync(): boolean {
-  const loaded = useLoad(
-    "config_list:jellyfin_sink",
-    () => call<ConfigListOutput>("config_list", { kind: "jellyfin_sink" }),
-    (change) => change.kind === "event" && change.event.name === "config_applied",
-  );
-  if (loaded.status !== "ready") return false;
+  const applied = (change: LiveMessage) => change.kind === "event" && change.event.name === "config_applied";
+  const jellyfin = useLoad("config_list:jellyfin_sink", () => call<ConfigListOutput>("config_list", { kind: "jellyfin_sink" }), applied);
+  const plex = useLoad("config_list:plex_server", () => call<ConfigListOutput>("config_list", { kind: "plex_server" }), applied);
   const syncs = (item: Item) => item.errors.length === 0 && (item.item as { sync_watch_data?: boolean } | undefined)?.sync_watch_data === true;
-  return loaded.value.kinds.some((kind) => kind.items.some(syncs));
+  return [jellyfin, plex].some((loaded) => loaded.status === "ready" && loaded.value.kinds.some((kind) => kind.items.some(syncs)));
 }
 
 /** An unknown path, or an item address whose id is malformed or names nothing; `back` is the list it would be in. */

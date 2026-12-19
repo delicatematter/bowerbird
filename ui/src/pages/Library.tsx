@@ -66,7 +66,7 @@ export function Library() {
   const { query } = useLocation();
   const filters = filterOf(query);
   const address = addressOf(filters);
-  // The Watched column, its filter and its sort exist only in Organize while a Jellyfin syncs (#2759).
+  // The Watched column, its filter and its sort exist only in Organize while a Jellyfin or Plex syncs (#2759).
   const watching = useWatchSync() && filters.organize;
   // A Media path's tab narrows the list but is no filter: an empty one reads Empty (#2454).
   const chipped = chipsOf(filters, watching).length > 0;

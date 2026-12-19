@@ -14,13 +14,16 @@ use tokio::task::AbortHandle;
 
 use crate::jellyfin_sink::{self, Jellyfin, JellyfinSink};
 use crate::live::Live;
+use crate::plex::{Plex, PlexServer};
 use crate::sink::SinkName;
 use crate::sink_runner;
 
-/// What `serve` runs beside the registry: Sinks and the Live stream.
+/// What `serve` runs beside the registry: Sinks, the Live stream and the players' watch
+/// history.
 #[derive(Clone)]
 pub struct Outlets {
     pub(crate) jellyfin_sinks: KindReceiver<JellyfinSink>,
+    pub(crate) plex_servers: KindReceiver<PlexServer>,
     pub(crate) runner: Runner,
     live: Live,
 }
@@ -28,6 +31,7 @@ pub struct Outlets {
 impl Outlets {
     pub fn new(
         jellyfin_sinks: KindReceiver<JellyfinSink>,
+        plex_servers: KindReceiver<PlexServer>,
         store: Store,
         bus: EventBus,
         http: HttpClient,
@@ -35,6 +39,7 @@ impl Outlets {
     ) -> Self {
         Self {
             jellyfin_sinks,
+            plex_servers,
             live: Live::new(store.clone(), bus.clone()),
             runner: Runner {
                 store,
@@ -67,8 +72,8 @@ impl Outlets {
             .await
     }
 
-    /// One pass over every Jellyfin that syncs watch data; `None` when none does. Any one
-    /// failing fails the pass, so a half-read history never replaces a whole one.
+    /// One pass over every Jellyfin and Plex that syncs watch data; `None` when none does.
+    /// Any one failing fails the pass, so a half-read history never replaces a whole one.
     pub async fn watch_history(&self) -> Result<Option<WatchHistory>, String> {
         let sinks = Arc::clone(&self.jellyfin_sinks.borrow());
         let mut history = WatchHistory::default();
@@ -84,6 +89,18 @@ impl Outlets {
             );
             (jellyfin.watch_history(&mut history).await)
                 .map_err(|error| format!("{name}: {error}"))?;
+        }
+        let servers = Arc::clone(&self.plex_servers.borrow());
+        for (id, server) in servers.iter().filter(|(_, server)| server.sync_watch_data) {
+            any = true;
+            let plex = Plex::new(
+                id.clone(),
+                server.clone(),
+                self.runner.http.clone(),
+                self.runner.secrets.clone(),
+            );
+            (plex.watch_history(&mut history).await)
+                .map_err(|error| format!("{}: {error}", plex.name()))?;
         }
         Ok(any.then_some(history))
     }

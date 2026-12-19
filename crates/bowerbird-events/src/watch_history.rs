@@ -2,7 +2,6 @@
 //! episodes, paged, in one pass. Calls as in Jellyfin's API documentation
 //! (api.jellyfin.org): `GET /Users`, then per user `GET /Items` played, then `GET /Items` by
 //! `Ids` for the shows those episodes belong to.
-// #2769: Plex's watch history is read beside this, once Plex has a connection.
 
 use std::collections::{BTreeMap, HashMap};
 

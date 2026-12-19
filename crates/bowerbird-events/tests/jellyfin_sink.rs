@@ -73,7 +73,14 @@ async fn start(sink: Value) -> Harness {
     let store = Store::open(dir.path().join("bowerbird.db"), &[bowerbird_events::TABLES]).unwrap();
     let bus = EventBus::default();
     let http = HttpClient::new().unwrap();
-    let outlets = Outlets::new(sinks, store.clone(), bus.clone(), http, secrets);
+    let outlets = Outlets::new(
+        sinks,
+        watch::channel(Arc::default()).1,
+        store.clone(),
+        bus.clone(),
+        http,
+        secrets,
+    );
     let mut registry = Registry::default();
     bowerbird_events::register(&mut registry, &store, &outlets).unwrap();
     outlets.start_sinks().await.unwrap();
@@ -288,6 +295,7 @@ async fn a_test_reads_each_server_in_the_client_state_words() {
     let store = Store::open(dir.path().join("bowerbird.db"), &[bowerbird_events::TABLES]).unwrap();
     let outlets = Outlets::new(
         sinks,
+        watch::channel(Arc::default()).1,
         store.clone(),
         EventBus::default(),
         HttpClient::new().unwrap(),

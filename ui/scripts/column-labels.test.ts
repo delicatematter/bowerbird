@@ -29,15 +29,18 @@ const CONNECTIONS: Answers = {
   },
   secret_list: { secrets: [{ name: "compare.sonarr.api_key", set: true, used_by: [] }] },
   compare_test: { sonarr: "ready", radarr: null },
-  config_list: {
+  config_list: ({ kind }: Record<string, unknown>) => ({
     kinds: [
       {
-        kind: "jellyfin_sink",
-        folder: "jellyfin_sinks",
-        items: ["den", "attic"].map((id) => ({ id, errors: [], item: { url: `http://${id}.example:8096/`, api_key: `jellyfin_sink.${id}.api_key` } })),
+        kind,
+        folder: `${kind}s`,
+        items:
+          kind === "jellyfin_sink"
+            ? ["den", "attic"].map((id) => ({ id, errors: [], item: { url: `http://${id}.example:8096/`, api_key: `jellyfin_sink.${id}.api_key` } }))
+            : [],
       },
     ],
-  },
+  }),
   config_schema: { fields: { jellyfin_sink: [field("url", "text")] }, kinds: {} },
   jellyfin_test: { sinks: { den: "ready", attic: "down" } },
 };

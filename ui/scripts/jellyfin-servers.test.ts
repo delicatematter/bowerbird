@@ -20,7 +20,9 @@ const SAVED = { change: "1 Config item", config: [], errors: [], restarts: [], s
 const item = (id: string) => ({ id, errors: [], item: { url: `http://${id}.example:8096/`, api_key: `jellyfin_sink.${id}.api_key` } });
 
 const page = (tested: Record<string, unknown>): Answers => ({
-  config_list: { kinds: [{ kind: "jellyfin_sink", folder: "jellyfin_sinks", items: Object.keys(tested).map(item) }] },
+  config_list: (args: Record<string, unknown>) => ({
+    kinds: [{ kind: args.kind, folder: `${args.kind}s`, items: args.kind === "jellyfin_sink" ? Object.keys(tested).map(item) : [] }],
+  }),
   config_schema: { fields: { jellyfin_sink: [field("url", "text", { required: true })] }, kinds: {} },
   settings_get: { fields: [], values: {}, origins: {} },
   settings_save: SAVED,

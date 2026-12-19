@@ -368,11 +368,19 @@ fn app(
         &media_path_remove_refused_of(config.clone(), library_config.clone()),
     )?;
     let jellyfin_sinks = config.kind::<bowerbird_events::JellyfinSink>()?;
+    let plex_servers = config.kind::<bowerbird_events::PlexServer>()?;
     bowerbird_onboarding::register(&mut registry, &store, &bus, &config, &metadata_source)?;
     bowerbird_config::register(&mut registry, &config)?;
     bowerbird_engine::register(&mut registry, &engine, &store)?;
-    let syncing = jellyfin_sinks.clone();
-    let outlets = Outlets::new(jellyfin_sinks, store.clone(), bus.clone(), http, secrets);
+    let syncing = (jellyfin_sinks.clone(), plex_servers.clone());
+    let outlets = Outlets::new(
+        jellyfin_sinks,
+        plex_servers,
+        store.clone(),
+        bus.clone(),
+        http,
+        secrets,
+    );
     let trackers_on = Arc::clone(&indexers);
     let schedules = Schedules::new(
         store.clone(),
@@ -386,7 +394,15 @@ fn app(
     );
     // `app` also runs in plain tests, outside any runtime.
     if let Ok(runtime) = tokio::runtime::Handle::try_current() {
-        runtime.spawn(schedule_work::watch_sync_on(syncing, schedules.clone()));
+        let (jellyfin, plex) = syncing;
+        let syncs = |sink: &bowerbird_events::JellyfinSink| sink.sync_watch_data;
+        runtime.spawn(schedule_work::watch_sync_on(
+            jellyfin,
+            syncs,
+            schedules.clone(),
+        ));
+        let syncs = |server: &bowerbird_events::PlexServer| server.sync_watch_data;
+        runtime.spawn(schedule_work::watch_sync_on(plex, syncs, schedules.clone()));
         let (mut saved, schedules) = (trackers_saved, schedules.clone());
         runtime.spawn(async move {
             while saved.changed().await.is_ok() {

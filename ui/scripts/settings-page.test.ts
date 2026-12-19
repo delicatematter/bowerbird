@@ -48,7 +48,9 @@ const confirmed = (page: Page) => {
 
 const SINK = { url: "http://jellyfin.example:8096/" };
 const connections = (): Answers => ({
-  config_list: { kinds: [{ kind: "jellyfin_sink", folder: "jellyfin_sinks", items: [{ id: "den", errors: [], item: SINK }] }] },
+  config_list: ({ kind }: Record<string, unknown>) => ({
+    kinds: [{ kind, folder: `${kind}s`, items: kind === "jellyfin_sink" ? [{ id: "den", errors: [], item: SINK }] : [] }],
+  }),
   config_schema: { fields: { jellyfin_sink: [field("url", "text", { required: true })] }, kinds: {} },
   settings_get: NO_SETTINGS,
   settings_save: SAVED,

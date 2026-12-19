@@ -26,7 +26,9 @@ const USER = { id: "u1", email: "someone@example.invalid", name: "Someone" } as 
 const SAVED = { change: "1 Config item", config: [], errors: [], restarts: [], secrets: [], settings: [] };
 
 const connections = (): Answers => ({
-  config_list: { kinds: [{ kind: "jellyfin_sink", folder: "jellyfin_sinks", items: [{ id: "den", errors: [], item: { url: "http://jellyfin.example:8096/" } }] }] },
+  config_list: ({ kind }: Record<string, unknown>) => ({
+    kinds: [{ kind, folder: `${kind}s`, items: kind === "jellyfin_sink" ? [{ id: "den", errors: [], item: { url: "http://jellyfin.example:8096/" } }] : [] }],
+  }),
   config_schema: { fields: { jellyfin_sink: [field("url", "text", { required: true })] }, kinds: {} },
   settings_get: { fields: [], values: {}, origins: {} },
   settings_save: SAVED,

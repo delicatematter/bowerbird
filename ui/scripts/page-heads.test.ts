@@ -99,7 +99,7 @@ test("tabs sit on the line under the head", BOUNDED, async () => {
 // Mutation: `ListHead` draws Add before the heading.
 for (const [name, adds] of [
   ["storage", 1],
-  ["connections", 2],
+  ["connections", 3],
   ["account", 1],
 ] as const) {
   test(`Settings > ${name} draws each Add at the end of its list's heading line`, BOUNDED, async () => {

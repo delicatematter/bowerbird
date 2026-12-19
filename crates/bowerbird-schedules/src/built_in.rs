@@ -45,7 +45,7 @@ pub const BUILT_IN: [BuiltIn; 6] = [
     },
     BuiltIn {
         name: ScheduleName::WatchSync,
-        description: "Reads what was watched from each syncing Jellyfin.",
+        description: "Reads what was watched from each syncing Jellyfin and Plex.",
         on: true,
         when: Span::hours(6),
     },

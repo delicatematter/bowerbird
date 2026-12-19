@@ -1,0 +1,10 @@
+{
+  "MediaContainer": {
+    "size": 1, "totalSize": 4, "offset": 3, "allowSync": true, "librarySectionID": 1, "librarySectionTitle": "Films", "viewGroup": "movie",
+    "Metadata": [
+      {"ratingKey": "104", "key": "/library/metadata/104", "guid": "plex://movie/000000000000000000000104", "type": "movie", "title": "Night Ferry", "year": 2003,
+       "viewCount": 1, "lastViewedAt": 1788292800, "addedAt": 1767225600,
+       "Guid": [{"id": "tmdb://7999"}]}
+    ]
+  }
+}

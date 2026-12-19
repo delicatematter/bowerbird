@@ -1,0 +1,17 @@
+{
+  "MediaContainer": {
+    "size": 3,
+    "allowCameraUpload": false,
+    "allowSync": true,
+    "friendlyName": "Den",
+    "machineIdentifier": "0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f",
+    "myPlex": true,
+    "platform": "Linux",
+    "version": "1.41.3.9314-a0bfb8370",
+    "Directory": [
+      {"count": 1, "key": "activities", "title": "activities"},
+      {"count": 1, "key": "library", "title": "library"},
+      {"count": 1, "key": "status", "title": "status"}
+    ]
+  }
+}

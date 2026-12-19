@@ -1,0 +1,15 @@
+{
+  "MediaContainer": {
+    "size": 4, "totalSize": 4, "offset": 0, "allowSync": true, "librarySectionID": 2, "librarySectionTitle": "Shows", "viewGroup": "episode",
+    "Metadata": [
+      {"ratingKey": "311", "key": "/library/metadata/311", "type": "episode", "title": "Pilot", "grandparentRatingKey": "300", "grandparentTitle": "Tin Lighthouse", "parentRatingKey": "301", "parentIndex": 1, "index": 1,
+       "viewCount": 1, "lastViewedAt": 1793653200, "Guid": [{"id": "tvdb://8101"}]},
+      {"ratingKey": "312", "key": "/library/metadata/312", "type": "episode", "title": "Second", "grandparentRatingKey": "300", "grandparentTitle": "Tin Lighthouse", "parentRatingKey": "301", "parentIndex": 1, "index": 2,
+       "viewCount": 2, "lastViewedAt": 1793739600, "Guid": []},
+      {"ratingKey": "313", "key": "/library/metadata/313", "type": "episode", "title": "Third", "grandparentRatingKey": "300", "grandparentTitle": "Tin Lighthouse", "parentRatingKey": "301", "parentIndex": 1, "index": 3,
+       "viewCount": 1, "lastViewedAt": 1793826000, "Guid": [{"id": "tvdb://8103"}]},
+      {"ratingKey": "314", "key": "/library/metadata/314", "type": "episode", "title": "Fourth", "grandparentRatingKey": "300", "grandparentTitle": "Tin Lighthouse", "parentRatingKey": "301", "parentIndex": 1, "index": 4,
+       "Guid": [{"id": "tvdb://8104"}]}
+    ]
+  }
+}

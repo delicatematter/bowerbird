@@ -24,7 +24,7 @@ text_enum! {
     pub enum RunCause ("run cause") {
         /// The first Tracker on: `missing_search` runs once (#2216).
         FirstTracker = "first_tracker",
-        /// A Jellyfin connection's `sync_watch_data` turned on: `watch_sync` runs at once.
+        /// A Jellyfin or Plex connection's `sync_watch_data` turned on: `watch_sync` runs at once.
         WatchSyncOn = "watch_sync_on",
     }
 }

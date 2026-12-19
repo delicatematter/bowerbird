@@ -191,7 +191,7 @@ export const RUNNING_LABEL = "Running";
 /** What started a Schedule's run other than its time or a person (#2216). */
 export const RUN_CAUSE_LABEL: Record<RunCause, string> = {
   first_tracker: "Tracker",
-  watch_sync_on: "Jellyfin",
+  watch_sync_on: "Sync on",
 };
 
 /** `missing_search`'s outcome with no Tracker, as `MissingSearch::NoTracker` in `bowerbird-core/src/want.rs` words it. */
@@ -1254,6 +1254,7 @@ const CONFIG_KIND_WORDS: Record<string, string> = {
   profile: "Profile",
   library: "Library",
   jellyfin_sink: "Jellyfin server",
+  plex_server: "Plex server",
 };
 
 export const configKindOne = (kind: string) => CONFIG_KIND_WORDS[kind];

@@ -28,6 +28,8 @@ import type {
   Item,
   JellyfinTestOutput,
   MediaPathStatus,
+  PlexTestOutput,
+  Reached,
   PlacementRule,
   SaveFieldError,
   SessionState,
@@ -469,7 +471,7 @@ function ItemFields(props: { kind: string; id: string; fields: Field[]; file?: I
 export function ConfigList({ kind }: { kind: string }) {
   const list = useLoad(`config_list:${kind}`, () => call<ConfigListOutput>("config_list", { kind }), configApplied);
   const [open, setOpen] = useState<{ id?: string }>();
-  // Each save draws the Jellyfin rows anew, so they test once more.
+  // Each save draws the tested rows anew, so they test once more.
   const [saves, setSaves] = useState(0);
   const one = configKindOne(kind) ?? kind;
   const many = configKindMany(kind) ?? kind;
@@ -489,8 +491,8 @@ export function ConfigList({ kind }: { kind: string }) {
       {head}
       {items.length === 0 ? (
         <Empty title={`No ${many}`} />
-      ) : kind === JELLYFIN ? (
-        <JellyfinRows key={saves} items={items} onEdit={(id) => setOpen({ id })} />
+      ) : kind in TESTS ? (
+        <TestedRows key={saves} kind={kind} items={items} onEdit={(id) => setOpen({ id })} />
       ) : (
         <table className="list stack config-rows">
           <tbody>
@@ -512,11 +514,16 @@ export function ConfigList({ kind }: { kind: string }) {
   );
 }
 
-const JELLYFIN = "jellyfin_sink";
+/** The kinds whose rows show whether each server answers, and the test that reads them. */
+const TESTS: Record<string, string> = { jellyfin_sink: "jellyfin_test", plex_server: "plex_test" };
 
-/** Jellyfin servers, each with whether it answers: tested when drawn, and by its Test. */
-function JellyfinRows(props: { items: Item[]; onEdit: (id: string) => void }) {
-  const { answer, testing, failed, test } = useReachTest<JellyfinTestOutput>("jellyfin_test");
+type Tested = JellyfinTestOutput | PlexTestOutput;
+const answersOf = (tested: Tested): Record<string, Reached | null> => ("sinks" in tested ? tested.sinks : tested.servers);
+
+/** Servers of `kind`, each with whether it answers: tested when drawn, and by its Test. */
+function TestedRows(props: { kind: string; items: Item[]; onEdit: (id: string) => void }) {
+  const { kind } = props;
+  const { answer, testing, failed, test } = useReachTest<Tested>(TESTS[kind]);
   return (
     <>
       <table className="list stack config-rows">
@@ -531,11 +538,11 @@ function JellyfinRows(props: { items: Item[]; onEdit: (id: string) => void }) {
           {props.items.map((file) => (
             <ConfigRow
               key={file.id}
-              kind={JELLYFIN}
+              kind={kind}
               file={file}
               onEdit={() => props.onEdit(file.id)}
-              state={<ReachedState reached={answer?.sinks[file.id]} testing={testing} />}
-              test={<TestButton name={file.id} label={`Test ${file.id}`} ask={askRow(test, (tested) => tested.sinks[file.id])} />}
+              state={<ReachedState reached={answer && answersOf(answer)[file.id]} testing={testing} />}
+              test={<TestButton name={file.id} label={`Test ${file.id}`} ask={askRow(test, (tested) => answersOf(tested)[file.id])} />}
             />
           ))}
         </tbody>

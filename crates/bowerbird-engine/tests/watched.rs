@@ -1,6 +1,7 @@
-//! #2759, BEHAVIORS.md 8.44: a pass over a stand-in Jellyfin's watch history, stored as
-//! `watch_sync` stores it, and what `title_list` and `title_get` serve of it. The stand-in
-//! answers from `fixtures/hand-written/jellyfin`.
+//! #2759 and #2769, BEHAVIORS.md 8.44 and 8.46: a pass over a stand-in Jellyfin's and
+//! Plex's watch history, stored as `watch_sync` stores it, and what `title_list` and
+//! `title_get` serve of it. The stand-in answers from `fixtures/hand-written/jellyfin` and
+//! `fixtures/hand-written/plex`.
 #![allow(
     clippy::unwrap_used,
     reason = "test helpers, outside #[test] functions"
@@ -14,10 +15,10 @@ use std::sync::{Arc, Mutex};
 
 use axum::http::StatusCode;
 use axum::response::IntoResponse as _;
-use bowerbird_core::id::{JellyfinSinkId, TitleId, UserId};
+use bowerbird_core::id::{JellyfinSinkId, PlexServerId, TitleId, UserId};
 use bowerbird_core::plugin::ShowStatus;
 use bowerbird_core::{CallContext, Caller, PartState, Registry};
-use bowerbird_events::{JellyfinSink, Outlets};
+use bowerbird_events::{JellyfinSink, Outlets, PlexServer};
 use bowerbird_http::HttpClient;
 use bowerbird_http::testing::{Answer, Call, replay};
 use bowerbird_wants::want;
@@ -41,8 +42,18 @@ async fn stand_in() -> (String, Arc<Mutex<Vec<String>>>) {
                 .lock()
                 .unwrap()
                 .push(format!("{} {}", call.path, query.join("&")));
-            let token = (call.headers.get("authorization")).and_then(|value| value.to_str().ok());
-            if token != Some(&format!("MediaBrowser Token=\"{KEY}\"")) {
+            let header = |name| (call.headers.get(name)).and_then(|value| value.to_str().ok());
+            if let Some(path) = call.path.strip_prefix("/plex/") {
+                if header("x-plex-token") != Some(KEY) {
+                    return Answer::Made(StatusCode::UNAUTHORIZED.into_response());
+                }
+                let name = match call.query.get("X-Plex-Container-Start") {
+                    Some(start) => format!("plex/{path}-{start}.json"),
+                    None => format!("plex/{path}.json"),
+                };
+                return Answer::Recorded(name, StatusCode::OK);
+            }
+            if header("authorization") != Some(&format!("MediaBrowser Token=\"{KEY}\"")) {
                 return Answer::Made(StatusCode::UNAUTHORIZED.into_response());
             }
             let user = call.query.get("userId").cloned().unwrap_or_default();
@@ -75,8 +86,8 @@ struct Synced {
 }
 
 /// The Library of the fixtures: two films and a show the player holds, two films it does
-/// not, and a Jellyfin connection with `sync_watch_data` as `sync` says.
-async fn library(sync: bool) -> (Synced, BTreeMap<&'static str, TitleId>) {
+/// not, a Jellyfin connection with `sync_watch_data` as `sync` says, and a Plex as `plex` does.
+async fn library(sync: bool, plex: bool) -> (Synced, BTreeMap<&'static str, TitleId>) {
     let world = World::new();
     let profiles = common::profiles(json!({"any": {"levels": [{ "resolution": "1080p" }]}}));
     let plugins = bowerbird_engine::Plugins {
@@ -146,16 +157,23 @@ async fn library(sync: bool) -> (Synced, BTreeMap<&'static str, TitleId>) {
 
     let (url, calls) = stand_in().await;
     let (secrets_dir, secrets) =
-        bowerbird_secrets::testing::secrets_with(&[("jellyfin.home", KEY)]);
+        bowerbird_secrets::testing::secrets_with(&[("jellyfin.home", KEY), ("plex.den", KEY)]);
     let sinks: BTreeMap<JellyfinSinkId, JellyfinSink> = serde_json::from_value(json!({"home": {
         "url": format!("{url}jellyfin"),
         "api_key": "jellyfin.home",
         "sync_watch_data": sync,
     }}))
     .unwrap();
+    let servers: BTreeMap<PlexServerId, PlexServer> = serde_json::from_value(json!({"den": {
+        "url": format!("{url}plex"),
+        "token": "plex.den",
+        "sync_watch_data": plex,
+    }}))
+    .unwrap();
     let (sinks_sender, sinks) = watch::channel(Arc::new(sinks));
     let outlets = Outlets::new(
         sinks,
+        watch::channel(Arc::new(servers)).1,
         world.store.clone(),
         world.bus.clone(),
         HttpClient::new().unwrap(),
@@ -173,7 +191,7 @@ async fn library(sync: bool) -> (Synced, BTreeMap<&'static str, TitleId>) {
 }
 
 impl Synced {
-    /// One `watch_sync` pass: what the Schedule's work does. `None`: no Jellyfin syncs, and
+    /// One `watch_sync` pass: what the Schedule's work does. `None`: no player syncs, and
     /// the empty history stored cleared the table.
     async fn pass(&self) -> Option<bowerbird_wants::watched::Stored> {
         let history = self.outlets.watch_history().await.unwrap();
@@ -209,7 +227,7 @@ impl Synced {
 
 #[tokio::test]
 async fn a_pass_stores_each_titles_last_watch_and_how_much_was_watched() {
-    let (synced, ids) = library(true).await;
+    let (synced, ids) = library(true, false).await;
     let stored = synced.pass().await.unwrap();
     assert_eq!((stored.titles, stored.changed), (3, true));
 
@@ -264,7 +282,7 @@ async fn a_pass_stores_each_titles_last_watch_and_how_much_was_watched() {
 
 #[tokio::test]
 async fn with_the_switch_off_a_pass_reads_nothing() {
-    let (synced, ids) = library(false).await;
+    let (synced, ids) = library(false, false).await;
     assert_eq!(synced.pass().await, None);
     assert_eq!(synced.calls.lock().unwrap().len(), 0, "no call to Jellyfin");
     let got = synced
@@ -277,7 +295,7 @@ async fn with_the_switch_off_a_pass_reads_nothing() {
 /// pass leaving the table alone without a syncing Jellyfin: Glass Harbor stays watched.
 #[tokio::test]
 async fn a_pass_after_the_switch_goes_off_clears_the_watch_data() {
-    let (synced, ids) = library(true).await;
+    let (synced, ids) = library(true, false).await;
     synced.pass().await.unwrap();
     assert_ne!(synced.watched(&ids["Glass Harbor"]).await, Value::Null);
     synced.sinks.send_modify(|sinks| {
@@ -291,4 +309,62 @@ async fn a_pass_after_the_switch_goes_off_clears_the_watch_data() {
     assert_eq!(synced.watched(&ids["Glass Harbor"]).await, Value::Null);
     let listed = synced.names(json!({"unwatched": true})).await;
     assert_eq!(listed.len(), 5, "{listed:?}");
+}
+
+/// #2769: a Plex alone. Its token account's plays are stored as a Jellyfin's are, matched by
+/// the ids in its `Guid` entries. Mutations: `Item::played` true for every item (Copper
+/// Fields reads watched); the show call left out (Tin Lighthouse reads null); the page
+/// start not moved on (the pass fails at 200 pages); a music section read (its call fails).
+#[tokio::test]
+async fn a_plex_pass_stores_the_token_accounts_plays_by_their_ids() {
+    let (synced, ids) = library(false, true).await;
+    let stored = synced.pass().await.unwrap();
+    assert_eq!((stored.titles, stored.changed), (3, true));
+    assert_eq!(
+        synced.watched(&ids["Glass Harbor"]).await,
+        json!({"at": "2026-12-05T20:00:00Z", "parts": 1})
+    );
+    assert_eq!(
+        synced.watched(&ids["Paper Moon Road"]).await,
+        json!({"at": "2026-11-20T21:00:00Z", "parts": 1}),
+        "matched by its IMDb id alone"
+    );
+    assert_eq!(
+        synced.watched(&ids["Tin Lighthouse"]).await,
+        json!({"at": "2026-11-04T21:00:00Z", "parts": 2})
+    );
+    assert_eq!(synced.watched(&ids["Copper Fields"]).await, Value::Null);
+    assert_eq!(synced.watched(&ids["Night Ferry"]).await, Value::Null);
+
+    let calls = synced.calls.lock().unwrap().clone();
+    assert_eq!(
+        calls,
+        [
+            "/plex/library/sections ",
+            "/plex/library/sections/1/all X-Plex-Container-Size=500&X-Plex-Container-Start=0&includeGuids=1&type=1",
+            "/plex/library/sections/1/all X-Plex-Container-Size=500&X-Plex-Container-Start=3&includeGuids=1&type=1",
+            "/plex/library/sections/2/all X-Plex-Container-Size=500&X-Plex-Container-Start=0&includeGuids=1&type=4",
+            "/plex/library/metadata/300 includeGuids=1",
+        ],
+        "no call to Jellyfin, whose switch is off, nor to the music section"
+    );
+}
+
+/// #2769: a Jellyfin and a Plex together: one history, the latest play of either winning.
+/// Mutation: `Outlets::watch_history` reading only the Jellyfins: Glass Harbor reads
+/// Jellyfin's earlier play.
+#[tokio::test]
+async fn with_jellyfin_and_plex_syncing_the_latest_play_of_either_wins() {
+    let (synced, ids) = library(true, true).await;
+    synced.pass().await.unwrap();
+    assert_eq!(
+        synced.watched(&ids["Glass Harbor"]).await,
+        json!({"at": "2026-12-05T20:00:00Z", "parts": 1}),
+        "Plex's play is later than Jellyfin's"
+    );
+    assert_eq!(
+        synced.watched(&ids["Tin Lighthouse"]).await,
+        json!({"at": "2026-12-10T22:00:00Z", "parts": 2}),
+        "Jellyfin's play is later than Plex's"
+    );
 }

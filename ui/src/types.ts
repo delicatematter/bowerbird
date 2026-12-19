@@ -5067,6 +5067,10 @@ export type PlacementExplainOutput = {
   title: Title;
 };
 
+export type PlexTestOutput = {
+  servers: Record<string, Reached | null>;
+};
+
 export type ProfileCheckOutput = {
   /** When it meets no Level, why. */
   lacked: string | null;
@@ -6272,6 +6276,8 @@ export type OnboardingSkipInput = Record<string, never>;
 export type PlacementExplainInput = {
   title_id: TitleId;
 };
+
+export type PlexTestInput = Record<string, never>;
 
 export type ProfileCheckInput = {
   /** The release's whole size. */

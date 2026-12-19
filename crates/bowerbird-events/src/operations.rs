@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use bowerbird_auth::{CallerName, caller_names};
 use bowerbird_config::KindReceiver;
-use bowerbird_core::id::{ConfigItemId, EventId, JellyfinSinkId, TitleId};
+use bowerbird_core::id::{ConfigItemId, EventId, JellyfinSinkId, PlexServerId, TitleId};
 use bowerbird_core::{
     CallContext, Limit, LoggedEvent, NoInput, Offset, Operation, OperationError, Page, Reached,
     Registry, RegistryError, date,
@@ -16,6 +16,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::jellyfin_sink::{Jellyfin, JellyfinSink};
 use crate::outlets::Outlets;
+use crate::plex::{Plex, PlexServer};
 use crate::sink::SinkName;
 use crate::sink_runner;
 
@@ -32,6 +33,11 @@ pub fn register(
     })?;
     registry.register(JellyfinTest {
         sinks: outlets.jellyfin_sinks.clone(),
+        http: outlets.runner.http.clone(),
+        secrets: outlets.runner.secrets.clone(),
+    })?;
+    registry.register(PlexTest {
+        servers: outlets.plex_servers.clone(),
         http: outlets.runner.http.clone(),
         secrets: outlets.runner.secrets.clone(),
     })?;
@@ -194,6 +200,42 @@ impl Operation for JellyfinTest {
         });
         Ok(JellyfinTestOutput {
             sinks: futures::future::join_all(tests).await.into_iter().collect(),
+        })
+    }
+}
+
+/// Each Plex server's answer, by id; null while its token Secret is unset.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct PlexTestOutput {
+    pub servers: BTreeMap<PlexServerId, Option<Reached>>,
+}
+
+struct PlexTest {
+    servers: KindReceiver<PlexServer>,
+    http: HttpClient,
+    secrets: Secrets,
+}
+
+impl Operation for PlexTest {
+    const NAME: &'static str = "plex_test";
+    const DESCRIPTION: &'static str = "Tests each Plex server in Config, one call to its `url`: `ready`, `down`, `refused`, `wrong_app`, or null.";
+    const READ_ONLY: bool = true;
+    type Input = NoInput;
+    type Output = PlexTestOutput;
+
+    async fn call(&self, _: CallContext, _: NoInput) -> Result<PlexTestOutput, OperationError> {
+        let servers = Arc::clone(&self.servers.borrow());
+        let tests = servers.iter().map(|(id, server)| async move {
+            let plex = Plex::new(
+                id.clone(),
+                server.clone(),
+                self.http.clone(),
+                self.secrets.clone(),
+            );
+            (id.clone(), plex.reach().await)
+        });
+        Ok(PlexTestOutput {
+            servers: futures::future::join_all(tests).await.into_iter().collect(),
         })
     }
 }

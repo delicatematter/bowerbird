@@ -402,6 +402,8 @@ config_id! {
     MediaPathId,
     /// A Jellyfin sink's id: its Config item's name.
     JellyfinSinkId,
+    /// A Plex server's id: its Config item's name.
+    PlexServerId,
 }
 
 #[cfg(test)]

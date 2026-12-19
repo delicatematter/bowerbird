@@ -1,0 +1,16 @@
+{
+  "MediaContainer": {
+    "size": 3, "totalSize": 4, "offset": 0, "allowSync": true, "librarySectionID": 1, "librarySectionTitle": "Films", "viewGroup": "movie",
+    "Metadata": [
+      {"ratingKey": "101", "key": "/library/metadata/101", "guid": "plex://movie/000000000000000000000101", "type": "movie", "title": "Glass Harbor", "year": 2011,
+       "viewCount": 3, "lastViewedAt": 1796500800, "addedAt": 1767225600,
+       "Guid": [{"id": "imdb://tt7100001"}, {"id": "tmdb://7101"}]},
+      {"ratingKey": "102", "key": "/library/metadata/102", "guid": "plex://movie/000000000000000000000102", "type": "movie", "title": "Paper Moon Road", "year": 1999,
+       "viewCount": 1, "lastViewedAt": 1795208400, "addedAt": 1767225600,
+       "Guid": [{"id": "imdb://tt7100002"}]},
+      {"ratingKey": "103", "key": "/library/metadata/103", "guid": "plex://movie/000000000000000000000103", "type": "movie", "title": "Copper Fields", "year": 2019,
+       "addedAt": 1767225600,
+       "Guid": [{"id": "tmdb://7103"}]}
+    ]
+  }
+}

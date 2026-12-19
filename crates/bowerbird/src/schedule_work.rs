@@ -3,11 +3,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use bowerbird_config::KindReceiver;
-use bowerbird_core::id::JellyfinSinkId;
 use bowerbird_core::schedule::{RunCause, ScheduleName};
-use bowerbird_core::{ErrorKind, date};
+use bowerbird_core::{ConfigKind, ErrorKind, date};
 use bowerbird_engine::{Engine, MissingSearch, OWN, Polls};
-use bowerbird_events::{JellyfinSink, Outlets};
+use bowerbird_events::Outlets;
 use bowerbird_library::LibraryScanInput;
 use bowerbird_schedules::{Outcome, Run, Schedules, Work, work};
 use bowerbird_store::Store;
@@ -35,7 +34,7 @@ fn watch_sync(o: Outlets, s: Store) -> Work {
     work(move |_: Run| {
         let (outlets, store) = (o.clone(), s.clone());
         async move {
-            // With no Jellyfin syncing, an empty history clears what an earlier pass stored.
+            // With no player syncing, an empty history clears what an earlier pass stored.
             let history = outlets.watch_history().await?;
             let syncing = history.is_some();
             let history = history.unwrap_or_default();
@@ -53,30 +52,35 @@ fn watch_sync(o: Outlets, s: Store) -> Work {
     })
 }
 
-/// Runs `watch_sync` at once each time a save turns a Jellyfin's `sync_watch_data` on.
-pub async fn watch_sync_on(mut sinks: KindReceiver<JellyfinSink>, schedules: Schedules) {
-    let syncing = |sinks: &BTreeMap<JellyfinSinkId, JellyfinSink>| -> BTreeSet<JellyfinSinkId> {
-        (sinks.iter())
-            .filter(|(_, sink)| sink.sync_watch_data)
+/// Runs `watch_sync` at once each time a save turns a player's `sync_watch_data` on, as
+/// `syncs` reads it on a Config item of kind `K`.
+pub async fn watch_sync_on<K: ConfigKind>(
+    mut players: KindReceiver<K>,
+    syncs: impl Fn(&K) -> bool,
+    schedules: Schedules,
+) {
+    let syncing = |players: &BTreeMap<K::Id, K>| -> BTreeSet<K::Id> {
+        (players.iter())
+            .filter(|(_, player)| syncs(player))
             .map(|(id, _)| id.clone())
             .collect()
     };
-    let mut were = syncing(&sinks.borrow_and_update());
-    while sinks.changed().await.is_ok() {
-        let now = syncing(&sinks.borrow_and_update());
+    let mut were = syncing(&players.borrow_and_update());
+    while players.changed().await.is_ok() {
+        let now = syncing(&players.borrow_and_update());
         if !now.is_subset(&were)
             && let Err(error) = (schedules)
                 .run_for(ScheduleName::WatchSync, RunCause::WatchSyncOn)
                 .await
         {
-            tracing::warn!(%error, "running watch_sync for a Jellyfin turned on");
+            tracing::warn!(%error, kind = K::KEY, "running watch_sync for a player turned on");
         }
         were = now;
     }
 }
 
-/// `watch_sync`'s outcome while no Jellyfin syncs watch data.
-pub const NO_WATCH_SYNC: &str = "no Jellyfin syncs watch data";
+/// `watch_sync`'s outcome while no Jellyfin or Plex syncs watch data.
+pub const NO_WATCH_SYNC: &str = "no Jellyfin or Plex syncs watch data";
 
 fn feed_poll(e: Engine) -> Work {
     work(move |run: Run| {
@@ -461,13 +465,27 @@ mod tests {
     /// `watch_sync_on`'s check made `false`: no run comes.
     #[tokio::test]
     async fn turning_watch_sync_on_runs_the_watch_sync_at_once() {
+        turning_on_runs_watch_sync("jellyfin_sink", "api_key").await;
+    }
+
+    /// #2769: the same for a Plex. Mutation: `watch_sync_on` not spawned for Plex in `app`:
+    /// no run comes.
+    #[tokio::test]
+    async fn turning_a_plexs_watch_sync_on_runs_the_watch_sync_at_once() {
+        turning_on_runs_watch_sync("plex_server", "token").await;
+    }
+
+    /// Saves a `kind` item at a closed port with `sync_watch_data` off, then on, and checks
+    /// the one run that comes: started by the switch, failed on the closed port.
+    async fn turning_on_runs_watch_sync(kind: &str, secret_field: &str) {
         let dir = tempfile::tempdir().unwrap();
         let app = crate::app_offline(dir.path());
+        let secret = format!("{kind}.home.{secret_field}");
         let save = |sync: bool| {
-            json!({"config": [{"kind": "jellyfin_sink", "id": "home", "item": {
-                "url": "http://127.0.0.1:9", "api_key": "jellyfin_sink.home.api_key",
+            json!({"config": [{"kind": kind, "id": "home", "item": {
+                "url": "http://127.0.0.1:9", (secret_field): secret,
                 "sync_watch_data": sync}}],
-                "secrets": {"jellyfin_sink.home.api_key": "x"}})
+                "secrets": {(secret.as_str()): "x"}})
         };
         let runs = || async {
             let listed = call(&app.registry, "schedule_list", json!({})).await;
@@ -501,7 +519,7 @@ mod tests {
             run["outcome"]
                 .as_str()
                 .unwrap()
-                .starts_with("jellyfin_sink/home"),
+                .starts_with(&format!("{kind}/home")),
             "{run}"
         );
     }

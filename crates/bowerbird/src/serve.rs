@@ -982,6 +982,7 @@ pub(crate) mod tests {
         }}});
         let jellyfin =
             json!({"url": "http://jellyfin.test:8096", "api_key": "jellyfin_sink.made-up.api_key"});
+        let plex = json!({"url": "http://plex.test:32400", "token": "plex_server.made-up.token"});
         let with = |item: &serde_json::Value, key: &str, value: serde_json::Value| {
             let mut item = item.clone();
             item[key] = value;
@@ -1003,6 +1004,22 @@ pub(crate) mod tests {
                     ),
                     item: jellyfin,
                     secrets: json!({"jellyfin_sink.made-up.api_key": "x"}),
+                    field: "url",
+                    typed: TYPED.to_owned(),
+                },
+            ),
+            (
+                "plex_server",
+                KindCase {
+                    edit: with(&plex, "sync_watch_data", json!(true)),
+                    // The token typed into the address.
+                    mistake: with(
+                        &plex,
+                        "url",
+                        json!(format!("http://plex.test:32400/?X-Plex-Token={TYPED}")),
+                    ),
+                    item: plex,
+                    secrets: json!({"plex_server.made-up.token": "x"}),
                     field: "url",
                     typed: TYPED.to_owned(),
                 },

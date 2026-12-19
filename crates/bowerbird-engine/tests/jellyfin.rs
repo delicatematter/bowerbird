@@ -93,7 +93,14 @@ async fn told(url: &str) -> Told {
     .unwrap();
     let (sinks_sender, sinks) = watch::channel(Arc::new(sinks));
     let http = HttpClient::new().unwrap();
-    let outlets = Outlets::new(sinks, world.store.clone(), world.bus.clone(), http, secrets);
+    let outlets = Outlets::new(
+        sinks,
+        watch::channel(Arc::default()).1,
+        world.store.clone(),
+        world.bus.clone(),
+        http,
+        secrets,
+    );
     outlets.start_sinks().await.unwrap();
     Told {
         world,

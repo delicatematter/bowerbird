@@ -1,6 +1,6 @@
 // pnpm test
-// #2759: the Organizer's Watched column, its Never watched filter and its sort exist only while a Jellyfin syncs
-// watch data.
+// #2759, #2769: the Organizer's Watched column, its Never watched filter and its sort exist only while a Jellyfin or a
+// Plex syncs watch data.
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import type { ComponentType } from "react";
@@ -33,10 +33,14 @@ const jellyfin = (sync: boolean) => ({
   kinds: [{ folder: "jellyfin_sinks", kind: "jellyfin_sink", items: [{ errors: [], id: "home", item: { url: "http://jellyfin:8096", api_key: "k", sync_watch_data: sync } }] }],
 });
 
-function answers(sync: boolean): Answers {
+const plex = { kinds: [{ folder: "plex_servers", kind: "plex_server", items: [{ errors: [], id: "den", item: { url: "http://plex:32400", token: "t", sync_watch_data: true } }] }] };
+
+/** `sync`: the Jellyfin syncs; `plexSyncs`: a Plex that syncs is there too. */
+function answers(sync: boolean, plexSyncs = false): Answers {
   return {
     title_list: { items: ROWS, total: ROWS.length, next_offset: null, all: ROWS.length, media_paths: [] },
-    config_list: (args: Record<string, unknown>) => (args.kind === "jellyfin_sink" ? jellyfin(sync) : { kinds: [] }),
+    config_list: (args: Record<string, unknown>) =>
+      args.kind === "jellyfin_sink" ? jellyfin(sync) : args.kind === "plex_server" && plexSyncs ? plex : { kinds: [] },
     profile_list: { new_want_profile_id: "hd", remove_refused: {}, titles: {}, profiles: [{ id: "hd", tolerance: "10%", levels: [], item: { levels: [] }, choose_after: "1h", description: null, origin: "builtin" }] },
     media_path_list: { held: { bytes: 0, files: 0, titles: 0 }, tags: [], media_paths: [] },
     task_list: { items: [], total: 0, next_offset: null, queued: 0, running: null, done: 0, failed: 0, canceled: 0, titles: [] },
@@ -89,4 +93,12 @@ test("the cards have no watch filter, a Jellyfin syncing or not", async () => {
   const page = await mount(Library, "/", answers(true));
   assert.equal((await toggles(page)).length, 0);
   assert.ok(!sorts(page).includes("Last watched"));
+});
+
+// Mutation: `useWatchSync` reading only `jellyfin_sink`: the head shows no Watched with a Plex alone syncing.
+test("with a Plex syncing and no Jellyfin, Organize shows the Watched column", async () => {
+  const page = await mount(Library, "/?organize", answers(false, true));
+  assert.match(heads(page), /Watched/);
+  assert.equal(watchedOf(page, "Amber Coast"), "1 Dec 2026");
+  assert.ok(sorts(page).includes("Last watched"));
 });

@@ -82,7 +82,9 @@ test("an edited Field in an item's form wears the same mark", async () => {
     () => createElement(SettingsSubpage, { page: "connections", user: { id: "u1" } as unknown as User, onChanged: () => {} }),
     "/settings/connections",
     {
-      config_list: { kinds: [{ kind: "jellyfin_sink", folder: "jellyfin_sinks", items: [{ id: "den", errors: [], item: { url: "http://den.example:8096/" } }] }] },
+      config_list: ({ kind }: Record<string, unknown>) => ({
+        kinds: [{ kind, folder: `${kind}s`, items: kind === "jellyfin_sink" ? [{ id: "den", errors: [], item: { url: "http://den.example:8096/" } }] : [] }],
+      }),
       config_schema: { fields: { jellyfin_sink: [url] }, kinds: {} },
       settings_get: { fields: [], values: {}, origins: {} },
     },

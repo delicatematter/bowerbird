@@ -88,4 +88,10 @@
 **Chose:** `watch_sync` (every 6 hours, and at once when `sync_watch_data` turns on) reads every Jellyfin user's played films and episodes: `GET /Users`, then per user `GET /Items?Filters=IsPlayed`, 500 a page, and `GET /Items?Ids=` for the shows those episodes belong to. It replaces the `watched` table whole, and only when every call worked. A Title matches an item by the ids both hold, none differing; an episode by TheTVDB's id when both hold one, else season and number. A pass past 200 pages for one user quits as failed.
 **Over:** reading each Title's item on its own; merging a pass into the rows before; keeping rows a failed pass did not reach.
 **Because:** one paged read per user is a few calls for any Library. A whole pass is the only way a play taken back in the player goes, and a half-read pass would read as never watched. Names collide; ids do not.
-**Revisit if:** a Library's history takes minutes to read; Plex comes (#2769).
+**Revisit if:** a Library's history takes minutes to read.
+
+### Plex counts the token's account, read from each section's items
+**Chose:** a Plex server's pass reads `GET /library/sections`, then each film and show section's items (`type=1` or `4`, `includeGuids=1`), 500 a page, keeping those with a `viewCount`, then `GET /library/metadata/<ids>` for the shows of played episodes. Played is what the token's account played.
+**Over:** `GET /status/sessions/history/all`, which lists every account's plays but carries no ids, so each entry needs its item read too; asking plex.tv for each account's token.
+**Because:** Plex keeps watch state per account, and an item's own `viewCount` and `lastViewedAt` are what Plex's pages show that account. One token read whole is a few calls for any Library.
+**Revisit if:** a household's other accounts need their plays counted.
