@@ -11,7 +11,7 @@ import { MoreOnScroll, usePagedList } from "../paged-list";
 import { Link } from "../router";
 import { TestButton } from "../test-button";
 import type { DownloadListOutput, DownloadSummary } from "../types";
-import { CLIENT_STATE_WORDS, DOWNLOAD_CLIENT_NAME, DOWNLOAD_WORDS, PART_STATE_LABEL, TEST_FAILED, clientTone, downloadTone, downloadWord, nameAndYear, pillClass } from "../words";
+import { CLIENT_STATE_WORDS, DOWNLOAD_CLIENT_NAME, DOWNLOAD_WORDS, PART_STATE_LABEL, REMOVED_LABEL, TEST_FAILED, clientTone, downloadTone, downloadWord, nameAndYear, pillClass } from "../words";
 
 const PAGE = 100;
 
@@ -200,6 +200,7 @@ function Cells({ download, seeding, cancel }: RowProps & { cancel?: ReactNode })
             <Link to={`/titles/${title.id}`}>
               {nameAndYear(title.name, title.year)}
             </Link>
+            {title.removed && <>{" "}<span className="pill pill-off">{REMOVED_LABEL}</span></>}
             <DownloadName download={download} className="cell-note" />
           </>
         ) : (

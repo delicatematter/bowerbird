@@ -9,7 +9,7 @@ import { FolderState, folderOf, overlapOf, useFolderCheck } from "../folder-chec
 import { RULE_KINDS, defaultKey, kindsWord, movedPast, put, ruleOf, tagSuggestions, type RuleKind } from "../placement-rules";
 import { useLocation } from "../router";
 import { refusalWords as scanRefusalWords } from "../scan";
-import { DraftProvider, FieldEditor, LockedText, useSecretList, FieldError, FieldKey, HelpMark, type InForce, RequiredMark, SecretNamesUnder, errorLookup, useDraft, useShown, type Access } from "../fields";
+import { DraftProvider, FieldEditor, PinnedText, useSecretList, FieldError, FieldKey, HelpMark, type InForce, RequiredMark, SecretNamesUnder, errorLookup, useDraft, useShown, type Access } from "../fields";
 import { defaults, same } from "../draft";
 import { AddButton, DraftDialog, DraftPage } from "../form";
 import { ListHead } from "../page-head";
@@ -206,7 +206,7 @@ function RedirectUrl({ publicUrl }: { publicUrl: unknown }) {
   return (
     <div className="field">
       <span className="field-key">Redirect URL</span>
-      <div className="field-value">{address ? <LockedText name="Redirect URL" text={address} copy /> : <span className="muted">Unset</span>}</div>
+      <div className="field-value">{address ? <PinnedText name="Redirect URL" text={address} copy /> : <span className="muted">Unset</span>}</div>
     </div>
   );
 }

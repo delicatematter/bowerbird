@@ -15,7 +15,7 @@ const { Notice } = await load<{ Notice: ComponentType }>("notice.tsx");
 const { emit } = await load<{ emit: (change: unknown) => void }>("live.ts");
 
 const field = (key: string, shape: Field["shape"], more: Partial<Field> = {}): Field =>
-  ({ key, shape, nullable: false, required: false, default: null, choices: [], fields: [], item: null, locked: null, restarts: null, expects: "text", description: null, ...more }) as Field;
+  ({ key, shape, nullable: false, required: false, default: null, choices: [], fields: [], item: null, pinned: null, restarts: null, expects: "text", description: null, ...more }) as Field;
 
 const USER = { id: "u1", email: "someone@example.invalid", name: "Someone" } as unknown as User;
 const SAVED = { change: "1 Config item", config: [], errors: [], restarts: [], secrets: [], settings: [] };
@@ -521,7 +521,7 @@ test("the Agent step shows the MCP address with Copy and the Token count, none a
     assert.deepEqual(agentRows(page), ["MCP", `${MCP}Copy`, "Tokens ?", count]);
     assert.equal(page.find(count, "a").getAttribute("href"), "/settings/account");
     // #2700: read-only, as the Redirect URL row reads.
-    assert.ok(page.find(MCP, "span").classList.contains("locked-value"));
+    assert.ok(page.find(MCP, "span").classList.contains("pinned-value"));
   }
 });
 

@@ -329,7 +329,7 @@ impl Operation for SettingsSave {
     const DESCRIPTION: &'static str = "The one write for settings, Config items and \
         Secrets, all or nothing, every refused value by its key. `values` and `reset` change \
         settings (settings_get describes each key; a key an environment variable sets is \
-        locked) and apply at once, unless a changed key's field has `restarts`: then a running \
+        pinned) and apply at once, unless a changed key's field has `restarts`: then a running \
         `serve` restarts itself to apply the save, and calls are refused until it listens \
         again (system_info `started_at` changes). `config` creates, replaces or deletes whole \
         Config items (config_schema describes each kind, config_list holds them); a new or \
@@ -442,7 +442,7 @@ impl Operation for SettingsSave {
                 notes.extend(said);
             }
         }
-        // A Secret field is never locked, also inside a locked group.
+        // A Secret field is never pinned, also inside a pinned group.
         for (name, value) in &input.secrets {
             let message = if own.iter().any(|(own, _)| own == name) {
                 format!("{name} is Bowerbird's own Secret: it is never set")
@@ -560,7 +560,7 @@ mod tests {
 
     impl SettingsSection for Auth {
         const KEY: &'static str = "auth";
-        const LOCKED: &'static [(&'static str, &'static str)] =
+        const PINNED: &'static [(&'static str, &'static str)] =
             &[("oidc", "could lock everyone out")];
     }
 
@@ -760,12 +760,12 @@ mod tests {
         }
     }
 
-    /// #2700: the fixture's own `auth` section locks `oidc`, and the Secret its client secret
+    /// #2700: the fixture's own `auth` section pins `oidc`, and the Secret its client secret
     /// names is still set and sealed: a Secret is filled on the page.
     ///
-    /// Mutation: `mark` without its Secret rule refuses the save as locked.
+    /// Mutation: `mark` without its Secret rule refuses the save as pinned.
     #[tokio::test]
-    async fn a_secret_a_locked_group_names_is_set_and_sealed() {
+    async fn a_secret_a_pinned_group_names_is_set_and_sealed() {
         for caller in callers() {
             let fixture = fixture();
             let saved = call(

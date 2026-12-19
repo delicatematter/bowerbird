@@ -15,7 +15,7 @@ type Subpage = ComponentType<{ page: string; user: User; onChanged: () => void }
 const { SettingsSubpage } = await load<{ SettingsSubpage: Subpage }>("pages/Settings.tsx");
 
 const field = (key: string, shape: Field["shape"], more: Partial<Field> = {}): Field =>
-  ({ key, shape, nullable: false, required: false, default: null, choices: [], fields: [], item: null, locked: null, restarts: null, expects: "text", ...more }) as Field;
+  ({ key, shape, nullable: false, required: false, default: null, choices: [], fields: [], item: null, pinned: null, restarts: null, expects: "text", ...more }) as Field;
 
 const FIELDS = [
   field("metadata", "group", { fields: [field("metadata.films", "choice", { choices: ["tmdb", "relay"], default: "relay" }), field("metadata.shows", "choice", { choices: ["tmdb", "skyhook", "relay"], default: "relay" })] }),

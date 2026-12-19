@@ -1177,14 +1177,14 @@ export type Field = {
    * item (`rate_limit.burst`). Empty for a List's or Map's `item`.
    */
   key: string;
-  /** Why no operation changes it; absent when one can. */
-  locked: string | null;
   maximum: number | null;
   minimum: number | null;
   /** Takes null: the key unset. */
   nullable: boolean;
   /** A regular expression a `text` value matches. */
   pattern: string | null;
+  /** Why no operation changes it; absent when one can. */
+  pinned: string | null;
   /** An item without it is refused. */
   required: boolean;
   /** Why a save that changes it restarts `serve`; absent when a save applies it at once. */
@@ -5236,13 +5236,13 @@ export type SecretRemoveOutput = null;
 export type SettingsGetOutput = {
   /**
    * One `group` per section: each key's shape, default, choices or range, description,
-   * `locked` with why when no save may change it, and `restarts` with why when a save
+   * `pinned` with why when no save may change it, and `restarts` with why when a save
    * that changes it restarts `serve`.
    */
   fields: Field[];
   /**
    * Where each value that is not a default came from, by dotted key: `file
-   * <path>` (settings.yaml, which settings_save writes) or `environment <NAME>` (locked).
+   * <path>` (settings.yaml, which settings_save writes) or `environment <NAME>` (pinned).
    */
   origins: Record<string, string>;
   /**

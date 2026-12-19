@@ -1,5 +1,5 @@
 // pnpm test
-// #2008: a Field says beside its key whether its value is the default, from the file, or locked.
+// #2008: a Field says beside its key whether its value is the default, from the file, or pinned.
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { createElement, type ComponentType, type ReactNode } from "react";
@@ -17,7 +17,7 @@ type Subpage = ComponentType<{ page: string; user: User; onChanged: () => void }
 const { SettingsSubpage } = await load<{ SettingsSubpage: Subpage }>("pages/Settings.tsx");
 
 const field = (key: string, shape: Field["shape"], more: Partial<Field> = {}): Field =>
-  ({ key, shape, nullable: false, required: false, default: null, choices: [], fields: [], item: null, locked: null, restarts: null, expects: "text", ...more }) as Field;
+  ({ key, shape, nullable: false, required: false, default: null, choices: [], fields: [], item: null, pinned: null, restarts: null, expects: "text", ...more }) as Field;
 
 /** The Origin word beside `key`, if any. */
 const originAt = (page: Page, key: string) => {
@@ -45,7 +45,7 @@ test("a Config item's field at its default reads default, and a set one nothing"
 
 const SAVED = { change: "1 setting", config: [], errors: [], restarting: false, secrets: [], settings: [] };
 const STALLED = field("downloads.replace_stalled_after", "span", { default: "1d", expects: "a length of time" });
-const LISTEN = field("downloads.listen", "text", { locked: "Set by BOWERBIRD_DOWNLOADS__LISTEN" });
+const LISTEN = field("downloads.listen", "text", { pinned: "Set by BOWERBIRD_DOWNLOADS__LISTEN" });
 
 test("a setting saved into the file reads file, its input where it was", async () => {
   let origins: Record<string, string> = {};
@@ -67,7 +67,7 @@ test("a setting saved into the file reads file, its input where it was", async (
     );
   const page = await open();
   assert.equal(originAt(page, "downloads.replace_stalled_after"), "Default");
-  assert.equal(originAt(page, "downloads.listen"), "Locked");
+  assert.equal(originAt(page, "downloads.listen"), "Pinned");
   const before = value(page);
   await page.type(page.find<HTMLInputElement>("downloads.replace_stalled_after", "input"), "2d");
   await page.click(page.findAll((element) => element.tagName === "BUTTON" && element.textContent === "Save")[0] as HTMLElement);
@@ -81,14 +81,14 @@ const { SettingsLayout } = await load<{ SettingsLayout: ComponentType<{ path: st
 
 const LONG = "downloads.replace_stalled_download_after";
 
-// One of every field kind under a long last name, marked default, locked or nothing.
+// One of every field kind under a long last name, marked default, pinned or nothing.
 const KINDS = [
   field("downloads.upgrade_language_when_done", "switch", { default: true, description: "Swap a done Want for a better language." }),
   field(LONG, "span", { default: "1d", expects: "a length of time", description: "When a stalled download is replaced." }),
   field("downloads.most_downloads_at_once_per_tracker", "integer", { default: 3, expects: "a whole number" }),
   field("downloads.preferred_resolution_when_unsure", "choice", { default: "1080p", choices: ["720p", "1080p", "2160p"] }),
-  field("downloads.languages_in_order_of_preference", "list", { item: field("", "text"), locked: "Set by BOWERBIRD_DOWNLOADS__LANGUAGES" }),
-  field("downloads.download_client_password_secret", "secret", { nullable: true, locked: "Set by BOWERBIRD_DOWNLOADS__PASSWORD" }),
+  field("downloads.languages_in_order_of_preference", "list", { item: field("", "text"), pinned: "Set by BOWERBIRD_DOWNLOADS__LANGUAGES" }),
+  field("downloads.download_client_password_secret", "secret", { nullable: true, pinned: "Set by BOWERBIRD_DOWNLOADS__PASSWORD" }),
   field("downloads.languages_spoken_by_the_household", "list", { item: field("", "text") }),
   field("downloads.metadata_source_password_secret", "secret", { nullable: true }),
 ];
@@ -123,7 +123,7 @@ test("no field's control covers its key, help mark or Origin mark at 1440, 1920 
     },
   );
   assert.equal(originAt(page, "downloads.upgrade_language_when_done"), "Default");
-  assert.equal(originAt(page, "downloads.download_client_password_secret"), "Locked");
+  assert.equal(originAt(page, "downloads.download_client_password_secret"), "Pinned");
   const HEIGHTS = `[...document.querySelectorAll(".field")].map((row) => row.offsetHeight)`;
   const marked = document.body.innerHTML;
   await page.type(page.find<HTMLInputElement>(LONG, "input"), "2d");

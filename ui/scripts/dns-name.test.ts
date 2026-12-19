@@ -15,7 +15,7 @@ type Subpage = ComponentType<{ page: string; user: User; onChanged: () => void }
 const { SettingsSubpage } = await load<{ SettingsSubpage: Subpage }>("pages/Settings.tsx");
 
 const field = (key: string, shape: Field["shape"], more: Partial<Field> = {}): Field =>
-  ({ key, shape, nullable: false, required: false, default: null, choices: [], fields: [], item: null, locked: null, restarts: null, expects: "text", ...more }) as Field;
+  ({ key, shape, nullable: false, required: false, default: null, choices: [], fields: [], item: null, pinned: null, restarts: null, expects: "text", ...more }) as Field;
 
 const FIELDS = [
   field("auth", "group", {
@@ -78,7 +78,7 @@ test("the OIDC settings show the Redirect URL as the DNS name and /sign-in, and 
   try {
     const page = await open("account", { public_url: "https://bowerbird.example/", oidc: { issuer: "https://id.example" } });
     const row = page.find("Redirect URL", "span").closest(".field") as HTMLElement;
-    assert.equal(row.querySelector(".locked-value")?.textContent, "https://bowerbird.example/sign-in");
+    assert.equal(row.querySelector(".pinned-value")?.textContent, "https://bowerbird.example/sign-in");
     await page.click(row.querySelector("button") as HTMLElement);
     assert.deepEqual(written, ["https://bowerbird.example/sign-in"]);
   } finally {

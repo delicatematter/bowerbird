@@ -13,7 +13,7 @@ const { TrackerPage } = await load<{ TrackerPage: ComponentType<{ id: string }> 
 const { SECRET_MASK } = await load<{ SECRET_MASK: string }>("fields.tsx");
 
 const field = (key: string, shape: Field["shape"], more: Partial<Field> = {}): Field =>
-  ({ key, shape, nullable: false, required: false, default: null, choices: [], fields: [], item: null, locked: null, restarts: null, expects: "text", ...more }) as Field;
+  ({ key, shape, nullable: false, required: false, default: null, choices: [], fields: [], item: null, pinned: null, restarts: null, expects: "text", ...more }) as Field;
 
 test("a field left empty takes its own; null on a nullable field takes none", () => {
   assert.equal(secretNamed("tmdb.other", true, "tmdb.api_key"), "tmdb.other");

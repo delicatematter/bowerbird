@@ -78,7 +78,7 @@ pub struct Field {
     /// For `list` and `map`.
     pub item: Option<Box<Field>>,
     /// Why no operation changes it; absent when one can.
-    pub locked: Option<String>,
+    pub pinned: Option<String>,
     /// Why a save that changes it restarts `serve`; absent when a save applies it at once.
     pub restarts: Option<String>,
     /// What it takes, in the words a refused value gets: "a whole number, at least 0".
@@ -605,7 +605,7 @@ impl Walker<'_> {
             pattern: None,
             fields: Vec::new(),
             item: None,
-            locked: None,
+            pinned: None,
             restarts: None,
             expects: String::new(),
             example: None,

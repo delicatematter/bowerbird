@@ -15,7 +15,7 @@ const { SettingsSubpage, SettingsLayout } = await load<{ SettingsSubpage: Subpag
 );
 
 const field = (key: string, shape: Field["shape"], more: Partial<Field> = {}): Field =>
-  ({ key, shape, nullable: false, required: false, default: null, choices: [], fields: [], item: null, locked: null, restarts: null, expects: "text", ...more }) as Field;
+  ({ key, shape, nullable: false, required: false, default: null, choices: [], fields: [], item: null, pinned: null, restarts: null, expects: "text", ...more }) as Field;
 
 // #2453: a 60-character name.
 const LONG = "films-collection-of-the-whole-family-kept-on-the-second-pool";

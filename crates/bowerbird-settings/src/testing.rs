@@ -31,6 +31,6 @@ pub fn save(saved: &SavedSettings, values: Value) {
     saved.commit(prepared).expect("written");
     assert!(
         saved.restart().borrow().is_none(),
-        "{keys:?} restarts serve: on a RESTART or LOCKED list"
+        "{keys:?} restarts serve: on a RESTART or PINNED list"
     );
 }

@@ -47,7 +47,7 @@ const configList = (kind: string, ids: string[]): ConfigListOutput => ({
   ],
 });
 const ADAPTER_FIELD: Field = {
-  key: "adapter", shape: "text", nullable: false, required: true, default: null, choices: [], fields: [], item: null, locked: null, restarts: null,
+  key: "adapter", shape: "text", nullable: false, required: true, default: null, choices: [], fields: [], item: null, pinned: null, restarts: null,
   expects: "text", description: null, example: null, maximum: null, minimum: null, pattern: null,
 };
 const answers = {

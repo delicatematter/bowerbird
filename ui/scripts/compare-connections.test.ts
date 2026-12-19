@@ -13,7 +13,7 @@ type Subpage = ComponentType<{ page: string; user: User; onChanged: () => void }
 const { SettingsSubpage } = await load<{ SettingsSubpage: Subpage }>("pages/Settings.tsx");
 
 const field = (key: string, shape: Field["shape"], more: Partial<Field> = {}): Field =>
-  ({ key, shape, nullable: true, required: false, default: null, choices: [], fields: [], item: null, locked: null, restarts: null, expects: "text", description: null, ...more }) as Field;
+  ({ key, shape, nullable: true, required: false, default: null, choices: [], fields: [], item: null, pinned: null, restarts: null, expects: "text", description: null, ...more }) as Field;
 
 const connection = (source: string) =>
   field(`compare.${source}`, "group", {

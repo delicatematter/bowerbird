@@ -1,5 +1,5 @@
 //! Settings: `settings.yaml` in the state folder, which `settings_save` rewrites, under
-//! `BOWERBIRD_<SECTION>__<KEY>` environment variables, which win and lock their keys. Each
+//! `BOWERBIRD_<SECTION>__<KEY>` environment variables, which win and pin their keys. Each
 //! crate owns a [`SettingsSection`] and claims it with [`Settings::section`].
 
 mod deserialize_error;

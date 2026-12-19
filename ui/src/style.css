@@ -4010,7 +4010,7 @@ select {
   font: 500 var(--type-xs) var(--text);
 }
 
-.origin-mark[data-origin="Locked"] .origin-word {
+.origin-mark[data-origin="Pinned"] .origin-word {
   color: var(--dim);
 }
 
@@ -4024,7 +4024,7 @@ select {
 }
 
 /* One line, cut with an ellipsis; the title holds the whole value (#2681). */
-.locked-value {
+.pinned-value {
   min-width: 0;
   max-width: 100%;
   overflow: hidden;
@@ -4034,13 +4034,13 @@ select {
   white-space: nowrap;
 }
 
-.field-value:has(> .locked-value),
-.copyable:has(> .locked-value) {
+.field-value:has(> .pinned-value),
+.copyable:has(> .pinned-value) {
   flex-wrap: nowrap;
 }
 
-.field-value > .locked-value + button,
-.copyable > .locked-value + button {
+.field-value > .pinned-value + button,
+.copyable > .pinned-value + button {
   flex: none;
 }
 

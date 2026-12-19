@@ -14,7 +14,7 @@ const { emit } = await load<{ emit: (change: unknown) => void }>("live.ts");
 const { Notice } = await load<{ Notice: ComponentType }>("notice.tsx");
 
 const field = (key: string, shape: Field["shape"], more: Partial<Field> = {}): Field =>
-  ({ key, shape, nullable: false, required: false, default: null, choices: [], fields: [], item: null, locked: null, restarts: null, expects: "text", ...more }) as Field;
+  ({ key, shape, nullable: false, required: false, default: null, choices: [], fields: [], item: null, pinned: null, restarts: null, expects: "text", ...more }) as Field;
 
 const SCHEMA: ConfigSchemaOutput = {
   fields: {

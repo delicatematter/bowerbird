@@ -19,7 +19,7 @@ const TITLE_ID = "title_wrenfield00000000";
 const WANT_ID = "want_wrenfield00000000";
 
 const field = (key: string, shape: Field["shape"]): Field =>
-  ({ key, shape, nullable: false, required: false, default: null, choices: [], fields: [], item: null, locked: null, restarts: null, expects: "text" }) as Field;
+  ({ key, shape, nullable: false, required: false, default: null, choices: [], fields: [], item: null, pinned: null, restarts: null, expects: "text" }) as Field;
 const title = {
   id: TITLE_ID, ids: { imdb_id: null, tmdb_id: 7, tvdb_id: null }, kind: "film", name: "Wrenfield", needs_pick: false,
   locked: false, profile_id: "hd", removed: false, tags: [], year: 2021,

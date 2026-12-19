@@ -15,7 +15,7 @@ type Subpage = ComponentType<{ page: string; user: User; onChanged: () => void }
 const { SETTINGS, SettingsSubpage } = await load<{ SETTINGS: { page: string; label: string }[]; SettingsSubpage: Subpage }>("pages/Settings.tsx");
 
 const field = (key: string, shape: Field["shape"], more: Partial<Field> = {}): Field =>
-  ({ key, shape, nullable: false, required: false, default: null, choices: [], fields: [], item: null, locked: null, restarts: null, expects: "text", ...more }) as Field;
+  ({ key, shape, nullable: false, required: false, default: null, choices: [], fields: [], item: null, pinned: null, restarts: null, expects: "text", ...more }) as Field;
 
 /** One section per settings prefix a subpage homes, each with one key, so every subpage draws its settings. */
 const SECTIONS: Record<string, string[]> = {

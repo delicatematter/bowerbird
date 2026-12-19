@@ -35,7 +35,7 @@ pub struct SavedSettings {
     running: Effective,
     next: Mutex<Effective>,
     /// Every section as published last, before paths resolve: the start's, then each save
-    /// that applied at once. Locked after `next`.
+    /// that applied at once. Pinned after `next`.
     in_force: Mutex<Map<String, Value>>,
     /// When `serve` restarts: set by the first save that changed a key only a restart
     /// applies.
@@ -83,13 +83,13 @@ impl Prepared {
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct SettingsView {
     /// One `group` per section: each key's shape, default, choices or range, description,
-    /// `locked` with why when no save may change it, and `restarts` with why when a save
+    /// `pinned` with why when no save may change it, and `restarts` with why when a save
     /// that changes it restarts `serve`.
     pub fields: Vec<Field>,
     /// Every section as the next start reads it, before paths resolve.
     pub values: Map<String, Value>,
     /// Where each value that is not a default came from, by dotted key: `file
-    /// <path>` (settings.yaml, which settings_save writes) or `environment <NAME>` (locked).
+    /// <path>` (settings.yaml, which settings_save writes) or `environment <NAME>` (pinned).
     pub origins: BTreeMap<String, String>,
     /// A save changed a key whose field has `restarts`, and `serve` is restarting to apply
     /// it.
@@ -97,21 +97,21 @@ pub struct SettingsView {
 }
 
 impl SettingsView {
-    /// No save may change `key`: it, or a setting it is inside, is locked.
-    pub fn is_locked(&self, key: &str) -> bool {
-        locked_at(&self.fields, key)
+    /// No save may change `key`: it, or a setting it is inside, is pinned.
+    pub fn is_pinned(&self, key: &str) -> bool {
+        pinned_at(&self.fields, key)
     }
 }
 
-/// The deepest Field at or around `key` decides: a Secret field inside a locked group is not
-/// locked.
-fn locked_at(fields: &[Field], key: &str) -> bool {
+/// The deepest Field at or around `key` decides: a Secret field inside a pinned group is not
+/// pinned.
+fn pinned_at(fields: &[Field], key: &str) -> bool {
     let at = |field: &Field| field.key == key || key.starts_with(&format!("{}.", field.key));
     fields.iter().filter(|field| at(field)).any(|field| {
         if field.key != key && field.fields.iter().any(at) {
-            locked_at(&field.fields, key)
+            pinned_at(&field.fields, key)
         } else {
-            field.locked.is_some()
+            field.pinned.is_some()
         }
     })
 }
@@ -129,7 +129,7 @@ impl SavedSettings {
     }
 
     /// Turns to the moment of the restart, [`RESTART_HOLD`] after a save that changed a key
-    /// on a section's `RESTART` or `LOCKED` list. `serve` holds one and restarts on it;
+    /// on a section's `RESTART` or `PINNED` list. `serve` holds one and restarts on it;
     /// without a holder nothing restarts and the next start applies it.
     pub fn restart(&self) -> watch::Receiver<Option<Instant>> {
         self.restart.subscribe()
@@ -199,11 +199,11 @@ impl SavedSettings {
                 errors.push(ValidationError::new(key, NO_SUCH_SETTING));
                 continue;
             }
-            // A key above a locked one would replace it with its parent. A Secret field is
-            // never locked: it is filled on the page, never by the environment.
+            // A key above a pinned one would replace it with its parent. A Secret field is
+            // never pinned: it is filled on the page, never by the environment.
             let secret = find(&all, key).is_some_and(|field| field.shape == Shape::Secret);
-            if let Some(why) = listed(key, &next.locked).filter(|_| !secret) {
-                errors.push(ValidationError::new(key, format!("locked: {why}")));
+            if let Some(why) = listed(key, &next.pinned).filter(|_| !secret) {
+                errors.push(ValidationError::new(key, format!("pinned: {why}")));
             }
         }
         if !errors.is_empty() {
@@ -297,11 +297,11 @@ impl SavedSettings {
         );
         // Latched: once `serve` is going down, a save back to the running values still
         // answers `restarting`, and a later save does not move the restart. A save that
-        // restarts publishes nothing: no reader sees half of it. A locked key changes only by
+        // restarts publishes nothing: no reader sees half of it. A pinned key changes only by
         // a hand edit, which a restart applies.
         if !self.restarting() {
             let restart = changed.iter().any(|key| {
-                listed(key, &next.restarts).is_some() || listed(key, &next.locked).is_some()
+                listed(key, &next.restarts).is_some() || listed(key, &next.pinned).is_some()
             });
             if !restart {
                 for (section, value) in &next.configured {
@@ -353,7 +353,7 @@ fn by_key(errors: Vec<SettingsError>) -> Vec<ValidationError> {
         .collect()
 }
 
-/// Every section as a `group`, each Field with its default and whether it is locked.
+/// Every section as a `group`, each Field with its default and whether it is pinned.
 fn fields(effective: &Effective) -> Vec<Field> {
     let empty = Map::new();
     let definitions = effective
@@ -365,22 +365,22 @@ fn fields(effective: &Effective) -> Vec<Field> {
     let defaults = Value::Object(effective.defaults.clone());
     let mut fields = fields_of(&schema, definitions, "", Some(&defaults));
     for field in &mut fields {
-        mark(field, &effective.locked, &effective.restarts);
+        mark(field, &effective.pinned, &effective.restarts);
     }
     fields
 }
 
-fn mark(field: &mut Field, locked: &BTreeMap<String, String>, restarts: &BTreeMap<String, String>) {
-    if field.locked.is_none() {
-        field.locked = locked.get(&field.key).cloned();
+fn mark(field: &mut Field, pinned: &BTreeMap<String, String>, restarts: &BTreeMap<String, String>) {
+    if field.pinned.is_none() {
+        field.pinned = pinned.get(&field.key).cloned();
     }
     if field.restarts.is_none() {
         field.restarts = restarts.get(&field.key).cloned();
     }
     for child in &mut field.fields {
-        child.locked.clone_from(&field.locked);
+        child.pinned.clone_from(&field.pinned);
         child.restarts.clone_from(&field.restarts);
-        mark(child, locked, restarts);
+        mark(child, pinned, restarts);
     }
     // A list, map or value of many shapes is saved whole: marked if anything in it is.
     if matches!(field.shape, Shape::List | Shape::Map | Shape::Any) {
@@ -390,19 +390,19 @@ fn mark(field: &mut Field, locked: &BTreeMap<String, String>, restarts: &BTreeMa
                 .find(|(key, _)| key.starts_with(&inside))
                 .map(|(_, why)| why.clone())
         };
-        if field.locked.is_none() {
-            field.locked = inside(locked);
+        if field.pinned.is_none() {
+            field.pinned = inside(pinned);
         }
         if field.restarts.is_none() {
             field.restarts = inside(restarts);
         }
     }
-    // Not even inside a locked group: the page fills every Secret (#2700).
+    // Not even inside a pinned group: the page fills every Secret (#2700).
     if field.shape == Shape::Secret {
-        field.locked = None;
+        field.pinned = None;
     }
-    // No save changes a locked key, an environment variable's included.
-    if field.locked.is_some() {
+    // No save changes a pinned key, an environment variable's included.
+    if field.pinned.is_some() {
         field.restarts = None;
     }
 }
@@ -665,7 +665,7 @@ mod tests {
 
     impl SettingsSection for Radarr {
         const KEY: &'static str = "radarr";
-        const LOCKED: &'static [(&'static str, &'static str)] = &[("path", "moves the store")];
+        const PINNED: &'static [(&'static str, &'static str)] = &[("path", "moves the store")];
         const RESTART: &'static [(&'static str, &'static str)] =
             &[("workers", "Read once at start")];
 
@@ -809,7 +809,7 @@ mod tests {
             Some("Read once at start")
         );
         assert_eq!(restarts("radarr.url"), None);
-        assert_eq!(restarts("radarr.path"), None, "locked instead");
+        assert_eq!(restarts("radarr.path"), None, "pinned instead");
 
         save(&saved, json!({"radarr.url": "http://live"}), &[]).unwrap();
         assert!(live.changed().await);
@@ -877,7 +877,7 @@ mod tests {
     }
 
     #[test]
-    fn locked_keys_are_refused() {
+    fn pinned_keys_are_refused() {
         let (_dir, saved) = started(FILE);
         let errors = save(
             &saved,
@@ -893,20 +893,20 @@ mod tests {
         let radarr = view.fields.iter().find(|f| f.key == "radarr").unwrap();
         let field = |key: &str| radarr.fields.iter().find(|f| f.key == key).unwrap();
         assert_eq!(
-            field("radarr.path").locked.as_deref(),
+            field("radarr.path").pinned.as_deref(),
             Some("moves the store")
         );
         assert_eq!(field("radarr.path").default, Some(json!("radarr.db")));
         let limit = field("radarr.limit");
         let burst = limit.fields.iter().find(|f| f.key == "radarr.limit.burst");
         assert_eq!(
-            burst.unwrap().locked.as_deref(),
+            burst.unwrap().pinned.as_deref(),
             Some("set by environment BOWERBIRD_RADARR__LIMIT__BURST")
         );
     }
 
     #[test]
-    fn a_parent_of_a_locked_key_is_refused() {
+    fn a_parent_of_a_pinned_key_is_refused() {
         let (dir, saved) = started(FILE);
         let errors = save(&saved, json!({"radarr": {"path": "x"}}), &[]).unwrap_err();
         assert_eq!(fields_with_errors(errors), ["radarr"]);
@@ -1047,11 +1047,11 @@ mod tests {
 
     /// #2700: the environment sets no Secret field, one by one or inside a group it sets
     /// whole. Each is left out as unknown, by its key, the start goes on, a required one names
-    /// its own place though that Secret is unset, and none reads locked, so a save fills it.
+    /// its own place though that Secret is unset, and none reads pinned, so a save fills it.
     ///
     /// Mutations: `build` keeping an environment value for a Secret field fails the unknown
-    /// keys; `mark` without its Secret rule fails `is_locked`; `prepare` checking a Secret field
-    /// against a locked group fails the save; a required one naming its place only while set
+    /// keys; `mark` without its Secret rule fails `is_pinned`; `prepare` checking a Secret field
+    /// against a pinned group fails the save; a required one naming its place only while set
     /// fails the start.
     #[test]
     fn the_environment_sets_no_secret_field_and_a_save_still_can() {
@@ -1064,7 +1064,7 @@ mod tests {
             "BOWERBIRD_SIGN_IN__OIDC",
             "{issuer: 'https://id.example.com', client_secret: typed-value}",
         )];
-        for (environment, group_locked) in [(&one_by_one[..], false), (&whole[..], true)] {
+        for (environment, group_pinned) in [(&one_by_one[..], false), (&whole[..], true)] {
             let (_dir, saved, live) = sign_in(environment);
             let running = saved.running();
             let unknown: Vec<(&str, String)> = (running.unknown.iter())
@@ -1088,16 +1088,16 @@ mod tests {
             assert_eq!(oidc.client_secret.as_str(), "sign_in.oidc.client_secret");
 
             let view = saved.view().unwrap();
-            assert!(view.is_locked("sign_in.oidc.issuer"));
-            assert_eq!(view.is_locked("sign_in.oidc"), group_locked);
-            assert!(!view.is_locked("sign_in.oidc.client_secret"));
-            assert!(!view.is_locked("sign_in.key"));
+            assert!(view.is_pinned("sign_in.oidc.issuer"));
+            assert_eq!(view.is_pinned("sign_in.oidc"), group_pinned);
+            assert!(!view.is_pinned("sign_in.oidc.client_secret"));
+            assert!(!view.is_pinned("sign_in.key"));
             let secret = json!({"sign_in.oidc.client_secret": "sign_in.oidc.client_secret"});
             let set: BTreeMap<String, Value> = serde_json::from_value(secret).unwrap();
             assert!(saved.prepare(set, Vec::new()).is_ok(), "{environment:?}");
             let issuer = json!({"sign_in.oidc.issuer": "https://other.example.com"});
             let set: BTreeMap<String, Value> = serde_json::from_value(issuer).unwrap();
-            assert!(saved.prepare(set, Vec::new()).is_err(), "still locked");
+            assert!(saved.prepare(set, Vec::new()).is_err(), "still pinned");
         }
     }
 }

@@ -12,7 +12,7 @@ type Subpage = ComponentType<{ page: string; user: User; onChanged: () => void }
 const { SettingsSubpage } = await load<{ SettingsSubpage: Subpage }>("pages/Settings.tsx");
 
 const field = (key: string, shape: Field["shape"], more: Partial<Field> = {}): Field =>
-  ({ key, shape, nullable: false, required: false, default: null, choices: [], fields: [], item: null, locked: null, restarts: null, expects: "text", ...more }) as Field;
+  ({ key, shape, nullable: false, required: false, default: null, choices: [], fields: [], item: null, pinned: null, restarts: null, expects: "text", ...more }) as Field;
 
 /** Stands in for the project's relay: the page shows whatever default the schema serves. */
 const PROJECT = "https://relay.example.net";

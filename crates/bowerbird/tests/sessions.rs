@@ -482,8 +482,8 @@ async fn a_saved_setting_restarts_the_binary_in_place() {
 
 /// #2700: an environment variable for a Secret field is left out at start, logged by its
 /// key, and raises the `unknown_key` Warning; the start goes on. A client secret sealed
-/// before keeps single sign-on on with no variable for it, and its field reads not locked
-/// though the environment locks the rest of the group.
+/// before keeps single sign-on on with no variable for it, and its field reads not pinned
+/// though the environment pins the rest of the group.
 ///
 /// Mutation: `build` keeping an environment value for a Secret field fails the Warning.
 #[tokio::test]
@@ -544,17 +544,17 @@ async fn the_environment_sets_no_secret_and_one_sealed_before_keeps_working() {
     let (status, body) = bowerbird.post(path, Some(&session), json!({})).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     let view: Value = serde_json::from_str(&body).unwrap();
-    let mut locked = Vec::new();
-    locked_keys(&view["fields"], &mut locked);
+    let mut pinned = Vec::new();
+    pinned_keys(&view["fields"], &mut pinned);
     assert!(
-        locked.contains(&"auth.oidc.issuer".to_owned()),
-        "{locked:?}"
+        pinned.contains(&"auth.oidc.issuer".to_owned()),
+        "{pinned:?}"
     );
     assert!(
-        !locked
+        !pinned
             .iter()
             .any(|key| key.contains("secret") || key == "tmdb.api_key"),
-        "{locked:?}"
+        "{pinned:?}"
     );
     assert_eq!(
         view["values"]["auth"]["oidc"]["client_secret"],
@@ -564,12 +564,12 @@ async fn the_environment_sets_no_secret_and_one_sealed_before_keeps_working() {
     bowerbird.assert_nowhere(&session, &[TYPED, SECRET]).await;
 }
 
-/// Every Field key under `fields` that reads locked.
-fn locked_keys(fields: &Value, out: &mut Vec<String>) {
+/// Every Field key under `fields` that reads pinned.
+fn pinned_keys(fields: &Value, out: &mut Vec<String>) {
     for field in fields.as_array().into_iter().flatten() {
-        if !field["locked"].is_null() {
+        if !field["pinned"].is_null() {
             out.push(field["key"].as_str().unwrap().to_owned());
         }
-        locked_keys(&field["fields"], out);
+        pinned_keys(&field["fields"], out);
     }
 }

@@ -4,7 +4,7 @@ import { ListHead, PageHead } from "../page-head";
 import { Empty, ErrorBox, Loading, When, useAction, useLoad } from "../common";
 import { Confirm, useConfirm } from "../confirm";
 import { session, signIn } from "../auth";
-import { FieldError, LockedText, RequiredMark, useShown } from "../fields";
+import { FieldError, PinnedText, RequiredMark, useShown } from "../fields";
 import { AddButton, Dialog } from "../form";
 import { followSession, type LiveMessage } from "../live";
 import type { SessionState, Token, TokenListOutput, User, UserListOutput } from "../types";
@@ -392,7 +392,7 @@ export function McpAddress({ address }: { address: string | null }) {
       <dt>MCP</dt>
       {address ? (
         <dd className="copyable">
-          <LockedText name="MCP" text={address} copy />
+          <PinnedText name="MCP" text={address} copy />
         </dd>
       ) : (
         <dd className="muted">Off</dd>

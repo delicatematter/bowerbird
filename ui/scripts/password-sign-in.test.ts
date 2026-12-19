@@ -2,7 +2,7 @@
 // #2694: with `auth.password_sign_in` off the sign-in and setup pages show only the OIDC button and Settings hides every
 // password box; the switch turns off only from a Session made by OIDC, else it is disabled and says SSO.
 // Mutations: the sign-in form drawn whatever the setting fails the sign-in test; the Setup form likewise fails the
-// setup test; `by_oidc` ignored fails the OIDC switch test; a locked field not exempt fails the locked test; the Add
+// setup test; `by_oidc` ignored fails the OIDC switch test; a pinned field not exempt fails the pinned test; the Add
 // User password drawn always fails the Add User test.
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
@@ -39,19 +39,19 @@ test("with password sign-in off the setup page shows only the OIDC button", asyn
 });
 
 const field = (key: string, shape: Field["shape"], more: Partial<Field> = {}): Field =>
-  ({ key, shape, nullable: false, required: false, default: null, choices: [], fields: [], item: null, locked: null, restarts: null, expects: "text", ...more }) as Field;
+  ({ key, shape, nullable: false, required: false, default: null, choices: [], fields: [], item: null, pinned: null, restarts: null, expects: "text", ...more }) as Field;
 
-const fields = (locked: string | null) => [
+const fields = (pinned: string | null) => [
   field("auth", "group", {
     fields: [
       field("auth.oidc", "group", { nullable: true, restarts: "Built once at start", fields: [field("auth.oidc.issuer", "text", { required: true })] }),
-      field("auth.password_sign_in", "switch", { default: true, locked }),
+      field("auth.password_sign_in", "switch", { default: true, pinned }),
     ],
   }),
 ];
 
-const answers = (session: SessionState, locked: string | null = null): Answers => ({
-  settings_get: { fields: fields(locked), values: { auth: { public_url: "https://bowerbird.example", oidc: { issuer: "https://id.example" }, password_sign_in: session.password_sign_in } }, origins: {}, restarting: false },
+const answers = (session: SessionState, pinned: string | null = null): Answers => ({
+  settings_get: { fields: fields(pinned), values: { auth: { public_url: "https://bowerbird.example", oidc: { issuer: "https://id.example" }, password_sign_in: session.password_sign_in } }, origins: {}, restarting: false },
   config_list: { kinds: [] },
   config_schema: { fields: {}, kinds: {} },
   secret_list: { secrets: [] },
@@ -61,8 +61,8 @@ const answers = (session: SessionState, locked: string | null = null): Answers =
   settings_save: { change: "1 setting", config: [], errors: [], restarting: false, secrets: [], settings: [] },
 });
 
-const open = (session: SessionState, locked: string | null = null) =>
-  mount(() => createElement(SettingsSubpage, { page: "account", user: ADA, onChanged: () => {} }), "/settings/account", answers(session, locked));
+const open = (session: SessionState, pinned: string | null = null) =>
+  mount(() => createElement(SettingsSubpage, { page: "account", user: ADA, onChanged: () => {} }), "/settings/account", answers(session, pinned));
 const row = () => document.body.querySelector<HTMLElement>("[data-key='auth.password_sign_in']") as HTMLElement;
 const toggle = () => row().querySelector<HTMLButtonElement>("button[role=switch]") as HTMLButtonElement;
 const sso = () => row().querySelector(".field-value .origin-word")?.textContent;
@@ -84,11 +84,11 @@ test("from a Session made by OIDC the switch turns password sign-in off", async 
   assert.deepEqual(saved.at(-1), { "auth.password_sign_in": false });
 });
 
-test("set by the environment the switch reads locked, not SSO", async () => {
+test("set by the environment the switch reads pinned, not SSO", async () => {
   await open(state(true), "set by BOWERBIRD_AUTH__PASSWORD_SIGN_IN");
   assert.equal(toggle().disabled, true);
   assert.equal(sso(), undefined);
-  assert.equal(row().querySelector("[data-origin=Locked]")?.textContent?.startsWith("Locked"), true);
+  assert.equal(row().querySelector("[data-origin=Pinned]")?.textContent?.startsWith("Pinned"), true);
 });
 
 test("with password sign-in off Settings shows no Password row and Add User asks for no password", async () => {

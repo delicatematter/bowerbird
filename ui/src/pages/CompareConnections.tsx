@@ -15,7 +15,7 @@ import type { CompareTestOutput, Field, SecretListOutput, SettingsGetOutput, Set
 import { fieldAt, useSettings } from "./SettingsBlocks";
 
 /** A stored connection as `settings_get` and `secret_list` give it. */
-type Stored = { source: Source; name: string; url: string; keyName: string | null; keySet: boolean; locked: string | null };
+type Stored = { source: Source; name: string; url: string; keyName: string | null; keySet: boolean; pinned: string | null };
 
 function storedOf(settings: SettingsGetOutput, secrets: SecretListOutput): Stored[] {
   return SOURCES.flatMap(({ source, name }) => {
@@ -23,9 +23,9 @@ function storedOf(settings: SettingsGetOutput, secrets: SecretListOutput): Store
     const key = at(settings.values, `compare.${source}.api_key`);
     const keyName = typeof key === "string" && key !== "" ? key : null;
     if ((typeof url !== "string" || url === "") && keyName === null) return [];
-    const locked = [`compare.${source}.url`, `compare.${source}.api_key`].map((k) => fieldAt(settings.fields, k)?.locked).find(Boolean) ?? null;
+    const pinned = [`compare.${source}.url`, `compare.${source}.api_key`].map((k) => fieldAt(settings.fields, k)?.pinned).find(Boolean) ?? null;
     const keySet = keyName !== null && secrets.secrets.some((secret) => secret.name === keyName && secret.set);
-    return [{ source, name, url: typeof url === "string" ? url : "", keyName, keySet, locked }];
+    return [{ source, name, url: typeof url === "string" ? url : "", keyName, keySet, pinned }];
   });
 }
 
@@ -152,8 +152,8 @@ function ConnectionRow(props: {
         ) : (
           <>
             <TestButton name={name} label={`Test ${name}`} ask={ask} />
-            {connection.locked ? (
-              <StateMarks name={name} states={[{ word: "Locked", why: connection.locked }]} />
+            {connection.pinned ? (
+              <StateMarks name={name} states={[{ word: "Pinned", why: connection.pinned }]} />
             ) : (
               <>
                 <button type="button" aria-label={`Edit ${name}`} onClick={props.onEdit}>

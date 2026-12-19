@@ -76,7 +76,7 @@ test("an edited Schedule row is marked changed, and the pending count is not an 
 });
 
 test("an edited Field in an item's form wears the same mark", async () => {
-  const url = { key: "url", shape: "text", nullable: false, required: true, default: null, choices: [], fields: [], item: null, locked: null, restarts: null, expects: "text" } as unknown as Field;
+  const url = { key: "url", shape: "text", nullable: false, required: true, default: null, choices: [], fields: [], item: null, pinned: null, restarts: null, expects: "text" } as unknown as Field;
   const page = await mount(
     () => createElement(SettingsSubpage, { page: "connections", user: { id: "u1" } as unknown as User, onChanged: () => {} }),
     "/settings/connections",

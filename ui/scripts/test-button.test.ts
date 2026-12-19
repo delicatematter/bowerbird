@@ -68,7 +68,7 @@ test("a Test whose call fails says Failed", async () => {
 });
 
 const field = (key: string, shape: Field["shape"], more: Partial<Field> = {}): Field =>
-  ({ key, shape, nullable: true, required: false, default: null, choices: [], fields: [], item: null, locked: null, restarts: null, expects: "text", description: null, ...more }) as Field;
+  ({ key, shape, nullable: true, required: false, default: null, choices: [], fields: [], item: null, pinned: null, restarts: null, expects: "text", description: null, ...more }) as Field;
 
 // Mutation: the row's state shows Testing while it asks: the kept Answering fails.
 test("Test on a Compare connection keeps its state word while it asks, then says the answer", async () => {

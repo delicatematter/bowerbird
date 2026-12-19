@@ -94,7 +94,7 @@ test("an id `tracker_list` lacks reads as itself", async () => {
 
 // #1654: two more places that drew the id.
 const field = (key: string, shape: Field["shape"], more: Partial<Field> = {}): Field =>
-  ({ key, shape, nullable: false, required: false, default: null, choices: [], fields: [], item: null, locked: null, restarts: null, expects: "text", ...more }) as Field;
+  ({ key, shape, nullable: false, required: false, default: null, choices: [], fields: [], item: null, pinned: null, restarts: null, expects: "text", ...more }) as Field;
 
 test("a Tracker's page asks to remove it by its name", async () => {
   const item = { adapter: "lanternhall", site: { url: "https://lanternhall.example/" } };

@@ -13,7 +13,7 @@ const { ConfigItemForm } = await load<{ ConfigItemForm: ComponentType<{ kind: st
 const ProfilePage = ({ id }: { id: string }) =>
   createElement(ConfigItemForm, { kind: "profile", id: id === "new" ? undefined : id, back: { to: "/settings/storage", label: "Storage" }, onDone: () => {} });
 
-const LEVELS = { key: "levels", shape: "list", nullable: false, required: false, default: null, choices: [], fields: [], item: null, locked: null, restarts: null } as Field;
+const LEVELS = { key: "levels", shape: "list", nullable: false, required: false, default: null, choices: [], fields: [], item: null, pinned: null, restarts: null } as Field;
 
 const answers = {
   profile_list: { profiles: [], titles: {} },

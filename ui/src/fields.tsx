@@ -431,14 +431,14 @@ export function FieldEditor(props: { field: Field; access: Access; label?: strin
   const marked = marks(field, above);
   const restarts: StateWord[] = marked.restarts ? [{ word: "Restarts", why: marked.restarts }] : [];
   if (field.shape === "group") {
-    const lock: StateWord[] = marked.locked ? [{ word: "Locked", why: marked.locked }] : [];
-    return <Group field={field} access={access} name={name} value={value} about={described} states={[...lock, ...restarts]} />;
+    const pin: StateWord[] = marked.pinned ? [{ word: "Pinned", why: marked.pinned }] : [];
+    return <Group field={field} access={access} name={name} value={value} about={described} states={[...pin, ...restarts]} />;
   }
   const changed = !same(value, original);
-  const disabled = access.disabled || field.locked != null;
+  const disabled = access.disabled || field.pinned != null;
   const off = check && !check.on;
   const error = off ? undefined : ((changed && shown ? invalid(field, value) : undefined) ?? access.errorOf(field.key));
-  const origin = simple(field) || field.locked ? originMark(field, read.value, changed, access.origin?.(field.key), above) : undefined;
+  const origin = simple(field) || field.pinned ? originMark(field, read.value, changed, access.origin?.(field.key), above) : undefined;
   // Without a mark, an unseen default still holds its room: the word may wrap to a line of its own (#2179).
   const room = !origin && simple(field) && field.default != null;
   const states: StateWord[] = [...(origin ? [{ word: origin.origin, why: origin.why ?? DEFAULT_HELP }] : []), ...restarts];
@@ -461,9 +461,9 @@ export function FieldEditor(props: { field: Field; access: Access; label?: strin
       </FieldKey>
       <div className="field-value">
         {check && <Switch on={check.on} label={`Use ${name}`} disabled={disabled || check.disabled} onChange={check.onChange} />}
-        {/* A locked value reads whole: an input would clip it. */}
-        {off ? null : field.locked && lockedText(field, value) !== undefined ? (
-          <LockedText name={name} text={lockedText(field, value) ?? ""} />
+        {/* A pinned value reads whole: an input would clip it. */}
+        {off ? null : field.pinned && pinnedText(field, value) !== undefined ? (
+          <PinnedText name={name} text={pinnedText(field, value) ?? ""} />
         ) : (
           (access.input?.({ field, value, disabled, describedBy: described, errors: access, onChange: (v) => access.write(field.key, v) }) ?? (
             <Input
@@ -478,7 +478,7 @@ export function FieldEditor(props: { field: Field; access: Access; label?: strin
             />
           ))
         )}
-        {!check && simple(field) && !field.locked && (!field.required || field.default != null) && (
+        {!check && simple(field) && !field.pinned && (!field.required || field.default != null) && (
           <ResetButton field={field} value={value} disabled={disabled} pinned={!!access.pinned?.(field.key)} onReset={() => access.write(field.key, undefined)} />
         )}
         {error && <FieldError>{error}</FieldError>}
@@ -600,8 +600,8 @@ function shownValue(field: Field, value: unknown): string {
   return String(value);
 }
 
-/** A locked value as text, where it has one: a plain value, or a list of them. A switch stays a switch, disabled. */
-function lockedText(field: Field, value: unknown): string | undefined {
+/** A pinned value as text, where it has one: a plain value, or a list of them. A switch stays a switch, disabled. */
+function pinnedText(field: Field, value: unknown): string | undefined {
   if (field.shape === "switch") return undefined;
   if (simple(field)) return shownValue(field, value);
   if (field.shape !== "list" || !field.item || !simple(field.item)) return undefined;
@@ -610,12 +610,12 @@ function lockedText(field: Field, value: unknown): string | undefined {
   return items.length === 0 ? "none" : items.map((entry) => shownValue(item, entry)).join(", ");
 }
 
-/** A locked value on one line, cut with an ellipsis, whole in its title; `copy` adds Copy. */
-export function LockedText({ name, text, copy = false }: { name: string; text: string; copy?: boolean }) {
+/** A pinned value on one line, cut with an ellipsis, whole in its title; `copy` adds Copy. */
+export function PinnedText({ name, text, copy = false }: { name: string; text: string; copy?: boolean }) {
   const [copied, copyText] = useCopy();
   return (
     <>
-      <span className="locked-value" title={text}>
+      <span className="pinned-value" title={text}>
         {text}
       </span>
       {copy && (
@@ -647,7 +647,7 @@ function ResetButton(props: { field: Field; value: unknown; disabled: boolean; p
 function Group(props: { field: Field; access: Access; name: string; value: unknown; about?: string; states: StateWord[] }) {
   const { field, access, name, value, about, states } = props;
   const unset = value === null || value === undefined;
-  const disabled = access.disabled || field.locked != null;
+  const disabled = access.disabled || field.pinned != null;
   const error = access.errorOf(field.key);
   const refusal = error && <FieldError>{error}</FieldError>;
   const held = unset ? access.inForce?.(field) : undefined;
@@ -665,9 +665,9 @@ function Group(props: { field: Field; access: Access; name: string; value: unkno
           {states.length === 0 && <HelpMark field={field} name={name} id={about} />}
         </FieldKey>
         <div className="field-value">
-          {held?.words ?? (field.locked ? <span className="locked-value">{unsetWord(field)}</span> : <span className="pill pill-off">Unset</span>)}
+          {held?.words ?? (field.pinned ? <span className="pinned-value">{unsetWord(field)}</span> : <span className="pill pill-off">Unset</span>)}
           {/* Not "Set": that is a Secret's state word. */}
-          {field.nullable && !field.locked && (
+          {field.nullable && !field.pinned && (
             <button type="button" aria-label={`Edit ${name}`} disabled={disabled} onClick={() => setOpen(true)}>
               Edit
             </button>
@@ -716,7 +716,7 @@ function Group(props: { field: Field; access: Access; name: string; value: unkno
       ))}
       {access.rows?.(field)}
       {/* After the keys, never where Edit was: a second click there removes nothing (#2200). */}
-      {field.nullable && !field.locked && (
+      {field.nullable && !field.pinned && (
         <div className="group-end">
           <button type="button" aria-label={`Remove ${name}`} disabled={disabled} onClick={remove}>
             Remove

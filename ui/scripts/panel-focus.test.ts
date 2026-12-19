@@ -165,7 +165,7 @@ test("the Unmatched tab's Search for another… and Say what it is… give focus
   await walk(page, "Say what it is…", clickClose("Close"));
 });
 
-const placement = { key: "placement", shape: "list", nullable: false, required: false, default: null, choices: [], fields: [], item: null, locked: null, restarts: null, expects: "text" } as unknown as Field;
+const placement = { key: "placement", shape: "list", nullable: false, required: false, default: null, choices: [], fields: [], item: null, pinned: null, restarts: null, expects: "text" } as unknown as Field;
 
 // The form is drawn in place of + Rule.
 test("a placement rule's form gives focus back to + Rule on Cancel rule and on Escape", async () => {

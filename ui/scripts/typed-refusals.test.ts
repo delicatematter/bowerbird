@@ -20,7 +20,7 @@ const { SettingsSubpage } = await load<{ SettingsSubpage: ComponentType<{ page: 
 );
 
 const field = (key: string, shape: Field["shape"], more: Partial<Field> = {}): Field =>
-  ({ key, shape, nullable: false, required: false, default: null, choices: [], fields: [], item: null, locked: null, restarts: null, expects: "text", ...more }) as Field;
+  ({ key, shape, nullable: false, required: false, default: null, choices: [], fields: [], item: null, pinned: null, restarts: null, expects: "text", ...more }) as Field;
 const SAVED = { change: null, config: [], errors: [], restarts: [], secrets: [], settings: [] };
 const refusal = (row: Element | undefined) => {
   const error = row?.querySelector(".field-error");

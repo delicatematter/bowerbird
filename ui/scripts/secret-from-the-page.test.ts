@@ -1,8 +1,8 @@
 // pnpm test
-// #2700: the environment sets no Secret, so a Secret field is never drawn locked: inside a group the environment
+// #2700: the environment sets no Secret, so a Secret field is never drawn pinned: inside a group the environment
 // locks, the client secret is still typed on the page and sent in `secrets`. The group reads Not set up while that
 // Secret is neither set nor typed. The MCP address reads like the Redirect URL row, with Copy.
-// Mutations: a field disabled while its group is locked fails the typing test; NotSetUp ignoring a typed value fails
+// Mutations: a field disabled while its group is pinned fails the typing test; NotSetUp ignoring a typed value fails
 // the Not set up test; McpAddress back to a plain code element fails the MCP test.
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
@@ -16,15 +16,15 @@ type Subpage = ComponentType<{ page: string; user: User; onChanged: () => void }
 const { SettingsSubpage } = await load<{ SettingsSubpage: Subpage }>("pages/Settings.tsx");
 
 const field = (key: string, shape: Field["shape"], more: Partial<Field> = {}): Field =>
-  ({ key, shape, nullable: false, required: false, default: null, choices: [], fields: [], item: null, locked: null, restarts: null, expects: "text", ...more }) as Field;
+  ({ key, shape, nullable: false, required: false, default: null, choices: [], fields: [], item: null, pinned: null, restarts: null, expects: "text", ...more }) as Field;
 
-// As the server draws a group the environment sets whole: every key locked but its Secret.
-const LOCKED = "set by environment BOWERBIRD_AUTH__OIDC";
+// As the server draws a group the environment sets whole: every key pinned but its Secret.
+const PINNED = "set by environment BOWERBIRD_AUTH__OIDC";
 const OIDC = field("auth.oidc", "group", {
   nullable: true,
-  locked: LOCKED,
+  pinned: PINNED,
   fields: [
-    field("auth.oidc.issuer", "text", { required: true, locked: LOCKED }),
+    field("auth.oidc.issuer", "text", { required: true, pinned: PINNED }),
     field("auth.oidc.client_secret", "secret", { required: true, expects: "a Secret's name" }),
   ],
 });
@@ -56,9 +56,9 @@ const legend = (page: Awaited<ReturnType<typeof open>>) => (page.findAll((elemen
 const secretBox = (page: Awaited<ReturnType<typeof open>>) =>
   page.findAll((element) => element.matches("[data-key='auth.oidc.client_secret'] input"))[0] as HTMLInputElement | undefined;
 
-test("with the rest of the group locked, the client secret is typed on the page and sent as a Secret", async () => {
+test("with the rest of the group pinned, the client secret is typed on the page and sent as a Secret", async () => {
   const page = await open(false);
-  assert.ok(page.findAll((element) => element.matches("[data-key='auth.oidc.issuer'] .locked-value")).length > 0, "issuer locked");
+  assert.ok(page.findAll((element) => element.matches("[data-key='auth.oidc.issuer'] .pinned-value")).length > 0, "issuer pinned");
   const box = secretBox(page);
   assert.ok(box, "a box to type the client secret in");
   assert.equal(box.disabled, false);
@@ -85,7 +85,7 @@ test("the MCP address reads like the Redirect URL row, and Copy copies it", asyn
   try {
     const page = await open(true);
     const row = page.findAll((element) => element.tagName === "DT" && element.textContent === "MCP")[0]?.nextElementSibling as HTMLElement;
-    assert.equal(row.querySelector(".locked-value")?.textContent, MCP);
+    assert.equal(row.querySelector(".pinned-value")?.textContent, MCP);
     await page.click(page.find("Copy MCP", "button"));
     assert.deepEqual(written, [MCP]);
   } finally {

@@ -38,7 +38,7 @@ pub trait SettingsSection:
 
     /// Keys under this section that no operation may change, each with why: the file and
     /// the environment still set them.
-    const LOCKED: &'static [(&'static str, &'static str)] = &[];
+    const PINNED: &'static [(&'static str, &'static str)] = &[];
 
     /// Keys a save restarts `serve` for, each with why, in at most 60 characters. A save of
     /// any other key applies at once through [`Live`].
@@ -204,7 +204,7 @@ struct Claimed {
     configured: Value,
     default: Value,
     schema: Value,
-    locked: &'static [(&'static str, &'static str)],
+    pinned: &'static [(&'static str, &'static str)],
     restarts: &'static [(&'static str, &'static str)],
     built: Built,
 }
@@ -296,7 +296,7 @@ impl Settings {
         }
     }
 
-    /// Sets dotted `key` from `flag`: it wins over the environment and locks the key. Call
+    /// Sets dotted `key` from `flag`: it wins over the environment and pins the key. Call
     /// before its section is claimed.
     pub fn set_by_flag(&mut self, flag: &str, key: &str, raw: String) {
         self.sources.overrides.push(Override {
@@ -445,7 +445,7 @@ impl Settings {
                 configured,
                 default,
                 schema,
-                locked: S::LOCKED,
+                pinned: S::PINNED,
                 restarts: S::RESTART,
                 built: Arc::clone(&section) as Built,
             },
@@ -482,7 +482,7 @@ impl Settings {
         let mut configured = Map::new();
         let mut defaults = Map::new();
         let mut properties = Map::new();
-        let mut locked = BTreeMap::new();
+        let mut pinned = BTreeMap::new();
         let mut restarts = BTreeMap::new();
         let mut sections = BTreeMap::new();
         for (key, claimed) in std::mem::take(&mut self.claimed) {
@@ -490,8 +490,8 @@ impl Settings {
             defaults.insert(key.to_owned(), claimed.default);
             properties.insert(key.to_owned(), claimed.schema);
             sections.insert(key, claimed.built);
-            for (inner, why) in claimed.locked {
-                locked.insert(format!("{key}.{inner}"), (*why).to_owned());
+            for (inner, why) in claimed.pinned {
+                pinned.insert(format!("{key}.{inner}"), (*why).to_owned());
             }
             for (inner, why) in claimed.restarts {
                 restarts.insert(format!("{key}.{inner}"), (*why).to_owned());
@@ -499,7 +499,7 @@ impl Settings {
         }
         for (key, origin) in &origins {
             if matches!(origin, Origin::Environment(_) | Origin::Flag(_)) {
-                locked.insert(key.clone(), format!("set by {origin}"));
+                pinned.insert(key.clone(), format!("set by {origin}"));
             }
         }
         let mut schema = Map::new();
@@ -519,7 +519,7 @@ impl Settings {
             schema,
             configured,
             defaults,
-            locked,
+            pinned,
             restarts,
             unknown: self.unknown,
             not_secret_names: self.not_secret_names,
@@ -612,7 +612,7 @@ pub struct Effective {
     pub configured: Map<String, Value>,
     pub defaults: Map<String, Value>,
     /// Dotted key to why no operation may change it or anything under it.
-    pub locked: BTreeMap<String, String>,
+    pub pinned: BTreeMap<String, String>,
     /// Dotted key to why a save that changes it, or anything under it, restarts `serve`.
     pub restarts: BTreeMap<String, String>,
     /// Keys the file sets that no Field names, as after an upgrade removed or renamed one:
@@ -800,7 +800,7 @@ mod tests {
     }
 
     #[test]
-    fn the_environment_wins_over_the_file_and_locks_its_key() {
+    fn the_environment_wins_over_the_file_and_pins_its_key() {
         let mut s = settings(
             "serve:\n  listen: 0.0.0.0:1\n  name: file\n  workers: 2\n",
             &[
@@ -820,16 +820,16 @@ mod tests {
         );
         assert_eq!(effective.origins["serve.listen"], Origin::File(FILE.into()));
         assert_eq!(
-            effective.locked["serve.workers"],
+            effective.pinned["serve.workers"],
             "set by environment BOWERBIRD_SERVE__WORKERS"
         );
-        assert!(!effective.locked.contains_key("serve.listen"));
+        assert!(!effective.pinned.contains_key("serve.listen"));
         assert_eq!(effective.configured["serve"]["workers"], json!(3));
         assert!(effective.schema["properties"]["serve"].is_object());
     }
 
     #[test]
-    fn a_flag_wins_over_the_environment_and_locks_its_key() {
+    fn a_flag_wins_over_the_environment_and_pins_its_key() {
         let mut s = settings(
             "serve:\n  name: file\n",
             &[("BOWERBIRD_SERVE__NAME", "environment")],
@@ -837,7 +837,7 @@ mod tests {
         s.set_by_flag("--name", "serve.name", "flag".to_owned());
         assert_eq!(s.section::<ServeSettings>().unwrap().get().name, "flag");
         let effective = s.finish().unwrap();
-        assert_eq!(effective.locked["serve.name"], "set by flag --name");
+        assert_eq!(effective.pinned["serve.name"], "set by flag --name");
     }
 
     #[test]

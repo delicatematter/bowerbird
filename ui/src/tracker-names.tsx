@@ -4,6 +4,7 @@ import { useLoad } from "./common";
 import type { LiveMessage } from "./live";
 import { Link } from "./router";
 import type { AdapterListOutput, SearchTerms, TrackerListOutput } from "./types";
+import { countOf } from "./words";
 
 // The `feed` Nudge too: a poll that signs in or has its key answered moves the Tracker's standing.
 const trackerChanged = (change: LiveMessage) =>
@@ -49,7 +50,7 @@ export function AskedTerms({ terms }: { terms: SearchTerms[] }) {
   return terms.map((one, index) => (
     <span key={index}>
       {index > 0 && ", "}
-      <TrackerName id={one.indexer_id} /> <code>{one.terms}</code> · {one.releases}
+      <TrackerName id={one.indexer_id} /> <code>{one.terms}</code> · {countOf(one.releases, "Release")}
     </span>
   ));
 }

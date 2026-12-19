@@ -20,7 +20,7 @@ const { App } = await load<{ App: ComponentType }>("App.tsx");
 const { redirect } = await load<{ redirect: (to: string) => void }>("router.tsx");
 
 const field = (key: string, shape: Field["shape"], more: Partial<Field> = {}): Field =>
-  ({ key, shape, nullable: false, required: false, default: null, choices: [], fields: [], item: null, locked: null, restarts: null, expects: "text", ...more }) as Field;
+  ({ key, shape, nullable: false, required: false, default: null, choices: [], fields: [], item: null, pinned: null, restarts: null, expects: "text", ...more }) as Field;
 
 const USER = { id: "u1", email: "someone@example.invalid", name: "Someone" } as unknown as User;
 const SAVED = { change: "1 Config item", config: [], errors: [], restarts: [], secrets: [], settings: [] };

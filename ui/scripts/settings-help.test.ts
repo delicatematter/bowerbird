@@ -15,7 +15,7 @@ type Subpage = ComponentType<{ page: string; user: User; onChanged: () => void }
 const { SETTINGS, SettingsSubpage } = await load<{ SETTINGS: { page: string; label: string }[]; SettingsSubpage: Subpage }>("pages/Settings.tsx");
 
 const field = (key: string, shape: Field["shape"], more: Partial<Field> = {}): Field =>
-  ({ key, shape, nullable: false, required: false, default: null, choices: [], fields: [], item: null, locked: null, restarts: null, expects: "text", description: "Its help.", ...more }) as Field;
+  ({ key, shape, nullable: false, required: false, default: null, choices: [], fields: [], item: null, pinned: null, restarts: null, expects: "text", description: "Its help.", ...more }) as Field;
 
 /** One section per prefix a subpage homes; its keys carry every state a row or group head can have. */
 const HOMES = (await import("../src/settings-homes.json", { with: { type: "json" } })).default as Record<string, { settings: string[] }>;
@@ -23,18 +23,18 @@ const PREFIXES = [...new Set(Object.values(HOMES).flatMap((home) => home.setting
 const section = (p: string) =>
   field(p, "group", {
     fields: [
-      field(`${p}.locked`, "text", { default: "1", locked: "Set by BOWERBIRD_X", restarts: "Read once at start" }),
+      field(`${p}.pinned`, "text", { default: "1", pinned: "Set by BOWERBIRD_X", restarts: "Read once at start" }),
       field(`${p}.default`, "text", { default: "2" }),
       field(`${p}.file`, "text", { default: "3" }),
       field(`${p}.restarts`, "text", { restarts: "Read once at start" }),
       field(`${p}.plain`, "text"),
-      field(`${p}.unset`, "group", { nullable: true, locked: "Set by BOWERBIRD_Y", restarts: "Read once at start", fields: [field(`${p}.unset.a`, "text")] }),
-      field(`${p}.set`, "group", { nullable: true, locked: "Set by BOWERBIRD_Z", restarts: "Read once at start", fields: [field(`${p}.set.a`, "text", { locked: "Set by BOWERBIRD_Z" })] }),
+      field(`${p}.unset`, "group", { nullable: true, pinned: "Set by BOWERBIRD_Y", restarts: "Read once at start", fields: [field(`${p}.unset.a`, "text")] }),
+      field(`${p}.set`, "group", { nullable: true, pinned: "Set by BOWERBIRD_Z", restarts: "Read once at start", fields: [field(`${p}.set.a`, "text", { pinned: "Set by BOWERBIRD_Z" })] }),
       field(`${p}.restart_group`, "group", { nullable: true, restarts: "Read once at start", fields: [field(`${p}.restart_group.a`, "text")] }),
     ],
   });
 const nested = (p: string, leaf: object): object => p.split(".").reduceRight<object>((inner, name) => ({ [name]: inner }), leaf);
-const values = Object.assign({}, ...PREFIXES.map((p) => nested(p, { locked: "x", set: { a: "y" } })));
+const values = Object.assign({}, ...PREFIXES.map((p) => nested(p, { pinned: "x", set: { a: "y" } })));
 const origins = Object.fromEntries(PREFIXES.map((p) => [`${p}.file`, "file /state/settings.yaml"]));
 
 const USER = { id: "user_1", email: "wren@example.invalid", display_name: "Wren", password: true } as unknown as User;
@@ -77,14 +77,14 @@ for (const { page: name, label } of SETTINGS.filter((entry) => entry.page !== "t
 }
 
 // Mutation: `StateMarks` drops the key's help from its tip, or draws the key's `HelpMark` beside it.
-test("the OIDC-style group head and a locked row each show one question mark holding the key's help, then the state's", BOUNDED, async () => {
+test("the OIDC-style group head and a pinned row each show one question mark holding the key's help, then the state's", BOUNDED, async () => {
   const page = await mount(() => createElement(SettingsSubpage, { page: "downloads", user: USER, onChanged: () => {} }), "/settings/downloads", answers);
   const head = page.findAll((element) => element.matches("legend") && words(element).includes("Restarts"))[0];
   assert.ok(head);
-  assert.match(words(head), /Locked\s*Restarts\s*\?/);
-  const locked = page.findAll((element) => element.dataset.key === "qbittorrent.locked")[0];
-  assert.match(words(locked.querySelector(".field-key") as Element), /qbittorrent\.locked\s*Locked\s*Restarts\s*\?$/);
-  const mark = locked.querySelector("button.help-mark") as HTMLElement;
+  assert.match(words(head), /Pinned\s*Restarts\s*\?/);
+  const pinned = page.findAll((element) => element.dataset.key === "qbittorrent.pinned")[0];
+  assert.match(words(pinned.querySelector(".field-key") as Element), /qbittorrent\.pinned\s*Pinned\s*Restarts\s*\?$/);
+  const mark = pinned.querySelector("button.help-mark") as HTMLElement;
   await page.click(mark);
   const tip = document.getElementById(mark.getAttribute("aria-describedby") ?? "") as HTMLElement;
   assert.deepEqual([...tip.children].map((line) => words(line)), ["Its help.", "Set by BOWERBIRD_X", "Read once at start"]);

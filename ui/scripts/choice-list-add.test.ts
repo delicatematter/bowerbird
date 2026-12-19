@@ -11,7 +11,7 @@ after(done);
 const { Tuner } = await load<{ Tuner: ComponentType }>("pages/Tuner.tsx");
 
 const field = (key: string, shape: Field["shape"], more: Partial<Field> = {}): Field =>
-  ({ key, shape, nullable: false, required: false, default: null, choices: [], fields: [], item: null, locked: null, restarts: null, expects: "text", ...more }) as Field;
+  ({ key, shape, nullable: false, required: false, default: null, choices: [], fields: [], item: null, pinned: null, restarts: null, expects: "text", ...more }) as Field;
 
 /** The Tuner, which draws `engine.languages`, with nothing else to show. */
 const tuner = (fields: Field[]) => ({

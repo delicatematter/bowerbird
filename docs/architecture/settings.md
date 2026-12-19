@@ -22,7 +22,7 @@
 **Because:** keys contain `_` themselves.
 
 ### One settings file, which Bowerbird rewrites
-**Chose:** `settings.yaml` in the state folder is the only file; `settings_save` rewrites it whole, and a reset removes the key so it takes its default. The environment wins over it and locks its keys. A save first compares the file on disk with the one it was checked against, and refuses (`conflict`) if a hand edit or another save came between.
+**Chose:** `settings.yaml` in the state folder is the only file; `settings_save` rewrites it whole, and a reset removes the key so it takes its default. The environment wins over it and pins its keys. A save first compares the file on disk with the one it was checked against, and refuses (`conflict`) if a hand edit or another save came between.
 **Over:** a second file of saved values over `settings.yaml`; a `--set` flag; a table in the store.
 **Because:** with two files a reset had to save the default over the file's value, and a reset on Downloads once wrote null over `qbittorrent.url` and turned the client off (#747); one file has one answer to "where is this set". The cost: comments in `settings.yaml` are lost at the first save, and a read-only `settings.yaml` (a ConfigMap) makes every save fail; such a deployment sets keys by environment instead.
 **Revisit if:** a deployment needs `settings.yaml` read-only and saves through the page.
@@ -141,12 +141,12 @@ A Rate limit's `quota` takes only a day (`1000/d`). `tmdb.rate_limit` in `settin
 **Because:** restarts are kept to a minimum, components reading settings rather than copies, and an explicit list of what still restarts and why. A watch channel is what Config kinds already use. Sessions, the Live stream and Jobs survive the `exec`, and it needs no supervisor: only `/proc` and `execve`, which no capabilities and no new privileges allow (`tests/restart.rs`, and the published image under a read-only mount and the default seccomp profile in [ci.md](ci.md#the-published-image-restarts-in-place-under-rootless-runc-hardened-as-the-trial-runs-it)). A refused exec exits non-zero after the save is written, so a restart policy is the fallback, not the mechanism.
 **Revisit if:** a restart key starts changing often.
 
-Every key below needs a restart or is locked; every other key applies live. A key an environment variable sets is locked as well, and no save changes it; a Secret field is never locked.
+Every key below needs a restart or is pinned; every other key applies live. A key an environment variable sets is pinned as well, and no save changes it; a Secret field is never pinned.
 
 | Key | Applies | Why |
 |---|---|---|
 | `serve.mode` | restart | Shadow is read once at start |
-| `serve.listen` | next start; locked | could leave no way in |
+| `serve.listen` | next start; pinned | could leave no way in |
 | `auth.oidc` | restart | Built once at start |
 | `auth.public_url` | restart | Built once at start |
 
@@ -156,15 +156,15 @@ Every key below needs a restart or is locked; every other key applies live. A ke
 **Because:** every open page, not only the saver's, sees the restart coming, and a page with a wrong clock still shows the server's count. `version`, `commit` and `mode` are the same after an `exec`.
 **Revisit if:** saves that restart come often enough that 3 seconds each matters.
 
-### Locked keys are the section's to name
-**Chose:** `SettingsSection::LOCKED` lists keys no operation may change, each with a reason; a key the environment or `--log-level` sets is locked too, since a saved value would not apply. They show their value as text; inside a locked group only the group says locked. The table above lists them.
+### Pinned keys are the section's to name
+**Chose:** `SettingsSection::PINNED` lists keys no operation may change, each with a reason; a key the environment or `--log-level` sets is pinned too, since a saved value would not apply. They show their value as text; inside a pinned group only the group says pinned. The table above lists them.
 **Over:** one list in the settings crate.
 **Because:** the crate knows which of its keys could lock a person out or point the store elsewhere.
 
 ### The environment sets no Secret field (#2700)
-**Chose:** an environment variable for a Secret field, alone or inside a group set whole, is left out at start: one WARN line by key and an `unknown_key` Warning, reason `environment: <key>`. A Secret field is never locked, also inside a locked group, so the page always fills it through `settings_save`'s `secrets`. A Secret sealed before keeps working by its own name.
-**Over:** a locked Secret field the page cannot fill, set by `bowerbird secret set` alone.
-**Because:** a product decision. A field only names its Secret, so a locked one left the page no way to fill it.
+**Chose:** an environment variable for a Secret field, alone or inside a group set whole, is left out at start: one WARN line by key and an `unknown_key` Warning, reason `environment: <key>`. A Secret field is never pinned, also inside a pinned group, so the page always fills it through `settings_save`'s `secrets`. A Secret sealed before keeps working by its own name.
+**Over:** a pinned Secret field the page cannot fill, set by `bowerbird secret set` alone.
+**Because:** a product decision. A field only names its Secret, so a pinned one left the page no way to fill it.
 
 ### One write for settings, Config and Secrets
 **Chose:** `settings_save` in `bowerbird-config` takes setting keys, resets, Config changes and Secrets, checks all of them, then sets the Secrets and, inside the store's call, writes the Config changes and `settings.yaml`. It is the only write for all three; `secret_remove` removes a Secret.

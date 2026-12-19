@@ -173,7 +173,7 @@ test("a Missing film's page that still looks reads Missing and Nothing found onc
   assert.equal(times(facts, "Nothing found"), 1, facts);
   assert.equal(times(facts, "Missing"), 1, facts);
   const last = page.find("Last search", "dt").nextElementSibling!;
-  assert.deepEqual([...last.children].map(words), ["2 h ago · Nothing found yet?", "asked Juniper Bay Lantern Field 2019 · 0"]);
+  assert.deepEqual([...last.children].map(words), ["2 h ago · Nothing found yet?", "asked Juniper Bay Lantern Field 2019 · 0 Releases"]);
 });
 
 // #2619: done since by a scan, the Want's last search no longer says Nothing found yet.

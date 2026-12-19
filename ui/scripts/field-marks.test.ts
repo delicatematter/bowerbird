@@ -6,7 +6,7 @@ import { marks, originMark } from "../src/field-marks.ts";
 import type { Field } from "../src/types.ts";
 
 const field = (key: string, more: Partial<Field> = {}): Field =>
-  ({ key, shape: "text", fields: [], locked: null, restarts: null, ...more }) as Field;
+  ({ key, shape: "text", fields: [], pinned: null, restarts: null, ...more }) as Field;
 
 test("a key under a marked group does not repeat its group's mark", () => {
   const group = field("tmdb.rate_limit", { shape: "group", restarts: "Read once at start" });
@@ -22,7 +22,7 @@ test("a Field's Origin mark", () => {
   assert.deepEqual(originMark(span, "300d", false, "file /state/settings.yaml"), { origin: "File", why: "/state/settings.yaml" });
   assert.equal(originMark(span, "300d", true, "file /state/settings.yaml"), undefined);
   assert.deepEqual(originMark(span, undefined, true, "file /state/settings.yaml"), { origin: "Default" });
-  assert.deepEqual(originMark(field("serve.listen", { locked: "Set by a flag" }), "x", false, "flag --listen"), { origin: "Locked", why: "Set by a flag" });
+  assert.deepEqual(originMark(field("serve.listen", { pinned: "Set by a flag" }), "x", false, "flag --listen"), { origin: "Pinned", why: "Set by a flag" });
   assert.deepEqual(originMark(span, null, false), { origin: "Default" }, "null on a Field with a default follows it");
   assert.equal(originMark(field("priority", { shape: "integer", default: null }), undefined, false), undefined, "no default: the example shows");
 });

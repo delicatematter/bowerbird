@@ -8,7 +8,7 @@ import { withAt } from "../src/tree.ts";
 import type { Field } from "../src/types.ts";
 
 const field = (key: string, shape: Field["shape"], more: Partial<Field> = {}): Field =>
-  ({ key, shape, nullable: false, required: false, default: null, choices: [], fields: [], item: null, locked: null, restarts: null, ...more }) as Field;
+  ({ key, shape, nullable: false, required: false, default: null, choices: [], fields: [], item: null, pinned: null, restarts: null, ...more }) as Field;
 
 const settings = (draft: SettingsDraft) => saveInput(draft, {}, {});
 const items = (draft: ItemsDraft) => saveInput({}, draft, {});

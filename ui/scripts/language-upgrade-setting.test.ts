@@ -15,7 +15,7 @@ const KEY = "engine.upgrade_language_when_done";
 const TIPS = JSON.parse(readFileSync(new URL("tooltips.json", import.meta.url), "utf8")) as Record<string, string>;
 
 const field = (key: string, shape: Field["shape"], more: Partial<Field> = {}): Field =>
-  ({ key, shape, nullable: false, required: false, default: null, choices: [], fields: [], item: null, locked: null, restarts: null, expects: "text", example: null, ...more }) as Field;
+  ({ key, shape, nullable: false, required: false, default: null, choices: [], fields: [], item: null, pinned: null, restarts: null, expects: "text", example: null, ...more }) as Field;
 
 const ENGINE = field("engine", "group", {
   fields: [
