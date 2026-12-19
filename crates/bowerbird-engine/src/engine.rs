@@ -8564,18 +8564,21 @@ fn held_file(
         .collect();
     let count = u64::try_from(parts.len()).unwrap_or(u64::MAX);
     let bytes = file.judged_bytes.unwrap_or(file.bytes);
-    // A placed file's own name is Bowerbird's and states no language.
-    let name = (file.release_name.as_deref())
-        .unwrap_or_else(|| file.path.as_str().rsplit('/').next().unwrap_or_default());
-    let parsed = bowerbird_parser::for_kind(kind)
-        .parse(name)
-        .in_category(file.category_language);
-    // Its audio tracks over its name, where they state every language (#2565).
+    // Its audio tracks over its name, where they state every language (#2565): then the name
+    // is not parsed, the costliest step of judging a Library page (#2830).
     let heard =
         (file.tracks.as_ref()).and_then(|tracks| bowerbird_core::language::heard(&tracks.audio));
     let (stated, several_tracks) = match heard {
         Some(heard) => (heard, false),
-        None => (parsed.languages, parsed.several_tracks),
+        None => {
+            // A placed file's own name is Bowerbird's and states no language.
+            let name = (file.release_name.as_deref())
+                .unwrap_or_else(|| file.path.as_str().rsplit('/').next().unwrap_or_default());
+            let parsed = bowerbird_parser::for_kind(kind)
+                .parse(name)
+                .in_category(file.category_language);
+            (parsed.languages, parsed.several_tracks)
+        }
     };
     Held {
         picked: false,
@@ -8748,6 +8751,26 @@ impl Looking {
             Self::Nothing
         })
     }
+
+    /// [`Looking::of`] each of the Titles, in one read.
+    fn of_titles(
+        connection: &rusqlite::Connection,
+        title_ids: &[&TitleId],
+        when_done: WhenDone,
+    ) -> Result<HashMap<TitleId, Self>, StoreError> {
+        let wants = want::open_or_done(connection, title_ids)?;
+        Ok(title_ids
+            .iter()
+            .map(|id| {
+                let looking = match wants.get(*id) {
+                    Some((true, _)) => Self::Open,
+                    Some((false, true)) => Self::Done(when_done),
+                    _ => Self::Nothing,
+                };
+                ((*id).clone(), looking)
+            })
+            .collect())
+    }
 }
 
 /// How the Part's Profile judges its file on disk.
@@ -8892,31 +8915,43 @@ pub(crate) fn judging(profiles: Profiles, settings: Live<EngineSettings>) -> Jud
             let settings = settings.get();
             let mut compiled = HashMap::new();
             let mut by_title = HashMap::new();
+            let mut judging = Vec::new();
+            let ids: Vec<&TitleId> = titles.iter().map(|title| &title.id).collect();
+            let lookings = Looking::of_titles(connection, &ids, settings.when_done())?;
             for title in titles {
                 let Some(profile_id) = title.profile_id.as_ref().filter(|_| !title.removed) else {
                     continue;
                 };
-                let looking = Looking::of(connection, &title.id, settings.when_done())?;
+                let looking = lookings.get(&title.id).copied().unwrap_or(Looking::Nothing);
                 // Nothing looks for better: every file reads GoodEnough, as an absent Part does.
                 if looking == Looking::Nothing {
                     by_title.insert(title.id.clone(), HashMap::new());
                     continue;
                 }
+                judging.push((*title, profile_id, looking));
+            }
+            // The Titles' files and kept Parts in one read for them all, not one a Title (#2830).
+            let read: Vec<&Title> = judging.iter().map(|(title, ..)| *title).collect();
+            let mut reads = TitleFiles::of_titles(files.as_ref(), connection, &read)?;
+            let ids: Vec<&TitleId> = read.iter().map(|title| &title.id).collect();
+            let kept = want::kept_as_is_of_titles(connection, &ids)?;
+            for (title, profile_id, looking) in judging {
                 let languages = Languages::new(&settings.languages, title);
-                let kept = want::kept_as_is(connection, &title.id)?;
-                let read = TitleFiles::through(files.as_ref(), connection, title)?;
+                let Some(read) = reads.remove(&title.id) else {
+                    continue;
+                };
                 let mut judged = HashMap::new();
-                for part in &read.parts {
-                    if part.state != PartState::Available {
+                for (part_id, state) in &read.parts {
+                    if *state != PartState::Available {
                         continue;
                     }
-                    if kept.contains(&part.id) {
-                        judged.insert(part.id.clone(), bowerbird_core::Judged::GoodEnough);
+                    if kept.contains(part_id) {
+                        judged.insert(part_id.clone(), bowerbird_core::Judged::GoodEnough);
                         continue;
                     }
-                    let file = read.on_disk.get(&part.id).map(|(_, held)| held);
+                    let file = read.on_disk.get(part_id).map(|(_, held)| held);
                     let held = judge_file(&profiles, &mut compiled, profile_id, file, &languages);
-                    judged.insert(part.id.clone(), held.judged(looking));
+                    judged.insert(part_id.clone(), held.judged(looking));
                 }
                 by_title.insert(title.id.clone(), judged);
             }
@@ -8926,43 +8961,75 @@ pub(crate) fn judging(profiles: Profiles, settings: Live<EngineSettings>) -> Jud
 }
 
 /// A Title's Parts and the file each holds on disk, measured as Decide measures a Release.
+#[derive(Default)]
 pub(crate) struct TitleFiles {
-    pub parts: Vec<Part>,
+    /// Each Part's state, in [`want::parts`] order.
+    pub parts: Vec<(PartId, PartState)>,
     pub on_disk: HashMap<PartId, (media_file::MediaFile, Held)>,
 }
 
 impl TitleFiles {
-    fn read(connection: &rusqlite::Connection, title: &Title) -> Result<Self, StoreError> {
-        let running = want::running_minutes(connection, &title.id)?;
-        let on_disk = media_file::on_disk_of_title(connection, &title.id)?
-            .into_iter()
-            .map(|(part_id, (file, others))| {
-                let held = held_file(&file, &part_id, &others, title.kind, &running);
-                (part_id, (file, held))
-            })
-            .collect();
-        Ok(Self {
-            parts: want::parts(connection, &title.id)?,
-            on_disk,
-        })
+    /// Each Title's, in one read for them all.
+    fn read(
+        connection: &rusqlite::Connection,
+        titles: &[&Title],
+    ) -> Result<HashMap<TitleId, Self>, StoreError> {
+        let ids: Vec<&TitleId> = titles.iter().map(|title| &title.id).collect();
+        let mut parts = want::parts_of_titles(connection, &ids)?;
+        let mut on_disk = media_file::on_disk_of_titles(connection, &ids)?;
+        let mut read = HashMap::new();
+        for title in titles {
+            if read.contains_key(&title.id) {
+                continue;
+            }
+            let Some(want::TitleParts { states, running }) = parts.remove(&title.id) else {
+                read.insert(title.id.clone(), Self::default());
+                continue;
+            };
+            let on_disk = (states.iter())
+                .filter_map(|(part_id, _)| {
+                    let (file, others) = on_disk.remove(part_id)?;
+                    let held = held_file(&file, part_id, &others, title.kind, &running);
+                    Some((part_id.clone(), (file, held)))
+                })
+                .collect();
+            read.insert(
+                title.id.clone(),
+                Self {
+                    parts: states,
+                    on_disk,
+                },
+            );
+        }
+        Ok(read)
     }
 
-    /// Read once per `files`; read anew without.
-    pub(crate) fn through(
+    /// Each Title's, read once per `files` and anew without: those not read yet in one read.
+    pub(crate) fn of_titles(
         files: Option<&PageFiles>,
         connection: &rusqlite::Connection,
-        title: &Title,
-    ) -> Result<Arc<Self>, StoreError> {
+        titles: &[&Title],
+    ) -> Result<HashMap<TitleId, Arc<Self>>, StoreError> {
         let Some(PageFiles(files)) = files else {
-            return Self::read(connection, title).map(Arc::new);
+            let read = Self::read(connection, titles)?;
+            return Ok(read
+                .into_iter()
+                .map(|(id, read)| (id, Arc::new(read)))
+                .collect());
         };
         let mut files = files.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(read) = files.get(&title.id) {
-            return Ok(Arc::clone(read));
+        let unread: Vec<&Title> = (titles.iter().copied())
+            .filter(|title| !files.contains_key(&title.id))
+            .collect();
+        if !unread.is_empty() {
+            for (id, read) in Self::read(connection, &unread)? {
+                files.insert(id, Arc::new(read));
+            }
         }
-        let read = Arc::new(Self::read(connection, title)?);
-        files.insert(title.id.clone(), Arc::clone(&read));
-        Ok(read)
+        Ok(titles
+            .iter()
+            .filter_map(|title| Some((title.id.clone(), Arc::clone(files.get(&title.id)?))))
+            .collect())
     }
 }
 

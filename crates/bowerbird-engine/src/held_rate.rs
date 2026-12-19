@@ -29,6 +29,7 @@ pub(crate) fn held_rates(
 ) -> Result<HashMap<TitleId, HeldRate>, StoreError> {
     let mut compiled = HashMap::new();
     let mut rates = HashMap::new();
+    let mut reads = TitleFiles::of_titles(Some(files), connection, titles)?;
     for title in titles {
         let profile = match &title.profile_id {
             Some(id) => compiled
@@ -37,11 +38,13 @@ pub(crate) fn held_rates(
                 .as_ref(),
             None => None,
         };
-        let read = TitleFiles::through(Some(files), connection, title)?;
+        let Some(read) = reads.remove(&title.id) else {
+            continue;
+        };
         let mut hdrs = Vec::new();
         let (mut per_hour, mut target, mut counted) = (0_u128, 0_u128, 0_u128);
-        for part in &read.parts {
-            let Some((file, held)) = read.on_disk.get(&part.id) else {
+        for (part_id, _) in &read.parts {
+            let Some((file, held)) = read.on_disk.get(part_id) else {
                 continue;
             };
             hdrs.push(HdrSeen::of(file.quality.hdr, file.hdr_unread()));

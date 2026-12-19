@@ -1194,9 +1194,10 @@ impl Operation for TitleList {
             .iter()
             .flat_map(|library| library.media_path_ids().cloned())
             .collect();
+        // On its own connection: the Library's longest read keeps no other request waiting (#2830).
         let (page, counts) = self
             .store
-            .call(move |connection| {
+            .read(move |connection| {
                 // Only this filter judges the whole library: a row's own flag is judged with its
                 // page, so the Library read page by page judges each Title once (#2812).
                 if input.wants_better {
@@ -2730,7 +2731,7 @@ mod tests {
         let ran = Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
         let sink = Arc::clone(&ran);
         store
-            .call(move |connection| {
+            .read(move |connection| {
                 connection.trace_v2(
                     rusqlite::trace::TraceEventCodes::SQLITE_TRACE_STMT,
                     Some(move |event: rusqlite::trace::TraceEvent<'_>| {
@@ -2747,8 +2748,15 @@ mod tests {
             .unwrap();
         let mut paged = Vec::new();
         let mut counted = Vec::new();
+        const FILES: &str = "ORDER BY part.id, media_file.id DESC";
+        let files_read = || {
+            (ran.lock().unwrap().iter())
+                .filter(|sql| sql.contains(FILES))
+                .count()
+        };
         let mut offset = 0;
         loop {
+            let before = files_read();
             let page = list
                 .call(
                     context(),
@@ -2756,6 +2764,11 @@ mod tests {
                 )
                 .await
                 .unwrap();
+            // #2830: a page reads its rows' files together, the Titles judged then those not.
+            assert!(
+                (1..=2).contains(&(files_read() - before)),
+                "each Title's files read once, a page's together"
+            );
             paged.extend(page.page.items.iter().map(shown));
             counted.push(page.all);
             match page.page.next_offset {
@@ -2769,11 +2782,6 @@ mod tests {
 
         let ran = ran.lock().unwrap();
         let runs = |of: &str| ran.iter().filter(|sql| sql.contains(of)).count();
-        assert_eq!(
-            runs("ORDER BY part.id, media_file.id DESC"),
-            FILMS + SHOWS,
-            "each Title's files read once"
-        );
         assert_eq!(
             runs("SELECT title.id, title.body, (SELECT media_file.media_path_id"),
             1,
@@ -2874,7 +2882,7 @@ mod tests {
         let ran = Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
         let sink = Arc::clone(&ran);
         store
-            .call(move |connection| {
+            .read(move |connection| {
                 connection.trace_v2(
                     rusqlite::trace::TraceEventCodes::SQLITE_TRACE_STMT,
                     Some(move |event: rusqlite::trace::TraceEvent<'_>| {
@@ -2939,5 +2947,199 @@ mod tests {
             .unwrap();
         assert!(past.page.items.is_empty());
         assert_eq!(past.page.total, u32::try_from(TITLES).unwrap());
+    }
+
+    /// #2830: a Library page works out its rows' states and counts in statements for the whole
+    /// page, so a page of shows runs as many statements for 6 rows as for 2, and never reads a
+    /// Title's Parts, files or Warnings on their own. The rows are those one whole read gives.
+    #[tokio::test]
+    async fn a_library_page_runs_as_many_statements_for_many_rows_as_for_few() {
+        const SHOWS: usize = 6;
+        let dir = tempfile::tempdir().unwrap();
+        let store = bowerbird_wants::testing::store(&dir);
+        store
+            .call(|connection| {
+                for n in 0..SHOWS {
+                    let want = want::add(
+                        connection,
+                        &EventBus::default(),
+                        NewWant {
+                            kind: Kind::Show,
+                            name: format!("Show {n}"),
+                            year: Some(2000),
+                            ids: Default::default(),
+                            scope: Scope::default(),
+                            profile_id: ProfileId::new("full"),
+                        },
+                        "local",
+                    )?;
+                    for episode in 1..=4 {
+                        let metadata = PartMetadata {
+                            season: Some(1),
+                            number: Some(episode),
+                            name: None,
+                            release_dates: ReleaseDates {
+                                air: Some(format!("2001-01-0{episode}")),
+                                ..ReleaseDates::default()
+                            },
+                            running_minutes: Some(45),
+                            absolute: None,
+                            tvdb_id: None,
+                        };
+                        let part_id = want::add_part(
+                            connection,
+                            &want.title.id,
+                            &Scope::default(),
+                            &metadata,
+                            &[],
+                            None,
+                            bowerbird_core::Announced::Before,
+                            "2026-01-01",
+                        )?;
+                        // The last episode is missing, so each row counts one Part short, and
+                        // a `file_gone` names it, so the page reads Warnings too.
+                        if episode == 4 {
+                            warning::raise(
+                                connection,
+                                &warning::NewWarning {
+                                    kind: bowerbird_core::WarningKind::FileGone,
+                                    subject: warning::Subject::Title(want.title.id.clone()),
+                                    want_id: None,
+                                    part_ids: vec![part_id],
+                                    paths: Vec::new(),
+                                    reason: None,
+                                    client: None,
+                                    release_id: None,
+                                    release_name: None,
+                                    message: "gone".into(),
+                                },
+                            )?;
+                            continue;
+                        }
+                        want::set_part_state(connection, &part_id, PartState::Available)?;
+                        let resolution = if episode == 1 { "720p" } else { "1080p" };
+                        media_file::record(
+                            connection,
+                            &NewMediaFile {
+                                part_id,
+                                media_path_id: MediaPathId::new("tv"),
+                                path: LibraryPath::new(format!(
+                                    "Show {n}/Show.{n}.S01E0{episode}.{resolution}.WEB-DL-GRP.mkv"
+                                )),
+                                bytes: 1_000_000_000,
+                                quality: serde_json::from_value(serde_json::json!({
+                                    "source": "web_dl", "resolution": resolution,
+                                }))?,
+                                revision: Revision::default(),
+                                unchecked: None,
+                                judged_bytes: None,
+                                header: Default::default(),
+                                tracks: None,
+                                piece: None,
+                            },
+                        )?;
+                    }
+                    // As library_scan adopts: no Want.
+                    if n % 3 == 0 {
+                        connection.execute("DELETE FROM want WHERE id = ?1", [&want.id])?;
+                    }
+                }
+                Ok(())
+            })
+            .await
+            .unwrap();
+        let profiles: BTreeMap<ProfileId, bowerbird_core::Profile> =
+            serde_json::from_value(serde_json::json!({
+                "full": { "levels": [
+                    { "resolution": "1080p", "target": "2GB/h" },
+                    { "resolution": "720p", "target": "1GB/h" },
+                ] },
+            }))
+            .unwrap();
+        let profiles = Profiles::new(tokio::sync::watch::channel(Arc::new(profiles)).1);
+        let judging = crate::engine::judging(
+            profiles.clone(),
+            Live::fixed(crate::EngineSettings::default()),
+        );
+        let list = TitleList {
+            store: store.clone(),
+            library_config: LibraryConfig::new(
+                tokio::sync::watch::channel(Arc::new(BTreeMap::new())).1,
+            ),
+            served: Served {
+                unplaceable_of: want::all_placeable(),
+                has_indexer: Arc::new(|_| true),
+                judged_of: judging(None),
+            },
+            judging,
+            profiles,
+        };
+        let context = || CallContext {
+            caller: Caller::User(bowerbird_core::id::UserId::generate()),
+        };
+        let input = |value| serde_json::from_value::<TitleListInput>(value).unwrap();
+
+        let ran = Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+        let sink = Arc::clone(&ran);
+        store
+            .read(move |connection| {
+                connection.trace_v2(
+                    rusqlite::trace::TraceEventCodes::SQLITE_TRACE_STMT,
+                    Some(move |event: rusqlite::trace::TraceEvent<'_>| {
+                        if let rusqlite::trace::TraceEvent::Stmt(statement, _) = event {
+                            let sql = statement.sql();
+                            let sql = sql.split_whitespace().collect::<Vec<_>>().join(" ");
+                            sink.lock().unwrap().push(sql);
+                        }
+                    }),
+                )?;
+                Ok(())
+            })
+            .await
+            .unwrap();
+        let mut statements = Vec::new();
+        let mut rows = Vec::new();
+        for limit in [2, SHOWS] {
+            ran.lock().unwrap().clear();
+            let page = list
+                .call(context(), input(serde_json::json!({ "limit": limit })))
+                .await
+                .unwrap();
+            assert_eq!(page.page.items.len(), limit);
+            rows.push(serde_json::to_value(&page.page.items).unwrap());
+            let ran = ran.lock().unwrap();
+            for one_title in [
+                "title_id = ?1",
+                "FROM title WHERE id = ?1",
+                "FROM warning WHERE id = ?1",
+            ] {
+                let per_row: Vec<&String> =
+                    ran.iter().filter(|sql| sql.contains(one_title)).collect();
+                assert!(per_row.is_empty(), "read a Title at a time: {per_row:#?}");
+            }
+            // Open Warnings by subject: only the download client's, once.
+            let subject = ran.iter().filter(|sql| sql.contains("title_id IS ?2"));
+            assert_eq!(subject.count(), 1);
+            statements.push(ran.len());
+        }
+        assert_eq!(
+            statements[0], statements[1],
+            "statements for 2 rows, then 6"
+        );
+        // Nothing a row shows changed: the first rows of the long page are the short page.
+        let whole = rows[1].as_array().unwrap();
+        assert_eq!(rows[0].as_array().unwrap()[..], whole[..2]);
+        assert!(
+            (whole.iter()).all(|row| row["parts_available"] == 3 && row["parts_out_all"] == 4),
+            "{whole:#?}"
+        );
+        assert!(
+            (whole.iter()).any(|row| row["want_state"].is_string()),
+            "{whole:#?}"
+        );
+        assert!(
+            (whole.iter()).any(|row| row["wants_better"] == true),
+            "{whole:#?}"
+        );
     }
 }

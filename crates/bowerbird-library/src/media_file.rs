@@ -1838,20 +1838,22 @@ pub fn live_of_title(
     )
 }
 
-/// [`on_disk`] of each of the Title's Parts holding a file, with the Parts it is
-/// [`sharing`] with: two statements a Title, not two a Part (#2813).
-pub fn on_disk_of_title(
+/// [`on_disk`] of each of the Titles' Parts holding a file, with the Parts it is [`sharing`]
+/// with: two statements for them all, not two a Part (#2813, #2830).
+pub fn on_disk_of_titles(
     connection: &Connection,
-    title_id: &TitleId,
+    title_ids: &[&TitleId],
 ) -> Result<HashMap<PartId, (MediaFile, Vec<PartId>)>, StoreError> {
+    let ids = serde_json::to_string(&title_ids.iter().map(|id| id.as_str()).collect::<Vec<_>>())?;
     let files = read(
         connection,
         "SELECT media_file.id, media_file.body
          FROM part CROSS JOIN media_file ON media_file.part_id = part.id
-         WHERE part.title_id = ?1 AND json_extract(media_file.body, '$.replaced_by') IS NULL
+         WHERE part.title_id IN (SELECT value FROM json_each(?1))
+             AND json_extract(media_file.body, '$.replaced_by') IS NULL
              AND json_extract(media_file.body, '$.gone_at') IS NULL
          ORDER BY part.id, media_file.id DESC",
-        [title_id],
+        [&ids],
     )?;
     let mut by_part: HashMap<PartId, Vec<MediaFile>> = HashMap::new();
     for file in files {
@@ -1872,11 +1874,12 @@ pub fn on_disk_of_title(
          FROM part CROSS JOIN media_file AS file ON file.part_id = part.id
              CROSS JOIN media_file AS other ON other.media_path_id = file.media_path_id
                  AND other.path = file.path AND other.part_id != file.part_id
-         WHERE part.title_id = ?1 AND json_extract(file.body, '$.replaced_by') IS NULL
+         WHERE part.title_id IN (SELECT value FROM json_each(?1))
+             AND json_extract(file.body, '$.replaced_by') IS NULL
              AND json_extract(file.body, '$.gone_at') IS NULL
          ORDER BY other.part_id",
     )?;
-    let rows = statement.query_map([title_id], |row| {
+    let rows = statement.query_map([&ids], |row| {
         Ok((
             row.get::<_, MediaFileId>(0)?,
             row.get::<_, PartId>(1)?,

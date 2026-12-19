@@ -275,11 +275,10 @@ fn screens(title_id: &str, event_id: &str) -> Vec<Screen> {
     ]
 }
 
-/// Collects each distinct statement the connection runs from now on. Replaces the store's
-/// own SQL logging from `open`: tests only.
-fn record(connection: &mut Connection) -> Arc<Mutex<Vec<String>>> {
-    let seen = Arc::new(Mutex::new(Vec::new()));
-    let sink = Arc::clone(&seen);
+/// Collects into `seen` each distinct statement the connection runs from now on. Replaces the
+/// store's own SQL logging from `open`: tests only.
+fn record(connection: &mut Connection, seen: &Arc<Mutex<Vec<String>>>) {
+    let sink = Arc::clone(seen);
     connection
         .trace_v2(
             TraceEventCodes::SQLITE_TRACE_STMT,
@@ -294,7 +293,6 @@ fn record(connection: &mut Connection) -> Arc<Mutex<Vec<String>>> {
             }),
         )
         .expect("trace registers");
-    seen
 }
 
 fn backlog_search(connection: &Connection, title_id: &TitleId) -> Result<(), StoreError> {
@@ -549,11 +547,21 @@ async fn every_page_finds_its_rows_through_an_index() {
     assert_eq!(saved["errors"], json!([]), "{saved}");
     let mut faults = Vec::new();
     for screen in screens(title_id.as_str(), event_id.as_str()) {
-        let seen = app
-            .store
-            .call(|connection| Ok(record(connection)))
-            .await
-            .expect("trace starts");
+        // Both connections: a long read runs on the store's reader.
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        for read in [false, true] {
+            let seen = Arc::clone(&seen);
+            let start = move |connection: &mut Connection| {
+                record(connection, &seen);
+                Ok(())
+            };
+            let started = if read {
+                app.store.read(start).await
+            } else {
+                app.store.call(start).await
+            };
+            started.expect("trace starts");
+        }
         run(&app, &screen.run, &title_id).await;
         let statements = seen.lock().expect("statements lock").clone();
         assert!(

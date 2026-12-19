@@ -1451,80 +1451,98 @@ pub fn activity(
         Some(want_id) => Some(read_want(connection, &want_id)?.scope()),
         None => None,
     };
-    activity_scoped(connection, title_id, scope.as_ref())
+    let title = read_title(connection, title_id)?.title();
+    let parts = PageParts::read(connection, &[title_id])?;
+    Ok(activities(connection, &[(&title, scope.as_ref())], &parts)?
+        .remove(title_id)
+        .unwrap_or_default())
 }
 
-/// [`activity`], given the Scope of the Title's Want, or None when it has no Want.
-fn activity_scoped(
+/// A page's Parts, each read once for its Wants' states and its counts (#2830). Made per
+/// request and dropped with it, so no write can leave it stale.
+struct PageParts(HashMap<TitleId, Vec<(PartRecord, RunningJob)>>);
+
+impl PageParts {
+    /// The Titles' Parts, each with what its running Job adds to its state.
+    fn read(connection: &Connection, title_ids: &[&TitleId]) -> Result<Self, StoreError> {
+        let ids =
+            serde_json::to_string(&title_ids.iter().map(|id| id.as_str()).collect::<Vec<_>>())?;
+        // A Job's `Job::choosing`, and one in Fetch that has not reached the client.
+        let mut statement = connection.prepare(&format!(
+            "SELECT part.id, part.body,
+                 EXISTS (SELECT 1 FROM job_part JOIN job ON job.id = job_part.job_id
+                     WHERE job_part.part_id = part.id
+                     AND json_extract(job.body, '$.state') = 'running'
+                     AND json_extract(job.body, '$.choose_at') IS NOT NULL
+                     AND json_extract(job.body, '$.stage') IN ('search', 'decide')),
+                 EXISTS (SELECT 1 FROM job_part JOIN job ON job.id = job_part.job_id
+                     WHERE job_part.part_id = part.id
+                     AND json_extract(job.body, '$.state') = 'running'
+                     AND json_extract(job.body, '$.stage') = 'fetch'
+                     AND json_extract(job.body, '$.client_download_id') IS NULL),
+                 EXISTS ({SHADOWED_JOB} AND job_part.part_id = part.id)
+             FROM part WHERE title_id IN (SELECT value FROM json_each(?1))"
+        ))?;
+        let rows = statement.query_map([ids], |row| {
+            let flags: [bool; 3] = [row.get(2)?, row.get(3)?, row.get(4)?];
+            Ok((row.get::<_, PartId>(0)?, row.get::<_, String>(1)?, flags))
+        })?;
+        let mut parts: HashMap<TitleId, Vec<(PartRecord, RunningJob)>> = HashMap::new();
+        for row in rows {
+            let (id, body, [choosing, taken, shadowed]) = row?;
+            let record: PartRecord = record::decode("part", id.as_str(), &body)?;
+            let download = record.download.as_ref();
+            let job = RunningJob {
+                choosing,
+                taken,
+                shadowed,
+                client: download.map(|download| download.state),
+                stuck: download
+                    .and_then(|download| download.stuck.as_ref())
+                    .map(|stuck| stuck.kind),
+            };
+            let title_id = record.part.title_id.clone();
+            parts.entry(title_id).or_default().push((record, job));
+        }
+        Ok(Self(parts))
+    }
+
+    fn of(&self, title_id: &TitleId) -> &[(PartRecord, RunningJob)] {
+        self.0.get(title_id).map_or(&[], Vec::as_slice)
+    }
+}
+
+/// [`activity`] of each Title, given the Scope of its Want or None without one.
+fn activities(
     connection: &Connection,
-    title_id: &TitleId,
-    scope: Option<&Scope>,
-) -> Result<HashMap<PartId, PartActivity>, StoreError> {
-    let title = read_title(connection, title_id)?;
-    let (status, film_year) = (
-        title.status,
-        ReleaseDates::film_year(title.kind, title.year),
-    );
-    // A Job's `Job::choosing`, and one in Fetch that has not reached the client.
-    let mut statement = connection.prepare(&format!(
-        "SELECT part.id, part.body,
-             EXISTS (SELECT 1 FROM job_part JOIN job ON job.id = job_part.job_id
-                 WHERE job_part.part_id = part.id
-                 AND json_extract(job.body, '$.state') = 'running'
-                 AND json_extract(job.body, '$.choose_at') IS NOT NULL
-                 AND json_extract(job.body, '$.stage') IN ('search', 'decide')),
-             EXISTS (SELECT 1 FROM job_part JOIN job ON job.id = job_part.job_id
-                 WHERE job_part.part_id = part.id
-                 AND json_extract(job.body, '$.state') = 'running'
-                 AND json_extract(job.body, '$.stage') = 'fetch'
-                 AND json_extract(job.body, '$.client_download_id') IS NULL),
-             EXISTS ({SHADOWED_JOB} AND job_part.part_id = part.id)
-         FROM part WHERE title_id = ?1"
-    ))?;
-    let rows = statement.query_map([title_id], |row| {
-        let flags: [bool; 3] = [row.get(2)?, row.get(3)?, row.get(4)?];
-        Ok((row.get::<_, PartId>(0)?, row.get::<_, String>(1)?, flags))
-    })?;
-    let named_gone: HashSet<PartId> = warning::open_about(
-        connection,
-        &warning::Subject::Title(title_id.clone()),
-        WarningKind::FileGone,
-    )?
-    .into_iter()
-    .flat_map(|open| open.parts.into_iter().map(|part| part.id))
-    .collect();
-    let mut records = Vec::new();
-    for row in rows {
-        let (id, body, [choosing, taken, shadowed]) = row?;
-        let record: PartRecord = record::decode("part", id.as_str(), &body)?;
-        let download = record.download.as_ref();
-        let job = RunningJob {
-            choosing,
-            taken,
-            shadowed,
-            client: download.map(|download| download.state),
-            stuck: download
-                .and_then(|download| download.stuck.as_ref())
-                .map(|stuck| stuck.kind),
-        };
-        records.push((id, record, job));
+    titles: &[(&Title, Option<&Scope>)],
+    parts: &PageParts,
+) -> Result<HashMap<TitleId, HashMap<PartId, PartActivity>>, StoreError> {
+    let ids: Vec<&TitleId> = titles.iter().map(|(title, _)| &title.id).collect();
+    let mut named_gone = warning::parts_open_about_titles(connection, &ids, WarningKind::FileGone)?;
+    let mut activities = HashMap::new();
+    for (title, scope) in titles {
+        let records = parts.of(&title.id);
+        let named_gone = named_gone.remove(&title.id).unwrap_or_default();
+        let film_year = ReleaseDates::film_year(title.kind, title.year);
+        let listed: Vec<&Part> = records.iter().map(|(record, _)| &record.part).collect();
+        let mut activity = HashMap::new();
+        for (record, job) in records {
+            let out_day = part::out_day(&record.part, listed.iter().copied(), film_year);
+            let gone = record.part.state == PartState::Skipped
+                && named_gone.contains(&record.part.id)
+                && scope.is_some_and(|scope| scope.includes(&record.part, Announced::Before));
+            let part = PartActivity {
+                counts: counts_toward_done(&record.part, out_day, record.dropped, title.status),
+                gone,
+                stopped: record.stopped,
+                ..PartActivity::new(record.part.state, *job)
+            };
+            activity.insert(record.part.id.clone(), part);
+        }
+        activities.insert(title.id.clone(), activity);
     }
-    let listed: Vec<&Part> = records.iter().map(|(_, record, _)| &record.part).collect();
-    let mut activity = HashMap::new();
-    for (id, record, job) in &records {
-        let out_day = part::out_day(&record.part, listed.iter().copied(), film_year);
-        let gone = record.part.state == PartState::Skipped
-            && named_gone.contains(id)
-            && scope.is_some_and(|scope| scope.includes(&record.part, Announced::Before));
-        let part = PartActivity {
-            counts: counts_toward_done(&record.part, out_day, record.dropped, status),
-            gone,
-            stopped: record.stopped,
-            ..PartActivity::new(record.part.state, *job)
-        };
-        activity.insert(id.clone(), part);
-    }
-    Ok(activity)
+    Ok(activities)
 }
 
 /// A running Job with a Shadow choice, joined to its Parts; `activity` and `shadowed` add the Part.
@@ -1548,6 +1566,17 @@ pub fn wants_of_titles(
     served: &Served,
     title_ids: &[TitleId],
 ) -> Result<HashMap<TitleId, WantDetail>, StoreError> {
+    let parts = PageParts::read(connection, &title_ids.iter().collect::<Vec<_>>())?;
+    wants_of_page(connection, served, title_ids, &parts)
+}
+
+/// [`wants_of_titles`], their Parts read.
+fn wants_of_page(
+    connection: &Connection,
+    served: &Served,
+    title_ids: &[TitleId],
+    parts: &PageParts,
+) -> Result<HashMap<TitleId, WantDetail>, StoreError> {
     let ids = serde_json::to_string(&title_ids.iter().map(TitleId::as_str).collect::<Vec<_>>())?;
     // In one statement, not a read per Title (#2824).
     let mut wants: Vec<WantDetail> = records_where(
@@ -1558,7 +1587,7 @@ pub fn wants_of_titles(
     .into_iter()
     .map(|(want, title)| WantDetail::from(want.unstated(&title)))
     .collect();
-    with_state(connection, served, &mut wants)?;
+    with_state_of_page(connection, served, &mut wants, parts)?;
     with_ask_again(connection, &mut wants)?;
     Ok(wants
         .into_iter()
@@ -1617,15 +1646,34 @@ pub fn with_state(
     served: &Served,
     wants: &mut [WantDetail],
 ) -> Result<(), StoreError> {
+    let ids: Vec<&TitleId> = wants.iter().map(|detail| &detail.want.title.id).collect();
+    let parts = PageParts::read(connection, &ids)?;
+    with_state_of_page(connection, served, wants, &parts)
+}
+
+/// [`with_state`], the Wants' Parts read.
+fn with_state_of_page(
+    connection: &Connection,
+    served: &Served,
+    wants: &mut [WantDetail],
+    parts: &PageParts,
+) -> Result<(), StoreError> {
     let client_down = client_down(connection)?;
     let titles: Vec<&Title> = wants.iter().map(|detail| &detail.want.title).collect();
     let mut judged_by_title = (served.judged_of)(connection, &titles)?;
+    // The Wants in hand give the Scopes, so none is read again per Title (#2824).
+    let scoped: Vec<(&Title, Option<&Scope>)> = (wants.iter())
+        .map(|detail| (&detail.want.title, Some(&detail.want.scope)))
+        .collect();
+    let mut activities = activities(connection, &scoped, parts)?;
+    let ids: Vec<&TitleId> = titles.iter().map(|title| &title.id).collect();
+    let mut upgrades = running_upgrades(connection, &ids)?;
     for detail in wants {
         let want = &mut detail.want;
         let judged = judged_by_title.remove(&want.title.id).unwrap_or_default();
-        // The Want in hand gives the Scope, so it is not read again per Title (#2824).
-        let activity = activity_scoped(connection, &want.title.id, Some(&want.scope))?;
+        let activity = activities.remove(&want.title.id).unwrap_or_default();
         want.progress = progress(activity, &judged);
+        // #2836: read for the page at once.
         let unplaceable = (served.unplaceable_of)(connection, &want.title)?;
         let read_only = unplaceable.as_ref().and_then(Unplaceable::read_only);
         let has_indexer = (served.has_indexer)(&want.title);
@@ -1634,12 +1682,15 @@ pub fn with_state(
             read_only: read_only.is_some(),
             no_place: matches!(unplaceable, Some(Unplaceable::NoMediaPath(_))),
             ..stored_facts(
-                connection,
                 &want.title,
                 &want.scope,
                 want.matched,
                 client_down,
-            )?
+                &(parts.of(&want.title.id).iter())
+                    .map(|(record, _)| record.part.clone())
+                    .collect::<Vec<_>>(),
+                upgrades.remove(&want.title.id).unwrap_or_default(),
+            )
         };
         want.state = WantState::of(&facts, &want.progress);
         detail.read_only_media_path = read_only
@@ -3169,11 +3220,20 @@ pub fn is_kept_as_is(connection: &Connection, id: &PartId) -> Result<bool, Store
     Ok(!part_records(connection, condition, [id])?.is_empty())
 }
 
-/// The Title's Parts whose file is `kept_as_is!`.
-pub fn kept_as_is(connection: &Connection, title_id: &TitleId) -> Result<Vec<PartId>, StoreError> {
-    let condition = concat!("title_id = ?1 AND ", part_kept_as_is!());
-    let records = part_records(connection, condition, [title_id])?;
-    Ok(records.into_iter().map(|record| record.part.id).collect())
+/// The Titles' Parts whose file is `kept_as_is!`, in one read: each Title's body is read
+/// once, not once a Part.
+pub fn kept_as_is_of_titles(
+    connection: &Connection,
+    title_ids: &[&TitleId],
+) -> Result<HashSet<PartId>, StoreError> {
+    let ids = serde_json::to_string(&title_ids.iter().map(|id| id.as_str()).collect::<Vec<_>>())?;
+    let mut statement = connection.prepare(concat!(
+        "SELECT part.id FROM title CROSS JOIN part ON part.title_id = title.id
+         WHERE title.id IN (SELECT value FROM json_each(?1)) AND ",
+        kept_as_is!()
+    ))?;
+    let rows = statement.query_map([ids], |row| row.get(0))?;
+    Ok(rows.collect::<Result<_, _>>()?)
 }
 
 /// Whether a person picked for the Part ([`PartRecord::picked`]).
@@ -4590,7 +4650,8 @@ pub fn titles(
         )?,
     };
     let ids: Vec<TitleId> = titles.iter().map(|(title, _)| title.id.clone()).collect();
-    let wants = wants_of_titles(connection, served, &ids)?;
+    let parts = PageParts::read(connection, &ids.iter().collect::<Vec<_>>())?;
+    let wants = wants_of_page(connection, served, &ids, &parts)?;
     // A Want's progress already judged its files: only a Title without one is judged again.
     let mut wanting_better: HashSet<TitleId> = (wants.iter())
         .filter(|(_, detail)| detail.want.progress.wants_better_reason.is_some())
@@ -4601,7 +4662,7 @@ pub fn titles(
         wanting_better.extend(wanting_better_titles(connection, served, Some(&without))?);
     }
     Ok(TitleListPage {
-        titles: summaries(connection, titles, wants)?,
+        titles: summaries(connection, titles, wants, &parts)?,
         total,
         wanting_better,
     })
@@ -4703,8 +4764,9 @@ pub fn summary(
         [id],
         |row| row.get(0),
     )?;
-    let wants = wants_of_titles(connection, served, std::slice::from_ref(id))?;
-    let mut summaries = summaries(connection, vec![(title, held)], wants)?;
+    let parts = PageParts::read(connection, &[id])?;
+    let wants = wants_of_page(connection, served, std::slice::from_ref(id), &parts)?;
+    let mut summaries = summaries(connection, vec![(title, held)], wants, &parts)?;
     summaries
         .pop()
         .ok_or_else(|| StoreError::NotFound(format!("title {id}")))
@@ -4715,6 +4777,7 @@ fn summaries(
     connection: &Connection,
     titles: Vec<(Title, bool)>,
     wants: HashMap<TitleId, WantDetail>,
+    parts: &PageParts,
 ) -> Result<Vec<TitleSummary>, StoreError> {
     let held: HashSet<&TitleId> = titles
         .iter()
@@ -4727,7 +4790,7 @@ fn summaries(
             Some((id, state))
         })
         .collect();
-    counted(connection, titles, states)
+    counted(connection, titles, states, Some(parts))
 }
 
 /// Each listed Want's Title as `title_list` counts it, so the Wants page and the Library
@@ -4762,17 +4825,35 @@ pub fn want_summaries(
         .iter()
         .map(|detail| (detail.want.title.id.clone(), detail.want.state))
         .collect();
-    counted(connection, titles, states)
+    counted(connection, titles, states, None)
 }
 
+/// `parts`: the Titles' Parts when already read.
 fn counted(
     connection: &Connection,
     titles: Vec<(Title, bool)>,
     mut states: HashMap<TitleId, WantState>,
+    parts: Option<&PageParts>,
 ) -> Result<Vec<TitleSummary>, StoreError> {
     let ids: Vec<TitleId> = titles.iter().map(|(title, _)| title.id.clone()).collect();
     let mut downloads = downloads(connection, &ids)?;
-    let mut counts = part_counts(connection, &ids)?;
+    let mut counts = match parts {
+        Some(parts) => {
+            let film_years = (titles.iter())
+                .map(|(title, _)| {
+                    (
+                        title.id.clone(),
+                        ReleaseDates::film_year(title.kind, title.year),
+                    )
+                })
+                .collect();
+            let read = (ids.iter())
+                .flat_map(|id| parts.of(id).iter().map(|(record, _)| record.part.clone()))
+                .collect();
+            counts_of(connection, &ids, read, &film_years)?
+        }
+        None => part_counts(connection, &ids)?,
+    };
     let mut on_disk = on_disk(connection, &ids)?;
     let mut not_found = not_found(connection, &ids)?;
     let mut watched = crate::watched::of_titles(connection, &ids)?;
@@ -4898,38 +4979,51 @@ fn on_disk(
             );
         }
     }
+    // Two walks, each from its covering index, not one reading every file's body (#2830).
     let mut statement = connection.prepare(
-        "SELECT DISTINCT part.title_id, json_extract(media_file.body, '$.quality.resolution'),
-             json_extract(media_file.body, '$.unchecked')
+        "SELECT DISTINCT part.title_id, json_extract(media_file.body, '$.quality.resolution')
          FROM part CROSS JOIN media_file ON media_file.part_id = part.id
          WHERE part.title_id IN (SELECT value FROM json_each(?1))
          AND json_extract(media_file.body, '$.replaced_by') IS NULL
          AND json_extract(media_file.body, '$.gone_at') IS NULL",
     )?;
     let rows = statement.query_map([&ids], |row| {
-        Ok((
-            row.get::<_, TitleId>(0)?,
-            row.get::<_, Option<String>>(1)?,
-            row.get::<_, Option<String>>(2)?,
-        ))
+        Ok((row.get::<_, TitleId>(0)?, row.get::<_, Option<String>>(1)?))
     })?;
     let mut lowest: HashMap<TitleId, Option<Resolution>> = HashMap::new();
     for row in rows {
-        let (id, resolution, unchecked) = row?;
+        let (id, resolution) = row?;
         // A resolution this build does not know counts as unknown.
         let resolution: Option<Resolution> = resolution
             .and_then(|text| serde_json::from_value(serde_json::Value::String(text)).ok());
-        let unfinished = unchecked.and_then(|text| text.parse().ok()).filter(|why| {
+        let low = lowest.entry(id).or_insert(resolution);
+        *low = (*low).min(resolution);
+    }
+    // With the resolution, so the last unfinished one listed is the one a single walk of both
+    // would end on.
+    let mut statement = connection.prepare(
+        "SELECT DISTINCT part.title_id, json_extract(media_file.body, '$.quality.resolution'),
+             json_extract(media_file.body, '$.unchecked')
+         FROM part CROSS JOIN media_file ON media_file.part_id = part.id
+         WHERE part.title_id IN (SELECT value FROM json_each(?1))
+         AND json_extract(media_file.body, '$.unchecked') IS NOT NULL
+         AND json_extract(media_file.body, '$.replaced_by') IS NULL
+         AND json_extract(media_file.body, '$.gone_at') IS NULL",
+    )?;
+    let rows = statement.query_map([&ids], |row| {
+        Ok((row.get::<_, TitleId>(0)?, row.get::<_, String>(2)?))
+    })?;
+    for row in rows {
+        let (id, unchecked) = row?;
+        let unfinished = unchecked.parse().ok().filter(|why| {
             matches!(
                 why,
                 Unchecked::CutShort | Unchecked::Empty | Unchecked::Unreadable
             )
         });
         if unfinished.is_some() {
-            on_disk.entry(id.clone()).or_default().unchecked = unfinished;
+            on_disk.entry(id).or_default().unchecked = unfinished;
         }
-        let low = lowest.entry(id).or_insert(resolution);
-        *low = (*low).min(resolution);
     }
     for (id, resolution) in lowest {
         on_disk.entry(id).or_default().resolution = resolution;
@@ -4956,15 +5050,11 @@ fn part_counts(
     title_ids: &[TitleId],
 ) -> Result<HashMap<TitleId, PartCounts>, StoreError> {
     let ids: Vec<&str> = title_ids.iter().map(|id| id.as_str()).collect();
-    let mut parts = parts_where(
+    let parts = parts_where(
         connection,
         "title_id IN (SELECT value FROM json_each(?1))",
         [serde_json::to_string(&ids)?],
     )?;
-    let holding = skipped_holding_files(connection, &ids)?;
-    for part in &mut parts {
-        part.state = held_state(part, holding.contains(&part.id));
-    }
     let film_years: HashMap<TitleId, Option<u16>> = titles_where(
         connection,
         "title.id IN (SELECT value FROM json_each(?1))",
@@ -4973,6 +5063,21 @@ fn part_counts(
     .into_iter()
     .map(|title| (title.id, ReleaseDates::film_year(title.kind, title.year)))
     .collect();
+    counts_of(connection, title_ids, parts, &film_years)
+}
+
+/// [`part_counts`] of the Titles' `parts`.
+fn counts_of(
+    connection: &Connection,
+    title_ids: &[TitleId],
+    mut parts: Vec<Part>,
+    film_years: &HashMap<TitleId, Option<u16>>,
+) -> Result<HashMap<TitleId, PartCounts>, StoreError> {
+    let ids: Vec<&str> = title_ids.iter().map(|id| id.as_str()).collect();
+    let holding = skipped_holding_files(connection, &ids)?;
+    for part in &mut parts {
+        part.state = held_state(part, holding.contains(&part.id));
+    }
     let today = date::today();
     let mut of_title: HashMap<&TitleId, Vec<&Part>> = HashMap::new();
     for part in &parts {
@@ -5097,6 +5202,24 @@ pub fn is_open(connection: &Connection, title_id: &TitleId) -> Result<bool, Stor
     )?)
 }
 
+/// [`is_open`] and [`is_done`] of each of the Titles, in one read; a Title with no Want has no
+/// entry.
+pub fn open_or_done(
+    connection: &Connection,
+    title_ids: &[&TitleId],
+) -> Result<HashMap<TitleId, (bool, bool)>, StoreError> {
+    let ids = serde_json::to_string(&title_ids.iter().map(|id| id.as_str()).collect::<Vec<_>>())?;
+    let mut statement = connection.prepare(concat!(
+        "SELECT want.title_id, ",
+        open_want!(),
+        ", ",
+        done_want!(),
+        " FROM want WHERE want.title_id IN (SELECT value FROM json_each(?1))"
+    ))?;
+    let rows = statement.query_map([ids], |row| Ok((row.get(0)?, (row.get(1)?, row.get(2)?))))?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
 /// Whether the Title's Want is done: then a Release replaces a held file only from a higher
 /// Level.
 pub fn is_done(connection: &Connection, title_id: &TitleId) -> Result<bool, StoreError> {
@@ -5173,6 +5296,50 @@ pub fn parts(connection: &Connection, title_id: &TitleId) -> Result<Vec<Part>, S
              json_extract(body, '$.number'), id",
         [title_id],
     )
+}
+
+/// What judging a Title's files reads of its Parts: each one's state, in [`parts`] order, and
+/// [`running_minutes`].
+#[derive(Debug, Clone, Default)]
+pub struct TitleParts {
+    pub states: Vec<(PartId, PartState)>,
+    pub running: HashMap<PartId, u32>,
+}
+
+/// [`TitleParts`] of each Title, in one statement for them all and without reading each
+/// Part whole (#2830); a Title with no Part has no entry.
+pub fn parts_of_titles(
+    connection: &Connection,
+    title_ids: &[&TitleId],
+) -> Result<HashMap<TitleId, TitleParts>, StoreError> {
+    let ids = serde_json::to_string(&title_ids.iter().map(|id| id.as_str()).collect::<Vec<_>>())?;
+    let mut statement = connection.prepare(
+        "SELECT id, title_id, json_extract(body, '$.state'),
+             json_extract(body, '$.running_minutes')
+         FROM part WHERE title_id IN (SELECT value FROM json_each(?1))
+         ORDER BY json_extract(body, '$.season'), json_extract(body, '$.number'), id",
+    )?;
+    let rows = statement.query_map([ids], |row| {
+        let state: String = row.get(2)?;
+        Ok((
+            row.get::<_, PartId>(0)?,
+            row.get::<_, TitleId>(1)?,
+            state.parse::<PartState>().map_err(|e| invalid(2, e))?,
+            row.get::<_, Option<i64>>(3)?,
+        ))
+    })?;
+    let mut of_titles: HashMap<TitleId, TitleParts> = HashMap::new();
+    for row in rows {
+        let (id, title_id, state, minutes) = row?;
+        let of_title = of_titles.entry(title_id).or_default();
+        if let Some(minutes) = minutes.and_then(|minutes| u32::try_from(minutes).ok())
+            && minutes > 0
+        {
+            of_title.running.insert(id.clone(), minutes);
+        }
+        of_title.states.push((id, state));
+    }
+    Ok(of_titles)
 }
 
 pub fn part(connection: &Connection, id: &PartId) -> Result<Part, StoreError> {
@@ -6619,13 +6786,7 @@ impl WantRecord {
     fn into_want(self, connection: &Connection, title: &TitleRecord) -> Result<Want, StoreError> {
         let mut want = self.unstated(title);
         want.progress = WantProgress::of(activity(connection, &title.id)?.into_values());
-        let facts = stored_facts(
-            connection,
-            &want.title,
-            &want.scope,
-            want.matched,
-            client_down(connection)?,
-        )?;
+        let facts = stored_facts_of(connection, &want, client_down(connection)?)?;
         want.state = WantState::of(&facts, &want.progress);
         Ok(want)
     }
@@ -6650,13 +6811,7 @@ impl WantRecord {
 /// fulfilled and reopened.
 pub(crate) fn reads_done(connection: &Connection, want: &Want) -> Result<bool, StoreError> {
     let client_down = client_down(connection)?;
-    let facts = stored_facts(
-        connection,
-        &want.title,
-        &want.scope,
-        want.matched,
-        client_down,
-    )?;
+    let facts = stored_facts_of(connection, want, client_down)?;
     Ok(WantState::done(&facts, &want.progress))
 }
 
@@ -6669,40 +6824,62 @@ fn client_down(connection: &Connection) -> Result<bool, StoreError> {
     Ok(open.iter().any(Warning::client_down))
 }
 
-/// What [`WantState::of`] reads from the store alone; [`with_state`] adds the rest.
+/// What [`WantState::of`] reads from the store alone, given the Title's Parts and
+/// [`running_upgrades`]; [`with_state`] adds the rest.
 fn stored_facts(
-    connection: &Connection,
     title: &Title,
     scope: &Scope,
     matched: bool,
     client_down: bool,
-) -> Result<WantFacts, StoreError> {
-    let parts = parts(connection, &title.id)?;
-    Ok(WantFacts {
+    parts: &[Part],
+    upgrades: WantProgress,
+) -> WantFacts {
+    WantFacts {
         needs_pick: title.needs_pick,
         matched,
         canceled: scope.is_empty(),
-        closed: scope.closed(title.status, &parts),
+        closed: scope.closed(title.status, parts),
         lists_none: parts.is_empty(),
         client_down,
-        upgrades: running_upgrades(connection, &title.id)?,
+        upgrades,
         ..WantFacts::default()
-    })
+    }
 }
 
-/// The Title's held files whose upgrade a running Job has taken past Decide, counted as
+/// [`stored_facts`] of one Want, read.
+fn stored_facts_of(
+    connection: &Connection,
+    want: &Want,
+    client_down: bool,
+) -> Result<WantFacts, StoreError> {
+    let upgrades = running_upgrades(connection, &[&want.title.id])?
+        .remove(&want.title.id)
+        .unwrap_or_default();
+    Ok(stored_facts(
+        &want.title,
+        &want.scope,
+        want.matched,
+        client_down,
+        &parts(connection, &want.title.id)?,
+        upgrades,
+    ))
+}
+
+/// Each Title's held files whose upgrade a running Job has taken past Decide, counted as
 /// their Parts would be: queued until the client starts it, then its Download's own word,
-/// then processing.
+/// then processing. A Title with none has no entry.
 fn running_upgrades(
     connection: &Connection,
-    title_id: &TitleId,
-) -> Result<WantProgress, StoreError> {
+    title_ids: &[&TitleId],
+) -> Result<HashMap<TitleId, WantProgress>, StoreError> {
+    let ids = serde_json::to_string(&title_ids.iter().map(|id| id.as_str()).collect::<Vec<_>>())?;
     let mut statement = connection.prepare(&format!(
         "SELECT part.id, part.body, json_extract(job.body, '$.stage'),
              json_extract(job.body, '$.client_download_id') IS NULL
-         FROM part {UPGRADE} {WORKING_UPGRADE} AND part.title_id = ?1"
+         FROM part {UPGRADE} {WORKING_UPGRADE}
+             AND part.title_id IN (SELECT value FROM json_each(?1))"
     ))?;
-    let rows = statement.query_map([title_id], |row| {
+    let rows = statement.query_map([ids], |row| {
         Ok((
             row.get::<_, PartId>(0)?,
             row.get::<_, String>(1)?,
@@ -6710,17 +6887,18 @@ fn running_upgrades(
             row.get::<_, bool>(3)?,
         ))
     })?;
-    let mut upgrades = Vec::new();
+    let mut upgrades: HashMap<TitleId, Vec<PartActivity>> = HashMap::new();
     for row in rows {
         let (id, body, stage, unsent) = row?;
+        let record: PartRecord = record::decode("part", id.as_str(), &body)?;
+        let of_title = upgrades.entry(record.part.title_id.clone()).or_default();
         if stage != "fetch" {
-            upgrades.push(PartActivity::new(
+            of_title.push(PartActivity::new(
                 PartState::Processing,
                 RunningJob::default(),
             ));
             continue;
         }
-        let record: PartRecord = record::decode("part", id.as_str(), &body)?;
         let download = record.download.as_ref().filter(|_| !unsent);
         // An unsent add reads Queued through `client`: a Downloading Part ignores `taken`.
         let job = RunningJob {
@@ -6733,9 +6911,12 @@ fn running_upgrades(
             ..RunningJob::default()
         };
         // The Part stays `available`; Downloading only makes it count by its Download's word.
-        upgrades.push(PartActivity::new(PartState::Downloading, job));
+        of_title.push(PartActivity::new(PartState::Downloading, job));
     }
-    Ok(WantProgress::of(upgrades))
+    Ok(upgrades
+        .into_iter()
+        .map(|(id, parts)| (id, WantProgress::of(parts)))
+        .collect())
 }
 
 /// An upgrade, joined from `part`: a running Job on an available Part.
@@ -9033,7 +9214,8 @@ mod tests {
         .await;
     }
 
-    /// #2831: the Wants page reads each Want's Parts once to work out its progress and state.
+    /// #2831: the Wants page reads each Want's Parts once to work out its progress and state,
+    /// all of them in one statement (#2830).
     #[tokio::test]
     async fn the_wants_page_reads_each_wants_parts_once() {
         with_store(|connection| {
@@ -9073,13 +9255,15 @@ mod tests {
                 10,
             )?;
             assert_eq!(listed.total, 3);
-            let parts_reads = ran
-                .lock()
-                .unwrap()
-                .iter()
-                .filter(|sql| sql.ends_with("FROM part WHERE title_id = ?1"))
-                .count();
-            assert_eq!(parts_reads, 3, "one read of Parts a Want");
+            let ran = ran.lock().unwrap();
+            let runs = |of: &str| ran.iter().filter(|sql| sql.contains(of)).count();
+            // #2830: one read of the Parts of every Want listed, not one a Want.
+            assert_eq!(runs("FROM part WHERE title_id = ?1"), 0, "no read a Want");
+            assert_eq!(
+                runs("'$.choose_at') IS NOT NULL"),
+                1,
+                "the listed Wants' Parts in one read"
+            );
             Ok(())
         })
         .await;

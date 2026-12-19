@@ -18,6 +18,9 @@ CREATE TABLE IF NOT EXISTS part (
 -- `part_title_state` also serves the foreign key and `title_id = ?`: no `title_id` index.
 CREATE INDEX IF NOT EXISTS part_title_state ON part (title_id, json_extract(body, '$.state'));
 CREATE INDEX IF NOT EXISTS part_state ON part (json_extract(body, '$.state'), title_id);
+-- `title_list`'s Downloads: the few Parts in one, without reading every Part's body (#2830).
+CREATE INDEX IF NOT EXISTS part_download ON part (title_id)
+    WHERE json_extract(body, '$.download') IS NOT NULL;
 
 -- A row until canceled, done ones too: a canceled Want is deleted and the event
 -- log keeps it. `body` is its `WantRecord`; one Want per Title.

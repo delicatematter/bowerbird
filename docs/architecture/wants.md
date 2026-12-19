@@ -178,7 +178,7 @@ What goes, daily unless said; a setting of `0s` keeps for ever:
 **Revisit if:** another page reads the `wants_better` filter page by page.
 
 ### A page reads each row's files once; only the first page places the whole library (#2813)
-**Chose:** a `title_list` request reads each row's files once (`PageFiles`, two statements a Title), and both judging and `held_rates` use that read. Every Title the filter matches is placed only for the first page's `media_paths` and `all`, or to filter by `media_path_id`. Other pages place only their rows and serve no counts.
+**Chose:** a `title_list` request reads each row's files once (`PageFiles`, two statements a page since #2830), and both judging and `held_rates` use that read. Every Title the filter matches is placed only for the first page's `media_paths` and `all`, or to filter by `media_path_id`. Other pages place only their rows and serve no counts.
 **Over:** reads or placements kept across requests; counts on every page.
 **Because:** nothing outlives a request, so no write can leave it stale. The Library reads its pages once per load and draws its tabs from the rows. The whole read of 4,960 Titles holding 74,000 files went from 5.4 s to 2.5 s; the timings are on the pull request.
 **Revisit if:** a caller needs the counts on a later page.
@@ -188,3 +188,10 @@ What goes, daily unless said; a setting of `0s` keeps for ever:
 **Over:** a total on the first page only, as `media_paths` is.
 **Because:** `total` is on every `Page` and ends the read through `next_offset`. Without it the shared shape changes for every caller. The separate count cost 7 to 8 ms a page at 4,960 Titles. The page statement's own sort, 40 to 55 ms on every page, is now the cost.
 **Revisit if:** the page statement's sort is made cheap and the count shows again.
+
+### A page works out its rows' states and counts in reads of the whole page (#2830)
+**Chose:** a `title_list` page decodes its rows' Parts once (`PageParts`) for both its Wants' states and its counts. Their files, Lookings, kept Parts, `file_gone` Warnings and running upgrades are each one statement for the page. Judging reads each Part's state and running time with `json_extract`, not its body. A held file's name is parsed only when its audio tracks do not state its languages.
+**Over:** reads per Title, and each Part decoded three times.
+**Because:** a page runs as many statements for 500 rows as for 2. On a store of 650 Titles (450 shows of 60 to 150 episodes, 45,000 files), release build, the whole Library read went from 0.99 to 1.02 s to 0.54 to 0.56 s, and a 500-row page from 0.74 to 0.75 s to 0.38 to 0.39 s. What is left is mostly judging: every held file is decoded and judged by its Profile in code (about 130 ms of a 500-row page of shows), which no statement can do. Nothing outlives a request.
+**Revisit if:** judging passes half of a page's time.
+

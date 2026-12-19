@@ -31,6 +31,27 @@ CREATE INDEX IF NOT EXISTS media_file_live_media_path ON media_file (
     json_extract(body, '$.bytes')
 );
 
+-- `title_list`'s files not found and files cut short, empty or unreadable: the few live files
+-- marked so, without reading every file's body (#2830).
+CREATE INDEX IF NOT EXISTS media_file_live_not_found ON media_file (
+    part_id,
+    json_extract(body, '$.replaced_by'),
+    json_extract(body, '$.gone_at'),
+    media_path_id,
+    path
+) WHERE json_extract(body, '$.not_found') = 1;
+
+-- In `media_file_live_bytes`'s order, which picks the reason a Title with several shows.
+CREATE INDEX IF NOT EXISTS media_file_live_unchecked ON media_file (
+    part_id,
+    json_extract(body, '$.replaced_by'),
+    json_extract(body, '$.gone_at'),
+    json_extract(body, '$.quality.resolution'),
+    media_path_id,
+    path,
+    json_extract(body, '$.unchecked')
+) WHERE json_extract(body, '$.unchecked') IS NOT NULL;
+
 -- `media_path_list`'s Titles per Media path: live files by Media path with their Part, from the index alone.
 CREATE INDEX IF NOT EXISTS media_file_live_media_path_part ON media_file (
     json_extract(body, '$.replaced_by'),

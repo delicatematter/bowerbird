@@ -12,6 +12,12 @@
 **Because:** at 5,000 Titles, 50,000 Parts and 60,000 files (#615), reading the body made the Library page 36 ms (20 with columns), its resolution filter 120 ms, the gauges 95 ms and a scan's paths 48 ms; with the indexes, which cover those queries, 13, 38, 28 and 14 ms. The cost: a query uses an index only when it spells the expression exactly as the index does.
 **Revisit if:** EXPLAIN QUERY PLAN shows a hot `media_file` query reading the body.
 
+### The Library's rare marks are read from partial indexes
+**Chose:** `media_file_live_not_found`, `media_file_live_unchecked` and `part_download`, partial indexes holding only the live files marked not found or unfinished and the Parts in a Download.
+**Over:** reading every file's and Part's body for a mark few carry.
+**Because:** a `title_list` page of 500 shows read 35,000 bodies for them: 32, about 15 and 20 ms on the build machine, under 5 ms each with the indexes (#2830). The unfinished one keeps `media_file_live_bytes`' order, so a Title with several unfinished files shows the same reason as before. The cost: a write that sets or clears a mark updates its index.
+**Revisit if:** most files carry a mark.
+
 ### A Media path's Titles are counted from a third liveness index
 **Chose:** `media_file_live_media_path_part`, live files by Media path with their Part, for `media_path_list`'s `held` (#516).
 **Over:** the two liveness indexes alone.
@@ -35,11 +41,11 @@
 **Because:** a comment or whitespace edit in a file must never ask for a wipe, and a changed table must never be used silently.
 **Revisit if:** a CHECK or trigger change needs catching; the pragmas cannot see either.
 
-### One connection behind a mutex, on the blocking pool
-**Chose:** one `rusqlite::Connection` behind a `std::sync::Mutex`, every call through `spawn_blocking`.
-**Over:** a connection pool (`r2d2`), or `tokio-rusqlite`.
-**Because:** SQLite allows one writer anyway, and our reads are small. Twenty lines of our own beat a dependency.
-**Revisit if:** a long read (a UI listing, an export) visibly stalls writes; then add read-only connections. At full size the longest hold is a scan's commit, about 210 ms (measured at 565 Titles); the `debug` log level logs such waits with their caller.
+### One writer connection, and one reader for long reads
+**Chose:** one `rusqlite::Connection` behind a `std::sync::Mutex` for writes and short reads (`Store::call`), and a second, `query_only` connection for long reads (`Store::read`), each call one snapshot. Both run on the blocking pool. `title_list` reads through `read`.
+**Over:** one connection for everything; a pool (`r2d2`), or `tokio-rusqlite`.
+**Because:** `media_path_list` answered in 1.66 s when sent with the Library's first page and in 0.12 s alone: it waited for `title_list` on the one connection. WAL lets a reader run beside the writer. One reader is the smallest change that keeps a short read from waiting for a long one. Sent together in-process (#2830), the first page and `media_path_list`'s read took 0.11 s and 0.05 s on one connection, and 0.06 s each with the reader. The cost: two long reads still wait for each other, and a test that traces statements traces both connections.
+**Revisit if:** two long reads often run at once; then the reader becomes a small pool.
 
 ### No UNIQUE index on a Title's external ids
 **Chose:** `find_title` and the insert run in one call, so creating a Title never duplicates an external id. A match or refresh that learns an id another Title holds takes that Title in or leaves the id off ([metadata.md](metadata.md)).

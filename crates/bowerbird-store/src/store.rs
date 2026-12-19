@@ -2,13 +2,13 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use bowerbird_core::{ErrorKind, OperationError};
-use rusqlite::Connection;
 use rusqlite::functions::FunctionFlags;
 use rusqlite::trace::{TraceEvent, TraceEventCodes};
+use rusqlite::{Connection, OpenFlags};
 
 /// One area's tables: `CREATE ... IF NOT EXISTS` statements, embedded with `include_str!`
 /// and run at every open, so a new table or index just appears. Any other change to a
@@ -101,8 +101,10 @@ pub struct Store {
 
 #[derive(Debug)]
 struct Inner {
-    // One connection: SQLite has one writer anyway, and reads are fast enough to share it.
+    // One writer: SQLite has one anyway.
     connection: Mutex<Connection>,
+    /// For [`Store::read`]: WAL lets it read beside the writer (docs/architecture/store.md).
+    reader: Mutex<Connection>,
 }
 
 impl Store {
@@ -110,9 +112,11 @@ impl Store {
     /// this order.
     pub fn open(path: PathBuf, areas: &'static [Tables]) -> Result<Self, StoreError> {
         let connection = open(&path, areas)?;
+        let reader = open_reader(&path)?;
         Ok(Self {
             inner: Arc::new(Inner {
                 connection: Mutex::new(connection),
+                reader: Mutex::new(reader),
             }),
         })
     }
@@ -144,25 +148,71 @@ impl Store {
         let caller = std::panic::Location::caller();
         async move {
             tokio::task::spawn_blocking(move || {
-                let asked = Instant::now();
-                let mut connection = inner.connection.lock().map_err(|_| StoreError::Poisoned)?;
-                let waited = asked.elapsed();
-                let result = f(&mut connection);
-                drop(connection);
-                let held = asked.elapsed() - waited;
-                if waited + held >= SLOW_CALL {
-                    tracing::debug!(
-                        waited_ms = waited.as_millis() as u64,
-                        held_ms = held.as_millis() as u64,
-                        %caller,
-                        "slow store call"
-                    );
-                }
-                result
+                timed(
+                    caller,
+                    || inner.connection.lock().map_err(|_| StoreError::Poisoned),
+                    f,
+                )
             })
             .await?
         }
     }
+
+    /// [`Store::call`] for a long read, on a connection of its own: neither a write nor a
+    /// short read waits for it, only another long read. `f` sees one snapshot of the store
+    /// and cannot write (`query_only`).
+    #[track_caller]
+    pub fn read<T, F>(&self, f: F) -> impl Future<Output = Result<T, StoreError>> + use<T, F>
+    where
+        F: FnOnce(&mut Connection) -> Result<T, StoreError> + Send + 'static,
+        T: Send + 'static,
+    {
+        let inner = Arc::clone(&self.inner);
+        let caller = std::panic::Location::caller();
+        async move {
+            tokio::task::spawn_blocking(move || {
+                // A read that panicked wrote nothing: its open snapshot is all it can leave.
+                let lock = || {
+                    let reader = inner.reader.lock().unwrap_or_else(PoisonError::into_inner);
+                    if !reader.is_autocommit() {
+                        reader.execute_batch("ROLLBACK")?;
+                    }
+                    Ok(reader)
+                };
+                timed(caller, lock, |reader| {
+                    reader.execute_batch("BEGIN")?;
+                    let result = f(reader);
+                    reader.execute_batch("ROLLBACK")?;
+                    result
+                })
+            })
+            .await?
+        }
+    }
+}
+
+/// Runs `f` on the connection `lock` gives; at the `debug` log level, logs a call that waited
+/// for or held it over [`SLOW_CALL`] with where it came from.
+fn timed<'a, T>(
+    caller: &std::panic::Location<'_>,
+    lock: impl FnOnce() -> Result<MutexGuard<'a, Connection>, StoreError>,
+    f: impl FnOnce(&mut Connection) -> Result<T, StoreError>,
+) -> Result<T, StoreError> {
+    let asked = Instant::now();
+    let mut connection = lock()?;
+    let waited = asked.elapsed();
+    let result = f(&mut connection);
+    drop(connection);
+    let held = asked.elapsed() - waited;
+    if waited + held >= SLOW_CALL {
+        tracing::debug!(
+            waited_ms = waited.as_millis() as u64,
+            held_ms = held.as_millis() as u64,
+            %caller,
+            "slow store call"
+        );
+    }
+    result
 }
 
 const SLOW_STATEMENT: Duration = Duration::from_millis(10);
@@ -242,6 +292,23 @@ fn open(path: &Path, areas: &[Tables]) -> Result<Connection, StoreError> {
         at_open(&transaction)?;
     }
     transaction.commit()?;
+    Ok(connection)
+}
+
+/// A connection for [`Store::read`], on the store [`open`] made.
+fn open_reader(path: &Path) -> Result<Connection, StoreError> {
+    let mut connection = Connection::open_with_flags(
+        path,
+        OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )
+    .map_err(|e| StoreError::Open {
+        path: path.to_path_buf(),
+        source: e.into(),
+    })?;
+    connection.pragma_update(None, "query_only", "ON")?;
+    connection.pragma_update(None, "temp_store", "MEMORY")?;
+    time_statements(&mut connection)?;
+    add_comparable(&connection)?;
     Ok(connection)
 }
 
@@ -466,5 +533,98 @@ mod tests {
             )
             .unwrap();
         assert_eq!(index, "thing_name");
+    }
+
+    /// #2830: the Library's long read held the one connection, and every other request, a
+    /// short read or a write, waited for it. Gates the test holds stand in for long calls.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_long_read_and_a_long_write_each_leave_the_other_connection_free() {
+        let dir = TempDir::new().unwrap();
+        let store = opened(&dir, &[OLD]).unwrap();
+        let short = |store: &Store| {
+            let store = store.clone();
+            async move {
+                let call = store.call(|connection| {
+                    Ok(connection
+                        .query_row("SELECT count(*) FROM thing", [], |row| row.get::<_, i64>(0))?)
+                });
+                tokio::time::timeout(Duration::from_secs(30), call)
+                    .await
+                    .expect("the short call never waits for the long one")
+            }
+        };
+        // A long read: the short call and a write finish while it holds its connection.
+        let (entered, inside) = std::sync::mpsc::channel();
+        let (release, gate) = std::sync::mpsc::channel::<()>();
+        let long = store.read(move |connection| {
+            let before: i64 =
+                connection.query_row("SELECT count(*) FROM thing", [], |row| row.get(0))?;
+            entered.send(()).unwrap();
+            gate.recv().unwrap();
+            let after: i64 =
+                connection.query_row("SELECT count(*) FROM thing", [], |row| row.get(0))?;
+            Ok((before, after))
+        });
+        let long = tokio::spawn(long);
+        tokio::task::spawn_blocking(move || inside.recv().unwrap())
+            .await
+            .unwrap();
+        let wrote = store.call(|connection| {
+            Ok(connection.execute("INSERT INTO thing (id, name) VALUES ('a', 'A')", [])?)
+        });
+        tokio::time::timeout(Duration::from_secs(30), wrote)
+            .await
+            .expect("a write never waits for a long read")
+            .unwrap();
+        assert_eq!(short(&store).await.unwrap(), 1);
+        release.send(()).unwrap();
+        // One snapshot: the write landed mid-read and the read never saw it.
+        assert_eq!(long.await.unwrap().unwrap(), (0, 0));
+
+        // A long write: a read finishes while it holds the writer.
+        let (entered, inside) = std::sync::mpsc::channel();
+        let (release, gate) = std::sync::mpsc::channel::<()>();
+        let writing = tokio::spawn(store.call(move |connection| {
+            let transaction = connection.transaction()?;
+            transaction.execute("INSERT INTO thing (id, name) VALUES ('b', 'B')", [])?;
+            entered.send(()).unwrap();
+            gate.recv().unwrap();
+            transaction.commit()?;
+            Ok(())
+        }));
+        tokio::task::spawn_blocking(move || inside.recv().unwrap())
+            .await
+            .unwrap();
+        let read = store.read(|connection| {
+            Ok(connection
+                .query_row("SELECT count(*) FROM thing", [], |row| row.get::<_, i64>(0))?)
+        });
+        let read = tokio::time::timeout(Duration::from_secs(30), read)
+            .await
+            .expect("a read never waits for a write")
+            .unwrap();
+        assert_eq!(read, 1, "the write is not committed yet");
+        release.send(()).unwrap();
+        writing.await.unwrap().unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_read_cannot_write() {
+        let dir = TempDir::new().unwrap();
+        let store = opened(&dir, &[OLD]).unwrap();
+        let wrote = store
+            .read(|connection| {
+                Ok(connection.execute("INSERT INTO thing (id, name) VALUES ('a', 'A')", [])?)
+            })
+            .await;
+        assert!(wrote.is_err(), "{wrote:?}");
+        let read = store
+            .read(|connection| {
+                Ok(connection
+                    .query_row("SELECT count(*) FROM thing", [], |row| row.get::<_, i64>(0))?)
+            })
+            .await
+            .unwrap();
+        assert_eq!(read, 0);
     }
 }

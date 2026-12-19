@@ -554,6 +554,35 @@ pub fn open_about(
         .collect()
 }
 
+/// The Parts the open Warnings of `kind` about each of the Titles name, in one statement for
+/// them all.
+pub fn parts_open_about_titles(
+    connection: &Connection,
+    title_ids: &[&TitleId],
+    kind: WarningKind,
+) -> Result<BTreeMap<TitleId, BTreeSet<PartId>>, StoreError> {
+    let ids = serde_json::to_string(&title_ids.iter().map(|id| id.as_str()).collect::<Vec<_>>())?;
+    let mut statement = connection.prepare(
+        "SELECT id, body FROM warning WHERE json_extract(body, '$.kind') = ?1
+         AND title_id IN (SELECT value FROM json_each(?2))
+         AND json_extract(body, '$.media_path_id') IS NULL
+         AND json_extract(body, '$.metadata_source') IS NULL
+         AND json_extract(body, '$.indexer_id') IS NULL",
+    )?;
+    let rows = statement.query_map((kind.as_str(), ids), |row| {
+        Ok((row.get::<_, WarningId>(0)?, row.get::<_, String>(1)?))
+    })?;
+    let mut about: BTreeMap<TitleId, BTreeSet<PartId>> = BTreeMap::new();
+    for row in rows {
+        let (id, body) = row?;
+        let warning: WarningRecord = record::decode("warning", id.as_str(), &body)?;
+        if let Some(title_id) = warning.title_id {
+            about.entry(title_id).or_default().extend(warning.part_ids);
+        }
+    }
+    Ok(about)
+}
+
 fn open_ids(
     connection: &Connection,
     subject: &Subject,
