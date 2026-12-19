@@ -228,7 +228,7 @@ A season pack is read by its file list (#1734, below).
 
 | Cost | Calls per Tracker |
 |---|---|
-| No orders, or orders that agree | 1, as before |
+| No orders, or orders that agree | 1; an episode the Tracker answers with no Release: 2, the second its season |
 | Orders that differ, the aired query finds it | 1 |
 | An episode three orders number three ways, nothing found | 4: the three, then the aired season; anime: 3, plus `SxxEyy` |
 
