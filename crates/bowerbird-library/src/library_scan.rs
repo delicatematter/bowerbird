@@ -91,7 +91,7 @@ impl MediaPathScan {
             adopted: count(adoption.adopted.len()),
             known: adoption.known,
             moved: 0,
-            unmatched: count(adoption.unmatched.len()),
+            unmatched: counted(&adoption.unmatched),
             gone: count(gone.len()),
             adopted_list: adoption.adopted,
             unmatched_list: adoption.unmatched,
@@ -652,7 +652,7 @@ impl LibraryScan {
             media_path = %media_path_id,
             adopted = adoption.adopted.len(),
             known = adoption.known,
-            unmatched = adoption.unmatched.len(),
+            unmatched = counted(&adoption.unmatched),
             gone = gone.len(),
             resolutions_found,
             new_headers_read,
@@ -957,6 +957,17 @@ pub const CHECK_MOUNTED: &str = "check the Media path is mounted";
 
 fn count(n: usize) -> u32 {
     u32::try_from(n).unwrap_or(u32::MAX)
+}
+
+/// What a scan reports as not recognized. A removed Title's kept file waits on nobody
+/// (8.27): listed, never counted.
+fn counted(unmatched: &[Unmatched]) -> u32 {
+    count(
+        unmatched
+            .iter()
+            .filter(|u| u.reason != Unmatchable::Removed)
+            .count(),
+    )
 }
 
 #[derive(Debug, Default, Deserialize, JsonSchema)]
@@ -1337,7 +1348,7 @@ fn record_scan(
         at: bowerbird_core::date::now_seconds(),
         adopted: count(adoption.adopted.len()),
         known: adoption.known,
-        unmatched: count(adoption.unmatched.len()),
+        unmatched: counted(&adoption.unmatched),
         gone: count(gone.len()),
         seconds: started.elapsed().as_secs_f64(),
         path: media_path.to_path_buf(),

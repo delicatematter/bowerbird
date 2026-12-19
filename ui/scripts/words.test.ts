@@ -40,6 +40,7 @@ import {
   revisionWord,
   seasonWords,
   scanNews,
+  scanWords,
   scopeLabel,
   adapterSavedWords,
   seedingWords,
@@ -837,4 +838,9 @@ test("#2629: a flagged subtitle and audio track read their kind once, named or n
     { kind: "Audio", line: "AC-3 2.0 · English · Commentary" },
     { kind: "Subtitles", line: "SRT · English (SDH), French (Commentary, Forced), German (Hearing impaired)" },
   ]);
+});
+
+test("a scan that found only a removed Title's kept file says no \"not recognized\" (#2735)", () => {
+  assert.equal(scanWords({ adopted: 0, known: 46, unmatched: 0, gone: 0 }), "46 known");
+  assert.equal(scanWords({ adopted: 0, known: 46, unmatched: 1, gone: 0 }), "46 known, 1 not recognized");
 });

@@ -524,3 +524,24 @@ fn moss_lane() -> TitleMetadata {
         orders: Vec::new(),
     }
 }
+
+/// A removed Title's kept file is counted by no scan, yet listed `removed`; a file nothing
+/// recognizes still counts (#2735).
+#[tokio::test(start_paused = true)]
+async fn a_scan_does_not_count_a_removed_titles_kept_file() {
+    let mut h = Harness::new();
+    h.removed_with_its_file_kept().await;
+
+    let scanned = h.engine.scan_library().await.unwrap().unwrap();
+    let films = &scanned.media_paths[&MediaPathId::new("films")];
+    assert_eq!((films.known, films.unmatched), (0, 0));
+    assert_eq!(
+        h.unmatched().await,
+        [(PLACED.to_owned(), "removed".to_owned())]
+    );
+
+    let stray = h.world.path("films").join("Stray Clip.mkv");
+    write(&stray, "nothing recognizes this", 2);
+    let scanned = h.engine.scan_library().await.unwrap().unwrap();
+    assert_eq!(scanned.media_paths[&MediaPathId::new("films")].unmatched, 1);
+}
