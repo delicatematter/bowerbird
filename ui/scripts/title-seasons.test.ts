@@ -215,7 +215,7 @@ test("an episode's Want ends in … only where it opens the add dialog, and no s
   const asking = await page();
   assert.equal(visible(asking, "S01E10"), "Want…");
   assert.ok(switches(asking).length > 0);
-  assert.deepEqual([...new Set(switches(asking))], ["Not wanted"], "off reads Not wanted, as the rows do");
+  assert.deepEqual([...new Set(switches(asking))].sort(), ["In Library", "Not wanted"], "off reads Not wanted, or In Library with every episode held (#2751)");
 
   const want = { id: "want_1", matched: true, state: "missing", scope: { selection: { seasons: [2], parts: [], seasonless: false }, future: false, specials: false } };
   const open = await mount(() => createElement(TitlePage, { titleId: TITLE_ID, onTab: () => {} }), `/titles/${TITLE_ID}`, {
@@ -224,5 +224,5 @@ test("an episode's Want ends in … only where it opens the add dialog, and no s
     profile_list: { new_want_profile_id: "any", new_want_users: {}, profiles: [], titles: {} },
   });
   assert.equal(visible(open, "S01E10", false), "Want");
-  assert.deepEqual([...new Set(switches(open))].sort(), ["Not wanted", "Wanted"]);
+  assert.deepEqual([...new Set(switches(open))].sort(), ["In Library", "Not wanted", "Wanted"]);
 });

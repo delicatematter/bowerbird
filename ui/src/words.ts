@@ -28,6 +28,7 @@ import type {
   ConfigAction,
   DatedPart,
   DecidedBy,
+  StepDetail,
   DownloadProgress,
   DownloadState,
   Stuck,
@@ -1698,6 +1699,12 @@ export function jobReleaseName(job: Pick<JobSummary, "release_name" | "taken_ove
   return job.release_name ?? (job.taken_over ? (job.last_step?.release_name ?? null) : null);
 }
 
+/** The closest Release a search that took nothing saw: its last step's `missed.best`; null when none came close. */
+export function closestRelease(job: Pick<JobSummary, "release_name" | "last_step">): BestMissed | null {
+  const detail = job.last_step?.detail;
+  return job.release_name == null && detail?.name === "missed" ? detail.missed.best : null;
+}
+
 /** "by Ada": who canceled the Download a Job ended on; "" when no one is named. */
 export function canceledByLabel(job: Pick<JobSummary, "canceled">): string {
   const name = job.canceled?.by?.name;
@@ -2009,6 +2016,13 @@ export const DECIDED_BY_WORDS: Record<Exclude<DecidedBy, "only">, string> = {
   indexer: "Tracker priority",
   tie: "tie, by Release id",
 };
+
+/**
+ * The chosen Release's reason as a constant and its place among the acceptable: `level · 1 of 2`; a lone one reads `only`.
+ * The raw constant, not job-story's wonWords: beside a name the reason is its constant (4.54).
+ */
+export const chosenReason = (chosen: Extract<StepDetail, { name: "chosen" }>) =>
+  chosen.decided_by === "only" ? "only" : `${chosen.decided_by} · 1 of ${chosen.acceptable}`;
 
 /** "alpha", "alpha and beta", "alpha, beta and gamma"; with `or`, "alpha, beta or gamma". */
 export function listWords(items: readonly string[], last: "and" | "or" = "and"): string {

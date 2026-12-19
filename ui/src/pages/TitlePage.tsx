@@ -793,7 +793,14 @@ function Season(
       <summary>
         <h2>{seasonLabel(season)}</h2>
         {want && (
-          <SeasonSwitch title={title} label={`${seasonLabel(season)} ${WANTED_LABEL.toLowerCase()}`} on={wanted} cancels={cancels} onClick={() => want()} />
+          <SeasonSwitch
+            title={title}
+            label={`${seasonLabel(season)} ${WANTED_LABEL.toLowerCase()}`}
+            on={wanted}
+            held={group.parts_out_all > 0 && group.parts_available >= group.parts_out_all}
+            cancels={cancels}
+            onClick={() => want()}
+          />
         )}
         {season != null && episodes.onPick && group.parts_out_all > 0 && (
           // Inside <summary>, a click would also fold the season.
@@ -850,10 +857,10 @@ function Season(
 /**
  * Whether the Want takes a season whole. Shows the click at once and the server's value once
  * it answers; a click that only opens the Add dialog changes nothing yet. Off that `cancels`
- * the Want asks first, as the Want page's Cancel does.
+ * the Want asks first, as the Want page's Cancel does. Off with every episode held it reads In Library (BEHAVIORS 1.25).
  */
-function SeasonSwitch(props: { title: Title; label: string; on: boolean; cancels?: DownloadProgress[]; onClick: () => Asked }) {
-  const { title, label, on, cancels, onClick } = props;
+function SeasonSwitch(props: { title: Title; label: string; on: boolean; held: boolean; cancels?: DownloadProgress[]; onClick: () => Asked }) {
+  const { title, label, on, held, cancels, onClick } = props;
   const action = useAction();
   const confirm = useConfirm();
   const [clicked, setClicked] = useState<boolean>();
@@ -884,7 +891,7 @@ function SeasonSwitch(props: { title: Title; label: string; on: boolean; cancels
             busy={action.pending}
             onChange={(next) => (cancels && !next ? confirm.ask(true) : click(next))}
           />
-          <span>{(clicked ?? on) ? WANTED_LABEL : PART_STATE_LABEL.skipped}</span>
+          <span>{(clicked ?? on) ? WANTED_LABEL : held ? PART_STATE_LABEL.available : PART_STATE_LABEL.skipped}</span>
         </label>
       )}
       {action.error && <ErrorBox error={action.error} />}

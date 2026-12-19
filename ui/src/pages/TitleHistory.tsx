@@ -6,6 +6,7 @@ import { TrackerName, useNames } from "../tracker-names";
 import type { JobListOutput, JobSummary, ReplacedFile, Title } from "../types";
 import {
   canceledByLabel,
+  closestRelease,
   countOf,
   pillClass,
   endedReason,
@@ -13,6 +14,7 @@ import {
   jobReleaseName,
   jobWord,
   qualityLabel,
+  sizeLabel,
   sizeTextLabel,
   takenOverLabel,
   triesLabel,
@@ -67,9 +69,12 @@ export function History({ title }: { title: Title }) {
 
 function Row({ job }: { job: JobSummary }) {
   const { word, tone, help } = jobWord(job);
-  const phrase = canceledByLabel(job) || takenOverLabel(job) || triesLabel(job);
   const release = jobReleaseName(job);
+  const closest = closestRelease(job);
   const names = useNames();
+  const lead = job.last_step && endedReason(job.last_step, names.tracker);
+  const phrase = canceledByLabel(job) || takenOverLabel(job) || triesLabel(job) || (closest ? lead : "");
+  const parts = Math.max(job.part_ids.length, 1);
   return (
     <tr>
       <td data-label="When">
@@ -82,11 +87,15 @@ function Row({ job }: { job: JobSummary }) {
       </td>
       <td data-label="Release">
         {job.part_numbers.length > 0 && <b>{episodesLabel(job.part_numbers)} </b>}
-        {release ? <ReleaseName name={release} /> : <span className="muted">{job.last_step && endedReason(job.last_step, names.tracker)}</span>}
+        {release ? <ReleaseName name={release} /> : closest ? <ReleaseName name={closest.release_name} className="muted" /> : <span className="muted">{lead}</span>}
       </td>
-      <td data-label="Quality">{job.release_quality && qualityLabel(job.release_quality)}</td>
+      <td data-label="Quality">
+        {job.release_quality && qualityLabel(job.release_quality)}
+        {closest && <span className="muted">{qualityLabel({ ...closest.quality, size: null })}</span>}
+      </td>
       <td data-label="Size" className="num">
         {sizeTextLabel(job.release_size)}
+        {closest?.quality.size != null && <span className="muted">{sizeLabel(closest.quality.size * parts)}</span>}
       </td>
       <td data-label="Tracker">{job.indexer_id && <TrackerName id={job.indexer_id} />}</td>
       <td data-label="Replaced">

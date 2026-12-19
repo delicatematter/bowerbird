@@ -20,6 +20,7 @@ import type {
   WantGetOutput,
 } from "../types";
 import { CancelDownload } from "../cancel-download";
+import { ChosenWhy } from "../chosen-why";
 import { FilterChips, MoreOnScroll, ScrollBox } from "../paged-list";
 import { Help } from "../help";
 import { JobStory } from "../job-story";
@@ -709,6 +710,8 @@ function describe(event: LoggedEvent, who: Who) {
         <>
           {lead(event.by, "Chose", who)} <ReleaseName name={event.release_name} className="inline" /> for <TitleName title={event.title} />
           {partsOf(event.parts)}
+          {" "}
+          <ChosenWhy jobId={event.job_id} />
         </>
       );
     case "release_shadowed":
