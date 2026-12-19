@@ -118,7 +118,7 @@ test("no visible text on the page is a snake_case key", async () => {
 });
 
 // Mutation: a row's bin drawn as `×` again, or the Level's Add as `+`.
-test("a row deletes with the bin icon and a row adds with the word Add", async () => {
+test("a row deletes with the bin icon and a row adds with a button that starts with Add", async () => {
   const page = await open();
   const buttons = page.findAll((element) => element.matches("button"));
   const drawn = buttons.map(words);
@@ -127,7 +127,50 @@ test("a row deletes with the bin icon and a row adds with the word Add", async (
   const removes = buttons.filter((button) => (button.getAttribute("aria-label") ?? "").startsWith("Remove "));
   assert.ok(removes.length > 0);
   for (const remove of removes) assert.ok(remove.querySelector("svg") && words(remove) === "", remove.outerHTML);
-  assert.equal(words(page.find("Add a Level to hd", "button")), "Add");
+  assert.equal(words(profileCard(page, "hd").foot), "Add Level");
+});
+
+/** A Profile's card: its head line, its Level rows (the column heads left out) and its foot. */
+const profileCard = (page: Page, id: string) => {
+  const group = page.findAll((element) => element.getAttribute("role") === "group" && element.getAttribute("aria-label") === id)[0];
+  const rows = [...group.querySelectorAll<HTMLElement>(".tuner-level:not([aria-hidden])")];
+  return {
+    head: group.firstElementChild as HTMLElement,
+    columns: [...group.querySelectorAll(".tuner-level[aria-hidden] > span")].map(words),
+    levels: rows.map((row) => row.querySelector("select")?.getAttribute("aria-label")),
+    bin: (n: number) => rows[n].querySelector("button.bin-button") as HTMLElement,
+    foot: group.lastElementChild as HTMLElement,
+  };
+};
+
+// Mutation: the bin splicing the first row, a card's edit reaching every Profile, or the Level column head dropped.
+test("each Profile is one card: name and Band on its head, its Level rows under one column head, Add Level and the bin on that card only", async () => {
+  const page = await open({
+    profile_list: {
+      new_want_profile_id: "hd", remove_refused: {}, titles: {},
+      profiles: [
+        { id: "hd", origin: "builtin", item: { levels: [{ resolution: "1080p" }, { resolution: "720p" }, { resolution: "sd" }] }, levels: [], choose_after: "1h", tolerance: "10%", description: null },
+        { id: "uhd", origin: "added", item: { levels: [{ resolution: "2160p" }] }, levels: [], choose_after: "1h", tolerance: "10%", description: null },
+      ],
+    },
+  });
+  const cardsShown = page.findAll((element) => element.getAttribute("role") === "group" && element.hasAttribute("data-profile")).map((group) => group.getAttribute("aria-label"));
+  assert.deepEqual(cardsShown, ["hd", "uhd"]);
+  const hd = profileCard(page, "hd");
+  assert.ok(words(hd.head).startsWith("hd"));
+  assert.ok(hd.head.querySelector("input[aria-label='hd band']"));
+  assert.deepEqual(hd.columns, ["Level", "Min", "Target", "Max", "HDR", ""]);
+  assert.deepEqual(hd.levels, ["hd Level 1 resolution", "hd Level 2 resolution", "hd Level 3 resolution"]);
+  assert.deepEqual(profileCard(page, "uhd").levels, ["uhd Level 1 resolution"]);
+
+  await page.click(profileCard(page, "uhd").foot.querySelector("button") as HTMLElement);
+  assert.equal(profileCard(page, "uhd").levels.length, 2);
+  assert.equal(profileCard(page, "hd").levels.length, 3);
+
+  const resolutions = (id: string) => [...page.findAll((element) => element.getAttribute("aria-label") === id)[0].querySelectorAll<HTMLSelectElement>(".tuner-level select")].map((select) => select.value);
+  await page.click(profileCard(page, "hd").bin(1));
+  assert.deepEqual(resolutions("hd"), ["1080p", "sd"]);
+  assert.deepEqual(resolutions("uhd"), ["2160p", "1080p"]);
 });
 
 // Mutation: the heading or the parts column back to `Points`, or the page's h1 drawn visibly again, or a `dense-` class on the page.

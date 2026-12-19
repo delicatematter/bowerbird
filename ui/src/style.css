@@ -6356,7 +6356,7 @@ tr.pick-row:hover {
 .tuner {
   display: grid;
   flex: 1;
-  grid-template-columns: 27rem minmax(0, 1fr);
+  grid-template-columns: 32rem minmax(0, 1fr);
   gap: 16px;
   min-height: 0;
 }
@@ -6442,51 +6442,86 @@ tr.pick-row:hover {
   padding-block: 8px;
 }
 
+.tuner-profile {
+  margin-top: 10px;
+  padding: 0 12px;
+  border-radius: var(--radius);
+  background: var(--graphite);
+  box-shadow: 0 0 0 1px var(--edge);
+}
+
+.tuner-profile-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 48px;
+}
+
+.tuner-profile-head .tuner-title {
+  flex: 1;
+  min-width: 0;
+}
+
+.tuner-profile-head input {
+  width: 5.5rem;
+  padding-inline: 10px;
+  font-family: var(--mono);
+}
+
 .tuner-level {
-  grid-template-columns: 4.75rem repeat(3, minmax(0, 1fr)) 44px 36px;
-  gap: 4px;
+  display: grid;
+  grid-template-columns: 6rem repeat(3, minmax(0, 1fr)) 48px 28px;
+  align-items: center;
+  gap: 8px;
+  min-height: 48px;
+  border-top: 1px solid var(--edge);
+}
+
+.tuner-level > span {
+  min-width: 0;
 }
 
 .tuner-level select,
 .tuner-level input[type="text"] {
   width: 100%;
   min-width: 0;
-  padding-inline: 8px;
-}
-
-.tuner-level.tuner-columns > span:nth-child(n + 2):nth-child(-n + 4) {
-  padding-left: 6px;
+  padding-inline: 10px;
 }
 
 .tuner-level input[type="text"] {
-  padding-inline: 6px;
   font-family: var(--mono);
-  font-size: var(--type-xs);
+}
+
+.tuner-level.tuner-columns {
+  min-height: 0;
+  padding-bottom: 4px;
+  border-top: 0;
+}
+
+.tuner-level.tuner-columns > span:nth-child(-n + 4) {
+  padding-left: 10px;
+}
+
+.tuner-level.tuner-columns > span:nth-child(5) {
+  text-align: center;
 }
 
 .tuner-level button {
+  justify-self: center;
   min-width: 0;
   padding: 0;
 }
 
-.tuner-profile {
-  margin-top: 8px;
+.tuner-profile-foot {
+  display: flex;
+  padding: 6px 0 10px;
+  border-top: 1px solid var(--edge);
 }
 
-.tuner-profile-head {
-  grid-template-columns: minmax(0, 1fr) auto 5.5rem 36px;
-}
-
-.tuner-profile-head input {
-  width: 100%;
-  padding-inline: 8px;
-  font-family: var(--mono);
+.tuner-profile-foot button {
+  min-height: 32px;
+  padding: 0 12px;
   font-size: var(--type-s);
-}
-
-.tuner-profile-head button:last-child {
-  min-width: 0;
-  padding: 0;
 }
 
 .tuner-title {

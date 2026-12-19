@@ -449,16 +449,8 @@ function Dials({ draft, saved, fields, band, removeRefused, edit, refusalAt }: D
         </h2>
         {setting("languages")}
         {setting("upgrade_language_when_done")}
-        <div className="tuner-row tuner-level tuner-columns" aria-hidden="true">
-          <span />
-          <span>Min</span>
-          <span>Target</span>
-          <span>Max</span>
-          <span>HDR</span>
-          <span />
-        </div>
         {profiles.map((id) => (
-          <ProfileRows
+          <ProfileCard
             key={id}
             id={id}
             profile={draft.profiles[id]}
@@ -487,7 +479,7 @@ function Dials({ draft, saved, fields, band, removeRefused, edit, refusalAt }: D
   );
 }
 
-function ProfileRows(props: {
+function ProfileCard(props: {
   id: string;
   profile: Profile | null;
   isDefault: boolean;
@@ -501,8 +493,8 @@ function ProfileRows(props: {
   const key = (field: string) => `profile/${id}/${field}`;
   const whole = refusalAt(key("")) ?? refusalAt(key("levels"));
   return (
-    <div className={`tuner-profile${props.changed ? " tuner-changed" : ""}${profile ? "" : " tuner-removed"}`} data-profile={id}>
-      <div className="tuner-row tuner-profile-head">
+    <div className={`tuner-profile${props.changed ? " tuner-changed" : ""}${profile ? "" : " tuner-removed"}`} role="group" aria-label={id} data-profile={id}>
+      <div className="tuner-profile-head">
         <span className="tuner-title">
           <button type="button" className="tuner-name" onClick={props.onOpen}>
             {id}
@@ -522,20 +514,30 @@ function ProfileRows(props: {
               refused={refusalAt(key("tolerance"))}
               onChange={(value) => edit((p) => void (p.tolerance = value || undefined))}
             />
-            <button
-              type="button"
-              aria-label={`Add a Level to ${id}`}
-              onClick={() => edit((p) => void p.levels.push({ resolution: "1080p" }))}
-            >
-              Add
-            </button>
           </>
         )}
       </div>
       {whole && <FieldError>{whole}</FieldError>}
-      {profile?.levels.map((level, index) => (
-        <LevelRow key={index} id={id} index={index} level={level} refusalAt={(field) => refusalAt(key(`levels.${index}.${field}`))} edit={edit} />
-      ))}
+      {profile && (
+        <>
+          <div className="tuner-level tuner-columns" aria-hidden="true">
+            <span>Level</span>
+            <span>Min</span>
+            <span>Target</span>
+            <span>Max</span>
+            <span>HDR</span>
+            <span />
+          </div>
+          {profile.levels.map((level, index) => (
+            <LevelRow key={index} id={id} index={index} level={level} refusalAt={(field) => refusalAt(key(`levels.${index}.${field}`))} edit={edit} />
+          ))}
+          <div className="tuner-profile-foot">
+            <button type="button" onClick={() => edit((p) => void p.levels.push({ resolution: "1080p" }))}>
+              Add Level
+            </button>
+          </div>
+        </>
+      )}
     </div>
   );
 }
@@ -559,7 +561,7 @@ function LevelRow(props: {
     />
   );
   return (
-    <div className="tuner-row tuner-level">
+    <div className="tuner-level">
       <select aria-label={`${name} resolution`} value={level.resolution} onChange={(event) => set((l) => void (l.resolution = event.target.value as LevelResolution))}>
         {RESOLUTIONS.map((resolution) => (
           <option key={resolution} value={resolution}>
