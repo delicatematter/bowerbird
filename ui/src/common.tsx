@@ -583,7 +583,7 @@ export const mediaPathPage = (media_path: MediaPathId) => `/settings/storage?med
 /** A Media path's Library tab. */
 export const libraryTab = (media_path: MediaPathId) => `/?media_path=${encodeURIComponent(media_path)}`;
 
-/** A film's reel or a show's screen in its kind's color: told by shape too, so it reads with color off. */
+/** A film's clapperboard or a show's television, told by shape alone, in no color of its own. */
 export function KindMark({ kind, decorative }: { kind: Kind; decorative?: boolean }) {
   const word = kindWord(kind);
   const className = `kind-mark kind-mark-${kind}`;
