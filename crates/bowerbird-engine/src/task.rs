@@ -6,6 +6,7 @@
 
 use std::borrow::Cow;
 use std::future::Future;
+use std::sync::PoisonError;
 use std::time::Duration;
 
 use bowerbird_core::id::{MediaPathId, TaskId, TitleId};
@@ -24,6 +25,24 @@ use serde_json::{Map, Value};
 use crate::engine::Engine;
 use crate::moving::MoveMethod;
 use crate::task_handlers::{HANDLERS, TaskHandler};
+
+/// Titles marked by [`Engine::queuing`], until dropped.
+pub(crate) struct Queuing {
+    engine: Engine,
+    title_ids: Vec<TitleId>,
+}
+
+impl Drop for Queuing {
+    fn drop(&mut self) {
+        let mut queuing =
+            (self.engine.inner.queuing.lock()).unwrap_or_else(PoisonError::into_inner);
+        for title_id in &self.title_ids {
+            if let Some(at) = queuing.iter().position(|id| id == title_id) {
+                queuing.swap_remove(at);
+            }
+        }
+    }
+}
 
 /// How long an ended run's Tasks are kept.
 const KEPT_SECONDS: i64 = 30 * 24 * 60 * 60;
@@ -48,24 +67,6 @@ text_enum! {
         Canceled = "canceled",
     }
 }
-
-/// Why a handler's run did not end its Task done.
-#[derive(Debug)]
-pub(crate) enum NotDone {
-    /// Ends it failed, with why.
-    Failed(String),
-    /// What it needs is busy: queued again in its place, tried after [`AGAIN_AFTER`].
-    Again,
-}
-
-impl From<String> for NotDone {
-    fn from(reason: String) -> Self {
-        Self::Failed(reason)
-    }
-}
-
-/// How long the worker waits after a Task was queued again before it takes the next.
-const AGAIN_AFTER: Duration = Duration::from_secs(60);
 
 /// A Task's change. Its `kind`, `entity.action`, names the handler that reads the rest; a
 /// stored one whose kind has no handler is ignored.
@@ -533,23 +534,20 @@ fn take_next(
     Ok(Some(task))
 }
 
-/// Ends the Task as its run left it, or queues it again.
+/// Ends the Task as its run left it.
 fn end(
     connection: &mut Connection,
     id: &TaskId,
-    outcome: Result<Option<String>, NotDone>,
+    outcome: Result<Option<String>, String>,
 ) -> Result<(), StoreError> {
     let transaction = connection.transaction()?;
     let (run, mut task) = read(&transaction, id)?;
     let from = task.state;
     (task.state, task.reason) = match outcome {
         Ok(kept) => (TaskState::Done, kept),
-        Err(NotDone::Failed(reason)) => (TaskState::Failed, Some(reason)),
-        Err(NotDone::Again) => (TaskState::Queued, None),
+        Err(reason) => (TaskState::Failed, Some(reason)),
     };
-    if task.state != TaskState::Queued {
-        task.ended_at = Some(date::timestamp(date::now_seconds()));
-    }
+    task.ended_at = Some(date::timestamp(date::now_seconds()));
     set_state(&transaction, &run, &task, from)?;
     transaction.commit()?;
     Ok(())
@@ -645,6 +643,7 @@ impl Engine {
                 })?;
             handlers.push(handler);
         }
+        let _queuing = (self.queuing(changes.iter().filter_map(|c| c.title_id.clone()))).await;
         let mut planned = Vec::new();
         for (change, handler) in changes.iter().zip(handlers) {
             planned.push(handler.plan(self, change, &by).await);
@@ -669,6 +668,21 @@ impl Engine {
                 },
             })
             .collect())
+    }
+
+    /// Marks the Titles while their Tasks are planned and queued: a Job of one starts no file
+    /// work until the mark drops (#2724), so a move's plan misses no file. A placement that
+    /// started before is in the file work, which the plan's Busy check reads.
+    pub(crate) async fn queuing(&self, title_ids: impl IntoIterator<Item = TitleId>) -> Queuing {
+        let title_ids: Vec<TitleId> = title_ids.into_iter().collect();
+        let _slot = self.inner.file_work.lock().await;
+        (self.inner.queuing.lock())
+            .unwrap_or_else(PoisonError::into_inner)
+            .extend(title_ids.iter().cloned());
+        Queuing {
+            engine: self.clone(),
+            title_ids,
+        }
     }
 
     /// The ids queued: a Task whose file has one queued or running is left out.
@@ -731,10 +745,9 @@ impl Engine {
             .await?)
     }
 
-    /// Runs queued Tasks one at a time, oldest first, until none is left, one is running
-    /// that this call did not start, or one is queued again: then true, and the oldest is
-    /// that one, so taking the next now would only run it again.
-    pub async fn run_tasks(&self) -> bool {
+    /// Runs queued Tasks one at a time, oldest first, until none is left or one is running
+    /// that this call did not start.
+    pub async fn run_tasks(&self) {
         loop {
             let (kinds, now) = (self.kinds(), self.now());
             let next = self
@@ -744,28 +757,24 @@ impl Engine {
                 .await;
             let task = match next {
                 Ok(Some(task)) => task,
-                Ok(None) => return false,
+                Ok(None) => return,
                 Err(error) => {
                     tracing::error!(%error, "reading the next Task");
-                    return false;
+                    return;
                 }
             };
             self.tasks_changed();
             let outcome = match self.handler(&task.change.kind) {
                 Some(handler) => self.alive_while(&task.id, handler.run(self, &task)).await,
-                None => Err(format!("no Task kind {}", task.change.kind).into()),
+                None => Err(format!("no Task kind {}", task.change.kind)),
             };
-            let again = matches!(outcome, Err(NotDone::Again));
             let id = task.id.clone();
             let ended = self.inner.store.call(move |c| end(c, &id, outcome)).await;
             if let Err(error) = ended {
                 tracing::error!(%error, task = %task.id, "ending a Task");
-                return false;
+                return;
             }
             self.tasks_changed();
-            if again {
-                return true;
-            }
         }
     }
 
@@ -829,15 +838,9 @@ impl Engine {
         loop {
             // Registered before the run, so a Task queued during it is not missed.
             let queued = self.inner.tasks.notified();
-            let again = self.run_tasks().await;
+            self.run_tasks().await;
             self.prune_tasks(date::now_seconds()).await;
-            // Not on `queued`: the run's own `tasks_changed` fills it, which would spin. A
-            // Task queued meanwhile waits behind the one queued again anyway.
-            if again {
-                tokio::time::sleep(AGAIN_AFTER).await;
-            } else {
-                queued.await;
-            }
+            queued.await;
         }
     }
 
@@ -1181,7 +1184,7 @@ mod tests {
             &'a self,
             _: &'a Engine,
             _: &'a TaskRecord,
-        ) -> futures::future::BoxFuture<'a, Result<Option<String>, NotDone>> {
+        ) -> futures::future::BoxFuture<'a, Result<Option<String>, String>> {
             Box::pin(async move {
                 self.started.notify_one();
                 self.permits.acquire().await.unwrap().forget();

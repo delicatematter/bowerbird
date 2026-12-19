@@ -1,8 +1,8 @@
 use std::collections::hash_map::Entry;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, PoisonError};
 use std::time::{Duration, Instant};
 
 use bowerbird_core::confined;
@@ -173,9 +173,8 @@ pub(crate) struct Inner {
     pub(crate) transfer: Mutex<Transfer>,
     /// The one Job whose Process and Place runs off the round (engine.md).
     pub(crate) file_work: Mutex<Option<FileWork>>,
-    /// The Titles Move to is moving now. Not `file_work`: a copy may take hours, and holding
-    /// that slot would stop every other Title's placing.
-    pub(crate) moving: std::sync::Mutex<HashSet<TitleId>>,
+    /// The Titles whose Tasks are planned and queued now, once per call: [`Engine::queuing`].
+    pub(crate) queuing: std::sync::Mutex<Vec<TitleId>>,
     /// Wakes the Task worker.
     pub(crate) tasks: Notify,
     /// A handler for each Task kind (`task_handlers::HANDLERS`).
@@ -186,7 +185,6 @@ pub(crate) struct Inner {
 /// One Job's Process and Place, in a task of its own so the round goes on meanwhile.
 pub(crate) struct FileWork {
     pub(crate) job_id: JobId,
-    pub(crate) started: tokio::time::Instant,
     /// Set when the Job is to stop: the task places nothing once it reads it.
     stop: Arc<AtomicBool>,
     task: FileTask,
@@ -195,19 +193,6 @@ pub(crate) struct FileWork {
 enum FileTask {
     Running(tokio::task::JoinHandle<Option<Transition>>),
     Done(Box<Option<Transition>>),
-}
-
-#[cfg(test)]
-impl FileWork {
-    /// `job_id`'s file work, ended having placed nothing, its result not yet collected.
-    pub(crate) fn placed_nothing(job_id: JobId) -> Self {
-        Self {
-            job_id,
-            started: tokio::time::Instant::now(),
-            stop: Arc::default(),
-            task: FileTask::Done(Box::new(None)),
-        }
-    }
 }
 
 impl FileTask {
@@ -651,7 +636,7 @@ impl Engine {
                 statting,
                 transfer: Mutex::default(),
                 file_work: Mutex::default(),
-                moving: std::sync::Mutex::default(),
+                queuing: std::sync::Mutex::default(),
                 settings,
                 downloads,
                 wants,
@@ -6072,10 +6057,17 @@ impl Engine {
         let job_id = job.id.clone();
         // Two rounds at once (a test's `tick` while the worker runs) start one task. A Title
         // with a move queued or running places nothing until the move ends: a file placed
-        // between its file Tasks would stay behind in the old Media path.
+        // between its file Tasks would stay behind in the old Media path. Nor while its Tasks
+        // are planned: the move's plan would miss the file.
         let mut slot = self.inner.file_work.lock().await;
         if slot.is_some() {
             return true;
+        }
+        if (self.inner.queuing.lock())
+            .unwrap_or_else(PoisonError::into_inner)
+            .contains(&title.id)
+        {
+            return false;
         }
         let title_id = title.id.clone();
         match (self.inner.store)
@@ -6102,7 +6094,6 @@ impl Engine {
         };
         *slot = Some(FileWork {
             job_id,
-            started: tokio::time::Instant::now(),
             stop,
             task: FileTask::Running(task),
         });

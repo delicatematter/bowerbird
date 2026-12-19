@@ -18,7 +18,7 @@ use serde_json::Map;
 use tokio::time::Instant;
 
 use crate::engine::Engine;
-use crate::task::{NotDone, OWN, QUEUED_ALREADY, TaskChange, TaskRecord};
+use crate::task::{OWN, QUEUED_ALREADY, TaskChange, TaskRecord};
 
 /// Every kind's handler. A new kind is a handler and a line here.
 pub(crate) static HANDLERS: &[&dyn TaskHandler] = &[
@@ -54,14 +54,14 @@ pub(crate) trait TaskHandler: Send + Sync {
         Box::pin(async { Ok(Vec::new()) })
     }
 
-    /// Done with what it kept, failed with why, or queued again. Only this ends the Task: the
-    /// queue waits however long it takes, so the handler decides when to quit. A restart runs a
-    /// Task it cut short again, so a run must be safe to repeat.
+    /// Done with what it kept, or failed with why. Only this ends the Task: the queue waits
+    /// however long it takes, so the handler decides when to quit. A restart runs a Task it
+    /// cut short again, so a run must be safe to repeat.
     fn run<'a>(
         &'a self,
         engine: &'a Engine,
         task: &'a TaskRecord,
-    ) -> BoxFuture<'a, Result<Option<String>, NotDone>>;
+    ) -> BoxFuture<'a, Result<Option<String>, String>>;
 }
 
 /// The change as its kind's own type, which holds no `kind`.
@@ -145,11 +145,11 @@ impl TaskHandler for FileMove {
         &'a self,
         engine: &'a Engine,
         task: &'a TaskRecord,
-    ) -> BoxFuture<'a, Result<Option<String>, NotDone>> {
+    ) -> BoxFuture<'a, Result<Option<String>, String>> {
         Box::pin(async move {
             let moving: FileMoveChange = read(&task.change)?;
             let Some(file) = &task.file else {
-                return Err(NotDone::Failed("a move Task without its file".into()));
+                return Err("a move Task without its file".into());
             };
             (engine.move_file(
                 &task.id,
@@ -218,7 +218,7 @@ impl TaskHandler for TitleSetProfile {
         &'a self,
         engine: &'a Engine,
         task: &'a TaskRecord,
-    ) -> BoxFuture<'a, Result<Option<String>, NotDone>> {
+    ) -> BoxFuture<'a, Result<Option<String>, String>> {
         Box::pin(async move {
             let set: TitleSetProfileChange = read(&task.change)?;
             let change = want::TitleChange {
@@ -231,9 +231,7 @@ impl TaskHandler for TitleSetProfile {
                     .map(|_| None)
                     .map_err(|error| error.message)
             };
-            within(SET_PROFILE_QUIT_AFTER, SET_PROFILE_QUIT, setting)
-                .await
-                .map_err(NotDone::from)
+            within(SET_PROFILE_QUIT_AFTER, SET_PROFILE_QUIT, setting).await
         })
     }
 }
@@ -283,7 +281,7 @@ impl TaskHandler for TitleRemove {
         &'a self,
         engine: &'a Engine,
         task: &'a TaskRecord,
-    ) -> BoxFuture<'a, Result<Option<String>, NotDone>> {
+    ) -> BoxFuture<'a, Result<Option<String>, String>> {
         Box::pin(async move {
             let removing: TitleRemoveChange = read(&task.change)?;
             let by = task.by.clone();
@@ -293,9 +291,7 @@ impl TaskHandler for TitleRemove {
                     .map(|_| None)
                     .map_err(|error| error.message)
             };
-            within(REMOVE_QUIT_AFTER, REMOVE_QUIT, removal)
-                .await
-                .map_err(NotDone::from)
+            within(REMOVE_QUIT_AFTER, REMOVE_QUIT, removal).await
         })
     }
 }
@@ -330,7 +326,7 @@ impl TaskHandler for TitleRefreshTask {
         &'a self,
         engine: &'a Engine,
         task: &'a TaskRecord,
-    ) -> BoxFuture<'a, Result<Option<String>, NotDone>> {
+    ) -> BoxFuture<'a, Result<Option<String>, String>> {
         Box::pin(async move {
             let refreshing: TitleRefreshChange = read(&task.change)?;
             let inner = &engine.inner;
@@ -342,7 +338,7 @@ impl TaskHandler for TitleRefreshTask {
             )
             .await
             .map(|_| None)
-            .map_err(|error| error.message.into())
+            .map_err(|error| error.message)
         })
     }
 }
@@ -390,7 +386,7 @@ impl TaskHandler for MediaPathScanTask {
         &'a self,
         engine: &'a Engine,
         task: &'a TaskRecord,
-    ) -> BoxFuture<'a, Result<Option<String>, NotDone>> {
+    ) -> BoxFuture<'a, Result<Option<String>, String>> {
         Box::pin(async move {
             let scanning: MediaPathScanChange = read(&task.change)?;
             let input = LibraryScanInput {
@@ -401,8 +397,8 @@ impl TaskHandler for MediaPathScanTask {
             let by = (task.by != OWN).then(|| task.by.clone());
             match unless_quiet(engine.library_scan().scan_by(input, by)).await {
                 Some(Ok(_)) => Ok(None),
-                Some(Err(error)) => Err(error.message.into()),
-                None => Err(SCAN_QUIET.to_owned().into()),
+                Some(Err(error)) => Err(error.message),
+                None => Err(SCAN_QUIET.to_owned()),
             }
         })
     }

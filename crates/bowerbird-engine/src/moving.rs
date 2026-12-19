@@ -6,7 +6,6 @@ use std::fs::File;
 use std::io::{self, Read};
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
-use std::sync::PoisonError;
 use std::time::Duration;
 
 use bowerbird_core::id::{JobId, MediaPathId, TaskId, TitleId};
@@ -23,9 +22,9 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use tokio::time::Instant;
 
-use crate::engine::{Engine, FileWork};
+use crate::engine::Engine;
 use crate::job::{self, Stage};
-use crate::task::{self, NotDone, TaskChange, TaskFile, TaskRecord, handled};
+use crate::task::{self, TaskChange, TaskFile, TaskRecord, handled};
 use crate::task_handlers::FILE_MOVE;
 
 bowerbird_core::text_enum! {
@@ -149,27 +148,6 @@ pub(crate) fn is_move_folder_name(name: &std::ffi::OsStr) -> bool {
         .is_some_and(|task| task.parse::<TaskId>().is_ok())
 }
 
-/// How long a file Task waits behind a placement before it fails. A season pack unpacks in
-/// minutes; one placing for hours is stuck, and every Task queued behind waits with it.
-const PLACING_WAITED_AT_MOST: Duration = Duration::from_secs(2 * 60 * 60);
-
-/// Holds a Title out of placing while a file of it moves; dropped when that ends.
-struct MoveClaim {
-    engine: Engine,
-    title_id: TitleId,
-}
-
-impl Drop for MoveClaim {
-    fn drop(&mut self) {
-        self.engine
-            .inner
-            .moving
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .remove(&self.title_id);
-    }
-}
-
 struct Planned {
     output: TitleMoveOutput,
     /// Each of `output.files`' identity, in its order.
@@ -224,6 +202,7 @@ impl Engine {
                 "to apply, name the Media path and carry the plan's files: media_path_id, files",
             ));
         };
+        let _queuing = self.queuing([title_id.clone()]).await;
         let (mut output, tasks) = self.move_tasks(&title_id, &to, Some(shown), &by).await?;
         output.task_ids = self.queue_tasks(tasks).await?;
         output.applied = true;
@@ -291,18 +270,15 @@ impl Engine {
         to: &MediaPathId,
         file: &TaskFile,
         by: &str,
-    ) -> Result<Option<String>, NotDone> {
+    ) -> Result<Option<String>, String> {
         if self.inner.mode.is_shadow() {
-            return Err(MoveRefused::Shadow.to_string().into());
+            return Err(MoveRefused::Shadow.to_string());
         }
-        let _claim = self.claim_move(title_id).await?;
         let (Some(from_dir), Some(to_dir)) = (
             self.media_path_dir(&file.media_path_id),
             self.media_path_dir(to),
         ) else {
-            return Err(NotDone::Failed(
-                "a Media path of the move left the config".into(),
-            ));
+            return Err("a Media path of the move left the config".into());
         };
         let found = {
             let (from, to, file) = (file.media_path_id.clone(), to.clone(), file.clone());
@@ -536,66 +512,29 @@ impl Engine {
         }
     }
 
-    /// Whether a Job of the Title is placing, or it is moving already; with `queue`, also a
-    /// move of it waiting in the Task queue, or a Job of it waiting to place. Asked under the
-    /// file work's lock, which a placement starts under.
-    async fn move_busy(
-        &self,
-        slot: &Option<FileWork>,
-        title_id: &TitleId,
-        queue: bool,
-    ) -> Result<Option<&'static str>, OperationError> {
-        if (self.inner.moving.lock())
-            .unwrap_or_else(PoisonError::into_inner)
-            .contains(title_id)
-        {
-            return Ok(Some("moving already"));
-        }
+    /// Whether a Job of the Title is placing or waits to place, or a move of it is queued or
+    /// running. Asked before the walk, so no placement ends unseen during it; none starts
+    /// after it while the Title is [`Engine::queuing`].
+    async fn move_busy(&self, title_id: &TitleId) -> Result<Option<&'static str>, OperationError> {
+        let slot = self.inner.file_work.lock().await;
         let working = slot.as_ref().map(|work| work.job_id.clone());
         let id = title_id.clone();
         let (placing, queued) = self
             .inner
             .store
             .call(move |c| {
-                // Without `queue` a move of the Title is queued, so a Job of it waiting in
-                // Process starts no file work (`start_file_work`): only the one at work places.
                 let placing = job::running(c)?.into_iter().any(|row| {
                     row.job.title_id == id
-                        && ((queue && matches!(row.job.stage, Stage::Process | Stage::Place))
+                        && (matches!(row.job.stage, Stage::Process | Stage::Place)
                             || Some(&row.job.id) == working.as_ref())
                 });
-                Ok((placing, queue && moving(c, &id)?))
+                Ok((placing, moving(c, &id)?))
             })
             .await?;
         Ok(if placing {
             Some("placing a Download")
         } else {
             queued.then_some("a move of it is queued")
-        })
-    }
-
-    /// Busy only behind a placement that started between the move's plan and its queuing
-    /// (#2724 closes that gap): the Task is queued again until that ends, or fails once it
-    /// has placed for [`PLACING_WAITED_AT_MOST`].
-    async fn claim_move(&self, title_id: &TitleId) -> Result<MoveClaim, NotDone> {
-        let slot = self.inner.file_work.lock().await;
-        let busy = (self.move_busy(&slot, title_id, false).await)
-            .map_err(|error| NotDone::Failed(error.message))?;
-        if let Some(why) = busy {
-            let stuck = (slot.as_ref())
-                .is_some_and(|work| work.started.elapsed() >= PLACING_WAITED_AT_MOST);
-            return Err(if stuck {
-                NotDone::Failed(format!("not moved: {why} for over 2 hours"))
-            } else {
-                NotDone::Again
-            });
-        }
-        (self.inner.moving.lock())
-            .unwrap_or_else(PoisonError::into_inner)
-            .insert(title_id.clone());
-        Ok(MoveClaim {
-            engine: self.clone(),
-            title_id: title_id.clone(),
         })
     }
 
@@ -622,6 +561,7 @@ impl Engine {
                 format!("no Media path {to}"),
             ));
         }
+        let busy = self.move_busy(title_id).await?;
         let own_folders = self.inner.library_config.own_folders().clone();
         let id = title_id.clone();
         let read = self
@@ -659,7 +599,6 @@ impl Engine {
             if std::fs::symlink_metadata(&dir).is_ok_and(|m| m.file_type().is_symlink()) {
                 return Err(format!("{folder} is a symlink"));
             }
-            let same = placer.same_filesystem(&dir, &to_dir);
             let folder_taken = !holds_only(&to_dir.join(folder.as_str()), &folder, &placed);
             let free = bowerbird_library::gauges::space(&to_dir)
                 .ok()
@@ -671,6 +610,7 @@ impl Engine {
                     .collect();
                 (files, taken)
             });
+            let same = placer.same_filesystem(&dir, &to_dir);
             Ok::<_, String>((walked, same, folder_taken, free))
         })
         .await
@@ -745,10 +685,7 @@ impl Engine {
                 ),
             });
         }
-        if let Some(why) = {
-            let slot = self.inner.file_work.lock().await;
-            self.move_busy(&slot, title_id, true).await?
-        } {
+        if let Some(why) = busy {
             refused.insert(
                 0,
                 MoveRefusal {
@@ -1474,49 +1411,6 @@ mod tests {
                 .unwrap();
             (listed.page.items[0].state.to_string(), files)
         }
-    }
-
-    /// The move's Task queued while a Job of the Title holds the file work: as a placement
-    /// that started between the move's plan and its queuing leaves it.
-    async fn behind_a_placement() -> Crashed {
-        let crashed = crashed(MoveMethod::Rename).await;
-        let title_id = crashed.title_id.clone();
-        let mut jobs = (crashed.store)
-            .call(move |c| {
-                let part_id = want::film_part(c, &title_id)?;
-                job::start(c, &title_id, &[vec![part_id]], &[])
-            })
-            .await
-            .unwrap();
-        *crashed.engine.inner.file_work.lock().await =
-            Some(FileWork::placed_nothing(jobs.remove(0).id));
-        crashed
-    }
-
-    // Mutation: `claim_move` failing on Busy: the first run ends it failed.
-    #[tokio::test]
-    async fn a_file_task_behind_a_placement_is_queued_again_and_moves_once_it_ends() {
-        let crashed = behind_a_placement().await;
-        assert!(crashed.engine.run_tasks().await, "queued again");
-        let (state, files) = crashed.started().await;
-        assert_eq!(state, "queued");
-        assert_eq!(files, [format!("films:{FILM}")]);
-
-        // The Job's round collects the file work's result.
-        *crashed.engine.inner.file_work.lock().await = None;
-        let (state, files) = crashed.started().await;
-        assert_eq!(state, "done");
-        assert_eq!(files, [format!("archive:{FILM}")]);
-    }
-
-    // Mutation: `stuck` always false: the Task stays queued.
-    #[tokio::test(start_paused = true)]
-    async fn a_file_task_behind_a_placement_of_over_2_hours_fails() {
-        let crashed = behind_a_placement().await;
-        tokio::time::advance(PLACING_WAITED_AT_MOST).await;
-        let (state, files) = crashed.started().await;
-        assert_eq!(state, "failed");
-        assert_eq!(files, [format!("films:{FILM}")]);
     }
 
     // Mutation: `find` taking no file at the destination as the Task's own: the Task fails,
