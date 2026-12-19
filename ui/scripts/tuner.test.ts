@@ -352,6 +352,15 @@ test("after Apply or Reset, a link leaves with no question", async () => {
   assert.equal(document.querySelector("[role=dialog]"), null);
 });
 
+// #2777. Mutation: `ruledOut` read from the first item only: the Profile's count after a Tracker's item is lost.
+test("an Apply whose Profile edit rules out running Downloads says how many", async () => {
+  const written = (kind: string, id: string, more = {}) => ({ action: "update", kind, id, ...more });
+  const page = await openFramed({ settings_save: { ...SAVED, config: [written("tracker", "made-up-tracker"), written("profile", "hd", { ruled_out: 2 })] } });
+  await edit(page);
+  await page.click(apply(page));
+  assert.deepEqual(said(page), ["Saved · Ruled out 2"]);
+});
+
 // Mutation: the `say` call dropped from `apply`, or made before the refusal return.
 test("an Apply that saves says Saved; one the server refuses says nothing", async () => {
   const page = await openFramed();

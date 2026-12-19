@@ -20,9 +20,9 @@ use bowerbird_core::reading::{Evidence, Orders, PackRead, Read};
 use bowerbird_core::start::{self, START_WAITS};
 use bowerbird_core::{
     ChosenWhy, ErrorKind, Event, EventBus, ExternalIds, Frequency, Incomplete, Kind, Language,
-    Languages, Library, LibraryPath, Mode, NotSearched, Nudge, Numbering, OperationError, Part,
-    PartNumber, PartState, Profile, Quality, RefusalCause, Release, SearchTerms, SeedingRule, Size,
-    Spoken, Title, TorrentHashes, Want, Warning, WarningKind, date, torrent_files,
+    Languages, Level, Library, LibraryPath, Mode, NotSearched, Nudge, Numbering, OperationError,
+    Part, PartNumber, PartState, Profile, Quality, RefusalCause, Release, SearchTerms, SeedingRule,
+    Size, Spoken, Title, TorrentHashes, Want, Warning, WarningKind, date, torrent_files,
 };
 use bowerbird_library::guard::{self, Clearance, Cleared, Guard, Overwrite};
 use bowerbird_library::media_file::Header;
@@ -457,11 +457,27 @@ struct GivingWay {
 enum ProfileJudgment {
     /// The Profile changed: judged at the next poll, searching at once if it is out.
     Asked,
-    /// Judged under `profile_id`: why that Profile rules it out, if it does.
+    /// Judged under `profile_id` with `levels`: why that Profile rules it out, if it does. An
+    /// edit to its Levels is a Profile change (#2777).
     Judged {
         profile_id: ProfileId,
+        levels: Vec<Level>,
         out: Option<String>,
     },
+}
+
+/// Whether the running Download was last judged to fit `profile_id` with `levels`. One judged
+/// before Levels were kept reads as unedited.
+fn fits_unedited(running: &JobRow, profile_id: &ProfileId, levels: &[Level]) -> bool {
+    running.judged_under.as_ref() == Some(profile_id)
+        && (running.judged_levels.as_deref()).is_none_or(|judged| judged == levels)
+}
+
+/// The ids of `parts` not skipped: what a running Download is judged for.
+fn unskipped<'a>(parts: impl Iterator<Item = &'a Part>) -> Vec<PartId> {
+    (parts.filter(|part| part.state != PartState::Skipped))
+        .map(|part| part.id.clone())
+        .collect()
 }
 
 /// What a waiting Shadow choice is judged from besides the Releases: its Title's Profile and
@@ -5124,8 +5140,8 @@ impl Engine {
     }
 
     /// Why the Title's Profile rules out the running Download's Release, judged once per Profile
-    /// a Job runs under. The first judgment after a change searches at once for another. As in
-    /// [`job::judged_stale`], an edit to the same Profile's contents is not seen.
+    /// and Levels a Job runs under. The first judgment after a change searches at once for
+    /// another.
     async fn ruled_out(
         &self,
         running: &JobRow,
@@ -5135,12 +5151,20 @@ impl Engine {
     ) -> Option<GivingWay> {
         let job = &running.job;
         let profile_id = title.profile_id.clone()?;
+        let levels = match self.inner.plugins.profiles.get(&profile_id) {
+            Ok(profile) => profile.levels,
+            Err(error) => {
+                tracing::warn!(job_id = %job.id, %error, "reading a Download's Profile");
+                return None;
+            }
+        };
         let last = self.inner.judgments.lock().await.get(&job.id).cloned();
         let search_now = match last {
             Some(ProfileJudgment::Judged {
                 profile_id: judged,
+                levels: judged_levels,
                 out,
-            }) if judged == profile_id => {
+            }) if judged == profile_id && judged_levels == levels => {
                 return out.map(|reason| GivingWay {
                     cause: RefusalCause::RuledOut,
                     reason,
@@ -5150,9 +5174,10 @@ impl Engine {
             Some(_) => true,
             // First seen in this run, under the Profile it last fit: nothing changed. A pick may
             // have shrunk its Parts since, which judging would hold against it (#1998).
-            None if running.judged_under.as_ref() == Some(&profile_id) => {
+            None if fits_unedited(running, &profile_id, &levels) => {
                 let kept = ProfileJudgment::Judged {
                     profile_id,
+                    levels,
                     out: None,
                 };
                 self.inner
@@ -5162,14 +5187,11 @@ impl Engine {
                     .insert(job.id.clone(), kept);
                 return None;
             }
-            // First seen in this run under another Profile: judged, but the ask was lost.
+            // First seen in this run under another Profile or Levels: judged, but the ask was
+            // lost.
             None => false,
         };
-        let wanted: Vec<PartId> = held
-            .iter()
-            .filter(|part| part.state != PartState::Skipped)
-            .map(|part| part.id.clone())
-            .collect();
+        let wanted = unskipped(held.iter());
         if wanted.is_empty() {
             return None;
         }
@@ -5191,13 +5213,14 @@ impl Engine {
                 return None;
             }
         };
-        if out.is_none() && running.judged_under.as_ref() != Some(&profile_id) {
-            let (job_id, release_id, kept) =
-                (job.id.clone(), release.id.clone(), profile_id.clone());
-            let write = self
-                .inner
-                .store
-                .call(move |c| job::keep_judged_under(c, &job_id, &release_id, &kept));
+        let kept_as = running.judged_under.as_ref() == Some(&profile_id)
+            && running.judged_levels.as_deref() == Some(&levels[..]);
+        if out.is_none() && !kept_as {
+            let (job_id, release_id) = (job.id.clone(), release.id.clone());
+            let (kept, kept_levels) = (profile_id.clone(), levels.clone());
+            let write = self.inner.store.call(move |c| {
+                job::keep_judged_under(c, &job_id, &release_id, &kept, &kept_levels)
+            });
             if let Err(error) = write.await {
                 tracing::warn!(job_id = %job.id, %error, "keeping the Profile a Download fits");
             }
@@ -5206,6 +5229,7 @@ impl Engine {
             job.id.clone(),
             ProfileJudgment::Judged {
                 profile_id,
+                levels,
                 out: out.clone(),
             },
         );
@@ -5214,6 +5238,86 @@ impl Engine {
             reason,
             search_now,
         })
+    }
+
+    /// How many running Downloads saving `edited` as Profile `profile_id` rules out that it does
+    /// not rule out now, as [`Engine::ruled_out`] judges them; nothing is written. An edit that
+    /// keeps its Levels rules out none (#2777).
+    pub async fn ruled_out_by_edit(
+        &self,
+        profile_id: &ProfileId,
+        edited: &Profile,
+    ) -> Result<u32, OperationError> {
+        let profiles = &self.inner.plugins.profiles;
+        // A new Profile has no Titles yet.
+        let Ok(saved) = profiles.get(profile_id) else {
+            return Ok(0);
+        };
+        if saved.levels == edited.levels {
+            return Ok(0);
+        }
+        // An invalid edit is refused at its own field by the item's check.
+        let Ok(compiled) = profiles.compile(profile_id, edited) else {
+            return Ok(0);
+        };
+        let id = profile_id.clone();
+        let running = self
+            .inner
+            .store
+            .call(move |c| {
+                let mut under = Vec::new();
+                for row in job::running(c)? {
+                    let job = &row.job;
+                    if job.stage != Stage::Fetch || job.picked {
+                        continue;
+                    }
+                    let Some(release) = row.release else {
+                        continue;
+                    };
+                    let title = want::title(c, &job.title_id)?;
+                    if title.profile_id.as_ref() == Some(&id) {
+                        let parts = want::parts(c, &title.id)?;
+                        under.push((job.clone(), release, title, parts));
+                    }
+                }
+                Ok(under)
+            })
+            .await?;
+        let mut out = 0u32;
+        for (job, release, title, parts) in running {
+            let ruled_out = self
+                .inner
+                .judgments
+                .lock()
+                .await
+                .get(&job.id)
+                .is_some_and(|judged| {
+                    matches!(judged, ProfileJudgment::Judged { out: Some(_), .. })
+                });
+            let wanted = unskipped(parts.iter().filter(|part| job.part_ids.contains(&part.id)));
+            if ruled_out || wanted.is_empty() {
+                continue;
+            }
+            let judged = self
+                .judge_under(
+                    compiled.clone(),
+                    &title,
+                    &parts,
+                    &wanted,
+                    None,
+                    vec![release],
+                )
+                .await
+                .map_err(|error| OperationError::new(ErrorKind::Internal, error))?;
+            if judged
+                .0
+                .iter()
+                .any(|one| one.outcome != StepOutcome::Accepted)
+            {
+                out = out.saturating_add(1);
+            }
+        }
+        Ok(out)
     }
 
     /// Whether the Job's Parts were last searched a backlog search interval ago or longer and the
@@ -5283,6 +5387,20 @@ impl Engine {
         let profile = (self.inner.plugins.profiles)
             .compiled(profile_id)
             .map_err(|error| error.message)?;
+        self.judge_under(profile, title, parts, job_parts, stuck, releases)
+            .await
+    }
+
+    /// [`Engine::judge_kept`] under `profile`, which need not be saved.
+    async fn judge_under(
+        &self,
+        profile: CompiledProfile,
+        title: &Title,
+        parts: &[Part],
+        job_parts: &[PartId],
+        stuck: Option<&Release>,
+        releases: Vec<Release>,
+    ) -> Result<(Vec<Judged>, CompiledProfile, TrackerOrder), String> {
         let read = parts.to_vec();
         let mut inputs = self
             .inner

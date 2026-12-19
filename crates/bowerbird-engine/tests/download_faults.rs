@@ -9,8 +9,9 @@
 
 mod common;
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use bowerbird_core::fake::{FakeFeed, FakeMetadataSource};
@@ -21,12 +22,13 @@ use bowerbird_core::plugin::{
 };
 use bowerbird_core::{
     CallContext, Caller, ErrorKind, Event, ExternalIds, InfoHash, Kind, OperationError, PartState,
-    RefusalCause, Registry, Release, Scope, TorrentHashes, WarningKind,
+    Points, Profile, RefusalCause, Registry, Release, Scope, TorrentHashes, WarningKind,
 };
 use bowerbird_engine::{Engine, Plugins};
+use bowerbird_rules::Profiles;
 use bowerbird_wants::want::{self, NewWant};
 use common::World;
-use tokio::sync::broadcast;
+use tokio::sync::{broadcast, watch};
 
 const GB: u64 = 1_000_000_000;
 
@@ -108,6 +110,10 @@ struct Offered {
     feed: Arc<FakeFeed>,
     events: broadcast::Receiver<bowerbird_core::LoggedEvent>,
     plugins: Plugins,
+    /// Saves the Profiles, as a Config save does.
+    save: watch::Sender<Arc<BTreeMap<ProfileId, Profile>>>,
+    /// `engine.points` as saved now.
+    points: Arc<Mutex<Points>>,
 }
 
 /// A missing film or episode offered both of [`names`], each listed with `info_hash`;
@@ -124,10 +130,8 @@ async fn offered(of: Of, world: World, info_hash: Option<&InfoHash>) -> Offered 
 async fn offered_with(of: Of, world: World, found: Vec<Release>) -> Offered {
     let names = names(of);
     let feed = FakeFeed::finding(found);
-    let plugins = Plugins {
-        metadata_source: ferrowind(of),
-        indexers: common::indexers(vec![("fake", feed.clone())]),
-        profiles: common::profiles(serde_json::json!({
+    let (save, read) = watch::channel(Arc::new(
+        serde_json::from_value(serde_json::json!({
             "up": {
                 "levels": [{ "resolution": "1080p" }, { "resolution": "720p" }],
                 "choose_after": "0s",
@@ -138,6 +142,16 @@ async fn offered_with(of: Of, world: World, found: Vec<Release>) -> Offered {
                 "levels": [{ "resolution": "1080p" }, { "resolution": "720p" }],
                 "choose_after": "0s",
             },
+        }))
+        .unwrap(),
+    ));
+    let points = Arc::new(Mutex::new(Points::default()));
+    let plugins = Plugins {
+        metadata_source: ferrowind(of),
+        indexers: common::indexers(vec![("fake", feed.clone())]),
+        profiles: Profiles::new(read).with_points(Arc::new({
+            let points = Arc::clone(&points);
+            move || *points.lock().unwrap()
         })),
         ..world.plugins()
     };
@@ -180,6 +194,8 @@ async fn offered_with(of: Of, world: World, found: Vec<Release>) -> Offered {
         feed,
         events,
         plugins,
+        save,
+        points,
     }
 }
 
@@ -1851,6 +1867,31 @@ impl Offered {
         registry.call(context, "title_set", input).await.unwrap();
     }
 
+    /// Profile `id` with `levels` and `description`, the rest as saved.
+    fn edited(&self, id: &str, levels: serde_json::Value, description: Option<&str>) -> Profile {
+        let mut profile = self.save.borrow()[&ProfileId::new(id)].clone();
+        profile.levels = serde_json::from_value(levels).unwrap();
+        profile.description = description.map(str::to_owned);
+        profile
+    }
+
+    /// Saves Profile `id` with `levels` and `description`, the rest as it was, after asking
+    /// how many running Downloads the save rules out.
+    async fn edit_profile(
+        &self,
+        id: &str,
+        levels: serde_json::Value,
+        description: Option<&str>,
+    ) -> u32 {
+        let edited = self.edited(id, levels, description);
+        let id = ProfileId::new(id);
+        let ruled_out = self.engine.ruled_out_by_edit(&id, &edited).await.unwrap();
+        let mut profiles = (**self.save.borrow()).clone();
+        profiles.insert(id, edited);
+        self.save.send(Arc::new(profiles)).unwrap();
+        ruled_out
+    }
+
     /// Each `download_replaced` since the last call: what, by what and cause.
     fn replaced_by(&mut self) -> Vec<(String, String, RefusalCause)> {
         (self.replaced().into_iter())
@@ -1977,6 +2018,149 @@ async fn a_restart_keeps_a_download_ruled_out_by_a_profile_change() {
             "{of:?}"
         );
     }
+}
+
+/// #2777, BEHAVIORS.md 2.13: a saved edit to the Title's Profile's Levels is a Profile change.
+/// The 1080p Level's maximum cut below the running Download rules it out: it is replaced by
+/// one known and refused as a switch does. The save says it rules out one.
+/// Mutation: `ruled_out_by_edit` counting none: the save says 0.
+/// Mutation: `ruled_out` matching a kept judgment on the Profile id alone: the 1080p Download
+/// keeps running.
+#[tokio::test]
+async fn a_profile_edit_ruling_out_a_running_download_replaces_it() {
+    for of in BOTH {
+        let mut offered = offered(of, World::new(), None).await;
+        let [first, second] = offered.names;
+        offered.tick().await;
+        offered.status(DownloadState::Downloading, GB);
+        offered.tick().await;
+        let cut = serde_json::json!([
+            { "resolution": "1080p", "max": "1GB/h" },
+            { "resolution": "720p" },
+        ]);
+        assert_eq!(offered.edit_profile("up", cut, None).await, 1, "{of:?}");
+        offered.tick().await;
+        assert_eq!(
+            offered.replaced_by(),
+            [(first.to_owned(), second.to_owned(), RefusalCause::RuledOut)],
+            "{of:?}"
+        );
+        assert_eq!(offered.added(), [first, second], "{of:?}");
+        let refused = offered.refusal_list().await;
+        assert_eq!(refused.len(), 1, "{of:?}");
+        assert!(
+            refused[0].1.starts_with("profile changed: "),
+            "{of:?}: {}",
+            refused[0].1
+        );
+    }
+}
+
+/// An edit to the Levels the running Download still fits, or to the description alone, keeps
+/// it running, searches nothing and logs nothing; the save says it rules out none.
+/// Mutation: `ruled_out` judging every Release out once its Levels changed: the 1080p
+/// Download is replaced.
+#[tokio::test]
+async fn a_profile_edit_that_still_takes_a_running_download_keeps_it() {
+    let mut offered = offered(Of::Film, World::new(), None).await;
+    let [first, _] = offered.names;
+    offered.tick().await;
+    offered.status(DownloadState::Downloading, GB);
+    offered.tick().await;
+    let _ = offered.replaced();
+
+    let widened = serde_json::json!([
+        { "resolution": "1080p", "max": "50GB/h" },
+        { "resolution": "720p" },
+    ]);
+    assert_eq!(offered.edit_profile("up", widened.clone(), None).await, 0);
+    offered.tick().await;
+    assert_eq!(
+        offered.edit_profile("up", widened, Some("renamed")).await,
+        0
+    );
+    offered.tick().await;
+    assert_eq!(offered.feed.searches(), 1);
+    assert_eq!(offered.replaced(), []);
+    assert_eq!(offered.world.client.removed(), []);
+    assert_eq!(offered.added(), [first]);
+}
+
+/// An edit with invalid Levels counts nothing and fails nothing, so the save refuses it at
+/// the field by the item's own check.
+/// Mutation: `ruled_out_by_edit` passing the compile error on: the call is an Err.
+#[tokio::test]
+async fn an_invalid_levels_edit_over_a_running_download_rules_out_none() {
+    let offered = offered(Of::Film, World::new(), None).await;
+    offered.tick().await;
+    offered.status(DownloadState::Downloading, GB);
+    offered.tick().await;
+    let invalid = offered.edited("up", serde_json::json!([]), None);
+    let ruled_out = (offered.engine)
+        .ruled_out_by_edit(&ProfileId::new("up"), &invalid)
+        .await;
+    assert_eq!(ruled_out.ok(), Some(0));
+}
+
+/// An edit to the points changes ranking, not what the Profile takes: no running Download is
+/// judged again or refused.
+/// Mutation: `ruled_out` judging every Release out on each poll: the 1080p Download is
+/// replaced.
+#[tokio::test]
+async fn a_points_edit_refuses_no_running_download() {
+    let mut offered = offered(Of::Film, World::new(), None).await;
+    let [first, _] = offered.names;
+    offered.tick().await;
+    offered.status(DownloadState::Downloading, GB);
+    offered.tick().await;
+
+    *offered.points.lock().unwrap() = Points {
+        upscaled: -5_000,
+        on_target: 5_000,
+        ..Points::default()
+    };
+    offered.tick().await;
+    assert_eq!(offered.feed.searches(), 1);
+    assert_eq!(offered.replaced(), []);
+    assert_eq!(offered.added(), [first]);
+}
+
+/// With nothing else known, the edit searches at once, as a switch does. The ruled-out verdict
+/// outlasts a restart: the Levels the Download last fit are stored beside the Profile.
+/// Mutation: `search_now` false for an edit: the edit searches nothing.
+/// Mutation: `job::keep_judged_under` storing no Levels: after the restart the Download reads
+/// as fitting and is never replaced.
+#[tokio::test]
+async fn a_restart_keeps_a_download_ruled_out_by_a_profile_edit() {
+    let only = vec![release(names(Of::Film)[0], None)];
+    let mut offered = offered_with(Of::Film, World::new(), only).await;
+    let [first, second] = offered.names;
+    offered.tick().await;
+    offered.status(DownloadState::Downloading, GB);
+    offered.tick().await;
+    let cut =
+        serde_json::json!([{ "resolution": "1080p", "max": "1GB/h" }, { "resolution": "720p" }]);
+    assert_eq!(offered.edit_profile("up", cut.clone(), None).await, 1);
+    offered.tick().await;
+    assert_eq!(offered.feed.searches(), 2, "searched at once");
+    let again = offered.edited("up", cut, Some("renamed"));
+    let up = ProfileId::new("up");
+    assert_eq!(
+        offered.engine.ruled_out_by_edit(&up, &again).await.unwrap(),
+        0,
+        "an edit keeping the Levels rules out none"
+    );
+    assert_eq!(offered.replaced(), []);
+
+    offered.engine = (offered.world).engine(offered.world.settings(), offered.plugins.clone());
+    offered
+        .feed
+        .find(vec![release(first, None), release(second, None)]);
+    offered.tick_after(25 * 3_600).await;
+    assert_eq!(
+        offered.replaced_by(),
+        [(first.to_owned(), second.to_owned(), RefusalCause::RuledOut)]
+    );
 }
 
 /// The Download put in place of a ruled-out one is judged afresh, not by the verdict on the

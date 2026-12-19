@@ -44,7 +44,7 @@ import type {
   TitleListOutput,
   WantSearchOutput,
 } from "../types";
-import { DEFAULT_PROFILE_LABEL, DONE_LABEL, HDR_SHORT, countOf, PREFER_HDR_WORD, qualityLead, rateBytes, sizeLabel, typedName } from "../words";
+import { DEFAULT_PROFILE_LABEL, DONE_LABEL, HDR_SHORT, countOf, PREFER_HDR_WORD, RULED_OUT_LABEL, qualityLead, rateBytes, sizeLabel, typedName } from "../words";
 import { fieldAt, useSettings } from "./SettingsBlocks";
 
 const RESOLUTIONS: LevelResolution[] = ["2160p", "1080p", "720p", "sd", "any"];
@@ -129,6 +129,7 @@ function Board({ saved, fields, band, removeRefused }: BoardProps) {
     setBusy(true);
     setFailed(undefined);
     let wrote = false;
+    let ruledOut = 0;
     try {
       if (Object.keys(values).length > 0 || config.length > 0) {
         const answer = await call<SettingsSaveOutput>("settings_save", { values, reset: [], config, secrets: {} });
@@ -137,11 +138,12 @@ function Board({ saved, fields, band, removeRefused }: BoardProps) {
           return;
         }
         wrote = true;
+        ruledOut = answer.config.reduce((sum, item) => sum + (item.ruled_out ?? 0), 0);
       }
       if (defaultTo) await call("new_want_profile_set", { profile_id: defaultTo });
       setRefusals([]);
       setEdited(null);
-      say({ word: DONE_LABEL.Save });
+      say({ word: DONE_LABEL.Save, answer: ruledOut > 0 ? `${RULED_OUT_LABEL} ${ruledOut}` : undefined });
       announceChange();
     } catch (error) {
       setFailed(toOperationError(error));

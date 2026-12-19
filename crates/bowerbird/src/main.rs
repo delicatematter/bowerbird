@@ -29,6 +29,7 @@ mod new_want_profile;
 #[cfg(test)]
 mod onboarding;
 mod password_sign_in;
+mod profile_save;
 #[cfg(test)]
 mod query_plans;
 #[cfg(test)]
@@ -418,6 +419,7 @@ fn app(
         vec![
             save_path_overlap::joint_check(library_config.clone()),
             adapter_save::joint_check(saving),
+            profile_save::joint_check(engine.clone()),
             password_sign_in::joint_check(),
         ],
     )?;

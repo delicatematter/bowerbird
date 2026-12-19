@@ -72,6 +72,14 @@ pub struct SaveNote {
     /// on uses it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub problems: Vec<Value>,
+    /// A Profile's running Downloads its edited Levels rule out: each is replaced once another
+    /// that fits is found.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub ruled_out: u32,
+}
+
+fn is_zero(n: &u32) -> bool {
+    *n == 0
 }
 
 /// After [`register`] and once the settings are finished: one save covers both, and a

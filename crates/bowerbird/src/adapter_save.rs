@@ -64,6 +64,7 @@ pub(crate) fn joint_check(indexers: Arc<Indexers>) -> JointCheck {
                     let note = SaveNote {
                         hosts_added,
                         problems,
+                        ..SaveNote::default()
                     };
                     joint.notes.push(ItemNote { kind, id, note });
                 }

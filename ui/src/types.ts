@@ -4663,6 +4663,11 @@ export type Written = {
    * on uses it.
    */
   problems?: unknown[];
+  /**
+   * A Profile's running Downloads its edited Levels rule out: each is replaced once another
+   * that fits is found.
+   */
+  ruled_out?: number;
 };
 
 /** What the Adapter made of one Site response. */

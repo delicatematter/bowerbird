@@ -923,6 +923,40 @@ async fn a_profile_change_keeps_a_running_pick() {
     assert_eq!(h.added(), [LOW], "nothing replaced it");
 }
 
+/// #2777, BEHAVIORS.md 2.13: an edit to the Profile's Levels judges no running pick again.
+/// Mutation: the Fetch poll judging a picked Download as an unpicked one: the 720p pick, out of
+/// `hd`, is replaced by the 1080p.
+#[tokio::test(start_paused = true)]
+async fn a_profile_edit_keeps_a_running_pick() {
+    let (save, read) = tokio::sync::watch::channel(Arc::new(
+        serde_json::from_value(json!({
+            "hd": { "levels": [{ "resolution": "1080p" }], "choose_after": "0s" },
+        }))
+        .unwrap(),
+    ));
+    let mut h = Harness::new(Mode::default());
+    let plugins = Plugins {
+        metadata_source: larkspur(OUT),
+        indexers: common::indexers(vec![("tracker", h.tracker.clone())]),
+        profiles: Profiles::new(read),
+        ..h.world.plugins()
+    };
+    h.engine = h.world.engine(h.world.settings(), plugins);
+    let start = now();
+    h.add(LOW).await.unwrap();
+    h.run(start).await;
+    assert_eq!(h.added(), [LOW]);
+
+    let edited = json!({
+        "hd": { "levels": [{ "resolution": "1080p", "prefer_hdr": true }], "choose_after": "0s" },
+    });
+    save.send(Arc::new(serde_json::from_value(edited).unwrap()))
+        .unwrap();
+    h.run(start + MINUTE).await;
+    h.run(start + 2 * DAY).await;
+    assert_eq!(h.added(), [LOW], "nothing replaced it");
+}
+
 /// #1904, BEHAVIORS.md 4.9: Search now keeps a running pick's mark.
 /// Mutation: `job::forget_picks` keeps nothing: the Want reads no pick while it downloads.
 #[tokio::test(start_paused = true)]

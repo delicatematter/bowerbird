@@ -11,8 +11,9 @@ use bowerbird_core::id::{
 };
 use bowerbird_core::plugin::{ClientDownloadId, DownloadProgress, Verdict};
 use bowerbird_core::{
-    Comparison, ErrorKind, Event, ExternalIds, Kind, Language, Languages, LoggedEvent, Missed,
-    OperationError, PartState, Quality, Release, ReplacedFile, Score, Word, date, text_enum,
+    Comparison, ErrorKind, Event, ExternalIds, Kind, Language, Languages, Level, LoggedEvent,
+    Missed, OperationError, PartState, Quality, Release, ReplacedFile, Score, Word, date,
+    text_enum,
 };
 use bowerbird_library::LibraryConfig;
 use bowerbird_library::NewMediaFile;
@@ -207,6 +208,10 @@ pub(crate) struct JobRecord {
     /// changes. A start judges it again only under another Profile (#1998).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub judged_under: Option<ProfileId>,
+    /// That Profile's Levels then: a start judges it again once they were edited (#2777).
+    /// Absent on one judged before, read as unedited.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub judged_levels: Option<Vec<Level>>,
 }
 
 /// A cancel a person asked for, of the one Download it names: a Job that has since moved
@@ -378,6 +383,7 @@ impl JobRecord {
             put_off: self.put_off,
             listed: self.listed,
             judged_under: self.judged_under,
+            judged_levels: self.judged_levels,
         }
     }
 }
@@ -617,6 +623,7 @@ pub(crate) struct JobRow {
     pub put_off: Option<ClientDownloadId>,
     pub listed: Option<ClientDownloadId>,
     pub judged_under: Option<ProfileId>,
+    pub judged_levels: Option<Vec<Level>>,
 }
 
 /// A Release a choosing Job keeps for one of its Parts until it chooses.
@@ -873,6 +880,7 @@ pub(crate) fn start_in(
                 put_off: None,
                 listed: None,
                 judged_under: None,
+                judged_levels: None,
             },
         )?;
         for (part_id, state) in parts {
@@ -955,6 +963,7 @@ pub(crate) fn start_picked(
             put_off: None,
             listed: None,
             judged_under: None,
+            judged_levels: None,
         },
     )?;
     for part_id in parts {
@@ -1121,6 +1130,7 @@ pub(crate) fn apply(
         record.release = Some(release.clone());
         record.offered.clear();
         record.judged_under = None;
+        record.judged_levels = None;
     }
     if searched {
         record.from_feed.clear();
@@ -1509,25 +1519,28 @@ pub(crate) fn add_replaced(replaced: &mut Vec<ReplacedFile>, file: ReplacedFile)
     }
 }
 
-/// Keeps that the Job's Release, while it is still `release_id`, fits `profile_id`. A replace
-/// may land between the judgment and this write.
+/// Keeps that the Job's Release, while it is still `release_id`, fits `profile_id` with
+/// `levels`. A replace may land between the judgment and this write.
 pub(crate) fn keep_judged_under(
     connection: &Connection,
     job_id: &JobId,
     release_id: &ReleaseId,
     profile_id: &ProfileId,
+    levels: &[Level],
 ) -> Result<(), StoreError> {
     let mut record = read(connection, job_id)?;
     if record.release.as_ref().map(|release| &release.id) != Some(release_id) {
         return Ok(());
     }
     record.judged_under = Some(profile_id.clone());
+    record.judged_levels = Some(levels.to_vec());
     write(connection, &record)
 }
 
 /// Whether a Decide judged on `job` under `profile_id` no longer holds: the Title's Profile
 /// id or the Job's `choose_at` changed since (#397). Read in the writing transaction. An
-/// edit to the same Profile's contents is not seen.
+/// edit to the same Profile's contents is not seen; a running Download's Levels are a
+/// separate check (`judged_levels`, #2777).
 pub(crate) fn judged_stale(
     transaction: &Connection,
     job: &Job,
