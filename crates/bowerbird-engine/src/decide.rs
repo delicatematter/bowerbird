@@ -12,10 +12,10 @@ use bowerbird_core::{
     AbsoluteNumbers, BestMissed, Kind, Language, Languages, MissCause, Missed, ParsedRelease, Part,
     PartState, Quality, Release, SearchTerms, Spoken, Title, language_words,
 };
-use bowerbird_core::{Comparison, ComparisonReason, Fact, Score, words};
+use bowerbird_core::{Comparison, ComparisonReason, DecidedBy, Fact, Score, words};
 use bowerbird_rules::{
-    ChainDecision, CompiledProfile, DecidedBy, Fit, Measured, OnDisk, Provenance, Rank, Running,
-    SAME_NAMED, Scored, TrackerOrder, Unmet, WhenDone,
+    ChainDecision, CompiledProfile, Fit, Measured, OnDisk, Provenance, Rank, Running, SAME_NAMED,
+    Scored, TrackerOrder, Unmet, WhenDone,
 };
 use bowerbird_wants::want::TrackerOrderOf;
 
@@ -495,6 +495,7 @@ pub(crate) fn missed(
             rule: candidate.rule(),
             reason: candidate.reason.clone(),
             lacked: candidate.lacked.clone(),
+            held: false,
         });
     let mut missed = Missed {
         job_id: job_id.clone(),
@@ -512,6 +513,14 @@ pub(crate) fn missed(
     };
     missed.write_words();
     missed
+}
+
+/// Marks the closest Release `held` when a file the Title holds came from it, by the name
+/// the Import stored (#2752).
+pub(crate) fn mark_held(missed: &mut Missed, held_from: &[String]) {
+    if let Some(best) = &mut missed.best {
+        best.held = (held_from.iter()).any(|name| name.eq_ignore_ascii_case(&best.release_name));
+    }
 }
 
 /// "1 Release", "5 Releases".
@@ -2336,6 +2345,36 @@ mod tests {
             miss.best.and_then(|best| best.lacked).as_deref(),
             Some("no Level for 720p")
         );
+    }
+
+    /// #2752: the closest Release is `held` when a file the Title holds came from it, by the
+    /// name the Import stored, whatever the file is called now.
+    #[test]
+    fn the_closest_release_says_a_held_file_came_from_it() {
+        let profile = builtin("4k-bluray");
+        let name = "Dune.2021.1080p.WEB-DL-B";
+        let (judged, _) = run_film(
+            &profile,
+            &HashMap::new(),
+            &HashMap::new(),
+            vec![sized(name, 30)],
+        );
+        let held = |from: &[String]| {
+            let mut miss = missed(
+                &judged,
+                &job_id(1),
+                &[part_id(1)],
+                &profile,
+                1,
+                Vec::new(),
+                Vec::new(),
+            );
+            mark_held(&mut miss, from);
+            miss.best.expect("a closest Release").held
+        };
+        assert!(held(&["dune.2021.1080p.web-dl-b".to_owned()]));
+        assert!(!held(&["Dune.2021.2160p.REMUX-A".to_owned()]));
+        assert!(!held(&[]));
     }
 
     /// #844: a Release over its Level's max reads the same figure in the Job's GB/h column

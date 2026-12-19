@@ -16,7 +16,8 @@ use bowerbird_core::{
     MissCause, Missed, PartState, Quality, RefusalCause, Release, Resolution, RuledOut, Source,
     WarningAnswer,
 };
-use bowerbird_rules::{DecidedBy, RuleDecision};
+use bowerbird_core::DecidedBy;
+use bowerbird_rules::RuleDecision;
 use bowerbird_store::{Store, StoreError, event_log};
 use bowerbird_wants::{want, warning};
 use rusqlite::Connection;

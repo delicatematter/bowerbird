@@ -13,6 +13,7 @@ import {
   episodesLabel,
   jobReleaseName,
   jobWord,
+  PART_STATE_LABEL,
   qualityLabel,
   sizeLabel,
   sizeTextLabel,
@@ -87,7 +88,12 @@ function Row({ job }: { job: JobSummary }) {
       </td>
       <td data-label="Release">
         {job.part_numbers.length > 0 && <b>{episodesLabel(job.part_numbers)} </b>}
-        {release ? <ReleaseName name={release} /> : closest ? <ReleaseName name={closest.release_name} className="muted" /> : <span className="muted">{lead}</span>}
+        {release ? <ReleaseName name={release} /> : closest ? (
+          <>
+            <ReleaseName name={closest.release_name} className="muted" />
+            {closest.held && <> <span className="pill">{PART_STATE_LABEL.available}</span></>}
+          </>
+        ) : <span className="muted">{lead}</span>}
       </td>
       <td data-label="Quality">
         {job.release_quality && qualityLabel(job.release_quality)}

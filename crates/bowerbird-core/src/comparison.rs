@@ -44,6 +44,30 @@ text_enum! {
 }
 
 text_enum! {
+    /// The first rung of the ranking on which the chosen Release beat the next best.
+    pub enum DecidedBy ("decided by") {
+        /// No other Release was acceptable.
+        Only = "only",
+        /// A better Level of the Profile.
+        Level = "level",
+        /// Earlier on `engine.languages`.
+        Language = "language",
+        /// A higher score (#2657).
+        Score = "score",
+        /// Larger, at an equal score.
+        Size = "size",
+        /// A PROPER or REPACK over the first release.
+        Revision = "revision",
+        /// More seeders, by order of magnitude.
+        Seeders = "seeders",
+        /// From the Indexer with the lower `priority`.
+        Indexer = "indexer",
+        /// Equal on every rung: the lower Release id, so the same Releases give the same pick.
+        Tie = "tie",
+    }
+}
+
+text_enum! {
     /// One row of a comparison.
     pub enum Fact ("fact") {
         Level = "level",

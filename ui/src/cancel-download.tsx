@@ -17,7 +17,7 @@ export function RunningDownload(props: { titleId: string; jobs: Job[]; download:
   return (
     <>
       {job?.release_name && <ReleaseName name={job.release_name} />}
-      {job?.release_name && <ChosenWhy jobId={job.id} compare />}
+      {job?.release_name && <ChosenWhy jobId={job.id} />}
       <DownloadBar download={download} />
       {/* A Stopping Download leaves the client by itself. */}
       {job && !download.stopping && <CancelDownload jobId={job.id} titleId={titleId} download={liveDownload(download)} />}

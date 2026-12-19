@@ -3,6 +3,8 @@ use std::path::PathBuf;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use crate::DecidedBy;
+use crate::Word;
 use crate::config::ConfigChange;
 use crate::id::{
     ConfigItemId, IndexerId, JobId, MediaPathId, ReleaseId, ScheduleId, ScheduleRunId, TitleId,
@@ -28,6 +30,14 @@ pub struct ReplacedFile {
     pub path: LibraryPath,
     pub quality: Quality,
     pub bytes: u64,
+}
+
+/// The constant that decided a choice and how many Releases were acceptable (BEHAVIORS 4.54).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ChosenWhy {
+    pub decided_by: Word<DecidedBy>,
+    /// Distinct names among the accepted, the chosen included.
+    pub acceptable: usize,
 }
 
 /// Something that happened. Variants carry a snapshot, so a Sink or a reader of the event
@@ -247,6 +257,10 @@ pub enum Event {
         parts: Vec<Part>,
         release_id: ReleaseId,
         release_name: String,
+        /// Why Decide chose it, from the Job's `chosen` step. None: a person's pick, or
+        /// logged before #2755.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        why: Option<ChosenWhy>,
     },
     /// In Shadow, the Release a Job would fetch: nothing was fetched or added (invariant 7).
     /// Why the others lost is in the Job's steps.
@@ -607,6 +621,30 @@ mod tests {
     use super::*;
     use crate::title::{Kind, Title};
     use crate::want::{Scope, WantProgress};
+
+    /// A `release_chosen` the fixture's first build stored: no `why`.
+    const STORED_CHOSEN: &str = r#"{"name":"release_chosen","job_id":"job_0VdiYHxQU2XywSZjz","title":{"id":"title_0VdiXxYJJoSKKTmfK","kind":"film","name":"Salt Meridian","year":2021,"ids":{"tmdb_id":900001,"imdb_id":"tt9000001","tvdb_id":null},"profile_id":"1080p","never_upgrade":false,"follow":false,"removed":false,"needs_pick":false,"tags":["2020s","film"]},"want_id":"want_0VdiXxYJJoSKKTmfL","parts":[],"release_id":"release_kGSUDO0QiTpoja3P0","release_name":"Salt.Meridian.2021.1080p.WEB-DL-GRP"}"#;
+
+    /// #2755: an event stored before `why` reads without it, and a new one keeps it.
+    #[test]
+    fn a_release_chosen_stored_without_why_still_reads() {
+        let old: Event = serde_json::from_str(STORED_CHOSEN).expect("a stored event reads");
+        let Event::ReleaseChosen { why, .. } = &old else {
+            panic!("{old:?}");
+        };
+        assert_eq!(*why, None);
+        assert!(!serde_json::to_string(&old).unwrap().contains("why"));
+        let with = STORED_CHOSEN.replace(
+            r#""parts":[]"#,
+            r#""parts":[],"why":{"decided_by":"level","acceptable":2}"#,
+        );
+        let Event::ReleaseChosen { why, .. } = serde_json::from_str(&with).unwrap() else {
+            panic!("not a release_chosen");
+        };
+        let why = why.expect("why");
+        assert_eq!(why.decided_by, crate::DecidedBy::Level);
+        assert_eq!(why.acceptable, 2);
+    }
 
     fn dune() -> Title {
         Title {

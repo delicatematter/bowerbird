@@ -4,6 +4,7 @@ use std::collections::{HashMap, HashSet};
 use std::str::FromStr;
 use std::time::Duration;
 
+use bowerbird_core::DecidedBy;
 pub(crate) use bowerbird_core::RuledOut;
 use bowerbird_core::id::{
     IndexerId, JobId, MediaFileId, PartId, ProfileId, ReleaseId, StepResultId, TitleId, WantId,
@@ -17,7 +18,7 @@ use bowerbird_library::LibraryConfig;
 use bowerbird_library::NewMediaFile;
 use bowerbird_library::guard::{self, Clearance, Cleared, Guard};
 use bowerbird_library::{in_flight, media_file};
-use bowerbird_rules::{CompiledProfile, DecidedBy, Fit, Rank, RuleDecision, TrackerOrder};
+use bowerbird_rules::{CompiledProfile, Fit, Rank, RuleDecision, TrackerOrder};
 use bowerbird_store::{StoreError, Tables, event_log, record};
 use bowerbird_wants::want;
 use bowerbird_wants::warning::{self, NewWarning};
@@ -979,6 +980,7 @@ pub(crate) fn start_picked(
         parts: held,
         release_id: release.id.clone(),
         release_name: release.name.clone(),
+        why: None,
     };
     let logged = event_log::append(transaction, &event)?;
     metrics::counter!("bowerbird_jobs_started_total").increment(1);

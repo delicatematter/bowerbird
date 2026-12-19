@@ -215,11 +215,26 @@ pub struct BestMissed {
     /// hand: `32.9GB/h, max 28GB/h`.
     #[serde(default)]
     pub lacked: Option<String>,
+    /// A file the Title holds came from this Release, by what the Import stored. Absent on a
+    /// step stored before #2752.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub held: bool,
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #2752: a closest Release stored by the fixture's first build has no `held`.
+    #[test]
+    fn a_best_stored_without_held_still_reads() {
+        let stored = r#"{"release_name":"Salt.Meridian.2021.480p-GRP","quality":{"source":"web_dl","resolution":"1080p","modifier":null,"codec":null,"hdr":null,"audio":null,"size":4000000000},"ruled_out":"no_level","rule":"level","reason":"meets no Level","lacked":"1080p"}"#;
+        let old: BestMissed = serde_json::from_str(stored).expect("a stored best reads");
+        assert!(!old.held);
+        assert!(!serde_json::to_string(&old).unwrap().contains("held"));
+        let held = stored.replace(r#""lacked":"1080p""#, r#""lacked":"1080p","held":true"#);
+        assert!(serde_json::from_str::<BestMissed>(&held).unwrap().held);
+    }
 
     fn missed(releases: usize, causes: Vec<MissCause>) -> Missed {
         Missed {

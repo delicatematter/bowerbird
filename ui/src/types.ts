@@ -361,6 +361,11 @@ export type BasedOn = {
  */
 export type BestMissed = {
   /**
+   * A file the Title holds came from this Release, by what the Import stored. Absent on a
+   * step stored before #2752.
+   */
+  held?: boolean;
+  /**
    * When it met no Level, why, read after its Quality, with the numbers for the Title in
    * hand: `32.9GB/h, max 28GB/h`.
    */
@@ -377,6 +382,11 @@ export type BestMissed = {
 
 /** The best Release one season's last search saw, or a film's, and why it was not taken. */
 export type BestSeen = {
+  /**
+   * A file the Title holds came from this Release, by what the Import stored. Absent on a
+   * step stored before #2752.
+   */
+  held?: boolean;
   /** The Trackers that offered it. Empty once Retention pruned its Job's judgments. */
   indexers: IndexerId[];
   job_id: JobId;
@@ -598,6 +608,13 @@ export type ChosenInput = {
   parts?: PartNumber[];
   seasonless?: boolean;
   seasons?: number[];
+};
+
+/** The constant that decided a choice and how many Releases were acceptable (BEHAVIORS 4.54). */
+export type ChosenWhy = {
+  /** Distinct names among the accepted, the chosen included. */
+  acceptable: number;
+  decided_by: DecidedBy;
 };
 
 /** The client's own id for a Download, e.g. a torrent's info hash. */
@@ -2137,6 +2154,11 @@ export type LoggedEvent = {
   title: Title;
   /** The Want the Job is for; none for an upgrade of a Title with no Want. */
   want_id: WantId | null;
+  /**
+   * Why Decide chose it, from the Job's `chosen` step. None: a person's pick, or
+   * logged before #2755.
+   */
+  why?: ChosenWhy | null;
 } | {
   indexer_id: IndexerId;
   job_id: JobId;

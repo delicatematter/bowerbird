@@ -1,12 +1,17 @@
-// Why a chosen Release won, beside its name: the Job's `chosen` step as its constant and count (#2750).
+// Why a chosen Release won, beside its name: its constant and count (#2750, #2755).
 import { call } from "./api";
 import { sameRelease, useLoad } from "./common";
 import { Comparisons } from "./comparison";
-import type { JobGetOutput, StepDetail } from "./types";
+import type { ChosenWhy as Why, JobGetOutput, StepDetail } from "./types";
 import { chosenReason } from "./words";
 
-/** The line from the Job's chosen step; nothing while it loads, or when the Job chose nothing. A held file keeps its comparisons (4.54). */
-export function ChosenWhy({ jobId, compare }: { jobId: string; compare?: boolean }) {
+/** The line a `release_chosen` event carries; an event logged before #2755 has none. */
+export function ChosenReason({ why }: { why: Why }) {
+  return <code className="chosen-why muted">{chosenReason(why)}</code>;
+}
+
+/** The line from the Job's chosen step, with the comparisons against a held file (4.54); nothing while it loads, or when the Job chose nothing. */
+export function ChosenWhy({ jobId }: { jobId: string }) {
   const loaded = useLoad(`chosen_why:${jobId}`, () => call<JobGetOutput>("job_get", { job_id: jobId }), false);
   if (loaded.status !== "ready") return null;
   const { steps } = loaded.value;
@@ -18,8 +23,8 @@ export function ChosenWhy({ jobId, compare }: { jobId: string; compare?: boolean
   );
   return (
     <>
-      <code className="chosen-why muted">{chosenReason(chosen.detail)}</code>
-      {compare && <Comparisons compared={judged?.detail.compared ?? []} />}
+      <ChosenReason why={chosen.detail} />
+      <Comparisons compared={judged?.detail.compared ?? []} />
     </>
   );
 }

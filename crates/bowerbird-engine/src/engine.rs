@@ -19,10 +19,10 @@ use bowerbird_core::plugin::{
 use bowerbird_core::reading::{Evidence, Orders, PackRead, Read};
 use bowerbird_core::start::{self, START_WAITS};
 use bowerbird_core::{
-    ErrorKind, Event, EventBus, ExternalIds, Frequency, Incomplete, Kind, Language, Languages,
-    Library, LibraryPath, Mode, NotSearched, Nudge, Numbering, OperationError, Part, PartNumber,
-    PartState, Profile, Quality, RefusalCause, Release, SearchTerms, SeedingRule, Size, Spoken,
-    Title, TorrentHashes, Want, Warning, WarningKind, date, torrent_files,
+    ChosenWhy, ErrorKind, Event, EventBus, ExternalIds, Frequency, Incomplete, Kind, Language,
+    Languages, Library, LibraryPath, Mode, NotSearched, Nudge, Numbering, OperationError, Part,
+    PartNumber, PartState, Profile, Quality, RefusalCause, Release, SearchTerms, SeedingRule, Size,
+    Spoken, Title, TorrentHashes, Want, Warning, WarningKind, date, torrent_files,
 };
 use bowerbird_library::guard::{self, Clearance, Cleared, Guard, Overwrite};
 use bowerbird_library::media_file::Header;
@@ -557,6 +557,7 @@ enum Choice {
         distinct: usize,
         acceptable: usize,
         detail: StepDetail,
+        why: ChosenWhy,
         /// The Job's `alternatives` from Fetch through Place.
         alternatives: Vec<Release>,
     },
@@ -3607,15 +3608,19 @@ impl Engine {
                 .map(|judged| judged_step(judged, &profile))
                 .collect();
             let choice = match best {
-                None => Choice::Missed(decide::missed(
-                    &judged,
-                    &missed_job,
-                    &job_parts,
-                    &profile,
-                    asked,
-                    unsearched,
-                    terms,
-                )),
+                None => {
+                    let mut missed = decide::missed(
+                        &judged,
+                        &missed_job,
+                        &job_parts,
+                        &profile,
+                        asked,
+                        unsearched,
+                        terms,
+                    );
+                    decide::mark_held(&mut missed, &inputs.held_from);
+                    Choice::Missed(missed)
+                }
                 Some((best, fit)) => {
                     let (decided_by, acceptable, next_score) =
                         decide::decided(&judged, best, &order);
@@ -3628,6 +3633,10 @@ impl Engine {
                         judged[best].spoken.language,
                     );
                     Choice::Chosen {
+                        why: ChosenWhy {
+                            decided_by: decided_by.into(),
+                            acceptable,
+                        },
                         alternatives: alternatives(&others, Some(&judged[best].release)),
                         best,
                         level,
@@ -3686,7 +3695,7 @@ impl Engine {
             },
             "Decide"
         );
-        let (best, level, distinct, acceptable, chosen_detail, others) = match choice {
+        let (best, level, distinct, acceptable, chosen_detail, why, others) = match choice {
             Choice::Missed(missed) => {
                 steps.extend(judged_steps);
                 let mut choose = NewStepResult::new(
@@ -3705,8 +3714,9 @@ impl Engine {
                 distinct,
                 acceptable,
                 detail,
+                why,
                 alternatives,
-            } => (best, level, distinct, acceptable, detail, alternatives),
+            } => (best, level, distinct, acceptable, detail, why, alternatives),
         };
         let chosen = &judged[best];
         if judging == Judging::Search && fed {
@@ -3769,6 +3779,7 @@ impl Engine {
                 .collect(),
             release_id: chosen.release.id.clone(),
             release_name: chosen.release.name.clone(),
+            why: Some(why),
         };
         Transition {
             release: Some(chosen.release.clone()),
@@ -8142,6 +8153,8 @@ pub(crate) struct DecideInputs {
     pub holders: HashMap<PartId, Holder>,
     pub uncounted: HashSet<PartId>,
     pub left_out: HashMap<PartId, decide::LeftOut>,
+    /// The names of the Releases the held files came from, as the Import stored them.
+    pub held_from: Vec<String>,
     pub done: bool,
     pub same_named: Vec<Title>,
     /// The Title's other Episode orders.
@@ -8173,6 +8186,7 @@ pub(crate) fn decide_inputs_at(
             holders,
             uncounted: HashSet::new(),
             left_out: HashMap::new(),
+            held_from: Vec::new(),
             done: false,
             same_named: Vec::new(),
             orders: Vec::new(),
@@ -8199,6 +8213,7 @@ pub(crate) fn decide_inputs_at(
     let mut running = want::running_minutes(connection, &first.title_id)?;
     let mut files = HashMap::new();
     let mut sharing = HashMap::new();
+    let mut held_from = Vec::new();
     let available = parts
         .iter()
         .filter(|part| part.state == PartState::Available);
@@ -8210,6 +8225,7 @@ pub(crate) fn decide_inputs_at(
         let Some(file) = file else {
             continue;
         };
+        held_from.extend(file.release_name.clone());
         // A file too short is no copy to better: any Release that fits replaces it.
         if media_file::part_incomplete(connection, &part.id)? {
             continue;
@@ -8240,6 +8256,7 @@ pub(crate) fn decide_inputs_at(
         holders,
         uncounted,
         left_out,
+        held_from,
         done,
         same_named: want::same_named(connection, &title)?,
         orders,

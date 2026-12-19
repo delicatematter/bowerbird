@@ -5,6 +5,7 @@ import type {
   SubtitleFormat,
   Tracks,
   BestMissed,
+  ChosenWhy,
   Comparison,
   Fact,
   Facts,
@@ -28,7 +29,6 @@ import type {
   ConfigAction,
   DatedPart,
   DecidedBy,
-  StepDetail,
   DownloadProgress,
   DownloadState,
   Stuck,
@@ -2021,8 +2021,7 @@ export const DECIDED_BY_WORDS: Record<Exclude<DecidedBy, "only">, string> = {
  * The chosen Release's reason as a constant and its place among the acceptable: `level · 1 of 2`; a lone one reads `only`.
  * The raw constant, not job-story's wonWords: beside a name the reason is its constant (4.54).
  */
-export const chosenReason = (chosen: Extract<StepDetail, { name: "chosen" }>) =>
-  chosen.decided_by === "only" ? "only" : `${chosen.decided_by} · 1 of ${chosen.acceptable}`;
+export const chosenReason = (why: ChosenWhy) => (why.decided_by === "only" ? "only" : `${why.decided_by} · 1 of ${why.acceptable}`);
 
 /** "alpha", "alpha and beta", "alpha, beta and gamma"; with `or`, "alpha, beta or gamma". */
 export function listWords(items: readonly string[], last: "and" | "or" = "and"): string {

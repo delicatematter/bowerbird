@@ -14,9 +14,10 @@ use serde::{Deserialize, Serialize};
 use crate::compiled_profile::{CompiledProfile, Fit, Provenance, Unmet};
 use crate::profile_check::invalid;
 use crate::profiles::Profiles;
-use crate::rank::{DecidedBy, Listed, Rank, Scored, TrackerOrder};
+use crate::rank::{Listed, Rank, Scored, TrackerOrder};
 use crate::rule_chain::{ChainDecision, SAME_NAMED};
 use crate::running::{Measured, Running};
+use bowerbird_core::DecidedBy;
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]

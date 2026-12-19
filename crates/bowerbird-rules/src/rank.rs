@@ -5,34 +5,11 @@
 use std::cmp::{Ordering, Reverse};
 use std::collections::HashMap;
 
+use bowerbird_core::DecidedBy;
 use bowerbird_core::id::{IndexerId, ReleaseId};
-use bowerbird_core::{Kind, Language, Languages, Quality, Score, Source, Spoken, text_enum};
+use bowerbird_core::{Kind, Language, Languages, Quality, Score, Source, Spoken};
 
 use crate::compiled_profile::{CompiledProfile, Fit};
-
-text_enum! {
-    /// The first rung of the ranking on which the chosen Release beat the next best.
-    pub enum DecidedBy ("decided by") {
-        /// No other Release was acceptable.
-        Only = "only",
-        /// A better Level of the Profile.
-        Level = "level",
-        /// Earlier on `engine.languages`.
-        Language = "language",
-        /// A higher score (#2657).
-        Score = "score",
-        /// Larger, at an equal score.
-        Size = "size",
-        /// A PROPER or REPACK over the first release.
-        Revision = "revision",
-        /// More seeders, by order of magnitude.
-        Seeders = "seeders",
-        /// From the Indexer with the lower `priority`.
-        Indexer = "indexer",
-        /// Equal on every rung: the lower Release id, so the same Releases give the same pick.
-        Tie = "tie",
-    }
-}
 
 /// The Trackers' numbers for one Title: each one's `priority`, and the points it adds to a
 /// Release of the Title's Kind.

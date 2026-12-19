@@ -80,21 +80,32 @@ test("a grab that replaces a held file keeps its held-against line", async () =>
   assert.match(page.text(), /score_up · 0 → 250/);
 });
 
-const chose = (job_id: string, release_name: string) => ({
+const chose = (job_id: string, release_name: string, why?: unknown) => ({
   id: `e_${job_id}`, happened_at: AT, name: "release_chosen", by: null, job_id, parts: [], release_id: "rel_1", release_name, title: TITLE, want_id: null,
+  ...(why ? { why } : {}),
 });
-
-// Mutation: the chose row without ChosenWhy: no constant on the row.
-test("Activity's chose row shows the same line", async () => {
-  const page = await mount(Activity, "/activity", {
+const activity = (event: unknown) =>
+  mount(Activity, "/activity", {
     ...answers,
     feed_list: { feeds: [] },
     adapter_list: { adapters: [] },
     tracker_list: { trackers: [] },
     job_list: { items: [], next_offset: null, total: 0 },
-    event_list: { callers: {}, items: [chose("job_first", FIRST)], next_offset: null, oldest_at: null, total: 1 },
+    event_list: { callers: {}, items: [event], next_offset: null, oldest_at: null, total: 1 },
   });
+
+// Mutation: the chose row ignoring `event.why`: no constant on the row.
+test("Activity's chose row reads the constant and count from the event, with no job_get", async () => {
+  const page = await activity(chose("job_first", FIRST, { decided_by: "level", acceptable: 2 }));
   assert.match(page.text(), /Dune Part Two \(2024\)\s*level · 1 of 2/);
+  assert.equal(calls.filter((call) => call.name === "job_get").length, 0);
+});
+
+// Mutation: the row making up a constant for an event without `why`.
+test("an event stored before the reason was kept shows the name alone", async () => {
+  const page = await activity(chose("job_first", FIRST));
+  assert.doesNotMatch(page.text(), /1 of/);
+  assert.equal(document.querySelector("code.chosen-why"), null);
 });
 
 const TRACKER_STEP = (best: unknown, release_name: string | null = null) => ({
@@ -139,6 +150,14 @@ test("a None fits row with no closest Release leaves the columns empty", async (
   assert.equal(cell("Quality"), "");
   assert.equal(cell("Size"), "");
   assert.equal(cell("Release"), "1 outside the Profile");
+});
+
+// Mutation: the pill read from the name, not the flag: a renamed file's Release shows no pill.
+test("a closest Release a held file came from reads In Library, from the flag", async () => {
+  await history(TRACKER_STEP({ ...BEST, held: true }));
+  assert.match(cell("Release"), /In Library/);
+  await history(TRACKER_STEP(BEST));
+  assert.doesNotMatch(cell("Release"), /In Library/);
 });
 
 // Mutation: closestRelease ignoring `release_name`: a taken Release's row shows the miss.

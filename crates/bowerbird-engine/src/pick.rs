@@ -1399,6 +1399,7 @@ impl Engine {
             holders: HashMap::new(),
             uncounted: HashSet::new(),
             left_out: HashMap::new(),
+            held_from: Vec::new(),
             done: false,
             same_named,
             orders: metadata.orders.clone(),

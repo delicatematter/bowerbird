@@ -11,6 +11,7 @@ mod common;
 use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::{Kind, Language, PartState, Release};
 use bowerbird_engine::{EngineSettings, Plugins};
+use bowerbird_store::event_log;
 use common::World;
 use serde_json::{Value, json};
 
@@ -25,6 +26,7 @@ fn release(name: &str, seeders: u32) -> Release {
 struct Decided {
     taken: Vec<String>,
     steps: Vec<Value>,
+    events: Vec<Value>,
 }
 
 impl Decided {
@@ -91,7 +93,15 @@ impl Decided {
         let output = world.job_output(&engine, &jobs[0]).await;
         let taken = world.client.added().into_iter().map(|r| r.name).collect();
         let steps = output["steps"].as_array().unwrap().clone();
-        Self { taken, steps }
+        let logged = world.store.call(|c| event_log::after(c, None, 1000));
+        let events = (logged.await.unwrap().into_iter())
+            .map(|logged| serde_json::to_value(logged.event).unwrap())
+            .collect();
+        Self {
+            taken,
+            steps,
+            events,
+        }
     }
 
     /// The Judged detail of the Release `name`.
@@ -175,6 +185,37 @@ async fn seeders_rank_by_order_of_magnitude() {
     let decided = Decided::of(vec![offer(a, 41), offer(b, 49)]).await;
     assert_eq!(decided.taken.len(), 1, "{:?}", decided.taken);
     assert_eq!(decided.decided_by(), "tie");
+}
+
+/// #2755: the `release_chosen` event carries the Chosen step's constant and count, so a page
+/// reads them without the Job. Mutation: `why` left None in the Decide path: no `why`.
+#[tokio::test]
+async fn the_release_chosen_event_carries_the_chosen_steps_reason() {
+    let (a, b) = ("Dune.2021.1080p.WEB-DL-AAA", "Dune.2021.1080p.WEB-DL-BBB");
+    let offer = |name, seeders| Release {
+        seeders: Some(seeders),
+        ..release(name, 0)
+    };
+    let decided = Decided::of(vec![offer(a, 9), offer(b, 10)]).await;
+    let chosen = (decided.events.iter())
+        .find(|event| event["name"] == "release_chosen")
+        .unwrap_or_else(|| panic!("no release_chosen: {:#?}", decided.events));
+    assert_eq!(&chosen["why"]["decided_by"], decided.decided_by());
+    assert_eq!(chosen["why"]["decided_by"], "seeders");
+    assert_eq!(chosen["why"]["acceptable"], 2);
+    assert_eq!(
+        chosen["why"]["acceptable"],
+        decided.chosen()["detail"]["acceptable"]
+    );
+
+    let decided = Decided::of(vec![offer(a, 9)]).await;
+    let chosen = (decided.events.iter())
+        .find(|event| event["name"] == "release_chosen")
+        .unwrap();
+    assert_eq!(
+        chosen["why"],
+        json!({"decided_by": "only", "acceptable": 1})
+    );
 }
 
 const PLAIN: &str = "Dune.2021.1080p.WEB-DL-GRP";

@@ -45,12 +45,12 @@ pub mod words;
 
 pub use access::{Access, FilledLink, SecretMarker, mark_unlisted, percent_encode_marked};
 pub use bowerbird_metadata_types::{UnknownVariant, Word, build, date, text_enum};
-pub use comparison::{Comparison, ComparisonReason, Fact, Facts, HdrSeen, Target};
+pub use comparison::{Comparison, ComparisonReason, DecidedBy, Fact, Facts, HdrSeen, Target};
 pub use config::{
     ChangedValue, ConfigAction, ConfigChange, ConfigKind, InSave, KindReceiver, RemoveRefusedOf,
     SaveItems, ValidationError,
 };
-pub use event::{Event, RefreshFailure, ReplacedFile};
+pub use event::{ChosenWhy, Event, RefreshFailure, ReplacedFile};
 pub use event_bus::{EventBus, LiveStreamOpen, LoggedEvent, Nudge};
 pub use frequency::{Frequency, NotAFrequency};
 pub use incomplete::Incomplete;
