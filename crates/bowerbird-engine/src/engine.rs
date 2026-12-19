@@ -986,9 +986,9 @@ impl Engine {
         }
     }
 
-    /// Scans every Media path in this call, not as Tasks: an Import's scan. One refusing Media
-    /// path is logged by the scan and does not stop the others. `None` while the Library has
-    /// no Media path.
+    /// Scans every Media path in this call, not as Tasks: for tests, which run no Task worker.
+    /// One refusing Media path is logged by the scan and does not stop the others. `None`
+    /// while the Library has no Media path.
     pub async fn scan_library(&self) -> Result<Option<LibraryScanOutput>, OperationError> {
         if self.inner.library_config.library().is_none() {
             return Ok(None);
