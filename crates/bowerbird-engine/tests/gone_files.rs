@@ -551,7 +551,7 @@ async fn an_open_wants_deleted_episode_is_fetched_only_once_wanted_again() {
         "{answered:#}"
     );
     h.run(start + DAY + MINUTE).await;
-    assert_eq!(h.indexer.searches(), 1);
+    assert_eq!(h.indexer.searches(), 2, "the episode, then its season");
 }
 
 /// BEHAVIORS.md 7.6: a dismissed `file_gone` counts again among the Warnings when another

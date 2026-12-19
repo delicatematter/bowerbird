@@ -200,13 +200,13 @@ async fn an_open_wants_file_in_a_later_language_is_searched_for_the_first() {
     assert!(h.wants_better(&title_id).await);
 
     h.backlog_search_a_day(start).await;
-    assert_eq!(h.indexer.searches(), 1);
+    assert_eq!(h.indexer.searches(), 2, "the episode, then its season");
     assert!(h.taken().is_empty(), "nothing better found");
 
     let original = "Copper.Street.S01E01.2160p.WEB-DL-GROUP";
     h.indexer.find(vec![release(original)]);
     h.backlog_search_a_day(start + DAY).await;
-    assert_eq!(h.indexer.searches(), 2, "once a day");
+    assert_eq!(h.indexer.searches(), 3, "once a day");
     assert_eq!(h.taken(), [original]);
 }
 

@@ -236,12 +236,21 @@ async fn ten_held_episodes_wanting_better_are_one_season_search() {
     assert_eq!(h.held_by(pack).await, all, "for all ten");
 }
 
+/// The season, then the two it left, each alone and then its season (#2784).
+const ASKED: [(Option<u32>, Option<u32>); 5] = [
+    (Some(1), None),
+    (Some(1), Some(9)),
+    (Some(1), None),
+    (Some(1), Some(10)),
+    (Some(1), None),
+];
+
 #[tokio::test(start_paused = true)]
 async fn episodes_the_season_search_leaves_are_then_searched_alone() {
     let pack = "Quiet.Harbor.S01E01-08.2160p.WEB-DL-X";
     let h = Harness::new(pack).await;
     h.backlog_search(now(), 6).await;
-    let asked = [(Some(1), None), (Some(1), Some(9)), (Some(1), Some(10))];
+    let asked = ASKED;
     assert_eq!(h.tracker.asked(), asked, "the season, then the two it left");
     assert_eq!(h.taken(), [pack]);
     assert_eq!(h.held_by(pack).await.len(), 8);
@@ -268,7 +277,7 @@ async fn a_new_profiles_season_search_leaves_the_rest_to_be_searched_alone() {
     let input = json!({ "title_id": h.title_id, "profile_id": "uhd" });
     h.call("title_set", input).await;
     h.backlog_search(now(), 6).await;
-    let asked = [(Some(1), None), (Some(1), Some(9)), (Some(1), Some(10))];
+    let asked = ASKED;
     assert_eq!(h.tracker.asked(), asked, "the season, then the two it left");
     assert_eq!(h.taken(), [pack]);
     assert_eq!(h.held_by(pack).await.len(), 8);
@@ -287,7 +296,7 @@ async fn a_restart_repeats_no_backlog_search() {
     h.restart().await;
     calls.extend(h.calls(start, 10..6 * 60).await);
     assert_eq!(calls, unbroken);
-    let asked = [(Some(1), None), (Some(1), Some(9)), (Some(1), Some(10))];
+    let asked = ASKED;
     assert_eq!(
         h.tracker.asked(),
         asked,

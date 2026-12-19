@@ -1841,7 +1841,11 @@ async fn a_held_titles_collecting_upgrade_is_judged_again_under_a_new_profile() 
     );
     h.tick(start).await;
     assert_eq!(h.taken(), ["Dune.S01E01.1080p.BluRay.x265-A"]);
-    assert_eq!(h.tracker.searches(), 1, "judged, not searched again");
+    assert_eq!(
+        h.tracker.searches(),
+        2,
+        "judged, not searched again: the episode and its season"
+    );
 }
 
 #[tokio::test]
@@ -1891,7 +1895,11 @@ async fn a_feed_release_waits_for_the_search_job_that_holds_its_part() {
     assert_eq!(h.jobs("running").await, 1, "no second Job");
     h.restart();
     h.tick(start).await;
-    assert_eq!(h.tracker.searches(), 1, "the Job still searched");
+    assert_eq!(
+        h.tracker.searches(),
+        2,
+        "the Job still searched: the episode and its season"
+    );
     assert_eq!(h.taken(), ["Dune.S01E01.1080p.BluRay.x265-A"]);
 }
 
@@ -1965,7 +1973,11 @@ async fn reopening_a_done_want_searches_its_file_at_once() {
     assert!(change.ends_with("searching 1 for better"), "{change}");
     assert_ne!(h.want_state().await, Some(WantState::Available), "reopened");
     h.tick(start).await;
-    assert_eq!(h.tracker.searches(), 2);
+    assert_eq!(
+        h.tracker.searches(),
+        3,
+        "the reopened episode, then its season"
+    );
     assert_eq!(h.taken(), ["Dune.S01E01.1080p.BluRay.x265-A"]);
 }
 

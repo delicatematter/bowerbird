@@ -224,13 +224,13 @@ A season pack is read by its file list (#1734, below).
 | One order at a time, in the stored order; a query the same as an earlier one is not repeated | a show whose disc order keeps a season whole asks that season once |
 | A season group is asked by each season the order spreads it over | the group stays one aired season, as `search_groups` makes it, so the backlog search's spacing is unchanged |
 | Unsure on the Title page comes from the Part's last search: every Release that held it was Unsure | the page shows why a Part stays Missing without opening the Job |
-| A Release list asks as a Job's search does, through `gather`. A Title not added yet passes the orders its source gave ([#1753](https://github.com/delicatematter/bowerbird/issues/1753)) | one rule for the list and the Job. An episode's list asks by episode tags, as a Job for one episode does, so a Tracker that matches tags lists no season pack there. The season's list does. Asking seasons from an episode's list would cost the common case a call |
+| A Release list asks as a Job's search does, through `gather`. A Title not added yet passes the orders its source gave ([#1753](https://github.com/delicatematter/bowerbird/issues/1753)) | one rule for the list and the Job. An episode's list asks by episode tags, as a Job for one episode does. A Tracker that answers that with no Release is asked for the season too, so its season pack is listed ([#2784](https://github.com/delicatematter/bowerbird/issues/2784)) |
 
 | Cost | Calls per Tracker |
 |---|---|
 | No orders, or orders that agree | 1, as before |
 | Orders that differ, the aired query finds it | 1 |
-| An episode three orders number three ways, nothing found | 3, plus `SxxEyy` for anime |
+| An episode three orders number three ways, nothing found | 4: the three, then the aired season; anime: 3, plus `SxxEyy` |
 
 ### A pack's file list, settled in #1734
 

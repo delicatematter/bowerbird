@@ -377,7 +377,11 @@ async fn an_open_wants_file_is_searched_and_taken_on_target() {
     assert_eq!(h.state(&want.title.id).await, WantState::MayReturn);
 
     h.backlog_search_a_day(start).await;
-    assert_eq!(h.indexer.searches(), 1, "once a day");
+    assert_eq!(
+        h.indexer.searches(),
+        2,
+        "once a day: the episode, then its season"
+    );
 
     let on_target = "Copper.Street.S01E01.1080p.WEB-DL-GROUP";
     h.feed(start + DAY, vec![release(on_target, 8)]).await;
@@ -405,13 +409,13 @@ async fn the_backlog_search_finds_an_open_wants_held_episode_a_higher_level() {
     .await;
 
     h.backlog_search_a_day(start).await;
-    assert_eq!(h.indexer.searches(), 1);
+    assert_eq!(h.indexer.searches(), 2, "the episode, then its season");
     assert!(h.taken().is_empty(), "nothing better found");
 
     let higher = "Copper.Street.S01E01.2160p.WEB-DL-GROUP";
     h.indexer.find(vec![release(higher, 20)]);
     h.backlog_search_a_day(start + DAY).await;
-    assert_eq!(h.indexer.searches(), 2, "once a day");
+    assert_eq!(h.indexer.searches(), 3, "once a day");
     assert_eq!(h.taken(), [higher]);
 }
 
@@ -468,7 +472,8 @@ async fn the_backlog_search_hour_is_four_searches_whatever_the_librarys_size() {
         for at in (0..HOUR).step_by(30) {
             h.run(start + at).await;
         }
-        assert_eq!(h.indexer.searches(), 4, "{episodes} episodes");
+        // The season, then three alone, each also asking its season (#2784).
+        assert_eq!(h.indexer.searches(), 7, "{episodes} episodes");
     }
 }
 
@@ -494,13 +499,13 @@ async fn an_open_wants_file_meeting_no_level_is_searched_and_replaced() {
     h.indexer
         .find(vec![release("Copper.Street.S01E01.720p.WEB-DL-GROUP", 6)]);
     h.backlog_search_a_day(start).await;
-    assert_eq!(h.indexer.searches(), 1);
+    assert_eq!(h.indexer.searches(), 2, "the episode, then its season");
     assert!(h.taken().is_empty(), "a Release meeting no Level");
 
     let fitting = "Copper.Street.S01E01.1080p.WEB-DL-GROUP";
     h.indexer.find(vec![release(fitting, 6)]);
     h.backlog_search_a_day(start + DAY).await;
-    assert_eq!(h.indexer.searches(), 2);
+    assert_eq!(h.indexer.searches(), 3);
     assert_eq!(h.taken(), [fitting]);
 }
 
@@ -578,7 +583,8 @@ async fn two_hundred_episodes_wanting_better_keep_the_backlog_search_pace() {
 
     h.backlog_search_a_day(start).await;
     let searches = h.indexer.searches();
-    assert!((1..=96).contains(&searches), "{searches} searches");
+    // 96 a day, each asking at most its season too (#2784).
+    assert!((1..=192).contains(&searches), "{searches} searches");
     let most: i64 = h
         .world
         .store
@@ -821,16 +827,18 @@ async fn the_backlog_search_takes_a_missing_part_before_an_off_target_one() {
         .matched_show("Copper Street", 2019, "two", &[(1, 1)], Some(120))
         .await;
     h.run(start).await;
-    assert_eq!(h.searched(), ["Copper Street"], "a new Want, at once");
+    // Each search of the episode also asks its season (#2784).
+    let street = ["Copper Street"; 2];
+    assert_eq!(h.searched(), street, "a new Want, at once");
     h.held_film("1080p", 6).await;
 
     let later = start + DAY + MINUTE;
     h.run(later).await;
-    assert_eq!(h.searched(), ["Copper Street", "Copper Street"]);
+    assert_eq!(h.searched(), [street, street].concat());
     h.run(later + 15 * MINUTE).await;
     assert_eq!(
         h.searched(),
-        ["Copper Street", "Copper Street", "Arrow Lake"]
+        [&street[..], &street, &["Arrow Lake"]].concat()
     );
 }
 

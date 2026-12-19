@@ -528,8 +528,12 @@ async fn a_show_the_source_calls_anime_is_searched_by_season_and_episode() {
         .into_iter()
         .map(|q| (q.name, q.season, q.number, q.absolute))
         .collect();
+    // Finding nothing, the episode is then asked as its season, as any show's is (#2784).
     assert_eq!(
         asked,
-        [("Hollow Lantern".to_owned(), Some(2), Some(2), None)]
+        [
+            ("Hollow Lantern".to_owned(), Some(2), Some(2), None),
+            ("Hollow Lantern".to_owned(), Some(2), None, None),
+        ]
     );
 }

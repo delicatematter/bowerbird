@@ -17,7 +17,7 @@ use std::sync::Arc;
 
 use bowerbird_core::fake::{FakeFeed, FakeMetadataSource};
 use bowerbird_core::id::{MediaPathId, PartId, ProfileId, TitleId, UserId};
-use bowerbird_core::plugin::ShowStatus;
+use bowerbird_core::plugin::{SearchQuery, ShowStatus};
 use bowerbird_core::{CallContext, Caller, ExternalIds, Kind, LibraryPath, PartNumber};
 use bowerbird_engine::{Engine, Plugins};
 use bowerbird_import::{
@@ -207,13 +207,7 @@ async fn asking_one_episode_of_a_held_show_takes_that_episode_alone() {
     assert_eq!(h.job_episodes().await, [4], "no Job covers a held episode");
     let queries = h.tracker.queries();
     assert!(!queries.is_empty(), "episode 4 is searched");
-    for query in queries {
-        assert_eq!(
-            (query.season, query.number),
-            (Some(1), Some(4)),
-            "{query:?}"
-        );
-    }
+    only_episode_4(&queries);
 }
 
 /// #1921: a cancel leaves the held episodes `available`; asking again for one episode still
@@ -237,13 +231,7 @@ async fn asking_one_episode_after_a_cancel_takes_that_episode_alone() {
     assert_eq!(want["progress"]["parts"], 1, "{want:#}");
     assert_eq!(want["progress"]["wants_better"], 0, "{want:#}");
     assert_eq!(h.job_episodes().await, [4], "no Job covers a held episode");
-    for query in h.tracker.queries() {
-        assert_eq!(
-            (query.season, query.number),
-            (Some(1), Some(4)),
-            "{query:?}"
-        );
-    }
+    only_episode_4(&h.tracker.queries());
 }
 
 /// A pick is an ask: on a show with no Want, picking a Release for one held episode makes a
@@ -358,13 +346,7 @@ async fn asking_one_episode_leaves_the_held_ones_in_the_library() {
     assert_eq!(h.library(&title_id).await, held("missing"), "scanned");
     let queries = h.tracker.queries();
     assert!(!queries.is_empty(), "episode 4 is searched");
-    for query in queries {
-        assert_eq!(
-            (query.season, query.number),
-            (Some(1), Some(4)),
-            "{query:?}"
-        );
-    }
+    only_episode_4(&queries);
 
     h.call("want_cancel", json!({ "want_id": want_id })).await;
     assert_eq!(h.library(&title_id).await, held("skipped"), "canceled");
@@ -481,11 +463,12 @@ async fn an_import_asking_one_episode_leaves_the_held_ones_in_the_library() {
     assert_eq!(h.library(&title_id).await, (held, json!(3), json!(3)));
     let queries = h.tracker.queries();
     assert!(!queries.is_empty(), "episode 4 is searched");
-    for query in queries {
-        assert_eq!(
-            (query.season, query.number),
-            (Some(1), Some(4)),
-            "{query:?}"
-        );
-    }
+    only_episode_4(&queries);
+}
+
+/// Each search asked for episode 4, then its season when nothing was found (#2784).
+fn only_episode_4(queries: &[SearchQuery]) {
+    let asked: Vec<_> = (queries.iter()).map(|q| (q.season, q.number)).collect();
+    let searched = [(Some(1), Some(4)), (Some(1), None)];
+    assert!(asked.chunks(2).all(|pair| pair == searched), "{asked:?}");
 }

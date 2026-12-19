@@ -3873,6 +3873,7 @@ impl Engine {
         };
         let orders = Orders::new(&episode_orders, parts);
         let queries = queries_after(&query, held, title.numbering(), &orders);
+        let season = season_after(&query, title.numbering());
         let mut found = Vec::new();
         let configured = offered.is_empty().then(|| (plugins.indexers)());
         let any_configured = configured.as_ref().is_some_and(|all| !all.is_empty());
@@ -3905,9 +3906,11 @@ impl Engine {
             };
             answered.insert(id.clone());
             // Each later query only while nothing found yet holds the Parts. A failed query
-            // leaves the Tracker counted as searched: it answered.
+            // leaves the Tracker counted as searched: it answered. An episode it answered
+            // with no Release is asked as its season last.
+            let season = season.as_ref().filter(|_| first.is_empty());
             let mut releases = first;
-            for (label, asked) in &queries {
+            for (label, asked) in queries.iter().chain(season) {
                 if any_held(title, held, parts, &episode_orders, &releases).await {
                     break;
                 }
@@ -8246,6 +8249,18 @@ fn queries_after(
         }
     }
     queries
+}
+
+/// The `Sxx` query after an empty `SxxEyy` answer: a Tracker may hold the episode only inside a pack (#2784).
+fn season_after(query: &SearchQuery, numbering: Numbering) -> Option<(String, SearchQuery)> {
+    let episode = numbering == Numbering::Seasons && query.season.is_some();
+    (episode && query.number.is_some()).then(|| {
+        let asked = SearchQuery {
+            number: None,
+            ..query.clone()
+        };
+        ("Sxx".to_owned(), asked)
+    })
 }
 
 /// Whether any of `releases` holds a Part of `held` (`decide::held`), its numbers read in

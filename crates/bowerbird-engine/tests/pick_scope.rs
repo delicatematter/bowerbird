@@ -148,8 +148,13 @@ async fn listing_an_episode_of_season_2_asks_for_that_episode() {
     let h = Harness::new();
     let title_id = h.wanted().await;
     let input = json!({"title_id": title_id, "season": 2, "episode": 1});
+    let before = h.tracker.queries().len();
     h.call("release_list", input).await.unwrap();
-    assert_eq!(h.last_asked(), (Some(2), Some(1)));
+    let asked: Vec<_> = (h.tracker.queries().into_iter().skip(before))
+        .map(|q| (q.season, q.number))
+        .collect();
+    // Finding nothing, it asks the season too (#2784).
+    assert_eq!(asked, [(Some(2), Some(1)), (Some(2), None)]);
 }
 
 /// A list for a whole later season asks for that season, no episode.
@@ -299,7 +304,10 @@ async fn an_empty_list_says_what_each_tracker_was_asked() {
     let listed = h.call("release_list", input).await.unwrap();
     assert_eq!(
         listed["terms"],
-        json!([{"indexer_id": "tracker", "terms": "Fernhollow S02E01", "releases": 0}])
+        json!([
+            {"indexer_id": "tracker", "terms": "Fernhollow S02E01", "releases": 0},
+            {"indexer_id": "tracker", "terms": "Fernhollow S02E01", "releases": 0},
+        ])
     );
     let name = "Fernhollow.S02E02.1080p.WEB-DL-GRP";
     h.tracker.find(vec![common::release_from("tracker", name)]);

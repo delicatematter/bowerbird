@@ -204,5 +204,6 @@ async fn a_show_is_asked_by_its_release_spelling() {
     let names: Vec<_> = (tracker.queries().into_iter())
         .map(|query| query.name)
         .collect();
-    assert_eq!(names, ["Marvels Agents of S H I E L D"]);
+    // The episode, then its season (#2784).
+    assert_eq!(names, ["Marvels Agents of S H I E L D"; 2]);
 }

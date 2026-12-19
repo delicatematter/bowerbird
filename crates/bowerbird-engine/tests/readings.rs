@@ -909,13 +909,14 @@ async fn a_season_its_orders_keep_whole_is_asked_once() {
 }
 
 /// Three orders, three numbers for one episode: with nothing on offer, aired first, then
-/// `dvd`, then `alternate`. Found by the aired query, asked once.
+/// `dvd`, then `alternate`, then the aired season (#2784). Found by the aired query, asked
+/// once.
 ///
 /// Mutation: `queries_after` returning only the anime query asks once, not three times.
 #[tokio::test]
 async fn an_episode_three_orders_number_apart_is_asked_three_times_at_most() {
     let lib = searched(lantern_row(), episode(1, 1), &[]).await;
-    assert_eq!(asked(&lib), ["S01E01", "S01E02", "S02E01"]);
+    assert_eq!(asked(&lib), ["S01E01", "S01E02", "S02E01", "S01"]);
     let name = "Lantern.Row.S01E01.720p.WEB-DL-GRP";
     let lib = searched(lantern_row(), episode(1, 1), &[name]).await;
     assert_eq!(asked(&lib), ["S01E01"]);
@@ -977,7 +978,8 @@ async fn another_orders_answer_that_reads_as_the_aired_episode_is_not_taken() {
     };
     let (feed, site) = TagSearch::offering(vec![found], false);
     let lib = Lib::wanting(estate_kings(), episode(3, 3), feed, site, HashMap::new()).await;
-    assert_eq!(asked(&lib), ["S03E03", "S01E03"]);
+    // Nothing held yet, the aired season is asked last (#2784).
+    assert_eq!(asked(&lib), ["S03E03", "S01E03", "S03"]);
     assert!(lib.added().is_empty(), "{:?}", lib.added());
 }
 
