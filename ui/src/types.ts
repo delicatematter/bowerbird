@@ -5629,7 +5629,7 @@ export type TitleRemoveOutput = {
    */
   change: string | null;
   /**
-   * Whether removing deletes those files: only with `engine.delete_removed_files` on.
+   * Whether removing deletes those files: unless `engine.delete_removed_files` is off.
    * Otherwise they stay on disk.
    */
   deletes_files: boolean;

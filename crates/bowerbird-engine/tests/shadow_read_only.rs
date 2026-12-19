@@ -183,14 +183,15 @@ async fn in_shadow_a_want_on_a_read_only_media_path_is_added() {
     added.unwrap();
 }
 
-/// A held Title on the read-only Media path, with `delete_removed_files` as given.
-async fn remove_held(delete: bool) -> (World, Result<Value, OperationError>) {
+/// A held Title on the read-only Media path, with `delete_removed_files` as given, or its
+/// default.
+async fn remove_held(delete: Option<bool>) -> (World, Result<Value, OperationError>) {
     let world = read_only_shadow().await;
     let feed = FakeFeed::new(false);
-    let settings = EngineSettings {
-        delete_removed_files: delete,
-        ..world.settings()
-    };
+    let mut settings = world.settings();
+    if let Some(delete) = delete {
+        settings.delete_removed_files = delete;
+    }
     let engine = engine(&world, &feed, settings);
     let registry = world.registry_with(&hd(), &engine);
     let (want, part) = world
@@ -212,7 +213,7 @@ async fn remove_held(delete: bool) -> (World, Result<Value, OperationError>) {
 
 #[tokio::test]
 async fn in_shadow_a_removal_that_deletes_files_is_refused() {
-    let (world, removed) = remove_held(true).await;
+    let (world, removed) = remove_held(None).await;
     writable(&world);
     let refused = removed.unwrap_err();
     assert_eq!(
@@ -225,7 +226,7 @@ async fn in_shadow_a_removal_that_deletes_files_is_refused() {
 
 #[tokio::test]
 async fn in_shadow_a_removal_that_keeps_files_removes_the_title() {
-    let (world, removed) = remove_held(false).await;
+    let (world, removed) = remove_held(Some(false)).await;
     writable(&world);
     let removed = removed.unwrap();
     assert_eq!(

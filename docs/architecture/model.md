@@ -53,11 +53,11 @@
 **Because:** a Warning only asks; it has to outlive the thing it is about being looked at and be reusable (#190 raises one for files that disappeared). `needs_help` stays a fact about a Part.
 **Revisit if:** Warnings pile up unanswered and need expiry.
 
-### Removing a Title keeps its files by default
-**Chose:** `title_remove` marks the Title `removed_at`, cancels its Want, hides it and stops scans adopting it again; files are deleted only with `engine.delete_removed_files` (default off). `want_add` for it clears the mark.
-**Over:** deleting the rows, or deleting files by default.
-**Because:** deleting rows would let the next scan adopt the files again; a remove that deletes media by default is one wrong click from data loss.
-**Revisit if:** people expect "remove" to free disk space.
+### Removing a Title deletes its files by default
+**Chose:** `title_remove` marks the Title `removed_at`, cancels its Want, hides it and stops scans adopting it again; its media files are deleted unless `engine.delete_removed_files` is off (default on, #2793). A saved value wins. Shadow refuses a deleting removal. `want_add` for it clears the mark.
+**Over:** deleting the rows, or keeping files by default and asking per removal.
+**Because:** deleting rows would let the next scan adopt the files again; people removing a Title expect the space back, and one setting beats a question on every removal. The Guard still refuses files it cannot prove are the Title's.
+**Revisit if:** a removal deletes a file someone wanted.
 
 ### Scope is stored as Part states
 **Chose:** Parts outside a Want's Scope are `skipped` in `part.state`; `Announced` only matters when a Part is added or the Scope changes, so it is never stored. Re-scoping recomputes the real state of a Part leaving `skipped` (a media file, else its release dates).

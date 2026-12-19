@@ -969,6 +969,7 @@ async fn an_apply_refuses_when_deleting_changed_since_its_plan() {
         placer: Arc::new(FilePlacer),
         ..lib.world.plugins()
     });
+    saving.save("engine.delete_removed_files", serde_json::json!(false));
     let (title, part) = lib.film("Copper Harbor", 2019).await;
     lib.write(&format!("films/{FILM}"), OLD);
     lib.row("films", FILM, &part).await;
@@ -995,9 +996,9 @@ async fn an_apply_refuses_when_deleting_changed_since_its_plan() {
     assert!(!lib.path(format!("films/{FILM}")).exists());
 }
 
-/// BEHAVIORS.md 1.7, 8.5: by default removing a Title hides it and deletes nothing.
+/// BEHAVIORS.md 1.7, 8.5: with the setting off, removing a Title hides it and deletes nothing.
 #[tokio::test]
-async fn removing_a_title_keeps_its_files_unless_settings_permit() {
+async fn with_the_setting_off_removing_a_title_keeps_its_files() {
     let lib = lib(|_| Vec::new(), false);
     let (title, part) = lib.film("Dune", 2021).await;
     lib.write(&format!("films/{OLD_PATH}"), OLD);

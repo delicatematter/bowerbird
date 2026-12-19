@@ -1465,7 +1465,7 @@ mod tests {
         let id = TaskId::generate();
         let body = json!({"id": id, "change": {"kind": "title.remove",
             "title_id": probed.held.title_id}, "state": "running", "by": "ada",
-            "queued_at": "2026-12-18T10:00:00Z", "deletes_files": false});
+            "queued_at": "2026-12-18T10:00:00Z", "deletes_files": true});
         probed.store_row(&id, &id, body).await;
         (probed.held.store)
             .call({

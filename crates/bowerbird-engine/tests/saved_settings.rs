@@ -42,10 +42,8 @@ fn dune() -> Arc<FakeFeed> {
     ])
 }
 
-#[tokio::test]
-async fn delete_removed_files_applies_to_the_next_removal() {
-    let world = World::new();
-    let (engine, saving) = world.saving_engine(world.plugins());
+/// A held film `Dune (2021)`, its video on disk.
+async fn held_dune(world: &World) -> (bowerbird_core::Want, std::path::PathBuf) {
     let available = PartState::Available;
     let (want, part) = world
         .matched_film("Dune", 2021, "hd", available, None)
@@ -67,13 +65,38 @@ async fn delete_removed_files_applies_to_the_next_removal() {
         })
         .await
         .unwrap();
+    (want, video)
+}
 
-    saving.save("engine.delete_removed_files", json!(true));
-    engine
+/// #2793. Mutation: the default `delete_removed_files: false`: the video stays.
+#[tokio::test]
+async fn a_fresh_instance_deletes_a_removed_titles_files() {
+    let world = World::new();
+    let (engine, _saving) = world.saving_engine(world.plugins());
+    let (want, video) = held_dune(&world).await;
+
+    let removed = engine
         .remove_title(want.title.id, Commit::Apply, "local".into(), None)
         .await
         .unwrap();
+    assert!(removed.deletes_files);
     assert!(!video.exists());
+}
+
+/// #2793. Mutation: a saved `false` ignored for the default: the video is deleted.
+#[tokio::test]
+async fn a_saved_off_keeps_a_removed_titles_files() {
+    let world = World::new();
+    let (engine, saving) = world.saving_engine(world.plugins());
+    let (want, video) = held_dune(&world).await;
+
+    saving.save("engine.delete_removed_files", json!(false));
+    let removed = engine
+        .remove_title(want.title.id, Commit::Apply, "local".into(), None)
+        .await
+        .unwrap();
+    assert!(!removed.deletes_files);
+    assert!(video.exists());
 }
 
 #[tokio::test]

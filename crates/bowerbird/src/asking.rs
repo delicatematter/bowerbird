@@ -214,7 +214,7 @@ async fn a_removed_film_is_found_as_removed_and_asked_for_again() {
     let matched = json!({"want_id": added["id"], "tmdb_id": dune["ids"]["tmdb_id"]});
     let matched = rest(&router, &session, "want_match", matched).await;
     let title_id = matched["want"]["title"]["id"].clone();
-    let remove = json!({"title_id": title_id, "deletes_files": false});
+    let remove = json!({"title_id": title_id, "deletes_files": true});
     rest(&router, &session, "title_remove", remove).await;
 
     let typed = json!({"local": true, "name": "du"});

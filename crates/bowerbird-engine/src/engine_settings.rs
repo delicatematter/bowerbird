@@ -32,9 +32,9 @@ pub struct EngineSettings {
     /// capped at each round to the source's Rate limit.
     #[serde(skip)]
     pub adopted_calls: Frequency,
-    /// Also delete the video files when removing a film or show.
+    /// Delete the video files when removing a film or show.
     ///
-    /// Subtitles, artwork and folders stay. When off, its files stay on disk.
+    /// Subtitles, artwork and folders stay. On by default. When off, its files stay on disk.
     pub delete_removed_files: bool,
     /// Also take videos it cannot look inside, like ISOs.
     ///
@@ -84,7 +84,7 @@ impl Default for EngineSettings {
             match_max_interval_minutes: 24 * 60,
             start_spacing_seconds: 60,
             adopted_calls: Frequency::new(100, Span::minutes(1)),
-            delete_removed_files: false,
+            delete_removed_files: true,
             place_unchecked: false,
             languages: vec![Language::Original],
             upgrade_language_when_done: true,

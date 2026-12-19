@@ -16,7 +16,7 @@ use std::sync::Arc;
 use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::id::{PartId, TitleId, UserId};
 use bowerbird_core::{CallContext, Caller, PartState, Registry};
-use bowerbird_engine::{Engine, Plugins};
+use bowerbird_engine::{Engine, EngineSettings, Plugins};
 use bowerbird_rules::Profiles;
 use bowerbird_wants::want;
 use common::{World, now};
@@ -54,7 +54,11 @@ impl Harness {
             profiles: profiles(),
             ..world.plugins()
         };
-        let engine = world.engine(world.settings(), plugins);
+        let settings = EngineSettings {
+            delete_removed_files: false,
+            ..world.settings()
+        };
+        let engine = world.engine(settings, plugins);
         let registry = world.registry_with(&profiles(), &engine);
         let (want, part_id) = world
             .matched_film(NAME, YEAR, "wide", PartState::Missing, Some(90))

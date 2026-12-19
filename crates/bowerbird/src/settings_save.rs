@@ -2641,7 +2641,7 @@ async fn a_live_key_saved_restarts_nothing() {
             "qbittorrent.path_mappings",
             json!([{"client": "/downloads", "local": "/data"}]),
         ),
-        ("engine.delete_removed_files", json!(true)),
+        ("engine.delete_removed_files", json!(false)),
         ("engine.place_unchecked", json!(true)),
         ("engine.languages", json!(["original", "hungarian"])),
         ("engine.points.on_target", json!(900)),

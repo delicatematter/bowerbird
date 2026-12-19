@@ -1906,7 +1906,7 @@ pub struct TitleRemoveOutput {
     pub title: Title,
     /// Its files on disk.
     pub files: u32,
-    /// Whether removing deletes those files: only with `engine.delete_removed_files` on.
+    /// Whether removing deletes those files: unless `engine.delete_removed_files` is off.
     /// Otherwise they stay on disk.
     pub deletes_files: bool,
     /// Files the Guard would not delete, each with why: shared with another Title, a
@@ -1929,7 +1929,7 @@ impl Operation for TitleRemove {
     const NAME: &'static str = "title_remove";
     const DESCRIPTION: &'static str = "Take a film or show out of the Library: it is hidden \
         from lists, its Want is canceled, and a scan no longer takes its files in. Its files \
-        are deleted only when engine.delete_removed_files is on; otherwise they stay on disk. \
+        are deleted unless engine.delete_removed_files is off (on by default); then they stay on disk. \
         Call with plan: true first to tell the person which, then apply with the plan's \
         deletes_files: it refuses if deleting changed since. With deleting on, it is refused \
         in Shadow and while a Media path of its files is empty or unreadable, which may be a \

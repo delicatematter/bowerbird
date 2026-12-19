@@ -25,7 +25,7 @@ use bowerbird_core::plugin::{
 use bowerbird_core::{
     CallContext, Caller, ExternalIds, Kind, LibraryPath, PartState, Registry, Release,
 };
-use bowerbird_engine::{Engine, Plugins};
+use bowerbird_engine::{Engine, EngineSettings, Plugins};
 use bowerbird_library::{media_file, media_path_storage};
 use bowerbird_placer::FilePlacer;
 use bowerbird_rules::Profiles;
@@ -85,7 +85,11 @@ impl Harness {
             placer: Arc::new(FilePlacer),
             ..world.plugins()
         };
-        let engine = world.engine(world.settings(), plugins);
+        let settings = EngineSettings {
+            delete_removed_files: false,
+            ..world.settings()
+        };
+        let engine = world.engine(settings, plugins);
         let registry = world.registry_with(&profiles(), &engine);
         Self {
             world,
