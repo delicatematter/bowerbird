@@ -15,22 +15,31 @@ const checkWords = (result: ProfileCheckOutput) =>
 export const titleWords = (title: Title) => nameAndYear(title.name, title.year);
 
 /** The Titles whose name holds `typed`, as the Library lists them; the newest typing's answer wins. */
-export function useTitlesNamed(typed: string, held: boolean | null = null) {
+export const useTitlesNamed = (typed: string, held: boolean | null = null) => useTitlesLookup(typed, held).offered;
+
+/** `waiting`: the lookup for `typed` has not answered, so `offered` is the one for an earlier typing. */
+export function useTitlesLookup(typed: string, held: boolean | null = null) {
   const [offered, setOffered] = useState<Title[]>([]);
+  const [answered, setAnswered] = useState("");
   // A picked or pasted label's "(2017)" is in no Title's name.
   const name = typed.trim().replace(/\s*\(\d{4}\)$/, "");
   useEffect(() => {
     if (!name) return setOffered([]);
     let current = true;
+    const answer = (titles: Title[]) => {
+      if (!current) return;
+      setOffered(titles);
+      setAnswered(name);
+    };
     call<TitleListOutput>("title_list", { name, held, limit: 20 }).then(
-      (page) => current && setOffered(page.items.map((item) => item.title)),
-      () => current && setOffered([]),
+      (page) => answer(page.items.map((item) => item.title)),
+      () => answer([]),
     );
     return () => {
       current = false;
     };
   }, [name, held]);
-  return offered;
+  return { offered, waiting: name !== "" && answered !== name };
 }
 
 export const titleNamed = (typed: string, offered: Title[]) => namedChoice(typed, offered, (title) => [titleWords(title), title.name]);

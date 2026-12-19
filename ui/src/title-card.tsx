@@ -94,6 +94,7 @@ function Card({ summary, to, counted, noMatch, children }: CardProps) {
                   // The size is the Title's, so a Scope's count goes without it.
                   <HeldOf key={`${available}/${base}/${summary.bytes}`} held={available} total={base} bytes={counted ? 0 : summary.bytes} />
                 )}
+            {title.locked && <span className="card-locked">Locked</span>}
           </span>
           {!film && summary.parts_needs_help > 0 && (
             <span className="card-note trouble">{helpLabel(summary.parts_needs_help)}</span>

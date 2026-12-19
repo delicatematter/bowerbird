@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { act, type ComponentType } from "react";
+import { measure, noChrome } from "./chrome-frame.ts";
 import { calls, done, load, mount, refusal, settle, words, type Answers, type Page } from "./page.ts";
 
 after(done);
@@ -190,7 +191,7 @@ test("the head row counts the shown and picked rows, Pick all picks the shown, U
 // Mutation: `changesOf` puts removals first: the order differs.
 test("Apply lists the groups, the confirmation covers the removals, and one task_add carries them in order", async () => {
   const queued = { items: [{ task_ids: ["task_1"], refused: null }, { task_ids: [], refused: "no room on archive" }, { task_ids: ["task_3"], refused: null }] };
-  const planned = { items: [{ task_ids: [], refused: null, searches: 1, deletes_files: null }, { task_ids: [], refused: null, searches: null, deletes_files: false }] };
+  const planned = { items: [{ task_ids: [], refused: null, searches: 1, deletes_files: null }, { task_ids: [], refused: null, searches: null, deletes_files: null }, { task_ids: [], refused: null, searches: null, deletes_files: false }] };
   const page = await open({ task_add: (args) => (args.plan ? planned : queued) });
   await page.click(cell(page, "Amber Coast", "Profile uhd"));
   await page.click(cell(page, "Birch Lane", "Media path archive"));
@@ -313,7 +314,7 @@ test("a failed plan shows its error and the removal stays unconfirmable", async 
 
 // #2736. Mutation: the count taken from the marks, not the plan: "2 searches".
 test("the Profiles group counts the searches the server's plan says the changes start", async () => {
-  const planned = { items: [{ task_ids: [], refused: null, searches: 3 }, { task_ids: [], refused: null, searches: 0 }] };
+  const planned = { items: [{ task_ids: [], refused: null, searches: 3 }, { task_ids: [], refused: null, searches: 0 }, { task_ids: [], refused: null, searches: null }] };
   const page = await open({ task_add: (args) => (args.plan ? planned : { items: [] }) });
   await page.click(cell(page, "Amber Coast", "Profile uhd"));
   await page.click(cell(page, "Dusk Ward", "Profile uhd"));
@@ -327,6 +328,7 @@ test("the Profiles group counts the searches the server's plan says the changes 
       changes: [
         { kind: "title.set_profile", title_id: "title_amber", profile_id: "uhd" },
         { kind: "title.set_profile", title_id: "title_dusk", profile_id: "uhd" },
+        { kind: "file.move", title_id: "title_birch", media_path_id: "archive" },
       ],
       plan: true,
     },
@@ -497,3 +499,71 @@ test("Apply lists the Locked changes with the searches the plan says, and queues
   assert.equal(apply(page).disabled, true);
 });
 
+
+// #2774. Mutation: the plan sent without the moves (`moves: []`): no refusal reaches the list.
+test("a move the plan refuses is named under its line before Apply, and a move it accepts is not", async () => {
+  const taken = "Taken: Media path archive already holds Birch Lane (2001)";
+  const plans = (args: Record<string, unknown>) =>
+    args.plan
+      ? { items: (args.changes as { title_id: string }[]).map((change) => ({ task_ids: [], refused: change.title_id === "title_birch" ? taken : null, searches: null, deletes_files: null })) }
+      : { items: [] };
+  const page = await open({ task_add: plans });
+  await page.click(cell(page, "Birch Lane", "Media path archive"));
+  await page.click(cell(page, "Amber Coast", "Media path archive"));
+  await page.click(apply(page));
+  const lines = [...dialogOf().querySelectorAll("li")];
+  assert.deepEqual(lines.map(words), [`Amber Coast 2001films → archive · 10GB`, `Birch Lane 2001films → archive · 40GB${taken}`]);
+  assert.deepEqual([...dialogOf().querySelectorAll(".apply-refused")].map((element) => element.closest("li")?.querySelector("span")?.textContent?.slice(0, 5)), ["Birch"]);
+  assert.equal(dialogOf().querySelector<HTMLButtonElement>(".apply-actions button.primary")?.disabled, false);
+  assert.deepEqual(sent(), []);
+});
+
+// Mutation: `Apply` leaves the refused move's mark out of the list it sends, or clears it.
+test("Apply with one refused move and one good one sends both, and the refused row reads Refused after", async () => {
+  const answer = (args: Record<string, unknown>) =>
+    args.plan
+      ? { items: [{ task_ids: [], refused: null, searches: null, deletes_files: null }, { task_ids: [], refused: "Taken", searches: null, deletes_files: null }] }
+      : { items: [{ task_ids: ["task_1"], refused: null }, { task_ids: [], refused: "Taken" }] };
+  const page = await open({ task_add: answer });
+  await page.click(cell(page, "Amber Coast", "Media path archive"));
+  await page.click(cell(page, "Birch Lane", "Media path archive"));
+  await page.click(apply(page));
+  await page.click(dialogOf().querySelector<HTMLElement>(".apply-actions button.primary") as HTMLElement);
+  assert.deepEqual((sent()[0]?.args as { changes: { title_id: string }[] }).changes.map((change) => change.title_id), ["title_amber", "title_birch"]);
+  assert.equal(words(rowOf(page, "Birch Lane").querySelector(".task-word") as HTMLElement), "Refused?");
+  assert.equal(cell(page, "Amber Coast", "Media path archive").getAttribute("aria-pressed"), "false");
+  assert.equal(cell(page, "Birch Lane", "Media path archive").getAttribute("aria-pressed"), "true");
+});
+
+// Mutation: `.apply-actions` without its `gap`: the buttons touch.
+test("the Apply dialog's two buttons have a gap between them", { skip: noChrome }, async () => {
+  const page = await open();
+  await page.click(cell(page, "Amber Coast", "Profile uhd"));
+  await page.click(apply(page));
+  const actions = (dialogOf().querySelector(".apply-actions") as HTMLElement).outerHTML;
+  const gap = await measure<number>(
+    actions,
+    680,
+    `(() => { const [a, b] = document.querySelectorAll(".apply-actions button"); return Math.round(b.getBoundingClientRect().left - a.getBoundingClientRect().right); })()`,
+  );
+  assert.ok(gap >= 4, `the buttons sit ${gap}px apart`);
+});
+
+// #2776. Mutation: the mark drawn for every card, or for none.
+test("a card of a Locked Title shows Locked and one of an unlocked Title does not", async () => {
+  const page = await open(undefined, "/");
+  const card = (name: string) => page.findAll((element) => element.matches("a.card") && words(element).includes(name))[0];
+  assert.match(words(card("Dusk Ward")), /Locked/);
+  assert.doesNotMatch(words(card("Amber Coast")), /Locked/);
+});
+
+// Mutation: the word left outside the label: the click does nothing.
+test("clicking the word Organize turns Organize on and off", async () => {
+  const page = await open(undefined, "/");
+  const word = () => page.find<HTMLElement>("Organize", "LABEL");
+  assert.equal(organize(page).getAttribute("aria-checked"), "false");
+  await page.click(word());
+  assert.equal(organize(page).getAttribute("aria-checked"), "true");
+  await page.click(word());
+  assert.equal(organize(page).getAttribute("aria-checked"), "false");
+});

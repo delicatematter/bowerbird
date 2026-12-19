@@ -1941,6 +1941,10 @@ td .field-error {
   color: var(--redhi);
 }
 
+.card-locked {
+  color: var(--dim);
+}
+
 /* What keeps Bowerbird from its work, one line each. */
 .hard-errors {
   margin: 0 0 16px;
@@ -6260,6 +6264,11 @@ tr.pick-row:hover {
   width: min(680px, 100%);
 }
 
+.apply-actions {
+  display: flex;
+  gap: 8px;
+}
+
 .apply-list {
   max-height: 60vh;
   overflow: auto;
@@ -6284,6 +6293,11 @@ tr.pick-row:hover {
   gap: 12px;
   padding: 2px 0;
   border-bottom: 1px solid var(--rule);
+}
+
+.apply-list li .apply-refused {
+  grid-column: 1 / -1;
+  color: var(--redhi);
 }
 
 .apply-list li span:first-child {

@@ -749,7 +749,7 @@ function ApplyList({ plan, onClose, onQueued }: { plan: Plan; onClose: () => voi
         />
         <Group
           head={`Moves · ${plan.moves.length} · ${sizeLabel(moved)}`}
-          lines={plan.moves.map(({ row, to }) => [row, `${row.media_path_id ?? "None"} → ${to} · ${sizeLabel(row.bytes)}`])}
+          lines={plan.moves.map(({ row, to }, i) => [row, `${row.media_path_id ?? "None"} → ${to} · ${sizeLabel(row.bytes)}`, planned?.moves[i]?.refused])}
         />
         <Group head={dotJoined([`Removals · ${removals}`, removalFiles])} lines={plan.removals.map((row, i) => [row, deletes(i) ? sizeLabel(row.bytes) : ""])} />
       </div>
@@ -772,19 +772,19 @@ function ApplyList({ plan, onClose, onQueued }: { plan: Plan; onClose: () => voi
   );
 }
 
-type Planned = { profiles: TaskAdded[]; locks: TaskAdded[]; removals: TaskAdded[] };
+type Planned = { profiles: TaskAdded[]; locks: TaskAdded[]; moves: TaskAdded[]; removals: TaskAdded[] };
 
 /**
- * `task_add`'s plan of the Profile and Locked changes and the removals, which says each change's searches and whether
- * a removal deletes files; undefined until it answers. Moves are left out: their plan walks every file.
- * A removal is not confirmed before the plan says whether it deletes files.
+ * `task_add`'s plan of every change, which says each change's searches, whether a removal deletes files and
+ * which move is refused; undefined until it answers. A removal is not confirmed before the plan says whether it deletes files.
  */
 function usePlanned(plan: Plan): { planned?: Planned; failed?: OperationError } {
   const [planned, setPlanned] = useState<Planned>();
   const [failed, setFailed] = useState<OperationError>();
-  const changes = JSON.stringify(changesOf({ ...plan, moves: [] }));
+  const changes = JSON.stringify(changesOf(plan));
   const profiles = plan.profiles.length;
   const locks = plan.locks.length;
+  const moves = plan.moves.length;
   useEffect(() => {
     const asked = JSON.parse(changes) as AddedChange[];
     if (asked.length === 0) return;
@@ -795,30 +795,32 @@ function usePlanned(plan: Plan): { planned?: Planned; failed?: OperationError } 
         setPlanned({
           profiles: answer.items.slice(0, profiles),
           locks: answer.items.slice(profiles, profiles + locks),
-          removals: answer.items.slice(profiles + locks),
+          moves: answer.items.slice(profiles + locks, profiles + locks + moves),
+          removals: answer.items.slice(profiles + locks + moves),
         }),
       (error: unknown) => current && setFailed(toOperationError(error)),
     );
     return () => {
       current = false;
     };
-  }, [changes, profiles, locks]);
+  }, [changes, profiles, locks, moves]);
   return { planned, failed };
 }
 
-function Group({ head, lines }: { head: string; lines: [ListedTitle, string][] }) {
+function Group({ head, lines }: { head: string; lines: [ListedTitle, string, (string | null)?][] }) {
   if (lines.length === 0) return null;
   return (
     <section>
       <h3>{head}</h3>
       <ul>
-        {lines.map(([row, line]) => (
+        {lines.map(([row, line, refused]) => (
           <li key={row.title.id}>
             <span>
               {row.title.name}
               {row.title.year != null && <span className="organizer-dim"> {row.title.year}</span>}
             </span>
             <span>{line}</span>
+            {refused && <span className="apply-refused">{refused}</span>}
           </li>
         ))}
       </ul>

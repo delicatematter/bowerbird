@@ -11,7 +11,7 @@ import { onChange, type LiveMessage } from "../live";
 import { Modal } from "../modal";
 import { say, titleNamed as titleNoticed } from "../notice";
 import { searchedNotice } from "../title-head";
-import { Check, titleNamed, titleWords, useTitlesNamed } from "../profile-check";
+import { Check, titleNamed, titleWords, useTitlesLookup } from "../profile-check";
 import { Switch } from "../switch";
 import { useNames } from "../tracker-names";
 import {
@@ -217,7 +217,9 @@ function Board({ saved, fields, band, removeRefused }: BoardProps) {
 /** A Library Title by name; choosing one adds its card. */
 function TitleSearch({ onPick }: { onPick: (title: Title) => void }) {
   const [typed, setTyped] = useState("");
-  const offered = useTitlesNamed(typed, true);
+  const { offered, waiting } = useTitlesLookup(typed, true);
+  // The text Enter was pressed on before its lookup answered.
+  const [entered, setEntered] = useState<string>();
   const list = "tuner-titles";
   const pick = (text: string) => {
     const title = titleNamed(text, offered);
@@ -226,6 +228,11 @@ function TitleSearch({ onPick }: { onPick: (title: Title) => void }) {
     setTyped("");
     return true;
   };
+  useEffect(() => {
+    if (entered === undefined || waiting) return;
+    setEntered(undefined);
+    if (!pick(entered)) say({ word: `No Title named "${entered}"` });
+  });
   return (
     <>
       <input
@@ -238,12 +245,15 @@ function TitleSearch({ onPick }: { onPick: (title: Title) => void }) {
         onChange={(event) => {
           // A choice from the list arrives as its whole label.
           if (offered.some((title) => titleWords(title) === event.target.value) && pick(event.target.value)) return;
+          setEntered(undefined);
           setTyped(event.target.value);
         }}
         onKeyDown={(event) => {
           if (event.key === "Enter") {
             event.preventDefault();
-            pick(typed);
+            if (!typed.trim()) return;
+            if (waiting) setEntered(typed);
+            else if (!pick(typed)) say({ word: `No Title named "${typed}"` });
           }
         }}
       />

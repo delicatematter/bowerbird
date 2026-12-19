@@ -227,10 +227,10 @@ export function Library() {
             options={watching ? [...SORTS, WATCHED_SORT] : SORTS}
             onChange={(sort: TitleSort) => setFilters({ sort })}
           />
-          <span className="organize-switch">
+          <label className="organize-switch">
             Organize
             <Switch label="Organize" on={filters.organize} onChange={(organize) => setFilters({ organize })} />
-          </span>
+          </label>
           {actions}
         </FilterBar>
         <FilterChips chips={chips} clear={total ? clear : undefined} />

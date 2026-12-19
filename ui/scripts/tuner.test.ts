@@ -409,3 +409,56 @@ test("adding a Title that started no search says why; one that started a Job say
   await add(started);
   assert.deepEqual(said(started), []);
 });
+
+// #2775. Mutation: Enter taking only the answer already in (no wait): the card never comes.
+test("Enter on a full name before the list arrives adds its card once the list does", async () => {
+  let answer: () => void = () => {};
+  const held = new Promise<void>((resolve) => (answer = resolve));
+  const page = await openFramed({
+    title_list: async (args: Record<string, unknown>) => {
+      if (!args.name) return { all: 5, items: FILMS.map((t) => ({ title: t })), media_paths: [], next_offset: null, total: 5 };
+      await held;
+      return { all: 1, items: [{ title: LANTERN }], media_paths: [], next_offset: null, total: 1 };
+    },
+  });
+  const box = page.find<HTMLInputElement>("Add a Title", "input");
+  await page.type(box, "Paper Lanterns (2024)");
+  await page.press(box, "Enter");
+  assert.equal(cards(page).includes("Paper Lanterns"), false);
+  assert.deepEqual(said(page), []);
+  await act(async () => answer());
+  await settle();
+  assert.equal(cards(page).filter((name) => name === "Paper Lanterns").length, 1);
+  assert.equal(box.value, "");
+});
+
+// Mutation: the notice left out, or the text cleared.
+test("Enter on text no Title matches says so, adds no card and keeps the text", async () => {
+  const page = await openFramed();
+  const before = cards(page);
+  const box = page.find<HTMLInputElement>("Add a Title", "input");
+  await page.type(box, "Nothing Here");
+  await page.press(box, "Enter");
+  await settle();
+  assert.deepEqual(said(page), ['No Title named "Nothing Here"']);
+  assert.deepEqual(cards(page), before);
+  assert.equal(box.value, "Nothing Here");
+});
+
+// Mutation: Enter taking the first of several offered.
+test("Enter on a prefix that matches several Titles adds none and says the same", async () => {
+  const two = [LANTERN, { ...LANTERN, id: "title_lamp", name: "Paper Lamps" }];
+  const page = await openFramed({
+    title_list: (args: Record<string, unknown>) => {
+      const items = args.name ? two.filter((t) => t.name.includes(String(args.name))) : FILMS;
+      return { all: items.length, items: items.map((t) => ({ title: t })), media_paths: [], next_offset: null, total: items.length };
+    },
+  });
+  const before = cards(page);
+  const box = page.find<HTMLInputElement>("Add a Title", "input");
+  await page.type(box, "Paper");
+  await page.press(box, "Enter");
+  await settle();
+  assert.deepEqual(said(page), ['No Title named "Paper"']);
+  assert.deepEqual(cards(page), before);
+});
