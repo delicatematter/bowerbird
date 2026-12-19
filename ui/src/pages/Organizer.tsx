@@ -6,6 +6,8 @@ import { ErrorBox, Loading, announceChange, toOperationError, useChoices, useLoa
 import { Confirm } from "../confirm";
 import { Help } from "../help";
 import { Modal } from "../modal";
+import { at } from "../tree";
+import { useSettings } from "./SettingsBlocks";
 import {
   CHOICES,
   NO_FILTER,
@@ -31,7 +33,7 @@ import {
   type Sort,
 } from "../organizer";
 import type { ListedTitle, OperationError, Task, TaskAddOutput, TaskListOutput, TitleId, TitleListOutput, TitleTasks } from "../types";
-import { HDR_SHORT, KEEP_LABEL, TASK_WORDS, countOf, kindWord, rateLabel, sizeLabel } from "../words";
+import { HDR_SHORT, TASK_WORDS, countOf, dotJoined, removalFilesWords, kindWord, rateLabel, sizeLabel } from "../words";
 
 async function everyTitle(): Promise<ListedTitle[]> {
   const rows: ListedTitle[] = [];
@@ -731,7 +733,19 @@ function Foot({ footer }: { footer: ReturnType<typeof footerOf> }) {
 }
 
 /** The one list of everything Apply does, in three groups, and the one confirmation, which covers the removals. */
-function ApplyList({ plan, onClose, onQueued }: { plan: Plan; onClose: () => void; onQueued: (answer: TaskAddOutput, changes: ReturnType<typeof changesOf>) => void }) {
+function ApplyList(props: { plan: Plan; onClose: () => void; onQueued: (answer: TaskAddOutput, changes: ReturnType<typeof changesOf>) => void }) {
+  const settings = useSettings();
+  if (settings.status === "ready") return <ApplyDialog {...props} deletes={at(settings.value.values, "engine.delete_removed_files") === true} />;
+  return (
+    <Modal label="Apply" className="organizer-dialog" onClose={props.onClose}>
+      <h2>Apply</h2>
+      {settings.status === "failed" ? <ErrorBox error={settings.error} /> : <Loading />}
+    </Modal>
+  );
+}
+
+/** `deletes`: `engine.delete_removed_files`, which decides whether a removal frees the space it lists. */
+function ApplyDialog({ plan, deletes, onClose, onQueued }: { plan: Plan; deletes: boolean; onClose: () => void; onQueued: (answer: TaskAddOutput, changes: ReturnType<typeof changesOf>) => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<OperationError>();
   const removals = plan.removals.length;
@@ -748,6 +762,7 @@ function ApplyList({ plan, onClose, onQueued }: { plan: Plan; onClose: () => voi
   };
   const moved = plan.moves.reduce((sum, { row }) => sum + row.bytes, 0);
   const freed = plan.removals.reduce((sum, row) => sum + row.bytes, 0);
+  const removalFiles = removalFilesWords(deletes, freed);
   return (
     <Modal label="Apply" className="organizer-dialog" busy={busy} onClose={onClose}>
       <h2>Apply</h2>
@@ -757,7 +772,7 @@ function ApplyList({ plan, onClose, onQueued }: { plan: Plan; onClose: () => voi
           head={`Moves · ${plan.moves.length} · ${sizeLabel(moved)}`}
           lines={plan.moves.map(({ row, to }) => [row, `${row.media_path_id ?? "None"} → ${to} · ${sizeLabel(row.bytes)}`])}
         />
-        <Group head={`Removals · ${removals} · ${sizeLabel(freed)}`} lines={plan.removals.map((row) => [row, sizeLabel(row.bytes)])} />
+        <Group head={dotJoined([`Removals · ${removals}`, removalFiles])} lines={plan.removals.map((row) => [row, deletes ? sizeLabel(row.bytes) : ""])} />
       </div>
       {error && <ErrorBox error={error} />}
       <div className="apply-actions">
@@ -769,7 +784,7 @@ function ApplyList({ plan, onClose, onQueued }: { plan: Plan; onClose: () => voi
               Apply
             </button>
             <button type="button" disabled={busy} onClick={onClose}>
-              {KEEP_LABEL}
+              Cancel
             </button>
           </>
         )}

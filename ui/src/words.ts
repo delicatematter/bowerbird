@@ -249,6 +249,13 @@ export function removeTitleQuestion(
   return [`Remove ${nameAndYear(title.name, title.year)}?`, files, wanted && "Its Want is canceled."].filter(Boolean).join(" ");
 }
 
+/**
+ * What a removal does to its files, as `removeTitleQuestion` words it: nothing with no bytes,
+ * "Deletes 297MB" when `engine.delete_removed_files` is on, else they stay.
+ */
+export const removalFilesWords = (deletes: boolean, bytes: number): string | undefined =>
+  bytes === 0 ? undefined : deletes ? `Deletes ${sizeLabel(bytes)}` : "files stay on disk";
+
 /** A filtered list's count, "0 of 17 titles"; with no `whole`, plain `countOf`. */
 export const countOfWhole = (n: number, whole: number | undefined, one: string) =>
   whole === undefined ? countOf(n, one) : `${n} of ${countOf(whole, one)}`;

@@ -47,9 +47,13 @@ function answers(more: Answers = {}): Answers {
     // films and shows share one disk: the same free bytes.
     media_path_list: { held: { bytes: 0, files: 0, titles: 0 }, tags: [], media_paths: [mediaPath("films", "1TB"), mediaPath("shows", "1TB"), mediaPath("archive", "2TB")] },
     task_list: run([], null),
+    settings_get: settings(false),
     ...more,
   };
 }
+
+/** `settings_get`'s answer with `engine.delete_removed_files` as given. */
+const settings = (deletes: boolean) => ({ fields: [], values: { engine: { delete_removed_files: deletes } }, origins: {}, restarting: false });
 
 /** `task_list`'s answer with `titles`: each Title's counts, and the Task running. */
 function run(titles: { title_id: string; tasks: number; done: number; failed: number; reason?: string }[], running: object | null) {
@@ -66,7 +70,7 @@ const rowOf = (page: Page, name: string) => titleOf(page, name).closest("[data-r
 const cell = (page: Page, name: string, label: string) => rowOf(page, name).querySelector<HTMLElement>(`[aria-label="${label}"]`) as HTMLElement;
 const apply = (page: Page) => page.findAll((element) => element.matches("button.organizer-apply"))[0] as HTMLButtonElement;
 const foot = (page: Page, key: string) => words(page.findAll((element) => element.dataset.foot === key)[0]);
-const READS = ["title_list", "profile_list", "media_path_list", "task_list"];
+const READS = ["title_list", "profile_list", "media_path_list", "task_list", "settings_get"];
 const sent = () => calls.filter((call) => !READS.includes(call.name));
 
 beforeEach(() => localStorage.clear());
@@ -198,7 +202,7 @@ test("Apply lists the three groups, the confirmation covers the removals, and on
   const dialog = document.querySelector("[role=dialog]") as HTMLElement;
   assert.deepEqual(
     [...dialog.querySelectorAll("h3")].map(words),
-    ["Profiles · 1", "Moves · 1 · 40GB", "Removals · 1 · 5GB"],
+    ["Profiles · 1", "Moves · 1 · 40GB", "Removals · 1 · files stay on disk"],
   );
   const confirm = dialog.querySelector<HTMLElement>("button.danger") as HTMLElement;
   assert.equal(words(confirm), "Apply and remove 1 Title");
@@ -228,6 +232,50 @@ test("Apply lists the three groups, the confirmation covers the removals, and on
   // Mutation: the refusal ignores the mark: Refused stays after the mark is cleared.
   await page.click(cell(page, "Birch Lane", "Media path archive"));
   assert.equal(rowOf(page, "Birch Lane").querySelector(".task-word"), null);
+});
+
+const dialogOf = () => document.querySelector("[role=dialog]") as HTMLElement;
+const groupHeads = () => [...dialogOf().querySelectorAll("h3")].map(words);
+const buttonsOf = () => [...dialogOf().querySelectorAll(".apply-actions button")].map(words);
+
+// Mutation: the head prints the size whatever the setting says: "Removals · 1 · 5GB" with deleting off.
+test("with deleting off, a removal's group says files stay on disk and lists no size", async () => {
+  const page = await open();
+  await page.click(cell(page, "Dusk Ward", "Remove"));
+  await page.click(apply(page));
+  assert.deepEqual(groupHeads(), ["Removals · 1 · files stay on disk"]);
+  assert.equal(words(dialogOf().querySelector("li") as HTMLElement), "Dusk Ward 2001");
+});
+
+// Mutation: the head ignores the setting and always says files stay: the Deletes line fails.
+test("with deleting on, a removal's group reads Deletes with the size", async () => {
+  const page = await open({ settings_get: settings(true) });
+  await page.click(cell(page, "Dusk Ward", "Remove"));
+  await page.click(apply(page));
+  assert.deepEqual(groupHeads(), ["Removals · 1 · Deletes 5GB"]);
+  assert.equal(words(dialogOf().querySelector("li") as HTMLElement), "Dusk Ward 20015GB");
+});
+
+// Mutation: the Removals group draws with no removals: a head appears.
+test("with no removals marked, the dialog shows neither, and closes with Cancel keeping the marks", async () => {
+  const page = await open();
+  await page.click(cell(page, "Amber Coast", "Profile uhd"));
+  await page.click(apply(page));
+  assert.deepEqual(groupHeads(), ["Profiles · 1"]);
+  assert.doesNotMatch(words(dialogOf()), /stay on disk|Deletes/);
+  assert.deepEqual(buttonsOf(), ["Apply", "Cancel"]);
+  await page.click(dialogOf().querySelectorAll<HTMLElement>(".apply-actions button")[1]);
+  assert.equal(document.querySelector("[role=dialog]"), null);
+  assert.equal(cell(page, "Amber Coast", "Profile uhd").getAttribute("aria-pressed"), "true");
+  assert.deepEqual(sent(), []);
+});
+
+// Mutation: the removal branch says Cancel too: the Keep line fails.
+test("with a removal marked, the buttons read the confirm's words", async () => {
+  const page = await open();
+  await page.click(cell(page, "Dusk Ward", "Remove"));
+  await page.click(apply(page));
+  assert.deepEqual(buttonsOf(), ["Apply and remove 1 Title", "Keep"]);
 });
 
 // Mutation: a removed row still counts in the Profile it had: hd stays at 3.
