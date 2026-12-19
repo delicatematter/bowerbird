@@ -47,7 +47,7 @@ test("the switch shows on the Tuner with its help mark, and Apply sends it", asy
   const toggle = page.find(KEY, "button");
   assert.equal(toggle.getAttribute("aria-checked"), "true", "on");
   await page.click(toggle);
-  await page.click(page.find("Apply · 1", "button"));
+  await page.click(page.find("Apply · 1 change", "button"));
   const saved = calls.filter((call) => call.name === "settings_save").map((call) => call.args.values);
   assert.deepEqual(saved, [{ [KEY]: false }]);
 });

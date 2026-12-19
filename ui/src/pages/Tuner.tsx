@@ -5,10 +5,12 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { call } from "../api";
 import { ErrorBox, Loading, ReleaseName, announceChange, refusalWords, toOperationError, useChoices, useLoad } from "../common";
 import { ColumnTable, type Columns } from "../columns";
-import { FieldError, Input } from "../fields";
+import { FieldError, Input, useLeaveGuard } from "../fields";
 import { Help } from "../help";
 import { onChange, type LiveMessage } from "../live";
 import { Modal } from "../modal";
+import { say, titleNamed as titleNoticed } from "../notice";
+import { searchedNotice } from "../title-head";
 import { Check, titleNamed, titleWords, useTitlesNamed } from "../profile-check";
 import { Switch } from "../switch";
 import { useNames } from "../tracker-names";
@@ -41,7 +43,7 @@ import type {
   TitleListOutput,
   WantSearchOutput,
 } from "../types";
-import { DEFAULT_PROFILE_LABEL, HDR_SHORT, PREFER_HDR_WORD, qualityLead, rateBytes, sizeLabel, typedName } from "../words";
+import { DEFAULT_PROFILE_LABEL, DONE_LABEL, HDR_SHORT, PREFER_HDR_WORD, qualityLead, rateBytes, sizeLabel, typedName } from "../words";
 import { fieldAt, useSettings } from "./SettingsBlocks";
 
 const RESOLUTIONS: LevelResolution[] = ["2160p", "1080p", "720p", "sd", "any"];
@@ -83,6 +85,7 @@ function Board({ saved, fields, band, removeRefused }: BoardProps) {
   const [differs, setDiffers] = useState<Record<string, boolean>>({});
   const [rankRefused, setRankRefused] = useState<OperationError>();
   const changes = changeCount(draft, saved);
+  const leaving = useLeaveGuard(changes > 0);
 
   useEffect(() => {
     const newest = (kind: string) =>
@@ -104,7 +107,11 @@ function Board({ saved, fields, band, removeRefused }: BoardProps) {
     setCards((now) => [{ title, asking: true }, ...(now ?? []).filter((card) => card.title.id !== title.id)]);
     const asked = (asking: boolean) => setCards((now) => now?.map((card) => (card.title.id === title.id ? { ...card, asking } : card)));
     call<WantSearchOutput>("want_search", { title_id: title.id }).then(
-      () => asked(false),
+      (answer) => {
+        asked(false);
+        const word = searchedNotice(answer);
+        if (word) say({ word, ...titleNoticed(title) });
+      },
       (error: unknown) => {
         asked(false);
         setFailed(toOperationError(error));
@@ -133,6 +140,7 @@ function Board({ saved, fields, band, removeRefused }: BoardProps) {
       if (defaultTo) await call("new_want_profile_set", { profile_id: defaultTo });
       setRefusals([]);
       setEdited(null);
+      say({ word: DONE_LABEL.Save });
       announceChange();
     } catch (error) {
       setFailed(toOperationError(error));
@@ -153,14 +161,14 @@ function Board({ saved, fields, band, removeRefused }: BoardProps) {
     <div className="tuner-bar">
       <TitleSearch onPick={add} />
       <span className="tuner-count">
-        <b>{differing}</b> differ
+        <b>{differing}</b> {differing === 1 ? "Title differs" : "Titles differ"}
       </span>
       <span className="tuner-spring" />
       <button type="button" disabled={changes === 0 || busy} onClick={reset}>
         Reset
       </button>
       <button type="button" className="primary" disabled={changes === 0 || busy} aria-busy={busy || undefined} onClick={apply}>
-        {changes > 0 ? `Apply · ${changes}` : "Apply"}
+        {changes > 0 ? `Apply · ${changes} ${changes === 1 ? "change" : "changes"}` : "Apply"}
       </button>
     </div>
   );
@@ -176,6 +184,7 @@ function Board({ saved, fields, band, removeRefused }: BoardProps) {
   return (
     <section className="tuner-page fill-window" aria-label="Tuner">
       <h1 className="visually-hidden">Tuner</h1>
+      {leaving}
       {bar}
       <div className="tuner">
         {left}
@@ -681,7 +690,10 @@ function TitleCard(props: {
       <header className="tuner-card-head">
         <h3>{card.title.name}</h3>
         {card.title.year != null && <span className="muted">{card.title.year}</span>}
-        <span className="muted">{rank?.profile_id ?? card.title.profile_id}</span>
+        <span className="muted">
+          {card.title.profile_id ?? "None"}
+          {rank && rank.profile_id !== card.title.profile_id && ` · ${rank.profile_id}`}
+        </span>
         {differs && <span className="tuner-mark" aria-label="Differs">≠</span>}
         {searching && <span className="tuner-spinner" aria-label="Searching" />}
         <span className="tuner-spring" />

@@ -4,7 +4,7 @@
 // `new_want_profile_set`, a refusal at its field; Reset goes back to what is saved.
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
-import { act, type ComponentType } from "react";
+import { act, createElement, Fragment, type ComponentType, type ReactNode } from "react";
 import type { Field } from "../src/types.ts";
 import { measure, noChrome } from "./chrome-frame.ts";
 import { calls, done, load, mount, settle, words, type Answers, type Page } from "./page.ts";
@@ -173,15 +173,15 @@ test("a card whose search found nothing says so in one word", async () => {
 // Mutation: `rankInput` sending the saved numbers: the pick never moves.
 test("an edit ranks every card again through release_rank and writes nothing; each changed pick is marked and counted", async () => {
   const page = await open();
-  assert.equal(words(page.findAll((element) => element.matches(".tuner-count"))[0]), "0 differ");
+  assert.equal(words(page.findAll((element) => element.matches(".tuner-count"))[0]), "0 Titles differ");
   await page.type(page.find<HTMLInputElement>("Recorded from TV", "input"), "-800");
   const last = sent("release_rank").at(-1) as { engine: { points: typeof POINTS } };
   assert.equal(last.engine.points.recorded_from_tv, -800);
   assert.equal(pick(page, "Show 1"), "Made.Up.WEB-DL");
   assert.equal(card(page, "Show 1").querySelector(".tuner-mark")?.getAttribute("aria-label"), "Differs");
-  assert.equal(words(page.findAll((element) => element.matches(".tuner-count"))[0]), "10 differ");
+  assert.equal(words(page.findAll((element) => element.matches(".tuner-count"))[0]), "10 Titles differ");
   assert.deepEqual(sent("settings_save"), []);
-  assert.equal(words(apply(page)), "Apply · 1");
+  assert.equal(words(apply(page)), "Apply · 1 change");
 });
 
 // Mutation: Reset keeping the draft.
@@ -204,7 +204,7 @@ test("Apply writes the numbers, a Tracker's item whole and a Profile, then the d
   await page.click(page.find("uhd", "button"));
   await page.click(inDialog("Make default"));
   await page.click(inDialog("Close"));
-  assert.equal(words(apply(page)), "Apply · 4");
+  assert.equal(words(apply(page)), "Apply · 4 changes");
   await page.click(apply(page));
   assert.deepEqual(sent("settings_save"), [
     {
@@ -274,4 +274,111 @@ test("an empty Band shows the served default tolerance and its schema help", asy
   assert.equal(band.value, "");
   assert.equal(band.placeholder, "25%");
   assert.equal(page.findAll((element) => element.getAttribute("aria-label") === "About Band").length, 2);
+});
+
+// ---- Leaving, Saved, the Title's own Profile and a search that started nothing (#2731 to #2734).
+
+const { Link, redirect } = await load<{ Link: ComponentType<{ to: string; children: ReactNode }>; redirect: (to: string) => void }>("router.tsx");
+const { Notice } = await load<{ Notice: ComponentType }>("notice.tsx");
+const Framed = () => createElement(Fragment, null, createElement("header", null, createElement(Link, { to: "/wants" }, "Wants")), createElement(Tuner), createElement(Notice));
+const openFramed = async (more?: Answers) => {
+  const page = await mount(Framed, "/settings/tuner", answers(more));
+  redirect("/settings/tuner"); // The router learns the shown address as the app moves; a mount sets it directly.
+  return page;
+};
+const said = (page: Page) => page.findAll((element) => element.classList.contains("action-notice")).map(words);
+const edit = (page: Page) => page.type(page.find<HTMLInputElement>("Recorded from TV", "input"), "-800");
+
+// Mutation: `useLeaveGuard(false)` in Board.
+test("with an edit not applied, a link to Wants asks; Keep stays with the edit, Leave goes and drops it", async () => {
+  const page = await openFramed();
+  await edit(page);
+  await page.click(page.find("Wants", "a"));
+  assert.match(words(dialog()), /Leave without saving\?/);
+  assert.equal(page.address(), "/settings/tuner");
+  await page.click(inDialog("Keep"));
+  assert.equal(page.find<HTMLInputElement>("Recorded from TV", "input").value, "-800");
+  await page.click(page.find("Wants", "a"));
+  await page.click(inDialog("Leave"));
+  assert.equal(page.address(), "/wants");
+});
+
+// Mutation: the guard held with no edit.
+test("with no edit, a link leaves with no question", async () => {
+  const page = await openFramed();
+  await page.click(page.find("Wants", "a"));
+  assert.equal(document.querySelector("[role=dialog]"), null);
+  assert.equal(page.address(), "/wants");
+});
+
+// Mutation: `setEdited(null)` dropped from Apply, or Reset.
+test("after Apply or Reset, a link leaves with no question", async () => {
+  const page = await openFramed();
+  await edit(page);
+  await page.click(apply(page));
+  await page.click(page.find("Wants", "a"));
+  assert.equal(document.querySelector("[role=dialog]"), null);
+  const again = await openFramed();
+  await edit(again);
+  await again.click(again.find("Reset", "button"));
+  await again.click(again.find("Wants", "a"));
+  assert.equal(document.querySelector("[role=dialog]"), null);
+});
+
+// Mutation: the `say` call dropped from `apply`, or made before the refusal return.
+test("an Apply that saves says Saved; one the server refuses says nothing", async () => {
+  const page = await openFramed();
+  await edit(page);
+  await page.click(apply(page));
+  assert.deepEqual(said(page), ["Saved"]);
+  const refused = await openFramed({ settings_save: { ...SAVED, errors: [{ kind: null, id: null, field: "engine.points.recorded_from_tv", message: "No" }] } });
+  await edit(refused);
+  await refused.click(apply(refused));
+  assert.deepEqual(said(refused), []);
+});
+
+// Mutation: the counts without their nouns.
+test("one edit with two Titles differing reads 2 Titles differ and Apply 1 change", async () => {
+  const page = await open();
+  await page.type(page.find<HTMLInputElement>("Recorded from TV", "input"), "-800");
+  const seen = (element: HTMLElement) => element.matches(".tuner-count");
+  assert.equal(words(page.findAll(seen)[0]), "10 Titles differ");
+  assert.equal(words(apply(page)), "Apply · 1 change");
+  const two = await open({ release_rank: (args: Record<string, unknown>) => ({ ...ranked(args), saved_best: (args.title_id as string) === SHOWS[0].id || args.title_id === SHOWS[1].id ? "Made.Up.WEB-DL" : "Made.Up.HDTV" }) });
+  await two.type(two.find<HTMLInputElement>("Recorded from TV", "input"), "-800");
+  assert.equal(words(two.findAll(seen)[0]), "8 Titles differ");
+});
+
+// Mutation: the head reading `rank.profile_id` alone.
+test("a card names the Title's own Profile, None for a Title without one, and the ranking Profile after it", async () => {
+  const bare = { ...FILMS[0], profile_id: null };
+  const page = await open({
+    title_list: (args: Record<string, unknown>) => {
+      const items = (args.kinds as string[])[0] === "show" ? SHOWS : [bare, ...FILMS.slice(1)];
+      return { all: items.length, items: items.map((t) => ({ title: t })), media_paths: [], next_offset: null, total: items.length };
+    },
+  });
+  const head = (name: string) => words(card(page, name).querySelector(".tuner-card-head .muted:nth-of-type(2)") as HTMLElement);
+  assert.equal(head("Film 1"), "None · hd");
+  assert.equal(head("Show 1"), "hd");
+  assert.equal(pick(page, "Film 1"), "Made.Up.HDTV", "still ranked under the default");
+});
+
+// Mutation: the answer dropped in `add`.
+test("adding a Title that started no search says why; one that started a Job says nothing", async () => {
+  const add = async (page: Page) => {
+    const box = page.find<HTMLInputElement>("Add a Title", "input");
+    await page.type(box, "Lantern");
+    await page.press(box, "Enter");
+    await settle();
+  };
+  const none = await openFramed({ want_search: { jobs: [], not_searched: "no_tracker", part_ids: [], widened: [] } });
+  await add(none);
+  assert.match(said(none)[0] ?? "", /^No Tracker/);
+  const idle = await openFramed({ want_search: { jobs: [], not_searched: null, part_ids: [], widened: [] } });
+  await add(idle);
+  assert.match(said(idle)[0] ?? "", /^Already running/);
+  const started = await openFramed({ want_search: { jobs: [{ id: "job_1" }], not_searched: null, part_ids: [], widened: [] } });
+  await add(started);
+  assert.deepEqual(said(started), []);
 });

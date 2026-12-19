@@ -105,6 +105,43 @@ export function useDraft(): Draft {
 
 const LEAVE = "Leave without saving?";
 
+/**
+ * Holds the page while `held`: a link, Back or reload asks "Leave without saving?" first. The question is the returned
+ * element, drawn by the page.
+ */
+export function useLeaveGuard(held: boolean): ReactNode {
+  // A link or Back held by the guard while the leave question is open.
+  const [leave, setLeave] = useState<() => void>();
+  useEffect(() => {
+    if (!held) return;
+    const unload = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener("beforeunload", unload);
+    const before = setLeaveGuard((go) => {
+      setLeave(() => go);
+      return false;
+    });
+    return () => {
+      window.removeEventListener("beforeunload", unload);
+      setLeaveGuard(before);
+    };
+  }, [held]);
+  if (!leave) return null;
+  return (
+    <Modal label={LEAVE} onClose={() => setLeave(undefined)}>
+      <Confirm
+        action="Leave"
+        onConfirm={() => {
+          setLeave(undefined);
+          leave();
+        }}
+        onBack={() => setLeave(undefined)}
+      >
+        {LEAVE}
+      </Confirm>
+    </Modal>
+  );
+}
+
 /** Scrolls to the first refused field and focuses its input: in the open dialog, as the page behind is inert. */
 function stopAt() {
   const where = document.querySelector("[role=dialog]") ?? document;
@@ -131,24 +168,10 @@ export function DraftProvider({ children, onSaved }: { children: ReactNode; onSa
   const [failed, setFailed] = useState<OperationError>();
   const [done, setDone] = useState(0);
   const [written, setWritten] = useState<Written[]>([]);
-  // A link or Back held by the guard while the leave question is open.
-  const [leave, setLeave] = useState<() => void>();
   const settingsChanges = Object.keys(settings).length + Object.keys(items).length + Object.keys(secrets).length;
   const changes = settingsChanges + Object.keys(schedules).length;
 
-  useEffect(() => {
-    if (changes === 0) return;
-    const unload = (event: BeforeUnloadEvent) => event.preventDefault();
-    window.addEventListener("beforeunload", unload);
-    const before = setLeaveGuard((go) => {
-      setLeave(() => go);
-      return false;
-    });
-    return () => {
-      window.removeEventListener("beforeunload", unload);
-      setLeaveGuard(before);
-    };
-  }, [changes]);
+  const leaving = useLeaveGuard(changes > 0);
 
   // After the guard above is gone, so leaving a saved form does not ask.
   useEffect(() => {
@@ -324,20 +347,7 @@ export function DraftProvider({ children, onSaved }: { children: ReactNode; onSa
         written,
       }}
     >
-      {leave && (
-        <Modal label={LEAVE} onClose={() => setLeave(undefined)}>
-          <Confirm
-            action="Leave"
-            onConfirm={() => {
-              setLeave(undefined);
-              leave();
-            }}
-            onBack={() => setLeave(undefined)}
-          >
-            {LEAVE}
-          </Confirm>
-        </Modal>
-      )}
+      {leaving}
       {onSaved ? (
         children
       ) : (
