@@ -577,6 +577,9 @@ export const HDR_SHORT: Record<HdrSeen, string> = {
   dolby_vision_hlg: "DV HLG",
 };
 
+/** A running Task waiting until no search of its Title runs. */
+export const SEARCHING = "Searching";
+
 export const TASK_WORDS: Record<TaskState, string> = {
   queued: "Queued",
   running: "Running",

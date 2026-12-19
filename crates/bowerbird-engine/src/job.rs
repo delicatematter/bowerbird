@@ -2464,6 +2464,18 @@ const UNSEARCHED: &str = "json_extract(job.body, '$.state') = 'running'
     AND (json_array_length(job.body, '$.offered') = 0
          OR json_extract(job.body, '$.found_by') IS NOT NULL)";
 
+/// Whether a Job of the Title is [`JobRow::unsearched`]: a search asked for has not ended.
+pub(crate) fn searching(connection: &Connection, title_id: &TitleId) -> Result<bool, StoreError> {
+    Ok(connection
+        .query_row(
+            &format!("SELECT 1 FROM job WHERE title_id = ?1 AND {UNSEARCHED} LIMIT 1"),
+            [title_id],
+            |_| Ok(()),
+        )
+        .optional()?
+        .is_some())
+}
+
 /// [`JobRow::chosen`], in SQL over `job`.
 const CHOSEN: &str = "json_extract(job.body, '$.state') = 'running'
     AND json_extract(job.body, '$.stage') IN ('fetch', 'process', 'place')

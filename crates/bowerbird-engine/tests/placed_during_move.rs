@@ -323,7 +323,7 @@ async fn a_download_finished_while_task_add_plans_a_move_waits_and_lands_with_th
     };
     let added = gap
         .engine
-        .add_tasks(vec![change], "ada".into())
+        .add_tasks(vec![change], "ada".into(), false)
         .await
         .unwrap();
     assert_eq!(added[0].refused, None);

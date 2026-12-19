@@ -159,6 +159,9 @@ pub(crate) struct TaskRecord {
     /// A removal's plan's `deletes_files`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub deletes_files: Option<bool>,
+    /// The searches its plan counted, for `task_add` to answer; never stored.
+    #[serde(skip)]
+    pub searches: Option<u32>,
 }
 
 impl TaskRecord {
@@ -174,6 +177,7 @@ impl TaskRecord {
             reason: None,
             file: None,
             deletes_files: None,
+            searches: None,
         }
     }
 }
@@ -194,6 +198,8 @@ pub struct Task {
     pub ended_at: Option<String>,
     /// Why it failed, or what a done one kept.
     pub reason: Option<String>,
+    /// Running, and waiting until no search of its Title runs.
+    pub searching: bool,
 }
 
 /// One change of a `task_add`, in the order given.
@@ -203,6 +209,8 @@ pub struct TaskAdded {
     pub task_ids: Vec<TaskId>,
     /// Why it was refused, as its single-title operation says it.
     pub refused: Option<String>,
+    /// A Profile change's searches, as its plan counts them now.
+    pub searches: Option<u32>,
 }
 
 /// A Title's Tasks in the newest run; canceled ones left out.
@@ -218,11 +226,13 @@ pub struct TitleTasks {
 
 /// The kinds that have a handler, as a JSON array for SQL's `json_each`. Every read of Tasks
 /// takes only these: a row of any other kind is never read, so never fails a decode. `ahead`
-/// are those not bulk, which run first.
+/// are those not bulk, which run first ([`next_queued`]).
 #[derive(Debug, Clone)]
 pub(crate) struct Kinds {
     handled: String,
     ahead: Vec<&'static str>,
+    /// Those whose run waits on a search of its Title; they run after the other `ahead`.
+    searching: Vec<&'static str>,
 }
 
 /// Takes only rows of a handled kind; `?{n}` is a [`Kinds`].
@@ -477,8 +487,9 @@ pub(crate) fn decoded(
     .collect()
 }
 
-/// The run's oldest queued Task of a kind that is not bulk, else its oldest queued one: an
-/// index lookup per kind.
+/// The run's oldest queued Task of a kind that is not bulk and waits on no search, else of
+/// one that waits on a search, else its oldest queued one: an index lookup per kind. So a
+/// move asked behind a list of Profile changes waits only for the search running.
 fn next_queued(
     connection: &Connection,
     kinds: &Kinds,
@@ -488,14 +499,18 @@ fn next_queued(
         "SELECT id, body FROM task WHERE run = ?1 AND json_extract(body, '$.state') = 'queued'
              AND json_extract(body, '$.change.kind') = ?2 ORDER BY id LIMIT 1",
     )?;
-    let mut ahead = Vec::new();
-    for kind in &kinds.ahead {
-        ahead.extend(decoded(
-            statement.query_map(params![run.as_str(), kind], pair)?,
-        )?);
-    }
-    if let Some(oldest) = (ahead.into_iter()).min_by(|a, b| a.id.as_str().cmp(b.id.as_str())) {
-        return Ok(Some(oldest));
+    for searching in [false, true] {
+        let mut ahead = Vec::new();
+        for kind in &kinds.ahead {
+            if kinds.searching.contains(kind) == searching {
+                ahead.extend(decoded(
+                    statement.query_map(params![run.as_str(), kind], pair)?,
+                )?);
+            }
+        }
+        if let Some(oldest) = (ahead.into_iter()).min_by(|a, b| a.id.as_str().cmp(b.id.as_str())) {
+            return Ok(Some(oldest));
+        }
     }
     Ok(in_state(connection, kinds, run, TaskState::Queued, 1)?.pop())
 }
@@ -615,7 +630,10 @@ impl Engine {
         let kinds: Vec<&str> = handlers.clone().map(|handler| handler.kind()).collect();
         Kinds {
             handled: Value::from(kinds).to_string(),
-            ahead: (handlers.filter(|handler| !handler.bulk()))
+            ahead: (handlers.clone().filter(|handler| !handler.bulk()))
+                .map(|handler| handler.kind())
+                .collect(),
+            searching: (handlers.filter(|handler| handler.searches()))
                 .map(|handler| handler.kind())
                 .collect(),
         }
@@ -625,12 +643,14 @@ impl Engine {
         self.inner.task_clock.now()
     }
 
-    /// Queues each change its kind's handler plans; a refused one says why. Each Task keeps
-    /// what its plan read, so it refuses at its run when that changed.
+    /// Queues each change its kind's handler plans, or with `plan` only plans it; a refused
+    /// one says why. Each Task keeps what its plan read, so it refuses at its run when that
+    /// changed.
     pub async fn add_tasks(
         &self,
         changes: Vec<TaskChange>,
         by: String,
+        plan: bool,
     ) -> Result<Vec<TaskAdded>, OperationError> {
         let mut handlers = Vec::new();
         for change in &changes {
@@ -649,22 +669,29 @@ impl Engine {
             planned.push(handler.plan(self, change, &by).await);
         }
         let tasks: Vec<TaskRecord> = (planned.iter().flatten().flatten().cloned()).collect();
-        let queued = self.queue_tasks(tasks).await?;
+        let queued = if plan {
+            Vec::new()
+        } else {
+            self.queue_tasks(tasks).await?
+        };
         Ok(planned
             .into_iter()
-            .map(|plan| match plan {
+            .map(|planned| match planned {
                 Ok(tasks) => {
-                    let task_ids: Vec<TaskId> = (tasks.into_iter().map(|task| task.id))
+                    let task_ids: Vec<TaskId> = (tasks.iter().map(|task| task.id.clone()))
                         .filter(|id| queued.contains(id))
                         .collect();
                     TaskAdded {
-                        refused: task_ids.is_empty().then(|| QUEUED_ALREADY.into()),
+                        refused: (!plan && task_ids.is_empty()).then(|| QUEUED_ALREADY.into()),
+                        searches: (tasks.iter().filter_map(|task| task.searches))
+                            .reduce(u32::saturating_add),
                         task_ids,
                     }
                 }
                 Err(error) => TaskAdded {
                     task_ids: Vec::new(),
                     refused: Some(error.message),
+                    searches: None,
                 },
             })
             .collect())
@@ -887,8 +914,14 @@ fn list(
             Some(title_id) => want::title(connection, title_id)?.name,
             None => task.change.media_path_id().unwrap_or_default().to_owned(),
         };
+        let searching = task.state == TaskState::Running
+            && kinds.searching.contains(&task.change.kind.as_str())
+            && (task.change.title_id.as_ref()).map_or(Ok(false), |title_id| {
+                crate::job::searching(connection, title_id)
+            })?;
         Ok(Task {
             id: task.id,
+            searching,
             name,
             file: task.file.map(|file| file.path),
             change: task.change,
@@ -947,6 +980,9 @@ fn list(
 pub struct TaskAddInput {
     /// Run in this order.
     pub changes: Vec<AddedChange>,
+    /// Say what each change would do, queue nothing.
+    #[serde(default)]
+    pub plan: bool,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -977,6 +1013,7 @@ impl Operation for TaskAdd {
             .add_tasks(
                 input.changes.into_iter().map(|change| change.0).collect(),
                 context.caller.to_string(),
+                input.plan,
             )
             .await?;
         Ok(TaskAddOutput { items })
@@ -1132,6 +1169,7 @@ mod tests {
                 let kinds = Kinds {
                     handled: r#"["title.remove"]"#.into(),
                     ahead: vec!["title.remove"],
+                    searching: Vec::new(),
                 };
                 queue(c, &kinds, &tasks)?;
                 let one = Limit::try_from(1).unwrap();
@@ -1227,7 +1265,7 @@ mod tests {
         async fn add(&self, n: usize) -> Vec<TaskAdded> {
             let changes = (0..n).map(|_| self.change(PROBE)).collect();
             self.engine()
-                .add_tasks(changes, "ada".into())
+                .add_tasks(changes, "ada".into(), false)
                 .await
                 .unwrap()
         }

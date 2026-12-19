@@ -165,9 +165,10 @@ async fn restart(lib: &Lib) -> Engine {
     restarted
 }
 
-/// A Profile, a move, a removal and a move whose files changed after it was queued: they run
-/// in the order given, and each ends done, or failed with its reason. A change its plan
-/// refuses is answered refused and never queued.
+/// A Profile, a move, a removal and a move whose files changed after it was queued: the
+/// moves and the removal run in the order given, then the Profile, whose Task waits on its
+/// search (#2736). Each ends done, or failed with its reason. A change its plan refuses is
+/// answered refused and never queued.
 #[tokio::test]
 async fn a_list_of_mixed_changes_runs_in_order_and_each_ends_done_or_failed() {
     let mut lib = lib(Arc::new(FilePlacer)).await;
@@ -221,10 +222,10 @@ async fn a_list_of_mixed_changes_runs_in_order_and_each_ends_done_or_failed() {
     assert_eq!(
         lib.logged(),
         [
-            "want_changed",
             "title_moved",
             "want_canceled",
-            "title_removed"
+            "title_removed",
+            "want_changed"
         ]
     );
     assert_eq!(lib.profile_of(&a).await, "uhd");

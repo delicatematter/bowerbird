@@ -71,7 +71,8 @@ const cell = (page: Page, name: string, label: string) => rowOf(page, name).quer
 const apply = (page: Page) => page.findAll((element) => element.matches("button.organizer-apply"))[0] as HTMLButtonElement;
 const foot = (page: Page, key: string) => words(page.findAll((element) => element.dataset.foot === key)[0]);
 const READS = ["title_list", "profile_list", "media_path_list", "task_list", "settings_get"];
-const sent = () => calls.filter((call) => !READS.includes(call.name));
+/** What was sent to change something: reads and `task_add`'s plans left out. */
+const sent = () => calls.filter((call) => !READS.includes(call.name) && !(call.args as { plan?: boolean } | undefined)?.plan);
 
 beforeEach(() => localStorage.clear());
 
@@ -192,7 +193,9 @@ test("the head row counts the shown and picked rows, Pick all picks the shown, U
 
 // Mutation: `changesOf` puts removals first: the order differs.
 test("Apply lists the three groups, the confirmation covers the removals, and one task_add carries them in order", async () => {
-  const page = await open({ task_add: { items: [{ task_ids: ["task_1"], refused: null }, { task_ids: [], refused: "no room on archive" }, { task_ids: ["task_3"], refused: null }] } });
+  const queued = { items: [{ task_ids: ["task_1"], refused: null }, { task_ids: [], refused: "no room on archive" }, { task_ids: ["task_3"], refused: null }] };
+  const planned = { items: [{ task_ids: [], refused: null, searches: 1 }] };
+  const page = await open({ task_add: (args) => (args.plan ? planned : queued) });
   await page.click(cell(page, "Amber Coast", "Profile uhd"));
   await page.click(cell(page, "Birch Lane", "Media path archive"));
   await page.click(cell(page, "Dusk Ward", "Remove"));
@@ -202,7 +205,7 @@ test("Apply lists the three groups, the confirmation covers the removals, and on
   const dialog = document.querySelector("[role=dialog]") as HTMLElement;
   assert.deepEqual(
     [...dialog.querySelectorAll("h3")].map(words),
-    ["Profiles · 1", "Moves · 1 · 40GB", "Removals · 1 · files stay on disk"],
+    ["Profiles · 1 · 1 search", "Moves · 1 · 40GB", "Removals · 1 · files stay on disk"],
   );
   const confirm = dialog.querySelector<HTMLElement>("button.danger") as HTMLElement;
   assert.equal(words(confirm), "Apply and remove 1 Title");
@@ -276,6 +279,28 @@ test("with a removal marked, the buttons read the confirm's words", async () => 
   await page.click(cell(page, "Dusk Ward", "Remove"));
   await page.click(apply(page));
   assert.deepEqual(buttonsOf(), ["Apply and remove 1 Title", "Keep"]);
+});
+
+// #2736. Mutation: the count taken from the marks, not the plan: "2 searches".
+test("the Profiles group counts the searches the server's plan says the changes start", async () => {
+  const planned = { items: [{ task_ids: [], refused: null, searches: 3 }, { task_ids: [], refused: null, searches: 0 }] };
+  const page = await open({ task_add: (args) => (args.plan ? planned : { items: [] }) });
+  await page.click(cell(page, "Amber Coast", "Profile uhd"));
+  await page.click(cell(page, "Dusk Ward", "Profile uhd"));
+  await page.click(cell(page, "Birch Lane", "Media path archive"));
+  await page.click(apply(page));
+  const dialog = document.querySelector("[role=dialog]") as HTMLElement;
+  assert.equal(words(dialog.querySelector("h3") as HTMLElement), "Profiles · 2 · 3 searches");
+  const plans = calls.filter((call) => call.name === "task_add").map((call) => call.args);
+  assert.deepEqual(plans, [
+    {
+      changes: [
+        { kind: "title.set_profile", title_id: "title_amber", profile_id: "uhd" },
+        { kind: "title.set_profile", title_id: "title_dusk", profile_id: "uhd" },
+      ],
+      plan: true,
+    },
+  ]);
 });
 
 // Mutation: a removed row still counts in the Profile it had: hd stays at 3.

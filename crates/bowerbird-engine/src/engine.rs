@@ -2578,6 +2578,48 @@ impl Engine {
         Ok((groups.into_iter().flatten().collect(), None))
     }
 
+    /// How many searches giving the Title `profile_id` would start now, as
+    /// [`Engine::set_title`] starts them; nothing is written.
+    pub(crate) async fn profile_searches(
+        &self,
+        title_id: &TitleId,
+        profile_id: &ProfileId,
+    ) -> Result<u32, OperationError> {
+        if self.not_searched(title_id).await?.is_some() {
+            return Ok(0);
+        }
+        let (id, to) = (title_id.clone(), profile_id.clone());
+        let profiles = self.inner.plugins.profiles.clone();
+        let languages = self.language_order();
+        let when_done = self.when_done();
+        let searches = self
+            .inner
+            .store
+            .call(move |c| {
+                // Dropping the transaction rolls it back.
+                let transaction = c.transaction()?;
+                let before = want::title(&transaction, &id)?;
+                if asks_held(&transaction, &before)? {
+                    // `set_title` refuses a Title that holds nothing a Want could cover.
+                    if want::ask_held_in(&transaction, &id, &to, false, None)?.is_none() {
+                        return Ok(0);
+                    }
+                } else if before.profile_id.as_ref() == Some(&to) {
+                    return Ok(0);
+                } else {
+                    job::forget_picks(&transaction, &id)?;
+                }
+                let change = TitleChange {
+                    profile_id: Some(to),
+                    never_upgrade: None,
+                };
+                let title = want::set_title_in(&transaction, &id, &change)?;
+                Ok(search_now(&transaction, &profiles, (&languages, when_done), &title)?.len())
+            })
+            .await?;
+        Ok(u32::try_from(searches).unwrap_or(u32::MAX))
+    }
+
     /// Whether the Title's Want is canceled ([`want::is_canceled`]).
     pub(crate) async fn is_canceled(&self, title_id: &TitleId) -> Result<bool, StoreError> {
         let id = title_id.clone();
@@ -2636,11 +2678,7 @@ impl Engine {
                     bowerbird_wants::recheck_profile(&profiles, &profile_id)?;
                     let transaction = c.transaction()?;
                     let before = want::title(&transaction, &id)?;
-                    // A Title set to no Profile kept its Want canceled (1.4, 1.29): a Profile
-                    // asks again on it for what it holds.
-                    if want::of_title(&transaction, &id)?
-                        .is_some_and(|want| !want.scope.is_empty() || before.profile_id.is_some())
-                    {
+                    if !asks_held(&transaction, &before)? {
                         return Ok(None);
                     }
                     let added =
@@ -8607,6 +8645,14 @@ pub fn judged_of(profiles: Profiles, settings: Live<EngineSettings>) -> want::Ju
         }
         Ok(by_title)
     })
+}
+
+/// Whether a new Profile on `title` asks for what it holds, as [`Engine::set_title`] gives a
+/// Title with no Want one: a Title set to no Profile kept its Want canceled (1.4, 1.29), and a
+/// Profile asks again on it. Otherwise the Profile goes through `try_set_title`.
+fn asks_held(connection: &rusqlite::Connection, title: &Title) -> Result<bool, StoreError> {
+    Ok(!want::of_title(connection, &title.id)?
+        .is_some_and(|want| !want.scope.is_empty() || title.profile_id.is_some()))
 }
 
 /// [`search_now`]'s groups started as Jobs, each waiting on its Trackers' Rate limits, so many

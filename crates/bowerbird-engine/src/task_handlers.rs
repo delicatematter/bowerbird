@@ -18,6 +18,7 @@ use serde_json::Map;
 use tokio::time::Instant;
 
 use crate::engine::Engine;
+use crate::job;
 use crate::task::{OWN, QUEUED_ALREADY, TaskChange, TaskRecord};
 
 /// Every kind's handler. A new kind is a handler and a line here.
@@ -40,6 +41,12 @@ pub(crate) trait TaskHandler: Send + Sync {
     /// Work Bowerbird queues for every Title or Media path, never `task_add`: at most one
     /// queued or running per Title or Media path, and run after every kind that is not.
     fn bulk(&self) -> bool {
+        false
+    }
+
+    /// Its run waits until no search of its Title runs: the Task says Searching meanwhile,
+    /// and runs after the kinds that wait on none.
+    fn searches(&self) -> bool {
         false
     }
 
@@ -163,12 +170,17 @@ impl TaskHandler for FileMove {
     }
 }
 
-/// How long a Profile change may run. It is store work and a search started, not awaited:
-/// one still running after 10 minutes is stuck, and would hold the queue for good.
-pub(crate) const SET_PROFILE_QUIT_AFTER: Duration = Duration::from_secs(10 * 60);
+/// How long a Profile change may run, its search included. Its search's calls go one at a
+/// time, each waiting its turn at the Tracker's limiter: one still running after an hour is
+/// stuck, as in a worker round that never ends. The search itself goes on.
+pub(crate) const SET_PROFILE_QUIT_AFTER: Duration = Duration::from_secs(60 * 60);
 
 /// Why a Profile change quit.
-pub(crate) const SET_PROFILE_QUIT: &str = "the Profile change did not end in 10 minutes";
+pub(crate) const SET_PROFILE_QUIT: &str =
+    "the Profile change and its search did not end in an hour";
+
+/// How often a Profile change reads whether its search has ended.
+const SEARCH_CHECK_EVERY: Duration = Duration::from_secs(1);
 
 /// Gives a Title another Profile, as `title_set` does.
 pub(crate) struct TitleSetProfile;
@@ -183,6 +195,10 @@ struct TitleSetProfileChange {
 impl TaskHandler for TitleSetProfile {
     fn kind(&self) -> &'static str {
         "title.set_profile"
+    }
+
+    fn searches(&self) -> bool {
+        true
     }
 
     fn schema(&self, generator: &mut SchemaGenerator) -> Schema {
@@ -210,7 +226,13 @@ impl TaskHandler for TitleSetProfile {
                     format!("{} is removed; want_add brings it back", title.name),
                 ));
             }
-            Ok(vec![TaskRecord::new(change.clone(), by)])
+            let mut task = TaskRecord::new(change.clone(), by);
+            task.searches = Some(
+                engine
+                    .profile_searches(&set.title_id, &set.profile_id)
+                    .await?,
+            );
+            Ok(vec![task])
         })
     }
 
@@ -225,11 +247,22 @@ impl TaskHandler for TitleSetProfile {
                 profile_id: Some(set.profile_id),
                 never_upgrade: None,
             };
+            // It waits while any search of the Title runs, one already running included: so
+            // a run again after a restart starts nothing and waits for the cut-short run's.
             let setting = async {
-                (engine.set_title(set.title_id, change, task.by.clone()))
+                (engine.set_title(set.title_id.clone(), change, task.by.clone()))
                     .await
-                    .map(|_| None)
-                    .map_err(|error| error.message)
+                    .map_err(|error| error.message)?;
+                loop {
+                    let id = set.title_id.clone();
+                    let searching = (engine.inner.store.call(move |c| job::searching(c, &id)))
+                        .await
+                        .map_err(|error| error.to_string())?;
+                    if !searching {
+                        return Ok(None);
+                    }
+                    tokio::time::sleep(SEARCH_CHECK_EVERY).await;
+                }
             };
             within(SET_PROFILE_QUIT_AFTER, SET_PROFILE_QUIT, setting).await
         })
@@ -560,14 +593,14 @@ mod tests {
         (ran, start.elapsed())
     }
 
-    /// #2690: a Profile change still running after 10 minutes quits and says so. A stuck
+    /// #2690, #2736: a Profile change still running after an hour quits and says so. A stuck
     /// store call cannot stand in for it here: a paused clock does not move while a blocking
     /// thread runs. Mutation: `within` awaiting the work alone: the test's limit fails it.
     #[tokio::test(start_paused = true)]
-    async fn a_profile_change_that_has_not_ended_in_10_minutes_quits() {
+    async fn a_profile_change_that_has_not_ended_in_an_hour_quits() {
         let quit = quits(SET_PROFILE_QUIT_AFTER, SET_PROFILE_QUIT).await;
-        let reason = "the Profile change did not end in 10 minutes";
-        assert_eq!(quit, (Err(reason.into()), Duration::from_secs(600)));
+        let reason = "the Profile change and its search did not end in an hour";
+        assert_eq!(quit, (Err(reason.into()), Duration::from_secs(3600)));
     }
 
     /// #2690: a removal still running after 10 minutes quits and says so. Mutation: as above.

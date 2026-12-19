@@ -6,7 +6,7 @@ import { Help } from "./help";
 import { MoreOnScroll, usePagedList } from "./paged-list";
 import type { LiveMessage } from "./live";
 import type { Task, TaskChange, TaskListOutput } from "./types";
-import { TASK_WORDS } from "./words";
+import { SEARCHING, TASK_WORDS } from "./words";
 
 const tasksChanged = (change: LiveMessage) => change.kind === "nudge" && change.nudge.name === "task";
 
@@ -41,7 +41,7 @@ export function TaskBar() {
         <span className="task-count">
           {ended} / {total}
         </span>
-        {running && <span className="task-name">{[running.name, fileOf(running)].filter(Boolean).join(" · ")}</span>}
+        {running && <span className="task-name">{[running.name, fileOf(running), running.searching && SEARCHING].filter(Boolean).join(" · ")}</span>}
       </button>
       {open && <TaskTable />}
     </div>
@@ -94,7 +94,7 @@ function TaskRow({ task }: { task: Task }) {
       <td>{changeWords(task.change)}</td>
       <td className="task-file">{fileOf(task)}</td>
       <td>
-        <span className="task-state">{TASK_WORDS[task.state]}</span>
+        <span className="task-state">{task.searching ? SEARCHING : TASK_WORDS[task.state]}</span>
         {task.state === "running" && task.last_alive_at && (
           <span className="task-alive">
             {" · "}

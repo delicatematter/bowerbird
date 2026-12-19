@@ -26,6 +26,7 @@ const task = (id: string, name: string, change: object, state: string, reason: s
   last_alive_at: state === "running" ? ALIVE : null,
   ended_at: null,
   reason,
+  searching: false,
 });
 
 const TASKS = [
@@ -127,6 +128,18 @@ test("a refresh and a scan read by their kind, the scan named by its Media path"
     ["Amber Field", "Refresh"],
     ["archive", "Scan"],
   ]);
+});
+
+// #2736. Mutation: the row reading TASK_WORDS alone: it says Running.
+test("a running Profile change waiting for its search says Searching in its row and the bar", async () => {
+  tasks = [
+    task("t1", "Amber Field", { kind: "title.set_profile", profile_id: "uhd" }, "done"),
+    { ...task("t2", "Birch Lane", { kind: "title.set_profile", profile_id: "uhd" }, "running"), searching: true },
+  ];
+  const page = await mount(App, "/wants", answers);
+  assert.equal(bar()?.querySelector(".task-progress")?.textContent, "1 / 2Birch Lane · Searching");
+  await page.click(page.find("1 / 2Birch Lane · Searching", "button"));
+  assert.equal(document.querySelectorAll(".task-list .task-running td")[3]?.textContent, "Searching · 3 min ago");
 });
 
 test("a queued Task's Cancel cancels it", async () => {

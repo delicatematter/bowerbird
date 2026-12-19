@@ -3840,6 +3840,8 @@ export type Task = {
   queued_at: string;
   /** Why it failed, or what a done one kept. */
   reason: string | null;
+  /** Running, and waiting until no search of its Title runs. */
+  searching: boolean;
   state: TaskState;
 };
 
@@ -3847,6 +3849,8 @@ export type Task = {
 export type TaskAdded = {
   /** Why it was refused, as its single-title operation says it. */
   refused: string | null;
+  /** A Profile change's searches, as its plan counts them now. */
+  searches: number | null;
   /** Its Tasks, one per file for a move; empty when refused. */
   task_ids: TaskId[];
 };
@@ -6379,6 +6383,8 @@ export type TagRemoveInput = {
 export type TaskAddInput = {
   /** Run in this order. */
   changes: AddedChange[];
+  /** Say what each change would do, queue nothing. */
+  plan?: boolean;
 };
 
 export type TaskCancelInput = {

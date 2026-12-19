@@ -32,7 +32,7 @@ import {
   type Plan,
   type Sort,
 } from "../organizer";
-import type { ListedTitle, OperationError, Task, TaskAddOutput, TaskListOutput, TitleId, TitleListOutput, TitleTasks } from "../types";
+import type { AddedChange, ListedTitle, OperationError, Task, TaskAddOutput, TaskListOutput, TitleId, TitleListOutput, TitleTasks } from "../types";
 import { HDR_SHORT, TASK_WORDS, countOf, dotJoined, removalFilesWords, kindWord, rateLabel, sizeLabel } from "../words";
 
 async function everyTitle(): Promise<ListedTitle[]> {
@@ -763,11 +763,15 @@ function ApplyDialog({ plan, deletes, onClose, onQueued }: { plan: Plan; deletes
   const moved = plan.moves.reduce((sum, { row }) => sum + row.bytes, 0);
   const freed = plan.removals.reduce((sum, row) => sum + row.bytes, 0);
   const removalFiles = removalFilesWords(deletes, freed);
+  const searches = useSearches(plan);
   return (
     <Modal label="Apply" className="organizer-dialog" busy={busy} onClose={onClose}>
       <h2>Apply</h2>
       <div className="apply-list">
-        <Group head={`Profiles · ${plan.profiles.length}`} lines={plan.profiles.map(({ row, to }) => [row, `${row.title.profile_id ?? "None"} → ${to}`])} />
+        <Group
+          head={dotJoined([`Profiles · ${plan.profiles.length}`, searches !== undefined && countOf(searches, "search", "searches")])}
+          lines={plan.profiles.map(({ row, to }) => [row, `${row.title.profile_id ?? "None"} → ${to}`])}
+        />
         <Group
           head={`Moves · ${plan.moves.length} · ${sizeLabel(moved)}`}
           lines={plan.moves.map(({ row, to }) => [row, `${row.media_path_id ?? "None"} → ${to} · ${sizeLabel(row.bytes)}`])}
@@ -791,6 +795,26 @@ function ApplyDialog({ plan, deletes, onClose, onQueued }: { plan: Plan; deletes
       </div>
     </Modal>
   );
+}
+
+/** How many searches the Profile changes start, as `task_add`'s plan counts them; undefined until it answers. */
+function useSearches(plan: Plan): number | undefined {
+  const [searches, setSearches] = useState<number>();
+  const changes = JSON.stringify(changesOf({ profiles: plan.profiles, moves: [], removals: [] }));
+  useEffect(() => {
+    const profiles = JSON.parse(changes) as AddedChange[];
+    if (profiles.length === 0) return;
+    let current = true;
+    call<TaskAddOutput>("task_add", { changes: profiles, plan: true }).then(
+      (answer) => current && setSearches(answer.items.reduce((sum, item) => sum + (item.searches ?? 0), 0)),
+      // Apply says what went wrong.
+      () => {},
+    );
+    return () => {
+      current = false;
+    };
+  }, [changes]);
+  return searches;
 }
 
 function Group({ head, lines }: { head: string; lines: [ListedTitle, string][] }) {
