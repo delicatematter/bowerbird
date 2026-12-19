@@ -18,11 +18,11 @@ use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::id::{IndexerId, ProfileId, TitleId, UserId};
 use bowerbird_core::plugin::{FeedPage, FetchedLink, IndexerProtocol, PageToken, SearchQuery};
 use bowerbird_core::{
-    CallContext, Caller, ErrorKind, ExternalIds, Kind, Nudge, OperationError, PartState, Registry,
-    Release, Scope, Title,
+    CallContext, Caller, ErrorKind, ExternalIds, Frequency, Kind, Nudge, OperationError, PartState,
+    Registry, Release, Scope, Span, Title,
 };
-use bowerbird_engine::{Engine, Plugins};
-use bowerbird_http::{HttpClient, RateLimitKey};
+use bowerbird_engine::{Engine, OWN, Plugins};
+use bowerbird_http::{HttpClient, RateLimit, RateLimitKey};
 use bowerbird_placer::FilePlacer;
 use bowerbird_rules::Profiles;
 use bowerbird_wants::want::{self, NewWant};
@@ -576,4 +576,84 @@ async fn unlocking_3_titles_through_the_queue_ends_with_the_3_searches_planned()
         let got = lib.call("title_get", json!({"title_id": title_id})).await;
         assert_eq!(got["title"]["locked"], false);
     }
+}
+
+/// #2792: eight `title.search` Tasks under a Tracker's cap of 12 calls an hour, burst 1, the
+/// most a call waits for at 5 minutes apart: each Task is done only once its search has, all
+/// 16 calls went, one Title after another, and no hour holds more than 12. Mutations: the run
+/// not waiting for its search: the queue empties with calls left; the cap not set: 16 calls
+/// in the first hour.
+#[tokio::test(start_paused = true)]
+async fn title_searches_keep_a_trackers_hourly_cap() {
+    let lib = Lib::new();
+    let hourly = RateLimit {
+        calls: Frequency::new(12, Span::hours(1)),
+        burst: 1,
+        quota: None,
+    };
+    let key = RateLimitKey::Indexer(IndexerId::new("tracker"));
+    lib.tracker.http.set_rate_limit(&key, Some(hourly));
+    let names: Vec<String> = (0..8).map(|n| format!("Film {n}")).collect();
+    let mut titles = Vec::new();
+    for (n, name) in names.iter().enumerate() {
+        titles.push(lib.held(name, n).await);
+    }
+    assert_eq!(lib.engine.queue_searches(titles, OWN).await.unwrap(), 8);
+
+    let worker = work(&lib.engine);
+    lib.engine.run_tasks().await;
+    worker.abort();
+
+    assert_eq!(lib.states().await, vec!["done"; 8]);
+    assert_eq!(*lib.tracker.refused.lock().unwrap(), Vec::<String>::new());
+    let calls = lib.tracker.calls();
+    assert_eq!(calls.len(), 16);
+    let order: Vec<&str> = (calls.chunks(2))
+        .map(|pair| {
+            assert_eq!(pair[0].1, pair[1].1, "{calls:?}");
+            pair[0].1.as_str()
+        })
+        .collect();
+    assert_eq!(order, names);
+    for (n, (at, _)) in calls.iter().enumerate() {
+        let hour = *at + Duration::from_secs(60 * 60);
+        let within = calls[n..].iter().take_while(|(then, _)| *then < hour);
+        assert!(within.count() <= 12, "{calls:?}");
+    }
+}
+
+/// #2792: a missing Locked film, a held one a person picked and a held one whose upgrade they
+/// stopped get no `title.search`; a fourth gets one, and asking again while it waits queues no
+/// second. Mutations: `search_once` without its Locked check: the Locked film is queued;
+/// without `is_kept_as_is`: the picked and stopped ones are.
+#[tokio::test(start_paused = true)]
+async fn a_locked_a_picked_and_a_stopped_film_get_no_title_search_and_a_waiting_one_no_second() {
+    let lib = Lib::new();
+    let locked = lib.film("Amber Field", 0).await;
+    lib.call("title_set", json!({"title_id": locked, "locked": true}))
+        .await;
+    let picked = lib.held("Birch Lane", 1).await;
+    let stopped = lib.held("Cedar Point", 2).await;
+    let ids = (picked.clone(), stopped.clone());
+    (lib.world.store)
+        .call(move |c| {
+            want::set_picked(c, &[want::film_part(c, &ids.0)?], true)?;
+            want::set_stopped(c, &[want::film_part(c, &ids.1)?], true)
+        })
+        .await
+        .unwrap();
+    let plain = lib.held("Dune Road", 3).await;
+    let all = vec![locked, picked, stopped, plain.clone()];
+
+    let searching = lib.engine.searching_titles(all.clone()).await.unwrap();
+    assert_eq!(searching, [plain]);
+    assert_eq!(lib.engine.queue_searches(searching, OWN).await.unwrap(), 1);
+    assert_eq!(lib.engine.searching_titles(all).await.unwrap(), []);
+
+    let worker = work(&lib.engine);
+    lib.engine.run_tasks().await;
+    worker.abort();
+    assert_eq!(lib.states().await, ["done"]);
+    let names = ["Amber Field", "Birch Lane", "Cedar Point", "Dune Road"];
+    assert_eq!(names.map(|name| lib.tracker.calls_for(name)), [0, 0, 0, 2]);
 }

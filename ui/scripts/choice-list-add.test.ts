@@ -48,7 +48,7 @@ test("Add on a list of choices adds no row until one is picked", async () => {
   await page.click(page.find("Add", "button"));
   assert.deepEqual(rows(page), ["english", "portuguese"]);
   assert.equal(box(page).value, "");
-  assert.equal(calls.some((call) => call.name === "settings_save"), false);
+  assert.equal(calls.some((call) => call.name === "settings_save" && !call.args.plan), false, "a plan writes nothing");
 });
 
 // Mutation: `choicesMatching` returning every choice: all four stay offered.

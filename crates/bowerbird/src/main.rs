@@ -29,7 +29,6 @@ mod new_want_profile;
 #[cfg(test)]
 mod onboarding;
 mod password_sign_in;
-mod profile_save;
 #[cfg(test)]
 mod query_plans;
 #[cfg(test)]
@@ -55,6 +54,7 @@ mod system;
 #[cfg(test)]
 mod test_router;
 mod tracker_rename;
+mod tuning_save;
 #[cfg(test)]
 mod tvdb_source;
 #[cfg(test)]
@@ -418,8 +418,8 @@ fn app(
         own_secrets,
         vec![
             save_path_overlap::joint_check(library_config.clone()),
-            adapter_save::joint_check(saving),
-            profile_save::joint_check(engine.clone()),
+            adapter_save::joint_check(Arc::clone(&saving)),
+            tuning_save::joint_check(engine.clone(), Arc::clone(&saving)),
             password_sign_in::joint_check(),
         ],
     )?;

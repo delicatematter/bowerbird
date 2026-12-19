@@ -23,6 +23,8 @@ function changeWords(change: TaskChange): string {
       return "Remove";
     case "title.refresh":
       return "Refresh";
+    case "title.search":
+      return "Search";
     case "media_path.scan":
       return "Scan";
   }

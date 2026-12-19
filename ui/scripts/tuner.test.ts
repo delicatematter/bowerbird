@@ -86,7 +86,9 @@ const open = (more?: Answers) => mount(Tuner, "/settings/tuner", answers(more));
 const cards = (page: Page) => page.findAll((element) => element.matches("article.tuner-card")).map((card) => card.getAttribute("aria-label"));
 const card = (page: Page, name: string) => page.findAll((element) => element.matches("article.tuner-card") && element.getAttribute("aria-label") === name)[0];
 const pick = (page: Page, name: string) => card(page, name)?.querySelector(".tuner-best")?.getAttribute("data-release");
-const sent = (name: string) => calls.filter((call) => call.name === name).map((call) => call.args);
+/** What `name` was sent, a `settings_save` plan left out: a plan writes nothing. */
+const sent = (name: string) => calls.filter((call) => call.name === name && !(call.args as { plan?: boolean }).plan).map((call) => call.args);
+const plans = () => calls.filter((call) => call.name === "settings_save" && (call.args as { plan?: boolean }).plan).map((call) => call.args);
 const apply = (page: Page) => page.findAll((element) => element.matches("button.primary"))[0] as HTMLButtonElement;
 const dialog = () => document.querySelector<HTMLElement>("[role=dialog]") as HTMLElement;
 const inDialog = (name: string) =>
@@ -245,6 +247,28 @@ test("Minimum increase is one number per kind beside the points; an edit judges 
   assert.deepEqual(sent("settings_save"), []);
   await page.click(apply(page));
   assert.deepEqual((sent("settings_save")[0] as { values: unknown }).values, { "engine.min_increase": { film: 100, show: 150 } });
+});
+
+// #2792. Mutation: `usePlannedSearches` sending no `plan`: the save is written; its count left out of Apply. Without
+// the wait, a plan goes out while typing.
+test("an edit's Apply says the searches the save would queue, counted by a plan that writes nothing", async () => {
+  const page = await open({ settings_save: (args) => (args.plan ? { ...SAVED, change: null, searches: 14 } : SAVED) });
+  await page.type(page.find<HTMLInputElement>("Made Up films", "input"), "50");
+  assert.deepEqual(plans(), [], "no plan while typing");
+  await act(async () => {
+    await new Promise((done) => setTimeout(done, 450));
+  });
+  await settle();
+  assert.equal(plans().length, 1, "one plan once typing stops");
+  assert.equal(words(apply(page)), "Apply · 1 change · 14 searches");
+  assert.deepEqual(plans().at(-1), {
+    values: {},
+    config: [{ kind: "tracker", id: "made-up-tracker", item: { adapter: "made-up", searching: { film_points: 50 } } }],
+    reset: [],
+    secrets: {},
+    plan: true,
+  });
+  assert.deepEqual(sent("settings_save"), []);
 });
 
 // Mutation: Reset keeping the draft.

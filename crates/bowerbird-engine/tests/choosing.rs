@@ -1633,48 +1633,6 @@ async fn a_new_profile_wanting_better_searches_a_held_episode_at_once() {
     assert_eq!(h.taken(), ["Dune.S01E01.1080p.BluRay.x265-A"], "at once");
 }
 
-/// #2668: a saved Profile whose new Level makes a held file want better searches it at once,
-/// with no backlog search.
-///
-/// Mutation: the file judged under the saved Profile in place of the one before: no Job starts
-/// and the wait times out.
-#[tokio::test]
-async fn a_profile_save_that_makes_a_held_file_want_better_searches_it_at_once() {
-    let mut h = Harness::with_profiles(Way::Search, held_profiles()).await;
-    let parsed =
-        |profiles: Value| -> std::collections::BTreeMap<ProfileId, bowerbird_core::Profile> {
-            serde_json::from_value(profiles).unwrap()
-        };
-    let (save, saved) = tokio::sync::watch::channel(Arc::new(parsed(held_profiles())));
-    let plugins = Plugins {
-        indexers: h.indexers.clone(),
-        profiles: bowerbird_rules::Profiles::new(saved),
-        ..h.world.plugins()
-    };
-    let settings = EngineSettings {
-        start_spacing_seconds: 0,
-        ..h.world.settings()
-    };
-    h.engine = h.world.engine(settings, plugins);
-    h.held_720p(4).await;
-    tokio::spawn(h.engine.search_on_profile_saves());
-    let mut nudges = h.bus.subscribe_nudges();
-    assert_eq!(h.jobs("running").await, 0, "720p is p's top");
-
-    let mut profiles = held_profiles();
-    profiles["p"]["levels"] = json!([{"resolution": "1080p"}, {"resolution": "720p"}]);
-    save.send(Arc::new(parsed(profiles))).unwrap();
-    let started = tokio::time::timeout(Duration::from_secs(10), async {
-        loop {
-            if let Ok(bowerbird_core::Nudge::Job { .. }) = nudges.recv().await {
-                return;
-            }
-        }
-    });
-    started.await.expect("a Job starts");
-    assert_eq!(h.jobs("running").await, 1, "searching the held episode");
-}
-
 /// `title_get` judges a held file as the backlog search does (#771), and `title_list`'s
 /// `wants_better` lists the Titles it says so of (#795): at its Profile's top it wants nothing
 /// better; under a Profile with a higher Level it does; without one, never.
@@ -2876,6 +2834,45 @@ async fn an_sdr_release_never_replaces_held_hdr() {
 async fn a_done_wants_sdr_file_on_target_is_not_searched_for_hdr_but_a_feeds_copy_replaces_it() {
     let held = Some((18, None, true));
     hdr_ways(true, held, true, &[("A", true, 19)], [Some("A"), None]).await;
+}
+
+/// #2792: the one `title.search` after an adoption or a tuning save asks for what no search
+/// looks for: the HDR copy on target, 1200, replaces the done Want's SDR file on target, 1000,
+/// by the score rule, as the Feed's does above.
+///
+/// Mutation: `search_once` taking only a file that wants better: nothing is searched or taken.
+#[tokio::test]
+async fn a_title_search_takes_a_copy_scoring_the_minimum_increase_more() {
+    let h = Harness::new(Way::Search, profile(hdr_level(true), "1h")).await;
+    h.hold_2160p(18, None, true).await;
+    h.fulfill().await;
+    let start = now();
+    h.tracker.publish(vec![web("A", true, 19, start)]);
+    h.tracker.find(h.tracker.feed.lock().unwrap().clone());
+
+    let queued = (h
+        .engine
+        .queue_searches(vec![h.title_id.clone()], bowerbird_engine::OWN))
+    .await
+    .unwrap();
+    assert_eq!(queued, 1);
+    let engine = h.engine.clone();
+    let mut running = tokio::spawn(async move { engine.run_tasks().await });
+    let ran = tokio::time::timeout(Duration::from_secs(30), async {
+        loop {
+            h.tick(start).await;
+            if tokio::time::timeout(Duration::from_millis(100), &mut running)
+                .await
+                .is_ok()
+            {
+                return;
+            }
+        }
+    });
+    ran.await.expect("the Task ends once its search has");
+
+    assert_eq!(h.tracker.searches(), 1);
+    assert_eq!(h.taken(), [web_name("A", true)]);
 }
 
 /// #2657: a held file whose headers no scan has read is scored from its name, which states

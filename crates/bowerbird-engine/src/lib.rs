@@ -46,4 +46,5 @@ pub use pick::{ListedRelease, ReleaseListInput, ReleaseListOutput, decide_of};
 pub use plugins::{DownloadClientNow, Indexers, Plugins, SeedingRules, has_indexer};
 pub use refusal::Refusal;
 pub use task::{OWN, Task, TaskAdded, TaskChange, TaskListOutput, TaskState};
+pub use task_handlers::Tuned;
 pub use tracker_settings::TrackerSettings;

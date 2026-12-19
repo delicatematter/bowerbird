@@ -45,7 +45,7 @@ import type {
   TitleListOutput,
   WantSearchOutput,
 } from "../types";
-import { DEFAULT_PROFILE_LABEL, DONE_LABEL, HDR_SHORT, countOf, PREFER_HDR_WORD, RULED_OUT_LABEL, TRACKER_POINTS_HELP, TUNER_SETTING_NAMES, qualityLead, rateBytes, sizeLabel, typedName } from "../words";
+import { DEFAULT_PROFILE_LABEL, DONE_LABEL, HDR_SHORT, countOf, dotJoined, PREFER_HDR_WORD, RULED_OUT_LABEL, TRACKER_POINTS_HELP, TUNER_SETTING_NAMES, qualityLead, rateBytes, sizeLabel, typedName } from "../words";
 import { fieldAt, useSettings } from "./SettingsBlocks";
 
 const RESOLUTIONS: LevelResolution[] = ["2160p", "1080p", "720p", "sd", "any"];
@@ -75,6 +75,34 @@ export function Tuner() {
   return <Board saved={saved} fields={settings.value.fields} band={band} removeRefused={profiles.value.remove_refused} />;
 }
 
+const PLAN_WAIT_MS = 400;
+
+/** The searches Apply would queue (#2792), as `settings_save`'s plan of the draft counts them; 0 until it answers. */
+function usePlannedSearches(draft: Draft, saved: Saved): number {
+  const [searches, setSearches] = useState(0);
+  const { values, config } = changesOf(draft, saved);
+  const asked = Object.keys(values).length > 0 || config.length > 0 ? JSON.stringify({ values, config }) : null;
+  useEffect(() => {
+    setSearches(0);
+    if (asked === null) return;
+    let current = true;
+    const planned = { ...(JSON.parse(asked) as object), reset: [], secrets: {}, plan: true };
+    // A plan scans every Title of the changed Profile or Kind: wait for typing to stop.
+    const timer = setTimeout(() => {
+      // A refusal shows at Apply, at its field.
+      call<SettingsSaveOutput>("settings_save", planned).then(
+        (answer) => current && setSearches(answer.searches ?? 0),
+        () => undefined,
+      );
+    }, PLAN_WAIT_MS);
+    return () => {
+      current = false;
+      clearTimeout(timer);
+    };
+  }, [asked]);
+  return searches;
+}
+
 type BoardProps = { saved: Saved; fields: Field[]; band: Field | undefined; removeRefused: Record<string, string[]> };
 
 function Board({ saved, fields, band, removeRefused }: BoardProps) {
@@ -88,6 +116,7 @@ function Board({ saved, fields, band, removeRefused }: BoardProps) {
   const [rankRefused, setRankRefused] = useState<OperationError>();
   const changes = changeCount(draft, saved);
   const leaving = useLeaveGuard(changes > 0);
+  const searches = usePlannedSearches(draft, saved);
 
   useEffect(() => {
     const newest = (kind: string) =>
@@ -172,7 +201,7 @@ function Board({ saved, fields, band, removeRefused }: BoardProps) {
         Reset
       </button>
       <button type="button" className="primary" disabled={changes === 0 || busy} aria-busy={busy || undefined} onClick={apply}>
-        {changes > 0 ? `Apply · ${countOf(changes, "change")}` : "Apply"}
+        {changes > 0 ? `Apply · ${dotJoined([countOf(changes, "change"), searches > 0 && countOf(searches, "search", "searches")])}` : "Apply"}
       </button>
     </div>
   );

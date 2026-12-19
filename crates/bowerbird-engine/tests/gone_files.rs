@@ -293,6 +293,26 @@ impl Harness {
         ]
     }
 
+    /// `library_scan`, then every Task it leads to, with the worker's rounds once a second:
+    /// the newest run's Tasks as `kind state`, in the order queued.
+    async fn scan_tasks(&self) -> Vec<String> {
+        self.call("library_scan", json!({})).await;
+        let engine = self.engine.clone();
+        let worker = tokio::spawn(async move {
+            let mut every = tokio::time::interval(std::time::Duration::from_secs(1));
+            loop {
+                every.tick().await;
+                engine.tick().await.unwrap();
+            }
+        });
+        self.engine.run_tasks().await;
+        worker.abort();
+        let listed = self.call("task_list", json!({})).await;
+        (listed["items"].as_array().unwrap().iter())
+            .map(|task| format!("{} {}", task["change"]["kind"], task["state"]).replace('"', ""))
+            .collect()
+    }
+
     async fn events(&self, name: &'static str) -> i64 {
         let count = self.world.store.call(move |c| {
             Ok(c.query_row(
@@ -366,6 +386,28 @@ async fn adopted_profile_gives_a_done_want_from_a_scan_that_a_feed_upgrades() {
     assert_eq!(h.indexer.searches(), 0);
     h.feed(start + DAY, vec![release(HIGHER, 20)]).await;
     assert_eq!(h.taken(), [HIGHER]);
+}
+
+/// #2792: the scan Task whose `adopted_profile` gives an adopted, matched film its Want
+/// queues one `title.search` for it, which asks the Tracker once; a second scan of the same
+/// file queues none.
+///
+/// Mutation: the scan Task leaving out `wanted`: no `title.search` runs and the Tracker is
+/// never asked.
+#[tokio::test(start_paused = true)]
+async fn an_adopted_film_is_searched_once_through_the_queue_and_a_second_scan_queues_none() {
+    let h = Harness::new();
+    h.adopted_film().await;
+    h.adopted_profile("two");
+
+    assert_eq!(
+        h.scan_tasks().await,
+        ["media_path.scan done", "title.search done"]
+    );
+    assert_eq!(h.indexer.searches(), 1);
+
+    assert_eq!(h.scan_tasks().await, ["media_path.scan done"]);
+    assert_eq!(h.indexer.searches(), 1, "no second search");
 }
 
 /// #2293: a save that clears `adopted_profile`, so it may remove that Profile, while a scan

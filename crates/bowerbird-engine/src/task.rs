@@ -388,7 +388,10 @@ fn file_has_task(
 }
 
 /// Whether a queued or running Task of `change`'s kind works on its Title or Media path.
-fn kind_has_task(connection: &Connection, change: &TaskChange) -> Result<bool, StoreError> {
+pub(crate) fn kind_has_task(
+    connection: &Connection,
+    change: &TaskChange,
+) -> Result<bool, StoreError> {
     let (on, key) = match (&change.title_id, change.media_path_id()) {
         (Some(title_id), _) => ("$.change.title_id", title_id.as_str()),
         (None, Some(media_path_id)) => ("$.change.media_path_id", media_path_id),

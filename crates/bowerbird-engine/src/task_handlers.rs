@@ -2,12 +2,13 @@
 //! Task's handler up by its kind, and a Task whose kind has none is ignored. Each handler
 //! quits by its own rule, a constant with its reason (#2690).
 
+use std::collections::BTreeSet;
 use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
 
 use bowerbird_core::id::{MediaPathId, ProfileId, TaskId, TitleId};
-use bowerbird_core::{CallContext, ErrorKind, Nudge, Operation, OperationError, Title};
+use bowerbird_core::{CallContext, ErrorKind, Kind, Nudge, Operation, OperationError, Title};
 use bowerbird_library::{LibraryScanInput, LibraryScanStarted};
 use bowerbird_wants::want::{self, Commit};
 use futures::future::BoxFuture;
@@ -19,7 +20,7 @@ use tokio::time::Instant;
 
 use crate::engine::Engine;
 use crate::job;
-use crate::task::{OWN, QUEUED_ALREADY, TaskChange, TaskRecord};
+use crate::task::{self, OWN, QUEUED_ALREADY, TaskChange, TaskRecord};
 
 /// Every kind's handler. A new kind is a handler and a line here.
 pub(crate) static HANDLERS: &[&dyn TaskHandler] = &[
@@ -28,6 +29,7 @@ pub(crate) static HANDLERS: &[&dyn TaskHandler] = &[
     &TitleSetLocked,
     &TitleRemove,
     &TitleRefreshTask,
+    &TitleSearchTask,
     &MediaPathScanTask,
 ];
 
@@ -254,6 +256,11 @@ async fn set_and_wait(
     (engine.set_title(title_id.clone(), change, by.to_owned()))
         .await
         .map_err(|error| error.message)?;
+    searched(engine, title_id).await
+}
+
+/// Waits while any search of the Title runs.
+async fn searched(engine: &Engine, title_id: TitleId) -> Result<Option<String>, String> {
     // The bar reads Searching now, not at the next alive mark.
     engine.inner.bus.nudge(Nudge::Task);
     loop {
@@ -452,6 +459,71 @@ impl TaskHandler for TitleRefreshTask {
     }
 }
 
+pub(crate) const TITLE_SEARCH: &str = "title.search";
+
+/// How long one Title's search may run: as for a Profile change, one still running after an
+/// hour is stuck.
+pub(crate) const SEARCH_QUIT_AFTER: Duration = Duration::from_secs(60 * 60);
+
+/// Why a Title's search quit.
+pub(crate) const SEARCH_QUIT: &str = "the search did not end in an hour";
+
+/// #2792: searches one Title once, after it is adopted or a tuning save, and waits for the
+/// search: so the queue hands the Trackers one such Title at a time, behind a person's asks.
+pub(crate) struct TitleSearchTask;
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct TitleSearchChange {
+    title_id: TitleId,
+}
+
+impl TaskHandler for TitleSearchTask {
+    fn kind(&self) -> &'static str {
+        TITLE_SEARCH
+    }
+
+    fn schema(&self, generator: &mut SchemaGenerator) -> Schema {
+        tagged::<TitleSearchChange>(generator, self.kind())
+    }
+
+    fn bulk(&self) -> bool {
+        true
+    }
+
+    fn searches(&self) -> bool {
+        true
+    }
+
+    fn run<'a>(
+        &'a self,
+        engine: &'a Engine,
+        task: &'a TaskRecord,
+    ) -> BoxFuture<'a, Result<Option<String>, String>> {
+        Box::pin(async move {
+            let searching: TitleSearchChange = read(&task.change)?;
+            let search = async {
+                (engine.search_title_once(searching.title_id.clone()))
+                    .await
+                    .map_err(|error| error.message)?;
+                searched(engine, searching.title_id).await
+            };
+            within(SEARCH_QUIT_AFTER, SEARCH_QUIT, search).await
+        })
+    }
+}
+
+fn search_change(title_id: TitleId) -> TaskChange {
+    TaskChange {
+        kind: TITLE_SEARCH.into(),
+        title_id: Some(title_id),
+        fields: Map::new(),
+    }
+}
+
+/// What a scan Task keeps: the searches it queued for the Titles it adopted.
+pub(crate) const SEARCHES_QUEUED: &str = "searches queued";
+
 pub(crate) const MEDIA_PATH_SCAN: &str = "media_path.scan";
 
 /// How long a scan may read no folder entry and no file header before it quits.
@@ -504,11 +576,27 @@ impl TaskHandler for MediaPathScanTask {
                 auto_adopt: scanning.auto_adopt,
             };
             let by = (task.by != OWN).then(|| task.by.clone());
-            match unless_quiet(engine.library_scan().scan_by(input, by)).await {
-                Some(Ok(_)) => Ok(None),
-                Some(Err(error)) => Err(error.message),
-                None => Err(SCAN_QUIET.to_owned()),
-            }
+            let scanned = match unless_quiet(engine.library_scan().scan_by(input, by)).await {
+                Some(Ok(scanned)) => scanned,
+                Some(Err(error)) => return Err(error.message),
+                None => return Err(SCAN_QUIET.to_owned()),
+            };
+            // An adopted Title is searched once it has a Want: `adopted_profile` gives it one
+            // only once matched, at a later scan.
+            let adopted: BTreeSet<TitleId> = (scanned.media_paths.into_values())
+                .flat_map(|scan| {
+                    let adopted = scan.adopted_list.into_iter().map(|a| a.title_id);
+                    adopted.chain(scan.wanted)
+                })
+                .collect();
+            let searching = async {
+                let searching = engine
+                    .searching_titles(adopted.into_iter().collect())
+                    .await?;
+                engine.queue_searches(searching, OWN).await
+            };
+            let queued = searching.await.map_err(|error| error.message)?;
+            Ok((queued > 0).then(|| format!("{SEARCHES_QUEUED} {queued}")))
         })
     }
 }
@@ -597,6 +685,63 @@ impl Engine {
         Ok(u32::try_from(queued.len()).unwrap_or(u32::MAX))
     }
 
+    /// #2792: those of `title_ids` a `title.search` would search now, with none waiting.
+    pub async fn searching_titles(
+        &self,
+        title_ids: Vec<TitleId>,
+    ) -> Result<Vec<TitleId>, OperationError> {
+        let searched = self.searched_once(title_ids.into_iter().collect()).await?;
+        Ok((self.inner.store)
+            .call(move |c| {
+                let mut searching = Vec::new();
+                for title_id in searched {
+                    if !task::kind_has_task(c, &search_change(title_id.clone()))? {
+                        searching.push(title_id);
+                    }
+                }
+                Ok(searching)
+            })
+            .await?)
+    }
+
+    /// Queues a `title.search` Task for each of `title_ids`; one waiting already is left out.
+    /// How many it queued.
+    pub async fn queue_searches(
+        &self,
+        title_ids: Vec<TitleId>,
+        by: &str,
+    ) -> Result<u32, OperationError> {
+        let tasks = (title_ids.into_iter())
+            .map(|title_id| TaskRecord::new(search_change(title_id), by))
+            .collect();
+        let queued = self.queue_tasks(tasks).await?;
+        Ok(u32::try_from(queued.len()).unwrap_or(u32::MAX))
+    }
+
+    /// #2792: the Titles a tuning save can change the judgment of: those under a Profile whose
+    /// Levels changed, and every one of a Kind a number changed for.
+    pub async fn tuned_titles(&self, tuned: Tuned) -> Result<Vec<TitleId>, OperationError> {
+        Ok(self
+            .inner
+            .store
+            .call(move |c| {
+                let mut titles = BTreeSet::new();
+                for profile_id in want::titles_by_profile(c)?.into_keys() {
+                    let whole = tuned.profiles.contains(&profile_id);
+                    if !whole && tuned.kinds.is_empty() {
+                        continue;
+                    }
+                    for title in want::titles_with_profile(c, &profile_id)? {
+                        if whole || tuned.kinds.contains(&title.kind) {
+                            titles.insert(title.id);
+                        }
+                    }
+                }
+                Ok(titles.into_iter().collect())
+            })
+            .await?)
+    }
+
     /// What `title_refresh` without a `title_id` queues through.
     pub fn refresh_queue_of(&self) -> want::RefreshQueueOf {
         let engine = self.clone();
@@ -605,6 +750,15 @@ impl Engine {
             Box::pin(async move { engine.queue_refreshes(title_ids, &by).await })
         })
     }
+}
+
+/// #2792: what a tuning save changed.
+#[derive(Debug, Default)]
+pub struct Tuned {
+    /// Those whose Levels changed.
+    pub profiles: BTreeSet<ProfileId>,
+    /// Those a number changed for: a Point, a Minimum increase or a Tracker's numbers.
+    pub kinds: Vec<Kind>,
 }
 
 /// `library_scan`: a `media_path.scan` Task per Media path.

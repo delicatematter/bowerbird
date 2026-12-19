@@ -40,7 +40,7 @@ pub(crate) fn joint_check(library: LibraryConfig) -> JointCheck {
             .map_err(|error| OperationError::new(ErrorKind::Internal, error.to_string()))?;
             Ok(Joint {
                 refused,
-                notes: Vec::new(),
+                ..Joint::default()
             })
         })
     })

@@ -52,16 +52,6 @@ impl Profiles {
         }
     }
 
-    /// Config's Profiles as saved, to wait for a save on.
-    pub fn saved(&self) -> KindReceiver<Profile> {
-        self.config.clone()
-    }
-
-    /// The built-in Profile `id`, which a Config one of the same id replaces.
-    pub fn builtin_of(&self, id: &ProfileId) -> Option<&Profile> {
-        self.builtin.get(id)
-    }
-
     /// The built-in Profiles alone, `1080p` among them.
     pub fn builtin() -> Self {
         let (_, config) = tokio::sync::watch::channel(Arc::new(BTreeMap::new()));

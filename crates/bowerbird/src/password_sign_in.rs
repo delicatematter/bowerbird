@@ -59,7 +59,7 @@ pub(crate) fn joint_check() -> JointCheck {
             }
             Ok(Joint {
                 refused,
-                notes: Vec::new(),
+                ..Joint::default()
             })
         })
     })

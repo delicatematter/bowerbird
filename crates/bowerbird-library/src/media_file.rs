@@ -104,6 +104,8 @@ pub struct Adoption {
     pub known: u32,
     /// New files left alone: `auto_adopt` is off, or their Title was removed.
     pub unmatched: Vec<Unmatched>,
+    /// Titles `adopted_profile` gave their Want.
+    pub wanted: Vec<TitleId>,
 }
 
 /// Records each file as a media file of an existing or new Title, and marks its Parts

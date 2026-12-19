@@ -431,3 +431,9 @@
 **Over:** the Task ending once its search Jobs exist; a search queue of its own; Profile changes in queue order with moves and removals.
 **Because:** a Task's Done means its search ended, and N Titles no longer put N Jobs at Search at once, which made one round search them back to back without polling a Download. A list of N Profile changes takes N searches' time; a move or removal asked meanwhile waits only for the search running, not that list.
 **Revisit if:** the plan's count and the Jobs Apply starts disagree: `profile_searches` mirrors `set_title` by hand beyond `asks_held` and `search_now`, guarded by the tests in `profile_searches.rs`.
+
+### One search per Title after an adoption or a Tuner save is a bulk Task (#2792)
+**Chose:** `title.search`, a bulk kind that waits for its search as `title.set_profile` does. A scan's Task queues one for each Title it adopted or gave a Want (`MediaPathScan::wanted`); `settings_save`'s joint check (`tuning_save`) queues one for each Title under a Profile whose Levels or tolerance changed, or of a Kind whose Point, Minimum increase or Tracker points changed. `search_once` takes every held file a Feed Release could replace, wanting better or not, so a score gain is searched for once. The count is judged before the save is written and the Tasks are queued after (`Joint::then`), so a plan and the save count alike. This replaces the #2668 watcher that searched at once on any Profile save.
+**Over:** searching at once outside the queue; the backlog search looking for score gains; a Task per save.
+**Because:** a large Library or a points change would otherwise start one search per Title at once; one Title at a time behind a person's work keeps to each Tracker's pace, and the per-Title bulk rule drops a second save's duplicates. A Profile file edited outside `settings_save` no longer searches.
+**Revisit if:** a Tracker's searches for these crowd out its Feed on a real import.

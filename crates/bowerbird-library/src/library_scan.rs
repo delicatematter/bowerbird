@@ -77,6 +77,8 @@ pub struct MediaPathScan {
     /// raises a `file_gone` Warning; nothing is fetched until a person answers it.
     pub gone: u32,
     pub adopted_list: Vec<Adopted>,
+    /// Titles `adopted_profile` gave their Want, in any Media path.
+    pub wanted: Vec<TitleId>,
     /// By path.
     pub unmatched_list: Vec<Unmatched>,
     pub gone_list: Vec<LibraryPath>,
@@ -94,6 +96,7 @@ impl MediaPathScan {
             unmatched: counted(&adoption.unmatched),
             gone: count(gone.len()),
             adopted_list: adoption.adopted,
+            wanted: adoption.wanted,
             unmatched_list: adoption.unmatched,
             gone_list: gone,
             refused: None,
@@ -1319,6 +1322,12 @@ fn record_scan(
     logged.extend(warn_incomplete(&transaction, media_path_id)?);
     logged.extend(scan_refusal::close(&transaction, media_path_id)?);
     let profiled_count = count(profiled.len());
+    adoption.wanted = (profiled.iter())
+        .filter_map(|logged| match &logged.event {
+            Event::WantAdded { want, .. } => Some(want.title.id.clone()),
+            _ => None,
+        })
+        .collect();
     logged.extend(profiled);
     let listed_before = listed_unmatched(&transaction, media_path_id)?;
     transaction.execute(

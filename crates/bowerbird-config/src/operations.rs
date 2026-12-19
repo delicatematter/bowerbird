@@ -54,6 +54,10 @@ pub struct Joint {
     pub refused: Vec<SaveFieldError>,
     /// Told beside an item the save writes.
     pub notes: Vec<ItemNote>,
+    /// The searches `then` queues.
+    pub searches: u32,
+    /// Run once the save is written; never for a plan or a refused save.
+    pub then: Vec<Pin<Box<dyn Future<Output = ()> + Send>>>,
 }
 
 pub struct ItemNote {
@@ -227,6 +231,9 @@ pub struct SettingsSaveInput {
     #[serde(default)]
     #[schemars(extend("writeOnly" = true))]
     pub secrets: BTreeMap<SecretName, Plaintext>,
+    /// Check only: answers `errors` and `searches`, writing nothing.
+    #[serde(default)]
+    pub plan: bool,
 }
 
 /// Why one value was refused: a setting, a Config item's field or a Secret.
@@ -280,6 +287,9 @@ pub struct SettingsSaveOutput {
     /// What it saved, e.g. `2 settings · 1 Config item · 1 Secret`; null when it saved
     /// nothing.
     pub change: Option<String>,
+    /// Searches queued, one per Title the save judges anew; with `plan`, those it would queue.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub searches: u32,
 }
 
 fn saved_words(settings: usize, config: usize, secrets: usize) -> Option<String> {
@@ -411,7 +421,7 @@ impl Operation for SettingsSave {
                 SaveFieldError::new(Some(error.kind), Some(error.id), error.field, error.message)
             }));
         }
-        let mut notes = Vec::new();
+        let (mut notes, mut searches, mut then) = (Vec::new(), 0_u32, Vec::new());
         if prepared.is_some() || !input.config.is_empty() {
             let after = prepared.as_ref().map_or(&view.values, Prepared::values);
             let save = JointSave {
@@ -424,7 +434,11 @@ impl Operation for SettingsSave {
                 let Joint {
                     refused,
                     notes: said,
+                    searches: queues,
+                    then: after,
                 } = joint(save.clone()).await?;
+                searches = searches.saturating_add(queues);
+                then.extend(after);
                 for refusal in refused {
                     let item = refusal
                         .kind
@@ -453,8 +467,9 @@ impl Operation for SettingsSave {
             };
             errors.push(SaveFieldError::new(None, None, name.to_string(), message));
         }
-        if !errors.is_empty() {
+        if input.plan || !errors.is_empty() {
             return Ok(SettingsSaveOutput {
+                searches: if input.plan { searches } else { 0 },
                 errors,
                 settings: Vec::new(),
                 restarting: false,
@@ -472,6 +487,9 @@ impl Operation for SettingsSave {
                 &context.caller,
             )
             .await?;
+        for queue in then {
+            queue.await;
+        }
         let mut written = saved.config;
         for ItemNote { kind, id, note } in notes {
             if let Some(item) = (written.iter_mut()).find(|item| item.kind == kind && item.id == id)
@@ -487,6 +505,7 @@ impl Operation for SettingsSave {
             restart_in: settings.restart_in(),
             config: written,
             secrets: saved.secrets,
+            searches,
         })
     }
 }

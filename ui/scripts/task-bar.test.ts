@@ -130,6 +130,15 @@ test("a refresh and a scan read by their kind, the scan named by its Media path"
   ]);
 });
 
+// #2792. Mutation: changeWords without its title.search case: the row's cell is empty.
+test("a Title's one search reads Search", async () => {
+  tasks = [task("t1", "Amber Field", { kind: "title.search" }, "running")];
+  const page = await mount(App, "/wants", answers);
+  await page.click(page.find("0 / 1Amber Field", "button"));
+  const cells = [...document.querySelectorAll(".task-list tr td")].slice(0, 2).map((cell) => cell.textContent);
+  assert.deepEqual(cells, ["Amber Field", "Search"]);
+});
+
 // #2736. Mutation: the row reading TASK_WORDS alone: it says Running.
 test("a running Profile change waiting for its search says Searching in its row and the bar", async () => {
   tasks = [
