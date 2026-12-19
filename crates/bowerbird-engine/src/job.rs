@@ -2234,6 +2234,44 @@ pub(crate) fn latest_judged(
         .find(|step| step.release_name.as_deref() == Some(release_name)))
 }
 
+/// The label of a one-episode Job's search for its season, after the episode found nothing.
+pub(crate) const SEASON_LABEL: &str = "Sxx";
+/// The reason a one-episode Job did not ask a Tracker for the season.
+pub(crate) const SEASON_ASKED: &str = "season asked lately";
+
+/// The Trackers that answered a search for the Title's `season` after `since` (#2787):
+/// a Job's first search when it held more than one Part of it, or a one-episode Job's `Sxx`
+/// search. A season Job whose Release held one Part reads as an episode search. Its time is
+/// the Job's last change, as pacing reads a search ([`crate::pacing::Searched::of`]).
+pub(crate) fn season_asked(
+    connection: &Connection,
+    title_id: &TitleId,
+    season: u32,
+    since: i64,
+) -> Result<HashSet<IndexerId>, StoreError> {
+    let mut statement = connection.prepare(
+        "SELECT DISTINCT json_extract(step_result.body, '$.detail.indexer_ids[0]') AS indexer
+         FROM job JOIN step_result ON step_result.job_id = job.id
+         WHERE job.title_id = ?1
+             AND unixepoch(json_extract(job.body, '$.updated_at')) > ?3
+             AND json_extract(step_result.body, '$.outcome') = 'ok'
+             AND json_extract(step_result.body, '$.detail.name') = 'searched'
+             AND json_extract(step_result.body, '$.detail.feed') = 0
+             AND EXISTS (SELECT 1 FROM job_part JOIN part ON part.id = job_part.part_id
+                 WHERE job_part.job_id = job.id AND json_extract(part.body, '$.season') = ?2)
+             AND (json_extract(step_result.body, '$.step') = 'indexer ' || indexer || ' (' || ?4 || ')'
+                 OR (json_extract(step_result.body, '$.step') = 'indexer ' || indexer
+                     AND (SELECT count(*) FROM job_part WHERE job_part.job_id = job.id) > 1))",
+    )?;
+    let asked = statement
+        .query_map((title_id, season, since, SEASON_LABEL), |row| {
+            row.get::<_, String>(0)
+        })?
+        .map(|id| id.map(IndexerId::new))
+        .collect::<Result<_, _>>()?;
+    Ok(asked)
+}
+
 /// The Title's newest Tracker search: its Job and when it searched, with every `rule chain`
 /// step recorded since, oldest first.
 pub(crate) fn last_search(

@@ -29,7 +29,7 @@ use tokio::time::Instant;
 use crate::EngineSettings;
 use crate::decide::Holder;
 use crate::decide::{self, Judged, ListedBy, Wanted};
-use crate::engine::{DecideInputs, Engine, asked_terms, decide_inputs_at, judged_step};
+use crate::engine::{Asker, DecideInputs, Engine, asked_terms, decide_inputs_at, judged_step};
 use crate::job::{self, Job, NewStepResult, RuledOut, Stage, StepOutcome};
 use crate::plugins::Indexers;
 
@@ -1448,6 +1448,7 @@ impl Engine {
                 (&[], None),
                 &mut steps,
                 now,
+                Asker::PickRelease,
             )
             .await;
         let mut releases = Vec::new();

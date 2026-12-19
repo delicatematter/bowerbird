@@ -10,6 +10,7 @@
 mod common;
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
 
 use bowerbird_core::fake::{FakeFeed, FakeMetadataSource};
 use bowerbird_core::id::{TitleId, UserId};
@@ -18,7 +19,8 @@ use bowerbird_core::plugin::{
     TitleMetadata,
 };
 use bowerbird_core::{
-    CallContext, Caller, ExternalIds, Kind, Mode, OperationError, PartState, Release, Title,
+    CallContext, Caller, ErrorKind, ExternalIds, Kind, Mode, OperationError, PartState, Release,
+    Title,
 };
 use bowerbird_engine::{Engine, Plugins};
 use bowerbird_rules::Profiles;
@@ -28,6 +30,7 @@ use futures::future::BoxFuture;
 use serde_json::{Value, json};
 
 const MINUTE: i64 = 60;
+const HOUR: i64 = 3600;
 const GB: u64 = 1_000_000_000;
 const SHOW: u64 = 700_284;
 const PACK: &str = "Amber.Station.S01.2160p.AMZN.WEB-DL.DDP5.1.H.264-GRP";
@@ -78,6 +81,10 @@ fn metadata() -> TitleMetadata {
 /// other query finds all it holds.
 struct WordSearch {
     feed: Arc<FakeFeed>,
+    /// Season searches so far.
+    seasons: AtomicU32,
+    /// The season search, counted from 1, that fails unrecorded; 0 for none.
+    failing_season: u32,
 }
 
 impl WordSearch {
@@ -105,6 +112,11 @@ impl IndexerProtocol for WordSearch {
                     .any(|word| word.eq_ignore_ascii_case(tag))
             })
         };
+        let season = query.season.is_some() && query.number.is_none();
+        if season && self.seasons.fetch_add(1, Ordering::SeqCst) + 1 == self.failing_season {
+            let error = OperationError::new(ErrorKind::Internal, "answered garbage");
+            return Box::pin(async move { Err(error) });
+        }
         let search = self.feed.search(query);
         Box::pin(async move {
             let found = search.await?;
@@ -152,6 +164,11 @@ struct Harness {
 impl Harness {
     /// A Tracker that holds `names`.
     fn new(names: &[&str]) -> Self {
+        Self::failing(names, 0)
+    }
+
+    /// [`Harness::new`]; its season search number `failing_season` fails.
+    fn failing(names: &[&str], failing_season: u32) -> Self {
         let world = World::new();
         let releases = (names.iter())
             .map(|name| Release {
@@ -161,6 +178,8 @@ impl Harness {
             .collect();
         let tracker = Arc::new(WordSearch {
             feed: FakeFeed::finding(releases),
+            seasons: AtomicU32::new(0),
+            failing_season,
         });
         let plugins = Plugins {
             metadata_source: Arc::new(FakeMetadataSource {
@@ -214,6 +233,32 @@ impl Harness {
             self.engine.pace_at(at).await;
             self.engine.tick_at(at).await.unwrap();
         }
+    }
+
+    /// `hours` of the worker from now, a round each 15 minutes.
+    async fn run_for(&self, hours: i64) {
+        let start = now();
+        for at in (0..hours * HOUR).step_by(15 * 60) {
+            self.engine.follow(start + at).await;
+            self.engine.pace_at(start + at).await;
+            self.engine.tick_at(start + at).await.unwrap();
+        }
+    }
+
+    /// The reasons of every Job's `(Sxx)` steps, oldest Job first.
+    async fn season_steps(&self) -> Vec<String> {
+        let listed = self.call("job_list", json!({})).await;
+        let mut reasons = Vec::new();
+        for job in listed["items"].as_array().unwrap().iter().rev() {
+            let got = self.call("job_get", json!({"job_id": job["id"]})).await;
+            let steps = got["steps"].as_array().unwrap().iter();
+            reasons.extend(
+                steps
+                    .filter(|step| step["step"].as_str().unwrap().ends_with("(Sxx)"))
+                    .map(|step| step["reason"].as_str().unwrap().to_owned()),
+            );
+        }
+        reasons
     }
 
     /// [`Harness::run`]; then the Want's `want_get` answer.
@@ -334,4 +379,48 @@ async fn a_daily_shows_episode_miss_makes_no_season_call() {
     let added = h.add(&[2], &["daily"]).await;
     h.searched(&added).await;
     assert_eq!(h.tracker.asked(), [(None, None)]);
+}
+
+/// #2787: the episodes the backlog's season search left are searched alone, and the season
+/// the Tracker just answered is not asked again; each Job's step says so. The first season
+/// search is the new Want's; the backlog's comes a day later. Mutation: `season_asked`
+/// answering no Tracker asks `S01` after each episode.
+#[tokio::test(start_paused = true)]
+async fn episodes_a_season_search_left_ask_no_season_again() {
+    let h = Harness::new(&[]);
+    h.world.wanted_show(&metadata(), "uhd").await;
+    h.run_for(27).await;
+    let alone = (1..=3).map(|number| (Some(1), Some(number)));
+    let asked: Vec<_> = [(Some(1), None); 2].into_iter().chain(alone).collect();
+    assert_eq!(h.tracker.asked(), asked);
+    assert_eq!(h.season_steps().await, ["season asked lately"; 3]);
+}
+
+/// #2787: when the backlog's season search failed at the Tracker, the first episode alone
+/// asks the season there; the next ones do not. Mutation: counting a failed step asks only
+/// the episodes.
+#[tokio::test(start_paused = true)]
+async fn a_failed_season_search_leaves_the_season_to_the_first_episode() {
+    let h = Harness::failing(&[], 2);
+    h.world.wanted_show(&metadata(), "uhd").await;
+    h.run_for(27).await;
+    let asked = [
+        (Some(1), None),
+        (Some(1), Some(1)),
+        (Some(1), None),
+        (Some(1), Some(2)),
+        (Some(1), Some(3)),
+    ];
+    assert_eq!(h.tracker.asked(), asked);
+}
+
+/// #2787: past the backlog search's minimum interval the episode asks its season again, as
+/// a first search does. Mutation: `season_asked` reading every past search skips it.
+#[tokio::test(start_paused = true)]
+async fn an_episode_searched_a_day_later_asks_its_season_again() {
+    let h = Harness::new(&[]);
+    h.add(&[2], &[]).await;
+    h.run_for(26).await;
+    let once = [(Some(1), Some(2)), (Some(1), None)];
+    assert_eq!(h.tracker.asked(), [once, once].concat());
 }

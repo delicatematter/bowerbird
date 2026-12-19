@@ -236,14 +236,10 @@ async fn ten_held_episodes_wanting_better_are_one_season_search() {
     assert_eq!(h.held_by(pack).await, all, "for all ten");
 }
 
-/// The season, then the two it left, each alone and then its season (#2784).
-const ASKED: [(Option<u32>, Option<u32>); 5] = [
-    (Some(1), None),
-    (Some(1), Some(9)),
-    (Some(1), None),
-    (Some(1), Some(10)),
-    (Some(1), None),
-];
+/// The season, then the two it left, each alone: the season just asked is not asked again
+/// (#2787).
+const ASKED: [(Option<u32>, Option<u32>); 3] =
+    [(Some(1), None), (Some(1), Some(9)), (Some(1), Some(10))];
 
 #[tokio::test(start_paused = true)]
 async fn episodes_the_season_search_leaves_are_then_searched_alone() {

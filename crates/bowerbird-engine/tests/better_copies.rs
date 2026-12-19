@@ -472,8 +472,8 @@ async fn the_backlog_search_hour_is_four_searches_whatever_the_librarys_size() {
         for at in (0..HOUR).step_by(30) {
             h.run(start + at).await;
         }
-        // The season, then three alone, each also asking its season (#2784).
-        assert_eq!(h.indexer.searches(), 7, "{episodes} episodes");
+        // The season, then three alone; none asks the season again (#2787).
+        assert_eq!(h.indexer.searches(), 4, "{episodes} episodes");
     }
 }
 

@@ -93,16 +93,13 @@ async fn one_missing_episode_of_a_year_season_is_asked_as_the_season() {
 async fn an_ordinary_season_still_asks_its_episodes_alone_after_the_season() {
     let h = Harness::new(&[(12, 1), (12, 2), (12, 3)], &[]).await;
     h.search().await;
-    // Each episode alone finds nothing, so asks its season too (#2784).
+    // Each episode alone finds nothing, but its season was just asked (#2787).
     let asked = [
         (Some(12), None),
         (Some(12), None),
         (Some(12), Some(1)),
-        (Some(12), None),
         (Some(12), Some(2)),
-        (Some(12), None),
         (Some(12), Some(3)),
-        (Some(12), None),
     ];
     assert_eq!(h.asked(), asked);
 }

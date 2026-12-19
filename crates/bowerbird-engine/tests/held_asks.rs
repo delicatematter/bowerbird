@@ -466,9 +466,14 @@ async fn an_import_asking_one_episode_leaves_the_held_ones_in_the_library() {
     only_episode_4(&queries);
 }
 
-/// Each search asked for episode 4, then its season when nothing was found (#2784).
+/// The first search asked for episode 4, then its season when nothing was found (#2784).
+/// Later ones ask the season again only once it was not asked lately (#2787).
 fn only_episode_4(queries: &[SearchQuery]) {
     let asked: Vec<_> = (queries.iter()).map(|q| (q.season, q.number)).collect();
-    let searched = [(Some(1), Some(4)), (Some(1), None)];
-    assert!(asked.chunks(2).all(|pair| pair == searched), "{asked:?}");
+    let (episode, season) = ((Some(1), Some(4)), (Some(1), None));
+    assert_eq!(asked.get(..2), Some(&[episode, season][..]), "{asked:?}");
+    let pairs_ok = asked
+        .windows(2)
+        .all(|pair| pair[1] == episode || pair == [episode, season]);
+    assert!(pairs_ok, "{asked:?}");
 }

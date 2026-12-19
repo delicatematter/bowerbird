@@ -228,6 +228,12 @@
 **Because:** a Tracker that drops single episodes once a pack is out holds the episode only inside the pack. The Want then read Nothing found, though the pack was there, passed over or taken.
 **Revisit if:** a Tracker answers an episode search with unrelated Releases while it holds the episode only in a pack.
 
+### A season asked lately is not asked again for one episode ([#2787](https://github.com/delicatematter/bowerbird/issues/2787))
+**Chose:** the `Sxx` call is skipped at a Tracker whose stored Search steps show it answered that season of the Title within `trackers.backlog_min_interval_hours` (`job::season_asked`).
+**Over:** marking the Jobs the backlog search starts from a season search's leftovers.
+**Because:** the steps already name each Tracker that answered, so one that failed the season search still gets its call. A season asked by any Job counts, not only the backlog's, and nothing new is stored. A Job loses the Parts its Release left out (`job_part`), so the match goes by Title and season.
+**Revisit if:** a season Job whose Release held one Part makes the next episode's `Sxx` call often enough to show in the hourly cap.
+
 ### A full season wins, but never for one missing episode
 **Chose:** a season pack is taken only when the episodes it fills or betters number more than one. It takes every missing episode and, of those with a file, only what it upgrades. It counts and takes them whichever Job holds them while that Job has not chosen (Search or Decide), whoever found the pack. That Job loses them in the same write (`job::apply`), with a `step aside` step, and ends `canceled` when it has none left. The Feed's Releases it had yet to judge or choose among pass to the taker: its `alternatives`, judged once it places (#1669). An episode whose Job has chosen a Release (Fetch on, a Shadow choice too) stays with it and is not counted. With one left the pack is ruled out and that episode's own Release is waited for, unless a person takes it by hand. A Job whose Parts moved, or whose claim meets a Job that chose meanwhile, judges again rather than write (`job::claim_moved`).
 **Over:** leaving the episode to a Job that has not chosen, which had every upgrade Job pick the pack and each write refused forever (#1446), and a waiting single beat the pack it collected (#1458); one Job per season for every ask.

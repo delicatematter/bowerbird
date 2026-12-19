@@ -3547,6 +3547,7 @@ impl Engine {
                     (&running.offered, running.found_by.as_ref()),
                     &mut steps,
                     now,
+                    Asker::Job,
                 )
                 .await;
             asked = searched;
@@ -3817,7 +3818,12 @@ impl Engine {
     /// The Releases a Feed or the Job `found_by` offered, or each Indexer's search: `Err`
     /// names an Indexer that could not be searched. Records a Search step for each; answers
     /// the Indexers that answered. With no `orders` given, the Title's are read from the
-    /// store.
+    /// store. A Job's search asks no season a Tracker answered lately; Pick Release asks
+    /// it, to list what that season holds.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "the Title's Parts, what was offered, the steps, the clock and who asks"
+    )]
     pub(crate) async fn gather(
         &self,
         title: &Title,
@@ -3826,6 +3832,7 @@ impl Engine {
         (offered, found_by): (&[Release], Option<&JobId>),
         steps: &mut Vec<NewStepResult>,
         now: i64,
+        asker: Asker,
     ) -> (Vec<Result<Release, IndexerId>>, BTreeSet<IndexerId>) {
         let plugins = &self.inner.plugins;
         let query = search_query(title, held, parts);
@@ -3849,6 +3856,12 @@ impl Engine {
             found.extend(offered.iter().cloned().map(Ok));
             BTreeMap::new()
         };
+        let season_asked = match (&season, query.season) {
+            (Some(_), Some(number)) if asker == Asker::Job => {
+                self.season_asked(title, number, now).await
+            }
+            _ => HashSet::new(),
+        };
         let mut answered = BTreeSet::new();
         for (id, indexer) in &indexers {
             let step = format!("indexer {id}");
@@ -3870,8 +3883,18 @@ impl Engine {
             answered.insert(id.clone());
             // Each later query only while nothing found yet holds the Parts. A failed query
             // leaves the Tracker counted as searched: it answered. An episode it answered
-            // with no Release is asked as its season last.
-            let season = season.as_ref().filter(|_| first.is_empty());
+            // with no Release is asked as its season last, unless it answered that season
+            // lately: a season search just left this episode (#2787).
+            let mut season = season.as_ref().filter(|_| first.is_empty());
+            if let Some((label, _)) = season.filter(|_| season_asked.contains(id)) {
+                steps.push(NewStepResult::new(
+                    Stage::Search,
+                    format!("indexer {id} ({label})"),
+                    StepOutcome::Ok,
+                    job::SEASON_ASKED,
+                ));
+                season = None;
+            }
             let mut releases = first;
             for (label, asked) in queries.iter().chain(season) {
                 if any_held(title, held, parts, &episode_orders, &releases).await {
@@ -3925,6 +3948,20 @@ impl Engine {
             "gathered Releases"
         );
         (found, answered)
+    }
+
+    /// The Trackers that answered a search for the Title's `season` within the backlog
+    /// search's `min_interval`. A failed read asks again.
+    async fn season_asked(&self, title: &Title, season: u32, now: i64) -> HashSet<IndexerId> {
+        let since = now.saturating_sub(self.inner.indexer_settings.get().backlog_min_interval());
+        let id = title.id.clone();
+        let asked = (self.inner.store)
+            .call(move |c| job::season_asked(c, &id, season, since))
+            .await;
+        asked.unwrap_or_else(|error| {
+            tracing::error!(title_id = %title.id, %error, "reading the season searches");
+            HashSet::new()
+        })
     }
 
     /// The Title's other Episode orders. A failed read asks by the aired numbers alone.
@@ -5050,7 +5087,15 @@ impl Engine {
         }
         let mut steps = Vec::new();
         let (found, _) = self
-            .gather(title, held, (&parts, None), (&[], None), &mut steps, now)
+            .gather(
+                title,
+                held,
+                (&parts, None),
+                (&[], None),
+                &mut steps,
+                now,
+                Asker::Job,
+            )
             .await;
         let mut releases: Vec<Release> = found.into_iter().filter_map(Result::ok).collect();
         for known in known {
@@ -8221,6 +8266,13 @@ fn queries_after(
     queries
 }
 
+/// Who runs a [`Engine::gather`]: a Job skips a season a Tracker answered lately.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Asker {
+    Job,
+    PickRelease,
+}
+
 /// The `Sxx` query after an empty `SxxEyy` answer: a Tracker may hold the episode only inside a pack (#2784).
 fn season_after(query: &SearchQuery, numbering: Numbering) -> Option<(String, SearchQuery)> {
     let episode = numbering == Numbering::Seasons && query.season.is_some();
@@ -8229,7 +8281,7 @@ fn season_after(query: &SearchQuery, numbering: Numbering) -> Option<(String, Se
             number: None,
             ..query.clone()
         };
-        ("Sxx".to_owned(), asked)
+        (job::SEASON_LABEL.to_owned(), asked)
     })
 }
 

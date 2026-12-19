@@ -497,8 +497,8 @@ async fn upgrades_turned_back_on_search_at_once() {
     h.run(now(), 1).await;
     assert_eq!(
         h.tracker.feed.searches(),
-        7,
-        "the season, then each episode and its season (#2784)"
+        4,
+        "the season, then each episode alone (#2787)"
     );
 
     let again = h.call("title_set", on).await;
@@ -507,7 +507,7 @@ async fn upgrades_turned_back_on_search_at_once() {
     h.run(now() + HOUR, 1).await;
     assert_eq!(
         h.tracker.feed.searches(),
-        7,
+        4,
         "nothing changed, nothing searched"
     );
 }
@@ -558,8 +558,8 @@ async fn upgrades_turned_on_with_a_profile_search_alike_with_a_want_or_none() {
         assert_eq!((queries[0].season, queries[0].number), (Some(1), None));
         h.run(now(), 1).await;
         // The Want over what it held alone is done: the backlog search leaves it (3.3).
-        // Each episode alone also asks its season (#2784).
-        let searches = if monitored { 7 } else { 1 };
+        // No episode alone asks the season again (#2787).
+        let searches = if monitored { 4 } else { 1 };
         assert_eq!(h.tracker.feed.searches(), searches, "{case}");
         let got = h.call("want_get", json!({ "want_id": want_id })).await;
         assert_eq!(
