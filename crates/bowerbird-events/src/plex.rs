@@ -21,6 +21,8 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use url::form_urlencoded;
 
+use crate::watch_history::{MAX_PAGES, PAGE, SHOWS_PER_CALL};
+
 /// A Plex server Bowerbird reads, defined in `config/plex_servers/<id>.yaml`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -50,13 +52,6 @@ impl ConfigKind for PlexServer {
             .collect()
     }
 }
-
-const PAGE: usize = 500;
-/// The quit rule: 100,000 items is past any one section, so a server that keeps answering
-/// full pages stops the pass rather than running it without end.
-const MAX_PAGES: usize = 200;
-/// Shows asked for in one call; keeps the address well under any server's limit.
-const SHOWS_PER_CALL: usize = 100;
 
 /// Every answer is one `MediaContainer`.
 #[derive(Deserialize)]

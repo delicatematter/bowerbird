@@ -15,12 +15,12 @@ use url::form_urlencoded;
 
 use crate::jellyfin_sink::Jellyfin;
 
-const PAGE: usize = 500;
-/// The quit rule: 100,000 played items is past any one person's Library, so a server that
-/// keeps answering full pages stops the pass rather than running it without end.
-const MAX_PAGES: usize = 200;
+pub(crate) const PAGE: usize = 500;
+/// The quit rule: 100,000 items is past any one user's plays or any one section, so a
+/// server that keeps answering full pages stops the pass rather than running it without end.
+pub(crate) const MAX_PAGES: usize = 200;
 /// Shows asked for in one call; keeps the address well under any server's limit.
-const SHOWS_PER_CALL: usize = 100;
+pub(crate) const SHOWS_PER_CALL: usize = 100;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "PascalCase")]
