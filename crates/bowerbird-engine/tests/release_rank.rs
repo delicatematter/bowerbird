@@ -388,3 +388,74 @@ async fn a_search_a_tracker_failed_shows_the_error_and_is_not_kept() {
     assert_eq!(h.tracker.searches(), 2, "the failed search was not kept");
     assert_eq!(ranked(&answer).len(), 2);
 }
+
+/// Rewrites the Job's judged steps as an older build stored them: `size` and `parts`, no
+/// `bytes`; with `None`, neither `size` nor `bytes`.
+async fn stored_before_bytes(h: &Harness, size: Option<i64>, parts: i64) {
+    h.world
+        .store
+        .call(move |c| {
+            c.execute(
+                "UPDATE step_result
+                 SET body = json_set(json_remove(body, '$.detail.bytes', '$.detail.size'),
+                                     '$.detail.size', ?1, '$.detail.parts', ?2)
+                 WHERE json_extract(body, '$.step') = 'rule chain'
+                     AND json_extract(body, '$.detail.name') = 'judged'",
+                (size, parts),
+            )?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+}
+
+async fn per_hours(h: &Harness, title_id: &TitleId) -> Vec<Value> {
+    let answer = h.rank(json!({ "title_id": title_id })).await;
+    let mut rows = answer["releases"].as_array().unwrap().clone();
+    rows.sort_by_key(|row| row["name"].as_str().unwrap().to_owned());
+    rows.iter().map(|row| row["per_hour"].clone()).collect()
+}
+
+/// #2844: a step stored before `bytes` ranks with its `size`.
+///
+/// Mutation: `found` reading `bytes` only: both read size unknown.
+#[tokio::test]
+async fn a_search_stored_before_bytes_ranks_with_its_size() {
+    let h = Harness::new();
+    let title_id = h.film().await;
+    h.search(&title_id).await;
+    stored_before_bytes(&h, Some(10_000_000_000), 1).await;
+    // Two hours: 10 GB is 5 GB/h.
+    assert_eq!(
+        per_hours(&h, &title_id).await,
+        [json!(5_000_000_000_u64), json!(5_000_000_000_u64)]
+    );
+}
+
+/// #2844: `size` is per Part, so a pack of three ranks as three times it.
+///
+/// Mutation: `parts` ignored: the pack ranks as one Part's size.
+#[tokio::test]
+async fn a_season_pack_stored_before_bytes_ranks_with_its_whole_size() {
+    let h = Harness::new();
+    let title_id = h.film().await;
+    h.search(&title_id).await;
+    stored_before_bytes(&h, Some(2_000_000_000), 3).await;
+    // 6 GB over two hours.
+    assert_eq!(
+        per_hours(&h, &title_id).await,
+        [json!(3_000_000_000_u64), json!(3_000_000_000_u64)]
+    );
+}
+
+/// #2844: a step with neither field is still size unknown.
+///
+/// Mutation: a missing `size` read as 0: the rows read 0.
+#[tokio::test]
+async fn a_step_with_no_size_still_reads_size_unknown() {
+    let h = Harness::new();
+    let title_id = h.film().await;
+    h.search(&title_id).await;
+    stored_before_bytes(&h, None, 1).await;
+    assert_eq!(per_hours(&h, &title_id).await, [Value::Null, Value::Null]);
+}

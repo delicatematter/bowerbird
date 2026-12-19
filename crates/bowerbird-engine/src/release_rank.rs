@@ -89,6 +89,8 @@ fn found(step: StepResult) -> Option<Release> {
     let Some(StepDetail::Judged {
         indexer_id,
         seeders,
+        parts,
+        size,
         bytes,
         published_at,
         category_language,
@@ -99,6 +101,8 @@ fn found(step: StepResult) -> Option<Release> {
     else {
         return None;
     };
+    // A step stored before #2658 has `size`, per Part, and no `bytes`.
+    let bytes = bytes.or_else(|| size.map(|per_part| per_part.saturating_mul(parts.max(1) as u64)));
     Some(Release {
         id: ReleaseId::of(&indexer_id, &name),
         indexer_id,
