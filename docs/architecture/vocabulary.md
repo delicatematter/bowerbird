@@ -44,6 +44,7 @@ Text a person reads is sentence case, and a product noun keeps its capital where
 | Part | `Part`, `PartId` | `part`, `part_id` | One thing to acquire: the film itself, or one episode. |
 | Kind | `Kind` | `kind` | What sort of media a Title is, `film` or `show`; supplies parsing and naming. A show's Numbering comes from its Tags. |
 | Season | `PartGroup`, `DatedPart`, `TitleSeason` | `season`, `seasons` | A number on a Part of a show; `0` holds specials. `PartGroup` is a season in `want_get`, `TitleSeason` one in `title_get`. |
+| Year season | `engine::by_year`, `bowerbird_parser::YEARS` | | A Season numbered by its year (1900 or later), named `S1933` in Releases with no episode number, so it is searched whole, even for one episode. |
 | Number | | `number`, `numbers` | A Part's place within its season (the `05` of `S02E05`). |
 | Part number | `PartNumber` | `{season, number}` | Where a Part of a show sits, e.g. S01E04, before the Part exists. |
 | Scope | `Scope` | `scope` | Which Parts of a Title a Want covers: a Selection, `future` and `specials`. Parts outside, and Parts whose file is gone, are `skipped`. |

@@ -157,3 +157,35 @@ fn a_dolby_vision_season_pack_with_and_without_an_hdr10_base() {
         "WEB-DL 2160p, HEVC, Dolby Vision + HDR10, E-AC-3"
     );
 }
+
+/// #2761: a three-letter language code before the group is a language, not part of the group.
+#[test]
+fn a_language_code_before_the_group_is_a_language() {
+    use bowerbird_core::Language as L;
+    for (name, group, languages) in [
+        (
+            "Paper.Boats.1988.1080p.Bluray.x264.DTS-HD.2.0.JPN-HUN-69",
+            None,
+            vec![L::Japanese, L::Hungarian],
+        ),
+        (
+            "Some.Film.2000.1080p.BluRay.x264.DTS-HUN-RLS",
+            Some("RLS"),
+            vec![L::Hungarian],
+        ),
+        (
+            "Some.Film.2000.1080p.BluRay.x264.JPN-HUN-RLS",
+            Some("RLS"),
+            vec![L::Japanese, L::Hungarian],
+        ),
+        (
+            "Some.Film.2000.1080p.BluRay.x264.DTS.HUN-RLS",
+            Some("RLS"),
+            vec![L::Hungarian],
+        ),
+    ] {
+        let parsed = film(name);
+        assert_eq!(parsed.group.as_deref(), group, "{name}");
+        assert_eq!(parsed.languages, languages, "{name}");
+    }
+}

@@ -929,6 +929,30 @@ async fn a_season_is_asked_by_each_season_another_order_gives_it() {
     assert_eq!(asked(&lib), ["S01", "S02"]);
 }
 
+/// #2763: one episode of a season numbered by year is asked as its season, then by each
+/// other order's number. `dvd` keeps the year season, so it adds no `S1933E02`.
+///
+/// Mutations: `queries_after` asking `dvd`'s year season by number asks `S1933E02`; its
+/// `single` read only from the query asks `alternate`'s `S05`, not `S05E01`.
+#[tokio::test]
+async fn an_episode_of_a_year_season_is_asked_as_the_season_then_by_other_orders() {
+    let episodes: Vec<Episode> = (1..=2)
+        .map(|n| (1933, n, "1933-04-03", 900 + u64::from(n), None))
+        .collect();
+    let dvd = [(1933, 2, 901), (1933, 1, 902)];
+    let alternate = [(5, 1, 901), (5, 2, 902)];
+    let metadata = show(
+        "Merrie Reels",
+        &episodes,
+        vec![
+            order(EpisodeOrderName::Dvd, &dvd),
+            order(EpisodeOrderName::Alternate, &alternate),
+        ],
+    );
+    let lib = searched(metadata, episode(1933, 1), &[]).await;
+    assert_eq!(asked(&lib), ["S1933", "S05E01"]);
+}
+
 /// Aired S3E07 is streaming numbering's S1E07, which the aired order lacks: the aired query
 /// finds nothing, the `alternate` query finds it, and it is placed under the aired numbers.
 #[tokio::test]

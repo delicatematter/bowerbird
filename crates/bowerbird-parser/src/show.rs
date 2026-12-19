@@ -682,7 +682,7 @@ fn three_part_date(a: &str, b: &str, c: &str) -> Option<Option<String>> {
 
 fn valid(year: u32, month: u32, day: u32) -> Option<String> {
     let text = format!("{year:04}-{month:02}-{day:02}");
-    ((1900..2100).contains(&year) && date::days(&text).is_some()).then_some(text)
+    (crate::YEARS.contains(&year) && date::days(&text).is_some()).then_some(text)
 }
 
 /// Absolute numbers beside a marked Part: `Show - 176 - S07E01`, `Show S02E01 152`.

@@ -2221,8 +2221,18 @@ impl Engine {
             .await?;
         let (wanted, last) = self.searchable((wanted, last)).await?;
         let searched = |id: &PartId| Searched::of(history.get(id).map_or(&[][..], Vec::as_slice));
+        let alone = |w: &WantedPart| {
+            let numbering = titles
+                .get(&w.part.title_id)
+                .map(|(numbering, _)| *numbering);
+            !numbering.is_some_and(|numbering| by_year(numbering, w.part.season))
+        };
         let left = backlog.next_alone(now, min_interval, |id| {
-            (wanted.iter().chain(&last).any(|w| w.part.id == *id)).then(|| searched(id))
+            (wanted
+                .iter()
+                .chain(&last)
+                .any(|w| w.part.id == *id && alone(w)))
+            .then(|| searched(id))
         });
         let mut queue = Vec::new();
         for parts in [&wanted, &last] {
@@ -3811,7 +3821,8 @@ impl Engine {
             (Some(_), Some(orders)) => orders.to_vec(),
             (Some(_), None) => self.episode_orders(title).await,
         };
-        let queries = queries_after(&query, held, &Orders::new(&episode_orders, parts));
+        let orders = Orders::new(&episode_orders, parts);
+        let queries = queries_after(&query, held, title.numbering(), &orders);
         let mut found = Vec::new();
         let configured = offered.is_empty().then(|| (plugins.indexers)());
         let any_configured = configured.as_ref().is_some_and(|all| !all.is_empty());
@@ -7910,6 +7921,7 @@ fn search_query(title: &Title, held: &[Part], parts: &[Part]) -> SearchQuery {
     let single = part.filter(|_| held.len() == 1);
     let air = part.and_then(|part| part.release_dates.air.clone());
     let numbering = title.numbering();
+    let by_year = part.is_some_and(|part| by_year(numbering, part.season));
     let daily = numbering == Numbering::AirDate && air.is_some();
     let anime_batch = numbering == Numbering::Absolute && single.is_none();
     SearchQuery {
@@ -7924,12 +7936,21 @@ fn search_query(title: &Title, held: &[Part], parts: &[Part]) -> SearchQuery {
         season: part
             .and_then(|part| part.season)
             .filter(|_| !daily && !anime_batch),
-        number: single.and_then(|part| part.number).filter(|_| !daily),
+        number: single
+            .and_then(|part| part.number)
+            .filter(|_| !daily && !by_year),
         air_date: air.filter(|_| daily),
         absolute: single
             .filter(|_| numbering == Numbering::Absolute)
             .and_then(|part| decide::absolute_number(part, parts)),
     }
+}
+
+/// A Year season (#2763): its Releases are named `S1933`, never `S1933E23`, so it is
+/// searched whole, even for one episode (BEHAVIORS.md 3.35).
+fn by_year(numbering: Numbering, season: Option<u32>) -> bool {
+    numbering == Numbering::Seasons
+        && season.is_some_and(|season| bowerbird_parser::YEARS.contains(&season))
 }
 
 /// A season pack Decide took under another Episode order's season (#1743): its aired
@@ -8000,6 +8021,7 @@ fn read_as(
 fn queries_after(
     query: &SearchQuery,
     held: &[Part],
+    numbering: Numbering,
     orders: &Orders<'_>,
 ) -> Vec<(String, SearchQuery)> {
     let mut queries = Vec::new();
@@ -8021,7 +8043,8 @@ fn queries_after(
     let Some(aired) = query.season else {
         return queries;
     };
-    let single = query.number.is_some();
+    // A lone episode of a year season is asked as its season, and alone by any other number.
+    let single = query.number.is_some() || (held.len() == 1 && by_year(numbering, Some(aired)));
     let numbers: Vec<(EpisodeOrderName, u32, u32)> = (held.iter())
         .flat_map(|part| orders.numbers_of(&part.id))
         .collect();
@@ -8034,7 +8057,10 @@ fn queries_after(
     let mut seen = vec![(aired, query.number)];
     for name in names {
         for &(_, season, number) in numbers.iter().filter(|(of, ..)| *of == name) {
-            let sought = (season, single.then_some(number));
+            let sought = (
+                season,
+                (single && !by_year(numbering, Some(season))).then_some(number),
+            );
             if seen.contains(&sought) {
                 continue;
             }

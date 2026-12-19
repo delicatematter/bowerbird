@@ -17,6 +17,9 @@ pub use show::ShowParser;
 use bowerbird_core::Kind;
 use bowerbird_core::plugin::Parser;
 
+/// The years a release name's number may be: an air date's, and a Year season's.
+pub const YEARS: std::ops::Range<u32> = 1900..2100;
+
 /// The one place a Kind picks its Parser.
 pub fn for_kind(kind: Kind) -> &'static dyn Parser {
     match kind {
