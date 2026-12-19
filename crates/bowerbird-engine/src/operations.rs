@@ -2780,4 +2780,164 @@ mod tests {
             "every Title placed once"
         );
     }
+
+    /// #2824: read page by page, a page reads its Wants in one statement and counts the filter
+    /// with its rows, never per row or in a second walk. Each page still says the whole total,
+    /// a page past the end too.
+    #[tokio::test]
+    async fn a_library_page_reads_its_wants_together_and_counts_with_its_rows() {
+        const TITLES: usize = 10;
+        const PAGE: usize = 4;
+        let dir = tempfile::tempdir().unwrap();
+        let store = bowerbird_wants::testing::store(&dir);
+        store
+            .call(|connection| {
+                for n in 0..TITLES {
+                    let want = want::add(
+                        connection,
+                        &EventBus::default(),
+                        NewWant {
+                            kind: Kind::Film,
+                            name: format!("Film {n}"),
+                            year: Some(2000),
+                            ids: Default::default(),
+                            scope: Scope::default(),
+                            profile_id: ProfileId::new("full"),
+                        },
+                        "local",
+                    )?;
+                    let part_id = want::film_part(connection, &want.title.id)?;
+                    want::set_part_state(connection, &part_id, PartState::Available)?;
+                    media_file::record(
+                        connection,
+                        &NewMediaFile {
+                            part_id,
+                            media_path_id: MediaPathId::new("films"),
+                            path: LibraryPath::new(format!("Film {n}/a.mkv")),
+                            bytes: 100,
+                            quality: serde_json::from_value(serde_json::json!({
+                                "source": "blu_ray", "resolution": "1080p",
+                            }))?,
+                            revision: Revision::default(),
+                            unchecked: None,
+                            judged_bytes: None,
+                            header: Default::default(),
+                            tracks: None,
+                            piece: None,
+                        },
+                    )?;
+                    // As library_scan adopts: no Want.
+                    if n % 3 == 0 {
+                        connection.execute("DELETE FROM want WHERE id = ?1", [&want.id])?;
+                    }
+                }
+                Ok(())
+            })
+            .await
+            .unwrap();
+        let profiles: BTreeMap<ProfileId, bowerbird_core::Profile> =
+            serde_json::from_value(serde_json::json!({
+                "full": { "levels": [{ "resolution": "2160p" }, { "resolution": "1080p" }] },
+            }))
+            .unwrap();
+        let profiles = Profiles::new(tokio::sync::watch::channel(Arc::new(profiles)).1);
+        let judging = crate::engine::judging(
+            profiles.clone(),
+            Live::fixed(crate::EngineSettings::default()),
+        );
+        let list = TitleList {
+            store: store.clone(),
+            library_config: LibraryConfig::new(
+                tokio::sync::watch::channel(Arc::new(BTreeMap::new())).1,
+            ),
+            served: Served {
+                unplaceable_of: want::all_placeable(),
+                has_indexer: Arc::new(|_| true),
+                judged_of: judging(None),
+            },
+            judging,
+            profiles,
+        };
+        let context = || CallContext {
+            caller: Caller::User(bowerbird_core::id::UserId::generate()),
+        };
+        let input = |value| serde_json::from_value::<TitleListInput>(value).unwrap();
+        let shown = |row: &ListedTitle| serde_json::to_value(row).unwrap();
+        let whole = list
+            .call(context(), input(serde_json::json!({ "held": true })))
+            .await
+            .unwrap();
+        let whole: Vec<serde_json::Value> = whole.page.items.iter().map(shown).collect();
+        assert_eq!(whole.len(), TITLES);
+
+        // Each statement run, whitespace collapsed.
+        let ran = Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+        let sink = Arc::clone(&ran);
+        store
+            .call(move |connection| {
+                connection.trace_v2(
+                    rusqlite::trace::TraceEventCodes::SQLITE_TRACE_STMT,
+                    Some(move |event: rusqlite::trace::TraceEvent<'_>| {
+                        if let rusqlite::trace::TraceEvent::Stmt(statement, _) = event {
+                            let sql = statement.sql();
+                            let sql = sql.split_whitespace().collect::<Vec<_>>().join(" ");
+                            sink.lock().unwrap().push(sql);
+                        }
+                    }),
+                )?;
+                Ok(())
+            })
+            .await
+            .unwrap();
+        let mut paged = Vec::new();
+        let mut pages = 0;
+        let mut offset = 0;
+        loop {
+            let page = list
+                .call(
+                    context(),
+                    input(serde_json::json!({ "held": true, "limit": PAGE, "offset": offset })),
+                )
+                .await
+                .unwrap();
+            pages += 1;
+            assert_eq!(page.page.total, u32::try_from(TITLES).unwrap());
+            paged.extend(page.page.items.iter().map(shown));
+            match page.page.next_offset {
+                Some(next) => offset = next,
+                None => break,
+            }
+        }
+        assert_eq!(paged, whole);
+        assert_eq!(pages, TITLES.div_ceil(PAGE));
+        {
+            let ran = ran.lock().unwrap();
+            let runs = |of: &str| ran.iter().filter(|sql| sql.contains(of)).count();
+            assert_eq!(
+                runs("FROM want WHERE title_id = ?1"),
+                0,
+                "no Want read per row"
+            );
+            assert_eq!(
+                runs("FROM want JOIN title ON title.id = want.title_id WHERE want.title_id IN"),
+                pages,
+                "each page's Wants in one statement"
+            );
+            assert_eq!(
+                runs("SELECT count(*) FROM title"),
+                0,
+                "counted with the rows"
+            );
+        }
+
+        let past = list
+            .call(
+                context(),
+                input(serde_json::json!({ "held": true, "offset": TITLES + 5 })),
+            )
+            .await
+            .unwrap();
+        assert!(past.page.items.is_empty());
+        assert_eq!(past.page.total, u32::try_from(TITLES).unwrap());
+    }
 }

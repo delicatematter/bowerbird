@@ -1447,6 +1447,19 @@ pub fn activity(
     connection: &Connection,
     title_id: &TitleId,
 ) -> Result<HashMap<PartId, PartActivity>, StoreError> {
+    let scope = match held_by(connection, title_id, None)? {
+        Some(want_id) => Some(read_want(connection, &want_id)?.scope()),
+        None => None,
+    };
+    activity_scoped(connection, title_id, scope.as_ref())
+}
+
+/// [`activity`], given the Scope of the Title's Want, or None when it has no Want.
+fn activity_scoped(
+    connection: &Connection,
+    title_id: &TitleId,
+    scope: Option<&Scope>,
+) -> Result<HashMap<PartId, PartActivity>, StoreError> {
     let title = read_title(connection, title_id)?;
     let (status, film_year) = (
         title.status,
@@ -1472,10 +1485,6 @@ pub fn activity(
         let flags: [bool; 3] = [row.get(2)?, row.get(3)?, row.get(4)?];
         Ok((row.get::<_, PartId>(0)?, row.get::<_, String>(1)?, flags))
     })?;
-    let scope = match held_by(connection, title_id, None)? {
-        Some(want_id) => Some(read_want(connection, &want_id)?.scope()),
-        None => None,
-    };
     let named_gone: HashSet<PartId> = warning::open_about(
         connection,
         &warning::Subject::Title(title_id.clone()),
@@ -1506,9 +1515,7 @@ pub fn activity(
         let out_day = part::out_day(&record.part, listed.iter().copied(), film_year);
         let gone = record.part.state == PartState::Skipped
             && named_gone.contains(id)
-            && scope
-                .as_ref()
-                .is_some_and(|scope| scope.includes(&record.part, Announced::Before));
+            && scope.is_some_and(|scope| scope.includes(&record.part, Announced::Before));
         let part = PartActivity {
             counts: counts_toward_done(&record.part, out_day, record.dropped, status),
             gone,
@@ -1541,12 +1548,16 @@ pub fn wants_of_titles(
     served: &Served,
     title_ids: &[TitleId],
 ) -> Result<HashMap<TitleId, WantDetail>, StoreError> {
-    let mut wants = Vec::new();
-    for title_id in title_ids {
-        if let Some(want) = of_title(connection, title_id)? {
-            wants.push(WantDetail::from(want));
-        }
-    }
+    let ids = serde_json::to_string(&title_ids.iter().map(TitleId::as_str).collect::<Vec<_>>())?;
+    // In one statement, not a read per Title (#2824).
+    let mut wants: Vec<WantDetail> = records_where(
+        connection,
+        "want.title_id IN (SELECT value FROM json_each(?1))",
+        [ids],
+    )?
+    .into_iter()
+    .map(|(want, title)| WantDetail::from(want.unstated(&title)))
+    .collect();
     with_state(connection, served, &mut wants)?;
     with_ask_again(connection, &mut wants)?;
     Ok(wants
@@ -1578,7 +1589,7 @@ pub fn wanting_better_titles(
         if judged.values().all(|judged| judged.reason().is_none()) {
             continue;
         }
-        if progress(connection, &title_id, &judged)?
+        if progress(activity(connection, &title_id)?, &judged)
             .wants_better_reason
             .is_some()
         {
@@ -1588,19 +1599,15 @@ pub fn wanting_better_titles(
     Ok(wanting)
 }
 
-/// The Title's [`WantProgress`], its held files judged as `judged` says.
+/// The [`WantProgress`] of a Title's Parts, its held files judged as `judged` says.
 fn progress(
-    connection: &Connection,
-    title_id: &TitleId,
+    activity: HashMap<PartId, PartActivity>,
     judged: &HashMap<PartId, Judged>,
-) -> Result<WantProgress, StoreError> {
-    let parts = activity(connection, title_id)?
-        .into_iter()
-        .map(|(id, part)| PartActivity {
-            judged: judged.get(&id).copied().unwrap_or_default(),
-            ..part
-        });
-    Ok(WantProgress::of(parts))
+) -> WantProgress {
+    WantProgress::of(activity.into_iter().map(|(id, part)| PartActivity {
+        judged: judged.get(&id).copied().unwrap_or_default(),
+        ..part
+    }))
 }
 
 /// Each Want's `progress` and `state` with what `served` knows, and its
@@ -1616,7 +1623,9 @@ pub fn with_state(
     for detail in wants {
         let want = &mut detail.want;
         let judged = judged_by_title.remove(&want.title.id).unwrap_or_default();
-        want.progress = progress(connection, &want.title.id, &judged)?;
+        // The Want in hand gives the Scope, so it is not read again per Title (#2824).
+        let activity = activity_scoped(connection, &want.title.id, Some(&want.scope))?;
+        want.progress = progress(activity, &judged);
         let unplaceable = (served.unplaceable_of)(connection, &want.title)?;
         let read_only = unplaceable.as_ref().and_then(Unplaceable::read_only);
         let has_indexer = (served.has_indexer)(&want.title);
@@ -4537,36 +4546,46 @@ pub fn titles(
     filter: &TitleFilter,
 ) -> Result<TitleListPage, StoreError> {
     let params = FilterParams::new(connection, filter)?;
-    let filtered = params.bound();
-    let total: u32 = connection.query_row(
-        &format!("SELECT count(*) FROM title WHERE {TITLE_FILTER}"),
-        &filtered[..],
-        |row| row.get(0),
-    )?;
     let order = filter.sort.order_by();
+    // The count rides on the page's own walk of the filter, not a second one (#2824).
     let mut statement = connection.prepare(&format!(
-        "SELECT title.id, title.body, {IN_LIBRARY}
-         FROM (SELECT title.id AS page_id FROM title WHERE {TITLE_FILTER}
+        "SELECT title.id, title.body, {IN_LIBRARY}, page.total
+         FROM (SELECT title.id AS page_id, count(*) OVER () AS total FROM title
+             WHERE {TITLE_FILTER}
              ORDER BY {order}
              LIMIT :limit OFFSET :offset) AS page
          JOIN title ON title.id = page.page_id
          ORDER BY {order}"
     ))?;
     let paging: [(&str, &dyn ToSql); 2] = [(":limit", &filter.limit), (":offset", &filter.offset)];
-    let params: Vec<(&str, &dyn ToSql)> = filtered.into_iter().chain(paging).collect();
-    let rows = statement.query_map(&params[..], |row| {
+    let bound: Vec<(&str, &dyn ToSql)> = params.bound().into_iter().chain(paging).collect();
+    let rows = statement.query_map(&bound[..], |row| {
         Ok((
             row.get::<_, String>(0)?,
             row.get::<_, String>(1)?,
             row.get::<_, bool>(2)?,
+            row.get::<_, u32>(3)?,
         ))
     })?;
     let mut titles = Vec::new();
+    let mut total = None;
     for row in rows {
-        let (id, body, in_library) = row?;
+        let (id, body, in_library, matching) = row?;
+        total = Some(matching);
         let record: TitleRecord = record::decode("title", &id, &body)?;
         titles.push((record.title(), in_library));
     }
+    // An empty page carries no count: past the end it is counted on its own.
+    let total = match total {
+        Some(total) => total,
+        // Empty from the first row on means nothing matches.
+        None if filter.offset == 0 && filter.limit > 0 => 0,
+        None => connection.query_row(
+            &format!("SELECT count(*) FROM title WHERE {TITLE_FILTER}"),
+            &params.bound()[..],
+            |row| row.get(0),
+        )?,
+    };
     let ids: Vec<TitleId> = titles.iter().map(|(title, _)| title.id.clone()).collect();
     let wants = wants_of_titles(connection, served, &ids)?;
     // A Want's progress already judged its files: only a Title without one is judged again.
@@ -6595,26 +6614,31 @@ impl WantRecord {
     }
 
     fn into_want(self, connection: &Connection, title: &TitleRecord) -> Result<Want, StoreError> {
-        let progress = WantProgress::of(activity(connection, &title.id)?.into_values());
-        let matched = self.matched_at.is_some();
-        let scope = self.scope();
-        let title = title.title();
+        let mut want = self.unstated(title);
+        want.progress = WantProgress::of(activity(connection, &title.id)?.into_values());
         let facts = stored_facts(
             connection,
-            &title,
-            &scope,
-            matched,
+            &want.title,
+            &want.scope,
+            want.matched,
             client_down(connection)?,
         )?;
-        Ok(Want {
+        want.state = WantState::of(&facts, &want.progress);
+        Ok(want)
+    }
+
+    /// The Want with `progress` and `state` left unset for the caller to fill.
+    fn unstated(self, title: &TitleRecord) -> Want {
+        let scope = self.scope();
+        Want {
             id: self.id,
-            state: WantState::of(&facts, &progress),
             scope,
-            title,
-            matched,
-            progress,
+            title: title.title(),
+            matched: self.matched_at.is_some(),
+            progress: WantProgress::default(),
+            state: WantState::NotStarted,
             added_at: self.added_at,
-        })
+        }
     }
 }
 
@@ -6761,6 +6785,18 @@ fn wants_where(
     condition: &str,
     params: impl Params,
 ) -> Result<Vec<Want>, StoreError> {
+    records_where(connection, condition, params)?
+        .into_iter()
+        .map(|(want, title)| want.into_want(connection, &title))
+        .collect()
+}
+
+/// [`wants_where`]'s rows as stored.
+fn records_where(
+    connection: &Connection,
+    condition: &str,
+    params: impl Params,
+) -> Result<Vec<(WantRecord, TitleRecord)>, StoreError> {
     let mut statement = connection.prepare(&format!(
         "SELECT want.id, want.body, title.id, title.body
          FROM want JOIN title ON title.id = want.title_id WHERE {condition}"
@@ -6780,10 +6816,7 @@ fn wants_where(
         let title: TitleRecord = record::decode("title", &title_id, &title_body)?;
         records.push((want, title));
     }
-    records
-        .into_iter()
-        .map(|(want, title)| want.into_want(connection, &title))
-        .collect()
+    Ok(records)
 }
 
 /// Sets when a person last said the Want is still wanted.

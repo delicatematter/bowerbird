@@ -182,3 +182,9 @@ What goes, daily unless said; a setting of `0s` keeps for ever:
 **Over:** reads or placements kept across requests; counts on every page.
 **Because:** nothing outlives a request, so no write can leave it stale. The Library reads its pages once per load and draws its tabs from the rows. The whole read of 4,960 Titles holding 74,000 files went from 5.4 s to 2.5 s; the timings are on the pull request.
 **Revisit if:** a caller needs the counts on a later page.
+
+### A page's total is counted by its own walk of the filter (#2824)
+**Chose:** the page statement counts the matching Titles with `count(*) OVER ()`, so `total` comes on every page without a second walk. Only an empty page past the end counts on its own.
+**Over:** a total on the first page only, as `media_paths` is.
+**Because:** `total` is on every `Page` and ends the read through `next_offset`. Without it the shared shape changes for every caller. The separate count cost 7 to 8 ms a page at 4,960 Titles. The page statement's own sort, 40 to 55 ms on every page, is now the cost.
+**Revisit if:** the page statement's sort is made cheap and the count shows again.

@@ -55,12 +55,14 @@ const TASKS: &[Walk] = &[walk_of(
     "FROM task_counts JOIN task ON task.id = task_counts.id",
 )];
 
-/// Every filter reads the body: the Titles placed for the counts by Media path, the count and
-/// the page.
+/// Every filter reads the body: the Titles placed for the counts by Media path, and the page,
+/// which counts as it walks.
 const LIBRARY: &[Walk] = &[
     walk_of("title", "media_file.id DESC LIMIT 1) FROM title WHERE"),
-    walk_of("title", "SELECT count(*) FROM title"),
-    walk_of("title", "SELECT title.id AS page_id FROM title"),
+    walk_of(
+        "title",
+        "SELECT title.id AS page_id, count(*) OVER () AS total FROM title",
+    ),
 ];
 
 /// The page and its count work out every Want's state, done ones too (#2142), and filter by
