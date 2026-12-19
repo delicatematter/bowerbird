@@ -1,7 +1,7 @@
 // A running Download Bowerbird added: its Release and bar, and Cancel, which removes it with its files and blocks its Release
 // (#1517, #1899).
 import { call } from "./api";
-import { ChosenWhy } from "./chosen-why";
+import { JobChosenWhy } from "./chosen-why";
 import { DownloadBar, ErrorBox, useAction, ReleaseName } from "./common";
 import { Confirm, useConfirm } from "./confirm";
 import { liveDownload } from "./live";
@@ -17,7 +17,7 @@ export function RunningDownload(props: { titleId: string; jobs: Job[]; download:
   return (
     <>
       {job?.release_name && <ReleaseName name={job.release_name} />}
-      {job?.release_name && <ChosenWhy jobId={job.id} />}
+      {job?.release_name && <JobChosenWhy jobId={job.id} />}
       <DownloadBar download={download} />
       {/* A Stopping Download leaves the client by itself. */}
       {job && !download.stopping && <CancelDownload jobId={job.id} titleId={titleId} download={liveDownload(download)} />}

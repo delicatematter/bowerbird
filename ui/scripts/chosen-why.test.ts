@@ -51,7 +51,7 @@ const download = (job: string) => ({
 const downloading = (id: string, jobs: unknown[]) =>
   mount(() => createElement(RunningDownload, { titleId: TITLE.id, jobs, download: download(id) }), `/wants/want_dune`, answers);
 
-// Mutation: `ChosenWhy` left out of RunningDownload: no constant beside the name.
+// Mutation: `JobChosenWhy` left out of RunningDownload: no constant beside the name.
 test("a first grab's Download shows the decided_by constant and its count beside the Release", async () => {
   const page = await downloading("job_first", [running("job_first", FIRST)]);
   assert.equal(words(page.find(FIRST, "code")), FIRST);
@@ -73,7 +73,7 @@ test("after the first Download is canceled, its own reason shows and not the new
   assert.doesNotMatch(page.text(), /score · 1 of 5/);
 });
 
-// Mutation: the comparisons dropped from ChosenWhy: the held-against line is gone.
+// Mutation: the comparisons dropped from JobChosenWhy: the held-against line is gone.
 test("a grab that replaces a held file keeps its held-against line", async () => {
   const page = await downloading("job_replaces", [running("job_replaces", FIRST)]);
   assert.match(page.text(), /level · 1 of 2/);
