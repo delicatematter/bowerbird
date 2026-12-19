@@ -640,3 +640,9 @@ A list of things (Compare connections, Jellyfin servers, users) is rows with not
 **Over:** ranking in the page (`model.js`), which would be a second copy of Decide's rules; `release_list`, which asks the Trackers and refuses while a download runs; a new table of raw search answers.
 **Because:** the page computes no score or order, and that opening it asks no Tracker. The Judged steps already hold one row per Release of each search.
 **Revisit if:** a search's step rows are pruned before a person tunes, or a rule reads a Release fact no step keeps. A step stored before #2658 has no whole size, so its Releases rank as size unknown until the Title is searched again.
+
+### The Tuner names its settings in words
+**Chose:** the Tuner shows `engine.languages` and `engine.upgrade_language_when_done` as Languages and Language upgrade (`TUNER_SETTING_NAMES`); the Settings page keeps the whole key.
+**Over:** the whole key on both pages.
+**Because:** the project (#2800): everything else on the Tuner reads as words, so a key there read as a stray constant. On the Settings page keys stay whole, as in YAML (#389).
+**Revisit if:** the Tuner shows more settings, or the Settings page moves to names.
