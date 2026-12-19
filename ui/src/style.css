@@ -1740,15 +1740,10 @@ td .field-error {
   flex: 1;
 }
 
-/* The mark's shape and a show's stacked edge carry the kind with color off. */
-.card-film,
-.kind-mark-film {
-  --kind: var(--film);
-}
-
-.card-show,
-.kind-mark-show {
-  --kind: var(--show);
+/* The mark's shape and a show's stacked edge carry the kind, in no color of its own. */
+.card,
+.kind-mark {
+  --kind: var(--dim);
 }
 
 .card {
@@ -1798,7 +1793,7 @@ td .field-error {
   position: relative;
 }
 
-/* A film's reel, a show's screen: shapes, so the kind reads with color off. */
+/* A film's clapperboard, a show's television: shapes, so the kind reads with color off. */
 .kind-mark {
   flex: none;
   width: 13px;
@@ -1808,11 +1803,11 @@ td .field-error {
 }
 
 .kind-mark-film {
-  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill-rule='evenodd' d='M8 1a7 7 0 1 0 0 14A7 7 0 0 0 8 1Zm0 2.2a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3Zm-3.6 3.6a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3Zm7.2 0a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3ZM8 9.8a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3Z'/%3E%3C/svg%3E");
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill-rule='evenodd' d='M1.2 4.4 13.9 1.3l.6 2.4L1.8 6.8l-.6-2.4Zm2.1-.2.9 2 1.7-.4-.9-2-1.7.4Zm3.4-.8.9 2 1.7-.4-.9-2-1.7.4Zm3.4-.8.9 2 1.7-.4-.9-2-1.7.4ZM1.5 8h13v5.5a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1V8Z'/%3E%3C/svg%3E");
 }
 
 .kind-mark-show {
-  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill-rule='evenodd' d='M1 3.5A1.5 1.5 0 0 1 2.5 2h11A1.5 1.5 0 0 1 15 3.5v7a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 1 10.5v-7Zm2 .5v6h10V4H3Zm1.5 9.5h7v1.5h-7z'/%3E%3C/svg%3E");
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill-rule='evenodd' d='M7.3 4 4.2 1.5l.7-.8L8 3.1l3.1-2.4.7.8L8.7 4H13.5A1.5 1.5 0 0 1 15 5.5v7a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 1 12.5v-7A1.5 1.5 0 0 1 2.5 4h4.8ZM3 6v6h7.5V6H3Zm9.3.6a.9.9 0 1 0 0 1.8.9.9 0 0 0 0-1.8Zm0 3a.9.9 0 1 0 0 1.8.9.9 0 0 0 0-1.8Z'/%3E%3C/svg%3E");
 }
 
 /* One line. The gaps are tight so a short genre ("Adventure") stays whole beside a rating and year on
@@ -5945,13 +5940,13 @@ tr.pick-row:hover {
 }
 
 /* One grid per row: `--org-cols` sets the columns, `--org-width` the width below which the list scrolls sideways. A
-   row is 44px, as ROW in Organizer.tsx says. */
+   row is 40px, as ROW in Organizer.tsx says. */
 .organizer-row {
   display: grid;
   grid-template-columns: var(--org-cols);
   align-items: center;
   min-width: var(--org-width);
-  height: 44px;
+  height: 40px;
   background: linear-gradient(var(--org-over, transparent), var(--org-over, transparent)),
     linear-gradient(var(--org-tint, transparent), var(--org-tint, transparent)), var(--graphite);
 }
@@ -5960,7 +5955,7 @@ tr.pick-row:hover {
   overflow: hidden;
   height: 100%;
   padding: 0 12px;
-  line-height: 44px;
+  line-height: 40px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -6001,13 +5996,6 @@ tr.pick-row:hover {
 
 .organizer-head > :last-child {
   align-items: center;
-}
-
-.organizer-head kbd {
-  color: var(--mute);
-  font: inherit;
-  font-size: var(--type-xs);
-  opacity: 0.7;
 }
 
 .organizer-head > .organizer-title-head {
@@ -6077,31 +6065,22 @@ tr.pick-row:hover {
 }
 
 .organizer-after {
-  color: var(--beam);
+  color: var(--redhi);
 }
 
-.organizer-row.kind-film {
-  --org-tint: rgb(217 160 102 / 0.03);
+/* Rows alternate between two greys that barely differ. */
+.organizer-body > .organizer-row.organizer-odd {
+  --org-tint: rgb(255 255 255 / 0.025);
 }
 
-.organizer-row.kind-show {
-  --org-tint: rgb(127 166 214 / 0.03);
+.organizer-row > .organizer-kind {
+  display: flex;
+  align-items: center;
 }
 
-.organizer-row.kind-film .kind-word {
-  color: var(--film);
-}
-
-.organizer-row.kind-show .kind-word {
-  color: var(--show);
-}
-
-.organizer-row.marked {
-  --org-tint: rgb(255 241 214 / 0.05);
-}
-
-.organizer-row.marked-remove {
-  --org-tint: rgb(255 70 85 / 0.08);
+.organizer-kind .kind-mark {
+  width: 18px;
+  height: 18px;
 }
 
 .organizer-row.marked-remove .organizer-title {
@@ -6184,14 +6163,6 @@ tr.pick-row:hover {
   white-space: nowrap;
 }
 
-.organizer-head .angled kbd {
-  position: absolute;
-  right: 0;
-  bottom: 8px;
-  left: 0;
-  text-align: center;
-}
-
 .organizer-row > .organizer-title {
   display: flex;
   align-items: center;
@@ -6232,20 +6203,22 @@ tr.pick-row:hover {
 .organizer-foot {
   display: flex;
   flex: none;
-  flex-wrap: wrap;
   align-items: baseline;
   gap: 0 16px;
-  max-height: 120px;
   padding: 6px 12px;
-  overflow: auto;
+  overflow: auto hidden;
+  white-space: nowrap;
   border-top: 1px solid var(--rule);
   font-size: var(--type-s);
   line-height: 28px;
 }
 
 .organizer-foot-label {
-  width: 56px;
   color: var(--mute);
+}
+
+.organizer-foot-label:not(:first-child) {
+  margin-left: 16px;
 }
 
 .organizer-keys {

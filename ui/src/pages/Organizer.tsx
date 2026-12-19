@@ -3,10 +3,11 @@
 // shows them run.
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type Dispatch, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject, type SetStateAction, type UIEvent } from "react";
 import { MAX_PAGE, call } from "../api";
-import { ErrorBox, Loading, announceChange, toOperationError, useChoices, useLoad, useMediaPaths } from "../common";
+import { ErrorBox, KindMark, Loading, announceChange, toOperationError, useChoices, useLoad, useMediaPaths } from "../common";
 import { Confirm } from "../confirm";
 import { Help } from "../help";
 import { Modal } from "../modal";
+import { useSettings } from "./SettingsBlocks";
 import {
   applyWords,
   changesOf,
@@ -19,13 +20,12 @@ import {
   removeMarked,
   targetSide,
   tidied,
-  unmarked,
   type Marks,
   type Pair,
   type Plan,
 } from "../organizer";
 import type { AddedChange, ListedTitle, OperationError, Task, TaskAdded, TaskAddOutput, TaskListOutput, TitleId, TitleListInput, TitleListOutput, TitleTasks } from "../types";
-import { HDR_SHORT, TASK_WORDS, countOf, dotJoined, removalFilesWords, kindWord, rateLabel, sizeLabel, watchedLabel } from "../words";
+import { HDR_SHORT, LOCKED_HELP, TASK_WORDS, countOf, dotJoined, removalFilesWords, rateLabel, sizeLabel, watchedLabel } from "../words";
 
 /** Every Title `title_list` lists for `ask`, page by page, in its order. */
 async function everyTitle(ask: TitleListInput): Promise<ListedTitle[]> {
@@ -43,11 +43,6 @@ const KEYS = [
   ["↑ ↓", "Move"],
   ["Shift ↑ ↓", "Pick a range"],
   ["Space", "Pick"],
-  ["1–9", "Profile"],
-  ["Shift 1–9", "Media path"],
-  ["L", "Locked"],
-  ["X", "Remove"],
-  ["0", "Unmark"],
   ["⌘A", "Pick all shown"],
   ["Esc", "Unpick"],
   ["Click a Title", "Pick; Shift a range, ⌘ one more"],
@@ -60,7 +55,7 @@ type Column =
   | (Sized & { key: "profile" | "mediaPath"; values: string[] });
 
 /** Row and column sizes in px: the product's list row, and a dot in its column. */
-const ROW = 44;
+const ROW = 40;
 const DOT = 32;
 /** A Profile or Media path head is drawn at ANGLE, reading upward to the right. */
 const ANGLE = 70;
@@ -122,6 +117,11 @@ const HEADS: Record<Column["key"], string> = {
   remove: "Remove",
 };
 
+/** The removal column's word: Delete while a removal deletes its files (`engine.delete_removed_files`). */
+const removeWord = (deleting: boolean) => (deleting ? "Delete" : "Remove");
+
+const REMOVE_HELP = { remove: "Removes the Title, its files stay on disk", delete: "Removes the Title and deletes its files" };
+
 const startsGroup = (columns: Column[], index: number) =>
   index > 0 && ["profile", "mediaPath", "locked", "resolution", "remove"].includes(columns[index].key);
 
@@ -176,6 +176,7 @@ export function Organizer(props: { ask: TitleListInput; watching: boolean; marks
   if (listed.status === "ready") last.current = listed.value;
   const choices = useChoices();
   const mediaPaths = useMediaPaths();
+  const settings = useSettings();
   const tasks = useLoad(
     "task_list:organizer",
     () => call<TaskListOutput>("task_list", { limit: 1, titles: true }),
@@ -197,6 +198,7 @@ export function Organizer(props: { ask: TitleListInput; watching: boolean; marks
       shown={shown}
       marks={props.marks}
       watching={props.watching}
+      deleting={settings.status === "ready" && deletesFiles(settings.value)}
       bar={props.bar}
       profiles={choices.value.profiles.map((profile) => ({ id: profile.id, tolerance: parseFloat(profile.tolerance) || 0 }))}
       pathIds={mediaPaths.value.media_paths.map((path) => path.media_path_id)}
@@ -204,6 +206,12 @@ export function Organizer(props: { ask: TitleListInput; watching: boolean; marks
       running={tasks.status === "ready" ? tasks.value.running : null}
     />
   );
+}
+
+/** Whether `engine.delete_removed_files` is on in a `settings_get` answer. */
+function deletesFiles(settings: { values: Record<string, unknown> }): boolean {
+  const engine = settings.values.engine as { delete_removed_files?: unknown } | undefined;
+  return engine?.delete_removed_files === true;
 }
 
 type RowWord = { word: string; why: string | null };
@@ -222,13 +230,14 @@ function Board(props: {
   shown: ListedTitle[];
   marks: MarksState;
   watching: boolean;
+  deleting: boolean;
   bar: (actions: ReactNode) => ReactNode;
   profiles: { id: string; tolerance: number }[];
   pathIds: string[];
   tasks: TitleTasks[];
   running: Task | null;
 }) {
-  const { rows, shown, profiles, pathIds, tasks, running, watching } = props;
+  const { rows, shown, profiles, pathIds, tasks, running, watching, deleting } = props;
   const [marks, setMarks] = props.marks;
   // The Tuner's order: by id.
   const profileIds = useMemo(() => profiles.map((profile) => profile.id).sort(), [profiles]);
@@ -240,6 +249,8 @@ function Board(props: {
 
   const [picked, setPicked] = useState<Set<TitleId>>(new Set());
   const [focus, setFocus] = useState(0);
+  // The focused row is outlined only while the keys move it; a click leaves nothing behind.
+  const [keyed, setKeyed] = useState(false);
   const anchor = useRef(-1);
   // A refusal shows until its row's mark changes.
   const [refused, setRefused] = useState<Map<TitleId, { why: string; mark: string }>>(new Map());
@@ -250,7 +261,7 @@ function Board(props: {
   const [planning, setPlanning] = useState(false);
 
   const plan = useMemo(() => planOf(marks, rows), [marks, rows]);
-  const footer = useMemo(() => footerOf(rows, marks, profileIds), [rows, marks, profileIds]);
+  const footer = useMemo(() => footerOf(rows, marks, profileIds, pathIds, deleting), [rows, marks, profileIds, pathIds, deleting]);
   const taskOf = useMemo(() => new Map(tasks.map((counts) => [counts.title_id, taskSaid(counts, running)])), [tasks, running]);
 
   const columns = useMemo(() => columnsOf(profileIds, pathIds, watching), [profileIds, pathIds, watching]);
@@ -285,7 +296,6 @@ function Board(props: {
     if (!row) return [];
     return picked.has(row.title.id) ? rows.filter((r) => picked.has(r.title.id)) : [row];
   };
-  const marking = () => (picked.size > 0 ? rows.filter((row) => picked.has(row.title.id)) : shown[at] ? [shown[at]] : []);
 
   const moveTo = (index: number) => {
     const next = Math.max(0, Math.min(shown.length - 1, index));
@@ -316,6 +326,7 @@ function Board(props: {
     if (event.metaKey || event.ctrlKey || event.altKey) return;
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
+      setKeyed(true);
       const next = Math.max(0, Math.min(shown.length - 1, at + (event.key === "ArrowDown" ? 1 : -1)));
       if (event.shiftKey) {
         if (anchor.current < 0) anchor.current = at;
@@ -332,6 +343,7 @@ function Board(props: {
     if (!row) return;
     if (event.key === " ") {
       event.preventDefault();
+      setKeyed(true);
       const next = new Set(picked);
       if (next.has(row.title.id)) next.delete(row.title.id);
       else next.add(row.title.id);
@@ -339,21 +351,6 @@ function Board(props: {
       setPicked(next);
       return;
     }
-    const digit = /^Digit([0-9])$/.exec(event.code)?.[1] ?? (/^[0-9]$/.test(event.key) ? event.key : undefined);
-    if (digit === "0") {
-      setMarks(unmarked(marks, marking().map((r) => r.title.id)));
-      return;
-    }
-    if (digit) {
-      const index = Number(digit) - 1;
-      const value = event.shiftKey ? pathIds[index] : profileIds[index];
-      if (!value) return;
-      event.preventDefault();
-      setMarks(marked(marks, marking(), event.shiftKey ? "mediaPath" : "profile", value));
-      return;
-    }
-    if (event.key === "l" || event.key === "L") setMarks(lockMarked(marks, marking(), row));
-    if (event.key === "x" || event.key === "X" || event.key === "Delete") setMarks(removeMarked(marks, marking()));
   };
   useEffect(() => {
     const listen = (event: KeyboardEvent) => keys.current(event);
@@ -369,6 +366,7 @@ function Board(props: {
     const row = shown[index];
     if (!row) return;
     box.current?.focus({ preventScroll: true });
+    setKeyed(false);
     const cell = element.closest<HTMLElement>("[data-mark]");
     if (cell && !(event.metaKey || event.ctrlKey || event.shiftKey)) {
       const rowsMarked = chosen(index);
@@ -428,6 +426,7 @@ function Board(props: {
                 index={index}
                 columns={columns}
                 sideways={sideways}
+                deleting={deleting}
                 picking={
                   <>
                     <span className="organizer-count">
@@ -456,10 +455,10 @@ function Board(props: {
               const mark = marks[row.title.id] ?? {};
               const classes = [
                 "organizer-row",
-                `kind-${row.title.kind}`,
-                mark.remove ? "marked-remove" : Object.keys(mark).length > 0 ? "marked" : "",
+                mark.remove ? "marked-remove" : "",
                 picked.has(row.title.id) ? "organizer-picked" : "",
-                index === at ? "organizer-focus" : "",
+                keyed && index === at ? "organizer-focus" : "",
+                index % 2 === 1 ? "organizer-odd" : "",
               ];
               return (
                 <div key={row.title.id} className={classes.filter(Boolean).join(" ")} data-row={index} style={{ ...grid, top: index * ROW }}>
@@ -470,6 +469,7 @@ function Board(props: {
                       column={column}
                       index={i}
                       columns={columns}
+                      deleting={deleting}
                       row={row}
                       mark={mark}
                       tolerance={tolerance(row.title.profile_id)}
@@ -487,6 +487,7 @@ function Board(props: {
       {planning && (
         <ApplyList
           plan={plan}
+          deleting={deleting}
           onClose={() => setPlanning(false)}
           onQueued={(answer, changes) => {
             const left = queued(marks, changes, answer.items);
@@ -523,37 +524,32 @@ function Head(props: {
   index: number;
   columns: Column[];
   sideways: Sideways;
+  deleting: boolean;
   picking: ReactNode;
 }) {
-  const { column, index, columns, sideways, picking } = props;
+  const { column, index, columns, sideways, deleting, picking } = props;
   const classes = [column.pinned ? "organizer-pin" : "", startsGroup(columns, index) ? "organizer-group" : ""];
   const style = column.pinned ? pinnedLeft(columns, index) : undefined;
   if (column.key === "profile" || column.key === "mediaPath") {
     return (
       <div className={[...classes, "organizer-box"].join(" ")} {...sideways(column.key)}>
         <div className="organizer-track" style={{ width: trackOf(column.values) }}>
-          {column.values.map((value, at) => {
-            const n = at + 1;
-            const key = n <= 9 ? (column.key === "profile" ? String(n) : `⇧${n}`) : undefined;
-            return (
-              <div key={value} className="angled" title={`${HEADS[column.key]} ${value}`}>
-                <span className="angled-name" style={{ transform: `rotate(-${ANGLE}deg)` }}>
-                  {value}
-                </span>
-                {key && <kbd>{key}</kbd>}
-              </div>
-            );
-          })}
+          {column.values.map((value) => (
+            <div key={value} className="angled" title={`${HEADS[column.key]} ${value}`}>
+              <span className="angled-name" style={{ transform: `rotate(-${ANGLE}deg)` }}>
+                {value}
+              </span>
+            </div>
+          ))}
         </div>
       </div>
     );
   }
   const right = ["size", "target"].includes(column.key);
+  const hover = column.key === "locked" ? LOCKED_HELP : column.key === "remove" ? REMOVE_HELP[deleting ? "delete" : "remove"] : undefined;
   return (
-    <div className={[...classes, right ? "organizer-right" : "", column.key === "title" ? "organizer-title-head" : ""].join(" ")} style={style}>
-      <span>{HEADS[column.key]}</span>
-      {column.key === "locked" && <kbd>L</kbd>}
-      {column.key === "remove" && <kbd>X</kbd>}
+    <div className={[...classes, right ? "organizer-right" : "", column.key === "title" ? "organizer-title-head" : ""].join(" ")} style={style} title={hover}>
+      <span>{column.key === "remove" ? removeWord(deleting) : HEADS[column.key]}</span>
       {column.key === "title" && <div className="organizer-picking">{picking}</div>}
     </div>
   );
@@ -569,15 +565,16 @@ function Cell(props: {
   task: RowWord | undefined;
   refused: string | undefined;
   sideways: Sideways;
+  deleting: boolean;
 }) {
-  const { column, index, columns, row, mark, tolerance, task, refused, sideways } = props;
+  const { column, index, columns, row, mark, tolerance, task, refused, sideways, deleting } = props;
   const group = startsGroup(columns, index) ? " organizer-group" : "";
   const { title } = row;
   switch (column.key) {
     case "kind":
       return (
-        <div className={`organizer-pin kind-word${group}`} style={pinnedLeft(columns, index)}>
-          {kindWord(title.kind)}
+        <div className={`organizer-pin organizer-kind${group}`} style={pinnedLeft(columns, index)}>
+          <KindMark kind={title.kind} />
         </div>
       );
     case "title": {
@@ -661,7 +658,7 @@ function Cell(props: {
       return <div className="organizer-dim">{watchedLabel(row)}</div>;
     case "remove":
       return (
-        <div className={`remove-mark${mark.remove ? " remove-on" : ""}${group}`} data-mark="remove" role="button" aria-label="Remove" aria-pressed={!!mark.remove}>
+        <div className={`remove-mark${mark.remove ? " remove-on" : ""}${group}`} data-mark="remove" role="button" aria-label={removeWord(deleting)} aria-pressed={!!mark.remove}>
           <Bin />
         </div>
       );
@@ -687,7 +684,6 @@ function Said({ word, why, about }: { word: string; why: string | null; about: s
 
 function PairWords({ pair, size }: { pair: Pair; size?: boolean }) {
   const say = (n: number) => (size ? sizeLabel(n) : String(n));
-  if (pair.now === pair.after) return <b>{say(pair.now)}</b>;
   return (
     <b>
       {say(pair.now)} <span className="organizer-after">→ {say(pair.after)}</span>
@@ -695,15 +691,21 @@ function PairWords({ pair, size }: { pair: Pair; size?: boolean }) {
   );
 }
 
-/** Only the Profiles whose count of Titles the marks change; none, no line. */
+/** One line: the Profiles whose count of Titles the marks change, counts only, then Used, the size change per Media path. */
 function Foot({ footer }: { footer: ReturnType<typeof footerOf> }) {
-  if (footer.length === 0) return null;
+  if (footer.profiles.length === 0 && footer.used.length === 0) return null;
   return (
     <footer className="organizer-foot">
-      <span className="organizer-foot-label">Profile</span>
-      {footer.map(({ id, titles, bytes }) => (
+      {footer.profiles.length > 0 && <span className="organizer-foot-label">Profile</span>}
+      {footer.profiles.map(({ id, titles }) => (
         <span key={id} className="organizer-count" data-foot={`profile:${id}`}>
-          {id} <PairWords pair={titles} /> <PairWords pair={bytes} size />
+          {id} <PairWords pair={titles} />
+        </span>
+      ))}
+      {footer.used.length > 0 && <span className="organizer-foot-label">Used</span>}
+      {footer.used.map(({ id, bytes }) => (
+        <span key={id} className="organizer-count" data-foot={`used:${id}`}>
+          {id} <PairWords pair={bytes} size />
         </span>
       ))}
     </footer>
@@ -714,7 +716,7 @@ const searchCount = (items: TaskAdded[] | undefined) =>
   items && countOf(items.reduce((sum, item) => sum + (item.searches ?? 0), 0), "search", "searches");
 
 /** The one list of everything Apply does, in groups, and the one confirmation, which covers the removals. */
-function ApplyList({ plan, onClose, onQueued }: { plan: Plan; onClose: () => void; onQueued: (answer: TaskAddOutput, changes: ReturnType<typeof changesOf>) => void }) {
+function ApplyList({ plan, deleting, onClose, onQueued }: { plan: Plan; deleting: boolean; onClose: () => void; onQueued: (answer: TaskAddOutput, changes: ReturnType<typeof changesOf>) => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<OperationError>();
   const removals = plan.removals.length;
@@ -751,7 +753,7 @@ function ApplyList({ plan, onClose, onQueued }: { plan: Plan; onClose: () => voi
           head={`Moves · ${plan.moves.length} · ${sizeLabel(moved)}`}
           lines={plan.moves.map(({ row, to }, i) => [row, `${row.media_path_id ?? "None"} → ${to} · ${sizeLabel(row.bytes)}`, planned?.moves[i]?.refused])}
         />
-        <Group head={dotJoined([`Removals · ${removals}`, removalFiles])} lines={plan.removals.map((row, i) => [row, deletes(i) ? sizeLabel(row.bytes) : ""])} />
+        <Group head={dotJoined([`${deleting ? "Deletions" : "Removals"} · ${removals}`, removalFiles])} lines={plan.removals.map((row, i) => [row, deletes(i) ? sizeLabel(row.bytes) : ""])} />
       </div>
       {shown && <ErrorBox error={shown} />}
       <div className="apply-actions">

@@ -50,6 +50,9 @@ function listed(args: Record<string, unknown>) {
   return { items: items.slice(0, limit), total: items.length, next_offset: null, all: ROWS.length, media_paths: [] };
 }
 
+/** `settings_get` with `engine.delete_removed_files` as given. */
+const settings = (deleting: boolean) => ({ fields: [], origins: {}, restarting: false, values: { engine: { delete_removed_files: deleting } } });
+
 function answers(more: Answers = {}): Answers {
   return {
     title_list: listed,
@@ -64,6 +67,7 @@ function answers(more: Answers = {}): Answers {
     library_unmatched: { ignored: {}, items: [], media_paths: {}, next_offset: null, reasons: {}, total: 0, waiting: 0 },
     match_attempt_list: { adopted_needs_pick: 0, adopted_waiting: 0, library_matched: 0, items: [], total: 0, next_offset: null },
     warning_list: { items: [], total: 0, next_offset: null },
+    settings_get: settings(false),
     ...more,
   };
 }
@@ -104,24 +108,34 @@ test("a click marks a Profile, a second click clears it, and nothing is sent", a
   await page.click(cell(page, "Amber Coast", "Profile uhd"));
   assert.equal(cell(page, "Amber Coast", "Profile uhd").getAttribute("aria-pressed"), "true");
   assert.equal(words(apply(page)), "Apply · 1 Profile");
-  assert.equal(foot(page, "profile:uhd"), "uhd 1 → 2 40GB → 50GB");
+  assert.equal(foot(page, "profile:uhd"), "uhd 1 → 2");
   await page.click(cell(page, "Amber Coast", "Profile uhd"));
   assert.equal(apply(page).disabled, true);
   assert.deepEqual(sent(), []);
 });
 
-// #2758. Mutation: the marks kept in the Organizer's own state: they are gone once Organize is on again.
-test("marks survive turning Organize off and on, and leaving the page with marks asks first", async () => {
+// #2795. Mutation: the effect that drops the marks removed: the mark and the Apply words are still there.
+test("turning Organize off drops every unapplied mark, and the next entry starts clean", async () => {
   const page = await open();
   await page.click(cell(page, "Dusk Ward", "Remove"));
+  await page.click(cell(page, "Amber Coast", "Profile uhd"));
+  assert.equal(words(apply(page)), "Apply · 1 Profile · 1 removal");
   await page.click(organize(page));
   assert.equal(page.address(), "/");
   assert.deepEqual(cardNames(page).length, 4);
   await page.click(organize(page));
   assert.equal(page.address(), "/?organize");
-  assert.equal(cell(page, "Dusk Ward", "Remove").getAttribute("aria-pressed"), "true");
-  assert.equal(words(apply(page)), "Apply · 1 removal");
-  // Mutation: `useLeaveGuard` given false: the page leaves at once.
+  assert.equal(cell(page, "Dusk Ward", "Remove").getAttribute("aria-pressed"), "false");
+  assert.equal(apply(page).disabled, true);
+  assert.equal(words(apply(page)), "Apply");
+  assert.deepEqual(feet(page), []);
+  assert.deepEqual(sent(), []);
+});
+
+// #2758. Mutation: `useLeaveGuard` given false: the page leaves at once.
+test("leaving the page with marks asks first", async () => {
+  const page = await open();
+  await page.click(cell(page, "Dusk Ward", "Remove"));
   await act(async () => navigate("/wants"));
   await settle();
   assert.match(words(document.querySelector("[role=dialog]") as HTMLElement), /Leave without saving\?/);
@@ -154,21 +168,32 @@ test("a mark on a row a filter then hides still counts in Apply and the footer",
   await page.choose(select(page, "Kind"), "film");
   assert.equal(titleOf(page, "Cedar Hall"), undefined);
   assert.equal(words(apply(page)), "Apply · 1 Profile");
-  assert.equal(foot(page, "profile:uhd"), "uhd 1 → 2 40GB → 140GB");
+  assert.equal(foot(page, "profile:uhd"), "uhd 1 → 2");
 });
 
 // Mutation: `pickRange` adds only the clicked row: two are picked, not three.
-test("a click and a Shift-click pick a range, and a key marks every picked row", async () => {
+test("a click and a Shift-click pick a range, and a click on a column marks every picked row", async () => {
   const page = await open();
   await page.click(titleOf(page, "Amber Coast"));
   await act(async () => titleOf(page, "Cedar Hall").dispatchEvent(new MouseEvent("click", { bubbles: true, shiftKey: true })));
   await settle();
-  await page.press(page.findAll((element) => element.matches(".organizer-scroll"))[0], "2");
   assert.match(page.text(), /3\s*picked/);
   for (const name of ["Amber Coast", "Birch Lane", "Cedar Hall"]) {
     assert.equal(rowOf(page, name).classList.contains("organizer-picked"), true, name);
   }
+  await page.click(cell(page, "Amber Coast", "Profile uhd"));
   assert.equal(words(apply(page)), "Apply · 2 Profiles");
+});
+
+// #2795. Mutation: the digit, L and X keys restored in the key handler: a mark appears.
+test("no key press marks a row, and no header holds a key hint", async () => {
+  const page = await open();
+  const scroll = page.findAll((element) => element.matches(".organizer-scroll"))[0];
+  await page.click(titleOf(page, "Amber Coast"));
+  for (const key of ["1", "2", "l", "L", "x", "X", "0", "Delete"]) await page.press(scroll, key);
+  assert.equal(apply(page).disabled, true);
+  assert.equal(page.findAll((element) => element.matches(".organizer-row .dot-to, .organizer-row .remove-on")).length, 0);
+  assert.equal(headsOf(page).querySelector("kbd"), null);
 });
 
 // Mutation: Pick all picks the rows of the whole library, not the shown ones: the count reads 4.
@@ -248,13 +273,12 @@ test("a removal whose plan keeps its files reads files stay on disk and lists no
 });
 
 // #2742. Mutation: `deletes` false for any plan answered: the head reads files stay on disk.
-test("a removal whose plan deletes its files reads Deletes with the size, and no setting is read", async () => {
+test("a removal whose plan deletes its files reads Deletes with the size, whatever the setting says", async () => {
   const page = await open({ task_add: planning(true) });
   await page.click(cell(page, "Dusk Ward", "Remove"));
   await page.click(apply(page));
   assert.deepEqual(groupHeads(), ["Removals · 1 · Deletes 5GB"]);
   assert.equal(words(dialogOf().querySelector("li") as HTMLElement), "Dusk Ward 20015GB");
-  assert.deepEqual(calls.filter((call) => call.name === "settings_get"), []);
 });
 
 // #2742. Mutation: a refused plan's missing `deletes_files` read as false: the head reads files stay on disk.
@@ -338,19 +362,50 @@ test("the Profiles group counts the searches the server's plan says the changes 
 // Mutation: a removed row still counts in the Profile it had: hd stays at 3.
 
 // #2758. Mutation: `footerOf` listing every Profile: uhd shows unchanged.
-test("the footer lists only the Profiles whose count changes, with the count and size after Apply", async () => {
+test("the footer lists only the Profiles whose count changes, with the count after Apply and no size", async () => {
   const page = await open();
   assert.deepEqual(feet(page), []);
   assert.equal(page.findAll((element) => element.matches(".organizer-foot")).length, 0);
   // Mutation: a removed row still counts in the Profile it had: hd stays at 3.
   await page.click(cell(page, "Cedar Hall", "Remove"));
-  assert.deepEqual(feet(page), ["profile:hd"]);
-  assert.equal(foot(page, "profile:hd"), "hd 3 → 2 115GB → 15GB");
+  assert.equal(foot(page, "profile:hd"), "hd 3 → 2");
   await page.click(cell(page, "Amber Coast", "Profile uhd"));
-  assert.deepEqual(feet(page), ["profile:hd", "profile:uhd"]);
-  assert.equal(foot(page, "profile:uhd"), "uhd 1 → 2 40GB → 50GB");
+  assert.deepEqual(feet(page).filter((key) => key?.startsWith("profile")), ["profile:hd", "profile:uhd"]);
+  assert.equal(foot(page, "profile:uhd"), "uhd 1 → 2");
+});
+
+// #2795. Mutation: `Used` counting every Media path: films shows unchanged; or a size after a Profile: the words differ.
+test("Used shows the size change per Media path after the Profiles, on the one line, in red", async () => {
+  const page = await open({ settings_get: settings(true) });
+  await page.click(cell(page, "Cedar Hall", "Delete"));
+  await page.click(cell(page, "Birch Lane", "Media path archive"));
+  assert.deepEqual(feet(page), ["profile:hd", "used:films", "used:shows", "used:archive"]);
+  assert.equal(foot(page, "used:shows"), "shows 100GB → 0B");
+  assert.equal(foot(page, "used:films"), "films 55GB → 15GB");
+  assert.equal(foot(page, "used:archive"), "archive 0B → 40GB");
+  assert.equal(page.findAll((element) => element.matches(".organizer-foot")).length, 1);
   const line = words(page.findAll((element) => element.matches(".organizer-foot"))[0]);
-  assert.doesNotMatch(line, /Used|Free|films|shows|archive/);
+  assert.match(line, /^Profilehd 3 → 2Usedfilms 55GB → 15GBshows /);
+  for (const key of ["used:shows", "profile:hd"]) {
+    const after = page.findAll((element) => element.dataset.foot === key)[0].querySelector(".organizer-after");
+    assert.equal(after?.className, "organizer-after");
+  }
+});
+
+// #2799. Mutation: a removal leaving its Media path's Used with engine.delete_removed_files off: used:shows shows.
+test("with deleting off a removal changes its Profile count and no Used", async () => {
+  const page = await open();
+  await page.click(cell(page, "Cedar Hall", "Remove"));
+  assert.deepEqual(feet(page), ["profile:hd"]);
+  assert.doesNotMatch(words(page.findAll((element) => element.matches(".organizer-foot"))[0]), /Used/);
+});
+
+// #2795. Mutation: the Media path sums kept apart from marks: moving a Title leaves Used empty.
+test("a footer with only a move shows Used and no Profile group", async () => {
+  const page = await open();
+  await page.click(cell(page, "Amber Coast", "Media path archive"));
+  assert.deepEqual(feet(page), ["used:films", "used:archive"]);
+  assert.doesNotMatch(words(page.findAll((element) => element.matches(".organizer-foot"))[0]), /Profile/);
 });
 
 // Mutation: the Task's state is not drawn: the cell is empty.
@@ -460,15 +515,15 @@ test("the Locked circle marks a row to be Locked or not, a second click clears i
   assert.deepEqual(sent(), []);
 });
 
-// #2757. Mutation: the key marking only the focused row: one lock, not three.
-test("a click on Locked marks every picked row, and the L key does too", async () => {
+// #2757. Mutation: the click marking only the clicked row: one lock, not three.
+test("a click on Locked marks every picked row, and a second click makes them the opposite", async () => {
   const page = await open();
   await page.click(page.find("Pick all", "BUTTON"));
   await page.click(locked(page, "Amber Coast"));
   // Dusk Ward is Locked already: only the other three are marked.
   assert.equal(words(apply(page)), "Apply · 3 locks");
-  // The focused row is now to be Locked, so the key makes every picked row not Locked: Dusk Ward too.
-  await page.press(page.findAll((element) => element.matches(".organizer-scroll"))[0], "l");
+  // The clicked row is now to be Locked, so a second click makes every picked row not Locked: Dusk Ward too.
+  await page.click(locked(page, "Amber Coast"));
   assert.equal(words(apply(page)), "Apply · 1 unlock");
 });
 
@@ -566,4 +621,77 @@ test("clicking the word Organize turns Organize on and off", async () => {
   assert.equal(organize(page).getAttribute("aria-checked"), "true");
   await page.click(word());
   assert.equal(organize(page).getAttribute("aria-checked"), "false");
+});
+
+const rowClasses = (page: Page, name: string) => [...rowOf(page, name).classList].filter((c) => c !== "organizer-odd" && c !== "organizer-focus").sort();
+
+// #2795. Mutation: `setKeyed(false)` dropped from the click: the clicked row keeps `organizer-focus`.
+test("a row picked and unpicked has the same classes as one never picked, and the first row carries no outline", async () => {
+  const page = await open();
+  const before = [...rowOf(page, "Birch Lane").classList];
+  assert.equal(page.findAll((element) => element.matches(".organizer-focus")).length, 0);
+  await page.click(titleOf(page, "Birch Lane"));
+  assert.equal(rowOf(page, "Birch Lane").classList.contains("organizer-picked"), true);
+  await page.click(titleOf(page, "Birch Lane"));
+  assert.deepEqual([...rowOf(page, "Birch Lane").classList], before);
+  assert.equal(page.findAll((element) => element.matches(".organizer-focus")).length, 0);
+});
+
+// #2795. Mutation: the keys' `setKeyed(true)` dropped: no row shows where the keys are.
+test("the arrow keys outline the row they stand on, and a click takes the outline away", async () => {
+  const page = await open();
+  const scroll = page.findAll((element) => element.matches(".organizer-scroll"))[0];
+  await page.press(scroll, "ArrowDown");
+  assert.equal(rowOf(page, "Birch Lane").classList.contains("organizer-focus"), true);
+  await page.click(titleOf(page, "Cedar Hall"));
+  assert.equal(page.findAll((element) => element.matches(".organizer-focus")).length, 0);
+});
+
+// #2795. Mutation: the parity class dropped, or a kind class put back: the classes differ.
+test("rows alternate between two shades by position and carry no class of their kind or mark", async () => {
+  const page = await open();
+  const odd = ["Amber Coast", "Birch Lane", "Cedar Hall", "Dusk Ward"].map((name) => rowOf(page, name).classList.contains("organizer-odd"));
+  assert.deepEqual(odd, [false, true, false, true]);
+  assert.deepEqual(rowClasses(page, "Cedar Hall"), rowClasses(page, "Amber Coast"));
+  await page.click(cell(page, "Amber Coast", "Profile uhd"));
+  assert.deepEqual(rowClasses(page, "Amber Coast"), rowClasses(page, "Cedar Hall"));
+});
+
+// #2795. Mutation: the word of the kind drawn again beside the glyph, or both kinds drawn as one glyph.
+test("the kind column draws a glyph for a Show and another for a Film, no word", async () => {
+  const page = await open();
+  const mark = (name: string) => rowOf(page, name).querySelector(".organizer-kind .kind-mark") as HTMLElement;
+  assert.equal(mark("Cedar Hall").className, "kind-mark kind-mark-show");
+  assert.equal(mark("Cedar Hall").getAttribute("aria-label"), "Show");
+  assert.equal(mark("Amber Coast").className, "kind-mark kind-mark-film");
+  assert.equal(words(rowOf(page, "Amber Coast").querySelector(".organizer-kind") as HTMLElement), "");
+});
+
+const headOf = (page: Page, word: string) => [...headsOf(page).children].find((element) => words(element).startsWith(word)) as HTMLElement;
+
+// #2795. Mutation: the title attribute dropped from the Locked head, or the same line for both.
+test("hovering Locked and Remove says what each means, one line", async () => {
+  const page = await open();
+  assert.equal(headOf(page, "Locked").title, "The files held are kept. No Release replaces them.");
+  assert.equal(headOf(page, "Remove").title, "Removes the Title, its files stay on disk");
+});
+
+// #2795. Mutation: the setting not read: the head stays Remove.
+test("the column reads Delete with engine.delete_removed_files on and Remove with it off", async () => {
+  const off = await open();
+  assert.equal(words(headOf(off, "Remove")), "Remove");
+  assert.equal(cell(off, "Dusk Ward", "Remove") !== null, true);
+  const on = await open({ settings_get: settings(true) });
+  assert.equal(words(headOf(on, "Delete")), "Delete");
+  assert.equal(headOf(on, "Delete").title, "Removes the Title and deletes its files");
+  await on.click(cell(on, "Dusk Ward", "Delete"));
+  await on.click(apply(on));
+  assert.deepEqual(groupHeads(), ["Deletions · 1"]);
+  assert.equal(headOf(on, "Remove"), undefined);
+});
+
+// #2795. Mutation: ROW back to 44: the first row's height and the second's top differ.
+test("a row is 40px high", async () => {
+  const page = await open();
+  assert.equal(rowOf(page, "Birch Lane").style.top, "40px");
 });

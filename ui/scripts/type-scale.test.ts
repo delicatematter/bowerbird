@@ -99,12 +99,10 @@ test("a year and a kind mark look the same on a card, a search row and a Title p
   assert.deepEqual(seen, { card: one, search: one, title: one });
 });
 
-// Mutation: `.kind-mark-film` dropped from the rule that gives a film its `--kind`.
-test("the kind mark carries its kind's color itself, so it is colored outside a card too", () => {
+// #2795. Mutation: `--kind: var(--film)` put back on `.kind-mark-film`.
+test("the kind mark has no color of its own: a glyph tells the kinds apart", () => {
   for (const kind of ["film", "show"]) {
-    const colored = rules.some(
-      ({ selector, body }) => selector.split(",").some((part) => part.trim() === `.kind-mark-${kind}`) && body.includes(`--kind: var(--${kind})`),
-    );
-    assert.ok(colored, `.kind-mark-${kind} sets --kind`);
+    const colored = rules.some(({ selector, body }) => selector.includes(`.kind-mark-${kind}`) && /--kind:|background:/.test(body));
+    assert.ok(!colored, `.kind-mark-${kind} sets no color`);
   }
 });

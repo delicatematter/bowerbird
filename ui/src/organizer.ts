@@ -61,12 +61,6 @@ export function lockMarked(marks: Marks, rows: ListedTitle[], clicked: ListedTit
   return next;
 }
 
-export function unmarked(marks: Marks, ids: Iterable<TitleId>): Marks {
-  const next = { ...marks };
-  for (const id of ids) delete next[id];
-  return next;
-}
-
 const current = (row: ListedTitle, field: "profile" | "mediaPath") => (field === "profile" ? row.title.profile_id : row.media_path_id);
 
 /** Drops the marks of Titles no longer listed, and each part a Title already has. */
@@ -165,29 +159,35 @@ export function targetSide(row: ListedTitle, tolerance: number): "over" | "under
 /** A figure now and after Apply. */
 export type Pair = { now: number; after: number };
 
-/** Per Profile whose count of Titles the marks change, its Titles and bytes held, now and after. */
-export type Footer = { id: ProfileId; titles: Pair; bytes: Pair }[];
+/**
+ * What the marks change: per Profile whose count of Titles changes, the count now and after; per Media path whose
+ * bytes change, the bytes now and after. A removal frees its bytes only while `deleting`; otherwise its files stay.
+ */
+export type Footer = { profiles: { id: ProfileId; titles: Pair }[]; used: { id: MediaPathId; bytes: Pair }[] };
 
-export function footerOf(rows: ListedTitle[], marks: Marks, profiles: ProfileId[]): Footer {
+export function footerOf(rows: ListedTitle[], marks: Marks, profiles: ProfileId[], mediaPaths: MediaPathId[], deleting: boolean): Footer {
   const pair = (): Pair => ({ now: 0, after: 0 });
-  const byProfile = new Map(profiles.map((id) => [id, { titles: pair(), bytes: pair() }]));
+  const titles = new Map(profiles.map((id) => [id, pair()]));
+  const bytes = new Map(mediaPaths.map((id) => [id, pair()]));
   for (const row of rows) {
     const mark = marks[row.title.id] ?? {};
     const was = row.title.profile_id;
-    const now = was == null ? undefined : byProfile.get(was);
-    if (now) {
-      now.titles.now += 1;
-      now.bytes.now += row.bytes;
+    const held = bytes.get(row.media_path_id ?? "");
+    if (held) held.now += row.bytes;
+    const count = titles.get(was ?? "");
+    if (count) count.now += 1;
+    if (mark.remove) {
+      if (!deleting && held) held.after += row.bytes;
+      continue;
     }
-    if (mark.remove) continue;
-    const after = byProfile.get(mark.profile ?? was ?? "");
-    if (after) {
-      after.titles.after += 1;
-      after.bytes.after += row.bytes;
-    }
+    const after = titles.get(mark.profile ?? was ?? "");
+    if (after) after.after += 1;
+    const moved = bytes.get(mark.mediaPath ?? row.media_path_id ?? "");
+    if (moved) moved.after += row.bytes;
   }
-  return profiles.flatMap((id) => {
-    const sums = byProfile.get(id);
-    return sums && sums.titles.now !== sums.titles.after ? [{ id, ...sums }] : [];
-  });
+  const changed = <T extends { now: number; after: number }>(sums: Map<string, T>) => [...sums].filter(([, sum]) => sum.now !== sum.after);
+  return {
+    profiles: changed(titles).map(([id, pair]) => ({ id, titles: pair })),
+    used: changed(bytes).map(([id, pair]) => ({ id, bytes: pair })),
+  };
 }

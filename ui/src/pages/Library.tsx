@@ -56,9 +56,13 @@ export function Library() {
   // Chips or a tab: only decides whether the summary counts against the whole Library.
   const filtered = chipped || !!filters.mediaPath;
   const setFilters = (next: Partial<LibraryFilter>) => redirect(addressOf({ ...filters, ...next }));
-  // Kept here, so they outlive Organize turned off; leaving the page with any asks first.
+  // Kept here, not in the Organizer, so Apply's list and the leave guard see them; Organize turned off drops them all.
   const marks = useState<Marks>({});
   const leaving = useLeaveGuard(Object.keys(marks[0]).length > 0);
+  const dropMarks = marks[1];
+  useEffect(() => {
+    if (!filters.organize) dropMarks((kept) => (Object.keys(kept).length > 0 ? {} : kept));
+  }, [filters.organize, dropMarks]);
 
   const list = usePagedList<TitleSummary, Answer>({
     key: `title_list:${address}`,
