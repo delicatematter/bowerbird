@@ -3705,8 +3705,11 @@ pub fn list(
     // is off target (#2142) is a judgment, not a stored fact.
     let named = concat!("(?1 IS NULL OR ", name_has!("?1"), ")");
     let pattern = name_bound(name);
-    let wants = wants_where(connection, named, [&pattern])?;
-    let mut wants: Vec<WantDetail> = wants.into_iter().map(WantDetail::from).collect();
+    // Progress and state are left to `with_state`, which works them out once (#2831).
+    let mut wants: Vec<WantDetail> = records_where(connection, named, [&pattern])?
+        .into_iter()
+        .map(|(want, title)| WantDetail::from(want.unstated(&title)))
+        .collect();
     let open: HashSet<WantId> = connection
         .prepare(concat!("SELECT want.id FROM want WHERE ", open_want!()))?
         .query_map([], |row| row.get(0))?
@@ -9025,6 +9028,58 @@ mod tests {
                 every.len(),
                 "no name, no filter"
             );
+            Ok(())
+        })
+        .await;
+    }
+
+    /// #2831: the Wants page reads each Want's Parts once to work out its progress and state.
+    #[tokio::test]
+    async fn the_wants_page_reads_each_wants_parts_once() {
+        with_store(|connection| {
+            for (n, name) in ["Ember Road", "Quiet Meadow", "Lantern Harbor"]
+                .into_iter()
+                .enumerate()
+            {
+                matched_film(
+                    connection,
+                    name,
+                    u64::try_from(n).unwrap() + 1,
+                    "2012-09-01",
+                    "2026-03-01T00:00:00Z",
+                )?;
+            }
+            let ran = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+            let sink = std::sync::Arc::clone(&ran);
+            connection.trace_v2(
+                rusqlite::trace::TraceEventCodes::SQLITE_TRACE_STMT,
+                Some(move |event: rusqlite::trace::TraceEvent<'_>| {
+                    if let rusqlite::trace::TraceEvent::Stmt(statement, _) = event {
+                        let sql = statement.sql();
+                        sink.lock()
+                            .unwrap()
+                            .push(sql.split_whitespace().collect::<Vec<_>>().join(" "));
+                    }
+                }),
+            )?;
+            let listed = list(
+                connection,
+                None,
+                None,
+                WantSort::State,
+                &testing::served(),
+                &Due::default(),
+                0,
+                10,
+            )?;
+            assert_eq!(listed.total, 3);
+            let parts_reads = ran
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|sql| sql.ends_with("FROM part WHERE title_id = ?1"))
+                .count();
+            assert_eq!(parts_reads, 3, "one read of Parts a Want");
             Ok(())
         })
         .await;
