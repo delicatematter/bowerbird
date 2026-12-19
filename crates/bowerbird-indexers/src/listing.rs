@@ -47,6 +47,9 @@ pub struct Listing {
     /// the languages its name states. `not_english` for a category that says only that.
     #[serde(default)]
     pub language: Option<Language>,
+    /// The site's category it is listed under, as the site names it, such as `hd_dub`.
+    #[serde(default)]
+    pub category: Option<String>,
 }
 
 /// What one Site response yields. `next` is handed back unchanged as the next page's
@@ -213,6 +216,7 @@ impl Listing {
             ("info_url", self.info_url.is_some()),
             ("info_hash", self.info_hash.is_some()),
             ("language", self.language.is_some()),
+            ("category", self.category.is_some()),
         ]
         .into_iter()
         .filter(|(_, given)| *given)
@@ -389,6 +393,7 @@ impl Contract<'_> {
             info_url,
             info_hash,
             category_language: listing.language,
+            category: listing.category,
         })
     }
 }

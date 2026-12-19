@@ -355,6 +355,12 @@
 **Because:** the name is the Release's id and what a person and the Download client see, so it stays the site's. A category means nothing outside its site; only the Adapter knows which ones state a language.
 **Revisit if:** a site's category states more than one audio track.
 
+### A Release keeps its category as the site writes it ([#2814](https://github.com/delicatematter/bowerbird/issues/2814))
+**Chose:** a Listing's optional `category` is the site's own text for it: Tracker Three's `hd_dub`, Tracker Two's `22`, Tracker One's `Season`. The Release and its `judged` step keep it; `release_explain` shows it.
+**Over:** a readable name per category in each Adapter's header.
+**Because:** it answers one question, which category a language verdict came from, and the site's text is what `category_language` was read from. A name table per Adapter is upkeep no verdict reads.
+**Revisit if:** a page shows the category to a person.
+
 ### A category that says only "not English" is the language `not_english` ([#1795](https://github.com/delicatematter/bowerbird/issues/1795))
 **Chose:** a Language `not_english`, set by a Listing's `language`. It is a dub of a Title whose own languages are all English, and the original of any other. `engine.languages` does not offer it.
 **Over:** a second Listing and Release field beside `language`.

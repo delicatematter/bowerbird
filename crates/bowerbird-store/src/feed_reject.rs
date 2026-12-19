@@ -169,6 +169,7 @@ mod tests {
             info_url: Some("https://tracker.example/t/1".into()),
             info_hash: None,
             category_language: None,
+            category: None,
         };
         FeedReject::of(title, &release, seen_at)
     }

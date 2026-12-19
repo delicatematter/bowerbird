@@ -423,6 +423,7 @@ impl CompiledProfile {
                     tracker: provenance.held_tracker,
                 })
             }),
+            incomplete: false,
         }
     }
 
@@ -461,6 +462,7 @@ impl CompiledProfile {
             beside_another: !candidate_in.alone,
             tracker: provenance.offered.clone(),
             score: Some(score.clone()),
+            incomplete: false,
         };
         let target = (fitted.ok())
             .and_then(|held| self.levels.get(held.level)?.target)
@@ -951,6 +953,7 @@ mod tests {
             seen.push(reason);
         }
         let decide = [
+            ComparisonReason::HeldIncomplete,
             ComparisonReason::FileShared,
             ComparisonReason::Picked,
             ComparisonReason::Locked,

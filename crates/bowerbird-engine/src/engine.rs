@@ -3588,6 +3588,7 @@ impl Engine {
                 parts: &parts,
                 orders: &Orders::new(&inputs.orders, &parts),
                 on_disk: &inputs.on_disk,
+                incomplete: &inputs.incomplete,
                 sharing: &inputs.sharing,
                 refused: &inputs.refused,
                 running: &inputs.running,
@@ -5423,6 +5424,7 @@ impl Engine {
                 parts: &parts,
                 orders: &Orders::new(&inputs.orders, &parts),
                 on_disk: &inputs.on_disk,
+                incomplete: &inputs.incomplete,
                 sharing: &inputs.sharing,
                 refused: &inputs.refused,
                 running: &inputs.running,
@@ -8349,6 +8351,8 @@ fn job_starts(
 /// Parts running Jobs hold, and whether the Title's Want is done.
 pub(crate) struct DecideInputs {
     pub on_disk: HashMap<PartId, Held>,
+    /// Each Part's file that is incomplete: not in `on_disk`, as it holds nothing.
+    pub incomplete: HashMap<PartId, Held>,
     pub sharing: HashMap<PartId, Vec<PartId>>,
     pub refused: HashMap<PartId, Vec<Refused>>,
     pub running: HashMap<PartId, u32>,
@@ -8382,6 +8386,7 @@ pub(crate) fn decide_inputs_at(
     let Some(first) = parts.first() else {
         return Ok(DecideInputs {
             on_disk: HashMap::new(),
+            incomplete: HashMap::new(),
             sharing: HashMap::new(),
             refused,
             running: HashMap::new(),
@@ -8414,12 +8419,10 @@ pub(crate) fn decide_inputs_at(
         .collect();
     let mut running = want::running_minutes(connection, &first.title_id)?;
     let mut files = HashMap::new();
+    let mut incomplete = HashMap::new();
     let mut sharing = HashMap::new();
     let mut held_from = Vec::new();
-    let available = parts
-        .iter()
-        .filter(|part| part.state == PartState::Available);
-    for part in available {
+    for part in parts {
         let file = match held_at {
             Some(at) => media_file::on_disk_at(connection, &part.id, at)?,
             None => media_file::on_disk(connection, &part.id)?,
@@ -8427,9 +8430,19 @@ pub(crate) fn decide_inputs_at(
         let Some(file) = file else {
             continue;
         };
-        held_from.extend(file.release_name.clone());
-        // A file too short is no copy to better: any Release that fits replaces it.
+        let available = part.state == PartState::Available;
+        if available {
+            held_from.extend(file.release_name.clone());
+        }
+        // A file too short is no copy to better: any Release that fits replaces it. A scan
+        // leaves its Part missing, so any state counts.
         if media_file::part_incomplete(connection, &part.id)? {
+            let others = media_file::sharing(connection, &file)?;
+            let held = held_file(&file, &part.id, &others, kind, &running);
+            incomplete.insert(part.id.clone(), held);
+            continue;
+        }
+        if !available {
             continue;
         }
         let others = media_file::sharing(connection, &file)?;
@@ -8452,6 +8465,7 @@ pub(crate) fn decide_inputs_at(
     }
     Ok(DecideInputs {
         on_disk: files,
+        incomplete,
         sharing,
         refused,
         running,
@@ -9068,7 +9082,8 @@ pub fn held_facts(
         held: held.indexer_id,
         ..Provenance::default()
     };
-    let side = profile.facts((&held.quality, held.measured, spoken), &provenance);
+    let mut side = profile.facts((&held.quality, held.measured, spoken), &provenance);
+    side.incomplete = live_incomplete(connection, part_id, file)?;
     Ok(Some(side))
 }
 
@@ -9082,7 +9097,21 @@ pub fn held_measured(
     let part = want::part(connection, part_id)?;
     let title = want::title(connection, &part.title_id)?;
     let running = want::running_minutes(connection, &title.id)?;
-    Ok(held_on_disk(connection, &part, file, title.kind, &running)?.on_disk())
+    let mut held = held_on_disk(connection, &part, file, title.kind, &running)?.on_disk();
+    held.incomplete = live_incomplete(connection, part_id, file)?;
+    Ok(held)
+}
+
+/// `file` is the Part's live file and incomplete. Incomplete is read off the live files: one
+/// replaced or gone since reads as it measured.
+fn live_incomplete(
+    connection: &rusqlite::Connection,
+    part_id: &PartId,
+    file: &media_file::MediaFile,
+) -> Result<bool, StoreError> {
+    Ok(file.replaced_by.is_none()
+        && file.gone_at.is_none()
+        && media_file::part_incomplete(connection, part_id)?)
 }
 
 /// What `title_set` changed besides the Profile: `locked on`.
@@ -9201,6 +9230,7 @@ pub(crate) fn judged_step(judged: &Judged, profile: &CompiledProfile) -> NewStep
         bytes: judged.release.bytes,
         published_at: judged.release.published_at.clone(),
         category_language: judged.release.category_language,
+        category: judged.release.category.clone(),
         ids: (judged.release.ids != ExternalIds::default()).then(|| judged.release.ids.clone()),
         ruled_out_words: None,
     }));

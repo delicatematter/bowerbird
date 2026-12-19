@@ -128,6 +128,7 @@ impl Held {
             several_tracks: self.several_tracks,
             quality: self.quality,
             measured: self.measured,
+            incomplete: false,
         }
     }
 }
@@ -172,6 +173,9 @@ pub(crate) struct Wanted<'a> {
     pub orders: &'a Orders<'a>,
     /// The newest live media file of each `available` Part.
     pub on_disk: &'a HashMap<PartId, Held>,
+    /// A Part's file that is incomplete, so not in `on_disk`: shown in the comparison as
+    /// `held_incomplete`, never judged.
+    pub incomplete: &'a HashMap<PartId, Held>,
     /// For a Part in `on_disk` whose file is multi-episode, the other Parts it holds.
     pub sharing: &'a HashMap<PartId, Vec<PartId>>,
     /// Releases refused for a Part: one refused for any Part it holds is rejected.
@@ -862,7 +866,12 @@ impl PackParts {
         Vec<Comparison>,
     ) {
         let mut better = Vec::new();
-        let mut compared = Vec::new();
+        let mut compared: Vec<(PartId, Comparison)> = (self.missing.iter())
+            .filter_map(|part_id| {
+                let comparison = incomplete(profile, wanted, part_id, offered)?;
+                Some((part_id.clone(), comparison))
+            })
+            .collect();
         let mut first_refusal = None;
         for part_id in &self.with_file {
             match upgrade(profile, wanted, held, part_id, offered) {
@@ -1033,7 +1042,7 @@ fn upgrade(
     offered: Offered<'_>,
 ) -> Result<Option<Comparison>, Box<Comparison>> {
     let Some(on_disk) = wanted.on_disk.get(part_id) else {
-        return Ok(None);
+        return Ok(incomplete(profile, wanted, part_id, offered));
     };
     let done = wanted.done.then_some(wanted.when_done);
     let mut comparison = betters(profile, done, (on_disk, wanted.languages), offered);
@@ -1059,6 +1068,22 @@ fn upgrade(
     } else {
         Err(Box::new(comparison))
     }
+}
+
+/// The Part's incomplete file against `offered`, which fills the Part whatever the file's
+/// facts: shown, never judged (#2814).
+fn incomplete(
+    profile: &CompiledProfile,
+    wanted: &Wanted<'_>,
+    part_id: &PartId,
+    offered: Offered<'_>,
+) -> Option<Comparison> {
+    let file = wanted.incomplete.get(part_id)?;
+    let mut comparison = betters(profile, None, (file, wanted.languages), offered)
+        .with_reason(ComparisonReason::HeldIncomplete);
+    comparison.held.incomplete = true;
+    comparison.parts = runs(wanted, std::slice::from_ref(part_id));
+    Some(comparison)
 }
 
 /// Whether `fit` betters the file held. Placement asks this too, so a file is let in only
@@ -1416,6 +1441,7 @@ mod tests {
             info_url: None,
             info_hash: None,
             category_language: None,
+            category: None,
         }
     }
 
@@ -1536,6 +1562,7 @@ mod tests {
             pack_for: None,
             parts: std::slice::from_ref(&film),
             on_disk,
+            incomplete: &HashMap::new(),
             sharing: &HashMap::new(),
             refused,
             running: &running,
@@ -1601,6 +1628,7 @@ mod tests {
             pack_for: None,
             parts: &parts,
             on_disk,
+            incomplete: &HashMap::new(),
             sharing,
             refused: &HashMap::new(),
             running: &HashMap::new(),
@@ -1654,6 +1682,7 @@ mod tests {
                 pack_for: None,
                 parts: &parts,
                 on_disk: &HashMap::new(),
+                incomplete: &HashMap::new(),
                 sharing: &HashMap::new(),
                 refused: &HashMap::new(),
                 running: &HashMap::new(),
@@ -1863,6 +1892,7 @@ mod tests {
                 pack_for: None,
                 parts: &parts,
                 on_disk: &on_disk,
+                incomplete: &HashMap::new(),
                 sharing: &HashMap::new(),
                 refused: &HashMap::new(),
                 running: &HashMap::new(),
@@ -1963,6 +1993,7 @@ mod tests {
             pack_for: None,
             parts: &parts,
             on_disk: &HashMap::new(),
+            incomplete: &HashMap::new(),
             sharing: &HashMap::new(),
             refused: &HashMap::new(),
             running: &running,

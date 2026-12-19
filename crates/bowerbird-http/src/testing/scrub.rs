@@ -257,6 +257,7 @@ pub const SCRUB_RULES: &[ScrubRules] = &[
         keep: &[
             "body",
             "bytes",
+            "category",
             "cache-control",
             "content-length",
             "content-type",
@@ -301,6 +302,7 @@ pub const SCRUB_RULES: &[ScrubRules] = &[
         keep: &[
             "body",
             "bytes",
+            "category",
             "cache-control",
             "content-type",
             "date",
@@ -364,6 +366,7 @@ pub const SCRUB_RULES: &[ScrubRules] = &[
             "accept-ranges",
             "body",
             "bytes",
+            "category",
             "cache-control",
             "content-length",
             "content-security-policy",

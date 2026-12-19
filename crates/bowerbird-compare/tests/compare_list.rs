@@ -298,6 +298,7 @@ impl World {
             info_url: Some(info_url.to_owned()),
             info_hash: None,
             category_language,
+            category: None,
         };
         let reject = kept(&title.id, &found, self.ago(hours));
         self.with(move |c| feed_reject::keep(c, &[reject]).unwrap())
@@ -2705,4 +2706,79 @@ async fn a_job_that_judged_their_name_as_no_better_matches_and_another_names_doe
         (&by["same_as_their_file"], &by["not_seen"]),
         (&json!(1), &json!(1))
     );
+}
+
+/// #2814: a held file that runs far short is named on the row, marked Incomplete
+/// with its Level, and their Release is held against it as `held_incomplete`. A choice
+/// whose comparison is `held_incomplete` fills the film: it reads Missing. Mutation:
+/// `held_facts` leaving `incomplete` unset: the held side reads no mark.
+#[tokio::test]
+async fn an_incomplete_held_file_reads_incomplete_and_a_choice_over_it_reads_missing() {
+    let mut world = World::new(true);
+    world.bytes = Some(4 * GB);
+    let (_, part) = world.film("Harbor of Glass", 64).await;
+    world.file(&part, Resolution::P1080, 2, 10.0).await;
+    let part_id = part.id.clone();
+    world
+        .with(move |c| {
+            c.execute(
+                "UPDATE part SET body = json_set(body, '$.running_minutes', 147) WHERE id = ?1",
+                [&part_id],
+            )
+            .unwrap();
+            c.execute(
+                "UPDATE media_file SET body = json_set(body, '$.running_seconds', 960)
+                 WHERE part_id = ?1",
+                [&part_id],
+            )
+            .unwrap();
+        })
+        .await;
+    world
+        .grab(
+            1.0,
+            film(64),
+            "Harbor.of.Glass.2024.1080p.WEB-DL.x264-GRP",
+        )
+        .await;
+    let (chosen, part) = world.film("Attack of the Clones", 65).await;
+    world.file(&part, Resolution::P2160, 8, 10.0).await;
+    let side = |level: usize, incomplete: bool| {
+        json!({"level": level, "resolution": "2160p", "source": "web_dl", "hdr": "sdr",
+            "bytes_per_hour": 4 * GB, "language": "original", "incomplete": incomplete})
+    };
+    let compared = json!([{"reason": "held_incomplete", "better": true, "decided": "level",
+        "held": side(1, true), "release": side(1, false), "target": null}]);
+    let release = "Attack.of.the.Clones.2024.2160p.WEB-DL-GRP";
+    let job = world
+        .choose_sized(1.0, &chosen, &[part], release, Some(20 * GB))
+        .await;
+    world.decided((&job, &chosen), release, 1, compared).await;
+
+    let list = world
+        .list(json!({"since": date::timestamp(world.ago(24.0))}))
+        .await;
+    let row = |name: &str| {
+        (list["items"].as_array().unwrap().iter())
+            .find(|row| row["name"] == name)
+            .unwrap_or_else(|| panic!("no {name}: {list}"))
+    };
+    let held = &row("Harbor of Glass")["bowerbird"];
+    assert_eq!(
+        (&held["held"]["incomplete"], &held["held"]["level"]),
+        (&json!(true), &json!(1)),
+        "{held}"
+    );
+    let verdict = &held["nothing"]["verdict"];
+    assert_eq!(
+        (
+            &verdict["compared"]["reason"],
+            &verdict["compared"]["held"]["incomplete"]
+        ),
+        (&json!("held_incomplete"), &json!(true)),
+        "{held}"
+    );
+    let line = &row("Attack of the Clones")["bowerbird"]["lines"][0];
+    assert_eq!(line["kind"], "missing", "{line}");
+    assert_eq!(line["compared"][0]["held"]["incomplete"], true, "{line}");
 }

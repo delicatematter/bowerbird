@@ -84,6 +84,7 @@ fn found(step: StepResult) -> Option<Release> {
         bytes,
         published_at,
         category_language,
+        category,
         ids,
         ..
     }) = step.detail
@@ -103,6 +104,7 @@ fn found(step: StepResult) -> Option<Release> {
         info_url: None,
         info_hash: None,
         category_language,
+        category,
     })
 }
 

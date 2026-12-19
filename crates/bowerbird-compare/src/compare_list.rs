@@ -10,8 +10,8 @@ use bowerbird_core::id::{IndexerId, JobId, PartId, ProfileId, TitleId};
 use bowerbird_core::plugin::Verdict;
 use bowerbird_core::want::{Announced, Scope};
 use bowerbird_core::{
-    CallContext, Comparison, ErrorKind, Event, Facts, Hdr, Kind, Language, Limit, Offset,
-    Operation, OperationError, Page, Part, PartState, Quality, RuledOut, Span, Title, date,
+    CallContext, Comparison, ComparisonReason, ErrorKind, Event, Facts, Hdr, Kind, Language, Limit,
+    Offset, Operation, OperationError, Page, Part, PartState, Quality, RuledOut, Span, Title, date,
 };
 use bowerbird_engine::EngineSettings;
 use bowerbird_import::ImportSource;
@@ -238,7 +238,7 @@ pub struct ChoiceKindCounts {
 bowerbird_core::text_enum! {
     /// What a Shadow choice does for one Part: fill it, or replace the file it held.
     pub enum ChoiceKind ("choice kind") {
-        /// The Part held no file.
+        /// The Part held no file, or an incomplete one.
         Missing = "missing",
         /// Its Level is above the held file's, or the file meets none.
         HigherLevel = "higher_level",
@@ -1283,6 +1283,7 @@ impl Group {
                             category_language: None,
                             published_at: None,
                             ids: Default::default(),
+                            category: None,
                         },
                         held: unseen.held,
                         other_part: latest
@@ -1328,6 +1329,7 @@ impl Group {
                             category_language: reject.category_language,
                             published_at: None,
                             ids: reject.ids.clone(),
+                            category: None,
                         }],
                         on_disk_name: None,
                         on_disk: None,
@@ -1413,6 +1415,9 @@ fn replacing(
     compared: &[Comparison],
 ) -> Result<Option<ChoiceKind>, StoreError> {
     if let Some(comparison) = (compared.iter()).find(|c| c.covers(part.season, part.number)) {
+        if comparison.reason == ComparisonReason::HeldIncomplete {
+            return Ok(Some(ChoiceKind::Missing));
+        }
         return Ok(match (comparison.held.level, comparison.release.level) {
             (_, None) => None,
             (None, Some(_)) => Some(ChoiceKind::HigherLevel),

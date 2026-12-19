@@ -18,6 +18,8 @@ text_enum! {
         HeldPreRelease = "held_pre_release",
         /// The file meets no Level.
         HeldNoLevel = "held_no_level",
+        /// The file is incomplete: it holds nothing, so any Release that fits replaces it.
+        HeldIncomplete = "held_incomplete",
         LevelUp = "level_up",
         LevelDown = "level_down",
         /// The Release's language is not on `engine.languages`.
@@ -84,6 +86,7 @@ impl ComparisonReason {
             self,
             Self::HeldPreRelease
                 | Self::HeldNoLevel
+                | Self::HeldIncomplete
                 | Self::LevelUp
                 | Self::LanguageUp
                 | Self::ScoreUp
@@ -94,7 +97,11 @@ impl ComparisonReason {
     pub fn decided(self) -> Option<Fact> {
         match self {
             Self::HeldPreRelease => Some(Fact::Source),
-            Self::HeldNoLevel | Self::LevelUp | Self::LevelDown | Self::Done => Some(Fact::Level),
+            Self::HeldNoLevel
+            | Self::HeldIncomplete
+            | Self::LevelUp
+            | Self::LevelDown
+            | Self::Done => Some(Fact::Level),
             Self::LanguageUnlisted | Self::LanguageUp | Self::LanguageDown => Some(Fact::Language),
             Self::ScoreUp | Self::ScoreShort => Some(Fact::Score),
             Self::FileShared | Self::Picked | Self::Locked => None,
@@ -151,6 +158,9 @@ pub struct Facts {
     /// Absent for a file that meets no Level.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub score: Option<Score>,
+    /// A held file that is incomplete; shown in the level row.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub incomplete: bool,
 }
 
 /// The held Level's target and the band around it that counts as on target.
@@ -286,6 +296,7 @@ mod tests {
             beside_another: false,
             tracker: None,
             score: None,
+            incomplete: false,
         };
         let film = Comparison::new(ComparisonReason::LevelUp, side.clone(), side, None);
         assert!(film.covers(None, None));

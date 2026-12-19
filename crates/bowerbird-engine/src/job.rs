@@ -472,6 +472,10 @@ pub enum StepDetail {
         published_at: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         category_language: Option<Language>,
+        /// The Tracker category it was listed under, as the Tracker names it; absent when it
+        /// gave none, and on a step stored before categories were kept.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        category: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         ids: Option<ExternalIds>,
         /// Why it was ruled out, in words: `too few seeders and in other languages`; absent when
@@ -2776,6 +2780,7 @@ mod tests {
             info_url: None,
             info_hash: Some("0123456789abcdef0123456789abcdef01234567".parse().unwrap()),
             category_language: None,
+            category: None,
         }
     }
 

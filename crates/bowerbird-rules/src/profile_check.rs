@@ -130,6 +130,7 @@ impl ProfileCheck {
             category_language: input.category_language,
             published_at: None,
             ids: Default::default(),
+            category: None,
         };
         let explained = judge(
             profile,

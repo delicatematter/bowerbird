@@ -328,6 +328,73 @@ async fn a_category_language_counts_beside_the_name() {
     assert_eq!(decided.taken, [bare]);
 }
 
+/// #2814: a judged Release keeps the Tracker category it was listed under, beside its
+/// languages verdict; one listed under none, and a step stored before categories were kept,
+/// read with none. Mutation: `judged_step` storing no category: the category is absent.
+#[tokio::test]
+async fn a_judged_release_keeps_its_tracker_category_and_an_older_step_reads_without() {
+    let bare = "Dune.2021.1080p.WEB-DL-DUB";
+    let plain = "Dune.2021.1080p.BluRay-GRP";
+    let listed = Release {
+        category: Some("hd_dub".into()),
+        category_language: Some(Language::Hungarian),
+        ..release(bare, 5)
+    };
+    let world = World::new();
+    let plugins = Plugins {
+        indexers: common::indexers(vec![(
+            "fake",
+            FakeFeed::finding(vec![listed, release(plain, 5)]),
+        )]),
+        profiles: common::profiles(json!({"hd": {
+            "levels": [{ "resolution": "1080p" }],
+            "choose_after": "0s",
+        }})),
+        ..world.plugins()
+    };
+    let engine = world.engine(world.settings(), plugins);
+    let (want, _) = world
+        .matched_film("Dune", 2021, "hd", PartState::Missing, None)
+        .await;
+    let jobs = engine.search_title(want.title.id).await.unwrap();
+    engine.tick_at(common::now()).await.unwrap();
+    let judged = |output: &Value, name: &str| {
+        let step = (output["steps"].as_array().unwrap().iter())
+            .find(|s| s["release_name"] == name && s["detail"]["name"] == "judged")
+            .unwrap_or_else(|| panic!("{name} not judged: {output:#}"))
+            .clone();
+        let languages = (step["detail"]["rules"].as_array().unwrap().iter())
+            .find(|rule| rule["rule"] == "languages")
+            .map(|rule| rule["verdict"].clone());
+        (step["detail"]["category"].clone(), languages)
+    };
+    let output = world.job_output(&engine, &jobs[0]).await;
+    assert_eq!(
+        judged(&output, bare),
+        (json!("hd_dub"), Some(json!("reject"))),
+        "{output:#}"
+    );
+    assert_eq!(judged(&output, plain), (Value::Null, Some(json!("accept"))));
+
+    world
+        .store
+        .call(|c| {
+            c.execute(
+                "UPDATE step_result SET body = json_remove(body, '$.detail.category')",
+                [],
+            )?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+    let output = world.job_output(&engine, &jobs[0]).await;
+    assert_eq!(
+        judged(&output, bare),
+        (Value::Null, Some(json!("reject"))),
+        "{output:#}"
+    );
+}
+
 /// #1137 is gone: a Release is in the first language it states, so `MULTi.VFF` is French.
 /// `MULTi` or `Dual-Audio` alone states none, so it is the original.
 #[tokio::test]

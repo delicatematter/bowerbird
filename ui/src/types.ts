@@ -801,7 +801,7 @@ export type Comparison = {
 };
 
 /** Why a Release betters, or does not better, the file it would replace (BEHAVIORS 2.3). */
-export type ComparisonReason = "level_up" | "level_down" | "language_up" | "language_down" | "held_pre_release" | "held_no_level" | "language_unlisted" | "score_up" | "score_short" | "done" | "file_shared" | "picked" | "locked";
+export type ComparisonReason = "level_up" | "level_down" | "language_up" | "language_down" | "held_pre_release" | "held_no_level" | "held_incomplete" | "language_unlisted" | "score_up" | "score_short" | "done" | "file_shared" | "picked" | "locked";
 
 export type ConfigAction = "create" | "delete" | "update" | "reset";
 
@@ -1022,6 +1022,8 @@ export type EventId = string;
 
 /** What the whole chain says about one Release. */
 export type ExplainedRelease = {
+  /** The Tracker category given for it; absent when none was. */
+  category?: string | null;
   /** Every audio language it holds, and where each comes from; empty when none is stated. */
   languages: ReleaseLanguage[];
   /** The Level it meets, 1 being best; absent when the Profile refuses it. */
@@ -1091,6 +1093,8 @@ export type Facts = {
   hdr: HdrSeen;
   /** Where its HDR was read; absent with no HDR; on a held file only for a disc image. */
   hdr_from?: HdrFrom | null;
+  /** A held file that is incomplete; shown in the level row. */
+  incomplete?: boolean;
   language: Language;
   /** 1 is best; absent when it meets no Level. */
   level: number | null;
@@ -1925,6 +1929,8 @@ export type ListedWant = {
  */
 export type Listing = {
   bytes: number | null;
+  /** The site's category it is listed under, as the site names it, such as `hd_dub`. */
+  category: string | null;
   ids: ListingIds | null;
   /**
    * 40 hex digits: the v1 info hash, or the v2 one cut to 20 bytes. A fetched torrent
@@ -3088,6 +3094,8 @@ export type RefusalId = string;
 /** One offering as an Indexer found it. */
 export type Release = {
   bytes: number | null;
+  /** The Tracker category it was listed under, as the Tracker names it: Tracker Three's `hd_dub`. */
+  category?: string | null;
   /**
    * The audio language its Category states, as Tracker Three's `_hun` ones do. Held beside those
    * the name states.
@@ -3126,6 +3134,8 @@ export type ReleaseId = string;
 /** What an Indexer would report; size and seeders are optional so a bare name can be tried. */
 export type ReleaseInput = {
   bytes?: number | null;
+  /** Its Tracker category, as a `judged` step names it. */
+  category?: string | null;
   /** The audio language its Tracker's Category states, held beside those the name states. */
   category_language?: Language | null;
   /** The ids its Tracker gave; they settle the Title match as in a search. */
@@ -3691,6 +3701,11 @@ export type StepDetail = {
   terms?: string | null;
 } | {
   bytes?: number | null;
+  /**
+   * The Tracker category it was listed under, as the Tracker names it; absent when it
+   * gave none, and on a step stored before categories were kept.
+   */
+  category?: string | null;
   category_language?: Language | null;
   /** Against each held file it would replace, Parts that share a verdict as one. */
   compared?: Comparison[];

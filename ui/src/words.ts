@@ -622,13 +622,15 @@ export const COMPARISON_COLUMN_LABEL = { held: "Held", release: "Release" } as c
 export const DECIDED_LABEL = "decided";
 
 const UNKNOWN_FACT = "unknown";
+const INCOMPLETE_WORD = "Incomplete";
 
 /** One side's cell in a comparison's row, as `words::fact_cell` writes it: "Level 1, 2160p", "HDR10", "6.1GB/h". */
 export function factCell(fact: Fact, side: Facts, tracker: (id: string) => string = (id) => id): string {
   switch (fact) {
     case "level": {
       const level = side.level == null ? "no Level" : `Level ${side.level}`;
-      return side.resolution ? `${level}, ${side.resolution}` : level;
+      const shown = side.resolution ? `${level}, ${side.resolution}` : level;
+      return side.incomplete ? `${shown}, ${INCOMPLETE_WORD}` : shown;
     }
     case "source": {
       const named = side.source ? (SOURCE_WORDS[side.source] ?? side.source) : UNKNOWN_FACT;

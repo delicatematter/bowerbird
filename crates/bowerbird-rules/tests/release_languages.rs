@@ -119,6 +119,31 @@ async fn a_category_language_beside_a_named_one_holds_both() {
     );
 }
 
+/// #2814: the Tracker category a Release was listed under reads beside its languages; one
+/// given none reads none. Mutation: `release_of` dropping `category`: the category is absent.
+#[tokio::test]
+async fn a_release_listed_under_a_category_shows_that_category() {
+    let bare = "Quiet.Meadow.2021.1080p.WEB-DL.H.264-GRP";
+    let explained = explain(
+        "film",
+        &["english"],
+        json!([
+            { "name": bare, "category": "hd_dub", "category_language": "hungarian" },
+            { "name": ENGLISH_ALONE },
+        ]),
+    )
+    .await;
+    let listed = by_name(&explained, bare);
+    assert_eq!(listed["category"], "hd_dub", "{listed:#}");
+    assert_eq!(
+        listed["languages"],
+        json!([{ "language": "hungarian", "from": "category" }]),
+        "{listed:#}"
+    );
+    let alone = by_name(&explained, ENGLISH_ALONE);
+    assert!(alone.get("category").is_none(), "{alone:#}");
+}
+
 /// A language followed by Sub or Tekst names a separate subtitle track: no audio language,
 /// and nothing refused.
 #[tokio::test]

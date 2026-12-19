@@ -873,3 +873,108 @@ async fn a_want_whose_held_file_is_incomplete_reads_its_running_upgrades_downloa
         "placed: the progress is gone with its Job"
     );
 }
+
+/// #2814: in Shadow, a film whose held 1080p file runs 20 of 120 minutes takes a Release at
+/// the same Level, as before. Its judged step and `release_explain` hold that file against
+/// the Release as `held_incomplete`, marked Incomplete, with its Level. Mutation: `upgrade`
+/// answering `Ok(None)` for an incomplete file: no comparison is served.
+#[tokio::test(start_paused = true)]
+async fn an_incomplete_held_file_is_compared_as_incomplete_and_still_filled() {
+    let mut world = World::new();
+    world.mode = bowerbird_core::Mode::Shadow;
+    let chosen = "Harbor.of.Glass.2019.1080p.WEB-DL-GROUP";
+    let indexer = FakeFeed::finding(vec![release(chosen)]);
+    let profiles = common::profiles(json!({"hd": {
+        "levels": [{ "resolution": "2160p" }, { "resolution": "1080p" }],
+        "choose_after": "0s",
+    }}));
+    let plugins = Plugins {
+        indexers: common::indexers(vec![("tracker", indexer)]),
+        profiles: profiles.clone(),
+        container_reader: Arc::new(bowerbird_process::HeaderReader),
+        placer: Arc::new(FilePlacer),
+        ..world.plugins()
+    };
+    let engine = world.engine(world.settings(), plugins);
+    let mut registry = world.registry_with(&profiles, &engine);
+    bowerbird_rules::register(
+        &mut registry,
+        &profiles,
+        bowerbird_wants::testing::default_languages(),
+        want::title_of(world.store.clone()),
+        engine.decide_of(),
+    )
+    .unwrap();
+    let call = |operation: &'static str, input| {
+        let context = CallContext {
+            caller: Caller::User(UserId::generate()),
+        };
+        registry.call(context, operation, input)
+    };
+    let (want, part_id) = world
+        .matched_film("Harbor of Glass", 2019, "hd", PartState::Missing, None)
+        .await;
+    world
+        .store
+        .call(move |c| {
+            c.execute(
+                "UPDATE part SET body = json_set(body, '$.running_minutes', 147) WHERE id = ?1",
+                [&part_id],
+            )?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+    let short = world.path("films/Harbor of Glass (2019)/Harbor of Glass (2019).mkv");
+    std::fs::create_dir_all(short.parent().unwrap()).unwrap();
+    std::fs::write(&short, mkv(20 * MINUTE)).unwrap();
+    engine.scan_library().await.unwrap().unwrap();
+    assert_eq!(
+        world.open_warnings(WarningKind::FileIncomplete).await.len(),
+        1
+    );
+    engine.search(want.id.clone()).await.unwrap();
+    tick(&engine).await;
+
+    let jobs = call("job_list", json!({})).await.unwrap();
+    let job = call("job_get", json!({ "job_id": jobs["items"][0]["id"] }))
+        .await
+        .unwrap();
+    let step = (job["steps"].as_array().unwrap().iter())
+        .find(|s| s["release_name"] == chosen && s["detail"]["name"] == "judged")
+        .unwrap_or_else(|| panic!("{chosen} not judged: {job:#}"));
+    assert_eq!(step["outcome"], "accepted", "{step:#}");
+    // The fields a held-against-chosen table reads.
+    let table = |compared: &serde_json::Value| {
+        (
+            compared["reason"].clone(),
+            compared["better"].clone(),
+            compared["held"]["incomplete"].clone(),
+            compared["held"]["level"].clone(),
+            compared["held"]["resolution"].clone(),
+        )
+    };
+    let expected = (
+        json!("held_incomplete"),
+        json!(true),
+        json!(true),
+        json!(2),
+        json!("1080p"),
+    );
+    assert_eq!(table(&step["detail"]["compared"][0]), expected, "{step:#}");
+    let shadowed = world.client.added();
+    assert!(shadowed.is_empty(), "Shadow adds nothing: {shadowed:?}");
+
+    let explained = call(
+        "release_explain",
+        json!({
+            "profile_id": "hd",
+            "title_id": want.title.id,
+            "releases": [{ "name": chosen, "bytes": 4 * GB }],
+        }),
+    )
+    .await
+    .unwrap();
+    let upgrade = &explained["releases"][0]["upgrade"];
+    assert_eq!(table(upgrade), expected, "{explained:#}");
+}

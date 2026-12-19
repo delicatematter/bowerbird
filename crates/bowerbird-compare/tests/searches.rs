@@ -116,6 +116,7 @@ fn release(name: &str) -> Release {
         info_url: None,
         info_hash: None,
         category_language: None,
+        category: None,
     }
 }
 

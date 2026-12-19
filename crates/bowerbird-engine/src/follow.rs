@@ -647,6 +647,7 @@ impl Engine {
                 parts: &parts,
                 orders: &Orders::new(&inputs.orders, &parts),
                 on_disk: &inputs.on_disk,
+                incomplete: &inputs.incomplete,
                 sharing: &inputs.sharing,
                 refused: &inputs.refused,
                 running: &inputs.running,

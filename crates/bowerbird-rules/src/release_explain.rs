@@ -17,7 +17,7 @@ use crate::profiles::Profiles;
 use crate::rank::{Listed, Rank, Scored, TrackerOrder};
 use crate::rule_chain::{ChainDecision, SAME_NAMED};
 use crate::running::{Measured, Running};
-use bowerbird_core::DecidedBy;
+use bowerbird_core::{ComparisonReason, DecidedBy};
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -76,6 +76,9 @@ pub struct ReleaseInput {
     /// The audio language its Tracker's Category states, held beside those the name states.
     #[serde(default)]
     pub category_language: Option<Language>,
+    /// Its Tracker category, as a `judged` step names it.
+    #[serde(default)]
+    pub category: Option<String>,
     /// When its Tracker published it, RFC 3339: where a Title's Episode orders read the name
     /// differently, Decide reads it by this date.
     #[serde(default)]
@@ -119,6 +122,9 @@ pub struct ExplainedRelease {
     pub upgrade: Option<Comparison>,
     /// Every audio language it holds, and where each comes from; empty when none is stated.
     pub languages: Vec<ReleaseLanguage>,
+    /// The Tracker category given for it; absent when none was.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub category: Option<String>,
     pub parsed: ParsedRelease,
     /// Why it meets no Level.
     #[serde(skip)]
@@ -261,6 +267,8 @@ pub struct OnDisk {
     /// With its size per Part.
     pub quality: Quality,
     pub measured: Measured,
+    /// It holds nothing: any Release that fits replaces it, as `held_incomplete`.
+    pub incomplete: bool,
 }
 
 /// Whether `input` describes the film or show itself, its running time or its Parts.
@@ -293,6 +301,7 @@ fn release_of(given: &ReleaseInput) -> Release {
         info_url: None,
         info_hash: None,
         category_language: given.category_language,
+        category: given.category.clone(),
     }
 }
 
@@ -324,6 +333,8 @@ fn on_disk(input: &ReleaseExplainInput) -> HeldFiles {
                 // A name that states no HDR proves nothing (#2252), as for an adopted file.
                 hdr_unread: parsed.quality.hdr.is_none(),
             },
+            // A named file has no store row to mark it incomplete.
+            incomplete: false,
         }
     });
     HeldFiles::Named(on_disk.into_iter().collect())
@@ -444,12 +455,18 @@ pub fn judge(
                     .map(|file| {
                         let spoken = languages.spoken_of(&file.stated, file.several_tracks);
                         // A file named by hand has no Tracker.
-                        profile.upgrade(
+                        let compared = profile.upgrade(
                             (&file.quality, file.measured, spoken),
                             offered,
                             &Provenance::default(),
                             kind,
-                        )
+                        );
+                        if !file.incomplete {
+                            return compared;
+                        }
+                        let mut compared = compared.with_reason(ComparisonReason::HeldIncomplete);
+                        compared.held.incomplete = true;
+                        compared
                     })
                     .collect();
                 // It must better every file it replaces, as Decide holds it.
@@ -473,6 +490,7 @@ pub fn judge(
             decision,
             upgrade,
             languages: held_languages,
+            category: release.category,
             parsed,
             lacked: fit.err().map(|unmet| profile.unmet_words(unmet, measured)),
             unmet: fit.err(),
@@ -632,6 +650,7 @@ mod tests {
                     category_language: None,
                     published_at: None,
                     ids: Default::default(),
+                    category: None,
                 })
                 .collect(),
             on_disk_name: on_disk.map(|(name, _)| name.to_owned()),
@@ -724,6 +743,7 @@ mod tests {
             category_language: None,
             published_at: None,
             ids: Default::default(),
+            category: None,
         };
         let explained = |releases: Vec<ReleaseInput>| {
             let input = ReleaseExplainInput {
@@ -807,6 +827,7 @@ mod tests {
                     category_language: None,
                     published_at: None,
                     ids: Default::default(),
+                    category: None,
                 }],
                 on_disk_name: Some(on_disk.to_owned()),
                 on_disk: Some(Size::from_bytes(10 * GB)),
@@ -848,6 +869,7 @@ mod tests {
             category_language: None,
             published_at: None,
             ids: Default::default(),
+            category: None,
         };
         let input = ReleaseExplainInput {
             profile_id: id,

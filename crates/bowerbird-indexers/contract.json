@@ -244,6 +244,12 @@
                     "null"
                   ]
                 },
+                "category": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
                 "ids": {
                   "anyOf": [
                     {

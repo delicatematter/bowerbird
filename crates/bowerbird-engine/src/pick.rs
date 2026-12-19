@@ -249,6 +249,7 @@ impl Subject {
             parts: &self.parts,
             orders,
             on_disk: &self.inputs.on_disk,
+            incomplete: &self.inputs.incomplete,
             sharing: &self.inputs.sharing,
             refused: &self.inputs.refused,
             running: &self.inputs.running,
@@ -1393,6 +1394,7 @@ impl Engine {
         };
         let inputs = DecideInputs {
             on_disk: HashMap::new(),
+            incomplete: HashMap::new(),
             sharing: HashMap::new(),
             refused: HashMap::new(),
             running,
