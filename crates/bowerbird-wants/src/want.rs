@@ -1555,19 +1555,28 @@ pub fn wants_of_titles(
 }
 
 /// The Titles whose `wants_better_reason` [`with_state`] would show: the Library's Wants
-/// better (#2791).
+/// better (#2791). Of `among` only when given: a page judges its own rows, not the library (#2812).
 pub fn wanting_better_titles(
     connection: &Connection,
     served: &Served,
+    among: Option<&[&TitleId]>,
 ) -> Result<Vec<TitleId>, StoreError> {
+    let among = among
+        .map(|ids| serde_json::to_string(&ids.iter().map(|id| id.as_str()).collect::<Vec<_>>()))
+        .transpose()?;
     let titles = titles_where(
         connection,
-        "id IN (SELECT title_id FROM part WHERE json_extract(body, '$.state') = ?1)",
-        [PartState::Available.as_str()],
+        "(?2 IS NULL OR id IN (SELECT value FROM json_each(?2)))
+            AND id IN (SELECT title_id FROM part WHERE json_extract(body, '$.state') = ?1)",
+        (PartState::Available.as_str(), among),
     )?;
     let titles: Vec<&Title> = titles.iter().collect();
     let mut wanting = Vec::new();
     for (title_id, judged) in (served.judged_of)(connection, &titles)? {
+        // A reason needs a file judged short of its Profile: with none, skip reading the Parts.
+        if judged.values().all(|judged| judged.reason().is_none()) {
+            continue;
+        }
         if progress(connection, &title_id, &judged)?
             .wants_better_reason
             .is_some()
@@ -4362,6 +4371,8 @@ pub struct TitleListPage {
     pub titles: Vec<TitleSummary>,
     /// Titles matching the filter in all.
     pub total: u32,
+    /// Those of `titles` [`wanting_better_titles`] keeps.
+    pub wanting_better: HashSet<TitleId>,
 }
 
 /// A leading article does not count in the order, so The Godfather sorts under G, beside
@@ -4555,9 +4566,21 @@ pub fn titles(
         let record: TitleRecord = record::decode("title", &id, &body)?;
         titles.push((record.title(), in_library));
     }
+    let ids: Vec<TitleId> = titles.iter().map(|(title, _)| title.id.clone()).collect();
+    let wants = wants_of_titles(connection, served, &ids)?;
+    // A Want's progress already judged its files: only a Title without one is judged again.
+    let mut wanting_better: HashSet<TitleId> = (wants.iter())
+        .filter(|(_, detail)| detail.want.progress.wants_better_reason.is_some())
+        .map(|(id, _)| id.clone())
+        .collect();
+    let without: Vec<&TitleId> = ids.iter().filter(|id| !wants.contains_key(*id)).collect();
+    if !without.is_empty() {
+        wanting_better.extend(wanting_better_titles(connection, served, Some(&without))?);
+    }
     Ok(TitleListPage {
-        titles: summaries(connection, served, titles)?,
+        titles: summaries(connection, titles, wants)?,
         total,
+        wanting_better,
     })
 }
 
@@ -4646,24 +4669,24 @@ pub fn summary(
         [id],
         |row| row.get(0),
     )?;
-    let mut summaries = summaries(connection, served, vec![(title, held)])?;
+    let wants = wants_of_titles(connection, served, std::slice::from_ref(id))?;
+    let mut summaries = summaries(connection, vec![(title, held)], wants)?;
     summaries
         .pop()
         .ok_or_else(|| StoreError::NotFound(format!("title {id}")))
 }
 
-/// Each Title, with whether it is held, counted.
+/// Each Title, with whether it is held, counted; `wants` is [`wants_of_titles`] of them.
 fn summaries(
     connection: &Connection,
-    served: &Served,
     titles: Vec<(Title, bool)>,
+    wants: HashMap<TitleId, WantDetail>,
 ) -> Result<Vec<TitleSummary>, StoreError> {
-    let ids: Vec<TitleId> = titles.iter().map(|(title, _)| title.id.clone()).collect();
     let held: HashSet<&TitleId> = titles
         .iter()
         .filter_map(|(title, held)| held.then_some(&title.id))
         .collect();
-    let states = wants_of_titles(connection, served, &ids)?
+    let states = wants
         .into_iter()
         .filter_map(|(id, detail)| {
             let state = detail.want.state.of_title(held.contains(&id))?;

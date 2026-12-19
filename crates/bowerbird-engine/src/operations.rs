@@ -1188,12 +1188,11 @@ impl Operation for TitleList {
         let (page, mut counts) = self
             .store
             .call(move |connection| {
-                // Read whether filtered or not: each row says it, so a page filters its rows itself.
-                let wanting: BTreeSet<TitleId> = want::wanting_better_titles(connection, &served)?
-                    .into_iter()
-                    .collect();
+                // Only this filter judges the whole library: a row's own flag is judged with its
+                // page, so the Library read page by page judges each Title once (#2812).
                 if input.wants_better {
-                    filter.title_ids = Some(wanting.iter().cloned().collect());
+                    filter.title_ids =
+                        Some(want::wanting_better_titles(connection, &served, None)?);
                 }
                 // Placed here, not in SQL, so a tab never disagrees with where files go.
                 let mut counts: HashMap<Option<MediaPathId>, u32> = HashMap::new();
@@ -1225,6 +1224,7 @@ impl Operation for TitleList {
                     .collect();
                 let mut added = want::added_at(connection, &ids)?;
                 let warned = want::warned(connection, &ids)?;
+                let wanting = page.wanting_better;
                 let titles = (page.titles.into_iter())
                     .map(|summary| {
                         let id = &summary.title.id;
@@ -2409,5 +2409,138 @@ mod tests {
             .collect();
         assert_eq!(season.counts.parts_available, 2);
         assert_eq!(out, vec![true, true, false]);
+    }
+
+    /// #2812: the Library reads every held Title page by page. Over the whole read each Title
+    /// is judged once, and each row says what the Wants better filter keeps, whatever its Want.
+    #[tokio::test]
+    async fn reading_the_library_page_by_page_judges_each_title_once() {
+        const TITLES: usize = 40;
+        let dir = tempfile::tempdir().unwrap();
+        let store = bowerbird_wants::testing::store(&dir);
+        store
+            .call(|connection| {
+                for n in 0..TITLES {
+                    let want = want::add(
+                        connection,
+                        &EventBus::default(),
+                        NewWant {
+                            kind: Kind::Film,
+                            name: format!("Film {n}"),
+                            year: Some(2000),
+                            ids: Default::default(),
+                            scope: Scope::default(),
+                            profile_id: ProfileId::new("full"),
+                        },
+                        "local",
+                    )?;
+                    let part_id = want::film_part(connection, &want.title.id)?;
+                    want::set_part_state(connection, &part_id, PartState::Available)?;
+                    let resolution = if n % 4 == 0 { "480p" } else { "1080p" };
+                    media_file::record(
+                        connection,
+                        &NewMediaFile {
+                            part_id,
+                            media_path_id: MediaPathId::new("films"),
+                            path: LibraryPath::new(format!("Film {n}/a.mkv")),
+                            bytes: 100,
+                            quality: serde_json::from_value(serde_json::json!({
+                                "source": "blu_ray", "resolution": resolution,
+                            }))?,
+                            revision: Revision::default(),
+                            unchecked: None,
+                            judged_bytes: None,
+                            header: Default::default(),
+                            tracks: None,
+                            piece: None,
+                        },
+                    )?;
+                    match n % 5 {
+                        // As library_scan adopts: the Title and its Profile, no Want.
+                        0 => {
+                            connection.execute("DELETE FROM want WHERE id = ?1", [&want.id])?;
+                        }
+                        1 => {
+                            want::cancel(connection, &EventBus::default(), &want.id, "local")?;
+                        }
+                        2 => {
+                            want::set_locked_in(connection, &want.title.id, true)?;
+                        }
+                        _ => {}
+                    }
+                }
+                Ok(())
+            })
+            .await
+            .unwrap();
+        let profiles: BTreeMap<ProfileId, bowerbird_core::Profile> =
+            serde_json::from_value(serde_json::json!({
+                "full": { "levels": [{ "resolution": "1080p" }] },
+            }))
+            .unwrap();
+        let profiles = Profiles::new(tokio::sync::watch::channel(Arc::new(profiles)).1);
+        let judged = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let judging = crate::judged_of(
+            profiles.clone(),
+            Live::fixed(crate::EngineSettings::default()),
+        );
+        let counted = Arc::clone(&judged);
+        let list = TitleList {
+            store,
+            library_config: LibraryConfig::new(
+                tokio::sync::watch::channel(Arc::new(BTreeMap::new())).1,
+            ),
+            served: Served {
+                unplaceable_of: want::all_placeable(),
+                has_indexer: Arc::new(|_| true),
+                judged_of: Arc::new(move |connection, titles| {
+                    counted.fetch_add(titles.len(), std::sync::atomic::Ordering::Relaxed);
+                    judging(connection, titles)
+                }),
+            },
+            profiles,
+        };
+        let context = || CallContext {
+            caller: Caller::User(bowerbird_core::id::UserId::generate()),
+        };
+        let input = |value| serde_json::from_value::<TitleListInput>(value).unwrap();
+
+        let mut rows = BTreeMap::new();
+        let mut offset = 0;
+        loop {
+            let page = list
+                .call(
+                    context(),
+                    input(serde_json::json!({ "limit": 15, "offset": offset })),
+                )
+                .await
+                .unwrap();
+            for row in page.page.items {
+                rows.insert(row.summary.title.id.clone(), row.wants_better);
+            }
+            match page.page.next_offset {
+                Some(next) => offset = next,
+                None => break,
+            }
+        }
+        assert_eq!(rows.len(), TITLES);
+        let judged = judged.load(std::sync::atomic::Ordering::Relaxed);
+        assert!(judged <= TITLES, "{judged} Titles judged for {TITLES}");
+
+        let filtered = list
+            .call(
+                context(),
+                input(serde_json::json!({ "wants_better": true })),
+            )
+            .await
+            .unwrap();
+        let kept: BTreeSet<TitleId> = (filtered.page.items.into_iter())
+            .map(|row| row.summary.title.id)
+            .collect();
+        let flagged: BTreeSet<TitleId> = (rows.into_iter())
+            .filter_map(|(id, wants_better)| wants_better.then_some(id))
+            .collect();
+        assert!(!kept.is_empty());
+        assert_eq!(flagged, kept);
     }
 }

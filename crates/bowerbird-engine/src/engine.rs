@@ -8896,6 +8896,11 @@ pub fn judged_of(profiles: Profiles, settings: Live<EngineSettings>) -> want::Ju
                 continue;
             };
             let looking = Looking::of(connection, &title.id, settings.when_done())?;
+            // Nothing looks for better: every file reads GoodEnough, as an absent Part does.
+            if looking == Looking::Nothing {
+                by_title.insert(title.id.clone(), HashMap::new());
+                continue;
+            }
             let languages = Languages::new(&settings.languages, title);
             // Read once per Title, not per Part as `judge_held` does: a page judges many.
             let running = want::running_minutes(connection, &title.id)?;
