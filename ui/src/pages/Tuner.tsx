@@ -43,7 +43,7 @@ import type {
   TitleListOutput,
   WantSearchOutput,
 } from "../types";
-import { DEFAULT_PROFILE_LABEL, DONE_LABEL, HDR_SHORT, PREFER_HDR_WORD, qualityLead, rateBytes, sizeLabel, typedName } from "../words";
+import { DEFAULT_PROFILE_LABEL, DONE_LABEL, HDR_SHORT, countOf, PREFER_HDR_WORD, qualityLead, rateBytes, sizeLabel, typedName } from "../words";
 import { fieldAt, useSettings } from "./SettingsBlocks";
 
 const RESOLUTIONS: LevelResolution[] = ["2160p", "1080p", "720p", "sd", "any"];
@@ -168,7 +168,7 @@ function Board({ saved, fields, band, removeRefused }: BoardProps) {
         Reset
       </button>
       <button type="button" className="primary" disabled={changes === 0 || busy} aria-busy={busy || undefined} onClick={apply}>
-        {changes > 0 ? `Apply · ${changes} ${changes === 1 ? "change" : "changes"}` : "Apply"}
+        {changes > 0 ? `Apply · ${countOf(changes, "change")}` : "Apply"}
       </button>
     </div>
   );
