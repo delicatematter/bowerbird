@@ -28,6 +28,10 @@ const SAMPLE_COUNT: u64 = 40;
 const SLOWEST_BYTES_PER_SECOND: u128 = 125_000;
 /// Between two clocks, a pace this many times the median's is a jump, not time.
 const JUMP: u128 = 8;
+/// A file whose first-to-last reading packs more than this many times the bytes per second
+/// of both its head and its tail holds more time than that reading. 2 matches the
+/// half-the-listed-time line (5.4): a reading that keeps over half the time passes it anyway.
+const DENSER: u128 = 2;
 
 const PACKET: usize = 188;
 const SYNC: u8 = 0x47;
@@ -72,11 +76,16 @@ pub(crate) fn read(
         .and_then(|(head_ends, tail_ends)| {
             let (first, last) = (head_ends.first, tail_ends.last);
             let ticks = first.to(last);
-            // #2829: a restart whose last clock lands above the first reads short here.
-            if last.clock >= first.clock && !too_long(first, last) {
+            if last.clock < first.clock || too_long(first, last) {
+                return clocks.sampled(head, tail, size, sample);
+            }
+            if !too_short(Ends { first, last }, head_ends, tail_ends) {
                 return Some(ticks);
             }
-            clocks.sampled(head, tail, size, sample)
+            // On a straight clock the samples never read longer, so a pace that just varies
+            // costs reads only.
+            let sampled = clocks.sampled(head, tail, size, sample);
+            Some(sampled.map_or(ticks, |sampled| sampled.max(ticks)))
         })
         .and_then(|ticks| {
             Some(Duration::from_nanos(
@@ -196,6 +205,19 @@ fn too_long(first: Point, last: Point) -> bool {
     let ticks = u128::from(first.to(last));
     let bytes = u128::from(last.at.saturating_sub(first.at));
     ticks * SLOWEST_BYTES_PER_SECOND > bytes * u128::from(CLOCK_HZ)
+}
+
+/// `whole` packs more than [`DENSER`] times the bytes per second of both `head` and `tail`.
+/// An end with no time between its clocks says nothing.
+fn too_short(whole: Ends, head: Ends, tail: Ends) -> bool {
+    let span = |ends: Ends| Gap {
+        ticks: u128::from(ends.first.to(ends.last)),
+        bytes: u128::from(ends.last.at.saturating_sub(ends.first.at)),
+    };
+    let whole = span(whole);
+    [span(head), span(tail)]
+        .iter()
+        .all(|end| whole.bytes * end.ticks > DENSER * end.bytes * whole.ticks)
 }
 
 struct Clocks<'a> {
@@ -621,7 +643,7 @@ fn lpcm_channels(stream: &[u8]) -> Option<u8> {
 /// Builds tiny transport streams for tests.
 #[cfg(test)]
 pub(crate) mod build {
-    use super::{CLOCK_WRAP, PACKET, SYNC};
+    use super::{CLOCK_HZ, CLOCK_WRAP, PACKET, SYNC};
 
     const PMT_PID: u16 = 0x100;
     const VIDEO_PID: u16 = 0x1011;
@@ -776,12 +798,12 @@ pub(crate) mod build {
         out
     }
 
-    /// Clips laid end to end, each a start clock and seconds, with an AC-3 stream and a
-    /// clock in every packet, 1 ms apart. Built a range at a time, as it runs to hundreds of
+    /// Clips laid end to end, each a start clock, seconds and packets a second, with an AC-3
+    /// stream and a clock in every packet. Built a range at a time, as it runs to hundreds of
     /// MiB.
     pub(crate) struct Clips {
         pub(crate) m2ts: bool,
-        pub(crate) clips: Vec<(u64, u64)>,
+        pub(crate) clips: Vec<(u64, u64, u64)>,
     }
 
     impl Clips {
@@ -790,7 +812,9 @@ pub(crate) mod build {
         }
 
         pub(crate) fn size(&self) -> u64 {
-            let packets: u64 = self.clips.iter().map(|(_, seconds)| seconds * 1000).sum();
+            let packets: u64 = (self.clips.iter())
+                .map(|(_, seconds, per_second)| seconds * per_second)
+                .sum();
             (2 + packets) * self.stride()
         }
 
@@ -807,12 +831,12 @@ pub(crate) mod build {
                 }
                 n => n - 2,
             };
-            for (start, seconds) in &self.clips {
-                if n < seconds * 1000 {
-                    let clock = (start + n * 27_000) % CLOCK_WRAP;
+            for (start, seconds, per_second) in &self.clips {
+                if n < seconds * per_second {
+                    let clock = (start + n * CLOCK_HZ / per_second) % CLOCK_WRAP;
                     return packet(VIDEO_PID, false, Some(clock), &[]);
                 }
-                n -= seconds * 1000;
+                n -= seconds * per_second;
             }
             packet(VIDEO_PID, false, None, &[])
         }
@@ -849,13 +873,18 @@ mod tests {
         })
     }
 
-    /// The running time read from `clips` as the header reader reads a file,
-    /// and the samples it took.
+    /// The running time read from `clips` of a packet each millisecond as the header reader
+    /// reads a file, and the samples it took.
     fn read_clips(m2ts: bool, clips: &[(u64, u64)]) -> (Duration, usize) {
-        let clips = build::Clips {
-            m2ts,
-            clips: clips.to_vec(),
-        };
+        let clips = clips
+            .iter()
+            .map(|(start, seconds)| (*start, *seconds, 1000));
+        read_paced(m2ts, clips.collect())
+    }
+
+    /// As [`read_clips`], each clip with its packets a second.
+    fn read_paced(m2ts: bool, clips: Vec<(u64, u64, u64)>) -> (Duration, usize) {
+        let clips = build::Clips { m2ts, clips };
         let size = clips.size();
         let head = clips.at(0, HEAD);
         let tail = clips.at(size.saturating_sub(TAIL).max(HEAD), TAIL);
@@ -879,6 +908,37 @@ mod tests {
                 "{m2ts}: {seconds:?}"
             );
             assert!((1..=40).contains(&reads), "{m2ts}: {reads}");
+        }
+    }
+
+    /// The second clip's last clock lands above the first clip's first, so last minus first
+    /// is a time the bytes could hold, but at more than twice the head's and the tail's pace.
+    #[test]
+    fn a_restart_at_the_same_clock_reads_both_clips_added_up() {
+        for m2ts in [false, true] {
+            let (seconds, reads) = read_clips(m2ts, &[(10 * MINUTE, 3000), (10 * MINUTE, 2000)]);
+            assert!(
+                seconds.abs_diff(Duration::from_secs(5000)) < Duration::from_secs(1),
+                "{m2ts}: {seconds:?}"
+            );
+            assert!((1..=40).contains(&reads), "{m2ts}: {reads}");
+        }
+    }
+
+    /// Head and tail at 50 packets a second, the middle at 1000: the samples see the slow head
+    /// as a jump, yet the reading stays last minus first.
+    #[test]
+    fn a_straight_clock_of_uneven_pace_reads_last_minus_first() {
+        for m2ts in [false, true] {
+            let clips = vec![
+                (10 * MINUTE, 900, 50),
+                (25 * MINUTE, 3000, 1000),
+                (75 * MINUTE, 200, 50),
+            ];
+            let (seconds, reads) = read_paced(m2ts, clips);
+            // The last packet's clock is one 50th of a second before the end.
+            assert_eq!(seconds, Duration::from_millis(4_099_980), "{m2ts}");
+            assert!(reads > 0, "{m2ts}: the pace sign never sampled");
         }
     }
 
