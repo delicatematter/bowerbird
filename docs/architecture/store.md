@@ -41,11 +41,11 @@
 **Because:** a comment or whitespace edit in a file must never ask for a wipe, and a changed table must never be used silently.
 **Revisit if:** a CHECK or trigger change needs catching; the pragmas cannot see either.
 
-### One writer connection, and one reader for long reads
-**Chose:** one `rusqlite::Connection` behind a `std::sync::Mutex` for writes and short reads (`Store::call`), and a second, `query_only` connection for long reads (`Store::read`), each call one snapshot. Both run on the blocking pool. `title_list` reads through `read`.
-**Over:** one connection for everything; a pool (`r2d2`), or `tokio-rusqlite`.
-**Because:** `media_path_list` answered in 1.66 s when sent with the Library's first page and in 0.12 s alone: it waited for `title_list` on the one connection. WAL lets a reader run beside the writer. One reader is the smallest change that keeps a short read from waiting for a long one. Sent together in-process (#2830), the first page and `media_path_list`'s read took 0.11 s and 0.05 s on one connection, and 0.06 s each with the reader. The cost: two long reads still wait for each other, and a test that traces statements traces both connections.
-**Revisit if:** two long reads often run at once; then the reader becomes a small pool.
+### One writer connection, and two readers for long reads
+**Chose:** one `rusqlite::Connection` behind a `std::sync::Mutex` for writes and short reads (`Store::call`), and two `query_only` connections for long reads (`Store::read`), each call one snapshot on the first one free. All run on the blocking pool. `title_list` and `media_path_list` read through `read`.
+**Over:** one connection for everything; one reader; a pool (`r2d2`), or `tokio-rusqlite`.
+**Because:** `media_path_list` answered in 1.66 s when sent with the Library's first page and in 0.12 s alone: it waited for `title_list` on the one connection. WAL lets readers run beside the writer and each other. With one reader (#2830), `media_path_list`'s read of every live file still held the writer, and every request sent with it waited there to be signed in: 0.04 s in-process, 0.11 to 0.19 s on the server. On its own reader nothing waits for it, and the Library asks the rest of its list in two pages read side by side (#2836): the whole list went from 0.49 to 0.33 s on a 650-Title store. The cost: a third long read waits, and a test that traces statements traces the writer and the first reader, which reads one after another always take.
+**Revisit if:** three long reads often run at once.
 
 ### No UNIQUE index on a Title's external ids
 **Chose:** `find_title` and the insert run in one call, so creating a Title never duplicates an external id. A match or refresh that learns an id another Title holds takes that Title in or leaves the id off ([metadata.md](metadata.md)).

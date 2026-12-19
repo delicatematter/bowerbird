@@ -93,22 +93,29 @@ function loadNotFound(offset: number, limit: number) {
   return call<MatchAttemptListOutput>("match_attempt_list", { not_found: true, offset, limit });
 }
 
-/** The ids of the Titles the metadata source found nothing for, every page of them: what a Library card reads `No match` by. */
-export function useNoMatch(): Set<string> {
-  const loaded = useLoad(
-    "match_attempt_list:not_found_ids",
+/** The Titles the metadata source found nothing for, every page of them: their ids and how many, one read for the Library's cards and its Unmatched tab (#2836). */
+function useNotFound() {
+  return useLoad(
+    "match_attempt_list:not_found",
     async () => {
       const ids = new Set<string>();
+      let total = 0;
       for (let offset: number | null = 0; offset !== null; ) {
         const page: MatchAttemptListOutput = await loadNotFound(offset, 500);
         page.items.forEach((attempt) => ids.add(attempt.title_id));
+        if (offset === 0) total = page.total;
         offset = page.next_offset ?? null;
       }
-      return ids;
+      return { ids, total };
     },
     picksChanged,
   );
-  return loaded.status === "ready" ? loaded.value : new Set();
+}
+
+/** The ids of the Titles the metadata source found nothing for: what a Library card reads `No match` by. */
+export function useNoMatch(): Set<string> {
+  const loaded = useNotFound();
+  return loaded.status === "ready" ? loaded.value.ids : new Set();
 }
 
 /**
@@ -118,7 +125,7 @@ export function useNoMatch(): Set<string> {
 export function useUnmatched(): UnmatchedCounts {
   const unmatched = useUnmatchedCounts({ place: "", reason: "" });
   const picks = useLoad("match_attempt_list:count", () => loadPicks(0, 1), picksChanged);
-  const notFound = useLoad("match_attempt_list:not_found_count", () => loadNotFound(0, 1), picksChanged);
+  const notFound = useNotFound();
   const files = unmatched.status === "ready" ? unmatched.value.waiting : 0;
   const pickCount = picks.status === "ready" ? picks.value.total : 0;
   const notFoundCount = notFound.status === "ready" ? notFound.value.total : 0;

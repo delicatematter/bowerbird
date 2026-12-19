@@ -36,3 +36,45 @@ test("a Title added between two pages lists every Title once", async () => {
   const reads = calls.filter((call) => call.name === "title_list");
   assert.equal(reads.length, 4, "two pages, then the whole list once more");
 });
+
+test("the rest of a long Library is asked at once, in even pages", async () => {
+  const rows: object[] = Array.from({ length: 1_200 }, (_, n) => listed(`title_${n}`, n + 1));
+  const answer = titleList(rows);
+  // The later pages answer only once all of them are asked: one after another, the first would wait for ever.
+  const waiting: (() => void)[] = [];
+  const title_list = (args: Record<string, unknown>) => {
+    if (args.offset === 0) return answer(args);
+    return new Promise((resolve) => {
+      waiting.push(() => resolve(answer(args)));
+      if (waiting.length === 3) waiting.forEach((release) => release());
+    });
+  };
+  const page = await mount(Library, "/", { ...rest, title_list });
+  const summary = page.findAll((element) => element.classList.contains("head-summary"))[0]?.textContent;
+  assert.equal(summary, "1200 Titles");
+  const reads = calls.filter((call) => call.name === "title_list").map((call) => [call.args.offset, call.args.limit]);
+  assert.deepEqual(reads, [
+    [0, 60],
+    [60, 380],
+    [440, 380],
+    [820, 500],
+  ]);
+});
+
+test("the Library asks each question once as its parts appear", async () => {
+  const rows: object[] = Array.from({ length: 3 }, (_, n) => listed(`title_${n}`, n + 1, { media_path_id: "movies" }));
+  // A Media path: the head's Scan is drawn once `media_path_list` has answered, and reads it too.
+  const movies = { effective_methods: [], held: { bytes: 0, files: 0, titles: 0 }, last_scan: null, media_path_id: "movies", path: "/media/movies", placement: [], storage: {} };
+  const media_path_list = { media_paths: [movies], held: { files: 3, bytes: 0 }, tags: [] };
+  await mount(Library, "/", { ...rest, media_path_list, title_list: titleList(rows, ["movies"]) });
+  const asked = new Map<string, number>();
+  for (const call of calls) {
+    const question = `${call.name} ${JSON.stringify(call.args)}`;
+    asked.set(question, (asked.get(question) ?? 0) + 1);
+  }
+  assert.deepEqual(
+    [...asked].filter(([, times]) => times > 1),
+    [],
+  );
+  assert.equal(calls.filter((call) => call.name === "match_attempt_list").length, 2, "Needs a match, and No match with its count");
+});

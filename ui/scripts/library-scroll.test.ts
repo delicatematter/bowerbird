@@ -69,7 +69,7 @@ test("the Library reads every Title once and draws its next cards as its end nea
   assert.equal(page.findAll((element) => element.tagName === "BUTTON" && /Next|Show more/.test(element.textContent ?? "")).length, 0);
   await scrollToEnd();
   assert.equal(cards(page), 630);
-  assert.deepEqual(pagesRead(), [0, 60, 560], "a first screen, then the rest at the most a read takes");
+  assert.deepEqual(pagesRead(), [0, 60, 345], "a first screen, then the rest in even pages at once (#2836)");
 });
 
 // Mutation: the sort's default left at "name": the select reads By name.

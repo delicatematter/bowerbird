@@ -2949,9 +2949,10 @@ mod tests {
         assert_eq!(past.page.total, u32::try_from(TITLES).unwrap());
     }
 
-    /// #2830: a Library page works out its rows' states and counts in statements for the whole
-    /// page, so a page of shows runs as many statements for 6 rows as for 2, and never reads a
-    /// Title's Parts, files or Warnings on their own. The rows are those one whole read gives.
+    /// #2830, #2836: a Library page works out its rows' states, placement and counts in
+    /// statements for the whole page, so a page of shows runs as many statements for 6 rows as
+    /// for 2, and never reads a Title's Parts, files or Warnings on their own. The rows are those
+    /// one whole read gives.
     #[tokio::test]
     async fn a_library_page_runs_as_many_statements_for_many_rows_as_for_few() {
         const SHOWS: usize = 6;
@@ -3039,9 +3040,16 @@ mod tests {
                             },
                         )?;
                     }
-                    // As library_scan adopts: no Want.
+                    // As library_scan adopts: no Want. The rest are matched, so their state says
+                    // where their files go.
                     if n % 3 == 0 {
                         connection.execute("DELETE FROM want WHERE id = ?1", [&want.id])?;
+                    } else {
+                        connection.execute(
+                            "UPDATE want SET body = json_set(body, '$.matched_at', '2026-01-01T00:00:00Z')
+                             WHERE id = ?1",
+                            [&want.id],
+                        )?;
                     }
                 }
                 Ok(())
@@ -3061,13 +3069,37 @@ mod tests {
             profiles.clone(),
             Live::fixed(crate::EngineSettings::default()),
         );
+        // Only films have a Media path: the shows' files sit in one the Library no longer
+        // has, so each row's Want is placed and found to have no place.
+        let library = bowerbird_core::Library {
+            media_paths: vec![bowerbird_core::MediaPath {
+                id: MediaPathId::new("films"),
+                path: "/films".into(),
+                storage: bowerbird_core::Storage::default(),
+                placement: vec![bowerbird_core::PlacementRule {
+                    kind: Kind::Film,
+                    tags: Vec::new(),
+                }],
+            }],
+            max_gone: bowerbird_core::Percent::whole(10),
+            auto_adopt: true,
+            adopted_profile: None,
+            adopted_follow: false,
+            default_for_films: None,
+            default_for_shows: None,
+        };
+        let library_config = LibraryConfig::new(
+            tokio::sync::watch::channel(Arc::new(BTreeMap::from([(
+                bowerbird_core::id::LibraryId::new(bowerbird_core::Library::ID),
+                library,
+            )])))
+            .1,
+        );
         let list = TitleList {
             store: store.clone(),
-            library_config: LibraryConfig::new(
-                tokio::sync::watch::channel(Arc::new(BTreeMap::new())).1,
-            ),
+            library_config: library_config.clone(),
             served: Served {
-                unplaceable_of: want::all_placeable(),
+                unplaceable_of: unplaceable_of(library_config, bowerbird_core::Mode::Active),
                 has_indexer: Arc::new(|_| true),
                 judged_of: judging(None),
             },
@@ -3134,7 +3166,7 @@ mod tests {
             "{whole:#?}"
         );
         assert!(
-            (whole.iter()).any(|row| row["want_state"].is_string()),
+            (whole.iter()).any(|row| row["want_state"] == "no_place"),
             "{whole:#?}"
         );
         assert!(

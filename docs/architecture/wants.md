@@ -190,7 +190,7 @@ What goes, daily unless said; a setting of `0s` keeps for ever:
 **Revisit if:** the page statement's sort is made cheap and the count shows again.
 
 ### A page works out its rows' states and counts in reads of the whole page (#2830)
-**Chose:** a `title_list` page decodes its rows' Parts once (`PageParts`) for both its Wants' states and its counts. Their files, Lookings, kept Parts, `file_gone` Warnings and running upgrades are each one statement for the page. Judging reads each Part's state and running time with `json_extract`, not its body. A held file's name is parsed only when its audio tracks do not state its languages.
+**Chose:** a `title_list` page decodes its rows' Parts once (`PageParts`) for both its Wants' states and its counts. Their files, Lookings, kept Parts, `file_gone` Warnings, running upgrades and where each Want's files go (`UnplaceableOf`, #2836) are each one statement for the page. Judging reads each Part's state and running time with `json_extract`, not its body. A held file's name is parsed only when its audio tracks do not state its languages.
 **Over:** reads per Title, and each Part decoded three times.
 **Because:** a page runs as many statements for 500 rows as for 2. On a store of 650 Titles (450 shows of 60 to 150 episodes, 45,000 files), release build, the whole Library read went from 0.99 to 1.02 s to 0.54 to 0.56 s, and a 500-row page from 0.74 to 0.75 s to 0.38 to 0.39 s. What is left is mostly judging: every held file is decoded and judged by its Profile in code (about 130 ms of a 500-row page of shows), which no statement can do. Nothing outlives a request.
 **Revisit if:** judging passes half of a page's time.

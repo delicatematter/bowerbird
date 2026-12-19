@@ -82,7 +82,7 @@ pub struct Picked {
 
 /// Finds every Title placeable: for a caller that does not place files.
 pub fn all_placeable() -> UnplaceableOf {
-    Arc::new(|_, _| Ok(None))
+    Arc::new(|_, _| Ok(HashMap::new()))
 }
 
 /// Adopts, in the caller's transaction, the files a removed Title left on disk, once it is
@@ -248,10 +248,13 @@ pub type RefreshQueueOf = Arc<
         + Sync,
 >;
 
-/// Finds why a Title is [`Unplaceable`]. The library area gives it: only it knows the Media paths,
-/// their rules and their probes.
-pub type UnplaceableOf =
-    Arc<dyn Fn(&Connection, &Title) -> Result<Option<Unplaceable>, StoreError> + Send + Sync>;
+/// Finds why each of the Titles is [`Unplaceable`]; a placeable one is left out. The library
+/// area gives it: only it knows the Media paths, their rules and their probes.
+pub type UnplaceableOf = Arc<
+    dyn Fn(&Connection, &[&Title]) -> Result<HashMap<TitleId, Unplaceable>, StoreError>
+        + Send
+        + Sync,
+>;
 
 /// [`add`], with what a person picked; nothing is added when `unplaceable_of` finds the Title
 /// unplaceable.
@@ -335,7 +338,7 @@ pub fn refuse_unplaceable(
     unplaceable_of: &UnplaceableOf,
     title: &Title,
 ) -> Result<(), StoreError> {
-    match unplaceable_of(connection, title)? {
+    match unplaceable_of(connection, &[title])?.remove(&title.id) {
         Some(unplaceable) => Err(StoreError::Conflict(unplaceable.refusal())),
         None => Ok(()),
     }
@@ -1668,13 +1671,13 @@ fn with_state_of_page(
     let mut activities = activities(connection, &scoped, parts)?;
     let ids: Vec<&TitleId> = titles.iter().map(|title| &title.id).collect();
     let mut upgrades = running_upgrades(connection, &ids)?;
+    let mut unplaceable_by_title = (served.unplaceable_of)(connection, &titles)?;
     for detail in wants {
         let want = &mut detail.want;
         let judged = judged_by_title.remove(&want.title.id).unwrap_or_default();
         let activity = activities.remove(&want.title.id).unwrap_or_default();
         want.progress = progress(activity, &judged);
-        // #2836: read for the page at once.
-        let unplaceable = (served.unplaceable_of)(connection, &want.title)?;
+        let unplaceable = unplaceable_by_title.remove(&want.title.id);
         let read_only = unplaceable.as_ref().and_then(Unplaceable::read_only);
         let has_indexer = (served.has_indexer)(&want.title);
         let facts = WantFacts {

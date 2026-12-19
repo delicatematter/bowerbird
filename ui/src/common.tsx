@@ -115,17 +115,37 @@ export function rereader(run: (since: number) => void) {
 // Reads under way by key: components sharing a key would each re-read at the same change and
 // ask twice.
 const reading = new Map<string, { started: number; read: Promise<unknown> }>();
+// When each key's last answered read started.
+const answered = new Map<string, number>();
+// When the Live stream or an action last said something changed.
+let changed = 0;
+onChange(() => {
+  changed = Date.now();
+});
 
 /** Joins a read of `key` started at or after `since`; an older one may miss the change. */
 function shared<T>(key: string, load: () => Promise<T>, since: number): Promise<T> {
   const known = reading.get(key);
   if (known && known.started >= since) return known.read as Promise<T>;
-  const read = load().finally(() => {
-    if (reading.get(key)?.read === read) reading.delete(key);
-  });
-  reading.set(key, { started: Date.now(), read });
+  const started = Date.now();
+  const read = load()
+    .then((value) => {
+      answered.set(key, started);
+      return value;
+    })
+    .finally(() => {
+      if (reading.get(key)?.read === read) reading.delete(key);
+    });
+  reading.set(key, { started, read });
   return read;
 }
+
+/**
+ * A component drawn after another read `key` takes that read: one started since the last change, under way or answered
+ * within `REREAD_EVERY_MS`, so a page asks each question once as its parts appear (#2836). Sound only while every
+ * Live change sets `changed`.
+ */
+const answeredLately = (key: string) => cache.has(key) && (answered.get(key) ?? -Infinity) >= Math.max(changed, Date.now() - REREAD_EVERY_MS);
 
 /**
  * Loads once per `key`, then again quietly on every `reload` and whenever `refreshOn` says a
@@ -176,7 +196,7 @@ export function useLoad<T>(
         });
     };
     const reread = rereader((since) => run(true, since));
-    run(cache.has(key));
+    if (!answeredLately(key)) run(cache.has(key), changed);
     const off = onChange((change) => {
       const { refreshOn: touches, value } = latest.current;
       if (touches === false) return;

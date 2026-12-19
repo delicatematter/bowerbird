@@ -42,18 +42,27 @@ type Listed = { rows: ListedTitle[]; mediaPaths: MediaPathId[] };
  */
 async function everyHeld(arrived: (rows: ListedTitle[]) => void, again = true): Promise<Listed> {
   const rows = new Map<TitleId, ListedTitle>();
-  for (let offset = 0; ; ) {
-    // A first page of one screen's cards draws them while the rest is read.
-    const limit = offset === 0 ? PAGE : MAX_PAGE;
-    const page = await call<TitleListOutput>("title_list", { held: true, sort: "added", limit, offset });
+  const read = (offset: number, limit: number) => call<TitleListOutput>("title_list", { held: true, sort: "added", limit, offset });
+  const keep = (page: TitleListOutput) => {
     for (const row of page.items) if (!rows.has(row.title.id)) rows.set(row.title.id, row);
-    if (page.next_offset == null || page.next_offset <= offset) {
-      if (again && rows.size !== page.total) return everyHeld(arrived, false);
-      return { rows: [...rows.values()], mediaPaths: page.media_paths.map((tab) => tab.media_path_id) };
-    }
+  };
+  // A first page of one screen's cards draws them while the rest is read.
+  let page = await read(0, PAGE);
+  keep(page);
+  for (let offset = 0; page.next_offset != null && page.next_offset > offset; ) {
     arrived([...rows.values()]);
     offset = page.next_offset;
+    // The rest at once, in as few even pages as the limit allows, so the server reads them side by side (#2836).
+    // The last takes all it may, as a lone page did, so a Title added meanwhile still comes.
+    const count = Math.max(1, Math.ceil((page.total - offset) / MAX_PAGE));
+    const limit = Math.ceil((page.total - offset) / count);
+    const pages = await Promise.all(Array.from({ length: count }, (_, n) => read(offset + n * limit, n === count - 1 ? MAX_PAGE : limit)));
+    pages.forEach(keep);
+    page = pages[count - 1];
+    offset += (count - 1) * limit;
   }
+  if (again && rows.size !== page.total) return everyHeld(arrived, false);
+  return { rows: [...rows.values()], mediaPaths: page.media_paths.map((tab) => tab.media_path_id) };
 }
 
 const DECADES = Array.from({ length: 11 }, (_, n) => `${2020 - n * 10}s`);

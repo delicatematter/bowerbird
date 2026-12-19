@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, TryLockError};
 use std::time::{Duration, Instant};
 
 use bowerbird_core::{ErrorKind, OperationError};
@@ -103,8 +103,9 @@ pub struct Store {
 struct Inner {
     // One writer: SQLite has one anyway.
     connection: Mutex<Connection>,
-    /// For [`Store::read`]: WAL lets it read beside the writer (docs/architecture/store.md).
-    reader: Mutex<Connection>,
+    /// For [`Store::read`]: WAL lets them read beside the writer and each other
+    /// (docs/architecture/store.md).
+    readers: [Mutex<Connection>; 2],
 }
 
 impl Store {
@@ -112,11 +113,14 @@ impl Store {
     /// this order.
     pub fn open(path: PathBuf, areas: &'static [Tables]) -> Result<Self, StoreError> {
         let connection = open(&path, areas)?;
-        let reader = open_reader(&path)?;
+        let readers = [
+            Mutex::new(open_reader(&path)?),
+            Mutex::new(open_reader(&path)?),
+        ];
         Ok(Self {
             inner: Arc::new(Inner {
                 connection: Mutex::new(connection),
-                reader: Mutex::new(reader),
+                readers,
             }),
         })
     }
@@ -158,9 +162,9 @@ impl Store {
         }
     }
 
-    /// [`Store::call`] for a long read, on a connection of its own: neither a write nor a
-    /// short read waits for it, only another long read. `f` sees one snapshot of the store
-    /// and cannot write (`query_only`).
+    /// [`Store::call`] for a long read, on a reader connection: neither a write nor a short
+    /// read waits for it, and two long reads run side by side; a third waits. `f` sees one
+    /// snapshot of the store and cannot write (`query_only`).
     #[track_caller]
     pub fn read<T, F>(&self, f: F) -> impl Future<Output = Result<T, StoreError>> + use<T, F>
     where
@@ -173,7 +177,21 @@ impl Store {
             tokio::task::spawn_blocking(move || {
                 // A read that panicked wrote nothing: its open snapshot is all it can leave.
                 let lock = || {
-                    let reader = inner.reader.lock().unwrap_or_else(PoisonError::into_inner);
+                    // The first free reader.
+                    let free = inner
+                        .readers
+                        .iter()
+                        .find_map(|reader| match reader.try_lock() {
+                            Ok(reader) => Some(reader),
+                            Err(TryLockError::Poisoned(poisoned)) => Some(poisoned.into_inner()),
+                            Err(TryLockError::WouldBlock) => None,
+                        });
+                    let reader = match free {
+                        Some(reader) => reader,
+                        None => inner.readers[0]
+                            .lock()
+                            .unwrap_or_else(PoisonError::into_inner),
+                    };
                     if !reader.is_autocommit() {
                         reader.execute_batch("ROLLBACK")?;
                     }
@@ -606,6 +624,35 @@ mod tests {
         assert_eq!(read, 1, "the write is not committed yet");
         release.send(()).unwrap();
         writing.await.unwrap().unwrap();
+    }
+
+    /// #2836: the Library page's first rows and `media_path_list`'s read are both long reads,
+    /// sent together; neither waits for the other.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn two_long_reads_run_side_by_side() {
+        let dir = TempDir::new().unwrap();
+        let store = opened(&dir, &[OLD]).unwrap();
+        let (entered, inside) = std::sync::mpsc::channel();
+        let (release, gate) = std::sync::mpsc::channel::<()>();
+        let long = tokio::spawn(store.read(move |_| {
+            entered.send(()).unwrap();
+            gate.recv().unwrap();
+            Ok(())
+        }));
+        tokio::task::spawn_blocking(move || inside.recv().unwrap())
+            .await
+            .unwrap();
+        let other = store.read(|connection| {
+            Ok(connection
+                .query_row("SELECT count(*) FROM thing", [], |row| row.get::<_, i64>(0))?)
+        });
+        let other = tokio::time::timeout(Duration::from_secs(30), other)
+            .await
+            .expect("a second long read never waits for the first")
+            .unwrap();
+        assert_eq!(other, 0);
+        release.send(()).unwrap();
+        long.await.unwrap().unwrap();
     }
 
     #[tokio::test]
