@@ -1,8 +1,8 @@
 // pnpm test
 // #1931, #2011: at a phone's width the account stays a link in reach, the search placeholder is
 // whole, the Library's filters fold so the first card is on the first screen, and joined figures
-// in a stacked cell keep single spaces and never start a line with a separator. The desktop keeps
-// its filters in the toolbar. happy-dom draws the page; headless Chrome lays it out with style.css.
+// in a stacked cell keep single spaces and never start a line with a separator. #2794: the desktop's
+// toolbar is one row. happy-dom draws the page; headless Chrome lays it out with style.css.
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { createElement, type ComponentType, type ReactNode } from "react";
@@ -74,7 +74,8 @@ type Header = {
   key: string;
   card: number;
   fields: boolean;
-  fold: string;
+  /** How many lines the toolbar's first row takes. */
+  lines: number;
 };
 
 // The placeholder is measured in the input's own font: Chrome does not report a placeholder's overflow.
@@ -92,14 +93,14 @@ const HEADER = `(() => {
     room: input.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight),
     key: getComputedStyle(document.querySelector(".search-key")).display,
     card: document.querySelector(".grid > li").getBoundingClientRect().top,
-    fields: document.querySelector(".filter-fields input").getBoundingClientRect().height > 0,
-    fold: getComputedStyle(document.querySelector(".filters-fold")).display,
+    fields: (document.querySelector(".filter-fields input")?.getBoundingClientRect().height ?? 0) > 0,
+    lines: new Set([...document.querySelector(".toolbar-row").children].map((child) => Math.round(child.getBoundingClientRect().top))).size,
   };
 })()`;
 
 // Mutations: `.account a { display: none }` back at 40rem: width 0. The search back beside Sign out
-// (no `order: 2` and `flex: 1 1 100%`): the placeholder has no room. `.filter-fields:not(.open)`
-// shown: the first card is below the first screen.
+// (no `order: 2` and `flex: 1 1 100%`): the placeholder has no room. The Filters row open at first:
+// the first card is below the first screen.
 test("at 390 px the account is a link in reach, the placeholder whole and the first card on the first screen", { skip: noChrome }, async () => {
   const page = await mount(App, "/", library);
   assert.equal(page.find("Wren", "a").getAttribute("href"), "/settings/account");
@@ -137,12 +138,12 @@ for (const width of [390, 600, 900, 901, 1024, 1440, 2560]) {
   });
 }
 
-// Mutation: `.filters-fold { display: none }` dropped: the Filters button shows on a desktop.
-test("at 1440 px the filters show unfolded and the shortcut is a key cap", { skip: noChrome }, async () => {
+// #2794. Mutation: the name box at `flex: 1 1 100%`: the sort wraps to a second line.
+test("at 1440 px the toolbar is one row with the filters shut, and the shortcut is a key cap", { skip: noChrome }, async () => {
   await mount(App, "/", library);
   const seen = await measure<Header>(document.body.innerHTML, 1440, HEADER, { whole: true });
-  assert.equal(seen.fields, true);
-  assert.equal(seen.fold, "none", "no Filters button");
+  assert.equal(seen.fields, false);
+  assert.equal(seen.lines, 1);
   assert.equal(seen.key, "grid");
   assert.ok(seen.placeholder <= seen.room, `placeholder ${seen.placeholder} px in ${seen.room} px`);
 });

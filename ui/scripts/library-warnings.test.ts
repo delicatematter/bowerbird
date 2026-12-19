@@ -1,6 +1,6 @@
 // pnpm test
 // #1830, BEHAVIORS.md 7.6 and 7.9: the navigation's Warnings entry shows only while a Warning is
-// open and not dismissed, with their count; the Library's top shows Hard errors, never Warnings.
+// open and not dismissed, with their count; the top of every page shows Hard errors, never Warnings.
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { act, type ComponentType } from "react";
@@ -110,7 +110,7 @@ test("the Library shows no Warning at its top", async () => {
   assert.ok(!page.text().includes("Title warning_a"));
 });
 
-test("the Library's top names each Hard error and links to where it is fixed", async () => {
+test("the top of the page names each Hard error and links to where it is fixed", async () => {
   const { given } = answers(
     ["warning_a"],
     [
@@ -119,7 +119,7 @@ test("the Library's top names each Hard error and links to where it is fixed", a
       { kind: "trackers", warning_ids: [], missing: [] },
     ],
   );
-  const page = await mount(Library, "/", given);
+  const page = await mount(App, "/", given);
   assert.deepEqual(strip(page), [
     ["Download client unavailable", "Downloads"],
     ["No Media path usable", "Media paths"],
@@ -134,17 +134,31 @@ test("the Library's top names each Hard error and links to where it is fixed", a
 test("the download client's Hard error reads the state word Downloads reads", async () => {
   for (const client of ["off", "down", "refused"]) {
     const { given } = answers(["warning_a"], [{ kind: "download_client", warning_ids: ["warning_a"], missing: [], client }]);
-    const banner = strip(await mount(Library, "/", given));
+    const banner = strip(await mount(App, "/", given));
     const downloads = await mount(Downloads, "/downloads", { ...given, download_list: { client, error: null, items: [], total: 0, next_offset: null } });
     const pill = words(downloads.findAll((element) => element.matches(".client-state .pill"))[0] as HTMLElement);
     assert.deepEqual(banner, [[`Download client ${pill.toLowerCase()}`, "Downloads"]]);
   }
 });
 
+// #2794. Mutation: `HardErrors` taken out of the page frame: neither page has the banner.
+test("the Hard errors sit in the page frame under the top menu, above the page, on the Library and on Wants", async () => {
+  const { given } = answers([], [{ kind: "download_client", warning_ids: [], missing: [], client: "off" }]);
+  for (const address of ["/", "/wants"]) {
+    const page = await mount(App, address, given);
+    const banner = page.findAll((element) => element.className === "hard-errors")[0];
+    assert.ok(banner, address);
+    const main = banner.parentElement as HTMLElement;
+    assert.equal(main.tagName, "MAIN", address);
+    assert.equal(main.firstElementChild, banner, `${address}: first in the page frame`);
+    assert.equal(main.querySelector(".page-head")?.compareDocumentPosition(banner), Node.DOCUMENT_POSITION_PRECEDING, address);
+  }
+});
+
 // #2127
 test("a missing default Media path is a Hard error naming its Kind", async () => {
   const { given } = answers([], [{ kind: "media_path_defaults", warning_ids: [], missing: ["film", "show"] }]);
-  const page = await mount(Library, "/", given);
+  const page = await mount(App, "/", given);
   assert.deepEqual(strip(page), [["No default for films or shows", "Media paths"]]);
   assert.equal(page.find("Media paths", "A").getAttribute("href"), "/settings/storage");
 });

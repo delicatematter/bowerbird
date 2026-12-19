@@ -1815,6 +1815,10 @@ export type ListedTitle = {
   upgrading: boolean;
   /** Its Want's `state`, by [`WantState::of_title`]. */
   want_state: WantState | null;
+  /** The `wants_better` filter keeps it. */
+  wants_better: boolean;
+  /** The `warned` filter keeps it. */
+  warned: boolean;
   /**
    * What a player last said was watched of it; null when never watched, or no player
    * syncs watch data.

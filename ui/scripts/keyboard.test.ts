@@ -176,7 +176,7 @@ const ANSWERS: Answers = {
     setup: false,
     user: { added_at: "2026-01-01T00:00:00Z", display_name: "Wren", email: "wren@example.invalid", id: "user_1", password: true },
   },
-  system_info: { mode: "live", started_at: "2026-01-01T00:00:00Z" },
+  system_info: { hard_errors: [], mode: "live", started_at: "2026-01-01T00:00:00Z" },
   onboarding_get: { media_paths: 1, metadata: null, skipped: false, unfinished: false },
   warning_list: { items: [], total: 0, next_offset: null },
   want_list: { items: [], total: 0, next_offset: null, counts: {} },

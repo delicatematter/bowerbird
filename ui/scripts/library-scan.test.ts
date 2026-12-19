@@ -6,6 +6,7 @@ import { after, test } from "node:test";
 import type { ComponentType } from "react";
 import { act, createElement, Fragment } from "react";
 import { calls, done, load, mount, settle, stepped, words, type Answers, type Page } from "./page.ts";
+import { listed, titleList } from "./listed.ts";
 
 after(done);
 
@@ -49,16 +50,11 @@ const empty = { items: [], total: 0, next_offset: null };
 
 const answers = (mediaPaths: object[], more: Answers = {}): Answers => ({
   media_path_list: { held: { bytes: 58.9 * GB, files: 47, titles: 17 }, media_paths: mediaPaths, tags: [] },
-  title_list: (args: Record<string, unknown>) => ({
-    all: 17,
-    items: [],
-    media_paths: [
-      { media_path_id: "movies", titles: 6 },
-      { media_path_id: "series", titles: 11 },
-    ],
-    total: args.media_path_id === "movies" ? 6 : args.media_path_id === "series" ? 11 : 17,
-    next_offset: null,
-  }),
+  // 6 films under movies, 11 shows under series.
+  title_list: titleList(
+    Array.from({ length: 17 }, (_, n) => (n < 6 ? listed(`title_${n}`, n, { media_path_id: "movies" }) : listed(`title_${n}`, n, { media_path_id: "series", title: { kind: "show" } }))),
+    ["movies", "series"],
+  ),
   onboarding_get: { media_paths: 2, metadata: null, skipped: false, unfinished: false },
   warning_list: empty,
   library_unmatched: { ignored: {}, items: [], media_paths: {}, next_offset: null, reasons: {}, total: 0, waiting: 0 },

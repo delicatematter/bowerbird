@@ -9,9 +9,9 @@
 mod common;
 
 use bowerbird_core::id::UserId;
-use bowerbird_core::{CallContext, Caller, PartState};
+use bowerbird_core::{CallContext, Caller, PartState, WarningKind};
 use bowerbird_rules::Profiles;
-use bowerbird_wants::want;
+use bowerbird_wants::{want, warning};
 use common::World;
 use serde_json::{Value, json};
 
@@ -94,4 +94,95 @@ async fn a_held_film_lists_its_media_path_added_time_hdr_and_rate_against_target
     for field in ["added_at", "hdr", "per_hour", "target"] {
         assert_eq!(nothing[field], Value::Null, "{field}: {nothing}");
     }
+}
+
+/// #2794: the Library lists from the store alone. With the Media path's folder gone, as a disk
+/// not mounted, a held film is still listed under it, and its row says the Warning filter keeps it.
+/// Mutations: a `read_dir` of each Media path in `title_list`: the call fails; `warned: false`: the
+/// first row reads false.
+#[tokio::test(start_paused = true)]
+async fn the_list_reads_no_disk_and_says_which_filters_keep_a_row() {
+    let world = World::new();
+    let plugins = bowerbird_engine::Plugins {
+        profiles: profiles(),
+        ..world.plugins()
+    };
+    let engine = world.engine(world.settings(), plugins);
+    let registry = world.registry_with(&profiles(), &engine);
+    let (warned, part_id) = world
+        .matched_film("Glass Harbor", 2011, "full", PartState::Missing, Some(90))
+        .await;
+    let (quiet, quiet_part) = world
+        .matched_film(
+            "Paper Moon Road",
+            1999,
+            "full",
+            PartState::Missing,
+            Some(90),
+        )
+        .await;
+    let title_id = warned.title.id.clone();
+    world
+        .store
+        .call(move |c| {
+            let quality = r#"{"source": "blu_ray", "resolution": "1080p"}"#;
+            for (part, path) in [
+                (&part_id, "Glass Harbor (2011)/a.mkv"),
+                (&quiet_part, "Paper Moon Road (1999)/a.mkv"),
+            ] {
+                common::hold(c, part, "films", path, 7 * GB, quality)?;
+                want::set_part_state(c, part, PartState::Available)?;
+            }
+            warning::raise(
+                c,
+                &warning::NewWarning {
+                    kind: WarningKind::FileGone,
+                    subject: warning::Subject::Title(title_id),
+                    want_id: None,
+                    part_ids: vec![part_id],
+                    paths: Vec::new(),
+                    reason: None,
+                    client: None,
+                    release_id: None,
+                    release_name: None,
+                    message: "gone".into(),
+                },
+            )?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "the test unmounts its own Media path"
+    )]
+    std::fs::remove_dir_all(world.path("films")).unwrap();
+
+    let context = CallContext {
+        caller: Caller::User(UserId::generate()),
+    };
+    let listed = registry
+        .call(context, "title_list", json!({}))
+        .await
+        .unwrap();
+    let rows: Vec<(Value, Value, Value)> = listed["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|item| {
+            (
+                item["title"]["id"].clone(),
+                item["media_path_id"].clone(),
+                item["warned"].clone(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            (json!(warned.title.id), json!("films"), json!(true)),
+            (json!(quiet.title.id), json!("films"), json!(false)),
+        ],
+        "{listed}"
+    );
 }

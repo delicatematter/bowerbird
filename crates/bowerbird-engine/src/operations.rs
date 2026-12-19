@@ -1117,6 +1117,10 @@ pub struct ListedTitle {
     pub per_hour: Option<u64>,
     /// Those Levels' `target` in bytes per hour, averaged as `per_hour` is.
     pub target: Option<u64>,
+    /// The `wants_better` filter keeps it.
+    pub wants_better: bool,
+    /// The `warned` filter keeps it.
+    pub warned: bool,
 }
 
 /// A Media path and how many Titles `title_list` lists under it.
@@ -1184,8 +1188,12 @@ impl Operation for TitleList {
         let (page, mut counts) = self
             .store
             .call(move |connection| {
+                // Read whether filtered or not: each row says it, so a page filters its rows itself.
+                let wanting: BTreeSet<TitleId> = want::wanting_better_titles(connection, &served)?
+                    .into_iter()
+                    .collect();
                 if input.wants_better {
-                    filter.title_ids = Some(want::wanting_better_titles(connection, &served)?);
+                    filter.title_ids = Some(wanting.iter().cloned().collect());
                 }
                 // Placed here, not in SQL, so a tab never disagrees with where files go.
                 let mut counts: HashMap<Option<MediaPathId>, u32> = HashMap::new();
@@ -1216,6 +1224,7 @@ impl Operation for TitleList {
                     .map(|summary| &summary.title.id)
                     .collect();
                 let mut added = want::added_at(connection, &ids)?;
+                let warned = want::warned(connection, &ids)?;
                 let titles = (page.titles.into_iter())
                     .map(|summary| {
                         let id = &summary.title.id;
@@ -1226,6 +1235,8 @@ impl Operation for TitleList {
                             hdr: rate.hdr,
                             per_hour: rate.per_hour,
                             target: rate.target,
+                            wants_better: wanting.contains(id),
+                            warned: warned.contains(id),
                             summary,
                         }
                     })

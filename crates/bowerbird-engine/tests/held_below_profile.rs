@@ -147,6 +147,21 @@ async fn a_done_film_whose_file_meets_no_level_reads_done_and_wants_better() {
     assert_eq!(ids, [&json!(h.title_id)], "{listed}");
 }
 
+/// #2794: the Library filters in the page, so the plain list's row says what the Wants better
+/// filter keeps. Mutation: `wants_better: false` in `title_list`: the row reads false.
+#[tokio::test(start_paused = true)]
+async fn the_plain_list_says_the_film_wants_better() {
+    let h = Harness::done_at_480p().await;
+    let listed = h.call("title_list", json!({})).await;
+    let rows: Vec<(&Value, &Value)> = listed["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|item| (&item["title"]["id"], &item["wants_better"]))
+        .collect();
+    assert_eq!(rows, [(&json!(h.title_id), &json!(true))], "{listed}");
+}
+
 /// Removed with its file kept, then asked for again under the same
 /// Profile. The kept file is its at once, the Want reads Done, and what the Profile wants
 /// better is searched at once.

@@ -229,7 +229,15 @@ async fn want_list_serves_each_wants_title_as_title_list_counts_it() {
     assert_eq!(listed["items"][0]["id"], serde_json::json!(want.id));
     // title_list adds what only its rows serve (`ListedTitle`).
     let mut listed_title = titles["items"][0].clone();
-    for field in ["media_path_id", "added_at", "hdr", "per_hour", "target"] {
+    for field in [
+        "media_path_id",
+        "added_at",
+        "hdr",
+        "per_hour",
+        "target",
+        "wants_better",
+        "warned",
+    ] {
         listed_title.as_object_mut().unwrap().remove(field);
     }
     assert_eq!(*summary, listed_title, "{listed}");

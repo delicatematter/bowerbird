@@ -1,31 +1,31 @@
-// Type-only imports: node --test has no bundler.
-import type { Kind, Resolution, TitleSort } from "./types";
+// node --test has no bundler: imports name the file.
+import type { Kind, ListedTitle, Resolution, TitleSort } from "./types";
+import { comparable } from "./search-results.ts";
 
-/** The address's `quality`, and what it asks `title_list` for. */
-export const QUALITIES: {
-  label: string;
-  value: string;
-  ask: { min_resolution?: Resolution; below_resolution?: Resolution; resolution_unknown?: boolean };
-}[] = [
-  { label: "Any quality", value: "", ask: {} },
-  { label: "720p or better", value: "720p", ask: { min_resolution: "720p" } },
-  { label: "1080p or better", value: "1080p", ask: { min_resolution: "1080p" } },
-  { label: "2160p", value: "2160p", ask: { min_resolution: "2160p" } },
-  { label: "Below 1080p", value: "below-1080p", ask: { below_resolution: "1080p" } },
-  { label: "Below 2160p", value: "below-2160p", ask: { below_resolution: "2160p" } },
-  { label: "Quality unknown", value: "unknown", ask: { resolution_unknown: true } },
+const RESOLUTIONS: Resolution[] = ["480p", "576p", "720p", "1080p", "2160p"];
+
+/** `resolution` is a held Title's lowest; null when one of its files has none read, which is below every level. */
+const atLeast = (level: Resolution) => (row: ListedTitle) =>
+  row.held && row.resolution !== null && RESOLUTIONS.indexOf(row.resolution) >= RESOLUTIONS.indexOf(level);
+const below = (level: Resolution) => (row: ListedTitle) => row.held && !atLeast(level)(row);
+
+/** The address's `quality`, and the rows it keeps, as `title_list`'s resolution filters keep them. */
+export const QUALITIES: { label: string; value: string; keeps: (row: ListedTitle) => boolean }[] = [
+  { label: "Any quality", value: "", keeps: () => true },
+  { label: "720p or better", value: "720p", keeps: atLeast("720p") },
+  { label: "1080p or better", value: "1080p", keeps: atLeast("1080p") },
+  { label: "2160p", value: "2160p", keeps: atLeast("2160p") },
+  { label: "Below 1080p", value: "below-1080p", keeps: below("1080p") },
+  { label: "Below 2160p", value: "below-2160p", keeps: below("2160p") },
+  { label: "Quality unknown", value: "unknown", keeps: (row) => row.held && row.resolution === null },
 ];
 
-/** The address's `state`, and what it asks `title_list` for. */
-export const STATES: {
-  label: string;
-  value: string;
-  ask: { complete?: boolean; wants_better?: boolean };
-}[] = [
-  { label: "Any state", value: "", ask: {} },
-  { label: "Complete", value: "complete", ask: { complete: true } },
-  { label: "Incomplete", value: "incomplete", ask: { complete: false } },
-  { label: "Wants better", value: "wants-better", ask: { wants_better: true } },
+/** The address's `state`, and the rows it keeps. Complete as `PartCounts::complete` says it. */
+export const STATES: { label: string; value: string; keeps: (row: ListedTitle) => boolean }[] = [
+  { label: "Any state", value: "", keeps: () => true },
+  { label: "Complete", value: "complete", keeps: (row) => row.parts_available >= row.parts_out_all },
+  { label: "Incomplete", value: "incomplete", keeps: (row) => row.parts_available < row.parts_out_all },
+  { label: "Wants better", value: "wants-better", keeps: (row) => row.wants_better },
 ];
 
 export const KINDS: { label: string; value: Kind | "" }[] = [
@@ -35,11 +35,14 @@ export const KINDS: { label: string; value: Kind | "" }[] = [
 ];
 
 export const SORTS: { label: string; value: TitleSort }[] = [
+  { label: "Recently added", value: "added" },
   { label: "By name", value: "name" },
   { label: "By year", value: "year" },
-  { label: "Recently added", value: "added" },
   { label: "Largest", value: "size" },
 ];
+
+/** Where an address names no sort. */
+const DEFAULT_SORT: TitleSort = "added";
 
 /** The sort that exists only with the Watched column. */
 export const WATCHED_SORT: { label: string; value: TitleSort } = { label: "Last watched", value: "watched" };
@@ -60,7 +63,7 @@ export type LibraryFilter = {
   /** Only Titles never watched; only while the Watched column exists. */
   unwatched: boolean;
   sort: TitleSort;
-  /** The Organize mode: a mode, not a filter, so no chip and no `title_list` ask. */
+  /** The Organize mode: a mode, not a filter, so no chip. */
   organize: boolean;
 };
 
@@ -91,7 +94,7 @@ export function filterOf(query: URLSearchParams): LibraryFilter {
     locked: query.has("locked"),
     warned: query.has("warned"),
     unwatched: query.has("unwatched"),
-    sort: [...SORTS, WATCHED_SORT].find((s) => s.value === query.get("sort"))?.value ?? "name",
+    sort: [...SORTS, WATCHED_SORT].find((s) => s.value === query.get("sort"))?.value ?? DEFAULT_SORT,
     organize: query.has("organize"),
   };
 }
@@ -110,7 +113,7 @@ export function addressOf(filter: LibraryFilter): string {
   if (filter.locked) query.set("locked", "");
   if (filter.warned) query.set("warned", "");
   if (filter.unwatched) query.set("unwatched", "");
-  if (filter.sort !== "name") query.set("sort", filter.sort);
+  if (filter.sort !== DEFAULT_SORT) query.set("sort", filter.sort);
   if (filter.organize) query.set("organize", "");
   // `locked=` reads as `locked`; so `organize=`.
   const search = query.toString().replace(/=(?=&|$)/g, "");
@@ -135,21 +138,53 @@ export function chipsOf(filter: LibraryFilter, watching = false): { key: string;
   ].filter((chip) => !!chip);
 }
 
-/** `title_list`'s input for the filter, the Library being what is held. Without `watching`, the watch filter and sort ask nothing. */
-export function askOf(filter: LibraryFilter, watching = false) {
-  return {
-    held: true,
-    media_path_id: filter.mediaPath || undefined,
-    name: filter.name || undefined,
-    tags: filter.tags,
-    kinds: filter.kind ? [filter.kind] : [],
-    profile_id: filter.profile || undefined,
-    locked: filter.locked || undefined,
-    warned: filter.warned || undefined,
-    unwatched: (watching && filter.unwatched) || undefined,
-    ...QUALITIES.find((q) => q.value === filter.quality)?.ask,
-    ...STATES.find((s) => s.value === filter.state)?.ask,
-    ...yearsOf(filter.year),
-    sort: watching || filter.sort !== WATCHED_SORT.value ? filter.sort : "name",
-  };
+/** Whether `row` passes every filter but the Media path tab. `watching`: the Watched column exists. */
+function kept(row: ListedTitle, filter: LibraryFilter, watching: boolean, name: string): boolean {
+  const { title } = row;
+  const years = yearsOf(filter.year);
+  return (
+    (!name || comparable(title.name).includes(name)) &&
+    (!filter.kind || title.kind === filter.kind) &&
+    filter.tags.every((tag) => title.tags.includes(tag)) &&
+    (!filter.profile || title.profile_id === filter.profile) &&
+    (!years || (title.year !== null && title.year >= years.min_year && title.year <= years.max_year)) &&
+    (!filter.locked || title.locked) &&
+    (!filter.warned || row.warned) &&
+    (!watching || !filter.unwatched || row.watched === null) &&
+    (QUALITIES.find((q) => q.value === filter.quality)?.keeps(row) ?? true) &&
+    (STATES.find((s) => s.value === filter.state)?.keeps(row) ?? true)
+  );
+}
+
+/** A name as the name sort reads it: a leading The, A or An aside, case aside. */
+const sortName = (name: string) => name.replace(/^(the|an|a) /i, "").toLowerCase();
+
+const byText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+
+/** Present first, newest first. */
+const newestFirst = (a: string | null, b: string | null) => (a === b ? 0 : a === null ? 1 : b === null ? -1 : byText(b, a));
+
+/** `title_list`'s orders (`TitleSort::order_by`). */
+const ORDERS: Partial<Record<TitleSort, (a: ListedTitle, b: ListedTitle) => number>> = {
+  name: (a, b) => byText(sortName(a.title.name), sortName(b.title.name)) || (a.title.year ?? -1) - (b.title.year ?? -1) || byText(a.title.id, b.title.id),
+  year: (a, b) =>
+    (a.title.year === null ? 1 : 0) - (b.title.year === null ? 1 : 0) || (b.title.year ?? 0) - (a.title.year ?? 0) || ORDERS.name!(a, b),
+  added: (a, b) => newestFirst(a.added_at, b.added_at) || byText(b.title.id, a.title.id),
+  size: (a, b) => b.bytes - a.bytes || ORDERS.name!(a, b),
+  // Watched with no date sorts after every dated one and before never watched.
+  watched: (a, b) => newestFirst(a.watched ? (a.watched.at ?? "") : null, b.watched ? (b.watched.at ?? "") : null) || ORDERS.name!(a, b),
+};
+
+/**
+ * The Library's rows for `filter`, filtered and sorted in the page: `shown` in the tab picked, and how many each
+ * Media path's tab and Everything would show. `watching`: the Watched column, its filter and its sort exist.
+ */
+export function libraryView(rows: ListedTitle[], filter: LibraryFilter, watching = false) {
+  const name = comparable(filter.name);
+  const passing = rows.filter((row) => kept(row, filter, watching, name));
+  const tabs = new Map<string, number>();
+  for (const row of passing) if (row.media_path_id) tabs.set(row.media_path_id, (tabs.get(row.media_path_id) ?? 0) + 1);
+  const sort = watching || filter.sort !== WATCHED_SORT.value ? filter.sort : DEFAULT_SORT;
+  const shown = (filter.mediaPath ? passing.filter((row) => row.media_path_id === filter.mediaPath) : passing).sort(ORDERS[sort]);
+  return { shown, tabs, all: passing.length };
 }

@@ -26,7 +26,7 @@ const attribute = (element: Node, name: string): unknown => {
   return (found?.value as Node | undefined)?.value;
 };
 
-test("an on/off value is drawn only as the Switch, and no page draws a round glyph as text", () => {
+test("an on/off value is drawn only as the Switch, a list filter only as the Check, and no page draws a round glyph as text", () => {
   const faults: string[] = [];
   for (const file of pages) {
     const { program } = parseSync(file, readFileSync(join(src, file), "utf8"));
@@ -34,7 +34,7 @@ test("an on/off value is drawn only as the Switch, and no page draws a round gly
       if (node.type === "JSXOpeningElement") {
         const name = (node.name as Node).name;
         const type = attribute(node, "type");
-        if (name === "input" && (type === "checkbox" || type === "radio")) faults.push(`${file}: <input type="${type}">`);
+        if (name === "input" && (type === "radio" || (type === "checkbox" && file !== "check.tsx"))) faults.push(`${file}: <input type="${type}">`);
         if (attribute(node, "role") === "switch" && file !== "switch.tsx") faults.push(`${file}: role="switch" outside Switch`);
       }
       const text = node.type === "JSXText" || node.type === "Literal" ? node.value : undefined;

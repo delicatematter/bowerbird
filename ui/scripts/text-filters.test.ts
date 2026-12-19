@@ -3,8 +3,9 @@
 // as a value, and comes off when its box is emptied; Wants counts as the Library does.
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
-import type { ComponentType } from "react";
+import { act, type ComponentType } from "react";
 import { calls, done, load, mount, words, type Page } from "./page.ts";
+import { listed, titleList } from "./listed.ts";
 
 after(done);
 
@@ -12,13 +13,9 @@ const { Library } = await load<{ Library: ComponentType }>("pages/Library.tsx");
 const { Wants } = await load<{ Wants: ComponentType }>("pages/Wants.tsx");
 
 const library = {
-  // 17 Titles, none of which a filter matches. An empty Library shows no filters (#2204).
-  title_list: (args: Record<string, unknown>) => {
-    const filtered = args.limit !== 1 && (args.name || (args.tags as string[]).length > 0 || args.min_year);
-    const total = filtered ? 0 : 17;
-    return { items: [], total, next_offset: null, media_paths: [], all: total };
-  },
-  media_path_list: { media_paths: [], held: { files: 0, bytes: 0 }, tags: ["horror", "standup"] },
+  // 17 Titles, two of them Tagged. An empty Library shows no filters (#2204).
+  title_list: titleList(Array.from({ length: 17 }, (_, n) => listed(`title_${n}`, n, { title: { tags: n === 0 ? ["horror"] : n === 1 ? ["standup"] : [] } }))),
+  media_path_list: { media_paths: [], held: { files: 0, bytes: 0 }, tags: [] },
   onboarding_get: { media_paths: 1, metadata: null, skipped: false, unfinished: false },
   library_unmatched: { ignored: {}, items: [], media_paths: {}, next_offset: null, reasons: {}, total: 0, waiting: 0 },
   match_attempt_list: { adopted_needs_pick: 0, adopted_waiting: 0, library_matched: 0, items: [], total: 0, next_offset: null },
@@ -29,7 +26,12 @@ const library = {
 
 const count = (page: Page) => page.findAll((element) => element.classList.contains("head-summary"))[0]?.textContent;
 
-const box = (page: Page, label: string) => page.find<HTMLInputElement>(label, "INPUT");
+/** A filter's box; the Filters row is opened first when it holds the box and is shut. */
+function box(page: Page, label: string): HTMLInputElement {
+  const filters = page.find<HTMLButtonElement>("Filters", "BUTTON");
+  if (label !== "Filter by name" && filters.getAttribute("aria-expanded") === "false") act(() => filters.click());
+  return page.find<HTMLInputElement>(label, "INPUT");
+}
 
 /** Types `text` into the box and presses Enter. */
 async function enter(page: Page, label: string, text: string) {
@@ -43,7 +45,7 @@ test("a Tag no Title shows becomes no filter, and the box says so", async () => 
   assert.equal(page.address(), "/");
   assert.equal(box(page, "Tag").value, "hor", "the text stays");
   assert.equal(box(page, "Tag").getAttribute("aria-invalid"), "true");
-  assert.ok(!calls.some((call) => call.name === "title_list" && (call.args.tags as string[]).length > 0));
+  assert.equal(calls.filter((call) => call.name === "title_list").length, 1, "read once, filtered in the page");
 });
 
 test("a known Tag is offered as it is typed and applies on Enter", async () => {
@@ -138,9 +140,3 @@ test("Wants filtered to nothing reads 0 of the Wants the tab shows, and the tabs
   assert.deepEqual(tabs, ["1", "1", "1"]);
 });
 
-test("a Tag in the address is not marked when the known Tags fail to load", async () => {
-  const { media_path_list: _, ...without } = library;
-  const page = await mount(Library, "/?tag=horror", without);
-  assert.equal(box(page, "Tag").value, "horror");
-  assert.equal(box(page, "Tag").getAttribute("aria-invalid"), null);
-});

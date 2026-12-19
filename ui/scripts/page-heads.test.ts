@@ -11,6 +11,7 @@ import { fileURLToPath } from "node:url";
 import { createElement, type ComponentType } from "react";
 import type { Field, User } from "../src/types.ts";
 import { done, load, mount, words, type Answers, type Page } from "./page.ts";
+import { listed, titleList } from "./listed.ts";
 
 after(done);
 
@@ -34,7 +35,7 @@ const TITLE = { id: "title_larkspur0000000000", name: "Larkspur", year: 2020, ki
 const NONE = { items: [], total: 0, next_offset: null };
 
 const answers: Answers = {
-  title_list: { items: [], total: 3, next_offset: null, media_paths: [], all: 3 },
+  title_list: titleList([listed("title_a", 1), listed("title_b", 2), listed("title_c", 3)]),
   media_path_list: { media_paths: [], held: { files: 0, bytes: 0 }, tags: [] },
   onboarding_get: { media_paths: 1, metadata: null, skipped: false, unfinished: false },
   library_unmatched: { ignored: {}, items: [], media_paths: {}, next_offset: null, reasons: {}, total: 0, waiting: 0 },

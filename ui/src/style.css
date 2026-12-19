@@ -1704,20 +1704,78 @@ td .field-error {
   align-items: flex-start;
 }
 
-/* `FilterBar`: on a desktop its filters sit in the toolbar's own row. */
-.filter-fields {
-  display: contents;
+/* The Library's `FilterBar`: name, sort and Filters on one row; the filters on a second row once opened. */
+.library-toolbar {
+  flex-direction: column;
+  flex-wrap: nowrap;
+  align-items: stretch;
 }
 
-.filters-fold {
-  display: none;
+.toolbar-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.toolbar-row:has(.text-filter .field-error) {
+  align-items: flex-start;
+}
+
+.filters-open {
+  gap: 6px;
 }
 
 /* Open reads as a filled segment does: on apart from off in grayscale too. */
-.filters-fold[aria-expanded="true"],
-.filters-fold[aria-expanded="true"]:hover {
+.filters-open[aria-expanded="true"],
+.filters-open[aria-expanded="true"]:hover {
   background: var(--ink);
   color: var(--ground);
+}
+
+.toolbar-end {
+  display: inline-flex;
+  gap: 10px;
+  margin-left: auto;
+}
+
+.filter-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  color: var(--dim);
+  cursor: pointer;
+}
+
+/* Undoes `.toolbar input`'s width. */
+.toolbar .filter-check input {
+  flex: none;
+  min-width: 0;
+  width: 16px;
+  min-height: 0;
+  height: 16px;
+  margin: 0;
+  padding: 0;
+  accent-color: var(--ink);
+}
+
+/* Organize beside Scan, in a red tint (#2794); filled while on. */
+.head-actions button.organize {
+  border-color: var(--red-dim);
+  background: var(--red-ground);
+  color: var(--redhi);
+}
+
+.head-actions button.organize:hover {
+  border-color: var(--red);
+}
+
+.head-actions button.organize[aria-pressed="true"] {
+  border-color: var(--red);
+  background: var(--red);
+  color: var(--white);
+  box-shadow: none;
 }
 
 .grid {
@@ -1940,7 +1998,7 @@ td .field-error {
   color: var(--dim);
 }
 
-/* What keeps Bowerbird from its work, one line each. */
+/* What keeps Bowerbird from its work, one line each: under the top menu, above every page. */
 .hard-errors {
   margin: 0 0 16px;
   padding: 0;
@@ -4900,14 +4958,6 @@ section > table.account-list:last-child {
     display: none;
   }
 
-  .filters-fold {
-    display: inline-flex;
-  }
-
-  .filter-fields:not(.open) {
-    display: none;
-  }
-
   .search-panel {
     max-height: calc(100dvh - 8rem);
   }
@@ -5897,15 +5947,6 @@ tr.pick-row:hover {
 
 .organizer-page .toolbar {
   margin-bottom: 10px;
-}
-
-/* The toolbar's right end: Organize, then Apply while it is on. */
-.organize-switch {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  margin-left: auto;
-  color: var(--dim);
 }
 
 .organizer-row > .organizer-lock {

@@ -1,6 +1,7 @@
 // pnpm test
-// #1827, BEHAVIORS.md 1.11 and 1.15: the Library loads its next page near its end, with no
-// button, and its filters combine and live in the address.
+// #1827, BEHAVIORS.md 1.11 and 1.15: the Library draws its next cards near its end, with no
+// button, and its filters combine and live in the address. #2794: it reads its Titles once, and
+// filters, sorts and searches them in the page.
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import type { ComponentType } from "react";
@@ -11,8 +12,14 @@ after(done);
 
 const { Library } = await load<{ Library: ComponentType }>("pages/Library.tsx");
 
+/** Film 001 came last, so Recently added lists them by number. */
 const summary = (n: number) => ({
-  title: { id: `title_${n}`, kind: "film", name: `Film ${String(n).padStart(3, "0")}`, year: 2000, tags: [] },
+  title: { id: `title_${n}`, kind: "film", name: `Film ${String(n).padStart(3, "0")}`, year: 2000, tags: [], locked: n === 2, profile_id: "hd" },
+  added_at: new Date(Date.UTC(2026, 0, 1) - n * 60_000).toISOString(),
+  media_path_id: "films",
+  warned: false,
+  wants_better: false,
+  watched: null,
   parts_out: 1,
   parts_available: 1,
   parts_out_all: 1,
@@ -51,16 +58,54 @@ function answers(count: number) {
 }
 
 const cards = (page: Page) => page.findAll((element) => element.className === "card-name").length;
-const pagesRead = () => calls.filter((call) => call.name === "title_list" && call.args.limit !== 1).map((call) => call.args.offset);
+const pagesRead = () => calls.filter((call) => call.name === "title_list").map((call) => call.args.offset);
+const names = (page: Page) => page.findAll((element) => element.className === "card-name").map((element) => element.textContent);
 
-test("the Library loads its next pages as its end nears, with no button", async () => {
+// Mutation: `count` kept at PAGE: the end never draws.
+test("the Library reads every Title once and draws its next cards as its end nears, with no button", async () => {
   scrollToTop();
-  const page = await mount(Library, "/", answers(130));
+  const page = await mount(Library, "/", answers(630));
   assert.equal(cards(page), 60, "one page at first");
   assert.equal(page.findAll((element) => element.tagName === "BUTTON" && /Next|Show more/.test(element.textContent ?? "")).length, 0);
   await scrollToEnd();
-  assert.equal(cards(page), 130);
-  assert.deepEqual(pagesRead(), [0, 60, 120]);
+  assert.equal(cards(page), 630);
+  assert.deepEqual(pagesRead(), [0, 60, 560], "a first screen, then the rest at the most a read takes");
+});
+
+// Mutation: the sort's default left at "name": the select reads By name.
+test("the sort starts at Recently added, and the Filters row is shut until its button opens it", async () => {
+  scrollToTop();
+  const page = await mount(Library, "/", answers(3));
+  assert.equal(page.find<HTMLSelectElement>("Sort", "SELECT").value, "added");
+  const filters = page.find<HTMLButtonElement>("Filters", "BUTTON");
+  assert.equal(filters.getAttribute("aria-expanded"), "false");
+  assert.equal(page.findAll((element) => element.tagName === "SELECT" && element.getAttribute("aria-label") === "Kind").length, 0);
+  await page.click(filters);
+  assert.equal(filters.getAttribute("aria-expanded"), "true");
+  page.find("Kind", "SELECT");
+  assert.equal(page.find<HTMLInputElement>("Locked", "LABEL").querySelector("input")?.type, "checkbox");
+  assert.equal(page.find<HTMLInputElement>("Warning", "LABEL").querySelector("input")?.type, "checkbox");
+});
+
+// Mutation: the filters sent to `title_list` again (the view keyed into its load): a read follows each change.
+test("a search, a filter and a sort change the cards with no request", async () => {
+  scrollToTop();
+  const page = await mount(Library, "/", answers(12));
+  const read = calls.length;
+  const name = page.find<HTMLInputElement>("Filter by name", "INPUT");
+  await page.type(name, "film 01");
+  await page.press(name, "Enter");
+  assert.deepEqual(names(page), ["Film 010", "Film 011", "Film 012"]);
+  await page.choose(page.find<HTMLSelectElement>("Sort", "SELECT"), "name");
+  assert.deepEqual(names(page), ["Film 010", "Film 011", "Film 012"]);
+  await page.choose(page.find<HTMLSelectElement>("Sort", "SELECT"), "added");
+  await page.type(name, "");
+  await page.press(name, "Enter");
+  await page.click(page.find("Filters", "BUTTON"));
+  await page.click(page.find<HTMLElement>("Locked", "LABEL").querySelector("input") as HTMLInputElement);
+  assert.deepEqual(names(page), ["Film 002"]);
+  assert.equal(page.address(), "/?locked");
+  assert.deepEqual(calls.slice(read).filter((call) => call.name === "title_list"), []);
 });
 
 test("at the end of the list nothing more is asked for and no sign shows", async () => {
@@ -75,14 +120,11 @@ test("at the end of the list nothing more is asked for and no sign shows", async
   assert.match(page.text(), /130 Titles/);
 });
 
-test("filters from the address combine in one ask, show as chips, and each comes off alone", async () => {
+test("filters from the address combine, show as chips, and each comes off alone", async () => {
   scrollToTop();
   const page = await mount(Library, "/?kind=show&state=incomplete&profile=hd&year=1990s&warned", answers(3));
-  const asked = calls.find((call) => call.name === "title_list" && call.args.limit !== 1)?.args;
-  assert.deepEqual(
-    [asked?.kinds, asked?.complete, asked?.profile_id, asked?.min_year, asked?.max_year, asked?.warned, asked?.held],
-    [["show"], false, "hd", 1990, 1999, true, true],
-  );
+  const asked = calls.find((call) => call.name === "title_list")?.args;
+  assert.deepEqual(asked, { held: true, sort: "added", limit: 60, offset: 0 }, "every held Title, unfiltered");
   const chips = page.find("Filters", "DIV");
   assert.match(chips.textContent ?? "", /Shows.*Incomplete.*hd.*1990s.*Warning/);
   await page.click(page.find("Remove Shows", "BUTTON"));
@@ -93,24 +135,20 @@ test("filters from the address combine in one ask, show as chips, and each comes
 
 test("one chip comes off by its own button, with no Clear filters", async () => {
   scrollToTop();
-  const page = await mount(Library, "/?kind=show", answers(1));
-  page.find("Remove Shows", "BUTTON");
+  const page = await mount(Library, "/?kind=film", answers(1));
+  page.find("Remove Films", "BUTTON");
   assert.equal(page.findAll((element) => element.tagName === "BUTTON" && element.textContent === "Clear filters").length, 0);
 });
 
 test("a filter chosen on the page is written to the address", async () => {
   scrollToTop();
   const page = await mount(Library, "/?sort=year", answers(3));
+  await page.click(page.find("Filters", "BUTTON"));
   await page.choose(page.find<HTMLSelectElement>("Kind", "SELECT"), "film");
   await page.choose(page.find<HTMLSelectElement>("State", "SELECT"), "wants-better");
-  await page.click(page.find("Locked", "BUTTON"));
+  await page.click(page.find<HTMLElement>("Locked", "LABEL").querySelector("input") as HTMLInputElement);
   const year = page.find<HTMLInputElement>("Year", "INPUT");
   await page.type(year, "1994");
   await page.press(year, "Enter");
   assert.equal(page.address(), "/?kind=film&state=wants-better&year=1994&locked&sort=year");
-  const last = calls.filter((call) => call.name === "title_list" && call.args.limit !== 1).at(-1)?.args;
-  assert.deepEqual(
-    [last?.kinds, last?.wants_better, last?.min_year, last?.max_year, last?.locked, last?.sort],
-    [["film"], true, 1994, 1994, true, "year"],
-  );
 });

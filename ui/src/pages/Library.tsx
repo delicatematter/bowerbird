@@ -1,9 +1,9 @@
-import { type ReactNode, useEffect, useId, useState } from "react";
-import { call } from "../api";
-import { Empty, ErrorBox, Loading, NoMatches, remember, remembered, useChoices, useMediaPaths, useWatchSync } from "../common";
+import { type ReactNode, useEffect, useId, useMemo, useState } from "react";
+import { MAX_PAGE, call } from "../api";
+import { Empty, ErrorBox, Loading, NoMatches, useChoices, useLoad, useWatchSync } from "../common";
 import { rereadsLibrary } from "../live";
 import { redirect, useLocation } from "../router";
-import type { MediaPathTitles, TitleListOutput, TitleSort, TitleSummary } from "../types";
+import type { ListedTitle, MediaPathId, TitleId, TitleListOutput, TitleSort } from "../types";
 import {
   KINDS,
   QUALITIES,
@@ -11,40 +11,57 @@ import {
   STATES,
   WATCHED_SORT,
   addressOf,
-  askOf,
   chipsOf,
   filterOf,
+  libraryView,
   yearsOf,
   type LibraryFilter,
 } from "../library-filter";
-import { FilterChips, MoreOnScroll, TextFilter, usePagedList } from "../paged-list";
+import { FilterChips, MoreOnScroll, TextFilter } from "../paged-list";
 import { TitleCard } from "../title-card";
 import { UnmatchedTab, useNoMatch, useUnmatched } from "../unmatched";
-import { HardErrors } from "../hard-errors";
 import { countOfWhole, unmatchedWords } from "../words";
 import { tagSuggestions, tagsOf } from "../placement-rules";
 import { ScanHead } from "../scan";
 import { PageHead } from "../page-head";
 import { useLeaveGuard } from "../fields";
 import type { Marks } from "../organizer";
-import { Switch } from "../switch";
+import { Check } from "../check";
 import { Organizer } from "./Organizer";
 
 const PAGE = 60;
-const TABS = "title_list:media_paths";
 
-/** The tabs' counts as `title_list` last served them. */
-type Tabs = { all: number; mediaPaths: MediaPathTitles[] };
+/** The Library's Titles, read once; filters and sorts run on them in the page. `mediaPaths`: every Media path in order. */
+type Listed = { rows: ListedTitle[]; mediaPaths: MediaPathId[] };
 
-/** `library`: the whole Library's count, read beside a narrowed list. */
-type Answer = TitleListOutput & { library?: number };
+/**
+ * Every held Title, page by page, as `title_list`'s limit caps every list. Read in the default order, Recently added,
+ * so `arrived` sees the rows so far and the head of that order is true before the last page comes.
+ * A Title added or removed between pages shifts the offsets: rows are kept by id, so none comes twice,
+ * and a count that misses the last page's total reads the list once more.
+ */
+async function everyHeld(arrived: (rows: ListedTitle[]) => void, again = true): Promise<Listed> {
+  const rows = new Map<TitleId, ListedTitle>();
+  for (let offset = 0; ; ) {
+    // A first page of one screen's cards draws them while the rest is read.
+    const limit = offset === 0 ? PAGE : MAX_PAGE;
+    const page = await call<TitleListOutput>("title_list", { held: true, sort: "added", limit, offset });
+    for (const row of page.items) if (!rows.has(row.title.id)) rows.set(row.title.id, row);
+    if (page.next_offset == null || page.next_offset <= offset) {
+      if (again && rows.size !== page.total) return everyHeld(arrived, false);
+      return { rows: [...rows.values()], mediaPaths: page.media_paths.map((tab) => tab.media_path_id) };
+    }
+    arrived([...rows.values()]);
+    offset = page.next_offset;
+  }
+}
 
 const DECADES = Array.from({ length: 11 }, (_, n) => `${2020 - n * 10}s`);
 
 // The Library is what is held (`title_list`'s default): a Want with nothing on disk is on
 // Wants only, and joins the grid when its first file is placed. The filters live in the
 // address, replaced rather than pushed, so a reload keeps them and Back from a Title
-// returns to them.
+// returns to them. They run on the Titles read once, so a change sends no request.
 export function Library() {
   const { query } = useLocation();
   const filters = filterOf(query);
@@ -64,40 +81,29 @@ export function Library() {
     if (!filters.organize) dropMarks((kept) => (Object.keys(kept).length > 0 ? {} : kept));
   }, [filters.organize, dropMarks]);
 
-  const list = usePagedList<TitleSummary, Answer>({
-    key: `title_list:${address}`,
-    page: PAGE,
-    read: (offset, limit): Promise<Answer> => {
-      // The whole Library's count is read with the first page; a later page keeps it.
-      const library: Promise<number | undefined> =
-        filtered && offset === 0
-          ? call<TitleListOutput>("title_list", { held: true, limit: 1 }).then((every) => every.total)
-          : Promise.resolve(filtered ? list.last?.library : undefined);
-      const page = call<TitleListOutput>("title_list", { ...askOf(filters), offset, limit });
-      return Promise.all([page, library]).then(([answer, every]) => {
-        remember(TABS, { all: answer.all, mediaPaths: answer.media_paths } satisfies Tabs);
-        return { ...answer, library: every };
-      });
-    },
-    rereadOn: (change, titles) =>
-      rereadsLibrary(change, (id) => titles.some((t) => t.downloads.some((d) => d.client_download_id === id))),
-    idOf: (summary) => summary.title.id,
-  });
+  const [arrived, setArrived] = useState<ListedTitle[]>();
+  const listed = useLoad("library:titles", () => everyHeld(setArrived), (change, { rows }) =>
+    rereadsLibrary(change, (id) => rows.some((t) => t.downloads.some((d) => d.client_download_id === id))),
+  );
+  const whole = listed.status === "ready" ? listed.value.rows : undefined;
+  // Before the last page, only the Recently added order is true: the rows come in it.
+  const rows = whole ?? (filters.sort === "added" ? arrived : undefined);
+  const view = useMemo(() => rows && libraryView(rows, filters, watching), [rows, address, watching]);
+  // The cards drawn: a page more as the end nears, from the top again at each new view.
+  const [drawn, setDrawn] = useState({ address, count: PAGE });
+  const count = drawn.address === address ? drawn.count : PAGE;
+  const more = { count, left: Math.max(0, (view?.shown.length ?? 0) - count), loading: false, more: () => setDrawn({ address, count: count + PAGE }) };
 
   const choices = useChoices();
-  const titles = list.items ?? [];
-  // The last tabs served, so they hold still while another filter's list loads.
-  const tabs = remembered<Tabs>(TABS);
-  const total = list.total;
-  const all = list.last?.library;
+  const total = whole && view?.shown.length;
   const clear = () => redirect(addressOf({ ...filterOf(new URLSearchParams()), sort: filters.sort, organize: filters.organize }));
   const chips = chipsOf(filters, watching).map((chip) => ({
     key: chip.key,
     label: chip.label,
     remove: () => setFilters(chip.without),
   }));
-  const mediaPaths = useMediaPaths();
-  const knownTags = mediaPaths.status === "ready" ? mediaPaths.value.tags : [];
+  // Every Tag some held Title shows: what the tag filter can find.
+  const knownTags = useMemo(() => [...new Set(whole?.flatMap((row) => row.title.tags))].sort(), [whole]);
 
   const unmatched = useUnmatched();
   const noMatch = useNoMatch();
@@ -109,12 +115,8 @@ export function Library() {
   const tabRow = (
     <div className="segmented" role="group" aria-label="Media path">
       {[
-        { id: "", label: "Everything", titles: tabs?.all },
-        ...(tabs?.mediaPaths ?? []).map((tab) => ({
-          id: tab.media_path_id,
-          label: tab.media_path_id,
-          titles: tab.titles,
-        })),
+        { id: "", label: "Everything", titles: whole && view?.all },
+        ...(listed.status === "ready" ? listed.value.mediaPaths : []).map((id) => ({ id, label: id, titles: view?.tabs.get(id) ?? 0 })),
       ].map((tab) => {
         const on = !onUnmatched && tab.id === filters.mediaPath;
         return (
@@ -153,7 +155,6 @@ export function Library() {
           actions={<ScanHead mediaPath="" figures={false} />}
           tabs={tabRow}
         />
-        <HardErrors />
         <UnmatchedTab total={unmatched.total} />
       </section>
     );
@@ -167,103 +168,109 @@ export function Library() {
   const none = total === 0 && !chipped;
   const organizing = filters.organize && !none;
   const head = (
-    <>
-      <PageHead
-        title="Library"
-        summary={total !== undefined && countOfWhole(total, filtered ? all : undefined, "Title")}
-        actions={<ScanHead key={filters.mediaPath} mediaPath={filters.mediaPath} />}
-        tabs={tabRow}
-      />
-      <HardErrors />
-    </>
+    <PageHead
+      title="Library"
+      summary={total !== undefined && countOfWhole(total, filtered ? whole?.length : undefined, "Title")}
+      actions={
+        <>
+          <ScanHead key={filters.mediaPath} mediaPath={filters.mediaPath} />
+          {!none && (
+            <button type="button" className="organize" aria-pressed={filters.organize} onClick={() => setFilters({ organize: !filters.organize })}>
+              Organize
+            </button>
+          )}
+        </>
+      }
+      tabs={tabRow}
+    />
   );
   const bar = (actions: ReactNode) =>
     !none && (
       <>
-        <FilterBar>
+        <FilterBar
+          actions={actions}
+          filters={
+            <>
+              <Choice label="Kind" value={filters.kind} options={KINDS} onChange={(kind) => setFilters({ kind })} />
+              <Choice label="State" value={filters.state} options={STATES} onChange={(state) => setFilters({ state })} />
+              <TextFilter
+                label="Tag"
+                className="tag-filter"
+                value={filters.tags.join(" ")}
+                onChange={(tags) => setFilters({ tags: tagsOf(tags) })}
+                read={(text) => (whole ? knownTagsOf(text, knownTags) : tagsOf(text).join(" "))}
+                takes="a Tag some Title has"
+                suggest={(typed) => tagSuggestions(typed, knownTags)}
+              />
+              <Choice
+                label="Quality held"
+                value={filters.quality}
+                options={QUALITIES}
+                onChange={(quality) => setFilters({ quality })}
+              />
+              <Choice
+                label="Profile"
+                value={filters.profile}
+                options={[{ label: "Any Profile", value: "" }, ...[...profiles].map((id) => ({ label: id, value: id }))]}
+                onChange={(profile) => setFilters({ profile })}
+              />
+              <TextFilter
+                label="Year"
+                className="year-filter"
+                value={filters.year}
+                onChange={(year) => setFilters({ year })}
+                read={(text) => (text.trim() === "" || yearsOf(text.trim()) ? text.trim() : undefined)}
+                takes="a year or a decade"
+                suggest={(typed) => DECADES.filter((decade) => decade.startsWith(typed.trim()))}
+              />
+              <Check label="Locked" on={filters.locked} onChange={(locked) => setFilters({ locked })} />
+              <Check label="Warning" on={filters.warned} onChange={(warned) => setFilters({ warned })} />
+              {watching && <Check label="Never watched" on={filters.unwatched} onChange={(unwatched) => setFilters({ unwatched })} />}
+            </>
+          }
+        >
           <TextFilter label="Filter by name" value={filters.name} onChange={(name) => setFilters({ name })} />
-          <Choice label="Kind" value={filters.kind} options={KINDS} onChange={(kind) => setFilters({ kind })} />
-          <Choice label="State" value={filters.state} options={STATES} onChange={(state) => setFilters({ state })} />
-          <TextFilter
-            label="Tag"
-            className="tag-filter"
-            value={filters.tags.join(" ")}
-            onChange={(tags) => setFilters({ tags: tagsOf(tags) })}
-            read={(text) =>
-              mediaPaths.status === "ready" ? knownTagsOf(text, knownTags) : tagsOf(text).join(" ")
-            }
-            takes="a Tag some Title has"
-            suggest={(typed) => tagSuggestions(typed, knownTags)}
-          />
-          <Choice
-            label="Quality held"
-            value={filters.quality}
-            options={QUALITIES}
-            onChange={(quality) => setFilters({ quality })}
-          />
-          <Choice
-            label="Profile"
-            value={filters.profile}
-            options={[{ label: "Any Profile", value: "" }, ...[...profiles].map((id) => ({ label: id, value: id }))]}
-            onChange={(profile) => setFilters({ profile })}
-          />
-          <TextFilter
-            label="Year"
-            className="year-filter"
-            value={filters.year}
-            onChange={(year) => setFilters({ year })}
-            read={(text) => (text.trim() === "" || yearsOf(text.trim()) ? text.trim() : undefined)}
-            takes="a year or a decade"
-            suggest={(typed) => DECADES.filter((decade) => decade.startsWith(typed.trim()))}
-          />
-          <div className="segmented" role="group" aria-label="Only">
-            <Toggle
-              label="Locked"
-              on={filters.locked}
-              onChange={(locked) => setFilters({ locked })}
-            />
-            <Toggle label="Warning" on={filters.warned} onChange={(warned) => setFilters({ warned })} />
-            {watching && <Toggle label="Never watched" on={filters.unwatched} onChange={(unwatched) => setFilters({ unwatched })} />}
-          </div>
           <Choice
             label="Sort"
-            value={askOf(filters, watching).sort}
+            value={watching || filters.sort !== WATCHED_SORT.value ? filters.sort : SORTS[0].value}
             options={watching ? [...SORTS, WATCHED_SORT] : SORTS}
             onChange={(sort: TitleSort) => setFilters({ sort })}
           />
-          <label className="organize-switch">
-            Organize
-            <Switch label="Organize" on={filters.organize} onChange={(organize) => setFilters({ organize })} />
-          </label>
-          {actions}
         </FilterBar>
         <FilterChips chips={chips} clear={total ? clear : undefined} />
       </>
     );
-  if (organizing) {
+  if (listed.status === "failed") {
+    return (
+      <section>
+        {head}
+        <ErrorBox error={listed.error} />
+      </section>
+    );
+  }
+  if (organizing && whole && view) {
     return (
       <section className="organizer-page fill-window">
         {head}
-        <Organizer ask={askOf(filters, watching)} watching={watching} marks={marks} bar={bar} />
+        <Organizer rows={whole} shown={view.shown} watching={watching} marks={marks} bar={bar} />
         {leaving}
       </section>
     );
   }
+  const cards = view?.shown.slice(0, count) ?? [];
+  const reading = listed.status === "loading" && cards.length < count;
   return (
     <section>
       {head}
       {bar(null)}
-      {list.error && <ErrorBox error={list.error} />}
-      {!list.error && total === 0 && !list.loading && (
-        chipped ? <NoMatches clear={clear} /> : <Empty title="No Titles" />
-      )}
+      {total === 0 && (chipped ? <NoMatches clear={clear} /> : <Empty title="No Titles" />)}
       <ul className="grid">
-        {titles.map((summary) => (
+        {cards.map((summary) => (
           <TitleCard key={summary.title.id} summary={summary} noMatch={noMatch.has(summary.title.id)} />
         ))}
       </ul>
-      {list.loading && titles.length === 0 && <Loading />}
-      {titles.length > 0 && <MoreOnScroll list={list.scroll} />}
+      {reading && <Loading />}
+      {!reading && cards.length > 0 && <MoreOnScroll list={more} />}
       {leaving}
     </section>
   );
@@ -286,40 +293,39 @@ function Choice<V extends string>(props: {
   );
 }
 
-function Toggle(props: { label: string; on: boolean; onChange: (on: boolean) => void }) {
-  return (
-    <button
-      type="button"
-      className={props.on ? "on" : undefined}
-      aria-pressed={props.on}
-      onClick={() => props.onChange(!props.on)}
-    >
-      {props.label}
-    </button>
-  );
-}
-
 /** Typed Tags, each one some Title shows, as the address holds them; undefined when one is not. */
 function knownTagsOf(text: string, known: string[]): string | undefined {
   const tags = tagsOf(text);
   return tags.every((tag) => known.includes(tag)) ? tags.join(" ") : undefined;
 }
 
-/**
- * A list's filters. Below 40rem they fold behind one Filters button, so the list starts on the
- * first screen (#2011); `FilterChips` still shows what is on.
- */
-function FilterBar({ children }: { children: ReactNode }) {
+/** The toolbar: the name and the sort, then Filters, which opens one more row holding the other filters; `actions` at the end. */
+function FilterBar({ children, filters, actions }: { children: ReactNode; filters: ReactNode; actions: ReactNode }) {
   const [open, setOpen] = useState(false);
   const id = useId();
   return (
-    <div className="toolbar">
-      <button type="button" className="filters-fold" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>
-        Filters
-      </button>
-      <div id={id} className={open ? "filter-fields open" : "filter-fields"}>
+    <div className="toolbar library-toolbar">
+      <div className="toolbar-row">
         {children}
+        <button type="button" className="filters-open" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>
+          <FilterGlyph />
+          Filters
+        </button>
+        {actions && <span className="toolbar-end">{actions}</span>}
       </div>
+      {open && (
+        <div id={id} className="toolbar-row filter-fields">
+          {filters}
+        </div>
+      )}
     </div>
+  );
+}
+
+function FilterGlyph() {
+  return (
+    <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M2 3h12l-4.5 5.5V13L6.5 11.5V8.5L2 3z" />
+    </svg>
   );
 }

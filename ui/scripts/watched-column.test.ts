@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import type { ComponentType } from "react";
-import { calls, done, load, mount, words, type Answers, type Page } from "./page.ts";
+import { done, load, mount, words, type Answers, type Page } from "./page.ts";
 
 after(done);
 
@@ -35,10 +35,7 @@ const jellyfin = (sync: boolean) => ({
 
 function answers(sync: boolean): Answers {
   return {
-    title_list: (args: Record<string, unknown>) => {
-      const items = args.unwatched ? ROWS.filter((r) => !r.watched) : ROWS;
-      return { items, total: items.length, next_offset: null, all: ROWS.length, media_paths: [] };
-    },
+    title_list: { items: ROWS, total: ROWS.length, next_offset: null, all: ROWS.length, media_paths: [] },
     config_list: (args: Record<string, unknown>) => (args.kind === "jellyfin_sink" ? jellyfin(sync) : { kinds: [] }),
     profile_list: { new_want_profile_id: "hd", remove_refused: {}, titles: {}, profiles: [{ id: "hd", tolerance: "10%", levels: [], item: { levels: [] }, choose_after: "1h", description: null, origin: "builtin" }] },
     media_path_list: { held: { bytes: 0, files: 0, titles: 0 }, tags: [], media_paths: [] },
@@ -57,9 +54,13 @@ const watchedOf = (page: Page, name: string) => {
   const at = page.findAll((element) => element.parentElement?.matches(".organizer-head") === true).findIndex((head) => words(head) === "Watched");
   return words(cells[at]);
 };
-const toggles = (page: Page) => page.findAll((element) => element.tagName === "BUTTON" && words(element) === "Never watched");
+/** The Never watched filters, the Filters row opened first. */
+async function toggles(page: Page) {
+  const filters = page.find<HTMLButtonElement>("Filters", "BUTTON");
+  if (filters.getAttribute("aria-expanded") === "false") await page.click(filters);
+  return page.findAll((element) => element.tagName === "LABEL" && words(element) === "Never watched").map((label) => label.querySelector("input") as HTMLInputElement);
+}
 const sorts = (page: Page) => [...(page.find("Sort", "SELECT") as HTMLSelectElement).options].map((option) => option.textContent);
-const asks = () => calls.filter((call) => call.name === "title_list").map((call) => call.args);
 
 // Mutation: `columnsOf` adding Watched whatever `watching` says: the head shows without a syncing Jellyfin.
 test("with a Jellyfin syncing, Organize shows the Watched column, its filter and its sort", async () => {
@@ -70,24 +71,22 @@ test("with a Jellyfin syncing, Organize shows the Watched column, its filter and
   assert.equal(watchedOf(page, "Cedar Hall"), "10 Dec 2026 · 2/3");
   assert.equal(watchedOf(page, "Dusk Ward"), "");
   assert.ok(sorts(page).includes("Last watched"));
-  await page.click(toggles(page)[0]);
+  await page.click((await toggles(page))[0]);
   assert.equal(page.address(), "/?unwatched&organize");
-  assert.ok(asks().some((ask) => ask.unwatched === true));
-  assert.match(page.text(), /Never watched/);
+  assert.equal(page.findAll((element) => element.matches(".organizer-title")).length, 1, "Dusk Ward alone");
 });
 
-// Mutation: `askOf` sending `unwatched` without `watching`: the ask carries it.
+// Mutation: `libraryView` filtering `unwatched` without `watching`: only Dusk Ward is left.
 test("with no Jellyfin syncing, the column, the filter and the sort do not exist", async () => {
   const page = await mount(Library, "/?organize&unwatched&sort=watched", answers(false));
   assert.doesNotMatch(heads(page), /Watched/);
-  assert.equal(toggles(page).length, 0);
+  assert.equal((await toggles(page)).length, 0);
   assert.ok(!sorts(page).includes("Last watched"));
-  assert.ok(asks().length > 0);
-  assert.ok(asks().every((ask) => ask.unwatched === undefined && ask.sort !== "watched"), JSON.stringify(asks()));
+  assert.equal(page.findAll((element) => element.matches(".organizer-title")).length, 4, "the address's filter applies nothing");
 });
 
 test("the cards have no watch filter, a Jellyfin syncing or not", async () => {
   const page = await mount(Library, "/", answers(true));
-  assert.equal(toggles(page).length, 0);
+  assert.equal((await toggles(page)).length, 0);
   assert.ok(!sorts(page).includes("Last watched"));
 });

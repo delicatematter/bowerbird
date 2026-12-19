@@ -26,7 +26,7 @@ function hardErrorWords({ kind, warning_ids, missing, client }: HardError): stri
 const changed = (change: LiveMessage) =>
   change.kind === "event" && (change.event.name.startsWith("warning_") || change.event.name === "config_applied");
 
-/** The Library's top: what keeps Bowerbird from its work, each linked to where it is fixed. */
+/** Above every page: what keeps Bowerbird from its work, each linked to where it is fixed. */
 export function HardErrors() {
   const info = useLoad("system_info", () => call<SystemInfoOutput>("system_info", {}), changed);
   const errors = info.status === "ready" ? info.value.hard_errors : [];

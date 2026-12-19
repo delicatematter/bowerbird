@@ -6,11 +6,11 @@
 **Because:** the pages are a handful of routes that each read one or two operations; the libraries would outweigh the code they replace and pin us to their upgrade cadence.
 **Revisit if:** pages start sharing cached data or need nested layouts and loaders.
 
-### The Library pages through `title_list`, no virtualized grid
-**Chose:** 60 Titles per request with "Show more", and `content-visibility: auto` on each card.
-**Over:** loading every Title and virtualizing the grid; a cursor.
-**Because:** a scan adopts hundreds of films at once; paging keeps the first paint one small query, and the browser skips layout for off-screen cards without a windowing library. Offset and `total`, not a cursor: a sort by name or year would make a cursor carry (name, year, id), and "Show more" needs the total.
-**Revisit if:** someone scrolls past a few thousand cards and it drags; offset paging is fine while the list stays in the thousands.
+### The Library reads every held Title once, no virtualized grid
+**Chose:** `everyHeld` reads 60 Titles by Recently added, then the rest at 500 a request, and draws them as they come; the page draws 60 more cards as its end nears, and `content-visibility: auto` on each card (#2794).
+**Over:** a request per filter, sort or name change; loading every Title before the first card; virtualizing the grid.
+**Because:** a filter change waited on a server round trip, and Organize read the list twice and again per filter. At about 5,000 Titles the first card shows in 0.3 to 0.8 s; the whole list takes about ten requests and 3 s, most of it building each row (`want::titles`, `held_rates`, `titles_to_place`). The first cards draw from the first request, and every change after the load is in the page.
+**Revisit if:** a library reaches tens of thousands of Titles, and the whole read or its memory drags.
 
 ### A new Want's Scope is previewed in the browser
 **Chose:** `title_lookup` fetches the show's episodes without storing anything; the browser counts which fall in the chosen Scope, with `Scope::includes`' rule that specials join `all` only when asked. An existing Want previews with `want_rescope`'s plan, and reads No change only when the plan's `change` is null: New episodes moves no Part (#2428).
@@ -286,7 +286,7 @@ A list of things (Compare connections, Jellyfin servers, users) is rows with not
 **Because:** #1873: at 1920 px a form's own cap left an empty band beside it while the header ran the full width.
 
 ### At a phone's width the account and placeholder are whole; long controls collapse
-**Chose:** below 40rem the header holds the brand, the account link and Sign out on one row, and the search on a row of its own. At 900 px and below, the navigation takes a row whose entries wrap; it never scrolls sideways (#2209). From 901 px to 75rem the search also takes a row of its own, under the nav, since beside the nav its placeholder no longer fits. The search is never narrower than its placeholder; a long account name gives way, and only once the search is at its least. While typing, the key cap's room goes to the clear mark. The Library's filters collapse behind one Filters button (`FilterBar`, `ui/src/pages/Library.tsx`); the page head's tabs and the active filters' chips stay. Figures joined by " · " in a cell or a Wants card's fact go through `Joined` (`ui/src/common.tsx`): one span, with a no-break space before each dot (#2455). `ui/scripts/phone-width.test.ts` and `ui/scripts/header-search.test.ts` check it in Chrome.
+**Chose:** below 40rem the header holds the brand, the account link and Sign out on one row, and the search on a row of its own. At 900 px and below, the navigation takes a row whose entries wrap; it never scrolls sideways (#2209). From 901 px to 75rem the search also takes a row of its own, under the nav, since beside the nav its placeholder no longer fits. The search is never narrower than its placeholder; a long account name gives way, and only once the search is at its least. While typing, the key cap's room goes to the clear mark. The Library's toolbar keeps the name box and sort; the other filters sit behind one Filters button at every width (`FilterBar`, `ui/src/pages/Library.tsx`); the page head's tabs and the active filters' chips stay. Figures joined by " · " in a cell or a Wants card's fact go through `Joined` (`ui/src/common.tsx`): one span, with a no-break space before each dot (#2455). `ui/scripts/phone-width.test.ts` and `ui/scripts/header-search.test.ts` check it in Chrome.
 **Over:** hiding the account name; a shorter placeholder; a drawer for the filters; a navigation row that scrolls; a narrower nav at 1024, which still left the placeholder 30 px short.
 **Because:** #1931: a phone had no way to the account page, and the placeholder read "Search filr". #2209: at 390 px the scrolling row cut Warnings and hid its count and Settings, with no cue. #2011: eight rows of filters put the first poster at the bottom of the first screen. Loose text in a stacked cell is a flex item, so the cell's gap doubled the space around each dot and a wrapped line could start with one. #2204: at 1024 the placeholder read "Search films and sho", and typed text ran up against the clear mark.
 
@@ -325,10 +325,10 @@ A list of things (Compare connections, Jellyfin servers, users) is rows with not
 **Because:** the project's call (#346): filters belong on the Library, the header finds titles. A mode on `title_search` keeps one operation and one result shape (`Found`) for both answers, so an agent asks the same way. Ranking (whole name, start, start of a word, by `title::comparable`) lives on the server with the names; the browser only matches rows.
 **Revisit if:** the local answer needs more than 8 rows.
 
-### Library filters are `title_list` filters, held in the address
-**Chose:** name, tab, Tags (all of them) and a resolution floor, each a `title_list` input (`name`, `media_path_id`, `tags`, `min_resolution`), combined by the server and paged as before; the page writes them to `/?name=…&media_path=movies&tag=…&quality=1080p` with `history.replaceState`. Wants has `want_list`'s `name` the same way.
-**Over:** filtering the loaded page in the browser; pushing a history entry per filter change; Tags matching any of several.
-**Because:** a filter over a paged list must run where the whole list is; and the Live re-read then drops a Title that stops matching with no extra code. Replacing the entry lets a reload and Back from a Title return to the same view, without Back stepping through every keystroke. Several Tags narrow, as every other filter does. "At least 1080p" means every file on disk is, since a show half in 720p is not held in 1080p.
+### Library filters run in the page, held in the address
+**Chose:** name, tab, Tags (all of them), a resolution floor and the rest filter and sort the whole list the page read (`libraryView`, `ui/src/library-filter.ts`), each as `title_list`'s own filter does; a row carries `wants_better` and `warned`, so those filters need no request either (#2794). The page writes them to `/?name=…&media_path=movies&tag=…&quality=1080p` with `history.replaceState`. Wants has `want_list`'s `name` as a `want_list` input.
+**Over:** a `title_list` request per filter change; pushing a history entry per filter change; Tags matching any of several.
+**Because:** the page holds the whole list (above), and the Live re-read drops a Title that stops matching with no extra code. Replacing the entry lets a reload and Back from a Title return to the same view, without Back stepping through every keystroke. Several Tags narrow, as every other filter does. "At least 1080p" means every file on disk is, since a show half in 720p is not held in 1080p.
 **Revisit if:** people want "any of these Tags", or a filter per season of a show.
 
 ### Library tabs are the Media paths
@@ -630,7 +630,7 @@ A list of things (Compare connections, Jellyfin servers, users) is rows with not
 **Revisit if:** the head shrinks enough that the editor always opens in view.
 
 ### The Organizer: an Organize mode of the Library, marks in the page
-**Chose:** the Organizer is the Library drawn as a table, behind an Organize switch at the right end of the Library toolbar (`/?organize`, #2758). The Library's filters, search and sort choose its rows, so it has no filter line of its own. Rows use the product's ordinary list style (44 px rows, 15 px type, card surface), and only the rows in view are drawn (#2695). Marks live in the Library page's state until Apply, which sends them as one `task_add`; they survive the switch, and leaving the page with marks asks first, as the Tuner does. The Tuner draws the same way (#2701), so no page keeps a dense layout.
+**Chose:** the Organizer is the Library drawn as a table, behind an Organize button beside Scan, tinted red (`/?organize`, #2758, #2794). The Library's filters, search and sort choose its rows, so it has no filter line of its own. Rows use the product's ordinary list style (44 px rows, 15 px type, card surface), and only the rows in view are drawn (#2695). Marks live in the Library page's state until Apply, which sends them as one `task_add`; they survive the switch, and leaving the page with marks asks first, as the Tuner does. The Tuner draws the same way (#2701), so no page keeps a dense layout.
 **Over:** a Settings > Organizer page with its own filters and head sorts, marks kept in local storage across reloads (#2660); the dense layout it had first, 18 px rows; marks stored on the server.
 **Because:** the project asked for one set of filters and for the Organizer to be a mode of the Library (#2758). The project chose the product style over the dense one About 8 to 10 rows show at 1440 by 900 and a known cost.
 **Revisit if:** the row count hurts real use, or Apply's words need the room.

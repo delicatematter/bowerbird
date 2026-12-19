@@ -7,6 +7,7 @@ import { createElement, type ComponentType, type ReactNode } from "react";
 import type { Field, User } from "../src/types.ts";
 import { contrast, cssVars, styleCss } from "./css.ts";
 import { done, load, mount, type Page } from "./page.ts";
+import { listed, titleList } from "./listed.ts";
 
 after(done);
 
@@ -100,10 +101,9 @@ function background(found: { body: string }[], what: string) {
   return [...hexes][0]!;
 }
 
-test("a pressed filter is filled: 3:1 against its group, so it reads apart from off in grayscale", async () => {
+test("a pressed tab is filled: 3:1 against its group, so it reads apart from off in grayscale", async () => {
   const page: Page = await mount(Library, "/", {
-    // Some Titles: an empty Library shows no filters (#2204).
-    title_list: { items: [], total: 3, next_offset: null, media_paths: [], all: 3 },
+    title_list: titleList([listed("title_a", 1, { media_path_id: "movies" }), listed("title_b", 2, { media_path_id: "series" })], ["movies", "series"]),
     media_path_list: { media_paths: [], held: { files: 0, bytes: 0 }, tags: [] },
     onboarding_get: { media_paths: 1, metadata: null, skipped: false, unfinished: false },
     library_unmatched: { ignored: {}, items: [], media_paths: {}, next_offset: null, reasons: {}, total: 0, waiting: 0 },
@@ -112,9 +112,10 @@ test("a pressed filter is filled: 3:1 against its group, so it reads apart from 
     warning_list: { items: [], total: 0, next_offset: null },
     profile_list: { new_want_profile_id: "hd", new_want_users: {}, profiles: [{ id: "hd" }], titles: {} },
   });
-  await page.click(page.find("Locked", "button"));
-  const on = page.find("Locked", "button");
-  const off = page.find("Warning", "button");
+  const tab = (name: string) => page.find(name, "span").closest("button") as HTMLElement;
+  await page.click(tab("movies"));
+  const on = tab("movies");
+  const off = tab("series");
   assert.equal(on.getAttribute("aria-pressed"), "true");
   assert.equal(off.getAttribute("aria-pressed"), "false");
   const offRules = new Set(drawing(off).map(({ selector }) => selector));

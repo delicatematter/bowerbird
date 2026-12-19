@@ -12,8 +12,8 @@ export function parse(text: string): { name: string; year?: number } {
   return match?.[1] && match[2] ? { name: match[1], year: Number(match[2]) } : { name: text.trim() };
 }
 
-/** Near enough to `title::comparable` to tell one title in two answers. */
-function comparable(name: string): string {
+/** Near enough to `title::comparable` to tell one title in two answers, and to filter by name as `title_list` does. */
+export function comparable(name: string): string {
   return name
     .toLowerCase()
     .replace(/&/g, "and")

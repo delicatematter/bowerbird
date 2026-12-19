@@ -4200,6 +4200,21 @@ pub fn added_at(
     Ok(added)
 }
 
+/// Those of `title_ids` an open Warning names, a dismissed one included: what
+/// [`TitleFilter::warned`] keeps.
+pub fn warned(
+    connection: &Connection,
+    title_ids: &[&TitleId],
+) -> Result<HashSet<TitleId>, StoreError> {
+    let ids = serde_json::to_string(&title_ids.iter().map(|id| id.as_str()).collect::<Vec<_>>())?;
+    let mut statement = connection.prepare(
+        "SELECT DISTINCT warning.title_id FROM warning
+         WHERE warning.title_id IN (SELECT value FROM json_each(?1))",
+    )?;
+    let rows = statement.query_map([ids], |row| row.get::<_, TitleId>(0))?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
 /// Keeps the Title's oldest media file id on the Title, the first time one of its rows is
 /// to be deleted or given a new id, so Recently added keeps its place (#2466).
 pub fn keep_first_file(connection: &Connection, part_id: &PartId) -> Result<(), StoreError> {

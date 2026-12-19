@@ -590,7 +590,7 @@ Compare: in Shadow, Bowerbird's Shadow choices set against what Sonarr and Radar
 | Load on scroll | `usePagedList`, `MoreOnScroll` (UI) | | How every list read a page at a time grows: its next page is read as its end nears the window, or the end of its own box for a list with another below it. |
 | Filter chip | `FilterChips`, `chipsOf`, `NoMatches` (UI) | | One active filter shown above a list, removable alone; Clear filters removes them all, shown for two or more while the list has rows (an empty filtered list shows `NoMatches`). |
 | Text filter | `TextFilter` (UI) | | A filter typed into a box (name, Tag, year): it applies once the text reads as a value, after a pause or on Enter, and an emptied box takes it off. |
-| Filter bar | `FilterBar` (UI) | | A list's filters; below 40rem they fold behind one Filters button and the Filter chips show what is on. |
+| Filter bar | `FilterBar` (UI) | | A list's filters: the name box and sort sit in the toolbar, one Filters button opens a row with the rest at every width, and the Filter chips show what is on. |
 | Joined | `Joined`, `SEPARATOR` (UI) | | Figures joined by " · " in one span, with a no-break space before each dot, so a stacked cell keeps single spaces and no line starts with a dot. |
 | UI | | `ui` | The web app, served at `/`; a client of REST, not a Surface. |
 | Event group | `EventGroup`, `GROUP_LABEL` (UI) | `?event=<group or name>` | Activity's Event filter groups: Wants, Downloads, Library, Warnings, Trackers, Settings. |
@@ -603,7 +603,7 @@ Compare: in Shadow, Bowerbird's Shadow choices set against what Sonarr and Radar
 | Kind mark | `KindMark`, `KindTag` (UI) | | A film's clapperboard or a show's television, in no color of its own, on every page. `KindTag` adds the word. |
 | Type scale | `--type-*` (`style.css`) | | The font sizes a page may use. |
 | Settings subpage | `SettingsPage` (UI), `ui/src/settings-homes.json` | `/settings/<page>` | One area of the UI's Settings, with the keys and Config kinds homed on it. |
-| Organizer | `Organizer`, `ui/src/organizer.ts` | `/?organize` (the Library's Organize switch) | The Library's table of the Titles its filters show, marked for a new Profile, a Media path, Locked or a removal, then applied as one list of Tasks. Settings > Storage holds the Media paths. |
+| Organizer | `Organizer`, `ui/src/organizer.ts` | `/?organize` (the Library's Organize button) | The Library's table of the Titles its filters show, marked for a new Profile, a Media path, Locked or a removal, then applied as one list of Tasks. Settings > Storage holds the Media paths. |
 | Tuner | `Tuner`, `TUNER_PATH` (UI), `ui/src/tuner.ts`; `release_rank`, `Engine::rank_releases` | `/settings/tuner` | Settings page of the Points and the Minimum increase (headed Scoring), each Tracker's numbers and every Profile, beside cards of real Titles ranked by the engine under what is tried. Edits stay in the page until Apply. A Title's card shows its last stored search; adding one searches it. Apply queues one `title.search` per Title the save judges anew, and says how many first (`tuning_save::joint_check`, #2792). |
 | Mark | `Mark`, `Marks`, `MarksState` (UI) | | An Organizer row's change waiting for Apply: a Profile, a Media path, Locked, or Remove (read Delete while `engine.delete_removed_files` is on). Kept in the Library page until Apply, until Organize is turned off or until the page is left. |
 | Pick (row) | `picked` (UI) | | Organizer rows chosen by click, range or Pick all, which a key or a click then marks together. Not Pick Release. |

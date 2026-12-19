@@ -2,7 +2,7 @@
 // a move or a removal. Nothing changes until Apply, which queues every mark as one list of Tasks; the top menu's bar
 // shows them run.
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type Dispatch, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject, type SetStateAction, type UIEvent } from "react";
-import { MAX_PAGE, call } from "../api";
+import { call } from "../api";
 import { Bin } from "../bin";
 import { ErrorBox, KindMark, Loading, announceChange, toOperationError, useChoices, useLoad, useMediaPaths } from "../common";
 import { Confirm } from "../confirm";
@@ -25,20 +25,8 @@ import {
   type Pair,
   type Plan,
 } from "../organizer";
-import type { AddedChange, ListedTitle, OperationError, Task, TaskAdded, TaskAddOutput, TaskListOutput, TitleId, TitleListInput, TitleListOutput, TitleTasks } from "../types";
+import type { AddedChange, ListedTitle, OperationError, Task, TaskAdded, TaskAddOutput, TaskListOutput, TitleId, TitleTasks } from "../types";
 import { HDR_SHORT, LOCKED_HELP, TASK_WORDS, countOf, dotJoined, removalFilesWords, rateLabel, sizeLabel, watchedLabel } from "../words";
-
-/** Every Title `title_list` lists for `ask`, page by page, in its order. */
-async function everyTitle(ask: TitleListInput): Promise<ListedTitle[]> {
-  const rows: ListedTitle[] = [];
-  let offset = 0;
-  for (;;) {
-    const page = await call<TitleListOutput>("title_list", { ...ask, limit: MAX_PAGE, offset });
-    rows.push(...page.items);
-    if (page.next_offset == null || page.next_offset <= offset) return rows;
-    offset = page.next_offset;
-  }
-}
 
 const KEYS = [
   ["↑ ↓", "Move"],
@@ -156,25 +144,15 @@ function useShownRows(box: RefObject<HTMLElement | null>, count: number, spare =
 /** A box scrolls by itself; its head and every row's copy keep the same place. */
 type Sideways = (which: "profile" | "mediaPath") => { "data-box": string; ref: (element: HTMLDivElement | null) => void; onScroll: (event: UIEvent<HTMLDivElement>) => void };
 
-// `watch_sync` logs its run only when the watch data changed.
-const titlesChanged = (change: { kind: string; event?: { name: string; schedule?: string } }) =>
-  change.kind === "event" &&
-  (/^(title_|want_|library_|tag_)/.test(change.event?.name ?? "") || (change.event?.name === "schedule_ran" && change.event.schedule === "watch_sync"));
-
 /** The Library's marks, kept by the page so they outlive Organize turned off. */
 export type MarksState = [Marks, Dispatch<SetStateAction<Marks>>];
 
 /**
- * The rows `ask` lists, as the Library's filters and sort choose them, drawn as the Organizer's table. Marks, the plan and
- * the footer read every held Title, so a mark on a row the filters hide still counts. `bar` draws the Library's toolbar
+ * `shown`, the rows the Library's filters and sort keep, drawn as the Organizer's table. Marks, the plan and the footer
+ * read every held Title in `rows`, so a mark on a row the filters hide still counts. `bar` draws the Library's toolbar
  * with Apply at its end.
  */
-export function Organizer(props: { ask: TitleListInput; watching: boolean; marks: MarksState; bar: (actions: ReactNode) => ReactNode }) {
-  const titles = useLoad("organizer:titles", () => everyTitle({ held: true }), titlesChanged);
-  const listed = useLoad(`organizer:shown:${JSON.stringify(props.ask)}`, () => everyTitle(props.ask), titlesChanged);
-  // The rows shown last stay while another filter's list loads.
-  const last = useRef<ListedTitle[]>(undefined);
-  if (listed.status === "ready") last.current = listed.value;
+export function Organizer(props: { rows: ListedTitle[]; shown: ListedTitle[]; watching: boolean; marks: MarksState; bar: (actions: ReactNode) => ReactNode }) {
   const choices = useChoices();
   const mediaPaths = useMediaPaths();
   const settings = useSettings();
@@ -183,9 +161,8 @@ export function Organizer(props: { ask: TitleListInput; watching: boolean; marks
     () => call<TaskListOutput>("task_list", { limit: 1, titles: true }),
     (change) => change.kind === "nudge" && change.nudge.name === "task",
   );
-  const failed = [titles, listed, choices, mediaPaths].find((loaded) => loaded.status === "failed");
-  const shown = last.current;
-  if (titles.status !== "ready" || choices.status !== "ready" || mediaPaths.status !== "ready" || !shown) {
+  const failed = [choices, mediaPaths].find((loaded) => loaded.status === "failed");
+  if (choices.status !== "ready" || mediaPaths.status !== "ready") {
     return (
       <>
         {props.bar(null)}
@@ -195,8 +172,8 @@ export function Organizer(props: { ask: TitleListInput; watching: boolean; marks
   }
   return (
     <Board
-      rows={titles.value}
-      shown={shown}
+      rows={props.rows}
+      shown={props.shown}
       marks={props.marks}
       watching={props.watching}
       deleting={settings.status === "ready" && deletesFiles(settings.value)}

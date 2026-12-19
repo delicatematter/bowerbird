@@ -7,6 +7,7 @@ import { join, relative } from "node:path";
 import { after, test } from "node:test";
 import type { ComponentType } from "react";
 import { done, load, mount, words } from "./page.ts";
+import { titleList } from "./listed.ts";
 
 after(done);
 
@@ -46,8 +47,9 @@ const summary = (id: string, kind: "film" | "show", name: string, more: Record<s
 const facts = (card: HTMLElement) =>
   [...card.querySelector(".card-meta")!.children].filter((fact) => !fact.classList.contains("kind-mark")).map(words);
 
-const answers = (items: unknown[]) => ({
-  title_list: { all: items.length, items, media_paths: [], total: items.length, next_offset: null },
+/** The Library over `items`, the first added last, so Recently added keeps their order. */
+const answers = (items: object[]) => ({
+  title_list: titleList(items.map((item, n) => ({ ...item, added_at: new Date(Date.UTC(2026, 0, 1) - n * 60_000).toISOString() }))),
   onboarding_get: { media_paths: 1, metadata: null, skipped: false, unfinished: false },
   library_unmatched: { ignored: {}, items: [], media_paths: {}, next_offset: null, reasons: {}, total: 0, waiting: 0 },
   match_attempt_list: { adopted_needs_pick: 0, adopted_waiting: 0, library_matched: 0, items: [], total: 0, next_offset: null },
@@ -104,11 +106,7 @@ test("#2022: a card under Incomplete reads short of every episode out, one under
   const film = summary("title_film", "film", "Quiet Orchard", {});
   // Not wanted, not held: `parts_out` leaves it out, `parts_out_all` counts it.
   const filmShort = { ...summary("title_film_short", "film", "Ember Field", {}), parts_available: 0, parts_out: 0, held: false };
-  const served = {
-    ...answers([]),
-    title_list: (args: Record<string, unknown>) =>
-      answers(args.complete === false ? [short, filmShort] : args.complete === true ? [whole, film] : []).title_list,
-  };
+  const served = answers([short, filmShort, whole, film]);
   const drawn = (card: HTMLElement) => {
     const count = card.querySelector(".held-of");
     return { count: count && words(count).replace(/ · .*/, ""), bar: card.querySelector(".bar, .frames") != null };

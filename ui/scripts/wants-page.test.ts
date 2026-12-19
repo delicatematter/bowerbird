@@ -412,17 +412,17 @@ test("a Library card for a Title the metadata source found nothing for says No m
   assert.doesNotMatch(words(cards(other)[0]), /No match/);
 });
 
-// #2620. Mutation: `Toggle` without aria-pressed; `FilterBar`'s button without aria-expanded.
-test("the Library's toggles and its Filters button show which is on", async () => {
+// #2620, #2794. Mutation: `Check` not reading `on`; `FilterBar`'s button without aria-expanded.
+test("the Library's Filters button and its checkboxes show which is on", async () => {
   const page = await mount(Library, "/", library);
-  const never = page.find("Locked", "button");
-  assert.equal(never.getAttribute("aria-pressed"), "false");
-  await page.click(never);
-  assert.equal(page.address(), "/?locked");
-  assert.equal(page.find("Locked", "button").getAttribute("aria-pressed"), "true");
-  assert.equal(page.find("Warning", "button").getAttribute("aria-pressed"), "false");
   const fold = page.find("Filters", "button");
   assert.equal(fold.getAttribute("aria-expanded"), "false");
   await page.click(fold);
   assert.equal(page.find("Filters", "button").getAttribute("aria-expanded"), "true");
+  const box = (label: string) => page.find(label, "LABEL").querySelector("input") as HTMLInputElement;
+  assert.equal(box("Locked").checked, false);
+  await page.click(box("Locked"));
+  assert.equal(page.address(), "/?locked");
+  assert.equal(box("Locked").checked, true);
+  assert.equal(box("Warning").checked, false);
 });

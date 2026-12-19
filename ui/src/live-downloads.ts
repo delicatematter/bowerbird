@@ -37,8 +37,8 @@ export function rereadsDownloadList(change: LiveMessage): boolean {
   return change.kind === "event" || change.kind === "reload" || (change.kind === "nudge" && change.nudge.name === "job");
 }
 
-/** Whether the Library re-reads its page on a change. Its cards draw progress from the stream, so neither a batch
- * nor a Download it already shows needs one. */
+/** Whether the Library re-reads its Titles on a change. Its cards draw progress from the stream, so neither a batch
+ * nor a Download it already shows needs one. A raised Warning does: its Warning filter runs in the page. */
 export function rereadsLibrary(change: LiveMessage, shown: (clientDownloadId: string) => boolean): boolean {
   if (change.kind === "nudge") {
     const { nudge } = change;
@@ -46,7 +46,7 @@ export function rereadsLibrary(change: LiveMessage, shown: (clientDownloadId: st
     if (nudge.name === "download") return !shown(nudge.download.client_download_id);
     return true;
   }
-  return !(change.kind === "event" && ["config_applied", "feed_gap", "warning_raised"].includes(change.event.name));
+  return !(change.kind === "event" && ["config_applied", "feed_gap"].includes(change.event.name));
 }
 
 /** Whether a Nudge moves what a Title's page shows: a Job moving, its metadata read again, a scan ending (it may

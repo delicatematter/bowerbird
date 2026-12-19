@@ -27,6 +27,7 @@ import { Help } from "./help";
 import { Notice } from "./notice";
 import { countOf } from "./words";
 import { followPageName } from "./page-name";
+import { HardErrors } from "./hard-errors";
 import { TaskBar } from "./task-bar";
 
 /** Setup, sign-in or the display-name prompt until someone is signed in with a name. */
@@ -135,6 +136,7 @@ function Shell({ user, onChanged }: { user: User; onChanged: () => void }) {
         </p>
       )}
       <main id="main" tabIndex={-1}>
+        <HardErrors />
         {path === "/settings" ? null : path.startsWith("/settings/") ? (
           <SettingsLayout path={path}>
             <Page path={path} mode={mode} user={user} onChanged={onChanged} onTitleTab={setTitleTab} />
