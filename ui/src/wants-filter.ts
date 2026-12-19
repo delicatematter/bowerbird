@@ -18,7 +18,8 @@ export type WantsFilter = { name: string; shown: Shown; sort: WantSort };
 /** `every` is each WantState, so an address naming no state reads as Open. */
 export function filterOf(query: URLSearchParams, every: readonly WantState[]): WantsFilter {
   const state = query.get("state");
-  const shown: Shown = state === "all" || every.includes(state as WantState) ? (state as Shown) : "open";
+  const known = every.includes(state as WantState) ? TAB_OF[state as WantState] ?? (state as WantState) : undefined;
+  const shown: Shown = state === "all" ? "all" : known ?? "open";
   return {
     name: query.get("name") ?? "",
     shown,
@@ -36,6 +37,9 @@ export function addressOf(filter: WantsFilter): string {
   return search ? `/wants?${search}` : "/wants";
 }
 
+/** A state that reads another's word lists under that one's tab: Off target reads In Library (#2791). */
+export const TAB_OF: Partial<Record<WantState, WantState>> = { off_target: "available" };
+
 /** want_list's `states`: none for Open, so the server's default holds. */
 export function statesOf(shown: Shown, every: readonly WantState[]): WantState[] | undefined {
   switch (shown) {
@@ -44,6 +48,6 @@ export function statesOf(shown: Shown, every: readonly WantState[]): WantState[]
     case "all":
       return [...every];
     default:
-      return [shown];
+      return [shown, ...every.filter((state) => TAB_OF[state] === shown)];
   }
 }

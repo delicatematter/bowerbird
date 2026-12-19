@@ -8600,7 +8600,7 @@ pub(crate) fn backlog_wanted(
 }
 
 /// Every available Part of an open Want whose Profile still wants better than its file: the
-/// backlog search's upgrades, and `title_list`'s `wants_better`. Each Profile compiles once.
+/// backlog search's upgrades. Each Profile compiles once.
 pub(crate) fn wanting_better(
     connection: &rusqlite::Connection,
     profiles: &Profiles,
@@ -8615,19 +8615,6 @@ pub(crate) fn wanting_better(
         }
     }
     Ok(wanted)
-}
-
-/// Every available Part of a fulfilled Want whose file `when_done` would better: what a Feed
-/// Release or an ask may still replace. Only those off target are searched by the schedule.
-pub(crate) fn wanting_better_when_done(
-    connection: &rusqlite::Connection,
-    profiles: &Profiles,
-    order: &[Language],
-    when_done: WhenDone,
-) -> Result<Vec<WantedPart>, StoreError> {
-    done_parts_where(connection, profiles, order, |judged| {
-        judged.wants_better(Looking::Done(when_done))
-    })
 }
 
 /// Every available Part of a fulfilled Want whose held file, judged as [`judge_held`] does,
@@ -8787,12 +8774,22 @@ impl HeldJudgment {
 
     /// No file or no Profile leaves it good enough: nothing to judge.
     fn judged(&self, looking: Looking) -> bowerbird_core::Judged {
-        if matches!(looking, Looking::Done(_)) && self.off_target {
-            bowerbird_core::Judged::OffTarget
-        } else if self.wants_better(looking) {
-            bowerbird_core::Judged::WantsBetter
+        use bowerbird_core::{Judged, WantsBetterReason};
+        if !self.wants_better(looking) {
+            return Judged::GoodEnough;
+        }
+        // At the top Level and on target, only its language is left to want better.
+        let reason = if self.level != Some(0) {
+            WantsBetterReason::BelowTopLevel
+        } else if self.off_target {
+            WantsBetterReason::OffTarget
         } else {
-            bowerbird_core::Judged::GoodEnough
+            WantsBetterReason::LanguageStanding
+        };
+        if matches!(looking, Looking::Done(_)) && self.off_target {
+            Judged::OffTarget(reason)
+        } else {
+            Judged::WantsBetter(reason)
         }
     }
 }

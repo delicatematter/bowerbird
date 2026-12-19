@@ -127,7 +127,7 @@ test("a Want's card shows its poster, labeled searches and the best Release seen
 test("the counts by state filter the list; Open sums the open ones", async () => {
   const page = await mount(Wants, "/wants", answers);
   const counts = page.find("State");
-  assert.match(counts.textContent ?? "", /^Open2Not matched1Missing1Done4All6$/);
+  assert.match(counts.textContent ?? "", /^Open2Not matched1Missing1In Library4All6$/);
   await page.click(page.find(/^Missing1$/, "button"));
   assert.equal(page.address(), "/wants?state=missing");
   const asked = calls.filter((call) => call.name === "want_list").at(-1);
@@ -307,25 +307,27 @@ test("with Wants in several states, the head reads the number of the tab it show
     assert.equal(head(page).split(" ")[0], pressed(page).match(/\d+$/)?.[0], query);
     heads.push(head(page));
   }
-  assert.deepEqual(heads, ["3 Wants · Open", "2 Wants · Missing", "1 Want · Downloading", "3 Wants · Done", "1 Want · Canceled", "7 Wants"]);
+  assert.deepEqual(heads, ["3 Wants · Open", "2 Wants · Missing", "1 Want · Downloading", "3 Wants · In Library", "1 Want · Canceled", "7 Wants"]);
   assert.equal(head(await mount(Wants, "/wants?state=stalled", mixed)), "0 Wants · Stalled", "a state no Want is in counts 0");
 });
 
-// #2469: Open is vocabulary's: an Off target Want is fulfilled, so it counts under its own tab only.
-// Mutation: `tabsOf` summing every state but Done and Canceled, as before: Open reads 2.
-test("an Off target Want counts under its own tab, not Open", async () => {
+// #2469: Open is vocabulary's: an Off target Want is fulfilled, so it counts under In Library, not Open.
+// #2791: it reads In Library, so it shares that tab. Mutations: `tabsOf` summing every state but
+// Done and Canceled, as before: Open reads 2. `TAB_OF` empty: two In Library tabs.
+test("an Off target Want counts under the In Library tab, not Open", async () => {
   const page = await mount(Wants, "/wants", listedBy([
     { state: "missing", wants: 1 },
     { state: "off_target", wants: 1 },
+    { state: "available", wants: 1 },
   ]));
   assert.equal(head(page), "1 Want · Open");
-  assert.match(page.find("State").textContent ?? "", /^Open1Missing1Off target1All2$/);
+  assert.match(page.find("State").textContent ?? "", /^Open1Missing1In Library2All3$/);
 });
 
 const { Downloads } = await load<{ Downloads: ComponentType }>("pages/Downloads.tsx");
 
-// #2620. Mutation: `pill` hiding the held words on a Want's card: the Done card has no state.
-test("every Want's card says its state, Done too", async () => {
+// #2620. Mutation: `pill` hiding the held words on a Want's card: the In Library card has no state.
+test("every Want's card says its state, In Library too", async () => {
   const of = { ...title, id: "title_finished000000", name: "Finished" };
   const finished = {
     ...want,
@@ -337,7 +339,27 @@ test("every Want's card says its state, Done too", async () => {
     summary: summaryOf(of, { parts_available: 1, parts_missing: 0, held: true, bytes: 2_000_000_000, want_state: "available" }),
   };
   const page = await mount(Wants, "/wants?state=available", { ...answers, want_list: { ...answers.want_list, items: [finished] } });
-  assert.match(words(cards(page)[0].querySelector(".card-state")!), /^Done/);
+  assert.match(words(cards(page)[0].querySelector(".card-state")!), /^In Library/);
+});
+
+// #2791. Mutation: `WantFacts` dropping the reason: no Wants better fact.
+test("a Want with a reason shows it beside its Profile", async () => {
+  const of = { ...title, id: "title_offtarget00000", name: "Offtarget" };
+  const held = (state: string, reason?: string) => ({
+    ...want,
+    best_seen: [],
+    id: `want_${state}0000`,
+    state,
+    title: of,
+    progress: { ...want.progress, available: 1, missing: 0, wants_better: reason ? 1 : 0, wants_better_reason: reason },
+    summary: summaryOf(of, { parts_available: 1, parts_missing: 0, held: true, want_state: state }),
+  });
+  const listed = (item: object) => ({ ...answers, want_list: { ...answers.want_list, items: [item] } });
+  const off = await mount(Wants, "/wants?state=available", listed(held("off_target", "off_target")));
+  assert.match(words(cards(off)[0].querySelector(".card-state")!), /^In Library/);
+  assert.match(off.text(), /Wants better\s*off_target/);
+  const kept = await mount(Wants, "/wants?state=available", listed(held("available")));
+  assert.doesNotMatch(kept.text(), /Wants better/);
 });
 
 // #2620. Mutation: `wantLine` saying "all 1 here" again.

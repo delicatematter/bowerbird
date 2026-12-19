@@ -1554,6 +1554,45 @@ pub fn wants_of_titles(
         .collect())
 }
 
+/// The Titles whose `wants_better_reason` [`with_state`] would show: the Library's Wants
+/// better (#2791).
+pub fn wanting_better_titles(
+    connection: &Connection,
+    served: &Served,
+) -> Result<Vec<TitleId>, StoreError> {
+    let titles = titles_where(
+        connection,
+        "id IN (SELECT title_id FROM part WHERE json_extract(body, '$.state') = ?1)",
+        [PartState::Available.as_str()],
+    )?;
+    let titles: Vec<&Title> = titles.iter().collect();
+    let mut wanting = Vec::new();
+    for (title_id, judged) in (served.judged_of)(connection, &titles)? {
+        if progress(connection, &title_id, &judged)?
+            .wants_better_reason
+            .is_some()
+        {
+            wanting.push(title_id);
+        }
+    }
+    Ok(wanting)
+}
+
+/// The Title's [`WantProgress`], its held files judged as `judged` says.
+fn progress(
+    connection: &Connection,
+    title_id: &TitleId,
+    judged: &HashMap<PartId, Judged>,
+) -> Result<WantProgress, StoreError> {
+    let parts = activity(connection, title_id)?
+        .into_iter()
+        .map(|(id, part)| PartActivity {
+            judged: judged.get(&id).copied().unwrap_or_default(),
+            ..part
+        });
+    Ok(WantProgress::of(parts))
+}
+
 /// Each Want's `progress` and `state` with what `served` knows, and its
 /// `read_only_media_path` (only while it reads `read_only`) and `not_searched`.
 pub fn with_state(
@@ -1567,13 +1606,7 @@ pub fn with_state(
     for detail in wants {
         let want = &mut detail.want;
         let judged = judged_by_title.remove(&want.title.id).unwrap_or_default();
-        let parts = activity(connection, &want.title.id)?
-            .into_iter()
-            .map(|(id, part)| PartActivity {
-                judged: judged.get(&id).copied().unwrap_or_default(),
-                ..part
-            });
-        want.progress = WantProgress::of(parts);
+        want.progress = progress(connection, &want.title.id, &judged)?;
         let unplaceable = (served.unplaceable_of)(connection, &want.title)?;
         let read_only = unplaceable.as_ref().and_then(Unplaceable::read_only);
         let has_indexer = (served.has_indexer)(&want.title);

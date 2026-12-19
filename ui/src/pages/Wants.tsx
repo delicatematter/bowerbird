@@ -2,6 +2,7 @@ import { Fragment } from "react";
 import { call } from "../api";
 import { AttemptFacts, DownloadBar, Empty, ErrorBox, Joined, Loading, NoMatches, WantLine, When, mediaPathPage, remember, remembered } from "../common";
 import { type LiveMessage, wordChanged } from "../live";
+import { Help } from "../help";
 import { FilterChips, MoreOnScroll, TextFilter, usePagedList } from "../paged-list";
 import { Link, redirect, useLocation } from "../router";
 import { SearchButton } from "../search";
@@ -17,9 +18,10 @@ import type {
   WantSort,
   WantState,
 } from "../types";
-import { SORTS, addressOf, filterOf, statesOf, type Shown } from "../wants-filter";
+import { SORTS, TAB_OF, addressOf, filterOf, statesOf, type Shown } from "../wants-filter";
 import { PageHead } from "../page-head";
 import {
+  WANTS_BETTER_REASON_HELP,
   WANT_STATE_LABEL,
   countOf,
   countOfWhole,
@@ -138,14 +140,16 @@ type Tab = { value: Shown; label: string; wants: number; trouble?: boolean };
 
 /** Open, as served (#2469), each state with its count, then All. */
 function tabsOf({ by_state, open }: Counts): Tab[] {
+  const states = new Map<WantState, Tab>();
+  for (const row of by_state) {
+    const state = TAB_OF[row.state] ?? row.state;
+    const tab = states.get(state);
+    if (tab) tab.wants += row.wants;
+    else states.set(state, { value: state, label: WANT_STATE_LABEL[state], wants: row.wants, trouble: tone(state) === "trouble" });
+  }
   return [
     { value: "open", label: "Open", wants: open },
-    ...by_state.map((row) => ({
-      value: row.state,
-      label: WANT_STATE_LABEL[row.state],
-      wants: row.wants,
-      trouble: tone(row.state) === "trouble",
-    })),
+    ...states.values(),
     { value: "all", label: "All", wants: by_state.reduce((total, row) => total + row.wants, 0) },
   ];
 }
@@ -197,6 +201,7 @@ function WantCard({ want }: { want: ListedWant }) {
 /** Each value with its label: Profile, dates, the last and next search or match, and the best Release seen. */
 function WantFacts({ want }: { want: WantDetail }) {
   const readOnly = want.read_only_media_path;
+  const reason = want.progress.wants_better_reason;
   // A line above that names the same date stands for it (#1907).
   const out = linesOutDate(want) && want.released === want.out_date ? null : want.released;
   return (
@@ -211,6 +216,15 @@ function WantFacts({ want }: { want: WantDetail }) {
       )}
       <dt>Profile</dt>
       <dd>{want.title.profile_id}</dd>
+      {reason && (
+        <>
+          <dt className="wide">Wants better</dt>
+          <dd className="wide">
+            <code className="muted">{reason}</code>
+            <Help text={WANTS_BETTER_REASON_HELP[reason]} about={reason} />
+          </dd>
+        </>
+      )}
       <dt>Added</dt>
       <dd>
         <When at={want.added_at} />

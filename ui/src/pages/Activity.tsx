@@ -309,7 +309,7 @@ export const EVENTS: Record<EventName, Described> = {
   want_matched: { label: "Matched", group: "wants" },
   want_rescoped: { label: "Want widened or narrowed", group: "wants" },
   want_changed: { label: "Want changed", group: "wants" },
-  want_fulfilled: { label: `Want ${WANT_STATE_LABEL.available.toLowerCase()}`, group: "wants" },
+  want_fulfilled: { label: `Want ${WANT_STATE_LABEL.available}`, group: "wants" },
   want_canceled: { label: "Canceled", group: "wants" },
   title_changed: { label: "Updated", group: "library" },
   tag_added: { label: "Tagged", group: "library" },
@@ -661,7 +661,7 @@ function describe(event: LoggedEvent, who: Who) {
         </>
       );
     case "want_fulfilled":
-      return <><TitleName title={event.want.title} /> {WANT_STATE_LABEL.available.toLowerCase()}</>;
+      return <><TitleName title={event.want.title} /> {WANT_STATE_LABEL.available}</>;
     case "want_canceled":
       return <>{who(event.by)} canceled <TitleName title={event.want.title} /></>;
     case "title_changed":

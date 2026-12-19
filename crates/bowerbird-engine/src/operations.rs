@@ -29,9 +29,7 @@ use rusqlite::Connection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::engine::{
-    Changed, Engine, FolderCheck, Looking, judge_held, wanting_better, wanting_better_when_done,
-};
+use crate::engine::{Changed, Engine, FolderCheck, Looking, judge_held};
 use crate::feed::Feed;
 use crate::held_rate::held_rates;
 use crate::job::{self, Job, JobRow, JobState, StepDetail, StepResult};
@@ -69,7 +67,6 @@ pub fn register(
             library_config: engine.inner.library_config.clone(),
             served: engine.served(),
             profiles: engine.inner.plugins.profiles.clone(),
-            settings: engine.inner.settings.clone(),
         })?
         .register(TitleGet {
             store: store.clone(),
@@ -1051,8 +1048,7 @@ pub struct TitleListInput {
     /// true: only Titles with a file on disk whose resolution is unknown.
     #[serde(default)]
     pub resolution_unknown: bool,
-    /// true: only Titles with a file on disk their Profile wants better than, what the backlog
-    /// search searches an upgrade for; `title_get` says which file.
+    /// true: only Titles whose Want has a `wants_better_reason`; `title_get` says which file.
     #[serde(default)]
     pub wants_better: bool,
     /// Only Titles upgraded with this Profile.
@@ -1135,7 +1131,6 @@ pub struct TitleList {
     library_config: LibraryConfig,
     served: Served,
     profiles: Profiles,
-    settings: Live<EngineSettings>,
 }
 
 impl Operation for TitleList {
@@ -1182,8 +1177,6 @@ impl Operation for TitleList {
         };
         let served = self.served.clone();
         let profiles = self.profiles.clone();
-        let settings = self.settings.get();
-        let (languages, when_done) = (settings.languages.clone(), settings.when_done());
         let order: Vec<MediaPathId> = library
             .iter()
             .flat_map(|library| library.media_path_ids().cloned())
@@ -1192,15 +1185,7 @@ impl Operation for TitleList {
             .store
             .call(move |connection| {
                 if input.wants_better {
-                    let title_ids: BTreeSet<TitleId> =
-                        wanting_better(connection, &profiles, &languages)?
-                            .into_iter()
-                            .chain(wanting_better_when_done(
-                                connection, &profiles, &languages, when_done,
-                            )?)
-                            .map(|wanted| wanted.part.title_id)
-                            .collect();
-                    filter.title_ids = Some(title_ids.into_iter().collect());
+                    filter.title_ids = Some(want::wanting_better_titles(connection, &served)?);
                 }
                 // Placed here, not in SQL, so a tab never disagrees with where files go.
                 let mut counts: HashMap<Option<MediaPathId>, u32> = HashMap::new();

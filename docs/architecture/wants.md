@@ -121,7 +121,7 @@ What goes, daily unless said; a setting of `0s` keeps for ever:
 ### `want_list` works out every listed Want's state before paging
 **Chose:** read every Want whose name matches, done and canceled ones too, work out each state in Rust, then filter, count, sort and page (#2142).
 **Over:** a coarse state rank in SQL with `LIMIT`, as before #1064; reading done Wants only when `states` names Done and counting them from `done_at` (#1825).
-**Because:** the state needs facts SQL cannot see (Trackers, Probes, file quality). A fulfilled Want reads Off target or Done by its files' sizes, so `done_at` no longer says which, and a count from it would disagree with the rows. The cost: every call judges the files of the whole Library, as the next search's forecast already does.
+**Because:** the state needs facts SQL cannot see (Trackers, Probes, file quality). A fulfilled Want is `off_target` or `available` by its files' sizes, so `done_at` no longer says which, and a count from it would disagree with the rows. The cost: every call judges the files of the whole Library, as the next search's forecast already does.
 **Revisit if:** the Wants page gets slow on a large library.
 
 ### Best seen is read from the last search, not kept

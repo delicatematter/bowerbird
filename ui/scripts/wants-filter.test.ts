@@ -27,3 +27,12 @@ test("a reload keeps the filter and every order: the address it writes reads bac
     assert.equal(addressOf(read(address)), address);
   }
 });
+
+// #2791: Off target reads In Library, so its address opens that tab and the tab lists both.
+// Mutation: `TAB_OF` empty: both assertions fail.
+test("Off target lists under In Library, from either address", () => {
+  const all: WantState[] = ["missing", "off_target", "available", "canceled"];
+  const of = (address: string) => filterOf(new URL(address, "http://x").searchParams, all);
+  assert.equal(of("/wants?state=off_target").shown, "available");
+  assert.deepEqual(statesOf(of("/wants?state=available").shown, all), ["available", "off_target"]);
+});

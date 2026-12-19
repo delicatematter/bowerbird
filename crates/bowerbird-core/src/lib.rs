@@ -84,7 +84,7 @@ pub use torrent_hashes::{TorrentHashes, torrent_files};
 pub use want::{
     Announced, Attempt, AttemptOutcome, BestSeen, Choosing, CollectedRelease, FileNumbering,
     Judged, NotSearched, PartActivity, PartChange, PartNumber, RunningJob, Scope, Selection, Want,
-    WantDetail, WantFacts, WantProgress, WantState, counts_toward_done,
+    WantDetail, WantFacts, WantProgress, WantState, WantsBetterReason, counts_toward_done,
 };
 pub use warning::{Dismissal, Warning, WarningAnswer, WarningDetail, WarningKind};
 pub use watched::{WatchHistory, WatchedEpisode, WatchedFilm, WatchedShow};

@@ -110,7 +110,7 @@ test("a held film that meets no Level reads why behind its Upgrade mark", async 
 });
 
 // #2437: a Feed or an ask still brings a better copy of a done film (BEHAVIORS 2.6).
-test("a done film whose file meets no Level reads Done, and Upgrade beside its Profile", async () => {
+test("a done film whose file meets no Level reads In Library, and Upgrade beside its Profile", async () => {
   const file = {
     added_at: "2026-12-01T10:00:00Z", bytes: 2_000_000_000, id: "file_1", level: null, media_path_id: "movies",
     part_id: "part_film", path: "Wrenfield (2021)/Wrenfield (2021).mkv", piece: null,
@@ -129,6 +129,6 @@ test("a done film whose file meets no Level reads Done, and Upgrade beside its P
     adapter_list: { adapters: [] }, tracker_list: { trackers: [] },
     profile_list: { new_want_profile_id: "any", new_want_users: {}, profiles: [], titles: {} },
   });
-  assert.equal(tip(page, "Done"), "All asked for here");
+  assert.equal(tip(page, "In Library"), "All asked for here");
   assert.equal(tip(page, "Upgrade"), "No Level for 480p");
 });

@@ -4509,6 +4509,8 @@ export type WantProgress = {
    * its target, in a later language, a cam, or meeting no Level.
    */
   wants_better: number;
+  /** Of its held files that want better, the first reason in [`WantsBetterReason`]'s order. */
+  wants_better_reason?: WantsBetterReason | null;
 };
 
 /** The order `want_list` gives Wants in. Ties go by `state`. */
@@ -4519,6 +4521,12 @@ export type WantSort = "state" | "name" | "added" | "released" | "attempted" | "
  * `want_list`'s order. Canceled is read before every other.
  */
 export type WantState = "needs_pick" | "not_matched" | "needs_help" | "error" | "client_down" | "no_tracker" | "read_only" | "no_place" | "stalled" | "not_started" | "paused" | "downloading" | "shadowed" | "queued" | "processing" | "choosing" | "searching" | "stopped" | "missing" | "unreleased" | "may_return" | "off_target" | "available" | "canceled";
+
+/**
+ * Why a held file wants better, in the order a file with several reads them: Level
+ * first, as a Release is judged (2.3), then target, then language.
+ */
+export type WantsBetterReason = "below_top_level" | "off_target" | "language_standing";
 
 /**
  * Something a person should look at and decide on. Not a state of a Want: it stays open
@@ -6542,10 +6550,7 @@ export type TitleListInput = {
   tags?: Tag[];
   /** true: only Titles never `watched`. */
   unwatched?: boolean;
-  /**
-   * true: only Titles with a file on disk their Profile wants better than, what the backlog
-   * search searches an upgrade for; `title_get` says which file.
-   */
+  /** true: only Titles whose Want has a `wants_better_reason`; `title_get` says which file. */
   wants_better?: boolean;
   /** true: only Titles with an open Warning, a dismissed one included. */
   warned?: boolean;

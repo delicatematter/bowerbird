@@ -75,6 +75,7 @@ import type {
   WantDetail,
   WantProgress,
   WantState,
+  WantsBetterReason,
   Warning,
   WarningAnswer,
   WarningKind,
@@ -317,8 +318,8 @@ export const WANT_STATE_LABEL: Record<WantState, string> = {
   missing: "Missing",
   unreleased: "Not out yet",
   may_return: "May return",
-  off_target: "Off target",
-  available: "Done",
+  off_target: "In Library",
+  available: "In Library",
   canceled: "Canceled",
 };
 
@@ -348,6 +349,13 @@ export const WANT_STATE_HELP: Record<WantState, string> = {
   off_target: "All here, a file off its size target",
   available: "All asked for here",
   canceled: "Nothing wanted, files kept",
+};
+
+/** Behind a Want's Wants better reason (#2791). */
+export const WANTS_BETTER_REASON_HELP: Record<WantsBetterReason, string> = {
+  below_top_level: "A file below the Profile's top Level, or at none",
+  off_target: "A file off its Level's size target",
+  language_standing: "A file whose languages rank below the best on the Languages list",
 };
 
 /** A Want state's help for its Kind: a film not out yet waits for one date, not for more episodes. */
@@ -392,7 +400,7 @@ export const ATTEMPT_OUTCOME_HELP: Partial<Record<AttemptOutcome, string>> = {
 };
 
 /** A show's Parts by state after the one in the Library, the same words in lower case. */
-const COUNTED: [keyof WantProgress, string][] = [
+const COUNTED: [Exclude<keyof WantProgress, "wants_better_reason">, string][] = [
   ["needs_help", ""],
   ["error", "error"],
   ["stalled", "stalled"],

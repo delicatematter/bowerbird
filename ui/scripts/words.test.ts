@@ -157,7 +157,8 @@ test("a Library card reads its Want's word, a film's too", () => {
     upgrading: false,
     unchecked: null,
   };
-  assert.equal(titleState({ ...card, want_state: "available" }).word, "Done");
+  assert.equal(titleState({ ...card, want_state: "available" }).word, "In Library");
+  assert.equal(titleState({ ...card, want_state: "off_target" }).word, "In Library");
   assert.equal(titleState({ ...card, want_state: "canceled" }).word, "Canceled");
   assert.equal(titleState({ ...card, title: { kind: "show" } as Title, want_state: "may_return" }).word, "May return");
 });
@@ -194,7 +195,8 @@ test("every Want state has a short word and a line behind its question mark", ()
     assert.ok(WANT_STATE_HELP[state as WantState], state);
   }
   assert.deepEqual(Object.keys(WANT_STATE_HELP).sort(), Object.keys(WANT_STATE_LABEL).sort());
-  assert.equal(WANT_STATE_LABEL.available, "Done");
+  assert.equal(WANT_STATE_LABEL.available, "In Library");
+  assert.equal(WANT_STATE_LABEL.off_target, "In Library");
 });
 
 // #2017. Mutation: put "Processor" back in `needs_help`'s line: the stage-name check fails.

@@ -600,6 +600,21 @@ pub struct WantProgress {
     /// it from Done (#2142).
     #[serde(default)]
     pub off_target: u32,
+    /// Of its held files that want better, the first reason in [`WantsBetterReason`]'s order.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wants_better_reason: Option<WantsBetterReason>,
+}
+
+text_enum! {
+    /// Why a held file wants better, in the order a file with several reads them: Level
+    /// first, as a Release is judged (2.3), then target, then language.
+    #[derive(PartialOrd, Ord)]
+    pub enum WantsBetterReason ("wants better reason") {
+        // A cam, or a file meeting no Level, is below the top Level too.
+        BelowTopLevel = "below_top_level",
+        OffTarget = "off_target",
+        LanguageStanding = "language_standing",
+    }
 }
 
 /// What a held file is under its Want's Profile, as `judge_held` decides.
@@ -609,9 +624,18 @@ pub enum Judged {
     /// language.
     #[default]
     GoodEnough,
-    WantsBetter,
+    WantsBetter(WantsBetterReason),
     /// Held for a done Want, at a Level whose target it misses: still searched for (#2142).
-    OffTarget,
+    OffTarget(WantsBetterReason),
+}
+
+impl Judged {
+    pub fn reason(self) -> Option<WantsBetterReason> {
+        match self {
+            Self::GoodEnough => None,
+            Self::WantsBetter(reason) | Self::OffTarget(reason) => Some(reason),
+        }
+    }
 }
 
 /// A Part's state and what its running Job adds to it: the one rule pages and Wants count
@@ -704,15 +728,16 @@ impl WantProgress {
             if !part.counts {
                 continue;
             }
-            if part.state == PartState::Available {
-                match part.judged {
-                    Judged::GoodEnough => {}
-                    Judged::WantsBetter => progress.wants_better += 1,
-                    Judged::OffTarget => {
-                        progress.wants_better += 1;
-                        progress.off_target += 1;
-                    }
-                }
+            if part.state == PartState::Available
+                && let Some(reason) = part.judged.reason()
+            {
+                progress.wants_better += 1;
+                progress.off_target += u32::from(matches!(part.judged, Judged::OffTarget(_)));
+                progress.wants_better_reason = Some(
+                    progress
+                        .wants_better_reason
+                        .map_or(reason, |first| first.min(reason)),
+                );
             }
             let count = match part.state {
                 PartState::Skipped if part.gone => &mut progress.needs_help,
@@ -891,6 +916,8 @@ mod tests {
     use crate::plugin::ReleaseDates;
     use PartState::{Available, Downloading, Missing, NeedsHelp, Searching, Skipped, Unreleased};
 
+    const BETTER: Judged = Judged::WantsBetter(WantsBetterReason::BelowTopLevel);
+
     #[test]
     fn progress_counts_parts_in_scope() {
         let progress = of(&[Available, Skipped, Missing, Downloading, Unreleased]);
@@ -1015,9 +1042,9 @@ mod tests {
             ..part(state)
         };
         let progress = WantProgress::of([
-            judged(Available, Judged::WantsBetter),
-            judged(Available, Judged::WantsBetter),
-            judged(Missing, Judged::WantsBetter),
+            judged(Available, BETTER),
+            judged(Available, BETTER),
+            judged(Missing, BETTER),
             PartActivity {
                 counts: false,
                 ..part(Missing)
@@ -1030,8 +1057,40 @@ mod tests {
                 available: 2,
                 missing: 1,
                 wants_better: 2,
+                wants_better_reason: Some(WantsBetterReason::BelowTopLevel),
                 ..WantProgress::default()
             }
+        );
+    }
+
+    /// #2791: a show whose files want better for several reasons reads the first, Level
+    /// before target before language. Mutation: keeping the last reason seen fails it.
+    #[test]
+    fn a_want_reads_the_first_reason_among_its_held_files() {
+        use WantsBetterReason::{BelowTopLevel, LanguageStanding, OffTarget};
+        let held = |judged| PartActivity {
+            judged,
+            ..part(Available)
+        };
+        let reason_of = |judged: &[Judged]| {
+            WantProgress::of(judged.iter().map(|&judged| held(judged))).wants_better_reason
+        };
+        assert_eq!(reason_of(&[Judged::GoodEnough]), None);
+        assert_eq!(
+            reason_of(&[
+                Judged::WantsBetter(LanguageStanding),
+                Judged::OffTarget(OffTarget),
+                Judged::GoodEnough,
+            ]),
+            Some(OffTarget)
+        );
+        assert_eq!(
+            reason_of(&[
+                Judged::OffTarget(OffTarget),
+                Judged::WantsBetter(BelowTopLevel),
+                Judged::WantsBetter(LanguageStanding),
+            ]),
+            Some(BelowTopLevel)
         );
     }
 
@@ -1327,7 +1386,7 @@ mod tests {
 
     #[test]
     fn a_film_held_is_done_at_once_whatever_its_quality() {
-        for judged in [Judged::GoodEnough, Judged::WantsBetter] {
+        for judged in [Judged::GoodEnough, BETTER] {
             let held = a_film(Available).judged(judged);
             assert_eq!(reads(&FILM, None, &[held]), WantState::Available);
         }
@@ -1340,7 +1399,7 @@ mod tests {
         assert_eq!(reads(&show, RUNNING, &held), WantState::MayReturn);
         let next = [ep(1, 1, Available), ep(1, 2, Unreleased).later()];
         assert_eq!(reads(&show, RUNNING, &next), WantState::Unreleased);
-        let better = [ep(1, 1, Available).judged(Judged::WantsBetter)];
+        let better = [ep(1, 1, Available).judged(BETTER)];
         assert_eq!(reads(&show, RUNNING, &better), WantState::MayReturn);
         let missing = [ep(1, 1, Missing)];
         assert_eq!(reads(&show, RUNNING, &missing), WantState::Missing);
@@ -1357,7 +1416,7 @@ mod tests {
         let show = whole_show(true);
         let held = [ep(1, 1, Available), ep(2, 1, Available).later()];
         assert_eq!(reads(&show, ENDED, &held), WantState::Available);
-        let better = [ep(1, 1, Available).judged(Judged::WantsBetter)];
+        let better = [ep(1, 1, Available).judged(BETTER)];
         assert_eq!(reads(&show, ENDED, &better), WantState::Available);
         assert_eq!(
             reads(&show, ENDED, &[ep(1, 1, Missing)]),
@@ -1386,10 +1445,7 @@ mod tests {
             WantState::Available,
             "dated or not"
         );
-        let better = [
-            ep(1, 1, Available).judged(Judged::WantsBetter),
-            ep(2, 1, Unreleased),
-        ];
+        let better = [ep(1, 1, Available).judged(BETTER), ep(2, 1, Unreleased)];
         assert_eq!(reads(&season, RUNNING, &better), WantState::Available);
     }
 
@@ -1419,8 +1475,8 @@ mod tests {
         let next = [ep(1, 2, Available), ep(1, 3, Unreleased)];
         assert_eq!(reads(&episodes, RUNNING, &next), WantState::Unreleased);
         let better = [
-            ep(1, 2, Available).judged(Judged::WantsBetter),
-            ep(1, 3, Available).judged(Judged::WantsBetter),
+            ep(1, 2, Available).judged(BETTER),
+            ep(1, 3, Available).judged(BETTER),
         ];
         assert_eq!(reads(&episodes, RUNNING, &better), WantState::Available);
     }
@@ -1454,7 +1510,7 @@ mod tests {
         let future = chosen(&[], &[], true);
         let held = [ep(1, 1, Missing), ep(2, 1, Available).later()];
         assert_eq!(reads(&future, ENDED, &held), WantState::Available);
-        let better = [ep(2, 1, Available).later().judged(Judged::WantsBetter)];
+        let better = [ep(2, 1, Available).later().judged(BETTER)];
         assert_eq!(reads(&future, ENDED, &better), WantState::Available);
     }
 
