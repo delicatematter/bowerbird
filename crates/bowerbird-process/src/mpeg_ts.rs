@@ -1,6 +1,6 @@
 //! MPEG-TS and Blu-ray's M2TS: the program tables for every stream's codec and language and
 //! for Dolby Vision, the video stream's sequence header and frames for the picture and color,
-//! and the first and last clock reference for the duration.
+//! and the clock references for the duration.
 
 use std::time::Duration;
 
@@ -20,6 +20,14 @@ use crate::tracks::keep;
 pub(crate) const HEAD: u64 = 8 << 20;
 /// Read from the end, for the last clock reference.
 pub(crate) const TAIL: u64 = 1 << 20;
+/// Read at each of up to [`SAMPLE_COUNT`] evenly spaced offsets when the first and last clock
+/// cannot give the running time.
+pub(crate) const SAMPLE_LEN: u64 = 2 << 20;
+const SAMPLE_COUNT: u64 = 40;
+/// 1 Mbit/s: a reading that puts the stream below this is checked by samples.
+const SLOWEST_BYTES_PER_SECOND: u128 = 125_000;
+/// Between two clocks, a pace this many times the median's is a jump, not time.
+const JUMP: u128 = 8;
 
 const PACKET: usize = 188;
 const SYNC: u8 = 0x47;
@@ -30,9 +38,15 @@ const CLOCK_HZ: u64 = 27_000_000;
 const CLOCK_WRAP: u64 = (1 << 33) * 300;
 const ELEMENTARY_STREAM_MAX: usize = 4 << 20;
 
-/// What `head` and `tail` (empty when `head` is the whole file) say. `Err` is why it is no
-/// transport stream.
-pub(crate) fn read(head: &[u8], tail: &[u8]) -> Result<Container, String> {
+/// What `head` and `tail` (empty when `head` is the whole file) of a file of `size` bytes
+/// say. `sample` reads [`SAMPLE_LEN`] bytes at an offset, only when the clock jumps. `Err` is
+/// why it is no transport stream.
+pub(crate) fn read(
+    head: &[u8],
+    tail: &[u8],
+    size: u64,
+    sample: impl FnMut(u64) -> Option<Vec<u8>>,
+) -> Result<Container, String> {
     let (stride, start) = layout(head).ok_or("no transport stream packets")?;
     let head_packets: Vec<Packet<'_>> = packets(head, stride, start).collect();
     let pmt_pid = head_packets
@@ -45,35 +59,31 @@ pub(crate) fn read(head: &[u8], tail: &[u8]) -> Result<Container, String> {
         .filter(|p| p.pid == pmt_pid)
         .find_map(|p| pmt(p.section()?, stride != PACKET))
         .ok_or("no program map table")?;
-    let first_clock = head_packets
-        .iter()
-        .find_map(|p| p.clock(program.pcr_pid, program.video));
-    let tail_packets: Vec<Packet<'_>> = match tail {
-        [] => head_packets.clone(),
-        tail => match tail_start(tail, stride) {
-            Some(start) => packets(tail, stride, start).collect(),
-            // A file just past HEAD leaves a tail too short to sync.
-            None => head_packets.clone(),
-        },
+    let clocks = Clocks {
+        stride,
+        program: &program,
     };
-    let last_clock = tail_packets
-        .iter()
-        .rev()
-        .find_map(|p| p.clock(program.pcr_pid, program.video));
-    // Only the first and last clock: a recording whose clock jumps is mis-measured (a
-    // backward jump reads as about 26 h). Rare enough not to scan every packet.
-    let duration = match (first_clock, last_clock) {
-        (Some(first), Some(last)) => {
-            let ticks = if last >= first {
-                last - first
-            } else {
-                last + CLOCK_WRAP - first
-            };
-            Some(Duration::from_nanos(ticks * 1000 / (CLOCK_HZ / 1_000_000)))
-                .filter(|d| !d.is_zero())
-        }
-        _ => None,
-    };
+    let head_ends = clocks.ends(head, 0);
+    // A file just past HEAD leaves a tail too short to sync.
+    let tail_ends = clocks
+        .ends(tail, size.saturating_sub(tail.len() as u64))
+        .or(head_ends);
+    let duration = (head_ends.zip(tail_ends))
+        .and_then(|(head_ends, tail_ends)| {
+            let (first, last) = (head_ends.first, tail_ends.last);
+            let ticks = first.to(last);
+            // #2829: a restart whose last clock lands above the first reads short here.
+            if last.clock >= first.clock && !too_long(first, last) {
+                return Some(ticks);
+            }
+            clocks.sampled(head, tail, size, sample)
+        })
+        .and_then(|ticks| {
+            Some(Duration::from_nanos(
+                ticks.checked_mul(1000)? / (CLOCK_HZ / 1_000_000),
+            ))
+        })
+        .filter(|d| !d.is_zero());
     let audio = (program.audio.into_iter())
         .map(|(pid, track)| {
             let stream = elementary_stream(&head_packets, pid, true, audio_frame::HEAD as usize);
@@ -136,15 +146,121 @@ fn layout(head: &[u8]) -> Option<(usize, usize)> {
         .find_map(|stride| synced(head, stride, 0..stride.min(head.len())).map(|at| (stride, at)))
 }
 
-/// Where packets start in `tail`, which begins at an arbitrary byte.
-fn tail_start(tail: &[u8], stride: usize) -> Option<usize> {
-    synced(tail, stride, 0..stride.min(tail.len()))
+/// Where packets start in `data`, which may begin at any byte.
+fn packets_start(data: &[u8], stride: usize) -> Option<usize> {
+    synced(data, stride, 0..stride.min(data.len()))
 }
 
 fn synced(data: &[u8], stride: usize, starts: std::ops::Range<usize>) -> Option<usize> {
     starts
         .into_iter()
         .find(|&start| (0..SYNCED).all(|n| data.get(start + n * stride) == Some(&SYNC)))
+}
+
+/// A clock and the file offset of its packet.
+#[derive(Debug, Clone, Copy)]
+struct Point {
+    at: u64,
+    clock: u64,
+}
+
+impl Point {
+    /// Ticks from here to `later`, across one wrap.
+    fn to(self, later: Point) -> u64 {
+        (later.clock + CLOCK_WRAP - self.clock) % CLOCK_WRAP
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+struct Ends {
+    first: Point,
+    last: Point,
+}
+
+/// From one clock point to the next.
+#[derive(Debug, Clone, Copy)]
+struct Gap {
+    ticks: u128,
+    bytes: u128,
+}
+
+impl Gap {
+    /// Ticks per byte, compared without division.
+    fn pace_cmp(&self, other: &Gap) -> std::cmp::Ordering {
+        (self.ticks * other.bytes).cmp(&(other.ticks * self.bytes))
+    }
+}
+
+/// More time between `first` and `last` than their bytes hold at 1 Mbit/s.
+fn too_long(first: Point, last: Point) -> bool {
+    let ticks = u128::from(first.to(last));
+    let bytes = u128::from(last.at.saturating_sub(first.at));
+    ticks * SLOWEST_BYTES_PER_SECOND > bytes * u128::from(CLOCK_HZ)
+}
+
+struct Clocks<'a> {
+    stride: usize,
+    program: &'a Program,
+}
+
+impl Clocks<'_> {
+    /// The first and last clock in `data`, read from file offset `offset`.
+    fn ends(&self, data: &[u8], offset: u64) -> Option<Ends> {
+        let start = packets_start(data, self.stride)?;
+        let mut points = packets_at(data, self.stride, start).filter_map(|(at, packet)| {
+            Some(Point {
+                at: offset + at as u64,
+                clock: packet.clock(self.program.pcr_pid, self.program.video)?,
+            })
+        });
+        let first = points.next()?;
+        let last = points.next_back().unwrap_or(first);
+        Some(Ends { first, last })
+    }
+
+    /// The running time in ticks from the clock's first and last point in the head, the tail
+    /// and up to [`SAMPLE_COUNT`] reads between: the steady runs added up, and each jump's bytes
+    /// counted at the steady runs' pace.
+    fn sampled(
+        &self,
+        head: &[u8],
+        tail: &[u8],
+        size: u64,
+        mut sample: impl FnMut(u64) -> Option<Vec<u8>>,
+    ) -> Option<u64> {
+        let between = head.len() as u64..size.saturating_sub(tail.len() as u64);
+        let reads = SAMPLE_COUNT.min((between.end.saturating_sub(between.start)) / SAMPLE_LEN);
+        let samples = (0..reads).filter_map(|n| {
+            let at = between.start + n * (between.end - between.start) / reads;
+            self.ends(&sample(at)?, at)
+        });
+        let points: Vec<Point> = std::iter::once(self.ends(head, 0))
+            .chain(samples.map(Some))
+            .chain([self.ends(tail, between.end)])
+            .flatten()
+            .flat_map(|ends| [ends.first, ends.last])
+            .collect();
+        let gaps: Vec<Gap> = (points.windows(2))
+            .filter_map(|pair| {
+                let [from, to] = pair else { return None };
+                let bytes = to.at.checked_sub(from.at).filter(|b| *b > 0)?;
+                Some(Gap {
+                    ticks: u128::from(from.to(*to)),
+                    bytes: u128::from(bytes),
+                })
+            })
+            .collect();
+        let mut paces = gaps.clone();
+        paces.sort_by(Gap::pace_cmp);
+        let median = *paces.get(paces.len() / 2)?;
+        let (steady, jumps): (Vec<Gap>, Vec<Gap>) = (gaps.into_iter())
+            .partition(|gap| gap.ticks * median.bytes <= JUMP * median.ticks * gap.bytes);
+        let steady_ticks: u128 = steady.iter().map(|gap| gap.ticks).sum();
+        let steady_bytes: u128 = steady.iter().map(|gap| gap.bytes).sum();
+        let jump_bytes: u128 = jumps.iter().map(|gap| gap.bytes).sum();
+        let jumped = (jump_bytes * steady_ticks).checked_div(steady_bytes)?;
+        u64::try_from(steady_ticks + jumped).ok()
+    }
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -157,14 +273,25 @@ struct Packet<'a> {
 }
 
 fn packets(data: &[u8], stride: usize, start: usize) -> impl Iterator<Item = Packet<'_>> {
+    packets_at(data, stride, start).map(|(_, packet)| packet)
+}
+
+/// Each packet with its byte index in `data`.
+fn packets_at(
+    data: &[u8],
+    stride: usize,
+    start: usize,
+) -> impl DoubleEndedIterator<Item = (usize, Packet<'_>)> {
     let rest = data.get(start..).unwrap_or_default();
-    rest.chunks(stride).filter_map(|chunk| {
-        let packet = chunk.get(..PACKET)?;
-        if packet.first() != Some(&SYNC) {
-            return None;
-        }
-        Packet::parse(packet)
-    })
+    rest.chunks(stride)
+        .enumerate()
+        .filter_map(move |(n, chunk)| {
+            let packet = chunk.get(..PACKET)?;
+            if packet.first() != Some(&SYNC) {
+                return None;
+            }
+            Some((start + n * stride, Packet::parse(packet)?))
+        })
 }
 
 impl<'a> Packet<'a> {
@@ -494,7 +621,7 @@ fn lpcm_channels(stream: &[u8]) -> Option<u8> {
 /// Builds tiny transport streams for tests.
 #[cfg(test)]
 pub(crate) mod build {
-    use super::{PACKET, SYNC};
+    use super::{CLOCK_WRAP, PACKET, SYNC};
 
     const PMT_PID: u16 = 0x100;
     const VIDEO_PID: u16 = 0x1011;
@@ -648,6 +775,64 @@ pub(crate) mod build {
         }
         out
     }
+
+    /// Clips laid end to end, each a start clock and seconds, with an AC-3 stream and a
+    /// clock in every packet, 1 ms apart. Built a range at a time, as it runs to hundreds of
+    /// MiB.
+    pub(crate) struct Clips {
+        pub(crate) m2ts: bool,
+        pub(crate) clips: Vec<(u64, u64)>,
+    }
+
+    impl Clips {
+        fn stride(&self) -> u64 {
+            if self.m2ts { 192 } else { 188 }
+        }
+
+        pub(crate) fn size(&self) -> u64 {
+            let packets: u64 = self.clips.iter().map(|(_, seconds)| seconds * 1000).sum();
+            (2 + packets) * self.stride()
+        }
+
+        fn packet(&self, index: u64) -> Vec<u8> {
+            let mut n = match index {
+                0 => {
+                    let pat = section(0, &[0, 1, 0xE0 | (PMT_PID >> 8) as u8, PMT_PID as u8]);
+                    return packet(0, true, None, &pat);
+                }
+                1 => {
+                    let pcr = [0xE0 | (VIDEO_PID >> 8) as u8, VIDEO_PID as u8, 0xF0, 0];
+                    let map = [&pcr[..], &[0x81, 0xE0, 0x11, 0xF0, 0]].concat();
+                    return packet(PMT_PID, true, None, &section(2, &map));
+                }
+                n => n - 2,
+            };
+            for (start, seconds) in &self.clips {
+                if n < seconds * 1000 {
+                    let clock = (start + n * 27_000) % CLOCK_WRAP;
+                    return packet(VIDEO_PID, false, Some(clock), &[]);
+                }
+                n -= seconds * 1000;
+            }
+            packet(VIDEO_PID, false, None, &[])
+        }
+
+        /// Up to `length` bytes from `offset`.
+        pub(crate) fn at(&self, offset: u64, length: u64) -> Vec<u8> {
+            let (stride, end) = (self.stride(), (offset + length).min(self.size()));
+            let mut out = Vec::new();
+            for index in offset / stride..end.div_ceil(stride) {
+                if self.m2ts {
+                    out.extend_from_slice(&[0, 0, 0, 0]);
+                }
+                out.extend(self.packet(index));
+            }
+            let skip = (offset % stride) as usize;
+            out.get(skip..skip + end.saturating_sub(offset) as usize)
+                .unwrap_or_default()
+                .to_vec()
+        }
+    }
 }
 
 #[cfg(test)]
@@ -656,6 +841,87 @@ mod tests {
 
     use super::*;
     use crate::sequence_header::build as header;
+
+    /// A file wholly in `head`, which needs no sample.
+    fn whole(stream: &[u8]) -> Result<Container, String> {
+        read(stream, &[], stream.len() as u64, |_| {
+            unreachable!("a whole file sampled")
+        })
+    }
+
+    /// The running time read from `clips` as the header reader reads a file,
+    /// and the samples it took.
+    fn read_clips(m2ts: bool, clips: &[(u64, u64)]) -> (Duration, usize) {
+        let clips = build::Clips {
+            m2ts,
+            clips: clips.to_vec(),
+        };
+        let size = clips.size();
+        let head = clips.at(0, HEAD);
+        let tail = clips.at(size.saturating_sub(TAIL).max(HEAD), TAIL);
+        let mut reads = 0;
+        let container = read(&head, &tail, size, |offset| {
+            reads += 1;
+            Some(clips.at(offset, SAMPLE_LEN))
+        })
+        .unwrap();
+        (container.duration.unwrap(), reads)
+    }
+
+    const MINUTE: u64 = 60 * CLOCK_HZ;
+
+    #[test]
+    fn a_clock_that_restarts_reads_both_clips_added_up() {
+        for m2ts in [false, true] {
+            let (seconds, reads) = read_clips(m2ts, &[(60 * MINUTE, 3000), (10 * MINUTE, 2000)]);
+            assert!(
+                seconds.abs_diff(Duration::from_secs(5000)) < Duration::from_secs(1),
+                "{m2ts}: {seconds:?}"
+            );
+            assert!((1..=40).contains(&reads), "{m2ts}: {reads}");
+        }
+    }
+
+    /// Across the wrap the restart reads 10.5 hours, which the 8 hours of bytes could hold.
+    #[test]
+    fn a_restart_that_a_wrap_could_explain_reads_both_clips_added_up() {
+        let (seconds, _) = read_clips(false, &[(1200 * MINUTE, 4 * 3600), (0, 4 * 3600)]);
+        assert!(
+            seconds.abs_diff(Duration::from_secs(8 * 3600)) < Duration::from_secs(1),
+            "{seconds:?}"
+        );
+    }
+
+    #[test]
+    fn a_clock_that_jumps_further_than_its_bytes_hold_reads_both_clips_added_up() {
+        for m2ts in [false, true] {
+            let (seconds, _) = read_clips(m2ts, &[(10 * MINUTE, 600), (1200 * MINUTE, 600)]);
+            assert!(
+                seconds.abs_diff(Duration::from_secs(1200)) < Duration::from_secs(1),
+                "{m2ts}: {seconds:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_straight_clock_makes_no_sample_read() {
+        for m2ts in [false, true] {
+            assert_eq!(
+                read_clips(m2ts, &[(10 * MINUTE, 5000)]),
+                (Duration::from_millis(4_999_999), 0),
+                "{m2ts}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_clock_that_wraps_once_reads_straight() {
+        let (seconds, _) = read_clips(false, &[(CLOCK_WRAP - MINUTE, 600)]);
+        assert!(
+            seconds.abs_diff(Duration::from_secs(600)) < Duration::from_secs(1),
+            "{seconds:?}"
+        );
+    }
 
     #[test]
     fn reads_duration_and_picture() {
@@ -678,7 +944,7 @@ mod tests {
             ),
         ];
         for (stream, (width, height)) in cases {
-            let container = read(&stream, &[]).unwrap();
+            let container = whole(&stream).unwrap();
             assert_eq!(
                 container.duration,
                 Some(Duration::from_secs(2820)),
@@ -693,7 +959,7 @@ mod tests {
         let stream = build::ts(6000, 0x1B, &header::h264(1920, 1080), true);
         // The tail starts mid-packet, as a seek to the end does.
         let tail = &stream[stream.len() - 192 * 5 - 37..];
-        let container = read(&stream[..192 * 5], tail).unwrap();
+        let container = read(&stream[..192 * 5], tail, stream.len() as u64, |_| None).unwrap();
         assert_eq!(container.duration, Some(Duration::from_secs(6000)));
     }
 
@@ -701,22 +967,21 @@ mod tests {
     fn refuses_what_it_cannot_read_and_never_panics() {
         let stream = build::ts(60, 0x1B, &header::h264(1920, 1080), false);
         for end in 0..stream.len() {
-            let _ = read(&stream[..end], &[]);
-            let _ = read(&stream[..end], &stream[end..]);
+            let _ = whole(&stream[..end]);
+            let _ = read(&stream[..end], &stream[end..], stream.len() as u64, |_| {
+                None
+            });
         }
         assert_eq!(
-            read(b"not a transport stream", &[]),
+            whole(b"not a transport stream"),
             Err("no transport stream packets".to_owned())
         );
         let vc1_less = build::ts(60, 0xEA, &[], false);
         assert_eq!(
-            read(&vc1_less, &[]),
+            whole(&vc1_less),
             Err("no sequence header for the video stream".to_owned())
         );
         let mpeg4 = build::ts(60, 0x10, &[], false);
-        assert!(
-            read(&mpeg4, &[]).unwrap_err().contains("0x10"),
-            "MPEG-4 Visual"
-        );
+        assert!(whole(&mpeg4).unwrap_err().contains("0x10"), "MPEG-4 Visual");
     }
 }

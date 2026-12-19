@@ -86,7 +86,10 @@ fn read_headers(path: &Path) -> Result<Option<Container>, ReadFailure> {
         // Empty when the head holds the whole file.
         let tail_start = size.saturating_sub(mpeg_ts::TAIL).max(mpeg_ts::HEAD);
         let tail = read_at(&mut file, tail_start, mpeg_ts::TAIL).map_err(cannot_open)?;
-        return cut_short_or("MPEG-TS", None, mpeg_ts::read(&head, &tail));
+        // A sample that fails to read is skipped: the reading only gets coarser.
+        let sample = |offset| read_at(&mut file, offset, mpeg_ts::SAMPLE_LEN).ok();
+        let read = mpeg_ts::read(&head, &tail, size, sample);
+        return cut_short_or("MPEG-TS", None, read);
     }
     let mut file = BoundedFile::new(file).map_err(cannot_open)?;
     if matroska {

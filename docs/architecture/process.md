@@ -55,9 +55,9 @@
 **Revisit if:** a real file's headers need more than the budget, or a fact outside `Container` is wanted.
 
 ### MPEG-TS and M2TS by our own reader of the tables and sequence header
-**Chose:** `mpeg_ts.rs` reads the PAT and PMT for the video stream, its first sequence header (`sequence_header.rs`: MPEG-2, VC-1, H.264, HEVC) for the picture, and the first and last clock for the duration, from the first 8 MiB and last 1 MiB (#1037).
-**Over:** a crate (none in the tree reads transport streams; the ones that do parse every packet); a helper program, which invariant 5 rules out.
-**Because:** bounded by fixed reads, and the picture is all a scan and Verify need. A clock that jumps mid-file mis-measures the duration.
+**Chose:** `mpeg_ts.rs` reads the PAT and PMT for the video stream, its first sequence header (`sequence_header.rs`: MPEG-2, VC-1, H.264, HEVC) for the picture, and the first and last clock for the duration, from the first 8 MiB and last 1 MiB (#1037). Only when that reading cannot be right (last clock below the first, or slower than 1 Mbit/s over the file) are up to 40 places of 2 MiB sampled, and the steady runs between jumps added up (#2827).
+**Over:** a crate (none in the tree reads transport streams; the ones that do parse every packet); a helper program, which invariant 5 rules out; sampling every file.
+**Because:** bounded by fixed reads, and the picture is all a scan and Verify need. Samples cost up to 80 MiB, so a straight clock pays nothing for them; a too-long reading hides a short file, while a too-short one raises a warning a person sees, so only the long side triggers them (#2829 for the short side). A straight file below 1 Mbit/s pays the samples and reads the same.
 **Revisit if:** a real stream reads a wrong length or no picture.
 
 ### HDR signals from a stream's first frame, unit by unit
