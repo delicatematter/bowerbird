@@ -1624,7 +1624,7 @@ fn refused_start(dir: &Path, envs: &[(&str, &str)]) -> String {
 const RETIRED_WORDS_JOB: &str = "job_0VdiYHxQU2XywSZjz";
 
 /// #2682: decisions stored before the points ranking read, their retired words served raw,
-/// through `job_get`, `job_list`, `compare_list` and `release_explain`.
+/// through `job_get`, `job_list`, `compare_list`, `release_explain` and `release_rank`.
 ///
 /// Mutation: `Word` refusing a word its enum does not know: `job_get` leaves out the steps
 /// that hold one.
@@ -1679,6 +1679,16 @@ async fn decisions_stored_before_the_points_ranking_read() {
         "releases": [{"name": "Salt.Meridian.2021.1080p.WEB-DL-GRP", "bytes": 8_000_000_000_u64}],
     });
     bowerbird.call("release_explain", explain).await;
+
+    // #2839: its kept Tuner search is newer than the Job's, so `release_rank` ranks it.
+    let ranked = bowerbird
+        .call("release_rank", json!({"title_id": title_id}))
+        .await;
+    assert_eq!(ranked["searched_at"], "2026-12-15T00:00:00Z", "{ranked}");
+    assert_eq!(
+        ranked["releases"][0]["name"], "Salt.Meridian.2021.2160p.WEB-DL-GRP",
+        "{ranked}"
+    );
 }
 
 /// #2685, #2697: a store from before a move was a Task per file: its done move Task holds

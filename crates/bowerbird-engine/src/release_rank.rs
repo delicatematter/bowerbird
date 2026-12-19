@@ -1,14 +1,18 @@
 //! The Tuner's preview (#2658): a Title's last stored search ranked by Decide's own code under
 //! the points, Tracker numbers and Profiles a person is trying, beside what the saved ones pick.
-//! It reads stored steps only, so opening the Tuner asks no Tracker.
+//! A ranking reads stored searches only, so an edit asks no Tracker. A card asks once with
+//! `search` (#2839): a Title with no search younger than 12 hours is searched then.
 
 use std::collections::{BTreeMap, HashSet};
+use std::sync::{Arc, PoisonError};
 
 use bowerbird_core::id::{IndexerId, PartId, ProfileId, ReleaseId, TitleId};
 use bowerbird_core::{
     Access, Caller, DownloadLink, ErrorKind, Languages, OperationError, Profile, Quality, Release,
-    Score,
+    Score, date,
 };
+use bowerbird_store::StoreError;
+use rusqlite::{Connection, OptionalExtension};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -31,6 +35,10 @@ pub struct ReleaseRankInput {
     /// Profiles to try, whole, as config_schema describes them.
     #[serde(default)]
     pub profiles: BTreeMap<ProfileId, Value>,
+    /// First search every Tracker as release_list does, unless the Title has a search under
+    /// 12 hours old. Starts no Job.
+    #[serde(default)]
+    pub search: bool,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -119,6 +127,77 @@ fn newest_each(steps: Vec<StepResult>) -> Vec<Release> {
     releases
 }
 
+/// How long a search of a Title stands before a card's ask searches again.
+const TUNER_SEARCH_KEPT_FOR: i64 = 12 * 3600;
+
+/// A row of `tuner_search`.
+#[derive(Serialize, Deserialize)]
+struct TunerSearch {
+    part_ids: Vec<PartId>,
+    releases: Vec<Release>,
+}
+
+/// A Title's newest search, a Job's or the Tuner's: when, Unix seconds, the Parts it asked
+/// for, and its Releases.
+struct Searched {
+    at: i64,
+    asked: Vec<PartId>,
+    releases: Vec<Release>,
+}
+
+fn last_searched(c: &Connection, title_id: &TitleId) -> Result<Option<Searched>, StoreError> {
+    let by_job = match job::last_search(c, title_id)? {
+        Some((job_id, at, steps)) => Some(Searched {
+            at: date::seconds(&at).unwrap_or(0),
+            asked: job::get(c, &job_id)?.job.part_ids,
+            releases: newest_each(steps),
+        }),
+        None => None,
+    };
+    let row: Option<(i64, String)> = c
+        .query_row(
+            "SELECT searched_at, body FROM tuner_search WHERE title_id = ?1",
+            [title_id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?;
+    // A body another build wrote that does not read is no search: the next ask searches.
+    let by_tuner = row.and_then(|(at, body)| {
+        let kept: TunerSearch = serde_json::from_str(&body).ok()?;
+        Some(Searched {
+            at,
+            asked: kept.part_ids,
+            releases: kept.releases,
+        })
+    });
+    Ok(match (by_job, by_tuner) {
+        (Some(job), Some(tuner)) if tuner.at > job.at => Some(tuner),
+        (Some(job), _) => Some(job),
+        (None, tuner) => tuner,
+    })
+}
+
+/// Keeps a Tuner search, and deletes those past their 12 hours.
+fn keep(
+    c: &mut Connection,
+    title_id: &TitleId,
+    at: i64,
+    search: &TunerSearch,
+) -> Result<(), StoreError> {
+    let body = serde_json::to_string(search)?;
+    let transaction = c.transaction()?;
+    transaction.execute(
+        "DELETE FROM tuner_search WHERE searched_at <= ?1",
+        [at - TUNER_SEARCH_KEPT_FOR],
+    )?;
+    transaction.execute(
+        "INSERT OR REPLACE INTO tuner_search (title_id, searched_at, body) VALUES (?1, ?2, ?3)",
+        (title_id, at, body),
+    )?;
+    transaction.commit()?;
+    Ok(())
+}
+
 fn invalid(message: String) -> OperationError {
     OperationError::new(ErrorKind::InvalidInput, message)
 }
@@ -130,14 +209,13 @@ impl Engine {
         caller: &Caller,
         input: ReleaseRankInput,
     ) -> Result<ReleaseRankOutput, OperationError> {
+        if input.search {
+            self.tuner_search(&input.title_id).await?;
+        }
         let title_id = input.title_id.clone();
         let read = move |c: &mut rusqlite::Connection| {
             let subject = stored(c, &title_id, None)?;
-            let last = job::last_search(c, &title_id)?;
-            let asked: Vec<PartId> = match &last {
-                Some((job_id, ..)) => job::get(c, job_id)?.job.part_ids,
-                None => Vec::new(),
-            };
+            let last = last_searched(c, &title_id)?;
             let filter = job::Filter {
                 title_id: Some(title_id.clone()),
                 state: Some(JobState::Running),
@@ -147,9 +225,9 @@ impl Engine {
             let (running, _) = job::list(c, &filter)?;
             let searching = (running.iter())
                 .any(|row| row.job.stage == Stage::Search && row.job.choose_at.is_none());
-            Ok((subject, last, asked, searching))
+            Ok((subject, last, searching))
         };
-        let (mut subject, last, asked, searching) = self.inner.store.call(read).await?;
+        let (mut subject, last, searching) = self.inner.store.call(read).await?;
         let profile_id = self.profile_of(&subject.title, Some(caller)).await?;
         let mut answer = ReleaseRankOutput {
             profile_id: profile_id.clone(),
@@ -159,11 +237,15 @@ impl Engine {
             saved_best: None,
         };
         let tried = self.tried(&input, &profile_id, &subject.title)?;
-        let Some((_, searched_at, steps)) = last else {
+        let Some(Searched {
+            at,
+            asked,
+            releases,
+        }) = last
+        else {
             return Ok(answer);
         };
-        answer.searched_at = Some(searched_at);
-        let releases = newest_each(steps);
+        answer.searched_at = Some(date::timestamp(at));
         // A running Download changes nothing Decide makes of a Release: its Parts are judged as
         // the searching Job's own, as release_explain judges them.
         subject.elsewhere.clear();
@@ -199,6 +281,48 @@ impl Engine {
             });
         }
         Ok(answer)
+    }
+
+    /// One Tuner search of the Title at a time: a second ask waits for the first, then finds
+    /// its answers young enough.
+    async fn tuner_search(&self, title_id: &TitleId) -> Result<(), OperationError> {
+        let lock = {
+            let mut all =
+                (self.inner.tuner_searches.lock()).unwrap_or_else(PoisonError::into_inner);
+            Arc::clone(all.entry(title_id.clone()).or_default())
+        };
+        let searched = {
+            let _alone = lock.lock().await;
+            self.tuner_search_alone(title_id).await
+        };
+        let mut all = (self.inner.tuner_searches.lock()).unwrap_or_else(PoisonError::into_inner);
+        // Only the map and this ask hold it: no ask waits.
+        if Arc::strong_count(&lock) == 2 {
+            all.remove(title_id);
+        }
+        searched
+    }
+
+    async fn tuner_search_alone(&self, title_id: &TitleId) -> Result<(), OperationError> {
+        let now = self.inner.task_clock.now();
+        let id = title_id.clone();
+        let read = move |c: &mut Connection| {
+            let at = last_searched(c, &id)?.map(|last| last.at);
+            Ok((at, job::searching(c, &id)?))
+        };
+        let (at, searching) = self.inner.store.call(read).await?;
+        if searching || at.is_some_and(|at| now - at < TUNER_SEARCH_KEPT_FOR) {
+            return Ok(());
+        }
+        let Some((part_ids, releases)) = self.tuner_answers(title_id.clone()).await? else {
+            return Ok(());
+        };
+        let id = title_id.clone();
+        let search = TunerSearch { part_ids, releases };
+        (self.inner.store)
+            .call(move |c| keep(c, &id, now, &search))
+            .await?;
+        Ok(())
     }
 
     /// The Title's Profile and what Decide ranks by, under what the input tries.

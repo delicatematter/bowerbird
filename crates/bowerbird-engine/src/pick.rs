@@ -1416,6 +1416,42 @@ impl Engine {
         })
     }
 
+    /// A Tuner search's Parts and Releases (#2839), asked as `release_list` asks: a film
+    /// whole, a show by its newest season with an episode out. None when nothing is out.
+    /// `unavailable` when a Tracker failed: kept, the short list would stand for 12 hours.
+    pub(crate) async fn tuner_answers(
+        &self,
+        title_id: TitleId,
+    ) -> Result<Option<(Vec<PartId>, Vec<Release>)>, OperationError> {
+        let mut subject = self.stored(title_id).await?;
+        let season = if subject.title.kind.is_show() {
+            let newest = (subject.parts.iter())
+                .filter(|part| any_out(&subject, std::slice::from_ref(&part.id)))
+                .filter_map(|part| part.season)
+                .max();
+            if newest.is_none() {
+                return Ok(None);
+            }
+            newest
+        } else {
+            None
+        };
+        let asked = asked(&subject.title, &subject.parts, season, None)?;
+        if !any_out(&subject, &asked) {
+            return Ok(None);
+        }
+        subject.unskip_asked(&asked);
+        let answers = self.ask_trackers(&subject, &asked).await?;
+        if !answers.unsearched.is_empty() {
+            let names: Vec<&str> = answers.unsearched.iter().map(IndexerId::as_str).collect();
+            return Err(OperationError::new(
+                ErrorKind::Unavailable,
+                format!("not searched: {}", names.join(", ")),
+            ));
+        }
+        Ok(Some((asked, answers.releases)))
+    }
+
     /// Every Tracker's answer for the Parts `asked`, asked as a Job's search asks (4.14, 4.29); and
     /// the Trackers whose search failed.
     async fn ask_trackers(

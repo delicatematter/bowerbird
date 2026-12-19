@@ -512,4 +512,10 @@ CREATE TABLE watched (
     body TEXT NOT NULL CHECK (json_valid(body))
 ) STRICT;
 INSERT INTO watched VALUES('title_0VdiXxYJJoSKKTmfK','{"at":"2026-12-01T20:00:00Z","parts":1}');
+CREATE TABLE tuner_search (
+    title_id TEXT PRIMARY KEY,
+    searched_at INTEGER NOT NULL,
+    body TEXT NOT NULL CHECK (json_valid(body))
+) STRICT;
+INSERT INTO tuner_search VALUES('title_0VdiXxYJJoSKKTmfK',1797292800,'{"part_ids":["part_0VdiYHxNEmZX8k20o"],"releases":[{"id":"release_ZLqO4WSbJlRsRCeY3","indexer_id":"example","name":"Salt.Meridian.2021.2160p.WEB-DL-GRP","link":"http://127.0.0.1:9/download/43?key=⟦access:key⟧","bytes":16000000000,"seeders":12,"peers":null,"published_at":"2026-12-14T12:00:00Z","ids":{"tmdb_id":900001,"imdb_id":null,"tvdb_id":null},"info_url":"http://127.0.0.1:9/torrents/43","info_hash":null,"category_language":null}]}');
 COMMIT;

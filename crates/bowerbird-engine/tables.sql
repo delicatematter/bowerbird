@@ -130,3 +130,11 @@ CREATE TABLE IF NOT EXISTS task_title_counts (
     reason TEXT,
     PRIMARY KEY (run, title_id)
 ) STRICT;
+
+-- A Tuner search of a Title (#2839), the newest only; `body` is its `TunerSearch`. No foreign
+-- key: a row outlives no Title by more than 12 hours, as each write deletes the older ones.
+CREATE TABLE IF NOT EXISTS tuner_search (
+    title_id TEXT PRIMARY KEY,
+    searched_at INTEGER NOT NULL,
+    body TEXT NOT NULL CHECK (json_valid(body))
+) STRICT;

@@ -829,7 +829,7 @@ impl Operation for ReleaseRank {
     const NAME: &'static str = "release_rank";
     const DESCRIPTION: &'static str = "Rank a Title's last stored search as Decide would, \
         under `engine` settings, Tracker numbers and Profiles to try; `saved_best` is what the \
-        saved ones take. Asks no Tracker and writes nothing.";
+        saved ones take. Writes no setting. Without `search` it asks no Tracker.";
     const READ_ONLY: bool = true;
     type Input = crate::release_rank::ReleaseRankInput;
     type Output = crate::release_rank::ReleaseRankOutput;

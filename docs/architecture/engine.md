@@ -443,3 +443,9 @@
 **Over:** searching at once outside the queue; the backlog search looking for score gains; a Task per save.
 **Because:** a large Library or a points change would otherwise start one search per Title at once; one Title at a time behind a person's work keeps to each Tracker's pace, and the per-Title bulk rule drops a second save's duplicates. A Profile file edited outside `settings_save` no longer searches.
 **Revisit if:** a Tracker's searches for these crowd out its Feed on a real import.
+
+### A Tuner card's search is stored, not a Job, and stands 12 hours (#2839)
+**Chose:** `release_rank` with `search` asks the Trackers as `release_list` does and stores the answers in `tuner_search`, the newest per Title. It searches only when neither that row nor a Job's search is younger than 12 hours. A per-Title lock makes a second ask wait for the first.
+**Over:** `want_search`, the Tuner's add flow, which starts a Job that decides and grabs; or `release_list`'s half-hour Memory cache.
+**Because:** a card is for looking, so its search must change nothing. A Memory cache would search every card again after each restart.
+**Revisit if:** a card should search a show season other than its newest out.

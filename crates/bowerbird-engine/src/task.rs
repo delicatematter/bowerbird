@@ -242,8 +242,8 @@ pub(crate) fn handled(n: u8) -> String {
     format!("json_extract(body, '$.change.kind') IN (SELECT value FROM json_each(?{n}))")
 }
 
-/// Task times: the wall clock at the engine's start moved on by the runtime's clock, so a
-/// test's paused clock drives them.
+/// Task times, and a Tuner search's age: the wall clock at the engine's start moved on by the
+/// runtime's clock, so a test's paused clock drives them.
 pub(crate) struct TaskClock {
     wall: i64,
     at: tokio::time::Instant,
@@ -257,7 +257,7 @@ impl TaskClock {
         }
     }
 
-    fn now(&self) -> i64 {
+    pub(crate) fn now(&self) -> i64 {
         let since = i64::try_from(self.at.elapsed().as_secs()).unwrap_or(i64::MAX);
         self.wall.saturating_add(since)
     }

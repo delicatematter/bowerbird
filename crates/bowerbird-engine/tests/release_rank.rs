@@ -259,3 +259,132 @@ async fn a_tried_minimum_increase_decides_which_rows_replace_the_held_file() {
     assert_eq!(verdicts(&saved), kept);
     assert_eq!(saved["saved_best"], Value::Null);
 }
+
+const HOUR: std::time::Duration = std::time::Duration::from_secs(3600);
+
+/// The stored Jobs, Wants and Parts, to see a search change none.
+async fn jobs_and_wants(h: &Harness) -> (i64, Vec<String>) {
+    let read = |c: &mut rusqlite::Connection| {
+        let jobs = c.query_row("SELECT count(*) FROM job", [], |row| row.get(0))?;
+        let mut statement =
+            c.prepare("SELECT body FROM want UNION ALL SELECT body FROM part ORDER BY body")?;
+        let rows = statement
+            .query_map([], |row| row.get(0))?
+            .collect::<Result<_, _>>()?;
+        Ok((jobs, rows))
+    };
+    h.world.store.call(read).await.unwrap()
+}
+
+/// #2839: a card's ask for a Title never searched searches every Tracker once, starts no Job,
+/// changes no Want, and ranks what it found.
+///
+/// Mutation: no search on `search`, or its answers not kept: nothing is ranked.
+#[tokio::test]
+async fn a_card_for_a_title_never_searched_searches_once_and_ranks_with_no_job() {
+    let h = Harness::new();
+    let title_id = h.film().await;
+    let before = jobs_and_wants(&h).await;
+
+    let answer = h
+        .rank(json!({ "title_id": title_id, "search": true }))
+        .await;
+    assert_eq!(
+        ranked(&answer),
+        [
+            (CAPTURE.to_owned(), true, json!(700)),
+            (WEB.to_owned(), false, json!(400))
+        ]
+    );
+    assert!(answer["searched_at"].is_string(), "{answer}");
+    assert_eq!(h.tracker.searches(), 1);
+    assert_eq!(jobs_and_wants(&h).await, before, "no Job, no Want changed");
+
+    let edit = h.rank(json!({ "title_id": title_id })).await;
+    assert_eq!(
+        ranked(&edit),
+        ranked(&answer),
+        "an edit ranks the kept search"
+    );
+    assert_eq!(h.tracker.searches(), 1);
+}
+
+/// #2839: a search 11 hours old stands; at 13 hours a card's ask searches again.
+///
+/// Mutation: the age compared with 0: the 11-hour ask searches. Any search standing for
+/// good: the 13-hour ask does not search.
+#[tokio::test(start_paused = true)]
+async fn a_search_stands_12_hours() {
+    let h = Harness::new();
+    let title_id = h.film().await;
+    let ask = json!({ "title_id": title_id, "search": true });
+
+    h.rank(ask.clone()).await;
+    assert_eq!(h.tracker.searches(), 1);
+    tokio::time::advance(11 * HOUR).await;
+    h.rank(ask.clone()).await;
+    assert_eq!(h.tracker.searches(), 1, "11 hours old stands");
+    tokio::time::advance(2 * HOUR).await;
+    h.rank(ask).await;
+    assert_eq!(h.tracker.searches(), 2, "13 hours old is searched again");
+}
+
+/// #2839: a Job's search counts as the Title's search.
+///
+/// Mutation: `last_searched` reading no Job's search: the ask searches again.
+#[tokio::test]
+async fn a_jobs_recent_search_stands_for_a_card() {
+    let h = Harness::new();
+    let title_id = h.film().await;
+    h.search(&title_id).await;
+    let searches = h.tracker.searches();
+
+    let answer = h
+        .rank(json!({ "title_id": title_id, "search": true }))
+        .await;
+    assert_eq!(h.tracker.searches(), searches);
+    assert_eq!(ranked(&answer)[0].0, CAPTURE);
+}
+
+/// #2839: the Tuner shown twice at once asks twice for a Title: one search.
+///
+/// Mutation: the per-Title lock not taken: two searches.
+#[tokio::test]
+async fn two_asks_at_once_search_a_title_once() {
+    let h = Harness::new();
+    let title_id = h.film().await;
+    let ask = json!({ "title_id": title_id, "search": true });
+
+    let (first, second) = tokio::join!(h.rank(ask.clone()), h.rank(ask));
+    assert_eq!(h.tracker.searches(), 1);
+    assert_eq!(ranked(&first), ranked(&second));
+    assert_eq!(ranked(&second).len(), 2);
+}
+
+/// #2839: a search a Tracker failed shows its error and is not kept: the next ask searches.
+///
+/// Mutation: the failed Tracker's answer kept: the second ask finds a search and asks no Tracker.
+#[tokio::test]
+async fn a_search_a_tracker_failed_shows_the_error_and_is_not_kept() {
+    let h = Harness::new();
+    let title_id = h.film().await;
+    let ask = json!({ "title_id": title_id, "search": true });
+    let registry = h.world.registry_with(&h.profiles, &h.engine);
+    let context = || CallContext {
+        caller: Caller::User(UserId::generate()),
+    };
+
+    *h.tracker.down.lock().unwrap() = true;
+    let error = (registry.call(context(), "release_rank", ask.clone()).await).unwrap_err();
+    assert!(
+        error.message.contains("not searched: t"),
+        "{}",
+        error.message
+    );
+    assert_eq!(h.tracker.searches(), 1);
+
+    *h.tracker.down.lock().unwrap() = false;
+    let answer = h.rank(ask).await;
+    assert_eq!(h.tracker.searches(), 2, "the failed search was not kept");
+    assert_eq!(ranked(&answer).len(), 2);
+}

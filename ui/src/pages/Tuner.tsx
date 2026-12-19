@@ -122,10 +122,23 @@ function Board({ saved, fields, band, removeRefused }: BoardProps) {
     const newest = (kind: string) =>
       call<TitleListOutput>("title_list", { kinds: [kind], sort: "released", limit: CARDS_EACH }).then((page) => page.items.map((item) => item.title));
     Promise.all([newest("show"), newest("film")]).then(
-      ([shows, films]) => setCards([...shows, ...films].map((title) => ({ title, asking: false }))),
+      ([shows, films]) => {
+        const titles = [...shows, ...films];
+        setCards(titles.map((title) => ({ title, asking: true })));
+        titles.forEach(search);
+      },
       (error: unknown) => setFailed(toOperationError(error)),
     );
   }, []);
+
+  /** A shown card's search (#2839): the engine searches only a Title with no search younger than 12 hours. */
+  const search = (title: Title) => {
+    const asked = () => setCards((now) => now?.map((card) => (card.title.id === title.id ? { ...card, asking: false } : card)));
+    call<ReleaseRankOutput>("release_rank", { title_id: title.id, search: true }).then(asked, (error: unknown) => {
+      asked();
+      setFailed(toOperationError(error));
+    });
+  };
 
   const edit = (change: (draft: Draft) => void) => {
     const next = structuredClone(draft);
@@ -767,7 +780,7 @@ function TitleCard(props: {
         <BinButton label={`Remove ${card.title.name}`} onClick={props.onRemove} />
       </header>
       {rank === undefined ? null : rank.releases.length === 0 ? (
-        !searching && <p className="muted tuner-empty">{rank.searched_at ? "Nothing" : "Unsearched"}</p>
+        !searching && <p className="muted tuner-empty">Nothing</p>
       ) : (
         <Releases releases={rank.releases} levels={profile?.levels ?? []} />
       )}

@@ -6424,6 +6424,11 @@ export type ReleaseRankInput = {
   engine?: Record<string, unknown>;
   /** Profiles to try, whole, as config_schema describes them. */
   profiles?: Record<string, unknown>;
+  /**
+   * First search every Tracker as release_list does, unless the Title has a search under
+   * 12 hours old. Starts no Job.
+   */
+  search?: boolean;
   title_id: TitleId;
   /** A Tracker's `film_points` and `show_points` to try. */
   trackers?: Record<string, TrackerPoints>;

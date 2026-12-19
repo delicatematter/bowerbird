@@ -180,6 +180,8 @@ pub(crate) struct Inner {
     /// A handler for each Task kind (`task_handlers::HANDLERS`).
     pub(crate) task_handlers: Vec<&'static dyn crate::task_handlers::TaskHandler>,
     pub(crate) task_clock: crate::task::TaskClock,
+    /// One lock per Title a Tuner search runs for: a second ask waits on it (#2839).
+    pub(crate) tuner_searches: std::sync::Mutex<HashMap<TitleId, Arc<Mutex<()>>>>,
 }
 
 /// One Job's Process and Place, in a task of its own so the round goes on meanwhile.
@@ -666,6 +668,7 @@ impl Engine {
                 tasks: Notify::new(),
                 task_handlers: crate::task_handlers::HANDLERS.to_vec(),
                 task_clock: crate::task::TaskClock::new(),
+                tuner_searches: std::sync::Mutex::default(),
             }),
         }
     }

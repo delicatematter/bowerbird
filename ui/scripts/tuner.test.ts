@@ -1,6 +1,6 @@
 // pnpm test
 // #2658: Settings > Tuner opens on the Library's 5 newest shows and 5 newest films, each ranked by `release_rank` from
-// its stored search. Every edit ranks again and writes nothing; Apply writes through `settings_save` and
+// its stored search, each card asking once with `search` (#2839). Every edit ranks again and writes nothing; Apply writes through `settings_save` and
 // `new_want_profile_set`, a refusal at its field; Reset goes back to what is saved.
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
@@ -40,7 +40,8 @@ const release = (name: string, total: number, best: boolean) => ({
 /** The engine stand-in: Recorded from TV at -800 or below moves the pick from the capture to the WEB-DL; a show's
  * minimum increase over 100 keeps its held file, so no row replaces it. */
 function ranked(args: Record<string, unknown>) {
-  const { points, min_increase } = args.engine as { points: typeof POINTS; min_increase: Record<string, number> };
+  // A card's search sends no `engine`: the saved numbers rank it.
+  const { points, min_increase } = (args.engine ?? { points: POINTS, min_increase: MIN_INCREASE }) as { points: typeof POINTS; min_increase: Record<string, number> };
   if (String(args.title_id).startsWith("title_show") && min_increase.show > 100) {
     const kept = (name: string, total: number) => ({ ...release(name, total, false), ruled_out: "Not better" });
     return { profile_id: "hd", searched_at: "2026-12-01T00:00:00Z", searching: false, saved_best: "Made.Up.HDTV", releases: [kept("Made.Up.HDTV", 700), kept("Made.Up.WEB-DL", 400)] };
@@ -88,6 +89,9 @@ const card = (page: Page, name: string) => page.findAll((element) => element.mat
 const pick = (page: Page, name: string) => card(page, name)?.querySelector(".tuner-best")?.getAttribute("data-release");
 /** What `name` was sent, a `settings_save` plan left out: a plan writes nothing. */
 const sent = (name: string) => calls.filter((call) => call.name === name && !(call.args as { plan?: boolean }).plan).map((call) => call.args);
+/** Each card's search ask (#2839), and the rankings apart from them. */
+const searchAsks = () => sent("release_rank").filter((args) => (args as { search?: boolean }).search);
+const ranks = () => sent("release_rank").filter((args) => !(args as { search?: boolean }).search);
 const plans = () => calls.filter((call) => call.name === "settings_save" && (call.args as { plan?: boolean }).plan).map((call) => call.args);
 const apply = (page: Page) => page.findAll((element) => element.matches("button.primary"))[0] as HTMLButtonElement;
 const dialog = () => document.querySelector<HTMLElement>("[role=dialog]") as HTMLElement;
@@ -203,15 +207,16 @@ test("the cards are one column, each as wide as its pane, and nothing scrolls si
   assert.equal(cards(page).length, 10);
 });
 
-// Mutation: `sort: "released"` dropped from the default list: it opens on the first names.
-test("it opens on the 5 newest shows and 5 newest films, each ranked from its stored search, and searches nothing", async () => {
+// Mutation: `sort: "released"` dropped from the default list: it opens on the first names. No search ask (#2839).
+test("it opens on the 5 newest shows and 5 newest films, each asking its search once and ranked, and starts no Job", async () => {
   const page = await open();
   assert.deepEqual(
     sent("title_list").map(({ kinds, sort, limit }) => [kinds, sort, limit]),
     [[["show"], "released", 5], [["film"], "released", 5]],
   );
   assert.deepEqual(cards(page), [...SHOWS, ...FILMS].map((t) => t.name));
-  assert.equal(sent("release_rank").length, 10);
+  assert.deepEqual(searchAsks(), [...SHOWS, ...FILMS].map((t) => ({ title_id: t.id, search: true })));
+  assert.ok(ranks().length >= 10);
   assert.equal(pick(page, "Show 1"), "Made.Up.HDTV");
   assert.deepEqual(sent("want_search"), []);
   assert.equal(apply(page).disabled, true);
@@ -250,6 +255,30 @@ test("a Title added from the search bar comes first with a spinner, searches onc
   assert.equal(card(page, "Paper Lanterns").getAttribute("aria-busy"), null);
   assert.equal(pick(page, "Paper Lanterns"), "Made.Up.HDTV");
   assert.equal(sent("want_search").length, 1);
+});
+
+// #2839. Mutation: the cards opened with `asking: false`: no spinner while Film 3 searches. The search ask's answer
+// dropped: Film 3 spins on. `Unsearched` back for a Title never searched.
+test("a card whose search runs shows the spinner, then ranks; no card reads Unsearched", async () => {
+  let answer: () => void = () => {};
+  let searched = false;
+  const page = await open({
+    release_rank: (args: Record<string, unknown>) => {
+      if (args.title_id !== FILMS[2].id) return { ...ranked(args), releases: [], searched_at: null, saved_best: null };
+      if (!args.search) return searched ? ranked(args) : { ...ranked(args), releases: [], searched_at: null, saved_best: null };
+      return new Promise((resolve) => (answer = () => ((searched = true), resolve(ranked(args)))));
+    },
+  });
+  assert.equal(card(page, "Film 3").getAttribute("aria-busy"), "true");
+  assert.equal(card(page, "Film 3").querySelector(".tuner-empty"), null);
+  assert.equal(card(page, "Film 2").getAttribute("aria-busy"), null);
+  assert.equal(words(card(page, "Film 2").querySelector(".tuner-empty") as HTMLElement), "Nothing");
+  assert.equal(page.findAll((element) => words(element) === "Unsearched").length, 0);
+  await act(async () => answer());
+  await settle();
+  assert.equal(card(page, "Film 3").getAttribute("aria-busy"), null);
+  assert.equal(pick(page, "Film 3"), "Made.Up.HDTV");
+  assert.equal(searchAsks().filter((args) => (args as { title_id: string }).title_id === FILMS[2].id).length, 1);
 });
 
 // Mutation: an empty card's word dropped.
