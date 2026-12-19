@@ -1,3 +1,5 @@
+import type { Ref } from "react";
+
 // The gray bin that deletes a row; red on hover or press.
 export function Bin() {
   return (
@@ -7,9 +9,9 @@ export function Bin() {
   );
 }
 
-export function BinButton(props: { label: string; onClick: () => void }) {
+export function BinButton(props: { label: string; onClick: () => void; opener?: Ref<HTMLButtonElement> }) {
   return (
-    <button type="button" className="bin-button" aria-label={props.label} onClick={props.onClick}>
+    <button ref={props.opener} type="button" className="bin-button" aria-label={props.label} onClick={props.onClick}>
       <Bin />
     </button>
   );

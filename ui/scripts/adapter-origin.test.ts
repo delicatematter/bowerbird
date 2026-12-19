@@ -78,16 +78,17 @@ test("the Tracker list marks an added Adapter, and a built-in one not at all", a
 
 test("The Adapters on Settings > Trackers say each added Adapter's word, who saved it and when", async () => {
   const page = await mount(Adapters, "/settings/trackers", answers);
-  assert.deepEqual(parts(item(page, "adapter/quietarchive")), ["Site quietarchive", "Added", "Passes", saver("agent-one"), "DuplicateRemove"]);
+  assert.deepEqual(parts(item(page, "adapter/quietarchive")), ["Site quietarchive", "Added", "Passes", saver("agent-one"), "Duplicate"]);
 });
 
 // #1815. Mutation: the row's Remove given `reset` for a built-in's id: it reads Reset.
 test("a refused file under a built-in's id reads Remove, as deleting it brings nothing back", async () => {
   const page = await mount(Adapters, "/settings/trackers", answers);
   item(page, "adapter/lanternhall");
-  const row = parts(item(page, "file/lanternhall"));
-  assert.equal(row.at(-1), "Remove", String(row));
-  assert.ok(!row.includes("Built in"), String(row));
+  const row = item(page, "file/lanternhall");
+  const labels = [...row.querySelectorAll("button")].map((b) => b.getAttribute("aria-label"));
+  assert.ok(labels.some((label) => label?.startsWith("Remove ")), String(labels));
+  assert.ok(!parts(row).includes("Built in"), String(parts(row)));
 });
 
 test("a Tracker's page says its Adapter's word, and for a Config Adapter who saved it and when", async () => {

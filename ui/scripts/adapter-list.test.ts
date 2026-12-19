@@ -53,7 +53,7 @@ const cell = (page: Page, id: string, label: string) => {
   assert.ok(found, `${id}: ${label}`);
   return words(found);
 };
-const removes = (page: Page, id: string) => [...row(page, id).querySelectorAll("button")].some((b) => words(b) === "Remove");
+const removes = (page: Page, id: string) => [...row(page, id).querySelectorAll("button")].some((b) => b.getAttribute("aria-label")?.startsWith("Remove "));
 
 // Mutation: Remove shown on a built-in, or on a used one: this fails.
 test("a built-in and an added Adapter share the rows; Remove shows only on the added one no Tracker uses", async () => {
@@ -65,6 +65,8 @@ test("a built-in and an added Adapter share the rows; Remove shows only on the a
   assert.equal(removes(page, "lanternhall"), false, "a built-in");
   assert.equal(removes(page, "quietarchive"), false, "used by a Tracker");
   assert.equal(removes(page, "lanternhall-own"), true, "added and unused");
+  // #2816. Mutation: RemoveItem draws a text button again: this fails.
+  assert.equal(row(page, "lanternhall-own").querySelectorAll("button.bin-button").length, 1, "the bin");
 });
 
 // Mutation: the Check cell reads `origin`: this fails.

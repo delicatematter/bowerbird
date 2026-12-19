@@ -2,6 +2,7 @@
 // `settings-homes.json` gives it, each drawn from its Field.
 import { Fragment, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { ApiError, call, type OperationError } from "../api";
+import { BinButton } from "../bin";
 import { Confirm, useConfirm } from "../confirm";
 import { Empty, ErrorBox, ItemTrouble, Loading, NotFound, PathName, announceChange, toOperationError, useAction, useLibraryConfig, useLoad, useMediaPaths, refusalWords } from "../common";
 import { ruleWords } from "../placement-rule-list";
@@ -608,10 +609,12 @@ export function RemoveItem(props: { kind: string; id: string; name?: string; res
           {verb} {name}
           {reset && " to built-in"}?
         </Confirm>
-      ) : (
+      ) : reset ? (
         <button ref={confirm.opener} type="button" aria-label={`${verb} ${name}`} onClick={() => confirm.ask(true)}>
           {verb}
         </button>
+      ) : (
+        <BinButton opener={confirm.opener} label={`${verb} ${name}`} onClick={() => confirm.ask(true)} />
       )}
       {action.error && <ErrorBox error={action.error} />}
     </>

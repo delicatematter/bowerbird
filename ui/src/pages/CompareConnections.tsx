@@ -3,6 +3,7 @@ import { useState, type ReactNode } from "react";
 import { ApiError, call, type OperationError } from "../api";
 import { Empty, ErrorBox, Loading, announceChange, toOperationError } from "../common";
 import { ADDRESS_PLACEHOLDER, KEY_PLACEHOLDER, SOURCES, connectionSave, type Source } from "../compare-connection";
+import { BinButton } from "../bin";
 import { Confirm, useConfirm } from "../confirm";
 import { FieldError, FieldKey, HelpMark, StateMarks, useSecretList } from "../fields";
 import { AddButton, Dialog } from "../form";
@@ -159,9 +160,7 @@ function ConnectionRow(props: {
                 <button type="button" aria-label={`Edit ${name}`} onClick={props.onEdit}>
                   Edit
                 </button>
-                <button ref={confirm.opener} type="button" aria-label={`Remove ${name}`} onClick={() => confirm.ask(true)}>
-                  Remove
-                </button>
+                <BinButton opener={confirm.opener} label={`Remove ${name}`} onClick={() => confirm.ask(true)} />
               </>
             )}
           </>

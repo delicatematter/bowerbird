@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { createElement, type ComponentType } from "react";
 import type { Field, User } from "../src/types.ts";
-import { calls, done, load, mount, type Answers } from "./page.ts";
+import { calls, done, load, mount, words, type Answers } from "./page.ts";
 
 after(done);
 
@@ -111,7 +111,11 @@ test("Edit keeps the key set when none is typed, and never shows it", async () =
 
 test("a confirmed Remove drops the connection and its key's Secret", async () => {
   const shown = await mount(connections, "/settings/connections", page({ sonarr: SONARR }, { sonarr: "ready" }));
-  await shown.click(shown.find("Remove Sonarr", "button"));
+  const bin = shown.find("Remove Sonarr", "button");
+  // Mutation: the row draws a text Remove button again: this fails.
+  assert.ok(bin.classList.contains("bin-button"), "the bin");
+  assert.equal(words(bin), "", "no text");
+  await shown.click(bin);
   await shown.click(shown.findAll((element) => element.matches(".confirm button.danger"))[0] as HTMLElement);
   assert.deepEqual(saves(), [{ reset: ["compare.sonarr"] }]);
   assert.deepEqual(
