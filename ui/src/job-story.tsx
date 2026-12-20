@@ -3,7 +3,7 @@
 import type { ReactNode } from "react";
 import { Empty, ReleaseName, sameRelease, When } from "./common";
 import { ChoosingTable } from "./choosing";
-import { Comparisons } from "./comparison";
+import { Comparisons, FileCompared } from "./comparison";
 import { MissedWords } from "./missed-words";
 import { TrackerNames, useNames } from "./tracker-names";
 import type { Choosing, StepDetail, StepResult } from "./types";
@@ -74,7 +74,7 @@ function AttemptStory({ steps, choosing }: { steps: StepResult[]; choosing?: Cho
   const picked = chosenStep && offered.find((o) => sameRelease(o.name, chosenStep.release_name));
   // Decide's own failures, then Fetch, Process and Place.
   const rest = steps.filter(
-    (step) => step.detail == null || ["missed", "needs_help", "canceled"].includes(step.detail.name),
+    (step) => step.detail == null || ["missed", "needs_help", "canceled", "file_compared"].includes(step.detail.name),
   );
   return (
     <>
@@ -306,9 +306,10 @@ function Outcome({ step }: { step: StepResult }) {
     );
   }
   if (step.step === "refuse") {
+    const compared = step.detail?.name === "file_compared" ? step.detail.compared : undefined;
     return (
       <>
-        {step.release_name && <ReleaseName name={step.release_name} />} {step.reason}
+        {step.release_name && <ReleaseName name={step.release_name} />} {compared ? <FileCompared compared={compared} line={step.reason} /> : step.reason}
       </>
     );
   }

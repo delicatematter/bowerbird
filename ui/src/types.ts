@@ -1215,6 +1215,30 @@ export type Field = {
   shape: Shape;
 };
 
+/**
+ * A downloaded video refused after download, held against the file it would replace
+ * (#2923): both sides' facts and the row that decided.
+ */
+export type FileComparison = {
+  decided: FileFact;
+  /** Absent when nothing is held. */
+  held: FileFacts | null;
+  new: FileFacts;
+};
+
+/** One row of a [`FileComparison`]. */
+export type FileFact = "running" | "audio" | "resolution" | "size";
+
+/** A video as its headers read: a downloaded one, or the held file it would replace. */
+export type FileFacts = {
+  /** Absent when its tracks were never read. */
+  audio: AudioTrack[] | null;
+  /** Its own bytes over its running time. */
+  bytes_per_hour: number | null;
+  resolution: Resolution | null;
+  running_seconds: number | null;
+};
+
 /** The filesystem under a storage path, standing for its order of Placement methods. */
 export type FilesystemPreset = "btrfs" | "xfs" | "zfs" | "plain";
 
@@ -3133,6 +3157,11 @@ export type Refusal = {
   blocked_by?: string | null;
   /** The Download's id in the client, a torrent's info hash; absent when it never got one. */
   client_download_id: ClientDownloadId | null;
+  /**
+   * Its video against the held file, refused after download for a cause one of the
+   * video's facts decides (#2923).
+   */
+  compared?: FileComparison | null;
   id: RefusalId;
   /** The Job that refused it; its step results say more. */
   job_id: JobId;
@@ -3153,7 +3182,7 @@ export type Refusal = {
  * Why a Release was refused, as one word: what `bowerbird_refusals_total` counts by.
  * The Refusal's reason says the rest.
  */
-export type RefusalCause = "not_added" | "failed" | "stalled" | "vanished" | "short" | "processor" | "verify" | "no_video" | "wrong_video" | "wrong_language" | "other_length" | "no_audio" | "unchecked" | "wrong_torrent" | "not_started" | "other_title" | "canceled" | "unsure" | "ruled_out";
+export type RefusalCause = "not_added" | "failed" | "stalled" | "vanished" | "short" | "processor" | "verify" | "sample" | "below_claim" | "no_video" | "wrong_video" | "wrong_language" | "other_length" | "no_audio" | "unchecked" | "wrong_torrent" | "not_started" | "other_title" | "canceled" | "unsure" | "ruled_out";
 
 /** A Refusal's id, `refusal_` and 17 letters or digits. */
 export type RefusalId = string;
@@ -3863,6 +3892,9 @@ export type StepDetail = {
 } | {
   by: string;
   name: "canceled";
+} | {
+  compared: FileComparison;
+  name: "file_compared";
 } | {
   by?: string | null;
   job_id: JobId;

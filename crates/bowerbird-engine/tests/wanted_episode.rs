@@ -233,8 +233,8 @@ async fn a_sample_is_refused() {
     assert_eq!(
         refusal,
         (
-            "verify".to_owned(),
-            "quiet.acre.mkv: runs 2m 0s, too short for an episode: a sample".to_owned()
+            "sample".to_owned(),
+            "quiet.acre.mkv: sample · runs 2m 0s · shortest 3m 0s".to_owned()
         )
     );
 }

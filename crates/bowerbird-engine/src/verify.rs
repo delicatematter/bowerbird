@@ -17,6 +17,7 @@ pub(crate) struct Verified {
 /// Why Verify refused a video; `incomplete` when it is too short.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct Refused {
+    pub cause: RefusalCause,
     pub reason: String,
     pub incomplete: Option<Incomplete>,
 }
@@ -24,6 +25,7 @@ pub(crate) struct Refused {
 impl From<String> for Refused {
     fn from(reason: String) -> Self {
         Self {
+            cause: RefusalCause::Verify,
             reason,
             incomplete: None,
         }
@@ -55,9 +57,9 @@ pub(crate) fn verify(
     profile: Option<&CompiledProfile>,
     refuse_film_under_half_length: bool,
 ) -> Result<Verified, Refused> {
-    let (what, noun) = match kind {
-        Kind::Film => ("a film", "film"),
-        Kind::Show => ("an episode", "episode"),
+    let noun = match kind {
+        Kind::Film => "film",
+        Kind::Show => "episode",
     };
     let Some(duration) = container.duration else {
         return Err("the container gives no duration".to_owned().into());
@@ -68,13 +70,22 @@ pub(crate) fn verify(
     if listed && let Some(incomplete) = Incomplete::of_running(kind, duration, should.minutes()) {
         let should = should.words();
         return Err(Refused {
+            cause: RefusalCause::Verify,
             reason: format!("runs {runs}, under half the {noun}'s {should}"),
             incomplete: Some(incomplete),
         });
     }
     // A film's listed time replaces the floor; an episode's may be the show's usual.
     if (!listed || kind.is_show()) && duration < shortest(kind) {
-        return Err(format!("runs {runs}, too short for {what}: a sample").into());
+        return Err(Refused {
+            cause: RefusalCause::Sample,
+            reason: format!(
+                "{} · runs {runs} · shortest {}",
+                RefusalCause::Sample.as_str(),
+                runtime(shortest(kind))
+            ),
+            incomplete: None,
+        });
     }
     let Some(picture) = container.picture else {
         return Err("the container has no video track".to_owned().into());
@@ -264,7 +275,7 @@ mod tests {
                 Kind::Film,
                 container(90, 1920, 1080),
                 None,
-                Err("runs 1m 30s, too short for a film: a sample"),
+                Err("sample · runs 1m 30s · shortest 20m 0s"),
             ),
             (
                 "an episode",
@@ -423,7 +434,7 @@ mod tests {
         );
         assert_eq!(
             verified_as(Kind::Show, 2 * 60, known, None),
-            Err("runs 2m 0s, too short for an episode: a sample".to_owned()),
+            Err("sample · runs 2m 0s · shortest 3m 0s".to_owned()),
             "an episode keeps the sample floor"
         );
         let floor: CompiledProfile = {

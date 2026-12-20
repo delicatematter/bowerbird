@@ -2545,12 +2545,16 @@ async fn an_avi_sample_is_refused_like_a_matroska_one() {
             verify_step(&steps),
             (
                 StepOutcome::Rejected,
-                format!("{name}: runs {runs}, too short for a film: a sample").as_str()
+                format!("{name}: sample · runs {runs} · shortest 20m 0s").as_str()
             ),
             "{steps:#?}"
         );
-        assert_eq!(cause.as_deref(), Some("verify"), "{name}");
+        assert_eq!(cause.as_deref(), Some("sample"), "{name}");
         assert!(placed.is_empty(), "{name} was placed");
+        // #2923: its table marks the running time. Mutation: `Sample` deciding another row.
+        let refuse = steps.iter().find(|step| step.step == "refuse").unwrap();
+        let detail = serde_json::to_value(&refuse.detail).unwrap();
+        assert_eq!(detail["compared"]["decided"], "running", "{detail}");
     }
     let film = include_bytes!("fixtures/ffmpeg/film-1h52m-1920x800.avi").to_vec();
     let (steps, cause, placed) = read_and_place(&[("Dune/dune.avi", film)], false).await;

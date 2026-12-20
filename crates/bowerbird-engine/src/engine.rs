@@ -12,17 +12,18 @@ use bowerbird_core::id::{
 use bowerbird_core::plugin::{
     Blame, ClientDownload, ClientDownloadId, ClientState, Container, DestinationPath,
     DownloadClient, DownloadFile, DownloadProgress, DownloadState, EpisodeOrder, EpisodeOrderName,
-    FailingCause, FetchedLink, IndexerProtocol, NameChecks, Placed, PlacementMethod, Processed,
-    RemoveFiles, Retire, SearchQuery, SourcePath, Stuck, StuckKind, Tracks, Unchecked, Unread,
-    cannot_read, past_the_cache, unchecked,
+    FailingCause, FetchedLink, IndexerProtocol, NameChecks, Picture, Placed, PlacementMethod,
+    Processed, RemoveFiles, Retire, SearchQuery, SourcePath, Stuck, StuckKind, Tracks, Unchecked,
+    Unread, cannot_read, past_the_cache, unchecked,
 };
 use bowerbird_core::reading::{Evidence, Orders, PackRead, Read};
 use bowerbird_core::start::{self, START_WAITS};
 use bowerbird_core::{
-    ChosenWhy, ErrorKind, Event, EventBus, ExternalIds, Frequency, Incomplete, Kind, Language,
-    Languages, Level, Library, LibraryPath, Mode, NotSearched, Nudge, Numbering, OperationError,
-    Part, PartNumber, PartState, Profile, Quality, RefusalCause, Release, SearchTerms, SeedingRule,
-    Size, Spoken, Title, TorrentHashes, Want, Warning, WarningKind, date, torrent_files,
+    ChosenWhy, ErrorKind, Event, EventBus, ExternalIds, FileComparison, FileFact, FileFacts,
+    Frequency, Incomplete, Kind, Language, Languages, Level, Library, LibraryPath, Mode,
+    NotSearched, Nudge, Numbering, OperationError, Part, PartNumber, PartState, Profile, Quality,
+    RefusalCause, Release, SearchTerms, SeedingRule, Size, Spoken, Title, TorrentHashes, Want,
+    Warning, WarningKind, date, torrent_files,
 };
 use bowerbird_library::guard::{self, Clearance, Cleared, Guard, Overwrite};
 use bowerbird_library::media_file::Header;
@@ -398,6 +399,9 @@ struct Refusing {
     /// Who canceled its Download: the Refusal blocks the Release, and an unreachable client
     /// is retried rather than left holding it.
     blocked_by: Option<String>,
+    /// The refused video against the held file, for a cause one of its facts decides.
+    /// Boxed: large, and most Refusings have none.
+    compared: Option<Box<FileComparison>>,
 }
 
 /// What a season pack's file list does to its Job ([`Engine::file_list`]).
@@ -5602,6 +5606,7 @@ impl Engine {
                 reason,
                 blocked_by: None,
                 unsure: false,
+                compared: None,
             }),
             alternatives: Alternatives::Set(alternatives(&accepted, Some(&best.release))),
             starts,
@@ -5657,6 +5662,7 @@ impl Engine {
             placed,
             incomplete,
             blocked_by,
+            compared,
         } = refusing;
         let warning = incomplete.map(|(file, why)| {
             let found = why.words();
@@ -5693,7 +5699,13 @@ impl Engine {
         let mut step =
             NewStepResult::new(stage, job::REFUSE_STEP, StepOutcome::Failed, reason.clone());
         step.release_name = Some(release.name.clone());
-        step.detail = (blocked_by.clone()).map(|by| Box::new(StepDetail::Canceled { by }));
+        step.detail = match (&blocked_by, &compared) {
+            (Some(by), _) => Some(Box::new(StepDetail::Canceled { by: by.clone() })),
+            (None, Some(compared)) => Some(Box::new(StepDetail::FileCompared {
+                compared: (**compared).clone(),
+            })),
+            (None, None) => None,
+        };
         steps.push(step);
         let events = vec![Event::ReleaseRefused {
             by: blocked_by.clone(),
@@ -5718,6 +5730,7 @@ impl Engine {
             reason,
             blocked_by: blocked_by.clone(),
             unsure: cause == RefusalCause::Unsure,
+            compared: compared.map(|compared| *compared),
         });
         if let Some(mut placed) = placed {
             placed.steps.extend(steps);
@@ -5977,6 +5990,7 @@ impl Engine {
                 reason,
                 blocked_by: Some(cancel.by.clone()),
                 unsure: false,
+                compared: None,
             }),
             // Nothing betters a pick.
             alternatives: Alternatives::Set(Vec::new()),
@@ -6935,9 +6949,7 @@ impl Engine {
                                 parsed.quality = v.quality;
                                 (v.reason, v.quality, v.measured)
                             })
-                            .map_err(|refused| {
-                                (RefusalCause::Verify, refused.reason, refused.incomplete)
-                            })
+                            .map_err(|refused| (refused.cause, refused.reason, refused.incomplete))
                     }
                 }
                 Some((index, None)) => {
@@ -7001,7 +7013,7 @@ impl Engine {
                     )
                 });
                 match short {
-                    Some(Short::BelowClaim(why)) => Err((RefusalCause::Verify, why, None)),
+                    Some(Short::BelowClaim(why)) => Err((RefusalCause::BelowClaim, why, None)),
                     Some(Short::NoBetter(why)) => {
                         no_better = true;
                         Err((RefusalCause::Verify, why, None))
@@ -7060,9 +7072,12 @@ impl Engine {
                         StepOutcome::Rejected,
                         reason.clone(),
                     ));
+                    let compared =
+                        file_compared(cause, &read, own_bytes, || lengths.facts(&part_ids));
                     let mut refusing = refused(Stage::Place, &wanted, (cause, reason), steps);
                     if let Placing::Refuse(refusing) = &mut refusing {
                         refusing.incomplete = incomplete.map(|why| (shown_name, why));
+                        refusing.compared = compared.map(Box::new);
                     }
                     return refusing;
                 }
@@ -7380,6 +7395,7 @@ impl Engine {
                         placed: None,
                         incomplete: None,
                         blocked_by: None,
+                        compared: None,
                     })
                 } else {
                     Placing::NeedsHelp(steps)
@@ -7406,6 +7422,7 @@ impl Engine {
                         placed: Some(placed),
                         incomplete: None,
                         blocked_by: None,
+                        compared: None,
                     })
                 } else {
                     Placing::Done(placed)
@@ -8640,11 +8657,13 @@ fn falls_short(
     if let Ok(said) = profile.fit(&claimed, claimed_measured)
         && fit.level > said.level
     {
-        return Some(Short::BelowClaim(format!(
-            "measured {quality}, {}, below the {} the Release claimed",
+        let line = format!(
+            "{} · claimed {} · measured {}",
+            RefusalCause::BelowClaim.as_str(),
+            profile.level_name(said.level),
             profile.level_name(fit.level),
-            profile.level_name(said.level)
-        )));
+        );
+        return Some(Short::BelowClaim(line));
     }
     parts.iter().find_map(|part_id| {
         let held = inputs.on_disk.get(part_id)?;
@@ -8697,6 +8716,8 @@ fn matching_refusal(
 struct Lengths {
     held: HashMap<PartId, (Duration, Vec<PartId>)>,
     listed: HashMap<PartId, u32>,
+    /// Each wanted Part's held file as its headers read, for a refusal's comparison.
+    facts: HashMap<PartId, FileFacts>,
 }
 
 impl Lengths {
@@ -8706,10 +8727,12 @@ impl Lengths {
         wanted: &[PartId],
     ) -> Result<Self, StoreError> {
         let mut held = HashMap::new();
+        let mut facts = HashMap::new();
         for part_id in wanted {
             let Some(file) = media_file::on_disk(connection, part_id)? else {
                 continue;
             };
+            facts.insert(part_id.clone(), held_file_facts(&file));
             // A piece's time is not the film's.
             let Some(seconds) = file.header.running_seconds.filter(|_| file.piece.is_none()) else {
                 continue;
@@ -8719,7 +8742,16 @@ impl Lengths {
             held.insert(part_id.clone(), (running, others));
         }
         let listed = want::running_minutes(connection, title_id)?;
-        Ok(Self { held, listed })
+        Ok(Self {
+            held,
+            listed,
+            facts,
+        })
+    }
+
+    /// The file the first of `parts` holds.
+    fn facts(&self, parts: &[PartId]) -> Option<FileFacts> {
+        self.facts.get(parts.first()?).cloned()
     }
 
     /// The held time of the one file that holds exactly `parts`, and their listed time
@@ -9707,6 +9739,38 @@ fn wrong_language(languages: &Languages, read: &[Container]) -> Option<String> {
     })
 }
 
+/// A held file as its headers read; a piece's time and size are not the film's.
+fn held_file_facts(file: &media_file::MediaFile) -> FileFacts {
+    let whole = file.piece.is_none();
+    let running = (file.header.running_seconds.filter(|_| whole)).map(u64::from);
+    let picture = match (file.header.width, file.header.height) {
+        (Some(width), Some(height)) => Some(Picture { width, height }.resolution()),
+        _ => file.quality.resolution,
+    };
+    let audio = file.tracks.as_ref().map(|tracks| tracks.audio.clone());
+    FileFacts::new(running, audio, picture, whole.then_some(file.bytes))
+}
+
+/// The refused video `read` against the held file, for a cause one of its facts decides.
+/// Not `below_claim`: it is decided by the claimed Level, which neither file shows.
+fn file_compared(
+    cause: RefusalCause,
+    read: &[Container],
+    bytes: Option<u64>,
+    held: impl FnOnce() -> Option<FileFacts>,
+) -> Option<FileComparison> {
+    let decided = match cause {
+        RefusalCause::WrongLanguage | RefusalCause::NoAudio => FileFact::Audio,
+        RefusalCause::OtherLength | RefusalCause::Sample => FileFact::Running,
+        _ => return None,
+    };
+    Some(FileComparison {
+        decided,
+        held: held(),
+        new: FileFacts::read(read, bytes),
+    })
+}
+
 /// The Release cannot give its Parts what it claimed: refused for every Part still wanted.
 fn refused(
     stage: Stage,
@@ -9751,6 +9815,7 @@ fn refuse_no_better(
                 placed: Some(narrowed(placed)),
                 incomplete: None,
                 blocked_by: None,
+                compared: None,
             })
         }
         Placing::Refuse(mut refusing) => {
@@ -9804,6 +9869,7 @@ fn refusing(
         placed: None,
         incomplete: None,
         blocked_by: None,
+        compared: None,
     }
 }
 

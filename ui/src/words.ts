@@ -2,7 +2,10 @@
 import type {
   Finding,
   Audio,
+  AudioTrack,
   Codec,
+  FileFact,
+  FileFacts,
   SubtitleFormat,
   Tracks,
   BestMissed,
@@ -644,13 +647,38 @@ export const FACT_LABEL: Record<Fact, string> = {
   score: "Score",
 };
 
-/** A comparison's two columns. */
-export const COMPARISON_COLUMN_LABEL = { held: "Held", release: "Release" } as const;
+/** A comparison's columns: the held file against a Release, or against a downloaded video (#2923). */
+export const COMPARISON_COLUMN_LABEL = { held: "Held", release: "Release", new: "Downloaded" } as const;
 
 export const DECIDED_LABEL = "decided";
 
 const UNKNOWN_FACT = "unknown";
 export const INCOMPLETE_WORD = "Incomplete";
+
+/** A refusal's comparison rows, in the order its table shows them (#2923). */
+export const FILE_FACTS: FileFact[] = ["running", "audio", "resolution", "size"];
+
+export const FILE_FACT_LABEL: Record<FileFact, string> = {
+  running: "Running time",
+  audio: "Audio",
+  resolution: "Resolution",
+  size: "GB/h",
+};
+
+/** One side's cell in a refusal's comparison, as lines: audio one per track. */
+export function fileFactLines(fact: FileFact, side: FileFacts): string[] {
+  switch (fact) {
+    case "running":
+      return [side.running_seconds == null ? UNKNOWN_FACT : durationLabel(side.running_seconds)];
+    case "audio":
+      if (side.audio == null) return ["unread"];
+      return side.audio.length === 0 ? ["none"] : side.audio.map(audioLine);
+    case "resolution":
+      return [side.resolution ?? UNKNOWN_FACT];
+    case "size":
+      return [side.bytes_per_hour == null ? UNKNOWN_FACT : `${sizeLabel(side.bytes_per_hour)}/h`];
+  }
+}
 
 /** One side's cell in a comparison's row, as `words::fact_cell` writes it: "Level 1, 2160p", "HDR10", "6.1GB/h". */
 export function factCell(fact: Fact, side: Facts, tracker: (id: string) => string = (id) => id): string {
@@ -876,26 +904,27 @@ function trackName(
   return words.length > 0 && words.every((word) => said.has(word)) ? undefined : name;
 }
 
+/** "E-AC-3 5.1 · English · Default". */
+function audioLine(audio: AudioTrack): string {
+  const codec = [audio.codec && AUDIO_WORDS[audio.codec], audio.channels != null && channelsLabel(audio.channels)];
+  const language = audio.language ? languageName(audio.language) : undefined;
+  return dotJoined([codec.filter(Boolean).join(" "), audio.atmos && "Atmos", language, audio.commentary && "Commentary", audio.default && "Default", trackName(language, audio.name, audio)]);
+}
+
 /**
  * One dense line per video and audio track a file's headers state, video first: "TrueHD 7.1 · English · Default · Main";
  * subtitles one line per format, each language once: "SRT · English (SDH), Portuguese (Brazilian)".
  */
 export function trackLines(tracks: Tracks | null | undefined): { kind: string; line: string }[] {
   if (!tracks) return [];
-  const join = (parts: (string | false | null | undefined)[]) => parts.filter(Boolean).join(" \u00b7 ");
   const lines: { kind: string; line: string }[] = [];
   const video = tracks.video;
   if (video) {
     const rate = video.frame_rate == null ? undefined : `${Number((video.frame_rate / 1000).toFixed(3))} fps`;
-    const line = join([video.codec && CODEC_WORDS[video.codec], video.bit_depth != null && `${video.bit_depth}-bit`, rate]);
+    const line = dotJoined([video.codec && CODEC_WORDS[video.codec], video.bit_depth != null && `${video.bit_depth}-bit`, rate]);
     if (line) lines.push({ kind: "Video", line });
   }
-  for (const audio of tracks.audio ?? []) {
-    const codec = [audio.codec && AUDIO_WORDS[audio.codec], audio.channels != null && channelsLabel(audio.channels)];
-    const language = audio.language ? languageName(audio.language) : undefined;
-    const line = join([codec.filter(Boolean).join(" "), audio.atmos && "Atmos", language, audio.commentary && "Commentary", audio.default && "Default", trackName(language, audio.name, audio)]);
-    lines.push({ kind: "Audio", line });
-  }
+  for (const audio of tracks.audio ?? []) lines.push({ kind: "Audio", line: audioLine(audio) });
   const byFormat = new Map<string, Set<string>>();
   for (const subtitle of tracks.subtitles ?? []) {
     const format = subtitle.format ? SUBTITLE_FORMAT_WORDS[subtitle.format] : "";
@@ -907,7 +936,7 @@ export function trackLines(tracks: Tracks | null | undefined): { kind: string; l
     byFormat.set(format, languages);
   }
   for (const [format, languages] of byFormat) {
-    lines.push({ kind: "Subtitles", line: join([format, [...languages].join(", ")]) });
+    lines.push({ kind: "Subtitles", line: dotJoined([format, [...languages].join(", ")]) });
   }
   return lines;
 }

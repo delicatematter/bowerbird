@@ -241,7 +241,7 @@ async fn a_sample_verify_reads_seeds_out_its_tracker_s_seed_time() {
         reader: Some(Arc::new(bowerbird_process::HeaderReader)),
         ..Setup::new(sample.len() as u64, hours_72())
     };
-    seeds_out_after(world, setup, files, "verify").await;
+    seeds_out_after(world, setup, files, "sample").await;
 }
 
 #[tokio::test]

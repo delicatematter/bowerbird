@@ -389,7 +389,7 @@ async fn a_failed_upgrade_keeps_the_held_file_whatever_fails() {
             // The Release is to blame for the first three; the disk for the last two, where
             // the next Release would fail the same way.
             let (step, said) = match failure {
-                Failure::Verify => ("refuse", "too short for"),
+                Failure::Verify => ("refuse", "sample · runs"),
                 Failure::Processor => ("refuse", "invalid Zip archive"),
                 Failure::Stall => ("refuse", "did not start in"),
                 Failure::Full => ("placer", "no storage space"),

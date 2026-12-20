@@ -4,7 +4,6 @@ use std::collections::{HashMap, HashSet};
 use std::str::FromStr;
 use std::time::Duration;
 
-use bowerbird_core::DecidedBy;
 pub(crate) use bowerbird_core::RuledOut;
 use bowerbird_core::id::{
     IndexerId, JobId, MediaFileId, PartId, ProfileId, ReleaseId, StepResultId, TitleId, WantId,
@@ -15,6 +14,7 @@ use bowerbird_core::{
     Missed, OperationError, PartState, Quality, Release, ReplacedFile, Score, Word, date,
     text_enum,
 };
+use bowerbird_core::{DecidedBy, FileComparison};
 use bowerbird_library::LibraryConfig;
 use bowerbird_library::NewMediaFile;
 use bowerbird_library::guard::{self, Clearance, Cleared, Guard};
@@ -557,6 +557,9 @@ pub enum StepDetail {
     NeedsHelp { release_names: Vec<String> },
     /// On the refuse step of a person's cancel: the Caller who canceled.
     Canceled { by: String },
+    /// On the refuse step of a video refused after download for a cause one of its facts
+    /// decides: it against the held file (#2923).
+    FileCompared { compared: FileComparison },
     /// On a `step aside` step: the Job that took the Part, and the Caller who picked its
     /// Release when a person did.
     TakenOver {

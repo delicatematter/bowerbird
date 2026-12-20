@@ -2287,21 +2287,28 @@ async fn a_file_below_the_level_its_release_claimed_is_refused_and_never_taken_a
         ]
     );
     assert_eq!(h.jobs("succeeded").await, 0, "nothing placed");
-    let refused: Vec<String> = h
+    let refused: Vec<(String, Option<String>)> = h
         .store
         .call(|c| {
-            let mut statement =
-                c.prepare("SELECT json_extract(body, '$.reason') FROM refusal ORDER BY id")?;
-            let reasons = statement.query_map([], |r| r.get(0))?;
+            let mut statement = c.prepare(
+                "SELECT json_extract(body, '$.reason'), json_extract(body, '$.compared')
+                 FROM refusal ORDER BY id",
+            )?;
+            let reasons = statement.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
             Ok(reasons.collect::<Result<_, _>>()?)
         })
         .await
         .unwrap();
     assert_eq!(refused.len(), 2, "{refused:?}");
     assert!(
-        refused[0].ends_with("Level 2, 1080p, below the Level 1, 2160p the Release claimed"),
+        refused[0]
+            .0
+            .ends_with("below_claim · claimed Level 1, 2160p · measured Level 2, 1080p"),
         "{refused:?}"
     );
+    // #2923: the claimed Level decided, which neither file shows, so no table opens.
+    // Mutation: `file_compared` answering for `below_claim`.
+    assert_eq!(refused[0].1, None, "{refused:?}");
 }
 
 /// #1210: a 40 GB Release is on target over the two hours the 30 GB file held runs, so it

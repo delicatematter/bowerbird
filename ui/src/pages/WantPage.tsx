@@ -2,6 +2,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { call, type OperationError } from "../api";
 import { RunningDownload } from "../cancel-download";
 import { ChoosingTable } from "../choosing";
+import { FileCompared } from "../comparison";
 import { Confirm, useConfirm } from "../confirm";
 import {
   When,
@@ -532,7 +533,7 @@ export function Refused(props: { titleId: string; parts: Part[]; want: Want; onC
                   <span className="pill">{DOWNLOAD_WORDS.seeding}</span>
                 )}
               </td>
-              <td data-label="What happened">{row[0].reason}</td>
+              <td data-label="What happened">{row[0].compared ? <FileCompared compared={row[0].compared} line={row[0].reason} /> : row[0].reason}</td>
               <td data-label="When" className="when">
                 <When at={row[0].refused_at} />
               </td>

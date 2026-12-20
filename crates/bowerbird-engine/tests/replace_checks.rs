@@ -19,10 +19,13 @@ use std::sync::Arc;
 use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::id::{MediaPathId, PartId, TitleId, UserId};
 use bowerbird_core::plugin::{ClientDownloadId, DownloadFile};
-use bowerbird_core::{CallContext, Caller, LibraryPath, PartState, Release, Revision};
+use bowerbird_core::{
+    CallContext, Caller, LibraryPath, PartState, Release, Revision, Tag, TagOrigin,
+};
 use bowerbird_engine::{Engine, Plugins};
 use bowerbird_library::media_file::{self, Header, NewMediaFile};
 use bowerbird_process::testing::{self, Track, Video};
+use bowerbird_wants::tag;
 use common::{Saving, World};
 use serde_json::{Value, json};
 
@@ -543,4 +546,99 @@ async fn a_release_named_as_extras_is_taken_with_refuse_extras_off() {
     tick(&library.engine).await;
     let wrong = "Nora.Quill.Paper.Harbor.2018.EXTRAS.2160p.WEB-DL.H.265-WRONG";
     assert_eq!(library.ran().await.added, [wrong]);
+}
+
+impl Library {
+    /// The `compared` of the one Refusal, and of the Job's refuse step.
+    async fn compared(&self) -> (Value, Value) {
+        let listed = (self.call("refusal_list", json!({ "title_id": self.title }))).await;
+        let refusal = &listed["refusals"][0];
+        let job_id = &refusal["job_id"];
+        let job = self.call("job_get", json!({ "job_id": job_id })).await;
+        let refuse = (job["steps"].as_array().unwrap().iter())
+            .find(|step| step["step"] == "refuse")
+            .unwrap();
+        assert_eq!(refuse["detail"]["name"], "file_compared", "{refuse}");
+        (
+            refusal["compared"].clone(),
+            refuse["detail"]["compared"].clone(),
+        )
+    }
+}
+
+/// #2923: the Paper Harbor refusal shows the held 60-minute 720p file beside the 95-minute
+/// film, the running time deciding, on the Refusal and the Job's refuse step alike.
+///
+/// Mutation: `file_compared` answering `None` for `other_length`: no `compared`, and the
+/// refuse step has no detail.
+#[tokio::test(start_paused = true)]
+async fn paper_harbor_refused_for_its_length_holds_the_held_file_against_the_new_one() {
+    let library = paper_harbor(Some(3_453)).await;
+    library.search().await;
+    library.deliver(0, video(5_434, &[sound()])).await;
+    let (refusal, step) = library.compared().await;
+    assert_eq!(refusal, step);
+    assert_eq!(refusal["decided"], "running");
+    let held = &refusal["held"];
+    assert_eq!(
+        (
+            &held["running_seconds"],
+            &held["resolution"],
+            &held["audio"]
+        ),
+        (&json!(3_453), &json!("720p"), &Value::Null),
+        "{refusal}"
+    );
+    assert_eq!(held["bytes_per_hour"], 2 * GB * 3600 / 3_453);
+    let new = &refusal["new"];
+    assert_eq!(
+        (&new["running_seconds"], &new["resolution"]),
+        (&json!(5_434), &json!("2160p")),
+        "{refusal}"
+    );
+    assert_eq!(new["audio"].as_array().unwrap().len(), 1, "{refusal}");
+    assert_eq!(new["audio"][0]["language"], "en");
+    assert_eq!(new["bytes_per_hour"], 20 * GB * 3600 / 5_434);
+}
+
+/// #2923: with nothing held, a commentary-only file has no held side; its audio decided.
+///
+/// Mutation: `file_compared` serving an empty held side when none is held: `held` is
+/// present.
+#[tokio::test(start_paused = true)]
+async fn a_commentary_only_file_with_nothing_held_has_no_held_side() {
+    let library = missing().await;
+    library.search().await;
+    library.deliver(0, video(3_453, &[commentary()])).await;
+    let (refusal, _) = library.compared().await;
+    assert_eq!(refusal["decided"], "audio");
+    assert!(refusal.get("held").is_none_or(Value::is_null), "{refusal}");
+    assert_eq!(refusal["new"]["audio"][0]["commentary"], true);
+}
+
+/// #2923: the English film heard only in Hungarian is refused for its language, the audio
+/// row deciding.
+///
+/// Mutation: `file_compared` deciding `wrong_language` on any row but audio.
+#[tokio::test(start_paused = true)]
+async fn a_film_in_another_language_is_decided_by_its_audio() {
+    let library = paper_harbor(Some(3_453)).await;
+    let id = library.title.clone();
+    (library.world.store)
+        .call(move |c| {
+            tag::set(c, &id, &Tag::new("english").unwrap(), TagOrigin::Added)?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+    library.search().await;
+    let hungarian = Track {
+        language: Some("hun"),
+        ..sound()
+    };
+    let ran = library.deliver(0, video(3_453, &[hungarian])).await;
+    assert_eq!(ran.refused[0].0, "wrong_language", "{:?}", ran.refused);
+    let (refusal, _) = library.compared().await;
+    assert_eq!(refusal["decided"], "audio");
+    assert_eq!(refusal["new"]["audio"][0]["language"], "hu");
 }

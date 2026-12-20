@@ -17,10 +17,14 @@ text_enum! {
         Short = "short",
         /// A Processor refused it: encrypted, damaged.
         Processor = "processor",
-        /// Verify refused a file: unreadable, a sample, far shorter than its
-        /// running time, meeting no Level of the Profile, or numbered pieces not
+        /// Verify refused a file: unreadable, far shorter than its running time, meeting no
+        /// Level of the Profile, no better than the held file, or numbered pieces not
         /// certainly one film.
         Verify = "verify",
+        /// Its video runs too short for a film or an episode (#2923).
+        Sample = "sample",
+        /// Its video measures a lower Level than its Release claimed (#2923).
+        BelowClaim = "below_claim",
         /// No video in it matched the Part, the episode came in numbered pieces, or only
         /// one disc of the film or episode came.
         NoVideo = "no_video",

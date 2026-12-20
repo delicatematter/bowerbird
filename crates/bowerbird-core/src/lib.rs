@@ -47,7 +47,10 @@ pub mod words;
 
 pub use access::{Access, FilledLink, SecretMarker, mark_unlisted, percent_encode_marked};
 pub use bowerbird_metadata_types::{UnknownVariant, Word, build, certificate, date, text_enum};
-pub use comparison::{Comparison, ComparisonReason, DecidedBy, Fact, Facts, HdrSeen, Target};
+pub use comparison::{
+    Comparison, ComparisonReason, DecidedBy, Fact, Facts, FileComparison, FileFact, FileFacts,
+    HdrSeen, Target,
+};
 pub use config::{
     ChangedValue, ConfigAction, ConfigChange, ConfigKind, InSave, KindReceiver, RemoveRefusedOf,
     SaveItems, ValidationError,

@@ -4,7 +4,7 @@ use std::collections::HashMap;
 
 use bowerbird_core::id::{JobId, PartId, RefusalId, ReleaseId};
 use bowerbird_core::plugin::ClientDownloadId;
-use bowerbird_core::{Event, LoggedEvent, Part, PartState, date};
+use bowerbird_core::{Event, FileComparison, LoggedEvent, Part, PartState, date};
 use bowerbird_store::{StoreError, event_log, record};
 use bowerbird_wants::want;
 use rusqlite::{Connection, params};
@@ -35,6 +35,10 @@ pub struct Refusal {
     /// still take it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub unsure: bool,
+    /// Its video against the held file, refused after download for a cause one of the
+    /// video's facts decides (#2923).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub compared: Option<FileComparison>,
 }
 
 /// A Refusal `job::apply` writes, one row per Part.
@@ -47,6 +51,7 @@ pub(crate) struct NewRefusal {
     pub reason: String,
     pub blocked_by: Option<String>,
     pub unsure: bool,
+    pub compared: Option<FileComparison>,
 }
 
 /// What Decide reads of one Refusal.
@@ -85,6 +90,7 @@ pub(crate) fn record(
                 refused_at: date::timestamp(date::now_seconds()),
                 blocked_by: refusal.blocked_by.clone(),
                 unsure: refusal.unsure,
+                compared: refusal.compared.clone(),
             },
         )?;
     }

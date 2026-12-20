@@ -1,5 +1,6 @@
 //! Why a Release betters a held file or not, as data: a Reason, the facts of both sides and
-//! the fact that decided (#2488). `words::comparison_line` writes its one line.
+//! the fact that decided (#2488). `words::comparison_line` writes its one line. After
+//! download, a refused video against the held file is a [`FileComparison`] (#2923).
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -7,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use crate::id::IndexerId;
 use crate::language::Language;
 use crate::parsed_release::{Hdr, HdrFrom, Resolution, Source};
+use crate::plugin::{AudioTrack, Container};
 use crate::points::Score;
 use crate::size::{Percent, Rate};
 use crate::{Word, text_enum};
@@ -271,6 +273,78 @@ impl<'de> Deserialize<'de> for Comparison {
             parts,
         })
     }
+}
+
+text_enum! {
+    /// One row of a [`FileComparison`].
+    pub enum FileFact ("file fact") {
+        Running = "running",
+        Audio = "audio",
+        Resolution = "resolution",
+        Size = "size",
+    }
+}
+
+/// A video as its headers read: a downloaded one, or the held file it would replace.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct FileFacts {
+    #[serde(default)]
+    pub running_seconds: Option<u64>,
+    /// Absent when its tracks were never read.
+    #[serde(default)]
+    pub audio: Option<Vec<AudioTrack>>,
+    #[serde(default)]
+    pub resolution: Option<Resolution>,
+    /// Its own bytes over its running time.
+    #[serde(default)]
+    pub bytes_per_hour: Option<u64>,
+}
+
+impl FileFacts {
+    /// A video read in `pieces`, together `bytes`: their running times summed, the first's
+    /// picture, every piece's audio.
+    pub fn read(pieces: &[Container], bytes: Option<u64>) -> Self {
+        let running = (pieces.iter())
+            .map(|piece| piece.duration)
+            .sum::<Option<std::time::Duration>>()
+            .map(|running| running.as_secs());
+        let audio = (pieces.iter())
+            .flat_map(|piece| piece.tracks.audio.iter().cloned())
+            .collect();
+        let picture = pieces.first().and_then(|piece| piece.picture);
+        Self::new(running, Some(audio), picture.map(|p| p.resolution()), bytes)
+    }
+
+    pub fn new(
+        running_seconds: Option<u64>,
+        audio: Option<Vec<AudioTrack>>,
+        resolution: Option<Resolution>,
+        bytes: Option<u64>,
+    ) -> Self {
+        let bytes_per_hour = match (bytes, running_seconds) {
+            (Some(bytes), Some(seconds)) if seconds > 0 => {
+                u64::try_from(u128::from(bytes) * 3600 / u128::from(seconds)).ok()
+            }
+            _ => None,
+        };
+        Self {
+            running_seconds,
+            audio,
+            resolution,
+            bytes_per_hour,
+        }
+    }
+}
+
+/// A downloaded video refused after download, held against the file it would replace
+/// (#2923): both sides' facts and the row that decided.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct FileComparison {
+    pub decided: FileFact,
+    /// Absent when nothing is held.
+    #[serde(default)]
+    pub held: Option<FileFacts>,
+    pub new: FileFacts,
 }
 
 /// `S03E07–E09, S03E11`: `numbers`' (season, episode) pairs as runs, the label
