@@ -53,6 +53,8 @@
   --green: #5fc27e;
   --green-ground: #0e1c13;
   --beam: #fff1d6;
+  --film-hole: #4a4b54;
+  --film-frame-line: #3a3b43;
   --held: linear-gradient(180deg, #e6e7ea, #b0b2b9);
 
   --display: "Inter Tight", "Helvetica Neue", Arial, sans-serif;
@@ -3665,9 +3667,18 @@ code.path > span {
   align-items: start;
 }
 
+/* A strip of film: sprocket holes down each edge, a frame line after every third item (3 x 36 px). */
 .settings-side {
   position: sticky;
   top: 20px;
+  padding: 12px 18px;
+  border-radius: 2px;
+  background:
+    repeating-linear-gradient(180deg, var(--film-hole) 0 8px, transparent 8px 16px) 4px 0 / 5px 100% no-repeat,
+    repeating-linear-gradient(180deg, var(--film-hole) 0 8px, transparent 8px 16px) calc(100% - 4px) 0 / 5px 100% no-repeat,
+    repeating-linear-gradient(180deg, transparent 0 106px, var(--film-frame-line) 106px 108px) 14px 12px / calc(100% - 28px) 100% no-repeat,
+    linear-gradient(#0b0b0d, #0b0b0d) 14px 0 / calc(100% - 28px) 100% no-repeat,
+    #030304;
 }
 
 .settings-side ul {
@@ -3684,15 +3695,15 @@ code.path > span {
   justify-content: space-between;
   gap: 8px;
   height: 34px;
-  padding: 0 10px;
-  border-radius: 6px;
+  padding: 0 8px;
+  border-radius: 2px;
   color: var(--dim);
   font-weight: 500;
   text-decoration: none;
 }
 
 .settings-side a:hover {
-  background: var(--graphite);
+  background: color-mix(in srgb, var(--beam) 9%, transparent);
   color: var(--ink);
 }
 
@@ -3701,9 +3712,9 @@ code.path > span {
 }
 
 .settings-side a[aria-current="page"] {
-  background: var(--raised);
-  box-shadow: inset 2px 0 0 var(--ink);
-  color: var(--ink);
+  background: var(--beam);
+  color: #0b0b0d;
+  font-weight: 600;
 }
 
 .settings-page {
@@ -4774,6 +4785,8 @@ section > table.account-list:last-child {
 
   .settings-side {
     position: static;
+    padding: 0;
+    background: none;
   }
 
   .settings-side ul {
