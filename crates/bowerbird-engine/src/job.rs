@@ -770,6 +770,9 @@ pub(crate) struct Transition {
     /// A person's Cancel and remove ended the Job: its Parts wait for them
     /// ([`want::set_stopped`]).
     pub stopped: bool,
+    /// The Job waits at Search for its Title's seasons not yet searched, then judges these
+    /// Releases it found instead of searching again (#3044).
+    pub waits_with: Option<Vec<Release>>,
 }
 
 /// [`SeedingOut`] before it is dated.
@@ -805,6 +808,9 @@ pub(crate) const ALTERNATIVES_KEPT: usize = 20;
 
 /// The Step that names a refusal of the Guard (`bowerbird_library::guard`).
 pub(crate) const GUARD_STEP: &str = "guard";
+
+/// The Step of a Job that waits for its Title's other seasons' searches (#3044).
+pub(crate) const WAIT_FOR_SEASONS_STEP: &str = "wait for seasons";
 
 /// The Step that refuses the Job's Release (a Refusal).
 pub(crate) const REFUSE_STEP: &str = "refuse";
@@ -1063,25 +1069,50 @@ pub(crate) fn holders(
 ) -> Result<HashMap<PartId, Holder>, StoreError> {
     let ids: Vec<&str> = parts.iter().map(PartId::as_str).collect();
     let mut statement = connection.prepare(
-        "SELECT job_part.part_id, json_extract(job.body, '$.stage') IN ('search', 'decide')
+        "SELECT job_part.part_id, json_extract(job.body, '$.stage') IN ('search', 'decide'),
+             json_extract(job.body, '$.stage') = 'search'
+                 AND json_extract(job.body, '$.found_by') IS NULL
+                 AND coalesce(json_array_length(job.body, '$.offered'), 0) = 0
          FROM job_part JOIN job ON job.id = job_part.job_id
          WHERE json_extract(job.body, '$.state') = 'running'
              AND job_part.part_id IN (SELECT value FROM json_each(?1))",
     )?;
     let rows = statement.query_map([serde_json::to_string(&ids)?], |row| {
-        Ok((row.get::<_, PartId>(0)?, row.get::<_, bool>(1)?))
+        Ok((
+            row.get::<_, PartId>(0)?,
+            row.get::<_, bool>(1)?,
+            row.get::<_, bool>(2)?,
+        ))
     })?;
     let mut holders = HashMap::new();
     for row in rows {
-        let (part_id, unchosen) = row?;
-        let holder = if unchosen {
-            Holder::Unchosen
-        } else {
-            Holder::Chosen
+        let (part_id, unchosen, unsearched) = row?;
+        let holder = match (unchosen, unsearched) {
+            (_, true) => Holder::Unsearched,
+            (true, false) => Holder::Unchosen,
+            (false, _) => Holder::Chosen,
         };
         holders.insert(part_id, holder);
     }
     Ok(holders)
+}
+
+/// Whether another running Job of `title_id` has not run its search yet (#3044).
+pub(crate) fn unsearched_beside(
+    connection: &Connection,
+    title_id: &TitleId,
+    job_id: &JobId,
+) -> Result<bool, StoreError> {
+    Ok(connection.query_row(
+        "SELECT EXISTS (SELECT 1 FROM job
+         WHERE title_id = ?1 AND id != ?2
+             AND json_extract(body, '$.state') = 'running'
+             AND json_extract(body, '$.stage') = 'search'
+             AND json_extract(body, '$.found_by') IS NULL
+             AND coalesce(json_array_length(body, '$.offered'), 0) = 0)",
+        (title_id, job_id),
+        |row| row.get(0),
+    )?)
 }
 
 /// Whether what `job` judged no longer holds: it does not run with the Parts it was read
@@ -1158,6 +1189,10 @@ pub(crate) fn apply(
     }
     record.stage = transition.stage;
     record.state = transition.state;
+    if let Some(found) = &transition.waits_with {
+        record.offered.clone_from(found);
+        record.found_by = Some(job.id.clone());
+    }
     if let Some(release) = &transition.release {
         record.release = Some(release.clone());
         record.offered.clear();
@@ -2932,6 +2967,7 @@ mod tests {
             put_off: None,
             listed: false,
             stopped: false,
+            waits_with: None,
         }
     }
 
@@ -3287,6 +3323,7 @@ mod tests {
                         compared: Vec::new(),
                         score: bowerbird_core::Score::default(),
                         several_seasons: false,
+                        waits: false,
                     };
                     crate::engine::judged_step(&judged, &profile)
                 };

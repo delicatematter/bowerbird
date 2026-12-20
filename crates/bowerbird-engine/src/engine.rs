@@ -3390,6 +3390,15 @@ impl Engine {
                 },
             },
             (_, Stage::Search | Stage::Decide, _, _) => {
+                if running.found_by.as_ref() == Some(&job.id) {
+                    let (title_id, job_id) = (job.title_id.clone(), job.id.clone());
+                    let unsearched = (self.inner.store)
+                        .call(move |c| job::unsearched_beside(c, &title_id, &job_id))
+                        .await?;
+                    if unsearched {
+                        return Ok(Advanced::Waiting);
+                    }
+                }
                 let choose_at = running.job.choose_at.as_deref().and_then(date::seconds);
                 // Only a Feed's Releases wait (BEHAVIORS.md 4.6); an asked Job's `offered` is
                 // emptied, so it searches.
@@ -3886,6 +3895,27 @@ impl Engine {
                 return ended(Stage::Decide, JobState::Failed, PartState::Missing, steps);
             }
         };
+        // A pack of several seasons passed over that would bring a season not searched yet:
+        // that season's search may need it, so the choice waits for it (4.5, #3044).
+        if !fed && judged.iter().any(|judged| judged.waits) {
+            steps.extend(judged_steps);
+            steps.push(NewStepResult::new(
+                Stage::Search,
+                job::WAIT_FOR_SEASONS_STEP,
+                StepOutcome::Ok,
+                "a pack of several seasons waits for the other seasons' searches",
+            ));
+            let found = judged.into_iter().map(|judged| judged.release).collect();
+            return Transition {
+                waits_with: Some(found),
+                ..ended(
+                    Stage::Search,
+                    JobState::Running,
+                    PartState::Searching,
+                    steps,
+                )
+            };
+        }
         tracing::debug!(
             job_id = %job.id,
             want_id = job.want_id.as_ref().map(tracing::field::display),
@@ -9879,6 +9909,7 @@ fn ended(
         put_off: None,
         listed: false,
         stopped: false,
+        waits_with: None,
     }
 }
 

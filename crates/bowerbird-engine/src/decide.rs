@@ -64,6 +64,9 @@ pub(crate) struct Judged {
     pub score: Score,
     /// A pack of more than one season, the last choice (4.5, #2953).
     pub several_seasons: bool,
+    /// Passed over as such a pack while it would bring episodes of a season whose own
+    /// search has not run: the Job waits for that search before it chooses (#3044).
+    pub waits: bool,
 }
 
 impl Judged {
@@ -213,6 +216,9 @@ pub(crate) enum LeftOut {
 /// How a running Job holds a Part.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Holder {
+    /// At Search, its search not yet run: as `Unchosen`, and a Job passing over a pack of
+    /// several seasons that holds the Part waits for it (#3044).
+    Unsearched,
     /// At Search or Decide: a season pack another Job chooses takes the Part from it.
     Unchosen,
     /// Its Release is chosen, a Shadow choice too: the Part stays with it.
@@ -367,10 +373,13 @@ fn narrower_first(judged: &mut [Judged], wanted: &Wanted<'_>) {
         } else {
             "a pack of several seasons, and a narrower Release holds what it would bring".to_owned()
         };
-        passed_over.push((index, why));
+        let waits =
+            (pack.held.iter()).any(|id| wanted.holders.get(id) == Some(&Holder::Unsearched));
+        passed_over.push((index, why, waits));
     }
-    for (index, why) in passed_over {
+    for (index, why, waits) in passed_over {
         let pack = &mut judged[index];
+        pack.waits = waits;
         pack.outcome = StepOutcome::Rejected;
         pack.ruled_out = Some(RuledOut::Narrower);
         pack.reason = why;
@@ -713,6 +722,7 @@ pub(crate) fn judge_offered(
         compared: Vec::new(),
         score: score_of(&quality, profile.fit(&quality, measured), measured),
         several_seasons,
+        waits: false,
     };
     let decision = ChainDecision::of(&Candidate {
         release: &release,
@@ -821,6 +831,7 @@ pub(crate) fn judge_offered(
         compared: Vec::new(),
         score: score.clone(),
         several_seasons,
+        waits: false,
     };
     // Only a fitting Release is accepted: `decide` and `collect` skip a Judged without a fit.
     // A name more than one Title fits, or a disc image, reads so at every size.
