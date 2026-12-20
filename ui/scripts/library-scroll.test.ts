@@ -124,7 +124,7 @@ test("filters from the address combine, show as chips, and each comes off alone"
   scrollToTop();
   const page = await mount(Library, "/?kind=show&state=incomplete&profile=hd&year=1990s&warned", answers(3));
   const asked = calls.find((call) => call.name === "title_list")?.args;
-  assert.deepEqual(asked, { held: true, sort: "added", limit: 60, offset: 0 }, "every held Title, unfiltered");
+  assert.deepEqual(asked, { held: true, sort: "added", limit: 60, offset: 0, counts: false }, "every held Title, unfiltered");
   const chips = page.find("Filters", "DIV");
   assert.match(chips.textContent ?? "", /Shows.*Incomplete.*hd.*1990s.*Warning/);
   await page.click(page.find("Remove Shows", "BUTTON"));

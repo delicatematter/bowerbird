@@ -42,7 +42,8 @@ type Listed = { rows: ListedTitle[]; mediaPaths: MediaPathId[] };
  */
 async function everyHeld(arrived: (rows: ListedTitle[]) => void, again = true): Promise<Listed> {
   const rows = new Map<TitleId, ListedTitle>();
-  const read = (offset: number, limit: number) => call<TitleListOutput>("title_list", { held: true, sort: "added", limit, offset });
+  // Tabs are counted from the rows, so the first page skips placing every Title (#2842).
+  const read = (offset: number, limit: number) => call<TitleListOutput>("title_list", { held: true, sort: "added", limit, offset, counts: false });
   const keep = (page: TitleListOutput) => {
     for (const row of page.items) if (!rows.has(row.title.id)) rows.set(row.title.id, row);
   };

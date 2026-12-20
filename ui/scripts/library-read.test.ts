@@ -78,3 +78,12 @@ test("the Library asks each question once as its parts appear", async () => {
   );
   assert.equal(calls.filter((call) => call.name === "match_attempt_list").length, 2, "Needs a match, and No match with its count");
 });
+
+// #2842: the tabs count the rows, so no page asks the server to place every Title.
+test("the Library asks title_list for no counts", async () => {
+  const rows: object[] = Array.from({ length: 70 }, (_, n) => listed(`title_${n}`, n + 1));
+  await mount(Library, "/", { ...rest, title_list: titleList(rows) });
+  const asked = calls.filter((call) => call.name === "title_list").map((call) => call.args.counts);
+  assert.ok(asked.length > 0);
+  assert.ok(asked.every((counts) => counts === false), JSON.stringify(asked));
+});

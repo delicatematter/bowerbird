@@ -7,6 +7,7 @@ use bowerbird_core::id::TitleId;
 use bowerbird_core::{HdrSeen, Title};
 use bowerbird_rules::Profiles;
 use bowerbird_store::StoreError;
+use bowerbird_wants::want::PageParts;
 
 use crate::engine::{PageFiles, TitleFiles};
 
@@ -20,16 +21,18 @@ pub(crate) struct HeldRate {
     pub target: Option<u64>,
 }
 
-/// Each of `titles` holding a file, read through `files`. The store's thread only.
+/// Each of `titles` holding a file, read through `files` and the page's `parts`. The store's
+/// thread only.
 pub(crate) fn held_rates(
     connection: &rusqlite::Connection,
     profiles: &Profiles,
     titles: &[&Title],
     files: &PageFiles,
+    parts: &PageParts,
 ) -> Result<HashMap<TitleId, HeldRate>, StoreError> {
     let mut compiled = HashMap::new();
     let mut rates = HashMap::new();
-    let mut reads = TitleFiles::of_titles(Some(files), connection, titles)?;
+    let mut reads = TitleFiles::of_titles(Some(files), connection, titles, Some(parts))?;
     for title in titles {
         let profile = match &title.profile_id {
             Some(id) => compiled

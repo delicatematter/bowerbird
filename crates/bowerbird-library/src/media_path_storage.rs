@@ -184,13 +184,21 @@ fn unplaceable_titles(
     library: &Library,
     read_only: &BTreeSet<MediaPathId>,
     titles: &[&Title],
+    placed: Option<&HashMap<TitleId, want::TitleMediaPaths>>,
 ) -> Result<HashMap<TitleId, Unplaceable>, StoreError> {
-    let ids: Vec<&TitleId> = titles.iter().map(|title| &title.id).collect();
-    let mut placed = want::media_paths_of_titles(connection, &ids)?;
+    let read;
+    let placed = match placed {
+        Some(placed) => placed,
+        None => {
+            let ids: Vec<&TitleId> = titles.iter().map(|title| &title.id).collect();
+            read = want::media_paths_of_titles(connection, &ids)?;
+            &read
+        }
+    };
     Ok(titles
         .iter()
         .filter_map(|title| {
-            let placed = placed.remove(&title.id).unwrap_or_default();
+            let placed = placed.get(&title.id).cloned().unwrap_or_default();
             unplaceable_title(library, read_only, title, &placed).map(|why| (title.id.clone(), why))
         })
         .collect())
@@ -225,14 +233,14 @@ pub fn offers_with_state(
 /// Why a Title is [`Unplaceable`]: `want_add` refuses it, and a Want on a read-only Media path
 /// reads `read_only`.
 pub fn unplaceable_of(library_config: LibraryConfig, mode: Mode) -> UnplaceableOf {
-    Arc::new(move |connection, titles| {
+    Arc::new(move |connection, titles, placed| {
         let Some(library) = library_config.library() else {
             return Ok((titles.iter())
                 .map(|title| (title.id.clone(), no_media_path(title, true)))
                 .collect());
         };
         let read_only = read_only_media_paths(connection, &library, mode)?;
-        unplaceable_titles(connection, &library, &read_only, titles)
+        unplaceable_titles(connection, &library, &read_only, titles, placed)
     })
 }
 
@@ -251,7 +259,7 @@ pub fn unplaceable(
     }
     let titles: Vec<&Title> = titles.iter().collect();
     Ok(
-        unplaceable_titles(connection, library, &read_only, &titles)?
+        unplaceable_titles(connection, library, &read_only, &titles, None)?
             .into_iter()
             .collect(),
     )
@@ -275,6 +283,7 @@ pub fn warn_no_media_path(
         library,
         &read_only,
         &titles.iter().collect::<Vec<_>>(),
+        None,
     )?;
     for title in titles {
         if let Some(Unplaceable::NoMediaPath(none)) = unplaceable.remove(&title.id) {

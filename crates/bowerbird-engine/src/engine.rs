@@ -8916,7 +8916,7 @@ pub(crate) type JudgedThrough = Arc<dyn Fn(Option<PageFiles>) -> want::JudgedOf 
 pub(crate) fn judging(profiles: Profiles, settings: Live<EngineSettings>) -> JudgedThrough {
     Arc::new(move |files| {
         let (profiles, settings) = (profiles.clone(), settings.clone());
-        Arc::new(move |connection, titles| {
+        Arc::new(move |connection, titles, page| {
             let settings = settings.get();
             let mut compiled = HashMap::new();
             let mut by_title = HashMap::new();
@@ -8937,9 +8937,12 @@ pub(crate) fn judging(profiles: Profiles, settings: Live<EngineSettings>) -> Jud
             }
             // The Titles' files and kept Parts in one read for them all, not one a Title (#2830).
             let read: Vec<&Title> = judging.iter().map(|(title, ..)| *title).collect();
-            let mut reads = TitleFiles::of_titles(files.as_ref(), connection, &read)?;
+            let mut reads = TitleFiles::of_titles(files.as_ref(), connection, &read, page)?;
             let ids: Vec<&TitleId> = read.iter().map(|title| &title.id).collect();
-            let kept = want::kept_as_is_of_titles(connection, &ids)?;
+            let kept = match page {
+                Some(page) => page.kept_as_is(&read),
+                None => want::kept_as_is_of_titles(connection, &ids)?,
+            };
             for (title, profile_id, looking) in judging {
                 let languages = Languages::new(&settings.languages, title);
                 let Some(read) = reads.remove(&title.id) else {
@@ -8974,13 +8977,17 @@ pub(crate) struct TitleFiles {
 }
 
 impl TitleFiles {
-    /// Each Title's, in one read for them all.
+    /// Each Title's, in one read for them all; its Parts from `page` when given.
     fn read(
         connection: &rusqlite::Connection,
         titles: &[&Title],
+        page: Option<&want::PageParts>,
     ) -> Result<HashMap<TitleId, Self>, StoreError> {
         let ids: Vec<&TitleId> = titles.iter().map(|title| &title.id).collect();
-        let mut parts = want::parts_of_titles(connection, &ids)?;
+        let mut parts = match page {
+            Some(page) => page.title_parts(&ids),
+            None => want::parts_of_titles(connection, &ids)?,
+        };
         let mut on_disk = media_file::on_disk_of_titles(connection, &ids)?;
         let mut read = HashMap::new();
         for title in titles {
@@ -9014,9 +9021,10 @@ impl TitleFiles {
         files: Option<&PageFiles>,
         connection: &rusqlite::Connection,
         titles: &[&Title],
+        page: Option<&want::PageParts>,
     ) -> Result<HashMap<TitleId, Arc<Self>>, StoreError> {
         let Some(PageFiles(files)) = files else {
-            let read = Self::read(connection, titles)?;
+            let read = Self::read(connection, titles, page)?;
             return Ok(read
                 .into_iter()
                 .map(|(id, read)| (id, Arc::new(read)))
@@ -9027,7 +9035,7 @@ impl TitleFiles {
             .filter(|title| !files.contains_key(&title.id))
             .collect();
         if !unread.is_empty() {
-            for (id, read) in Self::read(connection, &unread)? {
+            for (id, read) in Self::read(connection, &unread, page)? {
                 files.insert(id, Arc::new(read));
             }
         }

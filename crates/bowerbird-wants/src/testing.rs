@@ -78,7 +78,7 @@ pub fn no_picks() -> crate::want::PickOf {
 
 /// Judges no file: for a test with no engine, which measures files.
 pub fn nothing_judged() -> crate::want::JudgedOf {
-    Arc::new(|_, _| Ok(std::collections::HashMap::new()))
+    Arc::new(|_, _, _| Ok(std::collections::HashMap::new()))
 }
 
 /// What a test with no engine serves a Want with: every Title placeable, an Indexer, no

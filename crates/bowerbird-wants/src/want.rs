@@ -82,7 +82,7 @@ pub struct Picked {
 
 /// Finds every Title placeable: for a caller that does not place files.
 pub fn all_placeable() -> UnplaceableOf {
-    Arc::new(|_, _| Ok(HashMap::new()))
+    Arc::new(|_, _, _| Ok(HashMap::new()))
 }
 
 /// Adopts, in the caller's transaction, the files a removed Title left on disk, once it is
@@ -212,9 +212,14 @@ pub type HasIndexer = Arc<dyn Fn(&Title) -> bool + Send + Sync>;
 
 /// Each held file of the Titles judged under its Profile, by Title and Part; none for a Title
 /// without a Profile. All at once, so a Profile is compiled once a call. The engine area
-/// gives it: a file is measured as Decide measures a Release.
+/// gives it: a file is measured as Decide measures a Release. A page passes the Parts it read,
+/// so they are not read again.
 pub type JudgedOf = Arc<
-    dyn Fn(&Connection, &[&Title]) -> Result<HashMap<TitleId, HashMap<PartId, Judged>>, StoreError>
+    dyn Fn(
+            &Connection,
+            &[&Title],
+            Option<&PageParts>,
+        ) -> Result<HashMap<TitleId, HashMap<PartId, Judged>>, StoreError>
         + Send
         + Sync,
 >;
@@ -249,9 +254,14 @@ pub type RefreshQueueOf = Arc<
 >;
 
 /// Finds why each of the Titles is [`Unplaceable`]; a placeable one is left out. The library
-/// area gives it: only it knows the Media paths, their rules and their probes.
+/// area gives it: only it knows the Media paths, their rules and their probes. A page passes
+/// the [`media_paths_of_titles`] it read, so they are not read again.
 pub type UnplaceableOf = Arc<
-    dyn Fn(&Connection, &[&Title]) -> Result<HashMap<TitleId, Unplaceable>, StoreError>
+    dyn Fn(
+            &Connection,
+            &[&Title],
+            Option<&HashMap<TitleId, TitleMediaPaths>>,
+        ) -> Result<HashMap<TitleId, Unplaceable>, StoreError>
         + Send
         + Sync,
 >;
@@ -338,7 +348,7 @@ pub fn refuse_unplaceable(
     unplaceable_of: &UnplaceableOf,
     title: &Title,
 ) -> Result<(), StoreError> {
-    match unplaceable_of(connection, &[title])?.remove(&title.id) {
+    match unplaceable_of(connection, &[title], None)?.remove(&title.id) {
         Some(unplaceable) => Err(StoreError::Conflict(unplaceable.refusal())),
         None => Ok(()),
     }
@@ -1461,9 +1471,10 @@ pub fn activity(
         .unwrap_or_default())
 }
 
-/// A page's Parts, each read once for its Wants' states and its counts (#2830). Made per
-/// request and dropped with it, so no write can leave it stale.
-struct PageParts(HashMap<TitleId, Vec<(PartRecord, RunningJob)>>);
+/// A page's Parts, each read once for its Wants' states, its counts and its judging (#2830,
+/// #2842). Made per request and dropped with it, so no write can leave it stale.
+#[derive(Debug)]
+pub struct PageParts(HashMap<TitleId, Vec<(PartRecord, RunningJob)>>);
 
 impl PageParts {
     /// The Titles' Parts, each with what its running Job adds to its state.
@@ -1512,6 +1523,50 @@ impl PageParts {
 
     fn of(&self, title_id: &TitleId) -> &[(PartRecord, RunningJob)] {
         self.0.get(title_id).map_or(&[], Vec::as_slice)
+    }
+
+    /// [`parts_of_titles`] of those of the Titles read.
+    pub fn title_parts(&self, title_ids: &[&TitleId]) -> HashMap<TitleId, TitleParts> {
+        let mut of_titles = HashMap::new();
+        for id in title_ids {
+            let mut records: Vec<&PartRecord> =
+                self.of(id).iter().map(|(record, _)| record).collect();
+            if records.is_empty() {
+                continue;
+            }
+            // [`parts`] order: SQL's ascending order puts NULL first, as `None` sorts here.
+            records.sort_by(|a, b| {
+                (a.part.season, a.part.number, &a.part.id).cmp(&(
+                    b.part.season,
+                    b.part.number,
+                    &b.part.id,
+                ))
+            });
+            let running = (records.iter())
+                .filter_map(|record| {
+                    Some((
+                        record.part.id.clone(),
+                        record.running_minutes.filter(|minutes| *minutes > 0)?,
+                    ))
+                })
+                .collect();
+            let states = (records.iter())
+                .map(|record| (record.part.id.clone(), record.part.state))
+                .collect();
+            of_titles.insert((*id).clone(), TitleParts { states, running });
+        }
+        of_titles
+    }
+
+    /// [`kept_as_is_of_titles`] of the Titles, of the Parts read.
+    pub fn kept_as_is(&self, titles: &[&Title]) -> HashSet<PartId> {
+        (titles.iter())
+            .flat_map(|title| {
+                (self.of(&title.id).iter())
+                    .filter(|(record, _)| title.locked || record.picked || record.stopped)
+                    .map(|(record, _)| record.part.id.clone())
+            })
+            .collect()
     }
 }
 
@@ -1570,15 +1625,16 @@ pub fn wants_of_titles(
     title_ids: &[TitleId],
 ) -> Result<HashMap<TitleId, WantDetail>, StoreError> {
     let parts = PageParts::read(connection, &title_ids.iter().collect::<Vec<_>>())?;
-    wants_of_page(connection, served, title_ids, &parts)
+    wants_of_page(connection, served, title_ids, &parts, None)
 }
 
-/// [`wants_of_titles`], their Parts read.
+/// [`wants_of_titles`], their Parts read, and their Media paths when read.
 fn wants_of_page(
     connection: &Connection,
     served: &Served,
     title_ids: &[TitleId],
     parts: &PageParts,
+    placed: Option<&HashMap<TitleId, TitleMediaPaths>>,
 ) -> Result<HashMap<TitleId, WantDetail>, StoreError> {
     let ids = serde_json::to_string(&title_ids.iter().map(TitleId::as_str).collect::<Vec<_>>())?;
     // In one statement, not a read per Title (#2824).
@@ -1590,7 +1646,7 @@ fn wants_of_page(
     .into_iter()
     .map(|(want, title)| WantDetail::from(want.unstated(&title)))
     .collect();
-    with_state_of_page(connection, served, &mut wants, parts)?;
+    with_state_of_page(connection, served, &mut wants, parts, placed)?;
     with_ask_again(connection, &mut wants)?;
     Ok(wants
         .into_iter()
@@ -1616,7 +1672,7 @@ pub fn wanting_better_titles(
     )?;
     let titles: Vec<&Title> = titles.iter().collect();
     let mut wanting = Vec::new();
-    for (title_id, judged) in (served.judged_of)(connection, &titles)? {
+    for (title_id, judged) in (served.judged_of)(connection, &titles, None)? {
         // A reason needs a file judged short of its Profile: with none, skip reading the Parts.
         if judged.values().all(|judged| judged.reason().is_none()) {
             continue;
@@ -1651,19 +1707,20 @@ pub fn with_state(
 ) -> Result<(), StoreError> {
     let ids: Vec<&TitleId> = wants.iter().map(|detail| &detail.want.title.id).collect();
     let parts = PageParts::read(connection, &ids)?;
-    with_state_of_page(connection, served, wants, &parts)
+    with_state_of_page(connection, served, wants, &parts, None)
 }
 
-/// [`with_state`], the Wants' Parts read.
+/// [`with_state`], the Wants' Parts read, and their Media paths when read.
 fn with_state_of_page(
     connection: &Connection,
     served: &Served,
     wants: &mut [WantDetail],
     parts: &PageParts,
+    placed: Option<&HashMap<TitleId, TitleMediaPaths>>,
 ) -> Result<(), StoreError> {
     let client_down = client_down(connection)?;
     let titles: Vec<&Title> = wants.iter().map(|detail| &detail.want.title).collect();
-    let mut judged_by_title = (served.judged_of)(connection, &titles)?;
+    let mut judged_by_title = (served.judged_of)(connection, &titles, Some(parts))?;
     // The Wants in hand give the Scopes, so none is read again per Title (#2824).
     let scoped: Vec<(&Title, Option<&Scope>)> = (wants.iter())
         .map(|detail| (&detail.want.title, Some(&detail.want.scope)))
@@ -1671,7 +1728,7 @@ fn with_state_of_page(
     let mut activities = activities(connection, &scoped, parts)?;
     let ids: Vec<&TitleId> = titles.iter().map(|title| &title.id).collect();
     let mut upgrades = running_upgrades(connection, &ids)?;
-    let mut unplaceable_by_title = (served.unplaceable_of)(connection, &titles)?;
+    let mut unplaceable_by_title = (served.unplaceable_of)(connection, &titles, placed)?;
     for detail in wants {
         let want = &mut detail.want;
         let judged = judged_by_title.remove(&want.title.id).unwrap_or_default();
@@ -4449,6 +4506,10 @@ pub struct TitleListPage {
     pub total: u32,
     /// Those of `titles` [`wanting_better_titles`] keeps.
     pub wanting_better: HashSet<TitleId>,
+    /// The Parts of `titles`.
+    pub parts: PageParts,
+    /// [`media_paths_of_titles`] of `titles`.
+    pub placed: HashMap<TitleId, TitleMediaPaths>,
 }
 
 /// A leading article does not count in the order, so The Godfather sorts under G, beside
@@ -4654,7 +4715,8 @@ pub fn titles(
     };
     let ids: Vec<TitleId> = titles.iter().map(|(title, _)| title.id.clone()).collect();
     let parts = PageParts::read(connection, &ids.iter().collect::<Vec<_>>())?;
-    let wants = wants_of_page(connection, served, &ids, &parts)?;
+    let placed = media_paths_of_titles(connection, &ids.iter().collect::<Vec<_>>())?;
+    let wants = wants_of_page(connection, served, &ids, &parts, Some(&placed))?;
     // A Want's progress already judged its files: only a Title without one is judged again.
     let mut wanting_better: HashSet<TitleId> = (wants.iter())
         .filter(|(_, detail)| detail.want.progress.wants_better_reason.is_some())
@@ -4668,6 +4730,8 @@ pub fn titles(
         titles: summaries(connection, titles, wants, &parts)?,
         total,
         wanting_better,
+        parts,
+        placed,
     })
 }
 
@@ -4768,7 +4832,7 @@ pub fn summary(
         |row| row.get(0),
     )?;
     let parts = PageParts::read(connection, &[id])?;
-    let wants = wants_of_page(connection, served, std::slice::from_ref(id), &parts)?;
+    let wants = wants_of_page(connection, served, std::slice::from_ref(id), &parts, None)?;
     let mut summaries = summaries(connection, vec![(title, held)], wants, &parts)?;
     summaries
         .pop()

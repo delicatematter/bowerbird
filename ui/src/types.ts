@@ -6556,6 +6556,8 @@ export type TitleListInput = {
    * those holding fewer, as their card counts them.
    */
   complete?: boolean | null;
+  /** false: `media_paths` and `all` count nothing. */
+  counts?: boolean;
   /**
    * true: only the Library, Titles with a file on disk; false: only those with none, as
    * a Want nothing has arrived for yet; null: both. Default true.
