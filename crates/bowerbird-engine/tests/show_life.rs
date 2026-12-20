@@ -99,22 +99,12 @@ fn metadata(episodes: u32, special: bool) -> TitleMetadata {
         parts.insert(0, part(0, 1));
     }
     TitleMetadata {
-        kind: Kind::Show,
-        status: None,
-        name: "Paper Lanterns".into(),
-        year: Some(2023),
         ids: ExternalIds {
             tmdb_id: Some(900_001),
             ..ExternalIds::default()
         },
         parts,
-        poster: None,
-        aliases: Vec::new(),
-        original_name: None,
-        overview: None,
-        facts: Default::default(),
-        orders: Vec::new(),
-        language_names: Vec::new(),
+        ..TitleMetadata::new(Kind::Show, "Paper Lanterns", Some(2023))
     }
 }
 

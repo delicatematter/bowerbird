@@ -41,6 +41,27 @@ pub struct TitleMetadata {
     pub orders: Vec<EpisodeOrder>,
 }
 
+impl TitleMetadata {
+    /// Known by kind, name and year only; the rest is empty, for a struct update to fill.
+    pub fn new(kind: Kind, name: impl Into<String>, year: Option<u16>) -> Self {
+        Self {
+            kind,
+            name: name.into(),
+            year,
+            ids: ExternalIds::default(),
+            parts: Vec::new(),
+            poster: None,
+            aliases: Vec::new(),
+            language_names: Vec::new(),
+            original_name: None,
+            overview: None,
+            status: None,
+            facts: TitleFacts::default(),
+            orders: Vec::new(),
+        }
+    }
+}
+
 /// A Title as a search by name lists it (#2517): what the search bar shows (poster, name,
 /// year, and a show's network beside a namesake), the other names the folder-name matcher
 /// reads, and what ranking reads (`votes`, else `name_languages`). The rest is the Title's

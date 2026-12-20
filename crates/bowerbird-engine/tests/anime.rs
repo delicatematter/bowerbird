@@ -39,10 +39,6 @@ fn metadata() -> TitleMetadata {
         tvdb_id: None,
     };
     TitleMetadata {
-        kind: Kind::Show,
-        status: None,
-        name: "Hollow Lantern".into(),
-        year: Some(2023),
         ids: ExternalIds {
             tmdb_id: Some(123_456),
             ..ExternalIds::default()
@@ -51,13 +47,7 @@ fn metadata() -> TitleMetadata {
             .map(|n| episode(1, n))
             .chain((1..=3).map(|n| episode(2, n)))
             .collect(),
-        poster: None,
-        aliases: Vec::new(),
-        original_name: None,
-        overview: None,
-        facts: Default::default(),
-        orders: Vec::new(),
-        language_names: Vec::new(),
+        ..TitleMetadata::new(Kind::Show, "Hollow Lantern", Some(2023))
     }
 }
 

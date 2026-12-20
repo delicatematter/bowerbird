@@ -840,22 +840,13 @@ impl Script {
             );
         }
         let metadata = TitleMetadata {
-            kind: Kind::Show,
             status: self.ended.then_some(ShowStatus::Ended),
-            name: "Severance".into(),
-            year: Some(2022),
             ids: ExternalIds {
                 tmdb_id: Some(95_396),
                 ..ExternalIds::default()
             },
             parts,
-            poster: None,
-            aliases: Vec::new(),
-            original_name: None,
-            overview: None,
-            facts: Default::default(),
-            orders: Vec::new(),
-            language_names: Vec::new(),
+            ..TitleMetadata::new(Kind::Show, "Severance", Some(2022))
         };
         let world = World::with_media_paths(|dir| vec![("shows", dir.join("shows"))]);
         let indexer = FakeFeed::new(true);

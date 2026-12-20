@@ -7488,12 +7488,6 @@ mod tests {
 
     fn show_metadata() -> TitleMetadata {
         TitleMetadata {
-            kind: Kind::Show,
-            status: None,
-            original_name: None,
-            overview: None,
-            name: "Severance".into(),
-            year: Some(2022),
             ids: ExternalIds {
                 tmdb_id: Some(95396),
                 ..ExternalIds::default()
@@ -7504,23 +7498,12 @@ mod tests {
                 episode(2, 1, "2025-01-17"),
                 episode(3, 1, "2099-01-01"),
             ],
-            poster: None,
-            aliases: Vec::new(),
-            facts: Default::default(),
-            orders: Vec::new(),
-            language_names: Vec::new(),
+            ..TitleMetadata::new(Kind::Show, "Severance", Some(2022))
         }
     }
 
     fn film_metadata(digital: &str) -> TitleMetadata {
         TitleMetadata {
-            kind: Kind::Film,
-            status: None,
-            original_name: None,
-            overview: None,
-            name: "Dune".into(),
-            aliases: Vec::new(),
-            year: Some(2021),
             ids: ExternalIds {
                 tmdb_id: Some(438631),
                 ..ExternalIds::default()
@@ -7537,10 +7520,7 @@ mod tests {
                 },
                 tvdb_id: None,
             }],
-            poster: None,
-            facts: Default::default(),
-            orders: Vec::new(),
-            language_names: Vec::new(),
+            ..TitleMetadata::new(Kind::Film, "Dune", Some(2021))
         }
     }
 

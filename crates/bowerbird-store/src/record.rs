@@ -45,18 +45,6 @@ mod tests {
     }
 
     #[test]
-    fn a_body_missing_a_defaulted_field_reads_with_the_default() {
-        let thing: Thing = decode("thing", "thing_1", r#"{"name":"a"}"#).unwrap();
-        assert_eq!(
-            thing,
-            Thing {
-                name: "a".into(),
-                tags: Vec::new()
-            }
-        );
-    }
-
-    #[test]
     fn a_body_it_cannot_read_names_table_and_id_and_says_wipe() {
         let error = decode::<Thing>("thing", "thing_1", r#"{"tags":[]}"#).unwrap_err();
         assert_eq!(

@@ -17,25 +17,15 @@ use serde_json::{Value, json};
 
 fn title(kind: Kind, tmdb_id: u64, name: &str, year: u16, votes: Option<u64>) -> TitleMetadata {
     TitleMetadata {
-        kind,
-        name: name.into(),
-        year: Some(year),
         ids: ExternalIds {
             tmdb_id: Some(tmdb_id),
             ..ExternalIds::default()
         },
-        parts: Vec::new(),
-        poster: None,
-        aliases: Vec::new(),
-        original_name: None,
-        overview: None,
-        status: None,
         facts: TitleFacts {
             votes,
             ..TitleFacts::default()
         },
-        orders: Vec::new(),
-        language_names: Vec::new(),
+        ..TitleMetadata::new(kind, name, Some(year))
     }
 }
 

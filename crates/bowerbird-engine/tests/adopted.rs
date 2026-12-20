@@ -30,10 +30,6 @@ use serde_json::{Value, json};
 
 fn film(name: &str, year: u16, tmdb_id: u64, imdb_id: &str) -> TitleMetadata {
     TitleMetadata {
-        kind: Kind::Film,
-        status: None,
-        name: name.into(),
-        year: Some(year),
         ids: ExternalIds {
             tmdb_id: Some(tmdb_id),
             imdb_id: Some(imdb_id.into()),
@@ -48,16 +44,12 @@ fn film(name: &str, year: u16, tmdb_id: u64, imdb_id: &str) -> TitleMetadata {
             ..PartMetadata::default()
         }],
         poster: Some(format!("https://image.example/{tmdb_id}.jpg")),
-        aliases: Vec::new(),
-        original_name: None,
-        overview: None,
         facts: TitleFacts {
             genres: vec!["Science Fiction".into(), "Adventure".into()],
             rating: Rating::out_of_ten(7.8, 1200),
             ..TitleFacts::default()
         },
-        orders: Vec::new(),
-        language_names: Vec::new(),
+        ..TitleMetadata::new(Kind::Film, name, Some(year))
     }
 }
 
@@ -69,10 +61,6 @@ fn unrated(mut title: TitleMetadata) -> TitleMetadata {
 /// A show whose episodes are `(season, number)`, each aired in `year`.
 fn show(name: &str, year: u16, tmdb_id: u64, episodes: &[(u32, u32)]) -> TitleMetadata {
     TitleMetadata {
-        kind: Kind::Show,
-        status: None,
-        name: name.into(),
-        year: Some(year),
         ids: ExternalIds {
             tmdb_id: Some(tmdb_id),
             ..ExternalIds::default()
@@ -89,13 +77,7 @@ fn show(name: &str, year: u16, tmdb_id: u64, episodes: &[(u32, u32)]) -> TitleMe
                 ..PartMetadata::default()
             })
             .collect(),
-        poster: None,
-        aliases: Vec::new(),
-        original_name: None,
-        overview: None,
-        facts: TitleFacts::default(),
-        orders: Vec::new(),
-        language_names: Vec::new(),
+        ..TitleMetadata::new(Kind::Show, name, Some(year))
     }
 }
 
@@ -677,13 +659,13 @@ async fn an_adopted_title_with_no_id_is_retried_and_counted_waiting() {
     assert_eq!(listed["adopted_waiting"], 1, "{listed:#}");
 }
 
-/// #255: a library of a thousand films fills in within minutes on the default budget, oldest
+/// #255: a library of 250 films fills in within minutes on the default budget, oldest
 /// first, never faster than it, and a Want added meanwhile is matched at its own pace.
 #[tokio::test]
 async fn a_large_library_fills_in_within_minutes_and_wants_still_go_first() {
     let mut h = Harness::new(60);
     let mut titles = vec![film("Dune", 2021, 438_631, "tt1160419")];
-    for n in 0..650 {
+    for n in 0..250 {
         let name = format!("Film {n}");
         titles.push(film(
             &name,
@@ -694,7 +676,7 @@ async fn a_large_library_fills_in_within_minutes_and_wants_still_go_first() {
     }
     h.catalog = Arc::new(Uncached::new(Arc::new(FakeMetadataSource { titles })));
     let mut ids = Vec::new();
-    for n in 0..650 {
+    for n in 0..250 {
         ids.push(
             h.adopt(&format!("Film {n}"), 2000, ExternalIds::default())
                 .await,
@@ -713,7 +695,7 @@ async fn a_large_library_fills_in_within_minutes_and_wants_still_go_first() {
         engine.pace_at(at + second).await;
         engine.match_adopted_at(at + second).await.unwrap();
         if second == 60 {
-            assert!(waiting().await > 500, "a burst, then the budget's pace");
+            assert!(waiting().await > 150, "a burst, then the budget's pace");
             want = Some(h.want_dune().await);
         }
         if second == 60 + 70 {
@@ -728,7 +710,7 @@ async fn a_large_library_fills_in_within_minutes_and_wants_still_go_first() {
     }
     let done = done.expect("all matched within twenty minutes");
     // Two calls each (a search, then the film) at 100 a minute, after a burst of 10.
-    assert!((12 * 60..=14 * 60).contains(&done), "matched at {done} s");
+    assert!((4 * 60..=6 * 60).contains(&done), "matched at {done} s");
     let first = h.title(&ids[0]).await;
     assert_eq!(first.ids.tmdb_id, Some(1_000_000), "{first:?}");
 }

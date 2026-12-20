@@ -10,7 +10,7 @@ mod common;
 
 use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::id::{MediaPathId, PartId, TitleId, UserId};
-use bowerbird_core::{CallContext, Caller, LibraryPath, PartState, Release, Revision};
+use bowerbird_core::{CallContext, Caller, LibraryPath, PartState, Release};
 use bowerbird_engine::{Engine, Plugins};
 use bowerbird_library::media_file::{self, NewMediaFile};
 use bowerbird_rules::Profiles;
@@ -121,15 +121,7 @@ impl Case {
     /// The comparison each reader serves once the Title's search decides: the Job's judged
     /// step, the pick list given `list_input`, and `release_explain` given the Title.
     async fn served(&self, title_id: &TitleId, list_input: Value) -> Served {
-        let mut registry = self.world.registry_with(&self.profiles, &self.engine);
-        bowerbird_rules::register(
-            &mut registry,
-            &self.profiles,
-            self.engine.chain_settings_of(),
-            want::title_of(self.world.store.clone()),
-            self.engine.decide_of(),
-        )
-        .unwrap();
+        let registry = self.world.registry_with(&self.profiles, &self.engine);
         let call = async |operation: &str, input: Value| {
             let context = CallContext {
                 caller: Caller::User(UserId::generate()),
@@ -285,17 +277,13 @@ async fn a_placed_files_tracker_is_on_the_held_side_in_every_reader() {
         )?;
         want::set_part_state(c, &id, PartState::Available)?;
         let placed = NewMediaFile {
-            part_id: id.clone(),
-            media_path_id: MediaPathId::new("films"),
-            path: LibraryPath::new("Glass Orchard (2019)/Glass Orchard (2019).mkv"),
-            bytes: 8 * GB,
             quality: serde_json::from_str(HD)?,
-            revision: Revision::default(),
-            unchecked: None,
-            judged_bytes: None,
-            header: Default::default(),
-            tracks: None,
-            piece: None,
+            ..NewMediaFile::new(
+                id.clone(),
+                MediaPathId::new("films"),
+                LibraryPath::new("Glass Orchard (2019)/Glass Orchard (2019).mkv"),
+                8 * GB,
+            )
         };
         let release = common::release_from("fake", "Glass.Orchard.2019.1080p.WEB-DL-OLD");
         media_file::record_placed(c, &placed, &release)?;

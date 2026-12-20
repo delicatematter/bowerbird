@@ -70,10 +70,6 @@ fn ferrowind(of: Of) -> Arc<FakeMetadataSource> {
     let episodes = if matches!(of, Of::Season) { 3 } else { 1 };
     Arc::new(FakeMetadataSource {
         titles: vec![TitleMetadata {
-            kind: Kind::Show,
-            status: None,
-            name: "Ferrowind".into(),
-            year: Some(2021),
             ids: ExternalIds {
                 tvdb_id: Some(900_001),
                 ..ExternalIds::default()
@@ -92,13 +88,7 @@ fn ferrowind(of: Of) -> Arc<FakeMetadataSource> {
                     tvdb_id: None,
                 })
                 .collect(),
-            poster: None,
-            aliases: Vec::new(),
-            original_name: None,
-            overview: None,
-            facts: Default::default(),
-            orders: Vec::new(),
-            language_names: Vec::new(),
+            ..TitleMetadata::new(Kind::Show, "Ferrowind", Some(2021))
         }],
     })
 }

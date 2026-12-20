@@ -18,9 +18,9 @@ use std::sync::Arc;
 use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::id::{MediaPathId, TitleId, UserId};
 use bowerbird_core::plugin::{ClientDownloadId, DownloadFile, Parser as _, Unchecked};
-use bowerbird_core::{CallContext, Caller, LibraryPath, PartState, Release, Revision};
+use bowerbird_core::{CallContext, Caller, LibraryPath, PartState, Release};
 use bowerbird_engine::{Engine, Plugins};
-use bowerbird_library::media_file::{self, Header, NewMediaFile};
+use bowerbird_library::media_file::{self, NewMediaFile};
 use bowerbird_parser::FilmParser;
 use bowerbird_process::testing::{self, Video};
 use bowerbird_wants::want;
@@ -568,17 +568,14 @@ async fn a_placed_disc_stream_takes_its_headers_hdr_at_the_first_scan_that_reads
         .call(move |c| {
             want::set_part_state(c, &part_id, PartState::Available)?;
             let file = NewMediaFile {
-                part_id,
-                media_path_id: MediaPathId::new("films"),
-                path: LibraryPath::new(relative),
-                bytes: size,
                 quality: FilmParser.parse_release(&release).quality,
-                revision: Revision::default(),
                 unchecked: Some(Unchecked::Disc),
-                judged_bytes: None,
-                header: Header::default(),
-                tracks: None,
-                piece: None,
+                ..NewMediaFile::new(
+                    part_id,
+                    MediaPathId::new("films"),
+                    LibraryPath::new(relative),
+                    size,
+                )
             };
             media_file::record_placed(c, &file, &release)?;
             Ok(())

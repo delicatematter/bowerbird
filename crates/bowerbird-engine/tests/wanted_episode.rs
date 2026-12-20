@@ -65,10 +65,6 @@ async fn run(
 ) -> (Vec<(String, String)>, Vec<String>) {
     let world = World::with_media_paths(|dir| vec![("shows", dir.join("shows"))]);
     let metadata = TitleMetadata {
-        kind: Kind::Show,
-        status: None,
-        name: "Quiet Acre".into(),
-        year: Some(2024),
         ids: ExternalIds {
             tmdb_id: Some(1),
             ..ExternalIds::default()
@@ -85,13 +81,7 @@ async fn run(
             },
             tvdb_id: None,
         }],
-        poster: None,
-        aliases: Vec::new(),
-        original_name: None,
-        overview: None,
-        facts: Default::default(),
-        orders: Vec::new(),
-        language_names: Vec::new(),
+        ..TitleMetadata::new(Kind::Show, "Quiet Acre", Some(2024))
     };
     let indexer = FakeFeed::finding(releases);
     let plugins = Plugins {

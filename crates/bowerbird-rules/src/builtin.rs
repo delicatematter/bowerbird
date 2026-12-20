@@ -310,23 +310,9 @@ mod tests {
     fn title(kind: Kind, name: &str, year: u16, aliases: &[&str], ids: ExternalIds) -> Title {
         Title {
             id: TitleId::generate(),
-            kind,
-            name: name.to_owned(),
-            year: Some(year),
             ids,
-            poster: None,
             aliases: aliases.iter().map(|a| (*a).to_owned()).collect(),
-            profile_id: None,
-            locked: false,
-            removed: false,
-            needs_pick: false,
-            tags: Vec::new(),
-            show_type: None,
-            status: None,
-            namesakes: None,
-            genre: None,
-            rating: None,
-            language_names: Vec::new(),
+            ..Title::new(kind, name, Some(year))
         }
     }
 

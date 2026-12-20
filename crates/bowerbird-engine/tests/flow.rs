@@ -54,10 +54,6 @@ fn indexers(releases: Vec<Release>) -> Arc<Indexers> {
 /// Two films named Dune, so a Want without a year is ambiguous.
 fn metadata_source() -> Arc<dyn MetadataSource> {
     let film = |year: u16, tmdb_id: u64| TitleMetadata {
-        kind: Kind::Film,
-        status: None,
-        name: "Dune".into(),
-        year: Some(year),
         ids: ExternalIds {
             tmdb_id: Some(tmdb_id),
             ..ExternalIds::default()
@@ -70,13 +66,7 @@ fn metadata_source() -> Arc<dyn MetadataSource> {
             },
             ..PartMetadata::default()
         }],
-        poster: None,
-        aliases: Vec::new(),
-        original_name: None,
-        overview: None,
-        facts: Default::default(),
-        orders: Vec::new(),
-        language_names: Vec::new(),
+        ..TitleMetadata::new(Kind::Film, "Dune", Some(year))
     };
     Arc::new(FakeMetadataSource {
         titles: vec![film(2021, 438_631), film(1984, 841)],
@@ -1142,23 +1132,13 @@ fn show(name: &str, episodes: u32) -> Arc<dyn MetadataSource> {
     };
     Arc::new(FakeMetadataSource {
         titles: vec![TitleMetadata {
-            kind: Kind::Show,
-            status: None,
-            name: name.into(),
-            year: Some(2022),
             ids: ExternalIds {
                 tmdb_id: Some(95_396),
                 tvdb_id: Some(371_980),
                 ..ExternalIds::default()
             },
             parts: (1..=episodes).map(episode).collect(),
-            poster: None,
-            aliases: Vec::new(),
-            original_name: None,
-            overview: None,
-            facts: Default::default(),
-            orders: Vec::new(),
-            language_names: Vec::new(),
+            ..TitleMetadata::new(Kind::Show, name, Some(2022))
         }],
     })
 }
@@ -1369,23 +1349,14 @@ fn show_source(
     };
     Arc::new(FakeMetadataSource {
         titles: vec![TitleMetadata {
-            kind: Kind::Show,
             status: Some(status),
-            name: name.into(),
-            year: Some(year),
             ids: ExternalIds {
                 tmdb_id: Some(tmdb),
                 tvdb_id: Some(tmdb + 1),
                 ..ExternalIds::default()
             },
             parts: episodes.iter().map(episode).collect(),
-            poster: None,
-            aliases: Vec::new(),
-            original_name: None,
-            overview: None,
-            facts: Default::default(),
-            orders: Vec::new(),
-            language_names: Vec::new(),
+            ..TitleMetadata::new(Kind::Show, name, Some(year))
         }],
     })
 }

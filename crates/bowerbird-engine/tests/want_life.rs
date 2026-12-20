@@ -356,23 +356,14 @@ fn lantern_bay(status: ShowStatus, episodes: &[(u32, u32)]) -> TitleMetadata {
         ..PartMetadata::default()
     };
     TitleMetadata {
-        kind: Kind::Show,
         status: Some(status),
-        name: SHOW.into(),
-        year: Some(2022),
         ids: ExternalIds {
             tmdb_id: Some(900_101),
             tvdb_id: Some(900_102),
             ..ExternalIds::default()
         },
         parts: episodes.iter().map(episode).collect(),
-        poster: None,
-        aliases: Vec::new(),
-        original_name: None,
-        overview: None,
-        facts: Default::default(),
-        orders: Vec::new(),
-        language_names: Vec::new(),
+        ..TitleMetadata::new(Kind::Show, SHOW, Some(2022))
     }
 }
 
@@ -500,10 +491,6 @@ const HERON: &str = "Heron Point";
 
 fn heron() -> TitleMetadata {
     TitleMetadata {
-        kind: Kind::Film,
-        status: None,
-        name: HERON.into(),
-        year: Some(2019),
         ids: ExternalIds {
             tmdb_id: Some(900_201),
             ..ExternalIds::default()
@@ -516,13 +503,7 @@ fn heron() -> TitleMetadata {
             },
             ..PartMetadata::default()
         }],
-        poster: None,
-        aliases: Vec::new(),
-        original_name: None,
-        overview: None,
-        facts: Default::default(),
-        orders: Vec::new(),
-        language_names: Vec::new(),
+        ..TitleMetadata::new(Kind::Film, HERON, Some(2019))
     }
 }
 

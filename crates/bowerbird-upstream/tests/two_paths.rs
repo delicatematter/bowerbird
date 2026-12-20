@@ -166,9 +166,6 @@ fn every_field_set() -> TitleMetadata {
         air: Some("1969-12-31".to_owned()),
     };
     TitleMetadata {
-        kind: Kind::Show,
-        name: "Lantern Harbor".to_owned(),
-        year: Some(2031),
         ids: ExternalIds {
             tmdb_id: Some(900_004),
             imdb_id: Some("tt9000004".to_owned()),
@@ -207,7 +204,7 @@ fn every_field_set() -> TitleMetadata {
                 number: 0,
             }],
         }],
-        language_names: Vec::new(),
+        ..TitleMetadata::new(Kind::Show, "Lantern Harbor", Some(2031))
     }
 }
 

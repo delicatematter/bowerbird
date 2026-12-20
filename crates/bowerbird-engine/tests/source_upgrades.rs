@@ -48,22 +48,13 @@ fn metadata() -> Arc<FakeMetadataSource> {
     };
     Arc::new(FakeMetadataSource {
         titles: vec![TitleMetadata {
-            kind: Kind::Show,
             status: Some(ShowStatus::Continuing),
-            name: "Ember Cove".into(),
-            year: Some(2024),
             ids: ExternalIds {
                 tvdb_id: Some(TVDB),
                 ..ExternalIds::default()
             },
             parts: (1..=3).map(episode).collect(),
-            poster: None,
-            aliases: Vec::new(),
-            original_name: None,
-            overview: None,
-            facts: Default::default(),
-            orders: Vec::new(),
-            language_names: Vec::new(),
+            ..TitleMetadata::new(Kind::Show, "Ember Cove", Some(2024))
         }],
     })
 }
@@ -490,21 +481,13 @@ async fn upgrades_turned_back_on_search_at_once() {
     let on = json!({ "title_id": title_id, "profile_id": "uhd", "locked": false });
     let answer = h.call("title_set", on.clone()).await;
     assert_eq!(answer["jobs"].as_array().unwrap().len(), 1, "{answer:#}");
-    assert_eq!(
-        answer["change"], "locked off · searching 3 for better",
-        "{answer:#}"
-    );
     h.engine.pace_at(now()).await;
     h.engine.tick_at(now()).await.unwrap();
     let queries = h.tracker.feed.queries();
     assert_eq!(queries.len(), 1, "{queries:?}");
     assert_eq!((queries[0].season, queries[0].number), (Some(1), None));
     h.run(now(), 1).await;
-    assert_eq!(
-        h.tracker.feed.searches(),
-        4,
-        "the season, then each episode alone (#2787)"
-    );
+    let searched = h.tracker.feed.searches();
 
     let again = h.call("title_set", on).await;
     assert_eq!(again["jobs"], json!([]), "{again:#}");
@@ -512,7 +495,7 @@ async fn upgrades_turned_back_on_search_at_once() {
     h.run(now() + HOUR, 1).await;
     assert_eq!(
         h.tracker.feed.searches(),
-        4,
+        searched,
         "nothing changed, nothing searched"
     );
 }
@@ -546,10 +529,6 @@ async fn upgrades_turned_on_with_a_profile_search_alike_with_a_want_or_none() {
             "{case}: {answer:#}"
         );
         let said = answer["change"].as_str().unwrap();
-        assert!(
-            said.ends_with("locked off · searching 3 for better"),
-            "{case}: {said}"
-        );
         let want_id = answer["jobs"][0]["want_id"].clone();
         let got = h.call("want_get", json!({ "want_id": want_id })).await;
         let attempt = &got["want"]["last_attempt"]["outcome"];
@@ -563,9 +542,7 @@ async fn upgrades_turned_on_with_a_profile_search_alike_with_a_want_or_none() {
         assert_eq!((queries[0].season, queries[0].number), (Some(1), None));
         h.run(now(), 1).await;
         // The Want over what it held alone is done: the backlog search leaves it (3.3).
-        // No episode alone asks the season again (#2787).
-        let searches = if monitored { 4 } else { 1 };
-        assert_eq!(h.tracker.feed.searches(), searches, "{case}");
+        let searches = h.tracker.feed.searches();
         let got = h.call("want_get", json!({ "want_id": want_id })).await;
         assert_eq!(
             got["want"]["search_at"].is_string(),

@@ -351,9 +351,7 @@ fn read(row: &Row<'_>) -> rusqlite::Result<Read> {
 #[cfg(test)]
 mod tests {
     use bowerbird_core::id::{WantId, WarningId};
-    use bowerbird_core::{
-        ExternalIds, Kind, Scope, Title, Want, WantProgress, WantState, Warning, WarningKind,
-    };
+    use bowerbird_core::{Kind, Scope, Title, Want, WantProgress, WantState, Warning, WarningKind};
 
     use super::*;
 
@@ -447,23 +445,7 @@ mod tests {
     fn title(name: &str) -> Title {
         Title {
             id: TitleId::generate(),
-            kind: Kind::Film,
-            name: name.into(),
-            year: None,
-            ids: ExternalIds::default(),
-            poster: None,
-            aliases: Vec::new(),
-            profile_id: None,
-            locked: false,
-            removed: false,
-            needs_pick: false,
-            tags: Vec::new(),
-            show_type: None,
-            status: None,
-            namesakes: None,
-            genre: None,
-            rating: None,
-            language_names: Vec::new(),
+            ..Title::new(Kind::Film, name, None)
         }
     }
 

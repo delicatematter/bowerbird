@@ -14,22 +14,11 @@ use serde_json::{Value, json};
 
 fn show(tvdb_id: u64, name: &str) -> TitleMetadata {
     TitleMetadata {
-        kind: Kind::Show,
-        name: name.into(),
-        year: Some(2019),
         ids: ExternalIds {
             tvdb_id: Some(tvdb_id),
             ..ExternalIds::default()
         },
-        parts: Vec::new(),
-        poster: None,
-        aliases: Vec::new(),
-        original_name: None,
-        overview: None,
-        status: None,
-        facts: Default::default(),
-        orders: Vec::new(),
-        language_names: Vec::new(),
+        ..TitleMetadata::new(Kind::Show, name, Some(2019))
     }
 }
 

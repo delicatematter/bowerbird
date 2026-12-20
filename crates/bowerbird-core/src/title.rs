@@ -132,6 +132,30 @@ impl Namesakes {
 }
 
 impl Title {
+    /// A new id, with kind, name and year only; the rest is empty, for a struct update to fill.
+    pub fn new(kind: Kind, name: impl Into<String>, year: Option<u16>) -> Self {
+        Self {
+            id: TitleId::generate(),
+            kind,
+            name: name.into(),
+            year,
+            ids: ExternalIds::default(),
+            poster: None,
+            aliases: Vec::new(),
+            language_names: Vec::new(),
+            profile_id: None,
+            locked: false,
+            removed: false,
+            needs_pick: false,
+            tags: Vec::new(),
+            show_type: None,
+            status: None,
+            namesakes: None,
+            genre: None,
+            rating: None,
+        }
+    }
+
     pub fn numbering(&self) -> Numbering {
         Numbering::of(self.kind, &self.tags)
     }

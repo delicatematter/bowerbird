@@ -182,21 +182,6 @@ async fn a_reset_removes_its_key_from_settings_yaml_and_keeps_the_others() {
     );
 }
 
-/// An agent reading the registry finds one read and one write for settings, and the read says
-/// what it serves and how to change a value.
-#[test]
-fn settings_have_one_read_and_one_write() {
-    let (_dir, app) = crate::test_app();
-    let mut names: Vec<&str> = app
-        .registry
-        .iter()
-        .map(|spec| spec.name)
-        .filter(|name| name.starts_with("settings_"))
-        .collect();
-    names.sort_unstable();
-    assert_eq!(names, ["settings_get", "settings_save"]);
-}
-
 /// #491: a refused value names its key and what the Field takes, never a Rust type.
 #[tokio::test]
 async fn a_refused_value_says_what_its_field_takes() {

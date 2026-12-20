@@ -12,7 +12,6 @@ use bowerbird_core::plugin::{PartMetadata, ReleaseDates, TitleMetadata};
 use bowerbird_core::{CallContext, Caller, ExternalIds, Kind, Mode, Release};
 use bowerbird_engine::{Engine, Plugins};
 use bowerbird_rules::{EXTRAS_REFUSED, Profiles};
-use bowerbird_wants::want;
 use common::{World, now};
 use serde_json::{Value, json};
 
@@ -45,22 +44,12 @@ fn show(name: &str) -> TitleMetadata {
         },
     };
     TitleMetadata {
-        kind: Kind::Show,
-        status: None,
-        name: name.into(),
-        year: Some(2021),
         ids: ExternalIds {
             tmdb_id: Some(SHOW),
             ..ExternalIds::default()
         },
         parts: (1..=EPISODES).map(episode).collect(),
-        poster: None,
-        aliases: Vec::new(),
-        original_name: None,
-        overview: None,
-        facts: Default::default(),
-        orders: Vec::new(),
-        language_names: Vec::new(),
+        ..TitleMetadata::new(Kind::Show, name, Some(2021))
     }
 }
 
@@ -160,15 +149,7 @@ impl Harness {
     }
 
     async fn call(&self, name: &str, input: Value) -> Value {
-        let mut registry = self.world.registry_with(&profiles(), &self.engine);
-        bowerbird_rules::register(
-            &mut registry,
-            &profiles(),
-            self.engine.chain_settings_of(),
-            want::title_of(self.world.store.clone()),
-            self.engine.decide_of(),
-        )
-        .unwrap();
+        let registry = self.world.registry_with(&profiles(), &self.engine);
         let context = CallContext {
             caller: Caller::User(UserId::generate()),
         };

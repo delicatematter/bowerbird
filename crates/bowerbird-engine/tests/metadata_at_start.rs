@@ -43,22 +43,12 @@ impl Late {
 
 fn film() -> TitleMetadata {
     TitleMetadata {
-        kind: Kind::Film,
-        status: None,
-        name: "Paper Lanterns".into(),
-        year: Some(2019),
         ids: ExternalIds {
             tmdb_id: Some(4_242),
             ..ExternalIds::default()
         },
         parts: vec![PartMetadata::default()],
-        poster: None,
-        aliases: Vec::new(),
-        original_name: None,
-        overview: None,
-        facts: Default::default(),
-        orders: Vec::new(),
-        language_names: Vec::new(),
+        ..TitleMetadata::new(Kind::Film, "Paper Lanterns", Some(2019))
     }
 }
 

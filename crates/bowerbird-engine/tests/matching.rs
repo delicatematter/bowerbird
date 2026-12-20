@@ -70,22 +70,13 @@ impl MetadataSource for Catalog {
 
 fn film(name: &str, year: u16, tmdb_id: u64, aliases: &[&str]) -> TitleMetadata {
     TitleMetadata {
-        kind: Kind::Film,
-        status: None,
-        name: name.into(),
-        year: Some(year),
         ids: ExternalIds {
             tmdb_id: Some(tmdb_id),
             ..ExternalIds::default()
         },
         parts: vec![PartMetadata::default()],
-        poster: None,
         aliases: aliases.iter().map(|&a| a.into()).collect(),
-        original_name: None,
-        overview: None,
-        facts: Default::default(),
-        orders: Vec::new(),
-        language_names: Vec::new(),
+        ..TitleMetadata::new(Kind::Film, name, Some(year))
     }
 }
 

@@ -80,7 +80,11 @@ async fn start(sink: Value) -> Harness {
         bus.clone(),
         http,
         secrets,
-    );
+    )
+    .with_jellyfin_pace(bowerbird_events::JellyfinPace {
+        window: Duration::from_millis(200),
+        first_retry: Duration::from_millis(100),
+    });
     let mut registry = Registry::default();
     bowerbird_events::register(&mut registry, &store, &outlets).unwrap();
     outlets.start_sinks().await.unwrap();
@@ -100,23 +104,7 @@ impl Harness {
             job_id: JobId::generate(),
             title: Title {
                 id: TitleId::generate(),
-                kind: Kind::Film,
-                name: "Dune".into(),
-                year: Some(2021),
-                ids: Default::default(),
-                poster: None,
-                aliases: Vec::new(),
-                profile_id: None,
-                locked: false,
-                removed: false,
-                needs_pick: false,
-                tags: Vec::new(),
-                show_type: None,
-                status: None,
-                namesakes: None,
-                genre: None,
-                rating: None,
-                language_names: Vec::new(),
+                ..Title::new(Kind::Film, "Dune", Some(2021))
             },
             want_id: None,
             parts: Vec::new(),

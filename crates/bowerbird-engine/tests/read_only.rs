@@ -12,8 +12,8 @@ use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::id::{MediaPathId, ProfileId, TitleId, WarningId};
 use bowerbird_core::plugin::{IndexerProtocol, PlacementMethod, StorageProbe};
 use bowerbird_core::{
-    CallContext, Caller, ErrorKind, Event, ExternalIds, Kind, OperationError, PartState, Quality,
-    Registry, Release, Revision, Want, WarningAnswer, WarningKind,
+    CallContext, Caller, ErrorKind, Event, ExternalIds, Kind, OperationError, PartState, Registry,
+    Release, Want, WarningAnswer, WarningKind,
 };
 use bowerbird_engine::{Engine, Plugins};
 use bowerbird_library::media_file::{self, NewMediaFile};
@@ -499,19 +499,7 @@ async fn gone_from(world: &World, name: &str, media_path: &str) -> (TitleId, War
             let path = LibraryPath::new(format!("{name} (1988)/{name}.mkv"));
             media_file::record(
                 c,
-                &NewMediaFile {
-                    part_id: part_id.clone(),
-                    media_path_id: media_path.clone(),
-                    path: path.clone(),
-                    bytes: 1,
-                    quality: Quality::default(),
-                    revision: Revision::default(),
-                    unchecked: None,
-                    judged_bytes: None,
-                    header: Default::default(),
-                    tracks: None,
-                    piece: None,
-                },
+                &NewMediaFile::new(part_id.clone(), media_path.clone(), path.clone(), 1),
             )?;
             media_file::mark_gone(c, &media_path, &[path])?;
             want::set_part_state(c, &part_id, PartState::Skipped)?;

@@ -1632,6 +1632,26 @@ pub struct NewMediaFile {
     pub piece: Option<u32>,
 }
 
+impl NewMediaFile {
+    /// Unread: default quality and revision, no header, tracks or piece; a struct update fills
+    /// the rest.
+    pub fn new(part_id: PartId, media_path_id: MediaPathId, path: LibraryPath, bytes: u64) -> Self {
+        Self {
+            part_id,
+            media_path_id,
+            path,
+            bytes,
+            quality: Quality::default(),
+            revision: Revision::default(),
+            unchecked: None,
+            judged_bytes: None,
+            header: Header::default(),
+            tracks: None,
+            piece: None,
+        }
+    }
+}
+
 /// What a media file's container headers say, as Verify or a scan read them. Each is absent
 /// when unread or unsaid; a scan fills a file that has none.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -2407,20 +2427,16 @@ mod tests {
         store
             .call(|c| {
                 let file = |part_id: &PartId, path: &str, bytes, resolution| NewMediaFile {
-                    part_id: part_id.clone(),
-                    media_path_id: MediaPathId::new("media"),
-                    path: LibraryPath::new(path),
-                    bytes,
                     quality: Quality {
                         resolution,
                         ..Quality::default()
                     },
-                    revision: Revision::default(),
-                    unchecked: None,
-                    header: Header::default(),
-                    tracks: None,
-                    judged_bytes: None,
-                    piece: None,
+                    ..NewMediaFile::new(
+                        part_id.clone(),
+                        MediaPathId::new("media"),
+                        LibraryPath::new(path),
+                        bytes,
+                    )
                 };
                 let title = |kind, name| {
                     want::title_for(c, kind, name, None, &ExternalIds::default())
@@ -2498,18 +2514,13 @@ mod tests {
         let store = testing::store(&dir);
         let order = store
             .call(|c| {
-                let file = |part_id: &PartId, path: &str| NewMediaFile {
-                    part_id: part_id.clone(),
-                    media_path_id: MediaPathId::new("media"),
-                    path: LibraryPath::new(path),
-                    bytes: 10,
-                    quality: Quality::default(),
-                    revision: Revision::default(),
-                    unchecked: None,
-                    header: Header::default(),
-                    tracks: None,
-                    judged_bytes: None,
-                    piece: None,
+                let file = |part_id: &PartId, path: &str| {
+                    NewMediaFile::new(
+                        part_id.clone(),
+                        MediaPathId::new("media"),
+                        LibraryPath::new(path),
+                        10,
+                    )
                 };
                 let film = |name| {
                     let title =
@@ -2564,19 +2575,12 @@ mod tests {
                 bowerbird_wants::want::set_part_state(connection, &part_id, PartState::Available)?;
                 let id = record(
                     connection,
-                    &NewMediaFile {
+                    &NewMediaFile::new(
                         part_id,
-                        media_path_id: MediaPathId::new("films"),
-                        path: LibraryPath::new("Dune (2021)/Dune (2021).mkv"),
-                        bytes: 100,
-                        quality: Quality::default(),
-                        revision: Revision::default(),
-                        unchecked: None,
-                        judged_bytes: None,
-                        header: Default::default(),
-                        tracks: None,
-                        piece: None,
-                    },
+                        MediaPathId::new("films"),
+                        LibraryPath::new("Dune (2021)/Dune (2021).mkv"),
+                        100,
+                    ),
                 )?;
                 let mut second = read_one(connection, &id)?.unwrap();
                 second.id = MediaFileId::generate();

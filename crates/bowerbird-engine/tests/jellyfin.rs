@@ -100,7 +100,11 @@ async fn told(url: &str) -> Told {
         world.bus.clone(),
         http,
         secrets,
-    );
+    )
+    .with_jellyfin_pace(bowerbird_events::JellyfinPace {
+        window: Duration::from_millis(200),
+        first_retry: Duration::from_millis(100),
+    });
     outlets.start_sinks().await.unwrap();
     Told {
         world,

@@ -21,7 +21,7 @@ use bowerbird_core::id::{MediaPathId, PartId, TitleId, UserId};
 use bowerbird_core::plugin::{ClientDownloadId, DownloadFile};
 use bowerbird_core::{
     CallContext, Caller, ErrorKind, ExternalIds, Kind, LibraryPath, OperationError, PartState,
-    Registry, Revision,
+    Registry,
 };
 use bowerbird_engine::{Engine, EngineSettings, Plugins};
 use bowerbird_library::OwnFolders;
@@ -118,19 +118,15 @@ async fn lib(wanted: bool) -> Lib {
         .store
         .call(move |c| {
             let file = NewMediaFile {
-                part_id: held,
-                media_path_id: MediaPathId::new("media"),
-                path: LibraryPath::new(OLD_PATH),
-                bytes: OLD.len() as u64,
                 quality: serde_json::from_str(
                     r#"{"source":"web_dl","resolution":"1080p","modifier":null}"#,
                 )?,
-                revision: Revision::default(),
-                unchecked: None,
-                judged_bytes: None,
-                header: Default::default(),
-                tracks: None,
-                piece: None,
+                ..NewMediaFile::new(
+                    held,
+                    MediaPathId::new("media"),
+                    LibraryPath::new(OLD_PATH),
+                    OLD.len() as u64,
+                )
             };
             media_file::record_placed(c, &file, &release_from("tracker", HELD))
         })

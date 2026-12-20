@@ -24,16 +24,7 @@ async fn a_hungarian_code_before_the_group_is_turned_down_for_an_english_film() 
         "choose_after": "0s",
     }}));
     let engine = world.engine(world.settings(), world.plugins());
-    let mut registry = world.registry_with(&profiles, &engine);
-    let title_of = bowerbird_wants::want::title_of(world.store.clone());
-    bowerbird_rules::register(
-        &mut registry,
-        &profiles,
-        engine.chain_settings_of(),
-        title_of,
-        engine.decide_of(),
-    )
-    .unwrap();
+    let registry = world.registry_with(&profiles, &engine);
     let context = CallContext {
         caller: Caller::User(UserId::generate()),
     };

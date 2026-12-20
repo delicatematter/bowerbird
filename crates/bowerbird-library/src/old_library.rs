@@ -94,23 +94,8 @@ mod tests {
     fn title(kind: Kind, tags: &[&str]) -> Title {
         Title {
             id: TitleId::generate(),
-            kind,
-            name: "Inside".into(),
-            year: Some(2021),
-            ids: Default::default(),
-            poster: None,
-            aliases: Vec::new(),
-            profile_id: None,
-            locked: false,
-            removed: false,
-            needs_pick: false,
             tags: tags.iter().filter_map(|tag| Tag::new(tag)).collect(),
-            show_type: None,
-            status: None,
-            namesakes: None,
-            genre: None,
-            rating: None,
-            language_names: Vec::new(),
+            ..Title::new(kind, "Inside", Some(2021))
         }
     }
 

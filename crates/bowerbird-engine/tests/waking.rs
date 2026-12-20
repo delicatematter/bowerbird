@@ -24,10 +24,6 @@ fn hd() -> Profiles {
 
 fn dune() -> TitleMetadata {
     TitleMetadata {
-        kind: Kind::Film,
-        status: None,
-        name: "Dune".into(),
-        year: Some(2021),
         ids: ExternalIds {
             tmdb_id: Some(438_631),
             ..ExternalIds::default()
@@ -37,13 +33,7 @@ fn dune() -> TitleMetadata {
             release_dates: ReleaseDates::default(),
             ..PartMetadata::default()
         }],
-        poster: None,
-        aliases: Vec::new(),
-        original_name: None,
-        overview: None,
-        facts: Default::default(),
-        orders: Vec::new(),
-        language_names: Vec::new(),
+        ..TitleMetadata::new(Kind::Film, "Dune", Some(2021))
     }
 }
 

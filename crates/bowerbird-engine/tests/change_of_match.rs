@@ -38,10 +38,6 @@ fn profiles() -> Profiles {
 
 fn larkspur(year: u16, tmdb_id: u64) -> TitleMetadata {
     TitleMetadata {
-        kind: Kind::Film,
-        status: None,
-        name: "Larkspur".into(),
-        year: Some(year),
         ids: ExternalIds {
             tmdb_id: Some(tmdb_id),
             ..ExternalIds::default()
@@ -53,13 +49,7 @@ fn larkspur(year: u16, tmdb_id: u64) -> TitleMetadata {
             },
             ..PartMetadata::default()
         }],
-        poster: None,
-        aliases: Vec::new(),
-        original_name: None,
-        overview: None,
-        facts: Default::default(),
-        orders: Vec::new(),
-        language_names: Vec::new(),
+        ..TitleMetadata::new(Kind::Film, "Larkspur", Some(year))
     }
 }
 

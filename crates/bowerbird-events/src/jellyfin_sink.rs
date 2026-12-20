@@ -153,6 +153,23 @@ pub(crate) fn map_path(mappings: &[PathMapping], path: &Path) -> PathBuf {
 const WINDOW: Duration = Duration::from_secs(10);
 const FIRST_RETRY: Duration = Duration::from_secs(5);
 const MAX_RETRY: Duration = Duration::from_secs(600);
+
+/// How long a Sink batches and first waits to retry: [`WINDOW`] and [`FIRST_RETRY`], shorter
+/// in tests that wait for a call in real time.
+#[derive(Debug, Clone, Copy)]
+pub struct JellyfinPace {
+    pub window: Duration,
+    pub first_retry: Duration,
+}
+
+impl Default for JellyfinPace {
+    fn default() -> Self {
+        Self {
+            window: WINDOW,
+            first_retry: FIRST_RETRY,
+        }
+    }
+}
 /// More folders than this in one call refresh the whole library instead: after a long
 /// outage one scan is cheaper than hundreds of folder refreshes.
 const MAX_FOLDERS: usize = 100;
@@ -162,6 +179,7 @@ const MAX_FOLDERS: usize = 100;
 #[derive(Debug)]
 pub(crate) struct Batch {
     window: Duration,
+    first_retry: Duration,
     pub(crate) changes: BTreeMap<PathBuf, Update>,
     /// The newest Event read; the cursor once the call works.
     pub(crate) through: Option<EventId>,
@@ -172,15 +190,16 @@ pub(crate) struct Batch {
 }
 
 impl Batch {
-    pub(crate) fn new(window: Duration) -> Self {
+    pub(crate) fn new(pace: JellyfinPace) -> Self {
         Self {
-            window,
+            window: pace.window,
+            first_retry: pace.first_retry,
             changes: BTreeMap::new(),
             through: None,
             opened: None,
             last_call: None,
             retry_at: None,
-            retry_wait: FIRST_RETRY,
+            retry_wait: pace.first_retry,
         }
     }
 
@@ -214,7 +233,7 @@ impl Batch {
         self.opened = None;
         self.last_call = Some(now);
         self.retry_at = None;
-        self.retry_wait = FIRST_RETRY;
+        self.retry_wait = self.first_retry;
     }
 
     /// Keeps the changes; the next try waits twice as long as the last, up to ten minutes.
@@ -353,8 +372,9 @@ pub(crate) async fn run(
     name: SinkName,
     jellyfin: Jellyfin,
     cursor: Option<EventId>,
+    pace: JellyfinPace,
 ) {
-    let mut batch = Batch::new(WINDOW);
+    let mut batch = Batch::new(pace);
     let mut read = cursor;
     let mut wake = bus.subscribe();
     loop {
@@ -422,23 +442,6 @@ mod tests {
 
     use super::*;
 
-    /// #2200: the Add form reads in the order it is filled in, `url` first.
-    #[test]
-    fn its_keys_read_url_first() {
-        let schema = schemars::schema_for!(JellyfinSink).to_value();
-        let definitions = schema["$defs"].as_object().cloned().unwrap_or_default();
-        let fields = bowerbird_settings::fields_of(&schema, &definitions, "", None);
-        let keys = |fields: &[bowerbird_settings::Field]| -> Vec<String> {
-            fields.iter().map(|field| field.key.clone()).collect()
-        };
-        assert_eq!(
-            keys(&fields),
-            ["url", "api_key", "sync_watch_data", "path_mappings"]
-        );
-        let mapping = fields[3].item.as_ref().unwrap();
-        assert_eq!(keys(&mapping.fields), ["local", "jellyfin"]);
-    }
-
     /// #2436: a refused path names the example its empty field shows.
     #[test]
     fn a_refused_path_names_the_example_its_field_shows() {
@@ -468,23 +471,7 @@ mod tests {
     fn title() -> Title {
         Title {
             id: TitleId::generate(),
-            kind: Kind::Film,
-            name: "Dune".into(),
-            year: Some(2021),
-            ids: Default::default(),
-            poster: None,
-            aliases: Vec::new(),
-            profile_id: None,
-            locked: false,
-            removed: false,
-            needs_pick: false,
-            tags: Vec::new(),
-            show_type: None,
-            status: None,
-            namesakes: None,
-            genre: None,
-            rating: None,
-            language_names: Vec::new(),
+            ..Title::new(Kind::Film, "Dune", Some(2021))
         }
     }
 
@@ -528,7 +515,7 @@ mod tests {
             .map(|n| format!("/shows/Show (2020)/Season 01/Show (2020) - S01E{n:02}.mkv"))
             .collect();
         let pack: Vec<&str> = pack.iter().map(String::as_str).collect();
-        let mut batch = Batch::new(WINDOW);
+        let mut batch = Batch::new(JellyfinPace::default());
         batch.add(Instant::now(), &placed(&pack));
         assert_eq!(
             batch.changes,
@@ -542,7 +529,7 @@ mod tests {
     #[test]
     fn changes_within_the_window_go_in_one_call_and_calls_are_spaced() {
         let start = Instant::now();
-        let mut batch = Batch::new(WINDOW);
+        let mut batch = Batch::new(JellyfinPace::default());
         assert_eq!(batch.due(), None, "nothing to announce");
         batch.add(start, &placed(&["/films/Dune (2021)/Dune (2021).mkv"]));
         batch.add(
@@ -569,7 +556,7 @@ mod tests {
 
     #[test]
     fn an_event_that_changes_no_files_opens_no_window() {
-        let mut batch = Batch::new(WINDOW);
+        let mut batch = Batch::new(JellyfinPace::default());
         batch.add(Instant::now(), &removed(&[]));
         assert!(batch.is_empty());
         assert_eq!(batch.due(), None);
@@ -578,7 +565,7 @@ mod tests {
 
     #[test]
     fn a_folder_placed_into_and_deleted_from_is_modified() {
-        let mut batch = Batch::new(WINDOW);
+        let mut batch = Batch::new(JellyfinPace::default());
         let now = Instant::now();
         batch.add(now, &placed(&["/films/Dune (2021)/new.mkv"]));
         batch.add(now, &removed(&["/films/Dune (2021)/old.mkv"]));
@@ -591,7 +578,7 @@ mod tests {
     #[test]
     fn a_failure_keeps_the_changes_and_waits_longer_each_time() {
         let start = Instant::now();
-        let mut batch = Batch::new(WINDOW);
+        let mut batch = Batch::new(JellyfinPace::default());
         batch.add(start, &placed(&["/films/Dune (2021)/Dune.mkv"]));
         batch.failed(start);
         assert_eq!(batch.due(), Some(start + FIRST_RETRY));

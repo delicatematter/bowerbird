@@ -220,7 +220,7 @@ mod tests {
 
     use bowerbird_core::id::{PartId, TitleId};
     use bowerbird_core::plugin::ReleaseDates;
-    use bowerbird_core::{ExternalIds, Kind, PartState, Tag, Title};
+    use bowerbird_core::{Kind, PartState, Tag, Title};
 
     use super::*;
 
@@ -252,23 +252,7 @@ mod tests {
     fn title() -> Title {
         Title {
             id: TitleId::generate(),
-            kind: Kind::Show,
-            name: "Severance".into(),
-            year: Some(2022),
-            ids: ExternalIds::default(),
-            poster: None,
-            aliases: Vec::new(),
-            profile_id: None,
-            locked: false,
-            removed: false,
-            needs_pick: false,
-            tags: Vec::new(),
-            show_type: None,
-            status: None,
-            namesakes: None,
-            genre: None,
-            rating: None,
-            language_names: Vec::new(),
+            ..Title::new(Kind::Show, "Severance", Some(2022))
         }
     }
 

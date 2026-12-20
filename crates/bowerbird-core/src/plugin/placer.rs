@@ -42,6 +42,12 @@ pub trait Placer: Send + Sync {
         use std::os::unix::fs::MetadataExt;
         Ok(std::fs::metadata(a)?.dev() == std::fs::metadata(b)?.dev())
     }
+
+    /// The bytes free under `dir` to an unprivileged writer, as `statvfs` gives them; `None`
+    /// where it cannot tell. Blocks: call it off the runtime.
+    fn free_bytes(&self, _dir: &Path) -> Option<u64> {
+        None
+    }
 }
 
 /// Renames the given placing file over the file the Guard cleared at the destination, in

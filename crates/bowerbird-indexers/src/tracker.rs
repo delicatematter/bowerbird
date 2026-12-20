@@ -196,8 +196,8 @@ impl ConfigKind for Tracker {
 
 #[cfg(test)]
 mod tests {
+    use bowerbird_core::Tag;
     use bowerbird_core::id::TitleId;
-    use bowerbird_core::{ExternalIds, Tag};
     use serde_json::json;
 
     use super::*;
@@ -214,23 +214,8 @@ mod tests {
     fn title(kind: Kind, tags: &[&str]) -> Title {
         Title {
             id: TitleId::generate(),
-            kind,
-            name: "A Made Up Title".into(),
-            year: None,
-            ids: ExternalIds::default(),
-            poster: None,
-            aliases: Vec::new(),
-            profile_id: None,
-            locked: false,
-            removed: false,
-            needs_pick: false,
             tags: tags.iter().filter_map(|tag| Tag::new(tag)).collect(),
-            show_type: None,
-            status: None,
-            namesakes: None,
-            genre: None,
-            rating: None,
-            language_names: Vec::new(),
+            ..Title::new(kind, "A Made Up Title", None)
         }
     }
 

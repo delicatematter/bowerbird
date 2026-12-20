@@ -66,10 +66,7 @@ fn show(tvdb: bool) -> TitleMetadata {
 /// The show with aired episodes S01E01 to S01E`episodes`, by the ids given.
 fn listing(episodes: u32, tmdb: Option<u64>, tvdb: Option<u64>) -> TitleMetadata {
     TitleMetadata {
-        kind: Kind::Show,
         status: Some(ShowStatus::Continuing),
-        name: "Tin Orchard".into(),
-        year: Some(2024),
         ids: ExternalIds {
             tmdb_id: tmdb,
             tvdb_id: tvdb,
@@ -86,13 +83,7 @@ fn listing(episodes: u32, tmdb: Option<u64>, tvdb: Option<u64>) -> TitleMetadata
                 ..PartMetadata::default()
             })
             .collect(),
-        poster: None,
-        aliases: Vec::new(),
-        original_name: None,
-        overview: None,
-        facts: Default::default(),
-        orders: Vec::new(),
-        language_names: Vec::new(),
+        ..TitleMetadata::new(Kind::Show, "Tin Orchard", Some(2024))
     }
 }
 

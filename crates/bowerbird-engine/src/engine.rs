@@ -10210,9 +10210,9 @@ fn store_refused(reason: String) -> NoMatch {
 
 #[cfg(test)]
 mod tests {
+    use bowerbird_core::PartState;
     use bowerbird_core::plugin::{ReleaseDates, TitleFacts};
     use bowerbird_core::tag::{Tag, classify};
-    use bowerbird_core::{ExternalIds, PartState};
 
     use super::*;
 
@@ -10262,23 +10262,8 @@ mod tests {
         tags.extend(added.iter().filter_map(|tag| Tag::new(tag)));
         Title {
             id: TitleId::generate(),
-            kind,
-            name: "Late Night".into(),
-            year: Some(2015),
-            ids: ExternalIds::default(),
-            poster: None,
-            aliases: Vec::new(),
-            profile_id: None,
-            locked: false,
-            removed: false,
-            needs_pick: false,
             tags,
-            show_type: None,
-            status: None,
-            namesakes: None,
-            genre: None,
-            rating: None,
-            language_names: Vec::new(),
+            ..Title::new(kind, "Late Night", Some(2015))
         }
     }
 

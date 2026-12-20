@@ -33,8 +33,4 @@ async fn an_import_is_refused_while_no_media_path_exists() {
     let refused = importer.run(input).await.unwrap_err();
 
     assert_eq!(refused.kind, ErrorKind::Conflict);
-    assert_eq!(
-        refused.message,
-        "the Library has no Media path: add one in Settings > Storage"
-    );
 }

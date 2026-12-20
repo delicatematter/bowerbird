@@ -12,7 +12,7 @@ use bowerbird_secrets::Secrets;
 use bowerbird_store::{Store, StoreError};
 use tokio::task::AbortHandle;
 
-use crate::jellyfin_sink::{self, Jellyfin, JellyfinSink};
+use crate::jellyfin_sink::{self, Jellyfin, JellyfinPace, JellyfinSink};
 use crate::live::Live;
 use crate::plex::{Plex, PlexServer};
 use crate::sink::SinkName;
@@ -26,6 +26,7 @@ pub struct Outlets {
     pub(crate) plex_servers: KindReceiver<PlexServer>,
     pub(crate) runner: Runner,
     live: Live,
+    jellyfin_pace: JellyfinPace,
 }
 
 impl Outlets {
@@ -41,6 +42,7 @@ impl Outlets {
             jellyfin_sinks,
             plex_servers,
             live: Live::new(store.clone(), bus.clone()),
+            jellyfin_pace: JellyfinPace::default(),
             runner: Runner {
                 store,
                 bus,
@@ -50,10 +52,16 @@ impl Outlets {
         }
     }
 
+    pub fn with_jellyfin_pace(mut self, pace: JellyfinPace) -> Self {
+        self.jellyfin_pace = pace;
+        self
+    }
+
     /// One task per Sink, restarted when a save changes it. Returns once every Sink has
     /// its cursor, so no later Event is missed.
     pub async fn start_sinks(&self) -> Result<(), StoreError> {
         let runner = self.runner.clone();
+        let pace = self.jellyfin_pace;
         self.runner
             .watch(self.jellyfin_sinks.clone(), move |name, sink, cursor| {
                 jellyfin_sink::run(
@@ -67,6 +75,7 @@ impl Outlets {
                         runner.secrets.clone(),
                     ),
                     cursor,
+                    pace,
                 )
             })
             .await

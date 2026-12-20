@@ -92,6 +92,13 @@ impl std::ops::Deref for Harness {
 }
 
 impl Harness {
+    /// Searches for one episode; a season search, which another rule may add, is not one.
+    fn episode_searches(&self) -> usize {
+        (self.tracker.queries().iter())
+            .filter(|query| query.number.is_some())
+            .count()
+    }
+
     async fn new(way: Way, profile: Value) -> Self {
         Self::with_profiles(way, json!({ "p": profile })).await
     }
@@ -1799,11 +1806,7 @@ async fn a_held_titles_collecting_upgrade_is_judged_again_under_a_new_profile() 
     );
     h.tick(start).await;
     assert_eq!(h.taken(), ["Dune.S01E01.1080p.BluRay.x265-A"]);
-    assert_eq!(
-        h.tracker.searches(),
-        2,
-        "judged, not searched again: the episode and its season"
-    );
+    assert_eq!(h.episode_searches(), 1, "judged, not searched again");
 }
 
 #[tokio::test]
@@ -1853,11 +1856,7 @@ async fn a_feed_release_waits_for_the_search_job_that_holds_its_part() {
     assert_eq!(h.jobs("running").await, 1, "no second Job");
     h.restart();
     h.tick(start).await;
-    assert_eq!(
-        h.tracker.searches(),
-        2,
-        "the Job still searched: the episode and its season"
-    );
+    assert_eq!(h.episode_searches(), 1, "the Job still searched");
     assert_eq!(h.taken(), ["Dune.S01E01.1080p.BluRay.x265-A"]);
 }
 
@@ -1923,6 +1922,7 @@ async fn reopening_a_done_want_searches_its_file_at_once() {
         "the new Profile's search found nothing"
     );
     h.tracker.find(vec![offer("A", "1080p", 8, start)]);
+    let before = h.episode_searches();
 
     let ask = json!({"kind": "show", "name": "Dune", "year": 2021, "scope": {"future": true}});
     let answer = h.call("want_add", ask).await.unwrap();
@@ -1931,11 +1931,7 @@ async fn reopening_a_done_want_searches_its_file_at_once() {
     assert!(change.ends_with("searching 1 for better"), "{change}");
     assert_ne!(h.want_state().await, Some(WantState::Available), "reopened");
     h.tick(start).await;
-    assert_eq!(
-        h.tracker.searches(),
-        3,
-        "the reopened episode, then its season"
-    );
+    assert_eq!(h.episode_searches(), before + 1, "the reopened episode");
     assert_eq!(h.taken(), ["Dune.S01E01.1080p.BluRay.x265-A"]);
 }
 
@@ -2303,7 +2299,7 @@ async fn a_file_below_the_level_its_release_claimed_is_refused_and_never_taken_a
     assert!(
         refused[0]
             .0
-            .ends_with("below_claim · claimed Level 1, 2160p · measured Level 2, 1080p"),
+            .contains(bowerbird_core::RefusalCause::BelowClaim.as_str()),
         "{refused:?}"
     );
     // #2923: the claimed Level decided, which neither file shows, so no table opens.

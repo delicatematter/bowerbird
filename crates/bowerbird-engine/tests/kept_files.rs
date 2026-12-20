@@ -19,8 +19,7 @@ use std::sync::Arc;
 use bowerbird_core::fake::{FakeFeed, FakeMetadataSource};
 use bowerbird_core::id::{MediaPathId, TitleId, UserId};
 use bowerbird_core::plugin::{
-    ClientDownloadId, DownloadFile, MetadataSource, PartMetadata, ReleaseDates, TitleFacts,
-    TitleMetadata,
+    ClientDownloadId, DownloadFile, MetadataSource, PartMetadata, ReleaseDates, TitleMetadata,
 };
 use bowerbird_core::{
     CallContext, Caller, ExternalIds, Kind, LibraryPath, PartState, Registry, Release,
@@ -502,9 +501,6 @@ fn film_entry() -> TitleMetadata {
 /// Moss Lane as a metadata source has it.
 fn moss_lane() -> TitleMetadata {
     TitleMetadata {
-        kind: Kind::Show,
-        name: "Moss Lane".into(),
-        year: Some(2019),
         ids: ExternalIds {
             tmdb_id: Some(7),
             ..ExternalIds::default()
@@ -519,14 +515,7 @@ fn moss_lane() -> TitleMetadata {
             running_minutes: Some(60),
             ..PartMetadata::default()
         }],
-        poster: None,
-        aliases: Vec::new(),
-        original_name: None,
-        overview: None,
-        status: None,
-        facts: TitleFacts::default(),
-        orders: Vec::new(),
-        language_names: Vec::new(),
+        ..TitleMetadata::new(Kind::Show, "Moss Lane", Some(2019))
     }
 }
 

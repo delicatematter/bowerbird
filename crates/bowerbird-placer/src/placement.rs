@@ -38,6 +38,11 @@ impl Placer for FilePlacer {
         crate::filesystem::filesystem(dir)
     }
 
+    fn free_bytes(&self, dir: &Path) -> Option<u64> {
+        let stat = rustix::fs::statvfs(dir).ok()?;
+        Some(stat.f_bavail.saturating_mul(stat.f_frsize))
+    }
+
     fn probe(&self, dir: PathBuf) -> BoxFuture<'_, Result<StorageProbe, OperationError>> {
         async move {
             let probed = tokio::task::spawn_blocking(move || probe(&dir))

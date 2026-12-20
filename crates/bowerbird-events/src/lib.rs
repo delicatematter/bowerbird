@@ -12,7 +12,7 @@ mod sink;
 mod sink_runner;
 mod watch_history;
 
-pub use jellyfin_sink::{JellyfinSink, PathMapping};
+pub use jellyfin_sink::{JellyfinPace, JellyfinSink, PathMapping};
 pub use live::LIVE_PATH;
 pub use operations::{JellyfinTestOutput, PlexTestOutput, register};
 pub use outlets::Outlets;

@@ -57,22 +57,12 @@ impl Show {
             tvdb_id: None,
         };
         let metadata = TitleMetadata {
-            kind: Kind::Show,
-            status: None,
-            name: "Moss Lane".into(),
-            year: Some(2021),
             ids: ExternalIds {
                 tmdb_id: Some(10_013),
                 ..ExternalIds::default()
             },
             parts: vec![episode(5), episode(6)],
-            poster: None,
-            aliases: Vec::new(),
-            original_name: None,
-            overview: None,
-            facts: Default::default(),
-            orders: Vec::new(),
-            language_names: Vec::new(),
+            ..TitleMetadata::new(Kind::Show, "Moss Lane", Some(2021))
         };
         let indexer = FakeFeed::new(true);
         let plugins = Plugins {

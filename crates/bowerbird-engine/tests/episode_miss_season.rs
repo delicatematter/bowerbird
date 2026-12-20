@@ -58,22 +58,12 @@ fn metadata() -> TitleMetadata {
         },
     };
     TitleMetadata {
-        kind: Kind::Show,
-        status: None,
-        name: "Amber Station".into(),
-        year: Some(2025),
         ids: ExternalIds {
             tmdb_id: Some(SHOW),
             ..ExternalIds::default()
         },
         parts: (1..=3).map(episode).collect(),
-        poster: None,
-        aliases: Vec::new(),
-        original_name: None,
-        overview: None,
-        facts: Default::default(),
-        orders: Vec::new(),
-        language_names: Vec::new(),
+        ..TitleMetadata::new(Kind::Show, "Amber Station", Some(2021))
     }
 }
 

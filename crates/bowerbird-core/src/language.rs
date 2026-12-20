@@ -286,23 +286,9 @@ mod tests {
     fn title_in(language: &str) -> Title {
         Title {
             id: crate::id::TitleId::generate(),
-            kind: crate::Kind::Film,
-            name: "Made Up".into(),
-            year: None,
             ids: crate::ExternalIds::default(),
-            poster: None,
-            aliases: Vec::new(),
-            profile_id: None,
-            locked: false,
-            removed: false,
-            needs_pick: false,
             tags: Tag::new(language).into_iter().collect(),
-            show_type: None,
-            status: None,
-            namesakes: None,
-            genre: None,
-            rating: None,
-            language_names: Vec::new(),
+            ..Title::new(crate::Kind::Film, "Made Up", None)
         }
     }
 

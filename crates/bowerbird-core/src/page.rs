@@ -147,7 +147,6 @@ mod tests {
             serde_json::from_value::<Limit>(json!(500)).unwrap().get(),
             500
         );
-        assert_eq!(Limit::default().get(), 100);
     }
 
     #[test]

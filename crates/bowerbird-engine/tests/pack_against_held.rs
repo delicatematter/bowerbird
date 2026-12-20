@@ -210,15 +210,7 @@ impl Harness {
     }
 
     async fn call(&self, name: &str, input: Value) -> Value {
-        let mut registry = self.registry_with(&self.profiles, &self.engine);
-        bowerbird_rules::register(
-            &mut registry,
-            &self.profiles,
-            self.engine.chain_settings_of(),
-            bowerbird_wants::want::title_of(self.store.clone()),
-            self.engine.decide_of(),
-        )
-        .unwrap();
+        let registry = self.registry_with(&self.profiles, &self.engine);
         let caller = Caller::User(UserId::generate());
         registry
             .call(CallContext { caller }, name, input)
@@ -310,9 +302,6 @@ fn reed_hollow(alternate: bool) -> TitleMetadata {
         });
     }
     TitleMetadata {
-        kind: Kind::Show,
-        name: "Reed Hollow".into(),
-        year: Some(2024),
         ids: ExternalIds {
             tvdb_id: Some(424_242),
             ..ExternalIds::default()
@@ -330,14 +319,8 @@ fn reed_hollow(alternate: bool) -> TitleMetadata {
                 ..PartMetadata::default()
             })
             .collect(),
-        poster: None,
-        aliases: Vec::new(),
-        original_name: None,
-        overview: None,
-        status: None,
-        facts: Default::default(),
         orders,
-        language_names: Vec::new(),
+        ..TitleMetadata::new(Kind::Show, "Reed Hollow", Some(2024))
     }
 }
 

@@ -49,22 +49,12 @@ fn fernhollow(running_minutes: Option<u32>, episodes: u32) -> TitleMetadata {
         },
     };
     TitleMetadata {
-        kind: Kind::Show,
-        status: None,
-        name: "Fernhollow".into(),
-        year: Some(2021),
         ids: ExternalIds {
             tmdb_id: Some(SHOW),
             ..ExternalIds::default()
         },
         parts: (1..=episodes).map(episode).collect(),
-        poster: None,
-        aliases: Vec::new(),
-        original_name: None,
-        overview: None,
-        facts: Default::default(),
-        orders: Vec::new(),
-        language_names: Vec::new(),
+        ..TitleMetadata::new(Kind::Show, "Fernhollow", Some(2021))
     }
 }
 

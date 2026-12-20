@@ -82,10 +82,6 @@ impl MetadataSource for Films {
 /// A film out since 2000, so nothing but its age looks it up again.
 fn film(name: &str, tmdb: u64) -> TitleMetadata {
     TitleMetadata {
-        kind: Kind::Film,
-        status: None,
-        name: name.into(),
-        year: Some(2000),
         ids: ExternalIds {
             tmdb_id: Some(tmdb),
             ..ExternalIds::default()
@@ -97,13 +93,7 @@ fn film(name: &str, tmdb: u64) -> TitleMetadata {
             },
             ..PartMetadata::default()
         }],
-        poster: None,
-        aliases: Vec::new(),
-        original_name: None,
-        overview: None,
-        facts: Default::default(),
-        orders: Vec::new(),
-        language_names: Vec::new(),
+        ..TitleMetadata::new(Kind::Film, name, Some(2000))
     }
 }
 
@@ -447,7 +437,8 @@ async fn a_library_is_refreshed_over_time_never_in_one_burst() {
         .collect();
     let (library, _) = Library::new(&films, start, 160 * DAY).await;
     let mut most = 0;
-    for hour in 0..30 * 24 {
+    // Six-hour steps: a second lookup within 12 hours still shows, at a tenth of the ticks.
+    for hour in (0..30 * 24).step_by(6) {
         let before = library.source.total();
         library.run(start + hour * 3600).await;
         most = most.max(library.source.total() - before);

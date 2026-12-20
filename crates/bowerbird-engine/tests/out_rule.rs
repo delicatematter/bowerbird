@@ -43,10 +43,6 @@ fn marrowby() -> TitleMetadata {
         tvdb_id: None,
     };
     TitleMetadata {
-        kind: Kind::Show,
-        status: None,
-        name: "Marrowby".into(),
-        year: Some(2021),
         ids: ExternalIds {
             tmdb_id: Some(SHOW),
             ..ExternalIds::default()
@@ -57,13 +53,7 @@ fn marrowby() -> TitleMetadata {
             episode(1, 3, Some(date::today())),
             episode(0, 1, None),
         ],
-        poster: None,
-        aliases: Vec::new(),
-        original_name: None,
-        overview: None,
-        facts: Default::default(),
-        orders: Vec::new(),
-        language_names: Vec::new(),
+        ..TitleMetadata::new(Kind::Show, "Marrowby", Some(2021))
     }
 }
 

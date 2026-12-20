@@ -156,23 +156,9 @@ mod tests {
     fn title(kind: Kind, ids: ExternalIds, namesakes: Option<Namesakes>) -> Title {
         Title {
             id: TitleId::generate(),
-            kind,
-            name: "Dune".into(),
-            year: Some(2021),
             ids,
-            poster: None,
-            aliases: Vec::new(),
-            profile_id: None,
-            locked: false,
-            removed: false,
-            needs_pick: false,
-            tags: Vec::new(),
-            show_type: None,
-            status: None,
             namesakes,
-            genre: None,
-            rating: None,
-            language_names: Vec::new(),
+            ..Title::new(kind, "Dune", Some(2021))
         }
     }
 

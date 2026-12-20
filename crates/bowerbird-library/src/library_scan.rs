@@ -4631,11 +4631,12 @@ mod tests {
 
     /// #2381: `HELD` episodes recorded by a first scan, then left needing their headers read,
     /// as files held before scans recorded their reads are.
-    const HELD: usize = 1200;
+    /// Above the per-scan cap of 500 that #2381 removed.
+    const HELD: usize = 600;
 
     async fn held_needing_headers(dir: &Path) -> (Store, PathBuf) {
         let media_path = dir.join("media");
-        for (season, episode) in (1..=50).flat_map(|s| (1..=24).map(move |e| (s, e))) {
+        for (season, episode) in (1..=25).flat_map(|s| (1..=24).map(move |e| (s, e))) {
             touch(
                 &media_path,
                 &format!(

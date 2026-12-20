@@ -10,9 +10,9 @@ mod common;
 use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::id::{MediaPathId, PartId, TitleId, UserId};
 use bowerbird_core::plugin::Parser as _;
-use bowerbird_core::{CallContext, Caller, LibraryPath, PartState, Release, Revision};
+use bowerbird_core::{CallContext, Caller, LibraryPath, PartState, Release};
 use bowerbird_engine::{Engine, Plugins};
-use bowerbird_library::media_file::{self, Header, NewMediaFile};
+use bowerbird_library::media_file::{self, NewMediaFile};
 use bowerbird_parser::FilmParser;
 use bowerbird_rules::Profiles;
 use bowerbird_wants::want;
@@ -111,19 +111,15 @@ impl Harness {
             .call(move |c| {
                 want::set_part_state(c, &part_id, PartState::Available)?;
                 let file = NewMediaFile {
-                    part_id,
-                    media_path_id: MediaPathId::new("films"),
-                    path: LibraryPath::new(
-                        "Hot Tub Time Machine (2010)/Hot Tub Time Machine (2010).mkv",
-                    ),
-                    bytes: release.bytes.unwrap(),
                     quality: FilmParser.parse_release(&release).quality,
-                    revision: Revision::default(),
-                    unchecked: None,
-                    judged_bytes: None,
-                    header: Header::default(),
-                    tracks: None,
-                    piece: None,
+                    ..NewMediaFile::new(
+                        part_id,
+                        MediaPathId::new("films"),
+                        LibraryPath::new(
+                            "Hot Tub Time Machine (2010)/Hot Tub Time Machine (2010).mkv",
+                        ),
+                        release.bytes.unwrap(),
+                    )
                 };
                 media_file::record_placed(c, &file, &release)?;
                 Ok(())
@@ -133,15 +129,7 @@ impl Harness {
     }
 
     async fn call(&self, operation: &str, input: Value) -> Value {
-        let mut registry = self.world.registry_with(&profiles(), &self.engine);
-        bowerbird_rules::register(
-            &mut registry,
-            &profiles(),
-            self.engine.chain_settings_of(),
-            want::title_of(self.world.store.clone()),
-            self.engine.decide_of(),
-        )
-        .unwrap();
+        let registry = self.world.registry_with(&profiles(), &self.engine);
         (registry.call(context(), operation, input).await)
             .unwrap_or_else(|error| panic!("{operation}: {}", error.message))
     }

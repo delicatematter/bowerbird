@@ -11,9 +11,9 @@ mod common;
 use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::id::{MediaPathId, PartId, TitleId, UserId};
 use bowerbird_core::plugin::{Parser as _, Unchecked};
-use bowerbird_core::{CallContext, Caller, LibraryPath, PartState, Release, Revision};
+use bowerbird_core::{CallContext, Caller, LibraryPath, PartState, Release};
 use bowerbird_engine::Plugins;
-use bowerbird_library::media_file::{self, Header, NewMediaFile};
+use bowerbird_library::media_file::{self, NewMediaFile};
 use bowerbird_parser::FilmParser;
 use bowerbird_wants::want;
 use common::World;
@@ -63,15 +63,7 @@ async fn served(
     offered: &Release,
     explain_input: Value,
 ) -> Served {
-    let mut registry = world.registry_with(profiles, engine);
-    bowerbird_rules::register(
-        &mut registry,
-        profiles,
-        engine.chain_settings_of(),
-        want::title_of(world.store.clone()),
-        engine.decide_of(),
-    )
-    .unwrap();
+    let registry = world.registry_with(profiles, engine);
     let context = || CallContext {
         caller: Caller::User(UserId::generate()),
     };
@@ -397,17 +389,14 @@ async fn place(
         .call(move |c| {
             want::set_part_state(c, &part_id, PartState::Available)?;
             let file = NewMediaFile {
-                part_id,
-                media_path_id: MediaPathId::new("films"),
-                path: LibraryPath::new(path),
-                bytes,
                 quality: FilmParser.parse_release(&release).quality,
-                revision: Revision::default(),
                 unchecked,
-                judged_bytes: None,
-                header: Header::default(),
-                tracks: None,
-                piece: None,
+                ..NewMediaFile::new(
+                    part_id,
+                    MediaPathId::new("films"),
+                    LibraryPath::new(path),
+                    bytes,
+                )
             };
             media_file::record_placed(c, &file, &release)?;
             Ok(())

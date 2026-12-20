@@ -381,25 +381,15 @@ mod tests {
     fn answer(tmdb_id: u64, votes: Option<u64>) -> Found {
         Found {
             title: TitleMetadata {
-                kind: Kind::Film,
-                name: "Harbor Lights".into(),
-                year: Some(2016),
                 ids: bowerbird_core::ExternalIds {
                     tmdb_id: Some(tmdb_id),
                     ..Default::default()
                 },
-                parts: Vec::new(),
-                poster: None,
-                aliases: Vec::new(),
-                original_name: None,
-                overview: None,
-                status: None,
                 facts: TitleFacts {
                     votes,
                     ..TitleFacts::default()
                 },
-                orders: Vec::new(),
-                language_names: Vec::new(),
+                ..TitleMetadata::new(Kind::Film, "Harbor Lights", Some(2016))
             },
             known: None,
         }

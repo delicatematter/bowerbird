@@ -36,22 +36,12 @@ struct OneIdSource {
 impl OneIdSource {
     fn knows(&self) {
         *self.film.lock().unwrap() = Some(TitleMetadata {
-            kind: Kind::Film,
-            name: NAME.into(),
-            year: Some(2003),
             ids: ExternalIds {
                 imdb_id: Some(IMDB.into()),
                 ..ExternalIds::default()
             },
             parts: vec![PartMetadata::default()],
-            poster: None,
-            aliases: Vec::new(),
-            original_name: None,
-            overview: None,
-            status: None,
-            facts: Default::default(),
-            orders: Vec::new(),
-            language_names: Vec::new(),
+            ..TitleMetadata::new(Kind::Film, NAME, Some(2003))
         });
     }
 }
@@ -478,22 +468,13 @@ const EVERGREEN_TMDB: u64 = 900_003;
 
 fn evergreen() -> TitleMetadata {
     TitleMetadata {
-        kind: Kind::Film,
-        name: "Evergreen Nora Quill".into(),
-        year: Some(2017),
         ids: ExternalIds {
             tmdb_id: Some(EVERGREEN_TMDB),
             ..ExternalIds::default()
         },
         parts: vec![PartMetadata::default()],
-        poster: None,
         aliases: vec!["Nora Quill Evergreen".into()],
-        original_name: None,
-        overview: None,
-        status: None,
-        facts: Default::default(),
-        orders: Vec::new(),
-        language_names: Vec::new(),
+        ..TitleMetadata::new(Kind::Film, "Evergreen Nora Quill", Some(2017))
     }
 }
 

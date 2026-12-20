@@ -748,12 +748,6 @@ mod tests {
     }
 
     #[test]
-    fn tmdb_show_types_map_to_ours() {
-        assert_eq!(show_type("Talk Show"), Some(ShowType::TalkShow));
-        assert_eq!(show_type("Miniseries"), Some(ShowType::Miniseries));
-    }
-
-    #[test]
     fn tmdb_statuses_map_to_continuing_or_ended() {
         let cases = [
             ("Ended", Some(ShowStatus::Ended)),

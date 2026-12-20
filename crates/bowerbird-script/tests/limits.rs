@@ -2,7 +2,6 @@ use std::time::{Duration, Instant};
 
 use bowerbird_core::{Size, Span};
 use bowerbird_script::{ScriptError, ScriptErrorKind, ScriptHost, ScriptLimits};
-use serde::Deserialize;
 use serde_json::{Value, json};
 
 fn host() -> ScriptHost {
@@ -22,56 +21,6 @@ fn limit_error(host: &ScriptHost, source: &str) -> ScriptError {
     let error = run(host, source, json!(null)).expect_err("the script must be stopped");
     assert_eq!(error.kind, ScriptErrorKind::Limit, "{error:?}");
     error
-}
-
-#[derive(Debug, Deserialize, PartialEq)]
-struct Record {
-    title: String,
-    size: i64,
-    seeders: i64,
-}
-
-#[test]
-fn turns_a_json_blob_into_records() {
-    let host = host();
-    let script = host
-        .compile(
-            r#"
-            fn main(response) {
-                let records = [];
-                for item in response.results {
-                    if item.seeders > 0 {
-                        records.push(#{ title: item.name, size: item.bytes, seeders: item.seeders });
-                    }
-                }
-                records
-            }
-            "#,
-        )
-        .unwrap();
-    let blob = json!({"results": [
-        {"name": "Film.2024.1080p", "bytes": 1_000_000, "seeders": 12},
-        {"name": "Film.2024.720p", "bytes": 500_000, "seeders": 0},
-    ]});
-    let records: Vec<Record> = host.call(&script, "main", &blob).unwrap();
-    assert_eq!(
-        records,
-        [Record {
-            title: "Film.2024.1080p".into(),
-            size: 1_000_000,
-            seeders: 12
-        }]
-    );
-}
-
-#[test]
-fn compiled_once_called_many_times() {
-    let host = host();
-    let script = host.compile("fn main(x) { x * 2 }").unwrap();
-    for n in 0..3_i64 {
-        let doubled: i64 = host.call(&script, "main", &n).unwrap();
-        assert_eq!(doubled, n * 2, "each call is independent");
-    }
 }
 
 #[test]

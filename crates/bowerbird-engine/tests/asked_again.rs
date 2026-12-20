@@ -202,22 +202,13 @@ fn listed() -> TitleMetadata {
         ..PartMetadata::default()
     };
     TitleMetadata {
-        kind: Kind::Show,
         status: Some(ShowStatus::Continuing),
-        name: HARBOUR_LIGHTS.into(),
-        year: Some(2023),
         ids: ExternalIds {
             tmdb_id: Some(900_001),
             ..ExternalIds::default()
         },
         parts: vec![episode(1), episode(2)],
-        poster: None,
-        aliases: Vec::new(),
-        original_name: None,
-        overview: None,
-        facts: Default::default(),
-        orders: Vec::new(),
-        language_names: Vec::new(),
+        ..TitleMetadata::new(Kind::Show, HARBOUR_LIGHTS, Some(2023))
     }
 }
 

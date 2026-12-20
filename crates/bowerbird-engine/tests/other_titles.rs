@@ -37,10 +37,6 @@ fn release(name: &str) -> Release {
 
 fn lantern() -> TitleMetadata {
     TitleMetadata {
-        kind: Kind::Show,
-        status: None,
-        name: "Lantern".into(),
-        year: Some(2021),
         ids: ExternalIds {
             tmdb_id: Some(SHOW),
             ..ExternalIds::default()
@@ -57,13 +53,7 @@ fn lantern() -> TitleMetadata {
                 ..ReleaseDates::default()
             },
         }],
-        poster: None,
-        aliases: Vec::new(),
-        original_name: None,
-        overview: None,
-        facts: Default::default(),
-        orders: Vec::new(),
-        language_names: Vec::new(),
+        ..TitleMetadata::new(Kind::Show, "Lantern", Some(2021))
     }
 }
 

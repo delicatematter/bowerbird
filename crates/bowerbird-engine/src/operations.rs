@@ -2114,9 +2114,7 @@ mod tests {
     use bowerbird_core::LibraryPath;
     use bowerbird_core::id::MediaPathId;
     use bowerbird_core::plugin::{PartMetadata, ReleaseDates, ShowStatus, TitleMetadata};
-    use bowerbird_core::{
-        Caller, ExternalIds, FileNumbering, Kind, PartState, Quality, Revision, Scope, Selection,
-    };
+    use bowerbird_core::{Caller, ExternalIds, FileNumbering, Kind, PartState, Scope, Selection};
     use bowerbird_library::media_file::NewMediaFile;
     use bowerbird_wants::want::NewWant;
 
@@ -2158,18 +2156,13 @@ mod tests {
                     }
                 }
                 let s1e1 = s1e1.unwrap();
-                let file = |path: &str| NewMediaFile {
-                    part_id: s1e1.clone(),
-                    media_path_id: MediaPathId::new("shows"),
-                    path: LibraryPath::new(path),
-                    bytes: 100,
-                    quality: Quality::default(),
-                    revision: Revision::default(),
-                    unchecked: None,
-                    judged_bytes: None,
-                    header: Default::default(),
-                    tracks: None,
-                    piece: None,
+                let file = |path: &str| {
+                    NewMediaFile::new(
+                        s1e1.clone(),
+                        MediaPathId::new("shows"),
+                        LibraryPath::new(path),
+                        100,
+                    )
                 };
                 media_file::record(connection, &file("old.mkv"))?;
                 let new = media_file::record(connection, &file("new.mkv"))?;
@@ -2274,9 +2267,6 @@ mod tests {
             tvdb_id: None,
         };
         let metadata = TitleMetadata {
-            kind: Kind::Show,
-            name: "Severance".into(),
-            year: Some(2022),
             ids: ExternalIds {
                 tmdb_id: Some(95396),
                 ..ExternalIds::default()
@@ -2291,14 +2281,8 @@ mod tests {
                 aired(0, 3, "2021-12-03"),
                 aired(0, 4, "2099-01-01"),
             ],
-            poster: None,
-            aliases: Vec::new(),
-            original_name: None,
-            overview: None,
             status: Some(ShowStatus::Ended),
-            facts: Default::default(),
-            orders: Vec::new(),
-            language_names: Vec::new(),
+            ..TitleMetadata::new(Kind::Show, "Severance", Some(2022))
         };
         let at = |season, number| PartNumber { season, number };
         let scope = Scope {
@@ -2523,19 +2507,15 @@ mod tests {
                     media_file::record(
                         connection,
                         &NewMediaFile {
-                            part_id: part_id.clone(),
-                            media_path_id: MediaPathId::new("films"),
-                            path: LibraryPath::new(format!("Film {n}/a.mkv")),
-                            bytes: 100,
                             quality: serde_json::from_value(serde_json::json!({
                                 "source": "blu_ray", "resolution": resolution,
                             }))?,
-                            revision: Revision::default(),
-                            unchecked: None,
-                            judged_bytes: None,
-                            header: Default::default(),
-                            tracks: None,
-                            piece: None,
+                            ..NewMediaFile::new(
+                                part_id.clone(),
+                                MediaPathId::new("films"),
+                                LibraryPath::new(format!("Film {n}/a.mkv")),
+                                100,
+                            )
                         },
                     )?;
                     match n % 10 {
@@ -2648,19 +2628,15 @@ mod tests {
                     media_file::record(
                         connection,
                         &NewMediaFile {
-                            part_id,
-                            media_path_id: MediaPathId::new("media"),
-                            path: LibraryPath::new(path),
-                            bytes: 2_000_000_000,
                             quality: serde_json::from_value(serde_json::json!({
                                 "source": "web_dl", "resolution": resolution,
                             }))?,
-                            revision: Revision::default(),
-                            unchecked: None,
-                            judged_bytes: None,
-                            header: Default::default(),
-                            tracks: None,
-                            piece: None,
+                            ..NewMediaFile::new(
+                                part_id,
+                                MediaPathId::new("media"),
+                                LibraryPath::new(path),
+                                2_000_000_000,
+                            )
                         },
                     )
                 };
@@ -2874,19 +2850,15 @@ mod tests {
                     media_file::record(
                         connection,
                         &NewMediaFile {
-                            part_id,
-                            media_path_id: MediaPathId::new("films"),
-                            path: LibraryPath::new(format!("Film {n}/a.mkv")),
-                            bytes: 100,
                             quality: serde_json::from_value(serde_json::json!({
                                 "source": "blu_ray", "resolution": "1080p",
                             }))?,
-                            revision: Revision::default(),
-                            unchecked: None,
-                            judged_bytes: None,
-                            header: Default::default(),
-                            tracks: None,
-                            piece: None,
+                            ..NewMediaFile::new(
+                                part_id,
+                                MediaPathId::new("films"),
+                                LibraryPath::new(format!("Film {n}/a.mkv")),
+                                100,
+                            )
                         },
                     )?;
                     // As library_scan adopts: no Want.
@@ -3079,23 +3051,11 @@ mod tests {
                         let resolution = if episode == 1 { "720p" } else { "1080p" };
                         media_file::record(
                             connection,
-                            &NewMediaFile {
-                                part_id,
-                                media_path_id: MediaPathId::new("tv"),
-                                path: LibraryPath::new(format!(
-                                    "Show {n}/Show.{n}.S01E0{episode}.{resolution}.WEB-DL-GRP.mkv"
-                                )),
-                                bytes: 1_000_000_000,
-                                quality: serde_json::from_value(serde_json::json!({
+                            &NewMediaFile { quality: serde_json::from_value(serde_json::json!({
                                     "source": "web_dl", "resolution": resolution,
-                                }))?,
-                                revision: Revision::default(),
-                                unchecked: None,
-                                judged_bytes: None,
-                                header: Default::default(),
-                                tracks: None,
-                                piece: None,
-                            },
+                                }))?, ..NewMediaFile::new(part_id, MediaPathId::new("tv"), LibraryPath::new(format!(
+                                    "Show {n}/Show.{n}.S01E0{episode}.{resolution}.WEB-DL-GRP.mkv"
+                                )), 1_000_000_000) },
                         )?;
                     }
                     // As library_scan adopts: no Want. The rest are matched, so their state says
@@ -3270,19 +3230,15 @@ mod tests {
                             media_file::record(
                                 connection,
                                 &NewMediaFile {
-                                    part_id,
-                                    media_path_id: MediaPathId::new("tv"),
-                                    path: LibraryPath::new(format!("Show {n}/S01E{number:02}.mkv")),
-                                    bytes: 1_000_000_000,
                                     quality: serde_json::from_value(serde_json::json!({
                                         "source": "web_dl", "resolution": "720p",
                                     }))?,
-                                    revision: Revision::default(),
-                                    unchecked: None,
-                                    judged_bytes: None,
-                                    header: Default::default(),
-                                    tracks: None,
-                                    piece: None,
+                                    ..NewMediaFile::new(
+                                        part_id,
+                                        MediaPathId::new("tv"),
+                                        LibraryPath::new(format!("Show {n}/S01E{number:02}.mkv")),
+                                        1_000_000_000,
+                                    )
                                 },
                             )?;
                         }

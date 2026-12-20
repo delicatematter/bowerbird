@@ -149,15 +149,7 @@ async fn every_reader_gives_one_verdict_and_reason() {
         })
         .await
         .unwrap();
-    let mut registry = world.registry_with(&profiles, &engine);
-    bowerbird_rules::register(
-        &mut registry,
-        &profiles,
-        engine.chain_settings_of(),
-        want::title_of(world.store.clone()),
-        engine.decide_of(),
-    )
-    .unwrap();
+    let registry = world.registry_with(&profiles, &engine);
     let call = async |operation: &str, input: Value| {
         (registry.call(context(), operation, input).await)
             .unwrap_or_else(|error| panic!("{operation}: {}", error.message))
@@ -470,15 +462,7 @@ async fn every_reader_gives_one_verdict_and_reason_for_the_band() {
         })
         .await
         .unwrap();
-    let mut registry = world.registry_with(&profiles, &engine);
-    bowerbird_rules::register(
-        &mut registry,
-        &profiles,
-        engine.chain_settings_of(),
-        want::title_of(world.store.clone()),
-        engine.decide_of(),
-    )
-    .unwrap();
+    let registry = world.registry_with(&profiles, &engine);
     let call = async |operation: &str, input: Value| {
         (registry.call(context(), operation, input).await)
             .unwrap_or_else(|error| panic!("{operation}: {}", error.message))
@@ -687,15 +671,7 @@ async fn release_explain_takes_a_release_by_an_alternative_title_as_decide_does(
         })
         .await
         .unwrap();
-    let mut registry = world.registry_with(&profiles, &engine);
-    bowerbird_rules::register(
-        &mut registry,
-        &profiles,
-        engine.chain_settings_of(),
-        want::title_of(world.store.clone()),
-        engine.decide_of(),
-    )
-    .unwrap();
+    let registry = world.registry_with(&profiles, &engine);
 
     let jobs = engine.search_title(title_id.clone()).await.unwrap();
     engine.tick_at(common::now()).await.unwrap();
@@ -777,15 +753,7 @@ async fn profile_check_given_a_title_judges_its_language_as_pick_release_does() 
         })
         .await
         .unwrap();
-    let mut registry = world.registry_with(&profiles, &engine);
-    bowerbird_rules::register(
-        &mut registry,
-        &profiles,
-        engine.chain_settings_of(),
-        want::title_of(world.store.clone()),
-        engine.decide_of(),
-    )
-    .unwrap();
+    let registry = world.registry_with(&profiles, &engine);
     let call = async |operation: &str, input: Value| {
         (registry.call(context(), operation, input).await)
             .unwrap_or_else(|error| panic!("{operation}: {}", error.message))
@@ -881,15 +849,7 @@ async fn release_explain_given_a_trackers_id_matches_a_foreign_title_as_the_sear
         })
         .await
         .unwrap();
-    let mut registry = world.registry_with(&profiles, &engine);
-    bowerbird_rules::register(
-        &mut registry,
-        &profiles,
-        engine.chain_settings_of(),
-        want::title_of(world.store.clone()),
-        engine.decide_of(),
-    )
-    .unwrap();
+    let registry = world.registry_with(&profiles, &engine);
 
     let jobs = engine.search_title(title_id.clone()).await.unwrap();
     engine.tick_at(common::now()).await.unwrap();

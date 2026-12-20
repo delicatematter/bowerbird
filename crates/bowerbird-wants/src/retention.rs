@@ -831,22 +831,15 @@ mod tests {
             ..ExternalIds::default()
         };
         let metadata = TitleMetadata {
-            kind: Kind::Film,
-            name: "Dune".into(),
-            year: Some(2021),
             ids: ids.clone(),
             parts: vec![PartMetadata::default()],
             poster: Some("https://image.example/p.jpg".into()),
             aliases: vec!["Other Name".into()],
-            original_name: None,
-            overview: None,
-            status: None,
             facts: bowerbird_core::plugin::TitleFacts {
                 genres: vec!["Science Fiction".into()],
                 ..Default::default()
             },
-            orders: Vec::new(),
-            language_names: Vec::new(),
+            ..TitleMetadata::new(Kind::Film, "Dune", Some(2021))
         };
         let title_id = {
             let input = input.clone();

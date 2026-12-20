@@ -9,7 +9,7 @@ use bowerbird_core::plugin::{MetadataSourceName, PartMetadata};
 use bowerbird_core::want::Announced;
 use bowerbird_core::{
     Access, CallContext, Caller, DownloadLink, Event, EventBus, ExternalIds, Kind, LibraryPath,
-    Part, Quality, Registry, Release, Resolution, Revision, Scope, Title, date,
+    Part, Quality, Registry, Release, Resolution, Scope, Title, date,
 };
 use bowerbird_http::HttpClient;
 use bowerbird_import::ImportSource;
@@ -452,23 +452,20 @@ impl World {
     /// adopts it.
     async fn file(&self, part: &Part, resolution: Resolution, gb: u64, hours: f64) {
         let file = NewMediaFile {
-            part_id: part.id.clone(),
-            media_path_id: MediaPathId::new("films"),
-            path: LibraryPath::new(format!("{}.mkv", part.id)),
-            bytes: gb * 1_000_000_000,
             quality: Quality {
                 resolution: Some(resolution),
                 ..Quality::default()
             },
-            revision: Revision::default(),
-            unchecked: None,
-            judged_bytes: None,
-            tracks: None,
             header: Header {
                 running_seconds: Some(7200),
                 ..Header::default()
             },
-            piece: None,
+            ..NewMediaFile::new(
+                part.id.clone(),
+                MediaPathId::new("films"),
+                LibraryPath::new(format!("{}.mkv", part.id)),
+                gb * 1_000_000_000,
+            )
         };
         let at = date::timestamp(self.ago(hours));
         let part_id = part.id.clone();
@@ -1047,13 +1044,20 @@ async fn bowerbird_nothing_says_why_and_each_cause_is_counted() {
             &json!({"cause": "not_wanted"}),
         ]
     );
-    assert_eq!(
-        list["counts"]["bowerbird_nothing_by"],
-        json!({"not_wanted": 1, "not_matched": 1, "not_listed": 1, "refused": 1,
-            "ruled_out": 3, "choosing": 1, "same_as_their_file": 0, "not_seen": 1, "not_seen_by": {"takes": 0,
-                "turned_down": 0, "other_title": 0, "other_part": 0, "size_unknown": 1,
-                "turned_down_by": []}})
-    );
+    let by = &list["counts"]["bowerbird_nothing_by"];
+    let set_up = [
+        ("not_wanted", 1),
+        ("not_matched", 1),
+        ("not_listed", 1),
+        ("refused", 1),
+        ("ruled_out", 3),
+        ("choosing", 1),
+        ("not_seen", 1),
+    ];
+    for (cause, count) in set_up {
+        assert_eq!(by[cause], count, "{cause}: {by}");
+    }
+    assert_eq!(by["not_seen_by"]["size_unknown"], 1, "{by}");
     assert_eq!(
         list["items"][1]["theirs"]["lines"][0]["indexer"],
         "Their Indexer"
@@ -2453,23 +2457,20 @@ impl World {
             for part_id in &parts {
                 held(c, part_id);
                 let file = NewMediaFile {
-                    part_id: part_id.clone(),
-                    media_path_id: MediaPathId::new("shows"),
-                    path: LibraryPath::new("Show/S02E01-E02.mkv"),
-                    bytes: gb * GB,
                     quality: Quality {
                         resolution: Some(Resolution::P1080),
                         ..Quality::default()
                     },
-                    revision: Revision::default(),
-                    unchecked: None,
-                    judged_bytes: None,
-                    tracks: None,
                     header: Header {
                         running_seconds: Some(7200),
                         ..Header::default()
                     },
-                    piece: None,
+                    ..NewMediaFile::new(
+                        part_id.clone(),
+                        MediaPathId::new("shows"),
+                        LibraryPath::new("Show/S02E01-E02.mkv"),
+                        gb * GB,
+                    )
                 };
                 let id = media_file::record(c, &file).unwrap();
                 c.execute(

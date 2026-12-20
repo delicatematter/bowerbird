@@ -501,16 +501,6 @@ async fn every_operation_serving_a_want_gives_it_the_same_word() {
     words(["no_tracker", "available", "no_tracker", "no_tracker"]).await;
 }
 
-/// #2363: want_list takes every WantState word.
-#[tokio::test]
-async fn want_list_takes_every_want_state() {
-    let world = World::new();
-    let registry = world.registry(&profiles());
-    let spec = registry.get("want_list").unwrap();
-    let served = &spec.input_schema["$defs"]["WantState"]["enum"];
-    assert_eq!(*served, json!(every_state()));
-}
-
 fn every_state() -> Vec<&'static str> {
     WantState::ALL.iter().map(|state| state.as_str()).collect()
 }

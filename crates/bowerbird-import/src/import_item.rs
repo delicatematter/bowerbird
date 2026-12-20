@@ -1582,19 +1582,10 @@ mod tests {
             ..PartMetadata::default()
         };
         let metadata = TitleMetadata {
-            kind: Kind::Show,
-            name: "Copper Street".into(),
-            year: Some(2009),
             ids: copper_street().ids,
             parts: vec![episode(1, 1), episode(1, 2), episode(2, 1)],
-            poster: None,
-            aliases: Vec::new(),
-            original_name: None,
-            overview: None,
             status: Some(ShowStatus::Ended),
-            facts: Default::default(),
-            orders: Vec::new(),
-            language_names: Vec::new(),
+            ..TitleMetadata::new(Kind::Show, "Copper Street", Some(2009))
         };
         let held = want::of_title(connection, title_id)?.unwrap();
         let bus = bowerbird_core::EventBus::default();

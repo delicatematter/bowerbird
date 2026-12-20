@@ -50,22 +50,12 @@ fn fernhollow() -> TitleMetadata {
         },
     };
     TitleMetadata {
-        kind: Kind::Show,
-        status: None,
-        name: "Fernhollow".into(),
-        year: Some(2021),
         ids: ExternalIds {
             tmdb_id: Some(SHOW),
             ..ExternalIds::default()
         },
         parts: vec![episode(1, 1), episode(1, 2), episode(2, 1), episode(2, 2)],
-        poster: None,
-        aliases: Vec::new(),
-        original_name: None,
-        overview: None,
-        facts: Default::default(),
-        orders: Vec::new(),
-        language_names: Vec::new(),
+        ..TitleMetadata::new(Kind::Show, "Fernhollow", Some(2021))
     }
 }
 
@@ -131,10 +121,6 @@ const BEST: &str = "Saltmarsh.2020.1080p.WEB-DL-GROUP";
 
 fn saltmarsh() -> TitleMetadata {
     TitleMetadata {
-        kind: Kind::Film,
-        status: None,
-        name: "Saltmarsh".into(),
-        year: Some(2020),
         ids: ExternalIds {
             tmdb_id: Some(FILM),
             ..ExternalIds::default()
@@ -151,13 +137,7 @@ fn saltmarsh() -> TitleMetadata {
                 ..ReleaseDates::default()
             },
         }],
-        poster: None,
-        aliases: Vec::new(),
-        original_name: None,
-        overview: None,
-        facts: Default::default(),
-        orders: Vec::new(),
-        language_names: Vec::new(),
+        ..TitleMetadata::new(Kind::Film, "Saltmarsh", Some(2020))
     }
 }
 

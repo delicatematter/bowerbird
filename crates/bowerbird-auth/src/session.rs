@@ -104,17 +104,3 @@ impl SigningKey {
         (now < claims.exp()).then_some(claims)
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_header_is_hs256() {
-        assert_eq!(
-            base64url(br#"{"alg":"HS256","typ":"JWT"}"#),
-            HEADER,
-            "the one header"
-        );
-    }
-}

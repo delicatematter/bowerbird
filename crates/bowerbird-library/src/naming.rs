@@ -228,23 +228,7 @@ mod tests {
     fn title(name: &str, year: Option<u16>) -> Title {
         Title {
             id: TitleId::generate(),
-            kind: Kind::Film,
-            name: name.into(),
-            year,
-            ids: ExternalIds::default(),
-            poster: None,
-            aliases: Vec::new(),
-            profile_id: None,
-            locked: false,
-            removed: false,
-            needs_pick: false,
-            tags: Vec::new(),
-            show_type: None,
-            status: None,
-            namesakes: None,
-            genre: None,
-            rating: None,
-            language_names: Vec::new(),
+            ..Title::new(Kind::Film, name, year)
         }
     }
 

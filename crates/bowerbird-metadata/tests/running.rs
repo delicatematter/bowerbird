@@ -21,9 +21,6 @@ const FAILING: u64 = 900003;
 
 fn film(tmdb_id: u64, minutes: Option<u32>) -> TitleMetadata {
     TitleMetadata {
-        kind: Kind::Film,
-        name: "Harbor Lights".into(),
-        year: Some(2001),
         ids: ExternalIds {
             tmdb_id: Some(tmdb_id),
             ..ExternalIds::default()
@@ -35,14 +32,7 @@ fn film(tmdb_id: u64, minutes: Option<u32>) -> TitleMetadata {
             })
             .into_iter()
             .collect(),
-        poster: None,
-        aliases: Vec::new(),
-        original_name: None,
-        overview: None,
-        status: None,
-        facts: Default::default(),
-        orders: Vec::new(),
-        language_names: Vec::new(),
+        ..TitleMetadata::new(Kind::Film, "Harbor Lights", Some(2001))
     }
 }
 

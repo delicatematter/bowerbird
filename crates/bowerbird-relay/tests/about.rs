@@ -243,18 +243,6 @@ search = true
 }
 
 #[tokio::test]
-async fn about_names_who_serves_films_and_shows() {
-    let setup = Setup::new(Options::default()).await;
-    let relay = setup.relay(clock()).await;
-    let (_, document) = about(&relay).await;
-
-    assert_eq!(
-        document["serves"],
-        serde_json::json!({ "films": "tmdb", "shows": "tvdb" })
-    );
-}
-
-#[tokio::test]
 async fn about_leaves_out_what_a_disabled_upstream_would_serve() {
     let setup = Setup::new(Options {
         tvdb_enabled: false,

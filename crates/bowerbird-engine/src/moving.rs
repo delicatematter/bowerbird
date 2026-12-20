@@ -594,9 +594,7 @@ impl Engine {
                 return Err(format!("{folder} is a symlink"));
             }
             let folder_taken = !holds_only(&to_dir.join(folder.as_str()), &folder, &placed);
-            let free = bowerbird_library::gauges::space(&to_dir)
-                .ok()
-                .map(|space| space.free);
+            let free = placer.free_bytes(&to_dir);
             let walked = walk(&dir, &folder, &seeding).map(|files| {
                 let taken: Vec<LibraryPath> = (files.iter())
                     .map(|(file, _)| file.path.clone())

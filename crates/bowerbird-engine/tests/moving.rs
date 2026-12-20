@@ -480,15 +480,17 @@ async fn a_destination_holding_the_folder_name_refuses_a_move() {
 
 #[tokio::test]
 async fn too_little_room_for_a_copy_refuses_it_with_the_numbers() {
-    let lib = lib(Arc::new(Across::default())).await;
-    let free = bowerbird_library::gauges::space(&lib.path("archive"))
-        .unwrap()
-        .free;
+    let free = 1_000;
+    let lib = lib(Arc::new(Across {
+        free: Some(free),
+        ..Across::default()
+    }))
+    .await;
     std::fs::File::options()
         .write(true)
         .open(lib.path(format!("films/{FILM}")))
         .unwrap()
-        .set_len(free + (1 << 30))
+        .set_len(free + 1)
         .unwrap();
     let plan = lib.plan("archive").await;
     assert_eq!(Lib::causes(&plan), ["no_room"]);

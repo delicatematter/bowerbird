@@ -1756,10 +1756,21 @@ mod tests {
         let probed = probed().await;
         probed.add(2).await;
         let engine = probed.engine().clone();
+        let at = engine.now();
         let worker = tokio::spawn(async move { engine.work_tasks().await });
         probed.probe.started.notified().await;
         for minute in 1..=5 * 60 {
             tokio::time::advance(ALIVE_EVERY).await;
+            // #2955: the clock moves on only once this minute's mark is stored. Under load a
+            // mark's write could otherwise wait while 30 minutes pass, failing the Task as silent.
+            let mark = Some(date::timestamp(at + minute * 60));
+            for _ in 0..10_000 {
+                let running = probed.listed().await.running;
+                if running.first().and_then(|task| task.last_alive_at.clone()) == mark {
+                    break;
+                }
+                tokio::task::yield_now().await;
+            }
             assert_eq!(
                 probed.states().await,
                 [(TaskState::Running, None), (TaskState::Queued, None)],

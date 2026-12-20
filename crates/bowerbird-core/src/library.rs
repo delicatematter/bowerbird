@@ -526,23 +526,8 @@ mod tests {
         };
         let title = |kind: Kind, tags: &[&str]| Title {
             id: crate::id::TitleId::generate(),
-            kind,
-            name: "Akira".into(),
-            year: None,
-            ids: Default::default(),
-            poster: None,
-            aliases: Vec::new(),
-            profile_id: None,
-            locked: false,
-            removed: false,
-            needs_pick: false,
             tags: tags.iter().filter_map(|tag| Tag::new(tag)).collect(),
-            show_type: None,
-            status: None,
-            namesakes: None,
-            genre: None,
-            rating: None,
-            language_names: Vec::new(),
+            ..Title::new(kind, "Akira", None)
         };
         assert!(rule.matches(&title(Kind::Show, &["show", "anime"])));
         assert!(!rule.matches(&title(Kind::Film, &["anime"])));

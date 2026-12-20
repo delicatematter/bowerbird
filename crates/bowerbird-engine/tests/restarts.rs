@@ -248,22 +248,12 @@ fn show() -> Show {
     };
     let metadata_source = Arc::new(FakeMetadataSource {
         titles: vec![TitleMetadata {
-            kind: Kind::Show,
-            status: None,
-            name: "Gravel Harbor".into(),
-            year: Some(2024),
             ids: ExternalIds {
                 tvdb_id: Some(900_001),
                 ..ExternalIds::default()
             },
             parts: vec![episode],
-            poster: None,
-            aliases: Vec::new(),
-            original_name: None,
-            overview: None,
-            facts: Default::default(),
-            orders: Vec::new(),
-            language_names: Vec::new(),
+            ..TitleMetadata::new(Kind::Show, "Gravel Harbor", Some(2024))
         }],
     });
     let indexer: Arc<dyn IndexerProtocol> = FakeFeed::finding(vec![

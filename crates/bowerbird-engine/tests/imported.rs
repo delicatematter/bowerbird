@@ -35,22 +35,13 @@ fn ended() -> Arc<FakeMetadataSource> {
     };
     Arc::new(FakeMetadataSource {
         titles: vec![TitleMetadata {
-            kind: Kind::Show,
             status: Some(ShowStatus::Ended),
-            name: "Lantern Bay".into(),
-            year: Some(2019),
             ids: ExternalIds {
                 tvdb_id: Some(TVDB),
                 ..ExternalIds::default()
             },
             parts: vec![episode(1), episode(2)],
-            poster: None,
-            aliases: Vec::new(),
-            original_name: None,
-            overview: None,
-            facts: Default::default(),
-            orders: Vec::new(),
-            language_names: Vec::new(),
+            ..TitleMetadata::new(Kind::Show, "Lantern Bay", Some(2019))
         }],
     })
 }

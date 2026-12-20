@@ -450,9 +450,6 @@ async fn in_own_language(code: &str, releases: Vec<Release>) -> (Vec<String>, Va
             };
             let want = want::add(c, &bus, new, "local")?;
             let metadata = TitleMetadata {
-                kind: Kind::Film,
-                name: "Quiet Harbor".into(),
-                year: Some(2019),
                 ids: ExternalIds {
                     tmdb_id: Some(7_000_001),
                     ..ExternalIds::default()
@@ -464,17 +461,11 @@ async fn in_own_language(code: &str, releases: Vec<Release>) -> (Vec<String>, Va
                     },
                     ..PartMetadata::default()
                 }],
-                poster: None,
-                aliases: Vec::new(),
-                original_name: None,
-                overview: None,
-                status: None,
                 facts: TitleFacts {
                     original_language: Some(code),
                     ..TitleFacts::default()
                 },
-                orders: Vec::new(),
-                language_names: Vec::new(),
+                ..TitleMetadata::new(Kind::Film, "Quiet Harbor", Some(2019))
             };
             let today = bowerbird_core::date::today();
             let adopts = want::adopts_nothing();

@@ -896,15 +896,7 @@ async fn an_incomplete_held_file_is_compared_as_incomplete_and_still_filled() {
         ..world.plugins()
     };
     let engine = world.engine(world.settings(), plugins);
-    let mut registry = world.registry_with(&profiles, &engine);
-    bowerbird_rules::register(
-        &mut registry,
-        &profiles,
-        engine.chain_settings_of(),
-        want::title_of(world.store.clone()),
-        engine.decide_of(),
-    )
-    .unwrap();
+    let registry = world.registry_with(&profiles, &engine);
     let call = |operation: &'static str, input| {
         let context = CallContext {
             caller: Caller::User(UserId::generate()),

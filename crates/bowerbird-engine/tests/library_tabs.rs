@@ -9,7 +9,7 @@ use std::sync::Arc;
 use bowerbird_core::id::{LibraryId, MediaPathId, ProfileId};
 use bowerbird_core::{
     CallContext, Caller, ExternalIds, FileNumbering, Kind, Library, LibraryPath, PartNumber,
-    PartState, Quality, Resolution, Revision, Scope, Tag, TagOrigin,
+    PartState, Quality, Resolution, Scope, Tag, TagOrigin,
 };
 use bowerbird_library::LibraryConfig;
 use bowerbird_library::media_file::{self, NewMediaFile};
@@ -289,20 +289,16 @@ async fn the_library_narrows_by_every_filter_together_and_sorts_four_ways() {
                     }
                 };
                 let file = NewMediaFile {
-                    part_id: part_id.clone(),
-                    media_path_id: MediaPathId::new(held.media_path),
-                    path: LibraryPath::new(format!("{0}/{0}.mkv", held.name)),
-                    bytes: held.bytes,
                     quality: Quality {
                         resolution: held.resolution,
                         ..Quality::default()
                     },
-                    revision: Revision::default(),
-                    unchecked: None,
-                    judged_bytes: None,
-                    header: Default::default(),
-                    tracks: None,
-                    piece: None,
+                    ..NewMediaFile::new(
+                        part_id.clone(),
+                        MediaPathId::new(held.media_path),
+                        LibraryPath::new(format!("{0}/{0}.mkv", held.name)),
+                        held.bytes,
+                    )
                 };
                 media_file::record(c, &file)?;
                 want::set_part_state(c, &part_id, PartState::Available)?;
@@ -616,19 +612,12 @@ async fn complete_is_every_part_out_held_wanted_or_not() {
                     if !episode.held {
                         continue;
                     }
-                    let file = NewMediaFile {
-                        part_id: part,
-                        media_path_id: MediaPathId::new("shows"),
-                        path: LibraryPath::new(format!("{name}/{}x{}.mkv", at.season, at.number)),
-                        bytes: 10,
-                        quality: Quality::default(),
-                        revision: Revision::default(),
-                        unchecked: None,
-                        judged_bytes: None,
-                        header: Default::default(),
-                        tracks: None,
-                        piece: None,
-                    };
+                    let file = NewMediaFile::new(
+                        part,
+                        MediaPathId::new("shows"),
+                        LibraryPath::new(format!("{name}/{}x{}.mkv", at.season, at.number)),
+                        10,
+                    );
                     media_file::record(c, &file)?;
                 }
             }

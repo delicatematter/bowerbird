@@ -159,13 +159,6 @@ mod tests {
             profile_id: ProfileId::new("hd"),
         };
         let metadata = TitleMetadata {
-            kind: Kind::Film,
-            status: None,
-            original_name: None,
-            overview: None,
-            name: name.into(),
-            aliases: Vec::new(),
-            year: Some(2021),
             ids: ExternalIds {
                 tmdb_id: Some(tmdb_id),
                 ..ExternalIds::default()
@@ -182,10 +175,7 @@ mod tests {
                 },
                 tvdb_id: None,
             }],
-            poster: None,
-            facts: Default::default(),
-            orders: Vec::new(),
-            language_names: Vec::new(),
+            ..TitleMetadata::new(Kind::Film, name, Some(2021))
         };
         (want, metadata)
     }

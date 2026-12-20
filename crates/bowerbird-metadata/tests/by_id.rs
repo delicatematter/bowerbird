@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
 use bowerbird_cache::Caches;
-use bowerbird_core::plugin::{MetadataSource, TitleFacts, TitleMetadata, TitleQuery};
+use bowerbird_core::plugin::{MetadataSource, TitleMetadata, TitleQuery};
 use bowerbird_core::{
     CallContext, Caller, ErrorKind, EventBus, ExternalIds, Kind, Mode, OperationError, Registry,
 };
@@ -42,19 +42,8 @@ impl MetadataSource for OneShow {
         self.calls.lock().unwrap().push(format!("lookup {kind}"));
         let answer = if kind == Kind::Show && ids.imdb_id.as_deref() == Some(SHOW_IMDB) {
             Ok(TitleMetadata {
-                kind,
-                name: "Copper Street".into(),
-                year: Some(2001),
                 ids: ids.clone(),
-                parts: Vec::new(),
-                poster: None,
-                aliases: Vec::new(),
-                original_name: None,
-                overview: None,
-                status: None,
-                facts: TitleFacts::default(),
-                orders: Vec::new(),
-                language_names: Vec::new(),
+                ..TitleMetadata::new(kind, "Copper Street", Some(2001))
             })
         } else {
             Err(OperationError::new(ErrorKind::NotFound, "no such Title"))

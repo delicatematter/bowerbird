@@ -61,10 +61,6 @@ fn larkspur(digital: &str) -> Arc<FakeMetadataSource> {
 
 fn larkspur_film(digital: &str) -> TitleMetadata {
     TitleMetadata {
-        kind: Kind::Film,
-        status: None,
-        name: "Larkspur".into(),
-        year: Some(2020),
         ids: ExternalIds {
             tmdb_id: Some(TMDB),
             ..ExternalIds::default()
@@ -81,13 +77,7 @@ fn larkspur_film(digital: &str) -> TitleMetadata {
             },
             tvdb_id: None,
         }],
-        poster: None,
-        aliases: Vec::new(),
-        original_name: None,
-        overview: None,
-        facts: Default::default(),
-        orders: Vec::new(),
-        language_names: Vec::new(),
+        ..TitleMetadata::new(Kind::Film, "Larkspur", Some(2020))
     }
 }
 
@@ -106,10 +96,6 @@ fn tidewater() -> TitleMetadata {
         tvdb_id: None,
     };
     TitleMetadata {
-        kind: Kind::Show,
-        status: None,
-        name: "Tidewater".into(),
-        year: Some(2021),
         ids: ExternalIds {
             tmdb_id: Some(SHOW),
             ..ExternalIds::default()
@@ -119,13 +105,7 @@ fn tidewater() -> TitleMetadata {
             episode(2, "2021-03-08"),
             episode(3, NOT_OUT),
         ],
-        poster: None,
-        aliases: Vec::new(),
-        original_name: None,
-        overview: None,
-        facts: Default::default(),
-        orders: Vec::new(),
-        language_names: Vec::new(),
+        ..TitleMetadata::new(Kind::Show, "Tidewater", Some(2021))
     }
 }
 

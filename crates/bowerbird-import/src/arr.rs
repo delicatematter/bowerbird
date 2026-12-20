@@ -540,7 +540,7 @@ mod tests {
     use std::collections::BTreeSet;
     use std::path::Path;
 
-    use bowerbird_core::plugin::{TitleFacts, TitleMetadata};
+    use bowerbird_core::plugin::TitleMetadata;
     use bowerbird_core::{EventBus, Library, Scope, Selection};
     use bowerbird_store::StoreError;
     use bowerbird_wants::want;
@@ -726,19 +726,8 @@ mod tests {
                         want::find(connection, Kind::Show, &item.name, item.year, &item.ids)?
                             .expect("imported");
                     let metadata = TitleMetadata {
-                        kind: Kind::Show,
-                        name: item.name.clone(),
-                        year: item.year,
                         ids: item.ids.clone(),
-                        parts: Vec::new(),
-                        poster: None,
-                        aliases: Vec::new(),
-                        original_name: None,
-                        overview: None,
-                        status: None,
-                        facts: TitleFacts::default(),
-                        orders: Vec::new(),
-                        language_names: Vec::new(),
+                        ..TitleMetadata::new(Kind::Show, item.name.clone(), item.year)
                     };
                     let bus = EventBus::default();
                     let day = "2026-12-13";

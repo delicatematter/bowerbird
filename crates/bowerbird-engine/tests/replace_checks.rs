@@ -19,9 +19,7 @@ use std::sync::Arc;
 use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::id::{MediaPathId, PartId, TitleId, UserId};
 use bowerbird_core::plugin::{ClientDownloadId, DownloadFile};
-use bowerbird_core::{
-    CallContext, Caller, LibraryPath, PartState, Release, Revision, Tag, TagOrigin,
-};
+use bowerbird_core::{CallContext, Caller, LibraryPath, PartState, Release, Tag, TagOrigin};
 use bowerbird_engine::{Engine, Plugins};
 use bowerbird_library::media_file::{self, Header, NewMediaFile};
 use bowerbird_process::testing::{self, Track, Video};
@@ -147,20 +145,17 @@ async fn film(
                 media_file::record(
                     c,
                     &NewMediaFile {
-                        part_id: part,
-                        media_path_id: MediaPathId::new("films"),
-                        path: LibraryPath::new(self::held(folder)),
-                        bytes: 2 * GB,
                         quality: serde_json::from_str(quality)?,
-                        revision: Revision::default(),
-                        unchecked: None,
-                        judged_bytes: None,
                         header: Header {
                             running_seconds,
                             ..Header::default()
                         },
-                        tracks: None,
-                        piece: None,
+                        ..NewMediaFile::new(
+                            part,
+                            MediaPathId::new("films"),
+                            LibraryPath::new(self::held(folder)),
+                            2 * GB,
+                        )
                     },
                 )?;
                 Ok(())

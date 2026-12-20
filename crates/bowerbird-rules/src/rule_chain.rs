@@ -124,23 +124,7 @@ mod tests {
         };
         let title = Title {
             id: TitleId::generate(),
-            kind: Kind::Film,
-            name: "Alien".to_owned(),
-            year: Some(1979),
-            ids: ExternalIds::default(),
-            poster: None,
-            aliases: Vec::new(),
-            profile_id: None,
-            locked: false,
-            removed: false,
-            needs_pick: false,
-            tags: Vec::new(),
-            show_type: None,
-            status: None,
-            namesakes: None,
-            genre: None,
-            rating: None,
-            language_names: Vec::new(),
+            ..Title::new(Kind::Film, "Alien", Some(1979))
         };
         let parsed = FilmParser.parse(name);
         ChainDecision::of(&Candidate {

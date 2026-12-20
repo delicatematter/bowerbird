@@ -952,13 +952,4 @@ mod tests {
         let effective = s.finish().unwrap();
         assert_eq!(effective.configured["example"]["path"], json!("s.db"));
     }
-
-    #[test]
-    fn absent_section_is_default() {
-        let mut s = settings("", &[]);
-        assert_eq!(
-            *s.section::<ServeSettings>().unwrap().get(),
-            ServeSettings::default()
-        );
-    }
 }

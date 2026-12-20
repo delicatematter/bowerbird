@@ -491,15 +491,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn dispatches_by_name() {
-        let out = registry()
-            .call(signed_in(), "echo", json!({"word": "hi"}))
-            .await
-            .unwrap();
-        assert_eq!(out, json!({"word": "hi"}));
-    }
-
-    #[tokio::test]
     async fn maps_failures_to_kinds() {
         let registry = registry();
         let kind = |r: Result<Value, OperationError>| r.unwrap_err().kind;

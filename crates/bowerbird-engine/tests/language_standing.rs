@@ -178,16 +178,7 @@ impl Harness {
     }
 
     fn registry(&self) -> bowerbird_core::Registry {
-        let mut registry = self.world.registry_with(&profiles(), &self.engine);
-        bowerbird_rules::register(
-            &mut registry,
-            &profiles(),
-            self.engine.chain_settings_of(),
-            bowerbird_wants::want::title_of(self.world.store.clone()),
-            self.engine.decide_of(),
-        )
-        .unwrap();
-        registry
+        self.world.registry_with(&profiles(), &self.engine)
     }
 
     async fn call(&self, operation: &str, input: Value) -> Value {

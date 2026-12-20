@@ -25,7 +25,7 @@ use bowerbird_core::plugin::{
 };
 use bowerbird_core::{
     Caller, DownloadLink, EventBus, ExternalIds, Kind, Library, MediaPath, Mode, OperationError,
-    PartState, PlacementRule, Profile, Registry, Release, Revision, Scope, Storage, Want, Warning,
+    PartState, PlacementRule, Profile, Registry, Release, Scope, Storage, Want, Warning,
     WarningKind,
 };
 use bowerbird_engine::{
@@ -243,7 +243,8 @@ impl World {
         )
     }
 
-    /// [`World::registry`] with `engine`'s operations, as the binary has them.
+    /// [`World::registry`] with `engine`'s operations and the Rules' (`release_explain`,
+    /// `profile_check`), as the binary has them.
     pub fn registry_with(&self, profiles: &Profiles, engine: &Engine) -> Registry {
         self.registry_picking(profiles, engine, &engine.pick_of())
     }
@@ -263,6 +264,14 @@ impl World {
             pick_of,
         );
         bowerbird_engine::register(&mut registry, engine, &self.store).unwrap();
+        bowerbird_rules::register(
+            &mut registry,
+            profiles,
+            engine.chain_settings_of(),
+            want::title_of(self.store.clone()),
+            engine.decide_of(),
+        )
+        .unwrap();
         registry
     }
 
@@ -419,9 +428,6 @@ impl World {
         facts: TitleFacts,
     ) -> Want {
         let metadata = TitleMetadata {
-            kind: Kind::Show,
-            name: name.to_owned(),
-            year: Some(year),
             ids: ExternalIds {
                 tmdb_id: Some(matched_id()),
                 ..ExternalIds::default()
@@ -439,14 +445,8 @@ impl World {
                     ..PartMetadata::default()
                 })
                 .collect(),
-            poster: None,
-            aliases: Vec::new(),
-            original_name: None,
-            overview: None,
-            status: None,
             facts,
-            orders: Vec::new(),
-            language_names: Vec::new(),
+            ..TitleMetadata::new(Kind::Show, name, Some(year))
         };
         self.matched_metadata(metadata, profile).await
     }
@@ -553,17 +553,13 @@ pub fn hold(
     media_file::record(
         connection,
         &NewMediaFile {
-            part_id: part_id.clone(),
-            media_path_id: MediaPathId::new(media_path),
-            path: LibraryPath::new(path),
-            bytes,
             quality: serde_json::from_str(quality)?,
-            revision: Revision::default(),
-            unchecked: None,
-            judged_bytes: None,
-            header: Default::default(),
-            tracks: None,
-            piece: None,
+            ..NewMediaFile::new(
+                part_id.clone(),
+                MediaPathId::new(media_path),
+                LibraryPath::new(path),
+                bytes,
+            )
         },
     )
 }
@@ -774,10 +770,7 @@ pub fn show(
     episodes: &[(u32, u32, &str)],
 ) -> TitleMetadata {
     TitleMetadata {
-        kind: Kind::Show,
         status: Some(status),
-        name: name.into(),
-        year: Some(2024),
         ids: ExternalIds {
             tmdb_id: Some(tmdb),
             ..ExternalIds::default()
@@ -794,13 +787,7 @@ pub fn show(
                 ..PartMetadata::default()
             })
             .collect(),
-        poster: None,
-        aliases: Vec::new(),
-        original_name: None,
-        overview: None,
-        facts: Default::default(),
-        orders: Vec::new(),
-        language_names: Vec::new(),
+        ..TitleMetadata::new(Kind::Show, name, Some(2024))
     }
 }
 
@@ -853,6 +840,7 @@ impl World {
 /// The FilePlacer, answering that every two folders are on two filesystems. With `differ`, each
 /// copy it writes is one byte off; with `stall`, the copy of that file (counting from 1) never
 /// ends, as in a process cut short. `sources` are the files it was asked to copy, in order.
+/// `free`, when set, is the room it reports at every destination.
 #[derive(Default)]
 pub struct Across {
     pub differ: bool,
@@ -860,6 +848,7 @@ pub struct Across {
     pub placed: AtomicUsize,
     pub stalled: Notify,
     pub sources: std::sync::Mutex<Vec<PathBuf>>,
+    pub free: Option<u64>,
 }
 
 impl Placer for Across {
@@ -903,5 +892,9 @@ impl Placer for Across {
 
     fn same_filesystem(&self, _: &Path, _: &Path) -> std::io::Result<bool> {
         Ok(false)
+    }
+
+    fn free_bytes(&self, dir: &Path) -> Option<u64> {
+        self.free.or_else(|| FilePlacer.free_bytes(dir))
     }
 }

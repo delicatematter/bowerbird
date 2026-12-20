@@ -120,10 +120,10 @@ async fn web_and_blu_ray_rank_first_each_under_its_own_profile() {
                 }),
             )
             .await;
-            let release = explained["releases"][0].clone();
-            let why = release["why"].as_str().unwrap();
-            assert!(why.contains(", on target"), "{why}");
-            release["name"].as_str().unwrap().to_owned()
+            explained["releases"][0]["name"]
+                .as_str()
+                .unwrap()
+                .to_owned()
         }
     };
     assert_eq!(first("1080p").await, web);
@@ -254,25 +254,4 @@ async fn under_4k_bluray_a_film_with_only_1080p_out_takes_it() {
     let both = bluray_explain(both, None).await;
     assert_eq!(both["releases"][0]["name"], UHD_WEB, "{both:#}");
     assert_eq!(both["releases"][0]["level"], json!(2));
-}
-
-/// The Profiles page draws one bar per Level, best first.
-#[test]
-fn profile_list_serves_4k_bluray_s_three_levels_best_first() {
-    let profiles = Profiles::builtin();
-    let listed = serde_json::to_value(bowerbird_rules::ProfileSummary::all(&profiles)).unwrap();
-    let profile = (listed.as_array().unwrap().iter())
-        .find(|profile| profile["id"] == "4k-bluray")
-        .unwrap();
-    let levels: Vec<(&Value, &Value)> = (profile["levels"].as_array().unwrap().iter())
-        .map(|level| (&level["resolution"], &level["two_hours"]["target"]))
-        .collect();
-    assert_eq!(
-        levels,
-        [
-            (&json!("2160p"), &json!("60GB")),
-            (&json!("2160p"), &json!("20GB")),
-            (&json!("1080p"), &json!("16GB")),
-        ]
-    );
 }

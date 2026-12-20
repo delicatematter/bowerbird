@@ -649,23 +649,7 @@ mod tests {
     fn dune() -> Title {
         Title {
             id: TitleId::generate(),
-            kind: Kind::Film,
-            name: "Dune".into(),
-            year: None,
-            ids: Default::default(),
-            poster: None,
-            aliases: Vec::new(),
-            profile_id: None,
-            locked: false,
-            removed: false,
-            needs_pick: false,
-            tags: Vec::new(),
-            show_type: None,
-            status: None,
-            namesakes: None,
-            genre: None,
-            rating: None,
-            language_names: Vec::new(),
+            ..Title::new(Kind::Film, "Dune", None)
         }
     }
 
