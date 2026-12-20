@@ -1,5 +1,7 @@
 # UI
 
+The rules every page follows are in [design-language.md](../design-language.md). This file keeps the decisions behind them.
+
 ### No router, component or state library
 **Chose:** React alone: a few lines over `history.pushState` for routes, a `useLoad` hook per page, plain CSS with its tokens as variables at the top of `style.css`.
 **Over:** react-router, a data-fetching library, a component kit.
@@ -53,14 +55,12 @@
 
 The project (#369): pages read like a control panel, not a narrator. A page shows names, states, numbers, times and actions.
 
-- No sentence explains how Bowerbird works, what a page is for, or what a control does in general.
-- One word per state, the same word everywhere.
+- The same state word everywhere.
 - A count says what it counts. A reason is a short phrase with its numbers.
 - Wants' head counts the shown state tab and names it unless it is All: "0 Wants · Open" (#2440, `ui/scripts/wants-page.test.ts`).
 - A line never ends on a separator (`dotJoined`). Two times side by side each say what they measure: "Stalled for 3 d · reported 26 s ago". `ui/scripts/miss-reasons.test.ts` holds it for a miss.
 - A fact that was a sentence becomes a labeled value, a table column or a short reason. When no operation gives the value, the page leaves it out and an issue asks for it.
 - Empty states are one short line and one action ([below](#an-empty-list-reads-one-way)). Buttons are a verb and an object.
-- A field may carry a hint of at most eight words when its name alone is ambiguous.
 - Kept as sentences: an error a person must act on, and a destructive action's consequence in one line.
 - No operation names. An error shows its message, capitalized, and a link where the page knows the fix; an `unavailable` or `internal` one shows its kind (`errorWords`), since its message is a chain of causes. The whole message is behind a question mark; `hint` is for agents.
 
@@ -86,9 +86,9 @@ The one exception is Compare's read-to (`clockLabel`): a position in history, no
 **Because:** #1891: the pages read four ways, and the Library showed two Clear controls at once. #2204: an empty Wants page offered tabs, a name filter and a sort with nothing to apply them to.
 
 ### Settings subpages edit through Fields and one Draft
-**Chose:** `ui/src/fields.tsx` draws an input per Field shape, labeled with its whole key (#1805); a nested key sits under its group as YAML nests it, the group and section named in words ("Rate limit", `groupWords`) and so is a choice's value (`choiceWords`: `radarr_metadata` reads "Radarr's metadata service", the stored value unchanged). A name the schema gives a choice (`Field.choice_names`, from a `oneOf` branch's `title`) wins, so a language reads as `language_words` names it in a reason (#2078). A Media path's empty `filesystem` choice reads Probe, as on the Add Media path form. Every edit of a subpage's own settings waits in one Draft, its Field or Schedule row marked by an ink bar on its edge, until Save (top right and bottom, only while something changed) sends one `settings_save`; Enter in a field does the same. Cancel beside it, or Escape in a field, empties the Draft. An item of a list is edited in its own form (below), which holds a Draft of its own with its own Save. Errors show beside their keys, a list row's on its row (#1474). A list drawn as raw JSON lists each refusal inside it below the input, with its key; a group shows its own (#1602). The rest stays as typed. A link away, from the header too, or Back asks once, a Schedule edit included (`schedules-page.test.ts`); a reload asks through the browser. Sections fold, open when a page has five or fewer, and a refusal opens its section. An Adapter's source text stays a plain text area. A key a save restarts for says Restarts beside its input, with `Field.restarts` behind its question mark. An unset group's Edit opens its keys and drafts nothing until one is typed in; its Remove follows its keys, so a second click where Edit was removes nothing (#2200). Every type with two or more keys names its order in `x-order`, the order a person fills them in (#2317).
+**Chose:** `ui/src/fields.tsx` draws an input per Field shape, labeled with its whole key (#1805); a nested key sits under its group as YAML nests it, the group and section named in words ("Rate limit", `groupWords`) and so is a choice's value (`choiceWords`: `radarr_metadata` reads "Radarr's metadata service", the stored value unchanged). A name the schema gives a choice (`Field.choice_names`, from a `oneOf` branch's `title`) wins, so a language reads as `language_words` names it in a reason (#2078). A Media path's empty `filesystem` choice reads Probe, as on the Add Media path form. Every edit of a subpage's own settings waits in one Draft, its Field or Schedule row marked as edited, until Save (top right and bottom, only while something changed) sends one `settings_save`; Enter in a field does the same. Cancel beside it, or Escape in a field, empties the Draft. An item of a list is edited in its own form (below), which holds a Draft of its own with its own Save. Errors show beside their keys, a list row's on its row (#1474). A list drawn as raw JSON lists each refusal inside it below the input, with its key; a group shows its own (#1602). The rest stays as typed. A link away, from the header too, or Back asks once, a Schedule edit included (`schedules-page.test.ts`); a reload asks through the browser. An Adapter's source text stays a plain text area. A key a save restarts for says Restarts beside its input, with `Field.restarts` behind its question mark. An unset group's Edit opens its keys and drafts nothing until one is typed in; its Remove follows its keys, so a second click where Edit was removes nothing (#2200). Every type with two or more keys names its order in `x-order`, the order a person fills them in (#2317).
 **Over:** a form per page; saving each field as it changes; serde_json's `preserve_order` for key order, which would change the order of every map Bowerbird writes.
-**Because:** the project (#389): everything a field, keys as in YAML, one Save; group names (#842) and choice values (#872) in words, keys whole as in the schema. Folding keeps a page with many sections within a few screens. Built-in Profiles show as rows too: saving one makes a Config Profile of its id. #1302: a restart is the named exception, so the page names it; the reason comes from `settings_get`, so a person and an agent read the same words. A list row's error sits on its row because `settings_save` names the row or its key (`levels.0`), never the list.
+**Because:** the project (#389): everything a field, keys as in YAML, one Save; group names (#842) and choice values (#872) in words, keys whole as in the schema. Built-in Profiles show as rows too: saving one makes a Config Profile of its id. #1302: a restart is the named exception, so the page names it; the reason comes from `settings_get`, so a person and an agent read the same words. A list row's error sits on its row because `settings_save` names the row or its key (`levels.0`), never the list.
 **Revisit if:** a key needs an input its shape does not give (a duration typed as `1h`); then a shape, not a page.
 
 ### A Field's Origin is one word beside its key
@@ -124,12 +124,12 @@ The one exception is Compare's read-to (`clockLabel`): a position in history, no
 **Because:** the project (#1822): a page showed "1 changed" and Save with no way back. One control means no page can draw one without the other. A page's Cancel loses only edits still in view, and asking would make it two clicks. #2199: with Check above it, Save read as part of Check.
 
 ### A Secret is one masked field; a required value has an asterisk
-**Chose:** every Secret on every page is one `SecretBox` (`ui/src/secret-box.tsx`). Not stored: an empty field. Stored: a fixed row of dots as its value; a click empties it, a blur with nothing typed brings the dots back, saving the dots changes nothing and a typed value replaces the Secret. No Set, Unset or Missing word and no format note: a wrong shape is refused at save, on its field. A × removes a stored one (`SecretInput`). A password typed to sign in or change it is stored nowhere, so it stays a plain password input. A value the person must give (`mustGive`: the schema's `required`, with no default, not nullable, not pinned) has an asterisk after its key; an emptied required text is refused as missing on both sides.
+**Chose:** a stored Secret's dots empty on a click, a blur with nothing typed brings the dots back, saving the dots changes nothing and a typed value replaces the Secret. No Set, Unset or Missing word and no format note: a wrong shape is refused at save, on its field. A × removes a stored one (`SecretInput`). A password typed to sign in or change it is stored nowhere, so it stays a plain password input. A value the person must give (`mustGive`: the schema's `required`, with no default, not nullable, not pinned) has an asterisk after its key; an emptied required text is refused as missing on both sides.
 **Over:** Set, Replace and Remove as separate controls; a mask the length of the value; a state pill or a placeholder such as "32 hex characters" beside the field.
 **Because:** a product decision. `secret_list` serves only whether a Secret is set, so a fixed mask needs nothing more from the server, and its length tells nothing.
 
 ### A Settings row or group head has one question mark
-**Chose:** a state word (Default, File, Pinned, Restarts) starts with a capital. A row or group head shows one `?` at most, after its state words: it holds the key's help, then each state's, one per line. Without a state word the key's own `?` stays beside the key. `StateMarks` in `ui/src/fields.tsx` draws it; Restarts sits beside the key, not after the input. `ui/scripts/settings-help.test.ts` fails on a second `?` or a lowercase state word on any Settings page, with every state a row or group head can have.
+**Chose:** a state word (Default, File, Pinned, Restarts) starts with a capital. A row's or group head's `?` stands after its state words: it holds the key's help, then each state's, one per line. Without a state word the key's own `?` stays beside the key. `StateMarks` in `ui/src/fields.tsx` draws it; Restarts sits beside the key, not after the input. `ui/scripts/settings-help.test.ts` fails on a second `?` or a lowercase state word on any Settings page, with every state a row or group head can have.
 **Over:** a `?` after each of the key, its Origin and its Restarts (`OIDC ? Restarts ?`, `auth.oidc.issuer ? pinned ?`).
 **Because:** the project (#2699): two question marks side by side on one line, and a state word in lowercase beside one in capitals.
 
@@ -155,7 +155,7 @@ The one exception is Compare's read-to (`clockLabel`): a position in history, no
 **Because:** a product decision. A default is shown as the value already; an example is what to type.
 
 ### A list is rows; Add and Edit open the thing's own form
-A list of things (Compare connections, Jellyfin servers, users) is rows with nothing editable in a row, one `Add <thing>` at its head, and the row's actions at its end. Add and Edit open the same form: `Dialog` (`ui/src/form.tsx`) for a handful of fields, `FormPage` at its own address for a thing with sections (a Tracker at `/settings/trackers/<id>`); a page that sets single values stays one form.
+A list of things (Compare connections, Jellyfin servers, users) is rows with nothing editable in a row, `Add` at its head, and the row's actions at its end. Add and Edit open the same form: `Dialog` (`ui/src/form.tsx`) for several fields, `FormPage` at its own address for a thing with sections (a Tracker at `/settings/trackers/<id>`); a page that sets single values stays one form.
 
 **Chose:** each form holds its own Draft and saves alone; Cancel, Escape and a click beside a dialog ask once when something is unsaved. A confirmed Remove on any row saves at once.
 **Over:** every item drawn as an open form beside the others with one page Save (#491, #842); a dialog per page with its own look; a page per thing, a Media path included.
@@ -169,7 +169,7 @@ A list of things (Compare connections, Jellyfin servers, users) is rows with not
 **Revisit if:** a Library holds so many Media paths per Kind that a column scrolls past a screen.
 
 ### Every page's head is one layout
-**Chose:** `PageHead` (`ui/src/page-head.tsx`) draws the head of every list, settings and form page: the heading, one summary beside it (a count, the client's state, a filter), actions at the line's end, tabs on the line below. A Title's and a Want's poster head and Sign-in stay apart. `ListHead` draws a list's heading with its `Add <thing>` ending the line. A form's key breaks only after a `.` (`FieldKey`), its marks kept on its last line. A list of rows shows column labels only once it has a row, a Profile's Levels included. `ui/scripts/page-heads.test.ts` fails on a page drawing its own head.
+**Chose:** `PageHead` (`ui/src/page-head.tsx`) draws the head of every list, settings and form page: one summary beside the heading (a count, the client's state, a filter), tabs on the line below. A Title's and a Want's poster head and Sign-in stay apart. `ListHead` draws a list's heading with its `Add` ending the line. A form's key breaks only after a `.` (`FieldKey`), its marks kept on its last line. A list of rows shows column labels only once it has a row, a Profile's Levels included. `ui/scripts/page-heads.test.ts` fails on a page drawing its own head.
 **Over:** each page placing its count, tabs and Add itself; a key breaking anywhere, or at `_` too.
 **Because:** #2007: the slot beside a heading held a count, a state or nothing; tabs sat on the heading's line on Warnings and under it on Wants; Add floated between headings. A break at `_` still cut a name in two (`delete_removed_` / `files`), and keys stay whole (#1805), so one breaks only between its sections.
 
@@ -179,7 +179,7 @@ A list of things (Compare connections, Jellyfin servers, users) is rows with not
 **Because:** #2201: inside Settings, the heading said Settings twice. Edit sat 250 px from the name it changes, so it read as a control of its own.
 
 ### A page's one `h1` is its name; the browser title follows it
-**Chose:** every page, Not found too, draws one `h1`. `ui/src/page-name.ts` writes the browser title from it, then the h1's `data-page` or else the lit header link, then Bowerbird: `Library · Settings · Bowerbird`. The header marks its lit link `aria-current="page"`, the one source of its look. `ui/scripts/page-names.test.ts` walks every route and fails on a missing `h1`, a title two pages share, or a header with no current link.
+**Chose:** Not found draws its `h1` too. `ui/src/page-name.ts` writes the browser title from the `h1`, then the h1's `data-page` or else the lit header link, then Bowerbird: `Library · Settings · Bowerbird`. The header marks its lit link `aria-current="page"`, the one source of its look. `ui/scripts/page-names.test.ts` walks every route and fails on a missing `h1`, a title two pages share, or a header with no current link.
 **Over:** a table of route names beside the headings, a second place a page's name would live.
 **Because:** #2198: every tab read "Bowerbird", the current link was marked by look alone, and Not found had no heading.
 
