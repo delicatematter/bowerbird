@@ -67,10 +67,7 @@ async fn served(
     bowerbird_rules::register(
         &mut registry,
         profiles,
-        (
-            bowerbird_wants::testing::default_languages(),
-            engine.place_unchecked_of(),
-        ),
+        engine.chain_settings_of(),
         want::title_of(world.store.clone()),
         engine.decide_of(),
     )

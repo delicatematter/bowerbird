@@ -462,6 +462,7 @@ The data the plugin-point traits take and return. `Release`, `ParsedRelease`, `P
 | Verdict | `Verdict` | `verdict` | `accept` or `reject`. |
 | Rule chain | `RULE_CHAIN` | | The fixed Rules every Release passes. Crate `bowerbird-rules`. |
 | Chain decision | `ChainDecision`, `RuleDecision` | `rules[]` | What the whole Rule chain says about one Release. |
+| Chain settings | `ChainSettings`, `ChainSettingsOf` | `engine.languages`, `engine.place_unchecked` | The `engine` settings the Rule chain reads, from one snapshot. |
 | Built-in Profile | `builtin_profiles` | | `4k-web`, `4k`, `4k-bluray`, `1080p`, `1080p-bluray`, `any`; a Config Profile of the same id replaces one. |
 | Profiles | `Profiles`, `CompiledProfile`, `ProfileSummary` | `profile_list` | Every Profile by id, compiled; listed with its origin. |
 | Profile check | `ProfileCheck`, `LevelCheck` | `profile_check`, `release_name`, `part_count`, `lacked`, `why`, `rule_reason`, `language_judged` | Judging a release name or Quality against a Profile, Level by Level, and a name by the Rules that read it alone. |

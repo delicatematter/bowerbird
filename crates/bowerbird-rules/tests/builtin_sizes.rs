@@ -9,8 +9,8 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use bowerbird_core::id::{ProfileId, UserId};
-use bowerbird_core::{CallContext, Caller, ErrorKind, Language, OperationError, Profile, Registry};
-use bowerbird_rules::Profiles;
+use bowerbird_core::{CallContext, Caller, ErrorKind, OperationError, Profile, Registry};
+use bowerbird_rules::{ChainSettings, Profiles};
 use serde_json::{Value, json};
 
 const MB: u64 = 1_000_000;
@@ -23,7 +23,7 @@ fn registry(stored: Value) -> Registry {
     bowerbird_rules::register(
         &mut registry,
         &profiles,
-        (Arc::new(|| vec![Language::Original]), Arc::new(|| false)),
+        Arc::new(ChainSettings::default),
         // These tests give no `title_id`, so neither store read is called.
         Arc::new(|_| Box::pin(async { Err(OperationError::new(ErrorKind::NotFound, "no store")) })),
         Arc::new(|_, _, _| {

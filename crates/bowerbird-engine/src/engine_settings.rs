@@ -3,7 +3,9 @@ use std::sync::Arc;
 use bowerbird_core::{
     Frequency, Language, MinIncrease, Points, Span, ValidationError, language_words,
 };
-use bowerbird_rules::{LanguagesOf, MinIncreaseOf, PlaceUncheckedOf, PointsOf, WhenDone};
+use bowerbird_rules::{
+    ChainSettings, ChainSettingsOf, LanguagesOf, MinIncreaseOf, PointsOf, WhenDone,
+};
 use bowerbird_settings::{Live, SettingsSection};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -140,9 +142,15 @@ pub fn languages_of(settings: Live<EngineSettings>) -> LanguagesOf {
     Arc::new(move || settings.get().languages.clone())
 }
 
-/// `place_unchecked` as saved now, for the Rule chain to read as placement does.
-pub fn place_unchecked_of(settings: Live<EngineSettings>) -> PlaceUncheckedOf {
-    Arc::new(move || settings.get().place_unchecked)
+/// What the Rule chain reads of `engine` as saved now, `place_unchecked` as placement does.
+pub fn chain_settings_of(settings: Live<EngineSettings>) -> ChainSettingsOf {
+    Arc::new(move || {
+        let saved = settings.get();
+        ChainSettings {
+            languages: saved.languages.clone(),
+            place_unchecked: saved.place_unchecked,
+        }
+    })
 }
 
 /// `points` as saved now, for `Profiles` to score by.

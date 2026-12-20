@@ -153,10 +153,7 @@ async fn every_reader_gives_one_verdict_and_reason() {
     bowerbird_rules::register(
         &mut registry,
         &profiles,
-        (
-            bowerbird_wants::testing::default_languages(),
-            engine.place_unchecked_of(),
-        ),
+        engine.chain_settings_of(),
         want::title_of(world.store.clone()),
         engine.decide_of(),
     )
@@ -477,10 +474,7 @@ async fn every_reader_gives_one_verdict_and_reason_for_the_band() {
     bowerbird_rules::register(
         &mut registry,
         &profiles,
-        (
-            bowerbird_wants::testing::default_languages(),
-            engine.place_unchecked_of(),
-        ),
+        engine.chain_settings_of(),
         want::title_of(world.store.clone()),
         engine.decide_of(),
     )
@@ -697,10 +691,7 @@ async fn release_explain_takes_a_release_by_an_alternative_title_as_decide_does(
     bowerbird_rules::register(
         &mut registry,
         &profiles,
-        (
-            bowerbird_wants::testing::default_languages(),
-            engine.place_unchecked_of(),
-        ),
+        engine.chain_settings_of(),
         want::title_of(world.store.clone()),
         engine.decide_of(),
     )
@@ -790,10 +781,7 @@ async fn profile_check_given_a_title_judges_its_language_as_pick_release_does() 
     bowerbird_rules::register(
         &mut registry,
         &profiles,
-        (
-            bowerbird_wants::testing::default_languages(),
-            engine.place_unchecked_of(),
-        ),
+        engine.chain_settings_of(),
         want::title_of(world.store.clone()),
         engine.decide_of(),
     )
@@ -896,10 +884,7 @@ async fn release_explain_given_a_trackers_id_matches_a_foreign_title_as_the_sear
     bowerbird_rules::register(
         &mut registry,
         &profiles,
-        (
-            bowerbird_wants::testing::default_languages(),
-            engine.place_unchecked_of(),
-        ),
+        engine.chain_settings_of(),
         want::title_of(world.store.clone()),
         engine.decide_of(),
     )

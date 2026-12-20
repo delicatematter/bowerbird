@@ -25,12 +25,11 @@ async fn a_hungarian_code_before_the_group_is_turned_down_for_an_english_film() 
     }}));
     let engine = world.engine(world.settings(), world.plugins());
     let mut registry = world.registry_with(&profiles, &engine);
-    let languages = bowerbird_wants::testing::default_languages();
     let title_of = bowerbird_wants::want::title_of(world.store.clone());
     bowerbird_rules::register(
         &mut registry,
         &profiles,
-        (languages, engine.place_unchecked_of()),
+        engine.chain_settings_of(),
         title_of,
         engine.decide_of(),
     )

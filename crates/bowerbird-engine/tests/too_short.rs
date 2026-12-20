@@ -900,10 +900,7 @@ async fn an_incomplete_held_file_is_compared_as_incomplete_and_still_filled() {
     bowerbird_rules::register(
         &mut registry,
         &profiles,
-        (
-            bowerbird_wants::testing::default_languages(),
-            engine.place_unchecked_of(),
-        ),
+        engine.chain_settings_of(),
         want::title_of(world.store.clone()),
         engine.decide_of(),
     )

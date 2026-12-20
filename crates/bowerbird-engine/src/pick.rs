@@ -274,15 +274,15 @@ impl Subject {
     /// (`Wanted::pack_for`).
     fn wanted<'a>(
         &'a self,
-        (languages, orders): (&'a Languages, &'a Orders<'a>),
+        read: &'a DecideSettings,
+        orders: &'a Orders<'a>,
         asked: &'a [PartId],
         job_parts: &'a [PartId],
-        (when_done, place_unchecked): (WhenDone, bool),
     ) -> Wanted<'a> {
         Wanted {
             title: &self.title,
-            languages,
-            place_unchecked,
+            languages: &read.languages,
+            place_unchecked: read.place_unchecked,
             job_parts,
             pack_for: Some(asked),
             parts: &self.parts,
@@ -296,7 +296,7 @@ impl Subject {
             uncounted: &self.inputs.uncounted,
             left_out: &self.inputs.left_out,
             done: self.inputs.done,
-            when_done,
+            when_done: read.when_done,
             same_named: &self.inputs.same_named,
         }
     }
@@ -558,12 +558,17 @@ pub(crate) fn ruled_out_words(judged: &Judged, subject: &Subject) -> Option<Stri
     Some(words.to_owned())
 }
 
-/// What Decide ranks a Title's Releases by besides its Profile.
-pub(crate) struct RankedBy {
-    pub(crate) order: TrackerOrder,
+/// What Decide reads of the `engine` settings for a Title.
+pub(crate) struct DecideSettings {
     pub(crate) languages: Languages,
     pub(crate) when_done: WhenDone,
     pub(crate) place_unchecked: bool,
+}
+
+/// What Decide ranks a Title's Releases by besides its Profile.
+pub(crate) struct RankedBy {
+    pub(crate) order: TrackerOrder,
+    pub(crate) read: DecideSettings,
     pub(crate) used: HashSet<IndexerId>,
 }
 
@@ -579,12 +584,7 @@ pub(crate) fn judge(
 ) -> (Vec<Judged>, Option<usize>) {
     let order = &by.order;
     let orders = Orders::new(&subject.inputs.orders, &subject.parts);
-    let wanted = subject.wanted(
-        (&by.languages, &orders),
-        asked,
-        job_parts,
-        (by.when_done, by.place_unchecked),
-    );
+    let wanted = subject.wanted(&by.read, &orders, asked, job_parts);
     let parser = bowerbird_parser::for_kind(subject.title.kind);
     let (judged, best) = decide::decide(parser, profile, &wanted, order, &by.used, releases);
     let mut sequence: Vec<usize> = (0..judged.len()).collect();
@@ -810,11 +810,11 @@ pub fn decide_of(
             let profile = profiles.compiled(&profile_id)?;
             let subject = store.call(move |c| stored(c, &title_id, None)).await?;
             let order = decide::tracker_order(indexers.as_ref(), &subject.title);
-            let at = (
-                Languages::new(&settings.languages, &subject.title),
-                settings.when_done(),
-                settings.place_unchecked,
-            );
+            let at = DecideSettings {
+                languages: Languages::new(&settings.languages, &subject.title),
+                when_done: settings.when_done(),
+                place_unchecked: settings.place_unchecked,
+            };
             // Parses and judges every Release: CPU work.
             let judging = move || explained(subject, &profile, &order, at, offered);
             (tokio::task::spawn_blocking(judging).await)
@@ -828,7 +828,7 @@ fn explained(
     mut subject: Subject,
     profile: &CompiledProfile,
     order: &TrackerOrder,
-    (languages, when_done, place_unchecked): (Languages, WhenDone, bool),
+    read: DecideSettings,
     offered: Vec<Release>,
 ) -> Vec<Decided> {
     let parser = bowerbird_parser::for_kind(subject.title.kind);
@@ -846,12 +846,7 @@ fn explained(
         subject.unskip_asked(&asked);
         let job_parts = subject.job_parts(&asked);
         let orders = Orders::new(&subject.inputs.orders, &subject.parts);
-        let wanted = subject.wanted(
-            (&languages, &orders),
-            &asked,
-            &job_parts,
-            (when_done, place_unchecked),
-        );
+        let wanted = subject.wanted(&read, &orders, &asked, &job_parts);
         let judged =
             decide::judge_offered(parser, profile, &wanted, order, release, ListedBy::Nobody);
         decided.push(self::decided(judged));
@@ -865,9 +860,11 @@ impl Engine {
         let indexers = self.inner.plugins.indexers.as_ref();
         RankedBy {
             order: decide::tracker_order(indexers, title),
-            languages: self.languages(title),
-            when_done: self.when_done(),
-            place_unchecked: self.place_unchecked(),
+            read: DecideSettings {
+                languages: self.languages(title),
+                when_done: self.when_done(),
+                place_unchecked: self.place_unchecked(),
+            },
             used: decide::used(indexers, title),
         }
     }

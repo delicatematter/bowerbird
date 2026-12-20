@@ -17,8 +17,8 @@ use bowerbird_engine::EngineSettings;
 use bowerbird_import::ImportSource;
 use bowerbird_library::media_file;
 use bowerbird_rules::{
-    CompiledProfile, HeldFiles, OnDisk, Profiles, ReleaseExplain, ReleaseExplainInput,
-    ReleaseInput, TITLE_MATCH, Unmet, WhenDone,
+    ChainSettings, CompiledProfile, HeldFiles, OnDisk, Profiles, ReleaseExplain,
+    ReleaseExplainInput, ReleaseInput, TITLE_MATCH, Unmet, WhenDone,
 };
 use bowerbird_settings::Live;
 use bowerbird_store::feed_reject::{self, FeedReject};
@@ -547,9 +547,9 @@ impl Operation for CompareList {
         .into_iter()
         .filter_map(|(on, source)| on.then_some(source))
         .collect();
-        let (profiles, languages) = (self.explain.profiles(), self.explain.languages());
+        let (profiles, chain) = (self.explain.profiles(), self.explain.settings());
         let when_done = self.engine_settings.get().when_done();
-        let (store_profiles, store_languages) = (profiles.clone(), languages.clone());
+        let (store_profiles, store_languages) = (profiles.clone(), chain.languages.clone());
         let order_of = self.order_of.clone();
         let (found, warnings, reads) = self
             .store
@@ -585,12 +585,9 @@ impl Operation for CompareList {
             .await?;
         // Parses and judges every Not seen row, for the counts: CPU work, off the store.
         let profiles = profiles.clone();
-        let place_unchecked = self.explain.place_unchecked();
-        let found = tokio::task::spawn_blocking(move || {
-            judge_unseen(&profiles, (&languages, place_unchecked), found)
-        })
-        .await
-        .map_err(|error| OperationError::new(ErrorKind::Internal, error.to_string()))?;
+        let found = tokio::task::spawn_blocking(move || judge_unseen(&profiles, &chain, found))
+            .await
+            .map_err(|error| OperationError::new(ErrorKind::Internal, error.to_string()))?;
         let mut counts = CompareCounts::default();
         for (row, _) in &found {
             counts.count(row);
@@ -1876,7 +1873,7 @@ fn listed_after(title: &Title, part_id: &PartId, at: i64) -> bool {
 /// Fills each Not seen row's verdict: one compile of each Profile.
 fn judge_unseen(
     profiles: &Profiles,
-    chain: (&[Language], bool),
+    chain: &ChainSettings,
     rows: Vec<(CompareRow, Pending)>,
 ) -> Vec<(CompareRow, Pending)> {
     let mut compiled: HashMap<ProfileId, Option<CompiledProfile>> = HashMap::new();
@@ -1905,7 +1902,7 @@ fn judge_unseen(
 /// Rule turns it down, its size is unknown, it is not better than the file held, else taken.
 fn verdict(
     profile: &CompiledProfile,
-    chain: (&[Language], bool),
+    chain: &ChainSettings,
     judging: &Judging,
 ) -> Option<CompareVerdict> {
     if let Some(named) = &judging.other_part {

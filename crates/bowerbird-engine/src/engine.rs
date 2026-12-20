@@ -3162,8 +3162,8 @@ impl Engine {
     }
 
     /// [`Engine::place_unchecked`] for `release_explain` and the Check.
-    pub fn place_unchecked_of(&self) -> bowerbird_rules::PlaceUncheckedOf {
-        crate::engine_settings::place_unchecked_of(self.inner.settings.clone())
+    pub fn chain_settings_of(&self) -> bowerbird_rules::ChainSettingsOf {
+        crate::engine_settings::chain_settings_of(self.inner.settings.clone())
     }
 
     /// `engine.upgrade_language_when_done`.

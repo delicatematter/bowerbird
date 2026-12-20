@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use crate::compiled_profile::{CompiledProfile, LevelCheck, Unmet};
 use crate::profiles::Profiles;
 use crate::release_explain::{
-    HeldFiles, LanguagesOf, PlaceUncheckedOf, ReleaseInput, TitleOf, explained_title, judge,
+    ChainSettingsOf, HeldFiles, ReleaseInput, TitleOf, explained_title, judge,
 };
 use crate::rule_chain::{LANGUAGES, NAME_RULES};
 use crate::running::{Measured, Running};
@@ -88,21 +88,15 @@ pub struct ProfileCheckOutput {
 
 pub struct ProfileCheck {
     profiles: Profiles,
-    languages: LanguagesOf,
-    place_unchecked: PlaceUncheckedOf,
+    settings: ChainSettingsOf,
     title_of: TitleOf,
 }
 
 impl ProfileCheck {
-    pub(crate) fn new(
-        profiles: Profiles,
-        (languages, place_unchecked): (LanguagesOf, PlaceUncheckedOf),
-        title_of: TitleOf,
-    ) -> Self {
+    pub(crate) fn new(profiles: Profiles, settings: ChainSettingsOf, title_of: TitleOf) -> Self {
         Self {
             profiles,
-            languages,
-            place_unchecked,
+            settings,
             title_of,
         }
     }
@@ -118,7 +112,7 @@ impl ProfileCheck {
         input: &ProfileCheckInput,
         titled: Option<&(Title, Vec<Title>)>,
     ) -> (Option<String>, bool) {
-        let order = (self.languages)();
+        let settings = (self.settings)();
         let own = input.own_languages.as_deref();
         let untitled;
         let (title, same_named) = match titled {
@@ -140,7 +134,7 @@ impl ProfileCheck {
         };
         let explained = judge(
             profile,
-            (&order, (self.place_unchecked)()),
+            &settings,
             (title, same_named),
             None,
             std::slice::from_ref(&given),
@@ -155,7 +149,7 @@ impl ProfileCheck {
         let judged = titled.is_some()
             || own.is_some()
             || !Languages::names_one(&explained.parsed.languages)
-                && order.contains(&Language::Original);
+                && settings.languages.contains(&Language::Original);
         let reason = (explained.decision.rules.iter())
             .filter(|rule| NAME_RULES.contains(&rule.rule.as_str()))
             .filter(|rule| judged || rule.rule != LANGUAGES)
@@ -256,11 +250,8 @@ mod tests {
     use super::*;
 
     /// `engine.languages` and `engine.place_unchecked` at their defaults.
-    fn defaults() -> (LanguagesOf, PlaceUncheckedOf) {
-        (
-            std::sync::Arc::new(|| vec![Language::Original]),
-            std::sync::Arc::new(|| false),
-        )
+    fn defaults() -> ChainSettingsOf {
+        std::sync::Arc::new(crate::ChainSettings::default)
     }
 
     fn no_title() -> TitleOf {

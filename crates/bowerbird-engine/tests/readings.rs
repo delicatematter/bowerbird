@@ -568,10 +568,7 @@ async fn release_explain_reads_a_name_by_its_published_date_as_decide_does() {
     bowerbird_rules::register(
         &mut registry,
         &profiles(),
-        (
-            bowerbird_wants::testing::default_languages(),
-            lib.engine.place_unchecked_of(),
-        ),
+        lib.engine.chain_settings_of(),
         want::title_of(lib.world.store.clone()),
         lib.engine.decide_of(),
     )

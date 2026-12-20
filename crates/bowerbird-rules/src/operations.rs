@@ -2,13 +2,13 @@ use bowerbird_core::{Registry, RegistryError};
 
 use crate::profile_check::ProfileCheck;
 use crate::profiles::Profiles;
-use crate::release_explain::{DecideOf, LanguagesOf, PlaceUncheckedOf, ReleaseExplain, TitleOf};
+use crate::release_explain::{ChainSettingsOf, DecideOf, ReleaseExplain, TitleOf};
 
 pub fn register(
     registry: &mut Registry,
     profiles: &Profiles,
     // What the Rule chain reads of `engine` settings.
-    settings: (LanguagesOf, PlaceUncheckedOf),
+    settings: ChainSettingsOf,
     title_of: TitleOf,
     decide_of: DecideOf,
 ) -> Result<(), RegistryError> {

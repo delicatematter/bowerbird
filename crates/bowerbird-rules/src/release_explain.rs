@@ -142,8 +142,26 @@ pub struct ExplainedRelease {
 /// `engine.languages` as saved now; a closure because the engine depends on this crate.
 pub type LanguagesOf = Arc<dyn Fn() -> Vec<Language> + Send + Sync>;
 
-/// `engine.place_unchecked` as saved now, as [`LanguagesOf`].
-pub type PlaceUncheckedOf = Arc<dyn Fn() -> bool + Send + Sync>;
+/// What the Rule chain reads of the `engine` settings.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ChainSettings {
+    pub languages: Vec<Language>,
+    /// Placement reads it too.
+    pub place_unchecked: bool,
+}
+
+/// The `engine` defaults.
+impl Default for ChainSettings {
+    fn default() -> Self {
+        Self {
+            languages: vec![Language::Original],
+            place_unchecked: false,
+        }
+    }
+}
+
+/// [`ChainSettings`] as saved now, as [`LanguagesOf`].
+pub type ChainSettingsOf = Arc<dyn Fn() -> ChainSettings + Send + Sync>;
 
 /// A stored Title and the other Titles a Release under its name may be, as Decide reads
 /// them; a closure because the store's crates depend on this one.
@@ -177,8 +195,7 @@ pub enum HeldFiles {
 
 pub struct ReleaseExplain {
     profiles: Profiles,
-    languages: LanguagesOf,
-    place_unchecked: PlaceUncheckedOf,
+    settings: ChainSettingsOf,
     title_of: TitleOf,
     decide_of: DecideOf,
 }
@@ -186,14 +203,13 @@ pub struct ReleaseExplain {
 impl ReleaseExplain {
     pub fn new(
         profiles: Profiles,
-        (languages, place_unchecked): (LanguagesOf, PlaceUncheckedOf),
+        settings: ChainSettingsOf,
         title_of: TitleOf,
         decide_of: DecideOf,
     ) -> Self {
         Self {
             profiles,
-            languages,
-            place_unchecked,
+            settings,
             title_of,
             decide_of,
         }
@@ -203,14 +219,9 @@ impl ReleaseExplain {
         &self.profiles
     }
 
-    /// `engine.languages` as saved now.
-    pub fn languages(&self) -> Vec<Language> {
-        (self.languages)()
-    }
-
-    /// `engine.place_unchecked` as saved now.
-    pub fn place_unchecked(&self) -> bool {
-        (self.place_unchecked)()
+    /// The `engine` settings the chain reads, as saved now.
+    pub fn settings(&self) -> ChainSettings {
+        (self.settings)()
     }
 }
 
@@ -230,7 +241,7 @@ impl Operation for ReleaseExplain {
         input: ReleaseExplainInput,
     ) -> Result<ReleaseExplainOutput, OperationError> {
         let compiled = self.profiles.compiled(&input.profile_id)?;
-        let (languages, place_unchecked) = ((self.languages)(), (self.place_unchecked)());
+        let settings = (self.settings)();
         let (title, same_named, held) = match &input.title_id {
             Some(_) if named(&input) => {
                 return Err(invalid(
@@ -251,7 +262,7 @@ impl Operation for ReleaseExplain {
             let title = (&title, &same_named[..]);
             let releases = judge(
                 &compiled,
-                (&languages, place_unchecked),
+                &settings,
                 title,
                 input.running,
                 &input.releases,
@@ -386,7 +397,7 @@ pub(crate) fn explained_title(
 /// `release_explain`'s one path, which Compare also judges a Release of theirs by.
 pub fn judge(
     profile: &CompiledProfile,
-    (languages, place_unchecked): (&[Language], bool),
+    settings: &ChainSettings,
     (title, same_named): (&Title, &[Title]),
     running: Option<Span>,
     releases: &[ReleaseInput],
@@ -400,7 +411,7 @@ pub fn judge(
             std::iter::repeat_n(running.map(Running::minutes_of), parts.max(1)),
         )
     };
-    let languages = Languages::new(languages, title);
+    let languages = Languages::new(&settings.languages, title);
     let mut explained = Vec::with_capacity(releases.len());
     for (index, given) in releases.iter().enumerate() {
         let release = release_of(given);
@@ -456,7 +467,7 @@ pub fn judge(
             title,
             same_named,
             languages: &languages,
-            place_unchecked,
+            place_unchecked: settings.place_unchecked,
         });
         let upgrade = match decided {
             Some(decided) => decided.upgrade.clone(),
@@ -630,7 +641,10 @@ mod tests {
         let held = on_disk(input);
         judge(
             profile,
-            (languages, false),
+            &ChainSettings {
+                languages: languages.to_vec(),
+                place_unchecked: false,
+            },
             (&title, &[]),
             input.running,
             &input.releases,

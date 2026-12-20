@@ -429,8 +429,8 @@ impl Engine {
                 by.order.points.insert(id.clone(), points);
             }
         }
-        by.languages = Languages::new(&settings.languages, title);
-        by.when_done = settings.when_done();
+        by.read.languages = Languages::new(&settings.languages, title);
+        by.read.when_done = settings.when_done();
         Ok((profile, by))
     }
 }
