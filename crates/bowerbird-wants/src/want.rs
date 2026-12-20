@@ -2887,12 +2887,10 @@ pub fn forget_removed(connection: &Connection, before: i64) -> Result<u64, Store
 pub fn filled_titles(connection: &Connection) -> Result<Vec<(Title, i64)>, StoreError> {
     let records = title_records_where(
         connection,
-        "json_extract(title.body, '$.metadata_at') IS NOT NULL
-             AND json_extract(title.body, '$.removed_at') IS NULL
-             AND (json_extract(title.body, '$.ids.tmdb_id') IS NOT NULL
-                 OR json_extract(title.body, '$.ids.tvdb_id') IS NOT NULL
-                 OR json_extract(title.body, '$.ids.imdb_id') IS NOT NULL)
-             ORDER BY title.id",
+        concat!(
+            matched_title!(),
+            " AND json_extract(title.body, '$.removed_at') IS NULL ORDER BY title.id"
+        ),
         [],
     )?;
     Ok(records
