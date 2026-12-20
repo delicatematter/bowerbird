@@ -54,7 +54,8 @@
   --green-ground: #0e1c13;
   --beam: #fff1d6;
   --film-hole: #4a4b54;
-  --film-frame-line: #3a3b43;
+  --film-frame-odd: #0e0e11;
+  --film-frame-even: #15161a;
   --held: linear-gradient(180deg, #e6e7ea, #b0b2b9);
 
   --display: "Inter Tight", "Helvetica Neue", Arial, sans-serif;
@@ -3667,7 +3668,7 @@ code.path > span {
   align-items: start;
 }
 
-/* A strip of film: sprocket holes down each edge, a frame line after every third item (3 x 36 px). */
+/* A strip of film: sprocket holes down each edge, a 4 px gap after every third item (3 x 36 px), the frames between alternating two fills. */
 .settings-side {
   position: sticky;
   top: 20px;
@@ -3676,8 +3677,7 @@ code.path > span {
   background:
     repeating-linear-gradient(180deg, var(--film-hole) 0 8px, transparent 8px 16px) 4px 0 / 5px 100% no-repeat,
     repeating-linear-gradient(180deg, var(--film-hole) 0 8px, transparent 8px 16px) calc(100% - 4px) 0 / 5px 100% no-repeat,
-    repeating-linear-gradient(180deg, transparent 0 106px, var(--film-frame-line) 106px 108px) 14px 12px / calc(100% - 28px) 100% no-repeat,
-    linear-gradient(#0b0b0d, #0b0b0d) 14px 0 / calc(100% - 28px) 100% no-repeat,
+    repeating-linear-gradient(180deg, #030304 0 2px, var(--film-frame-odd) 2px 106px, #030304 106px 110px, var(--film-frame-even) 110px 214px, #030304 214px 216px) 14px 11px / calc(100% - 28px) 100% no-repeat,
     #030304;
 }
 

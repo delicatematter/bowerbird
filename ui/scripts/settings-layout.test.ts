@@ -104,31 +104,29 @@ for (const width of [1440, 390]) {
 
 const { SettingsLayout } = await load<{ SettingsLayout: ComponentType<{ path: string; children?: unknown }> }>("pages/Settings.tsx");
 
-/** The open entry's look; the strip's frame line (read from its background) against the items: after which items it falls in the gap. */
+/** The open entry's look; the strip's gaps (read from its background) against the items: after which items one is centered on the boundary. */
 const FILM = `(() => {
   const side = document.querySelector(".settings-side");
   const links = [...side.querySelectorAll("a")];
   const top = side.getBoundingClientRect().top;
   const style = getComputedStyle(side);
   const start = Number.parseInt(style.backgroundPositionY.split(", ")[2], 10);
-  const lines = Array.from({ length: 4 }, (_, n) => [start + 106 + 108 * n, start + 108 + 108 * n]);
+  const middles = Array.from({ length: 4 }, (_, n) => start + 108 + 108 * n);
   const lit = getComputedStyle(links.find((a) => a.getAttribute("aria-current") === "page"));
   const box = (a) => [a.getBoundingClientRect().top - top, a.getBoundingClientRect().bottom - top];
   return {
     lit: [lit.backgroundColor, lit.color, lit.fontWeight, lit.borderRadius],
-    drawn: /rgb\\(58, 59, 67\\) 106px(, rgb\\(58, 59, 67\\))? 108px/.test(style.backgroundImage),
-    after: links.flatMap((a, at) => at + 1 < links.length && lines.some(([from, to]) => from >= box(a)[1] - 0.01 && to <= box(links[at + 1])[0] + 0.01) ? [at + 1] : []),
-    across: links.some((a) => lines.some(([from, to]) => from < box(a)[1] && to > box(a)[0])),
+    drawn: ["rgb(14, 14, 17)", "rgb(21, 22, 26)", "110px", "214px"].every((part) => style.backgroundImage.includes(part)),
+    after: links.flatMap((a, at) => at + 1 < links.length && middles.some((m) => Math.abs(m - (box(a)[1] + box(links[at + 1])[0]) / 2) < 0.01) ? [at + 1] : []),
   };
 })()`;
 
-// #2980. Mutation: the open entry's background back to `--raised`, or the frame line's period changed from 108 px.
-test("the Settings side list is a film strip: the open entry is lit, and a frame line follows every third item", { ...BOUNDED, skip: noChrome }, async () => {
+// #2980, #3004. Mutation: the open entry's background back to `--raised`, or the frame period changed from 108 px.
+test("the Settings side list is a film strip: the open entry is lit, and a 4 px gap is centered after every third item", { ...BOUNDED, skip: noChrome }, async () => {
   const page = await mount(() => createElement(SettingsLayout, { path: "/settings/metadata" }), "/settings/metadata", answers);
   const nav = page.findAll((element) => element.matches("nav.settings-side"))[0];
-  const seen = await measure<{ lit: string[]; drawn: boolean; after: number[]; across: boolean }>(`<div class="settings-layout">${nav?.outerHTML ?? ""}</div>`, 1400, FILM, { height: 900 });
+  const seen = await measure<{ lit: string[]; drawn: boolean; after: number[] }>(`<div class="settings-layout">${nav?.outerHTML ?? ""}</div>`, 1400, FILM, { height: 900 });
   assert.deepEqual(seen.lit, ["rgb(255, 241, 214)", "rgb(11, 11, 13)", "600", "2px"]);
-  assert.ok(seen.drawn, "a 2 px line in the frame color every 108 px");
-  assert.deepEqual(seen.after, [3, 6, 9], "a line after the third, sixth and ninth item");
-  assert.equal(seen.across, false, "no line crosses an item");
+  assert.ok(seen.drawn, "two frame fills, a 4 px gap of the base color between them");
+  assert.deepEqual(seen.after, [3, 6, 9], "a gap centered after the third, sixth and ninth item");
 });
