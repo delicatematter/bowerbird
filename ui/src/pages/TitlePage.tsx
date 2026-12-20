@@ -1192,10 +1192,9 @@ function UpgradePill({ file, profiled }: { file: TitleFile; profiled: boolean })
   const judged = upgradeWord(file, profiled);
   if (!judged) return null;
   return (
-    <>
-      <span className="pill">{judged.word}</span>
-      <Help text={judged.help} about={judged.word} />
-    </>
+    <span className="key-end">
+      <span className="pill">{judged.word}</span> <Help text={judged.help} about={judged.word} />
+    </span>
   );
 }
 

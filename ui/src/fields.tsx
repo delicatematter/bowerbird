@@ -17,7 +17,7 @@ import { marks, mustGive, originMark, scalar } from "./field-marks";
 import { sayDone } from "./notice";
 import { SaveCancel } from "./save-cancel";
 import { at, withAt } from "./tree";
-import { digitsOf, fittingLetter, shownNumber, spanUnit, storedOf, TIME_MENU, timeWord, unitOf, unitWords, type Digits, type Unit } from "./units";
+import { digitsOf, fittingLetter, shownNumber, spanUnit, storedOf, textWidthOf, TIME_MENU, timeWord, unitOf, unitWords, type Digits, type Unit } from "./units";
 import {
   chosen,
   defaults,
@@ -797,7 +797,7 @@ export function Input(props: {
           onChange={(e) => set(e.target.value)}
         />
       ) : (
-        <input type="text" aria-label={label} aria-describedby={describedBy} value={text} placeholder={placeholder} pattern={field.pattern ?? undefined} disabled={disabled} onChange={(e) => set(e.target.value)} />
+        <input type="text" className={`text-${textWidthOf(field, text)}`} aria-label={label} aria-describedby={describedBy} value={text} placeholder={placeholder} pattern={field.pattern ?? undefined} disabled={disabled} onChange={(e) => set(e.target.value)} />
       );
     }
     case "integer":

@@ -2118,7 +2118,7 @@ td .field-error {
 
 .title-head .facts {
   grid-column: 2;
-  grid-template-columns: 7.5rem minmax(0, 1fr);
+  grid-template-columns: max-content minmax(0, 1fr);
   min-width: 15rem;
   margin: var(--space-3) 0 0;
 }
@@ -2878,7 +2878,7 @@ tr.arrived {
 
 /* Room for a Level's three numbers to sit apart, as on the Profiles page. */
 .profile-levels {
-  width: 28rem;
+  width: 22rem;
   max-width: 100%;
 }
 
@@ -3854,12 +3854,12 @@ code.path > span {
   font-family: var(--mono);
 }
 
-/* A Config item or a settings section: a collapsible item whose fields pack two to a line
-   when the card is wide, so a wide screen carries no blank half. */
+/* A Config item or a settings section: fields pack two to a line when two fit, each column as wide as
+   a key and its control, from the left; no column stretches, so a second one never floats right (#2988). */
 .settings-form,
 .config-item {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(calc(var(--key-col, 160px) + 340px), 100%), 1fr));
+  grid-template-columns: repeat(auto-fill, min(calc(var(--key-col, 160px) + 420px), 100%));
   column-gap: var(--space-10);
   margin-bottom: var(--space-4);
   padding: 0 var(--space-7);
@@ -3931,7 +3931,7 @@ button.fold:hover {
   grid-template-columns: var(--key-col, max-content) minmax(0, 1fr);
   gap: var(--space-7);
   align-items: center;
-  min-height: 52px;
+  min-height: calc(var(--control) + 2 * var(--space-3));
   padding-block: var(--space-3);
   border-top: 1px solid var(--line-faint);
   position: relative;
@@ -4085,6 +4085,19 @@ button.head-tip:active {
   min-width: min(12rem, 100%);
   max-width: 560px;
   font-family: var(--mono);
+}
+
+/* Rule 44: a word is as wide as its word, so Reset sits right after it; an address or a path stays wide. */
+.field-value > input.text-short {
+  flex: 0 1 calc(16ch + 26px);
+}
+
+.field-value > input.text-mid {
+  flex: 0 1 calc(28ch + 26px);
+}
+
+.field-value > .secret {
+  flex: 0 1 calc(36ch + 26px);
 }
 
 /* One width, a long option cut, so a long Media path neither widens the row nor pushes Reset under it (#2453). */

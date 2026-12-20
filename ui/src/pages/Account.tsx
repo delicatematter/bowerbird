@@ -84,7 +84,7 @@ function Username({ user, onChanged }: { user: User; onChanged: () => void }) {
     );
   return (
     <OwnRow id={USERNAME} label="Username" changed={edit !== undefined} refusal={problem}>
-      <input id={USERNAME} type="text" autoComplete="username" value={name} onChange={(e) => type(e.target.value)} />
+      <input id={USERNAME} type="text" className="text-short" autoComplete="username" value={name} onChange={(e) => type(e.target.value)} />
     </OwnRow>
   );
 }

@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Field } from "../src/types.ts";
-import { digitsOf, GB, shownNumber, fittingLetter, spanUnit, storedOf, timeAmount, timeWord, unitOf, frequencyUnit } from "../src/units.ts";
+import { digitsOf, GB, textWidthOf, shownNumber, fittingLetter, spanUnit, storedOf, timeAmount, timeWord, unitOf, frequencyUnit } from "../src/units.ts";
 import { rateBytes, sizeBytes, spanSeconds } from "../src/words.ts";
 
 const field = (key: string, shape: Field["shape"], more: Partial<Field> = {}) => ({ key, shape, default: null, example: null, maximum: null, fields: [], ...more }) as unknown as Field;
@@ -52,6 +52,14 @@ test("a field is as wide as its expected value, in a few steps", () => {
   assert.equal(digitsOf(field("retention.events", "span", { default: "30d" }), unitOf(field("retention.events", "span", { default: "30d" }))), 4);
   assert.equal(digitsOf(field("serve.port", "integer", { default: 9090, maximum: 65535 }), undefined), 6);
   assert.equal(digitsOf(field("max_bytes", "integer", { maximum: 18446744073709552000 }), undefined), 10);
+});
+
+// Mutation: every text input wide, or an address judged by its length alone.
+test("a text field is wide for an address or a path and as wide as its word otherwise", () => {
+  assert.equal(textWidthOf(field("qbittorrent.username", "text", { example: "admin" }), ""), "short");
+  assert.equal(textWidthOf(field("qbittorrent.url", "text", { example: "http://qb:80" }), ""), "wide");
+  assert.equal(textWidthOf(field("qbittorrent.save_path", "text", { example: "/downloads" }), ""), "wide");
+  assert.equal(textWidthOf(field("auth.oidc.client_id", "text"), "0123456789-abcdefghijklmn"), "mid");
 });
 
 // Mutation: a letter shown for a word (`h`, `d`), or the plural kept for 1.

@@ -194,6 +194,16 @@ export function storedOf(text: string, unit: Unit): string | undefined {
 /** A value with its unit, as a read-only place writes it: `1.5 hrs`. */
 export const unitWords = (stored: string, unit: Unit) => `${shownNumber(stored, unit)} ${unit.word}`;
 
+/** A text input's width (rule 44): an address or a path is wide; a name or a word is as wide as the longest of its example, default and value. */
+export type TextWidth = "short" | "mid" | "wide";
+
+export function textWidthOf(field: Field, text: string): TextWidth {
+  const seen = [field.example, field.default, text].filter((value): value is string => typeof value === "string");
+  if (seen.some((value) => /[/\\]/.test(value))) return "wide";
+  const longest = Math.max(0, ...seen.map((value) => value.length));
+  return longest <= 14 ? "short" : longest <= 26 ? "mid" : "wide";
+}
+
 /** The width steps, in digits: a few, so fields on a page line up (design language rule 44). */
 export const DIGIT_STEPS = [4, 6, 10] as const;
 export type Digits = (typeof DIGIT_STEPS)[number];
