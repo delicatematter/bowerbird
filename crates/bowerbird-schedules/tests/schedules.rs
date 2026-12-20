@@ -4,8 +4,9 @@
     reason = "test helpers, outside #[test] functions"
 )]
 
-use std::sync::Arc;
+use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use bowerbird_core::Span;
@@ -29,6 +30,8 @@ struct Harness {
     gate: Arc<Semaphore>,
     /// Told as the library scan's work starts, by when its run is recorded.
     started: Arc<Notify>,
+    /// The Schedules whose feature is set up now.
+    features: Arc<Mutex<BTreeSet<ScheduleName>>>,
 }
 
 fn harness() -> Harness {
@@ -46,7 +49,7 @@ fn harness() -> Harness {
         let index = BUILT_IN.iter().position(|b| b.name == name).unwrap();
         let (runs, gate, started) = (Arc::clone(&all), Arc::clone(&held), Arc::clone(&told));
         let gated = name == ScheduleName::LibraryScan;
-        let nothing = name == ScheduleName::Retention;
+        let nothing = name == ScheduleName::Pruning;
         work(move |_: Run| {
             let (runs, gate, started) =
                 (Arc::clone(&runs), Arc::clone(&gate), Arc::clone(&started));
@@ -61,11 +64,17 @@ fn harness() -> Harness {
             }
         })
     };
+    let features = Arc::new(Mutex::new(BTreeSet::new()));
+    let feature_on = Arc::clone(&features);
     let schedules = Schedules::new(
         store.clone(),
         EventBus::default(),
         works,
         Arc::new(std::collections::BTreeMap::new),
+        Arc::new(move |name| {
+            matches!(name, ScheduleName::Certificate | ScheduleName::WatchSync)
+                .then(|| feature_on.lock().unwrap().contains(&name))
+        }),
     );
     Harness {
         _dir: dir,
@@ -74,6 +83,7 @@ fn harness() -> Harness {
         runs,
         gate,
         started,
+        features,
     }
 }
 
@@ -119,6 +129,15 @@ impl Harness {
         self.schedules.ended(&started.id).await.unwrap()
     }
 
+    fn feature(&self, name: ScheduleName, on: bool) {
+        let mut features = self.features.lock().unwrap();
+        if on {
+            features.insert(name);
+        } else {
+            features.remove(&name);
+        }
+    }
+
     async fn next_run(&self, name: ScheduleName) -> Option<i64> {
         let schedule = self.schedule(name).await;
         schedule.next_run_at.as_deref().and_then(date::seconds)
@@ -131,8 +150,16 @@ async fn a_new_schedule_every_so_often_runs_at_once_and_then_at_its_interval() {
     let now = date::now_seconds();
     h.schedules.run_due_at(now).await.unwrap();
     assert!(
-        BUILT_IN.iter().all(|b| h.runs_of(b.name) == 1),
+        BUILT_IN
+            .iter()
+            .filter(|b| b.follows.is_none())
+            .all(|b| h.runs_of(b.name) == 1),
         "every built-in runs at first start"
+    );
+    assert_eq!(
+        h.runs_of(ScheduleName::Certificate),
+        0,
+        "its feature is off"
     );
     let scan = h.schedule(ScheduleName::LibraryScan).await;
     assert_eq!(scan.runs.len(), 1);
@@ -381,10 +408,10 @@ async fn a_run_unfinished_at_start_ends_interrupted() {
 #[tokio::test]
 async fn a_run_that_did_nothing_updates_its_last_run_and_logs_no_event() {
     let h = harness();
-    let retention = h.schedule(ScheduleName::Retention).await;
+    let retention = h.schedule(ScheduleName::Pruning).await;
     let run = h.run_to_end(&retention.id).await;
     assert_eq!(run.outcome.as_deref(), Some("0 pruned"));
-    let retention = h.schedule(ScheduleName::Retention).await;
+    let retention = h.schedule(ScheduleName::Pruning).await;
     assert_eq!(
         retention.runs[0].id, run.id,
         "the last run is the one that did nothing"
@@ -491,4 +518,106 @@ async fn run_now_answers_at_once_and_its_end_is_read_later() {
     assert_eq!(listed.runs[0].outcome.as_deref(), Some("done"));
     assert_eq!(h.schedule_rans().await, 1);
     assert_eq!(h.runs_of(ScheduleName::LibraryScan), 1);
+}
+
+/// #2936: a Schedule that follows a feature is on exactly while it is set up, whatever the
+/// store holds, and it runs once a day for the certificate.
+#[tokio::test]
+async fn certificate_and_watch_sync_are_on_exactly_while_their_feature_is() {
+    let h = harness();
+    for name in [ScheduleName::Certificate, ScheduleName::WatchSync] {
+        let off = h.schedule(name).await;
+        assert!(!off.on && off.next_run_at.is_none(), "{name} without it");
+        h.feature(name, true);
+        let on = h.schedule(name).await;
+        assert!(on.on, "{name} with it");
+        assert!(on.next_run_at.is_some());
+        // A stored switch an older build wrote decides nothing.
+        let id = on.id.clone();
+        h.store
+            .call(move |c| {
+                c.execute(
+                    "UPDATE schedule SET body = json_set(body, '$.on', json('false')) WHERE id = ?1",
+                    [id.as_str()],
+                )?;
+                Ok(())
+            })
+            .await
+            .unwrap();
+        assert!(h.schedule(name).await.on, "{name} read past a stored off");
+        h.feature(name, false);
+        assert!(!h.schedule(name).await.on, "{name} off again");
+    }
+    h.feature(ScheduleName::Certificate, true);
+    let certificate = h.schedule(ScheduleName::Certificate).await;
+    assert_eq!(certificate.when, Span::days(1));
+    let next = h.next_run(ScheduleName::Certificate).await.unwrap();
+    h.schedules.run_due_at(next - 1).await.unwrap();
+    assert_eq!(h.runs_of(ScheduleName::Certificate), 0);
+    h.schedules.run_due_at(next).await.unwrap();
+    assert_eq!(h.runs_of(ScheduleName::Certificate), 1);
+}
+
+#[tokio::test]
+async fn schedule_set_refuses_to_switch_a_followed_schedule_either_way() {
+    let h = harness();
+    for name in [ScheduleName::Certificate, ScheduleName::WatchSync] {
+        for feature in [false, true] {
+            h.feature(name, feature);
+            let id = ScheduleRef::Name(name);
+            let refused = h
+                .schedules
+                .set(&id, Some(!feature), None, "test".into())
+                .await
+                .unwrap_err();
+            assert_eq!(refused.kind, ErrorKind::InvalidInput);
+            assert!(refused.message.starts_with("on: "), "{}", refused.message);
+            assert_eq!(h.schedule(name).await.on, feature);
+            // Its cadence stays editable, and the state it has is no change.
+            let (set, _) = h
+                .schedules
+                .set(&id, Some(feature), Some(Span::hours(2)), "test".into())
+                .await
+                .unwrap();
+            assert_eq!((set.on, set.when), (feature, Span::hours(2)));
+        }
+    }
+}
+
+/// #2936: the Schedule was `retention`; a row an older build stored under that name is not
+/// read, and `pruning` starts and runs at its default.
+#[tokio::test]
+async fn a_stored_retention_row_is_left_alone_and_pruning_runs_at_its_default() {
+    let h = harness();
+    let old = ScheduleId::generate();
+    let id = old.clone();
+    h.store
+        .call(move |c| {
+            c.execute(
+                "INSERT INTO schedule (id, name, body) VALUES (?1, 'retention', ?2)",
+                rusqlite::params![
+                    id.as_str(),
+                    format!(
+                        r#"{{"id":"{id}","name":"retention","on":false,"when":"90d","next_run_at":null}}"#
+                    )
+                ],
+            )?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+    h.schedules.start().await;
+    let pruning = h.schedule(ScheduleName::Pruning).await;
+    assert!(pruning.on);
+    assert_eq!(pruning.when, Span::days(1));
+    assert!(
+        h.schedules
+            .list()
+            .await
+            .unwrap()
+            .iter()
+            .all(|s| s.id != old)
+    );
+    h.schedules.run_due_at(date::now_seconds()).await.unwrap();
+    assert_eq!(h.runs_of(ScheduleName::Pruning), 1);
 }

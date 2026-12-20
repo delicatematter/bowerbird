@@ -67,7 +67,7 @@
 **Revisit if:** those Job or step fields change shape.
 
 ### Retention runs apart from the Engine
-**Chose:** `Retention::prune`, run by the `retention` Schedule ([schedules.md](schedules.md)) in its own task.
+**Chose:** `Retention::prune`, run by the `pruning` Schedule ([schedules.md](schedules.md)) in its own task.
 **Over:** a step in the Engine's worker.
 **Because:** a long prune never holds up Jobs.
 

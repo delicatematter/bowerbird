@@ -68,6 +68,8 @@ pub struct Schedule {
     pub name: ScheduleName,
     pub description: String,
     pub on: bool,
+    /// On exactly while its feature is set up: `schedule_set` cannot switch it.
+    pub follows: bool,
     pub when: Span,
     /// RFC 3339, UTC. Absent while off.
     pub next_run_at: Option<String>,
@@ -165,6 +167,7 @@ struct Inner {
     running: Mutex<HashMap<ScheduleName, i64>>,
     wake: Notify,
     trackers_on: TrackersOn,
+    follows: Follows,
     first_tracker: Mutex<FirstTracker>,
     new_feeds: Mutex<NewFeeds>,
 }
@@ -172,6 +175,9 @@ struct Inner {
 /// The Trackers on now, each with whether it has a Feed: `missing_search` answers
 /// `no Tracker` by none on.
 pub type TrackersOn = Arc<dyn Fn() -> BTreeMap<IndexerId, bool> + Send + Sync>;
+/// Whether the feature a Schedule follows ([`BuiltIn::follows`]) is set up now; `None` for a
+/// Schedule that follows none.
+pub type Follows = Arc<dyn Fn(ScheduleName) -> Option<bool> + Send + Sync>;
 
 /// `missing_search` runs once when no Tracker is on and then one is (#2216). `were` starts
 /// as the start found it, so a restart runs nothing.
@@ -195,6 +201,7 @@ impl Schedules {
         bus: EventBus,
         works: impl Fn(ScheduleName) -> Work,
         trackers_on: TrackersOn,
+        follows: Follows,
     ) -> Self {
         let defaults = BUILT_IN
             .iter()
@@ -214,6 +221,7 @@ impl Schedules {
                 }),
                 new_feeds: Mutex::default(),
                 trackers_on,
+                follows,
             }),
         }
     }
@@ -560,7 +568,7 @@ impl Schedules {
         let rows = self.records(date::now_seconds()).await?;
         let mut schedules = Vec::new();
         for (schedule, (default, _)) in rows {
-            schedules.push(self.schedule(schedule, default.description).await?);
+            schedules.push(self.schedule(schedule, default).await?);
         }
         Ok(schedules)
     }
@@ -580,10 +588,18 @@ impl Schedules {
                 .map_err(|why| OperationError::new(ErrorKind::InvalidInput, why))?;
         }
         let (mut schedule, (default, _)) = self.record(id).await?;
+        if let (Some(on), Some(feature)) = (on, default.follows)
+            && on != schedule.on
+        {
+            return Err(OperationError::new(
+                ErrorKind::InvalidInput,
+                format!("on: {} is on exactly while {feature}", schedule.name),
+            ));
+        }
         let on = on.filter(|on| *on != schedule.on);
         let when = when.filter(|when| *when != schedule.when);
         if on.is_none() && when.is_none() && (!schedule.on || schedule.next_run_at.is_some()) {
-            return Ok((self.schedule(schedule, default.description).await?, None));
+            return Ok((self.schedule(schedule, default).await?, None));
         }
         let mut change: Vec<String> = Vec::new();
         if let Some(on) = on {
@@ -631,7 +647,7 @@ impl Schedules {
         self.inner.bus.publish(logged);
         self.inner.wake.notify_one();
         Ok((
-            self.schedule(schedule, default.description).await?,
+            self.schedule(schedule, default).await?,
             Some(change.join(" · ")),
         ))
     }
@@ -647,20 +663,17 @@ impl Schedules {
         Ok(started)
     }
 
-    /// Starts a run of `name` now for `cause`, as long as it is on; refused while it runs.
+    /// Starts a run of `name` now for `cause`, on or off; refused while it runs.
     pub async fn run_for(
         &self,
         name: ScheduleName,
         cause: RunCause,
-    ) -> Result<Option<ScheduleRun>, OperationError> {
+    ) -> Result<ScheduleRun, OperationError> {
         let (schedule, (_, work)) = self.record(&ScheduleRef::Name(name)).await?;
-        if !schedule.on {
-            return Ok(None);
-        }
         let (started, _) = self
             .begin(&schedule, work, date::now_seconds(), None, Some(cause))
             .await?;
-        Ok(Some(started))
+        Ok(started)
     }
 
     /// Waits for the run to end and answers it as stored, for tests. Watches the bus, as an
@@ -693,7 +706,7 @@ impl Schedules {
     async fn schedule(
         &self,
         schedule: ScheduleRecord,
-        description: &str,
+        default: &BuiltIn,
     ) -> Result<Schedule, StoreError> {
         let id = schedule.id.clone();
         let runs = self.inner.store.call(move |c| runs(c, &id)).await?;
@@ -710,9 +723,10 @@ impl Schedules {
             .map(|run| run.started_at.clone());
         Ok(Schedule {
             id: schedule.id,
-            description: description.to_owned(),
+            description: default.description.to_owned(),
             name: schedule.name,
             on: schedule.on,
+            follows: default.follows.is_some(),
             when: schedule.when,
             next_run_at: schedule
                 .next_run_at
@@ -740,17 +754,30 @@ impl Schedules {
         &self,
         now: i64,
     ) -> Result<Vec<(ScheduleRecord, &(BuiltIn, Work))>, StoreError> {
-        let defaults: Vec<BuiltIn> = self.inner.defaults.iter().map(|(d, _)| *d).collect();
+        let defaults: Vec<(BuiltIn, Option<bool>)> = (self.inner.defaults.iter())
+            .map(|(default, _)| {
+                let feature = default
+                    .follows
+                    .and_then(|_| (self.inner.follows)(default.name));
+                (*default, feature)
+            })
+            .collect();
         let stored = self
             .inner
             .store
             .call(move |c| {
                 let mut stored = Vec::new();
-                for default in &defaults {
-                    let schedule = match read_schedule_named(c, default.name)? {
+                for (default, feature) in &defaults {
+                    let mut schedule = match read_schedule_named(c, default.name)? {
                         Some(schedule) => schedule,
-                        None => seed(c, default, now)?,
+                        None => seed(c, default, *feature, now)?,
                     };
+                    // A feature switched on or off since the last look moves the Schedule with it.
+                    if let Some(on) = feature.filter(|on| *on != schedule.on) {
+                        schedule.on = on;
+                        schedule.next_run_at = on.then(|| schedule::next_after(schedule.when, now));
+                        write_schedule(c, &schedule)?;
+                    }
                     stored.push(schedule);
                 }
                 Ok(stored)
@@ -776,13 +803,19 @@ impl Drop for Claim {
 }
 
 /// A new Schedule runs at once.
-fn seed(c: &Connection, default: &BuiltIn, now: i64) -> Result<ScheduleRecord, StoreError> {
+fn seed(
+    c: &Connection,
+    default: &BuiltIn,
+    feature: Option<bool>,
+    now: i64,
+) -> Result<ScheduleRecord, StoreError> {
+    let on = feature.unwrap_or(default.on);
     let schedule = ScheduleRecord {
         id: ScheduleId::generate(),
         name: default.name,
-        on: default.on,
+        on,
         when: default.when,
-        next_run_at: default.on.then_some(now),
+        next_run_at: on.then_some(now),
     };
     write_schedule(c, &schedule)?;
     Ok(schedule)
@@ -917,6 +950,7 @@ mod tests {
             EventBus::default(),
             move |_| nothing.clone(),
             Arc::new(BTreeMap::new),
+            Arc::new(|_| None),
         );
         let rows = schedules.records(date::now_seconds()).await.unwrap();
         let (record, (_, work)) = &rows[0];
@@ -955,6 +989,7 @@ mod tests {
             EventBus::default(),
             move |_| nothing.clone(),
             Arc::new(BTreeMap::new),
+            Arc::new(|_| None),
         );
         let listed = schedules.list().await.unwrap();
         let (id, name) = (listed[0].id.clone(), listed[0].name);
@@ -1017,6 +1052,7 @@ mod tests {
             EventBus::default(),
             move |_| nothing.clone(),
             Arc::new(BTreeMap::new),
+            Arc::new(|_| None),
         );
         let listed = schedules.list().await.unwrap();
         let name = listed[0].name;

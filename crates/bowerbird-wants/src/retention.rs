@@ -173,7 +173,7 @@ pub fn forget_credentials(
     Ok(())
 }
 
-/// What the `retention` Schedule runs. Apart from the Engine, since it never touches a
+/// What the `pruning` Schedule runs. Apart from the Engine, since it never touches a
 /// Job's progress.
 #[derive(Debug, Clone)]
 pub struct Retention {
@@ -182,7 +182,7 @@ pub struct Retention {
     settings: Live<RetentionSettings>,
 }
 
-/// What a `retention` run deleted.
+/// What a `pruning` run deleted.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Pruned {
     pub events: u64,

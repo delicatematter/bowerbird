@@ -1,7 +1,7 @@
 # Schedules
 
 ### Built-in Schedules; the Engine's pacing is not one
-**Chose:** a Schedule is work a person would time, switch off or run now: `feed_poll`, `missing_search`, `library_scan`, `title_refresh`, `retention`, `watch_sync`, `certificate`. The list is fixed (`BUILT_IN` in bowerbird-schedules); nobody adds one. The worker round, Media path probes, adopted and pending-Want matching with their back-off, the backlog search's rate and catch-up, seeding ends, sink and download-client polls, and Tracker rate limits stay inside the Engine; Shadow's Compare poller, outside the Engine, is its own loop too.
+**Chose:** a Schedule is work a person would time, switch off or run now: `feed_poll`, `missing_search`, `library_scan`, `title_refresh`, `pruning`, `watch_sync`, `certificate`. The list is fixed (`BUILT_IN` in bowerbird-schedules); nobody adds one. The worker round, Media path probes, adopted and pending-Want matching with their back-off, the backlog search's rate and catch-up, seeding ends, sink and download-client polls, and Tracker rate limits stay inside the Engine; Shadow's Compare poller, outside the Engine, is its own loop too.
 **Over:** every timer loop a Schedule, or a cron-like list anyone can add to.
 **Because:** the Engine's loops pace each other and back off on failure; a person retiming them could only break that. Each is one job with a clear result to show (`outcome`).
 **Revisit if:** an Engine loop gets a "run now" ask; give it a Schedule rather than a setting.
@@ -27,6 +27,11 @@
 **Over:** recording a Library scan as a `library_scan` run.
 **Because:** #1910. "no Tracker" still stands while `missing_search` is off. A scan of one Media path is not the Schedule's run of all, and `media_path_list` already serves each scan.
 **Revisit if:** another outcome goes stale before its next run; then `schedule_list` should mark it.
+
+### `certificate` and `watch_sync` follow their feature (#2936)
+**Chose:** each is on exactly while its feature is set up: Let's Encrypt for `certificate`, a Jellyfin or Plex with Sync watch data for `watch_sync`. `BuiltIn::follows` names the feature; the binary answers whether it is on, read at every look. A change moves the row: on counts the next run from then, off clears it. `schedule_set` refuses the switch with a field error; `when` stays editable. A feature turned off runs `watch_sync` once to clear the plays it kept. `certificate` defaults to once a day.
+**Over:** a stored switch the person sets; a Schedule on with nothing to do.
+**Because:** a switch that can disagree with the feature only misleads; the checkbox follows it. Once a day is enough, renewing a third of a lifetime before the end (9.44); a failed request still backs off by its own rule.
 
 ### Kept in the store; defaults built in
 **Chose:** each Schedule's on/off, `when` and next run are rows in the database (`schedule`), with its last 10 runs (`schedule_run`). A row missing at start is seeded from `BUILT_IN`. `schedule_set` changes it at once, no restart.
@@ -57,7 +62,7 @@
 **Revisit if:** a second process opens the store.
 
 ### An Event only for a run that did something
-**Chose:** a run that failed or changed something logs `schedule_ran` with its `outcome`, except `retention`, which logs `history_pruned` when it pruned and nothing otherwise ([wants.md](wants.md)); one whose `Outcome` says `nothing` only writes its `schedule_run` row, which the Schedules page shows as its last run, and sends a `schedule` Nudge so an open page re-reads. A `feed_poll` match starts a Job, which logs its own. `schedule_set` logs `schedule_changed`.
+**Chose:** a run that failed or changed something logs `schedule_ran` with its `outcome`, except `pruning`, which logs `history_pruned` when it pruned and nothing otherwise ([wants.md](wants.md)); one whose `Outcome` says `nothing` only writes its `schedule_run` row, which the Schedules page shows as its last run, and sends a `schedule` Nudge so an open page re-reads. A `feed_poll` match starts a Job, which logs its own. `schedule_set` logs `schedule_changed`.
 **Over:** an Event for every run.
 **Because:** `feed_poll` alone ran 96 times a day, burying Activity in runs that changed nothing. The table keeps the last 10 runs, so the history of a Schedule that mostly does nothing is short but its last run is always there.
 **Revisit if:** someone needs proof such a Schedule ran on a given day.

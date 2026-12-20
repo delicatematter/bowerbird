@@ -14,7 +14,7 @@ text_enum! {
         MissingSearch = "missing_search",
         LibraryScan = "library_scan",
         TitleRefresh = "title_refresh",
-        Retention = "retention",
+        Pruning = "pruning",
         WatchSync = "watch_sync",
         Certificate = "certificate",
     }
@@ -27,6 +27,8 @@ text_enum! {
         FirstTracker = "first_tracker",
         /// A Jellyfin or Plex connection's `sync_watch_data` turned on: `watch_sync` runs at once.
         WatchSyncOn = "watch_sync_on",
+        /// A player's `sync_watch_data` turned off: `watch_sync` runs at once and drops its plays.
+        WatchSyncOff = "watch_sync_off",
         /// `auth.lets_encrypt` set: `certificate` runs at once.
         LetsEncryptOn = "lets_encrypt_on",
     }

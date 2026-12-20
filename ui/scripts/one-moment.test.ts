@@ -122,7 +122,7 @@ const schedule = (name: string, id: string, started: number, next: number) => ({
 test("Schedules reads a last run as ago and a next run within the hour as minutes ahead", async () => {
   const answers = {
     schedule_list: {
-      schedules: [schedule("feed_poll", "schedule_feed", -2 * HOUR, 15 * 60 + 30), schedule("retention", "schedule_keep", -3 * 86_400, -60)],
+      schedules: [schedule("feed_poll", "schedule_feed", -2 * HOUR, 15 * 60 + 30), schedule("pruning", "schedule_keep", -3 * 86_400, -60)],
     },
   };
   const page = await mount(() => createElement(DraftProvider, null, createElement(Schedules)), "/settings/schedules", answers);
@@ -130,8 +130,8 @@ test("Schedules reads a last run as ago and a next run within the hour as minute
     page.find(row, "code").closest("tr")?.querySelector(`[data-label="${label}"]`)?.textContent;
   assert.equal(cell("feed_poll", "Last run"), "2 h ago\u00a0· 0 Titles");
   assert.equal(cell("feed_poll", "Next run"), "in 15 min");
-  assert.match(cell("retention", "Last run") ?? "", /^\d{1,2} [A-Z][a-z]{2}( \d{4},)? \d\d:\d\d\u00a0· 0 Titles$/, "past a day: its day");
-  assert.equal(cell("retention", "Next run"), "now", "a run due and not yet started");
+  assert.match(cell("pruning", "Last run") ?? "", /^\d{1,2} [A-Z][a-z]{2}( \d{4},)? \d\d:\d\d\u00a0· 0 Titles$/, "past a day: its day");
+  assert.equal(cell("pruning", "Next run"), "now", "a run due and not yet started");
 });
 
 function sources(folder: string): string[] {

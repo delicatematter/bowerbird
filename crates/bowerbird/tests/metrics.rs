@@ -40,7 +40,7 @@ impl Client {
 }
 
 /// The sample of `series` exactly, e.g. `bowerbird_live_streams` or
-/// `bowerbird_schedule_failing{schedule="retention"}`.
+/// `bowerbird_schedule_failing{schedule="pruning"}`.
 fn value(scrape: &str, series: &str) -> f64 {
     scrape
         .lines()
@@ -148,7 +148,7 @@ async fn a_small_run_scrapes_every_new_name_with_a_true_value() {
         .as_array()
         .unwrap()
         .iter()
-        .find(|s| s["name"] == "retention")
+        .find(|s| s["name"] == "pruning")
         .unwrap()["id"]
         .clone();
     // A start runs what is due, so this one may be running already.
@@ -239,14 +239,11 @@ async fn a_small_run_scrapes_every_new_name_with_a_true_value() {
     assert!((0.0..60.0).contains(&oldest), "{scrape}");
     let since = value(
         &scrape,
-        r#"bowerbird_schedule_last_success_age_seconds{schedule="retention"}"#,
+        r#"bowerbird_schedule_last_success_age_seconds{schedule="pruning"}"#,
     );
     assert!((0.0..60.0).contains(&since), "{scrape}");
     assert_eq!(
-        value(
-            &scrape,
-            r#"bowerbird_schedule_failing{schedule="retention"}"#
-        ),
+        value(&scrape, r#"bowerbird_schedule_failing{schedule="pruning"}"#),
         0.0
     );
 

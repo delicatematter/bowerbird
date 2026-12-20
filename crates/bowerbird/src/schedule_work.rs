@@ -24,10 +24,26 @@ pub fn works(
         ScheduleName::MissingSearch => missing_search(engine.clone()),
         ScheduleName::LibraryScan => library_scan(engine.clone()),
         ScheduleName::TitleRefresh => title_refresh(engine.clone()),
-        ScheduleName::Retention => prune(retention.clone()),
+        ScheduleName::Pruning => prune(retention.clone()),
         ScheduleName::WatchSync => watch_sync(outlets.clone(), store.clone()),
         ScheduleName::Certificate => certificate.clone(),
     }
+}
+
+/// Whether the feature `certificate` and `watch_sync` follow is set up, read at each look.
+pub fn follows(
+    lets_encrypt: bowerbird_settings::Live<bowerbird_auth::AuthSettings>,
+    jellyfin: KindReceiver<bowerbird_events::JellyfinSink>,
+    plex: KindReceiver<bowerbird_events::PlexServer>,
+) -> bowerbird_schedules::Follows {
+    std::sync::Arc::new(move |name| match name {
+        ScheduleName::Certificate => Some(lets_encrypt.get().lets_encrypt_name().is_some()),
+        ScheduleName::WatchSync => Some(
+            jellyfin.borrow().values().any(|sink| sink.sync_watch_data)
+                || plex.borrow().values().any(|server| server.sync_watch_data),
+        ),
+        _ => None,
+    })
 }
 
 /// One pass over every syncing player's watch history, stored whole. Logs `schedule_ran`
@@ -70,12 +86,17 @@ pub async fn watch_sync_on<K: ConfigKind>(
     let mut were = syncing(&players.borrow_and_update());
     while players.changed().await.is_ok() {
         let now = syncing(&players.borrow_and_update());
-        if !now.is_subset(&were)
-            && let Err(error) = (schedules)
-                .run_for(ScheduleName::WatchSync, RunCause::WatchSyncOn)
-                .await
+        let cause = if !now.is_subset(&were) {
+            Some(RunCause::WatchSyncOn)
+        } else if !were.is_subset(&now) {
+            Some(RunCause::WatchSyncOff)
+        } else {
+            None
+        };
+        if let Some(cause) = cause
+            && let Err(error) = schedules.run_for(ScheduleName::WatchSync, cause).await
         {
-            tracing::warn!(%error, kind = K::KEY, "running watch_sync for a player turned on");
+            tracing::warn!(%error, kind = K::KEY, "running watch_sync for a player switched");
         }
         were = now;
     }
@@ -303,7 +324,7 @@ mod tests {
         assert_eq!(outcome("missing_search"), "no Tracker");
         assert_eq!(outcome("library_scan"), "1 Media path queued");
         assert_eq!(outcome("title_refresh"), "0 Titles due");
-        assert_eq!(outcome("retention"), "0 Events and 0 Jobs pruned");
+        assert_eq!(outcome("pruning"), "0 Events and 0 Jobs pruned");
         assert_eq!(outcome("watch_sync"), super::NO_WATCH_SYNC);
         let titles = call(registry, "title_list", json!({})).await;
         assert_eq!(titles["total"], 1, "the scan took it in: {titles}");
@@ -524,5 +545,33 @@ mod tests {
                 .starts_with(&format!("{kind}/home")),
             "{run}"
         );
+        // #2936: the Schedule follows the switch, and turning it off clears at once.
+        let listed = call(&app.registry, "schedule_list", json!({})).await;
+        let watch = listed["schedules"].as_array().unwrap().iter();
+        let on = |name: &str| {
+            watch
+                .clone()
+                .find(|s| s["name"] == name)
+                .map(|s| s["on"].clone())
+        };
+        assert_eq!(on("watch_sync"), Some(json!(true)));
+        assert_eq!(on("certificate"), Some(json!(false)));
+        let saved = call(&app.registry, "settings_save", save(false)).await;
+        assert_eq!(saved["errors"], json!([]), "{saved}");
+        let cleared = loop {
+            every.tick().await;
+            let runs = runs().await;
+            if let Some(run) = runs
+                .iter()
+                .find(|run| run["cause"] == "watch_sync_off" && !run["finished_at"].is_null())
+            {
+                break run.clone();
+            }
+            assert!(
+                tokio::time::Instant::now() < deadline,
+                "no clearing run: {runs:?}"
+            );
+        };
+        assert_eq!(cleared["outcome"], super::NO_WATCH_SYNC, "{cleared}");
     }
 }

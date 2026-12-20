@@ -53,7 +53,7 @@
   "schedule: feed_poll": "Reads each Tracker's newest Releases for what is wanted.",
   "schedule: library_scan": "Finds files added or removed outside Bowerbird.",
   "schedule: missing_search": "Searches for everything missing, if a Tracker has no Feed.",
-  "schedule: retention": "Deletes old Activity and finished Jobs.",
+  "schedule: pruning": "Deletes old Activity and finished Jobs.",
   "schedule: title_refresh": "Looks up wanted shows again, and each Title by age.",
   "schedule: watch_sync": "Reads what was watched from each syncing Jellyfin and Plex.",
   "settings: auth.lets_encrypt": "The email of the Let's Encrypt account.",

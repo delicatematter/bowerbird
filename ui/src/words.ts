@@ -198,6 +198,7 @@ export const RUNNING_LABEL = "Running";
 export const RUN_CAUSE_LABEL: Record<RunCause, string> = {
   first_tracker: "Tracker",
   watch_sync_on: "Sync on",
+  watch_sync_off: "Sync off",
   lets_encrypt_on: "Let's Encrypt on",
 };
 

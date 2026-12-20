@@ -179,6 +179,7 @@ fn app(
     let auth_settings: Live<bowerbird_auth::AuthSettings> = settings.section()?;
     let lets_encrypt =
         lets_encrypt::LetsEncrypt::new(auth_settings.clone(), secrets.clone(), store.clone(), acme);
+    let lets_encrypt_on = auth_settings.clone();
     let auth = Auth::new(auth_settings, store.clone(), bus.clone(), secrets.clone())?;
     bowerbird_auth::register(&mut registry, &auth)?;
     let retention = Retention::new(store.clone(), bus.clone(), settings.section()?);
@@ -381,6 +382,11 @@ fn app(
     bowerbird_config::register(&mut registry, &config)?;
     bowerbird_engine::register(&mut registry, &engine, &store)?;
     let syncing = (jellyfin_sinks.clone(), plex_servers.clone());
+    let follows = schedule_work::follows(
+        lets_encrypt_on,
+        jellyfin_sinks.clone(),
+        plex_servers.clone(),
+    );
     let outlets = Outlets::new(
         jellyfin_sinks,
         plex_servers,
@@ -405,6 +411,7 @@ fn app(
                 .map(|(id, tracker)| (id, tracker.has_feed()))
                 .collect()
         }),
+        follows,
     );
     // `app` also runs in plain tests, outside any runtime.
     if let Ok(runtime) = tokio::runtime::Handle::try_current() {

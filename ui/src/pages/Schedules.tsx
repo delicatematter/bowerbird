@@ -77,7 +77,12 @@ function Row({ schedule }: { schedule: Schedule }) {
         {changed && <span className="visually-hidden"> changed</span>}
       </td>
       <td data-label="On">
-        <Switch on={edit.on} label={`${name} on`} onChange={(on) => draft.setSchedule(schedule.id, { ...edit, on }, original)} />
+        <Switch
+          on={schedule.follows ? schedule.on : edit.on}
+          label={`${name} on`}
+          disabled={schedule.follows}
+          onChange={(on) => draft.setSchedule(schedule.id, { ...edit, on }, original)}
+        />
       </td>
       <td className={`nowrap${wrong ? " invalid" : ""}`} data-label="Every" onBlur={leave}>
         <span className="when-editor">

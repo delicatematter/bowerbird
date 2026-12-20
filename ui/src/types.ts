@@ -3319,7 +3319,7 @@ export type RuledOutBy = {
 };
 
 /** What started a run that neither its time nor a Caller started. */
-export type RunCause = "first_tracker" | "watch_sync_on" | "lets_encrypt_on";
+export type RunCause = "first_tracker" | "watch_sync_on" | "watch_sync_off" | "lets_encrypt_on";
 
 /**
  * The running time a size is measured against: a film's, or the sum of the episodes a
@@ -3371,6 +3371,8 @@ export type ScanRefusal = {
 /** A Schedule as the operations answer it. */
 export type Schedule = {
   description: string;
+  /** On exactly while its feature is set up: `schedule_set` cannot switch it. */
+  follows: boolean;
   id: ScheduleId;
   name: ScheduleName;
   /** RFC 3339, UTC. Absent while off. */
@@ -3387,7 +3389,7 @@ export type Schedule = {
 export type ScheduleId = string;
 
 /** One of the built-in Schedules. */
-export type ScheduleName = "feed_poll" | "missing_search" | "library_scan" | "title_refresh" | "retention" | "watch_sync" | "certificate";
+export type ScheduleName = "feed_poll" | "missing_search" | "library_scan" | "title_refresh" | "pruning" | "watch_sync" | "certificate";
 
 /** A Schedule as a caller names it: by its name, as a person would, or by its id. */
 export type ScheduleRef = ScheduleName | ScheduleId;
@@ -5381,6 +5383,8 @@ export type ScheduleSetOutput = {
    */
   change: string | null;
   description: string;
+  /** On exactly while its feature is set up: `schedule_set` cannot switch it. */
+  follows: boolean;
   id: ScheduleId;
   name: ScheduleName;
   /** RFC 3339, UTC. Absent while off. */

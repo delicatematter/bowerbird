@@ -10,6 +10,9 @@ pub struct BuiltIn {
     pub description: &'static str,
     pub on: bool,
     pub when: Span,
+    /// Set for a Schedule that is on exactly while its feature is, in words: `on` is then
+    /// read from the feature, not stored, and `schedule_set` cannot change it.
+    pub follows: Option<&'static str>,
 }
 
 pub const BUILT_IN: [BuiltIn; 7] = [
@@ -18,41 +21,48 @@ pub const BUILT_IN: [BuiltIn; 7] = [
         description: "Reads each Tracker's newest Releases for what is wanted.",
         on: true,
         when: Span::minutes(15),
+        follows: None,
     },
     BuiltIn {
         name: ScheduleName::MissingSearch,
         description: "Searches for everything missing, if a Tracker has no Feed.",
         on: true,
         when: Span::days(1),
+        follows: None,
     },
     BuiltIn {
         name: ScheduleName::LibraryScan,
         description: "Finds files added or removed outside Bowerbird.",
         on: true,
         when: Span::hours(6),
+        follows: None,
     },
     BuiltIn {
         name: ScheduleName::TitleRefresh,
         description: "Looks up wanted shows again, and each Title by age.",
         on: true,
         when: Span::days(1),
+        follows: None,
     },
     BuiltIn {
-        name: ScheduleName::Retention,
+        name: ScheduleName::Pruning,
         description: "Deletes old Activity and finished Jobs.",
         on: true,
         when: Span::days(1),
+        follows: None,
     },
     BuiltIn {
         name: ScheduleName::WatchSync,
         description: "Reads what was watched from each syncing Jellyfin and Plex.",
-        on: true,
+        on: false,
         when: Span::hours(6),
+        follows: Some("a Jellyfin or Plex syncs watch data"),
     },
     BuiltIn {
         name: ScheduleName::Certificate,
         description: "Gets and renews the Let's Encrypt certificate.",
-        on: true,
-        when: Span::hours(1),
+        on: false,
+        when: Span::days(1),
+        follows: Some("Let's Encrypt is configured"),
     },
 ];

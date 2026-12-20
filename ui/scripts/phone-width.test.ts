@@ -209,7 +209,7 @@ test("a stacked Schedule's last run keeps one space around each separator and ne
       schedules: [
         schedule("feed_poll", "1 Feed read", false),
         schedule("library_scan", "media path standup: /library/standup does not exist", true),
-        schedule("retention", "0 Events and 0 Jobs pruned", false),
+        schedule("pruning", "0 Events and 0 Jobs pruned", false),
       ],
     },
   });

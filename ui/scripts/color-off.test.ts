@@ -84,7 +84,7 @@ const answers: Answers = {
   match_attempt_list: { adopted_needs_pick: 0, adopted_waiting: 0, library_matched: 0, items: [], total: 0, next_offset: null },
   library_scan: { started_at: "2026-01-01T00:00:00Z", media_paths: [] },
   warning_list: { items: [], total: 0, next_offset: null },
-  schedule_list: { schedules: [schedule("feed_poll", true), schedule("retention", false)] },
+  schedule_list: { schedules: [schedule("feed_poll", true), schedule("pruning", false)] },
 };
 
 // A wanted film's page, for a head button pressed while its panel is open.
