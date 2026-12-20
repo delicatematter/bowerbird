@@ -18,6 +18,7 @@ Only a human adds, changes or removes a rule here. An agent that thinks a rule i
 3. **Every change is a pull request.**
 4. **CI runs on the project's self-hosted runner** (`runs-on: ${{ vars.CI_RUNNER }}`), never a GitHub-hosted one.
 5. **Agents write the code.** Pull requests and commits come only from `claude-dovys`, except dependency updates, which the operator's Renovate bot (`renovate`) also opens. Its pull requests merge by themselves once CI passes, as long as nobody else has pushed to them; one that somebody else pushed to is reviewed and merged by an agent like any other pull request. Humans open issues and comment.
+6. **Tests earn their place.** A test catches breakage or pins an edge case. A test that restates the code, checks the obvious, or breaks at every unrelated change is removed. When a change breaks a test that found no fault, the same pull request fixes or removes that test and says which.
 
 ## Approach
 
