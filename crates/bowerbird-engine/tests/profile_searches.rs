@@ -48,6 +48,8 @@ struct Limited {
     /// When each call went, and for which Title.
     calls: Mutex<Vec<(Instant, String)>>,
     refused: Mutex<Vec<String>>,
+    /// A search waits here, before its turn, while the gate is shut.
+    gate: tokio::sync::watch::Sender<bool>,
 }
 
 impl Limited {
@@ -60,7 +62,17 @@ impl Limited {
             http: HttpClient::new().unwrap(),
             calls: Mutex::default(),
             refused: Mutex::default(),
+            gate: tokio::sync::watch::channel(true).0,
         })
+    }
+
+    /// Holds every search at the gate until [`Limited::open`].
+    fn shut(&self) {
+        self.gate.send_replace(false);
+    }
+
+    fn open(&self) {
+        self.gate.send_replace(true);
     }
 
     fn calls(&self) -> Vec<(Instant, String)> {
@@ -79,6 +91,7 @@ impl IndexerProtocol for Limited {
         query: &'a SearchQuery,
     ) -> BoxFuture<'a, Result<Vec<Release>, OperationError>> {
         async move {
+            let _ = self.gate.subscribe().wait_for(|open| *open).await;
             let key = RateLimitKey::Indexer(IndexerId::new("tracker"));
             if let Err(error) = self.http.turn(&key).await {
                 self.refused.lock().unwrap().push(error.to_string());
@@ -348,12 +361,14 @@ async fn a_restart_mid_search_runs_the_task_again_and_loses_no_search() {
     {
         titles.push(lib.film(name, n).await);
     }
+    lib.tracker.shut();
     lib.call("task_add", json!({"changes": set_uhd(&titles)}))
         .await;
     let first = lib.engine.clone();
     let running = tokio::spawn(async move { first.run_tasks().await });
     assert_eq!(lib.searching().await, "Amber Field");
     running.abort();
+    lib.tracker.open();
 
     let restarted = engine(&lib.world, &lib.tracker);
     restarted.requeue_cut_short_tasks().await;
@@ -400,6 +415,7 @@ async fn a_move_asked_behind_20_profile_changes_waits_only_for_the_search_runnin
     }
     let moved = lib.held("Amber Field", 100).await;
     let removed = lib.held("Birch Lane", 101).await;
+    lib.tracker.shut();
     let mut events = lib.world.bus.subscribe();
     lib.call("task_add", json!({"changes": set_uhd(&titles)}))
         .await;
@@ -413,6 +429,7 @@ async fn a_move_asked_behind_20_profile_changes_waits_only_for_the_search_runnin
         {"kind": "title.remove", "title_id": removed},
     ]);
     lib.call("task_add", json!({"changes": asked})).await;
+    lib.tracker.open();
     running.await.unwrap();
     worker.abort();
 

@@ -536,6 +536,11 @@ impl RateLimiter {
         let service = services
             .entry(key.clone())
             .or_insert_with(|| Service::new(self.default, now));
+        // A caller that restored first has saved a state written ahead since: merging it
+        // would count that burst as calls made.
+        if service.restored {
+            return Ok(());
+        }
         if let Some(state) = state {
             service.merge(state, now, (self.now_seconds)());
         }
@@ -870,6 +875,47 @@ mod tests {
         let limiter = RateLimiter::with_clock(limit, Duration::from_secs(24 * 60 * 60), clock);
         limiter.keep_in(Arc::clone(store) as Arc<dyn RateLimitStore>);
         Arc::new(limiter)
+    }
+
+    /// Reads its state a poll late, as a store on disk does.
+    struct SlowLoad(Arc<MemoryStore>);
+
+    impl RateLimitStore for SlowLoad {
+        fn load<'a>(
+            &'a self,
+            indexer: &'a IndexerId,
+        ) -> BoxFuture<'a, Result<Option<RateLimitState>, String>> {
+            Box::pin(async move {
+                tokio::task::yield_now().await;
+                self.0.load(indexer).await
+            })
+        }
+
+        fn save<'a>(
+            &'a self,
+            indexer: &'a IndexerId,
+            state: RateLimitState,
+        ) -> BoxFuture<'a, Result<(), String>> {
+            self.0.save(indexer, state)
+        }
+    }
+
+    /// The second of two first calls at once must not read the first's write-ahead back as
+    /// calls made.
+    #[tokio::test(start_paused = true)]
+    async fn two_first_calls_at_once_count_two_calls() {
+        let store = Arc::new(MemoryStore::default());
+        let limiter = RateLimiter::new(
+            per_minute_and_day(60, 5, 100),
+            Duration::from_secs(24 * 60 * 60),
+        );
+        limiter.keep_in(Arc::new(SlowLoad(Arc::clone(&store))));
+        let a = key("a");
+        let (first, second) = tokio::join!(limiter.wait_turn(&a), limiter.wait_turn(&a));
+        first.unwrap();
+        second.unwrap();
+        let quota = limiter.quota(&a).await.unwrap();
+        assert_eq!((quota.used, quota.reserved, quota.left()), (2, 0, 98));
     }
 
     #[tokio::test(start_paused = true)]
