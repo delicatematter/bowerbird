@@ -293,7 +293,7 @@ export function WarningItem({ warning, compact, control }: { warning: WarningDet
         )}
         {warning.paths.length > 0 && (
           <>
-            <dt>{warning.kind === "videos_beside" ? "Videos" : warning.kind === "file_incomplete" ? "File" : warning.paths.length === 1 ? "Path" : "Paths"}</dt>
+            <dt>{warning.kind === "videos_beside" ? "Videos" : warning.kind === "file_incomplete" || warning.kind === "file_longer" ? "File" : warning.paths.length === 1 ? "Path" : "Paths"}</dt>
             <dd className="lines">
               {warning.paths.map((path) => (
                 <code key={path}>{path}</code>

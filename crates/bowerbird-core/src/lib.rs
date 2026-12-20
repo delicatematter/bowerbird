@@ -15,6 +15,7 @@ pub mod id;
 mod incomplete;
 pub mod language;
 pub mod library;
+mod longer;
 pub mod missed;
 mod mode;
 pub mod operation;
@@ -57,6 +58,7 @@ pub use frequency::{Frequency, NotAFrequency};
 pub use incomplete::Incomplete;
 pub use language::{Language, Languages, Spoken, language_words, languages_words};
 pub use library::{Library, LibraryPath, MediaPath, PlacementRule};
+pub use longer::Longer;
 pub use missed::{BestMissed, JobOutcome, MissCause, Missed, RuledOut, SearchTerms};
 pub use mode::Mode;
 pub use operation::{

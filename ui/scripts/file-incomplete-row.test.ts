@@ -1,6 +1,6 @@
 // pnpm test
 // #2905: the Title page marks a file a `file_incomplete` Warning names Incomplete in its row,
-// dismissed or not.
+// dismissed or not. #2910: one a `file_longer` names reads Longer.
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { createElement, type ComponentType } from "react";
@@ -37,12 +37,12 @@ const file = (unchecked: string | null) => ({
   unchecked, declared_bytes: unchecked ? 6_000_000_000 : null, header: {}, not_found: false,
 });
 
-function answers(unchecked: string | null, warnings: unknown[]): Answers {
+function answers(unchecked: string | null, warnings: unknown[], longer: unknown[] = []): Answers {
   const counts = { parts_available: 1, parts_missing: 0, parts_needs_help: 0, parts_out: 1, parts_out_all: 1, parts_processing: 0, parts_unreleased: 0 };
   const seasons = [{ ...counts, bytes: 0, first_out_date: "2022-10-07", last_out_date: "2022-10-07", parts: [part], parts_total: 1, season: null }];
   const summary = { ...counts, bytes: 0, downloads: [], held: true, not_found: 0, resolution: "1080p", title, unchecked, upgrading: false, want_state: null };
   return {
-    title_get: { ...summary, file_gone: [], file_incomplete: warnings, jobs: [], media_files: [file(unchecked)], seasons, upgrades: [], want },
+    title_get: { ...summary, file_gone: [], file_incomplete: warnings, file_longer: longer, jobs: [], media_files: [file(unchecked)], seasons, upgrades: [], want },
     warning_list: { items: [], total: 0, next_offset: null },
     match_attempt_list: { items: [], total: 0, next_offset: null },
     library_unmatched: { items: [], total: 0, next_offset: null },
@@ -77,4 +77,10 @@ test("a file no Warning names reads no Incomplete", async () => {
 test("a cut-short file is not marked twice", async () => {
   const served = answers("cut_short", [warning]);
   assert.equal(await row(served), PATH);
+});
+
+// Mutation: `Files` leaving out the `long` mark: the row reads only the path.
+test("a film a file_longer names reads Longer in its row", async () => {
+  const longer = { ...warning, id: "warning_long", kind: "file_longer", reason: "60 min listed, 95 min found" };
+  assert.equal(await row(answers(null, [], [longer])), `${PATH} Longer`);
 });

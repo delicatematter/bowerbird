@@ -11,8 +11,8 @@ use bowerbird_core::id::{IndexerId, MediaFileId, MediaPathId, PartId, TitleId};
 use bowerbird_core::plugin::{Container, ReadFailure, Tracks, Unchecked, unchecked};
 use bowerbird_core::title::comparable;
 use bowerbird_core::{
-    ExternalIds, Incomplete, Kind, Language, LibraryPath, Numbering, Part, PartState, Quality,
-    Release, Resolution, Revision, TagOrigin, date,
+    ExternalIds, Incomplete, Kind, Language, LibraryPath, Longer, Numbering, Part, PartState,
+    Quality, Release, Resolution, Revision, TagOrigin, date,
 };
 use bowerbird_store::record::{decode, encode};
 use bowerbird_store::{StoreError, Tables};
@@ -758,14 +758,18 @@ pub fn live_paths(
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
-/// A live file of the Media path that is [`Incomplete`], with the Parts it holds.
+/// A live file and the Parts it holds, with what a rule on it found: [`Incomplete`] or
+/// [`Longer`].
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct IncompleteFile {
+pub struct JudgedFile<T> {
     pub title_id: TitleId,
     pub part_ids: Vec<PartId>,
     pub path: LibraryPath,
-    pub why: Incomplete,
+    pub why: T,
 }
+
+pub type IncompleteFile = JudgedFile<Incomplete>;
+pub type LongerFile = JudgedFile<Longer>;
 
 /// The Media path's live files that are [`Incomplete`]: by what their container said when
 /// read, or by [`Incomplete::of_running`] against the minutes listed for every Part they
@@ -774,22 +778,52 @@ pub fn incomplete(
     connection: &Connection,
     media_path_id: &MediaPathId,
 ) -> Result<Vec<IncompleteFile>, StoreError> {
-    let files = read(
+    incomplete_among(connection, &live_in(connection, media_path_id)?)
+}
+
+/// The Media path's live films [`Longer`] than listed, by their stored running time, as
+/// [`incomplete`] reads it.
+pub fn longer(
+    connection: &Connection,
+    media_path_id: &MediaPathId,
+) -> Result<Vec<LongerFile>, StoreError> {
+    longer_among(connection, &live_in(connection, media_path_id)?)
+}
+
+/// [`longer`] over the live files holding any of `part_ids`, wherever they are.
+pub fn longer_at(
+    connection: &Connection,
+    part_ids: &[PartId],
+) -> Result<Vec<LongerFile>, StoreError> {
+    let mut found = Vec::new();
+    let mut paths = HashSet::new();
+    for part_id in part_ids {
+        for file in longer_among(connection, &at_paths_of(connection, part_id)?)? {
+            if paths.insert(file.path.clone()) {
+                found.push(file);
+            }
+        }
+    }
+    Ok(found)
+}
+
+fn live_in(
+    connection: &Connection,
+    media_path_id: &MediaPathId,
+) -> Result<Vec<MediaFile>, StoreError> {
+    read(
         connection,
         "SELECT id, body FROM media_file
          WHERE media_path_id = ?1 AND json_extract(body, '$.replaced_by') IS NULL
              AND json_extract(body, '$.gone_at') IS NULL
          ORDER BY path, part_id",
         [media_path_id.as_str()],
-    )?;
-    incomplete_among(connection, &files)
+    )
 }
 
-/// Whether the Part's live file is [`Incomplete`] and [`Incomplete::holds_nothing`], by
-/// [`incomplete`]'s rule.
-pub fn part_incomplete(connection: &Connection, part_id: &PartId) -> Result<bool, StoreError> {
-    // Every live row at the Part's paths: a multi-episode file runs for all its Parts.
-    let files = read(
+/// Every live row at the Part's paths: a multi-episode file runs for all its Parts.
+fn at_paths_of(connection: &Connection, part_id: &PartId) -> Result<Vec<MediaFile>, StoreError> {
+    read(
         connection,
         "SELECT f.id, f.body FROM media_file f
          WHERE json_extract(f.body, '$.replaced_by') IS NULL
@@ -800,10 +834,17 @@ pub fn part_incomplete(connection: &Connection, part_id: &PartId) -> Result<bool
                      AND json_extract(o.body, '$.gone_at') IS NULL)
          ORDER BY f.path, f.part_id",
         [part_id.as_str()],
-    )?;
-    Ok(incomplete_among(connection, &files)?
-        .iter()
-        .any(|file| file.why.holds_nothing() && file.part_ids.contains(part_id)))
+    )
+}
+
+/// Whether the Part's live file is [`Incomplete`] and [`Incomplete::holds_nothing`], by
+/// [`incomplete`]'s rule.
+pub fn part_incomplete(connection: &Connection, part_id: &PartId) -> Result<bool, StoreError> {
+    Ok(
+        incomplete_among(connection, &at_paths_of(connection, part_id)?)?
+            .iter()
+            .any(|file| file.why.holds_nothing() && file.part_ids.contains(part_id)),
+    )
 }
 
 /// Whether the Part is held: it has a live file and none is [`Incomplete`]. An incomplete file
@@ -817,6 +858,31 @@ fn incomplete_among(
     connection: &Connection,
     files: &[MediaFile],
 ) -> Result<Vec<IncompleteFile>, StoreError> {
+    judge_among(connection, files, |first, running| match first.unchecked {
+        Some(why) => Incomplete::of_held(why, first.bytes, first.declared_bytes),
+        None => running
+            .and_then(|(kind, seconds, minutes)| Incomplete::of_running(kind, seconds, minutes)),
+    })
+}
+
+/// [`longer`] over `files`, ordered by path. An unread file runs for no known time.
+fn longer_among(
+    connection: &Connection,
+    files: &[MediaFile],
+) -> Result<Vec<LongerFile>, StoreError> {
+    judge_among(connection, files, |_, running| {
+        running.and_then(|(kind, seconds, minutes)| Longer::of_running(kind, seconds, minutes))
+    })
+}
+
+/// Each path of `files` that `judge` finds something in. `judge` takes its first row and,
+/// for a read file, its running time against the minutes listed
+/// for every Part it holds, when both are known.
+fn judge_among<T>(
+    connection: &Connection,
+    files: &[MediaFile],
+    judge: impl Fn(&MediaFile, Option<(Kind, Duration, u32)>) -> Option<T>,
+) -> Result<Vec<JudgedFile<T>>, StoreError> {
     let mut by_path: BTreeMap<&LibraryPath, Vec<&MediaFile>> = BTreeMap::new();
     for file in files {
         by_path.entry(&file.path).or_default().push(file);
@@ -849,8 +915,8 @@ fn incomplete_among(
         }
         let title_id = (titles_of.get(&first.part_id).cloned())
             .ok_or_else(|| StoreError::NotFound(format!("part {}", first.part_id)))?;
-        let why = match first.unchecked {
-            Some(why) => Incomplete::of_held(why, first.bytes, first.declared_bytes),
+        let running = match first.unchecked {
+            Some(_) => None,
             None => {
                 let seconds = match first.piece {
                     Some(_) => pieces_seconds.get(&first.part_id).copied().flatten(),
@@ -867,14 +933,13 @@ fn incomplete_among(
                 let minutes = rows.iter().try_fold(0u32, |sum, row| {
                     listed.get(&row.part_id).map(|m| sum.saturating_add(*m))
                 });
-                seconds.zip(minutes).and_then(|(seconds, minutes)| {
-                    let seconds = Duration::from_secs(u64::from(seconds));
-                    Incomplete::of_running(*kind, seconds, minutes)
+                seconds.zip(minutes).map(|(seconds, minutes)| {
+                    (*kind, Duration::from_secs(u64::from(seconds)), minutes)
                 })
             }
         };
-        if let Some(why) = why {
-            found.push(IncompleteFile {
+        if let Some(why) = judge(first, running) {
+            found.push(JudgedFile {
                 title_id,
                 part_ids: rows.iter().map(|row| row.part_id.clone()).collect(),
                 path: path.clone(),

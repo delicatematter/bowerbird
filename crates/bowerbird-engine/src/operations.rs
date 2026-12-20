@@ -1339,6 +1339,9 @@ pub struct TitleGetOutput {
     /// new one is placed.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub file_incomplete: Vec<Warning>,
+    /// Its open `file_longer` Warnings: the films that run half again their listed time.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub file_longer: Vec<Warning>,
     /// A show's other Episode orders, each episode by its `tvdb_id`.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub orders: Vec<EpisodeOrder>,
@@ -1542,6 +1545,11 @@ impl Operation for TitleGet {
                         connection,
                         &warning::Subject::Title(id.clone()),
                         WarningKind::FileIncomplete,
+                    )?,
+                    file_longer: warning::open_about(
+                        connection,
+                        &warning::Subject::Title(id.clone()),
+                        WarningKind::FileLonger,
                     )?,
                     orders: want::orders(connection, &id)?,
                 })

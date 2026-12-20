@@ -90,6 +90,12 @@
 **Because:** an extended edition doubles a film and a missing intro cuts an episode by a fifth, so only under half is beyond doubt. A file of 0 bytes is a failed unpack, not a cut. Deleting first would leave nothing while a search may find nothing. TheTVDB lists the show's usual time on its episodes, so a show of 7-minute shorts reads 15 per episode; the store cannot tell that from an episode's own time, and a wrong episode is caught by its name.
 **Revisit if:** a source marks which episode times are the episode's own.
 
+### A held film half again its listed time only warns
+**Chose:** `Longer`: a held film 50% or more over the minutes listed for its Parts raises a `file_longer` Warning, at placement and at every scan from the stored running time. The file stays, holds its Part, and nothing is searched; it takes no answer, Change match being the fix (#2910).
+**Over:** a lower line; judging episodes; searching or replacing the file.
+**Because:** Kingdom of Heaven's Director's Cut runs 35% over its listing, while a wrong film often runs much further over. An episode's listing may be the show's usual, as for short files. A right film can also run far over a wrong listing, so the file is left, with a warning.
+**Revisit if:** dismissing the Warnings for real long cuts becomes a chore: Once Upon a Time in America's 251-minute cut already runs 81% over its 139 listed.
+
 ### An unreadable Library file is incomplete; an unreadable download is only refused
 **Chose:** a scan counts a held file whose container will not parse as `Incomplete` (`of_held`), with its Warning and a Want's search; Verify refuses such a download with no Warning (#1865).
 **Over:** one rule for both, or no Warning for a held one.

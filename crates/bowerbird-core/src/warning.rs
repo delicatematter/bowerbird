@@ -36,11 +36,11 @@ pub struct Warning {
     pub parts: Vec<Part>,
     /// The files it is about, relative to their Media path: a `file_gone`'s gone ones, a
     /// `videos_beside`'s other videos, a `file_incomplete`'s file, in its Download when
-    /// `release_name` is set.
+    /// `release_name` is set, a `file_longer`'s file.
     pub paths: Vec<String>,
     /// Why, for a `scan_refused`, `metadata_unavailable`, `indexer_failing`,
     /// `tracker_unavailable`, `client_unavailable` or `not_merged`; a `file_incomplete`'s
-    /// expected and found; a `no_match`'s ids tried.
+    /// or `file_longer`'s expected and found; a `no_match`'s ids tried.
     pub reason: Option<String>,
     /// The Release a `file_incomplete` refused; absent for a file a scan found.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -170,6 +170,11 @@ text_enum! {
         /// A Want's ids found nothing at the Metadata source three tries in a row: one per Want,
         /// `reason` naming the ids tried. It takes no answer: a match closes it.
         NoMatch = "no_match",
+        /// A held film runs half again its listed time or more (`Longer`), as a scan or a
+        /// placement read it: one per file. The file stays and nothing is searched. It takes
+        /// no answer: Change match fixes a wrong match. It closes when the file is gone,
+        /// replaced or no longer that long.
+        FileLonger = "file_longer",
     }
 }
 
@@ -215,7 +220,8 @@ impl WarningKind {
             | Self::RelayTooOld
             | Self::SavePathOverlap
             | Self::PasswordSignIn
-            | Self::NoMatch => &[],
+            | Self::NoMatch
+            | Self::FileLonger => &[],
         }
     }
 }

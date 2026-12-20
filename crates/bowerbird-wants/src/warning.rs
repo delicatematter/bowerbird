@@ -207,7 +207,7 @@ pub fn open_of_kinds(
     ids.iter().map(|id| get(connection, id)).collect()
 }
 
-/// An open `file_incomplete` [`about_held_file`] as stored, without the Title and Parts
+/// An open Warning [`about_held_file`] as stored, without the Title and Parts
 /// [`get`] reads: a scan's commit reads every one (#2545).
 #[derive(Debug, Clone)]
 pub struct HeldFileWarning {
@@ -217,14 +217,17 @@ pub struct HeldFileWarning {
     pub paths: Vec<String>,
 }
 
-/// Every open [`HeldFileWarning`], oldest first.
-pub fn open_about_held_files(connection: &Connection) -> Result<Vec<HeldFileWarning>, StoreError> {
+/// Every open [`HeldFileWarning`] of `kind`, oldest first.
+pub fn open_about_held_files(
+    connection: &Connection,
+    kind: WarningKind,
+) -> Result<Vec<HeldFileWarning>, StoreError> {
     let mut statement = connection.prepare(
         "SELECT id, body FROM warning
          WHERE json_extract(body, '$.kind') = ?1 AND title_id IS NOT NULL ORDER BY id",
     )?;
     let rows = statement
-        .query_map([WarningKind::FileIncomplete.as_str()], |row| {
+        .query_map([kind.as_str()], |row| {
             Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
         })?
         .collect::<Result<Vec<_>, _>>()?;
@@ -433,11 +436,11 @@ pub fn close(connection: &Connection, id: &WarningId) -> Result<LoggedEvent, Sto
     event_log::append(connection, &Event::WarningClosed { warning })
 }
 
-/// A scan's `file_incomplete` is about a held file, not a Want: it closes only when the file
-/// is replaced, gone or reads whole, or its Title leaves the Library. A scan reads these as
-/// [`HeldFileWarning`]s.
+/// A scan's `file_incomplete`, and every `file_longer`, is about a held file, not a Want: it
+/// closes only when the file is replaced, gone or no longer so, or its Title leaves the
+/// Library. A scan reads these as [`HeldFileWarning`]s.
 pub fn about_held_file(kind: WarningKind, release_id: Option<&ReleaseId>) -> bool {
-    kind == WarningKind::FileIncomplete && release_id.is_none()
+    kind == WarningKind::FileLonger || (kind == WarningKind::FileIncomplete && release_id.is_none())
 }
 
 /// Closes every open Warning about the Want, which is going. One about a held file stays

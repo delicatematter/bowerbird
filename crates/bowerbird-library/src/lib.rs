@@ -4,6 +4,7 @@
 
 mod absent;
 mod episode_matcher;
+pub mod file_longer;
 mod files_name;
 mod film_matcher;
 pub mod folder_id;

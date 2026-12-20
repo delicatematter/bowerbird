@@ -24,6 +24,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::absent::{self, Absent};
+use crate::file_longer;
 use crate::files_name::{self, FilesName};
 use crate::film_matcher::{
     self, Clues, Unmatchable, is_disc_file, is_disc_folder, is_main_video, named_folder, regex,
@@ -1320,6 +1321,7 @@ fn record_scan(
     let mut logged = warn_gone(&transaction, lost)?;
     logged.extend(warning::close_back(&transaction, None)?);
     logged.extend(warn_incomplete(&transaction, media_path_id)?);
+    logged.extend(file_longer::warn_scanned(&transaction, media_path_id)?);
     logged.extend(scan_refusal::close(&transaction, media_path_id)?);
     let profiled_count = count(profiled.len());
     adoption.wanted = (profiled.iter())
@@ -1654,7 +1656,7 @@ fn warn_incomplete(
     let mut changed = BTreeSet::new();
     let ever_held = media_file::ever_held(connection, media_path_id)?;
     // A refused Release's closes on placement instead.
-    for warning in warning::open_about_held_files(connection)? {
+    for warning in warning::open_about_held_files(connection, WarningKind::FileIncomplete)? {
         let title_id = warning.title_id;
         let here = (warning.paths.iter()).any(|path| {
             (warning.part_ids.iter())

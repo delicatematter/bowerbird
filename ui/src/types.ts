@@ -4606,7 +4606,7 @@ export type Warning = {
   /**
    * The files it is about, relative to their Media path: a `file_gone`'s gone ones, a
    * `videos_beside`'s other videos, a `file_incomplete`'s file, in its Download when
-   * `release_name` is set.
+   * `release_name` is set, a `file_longer`'s file.
    */
   paths: string[];
   /** RFC 3339, UTC. */
@@ -4614,7 +4614,7 @@ export type Warning = {
   /**
    * Why, for a `scan_refused`, `metadata_unavailable`, `indexer_failing`,
    * `tracker_unavailable`, `client_unavailable` or `not_merged`; a `file_incomplete`'s
-   * expected and found; a `no_match`'s ids tried.
+   * or `file_longer`'s expected and found; a `no_match`'s ids tried.
    */
   reason: string | null;
   /** The Release a `file_incomplete` refused; absent for a file a scan found. */
@@ -4662,7 +4662,7 @@ export type WarningDetail = {
   /**
    * The files it is about, relative to their Media path: a `file_gone`'s gone ones, a
    * `videos_beside`'s other videos, a `file_incomplete`'s file, in its Download when
-   * `release_name` is set.
+   * `release_name` is set, a `file_longer`'s file.
    */
   paths: string[];
   /** RFC 3339, UTC. */
@@ -4670,7 +4670,7 @@ export type WarningDetail = {
   /**
    * Why, for a `scan_refused`, `metadata_unavailable`, `indexer_failing`,
    * `tracker_unavailable`, `client_unavailable` or `not_merged`; a `file_incomplete`'s
-   * expected and found; a `no_match`'s ids tried.
+   * or `file_longer`'s expected and found; a `no_match`'s ids tried.
    */
   reason: string | null;
   /** The Release a `file_incomplete` refused; absent for a file a scan found. */
@@ -4698,7 +4698,7 @@ export type WarningDetail = {
 /** A Warning's id, `warning_` and 17 letters or digits. */
 export type WarningId = string;
 
-export type WarningKind = "still_wanted" | "file_gone" | "videos_beside" | "scan_refused" | "metadata_unavailable" | "parts_unlisted" | "indexer_failing" | "read_only" | "client_unavailable" | "no_media_path" | "file_incomplete" | "not_merged" | "tracker_unavailable" | "history_unreadable" | "unknown_key" | "metadata_expired" | "relay_too_old" | "save_path_overlap" | "password_sign_in" | "no_match";
+export type WarningKind = "still_wanted" | "file_gone" | "videos_beside" | "scan_refused" | "metadata_unavailable" | "parts_unlisted" | "indexer_failing" | "read_only" | "client_unavailable" | "no_media_path" | "file_incomplete" | "not_merged" | "tracker_unavailable" | "history_unreadable" | "unknown_key" | "metadata_expired" | "relay_too_old" | "save_path_overlap" | "password_sign_in" | "no_match" | "file_longer";
 
 /** A Title's watch data, stored and served alike. */
 export type WatchData = {
@@ -5541,6 +5541,8 @@ export type TitleGetOutput = {
    * new one is placed.
    */
   file_incomplete?: Warning[];
+  /** Its open `file_longer` Warnings: the films that run half again their listed time. */
+  file_longer?: Warning[];
   /**
    * In the Library: at least one of its files is on disk. A Title wanted with nothing
    * held yet is only a Want.
@@ -5995,7 +5997,7 @@ export type WarningGetOutput = {
   /**
    * The files it is about, relative to their Media path: a `file_gone`'s gone ones, a
    * `videos_beside`'s other videos, a `file_incomplete`'s file, in its Download when
-   * `release_name` is set.
+   * `release_name` is set, a `file_longer`'s file.
    */
   paths: string[];
   /** RFC 3339, UTC. */
@@ -6003,7 +6005,7 @@ export type WarningGetOutput = {
   /**
    * Why, for a `scan_refused`, `metadata_unavailable`, `indexer_failing`,
    * `tracker_unavailable`, `client_unavailable` or `not_merged`; a `file_incomplete`'s
-   * expected and found; a `no_match`'s ids tried.
+   * or `file_longer`'s expected and found; a `no_match`'s ids tried.
    */
   reason: string | null;
   /** The Release a `file_incomplete` refused; absent for a file a scan found. */

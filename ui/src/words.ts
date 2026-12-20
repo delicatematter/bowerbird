@@ -141,7 +141,7 @@ export const GONE_LABEL = "Gone";
 /** Among Change match's entries, the one the Title is matched to now. */
 export const CURRENT_MATCH_LABEL = "Current match";
 
-/** Among Change match's film entries, one listed more than a tenth off the held file's running time. */
+/** Among Change match's film entries, one listed more than a tenth off the held file's running time; a held film a `file_longer` names. */
 export const LENGTH_LABEL = { shorter: "Shorter", longer: "Longer" } as const;
 
 /** A Title taken out of the Library; asking for it again brings it back. */
@@ -1494,6 +1494,7 @@ export const WARNING_KIND_LABEL: Record<WarningKind, string> = {
   save_path_overlap: "Overlap",
   password_sign_in: "On",
   no_match: NO_MATCH_LABEL,
+  file_longer: LENGTH_LABEL.longer,
 };
 
 /** A closed Warning's end, after its subject; plain "closed" where no truer word fits every way its kind closes. */
@@ -1519,6 +1520,7 @@ export const WARNING_CLOSED_LABEL: Record<WarningKind, string> = {
   save_path_overlap: "apart",
   password_sign_in: "closed",
   no_match: "matched",
+  file_longer: "closed",
 };
 
 /** A Warning's pill: a `client_unavailable` says the client's state, an unreadable file the word its card uses, a file that will not open says so. */

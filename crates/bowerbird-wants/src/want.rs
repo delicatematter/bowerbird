@@ -3695,11 +3695,11 @@ pub fn set_locked_in(
 }
 
 /// Takes the Title out of the Library: hidden from lists, no longer refreshed, and a scan
-/// leaves its files alone. Its Want is canceled and its `file_gone` and `file_incomplete`
-/// Warnings close: a removed Title's files are not asked about. A `not_merged` about or naming
-/// it closes: removing one of the two settles it. Run in the caller's transaction, which
-/// deletes files when settings permit; the returned Events are logged, to publish after
-/// commit.
+/// leaves its files alone. Its Want is canceled and its `file_gone`, `file_incomplete` and
+/// `file_longer` Warnings close: a removed Title's files are not asked about. A `not_merged`
+/// about or naming it closes: removing one of the two settles it. Run in the caller's
+/// transaction, which deletes files when settings permit; the returned Events are logged,
+/// to publish after commit.
 pub fn remove_title(
     connection: &Connection,
     id: &TitleId,
@@ -3707,7 +3707,11 @@ pub fn remove_title(
 ) -> Result<(Title, Vec<LoggedEvent>), StoreError> {
     let mut logged = Vec::new();
     let subject = warning::Subject::Title(id.clone());
-    for kind in [WarningKind::FileGone, WarningKind::FileIncomplete] {
+    for kind in [
+        WarningKind::FileGone,
+        WarningKind::FileIncomplete,
+        WarningKind::FileLonger,
+    ] {
         for open in warning::open_about(connection, &subject, kind)? {
             logged.push(warning::close(connection, &open.id)?);
         }

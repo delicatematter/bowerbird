@@ -18,7 +18,7 @@ use bowerbird_core::{
 use bowerbird_library::LibraryConfig;
 use bowerbird_library::NewMediaFile;
 use bowerbird_library::guard::{self, Clearance, Cleared, Guard};
-use bowerbird_library::{in_flight, media_file};
+use bowerbird_library::{file_longer, in_flight, media_file};
 use bowerbird_rules::{CompiledProfile, Fit, Rank, RuleDecision, TrackerOrder};
 use bowerbird_store::{StoreError, Tables, event_log, record};
 use bowerbird_wants::want;
@@ -1413,6 +1413,11 @@ pub(crate) fn apply(
         .collect();
     if !placed.is_empty() {
         events.extend(warning::close_placed(transaction, &job.title_id, &placed)?);
+        events.extend(file_longer::warn_placed(
+            transaction,
+            &job.title_id,
+            &placed,
+        )?);
     }
     // After closing: what this Job placed never answers the Warning it raises.
     if let Some(new) = &transition.warning {
