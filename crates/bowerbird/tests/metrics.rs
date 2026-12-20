@@ -48,15 +48,41 @@ fn value(scrape: &str, series: &str) -> f64 {
         .unwrap_or_else(|| panic!("no {series}\n{scrape}"))
 }
 
-/// #742: each name the issue added has a series, with a value the run makes true.
-#[tokio::test]
-async fn a_small_run_scrapes_every_new_name_with_a_true_value() {
+/// The built binary serving from its own folder, with a Media path `films` and a Tracker `one`
+/// whose one search has failed.
+struct Run {
+    child: std::process::Child,
+    client: Client,
+    url: String,
+    media: std::path::PathBuf,
+    _dir: tempfile::TempDir,
+}
+
+impl Run {
+    async fn scrape(mut self) -> String {
+        let scrape = self
+            .client
+            .http
+            .get(format!("{}/metrics", self.url))
+            .send()
+            .await
+            .unwrap()
+            .text()
+            .await
+            .unwrap();
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+        scrape
+    }
+}
+
+async fn small_run() -> Run {
     let dir = tempfile::tempdir().unwrap();
     write_settings(dir.path(), "");
     let media = dir.path().join("films");
     std::fs::create_dir_all(&media).unwrap();
     let log: Arc<Mutex<Vec<String>>> = Arc::default();
-    let (mut child, url, _) = serve(
+    let (child, url, _) = serve(
         Command::new(env!("CARGO_BIN_EXE_bowerbird")),
         dir.path(),
         &log,
@@ -101,6 +127,21 @@ async fn a_small_run_scrapes_every_new_name_with_a_true_value() {
         .call("indexer_test", json!({"indexer_id": "one", "query": query}))
         .await;
     assert_ne!(status, StatusCode::OK, "nothing answers there: {answer}");
+    Run {
+        child,
+        client,
+        url,
+        media,
+        _dir: dir,
+    }
+}
+
+/// #742: each name the issue added has a series, with a value the run makes true.
+#[tokio::test]
+async fn a_small_run_scrapes_every_new_name_with_a_true_value() {
+    let run = small_run().await;
+    let client = &run.client;
+    let (http, url) = (&client.http, &run.url);
 
     let (_, schedules) = client.call("schedule_list", json!({})).await;
     let retention = schedules["schedules"]
@@ -143,16 +184,7 @@ async fn a_small_run_scrapes_every_new_name_with_a_true_value() {
         .unwrap();
     assert_eq!(live.status(), StatusCode::OK);
 
-    let scrape = http
-        .get(format!("{url}/metrics"))
-        .send()
-        .await
-        .unwrap()
-        .text()
-        .await
-        .unwrap();
-    let _ = child.kill();
-    let _ = child.wait();
+    let scrape = run.scrape().await;
 
     // This process states what the binary under test was compiled with.
     bowerbird_core::build::stamp(
@@ -234,6 +266,103 @@ async fn a_small_run_scrapes_every_new_name_with_a_true_value() {
     for line in scrape.lines().filter(|l| l.starts_with("# TYPE ")) {
         assert!(typed.insert(line), "two recorders set {line}");
     }
+}
+
+/// Each label's name and value pairs in a Prometheus text line, `\"` and `\\` unescaped.
+fn labels(line: &str) -> Vec<(String, String)> {
+    let Some(open) = line.find('{') else {
+        return Vec::new();
+    };
+    let mut pairs = Vec::new();
+    let mut rest = &line[open + 1..];
+    while let Some((name, after)) = rest.split_once("=\"") {
+        let mut value = String::new();
+        let mut chars = after.char_indices();
+        let end = loop {
+            match chars.next().unwrap() {
+                (_, '\\') => value.push(chars.next().unwrap().1),
+                (at, '"') => break at,
+                (_, c) => value.push(c),
+            }
+        };
+        pairs.push((name.trim_start_matches(',').to_owned(), value));
+        rest = &after[end + 1..];
+        if rest.starts_with('}') {
+            break;
+        }
+    }
+    pairs
+}
+
+/// observability.md, "Labels are fixed sets or Config names" (#456): text a caller or the
+/// library chose reaches no label, even when it rides on a request that is counted.
+#[tokio::test]
+async fn every_label_is_a_fixed_word_or_a_config_name() {
+    let run = small_run().await;
+    let client = &run.client;
+    let unknown = "Quiet Orchard 2019";
+    let (status, _) = client.call(unknown, json!({})).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let brew = reqwest::Method::from_bytes(b"BREW").unwrap();
+    let _ = client
+        .http
+        .request(brew, format!("{}/api/v1/operations/title_list", run.url))
+        .send()
+        .await
+        .unwrap();
+    let (_, settings) = client.call("settings_get", json!({})).await;
+    let relay = settings["values"]["relay"]["address"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let media = run.media.to_str().unwrap().to_owned();
+    let scrape = run.scrape().await;
+
+    for chosen in [unknown, "BREW", "Severance", media.as_str(), "127.0.0.1"] {
+        assert!(!scrape.contains(chosen), "{chosen} in\n{scrape}");
+    }
+    bowerbird_core::build::stamp(
+        option_env!("BOWERBIRD_VERSION"),
+        option_env!("BOWERBIRD_COMMIT"),
+    );
+    let version = bowerbird_core::build::version();
+    let config_names = ["one", "films", relay.as_str()];
+    let words = [
+        "answer",
+        "cause",
+        "direction",
+        "event",
+        "kind",
+        "method",
+        "operation",
+        "outcome",
+        "reason",
+        "schedule",
+        "source",
+        "stage",
+        "state",
+        "status",
+    ];
+    let word = |value: &str| {
+        !value.is_empty() && value.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+    };
+    let mut seen = 0;
+    for line in scrape.lines().filter(|l| !l.starts_with('#')) {
+        for (name, value) in labels(line) {
+            seen += 1;
+            let fits = match name.as_str() {
+                "indexer" | "media_path" | "sink" => config_names.contains(&&*value),
+                // A Tracker's name or the relay's address, or a Metadata source's fixed name.
+                "service" => config_names.contains(&&*value) || word(&value),
+                "version" => value == version,
+                "le" => value == "+Inf" || value.parse::<f64>().is_ok(),
+                name if words.contains(&name) => word(&value),
+                _ => false,
+            };
+            assert!(fits, "{name}=\"{value}\" in {line}");
+        }
+    }
+    assert!(seen > 20, "{scrape}");
 }
 
 /// Every name a `counter!`, `gauge!` or `histogram!` sets in crates/*/src, from one string
