@@ -5,8 +5,10 @@ on:
   # closed: cancels the PR's run; its jobs skip.
   pull_request:
     types: [opened, synchronize, reopened, closed]
-  push:
-    branches: [main]
+  # Main is tested hourly, not per push: merges come every few minutes and each push's run was
+  # cancelled by the next, holding runner VMs the image build needs.
+  schedule:
+    - cron: "17 * * * *"
   workflow_dispatch:
 
 permissions:
@@ -15,8 +17,7 @@ permissions:
 
 concurrency:
   # Keyed on the PR number: a merged PR's closed run has github.ref = refs/heads/main. A newer run
-  # cancels the older one, on main too: only the newest main commit is tested. image.yml still
-  # builds every main commit.
+  # cancels the older one, on main too. image.yml builds every main commit.
   group: ci-${{ github.event_name == 'pull_request' && format('refs/pull/{0}/merge', github.event.pull_request.number) || github.ref }}
   cancel-in-progress: true
 
@@ -81,7 +82,7 @@ jobs:
         run: pnpm test
 
       - name: prune old Rust caches
-        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+        if: ${{ github.event_name == 'schedule' }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: .github/prune-caches.sh v0-rust-clippy-
@@ -91,7 +92,7 @@ jobs:
         with:
           prefix-key: v0-rust-clippy-
           cache-bin: false
-          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+          save-if: ${{ github.event_name == 'schedule' }}
 
       - name: cargo fmt
         run: cargo fmt --all --check
@@ -147,7 +148,7 @@ jobs:
           pnpm build
 
       - name: prune old Rust caches
-        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+        if: ${{ github.event_name == 'schedule' }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: .github/prune-caches.sh v0-rust-test-
@@ -156,7 +157,7 @@ jobs:
         with:
           prefix-key: v0-rust-test-
           cache-bin: false
-          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+          save-if: ${{ github.event_name == 'schedule' }}
 
       # Logs memory and disk every 30 s: a full disk drops the runner and loses the job's log.
       - name: cargo test
