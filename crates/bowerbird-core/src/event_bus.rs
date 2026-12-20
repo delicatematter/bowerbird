@@ -69,7 +69,7 @@ pub enum Nudge {
 /// Room for a burst; a subscriber that falls further behind gets `Lagged` and should
 /// catch up from the event log.
 const CAPACITY: usize = 1024;
-/// A lagging Nudge subscriber loses only hints; the next one supersedes them.
+/// A Live stream whose Nudges lag tells the browser to re-read.
 const NUDGE_CAPACITY: usize = 64;
 
 /// The in-process bus. Publish only Events already committed to the event log, so a

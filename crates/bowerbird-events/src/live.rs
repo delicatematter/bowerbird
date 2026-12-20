@@ -18,7 +18,7 @@ use bowerbird_core::{ErrorKind, EventBus, LoggedEvent, OperationError};
 use bowerbird_rest::ApiError;
 use bowerbird_store::{Store, StoreError, event_log};
 use serde::Deserialize;
-use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc, watch};
+use tokio::sync::{OwnedSemaphorePermit, Semaphore, broadcast, mpsc, watch};
 use tokio::time::{Instant, MissedTickBehavior, interval_at};
 
 pub const LIVE_PATH: &str = "/api/v1/live";
@@ -27,7 +27,8 @@ pub const LIVE_PATH: &str = "/api/v1/live";
 const MAX_STREAMS: usize = 64;
 /// Further behind than this, the browser re-reads its pages: cheaper than replaying a scan.
 const MAX_BEHIND: u32 = 200;
-/// Messages queued per stream while the socket is slow; Events wait, Nudges are dropped.
+/// Messages queued per stream while the socket is slow; Events wait, a Nudge that finds it
+/// full becomes a `reload`.
 const QUEUE: usize = 32;
 /// Ends a stream whose Session or Token stopped being valid (no Event says so), and reads
 /// the log again for an Event committed but never published: its caller hung up first.
@@ -149,11 +150,18 @@ async fn run(
             tokio::select! {
                 _ = events.recv() => break,
                 nudge = nudges.recv() => {
-                    // Lagged: the hints lost are superseded by the next ones.
-                    if let Ok(nudge) = nudge
-                        && let Some(message) = message(&nudge, "nudge")
-                        && let Err(mpsc::error::TrySendError::Closed(_)) = sender.try_send(message)
-                    {
+                    // A Nudge lost to a lag or a full queue may be the only one for its
+                    // change, so the browser re-reads instead.
+                    let dropped = match nudge {
+                        Ok(nudge) => match message(&nudge, "nudge").map(|m| sender.try_send(m)) {
+                            Some(Err(mpsc::error::TrySendError::Closed(_))) => return,
+                            Some(Err(mpsc::error::TrySendError::Full(_))) => true,
+                            Some(Ok(())) | None => false,
+                        },
+                        Err(broadcast::error::RecvError::Lagged(_)) => true,
+                        Err(broadcast::error::RecvError::Closed) => return,
+                    };
+                    if dropped && reload(&sender, cursor.as_ref()).await.is_err() {
                         return;
                     }
                 }
@@ -183,8 +191,9 @@ async fn still_valid(auth: &Auth, credential: &TokenValue) -> bool {
     }
 }
 
-/// Where the stream starts: after `after` when the log holds it, else at the newest Event
-/// with a `reload`, as for a browser that fell behind.
+/// Where the stream starts: after `after` when the log holds it and the browser is not far
+/// behind, else at the newest Event. Either way with a `reload`: Nudges sent while no
+/// stream was open are gone.
 async fn start(
     store: &Store,
     after: Option<String>,
@@ -195,17 +204,18 @@ async fn start(
         .call(move |connection| {
             if let Some(after) = after
                 && event_log::contains(connection, &after)?
+                && event_log::after(connection, Some(&after), MAX_BEHIND + 1)?.len()
+                    <= MAX_BEHIND as usize
             {
-                return Ok(Ok(Some(after)));
+                return Ok(Some(after));
             }
-            Ok(Err(event_log::last_id(connection)?))
+            event_log::last_id(connection)
         })
         .await;
     match found {
-        Ok(Ok(resume)) => Ok(resume),
-        Ok(Err(newest)) => {
-            reload(sender, newest.as_ref()).await?;
-            Ok(newest)
+        Ok(cursor) => {
+            reload(sender, cursor.as_ref()).await?;
+            Ok(cursor)
         }
         Err(error) => {
             // Ending the stream makes the browser reconnect, after a pause.
@@ -472,6 +482,9 @@ mod tests {
         let fixture = fixture().await;
         let logged = fixture.append(0, 5).await;
         let mut stream = fixture.open(Some(&logged[1].id)).await;
+        let reload = stream.next().await.unwrap();
+        assert_eq!(reload.name, "reload");
+        assert_eq!(reload.id.as_deref(), Some(logged[1].id.as_str()));
         let seen: Vec<u64> = [
             stream.event().await,
             stream.event().await,
@@ -480,11 +493,7 @@ mod tests {
         .iter()
         .map(pages)
         .collect();
-        assert_eq!(
-            seen,
-            [2, 3, 4],
-            "no reload, nothing replayed, nothing missed"
-        );
+        assert_eq!(seen, [2, 3, 4], "nothing replayed, nothing missed");
         fixture.append(5, 1).await;
         assert_eq!(pages(&stream.event().await), 5);
     }
@@ -544,6 +553,52 @@ mod tests {
             .expect("the slot is back well before the 10 s tick");
         drop(freed);
         fixture.open(None).await;
+    }
+
+    fn feed_nudge() -> Nudge {
+        Nudge::Feed {
+            indexer_id: IndexerId::new("tracker"),
+        }
+    }
+
+    /// Nudges are not logged: one sent while the browser was away is gone, so the page
+    /// re-reads even when the gap was too short to show it was offline.
+    #[tokio::test]
+    async fn a_reconnect_says_reload_for_the_nudges_sent_while_it_was_away() {
+        let fixture = fixture().await;
+        let logged = fixture.append(0, 1).await;
+        fixture.bus.nudge(feed_nudge());
+        let mut stream = fixture.open(Some(&logged[0].id)).await;
+        let first = stream.next().await.unwrap();
+        assert_eq!(first.name, "reload");
+        assert_eq!(first.id.as_deref(), Some(logged[0].id.as_str()));
+    }
+
+    /// The test runtime runs the stream's task only while the test awaits, so every Nudge
+    /// below is sent before the task reads one.
+    #[tokio::test]
+    async fn a_stream_whose_nudges_lagged_says_reload() {
+        let fixture = fixture().await;
+        let mut stream = fixture.open(None).await;
+        assert_eq!(stream.next().await.unwrap().name, "reload");
+        for _ in 0..=64 {
+            fixture.bus.nudge(feed_nudge());
+        }
+        assert_eq!(stream.next().await.unwrap().name, "reload");
+    }
+
+    #[tokio::test]
+    async fn a_nudge_that_finds_the_queue_full_becomes_a_reload() {
+        let fixture = fixture().await;
+        let mut stream = fixture.open(None).await;
+        assert_eq!(stream.next().await.unwrap().name, "reload");
+        for _ in 0..=QUEUE {
+            fixture.bus.nudge(feed_nudge());
+        }
+        for _ in 0..QUEUE {
+            assert_eq!(stream.next().await.unwrap().name, "nudge");
+        }
+        assert_eq!(stream.next().await.unwrap().name, "reload");
     }
 
     #[tokio::test]

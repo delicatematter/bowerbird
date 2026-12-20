@@ -660,7 +660,7 @@ Compare: in Shadow, Bowerbird's Shadow choices set against what Sonarr and Radar
 | Event bus | `EventBus` | `event_bus` | The in-process broadcast of Logged events, after commit. |
 | Sink cursor | `SinkName` | `sink_cursor` | The last Event a Sink is done with. |
 | Sink failing | `Event::SinkFailing`, `SinkStatus` | `sink_failing`, `sink_list`, `failing`, `failed_at` | A Sink that could not send. |
-| Nudge | `Nudge` | `nudge` | A hint on the bus that something changed without an Event. Never logged. |
+| Nudge | `Nudge` | `nudge` | A hint on the bus that something changed without an Event. Never logged. A Nudge a Live stream may have lost becomes a `reload`. |
 | Live stream | `LIVE_PATH`, `LiveMessage`, `Hub` (UI) | `/api/v1/live` | The server-sent events the UI reads: Logged events, Nudges and `reload`. |
 | Outlets | `Outlets` | | What `serve` runs beside the registry: the Sinks and the Live stream. |
 | Jellyfin sink | `JellyfinSink`, `JellyfinSinkId` | `jellyfin_sink` | A Sink that tells Jellyfin which folders changed. Pages call one a Jellyfin server. |
