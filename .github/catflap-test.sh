@@ -3,8 +3,6 @@
 # has over a hundred integration tests, each a static binary; built at once they fill it. So
 # they build and run a batch at a time, and each batch's binaries go before the next.
 set -euo pipefail
-# /tmp is a 4 GB tmpfs, too small for kept_files' copies.
-export TMPDIR=$RUNNER_TEMP
 batch=${BATCH:-12}
 out=target/$CARGO_BUILD_TARGET/debug
 
