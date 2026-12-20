@@ -70,9 +70,9 @@ fn watch_sync(o: Outlets, s: Store) -> Work {
     })
 }
 
-/// Runs `watch_sync` at once each time a save turns a player's `sync_watch_data` on, as
-/// `syncs` reads it on a Config item of kind `K`.
-pub async fn watch_sync_on<K: ConfigKind>(
+/// Runs `watch_sync` at once each time a save turns a player's `sync_watch_data` on or off,
+/// as `syncs` reads it on a Config item of kind `K`; off, the run clears the kept plays.
+pub async fn watch_sync_switched<K: ConfigKind>(
     mut players: KindReceiver<K>,
     syncs: impl Fn(&K) -> bool,
     schedules: Schedules,
@@ -485,13 +485,13 @@ mod tests {
 
     /// #2759: turning a Jellyfin's `sync_watch_data` on runs `watch_sync` at once, saved
     /// off it runs nothing. The Jellyfin is on a closed port, so the run fails. Mutation:
-    /// `watch_sync_on`'s check made `false`: no run comes.
+    /// `watch_sync_switched`'s check made `false`: no run comes.
     #[tokio::test]
     async fn turning_watch_sync_on_runs_the_watch_sync_at_once() {
         turning_on_runs_watch_sync("jellyfin_sink", "api_key").await;
     }
 
-    /// #2769: the same for a Plex. Mutation: `watch_sync_on` not spawned for Plex in `app`:
+    /// #2769: the same for a Plex. Mutation: `watch_sync_switched` not spawned for Plex in `app`:
     /// no run comes.
     #[tokio::test]
     async fn turning_a_plexs_watch_sync_on_runs_the_watch_sync_at_once() {

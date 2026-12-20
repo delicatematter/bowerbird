@@ -417,13 +417,17 @@ fn app(
     if let Ok(runtime) = tokio::runtime::Handle::try_current() {
         let (jellyfin, plex) = syncing;
         let syncs = |sink: &bowerbird_events::JellyfinSink| sink.sync_watch_data;
-        runtime.spawn(schedule_work::watch_sync_on(
+        runtime.spawn(schedule_work::watch_sync_switched(
             jellyfin,
             syncs,
             schedules.clone(),
         ));
         let syncs = |server: &bowerbird_events::PlexServer| server.sync_watch_data;
-        runtime.spawn(schedule_work::watch_sync_on(plex, syncs, schedules.clone()));
+        runtime.spawn(schedule_work::watch_sync_switched(
+            plex,
+            syncs,
+            schedules.clone(),
+        ));
         let (mut saved, schedules) = (trackers_saved, schedules.clone());
         runtime.spawn(async move {
             while saved.changed().await.is_ok() {
