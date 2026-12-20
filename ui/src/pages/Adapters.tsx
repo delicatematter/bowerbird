@@ -1,4 +1,5 @@
 // Settings > Trackers, under the Adapters headline: every Adapter, built in and added, in the same rows (#1820); a row opens its page (#1821).
+import { Th } from "../columns";
 import { useEffect, useRef } from "react";
 import { Help } from "../help";
 import { ListHead } from "../page-head";
@@ -9,7 +10,7 @@ import { ADAPTER_ORIGIN_WORDS, BUILT_IN_CHANGED, adapterCheckWords, adapterSaved
 import { RemoveItem } from "./SettingsBlocks";
 import { ADAPTERS_LIST, Trackers, trackerPage, useConfigList } from "./Trackers";
 import { adapterPage, duplicatePage } from "./AdapterPage";
-import { Link, navigate, redirect } from "../router";
+import { Link, redirect } from "../router";
 
 /** Settings > Trackers: the Trackers, then the Adapters under their own headline. */
 export function TrackersAndAdapters() {
@@ -66,8 +67,8 @@ export function Adapters() {
         <thead>
           <tr>
             <th>Name</th>
-            <th>Origin</th>
-            {columns.usedBy && <th>Used by</th>}
+            <Th tip="column.origin">Origin</Th>
+            {columns.usedBy && <Th tip="column.used_by">Used by</Th>}
             <th>Check</th>
             {columns.saved && <th>Saved</th>}
             <th />
@@ -105,13 +106,7 @@ function AdapterRow({ adapter, name, columns }: { adapter: ListedAdapter; name: 
   const removable = adapter.origin === "added" && adapter.used_by.length === 0;
   const to = adapterPage(adapter.id);
   return (
-    <tr
-      className="row-link"
-      data-item={`adapter/${adapter.id}`}
-      onClick={(event) => {
-        if (!(event.target as HTMLElement).closest("a, button")) navigate(to);
-      }}
-    >
+    <tr data-item={`adapter/${adapter.id}`}>
       <td className="row-name">
         <Link to={to}>
           <Named id={adapter.id} name={name} />

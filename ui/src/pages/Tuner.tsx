@@ -1,6 +1,7 @@
 // Settings > Tuner (#2658, #2932): the ranking numbers, the Trackers' numbers and the Profiles on top, as the other
 // Settings pages lay out their settings; Fitting below ranks real Titles' Releases under them. Every edit re-ranks
 // through `release_rank`; nothing is written before Apply.
+import { Th } from "../columns";
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { call } from "../api";
 import { ErrorBox, ErrorWords, Loading, ReleaseName, announceChange, refusalWords, toOperationError, useChoices, useLoad } from "../common";
@@ -166,9 +167,6 @@ function Board({ saved, fields, band, removeRefused }: BoardProps) {
       summary={`${differing} of ${countOf(known.length, "Title")} ${known.length === 1 ? "differs" : "differ"}`}
       actions={
         <>
-          <button type="button" disabled={changes === 0 || busy} onClick={reset}>
-            Reset
-          </button>
           <button type="button" className="primary" disabled={changes === 0 || busy} aria-busy={busy || undefined} onClick={apply}>
             {changes > 0 ? (
               <>
@@ -177,6 +175,10 @@ function Board({ saved, fields, band, removeRefused }: BoardProps) {
             ) : (
               "Apply"
             )}
+          </button>
+          {/* After Apply, as Cancel follows Save: Apply's count grows leftward and moves nothing (rule 34). */}
+          <button type="button" disabled={changes === 0 || busy} onClick={reset}>
+            Reset
           </button>
         </>
       }
@@ -487,9 +489,9 @@ function ProfilePanel(props: {
               <tr>
                 <th>Level</th>
                 <th>Resolution</th>
-                <th>Min</th>
-                <th>Target</th>
-                <th>Max</th>
+                <Th tip="column.min">Min</Th>
+                <Th tip="column.target">Target</Th>
+                <Th tip="column.max">Max</Th>
                 <th>{PREFER_HDR_WORD}</th>
                 <th />
               </tr>

@@ -37,11 +37,11 @@ function blank(text: ReactNode): boolean {
  * A question mark after the thing it explains, named "About `about`"; its tip shows above or below
  * that thing's row. `tip` names the hint in hints.ts; `text` is a fact the page holds instead (an error, a reason the
  * server gave, a file's headers), never a hint written here (hints.test.ts). With `details` it is an "i" named
- * "Details of `about`", for facts the row has no room for (#1890). With `id`, a field's input names the tip in
- * `aria-describedby` too. Nothing to show, no mark.
+ * "Details of `about`", for facts the row has no room for (#1890). With `head`, that word is the mark, as a column
+ * head (rule 29). With `id`, a field's input names the tip in `aria-describedby` too. Nothing to show, no mark.
  * The tip takes no pointer (style.css), so a control under it stays in reach, and it closes as the pointer leaves the mark.
  */
-export function Help(props: { tip?: string; fill?: Record<string, string>; text?: ReactNode; about: string; id?: string; details?: boolean }) {
+export function Help(props: { tip?: string; fill?: Record<string, string>; text?: ReactNode; about: string; id?: string; details?: boolean; head?: string }) {
   const own = useId();
   const tipId = props.id ?? own;
   const mark = useRef<HTMLButtonElement>(null);
@@ -104,8 +104,8 @@ export function Help(props: { tip?: string; fill?: Record<string, string>; text?
       <button
         ref={mark}
         type="button"
-        className="help-mark"
-        aria-label={`${props.details ? "Details of" : "About"} ${props.about}`}
+        className={props.head === undefined ? "help-mark" : "head-tip"}
+        aria-label={props.head === undefined ? `${props.details ? "Details of" : "About"} ${props.about}` : undefined}
         aria-describedby={tipId}
         onMouseEnter={show}
         onMouseLeave={() => setOpen(false)}
@@ -114,7 +114,7 @@ export function Help(props: { tip?: string; fill?: Record<string, string>; text?
         // Safari does not focus a tapped button, so the tap itself opens it.
         onClick={show}
       >
-        {props.details ? "i" : "?"}
+        {props.head ?? (props.details ? "i" : "?")}
       </button>
       {createPortal(
         <span ref={tip} id={tipId} role="tooltip" className="tooltip" hidden={!open} style={style}>

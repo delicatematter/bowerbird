@@ -614,7 +614,7 @@ function ImportStep({ onNext, skip }: { onNext: () => void; skip: SkipButton }) 
       )}
       {save.error && <ErrorBox error={save.error} />}
       <p className="actions">
-        <TestButton verb="Check" name={checked.join(" and ")} disabled={busy === "import" || state.running || save.pending} ask={check} />{" "}
+        <TestButton verb="Check" disabled={busy === "import" || state.running || save.pending} ask={check} />{" "}
         <button type="submit" className="primary" disabled={busy !== undefined || state.running || save.pending}>
           Import
         </button>{" "}

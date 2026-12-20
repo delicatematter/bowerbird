@@ -52,7 +52,7 @@ Every page follows these rules. Each names what implements it. `design-check` (`
 24. A decision (a pick, a refusal, a replacement) shows its reason constant, one short technical line and a table of held against chosen. No generated sentence. A product decision.
     `Comparisons`, `FileCompared` (ui/src/comparison.tsx).
 25. An action on a row sits in the row or in its expansion, never in a new column. While it runs, the row shows a spinner. Its result is one state word in the row; the reason stands behind a `?` only when the row has no room for it (`Failed ?` in a settings row).
-    `TestButton` (ui/src/test-button.tsx); spinner and result word: none yet (#2978).
+    `TestButton` (ui/src/test-button.tsx): a spinner over its word; the row's state word answers.
 26. What keeps Bowerbird from working shows in one banner under the menu and above the page, on every page.
     `HardErrors` (ui/src/hard-errors.tsx).
 27. A thing that opens and closes carries a chevron. An open list shows at most eight rows and scrolls inside.
@@ -60,7 +60,7 @@ Every page follows these rules. Each names what implements it. `design-check` (`
 28. A list's heading carries the `?` that says what the list is for. The form that adds an entry explains nothing.
     `ListHead` (page-head.tsx) with `Help`.
 29. A column head that needs a word of explanation gives it on hover.
-    None yet (#2979).
+    `Th` (ui/src/columns.tsx), its hint by id in ui/src/hints.ts.
 30. A `?` is only for a place with no room, like a key in a settings row. Where there is room (a panel, a banner, a dialog, an expansion), the text is shown. An error message is shown in full as text. A `?` with no text is never drawn. A product decision.
     `Help` (help.tsx) draws nothing without text; `ErrorBox` (common.tsx) shows the message in full.
 31. No page scrolls sideways, unless a rule here allows it for that page. A product decision.
@@ -70,13 +70,13 @@ Every page follows these rules. Each names what implements it. `design-check` (`
 33. A toolbar fits one line: a search box, a sort control and a `Filters` button. Filters open in a second row.
     The toolbar in ui/src/paged-list.tsx.
 34. Pressing a control never moves, resizes or restyles another element.
-    None yet (#2989).
+    The Settings Save bar stays, idle, beside head actions (`DraftProvider`, fields.tsx); `ColumnTable` columns; a row's or Media path's Remove asks over it (style.css); `TestButton`.
 35. Related things share one page under headings (Adapters sit under Trackers).
     `TrackersAndAdapters` (ui/src/pages/Adapters.tsx).
 36. A button is a word that says what it does (`Add`, not `+`; `Delete` when files are deleted, `Remove` when they stay), and it is drawn disabled while it cannot act.
     The buttons of rule 10; `ResetButton` (fields.tsx).
 37. The whole row highlights. A click on a row only expands or selects it; an action is a labeled button inside. No mark stays after a row is unselected.
-    None yet (#2990).
+    `tbody tr:hover` (ui/src/style.css); a row opens by its name's link, never by a click on the row.
 38. In a view that collects changes (Organizer, Tuner), a click only marks. `Apply` carries the marks out. Leaving the view drops them.
     ui/src/pages/Organizer.tsx, ui/src/pages/Tuner.tsx.
 39. A page uses no internal term.

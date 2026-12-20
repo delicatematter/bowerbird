@@ -1,6 +1,7 @@
 import { useEffect, useState, type KeyboardEvent } from "react";
 import { call } from "../api";
 import { PageHead } from "../page-head";
+import { ColumnTable, type Columns } from "../columns";
 import { ErrorBox, Joined, Loading, useAction, useLoad, useMediaPaths, When } from "../common";
 import { FieldError, UnitInput, useDraft, useShown } from "../fields";
 import { spanUnit, type Unit } from "../units";
@@ -18,6 +19,9 @@ export const schedulesChanged = (change: LiveMessage) =>
 export const loadSchedules = () => call<ScheduleListOutput>("schedule_list");
 
 /** Each row edits in place; the page's Save, or Enter, sends what changed. */
+/** Fixed, so a Run now's new times move no column (rule 34). */
+const SCHEDULE_COLUMNS: Columns = { name: "schedules", widths: ["12rem", "5rem", "8.5rem", null, "9rem", "7.5rem"] };
+
 export function Schedules() {
   const loaded = useLoad("schedule_list", loadSchedules, schedulesChanged);
   if (loaded.status === "loading") return <Loading />;
@@ -27,7 +31,7 @@ export function Schedules() {
     <section>
       <PageHead title="Schedules" />
       <div className="table-scroll">
-        <table className="list schedules stack">
+        <ColumnTable columns={SCHEDULE_COLUMNS} className="list schedules stack">
           <thead>
             <tr>
               <th>Name</th>
@@ -43,7 +47,7 @@ export function Schedules() {
               <Row key={schedule.id} schedule={schedule} />
             ))}
           </tbody>
-        </table>
+        </ColumnTable>
       </div>
     </section>
   );

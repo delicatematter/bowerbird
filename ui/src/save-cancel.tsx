@@ -8,6 +8,8 @@ export function SaveCancel(props: {
   /** What Save reads. */
   submit?: Submit;
   disabled?: boolean;
+  /** Nothing to save or cancel: both drawn disabled. */
+  idle?: boolean;
   onSave?: () => Promise<Saved>;
   onCancel: () => void;
   className?: string;
@@ -17,10 +19,10 @@ export function SaveCancel(props: {
   const submit = props.submit ?? "Save";
   return (
     <div className={`save-cancel${props.className ? ` ${props.className}` : ""}`}>
-      <button type={onSave ? "button" : "submit"} className="primary" disabled={props.disabled} onClick={onSave && (() => void sayDone(submit, onSave()))}>
+      <button type={onSave ? "button" : "submit"} className="primary" disabled={props.disabled || props.idle} onClick={onSave && (() => void sayDone(submit, onSave()))}>
         {submit}
       </button>
-      <button type="button" onClick={props.onCancel}>
+      <button type="button" disabled={props.idle} onClick={props.onCancel}>
         Cancel
       </button>
       {props.children}

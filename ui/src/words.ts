@@ -1904,9 +1904,6 @@ export const CLIENT_STATE_WORDS: Record<ClientState, string> = {
 /** A Test or Check button while it waits for its answer (#2192). */
 export const ASKING_LABEL = { Test: "Testing", Check: "Checking" } as const;
 
-/** The Notice's word once a Test or Check answers (#2192). */
-export const ASKED_LABEL = { Test: "Tested", Check: "Checked" } as const;
-
 /** A Compare test of a stored Sonarr or Radarr. */
 export const REACHED_WORDS: Record<Reached, string> = {
   ready: CLIENT_STATE_WORDS.ready,

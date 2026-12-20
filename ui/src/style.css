@@ -42,6 +42,7 @@
   --rule: #1a1b1f;
   --edge: #1d1e22;
   --edge-strong: #303137;
+  --row-hover: #1d1e22;
   --bezel: #34353b;
   --ink: #f1f1f3;
   --dim: #a3a5ad;
@@ -1482,7 +1483,8 @@ td .field-error {
     color: Canvas;
   }
 
-  .card-show .gate::before {
+  .card-show .gate::before,
+  .card-show .gate::after {
     background: Canvas !important;
     outline: 1px solid CanvasText;
   }
@@ -1843,7 +1845,7 @@ td .field-error {
   transform: translateY(1px);
 }
 
-/* Room above every poster for a show's second sheet; content-visibility clips what overflows. */
+/* Room above every poster: a show's stack (#2967) ends level with a film's poster. */
 .card .gate {
   position: relative;
   padding: 6px 0 0;
@@ -1856,18 +1858,38 @@ td .field-error {
   box-shadow: 0 6px 18px rgb(0 0 0 / 45%);
 }
 
-/* A show's seasons: a second sheet behind its poster. */
-.card-show .gate::before {
+/* A show is the top card of a stack (#2967): two flat cards behind it, each 7px up and to the right.
+   Its poster is 14px narrower, and the gate pads 21px more above, so its foot and text line stay level with a film's. */
+.card.card-show .gate {
+  padding: 27px 14px 0 0;
+}
+
+.card.card-show .poster {
+  box-shadow: none;
+}
+
+.card.card-show .gate::before,
+.card.card-show .gate::after {
   content: "";
   position: absolute;
-  inset: 0 7% auto;
-  height: 20px;
-  border-radius: var(--radius) var(--radius) 0 0;
-  background: color-mix(in srgb, var(--kind) 30%, var(--slate));
+  height: auto;
+  border-radius: var(--radius);
+  opacity: 1;
+}
+
+.card.card-show .gate::before {
+  inset: 13px 0 14px 14px;
+  background: var(--edge-strong);
+}
+
+.card.card-show .gate::after {
+  inset: 20px 7px 7px;
+  background: #4a4b52;
 }
 
 .card .gate .poster {
   position: relative;
+  z-index: 1;
 }
 
 /* A film's clapperboard, a show's television: shapes, so the kind reads with color off. */
@@ -2471,9 +2493,10 @@ td .field-error {
   color: var(--mute);
 }
 
-/* One Pick Release per level in view: an episode's shows while its row is hovered or focused. */
+/* One Pick Release per level in view: an episode's shows while its row is hovered or keyboard-focused, so a
+   clicked one leaves no mark once the pointer goes (rule 37). */
 @media (hover: hover) {
-  .episodes tr:not(:hover, :focus-within) .episode-pick {
+  .episodes tr:not(:hover, :has(:focus-visible)) .episode-pick {
     opacity: 0;
   }
 }
@@ -2543,8 +2566,9 @@ table:not(:has(thead)) tbody tr:first-child td {
   border-top: 0;
 }
 
+/* The whole row lights, plain enough to read inside a panel (rule 37). */
 tbody tr:hover {
-  background: var(--hover);
+  background: var(--row-hover);
 }
 
 td button,
@@ -2659,8 +2683,9 @@ td.num {
   margin-inline-start: calc(-5px - var(--fold-gap));
 }
 
+/* Room for the longest time, "10 Apr 2038, 00:01", and no more (rule 32). */
 .events .when {
-  width: 13rem;
+  width: 9.5rem;
   color: var(--mute);
   font-size: var(--type-s);
   white-space: nowrap;
@@ -3220,12 +3245,34 @@ span.nowrap {
   font-size: var(--type-s);
 }
 
+/* Remove asks over the card's foot, so the card keeps its height and nothing below it moves (rule 34). */
+.media-card:has(> .confirm),
+.media-default:has(> .confirm) {
+  position: relative;
+}
+
 .media-card > .confirm,
 .media-default > .confirm {
-  grid-column: 1 / -1;
-  padding-top: 6px;
-  border-top: 1px solid var(--line);
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  padding: 0 10px;
+  border-radius: var(--radius-control);
+  background: var(--well);
   color: var(--dim);
+}
+
+.media-default > .confirm {
+  background: var(--raised);
+}
+
+.media-card > .confirm button,
+.media-default > .confirm button {
+  min-height: 30px;
+  padding: 0 10px;
+  font-size: var(--type-s);
 }
 
 .media-default-head {
@@ -3800,6 +3847,11 @@ code.path > span {
   z-index: 1;
 }
 
+/* An idle top bar shows only beside head actions, where it holds their place (rule 34). */
+.settings-page:not(:has(.page-head .head-actions)) .save-bar.top.idle {
+  display: none;
+}
+
 /* The top Save bar sits over the head's right end: an Add there moves left of it. */
 .settings-page:has(.save-bar.top) .page-head:has(.head-actions) {
   padding-right: 16rem;
@@ -3987,6 +4039,27 @@ button.help-mark:focus-visible {
   background: transparent;
   border-color: var(--dim);
   color: var(--ink);
+}
+
+/* A column head whose word explains itself on hover (rule 29): the word, underlined with dots. */
+button.head-tip {
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline dotted var(--mute);
+  text-underline-offset: 3px;
+  cursor: help;
+}
+
+button.head-tip:hover,
+button.head-tip:focus-visible,
+button.head-tip:active {
+  background: none;
+  color: var(--ink);
+  transform: none;
 }
 
 .tooltip {
@@ -5237,6 +5310,28 @@ td.row-actions {
   margin: 0;
 }
 
+/* A row's Remove asks over the row's right end: the buttons keep their room and no column moves (rule 34). */
+tr:has(> td.row-actions > .confirm) {
+  position: relative;
+}
+
+td.row-actions:has(> .confirm) > :not(.confirm, .error-box) {
+  visibility: hidden;
+}
+
+td.row-actions > .confirm {
+  position: absolute;
+  top: 50%;
+  right: 12px;
+  padding-left: 12px;
+  background: var(--graphite);
+  translate: 0 -50%;
+}
+
+tr:hover > td.row-actions > .confirm {
+  background: var(--row-hover);
+}
+
 .config-rows {
   margin-bottom: 12px;
 }
@@ -5456,14 +5551,6 @@ td.row-actions {
 }
 
 /* ---- Settings > Trackers and a Tracker's page (#1229) */
-
-tr.row-link {
-  cursor: pointer;
-}
-
-tr.row-link:hover {
-  background: var(--edge);
-}
 
 .client-state {
   display: inline-flex;
@@ -6025,11 +6112,9 @@ tr.pick-row:hover {
   flex-direction: column;
   min-height: 0;
   overflow: hidden;
-  border-radius: var(--radius);
-  background: var(--graphite);
-  box-shadow: 0 0 0 1px var(--edge);
 }
 
+/* The table's frame starts at the head row: no box stands around the names band (#2941). */
 .organizer-scroll {
   position: relative;
   flex: 1;
@@ -6080,50 +6165,56 @@ tr.pick-row:hover {
   z-index: 4;
 }
 
-/* Only the Profile and Media path boxes draw; the band is as tall as the longest name. */
+/* The band over the head (#2941): only the Profile and Media path names, slanted over their dots, on the page's
+   ground; its height comes from the longest name (useBandHeight). */
 .organizer-band {
   display: grid;
   grid-template-columns: var(--org-cols);
-  align-items: end;
-  padding-top: 6px;
+  background: var(--ground);
 }
 
 .organizer-band > .organizer-pin {
   position: sticky;
   left: var(--org-left, 0);
-  align-self: stretch;
-  background: var(--graphite);
+  z-index: 1;
+  background: var(--ground);
 }
 
 .organizer-band > .organizer-names {
-  display: flex;
-  overflow: auto hidden;
-  scrollbar-width: none;
+  position: relative;
+  overflow: visible;
 }
 
-.upright {
+.organizer-names > .organizer-track {
   display: flex;
+  height: 100%;
+}
+
+.slant {
+  position: relative;
   flex: 0 0 32px;
-  justify-content: center;
-  align-items: flex-end;
-  padding-bottom: 6px;
 }
 
-/* Read bottom to top: vertical-rl runs top to bottom, the turn reverses it. 108px and 6px each side make the band 120px at most. */
-.upright-name {
-  max-height: 108px;
+/* From its dot's center, rising to the right; the tail leans over the columns after it. */
+.slant-name {
+  position: absolute;
+  bottom: 6px;
+  left: 16px;
+  max-width: 160px;
   overflow: hidden;
-  color: var(--mute);
+  color: var(--ink);
   font-size: var(--type-s);
-  line-height: 1;
+  line-height: 16px;
   text-overflow: ellipsis;
   white-space: nowrap;
-  writing-mode: vertical-rl;
-  transform: rotate(180deg);
+  transform: rotate(-55deg);
+  transform-origin: 0 100%;
 }
 
 .organizer-row.organizer-head {
   height: 36px;
+  border-radius: var(--radius) var(--radius) 0 0;
+  box-shadow: inset 0 1px 0 var(--edge);
   border-bottom: 1px solid var(--rule);
   color: var(--mute);
   font-size: var(--type-s);
@@ -6142,18 +6233,6 @@ tr.pick-row:hover {
 
 .organizer-head > :last-child {
   justify-content: center;
-}
-
-.organizer-head > .organizer-title-head {
-  gap: 12px;
-}
-
-/* Two 16px lines, counts over controls, so the Title cell fits the 36px row at its least width. */
-.organizer-picking {
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  line-height: 16px;
 }
 
 .organizer-picks {
@@ -6671,6 +6750,24 @@ button.bin-button:active {
 
 .spinner {
   display: inline-block;
+}
+
+/* A Test or Check running (#2978): the spinner sits over the word, which keeps the button's width. */
+.test-button {
+  position: relative;
+}
+
+.test-button[aria-busy] .test-word {
+  visibility: hidden;
+}
+
+.test-button .spinner {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  border-color: var(--rim);
+  border-top-color: var(--ink);
+  border-radius: 50%;
 }
 
 @keyframes tuner-spin {

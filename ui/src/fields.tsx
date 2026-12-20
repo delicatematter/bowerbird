@@ -350,11 +350,12 @@ export function DraftProvider({ children, onSaved }: { children: ReactNode; onSa
     setTried(false);
   };
 
-  const bar = (where: string) =>
-    changes > 0 && (
-      <div className={`save-bar ${where}`}>
-        <span className="changed-count">{changes} changed</span>
-        <SaveCancel disabled={saving} onSave={savePage} onCancel={cancel} />
+  // The top bar stays, drawn disabled with nothing changed, so an edit moves no head action beside it (rule 34).
+  const bar = (where: "top" | "bottom") =>
+    (changes > 0 || where === "top") && (
+      <div className={`save-bar ${where}${changes > 0 ? "" : " idle"}`}>
+        {changes > 0 && <span className="changed-count">{changes} changed</span>}
+        <SaveCancel disabled={saving} idle={changes === 0} onSave={savePage} onCancel={cancel} />
       </div>
     );
 

@@ -506,11 +506,11 @@ A list of things (Compare connections, Jellyfin servers, users) is rows with not
 **Because:** Remove leaves the page it acts on, so its sign has to outlive that page (#1909). Fixed, its going moves nothing. #1881: Save, Add and Cancel Want gave no sign. With the answer in the type, a new form cannot compile without saying what it saved. Add from search also empties the search field: the list reopened under the notice and re-sorted as it re-read.
 **Revisit if:** a sign needs more than a word and a link, such as Undo.
 
-### A Test or Check says its answer in the notice
-**Chose:** every Test and Check button is `TestButton` (`ui/src/test-button.tsx`). While it asks, it reads Testing or Checking and is busy, not disabled. Its answer goes to the notice after what it asked: "Tested qBittorrent · Not set up", "Checked Sonarr · 40 Titles". The page's state word or result shows the same answer. A call that failed says Failed. A refused input says nothing in the notice; the refusal shows at its field.
-**Over:** a result word beside the state word; a disabled button while it asks.
-**Because:** #2192: a Test whose answer matched what the page already showed changed nothing, so the click looked dead. A disabled button is drawn faded and reads as unavailable.
-**Revisit if:** a Test takes long enough to need its progress shown.
+### A Test or Check spins in its row; the row's state word is its answer
+**Chose:** every Test and Check button is `TestButton` (`ui/src/test-button.tsx`). While it asks, a spinner covers its word at the button's own size, and it is busy, not disabled. The answer is the state word its row or page already shows (Answering, Not answering, Failed with a `?`); the notice says nothing.
+**Over:** the notice saying "Tested qBittorrent · Not set up" (#2192); the word turning to Testing, which resized the button and moved what stood beside it.
+**Because:** design language rules 25 and 34 (#2978). The spinner is the sign that a click whose answer matches the page still ran. A disabled button is drawn faded and reads as unavailable.
+**Revisit if:** a row has no state word for a Test's answer.
 
 ### A Test answers for the values in view
 **Chose:** the download client's Test (`ClientHead`) never answers for a saved value while an edit of it waits. On Settings > Downloads an unsaved `qbittorrent` edit disables it, as a Tracker's Test is. On onboarding's client step, where Next is the only Save (BEHAVIORS 8.12), Test saves the step's edit first and stays on the step. The answer stays in the head's state word.

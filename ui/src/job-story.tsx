@@ -1,5 +1,6 @@
 // A Job's step results as tables: each Release seen with why it was ruled out, the chosen one, then the steps after.
 // Ids and Step names stay in `job_get` for agents.
+import { Th } from "./columns";
 import type { ReactNode } from "react";
 import { Empty, ReleaseName, sameRelease, When } from "./common";
 import { ChoosingTable } from "./choosing";
@@ -99,10 +100,10 @@ function AttemptStory({ steps, choosing }: { steps: StepResult[]; choosing?: Cho
             <table className="data stack">
               <thead>
                 <tr>
-                  <th>Best</th>
-                  <th>Level</th>
+                  <Th tip="column.best">Best</Th>
+                  <Th tip="column.level">Level</Th>
                   <th>Releases</th>
-                  <th>Chooses</th>
+                  <Th tip="column.chooses">Chooses</Th>
                 </tr>
               </thead>
               <tbody>
@@ -130,11 +131,11 @@ function AttemptStory({ steps, choosing }: { steps: StepResult[]; choosing?: Cho
                 <tr>
                   <th>Release</th>
                   <th>Size</th>
-                  <th>Per hour</th>
-                  <th>Level</th>
-                  <th>Score</th>
+                  <Th tip="column.per_hour">Per hour</Th>
+                  <Th tip="column.level">Level</Th>
+                  <Th tip="column.score">Score</Th>
                   <th>Seeders</th>
-                  <th>Won on</th>
+                  <Th tip="column.won_on">Won on</Th>
                 </tr>
               </thead>
               <tbody>
@@ -201,8 +202,8 @@ function Seen(props: { steps: StepResult[]; offered: Offered[]; picked?: Offered
           <tr>
             <th>Release</th>
             <th>Size</th>
-            <th>Per hour</th>
-            <th>Level</th>
+            <Th tip="column.per_hour">Per hour</Th>
+            <Th tip="column.level">Level</Th>
             <th>Seeders</th>
             <th>Tracker</th>
             <th>Why</th>

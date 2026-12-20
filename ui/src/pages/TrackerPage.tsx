@@ -404,7 +404,7 @@ export function TrackerTest({ id, name, disabled }: { id: string; name: string; 
       ) : (
         result && countOf(result.read, "Release")
       )}
-      <TestButton name={name} label={`Test ${name}`} disabled={disabled} ask={test} />
+      <TestButton label={`Test ${name}`} disabled={disabled} ask={test} />
     </span>
   );
 }

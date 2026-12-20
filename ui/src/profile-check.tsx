@@ -161,7 +161,7 @@ export function Check({ profile, draft }: { profile: string; draft?: Profile }) 
           titleRefused ? NO_SUCH_TITLE : undefined,
         )}
         <div className="toolbar">
-          <TestButton ref={button} verb="Check" name={name.trim()} disabled={!name.trim()} ask={check} />
+          <TestButton ref={button} verb="Check" disabled={!name.trim()} ask={check} />
         </div>
       </div>
       {error && !runningRefused && <ErrorBox error={error} />}

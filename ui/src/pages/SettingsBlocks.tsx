@@ -694,7 +694,7 @@ function TestedRows(props: { kind: string; items: Item[]; onEdit: (id: string) =
               secrets={itemSecrets(secrets, kind, file.id)}
               address={addressOf(file)}
               state={<ReachedState reached={answer && answersOf(answer)[file.id]} testing={testing} />}
-              test={<TestButton name={file.id} label={`Test ${file.id}`} ask={askRow(test, (tested) => answersOf(tested)[file.id])} />}
+              test={<TestButton label={`Test ${file.id}`} ask={askRow(test, (tested) => answersOf(tested)[file.id])} />}
             />
           ))}
         </tbody>

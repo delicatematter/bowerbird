@@ -151,7 +151,7 @@ function ConnectionRow(props: {
           </Confirm>
         ) : (
           <>
-            <TestButton name={name} label={`Test ${name}`} ask={ask} />
+            <TestButton label={`Test ${name}`} ask={ask} />
             {connection.pinned ? (
               <StateMarks name={name} states={[{ word: "Pinned", why: connection.pinned }]} />
             ) : (

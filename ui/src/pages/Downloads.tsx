@@ -89,7 +89,7 @@ export function ClientHeadOf({ title, savesFirst, shown }: ClientHeadProps & { s
   };
   return (
     <>
-      <PageHead title={title} summary={<ClientPill client={tested ?? shown} />} actions={<TestButton name={DOWNLOAD_CLIENT_NAME} disabled={edited && !savesFirst} ask={test} />} />
+      <PageHead title={title} summary={<ClientPill client={tested ?? shown} />} actions={<TestButton disabled={edited && !savesFirst} ask={test} />} />
       {failed && <ErrorBox error={failed} />}
     </>
   );

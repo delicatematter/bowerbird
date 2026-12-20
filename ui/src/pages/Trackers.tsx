@@ -1,5 +1,6 @@
 // Settings > Trackers: rows only (#1218). A Tracker is added and edited on its own page (TrackerPage.tsx), and
 // `ui/scripts/tracker-list.test.ts` fails on an input drawn here.
+import { Th } from "../columns";
 import type { ReactNode } from "react";
 import { call } from "../api";
 import { PageHead } from "../page-head";
@@ -92,8 +93,8 @@ export function Trackers() {
               <th>Secrets</th>
               <th>State</th>
               <th>Adapter</th>
-              <th>Seeding</th>
-              <th>Feed</th>
+              <Th tip="column.seeding">Seeding</Th>
+              <Th tip="column.feed">Feed</Th>
               <th>On</th>
             </tr>
           </thead>
@@ -115,13 +116,7 @@ function TrackerRow(props: { file: Item; secrets: string[]; listed?: ListedTrack
   const adapter = adapters.find((a) => a.id === adapterId);
   const feedOn = at(file.item, "searching.feed") !== false;
   return (
-    <tr
-      className="row-link"
-      data-item={`tracker/${file.id}`}
-      onClick={(event) => {
-        if (!(event.target as HTMLElement).closest("a, button")) navigate(to);
-      }}
-    >
+    <tr data-item={`tracker/${file.id}`}>
       <td className="row-name">
         <Link to={to}>
           <Named id={file.id} name={names.tracker(file.id)} />

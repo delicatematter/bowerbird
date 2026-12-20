@@ -1,4 +1,5 @@
 // A choosing Job's Releases, best first: on the Want page and in an open Job's story.
+import { Th } from "./columns";
 import { useChoices, ReleaseName, When } from "./common";
 import { TrackerNames } from "./tracker-names";
 import type { Choosing, LevelSummary, ProfileSummary, Rate } from "./types";
@@ -19,8 +20,8 @@ export function ChoosingTable({ choosing, profileId }: { choosing: Choosing; pro
           <th>Release</th>
           <th>Quality</th>
           <th>Size</th>
-          <th>Per hour</th>
-          <th>Level</th>
+          <Th tip="column.per_hour">Per hour</Th>
+          <Th tip="column.level">Level</Th>
           <th>Published</th>
           <th>Tracker</th>
         </tr>

@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { Help } from "./help";
 
 /** A list's column widths; the one `null` takes what is left (ui.md, "A list keeps fixed columns"). */
 export type Columns = { name: string; widths: readonly (string | null)[] };
@@ -15,4 +16,9 @@ export function ColumnTable({ columns, className, children }: { columns: Columns
       {children}
     </table>
   );
+}
+
+/** A column head; `tip` names the hint in hints.ts its word shows on hover (design language rule 29). */
+export function Th({ tip, className, children }: { tip?: string; className?: string; children: string }) {
+  return <th className={className}>{tip ? <Help tip={tip} about={children} head={children} /> : children}</th>;
 }

@@ -208,6 +208,22 @@ export const HINTS: Record<string, string> = {
   "organizer.delete": "Removes the Title and deletes its files.",
   "organizer.target": "Size per hour, against the Level's target.",
 
+  // Column heads
+  "column.best": "The best Release found so far.",
+  "column.chooses": "When it picks, after waiting for something better.",
+  "column.expects": "What the function must answer for the fixture to pass.",
+  "column.feed": "When the Tracker's new Releases were last read.",
+  "column.function": "The Script function the answer came from.",
+  "column.level": "The Profile's Level it meets; Level 1 is wanted most.",
+  "column.max": "The largest size per hour this Level takes.",
+  "column.min": "The smallest size per hour this Level takes.",
+  "column.origin": "Built in with Bowerbird, or added by you.",
+  "column.per_hour": "Its size for each hour of running time.",
+  "column.score": "The sum of its points; within a Level the higher wins.",
+  "column.seeding": "When its downloads stop seeding.",
+  "column.target": "The size per hour this Level aims for.",
+  "column.used_by": "The Trackers that use this Adapter.",
+  "column.won_on": "What put it above the other Releases.",
   // Compare
   "compare.matched": "Both chose the same Release.",
   "compare.differed": "They chose different Releases, or only one side chose.",

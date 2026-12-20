@@ -1,7 +1,7 @@
 // The Library page's Organize mode (#2660, #2758): the Library's rows as one table, marked for a new Profile, Locked,
 // a move or a removal. Nothing changes until Apply, which queues every mark as one list of Tasks; the top menu's bar
 // shows them run.
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type Dispatch, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject, type SetStateAction, type UIEvent } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type Dispatch, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject, type SetStateAction, type UIEvent } from "react";
 import { call } from "../api";
 import { Bin } from "../bin";
 import { ErrorBox, KindMark, Loading, announceChange, toOperationError, useAction, useChoices, useLoad, useMediaPaths } from "../common";
@@ -247,6 +247,8 @@ function Board(props: {
   const box = useRef<HTMLDivElement>(null);
   const heads = useRef<HTMLDivElement>(null);
   const place = useRef({ profile: 0, mediaPath: 0 });
+  const band = useRef<HTMLDivElement>(null);
+  const bandHeight = useBandHeight(band, [...profileIds, ...pathIds]);
   // Built once, so React keeps each box's ref instead of re-attaching it every render.
   const sideways: Sideways = useMemo(() => {
     const of = (which: "profile" | "mediaPath") => ({
@@ -258,6 +260,7 @@ function Board(props: {
         const left = event.currentTarget.scrollLeft;
         if (place.current[which] === left) return;
         place.current[which] = left;
+        heads.current?.style.setProperty(`--shift-${which}`, `${left}px`);
         for (const other of box.current?.querySelectorAll<HTMLElement>(`[data-box="${which}"]`) ?? []) {
           if (other.scrollLeft !== left) other.scrollLeft = left;
         }
@@ -395,6 +398,21 @@ function Board(props: {
     <>
       {props.bar(
         <>
+          <span className="organizer-picks">
+            <span className="organizer-count">
+              <b>{shown.length}</b> shown
+            </span>
+            <span className="organizer-count">
+              <b>{pickedCount}</b> picked
+            </span>
+            <button type="button" className="link" onClick={() => setPicked(new Set(shown.map((row) => row.title.id)))}>
+              Pick all
+            </button>
+            <button type="button" className="link" disabled={pickedCount === 0} onClick={() => setPicked(new Set())}>
+              Unpick
+            </button>
+            <Help about="Keys" text={<KeyList />} />
+          </span>
           <RunDoctor onRan={props.onDoctor} />
           <button type="button" disabled={Object.keys(marks).length === 0} onClick={() => setMarks({})}>
             Unmark all
@@ -407,9 +425,9 @@ function Board(props: {
       <div className="organizer-card">
         <div className="organizer-scroll" ref={box} tabIndex={0} aria-label="Titles" onClick={onClick} onContextMenu={onContextMenu}>
           <div className="organizer-top" ref={heads} style={grid}>
-            <div className="organizer-band">
+            <div className="organizer-band" ref={band} style={{ height: bandHeight }}>
               {columns.map((column, index) => (
-                <Band key={column.key} column={column} index={index} columns={columns} sideways={sideways} />
+                <Band key={column.key} column={column} index={index} columns={columns} />
               ))}
             </div>
             <div className="organizer-row organizer-head">
@@ -421,27 +439,6 @@ function Board(props: {
                   columns={columns}
                   sideways={sideways}
                   deleting={deleting}
-                  picking={
-                    <>
-                      <span className="organizer-picks">
-                        <span className="organizer-count">
-                          <b>{shown.length}</b> shown
-                        </span>
-                        <span className="organizer-count">
-                          <b>{pickedCount}</b> picked
-                        </span>
-                      </span>
-                      <span className="organizer-picks">
-                        <button type="button" className="link" onClick={() => setPicked(new Set(shown.map((row) => row.title.id)))}>
-                          Pick all
-                        </button>
-                        <button type="button" className="link" disabled={pickedCount === 0} onClick={() => setPicked(new Set())}>
-                          Unpick
-                        </button>
-                        <Help about="Keys" text={<KeyList />} />
-                      </span>
-                    </>
-                  }
                 />
               ))}
             </div>
@@ -536,9 +533,8 @@ function Head(props: {
   columns: Column[];
   sideways: Sideways;
   deleting: boolean;
-  picking: ReactNode;
 }) {
-  const { column, index, columns, sideways, deleting, picking } = props;
+  const { column, index, columns, sideways, deleting } = props;
   const classes = [column.pinned ? "organizer-pin" : "", startsGroup(columns, index) ? "organizer-group" : ""];
   const style = column.pinned ? pinnedLeft(columns, index) : undefined;
   if (column.key === "profile" || column.key === "mediaPath") {
@@ -552,31 +548,48 @@ function Head(props: {
   const right = ["size", "target"].includes(column.key);
   const hover = HINTS[column.key === "remove" && deleting ? "organizer.delete" : `organizer.${column.key}`];
   return (
-    <div className={[...classes, right ? "organizer-right" : "", column.key === "title" ? "organizer-title-head" : ""].join(" ")} style={style} title={hover}>
+    <div className={[...classes, right ? "organizer-right" : ""].join(" ")} style={style} title={hover}>
       <span>{column.key === "remove" ? removeWord(deleting) : HEADS[column.key]}</span>
-      {column.key === "title" && <div className="organizer-picking">{picking}</div>}
     </div>
   );
 }
 
-/** The names band over the head: each Profile or Media path name upright over its dots; every other column is empty. */
-function Band({ column, index, columns, sideways }: { column: Column; index: number; columns: Column[]; sideways: Sideways }) {
+/**
+ * The names band over the head (#2941): each Profile or Media path name slanted over its dots, in a band only as tall
+ * as the longest needs. The names follow their box's sideways scroll through `--shift`, set by `useBandShift`, as a
+ * scrolling box would clip the slanted tails.
+ */
+function Band({ column, index, columns }: { column: Column; index: number; columns: Column[] }) {
   if (column.key !== "profile" && column.key !== "mediaPath") {
     return <div className={column.pinned ? "organizer-pin" : undefined} style={column.pinned ? pinnedLeft(columns, index) : undefined} />;
   }
   return (
-    <div className="organizer-box organizer-names" {...sideways(column.key)}>
-      <div className="organizer-track" style={{ width: trackOf(column.values) }}>
+    <div className="organizer-names">
+      <div className="organizer-track" style={{ width: trackOf(column.values), translate: `calc(-1 * var(--shift-${column.key}, 0px)) 0` }}>
         {column.values.map((value) => (
-          <div key={value} className="upright">
-            <span className="upright-name" title={value}>
-              {value}
-            </span>
+          <div key={value} className="slant">
+            <span className="slant-name">{value}</span>
           </div>
         ))}
       </div>
     </div>
   );
+}
+
+/** Names stand at 55 degrees: a name of width w rises w * sin 55, plus its line's height * cos 55. */
+const SLANT = (55 * Math.PI) / 180;
+const LINE = 16;
+const BAND_PAD = 10;
+
+/** The band's height from its longest name, measured once the names are drawn. */
+function useBandHeight(band: RefObject<HTMLDivElement | null>, names: string[]): number | undefined {
+  const [height, setHeight] = useState<number>();
+  const key = names.join("\n");
+  useLayoutEffect(() => {
+    const widths = [...(band.current?.querySelectorAll<HTMLElement>(".slant-name") ?? [])].map((name) => name.offsetWidth);
+    setHeight(Math.ceil(Math.max(0, ...widths) * Math.sin(SLANT) + LINE * Math.cos(SLANT)) + BAND_PAD);
+  }, [key]);
+  return height;
 }
 
 function Cell(props: {

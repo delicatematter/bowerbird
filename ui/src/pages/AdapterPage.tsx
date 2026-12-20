@@ -1,4 +1,5 @@
 // An Adapter's own page, `/settings/adapters/<id>`, and a Duplicate's at `/settings/adapters/new?from=<id>` (#1821).
+import { Th } from "../columns";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { call } from "../api";
 import { BinButton } from "../bin";
@@ -156,7 +157,7 @@ function AdapterForm({ id: address, from, saved }: { id: string; from?: string; 
     ),
     side: (
       <span className="adapter-actions">
-        <TestButton verb="Check" name={name} label={`Check ${name}`} ask={check} />
+        <TestButton verb="Check" label={`Check ${name}`} ask={check} />
         {!adding && (
           <Link to={duplicatePage(source)} className="button">
             Duplicate
@@ -319,8 +320,8 @@ function Fixtures(props: { adapter: AdapterId; editable: boolean; fixtures: Load
           <thead>
             <tr>
               <th>Name</th>
-              <th>Function</th>
-              <th>Expects</th>
+              <Th tip="column.function">Function</Th>
+              <Th tip="column.expects">Expects</Th>
               <th>Result</th>
               <th />
             </tr>
@@ -399,7 +400,7 @@ function RecentAnswers(props: { adapter: AdapterId; editable: boolean; trackers:
           <thead>
             <tr>
               <th>Tracker</th>
-              <th>Function</th>
+              <Th tip="column.function">Function</Th>
               <th>Status</th>
               <th>When</th>
               <th />
