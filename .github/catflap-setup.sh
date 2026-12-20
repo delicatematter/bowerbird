@@ -33,6 +33,9 @@ fetch() { # fetch <url> <sha256> <file>
   echo "$2  $3" | sha256sum -c -
 }
 
+# A Catflap VM's /etc/hosts does not name localhost, and tests connect to it by name.
+grep -qw localhost /etc/hosts || echo '127.0.0.1 localhost' | sudo tee -a /etc/hosts >/dev/null
+
 packages=(file binutils jq xz-utils)
 has rust && packages+=(gcc libc6-dev musl-tools)
 has cross && packages+=(clang lld)
