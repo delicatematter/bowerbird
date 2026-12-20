@@ -14,8 +14,8 @@ Every page follows these rules. Each names what implements it. `design-check` (`
    `FieldEditor`, `FieldKey` (ui/src/fields.tsx). Checked.
 6. On or off is the `Switch`, the sliding switch that is red when on ; a number is an input with its unit after it.
    `Switch` (ui/src/switch.tsx), red when on: none yet (#2977); `UnitInput` (fields.tsx). Checked: no on/off select, no checkbox.
-7. An edited row carries the edited mark, and a page saves the way every other Settings page saves.
-   `FieldEditor` (`.field.changed`); `DraftProvider` (fields.tsx) and `SaveCancel` (ui/src/save-cancel.tsx).
+7. An edited row carries the edited mark, and the mark is red: a change that is pending and not applied is marked red on every page. A page saves the way every other Settings page saves.
+   `FieldEditor` (`.field.changed`), red: none yet (#2985); `DraftProvider` (fields.tsx) and `SaveCancel` (ui/src/save-cancel.tsx).
 8. A hint is one plain sentence behind a `?`, a line has at most one `?`, and a hint never mentions a default or that nothing is saved.
 8a. A hint says what the key does not say; a key that explains itself has no `?`.
    `Help` (ui/src/help.tsx); `HelpMark`, `StateMarks` (fields.tsx). Checked.
@@ -63,3 +63,25 @@ Every page follows these rules. Each names what implements it. `design-check` (`
     None yet (#2979).
 30. A `?` is only for a place with no room, like a key in a settings row. Where there is room (a panel, a banner, a dialog, an expansion), the text is shown. An error message is shown in full as text. A `?` with no text is never drawn. A product decision.
     `Help` (help.tsx) draws nothing without text; `ErrorBox` (common.tsx) in full: none yet (#2983). Checked: no `?` in an error box, no `?` with empty text.
+31. No page scrolls sideways, unless a rule here allows it for that page. A product decision.
+    `ui/scripts/narrow.mjs` measures it in Chrome.
+32. No dead space: a row, a field or a section does not leave empty room beside it; tighten the layout. A product decision.
+    None yet (#2988).
+33. A toolbar fits one line: a search box, a sort control and a `Filters` button. Filters open in a second row.
+    The toolbar in ui/src/paged-list.tsx.
+34. Pressing a control never moves, resizes or restyles another element.
+    None yet (#2989).
+35. Related things share one page under headings (Adapters sit under Trackers).
+    `TrackersAndAdapters` (ui/src/pages/Adapters.tsx).
+36. A button is a word that says what it does (`Add`, not `+`; `Delete` when files are deleted, `Remove` when they stay), and it is drawn disabled while it cannot act.
+    The buttons of rule 10; Reset as a word: none yet (#2991). Checked: no button reads only a sign.
+37. The whole row highlights. A click on a row only expands or selects it; an action is a labeled button inside. No mark stays after a row is unselected.
+    None yet (#2990).
+38. In a view that collects changes (Organizer, Tuner), a click only marks. `Apply` carries the marks out. Leaving the view drops them.
+    ui/src/pages/Organizer.tsx, ui/src/pages/Tuner.tsx.
+39. A page uses no internal term.
+    The words in ui/src/words.ts; `copy-check`.
+40. A kind (film, show) is told by a glyph or a shape, never by color alone.
+    `KindTag`, `KindMark` (common.tsx); ui/scripts/color-off.test.ts.
+41. While something is fetched, the page shows a spinner or a progress line where the result will be. A product decision.
+    `Loading` (common.tsx).

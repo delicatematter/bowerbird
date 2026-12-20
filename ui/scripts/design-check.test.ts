@@ -245,6 +245,11 @@ const RULES: Rule[] = [
     ],
   },
   {
+    rule: 36,
+    name: "a button is a word",
+    broken: (root) => [...root.querySelectorAll<HTMLElement>("button")].filter((button) => /^[^\p{L}\p{N}?]+$/u.test(words(button))).map(named),
+  },
+  {
     rule: 28,
     name: "a list's heading carries its ?",
     broken: (root) => [...root.querySelectorAll(".list-head")].filter((head) => !head.querySelector(".help-mark")).map(words),
@@ -273,16 +278,16 @@ async function singleFieldDialogs(draw: () => Promise<Page>): Promise<string[]> 
  * that passes a rule listed here fails, so the pull request that fixes it removes the entry.
  */
 const ALLOWED: Record<string, Partial<Record<number, number>>> = {
-  storage: { 2: 2946, 3: 2946, 4: 2946, 5: 2946 },
+  storage: { 2: 2946, 3: 2946, 4: 2946, 5: 2946, 36: 2991 },
   trackers: { 11: 2962, 28: 2976 },
-  downloads: { 3: 2958 },
-  metadata: { 2: 2960, 5: 2960, 19: 2975 },
-  account: { 3: 2944, 10: 2944, 15: 2944, 21: 2944, 28: 2976 },
+  downloads: { 3: 2958, 36: 2991 },
+  metadata: { 2: 2960, 5: 2960, 19: 2975, 36: 2975 },
+  account: { 3: 2944, 10: 2944, 15: 2944, 21: 2944, 28: 2976, 36: 2991 },
   connections: { 10: 2939 },
-  schedules: { 3: 2958 },
-  warnings: { 3: 2958 },
+  schedules: { 3: 2958, 36: 2991 },
+  warnings: { 3: 2958, 36: 2991 },
   tuner: { 28: 2976 },
-  advanced: { 2: 2961, 3: 2958 },
+  advanced: { 2: 2961, 3: 2958, 36: 2991 },
 };
 
 /** A hand-made break of each rule, so a check that stops seeing its rule fails here instead of passing every page. */
@@ -302,6 +307,7 @@ const BREAKS: Record<number, string> = {
   21: `<div class="panel"><div class="field" data-key="auth.oidc.enabled"><button role="switch" aria-checked="true"></button></div><button>Remove</button></div>`,
   23: `<span class="field-key"><code>auth.oidc</code><span class="badge">New</span></span>`,
   28: `<div class="list-head"><h2>Users</h2></div>`,
+  36: "<button>+</button>",
   30: `<div class="error-box"><p>Error <button class="help-mark">?</button></p></div>`,
 };
 

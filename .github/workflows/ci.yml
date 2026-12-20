@@ -14,9 +14,11 @@ permissions:
   actions: write # prune-caches.sh
 
 concurrency:
-  # Keyed on the PR number: a merged PR's closed run has github.ref = refs/heads/main.
+  # Keyed on the PR number: a merged PR's closed run has github.ref = refs/heads/main. A newer run
+  # cancels the older one, on main too: only the newest main commit is tested. image.yml still
+  # builds every main commit.
   group: ci-${{ github.event_name == 'pull_request' && format('refs/pull/{0}/merge', github.event.pull_request.number) || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: true
 
 # Catflap VMs are arm64: clippy and the tests run natively for aarch64-unknown-linux-musl. The
 # server's x86_64 binaries are cross-built by `static link` here and by image.yml.
