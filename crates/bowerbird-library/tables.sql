@@ -108,3 +108,15 @@ CREATE TABLE IF NOT EXISTS in_flight (
     job_id TEXT NOT NULL,
     PRIMARY KEY (media_path_id, path)
 ) STRICT;
+
+-- Library Doctor (#2928): a held file whose findings a person set aside with Ignore. Keyed by
+-- the file's rows, so a file changed on disk, which a scan records as a new row, is judged anew.
+CREATE TABLE IF NOT EXISTS finding_ignored (
+    media_file_id TEXT PRIMARY KEY
+) STRICT;
+
+-- Library Doctor (#2928): a held file a person asked to Replace. It holds nothing, as an
+-- Incomplete file does, until a new file replaces it (`media_file::part_incomplete`).
+CREATE TABLE IF NOT EXISTS replace_asked (
+    media_file_id TEXT PRIMARY KEY
+) STRICT;

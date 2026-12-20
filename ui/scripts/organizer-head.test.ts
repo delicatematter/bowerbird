@@ -20,7 +20,7 @@ const row = (id: string, name: string, profile: string, path: string) => ({
   ...counts,
   title: { id, ids: { imdb_id: null, tmdb_id: null, tvdb_id: null }, kind: "film", name, genre: "Drama", needs_pick: false, locked: false, profile_id: profile, removed: false, tags: [], year: 2001, rating: 7.1 },
   bytes: 10e9, downloads: [], held: true, not_found: 0, resolution: "1080p", unchecked: null, upgrading: false, want_state: "available",
-  media_path_id: path, added_at: "2026-01-01T00:00:00Z", hdr: "sdr", per_hour: 5e9, target: 4e9,
+  media_path_id: path, added_at: "2026-01-01T00:00:00Z", hdr: "sdr", per_hour: 5e9, target: 4e9, findings: [],
 });
 const mediaPath = (id: string) => ({
   covered_by: [], default_for: [], effective_methods: [], free: "1TB", held: { bytes: 0, files: 0, titles: 0 }, media_path_id: id,

@@ -523,4 +523,12 @@ CREATE TABLE lets_encrypt_failure (
     body TEXT NOT NULL CHECK (json_valid(body))
 ) STRICT;
 INSERT INTO lets_encrypt_failure VALUES(1,'{"at":"2026-12-19T08:00:00Z","failures":2,"reason":"Connection refused"}');
+CREATE TABLE finding_ignored (
+    media_file_id TEXT PRIMARY KEY
+) STRICT;
+INSERT INTO finding_ignored VALUES('media_file_0VdiXxKILCbPcajs4');
+CREATE TABLE replace_asked (
+    media_file_id TEXT PRIMARY KEY
+) STRICT;
+INSERT INTO replace_asked VALUES('media_file_0VdiXxKILCbPcajs4');
 COMMIT;

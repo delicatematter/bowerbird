@@ -47,6 +47,15 @@ const DEFAULT_SORT: TitleSort = "added";
 /** The sort that exists only with the Watched column. */
 export const WATCHED_SORT: { label: string; value: TitleSort } = { label: "Last watched", value: "watched" };
 
+/** The row's Library Doctor findings that count: those not ignored. */
+export const liveFindings = (row: ListedTitle) => row.findings.filter((finding) => !finding.ignored);
+
+/** A sort the page alone has: Library Doctor's, only in Organize (#2928). */
+export type LibrarySort = TitleSort | "findings";
+
+/** Titles with a finding not ignored first, then Recently added. */
+export const FINDINGS_SORT: { label: string; value: LibrarySort } = { label: "Findings first", value: "findings" };
+
 /** The Library's filters and sort, as its address holds them (`/?media_path=movies&sort=added`). */
 export type LibraryFilter = {
   name: string;
@@ -62,7 +71,7 @@ export type LibraryFilter = {
   warned: boolean;
   /** Only Titles never watched; only while the Watched column exists. */
   unwatched: boolean;
-  sort: TitleSort;
+  sort: LibrarySort;
   /** The Organize mode: a mode, not a filter, so no chip. */
   organize: boolean;
 };
@@ -94,7 +103,7 @@ export function filterOf(query: URLSearchParams): LibraryFilter {
     locked: query.has("locked"),
     warned: query.has("warned"),
     unwatched: query.has("unwatched"),
-    sort: [...SORTS, WATCHED_SORT].find((s) => s.value === query.get("sort"))?.value ?? DEFAULT_SORT,
+    sort: [...SORTS, WATCHED_SORT, FINDINGS_SORT].find((s) => s.value === query.get("sort"))?.value ?? DEFAULT_SORT,
     organize: query.has("organize"),
   };
 }
@@ -165,7 +174,7 @@ const byText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 const newestFirst = (a: string | null, b: string | null) => (a === b ? 0 : a === null ? 1 : b === null ? -1 : byText(b, a));
 
 /** `title_list`'s orders (`TitleSort::order_by`). */
-const ORDERS: Partial<Record<TitleSort, (a: ListedTitle, b: ListedTitle) => number>> = {
+const ORDERS: Partial<Record<LibrarySort, (a: ListedTitle, b: ListedTitle) => number>> = {
   name: (a, b) => byText(sortName(a.title.name), sortName(b.title.name)) || (a.title.year ?? -1) - (b.title.year ?? -1) || byText(a.title.id, b.title.id),
   year: (a, b) =>
     (a.title.year === null ? 1 : 0) - (b.title.year === null ? 1 : 0) || (b.title.year ?? 0) - (a.title.year ?? 0) || ORDERS.name!(a, b),
@@ -173,6 +182,7 @@ const ORDERS: Partial<Record<TitleSort, (a: ListedTitle, b: ListedTitle) => numb
   size: (a, b) => b.bytes - a.bytes || ORDERS.name!(a, b),
   // Watched with no date sorts after every dated one and before never watched.
   watched: (a, b) => newestFirst(a.watched ? (a.watched.at ?? "") : null, b.watched ? (b.watched.at ?? "") : null) || ORDERS.name!(a, b),
+  findings: (a, b) => Number(liveFindings(b).length > 0) - Number(liveFindings(a).length > 0) || ORDERS.added!(a, b),
 };
 
 /**
@@ -184,7 +194,8 @@ export function libraryView(rows: ListedTitle[], filter: LibraryFilter, watching
   const passing = rows.filter((row) => kept(row, filter, watching, name));
   const tabs = new Map<string, number>();
   for (const row of passing) if (row.media_path_id) tabs.set(row.media_path_id, (tabs.get(row.media_path_id) ?? 0) + 1);
-  const sort = watching || filter.sort !== WATCHED_SORT.value ? filter.sort : DEFAULT_SORT;
+  const asked = filter.sort === FINDINGS_SORT.value ? filter.organize : watching || filter.sort !== WATCHED_SORT.value;
+  const sort = asked ? filter.sort : DEFAULT_SORT;
   const shown = (filter.mediaPath ? passing.filter((row) => row.media_path_id === filter.mediaPath) : passing).sort(ORDERS[sort]);
   return { shown, tabs, all: passing.length };
 }

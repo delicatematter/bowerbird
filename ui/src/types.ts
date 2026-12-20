@@ -288,6 +288,13 @@ export type AddedChange = {
 } | {
   kind: "title.remove";
   title_id: TitleId;
+} | {
+  kind: "file.replace";
+  media_file_id: string;
+} | {
+  ignored: boolean;
+  kind: "file.ignore";
+  media_file_id: string;
 };
 
 /** A file the scan recorded as a media file. */
@@ -1214,6 +1221,28 @@ export type FilesystemPreset = "btrfs" | "xfs" | "zfs" | "plain";
 /** Which Metadata source serves films. */
 export type FilmSource = "tmdb" | "radarr_metadata" | "relay";
 
+/** One finding on one held file. */
+export type Finding = {
+  /** `short` and `long`: the minutes the file runs. */
+  found_minutes: number | null;
+  /** A person set the file's findings aside; it no longer counts. */
+  ignored: boolean;
+  kind: FindingKind;
+  /** `short` and `long`: the minutes listed for the Parts it holds. */
+  listed_minutes: number | null;
+  /** The file's first row: what `file.replace` and `file.ignore` name. */
+  media_file_id: MediaFileId;
+  media_path_id: MediaPathId;
+  /** `duplicate`: the other Title's name and year. */
+  other: string | null;
+  path: LibraryPath;
+  /** `unreadable` and `no_audio`: what was found, as `no audio track`. */
+  reason: string | null;
+};
+
+/** What is wrong with a held file. */
+export type FindingKind = "short" | "long" | "unreadable" | "no_audio" | "duplicate";
+
 /**
  * What a fixture should yield, as `adapter_check` judges it. Unset: no error and no failure
  * thrown, and from a Listing page at most half its Listings dropped.
@@ -1784,6 +1813,8 @@ export type ListedTitle = {
   bytes: number;
   /** Its running Downloads, one each, by the first episode each covers. */
   downloads: DownloadProgress[];
+  /** Library Doctor's findings on its held files, by file (#2928). */
+  findings: Finding[];
   /**
    * Of its files on disk: `unread` when one is, else `sdr` when one has none; null with
    * none on disk.
@@ -3963,6 +3994,13 @@ export type TaskChange = {
 } | {
   kind: "title.remove";
   title_id: TitleId;
+} | {
+  kind: "file.replace";
+  media_file_id: string;
+} | {
+  ignored: boolean;
+  kind: "file.ignore";
+  media_file_id: string;
 } | {
   kind: "title.refresh";
   title_id: TitleId;
@@ -6743,9 +6781,9 @@ export type TitleSearchInput = {
 
 export type TitleSetInput = {
   /**
-   * True: Locked. The files held are kept; no Release replaces them. Its Want's missing
-   * Parts are still fetched under its Profile, which it keeps; no scan gives it the Library's
-   * `adopted_profile`. False clears that. An Import then leaves it as set here.
+   * True: Locked: no Release replaces a held file but by file.replace. Missing Parts are
+   * still fetched under its Profile, which it keeps, and no scan gives it `adopted_profile`.
+   * False clears that; an Import then leaves it as set.
    */
   locked?: boolean | null;
   /**

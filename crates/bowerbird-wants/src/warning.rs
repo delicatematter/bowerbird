@@ -1221,6 +1221,31 @@ pub fn not_merged(
     raise_or_reword(connection, (subject, titles), kind, (reason, None), message)
 }
 
+/// Each open `not_merged`'s Title and the other Title it names: two Titles for one work.
+pub fn not_merged_pairs(connection: &Connection) -> Result<Vec<(TitleId, TitleId)>, StoreError> {
+    let mut pairs = Vec::new();
+    for (id, body) in connection
+        .prepare(
+            "SELECT id, body FROM warning WHERE json_extract(body, '$.kind') = ?1 ORDER BY id",
+        )?
+        .query_map([WarningKind::NotMerged.as_str()], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })?
+        .collect::<Result<Vec<_>, _>>()?
+    {
+        let record: WarningRecord = record::decode("warning", &id, &body)?;
+        if let Some(title_id) = record.title_id {
+            pairs.extend(
+                record
+                    .title_ids
+                    .into_iter()
+                    .map(|other| (title_id.clone(), other)),
+            );
+        }
+    }
+    Ok(pairs)
+}
+
 /// Closes each open `not_merged` about `title_id` that names none of `apart`, the Titles
 /// still kept apart from it.
 pub fn close_not_merged_apart(
@@ -1465,7 +1490,12 @@ fn want_again(
             want::set_part_state(connection, &part.id, PartState::Missing)?;
         }
     }
-    ask_for_parts(connection, warning, profile_id, fallback, by)
+    let asked = Asked {
+        profile_id,
+        fallback,
+        by,
+    };
+    ask_for_parts(connection, title, &warning.parts, asked)
 }
 
 /// The incomplete file's Parts are wanted again where it is: `missing`, so its Want, made or
@@ -1479,31 +1509,65 @@ fn want_file_again(
     unplaceable_of: &want::UnplaceableOf,
     by: &str,
 ) -> Result<(WantId, Vec<LoggedEvent>), StoreError> {
-    want::refuse_unplaceable(connection, unplaceable_of, titled(warning)?)?;
+    let asked = Asked {
+        profile_id,
+        fallback,
+        by,
+    };
+    want_parts_again(
+        connection,
+        titled(warning)?,
+        &warning.parts,
+        asked,
+        unplaceable_of,
+    )
+}
+
+/// Who asks for Parts again, and under which Profile: `profile_id`, else the Title's, else
+/// `fallback` (BEHAVIORS 1.9).
+pub struct Asked<'a> {
+    pub profile_id: Option<ProfileId>,
+    pub fallback: ProfileId,
+    pub by: &'a str,
+}
+
+/// The held file's Parts are wanted again where it is: `missing`, so its Want, made or
+/// reopened, searches for them. Shared by `want` on a `file_incomplete` and Library Doctor's
+/// Replace.
+pub fn want_parts_again(
+    connection: &Connection,
+    title: &bowerbird_core::Title,
+    parts: &[Part],
+    asked: Asked<'_>,
+    unplaceable_of: &want::UnplaceableOf,
+) -> Result<(WantId, Vec<LoggedEvent>), StoreError> {
+    want::refuse_unplaceable(connection, unplaceable_of, title)?;
     // Missing before the Want is made, so it does not read done.
-    for part in &warning.parts {
+    for part in parts {
         if want::part(connection, &part.id)?.state == PartState::Available {
             want::set_part_state(connection, &part.id, PartState::Missing)?;
         }
     }
-    ask_for_parts(connection, warning, profile_id, fallback, by)
+    ask_for_parts(connection, title, parts, asked)
 }
 
 /// A new Want for just the Warning's Parts, or the Title's Want widened to them, with
 /// `profile_id`, else the Title's Profile, else `fallback` (BEHAVIORS 1.9).
 fn ask_for_parts(
     connection: &Connection,
-    warning: &Warning,
-    profile_id: Option<ProfileId>,
-    fallback: ProfileId,
-    by: &str,
+    title: &bowerbird_core::Title,
+    parts: &[Part],
+    asked: Asked<'_>,
 ) -> Result<(WantId, Vec<LoggedEvent>), StoreError> {
-    let title = titled(warning)?;
+    let Asked {
+        profile_id,
+        fallback,
+        by,
+    } = asked;
     let profile_id = profile_id
         .or_else(|| title.profile_id.clone())
         .unwrap_or(fallback);
-    let parts: BTreeSet<PartNumber> = warning
-        .parts
+    let parts: BTreeSet<PartNumber> = parts
         .iter()
         .filter_map(|part| {
             Some(PartNumber {

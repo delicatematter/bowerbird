@@ -838,8 +838,12 @@ fn at_paths_of(connection: &Connection, part_id: &PartId) -> Result<Vec<MediaFil
 }
 
 /// Whether the Part's live file is [`Incomplete`] and [`Incomplete::holds_nothing`], by
-/// [`incomplete`]'s rule.
+/// [`incomplete`]'s rule, or a person asked to Replace it (Library Doctor): either way it is no
+/// copy to better, so any Release that fits replaces it, Locked or not.
 pub fn part_incomplete(connection: &Connection, part_id: &PartId) -> Result<bool, StoreError> {
+    if crate::doctor::replace_asked_of_part(connection, part_id)? {
+        return Ok(true);
+    }
     Ok(
         incomplete_among(connection, &at_paths_of(connection, part_id)?)?
             .iter()
@@ -853,16 +857,54 @@ pub fn holds_whole(connection: &Connection, part_id: &PartId) -> Result<bool, St
     Ok(!live(connection, part_id)?.is_empty() && !part_incomplete(connection, part_id)?)
 }
 
+/// Each Title's kind and its Parts' listed minutes, as a page already read them.
+pub type Listed = HashMap<TitleId, (Kind, HashMap<PartId, u32>)>;
+
+/// [`incomplete`] and [`longer`] over `files`, as Library Doctor reads a page of Titles. A
+/// Title in `listed` is not read again.
+pub fn judged(
+    connection: &Connection,
+    files: &[MediaFile],
+    listed: &Listed,
+) -> Result<(Vec<IncompleteFile>, Vec<LongerFile>), StoreError> {
+    Ok((
+        judge_among(connection, files, listed, incomplete_of)?,
+        judge_among(connection, files, listed, longer_of)?,
+    ))
+}
+
+/// The live files of the Titles that a scan found where they were: one statement for them all.
+pub fn found_of_titles(
+    connection: &Connection,
+    title_ids: &[&TitleId],
+) -> Result<Vec<MediaFile>, StoreError> {
+    read(
+        connection,
+        "SELECT media_file.id, media_file.body
+         FROM part CROSS JOIN media_file ON media_file.part_id = part.id
+         WHERE part.title_id IN (SELECT value FROM json_each(?1))
+             AND json_extract(media_file.body, '$.replaced_by') IS NULL
+             AND json_extract(media_file.body, '$.gone_at') IS NULL
+             AND json_extract(media_file.body, '$.not_found') IS NOT 1
+         ORDER BY media_file.media_path_id, media_file.path, part.id",
+        [serde_json::to_string(title_ids)?],
+    )
+}
+
 /// [`incomplete`] over `files`, ordered by path.
 fn incomplete_among(
     connection: &Connection,
     files: &[MediaFile],
 ) -> Result<Vec<IncompleteFile>, StoreError> {
-    judge_among(connection, files, |first, running| match first.unchecked {
+    judge_among(connection, files, &Listed::new(), incomplete_of)
+}
+
+fn incomplete_of(first: &MediaFile, running: Option<(Kind, Duration, u32)>) -> Option<Incomplete> {
+    match first.unchecked {
         Some(why) => Incomplete::of_held(why, first.bytes, first.declared_bytes),
         None => running
             .and_then(|(kind, seconds, minutes)| Incomplete::of_running(kind, seconds, minutes)),
-    })
+    }
 }
 
 /// [`longer`] over `files`, ordered by path. An unread file runs for no known time.
@@ -870,9 +912,11 @@ fn longer_among(
     connection: &Connection,
     files: &[MediaFile],
 ) -> Result<Vec<LongerFile>, StoreError> {
-    judge_among(connection, files, |_, running| {
-        running.and_then(|(kind, seconds, minutes)| Longer::of_running(kind, seconds, minutes))
-    })
+    judge_among(connection, files, &Listed::new(), longer_of)
+}
+
+fn longer_of(_: &MediaFile, running: Option<(Kind, Duration, u32)>) -> Option<Longer> {
+    running.and_then(|(kind, seconds, minutes)| Longer::of_running(kind, seconds, minutes))
 }
 
 /// Each path of `files` that `judge` finds something in. `judge` takes its first row and,
@@ -881,6 +925,7 @@ fn longer_among(
 fn judge_among<T>(
     connection: &Connection,
     files: &[MediaFile],
+    known: &Listed,
     judge: impl Fn(&MediaFile, Option<(Kind, Duration, u32)>) -> Option<T>,
 ) -> Result<Vec<JudgedFile<T>>, StoreError> {
     let mut by_path: BTreeMap<&LibraryPath, Vec<&MediaFile>> = BTreeMap::new();
@@ -924,10 +969,13 @@ fn judge_among<T>(
                 };
                 let (kind, listed) = match listed_of.entry(title_id.clone()) {
                     Entry::Occupied(entry) => entry.into_mut(),
-                    Entry::Vacant(entry) => entry.insert((
-                        want::title(connection, &title_id)?.kind,
-                        want::running_minutes(connection, &title_id)?,
-                    )),
+                    Entry::Vacant(entry) => entry.insert(match known.get(&title_id) {
+                        Some(listed) => listed.clone(),
+                        None => (
+                            want::title(connection, &title_id)?.kind,
+                            want::running_minutes(connection, &title_id)?,
+                        ),
+                    }),
                 };
                 // Listed for every Part, or the source does not say.
                 let minutes = rows.iter().try_fold(0u32, |sum, row| {
@@ -1810,6 +1858,15 @@ fn read(
         files.push(decode("media_file", &id, &body)?);
     }
     Ok(files)
+}
+
+/// The media file, unless it was replaced or is gone.
+pub fn live_by_id(
+    connection: &Connection,
+    id: &MediaFileId,
+) -> Result<Option<MediaFile>, StoreError> {
+    Ok(read_one(connection, id)?
+        .filter(|file| file.replaced_by.is_none() && file.gone_at.is_none()))
 }
 
 fn read_one(connection: &Connection, id: &MediaFileId) -> Result<Option<MediaFile>, StoreError> {

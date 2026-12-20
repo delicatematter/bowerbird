@@ -56,12 +56,17 @@ const TASKS: &[Walk] = &[walk_of(
 )];
 
 /// Every filter reads the body: the Titles placed for the counts by Media path, and the page,
-/// which counts as it walks.
+/// which counts as it walks. Library Doctor's duplicates walk the open Warnings once a page:
+/// open ones only, few, and either Title of a `not_merged` may be on the page.
 const LIBRARY: &[Walk] = &[
     walk_of("title", "media_file.id DESC LIMIT 1) FROM title WHERE"),
     walk_of(
         "title",
         "SELECT title.id AS page_id, count(*) OVER () AS total FROM title",
+    ),
+    walk_of(
+        "warning",
+        "SELECT id, body FROM warning WHERE json_extract(body, '$.kind') = ?1 ORDER BY id",
     ),
 ];
 

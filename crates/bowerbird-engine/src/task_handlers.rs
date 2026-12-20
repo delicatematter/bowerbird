@@ -7,10 +7,13 @@ use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
 
-use bowerbird_core::id::{MediaPathId, ProfileId, TaskId, TitleId};
+use bowerbird_core::id::{MediaFileId, MediaPathId, ProfileId, TaskId, TitleId};
 use bowerbird_core::{CallContext, ErrorKind, Kind, Nudge, Operation, OperationError, Title};
+use bowerbird_library::doctor;
+use bowerbird_library::media_path_storage::unplaceable_of;
 use bowerbird_library::{LibraryScanInput, LibraryScanStarted};
 use bowerbird_wants::want::{self, Commit};
+use bowerbird_wants::warning;
 use futures::future::BoxFuture;
 use schemars::{JsonSchema, Schema, SchemaGenerator};
 use serde::de::DeserializeOwned;
@@ -28,6 +31,8 @@ pub(crate) static HANDLERS: &[&dyn TaskHandler] = &[
     &TitleSetProfile,
     &TitleSetLocked,
     &TitleRemove,
+    &FileReplace,
+    &FileIgnore,
     &TitleRefreshTask,
     &TitleSearchTask,
     &MediaPathScanTask,
@@ -410,6 +415,206 @@ impl TaskHandler for TitleRemove {
             within(REMOVE_QUIT_AFTER, REMOVE_QUIT, removal).await
         })
     }
+}
+
+/// How long a Replace may run, its search included: as for a Profile change, one still running
+/// after an hour is stuck.
+pub(crate) const REPLACE_QUIT_AFTER: Duration = Duration::from_secs(60 * 60);
+
+/// Why a Replace quit.
+pub(crate) const REPLACE_QUIT: &str = "the Replace and its search did not end in an hour";
+
+/// Library Doctor's Replace (#2928): the held file holds nothing until a new one replaces it,
+/// its Parts are wanted again and searched for now, by a person's hand, so Locked and the
+/// upgrade margin do not stop it. The file stays until a new one passes every check.
+pub(crate) struct FileReplace;
+
+// Names the file alone; its plan stores the file's Title. Its id is a plain string in the
+// schema, and these are `//` comments, not doc ones: `tools/list` is near its budget.
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct FileReplaceChange {
+    #[serde(default)]
+    #[schemars(skip)]
+    #[allow(
+        dead_code,
+        reason = "stored by the plan for the queue's Title counts; read hands it back"
+    )]
+    title_id: Option<TitleId>,
+    #[schemars(with = "String")]
+    media_file_id: MediaFileId,
+}
+
+impl TaskHandler for FileReplace {
+    fn kind(&self) -> &'static str {
+        "file.replace"
+    }
+
+    fn searches(&self) -> bool {
+        true
+    }
+
+    fn schema(&self, generator: &mut SchemaGenerator) -> Schema {
+        tagged::<FileReplaceChange>(generator, self.kind())
+    }
+
+    fn plan<'a>(
+        &'a self,
+        engine: &'a Engine,
+        change: &'a TaskChange,
+        by: &'a str,
+    ) -> BoxFuture<'a, Result<Vec<TaskRecord>, OperationError>> {
+        Box::pin(async move {
+            let replacing: FileReplaceChange = read(change).map_err(invalid)?;
+            Ok(vec![
+                held_file(engine, change, &replacing.media_file_id, by).await?,
+            ])
+        })
+    }
+
+    fn run<'a>(
+        &'a self,
+        engine: &'a Engine,
+        task: &'a TaskRecord,
+    ) -> BoxFuture<'a, Result<Option<String>, String>> {
+        Box::pin(async move {
+            let replacing: FileReplaceChange = read(&task.change)?;
+            let work = async {
+                let title_id = replace(engine, replacing.media_file_id, &task.by)
+                    .await
+                    .map_err(|error| error.message)?;
+                match engine.not_searched(&title_id).await {
+                    Ok(Some(why)) => Ok(Some(why.to_string())),
+                    Ok(None) => {
+                        (engine.search_title(title_id.clone()).await)
+                            .map_err(|error| error.message)?;
+                        searched(engine, title_id).await
+                    }
+                    Err(error) => Err(error.to_string()),
+                }
+            };
+            within(REPLACE_QUIT_AFTER, REPLACE_QUIT, work).await
+        })
+    }
+}
+
+/// The file's Parts wanted again under the Title's Profile, else the default one, the file
+/// marked as asked to Replace; safe to run again.
+async fn replace(
+    engine: &Engine,
+    media_file_id: MediaFileId,
+    by: &str,
+) -> Result<TitleId, OperationError> {
+    let inner = &engine.inner;
+    let unplaceable_of = unplaceable_of(inner.library_config.clone(), inner.mode);
+    let by = by.to_owned();
+    let (title_id, logged) = (inner.store)
+        .call(move |c| {
+            let transaction = c.transaction()?;
+            let (title_id, rows) = doctor::held_file(&transaction, &media_file_id)?;
+            doctor::ask_replace(&transaction, &rows)?;
+            let title = want::title(&transaction, &title_id)?;
+            let parts = (rows.iter())
+                .map(|row| want::part(&transaction, &row.part_id))
+                .collect::<Result<Vec<_>, _>>()?;
+            let asked = warning::Asked {
+                profile_id: None,
+                fallback: bowerbird_rules::default_profile(),
+                by: &by,
+            };
+            let (_, logged) =
+                warning::want_parts_again(&transaction, &title, &parts, asked, &unplaceable_of)?;
+            transaction.commit()?;
+            Ok((title_id, logged))
+        })
+        .await?;
+    for event in logged {
+        inner.bus.publish(event);
+    }
+    Ok(title_id)
+}
+
+/// Library Doctor's Ignore (#2928), or Unignore with `ignored` false: the file's findings are
+/// set aside, stored, until it changes on disk.
+pub(crate) struct FileIgnore;
+
+// As `FileReplaceChange`.
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct FileIgnoreChange {
+    #[serde(default)]
+    #[schemars(skip)]
+    #[allow(
+        dead_code,
+        reason = "stored by the plan for the queue's Title counts; read hands it back"
+    )]
+    title_id: Option<TitleId>,
+    #[schemars(with = "String")]
+    media_file_id: MediaFileId,
+    ignored: bool,
+}
+
+impl TaskHandler for FileIgnore {
+    fn kind(&self) -> &'static str {
+        "file.ignore"
+    }
+
+    fn schema(&self, generator: &mut SchemaGenerator) -> Schema {
+        tagged::<FileIgnoreChange>(generator, self.kind())
+    }
+
+    fn plan<'a>(
+        &'a self,
+        engine: &'a Engine,
+        change: &'a TaskChange,
+        by: &'a str,
+    ) -> BoxFuture<'a, Result<Vec<TaskRecord>, OperationError>> {
+        Box::pin(async move {
+            let ignoring: FileIgnoreChange = read(change).map_err(invalid)?;
+            Ok(vec![
+                held_file(engine, change, &ignoring.media_file_id, by).await?,
+            ])
+        })
+    }
+
+    /// One write: no quit rule.
+    fn run<'a>(
+        &'a self,
+        engine: &'a Engine,
+        task: &'a TaskRecord,
+    ) -> BoxFuture<'a, Result<Option<String>, String>> {
+        Box::pin(async move {
+            let ignoring: FileIgnoreChange = read(&task.change)?;
+            (engine.inner.store)
+                .call(move |c| {
+                    let (_, rows) = doctor::held_file(c, &ignoring.media_file_id)?;
+                    doctor::set_ignored(c, &rows, ignoring.ignored)
+                })
+                .await
+                .map_err(|error| error.to_string())?;
+            Ok(None)
+        })
+    }
+}
+
+/// The change's Task, naming the file's Title; refused when the file is gone or its Title
+/// removed.
+async fn held_file(
+    engine: &Engine,
+    change: &TaskChange,
+    media_file_id: &MediaFileId,
+    by: &str,
+) -> Result<TaskRecord, OperationError> {
+    let id = media_file_id.clone();
+    let (title_id, _) = (engine.inner.store)
+        .call(move |c| doctor::held_file(c, &id))
+        .await?;
+    listed_title(engine, &title_id).await?;
+    let change = TaskChange {
+        title_id: Some(title_id),
+        ..change.clone()
+    };
+    Ok(TaskRecord::new(change, by))
 }
 
 pub(crate) const TITLE_REFRESH: &str = "title.refresh";

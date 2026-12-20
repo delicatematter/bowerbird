@@ -237,6 +237,7 @@ async fn want_list_serves_each_wants_title_as_title_list_counts_it() {
         "target",
         "wants_better",
         "warned",
+        "findings",
     ] {
         listed_title.as_object_mut().unwrap().remove(field);
     }

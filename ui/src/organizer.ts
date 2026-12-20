@@ -1,13 +1,33 @@
 // The Organizer's rules (#2660, #2758): marks, the plan Apply sends and the footer's sums. Marks live in the Library
 // page until Apply, which hands the whole plan to `task_add`.
-import type { ListedTitle, MediaPathId, ProfileId, AddedChange, TitleId } from "./types";
+import type { Finding, ListedTitle, MediaFileId, MediaPathId, ProfileId, AddedChange, TitleId } from "./types";
 import { countOf } from "./words";
 
-/** What a row is marked for; an empty mark is no mark. `locked` is the Locked the row is to have. */
-export type Mark = { profile?: ProfileId; mediaPath?: MediaPathId; locked?: boolean; remove?: true };
+/** What Library Doctor's expansion marks a held file for (#2928). */
+export type FileMark = "replace" | "ignore" | "unignore";
+
+/** What a row is marked for; an empty mark is no mark. `locked` is the Locked the row is to have. `files`: by media file. */
+export type Mark = { profile?: ProfileId; mediaPath?: MediaPathId; locked?: boolean; remove?: true; files?: Record<MediaFileId, FileMark> };
 export type Marks = Record<TitleId, Mark>;
 
-const empty = (mark: Mark) => !mark.profile && !mark.mediaPath && mark.locked === undefined && !mark.remove;
+const noFiles = (mark: Mark) => !mark.files || Object.keys(mark.files).length === 0;
+const empty = (mark: Mark) => !mark.profile && !mark.mediaPath && mark.locked === undefined && !mark.remove && noFiles(mark);
+
+/** Each held file's findings, in the server's order, by media file. */
+export function filesOf(row: ListedTitle): { id: MediaFileId; findings: Finding[] }[] {
+  const files = new Map<MediaFileId, Finding[]>();
+  for (const finding of row.findings) files.set(finding.media_file_id, [...(files.get(finding.media_file_id) ?? []), finding]);
+  return [...files].map(([id, findings]) => ({ id, findings }));
+}
+
+/** A click on a file's Replace, Ignore or Unignore: marks it, or clears the mark it already has. */
+export function fileMarked(marks: Marks, row: ListedTitle, file: MediaFileId, to: FileMark): Marks {
+  const mark: Mark = { ...marks[row.title.id], files: { ...marks[row.title.id]?.files } };
+  if (mark.files?.[file] === to) delete mark.files[file];
+  else if (mark.files) mark.files[file] = to;
+  if (noFiles(mark)) delete mark.files;
+  return put(marks, row.title.id, mark);
+}
 
 function put(marks: Marks, id: TitleId, mark: Mark): Marks {
   const next = { ...marks };
@@ -72,22 +92,41 @@ export function tidied(marks: Marks, byId: Map<TitleId, ListedTitle>): Marks {
     if (row && kept.profile === row.title.profile_id) delete kept.profile;
     if (row && kept.mediaPath === row.media_path_id) delete kept.mediaPath;
     if (row && kept.locked === row.title.locked) delete kept.locked;
-    if (!row || kept.profile !== mark.profile || kept.mediaPath !== mark.mediaPath || kept.locked !== mark.locked) next = put(next, id, kept);
+    const files = row && mark.files ? doneFilesDropped(row, mark.files) : undefined;
+    if (files) kept.files = files;
+    else delete kept.files;
+    const filesChanged = JSON.stringify(kept.files ?? {}) !== JSON.stringify(mark.files ?? {});
+    if (!row || filesChanged || kept.profile !== mark.profile || kept.mediaPath !== mark.mediaPath || kept.locked !== mark.locked) next = put(next, id, kept);
   }
   return next;
 }
 
-/** The marks left once `task_add` answered `items` for `changes`: only the refused ones stay. */
-export function queued(marks: Marks, changes: AddedChange[], items: { refused: string | null }[]): Marks {
+/** A file mark the re-read row already shows: Ignore on an ignored file, Unignore on one not, any mark on a file gone. */
+function doneFilesDropped(row: ListedTitle, files: Record<MediaFileId, FileMark>): Record<MediaFileId, FileMark> | undefined {
+  const kept: Record<MediaFileId, FileMark> = {};
+  for (const [id, to] of Object.entries(files)) {
+    const findings = row.findings.filter((finding) => finding.media_file_id === id);
+    const ignored = findings.some((finding) => finding.ignored);
+    if (findings.length === 0 || (to === "ignore" && ignored) || (to === "unignore" && !ignored)) continue;
+    kept[id] = to;
+  }
+  return Object.keys(kept).length > 0 ? kept : undefined;
+}
+
+/** The marks left once `task_add` answered `items` for `changes`, each change's Title in `titles`: only the refused ones stay. */
+export function queued(marks: Marks, changes: AddedChange[], titles: TitleId[], items: { refused: string | null }[]): Marks {
   let next = marks;
   changes.forEach((change, i) => {
-    if (items[i]?.refused != null) return;
-    const mark: Mark = { ...next[change.title_id] };
+    const id = titles[i];
+    if (items[i]?.refused != null || id === undefined) return;
+    const mark: Mark = { ...next[id], files: { ...next[id]?.files } };
     if (change.kind === "title.set_profile") delete mark.profile;
     else if (change.kind === "title.set_locked") delete mark.locked;
     else if (change.kind === "file.move") delete mark.mediaPath;
+    else if (change.kind === "file.replace" || change.kind === "file.ignore") delete mark.files?.[change.media_file_id];
     else delete mark.remove;
-    next = put(next, change.title_id, change.kind === "title.remove" ? {} : mark);
+    if (noFiles(mark)) delete mark.files;
+    next = put(next, id, change.kind === "title.remove" ? {} : mark);
   });
   return next;
 }
@@ -98,10 +137,13 @@ export type Plan = {
   locks: { row: ListedTitle; to: boolean }[];
   moves: { row: ListedTitle; to: MediaPathId }[];
   removals: ListedTitle[];
+  /** Library Doctor's file marks: Replace, and Ignore or Unignore. */
+  replaces: { row: ListedTitle; file: Finding }[];
+  ignores: { row: ListedTitle; file: Finding; ignored: boolean }[];
 };
 
 export function planOf(marks: Marks, rows: ListedTitle[]): Plan {
-  const plan: Plan = { profiles: [], locks: [], moves: [], removals: [] };
+  const plan: Plan = { profiles: [], locks: [], moves: [], removals: [], replaces: [], ignores: [] };
   for (const row of rows) {
     const mark = marks[row.title.id];
     if (!mark) continue;
@@ -112,30 +154,54 @@ export function planOf(marks: Marks, rows: ListedTitle[]): Plan {
     if (mark.profile && mark.profile !== row.title.profile_id) plan.profiles.push({ row, to: mark.profile });
     if (mark.locked !== undefined && mark.locked !== row.title.locked) plan.locks.push({ row, to: mark.locked });
     if (mark.mediaPath && mark.mediaPath !== row.media_path_id) plan.moves.push({ row, to: mark.mediaPath });
+    for (const { id, findings } of filesOf(row)) {
+      const to = mark.files?.[id];
+      if (to === "replace") plan.replaces.push({ row, file: findings[0] });
+      else if (to) plan.ignores.push({ row, file: findings[0], ignored: to === "ignore" });
+    }
   }
   return plan;
 }
 
-/** The plan as one `task_add` list: Profiles, Locked, moves, then removals. */
+/** The plan as one `task_add` list: Profiles, Locked, moves, removals, then Replace and Ignore, one change per mark. */
 export function changesOf(plan: Plan): AddedChange[] {
   return [
     ...plan.profiles.map(({ row, to }): AddedChange => ({ kind: "title.set_profile", title_id: row.title.id, profile_id: to })),
     ...plan.locks.map(({ row, to }): AddedChange => ({ kind: "title.set_locked", title_id: row.title.id, locked: to })),
     ...plan.moves.map(({ row, to }): AddedChange => ({ kind: "file.move", title_id: row.title.id, media_path_id: to })),
     ...plan.removals.map((row): AddedChange => ({ kind: "title.remove", title_id: row.title.id })),
+    ...plan.replaces.map(({ file }): AddedChange => ({ kind: "file.replace", media_file_id: file.media_file_id })),
+    ...plan.ignores.map(({ file, ignored }): AddedChange => ({ kind: "file.ignore", media_file_id: file.media_file_id, ignored })),
   ];
 }
 
-/** Apply's words: `3 Profiles · 1 lock · 2 moves · 1 removal`, counts only so the toolbar line never cuts; empty with nothing marked. */
+/** Each change's Title, in `changesOf`'s order: a file change names only its file. */
+export function titlesOf(plan: Plan): TitleId[] {
+  return [
+    ...plan.profiles.map(({ row }) => row.title.id),
+    ...plan.locks.map(({ row }) => row.title.id),
+    ...plan.moves.map(({ row }) => row.title.id),
+    ...plan.removals.map((row) => row.title.id),
+    ...plan.replaces.map(({ row }) => row.title.id),
+    ...plan.ignores.map(({ row }) => row.title.id),
+  ];
+}
+
+/** Apply's words: `3 Profiles · 1 lock · 2 moves · 1 removal · 1 replace`, counts only so the toolbar line never cuts; empty with nothing marked. */
 export function applyWords(plan: Plan): string {
   const locks = plan.locks.filter(({ to }) => to).length;
   const unlocks = plan.locks.length - locks;
+  const ignores = plan.ignores.filter(({ ignored }) => ignored).length;
+  const unignores = plan.ignores.length - ignores;
   return [
     plan.profiles.length > 0 && countOf(plan.profiles.length, "Profile"),
     locks > 0 && countOf(locks, "lock"),
     unlocks > 0 && countOf(unlocks, "unlock"),
     plan.moves.length > 0 && countOf(plan.moves.length, "move"),
     plan.removals.length > 0 && countOf(plan.removals.length, "removal"),
+    plan.replaces.length > 0 && countOf(plan.replaces.length, "replace"),
+    ignores > 0 && countOf(ignores, "ignore"),
+    unignores > 0 && countOf(unignores, "unignore"),
   ]
     .filter(Boolean)
     .join(" · ");
@@ -163,7 +229,12 @@ export type Pair = { now: number; after: number };
  * What the marks change: per Profile whose count of Titles changes, the count now and after; per Media path whose
  * bytes change, the bytes now and after. A removal frees its bytes only while `deleting`; otherwise its files stay.
  */
-export type Footer = { profiles: { id: ProfileId; titles: Pair }[]; used: { id: MediaPathId; bytes: Pair }[] };
+export type Footer = {
+  profiles: { id: ProfileId; titles: Pair }[];
+  used: { id: MediaPathId; bytes: Pair }[];
+  /** Library Doctor's file marks by what they ask. */
+  files: { replace: number; ignore: number; unignore: number };
+};
 
 export function footerOf(rows: ListedTitle[], marks: Marks, profiles: ProfileId[], mediaPaths: MediaPathId[], deleting: boolean): Footer {
   const pair = (): Pair => ({ now: 0, after: 0 });
@@ -186,8 +257,11 @@ export function footerOf(rows: ListedTitle[], marks: Marks, profiles: ProfileId[
     if (moved) moved.after += row.bytes;
   }
   const changed = <T extends { now: number; after: number }>(sums: Map<string, T>) => [...sums].filter(([, sum]) => sum.now !== sum.after);
+  const files = { replace: 0, ignore: 0, unignore: 0 };
+  for (const mark of Object.values(marks)) for (const to of Object.values(mark.files ?? {})) files[to] += 1;
   return {
     profiles: changed(titles).map(([id, pair]) => ({ id, titles: pair })),
     used: changed(bytes).map(([id, pair]) => ({ id, bytes: pair })),
+    files,
   };
 }

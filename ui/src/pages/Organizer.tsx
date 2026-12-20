@@ -4,7 +4,7 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type Dispatch, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject, type SetStateAction, type UIEvent } from "react";
 import { call } from "../api";
 import { Bin } from "../bin";
-import { ErrorBox, KindMark, Loading, announceChange, toOperationError, useChoices, useLoad, useMediaPaths } from "../common";
+import { ErrorBox, KindMark, Loading, announceChange, toOperationError, useAction, useChoices, useLoad, useMediaPaths } from "../common";
 import { Confirm } from "../confirm";
 import { Help } from "../help";
 import { Modal } from "../modal";
@@ -12,6 +12,8 @@ import { useSettings } from "./SettingsBlocks";
 import {
   applyWords,
   changesOf,
+  fileMarked,
+  filesOf,
   footerOf,
   lockMarked,
   marked,
@@ -21,12 +23,15 @@ import {
   removeMarked,
   targetSide,
   tidied,
+  titlesOf,
+  type FileMark,
   type Marks,
   type Pair,
   type Plan,
 } from "../organizer";
-import type { AddedChange, ListedTitle, OperationError, Task, TaskAdded, TaskAddOutput, TaskListOutput, TitleId, TitleTasks } from "../types";
-import { HDR_SHORT, LOCKED_HELP, TASK_WORDS, countOf, dotJoined, removalFilesWords, rateLabel, sizeLabel, watchedLabel, nameAndYear, withoutYear } from "../words";
+import { liveFindings } from "../library-filter";
+import type { AddedChange, LibraryScanOutput, ListedTitle, MediaFileId, OperationError, Task, TaskAdded, TaskAddOutput, TaskListOutput, TitleId, TitleTasks } from "../types";
+import { HDR_SHORT, LOCKED_HELP, RUNNING_LABEL, TASK_WORDS, countOf, dotJoined, errorWords, findingWords, removalFilesWords, rateLabel, sizeLabel, watchedLabel, nameAndYear, withoutYear } from "../words";
 
 const KEYS = [
   ["↑ ↓", "Move"],
@@ -45,6 +50,9 @@ type Column =
 
 /** Row and column sizes in px: the product's list row, and a dot in its column. The head row's 36px is in style.css. */
 const ROW = 40;
+/** An open row's file lines, each one row tall, and the room around them. */
+const FILE_LINE = 32;
+const OPEN_PAD = 16;
 const DOT = 32;
 const BOX_MIN = 60;
 
@@ -133,7 +141,15 @@ export type MarksState = [Marks, Dispatch<SetStateAction<Marks>>];
  * read every held Title in `rows`, so a mark on a row the filters hide still counts. `bar` draws the Library's toolbar
  * with Apply at its end.
  */
-export function Organizer(props: { rows: ListedTitle[]; shown: ListedTitle[]; watching: boolean; marks: MarksState; bar: (actions: ReactNode) => ReactNode }) {
+export function Organizer(props: {
+  rows: ListedTitle[];
+  shown: ListedTitle[];
+  watching: boolean;
+  marks: MarksState;
+  bar: (actions: ReactNode) => ReactNode;
+  /** After Run Doctor queued its scans: the list sorts findings first. */
+  onDoctor: () => void;
+}) {
   const choices = useChoices();
   const mediaPaths = useMediaPaths();
   const settings = useSettings();
@@ -159,6 +175,7 @@ export function Organizer(props: { rows: ListedTitle[]; shown: ListedTitle[]; wa
       watching={props.watching}
       deleting={settings.status === "ready" && deletesFiles(settings.value)}
       bar={props.bar}
+      onDoctor={props.onDoctor}
       profiles={choices.value.profiles.map((profile) => ({ id: profile.id, tolerance: parseFloat(profile.tolerance) || 0 }))}
       pathIds={mediaPaths.value.media_paths.map((path) => path.media_path_id)}
       tasks={tasks.status === "ready" ? tasks.value.titles : []}
@@ -191,6 +208,7 @@ function Board(props: {
   watching: boolean;
   deleting: boolean;
   bar: (actions: ReactNode) => ReactNode;
+  onDoctor: () => void;
   profiles: { id: string; tolerance: number }[];
   pathIds: string[];
   tasks: TitleTasks[];
@@ -218,6 +236,8 @@ function Board(props: {
     return kept && kept.mark === JSON.stringify(marks[id] ?? {}) ? kept.why : undefined;
   };
   const [planning, setPlanning] = useState(false);
+  // The one row whose files are listed under it (#2928).
+  const [opened, setOpened] = useState<TitleId>();
 
   const plan = useMemo(() => planOf(marks, rows), [marks, rows]);
   const footer = useMemo(() => footerOf(rows, marks, profileIds, pathIds, deleting), [rows, marks, profileIds, pathIds, deleting]);
@@ -246,6 +266,9 @@ function Board(props: {
     const both = { profile: of("profile"), mediaPath: of("mediaPath") };
     return (which) => both[which];
   }, []);
+  const openAt = opened === undefined ? -1 : shown.findIndex((row) => row.title.id === opened);
+  const openHeight = openAt < 0 ? 0 : filesOf(shown[openAt]).length * FILE_LINE + OPEN_PAD;
+  const topOf = (index: number) => index * ROW + (openAt >= 0 && index > openAt ? openHeight : 0);
   const [first, last] = useShownRows(box, shown.length);
   useEffect(() => box.current?.focus({ preventScroll: true }), []);
 
@@ -261,7 +284,7 @@ function Board(props: {
     setFocus(next);
     const element = box.current;
     if (!element) return;
-    const top = next * ROW;
+    const top = topOf(next);
     const head = heads.current?.offsetHeight ?? 0;
     if (top < element.scrollTop) element.scrollTop = top;
     else if (top + ROW + head > element.scrollTop + element.clientHeight) element.scrollTop = top + ROW + head - element.clientHeight;
@@ -326,6 +349,10 @@ function Board(props: {
     const row = shown[index];
     if (!row) return;
     box.current?.focus({ preventScroll: true });
+    if (element.closest("[data-open]")) {
+      setOpened(opened === row.title.id ? undefined : row.title.id);
+      return;
+    }
     setKeyed(false);
     const cell = element.closest<HTMLElement>("[data-mark]");
     if (cell && !(event.metaKey || event.ctrlKey || event.shiftKey)) {
@@ -368,6 +395,7 @@ function Board(props: {
     <>
       {props.bar(
         <>
+          <RunDoctor onRan={props.onDoctor} />
           <button type="button" disabled={Object.keys(marks).length === 0} onClick={() => setMarks({})}>
             Unmark all
           </button>
@@ -418,19 +446,21 @@ function Board(props: {
               ))}
             </div>
           </div>
-          <div className="organizer-body" style={{ height: shown.length * ROW }}>
+          <div className="organizer-body" style={{ height: shown.length * ROW + openHeight }}>
             {shown.slice(first, last).map((row, offset) => {
               const index = first + offset;
               const mark = marks[row.title.id] ?? {};
               const classes = [
                 "organizer-row",
+                liveFindings(row).length > 0 ? "organizer-finding" : "",
                 mark.remove ? "marked-remove" : "",
                 picked.has(row.title.id) ? "organizer-picked" : "",
                 keyed && index === at ? "organizer-focus" : "",
                 index % 2 === 1 ? "organizer-odd" : "",
               ];
-              return (
-                <div key={row.title.id} className={classes.filter(Boolean).join(" ")} data-row={index} style={{ ...grid, top: index * ROW }}>
+              const open = index === openAt;
+              return [
+                <div key={row.title.id} className={classes.filter(Boolean).join(" ")} data-row={index} style={{ ...grid, top: topOf(index) }}>
                   {columns.map((column, i) => (
                     <Cell
                       key={column.key}
@@ -444,10 +474,21 @@ function Board(props: {
                       tolerance={tolerance(row.title.profile_id)}
                       task={taskOf.get(row.title.id)}
                       refused={refusal(row.title.id)}
+                      open={open}
                     />
                   ))}
-                </div>
-              );
+                </div>,
+                open && (
+                  <Opened
+                    key={`${row.title.id}:files`}
+                    row={row}
+                    top={topOf(index) + ROW}
+                    height={openHeight}
+                    marks={mark.files ?? {}}
+                    onMark={(file, to) => setMarks(fileMarked(marks, row, file, to))}
+                  />
+                ),
+              ];
             })}
           </div>
         </div>
@@ -459,10 +500,11 @@ function Board(props: {
           deleting={deleting}
           onClose={() => setPlanning(false)}
           onQueued={(answer, changes) => {
-            const left = queued(marks, changes, answer.items);
+            const titles = titlesOf(plan);
+            const left = queued(marks, changes, titles, answer.items);
             const why = new Map<TitleId, string>();
             answer.items.forEach((item, i) => {
-              const id = changes[i]?.title_id;
+              const id = titles[i];
               if (item.refused && id) why.set(id, why.has(id) ? `${why.get(id)}; ${item.refused}` : item.refused);
             });
             setMarks(left);
@@ -548,8 +590,9 @@ function Cell(props: {
   refused: string | undefined;
   sideways: Sideways;
   deleting: boolean;
+  open: boolean;
 }) {
-  const { column, index, columns, row, mark, tolerance, task, refused, sideways, deleting } = props;
+  const { column, index, columns, row, mark, tolerance, task, refused, sideways, deleting, open } = props;
   const group = startsGroup(columns, index) ? " organizer-group" : "";
   const { title } = row;
   switch (column.key) {
@@ -567,6 +610,12 @@ function Cell(props: {
             {withoutYear(title.name, title.year)}
             {title.year != null && <span className="organizer-dim"> {title.year}</span>}
           </span>
+          <FindingWord row={row} open={open} />
+          {fileMarkWords(mark.files).map((word) => (
+            <span key={word} className="organizer-planned">
+              {word}
+            </span>
+          ))}
           {said && (
             <span className="task-word">
               <Said word={said.word} why={said.why} about={title.name} />
@@ -667,7 +716,8 @@ function PairWords({ pair, size }: { pair: Pair; size?: boolean }) {
 
 /** One line: the Profiles whose count of Titles the marks change, counts only, then Used, the size change per Media path. */
 function Foot({ footer }: { footer: ReturnType<typeof footerOf> }) {
-  if (footer.profiles.length === 0 && footer.used.length === 0) return null;
+  const files = (Object.entries(footer.files) as [FileMark, number][]).filter(([, count]) => count > 0);
+  if (footer.profiles.length === 0 && footer.used.length === 0 && files.length === 0) return null;
   return (
     <footer className="organizer-foot">
       {footer.profiles.length > 0 && <span className="organizer-foot-label">Profile</span>}
@@ -680,6 +730,11 @@ function Foot({ footer }: { footer: ReturnType<typeof footerOf> }) {
       {footer.used.map(({ id, bytes }) => (
         <span key={id} className="organizer-count" data-foot={`used:${id}`}>
           {id} <PairWords pair={bytes} size />
+        </span>
+      ))}
+      {files.map(([to, count]) => (
+        <span key={to} className="organizer-count" data-foot={`file:${to}`}>
+          <span className="organizer-foot-label">{FILE_MARK_WORDS[to]}</span> <b className="organizer-after">{count}</b>
         </span>
       ))}
     </footer>
@@ -728,6 +783,11 @@ function ApplyList({ plan, deleting, onClose, onQueued }: { plan: Plan; deleting
           lines={plan.moves.map(({ row, to }, i) => [row, `${row.media_path_id ?? "None"} → ${to} · ${sizeLabel(row.bytes)}`, planned?.moves[i]?.refused])}
         />
         <Group head={dotJoined([`${deleting ? "Deletions" : "Removals"} · ${removals}`, removalFiles])} lines={plan.removals.map((row, i) => [row, deletes(i) ? sizeLabel(row.bytes) : ""])} />
+        <Group head={`Replace · ${plan.replaces.length}`} lines={plan.replaces.map(({ row, file }, i) => [row, findingWords(file), planned?.replaces[i]?.refused])} />
+        <Group
+          head={`Ignore · ${plan.ignores.length}`}
+          lines={plan.ignores.map(({ row, file, ignored }, i) => [row, `${ignored ? "Ignore" : "Unignore"} · ${findingWords(file)}`, planned?.ignores[i]?.refused])}
+        />
       </div>
       {shown && <ErrorBox error={shown} />}
       <div className="apply-actions">
@@ -748,7 +808,7 @@ function ApplyList({ plan, deleting, onClose, onQueued }: { plan: Plan; deleting
   );
 }
 
-type Planned = { profiles: TaskAdded[]; locks: TaskAdded[]; moves: TaskAdded[]; removals: TaskAdded[] };
+type Planned = { profiles: TaskAdded[]; locks: TaskAdded[]; moves: TaskAdded[]; removals: TaskAdded[]; replaces: TaskAdded[]; ignores: TaskAdded[] };
 
 /**
  * `task_add`'s plan of every change, which says each change's searches, whether a removal deletes files and
@@ -761,25 +821,32 @@ function usePlanned(plan: Plan): { planned?: Planned; failed?: OperationError } 
   const profiles = plan.profiles.length;
   const locks = plan.locks.length;
   const moves = plan.moves.length;
+  const removals = plan.removals.length;
+  const replaces = plan.replaces.length;
   useEffect(() => {
     const asked = JSON.parse(changes) as AddedChange[];
     if (asked.length === 0) return;
     let current = true;
     call<TaskAddOutput>("task_add", { changes: asked, plan: true }).then(
-      (answer) =>
-        current &&
+      (answer) => {
+        if (!current) return;
+        const ends = [profiles, locks, moves, removals, replaces].reduce<number[]>((at, count) => [...at, (at.at(-1) ?? 0) + count], []);
+        const [p, l, m, r, f] = ends;
         setPlanned({
-          profiles: answer.items.slice(0, profiles),
-          locks: answer.items.slice(profiles, profiles + locks),
-          moves: answer.items.slice(profiles + locks, profiles + locks + moves),
-          removals: answer.items.slice(profiles + locks + moves),
-        }),
+          profiles: answer.items.slice(0, p),
+          locks: answer.items.slice(p, l),
+          moves: answer.items.slice(l, m),
+          removals: answer.items.slice(m, r),
+          replaces: answer.items.slice(r, f),
+          ignores: answer.items.slice(f),
+        });
+      },
       (error: unknown) => current && setFailed(toOperationError(error)),
     );
     return () => {
       current = false;
     };
-  }, [changes, profiles, locks, moves]);
+  }, [changes, profiles, locks, moves, removals, replaces]);
   return { planned, failed };
 }
 
@@ -804,3 +871,78 @@ function Group({ head, lines }: { head: string; lines: [ListedTitle, string, (st
   );
 }
 
+
+const FILE_MARK_WORDS: Record<FileMark, string> = { replace: "Replace", ignore: "Ignore", unignore: "Unignore" };
+
+/** The planned words of a row's file marks, each once: `Replace`, `Ignore`. */
+function fileMarkWords(files: Record<MediaFileId, FileMark> | undefined): string[] {
+  return [...new Set(Object.values(files ?? {}))].map((to) => FILE_MARK_WORDS[to]);
+}
+
+/** The Title cell's finding: the first that counts and how many more, or Ignored once all are; it opens the row's files. */
+function FindingWord({ row, open }: { row: ListedTitle; open: boolean }) {
+  if (row.findings.length === 0) return null;
+  const live = liveFindings(row);
+  const word = live.length > 0 ? findingWords(live[0]) + (live.length > 1 ? ` +${live.length - 1}` : "") : "Ignored";
+  return (
+    <button type="button" className={`link organizer-finding-word${live.length > 0 ? "" : " organizer-dim"}`} data-open aria-expanded={open}>
+      {word}
+    </button>
+  );
+}
+
+/** An open row's held files, each with its findings, Replace and Ignore, or Ignored and Unignore. */
+function Opened(props: { row: ListedTitle; top: number; height: number; marks: Record<MediaFileId, FileMark>; onMark: (file: MediaFileId, to: FileMark) => void }) {
+  const { row, top, height, marks, onMark } = props;
+  return (
+    <div className="organizer-files" style={{ top, height }} role="group" aria-label={`${row.title.name} files`}>
+      {filesOf(row).map(({ id, findings }) => {
+        const ignored = findings.some((finding) => finding.ignored);
+        const marked = marks[id];
+        const action = (to: FileMark, word: string) => (
+          <button type="button" className={`link${marked === to ? " organizer-planned" : ""}`} aria-pressed={marked === to} onClick={() => onMark(id, to)}>
+            {word}
+          </button>
+        );
+        return (
+          <div key={id} className="organizer-file" data-file={id}>
+            <code className="organizer-file-path" title={findings[0].path}>
+              {findings[0].path}
+            </code>
+            <span className="organizer-file-findings">{findings.map(findingWords).join(" · ")}</span>
+            {ignored ? (
+              <>
+                <span className="organizer-dim">Ignored</span>
+                {action("unignore", "Unignore")}
+              </>
+            ) : (
+              <>
+                {action("replace", "Replace")}
+                {action("ignore", "Ignore")}
+              </>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+/** Run Doctor: a scan of every Media path through the Task queue; the list then sorts findings first. */
+function RunDoctor({ onRan }: { onRan: () => void }) {
+  const loaded = useMediaPaths();
+  const scan = useAction();
+  const scanning = scan.pending || (loaded.status === "ready" && loaded.value.media_paths.some((media_path) => media_path.scanning));
+  return (
+    <>
+      {scan.error && (
+        <span className="trouble" role="alert">
+          {errorWords(scan.error)}
+        </span>
+      )}
+      <button type="button" disabled={scanning} onClick={() => void scan.run(() => call<LibraryScanOutput>("library_scan", {}), onRan)}>
+        {scanning ? RUNNING_LABEL : "Run Doctor"}
+      </button>
+    </>
+  );
+}

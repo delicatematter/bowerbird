@@ -6168,6 +6168,63 @@ tr.pick-row:hover {
   --org-tint: rgb(255 255 255 / 0.025);
 }
 
+/* Library Doctor (#2928): a row with a finding not ignored is warm, apart from the picked edge and the planned red. */
+.organizer-body > .organizer-row.organizer-finding {
+  --org-tint: rgb(217 160 102 / 0.12);
+}
+
+button.link.organizer-finding-word {
+  flex: 0 0 auto;
+  color: var(--beam);
+  font-size: var(--type-s);
+}
+
+button.link.organizer-finding-word.organizer-dim {
+  color: var(--mute);
+}
+
+.organizer-planned,
+button.link.organizer-planned,
+.organizer-count b.organizer-after {
+  flex: 0 0 auto;
+  color: var(--redhi);
+}
+
+.organizer-files {
+  position: absolute;
+  right: 0;
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 0 12px 0 76px;
+  border-bottom: 1px solid var(--rule);
+  background: var(--well);
+}
+
+.organizer-file {
+  position: sticky;
+  left: 76px;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  max-width: calc(100vw - 2 * var(--gutter) - 100px);
+  height: 32px;
+  white-space: nowrap;
+}
+
+.organizer-file-path {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--dim);
+  text-overflow: ellipsis;
+}
+
+.organizer-file-findings {
+  flex: 0 0 auto;
+  color: var(--beam);
+}
+
 .organizer-row > .organizer-kind {
   display: flex;
   align-items: center;

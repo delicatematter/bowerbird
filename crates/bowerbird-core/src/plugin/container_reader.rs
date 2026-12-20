@@ -147,6 +147,23 @@ pub struct Tracks {
     pub subtitles: Vec<SubtitleTrack>,
 }
 
+impl Tracks {
+    /// Why the video has no audio a person would watch it with (#2915): `no audio track`, or
+    /// `2 audio, all commentary`. Nothing when the headers list no video track: a reader that
+    /// states no tracks. Verify refuses a download by it; Library Doctor reads a held file by it.
+    pub fn no_audio(&self) -> Option<String> {
+        self.video.as_ref()?;
+        let commentary = |track: &AudioTrack| track.commentary == Some(true);
+        if self.audio.is_empty() {
+            Some("no audio track".to_owned())
+        } else if self.audio.iter().all(commentary) {
+            Some(format!("{} audio, all commentary", self.audio.len()))
+        } else {
+            None
+        }
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct VideoTrack {
     #[serde(default, skip_serializing_if = "Option::is_none")]

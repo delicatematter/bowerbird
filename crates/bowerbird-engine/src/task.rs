@@ -1004,8 +1004,8 @@ pub struct TaskAdd {
 impl Operation for TaskAdd {
     const NAME: &'static str = "task_add";
     const DESCRIPTION: &'static str = "Queue changes to Titles as Tasks, run one at a time in \
-        order: title.set_profile or title.set_locked (as title_set), file.move (title_move; a Task per file) or \
-        title.remove (title_remove). Each is planned now and refused as that operation would \
+        order: title.set_profile or title.set_locked (as title_set), file.move (title_move; a Task per file), \
+        title.remove (title_remove), file.replace or file.ignore. Each is planned now and refused as its operation would \
         refuse it.";
     type Input = TaskAddInput;
     type Output = TaskAddOutput;

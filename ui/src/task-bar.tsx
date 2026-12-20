@@ -21,6 +21,10 @@ function changeWords(change: TaskChange): string {
       return `Move to ${change.media_path_id}`;
     case "title.remove":
       return "Remove";
+    case "file.replace":
+      return "Replace";
+    case "file.ignore":
+      return change.ignored ? "Ignore" : "Unignore";
     case "title.refresh":
       return "Refresh";
     case "title.search":

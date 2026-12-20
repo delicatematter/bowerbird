@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { act, type ComponentType } from "react";
 import { measure, noChrome } from "./chrome-frame.ts";
-import { calls, done, load, mount, refusal, settle, words, type Answers, type Page } from "./page.ts";
+import { calls, done, load, mount, refusal, settle, stepped, words, type Answers, type Page } from "./page.ts";
 
 after(done);
 
@@ -24,7 +24,7 @@ function row(id: string, name: string, more: { kind?: string; profile?: string; 
     ...counts,
     title: { id, ids: IDS, kind, name, genre: "Drama", needs_pick: false, locked, profile_id: profile, removed: false, tags: [], year: 2001, rating: 7.1 },
     bytes: gb * GB, downloads: [], held: true, not_found: 0, resolution: res, unchecked: null, upgrading: false, want_state: "available",
-    media_path_id: path, added_at: `2026-0${added}-01T00:00:00Z`, hdr: "sdr", per_hour: per * GB, target: 4 * GB,
+    media_path_id: path, added_at: `2026-0${added}-01T00:00:00Z`, hdr: "sdr", per_hour: per * GB, target: 4 * GB, findings: [] as object[],
   };
 }
 
@@ -462,7 +462,7 @@ test("Organize draws the Library's one set of filters, no filter line of its own
   assert.equal(page.findAll((element) => element.matches(".organizer-sort, [aria-sort]")).length, 0);
   // Unmark all and Apply at the toolbar's right end.
   const end = page.findAll((element) => element.matches(".toolbar .toolbar-end"))[0];
-  assert.deepEqual([...end.children].map(words), ["Unmark all", "Apply"]);
+  assert.deepEqual([...end.children].map(words), ["Run Doctor", "Unmark all", "Apply"]);
 });
 
 // Mutation: a done Task is drawn too: the word shows.
@@ -497,7 +497,7 @@ test("the Profile columns follow the Tuner's order", async () => {
 test("Apply's words hold counts only, so the toolbar line is never cut", () => {
   const many = (n: number) => Array.from({ length: n }, (_, i) => ({ row: ROWS[i % ROWS.length], to: "films" }));
   const locks = [...many(3).map(({ row }) => ({ row, to: true })), ...many(2).map(({ row }) => ({ row, to: false }))];
-  const plan = { profiles: many(120), locks, moves: many(250), removals: many(111).map(({ row }) => row) };
+  const plan = { profiles: many(120), locks, moves: many(250), removals: many(111).map(({ row }) => row), replaces: [], ignores: [] };
   assert.equal(applyWords(plan), "120 Profiles · 3 locks · 2 unlocks · 250 moves · 111 removals");
 });
 
@@ -722,4 +722,119 @@ test("the column reads Delete with engine.delete_removed_files on and Remove wit
 test("a row is 40px high", async () => {
   const page = await open();
   assert.equal(rowOf(page, "Birch Lane").style.top, "40px");
+});
+
+// ---- Library Doctor (#2928)
+
+/** A finding on the row's one file. */
+const finding = (file: string, kind: string, more: { found?: number; listed?: number; ignored?: boolean } = {}) => ({
+  kind, media_file_id: file, media_path_id: "films", path: `${file}.mkv`, found_minutes: more.found ?? null, listed_minutes: more.listed ?? null,
+  reason: null, other: null, ignored: more.ignored ?? false,
+});
+
+/** Dusk Ward, the oldest row, holds a short file and Birch Lane an ignored long one, once `found()` is true. */
+function doctor() {
+  let ran = false;
+  const rows = () =>
+    ROWS.map((r) =>
+      !ran ? r
+      : r.title.id === "title_dusk" ? { ...r, findings: [finding("media_file_dusk", "short", { found: 16, listed: 147 })] }
+      : r.title.id === "title_birch" ? { ...r, findings: [finding("media_file_birch", "long", { found: 91, listed: 57, ignored: true })] }
+      : r,
+    );
+  const answer: Answers = {
+    title_list: () => ({ items: rows(), total: ROWS.length, next_offset: null, all: ROWS.length, media_paths: [] }),
+    library_scan: () => {
+      ran = true;
+      return { started_at: "2026-12-20T00:00:00Z", media_paths: ["films", "shows", "archive"] };
+    },
+  };
+  return answer;
+}
+
+/** Run Doctor, and the page's re-read once the scan answered. */
+const runDoctor = (page: Page) => stepped(() => page.click(page.find<HTMLButtonElement>("Run Doctor", "BUTTON")));
+const columnHeads = (page: Page) => [...headsOf(page).children].map((element) => element.className);
+const openFiles = (page: Page, name: string) => page.click(rowOf(page, name).querySelector<HTMLElement>("[data-open]") as HTMLElement);
+const fileLine = (page: Page) => page.findAll((element) => element.matches(".organizer-file"))[0];
+const fileButton = (page: Page, word: string) => [...fileLine(page).querySelectorAll("button")].find((button) => words(button) === word) as HTMLElement;
+
+// #2928. Mutation: `ORDERS.findings` renamed away: Dusk Ward is not first. The column check guards #2928's no-new-column ask.
+test("Run Doctor scans every Media path through library_scan, keeps the columns and sorts findings first", async () => {
+  const page = await open(doctor());
+  const before = columnHeads(page);
+  await runDoctor(page);
+  await settle();
+  assert.deepEqual(sent().filter((call) => call.name === "library_scan"), [{ name: "library_scan", args: {} }]);
+  assert.match(page.address(), /sort=findings/);
+  assert.deepEqual(columnHeads(page), before);
+  assert.deepEqual(shownNames(page), ["Dusk Ward", "Amber Coast", "Birch Lane", "Cedar Hall"]);
+  assert.equal(page.find<HTMLSelectElement>("Sort", "SELECT").value, "findings");
+});
+
+// #2928. Mutation: the tint read from `row.findings`, ignored ones too: Birch Lane carries it.
+test("a row with a finding is tinted and names it after the year; one whose findings are ignored reads Ignored untinted", async () => {
+  const page = await open(doctor());
+  await runDoctor(page);
+  await settle();
+  assert.match(words(titleOf(page, "Dusk Ward")), /^Dusk Ward 2001short · 16 \/ 147 min/);
+  assert.ok(rowOf(page, "Dusk Ward").classList.contains("organizer-finding"));
+  assert.match(words(titleOf(page, "Birch Lane")), /Ignored/);
+  assert.ok(!rowOf(page, "Birch Lane").classList.contains("organizer-finding"));
+  assert.ok(!rowOf(page, "Amber Coast").classList.contains("organizer-finding"));
+});
+
+// #2928. Mutation: Opened drawing no Replace: the line reads no Replace.
+test("the row's expansion lists the file with its finding, Replace and Ignore on its line", async () => {
+  const page = await open(doctor());
+  await runDoctor(page);
+  await settle();
+  await openFiles(page, "Dusk Ward");
+  assert.equal(words(fileLine(page)), "media_file_dusk.mkvshort · 16 / 147 minReplaceIgnore");
+  await page.click(fileButton(page, "Replace"));
+  assert.equal(fileButton(page, "Replace").getAttribute("aria-pressed"), "true");
+  assert.match(words(titleOf(page, "Dusk Ward")), /Replace/);
+  assert.equal(foot(page, "file:replace"), "Replace 1");
+  assert.equal(words(apply(page)), "Apply · 1 replace");
+  assert.deepEqual(sent().filter((call) => call.name === "task_add"), []);
+});
+
+// #2928. Mutation: Library's effect that drops the marks removed: Apply still reads an ignore.
+test("file marks reset when the operator leaves Organize mode", async () => {
+  const page = await open(doctor());
+  await runDoctor(page);
+  await settle();
+  await openFiles(page, "Dusk Ward");
+  await page.click(fileButton(page, "Ignore"));
+  assert.equal(words(apply(page)), "Apply · 1 ignore");
+  await page.click(organize(page));
+  await page.click(organize(page));
+  assert.equal(words(apply(page)), "Apply");
+});
+
+// #2928. Mutation: `changesOf` leaving out the Replace marks: task_add carries no file.replace.
+test("Apply queues one task per mark: file.replace, and file.ignore with ignored false for Unignore", async () => {
+  const plans = (args: Record<string, unknown>) => ({ items: (args.changes as object[]).map((_, i) => ({ task_ids: [`task_${i}`], refused: null, searches: null, deletes_files: null })) });
+  const page = await open({ ...doctor(), task_add: plans });
+  await runDoctor(page);
+  await settle();
+  await openFiles(page, "Dusk Ward");
+  await page.click(fileButton(page, "Replace"));
+  await openFiles(page, "Birch Lane");
+  await page.click(fileButton(page, "Unignore"));
+  await page.click(apply(page));
+  assert.deepEqual(groupHeads(), ["Replace · 1", "Ignore · 1"]);
+  await page.click(dialogOf().querySelector<HTMLElement>(".apply-actions button.primary") as HTMLElement);
+  assert.deepEqual(sent().filter((call) => call.name === "task_add"), [
+    {
+      name: "task_add",
+      args: {
+        changes: [
+          { kind: "file.replace", media_file_id: "media_file_dusk" },
+          { kind: "file.ignore", media_file_id: "media_file_birch", ignored: false },
+        ],
+      },
+    },
+  ]);
+  assert.equal(apply(page).disabled, true);
 });

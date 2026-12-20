@@ -114,6 +114,12 @@
 **Because:** a refused download has a next Release, so nobody needs telling. A held file has none: without the Warning it reads In Library while no player can open it. The scan reads it again each time, so a reader fixed later closes the Warning.
 **Revisit if:** a file players open reads unreadable to the header reader.
 
+### Library Doctor reads the checks a scan already makes
+**Chose:** a Finding is computed when `title_list` reads a page: `Incomplete` gives `short` and `unreadable`, `Longer` gives `long`, the stored tracks give `no_audio` (5.43's rule), a `not_merged` Warning gives `duplicate`. Only Ignore (`finding_ignored`) and Replace (`replace_asked`) are stored, each a set of media file rows (#2928).
+**Over:** a stored finding per file; a rule of its own; `CannotOpen` as `unreadable`; episodes judged by their listed time.
+**Because:** a stored finding would go stale between scans, and a second rule would disagree with Warnings and Verify. A file that cannot be opened is a mount or permission fault, not a wrong file. The store cannot tell an episode's own time from the show's usual. Two Titles never share an external id (`find_title`), so the only duplicate the store knows is the pair a `not_merged` keeps apart. Replace reuses Want it again: a `replace_asked` file reads Incomplete to `part_incomplete`, so it passes Locked and the margin, and the held file is kept until a new one passes every check.
+**Revisit if:** a person needs a finding Bowerbird has no check for.
+
 ### Want it again on an incomplete file leaves its Warning open
 **Chose:** `want` on a scan's `file_incomplete` makes or widens a Want for its Parts alone and makes them `missing`. The Warning stays open under that Want, and the placement closes it. Canceling the Want leaves it open with no Want, offering `want` again (#2273). It takes `want` only while a Part is held unwanted. A Job's Part with only an incomplete file is not held, so Locked does not stop its Job (#2251).
 **Over:** closing it on the answer, as other answers do; turning locked off for the Title.

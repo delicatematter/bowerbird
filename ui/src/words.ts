@@ -1,5 +1,6 @@
 // What a person reads: film, show, season, episode, never Title or Part.
 import type {
+  Finding,
   Audio,
   Codec,
   SubtitleFormat,
@@ -799,6 +800,18 @@ export function durationLabel(seconds: number): string {
 export function spanLabel(span: Span): string {
   const seconds = spanSeconds(span);
   return seconds == null ? span : durationLabel(seconds);
+}
+
+/**
+ * A Library Doctor finding as its constant and values: `short · 16 / 147 min`, `no_audio · no audio track`. The two
+ * minutes share one unit so they read as a ratio, which `durationLabel` would split into hours.
+ */
+export function findingWords(finding: Finding): string {
+  const value =
+    finding.found_minutes != null && finding.listed_minutes != null
+      ? `${finding.found_minutes} / ${finding.listed_minutes} min`
+      : (finding.other ?? finding.reason);
+  return value ? `${finding.kind} · ${value}` : finding.kind;
 }
 
 /** What the file's headers say, each absent until a scan or Verify read it. */

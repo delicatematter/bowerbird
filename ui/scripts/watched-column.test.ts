@@ -18,7 +18,7 @@ function row(id: string, name: string, kind: string, watched: { at: string | nul
     parts_available: available,
     title: { id, ids: { imdb_id: null, tmdb_id: null, tvdb_id: null }, kind, name, genre: null, needs_pick: false, locked: false, profile_id: "hd", removed: false, tags: [], year: 2001, rating: null },
     bytes: 1, downloads: [], held: true, not_found: 0, resolution: "1080p", unchecked: null, upgrading: false, want_state: "available",
-    media_path_id: "films", added_at: "2026-01-01T00:00:00Z", hdr: "sdr", per_hour: null, target: null, watched,
+    media_path_id: "films", added_at: "2026-01-01T00:00:00Z", hdr: "sdr", per_hour: null, target: null, watched, findings: [],
   };
 }
 

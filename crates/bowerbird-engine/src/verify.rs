@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use bowerbird_core::plugin::{AudioTrack, Container, Tracks, Unchecked};
+use bowerbird_core::plugin::{Container, Tracks, Unchecked};
 use bowerbird_core::{Incomplete, Kind, Quality, RefusalCause};
 use bowerbird_rules::{CompiledProfile, Measured, Running};
 
@@ -184,18 +184,9 @@ pub(crate) fn other_length(
     })
 }
 
-/// Why a video has no audio a person would watch it with: no audio track, or only commentary.
-/// Headers with no video track listed none: a reader that states no tracks.
+/// [`Tracks::no_audio`] as a Refusal's reason.
 pub(crate) fn no_audio(tracks: &Tracks) -> Option<String> {
-    tracks.video.as_ref()?;
-    let commentary = |track: &AudioTrack| track.commentary == Some(true);
-    let what = if tracks.audio.is_empty() {
-        "no audio track".to_owned()
-    } else if tracks.audio.iter().all(commentary) {
-        format!("{} audio, all commentary", tracks.audio.len())
-    } else {
-        return None;
-    };
+    let what = tracks.no_audio()?;
     Some(format!("{} · {what}", RefusalCause::NoAudio.as_str()))
 }
 
@@ -212,7 +203,7 @@ fn runtime(duration: Duration) -> String {
 mod tests {
 
     use bowerbird_core::id::ProfileId;
-    use bowerbird_core::plugin::Picture;
+    use bowerbird_core::plugin::{AudioTrack, Picture};
     use bowerbird_core::{Resolution, Source};
 
     use super::*;

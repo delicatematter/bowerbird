@@ -17,6 +17,7 @@ use bowerbird_core::{
     WarningAnswer, WarningKind, date,
 };
 use bowerbird_library::LibraryConfig;
+use bowerbird_library::doctor::{self, Finding};
 use bowerbird_library::media_file::{self, MediaFile};
 use bowerbird_library::media_path_choice;
 use bowerbird_library::media_path_storage::{self, unplaceable_of};
@@ -949,9 +950,9 @@ pub struct TitleSetInput {
     #[serde(default, deserialize_with = "given")]
     #[schemars(with = "Option<ProfileId>")]
     pub profile_id: Option<Option<ProfileId>>,
-    /// True: Locked. The files held are kept; no Release replaces them. Its Want's missing
-    /// Parts are still fetched under its Profile, which it keeps; no scan gives it the Library's
-    /// `adopted_profile`. False clears that. An Import then leaves it as set here.
+    /// True: Locked: no Release replaces a held file but by file.replace. Missing Parts are
+    /// still fetched under its Profile, which it keeps, and no scan gives it `adopted_profile`.
+    /// False clears that; an Import then leaves it as set.
     #[serde(default)]
     pub locked: Option<bool>,
 }
@@ -1136,6 +1137,8 @@ pub struct ListedTitle {
     pub wants_better: bool,
     /// The `warned` filter keeps it.
     pub warned: bool,
+    /// Library Doctor's findings on its held files, by file (#2928).
+    pub findings: Vec<Finding>,
 }
 
 /// A Media path and how many Titles `title_list` lists under it.
@@ -1257,6 +1260,15 @@ impl Operation for TitleList {
                     .collect();
                 let mut added = want::added_at(connection, &ids)?;
                 let warned = want::warned(connection, &ids)?;
+                let held_ids: Vec<&TitleId> = held.iter().map(|title| &title.id).collect();
+                let mut running = page.parts.title_parts(&held_ids);
+                let listed: media_file::Listed = (held.iter())
+                    .map(|title| {
+                        let parts = running.remove(&title.id).unwrap_or_default();
+                        (title.id.clone(), (title.kind, parts.running))
+                    })
+                    .collect();
+                let mut findings = doctor::findings(connection, &held_ids, &listed)?;
                 let wanting = page.wanting_better;
                 let mut placed = page.placed;
                 let titles = (page.titles.into_iter())
@@ -1272,6 +1284,7 @@ impl Operation for TitleList {
                             target: rate.target,
                             wants_better: wanting.contains(id),
                             warned: warned.contains(id),
+                            findings: findings.remove(id).unwrap_or_default(),
                             summary,
                         }
                     })

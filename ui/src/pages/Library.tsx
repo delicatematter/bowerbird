@@ -3,10 +3,11 @@ import { MAX_PAGE, call } from "../api";
 import { Empty, ErrorBox, Loading, NoMatches, useChoices, useLoad, useWatchSync } from "../common";
 import { rereadsLibrary } from "../live";
 import { redirect, useLocation } from "../router";
-import type { ListedTitle, MediaPathId, TitleId, TitleListOutput, TitleSort } from "../types";
+import type { ListedTitle, MediaPathId, TitleId, TitleListOutput } from "../types";
 import {
   KINDS,
   QUALITIES,
+  FINDINGS_SORT,
   SORTS,
   STATES,
   WATCHED_SORT,
@@ -16,6 +17,7 @@ import {
   libraryView,
   yearsOf,
   type LibraryFilter,
+  type LibrarySort,
 } from "../library-filter";
 import { FilterChips, MoreOnScroll, TextFilter } from "../paged-list";
 import { TitleCard } from "../title-card";
@@ -194,6 +196,9 @@ export function Library() {
       tabs={tabRow}
     />
   );
+  // A sort only Organize or the Watched column has reads as the default without it.
+  const sortKept = filters.sort === FINDINGS_SORT.value ? filters.organize : watching || filters.sort !== WATCHED_SORT.value;
+  const sortShown = sortKept ? filters.sort : SORTS[0].value;
   const bar = (actions: ReactNode) =>
     !none && (
       <>
@@ -242,9 +247,9 @@ export function Library() {
           <TextFilter label="Filter by name" value={filters.name} onChange={(name) => setFilters({ name })} />
           <Choice
             label="Sort"
-            value={watching || filters.sort !== WATCHED_SORT.value ? filters.sort : SORTS[0].value}
-            options={watching ? [...SORTS, WATCHED_SORT] : SORTS}
-            onChange={(sort: TitleSort) => setFilters({ sort })}
+            value={sortShown}
+            options={[...SORTS, ...(watching ? [WATCHED_SORT] : []), ...(filters.organize ? [FINDINGS_SORT] : [])]}
+            onChange={(sort: LibrarySort) => setFilters({ sort })}
           />
         </FilterBar>
         <FilterChips chips={chips} clear={total ? clear : undefined} />
@@ -262,7 +267,7 @@ export function Library() {
     return (
       <section className="organizer-page fill-window">
         {head}
-        <Organizer rows={whole} shown={view.shown} watching={watching} marks={marks} bar={bar} />
+        <Organizer rows={whole} shown={view.shown} watching={watching} marks={marks} bar={bar} onDoctor={() => setFilters({ sort: FINDINGS_SORT.value })} />
         {leaving}
       </section>
     );
