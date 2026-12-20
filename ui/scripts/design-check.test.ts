@@ -37,9 +37,14 @@ const answers: Answers = {
       group("downloads", field("downloads.replace_not_started_after", "span")),
       group("metadata", field("metadata.films", "text")),
       group("relay", field("relay.url", "text")),
-      group("tmdb", field("tmdb.api_key", "secret"), field("tmdb.rate_limit", "rate")),
-      group("compare", group("compare.sonarr", field("compare.sonarr.url", "text"), field("compare.sonarr.api_key", "secret"))),
-      group("auth", field("auth.token_lifetime", "span"), field("auth.public_url", "text")),
+      group("tmdb", field("tmdb.api_key", "secret", { nullable: true }), field("tmdb.rate_limit", "rate")),
+      group("compare", group("compare.sonarr", field("compare.sonarr.url", "text"), field("compare.sonarr.api_key", "secret", { nullable: true }))),
+      group(
+        "auth",
+        field("auth.token_lifetime", "span"),
+        field("auth.public_url", "text"),
+        field("auth.oidc", "group", { nullable: true, fields: [field("auth.oidc.issuer", "text"), field("auth.oidc.client_secret", "secret")] }),
+      ),
       group("wants", field("wants.ask_after", "span")),
       group("trackers", field("trackers.backlog_search", "switch")),
       group("matching", field("matching.refuse_extras", "switch")),
@@ -47,7 +52,7 @@ const answers: Answers = {
       group("retention", field("retention.events", "span")),
       group("serve", field("serve.port", "integer", { default: 9090, restarts: "A new port applies after a restart." })),
     ],
-    values: { compare: { sonarr: { url: "http://sonarr.example:8989", api_key: "compare.sonarr.api_key" } }, engine: { points: { hdr: 200 }, min_increase: { film: 100, show: 150 }, languages: ["original"], upgrade_language_when_done: true } },
+    values: { tmdb: { api_key: "tmdb.api_key" }, auth: { oidc: { issuer: "https://accounts.example/", client_secret: "auth.oidc.client_secret" } }, compare: { sonarr: { url: "http://sonarr.example:8989", api_key: "compare.sonarr.api_key" } }, engine: { points: { hdr: 200 }, min_increase: { film: 100, show: 150 }, languages: ["original"], upgrade_language_when_done: true } },
     origins: {},
   },
   config_schema: {
@@ -81,7 +86,7 @@ const answers: Answers = {
   feed_list: { feeds: [] },
   download_list: { client: "ready", error: null, items: [], total: 0, next_offset: null },
   system_info: { hard_errors: [], mode: "live", version: "0.1.0", commit: "unknown", install_id: "install" },
-  secret_list: { secrets: [{ name: "compare.sonarr.api_key", set: true, used_by: [] }] },
+  secret_list: { secrets: ["compare.sonarr.api_key", "tmdb.api_key", "auth.oidc.client_secret"].map((name) => ({ name, set: true, used_by: [] })) },
   compare_test: { radarr: null, sonarr: "ready" },
   jellyfin_test: { sinks: { den: "ready" } },
   schedule_list: {
@@ -103,6 +108,19 @@ const tipOf = (mark: Element) => document.getElementById(mark.getAttribute("aria
 /** A `?` on `line` itself, not on a row nested in it. */
 const ownMarks = (line: Element) => [...line.querySelectorAll(".help-mark")].filter((mark) => mark.parentElement?.closest(".field, tr, .panel-head, .list-head") === line);
 const headerOf = (table: Element) => [...table.querySelectorAll(":scope > thead th")].map(words).join(" | ");
+const named = (element: Element) => element.getAttribute("aria-label") ?? words(element);
+/** `SecretBox` draws the one Secret field. */
+const secretBoxes = (root: Element) => [...root.querySelectorAll("input[type=password][autocomplete=new-password]")];
+const stateWords = (root: Element | null, said: RegExp) =>
+  [...(root?.querySelectorAll("span, td") ?? [])].filter((element) => element.children.length === 0 && said.test(words(element))).map(words);
+const removes = (element: HTMLElement) => isBin(element) || /^(remove|delete)\b/i.test(words(element));
+/** The innermost sections: a `.panel` or `section` holding no other. */
+const sections = (root: Element) => [...root.querySelectorAll(".panel, section")].filter((section) => !section.querySelector(".panel, section"));
+/** A feature that can be off: its section's first row is its `<feature>.enabled` Switch. */
+const featureSwitch = (section: Element) => {
+  const first = section.querySelector(".field[data-key]");
+  return first?.getAttribute("data-key")?.endsWith(".enabled") ? first.querySelector("[role=switch]") : null;
+};
 
 const RULES: Rule[] = [
   { rule: 1, name: "one h1", broken: (root) => (root.querySelectorAll("h1").length === 1 ? [] : [`${root.querySelectorAll("h1").length} h1`]) },
@@ -133,13 +151,12 @@ const RULES: Rule[] = [
   },
   {
     rule: 6,
-    name: "on or off is no choice; a Secret is the shared Secret field and has no Set word",
+    name: "on or off is the Switch",
     broken: (root) => [
       ...[...root.querySelectorAll("select")]
         .map((select) => [...select.options].map((option) => option.text.toLowerCase()).sort().join("/"))
         .filter((options) => ["off/on", "no/yes", "false/true"].includes(options)),
-      ...[...root.querySelectorAll("input[type=password]:not([autocomplete=new-password])")].map((input) => input.getAttribute("aria-label") ?? "password"),
-      ...[...root.querySelectorAll("span, td")].filter((element) => element.children.length === 0 && /^(Set|Unset|Not set)$/.test(words(element))).map(words),
+      ...[...root.querySelectorAll("input[type=checkbox]")].map((input) => input.getAttribute("aria-label") ?? "checkbox"),
     ],
   },
   {
@@ -172,6 +189,66 @@ const RULES: Rule[] = [
     name: "a red button deletes",
     broken: (root) => [...root.querySelectorAll("button.danger")].map(words).filter((said) => !/^(remove|delete)\b/i.test(said)),
   },
+  {
+    rule: 19,
+    name: "a Secret is the one Secret field, with no state word and no control beside it",
+    broken: (root) => [
+      ...[...root.querySelectorAll("input[type=password]:not([autocomplete=new-password])")].map(named),
+      ...stateWords(root, /^(Set|Not set|Missing)$/),
+      ...secretBoxes(root).flatMap((input) => [
+        ...stateWords(input.closest(".field") ?? input.parentElement, /^(Set|Unset|Not set|Missing)$/),
+        ...[...((input.closest(".field-value") ?? input.parentElement)?.querySelectorAll("button") ?? [])].filter((button) => !button.classList.contains("help-mark")).map(named),
+      ]),
+    ],
+  },
+  {
+    rule: 20,
+    name: "a password is a field of its own; a list names its Secrets in one Secrets column",
+    broken: (root) => [
+      ...secretBoxes(root).filter((input) => (input.closest(".field")?.querySelectorAll("input:not([type=hidden])").length ?? 1) > 1).map(named),
+      ...[...root.querySelectorAll("table")].flatMap((table) =>
+        [...table.querySelectorAll(":scope > thead th")].map(words).filter((head) => head !== "Secrets" && /\b(secret|password|api key)s?\b/i.test(head)),
+      ),
+    ],
+  },
+  {
+    rule: 21,
+    name: "a feature that can be off is its own section, its Switch first, no Remove, its fields hidden while off",
+    broken: (root) => [
+      ...[...root.querySelectorAll<HTMLElement>(".group-end button")].filter(removes).map(named),
+      ...sections(root).flatMap((section) => {
+        const on = featureSwitch(section);
+        if (!on) return [];
+        const removing = [...section.querySelectorAll<HTMLElement>("button")].filter((button) => !button.closest("tr") && removes(button)).map(named);
+        const shown = on.getAttribute("aria-checked") === "true" ? [] : [...section.querySelectorAll("input:not([type=hidden]), select, textarea, [role=switch]")].filter((control) => control !== on).map(named);
+        return [...removing, ...shown];
+      }),
+    ],
+  },
+  {
+    rule: 23,
+    name: "beside a key only its control and its ?; a title is the thing's own name",
+    broken: (root) => {
+      const page = words(root.querySelector("h1") ?? root);
+      return [
+        ...[...root.querySelectorAll(".field-key, .field-group > legend")].flatMap((key) => [...key.querySelectorAll(".badge, .tag")].map(words)),
+        ...[...root.querySelectorAll("h2")].map(words).filter((title) => page !== "" && title.toLowerCase().startsWith(`${page.toLowerCase()} `)),
+      ];
+    },
+  },
+  {
+    rule: 30,
+    name: "a ? only where there is no room: none in an error box, none with no text",
+    broken: (root) => [
+      ...[...root.querySelectorAll(".error-box .help-mark")].map(tipOf),
+      ...[...root.querySelectorAll(".help-mark")].filter((mark) => tipOf(mark).trim() === "").map(named),
+    ],
+  },
+  {
+    rule: 28,
+    name: "a list's heading carries its ?",
+    broken: (root) => [...root.querySelectorAll(".list-head")].filter((head) => !head.querySelector(".help-mark")).map(words),
+  },
 ];
 
 /** Rule 15: each Edit or Change, clicked on a fresh page, opens no dialog of a single field. */
@@ -197,13 +274,14 @@ async function singleFieldDialogs(draw: () => Promise<Page>): Promise<string[]> 
  */
 const ALLOWED: Record<string, Partial<Record<number, number>>> = {
   storage: { 2: 2946, 3: 2946, 4: 2946, 5: 2946 },
-  trackers: { 11: 2962 },
+  trackers: { 11: 2962, 28: 2976 },
   downloads: { 3: 2958 },
-  metadata: { 2: 2960, 5: 2960 },
-  account: { 3: 2944, 10: 2944, 15: 2944 },
+  metadata: { 2: 2960, 5: 2960, 19: 2975 },
+  account: { 3: 2944, 10: 2944, 15: 2944, 21: 2944, 28: 2976 },
   connections: { 10: 2939 },
   schedules: { 3: 2958 },
   warnings: { 3: 2958 },
+  tuner: { 28: 2976 },
   advanced: { 2: 2961, 3: 2958 },
 };
 
@@ -219,6 +297,12 @@ const BREAKS: Record<number, string> = {
   10: "<button>Add Tracker</button>",
   11: `<span class="pill">Not read yet</span>`,
   13: `<button class="danger">Save</button>`,
+  19: `<div class="field-value"><input type="password" autocomplete="new-password"><button>Replace</button></div>`,
+  20: "<table><thead><tr><th>Name</th><th>API key</th></tr></thead></table>",
+  21: `<div class="panel"><div class="field" data-key="auth.oidc.enabled"><button role="switch" aria-checked="true"></button></div><button>Remove</button></div>`,
+  23: `<span class="field-key"><code>auth.oidc</code><span class="badge">New</span></span>`,
+  28: `<div class="list-head"><h2>Users</h2></div>`,
+  30: `<div class="error-box"><p>Error <button class="help-mark">?</button></p></div>`,
 };
 
 test("design-check sees a hand-made break of each rule it checks, and allows only Settings pages", () => {

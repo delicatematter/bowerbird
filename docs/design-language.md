@@ -12,8 +12,8 @@ Every page follows these rules. Each names what implements it. `design-check` (`
    Checked.
 5. A setting row is its full key, its control and at most one `?`, and the key has a base and a name that says what the setting does (`library.auto_adopt`).
    `FieldEditor`, `FieldKey` (ui/src/fields.tsx). Checked.
-6. On or off is the `Switch`, a number is an input with its unit after it, and a Secret is the shared Secret field: empty, or a fixed row of dots.
-   `Switch` (ui/src/switch.tsx); `SecretBox` (ui/src/secret-box.tsx); unit after the input: none yet (#2932). Checked: no on/off select, no Secret outside `SecretBox`, no `Set` word.
+6. On or off is the `Switch`, the sliding switch that is red when on ; a number is an input with its unit after it.
+   `Switch` (ui/src/switch.tsx), red when on: none yet (#2977); `UnitInput` (fields.tsx). Checked: no on/off select, no checkbox.
 7. An edited row carries the edited mark, and a page saves the way every other Settings page saves.
    `FieldEditor` (`.field.changed`); `DraftProvider` (fields.tsx) and `SaveCancel` (ui/src/save-cancel.tsx).
 8. A hint is one plain sentence behind a `?`, a line has at most one `?`, and a hint never mentions a default or that nothing is saved.
@@ -39,3 +39,27 @@ Every page follows these rules. Each names what implements it. `design-check` (`
     `TrackerName` (ui/src/tracker-names.tsx), `PathName` (common.tsx); style.css.
 18. The Organizer and the Tuner keep their own table style, and the Tuner names its settings in words; every other rule holds for them.
     ui/src/pages/Organizer.tsx, ui/src/pages/Tuner.tsx.
+19. A password, key or token is the one Secret field: empty when nothing is stored, a fixed row of dots when something is. A click into the dots empties the field. Saving the dots untouched keeps what is stored. Beside it stand no `Set` word, no Set, Replace or Remove button, no note about its format and no dialog. A product decision.
+    `SecretBox` (ui/src/secret-box.tsx), `SecretInput` (fields.tsx); no Remove beside it: none yet (#2975). Checked: no Secret outside `SecretBox`, no Secret state word, no button beside it.
+20. A user name and a password are two plain fields in their rows (`qbittorrent.username`, `qbittorrent.password`). A list shows an entry's Secrets in one `Secrets` column, by key name (`sonarr.api_key`).
+    Two fields: none yet (#2943); the `Secrets` column: none yet (#2939). Checked: a Secret field is alone in its row, no column head names one Secret.
+21. A feature that can be off (Password sign-in, OIDC, Let's Encrypt) is a section of its own with its on/off switch first. It has no Remove button. Its other fields are not shown while it is off. A product decision.
+    None yet (#2944). Checked: no group Remove; a section led by its `<feature>.enabled` Switch holds no Remove and, while off, no other control.
+22. One thing looks and reads the same on every page: one field for a Secret, one word for a state, one control that adds, one that deletes. A page names its settings by key or in words, never both. A product decision.
+    The shared components of rules 6, 10, 11 and 19.
+23. Beside a key stand its control and its `?` and nothing else: no badge, no tag, no second label. A title is the thing's own name (`animation`, not `Media path animation`), and a name says what the thing does (`pruning`, not `retention`).
+    `FieldKey` (fields.tsx). Checked: no badge or tag beside a key, no h2 that starts with the page's name.
+24. A decision (a pick, a refusal, a replacement) shows its reason constant, one short technical line and a table of held against chosen. No generated sentence. A product decision.
+    `Comparisons`, `FileCompared` (ui/src/comparison.tsx).
+25. An action on a row sits in the row or in its expansion, never in a new column. While it runs, the row shows a spinner. Its result is one state word in the row; the reason stands behind a `?` only when the row has no room for it (`Failed ?` in a settings row).
+    `TestButton` (ui/src/test-button.tsx); spinner and result word: none yet (#2978).
+26. What keeps Bowerbird from working shows in one banner under the menu and above the page, on every page.
+    `HardErrors` (ui/src/hard-errors.tsx).
+27. A thing that opens and closes carries a chevron. An open list shows at most eight rows and scrolls inside.
+    None yet (#2957).
+28. A list's heading carries the `?` that says what the list is for. The form that adds an entry explains nothing.
+    `ListHead` (page-head.tsx) with `Help`. Checked: a list heading has its `?`.
+29. A column head that needs a word of explanation gives it on hover.
+    None yet (#2979).
+30. A `?` is only for a place with no room, like a key in a settings row. Where there is room (a panel, a banner, a dialog, an expansion), the text is shown. An error message is shown in full as text. A `?` with no text is never drawn. A product decision.
+    `Help` (help.tsx) draws nothing without text; `ErrorBox` (common.tsx) in full: none yet (#2983). Checked: no `?` in an error box, no `?` with empty text.
