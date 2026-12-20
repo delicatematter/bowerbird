@@ -135,3 +135,17 @@ fn hdr10_plus_named_after_hdr10_still_reads_hdr10_plus() {
         (Some(Hdr::Hdr10Plus), Some(HdrFrom::Name))
     );
 }
+
+/// #2935: an upscale reads HDR only from its name. Mutation: `mark_upscaled` keeping the
+/// source reading: the first name reads HDR10.
+#[test]
+fn an_upscaled_2160p_blu_ray_silent_on_hdr_reads_no_hdr() {
+    assert_eq!(
+        hdr("American History X 1998 UNCUT BluRay 2160p Ai MULTi DTS-HD MA 7 1 DD H265-KC"),
+        (None, None)
+    );
+    assert_eq!(
+        hdr("Glass.Orchard.2019.2160p.UPSCALED.BluRay.HDR10.x265-GRP"),
+        (Some(Hdr::Hdr10), Some(HdrFrom::Name))
+    );
+}

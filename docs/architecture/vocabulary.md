@@ -93,7 +93,7 @@ Text a person reads is sentence case, and a product noun keeps its capital where
 | HDR base | `Hdr::facts` | `hdr10_plus`, `dolby_vision_alone` (points) | The base of `Hdr::facts`: HDR10, HDR10+ or HLG, alone or under Dolby Vision. It plays right without Dolby Vision. In a Level that prefers HDR, Dolby Vision with none scores `dolby_vision_alone` (4.3). |
 | HDR from | `HdrFrom`, `Quality::hdr_from`, `Quality::as_file`, `Parser::parse_file` | `hdr_from` | Where a Release's HDR was read: `name` (stated) or `source` (a 2160p Blu-ray silent on HDR reads HDR10, #2562). Served on a Quality and a Comparison's facts. A file holds no source reading: its name proves only what it states, its headers the rest (8.1). A disc image does, as its headers are never read (#2583). |
 | Capture | `rank::capture` | `recorded_from_tv` (points) | A Release whose source is TV (HDTV, PDTV, DSR, SDTV); an unknown source is not one. Scores `recorded_from_tv` (4.3). |
-| Upscaled | `Quality::upscaled`, `Facts::upscaled` | `upscaled` (quality, points) | A Release whose name says its picture was upscaled (`UPSCALED`, `AI-Enhanced`); a held file is upscaled when the Release it came from was. Keeps its Level; scores `upscaled` (4.3), as a held file does (2.3). Page word: upscaled. |
+| Upscaled | `Quality::upscaled`, `Facts::upscaled` | `upscaled` (quality, points) | A Release whose name says its picture was upscaled (`UPSCALED`, `AI-Enhanced`, a bare `Ai` beside or after the resolution); a held file is upscaled when the Release it came from was. Keeps its Level; scores `upscaled` (4.3), as a held file does (2.3). Page word: upscaled. |
 | Release id | `ReleaseId`, `ReleaseId::with_site_id` | `release_id` | A Release's stable id, hashed from its Tracker's id, name and Site id. |
 | Download | | `download`, `release_name` (`download_list`) | A Release handed to a download client. Pages name it by its Release's name; `name` is the client's. |
 | Job | `Job`, `JobId`, `JobSummary`, `Placed` | `job`, `job_id`, `job_part` | One attempt to get Parts through the Stages; or a Move to Job stored before #2685 (Stage `move`), which no code makes now. `JobSummary` is a Job as `job_list` serves it. |
@@ -273,6 +273,7 @@ A Stuck Download's word reads with its span: "Stalled for 3 d". A stale figure's
 | `no_level` | outside the Profile | Outside the Profile; a size miss: Too big for its Level, Too small for its Level |
 | `not_upgrade` | no better than the file held | Not better |
 | `one_missing` | season packs, 1 episode missing | 1 episode missing |
+| `narrower` | packs of several seasons, a narrower one first | Narrower one |
 | `unsure` | with unclear episode numbers | Unsure |
 | `rules`, `title_match` | for another Title | Other Title |
 | `rules`, `languages` | in other languages | Other language |

@@ -62,6 +62,8 @@ pub(crate) struct Judged {
     /// Every row's, ruled out or not; one that meets no Level gets no `on_target` or HDR
     /// rows (the Tuner shows it).
     pub score: Score,
+    /// A pack of more than one season, the last choice (4.5, #2953).
+    pub several_seasons: bool,
 }
 
 impl Judged {
@@ -309,14 +311,89 @@ pub(crate) fn decide(
         }
         judged.push(judge(parser, profile, wanted, order, release));
     }
+    narrower_first(&mut judged, wanted);
     let best = judged
         .iter()
         .enumerate()
         .filter(|(_, candidate)| candidate.outcome == StepOutcome::Accepted)
+        .filter(|(_, candidate)| !served_by_a_needed_pack(candidate, &judged))
         .filter_map(|(index, candidate)| Some((index, candidate.fit?, candidate)))
         .max_by_key(|(_, _, candidate)| candidate.rank(order))
         .map(|(index, fit, _)| (index, fit));
     (judged, best)
+}
+
+/// A pack of several seasons is the last choice (4.5, #2953): taken only when some season of
+/// the Job's own that it brings has no narrower Release at its Level or above holding every
+/// episode it would bring there. It then serves every season it holds. A pack that brings
+/// none of the Job's own waits for those seasons' own searches.
+fn narrower_first(judged: &mut [Judged], wanted: &Wanted<'_>) {
+    let accepted = |j: &Judged| j.outcome == StepOutcome::Accepted && j.fit.is_some();
+    let season_of = |id: &PartId| {
+        (wanted.parts.iter())
+            .find(|part| &part.id == id)
+            .map(|part| part.season)
+    };
+    let mut passed_over = Vec::new();
+    for (index, pack) in judged.iter().enumerate() {
+        let Some(level) = pack.fit.map(|fit| fit.level) else {
+            continue;
+        };
+        if !pack.several_seasons || !accepted(pack) {
+            continue;
+        }
+        let narrower: HashSet<&PartId> = (judged.iter())
+            .filter(|j| accepted(j) && !j.several_seasons)
+            .filter(|j| j.fit.is_some_and(|fit| fit.level <= level))
+            .flat_map(|j| &j.held)
+            .collect();
+        let own: Vec<Option<u32>> = (pack.held.iter())
+            .filter(|id| wanted.job_parts.contains(id))
+            .filter_map(season_of)
+            .collect();
+        let needed = own.iter().any(|season| {
+            (pack.held.iter())
+                .filter(|id| season_of(id).as_ref() == Some(season))
+                .any(|id| !narrower.contains(id))
+        });
+        if needed {
+            continue;
+        }
+        let why = if own.is_empty() {
+            format!(
+                "a pack of several seasons that would only bring {}: their own seasons' searches come first",
+                labels(wanted, &pack.held)
+            )
+        } else {
+            "a pack of several seasons, and a narrower Release holds what it would bring".to_owned()
+        };
+        passed_over.push((index, why));
+    }
+    for (index, why) in passed_over {
+        let pack = &mut judged[index];
+        pack.outcome = StepOutcome::Rejected;
+        pack.ruled_out = Some(RuledOut::Narrower);
+        pack.reason = why;
+        pack.held.clear();
+        pack.compared.clear();
+    }
+}
+
+/// Whether an accepted pack of several seasons that is needed (it passed [`narrower_first`])
+/// at `candidate`'s Level or above holds every episode `candidate` would bring: the pack is
+/// fetched once for them all, not beside it (4.5, #2953).
+fn served_by_a_needed_pack(candidate: &Judged, judged: &[Judged]) -> bool {
+    let Some(level) = candidate.fit.map(|fit| fit.level) else {
+        return false;
+    };
+    !candidate.several_seasons
+        && !candidate.held.is_empty()
+        && judged.iter().any(|pack| {
+            pack.several_seasons
+                && pack.outcome == StepOutcome::Accepted
+                && pack.fit.is_some_and(|fit| fit.level <= level)
+                && candidate.held.iter().all(|id| pack.held.contains(id))
+        })
 }
 
 /// The Jobs accepted Releases start, one Part in one Job (#1017): the best Release's Parts
@@ -403,6 +480,7 @@ pub(crate) fn decided(
     for candidate in judged {
         if candidate.outcome == StepOutcome::Accepted
             && !candidate.same_release(chosen)
+            && !served_by_a_needed_pack(candidate, judged)
             && !rivals.iter().any(|rival| rival.same_release(candidate))
         {
             rivals.push(candidate);
@@ -600,6 +678,7 @@ pub(crate) fn judge_offered(
     }
     .cloned();
     let full_season = parsed.is_season_pack();
+    let several_seasons = full_season && parsed.seasons.iter().any(|s| *s != parsed.seasons[0]);
     let score_of = |quality: &Quality, fit: Result<Fit, Unmet>, measured: Measured| {
         let fit = fit.unwrap_or(Fit {
             level: profile.level_count(),
@@ -633,6 +712,7 @@ pub(crate) fn judge_offered(
         measured,
         compared: Vec::new(),
         score: score_of(&quality, profile.fit(&quality, measured), measured),
+        several_seasons,
     };
     let decision = ChainDecision::of(&Candidate {
         release: &release,
@@ -740,6 +820,7 @@ pub(crate) fn judge_offered(
         measured,
         compared: Vec::new(),
         score: score.clone(),
+        several_seasons,
     };
     // Only a fitting Release is accepted: `decide` and `collect` skip a Judged without a fit.
     // A name more than one Title fits, or a disc image, reads so at every size.
@@ -2297,6 +2378,183 @@ mod tests {
         assert_eq!(judged[0].held.len(), 4, "{judged:?}");
         let locked_refused = run_hid_lantern(true, &[(7, 9), (9, 9)], &[FIVE_SEASONS]);
         assert_eq!(locked_refused[0].ruled_out, Some(RuledOut::OneMissing));
+    }
+
+    const TEN_SEASONS: &str = "Tinker.Comet.S01-S10.COMPLETE.1080p.BluRay.x264.HUN.ENG-GRP";
+    const SEASON_FIVE: &str = "Tinker.Comet.S05.1080p.BluRay.DD2.0.x264-DEiMOS";
+
+    /// "Tinker Comet" seasons 1 to 10, four episodes each, every one held at 1080p Blu-ray
+    /// but `missing`. One Job's search, for the episodes of `seasons`: what it judged and
+    /// the index of its best.
+    fn run_tinker_comet(
+        seasons: &[u32],
+        missing: &[(u32, u32)],
+        found: &[(&str, u64)],
+    ) -> (Vec<Judged>, Option<usize>) {
+        let parts: Vec<Part> = (1..=10)
+            .flat_map(|season| (1..=4).map(move |number| (season, number)))
+            .zip(1..)
+            .map(|((season, number), id)| {
+                let state = if missing.contains(&(season, number)) {
+                    PartState::Searching
+                } else {
+                    PartState::Available
+                };
+                part(id, Some(season), Some(number), state)
+            })
+            .collect();
+        let file = |part: &Part| Held {
+            quality: (ShowParser.parse(&format!(
+                "Tinker.Comet.{}.1080p.BluRay.x264-DEiMOS",
+                label(part)
+            )))
+            .quality,
+            measured: Measured {
+                bytes: None,
+                running: Running::assumed_for(Kind::Show, 1),
+                hdr_unread: false,
+            },
+            picked: false,
+            stated: Vec::new(),
+            several_tracks: false,
+            indexer_id: None,
+        };
+        let on_disk: HashMap<PartId, Held> = (parts.iter())
+            .filter(|part| part.state == PartState::Available)
+            .map(|part| (part.id.clone(), file(part)))
+            .collect();
+        let job_parts: Vec<PartId> = (parts.iter())
+            .filter(|part| part.season.is_some_and(|season| seasons.contains(&season)))
+            .map(|part| part.id.clone())
+            .collect();
+        let show = Title {
+            kind: Kind::Show,
+            name: "Tinker Comet".into(),
+            year: Some(2012),
+            tags: vec![bowerbird_core::Tag::new("english").unwrap()],
+            ..title()
+        };
+        // Another season's missing episodes are its own Job's, which has not chosen.
+        let holders: HashMap<PartId, Holder> = (parts.iter())
+            .filter(|part| part.state == PartState::Searching && !job_parts.contains(&part.id))
+            .map(|part| (part.id.clone(), Holder::Unchosen))
+            .collect();
+        let languages = Languages::new(&[bowerbird_core::Language::Original], &show);
+        let wanted = Wanted {
+            title: &show,
+            languages: &languages,
+            place_unchecked: false,
+            names: NameChecks::default(),
+            job_parts: &job_parts,
+            pack_for: None,
+            parts: &parts,
+            on_disk: &on_disk,
+            incomplete: &HashMap::new(),
+            sharing: &HashMap::new(),
+            refused: &HashMap::new(),
+            running: &HashMap::new(),
+            holders: &holders,
+            uncounted: &HashSet::new(),
+            left_out: &HashMap::new(),
+            done: false,
+            when_done: WhenDone::LevelOrLanguage,
+            same_named: &[],
+            orders: &Orders::default(),
+        };
+        let releases: Vec<Release> = found.iter().map(|(name, gb)| sized(name, *gb)).collect();
+        let (order, used) = (TrackerOrder::default(), trackers_of(&releases));
+        let (judged, best) = decide(
+            &ShowParser,
+            &by_resolution(),
+            &wanted,
+            &order,
+            &used,
+            releases,
+        );
+        (judged, best.map(|(index, _)| index))
+    }
+
+    fn name_of(judged: &[Judged], best: Option<usize>) -> Option<&str> {
+        best.map(|index| judged[index].release.name.as_str())
+    }
+
+    /// #2953: two season 5 episodes want better. Season 1's search finds the
+    /// ten-season pack first and passes it over, as it would bring season 5 alone; season
+    /// 5's search then takes its own pack.
+    ///
+    /// Mutation: `narrower_first` passing over nothing: season 1's search takes the
+    /// ten-season pack.
+    #[test]
+    fn tinker_comet_takes_the_season_5_pack_and_not_the_ten_season_pack() {
+        let missing = [(5, 1), (5, 2)];
+        let (judged, best) = run_tinker_comet(&[1], &missing, &[(TEN_SEASONS, 78)]);
+        assert_eq!(best, None, "{judged:?}");
+        assert_eq!(judged[0].ruled_out, Some(RuledOut::Narrower));
+        assert_eq!(
+            judged[0].reason,
+            "a pack of several seasons that would only bring S05E01 and S05E02: their own seasons' searches come first"
+        );
+        let found = [(TEN_SEASONS, 78), (SEASON_FIVE, 30)];
+        let (judged, best) = run_tinker_comet(&[5], &missing, &found);
+        assert_eq!(name_of(&judged, best), Some(SEASON_FIVE), "{judged:?}");
+        assert_eq!(judged[0].ruled_out, Some(RuledOut::Narrower));
+    }
+
+    /// #2953: the ten-season pack outranks the season 5 pack on size alone, and is still
+    /// passed over while the narrower one holds what it would bring.
+    ///
+    /// Mutation: `narrower_first` passing over nothing: the ten-season pack is taken.
+    #[test]
+    fn a_larger_pack_of_several_seasons_loses_to_a_narrower_one_at_its_level() {
+        let ten = "Tinker.Comet.S01-S10.COMPLETE.1080p.BluRay.x264-GRP";
+        let found = [(ten, 78), (SEASON_FIVE, 30)];
+        let (judged, best) = run_tinker_comet(&[5], &[(5, 1), (5, 2)], &found);
+        assert_eq!(name_of(&judged, best), Some(SEASON_FIVE), "{judged:?}");
+        assert_eq!(
+            judged[0].reason,
+            "a pack of several seasons, and a narrower Release holds what it would bring"
+        );
+    }
+
+    /// #2953: with nothing narrower out, the complete pack is taken, and serves every season
+    /// it fills.
+    #[test]
+    fn a_show_out_only_as_a_complete_pack_is_fetched_as_that_pack() {
+        let missing = [(5, 1), (5, 2), (7, 3), (7, 4)];
+        let (judged, best) = run_tinker_comet(&[5], &missing, &[(TEN_SEASONS, 78)]);
+        assert_eq!(name_of(&judged, best), Some(TEN_SEASONS), "{judged:?}");
+        assert_eq!(judged[0].held.len(), 4, "{judged:?}");
+    }
+
+    /// #2953: Level comes first: a 1080p pack of several seasons over a 720p season pack.
+    ///
+    /// Mutation: `narrower_first` reading narrower Releases of any Level: the 720p pack is
+    /// taken.
+    #[test]
+    fn a_pack_of_several_seasons_a_level_above_every_narrower_one_is_taken() {
+        let found = [
+            (TEN_SEASONS, 78),
+            ("Tinker.Comet.S05.720p.BluRay.DD2.0.x264-DEiMOS", 15),
+        ];
+        let (judged, best) = run_tinker_comet(&[5], &[(5, 1), (5, 2)], &found);
+        assert_eq!(name_of(&judged, best), Some(TEN_SEASONS), "{judged:?}");
+    }
+
+    /// #2953: one Job for seasons 4 and 5; season 4 has its own pack, season 5 has none. The
+    /// pack of several seasons is needed for season 5 and taken alone, for both.
+    ///
+    /// Mutation: `served_by_a_needed_pack` always false: the season 4 pack, 1000 points to
+    /// the other's 500, is taken.
+    #[test]
+    fn a_pack_of_several_seasons_needed_for_one_season_is_taken_alone_for_both() {
+        let missing = [(4, 1), (4, 2), (5, 1), (5, 2)];
+        let found = [
+            (TEN_SEASONS, 78),
+            ("Tinker.Comet.S04.1080p.BluRay.DD2.0.x264-DEiMOS", 30),
+        ];
+        let (judged, best) = run_tinker_comet(&[4, 5], &missing, &found);
+        assert_eq!(name_of(&judged, best), Some(TEN_SEASONS), "{judged:?}");
+        assert_eq!(judged[0].held.len(), 4, "{judged:?}");
     }
 
     /// #2488: three held episodes a pack betters for one reason, from like files, read as one

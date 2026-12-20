@@ -3286,6 +3286,7 @@ mod tests {
                         },
                         compared: Vec::new(),
                         score: bowerbird_core::Score::default(),
+                        several_seasons: false,
                     };
                     crate::engine::judged_step(&judged, &profile)
                 };

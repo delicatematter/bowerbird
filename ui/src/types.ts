@@ -3310,7 +3310,7 @@ export type RuleDecision = {
 };
 
 /** Why Decide rejected a Release. */
-export type RuledOut = "parts" | "left_out" | "refused" | "rules" | "no_level" | "not_upgrade" | "one_missing" | "unsure";
+export type RuledOut = "parts" | "left_out" | "refused" | "rules" | "no_level" | "not_upgrade" | "one_missing" | "narrower" | "unsure";
 
 /** Where their Release was ruled out. */
 export type RuledOutBy = {

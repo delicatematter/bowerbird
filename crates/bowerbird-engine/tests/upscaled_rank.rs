@@ -329,3 +329,35 @@ async fn a_held_upscaled_file_off_target_is_replaced_by_a_4k_copy_that_is_not() 
     }
     assert_eq!(taken, [web.name]);
 }
+
+/// #2935: KC's mark, a bare `Ai`, on a 2160p Blu-ray that claims no HDR, on target.
+const KC: &str = "Hot Tub Time Machine 2010 BluRay 2160p PROPER Ai DTS-HD MA TrueHD 5 1 H265-KC";
+
+/// #2935: the KC upscale scores `upscaled` and no `hdr`. Beside a 4K Release that is not
+/// upscaled it loses; alone at its Level it is taken.
+///
+/// Mutation: `bare_ai` always false: it scores `hdr`, not `upscaled`, and beats the web
+/// Release.
+#[tokio::test]
+async fn a_kc_ai_upscale_scores_no_hdr_and_is_taken_only_when_its_level_has_nothing_else() {
+    let (kc, hd, uhd) = (
+        release(KC, 17_000_000_000),
+        release(HD, 13_500_000_000),
+        release(UHD, 7_000_000_000),
+    );
+    let h = Harness::finding(vec![kc.clone(), hd.clone(), uhd.clone()]).await;
+    let explained = h.explain(&[&kc]).await;
+    let points: Vec<&str> = (explained["releases"][0]["score"]["parts"].as_array())
+        .unwrap_or_else(|| panic!("{explained:#}"))
+        .iter()
+        .map(|part| part["point"].as_str().unwrap())
+        .collect();
+    assert!(points.contains(&"upscaled"), "{points:?}");
+    assert!(!points.contains(&"hdr"), "{points:?}");
+    assert_eq!(h.best().await, [UHD]);
+
+    let alone = Harness::finding(vec![kc, hd]).await;
+    assert_eq!(alone.best().await, [KC]);
+    let (taken, decided_by, _) = alone.search().await;
+    assert_eq!((taken, decided_by), (vec![KC.into()], json!("level")));
+}

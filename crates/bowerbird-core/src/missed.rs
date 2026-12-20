@@ -23,6 +23,9 @@ text_enum! {
         /// A season pack while only one episode of its season is missing: that episode's
         /// own Release is waited for.
         OneMissing = "one_missing",
+        /// A pack of several seasons while a narrower Release holds what it would bring, or
+        /// that brings none of the Job's own episodes (4.5, #2953).
+        Narrower = "narrower",
         /// Its numbers read as different episodes in the show's Episode orders, and nothing
         /// in it says which.
         Unsure = "unsure",
@@ -150,6 +153,7 @@ impl RuledOut {
             Self::NoLevel => "Outside the Profile",
             Self::NotUpgrade => "Not better",
             Self::OneMissing => "1 episode missing",
+            Self::Narrower => "Narrower one",
             Self::Unsure => "Unsure",
             Self::Rules => rule_words(rule).short,
         }
@@ -165,6 +169,7 @@ impl RuledOut {
             Self::NoLevel => "outside the Profile",
             Self::NotUpgrade => "no better than the file held",
             Self::OneMissing => "season packs, 1 episode missing",
+            Self::Narrower => "packs of several seasons, a narrower one first",
             Self::Unsure => "with unclear episode numbers",
             Self::Rules => rule_words(rule).after_count,
         }
