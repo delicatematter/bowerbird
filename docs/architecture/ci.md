@@ -43,11 +43,11 @@
 **Because:** ghcr.io is eventually consistent: image.yml at b498d69 got `MANIFEST_UNKNOWN` fetching a manifest by the digest `crane mutate` had pushed 0.5 s earlier. A local registry answers its own writes, and the copy to ghcr.io only writes.
 **Revisit if:** crane gains offline mutate of a tarball.
 
-### Renovate updates dependencies, and an agent merges
-**Chose:** `renovate.json`, run by the operator's Renovate: one weekly PR each for cargo and pnpm minor and patch updates, one for everything that changes the CI image tag (actions, the toolchain, the image's base, install.sh's tools, pnpm itself), majors alone, the lock files refreshed weekly, no hourly PR cap. An npm update waits until the release is a day old, because pnpm 12's default refuses younger ones; until then the Dependency Dashboard lists it as pending. Automerge is off: an agent reviews and merges each PR ([AGENTS.md](../../AGENTS.md) rule 5).
-**Over:** Dependabot, which cannot group the CI image's inputs or read install.sh; automerge on green from the start.
-**Because:** grouping keeps the queue to a few PRs on a runner with four slots, and a CI image PR has to be finished by hand anyway: sha256s in install.sh, then the repin above. Renovate cannot compute either. Its default cap of two PRs an hour held the rest of a Monday's PRs for a week.
-**Revisit if:** the repository is public and CI has been green for a week; then turn automerge on for non-major updates.
+### Renovate updates dependencies and merges them on green
+**Chose:** `renovate.json`, run once a day by a Renovate bot: one PR each for cargo and pnpm minor and patch updates, one for everything that changes the CI image tag (actions, the toolchain, the image's base, install.sh's tools, pnpm itself), majors alone, the lock files refreshed weekly, no hourly PR cap, no schedule beyond the bot's own run. An npm update waits until the release is a day old, because pnpm 12's default refuses younger ones; until then the Dependency Dashboard lists it as pending. Renovate squash-merges each PR itself on a later run once its checks are green and nobody else has pushed to it; a product decision. ([AGENTS.md](../../AGENTS.md) rule 5). A PR with no checks yet, or one still running, waits; a commit by anyone but the bot stops its automerge, and an agent merges it. The CI image PR is never automerged: an agent finishes and merges it.
+**Over:** Dependabot, which cannot group the CI image's inputs or read install.sh; GitHub's auto-merge, which with no required checks merges before CI finishes; an agent merging every PR, which left updates unmerged for days; a Monday-only window, which with one run a day left a PR opened on Monday waiting a week for its next update.
+**Because:** grouping keeps the queue to a few PRs on a small runner pool, and ci.yml's tests catch an update that breaks the build: a red PR stays open. A CI image PR has to be finished by hand anyway: sha256s in install.sh, then the repin above. Renovate cannot compute either. Its default cap of two PRs an hour held the rest of a Monday's PRs for a week.
+**Revisit if:** an update that passed CI breaks the running product.
 
 ### :main moves to any newer build on main
 **Chose:** image.yml moves `:main` only forward along main (`.github/main-tag.sh`), comparing against the commit in `:main`'s revision label.

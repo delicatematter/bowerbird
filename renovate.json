@@ -1,9 +1,10 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": ["config:recommended"],
-  "automerge": false,
+  "automerge": true,
+  "platformAutomerge": false,
+  "automergeStrategy": "squash",
   "prHourlyLimit": 0,
-  "schedule": ["* * * * 1"],
   "lockFileMaintenance": {
     "enabled": true,
     "schedule": ["* * * * 1"]
@@ -89,15 +90,17 @@
       "minimumReleaseAge": "1 day"
     },
     {
-      "description": "Each of these changes the CI image tag (actions/checkout is in ci-image.yml), so one PR carries them and the repin",
+      "description": "Each of these changes the CI image tag (actions/checkout is in ci-image.yml), so one PR carries them and the repin, which an agent finishes and merges",
       "matchManagers": ["github-actions", "rust-toolchain", "custom.regex"],
       "groupName": "CI image",
+      "automerge": false,
       "prBodyNotes": ["Before merging: update the sha256 beside each changed version in `.github/ci-image/install.sh`, let ci-image.yml build the image, then pin its `tag@digest` in ci.yml, image.yml and advisories.yml (docs/architecture/ci.md)."]
     },
     {
       "matchManagers": ["npm"],
       "matchDepTypes": ["packageManager"],
       "groupName": "CI image",
+      "automerge": false,
       "prBodyNotes": ["Before merging: update the sha256 beside each changed version in `.github/ci-image/install.sh`, let ci-image.yml build the image, then pin its `tag@digest` in ci.yml, image.yml and advisories.yml (docs/architecture/ci.md)."]
     }
   ]
