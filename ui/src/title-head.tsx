@@ -209,6 +209,8 @@ export function searchedNotice({ jobs, not_searched }: WantSearchOutput): string
  */
 function SearchNow(props: { title: Title; want: Want | null; parts: Part[]; planned: Part["id"][]; refused: boolean }) {
   const { title, want, parts, planned, refused } = props;
+  // Nothing is searched until the Want is matched (BEHAVIORS.md 1.2).
+  if (want && !want.matched) return null;
   const missing = !!want?.matched && offers(want.state, "search") && parts.some((part) => part.state === "missing");
   const better = parts.some((part) => part.state === "available" && planned.includes(part.id));
   if (!missing && !better) return null;

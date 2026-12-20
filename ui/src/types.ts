@@ -326,7 +326,7 @@ export type AttemptFile = {
 };
 
 /** What a search or match try came to, in one word. */
-export type AttemptOutcome = "searching" | "choosing" | "taken" | "shadowed" | "none_fit" | "nothing_found_yet" | "canceled" | "failed" | "not_found" | "several" | "unanswered";
+export type AttemptOutcome = "searching" | "choosing" | "taken" | "shadowed" | "none_fit" | "nothing_found_yet" | "canceled" | "failed" | "not_found" | "several" | "refused" | "unanswered";
 
 /**
  * An audio format, as a Release's name or a file's headers state it (#2585). Atmos rides
@@ -2668,7 +2668,7 @@ export type NeedsHelp = {
 };
 
 /** Why no Job searches for a Title, named as the [`WantState`] it shows as. */
-export type NotSearched = "no_tracker" | "read_only" | "no_place" | "canceled";
+export type NotSearched = "no_tracker" | "not_matched" | "read_only" | "no_place" | "canceled";
 
 /** The one error every surface renders. `hint` is the suggested fix, for agents. */
 export type OperationError = {

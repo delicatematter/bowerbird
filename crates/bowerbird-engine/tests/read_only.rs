@@ -484,6 +484,12 @@ async fn gone_from(world: &World, name: &str, media_path: &str) -> (TitleId, War
                 },
             )?
             .unwrap();
+            // Matched, so the Want an answer gives it is matched too (#2904).
+            c.execute(
+                "UPDATE title SET body = json_set(body, '$.metadata_at', '2026-12-14T00:00:00Z')
+                 WHERE id = ?1",
+                [&title_id],
+            )?;
             let change = want::TitleChange {
                 profile_id: Some(ProfileId::new("hd")),
                 ..want::TitleChange::default()

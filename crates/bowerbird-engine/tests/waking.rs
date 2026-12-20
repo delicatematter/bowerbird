@@ -84,6 +84,7 @@ async fn a_want_added_between_rounds_is_matched_at_once() {
                 hint: None,
                 retry_after: None,
                 ids_tried: Vec::new(),
+                refused: false,
             };
             bowerbird_metadata::record_attempt(c, &TitleId::generate(), &miss, 0).map(drop)
         })

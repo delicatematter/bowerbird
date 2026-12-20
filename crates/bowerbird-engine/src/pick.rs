@@ -885,6 +885,20 @@ impl Engine {
         caller: &Caller,
         input: ReleaseListInput,
     ) -> Result<ReleaseListOutput, OperationError> {
+        // BEHAVIORS.md 1.2: Pick Release asks no Tracker for a Want not matched.
+        if let Some(title_id) = input.title_id.clone() {
+            let id = title_id.clone();
+            if (self.inner.store)
+                .call(move |c| want::is_not_matched(c, &id))
+                .await?
+            {
+                return Err(OperationError::new(
+                    ErrorKind::Conflict,
+                    format!("the Want of {title_id} is not matched"),
+                )
+                .with_hint("want_match it first"));
+            }
+        }
         self.list_releases(Some(caller), input, None).await
     }
 

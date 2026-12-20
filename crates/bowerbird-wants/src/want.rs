@@ -1181,7 +1181,8 @@ pub fn with_last_attempt(
     )?;
     let mut tried = connection.prepare(
         "SELECT json_extract(body, '$.attempted_at'), json_extract(body, '$.not_found'),
-             json_array_length(body, '$.candidates')
+             json_array_length(body, '$.candidates'),
+             coalesce(json_extract(body, '$.match_refused'), 0)
          FROM match_attempt WHERE title_id = ?1",
     )?;
     for want in wants {
@@ -1211,12 +1212,13 @@ pub fn with_last_attempt(
         } else {
             tried
                 .query_row([&want.want.title.id], |row| {
-                    let (at, not_found, candidates): (String, bool, u32) =
-                        (row.get(0)?, row.get(1)?, row.get(2)?);
-                    let outcome = match (not_found, candidates) {
-                        (true, _) => AttemptOutcome::NotFound,
-                        (false, 0) => AttemptOutcome::Unanswered,
-                        (false, _) => AttemptOutcome::Several,
+                    let (at, not_found, candidates, refused): (String, bool, u32, bool) =
+                        (row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?);
+                    let outcome = match (not_found, candidates, refused) {
+                        (true, ..) => AttemptOutcome::NotFound,
+                        (false, 0, true) => AttemptOutcome::Refused,
+                        (false, 0, false) => AttemptOutcome::Unanswered,
+                        (false, ..) => AttemptOutcome::Several,
                     };
                     Ok(Attempt { at, outcome })
                 })
@@ -1763,6 +1765,7 @@ fn with_state_of_page(
             .map(|media_path| media_path.media_path_id.clone());
         detail.not_searched = NotSearched::of(
             has_indexer,
+            want.matched,
             unplaceable.as_ref().map(Unplaceable::not_searched),
         );
     }
@@ -5418,6 +5421,21 @@ pub fn is_held_scope(connection: &Connection, title_id: &TitleId) -> Result<bool
         Some(id) => Ok(read_want(connection, &id)?.held_scope),
         None => Ok(false),
     }
+}
+
+/// Whether the Title has a Want that is not matched ([`matched_want`]): nothing is searched
+/// for it (BEHAVIORS.md 1.2).
+pub fn is_not_matched(connection: &Connection, title_id: &TitleId) -> Result<bool, StoreError> {
+    Ok(connection.query_row(
+        concat!(
+            "SELECT EXISTS (SELECT 1 FROM want JOIN title ON title.id = want.title_id
+                 WHERE want.title_id = ?1 AND NOT ",
+            matched_want!(),
+            ")"
+        ),
+        [title_id],
+        |row| row.get(0),
+    )?)
 }
 
 /// Whether the Title's Want is canceled: then no Part of it is wanted, a held one included.

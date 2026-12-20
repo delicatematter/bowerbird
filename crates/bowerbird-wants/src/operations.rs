@@ -331,9 +331,9 @@ impl Operation for WantAdd {
 
 impl WantAdd {
     /// Answered when `with_state` fails: a read-only Media path refuses the call, so only
-    /// `no_tracker` is left to say.
+    /// `no_tracker` and `not_matched` are left to say.
     fn not_searched(&self, want: &Want) -> Option<NotSearched> {
-        NotSearched::of((self.served.has_indexer)(&want.title), None)
+        NotSearched::of((self.served.has_indexer)(&want.title), want.matched, None)
     }
 
     async fn new_want_profile(&self, context: &CallContext) -> Result<ProfileId, StoreError> {

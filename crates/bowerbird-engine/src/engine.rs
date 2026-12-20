@@ -1937,7 +1937,10 @@ impl Engine {
                     Err(StoreError::Conflict(reason)) => store_refused(reason),
                     // Backs off like a miss, so the Titles behind it go on.
                     Err(error) => {
-                        let miss = store_refused(error.to_string());
+                        let miss = NoMatch {
+                            refused: false,
+                            ..store_refused(error.to_string())
+                        };
                         self.inner
                             .store
                             .call(move |c| {
@@ -2521,6 +2524,10 @@ impl Engine {
             .store
             .call(move |c| {
                 let transaction = c.transaction()?;
+                // BEHAVIORS.md 1.2: nothing is searched, and no running Job asked.
+                if want::is_not_matched(&transaction, &title_id)? {
+                    return Ok((Vec::new(), Vec::new()));
+                }
                 let title = want::title(&transaction, &title_id)?;
                 // Asking for the best again lets picked files be bettered.
                 job::forget_picks(&transaction, &title_id)?;
@@ -2587,7 +2594,10 @@ impl Engine {
                 let at = (&languages[..], when_done);
                 let mut searched = Vec::new();
                 for id in title_ids {
-                    if untracked.contains(&id) || unplaceable.contains_key(&id) {
+                    if untracked.contains(&id)
+                        || unplaceable.contains_key(&id)
+                        || want::is_not_matched(c, &id)?
+                    {
                         continue;
                     }
                     let title = want::title(c, &id)?;
@@ -2735,9 +2745,14 @@ impl Engine {
         title_id: &TitleId,
     ) -> Result<Option<NotSearched>, StoreError> {
         let untracked = self.untracked(BTreeSet::from([title_id.clone()])).await?;
+        let id = title_id.clone();
+        let not_matched = (self.inner.store)
+            .call(move |c| want::is_not_matched(c, &id))
+            .await?;
         let unplaceable = self.unplaceable(BTreeSet::from([title_id.clone()])).await?;
         Ok(NotSearched::of(
             untracked.is_empty(),
+            !not_matched,
             unplaceable
                 .get(title_id)
                 .map(want::Unplaceable::not_searched),
@@ -3222,14 +3237,14 @@ impl Engine {
     ) -> Result<Advanced, StoreError> {
         let job = &running.job;
         let title_id = job.title_id.clone();
-        let (title, parts, canceled) = self
+        let (title, parts, unwanted) = self
             .inner
             .store
             .call(move |c| {
                 Ok((
                     want::title(c, &title_id)?,
                     want::parts(c, &title_id)?,
-                    want::is_canceled(c, &title_id)?,
+                    Unwanted::of(c, &title_id)?,
                 ))
             })
             .await?;
@@ -3241,7 +3256,7 @@ impl Engine {
         // First, so a removal reports its own reason rather than the cancel it also makes.
         let stop = if title.removed {
             Some(Stopping::Ended("its Title was removed from the Library"))
-        } else if let Some(reason) = stop_reason(job, &title, &held, canceled) {
+        } else if let Some(reason) = stop_reason(job, &title, &held, unwanted) {
             Some(Stopping::Ended(reason))
         } else {
             match (&running.cancel, &running.release) {
@@ -9393,14 +9408,41 @@ pub(crate) fn held_on_disk(
     Ok(held_file(file, &part.id, &others, kind, running))
 }
 
+/// What of the Title's Want ends its running Jobs whatever their Parts read.
+#[derive(Debug, Clone, Copy)]
+struct Unwanted {
+    /// [`want::is_canceled`].
+    canceled: bool,
+    /// [`want::is_not_matched`]: a Job an older build started on such a Title ends here.
+    not_matched: bool,
+}
+
+impl Unwanted {
+    fn of(connection: &rusqlite::Connection, title_id: &TitleId) -> Result<Self, StoreError> {
+        Ok(Self {
+            canceled: want::is_canceled(connection, title_id)?,
+            not_matched: want::is_not_matched(connection, title_id)?,
+        })
+    }
+}
+
 /// Why a running Job stops at this Step boundary, if it does: it goes on while any Part
 /// it holds is still wanted. A Re-scope leaving a Part out leaves it `skipped`, held or not
 /// (BEHAVIORS.md 1.28). A `canceled` Want wants none: it leaves a Part with no file
 /// `skipped`, and a held one `available`, which an upgrade holds. A Locked Title
-/// wants no better file, unless a person picked one.
-fn stop_reason(job: &Job, title: &Title, held: &[Part], canceled: bool) -> Option<&'static str> {
+/// wants no better file, unless a person picked one. A Want not matched searches nothing
+/// (1.2).
+fn stop_reason(
+    job: &Job,
+    title: &Title,
+    held: &[Part],
+    unwanted: Unwanted,
+) -> Option<&'static str> {
+    if unwanted.not_matched {
+        return Some("its Want is not matched");
+    }
     let kept = |part: &Part| title.locked && !job.picked && part.state == PartState::Available;
-    let unwanted = canceled
+    let unwanted = unwanted.canceled
         || held
             .iter()
             .all(|part| part.state == PartState::Skipped || kept(part));
@@ -9413,8 +9455,8 @@ fn stops_now(connection: &rusqlite::Connection, job: &Job) -> Result<bool, Store
     let title = want::title(connection, &job.title_id)?;
     let mut held = want::parts(connection, &job.title_id)?;
     held.retain(|part| job.part_ids.contains(&part.id));
-    let canceled = want::is_canceled(connection, &job.title_id)?;
-    Ok(stop_reason(job, &title, &held, canceled).is_some())
+    let unwanted = Unwanted::of(connection, &job.title_id)?;
+    Ok(stop_reason(job, &title, &held, unwanted).is_some())
 }
 
 /// What judging a choosing Job again did, for `want_changed`, when it stopped choosing.
@@ -9782,6 +9824,7 @@ fn store_refused(reason: String) -> NoMatch {
         hint: None,
         retry_after: None,
         ids_tried: Vec::new(),
+        refused: true,
     }
 }
 

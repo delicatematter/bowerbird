@@ -2851,7 +2851,8 @@ async fn a_miss_says_how_many_releases_why_and_what_the_best_lacked() {
 }
 
 /// #861: with no Indexer, `want_search` starts no Job and says why, and `want_add`,
-/// `want_list` and `want_get` say it before any search; with one, none of them does.
+/// `want_list` and `want_get` say it before any search; with one, none of them does once
+/// the Want is matched. Before, `want_add` says `not_matched` (#2904).
 #[tokio::test]
 async fn with_no_tracker_operations_say_why_nothing_is_searched() {
     for (indexers, why) in [
@@ -2897,7 +2898,12 @@ async fn with_no_tracker_operations_say_why_nothing_is_searched() {
             serde_json::json!({"kind": "film", "name": "Arrival", "profile_id": "hd"}),
         )
         .await;
-        assert_eq!(added["not_searched"], why, "{added}");
+        let before_match = if why.is_null() {
+            serde_json::json!("not_matched")
+        } else {
+            why.clone()
+        };
+        assert_eq!(added["not_searched"], before_match, "{added}");
 
         let want_id = h.matched_want().await;
         let got = call("want_get", serde_json::json!({ "want_id": want_id })).await;
@@ -2908,6 +2914,7 @@ async fn with_no_tracker_operations_say_why_nothing_is_searched() {
                 .as_array()
                 .unwrap()
                 .iter()
+                .filter(|want| want["matched"] == true)
                 .all(|want| want["not_searched"] == why),
             "{listed}"
         );

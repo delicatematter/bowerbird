@@ -27,6 +27,10 @@ pub struct MatchAttemptRecord {
     pub candidates: Vec<TitleMetadata>,
     /// The source answered and nothing fits; otherwise the call failed.
     pub not_found: bool,
+    /// The source answered and the store refused the match: another Want holds that Title,
+    /// or it is kept apart. Absent on a row an older build wrote.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub match_refused: bool,
     /// RFC 3339, UTC.
     pub attempted_at: String,
     /// The source's Rate limit refused the call: tried again then, not after the backoff.
@@ -77,6 +81,7 @@ pub fn record_attempt(
         reason: miss.reason.clone(),
         candidates: candidates.to_vec(),
         not_found: miss.not_found(),
+        match_refused: miss.refused,
         attempted_at: date::timestamp(now),
         refused_until,
         not_found_in_row: if miss.not_found() {
@@ -137,5 +142,6 @@ mod tests {
             "not_found":true,"attempted_at":"2026-12-14T00:00:00Z","refused_until":null}"#;
         let attempt: MatchAttemptRecord = record::decode("match_attempt", "t", body).unwrap();
         assert_eq!((attempt.not_found_in_row, attempt.ids_tried.len()), (0, 0));
+        assert!(!attempt.match_refused);
     }
 }

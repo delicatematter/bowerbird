@@ -341,7 +341,9 @@ impl Harness {
             .unwrap()
     }
 
+    /// Matched first: a Want not matched is never searched (#2904).
     async fn want_search(&self) {
+        self.engine.pace_at(now()).await;
         let title_id = self.title_id().await;
         self.call("want_search", json!({ "title_id": title_id }))
             .await;
@@ -481,6 +483,8 @@ async fn an_upgrade_running_when_the_source_turns_upgrades_off_ends() {
 async fn upgrades_turned_back_on_search_at_once() {
     let h = Harness::new(&[1, 2, 3], &[]);
     h.import(Upgrades::Off).await;
+    // Matched first: a Want not matched is never searched (#2904).
+    h.engine.pace_at(now()).await;
     let title_id = h.title_id().await;
     let on = json!({ "title_id": title_id, "profile_id": "uhd", "locked": false });
     let answer = h.call("title_set", on.clone()).await;

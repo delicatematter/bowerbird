@@ -123,11 +123,16 @@ mod tests {
         let (name, profile) = (name.to_owned(), ProfileId::new(profile));
         (app.store)
             .call(move |c| {
+                // An id of its own keeps its Want matched (#2904).
+                let tmdb_id = name.bytes().map(u64::from).sum::<u64>();
                 let new = NewWant {
                     kind: Kind::Film,
                     name,
                     year: Some(2019),
-                    ids: ExternalIds::default(),
+                    ids: ExternalIds {
+                        tmdb_id: Some(tmdb_id),
+                        ..ExternalIds::default()
+                    },
                     scope: Scope::default(),
                     profile_id: profile,
                 };

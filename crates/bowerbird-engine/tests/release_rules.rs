@@ -80,8 +80,11 @@ impl Decided {
         world
             .store
             .call(move |c| {
+                // With no TMDB id, an IMDb id keeps its Want matched (#2904).
                 c.execute(
-                    "UPDATE title SET body = json_set(body, '$.ids.tmdb_id', ?2) WHERE id = ?1",
+                    "UPDATE title SET body = json_set(body, '$.ids.tmdb_id', ?2,
+                         '$.ids.imdb_id', CASE WHEN ?2 IS NULL THEN 'tt7000001' END)
+                     WHERE id = ?1",
                     (&title_id, tmdb_id),
                 )?;
                 Ok(())
@@ -450,7 +453,10 @@ async fn in_own_language(code: &str, releases: Vec<Release>) -> (Vec<String>, Va
                 kind: Kind::Film,
                 name: "Quiet Harbor".into(),
                 year: Some(2019),
-                ids: ExternalIds::default(),
+                ids: ExternalIds {
+                    tmdb_id: Some(7_000_001),
+                    ..ExternalIds::default()
+                },
                 parts: vec![PartMetadata {
                     release_dates: ReleaseDates {
                         digital: Some("2020-01-01".into()),

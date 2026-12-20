@@ -112,6 +112,9 @@ text_enum! {
         NotFound = "not_found",
         /// Several Titles fit the name and year: `needs_pick`.
         Several = "several",
+        /// The metadata source answered and the match was refused: another Want holds that
+        /// Title, or it is kept apart (BEHAVIORS.md 8.17).
+        Refused = "refused",
         /// The metadata source did not answer.
         Unanswered = "unanswered",
     }
@@ -157,6 +160,8 @@ text_enum! {
     /// Why no Job searches for a Title, named as the [`WantState`] it shows as.
     pub enum NotSearched ("not searched") {
         NoTracker = "no_tracker",
+        /// Its Want is not matched: nothing is searched until it is (BEHAVIORS.md 1.2).
+        NotMatched = "not_matched",
         /// The Title's Media path is read-only.
         ReadOnly = "read_only",
         /// No Media path takes the Title.
@@ -167,10 +172,13 @@ text_enum! {
 }
 
 impl NotSearched {
-    /// No Tracker first, then why the Title is unplaceable.
-    pub const fn of(has_tracker: bool, unplaceable: Option<Self>) -> Option<Self> {
+    /// No Tracker first, then a Want not matched, then why the Title is unplaceable.
+    pub const fn of(has_tracker: bool, matched: bool, unplaceable: Option<Self>) -> Option<Self> {
         if !has_tracker {
             return Some(Self::NoTracker);
+        }
+        if !matched {
+            return Some(Self::NotMatched);
         }
         unplaceable
     }
@@ -179,6 +187,7 @@ impl NotSearched {
     pub const fn words(self) -> &'static str {
         match self {
             Self::NoTracker => "no Tracker",
+            Self::NotMatched => "not matched",
             Self::ReadOnly => "read-only",
             Self::NoPlace => "no place",
             Self::Canceled => "canceled",

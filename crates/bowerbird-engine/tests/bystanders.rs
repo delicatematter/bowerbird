@@ -236,7 +236,10 @@ impl Lib {
                     kind: Kind::Show,
                     name: "Severance".into(),
                     year: Some(2022),
-                    ids: ExternalIds::default(),
+                    ids: ExternalIds {
+                        tvdb_id: Some(371_980),
+                        ..ExternalIds::default()
+                    },
                     scope: Scope::default(),
                     profile_id: ProfileId::new("up"),
                 };

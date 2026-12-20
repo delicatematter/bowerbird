@@ -216,6 +216,8 @@ pub struct NoMatch {
     pub retry_after: Option<Duration>,
     /// The Title's ids, as `tmdb:693423`, when looking each up found nothing.
     pub ids_tried: Vec<String>,
+    /// The source answered and the store refused the match it gave.
+    pub refused: bool,
 }
 
 impl NoMatch {
@@ -255,6 +257,7 @@ fn failed(error: OperationError, candidates: Vec<TitleMetadata>) -> NoMatch {
         candidates,
         needs_pick: false,
         ids_tried: Vec::new(),
+        refused: false,
     }
 }
 
@@ -313,6 +316,7 @@ async fn find_ranked(
                 hint: None,
                 retry_after: None,
                 ids_tried: Vec::new(),
+                refused: false,
             });
         }
     };
@@ -608,6 +612,7 @@ fn needs_pick(reason: String, candidates: Vec<TitleMetadata>) -> NoMatch {
         hint: None,
         retry_after: None,
         ids_tried: Vec::new(),
+        refused: false,
     }
 }
 

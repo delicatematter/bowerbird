@@ -1,5 +1,6 @@
 //! BEHAVIORS.md 1.39 (#2815): a Want's ids each looked up alone, and its `no_match` Warning.
-//! 1.2 (#2870): a Title with no id is not matched.
+//! 1.2 (#2870): a Title with no id is not matched; (#2904) a Want not matched is never
+//! searched.
 #![allow(clippy::unwrap_used, reason = "tests")]
 
 mod common;
@@ -388,11 +389,20 @@ async fn left_done_without_id(world: &World, name: &str) -> TitleId {
 }
 
 async fn call(world: &World, engine: &Engine, name: &str) -> serde_json::Value {
+    call_with(world, engine, name, json!({})).await.unwrap()
+}
+
+async fn call_with(
+    world: &World,
+    engine: &Engine,
+    name: &str,
+    input: serde_json::Value,
+) -> Result<serde_json::Value, OperationError> {
     let registry = world.registry_with(&profiles(), engine);
     let context = CallContext {
         caller: Caller::User(UserId::generate()),
     };
-    registry.call(context, name, json!({})).await.unwrap()
+    registry.call(context, name, input).await
 }
 
 /// #2885: "Glass Orchard Bonus Disc", done and matched by an older build with no id, is tried for a
@@ -513,6 +523,26 @@ impl MetadataSource for EvergreenSource {
 #[tokio::test]
 async fn a_kept_apart_title_with_no_id_is_listed_with_its_reason() {
     let world = World::new();
+    let (title_id, engine, source) = kept_apart(&world).await;
+    let searches = || source.searches.load(std::sync::atomic::Ordering::Relaxed);
+
+    engine.pace_at(now() + 1).await;
+    assert_eq!(searches(), 1);
+    engine.pace_at(now() + 60).await;
+    assert_eq!(searches(), 1, "backs off like a miss");
+
+    assert!(!want_of(&world, &title_id).await.matched);
+    let listed = call(&world, &engine, "match_attempt_list").await;
+    let item = &listed["items"][0];
+    assert_eq!(item["title_id"], title_id.as_str(), "{listed:#}");
+    let reason = item["reason"].as_str().unwrap();
+    assert!(reason.contains("already wanted"), "{reason}");
+    assert_eq!(listed["wants_waiting"], 1, "{listed:#}");
+}
+
+/// "Nora Quill Evergreen" left kept apart from "Evergreen Nora Quill" as an older build left
+/// it, with the engine whose source finds the other.
+async fn kept_apart(world: &World) -> (TitleId, Engine, Arc<EvergreenSource>) {
     let bus = world.bus.clone();
     let holder = (world.store)
         .call(move |c| {
@@ -534,7 +564,7 @@ async fn a_kept_apart_title_with_no_id_is_listed_with_its_reason() {
         })
         .await
         .unwrap();
-    let title_id = left_done_without_id(&world, "Nora Quill Evergreen").await;
+    let title_id = left_done_without_id(world, "Nora Quill Evergreen").await;
     let (id, other) = (title_id.clone(), holder.clone());
     (world.store)
         .call(move |c| {
@@ -553,18 +583,103 @@ async fn a_kept_apart_title_with_no_id_is_listed_with_its_reason() {
         ..world.plugins()
     };
     let engine = world.engine(world.settings(), plugins);
-    let searches = || source.searches.load(std::sync::atomic::Ordering::Relaxed);
+    (title_id, engine, source)
+}
+
+/// #2904: the match "Nora Quill Evergreen" tried is refused, as "Evergreen Nora Quill" is
+/// wanted by another Want (8.17): `want_list` and `want_get` read Refused, not No answer.
+#[tokio::test]
+async fn a_match_refused_as_already_wanted_reads_refused() {
+    let world = World::new();
+    let (title_id, engine, _) = kept_apart(&world).await;
 
     engine.pace_at(now() + 1).await;
-    assert_eq!(searches(), 1);
-    engine.pace_at(now() + 60).await;
-    assert_eq!(searches(), 1, "backs off like a miss");
 
-    assert!(!want_of(&world, &title_id).await.matched);
-    let listed = call(&world, &engine, "match_attempt_list").await;
-    let item = &listed["items"][0];
-    assert_eq!(item["title_id"], title_id.as_str(), "{listed:#}");
-    let reason = item["reason"].as_str().unwrap();
-    assert!(reason.contains("already wanted"), "{reason}");
-    assert_eq!(listed["wants_waiting"], 1, "{listed:#}");
+    let want_id = want_of(&world, &title_id).await.id;
+    let listed = call(&world, &engine, "want_list").await;
+    let item = (listed["items"].as_array().unwrap().iter())
+        .find(|item| item["id"] == want_id.as_str())
+        .unwrap();
+    assert_eq!(item["last_attempt"]["outcome"], "refused", "{item:#}");
+    let got = call_with(&world, &engine, "want_get", json!({"want_id": want_id}))
+        .await
+        .unwrap();
+    assert_eq!(got["want"]["last_attempt"]["outcome"], "refused", "{got:#}");
+}
+
+/// #2904: "Nora Quill Evergreen", its Want not matched, is searched by neither Search now,
+/// its plan nor Pick Release, and no Tracker is asked (1.2).
+#[tokio::test]
+async fn a_want_not_matched_is_never_searched_when_asked() {
+    let world = World::new();
+    let feed = FakeFeed::new(false);
+    let engine = searching(&world, &feed);
+    let title_id = left_without_id(&world, "Nora Quill Evergreen", true).await;
+
+    for input in [
+        json!({"title_id": title_id}),
+        json!({"title_id": title_id, "plan": true}),
+        json!({"title_id": title_id, "release_name": "Nora.Quill.Evergreen.2017.1080p.WEB.h264"}),
+    ] {
+        let answer = call_with(&world, &engine, "want_search", input.clone())
+            .await
+            .unwrap();
+        assert_eq!(answer["not_searched"], "not_matched", "{input} {answer:#}");
+        assert_eq!(answer["jobs"], json!([]), "{input} {answer:#}");
+        assert_eq!(answer["part_ids"], json!([]), "{input} {answer:#}");
+    }
+    let listed = call_with(
+        &world,
+        &engine,
+        "release_list",
+        json!({"title_id": title_id}),
+    )
+    .await;
+    assert_eq!(listed.unwrap_err().kind, ErrorKind::Conflict);
+    let want_id = want_of(&world, &title_id).await.id;
+    let got = call_with(&world, &engine, "want_get", json!({"want_id": want_id}))
+        .await
+        .unwrap();
+    assert_eq!(got["want"]["not_searched"], "not_matched", "{got:#}");
+    assert_eq!(engine.search_title(title_id).await.unwrap(), Vec::new());
+    a_day(&engine, now() + 1).await;
+
+    assert_eq!(feed.searches(), 0);
+}
+
+/// #2904: a Job started on "Nora Quill Evergreen" while it read matched, as an older build
+/// started one, ends canceled at its next step once it reads not matched, and asks
+/// no Tracker.
+#[tokio::test]
+async fn a_job_left_running_on_a_want_not_matched_ends_canceled() {
+    let world = World::new();
+    let feed = FakeFeed::new(false);
+    let engine = searching(&world, &feed);
+    let title_id = left_without_id(&world, "Nora Quill Evergreen", true).await;
+    let set_ids = |ids: serde_json::Value| {
+        let (id, ids) = (title_id.clone(), ids.to_string());
+        (world.store).call(move |c| {
+            c.execute(
+                "UPDATE title SET body = json_set(body, '$.ids', json(?2)) WHERE id = ?1",
+                (&id, ids),
+            )?;
+            Ok(())
+        })
+    };
+    set_ids(json!({"tmdb_id": EVERGREEN_TMDB, "imdb_id": null, "tvdb_id": null}))
+        .await
+        .unwrap();
+    let jobs = engine.search_title(title_id.clone()).await.unwrap();
+    assert_eq!(jobs.len(), 1, "{jobs:#?}");
+    set_ids(json!({"tmdb_id": null, "imdb_id": null, "tvdb_id": null}))
+        .await
+        .unwrap();
+
+    engine.tick_at(now() + 1).await.unwrap();
+
+    assert_eq!(feed.searches(), 0);
+    let got = call_with(&world, &engine, "job_get", json!({"job_id": jobs[0].id}))
+        .await
+        .unwrap();
+    assert_eq!(got["job"]["state"], "canceled", "{got:#}");
 }

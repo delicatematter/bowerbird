@@ -76,6 +76,23 @@ test("a Title's page and its Want's page draw the same action row, every action 
   assert.deepEqual(title, ["BUTTON Search now", "BUTTON Pick Release", "BUTTON Change match…", "SPAN want-actions Cancel Want…", "BUTTON Remove…"]);
 });
 
+// #2904: A film with no id, whose held file is listed by a plan.
+// Mutation: `SearchNow` without its `want.matched` test: Search now is drawn.
+// Mutation: `wantable` always true: Pick Release is drawn.
+test("a Want not matched draws neither Search now nor Pick Release", async () => {
+  const unmatched = { ...title, ids: { imdb_id: null, tmdb_id: null, tvdb_id: null }, name: "Nora Quill Evergreen", year: 2017 };
+  const held = { ...part, state: "available" };
+  const notMatched = { ...want, matched: false, state: "not_matched", title: unmatched };
+  const page = await mount(() => createElement(TitlePage, { titleId: TITLE_ID, onTab: () => {} }), `/titles/${TITLE_ID}`, {
+    ...answers,
+    title_get: { ...(answers.title_get as object), held: true, seasons: [{ ...season, parts: [held] }], title: unmatched, want: notMatched, want_state: "not_matched" },
+    want_get: { needs_help: [], want: { ...detail, ...notMatched, not_searched: null }, seasons: [{ ...season, parts: [held] }] },
+  });
+  const drawn = row(page).join(" | ");
+  assert.doesNotMatch(drawn, /Search now/);
+  assert.doesNotMatch(drawn, /Pick Release/);
+});
+
 // Mutation: the Want page's name back in a link: the count is 1.
 test("neither page draws the name as a link", async () => {
   for (const open of [onTitle, onWant]) {
