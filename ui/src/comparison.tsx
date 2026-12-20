@@ -10,14 +10,14 @@ import {
   FACTS,
   FILE_FACT_LABEL,
   FILE_FACTS,
-  comparisonLine,
   factCell,
   fileFactLines,
+  reasonLine,
   scoreParts,
   targetLabel,
 } from "./words";
 
-/** Each comparison's line; opened, held against the Release one row per fact, the deciding row marked. */
+/** Each comparison's reason line; opened, held against the Release one row per fact, the deciding row marked. */
 export function Comparisons({ compared }: { compared: Comparison[] }) {
   const names = useNames();
   if (compared.length === 0) return null;
@@ -26,9 +26,7 @@ export function Comparisons({ compared }: { compared: Comparison[] }) {
       {compared.map((comparison, index) => (
         <details key={index} className="comparison">
           <summary>
-            <code>
-              {comparisonLine(comparison, names.tracker)}
-            </code>
+            <code>{reasonLine(comparison)}</code>
           </summary>
           <FactTable
             columns={[COMPARISON_COLUMN_LABEL.held, COMPARISON_COLUMN_LABEL.release]}
@@ -58,7 +56,7 @@ export function FileCompared({ compared, line }: { compared: FileComparison; lin
         rows={FILE_FACTS.map((fact) => ({
           label: FILE_FACT_LABEL[fact],
           cells: sides.map((side, at) => (
-            <td key={at}>
+            <td key={at} className="side">
               {fileFactLines(fact, side).map((line, n) => (
                 <div key={n}>{line}</div>
               ))}
@@ -73,9 +71,8 @@ export function FileCompared({ compared, line }: { compared: FileComparison; lin
 
 type Row = { label: string; cells: ReactNode[]; decided?: boolean };
 
-/** The one comparison table: a row per fact, a column per side, the deciding row marked when any is. */
+/** The one comparison table: a row per fact, a column per side, the deciding row marked at its label. */
 function FactTable({ columns, rows }: { columns: string[]; rows: Row[] }) {
-  const marked = rows.some((row) => row.decided !== undefined);
   return (
     <div className="table-scroll">
       <table className="data comparison-table">
@@ -84,18 +81,21 @@ function FactTable({ columns, rows }: { columns: string[]; rows: Row[] }) {
             <tr>
               <th />
               {columns.map((column) => (
-                <th key={column}>{column}</th>
+                <th key={column} className="side">
+                  {column}
+                </th>
               ))}
-              {marked && <th />}
             </tr>
           </thead>
         )}
         <tbody>
           {rows.map((row) => (
             <tr key={row.label} className={row.decided ? "decided" : undefined}>
-              <th scope="row">{row.label}</th>
+              <th scope="row">
+                {row.label}
+                {row.decided && <span className="decided-mark">{DECIDED_LABEL}</span>}
+              </th>
               {row.cells}
-              {marked && <td className="muted">{row.decided ? DECIDED_LABEL : null}</td>}
             </tr>
           ))}
         </tbody>
@@ -107,7 +107,7 @@ function FactTable({ columns, rows }: { columns: string[]; rows: Row[] }) {
 /** One side's fact; a score lists its parts under its total (#2657), a size its own Level's target (#2889). */
 function Cell({ fact, side, tracker }: { fact: Fact; side: Facts; tracker: (id: string) => string }) {
   return (
-    <td>
+    <td className="side">
       {factCell(fact, side, tracker)}
       {fact === "score" && side.score && side.score.parts.length > 0 && <div className="muted">{scoreParts(side.score)}</div>}
       {fact === "size" && side.target && <div className="muted comparison-target">{targetLabel(side.target)}</div>}

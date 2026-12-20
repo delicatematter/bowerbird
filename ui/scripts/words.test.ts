@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import type { Comparison, Fact, Feed, LevelSummary, ListedTracker, Missed, Quality, Title, TitleFile, WantProgress, WantState } from "../src/types.ts";
 import {
-  comparisonLine,
+  COMPARISON_REASON_LINE,
   factCell,
   scoreParts,
   sizeTextLabel,
@@ -739,17 +739,25 @@ test("#2374: a Quality reads as the server writes it, an interlaced height with 
   }
 });
 
-test("#2488: a comparison's line and cells read as the server writes them", () => {
+test("#2488: a comparison's cells read as the server writes them", () => {
   const cases: { comparison: Comparison; line: string; cells: Record<Fact, [string, string]> }[] = JSON.parse(
     readFileSync(new URL("../../crates/bowerbird-core/src/comparison-line.cases.json", import.meta.url), "utf8"),
   );
   for (const c of cases) {
-    assert.equal(comparisonLine(c.comparison), c.line);
     for (const [fact, [held, release]] of Object.entries(c.cells) as [Fact, [string, string]][]) {
       assert.equal(factCell(fact, c.comparison.held), held, `${c.line} ${fact}`);
       assert.equal(factCell(fact, c.comparison.release), release, `${c.line} ${fact}`);
     }
   }
+});
+
+// #2999, mutation: a reason the server can send left out of COMPARISON_REASON_LINE: its line would read the constant alone.
+test("every comparison reason the server sends has its one fixed line", () => {
+  const types = readFileSync(new URL("../src/types.ts", import.meta.url), "utf8");
+  const union = /export type ComparisonReason = ([^;]+);/.exec(types)?.[1] ?? "";
+  const reasons = [...union.matchAll(/"([a-z_]+)"/g)].map((match) => match[1]);
+  assert.ok(reasons.length > 10, union);
+  for (const reason of reasons) assert.ok((COMPARISON_REASON_LINE as Record<string, string>)[reason], `${reason} has no line`);
 });
 
 // #2657, mutation: `scoreParts` leaving out the key: the line reads numbers alone.

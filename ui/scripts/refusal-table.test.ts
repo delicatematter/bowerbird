@@ -32,12 +32,12 @@ async function table(compared: FileComparison) {
 test("Paper Harbor refused for its length reads the held file beside the downloaded one", async () => {
   const { summary, head, rows } = await table({ decided: "running", held, new: wrong });
   assert.match(summary, /other_length · held 57m 33s/);
-  assert.deepEqual(head, ["", "Held", "Downloaded", ""]);
+  assert.deepEqual(head, ["", "Held", "Downloaded"]);
   assert.deepEqual(rows, [
-    { cells: ["Running time", "58 min", "1 h 31 min", "decided"], decided: true },
-    { cells: ["Audio", "unread", "E-AC-3 5.1 · English", ""], decided: false },
-    { cells: ["Resolution", "720p", "2160p", ""], decided: false },
-    { cells: ["GB/h", "2.08GB/h", "13.2GB/h", ""], decided: false },
+    { cells: ["Running timedecided", "58 min", "1 h 31 min"], decided: true },
+    { cells: ["Audio", "unread", "E-AC-3 5.1 · English"], decided: false },
+    { cells: ["Resolution", "720p", "2160p"], decided: false },
+    { cells: ["GB/h", "2.08GB/h", "13.2GB/h"], decided: false },
   ]);
 });
 
@@ -45,8 +45,8 @@ test("Paper Harbor refused for its length reads the held file beside the downloa
 test("with nothing held the downloaded video stands alone", async () => {
   const silent: FileFacts = { ...wrong, audio: [] };
   const { head, rows } = await table({ decided: "audio", held: null, new: silent });
-  assert.deepEqual(head, ["", "Downloaded", ""]);
-  assert.deepEqual(rows[1], { cells: ["Audio", "none", "decided"], decided: true });
+  assert.deepEqual(head, ["", "Downloaded"]);
+  assert.deepEqual(rows[1], { cells: ["Audiodecided", "none"], decided: true });
 });
 
 // The verify step says it once; the refuse step after it carries the table.
@@ -63,5 +63,5 @@ test("the Job's refuse step opens to the same table", async () => {
   const shown = [...document.querySelectorAll(".story-steps .step-word")].map(words);
   assert.deepEqual(shown, ["Refused"]);
   const decided = document.querySelector(".story-steps .comparison-table tr.decided");
-  assert.equal(decided && words(decided.querySelector("th")!), "Running time");
+  assert.equal(decided && words(decided.querySelector("th")!), "Running timedecided");
 });

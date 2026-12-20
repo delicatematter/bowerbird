@@ -26,10 +26,20 @@ function hardErrorWords({ kind, warning_ids, missing, client }: HardError): stri
 const changed = (change: LiveMessage) =>
   change.kind === "event" && (change.event.name.startsWith("warning_") || change.event.name === "config_applied");
 
+function useHardErrors(): HardError[] {
+  const info = useLoad("system_info", () => call<SystemInfoOutput>("system_info", {}), changed);
+  return info.status === "ready" ? info.value.hard_errors : [];
+}
+
+/** "Download client not set up" while the client is a Hard error: nothing can be taken (#2999). */
+export function useClientDown(): string | undefined {
+  const down = useHardErrors().find((error) => error.kind === "download_client");
+  return down && hardErrorWords(down);
+}
+
 /** Above every page: what keeps Bowerbird from its work, each linked to where it is fixed. */
 export function HardErrors() {
-  const info = useLoad("system_info", () => call<SystemInfoOutput>("system_info", {}), changed);
-  const errors = info.status === "ready" ? info.value.hard_errors : [];
+  const errors = useHardErrors();
   if (errors.length === 0) return null;
   return (
     <ul className="hard-errors" aria-label="Hard errors">

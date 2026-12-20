@@ -33,11 +33,11 @@ async function sizeRow(held: Facts, release: Facts) {
 // Task S01E01. Mutation: both cells shown `held.target ?? release.target`: the Release cell reads 3GB/h.
 test("each side's size reads against its own Level's target", async () => {
   const cells = await sizeRow(side(2, "1080p", 4_500_000_000, "3GB/h"), side(1, "2160p", 9_998_000_000, "10GB/h"));
-  assert.deepEqual(cells, ["target 3GB/h ±20%", "target 10GB/h ±20%", ""]);
+  assert.deepEqual(cells, ["target 3GB/h ±20%", "target 10GB/h ±20%"]);
 });
 
 // A held file, incomplete. Same mutation: the held cell reads 3GB/h.
 test("a held file with no Level shows no target and the Release keeps its own", async () => {
   const cells = await sizeRow(side(null, "1080p", 300_000_000, null), side(2, "1080p", 3_000_000_000, "3GB/h"));
-  assert.deepEqual(cells, ["", "target 3GB/h ±20%", ""]);
+  assert.deepEqual(cells, ["", "target 3GB/h ±20%"]);
 });

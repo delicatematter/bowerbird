@@ -5,6 +5,7 @@ import { ErrorBox, Loading, StatePill, useAction, useLoad, type Loaded, ReleaseN
 import { Confirm, useConfirm } from "./confirm";
 import { Comparisons } from "./comparison";
 import { Help } from "./help";
+import { useClientDown } from "./hard-errors";
 import { useFocusBack } from "./panel";
 import { AskedTerms, TrackerName, TrackerNames } from "./tracker-names";
 import type { ExternalIds, Kind, ListedRelease, NotSearched, ReleaseListOutput, Tag, WantSearchOutput } from "./types";
@@ -53,7 +54,9 @@ function groupsOf(releases: ListedRelease[]) {
 }
 
 /** The add dialog picks a Release for Add to take; a Title's or Want's panel takes it at once. */
-type Choice = { picked?: string; onPick: (name: string) => void } | { take: { busy: boolean; onTake: (name: string) => void } };
+type Choice =
+  | { picked?: string; onPick: (name: string) => void }
+  | { take: { busy: boolean; blocked: boolean; onTake: (name: string) => void } };
 
 export function ReleasePicker(props: { list: ReleaseListOutput } & Choice) {
   const { list } = props;
@@ -98,7 +101,7 @@ export function ReleasePicker(props: { list: ReleaseListOutput } & Choice) {
                     release={release}
                     verb={take ? "Take" : "Pick"}
                     on={pick?.picked === release.name}
-                    busy={!!take?.busy || confirm.asking !== undefined}
+                    busy={!!take?.busy || !!take?.blocked || confirm.asking !== undefined}
                     opener={asked === release.name ? confirm.opener : undefined}
                     onChoose={choose}
                   />
@@ -159,6 +162,8 @@ export function PickPanel(props: {
     if (status !== "loading") panel.current?.scrollIntoView({ block: "nearest" });
   }, [status]);
   const head = headWords(list);
+  // One rule for every row: with the client down nothing can be taken, and the cause shows once here.
+  const clientDown = useClientDown();
   const onTake = (name: string) => {
     setRefused(undefined);
     run(
@@ -173,7 +178,10 @@ export function PickPanel(props: {
       {list.loaded.status === "loading" && <Loading />}
       {list.loaded.status === "failed" && <ErrorBox error={list.loaded.error} />}
       {head && <p className="muted">{head}</p>}
-      {list.loaded.status === "ready" && list.loaded.value && <ReleasePicker list={list.loaded.value} take={{ busy, onTake }} />}
+      {clientDown && list.loaded.status === "ready" && !!list.loaded.value?.releases.length && <p className="trouble">{clientDown}</p>}
+      {list.loaded.status === "ready" && list.loaded.value && (
+        <ReleasePicker list={list.loaded.value} take={{ busy, blocked: !!clientDown, onTake }} />
+      )}
       {error && <ErrorBox error={error} />}
       <div className="actions">
         {refused && <StatePill state={refused} label={WANT_STATE_LABEL[refused]} />}

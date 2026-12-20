@@ -11,6 +11,7 @@ import type {
   BestMissed,
   ChosenWhy,
   Comparison,
+  ComparisonReason,
   Fact,
   Facts,
   Score,
@@ -654,15 +655,28 @@ export function factCell(fact: Fact, side: Facts, tracker: (id: string) => strin
   }
 }
 
-/** A comparison's one line, as `words::comparison_line` writes it: "score_up · 0 → 250 · S04E01–E03". */
-export function comparisonLine(comparison: Comparison, tracker?: (id: string) => string): string {
-  const decided = comparison.decided;
-  return dotJoined([
-    comparison.reason,
-    decided && `${factCell(decided, comparison.held, tracker)} → ${factCell(decided, comparison.release, tracker)}`,
-    comparison.parts,
-  ]);
-}
+/** Each comparison reason's one fixed line (#2999): the line reads the constant, the table the values. */
+export const COMPARISON_REASON_LINE: Record<ComparisonReason, string> = {
+  held_pre_release: "Held file pre-release",
+  held_no_level: "Held file meets no Level",
+  held_incomplete: "Held file incomplete",
+  level_up: "Higher Level",
+  level_down: "Lower Level",
+  language_unlisted: "Release language not listed",
+  language_up: "Release language ranks higher",
+  language_down: "Release language ranks lower",
+  score_up: "Score up by at least the minimum increase",
+  score_short: "Score not up by the minimum increase",
+  done: "Want done",
+  file_shared: "Held file also holds another Part",
+  picked: "Held file picked",
+  locked: "Title Locked",
+};
+
+/** A comparison's line: "held_incomplete · Held file incomplete", and its Parts when it has them. */
+// A retired reason from a stored record has no line and reads alone.
+export const reasonLine = (comparison: Comparison): string =>
+  dotJoined([comparison.reason, COMPARISON_REASON_LINE[comparison.reason], comparison.parts]);
 
 /** "on_target 915 · hdr 200 · dolby_vision 50": a score's parts by key, signed where negative. */
 export const scoreParts = (score: Score) => dotJoined(score.parts.map((part) => `${part.point} ${part.points}`));

@@ -112,5 +112,5 @@ test("a Job's retired reason and decided-by words draw raw", async () => {
   const lines = page
     .findAll((element) => element.tagName === "CODE" && element.parentElement?.tagName === "SUMMARY")
     .map((code) => code.textContent);
-  assert.deepEqual(lines, ["hdr_loss · HDR10 → SDR", "nearer_target · HDR10 → SDR"]);
+  assert.deepEqual(lines, ["hdr_loss", "nearer_target"]);
 });

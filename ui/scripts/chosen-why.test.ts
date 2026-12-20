@@ -77,7 +77,7 @@ test("after the first Download is canceled, its own reason shows and not the new
 test("a grab that replaces a held file keeps its held-against line", async () => {
   const page = await downloading("job_replaces", [running("job_replaces", FIRST)]);
   assert.match(page.text(), /level · 1 of 2/);
-  assert.match(page.text(), /score_up · 0 → 250/);
+  assert.match(page.text(), /score_up · Score up by at least the minimum increase/);
 });
 
 const chose = (job_id: string, release_name: string, why?: unknown) => ({

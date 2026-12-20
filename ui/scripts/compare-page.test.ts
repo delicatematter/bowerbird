@@ -248,7 +248,7 @@ test("#1778: each side says what it chose and why, and only what differs is mark
   // Their cell: nothing, and why; Bowerbird's: the Levels and Decide's own words, no click.
   assert.match(words(first), /Nothing · Cutoff not met/);
   assert.match(words(first), /Higher Level · level 1, 2160p · WEB-DL 2160p · HDR10 · tracker · 21.4GB/);
-  assert.match(words(first), /level_up · Level 2, 1080p → Level 1, 2160p · S03E01–E08/);
+  assert.match(words(first), /level_up · Higher Level · S03E01–E08/);
   // #2532: the held Level comes from the comparison alone.
   assert.doesNotMatch(words(first.querySelector(".compare-detail")!), /level 2/i);
   assert.deepEqual([...first.querySelectorAll(".differs")].map(words), ["Nothing"]);
@@ -305,20 +305,21 @@ test("#2488: a comparison reads one line; opened, the held and Release columns w
   };
   const page = await mount(Compare, "/compare", { compare_list: { ...list(0), items: [pack], total: 1 } });
   const [comparison] = page.findAll((e) => e.classList.contains("comparison"));
-  assert.equal(words(comparison.querySelector("summary")!), "level_up · Level 2, 1080p → Level 1, 2160p · S03E07–E09");
+  assert.equal(words(comparison.querySelector("summary")!), "level_up · Higher Level · S03E07–E09");
   assert.equal(comparison.querySelectorAll("summary").length, 1, "three episodes, one line");
   const rows = [...comparison.querySelectorAll("tbody tr")].map((row) => [...row.children].map(words));
   assert.deepEqual(rows, [
-    ["Level", "Level 2, 1080p", "Level 1, 2160p", "decided"],
-    ["Source", "WEB-DL", "WEB-DL", ""],
-    ["HDR", "SDR", "Dolby Vision + HDR10", ""],
-    ["GB/h", "6.1GB/h–6.4GB/htarget 3GB/h ±20%", "10.1GB/htarget 10GB/h ±20%", ""],
-    ["Language", "original", "original", ""],
-    ["Tracker", "tracker-a", "tracker-b", ""],
-    ["Score", "unknown", "unknown", ""],
+    ["Leveldecided", "Level 2, 1080p", "Level 1, 2160p"],
+    ["Source", "WEB-DL", "WEB-DL"],
+    ["HDR", "SDR", "Dolby Vision + HDR10"],
+    ["GB/h", "6.1GB/h–6.4GB/htarget 3GB/h ±20%", "10.1GB/htarget 10GB/h ±20%"],
+    ["Language", "original", "original"],
+    ["Tracker", "tracker-a", "tracker-b"],
+    ["Score", "unknown", "unknown"],
   ]);
-  assert.deepEqual([...comparison.querySelectorAll("thead th")].map(words), ["", "Held", "Release", ""]);
-  assert.equal(words(comparison.querySelector("tr.decided th")!), "Level");
+  assert.deepEqual([...comparison.querySelectorAll("thead th")].map(words), ["", "Held", "Release"]);
+  // #2999: the mark sits at the label, not in a cell of its own.
+  assert.equal(words(comparison.querySelector("tr.decided th .decided-mark")!), "decided");
   assert.doesNotMatch(words(comparison), /\b(better|than|where|on disk)\b/, "no sentence");
 });
 
@@ -334,9 +335,9 @@ test("#2657: a comparison decided by score shows each side's total and its parts
   const pack: CompareRow = { ...alone, bowerbird: { ...alone.bowerbird, lines: [{ ...alone.bowerbird.lines[0], compared: [scored] }] } };
   const page = await mount(Compare, "/compare", { compare_list: { ...list(0), items: [pack], total: 1 } });
   const [comparison] = page.findAll((e) => e.classList.contains("comparison"));
-  assert.equal(words(comparison.querySelector("summary")!), "score_up · 0 → 250 · S03E07–E09");
+  assert.equal(words(comparison.querySelector("summary")!), "score_up · Score up by at least the minimum increase · S03E07–E09");
   const row = [...comparison.querySelector("tr.decided")!.children].map(words);
-  assert.deepEqual(row, ["Score", "0", "250hdr 200 · dolby_vision 50", "decided"]);
+  assert.deepEqual(row, ["Scoredecided", "0", "250hdr 200 · dolby_vision 50"]);
 });
 
 test("#2488: a row Bowerbird chose nothing on shows what is held", async () => {

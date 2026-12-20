@@ -5829,9 +5829,32 @@ tr.pick-row:hover {
   white-space: nowrap;
 }
 
+/* #2999: the sides read as two columns, not one cell; the deciding row is marked at its label, not underlined. */
+.comparison-table .side {
+  min-width: 11rem;
+  padding-left: 20px;
+}
+
+.comparison-table .side + .side {
+  border-left: 1px solid var(--seam);
+}
+
+.comparison-table th.side {
+  text-align: left;
+}
+
+.comparison-table td {
+  color: var(--dim);
+}
+
+.comparison-table tr.decided th[scope="row"],
 .comparison-table tr.decided td {
+  color: var(--ink);
+}
+
+.decided-mark {
+  margin-left: 8px;
   color: var(--beam);
-  box-shadow: inset 0 -1px var(--beam);
 }
 
 /* ---- The Adapter page (#1821): the header's panels in one column, Source and its fixtures in the other. */
