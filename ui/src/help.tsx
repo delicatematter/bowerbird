@@ -27,6 +27,12 @@ export function tipText(tip: string | undefined, fill: Record<string, string> = 
   return withCode(HINTS[tip].replace(/\{(\w+)\}/g, (whole, name: string) => fill[name] ?? whole));
 }
 
+/** Text that draws nothing, as `withCode("")`'s `[""]`: a mark over it would open an empty tip. */
+function blank(text: ReactNode): boolean {
+  if (Array.isArray(text)) return text.every(blank);
+  return text == null || typeof text === "boolean" || (typeof text === "string" && text.trim() === "");
+}
+
 /**
  * A question mark after the thing it explains, named "About `about`"; its tip shows above or below
  * that thing's row. `tip` names the hint in hints.ts; `text` is a fact the page holds instead (an error, a reason the
@@ -92,7 +98,7 @@ export function Help(props: { tip?: string; fill?: Record<string, string>; text?
   }, [open]);
 
   const text = props.tip === undefined ? props.text : tipText(props.tip, props.fill);
-  if (text == null || text === "") return null;
+  if (blank(text)) return null;
   return (
     <>
       <button

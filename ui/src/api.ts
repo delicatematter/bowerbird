@@ -43,10 +43,18 @@ export function sessionEnded() {
   window.dispatchEvent(new Event(SIGNED_OUT));
 }
 
-/** Throws a failed answer's error. Its body may not be JSON (an empty 404, a proxy page). */
+/**
+ * Throws a failed answer's error. A body that is no error (an empty 404, a proxy page) gets the status as its message:
+ * HTTP/2 has no `statusText`. A proxy's 502 to 504 means Bowerbird is not answering, as during a restart.
+ */
 export async function refused(response: Response): Promise<never> {
   const body = await response.json().catch(() => undefined);
-  throw new ApiError(body?.error ?? { kind: "internal", message: response.statusText });
+  if (body?.error?.message) throw new ApiError(body.error);
+  const { status, statusText } = response;
+  const code = `HTTP ${status}${statusText ? ` ${statusText}` : ""}`;
+  throw new ApiError(
+    status >= 502 && status <= 504 ? { kind: "unavailable", message: `Unavailable: ${code}` } : { kind: "internal", message: code },
+  );
 }
 
 async function parse<T>(response: Response): Promise<T> {

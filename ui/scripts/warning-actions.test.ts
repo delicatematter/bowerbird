@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import type { ComponentType } from "react";
-import { calls, done, load, mount, words, type Answers, type Page } from "./page.ts";
+import { calls, done, load, mount, refusal, words, type Answers, type Page } from "./page.ts";
 
 after(done);
 
@@ -119,6 +119,25 @@ test("an incomplete file's row shows its Want and picks a Release for its episod
   assert.deepEqual(sent("release_list"), [{ title_id: "title_copper", season: 1, episode: 2 }]);
   await page.click(page.find("Take", "BUTTON"));
   assert.deepEqual(sent("want_search"), [{ title_id: "title_copper", release_name: RELEASE }]);
+});
+
+// #2983, mutation: `refused` keeping `statusText` as the message (HTTP/2 has none): the box reads empty; `ErrorBox`
+// drawing `ErrorWords`: it reads "Error" with a `?`.
+test("Pick Release met by a proxy's bodiless 503 reads Unavailable and its status, in full and with no ?", async () => {
+  const page = await mount(Warnings, "/settings/warnings", answers([incomplete], undefined, { release_list: () => new Response("no available server", { status: 503 }) }));
+  await page.click(page.find("Pick Release", "BUTTON"));
+  const box = page.findAll((element) => element.classList.contains("error-box"))[0];
+  assert.equal(words(box), "Unavailable: HTTP 503");
+  assert.equal(box.querySelector(".help-mark"), null);
+});
+
+// #2983, mutation: `ErrorBox` drawing `ErrorWords`: an unavailable Tracker reads "Unavailable" with its message behind a `?`.
+test("a refused Pick Release shows the server's message as text", async () => {
+  const page = await mount(Warnings, "/settings/warnings", answers([incomplete], undefined, { release_list: () => refusal("unavailable", "tracker t: timed out", 503) }));
+  await page.click(page.find("Pick Release", "BUTTON"));
+  const box = page.findAll((element) => element.classList.contains("error-box"))[0];
+  assert.equal(words(box), "Tracker t: timed out");
+  assert.equal(box.querySelector(".help-mark"), null);
 });
 
 /** A hand copy of `WarningKind::answers`. */

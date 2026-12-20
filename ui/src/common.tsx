@@ -419,13 +419,11 @@ export function NotFound({ back = { to: "/", label: "Library" } }: { back?: { to
   );
 }
 
-/** An operation's refusal in page words, the whole message behind the question mark; its `hint` is written for agents. */
+/** An operation's refusal, its whole message as text: a `?` is for a place with no room (design language rule 30). Its `hint` is for agents. */
 export function ErrorBox({ error }: { error: OperationError }) {
   return (
     <div className="error-box" role="alert">
-      <p className="error-message">
-        <ErrorWords error={error} />
-      </p>
+      <p className="error-message">{withCode(capitalized(error.message))}</p>
     </div>
   );
 }

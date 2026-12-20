@@ -62,7 +62,7 @@ The project (#369): pages read like a control panel, not a narrator. A page show
 - A fact that was a sentence becomes a labeled value, a table column or a short reason. When no operation gives the value, the page leaves it out and an issue asks for it.
 - Empty states are one short line and one action ([below](#an-empty-list-reads-one-way)). Buttons are a verb and an object.
 - Kept as sentences: an error a person must act on, and a destructive action's consequence in one line.
-- No operation names. An error shows its message, capitalized, and a link where the page knows the fix; an `unavailable` or `internal` one shows its kind (`errorWords`), since its message is a chain of causes. The whole message is behind a question mark; `hint` is for agents.
+- No operation names. An error shows its message, capitalized, and a link where the page knows the fix; `hint` is for agents. The red box (`ErrorBox`) shows the whole message as text. Only an error beside a control, with no room, shows its kind for an `unavailable` or `internal` one (`errorWords`) and the message behind a question mark. A product decision. An answer with no error body reads its HTTP status (`refused`).
 
 This says what a page shows. How to word it: [writing.md](../conventions/writing.md).
 

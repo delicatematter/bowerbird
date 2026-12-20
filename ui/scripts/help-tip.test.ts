@@ -10,6 +10,7 @@ after(done);
 
 type HelpModule = { Help: (props: { text?: ReactNode; about: string }) => ReactNode; rowOf: (mark: Element) => Element };
 const { Help, rowOf } = await load<HelpModule>("help.tsx");
+const { withCode } = await load<{ withCode: (text: string) => ReactNode }>("common.tsx");
 
 const help = createElement(Help, { text: "What the state means", about: "Waiting" });
 
@@ -36,4 +37,12 @@ test("the tip opens on the mark and closes as the pointer leaves it", async () =
   assert.equal(tip?.hidden, false);
   await act(async () => mark.dispatchEvent(new MouseEvent("mouseout", { bubbles: true, relatedTarget: document.body })));
   assert.equal(tip?.hidden, true);
+});
+
+// #2983, mutation: Help drawing its mark for any text but "" (a `withCode("")` is `[""]`): an empty tip opens.
+test("a text that draws nothing gets no mark", async () => {
+  for (const text of ["", withCode("")]) {
+    const page = await mount(() => createElement("p", null, "Error", createElement(Help, { text, about: "Error" })), "/", {});
+    assert.equal(page.findAll((element) => element.classList.contains("help-mark")).length, 0, JSON.stringify(text));
+  }
 });

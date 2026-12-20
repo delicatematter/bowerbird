@@ -1931,7 +1931,7 @@ export function stuckWords(stuck: Stuck, now: number): string {
   return `${STUCK_LABEL[stuck.kind]} for ${durationLabel(seconds)}`;
 }
 
-/** An outage's or a fault's message is a chain of causes, not page words. */
+/** Where there is no room for an outage's or a fault's chain of causes; `ErrorBox` shows it in full. */
 const ERROR_KIND_LABEL: Partial<Record<ErrorKind, string>> = {
   unavailable: "Unavailable",
   internal: "Error",

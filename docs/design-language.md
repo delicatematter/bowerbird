@@ -62,7 +62,7 @@ Every page follows these rules. Each names what implements it. `design-check` (`
 29. A column head that needs a word of explanation gives it on hover.
     None yet (#2979).
 30. A `?` is only for a place with no room, like a key in a settings row. Where there is room (a panel, a banner, a dialog, an expansion), the text is shown. An error message is shown in full as text. A `?` with no text is never drawn. A product decision.
-    `Help` (help.tsx) draws nothing without text; `ErrorBox` (common.tsx) in full: none yet (#2983). Checked: no `?` in an error box, no `?` with empty text.
+    `Help` (help.tsx) draws nothing without text; `ErrorBox` (common.tsx) shows the message in full. Checked: no `?` in an error box, no `?` with empty text.
 31. No page scrolls sideways, unless a rule here allows it for that page. A product decision.
     `ui/scripts/narrow.mjs` measures it in Chrome.
 32. No dead space: a row, a field or a section does not leave empty room beside it; tighten the layout. A product decision.
