@@ -3161,7 +3161,7 @@ impl Engine {
         self.inner.settings.get().place_unchecked
     }
 
-    /// [`Engine::place_unchecked`] for `release_explain` and the Check.
+    /// The `engine` settings the Rule chain reads, for `release_explain` and the Check.
     pub fn chain_settings_of(&self) -> bowerbird_rules::ChainSettingsOf {
         crate::engine_settings::chain_settings_of(self.inner.settings.clone())
     }
