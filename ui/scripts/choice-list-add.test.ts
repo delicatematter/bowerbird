@@ -32,6 +32,8 @@ async function languages(): Promise<Page> {
 }
 
 const rows = (page: Page) => page.findAll((element) => element.matches("[aria-label='Languages'] select")).map((select) => (select as HTMLSelectElement).value);
+/** The Languages section's Add; the Profiles below have their own (#2986). */
+const addLanguage = () => [...(document.querySelector(".tuner-languages")?.querySelectorAll("button") ?? [])].find((button) => button.textContent === "Add") as HTMLElement;
 const box = (page: Page) => page.find<HTMLInputElement>("Add to Languages", "input");
 const offered = (page: Page) =>
   [...(document.getElementById(box(page).getAttribute("list") ?? "")?.querySelectorAll("option") ?? [])].map((option) => option.value);
@@ -42,10 +44,10 @@ test("Add on a list of choices adds no row until one is picked", async () => {
   assert.deepEqual(rows(page), ["english"]);
   // English is already in the list, so it is not offered again.
   assert.deepEqual(offered(page), ["Afrikaans", "Hungarian", "Portuguese", "Spanish"]);
-  await page.click(page.find("Add", "button"));
+  await page.click(addLanguage());
   assert.deepEqual(rows(page), ["english"]);
   await page.type(box(page), "Portuguese");
-  await page.click(page.find("Add", "button"));
+  await page.click(addLanguage());
   assert.deepEqual(rows(page), ["english", "portuguese"]);
   assert.equal(box(page).value, "");
   assert.equal(calls.some((call) => call.name === "settings_save" && !call.args.plan), false, "a plan writes nothing");
@@ -73,7 +75,7 @@ test("a choice reads by the name the server serves, in its row and in the Add bo
   const page = await mount(Tuner, "/settings/tuner", tuner([named]));
   assert.deepEqual(offered(page), ["Portuguese (Brazil)"]);
   await page.type(box(page), "Portuguese (Brazil)");
-  await page.click(page.find("Add", "button"));
+  await page.click(addLanguage());
   assert.deepEqual(rows(page), ["english", "portuguese_br"]);
   const shown = page.findAll((element) => element.matches("[aria-label='Languages'] select")).map((select) => {
     const chosen = select as HTMLSelectElement;

@@ -5347,6 +5347,11 @@ export type ReleaseParseOutput = {
 };
 
 export type ReleaseRankOutput = {
+  /**
+   * The pick under what is tried is another Release than `saved_best`, one of the same
+   * name from another Tracker included (#2986).
+   */
+  differs: boolean;
   /** The Profile it is ranked under. */
   profile_id: ProfileId;
   /**

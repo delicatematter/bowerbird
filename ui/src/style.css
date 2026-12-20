@@ -50,6 +50,8 @@
   --redhi: #ff4655;
   --red-ground: #1a0a0d;
   --red-dim: #3a1217;
+  /* Design language rule 7 (#2985): every mark of a pending change reads this one red. */
+  --edited: var(--redhi);
   --green: #5fc27e;
   --green-ground: #0e1c13;
   --beam: #fff1d6;
@@ -3754,9 +3756,9 @@ code.path > span {
   margin-top: 16px;
 }
 
-/* Changed and on are ink: red means only a refusal or danger (#2003). */
+/* A count of pending changes is the edited red (#2985). */
 .changed-count {
-  color: var(--ink);
+  color: var(--edited);
 }
 
 .toolbar.add-item {
@@ -3791,7 +3793,7 @@ code.path > span {
 }
 
 .config-item.changed {
-  box-shadow: 0 0 0 1px var(--ink);
+  box-shadow: 0 0 0 1px var(--edited);
 }
 
 .settings-form > .panel-head,
@@ -3858,12 +3860,12 @@ button.fold:hover {
   position: absolute;
   inset: 0 auto 0 -10px;
   width: 2px;
-  background: var(--ink);
+  background: var(--edited);
 }
 
 /* #2003: a table row cannot anchor the Field's positioned ::before bar. */
 tr.changed {
-  box-shadow: inset 2px 0 0 var(--ink);
+  box-shadow: inset 2px 0 0 var(--edited);
 }
 
 .field.invalid::before {
@@ -5878,7 +5880,7 @@ tr.pick-row:hover {
 }
 
 .source-editor.changed {
-  box-shadow: inset 2px 0 0 var(--ink);
+  box-shadow: inset 2px 0 0 var(--edited);
 }
 
 .source-gutter {
@@ -6153,7 +6155,7 @@ tr.pick-row:hover {
 }
 
 .organizer-after {
-  color: var(--redhi);
+  color: var(--edited);
 }
 
 /* Rows alternate between two greys that barely differ. */
@@ -6180,7 +6182,7 @@ button.link.organizer-finding-word.organizer-dim {
 button.link.organizer-planned,
 .organizer-count b.organizer-after {
   flex: 0 0 auto;
-  color: var(--redhi);
+  color: var(--edited);
 }
 
 .organizer-files {
@@ -6231,7 +6233,7 @@ button.link.organizer-planned,
 .organizer-row.marked-remove .organizer-title {
   color: var(--mute);
   text-decoration: line-through;
-  text-decoration-color: var(--redhi);
+  text-decoration-color: var(--edited);
 }
 
 .organizer-row.marked-remove .dot {
@@ -6262,12 +6264,12 @@ button.link.organizer-planned,
 }
 
 .organizer-row .dot-was::after {
-  border-color: var(--redhi);
+  border-color: var(--edited);
 }
 
 .organizer-row .dot-to::after {
-  border-color: var(--redhi);
-  background: var(--redhi);
+  border-color: var(--edited);
+  background: var(--edited);
 }
 
 /* A Profile or Media path box scrolls sideways by itself, its head and every row's copy together. */
@@ -6324,7 +6326,7 @@ button.link.organizer-planned,
 }
 
 .remove-on {
-  color: var(--redhi);
+  color: var(--edited);
 }
 
 .off-target {
@@ -6427,13 +6429,12 @@ button.link.organizer-planned,
 }
 
 .tuner-scoring .field {
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(max-content, 1fr) auto;
 }
 
-.tuner-scoring .field-key,
-.tuner-scoring .key-end {
-  width: auto;
-  white-space: normal;
+/* Words, not keys (#2986): the text font, on one line. */
+.tuner-scoring .field-key code {
+  font: 500 var(--type-s) var(--text);
 }
 
 .tuner-number {
@@ -6618,9 +6619,9 @@ button.bin-button:active {
   border-top: 1px solid var(--rule);
 }
 
+/* Every column but Release is as wide as its content (#2986); Release takes the rest. */
 .tuner-releases {
   width: 100%;
-  table-layout: fixed;
 }
 
 .tuner-releases thead th {
@@ -6634,24 +6635,15 @@ button.bin-button:active {
   width: 2.75rem;
 }
 
-.tuner-releases th:nth-child(3) {
-  width: 8rem;
+.tuner-releases td:nth-child(2) {
+  width: 100%;
+  max-width: 0;
 }
 
-.tuner-releases th:nth-child(4) {
-  width: 5.5rem;
-}
-
-.tuner-releases th:nth-child(5) {
-  width: 15rem;
-}
-
-.tuner-releases th:nth-child(6) {
-  width: 3.5rem;
-}
-
-.tuner-releases th:nth-child(7) {
-  width: 5rem;
+/* The scrollbar's gutter: an overlay scrollbar takes no width, so Score keeps clear of it by its own padding. */
+.tuner-releases th:last-child,
+.tuner-releases td:last-child {
+  padding-right: 20px;
 }
 
 .tuner-releases tbody tr:not(.tuner-why) {

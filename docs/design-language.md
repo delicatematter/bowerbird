@@ -14,8 +14,8 @@ Every page follows these rules. Each names what implements it. `design-check` (`
    `FieldEditor`, `FieldKey` (ui/src/fields.tsx). Checked.
 6. On or off is the `Switch`, the sliding switch that is red when on ; a number is an input with its unit after it.
    `Switch` (ui/src/switch.tsx), red when on: none yet (#2977); `UnitInput` (fields.tsx). Checked: no on/off select, no checkbox.
-7. An edited row carries the edited mark, and the mark is red: a change that is pending and not applied is marked red on every page. A page saves the way every other Settings page saves.
-   `FieldEditor` (`.field.changed`), red: none yet (#2985); `DraftProvider` (fields.tsx) and `SaveCancel` (ui/src/save-cancel.tsx).
+7. An edited row carries the edited mark, and the mark is red: a change that is pending and not applied is marked red on every page, the edited mark of a row or a cell and a count of pending changes alike. An error stays told apart by its word and its box. A page saves the way every other Settings page saves.
+   `FieldEditor` (`.field.changed`); the red is `--edited` (ui/src/style.css), read by `.field.changed`, `tr.changed`, `.changed-count` and the Organizer's marks; `DraftProvider` (fields.tsx) and `SaveCancel` (ui/src/save-cancel.tsx).
 8. A hint is one plain sentence behind a `?`, a line has at most one `?`, and a hint never mentions a default or that nothing is saved.
 8a. A hint says what the key does not say; a key that explains itself has no `?`.
    `Help` (ui/src/help.tsx); `HelpMark`, `StateMarks` (fields.tsx). Checked.

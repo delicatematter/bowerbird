@@ -46,14 +46,18 @@ fn saved(profile: Value) -> Arc<BTreeMap<ProfileId, Profile>> {
 }
 
 fn offer(name: &str, gb: u64) -> Release {
-    let indexer_id = IndexerId::new("t");
+    offer_on("t", name, gb)
+}
+
+fn offer_on(tracker: &str, name: &str, gb: u64) -> Release {
+    let indexer_id = IndexerId::new(tracker);
     Release {
         id: ReleaseId::of(&indexer_id, name),
         indexer_id,
         bytes: Some(gb * GB),
         seeders: Some(50),
         published_at: Some(bowerbird_core::date::timestamp(now())),
-        ..common::release_from("t", name)
+        ..common::release_from(tracker, name)
     }
 }
 
@@ -132,6 +136,11 @@ struct Harness {
 
 impl Harness {
     fn new() -> Self {
+        Self::with(Vec::new())
+    }
+
+    /// With `more` Trackers beside `t`.
+    fn with(more: Vec<(&'static str, Arc<FakeFeed>)>) -> Self {
         let world = World::new();
         let tracker = Arc::new(FakeFeed::default());
         tracker.find(vec![offer(CAPTURE, 10), offer(WEB, 16)]);
@@ -147,7 +156,12 @@ impl Harness {
                 .with_min_increase(min_increase_of(settings.clone()));
             kept = Some(profiles.clone());
             Plugins {
-                indexers: common::indexers(vec![("t", Arc::clone(&gate) as _)]),
+                indexers: common::indexers(
+                    [("t", Arc::clone(&gate) as _)]
+                        .into_iter()
+                        .chain(more.iter().map(|(id, feed)| (*id, Arc::clone(feed) as _)))
+                        .collect(),
+                ),
                 profiles,
                 ..world.plugins()
             }
@@ -289,6 +303,40 @@ async fn a_tried_profile_ranks_as_it_does_once_saved() {
     let saved = h.rank(json!({ "title_id": title_id })).await;
     assert_eq!(ranked(&saved), ranked(&tried));
     assert_eq!(saved["saved_best"], WEB);
+}
+
+/// #2986: two Trackers list the same name. A Tracker number that moves the pick to the other
+/// Tracker's copy changes the pick though its name stays.
+///
+/// Mutation: `differs` compared by name: the moved pick does not differ.
+#[tokio::test]
+async fn a_pick_moved_to_the_same_name_on_another_tracker_differs() {
+    let other = Arc::new(FakeFeed::default());
+    other.find(vec![offer_on("u", CAPTURE, 10), offer_on("u", WEB, 16)]);
+    let h = Harness::with(vec![("u", other)]);
+    let title_id = h.film().await;
+    h.search(&title_id).await;
+    let pick = |answer: &Value| {
+        let rows = answer["releases"].as_array().unwrap();
+        let best = rows.iter().find(|row| row["best"] == true).unwrap();
+        (best["name"].clone(), best["indexer_id"].clone())
+    };
+
+    let now = h.rank(json!({ "title_id": title_id })).await;
+    assert_eq!(now["differs"], false);
+    let (name, saved_on) = pick(&now);
+    assert_eq!(name, CAPTURE);
+    let moved_to = if saved_on == "t" { "u" } else { "t" };
+
+    let to = |tracker: &str| json!({ "title_id": title_id, "trackers": { tracker: { "film_points": 50 } } });
+    let moved = h.rank(to(moved_to)).await;
+    assert_eq!(pick(&moved), (json!(CAPTURE), json!(moved_to)));
+    assert_eq!(moved["saved_best"], CAPTURE);
+    assert_eq!(moved["differs"], true);
+
+    let kept = h.rank(to(saved_on.as_str().unwrap())).await;
+    assert_eq!(pick(&kept), (json!(CAPTURE), saved_on));
+    assert_eq!(kept["differs"], false);
 }
 
 #[tokio::test]

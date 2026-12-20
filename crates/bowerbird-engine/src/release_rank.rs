@@ -67,6 +67,9 @@ pub struct ReleaseRankOutput {
     pub releases: Vec<RankedRelease>,
     /// The Release the saved settings take; null when they take none.
     pub saved_best: Option<String>,
+    /// The pick under what is tried is another Release than `saved_best`, one of the same
+    /// name from another Tracker included (#2986).
+    pub differs: bool,
 }
 
 #[derive(Debug, Clone, Serialize, JsonSchema)]
@@ -272,6 +275,7 @@ impl Engine {
             search_failed,
             releases: Vec::new(),
             saved_best: None,
+            differs: false,
         };
         let tried = self.tried(&input, &profile_id, &subject.title)?;
         let Some(Searched {
@@ -299,9 +303,11 @@ impl Engine {
             releases.clone(),
         );
         answer.saved_best = best.map(|index| judged[index].release.name.clone());
+        let saved_pick = best.map(|index| judged[index].release.id.clone());
         let (profile, by) = tried;
         let held_from = self.held_from(&subject, &asked).await?;
         let (judged, best) = judge(&subject, &profile, &by, &asked, &job_parts, releases);
+        answer.differs = best.map(|index| &judged[index].release.id) != saved_pick.as_ref();
         for (index, one) in judged.iter().enumerate() {
             let name = &one.release.name;
             if (answer.releases.iter()).any(|row| row.name.eq_ignore_ascii_case(name)) {

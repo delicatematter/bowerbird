@@ -48,13 +48,18 @@ function ranked(args: Record<string, unknown>) {
   const { points, min_increase } = (args.engine ?? { points: POINTS, min_increase: MIN_INCREASE }) as { points: typeof POINTS; min_increase: Record<string, number> };
   if (String(args.title_id).startsWith("title_show") && min_increase.show > 100) {
     const kept = (name: string, total: number) => ({ ...release(name, total, false), ruled_out: "Not better", cause: "not_upgrade" });
-    return { profile_id: "hd", searched_at: "2026-12-01T00:00:00Z", searching: false, saved_best: "Made.Up.HDTV", releases: [kept("Made.Up.HDTV", 700), kept("Made.Up.WEB-DL", 400)] };
+    return { profile_id: "hd", searched_at: "2026-12-01T00:00:00Z", searching: false, saved_best: "Made.Up.HDTV", differs: true, releases: [kept("Made.Up.HDTV", 700), kept("Made.Up.WEB-DL", 400)] };
   }
   const web = points.recorded_from_tv <= -800;
-  return {
-    profile_id: "hd", searched_at: "2026-12-01T00:00:00Z", searching: false, saved_best: "Made.Up.HDTV",
-    releases: web ? [release("Made.Up.WEB-DL", 400, true), release("Made.Up.HDTV", 200, false)] : [release("Made.Up.HDTV", 700, true), release("Made.Up.WEB-DL", 400, false)],
-  };
+  return savedAs(
+    { profile_id: "hd", searched_at: "2026-12-01T00:00:00Z", searching: false, releases: web ? [release("Made.Up.WEB-DL", 400, true), release("Made.Up.HDTV", 200, false)] : [release("Made.Up.HDTV", 700, true), release("Made.Up.WEB-DL", 400, false)] },
+    "Made.Up.HDTV",
+  );
+}
+
+/** An answer whose saved settings pick `saved_best`; it differs when the tried pick is another name, as the engine says. */
+function savedAs<T extends { releases: { name: string; best: boolean }[] }>(answer: T, saved_best: string | null) {
+  return { ...answer, saved_best, differs: (answer.releases.find((one) => one.best)?.name ?? null) !== saved_best };
 }
 
 /** Served default 25%, unlike the rows' 10%, so a page drawing either hard-coded or a row's value fails. */
@@ -142,10 +147,10 @@ test("the page opens on the Settings page head: Tuner, the Titles that differ, R
   const page = await open();
   const head = page.findAll((element) => element.matches(".page-head"))[0];
   assert.equal(words(head.querySelector("h1") as HTMLElement), "Tuner");
-  assert.equal(differing(page), "0 Titles differ");
+  assert.equal(differing(page), "0 of 10 Titles differ");
   assert.deepEqual([...head.querySelectorAll(".head-actions button")].map(words), ["Reset", "Apply"]);
   const sections = page.findAll((element) => element.matches("h2")).map((h2) => words(h2).replace(/(\?)$/, ""));
-  assert.deepEqual(sections, ["Scoring", "Tracker Priority", "Profiles", "Fitting"]);
+  assert.deepEqual(sections, ["Scoring", "Tracker Priority", "Languages", "Profiles", "Fitting"]);
 });
 
 // Mutation: a row's bin drawn as `×` again, or the Level's Add as `+` or `Add Level`.
@@ -400,13 +405,13 @@ test("an open Title whose search found nothing says so in one word", async () =>
 test("an edit ranks every Title again through release_rank and writes nothing; each changed pick is marked and counted", async () => {
   const page = await open();
   await toggle(page, "Show 1");
-  assert.equal(differing(page), "0 Titles differ");
+  assert.equal(differing(page), "0 of 10 Titles differ");
   await page.type(page.find<HTMLInputElement>("Recorded from TV", "input"), "-800");
   const last = sent("release_rank").at(-1) as { engine: { points: typeof POINTS } };
   assert.equal(last.engine.points.recorded_from_tv, -800);
   assert.equal(pick(page, "Show 1"), "Made.Up.WEB-DL");
   assert.equal(card(page, "Show 1").querySelector(".tuner-mark")?.getAttribute("aria-label"), "Differs");
-  assert.equal(differing(page), "10 Titles differ");
+  assert.equal(differing(page), "10 of 10 Titles differ");
   assert.deepEqual(sent("settings_save"), []);
   assert.equal(words(apply(page)), "Apply · 1 change");
 });
@@ -635,11 +640,11 @@ test("an Apply that saves says Saved; one the server refuses says nothing", asyn
 test("one edit with two Titles differing reads 2 Titles differ and Apply 1 change", async () => {
   const page = await open();
   await page.type(page.find<HTMLInputElement>("Recorded from TV", "input"), "-800");
-  assert.equal(differing(page), "10 Titles differ");
+  assert.equal(differing(page), "10 of 10 Titles differ");
   assert.equal(words(apply(page)), "Apply · 1 change");
-  const two = await open({ release_rank: (args: Record<string, unknown>) => ({ ...ranked(args), saved_best: (args.title_id as string) === SHOWS[0].id || args.title_id === SHOWS[1].id ? "Made.Up.WEB-DL" : "Made.Up.HDTV" }) });
+  const two = await open({ release_rank: (args: Record<string, unknown>) => savedAs(ranked(args), (args.title_id as string) === SHOWS[0].id || args.title_id === SHOWS[1].id ? "Made.Up.WEB-DL" : "Made.Up.HDTV") });
   await two.type(two.find<HTMLInputElement>("Recorded from TV", "input"), "-800");
-  assert.equal(differing(two), "8 Titles differ");
+  assert.equal(differing(two), "8 of 10 Titles differ");
 });
 
 // Mutation: the head reading `rank.profile_id` alone.
@@ -709,4 +714,95 @@ test("Enter on a prefix that matches several Titles adds none and says the same"
   await settle();
   assert.deepEqual(said(page), ['No Title named "Paper"']);
   assert.deepEqual(cards(page), before);
+});
+
+// ---- #2986, #2952, #2985: the true count, refusals once, the Fitting columns, the Scoring labels, the red mark.
+
+// #2986. Mutation: the count taken over every offered Title, Releases known or not: the header reads 1 of 10.
+test("a pick moved to another Tracker is marked and counted over the Titles whose Releases are known", async () => {
+  const page = await open({
+    release_rank: (args: Record<string, unknown>) => {
+      if (args.title_id === FILMS[4].id) return { ...ranked(args), releases: [], searched_at: null, saved_best: null, differs: false };
+      // The engine's word: the same name from another Tracker is another pick.
+      const moved = args.title_id === FILMS[0].id && (args.trackers as Record<string, { film_points: number }> | undefined)?.["made-up-tracker"]?.film_points === 50;
+      return { ...ranked(args), differs: moved };
+    },
+  });
+  await toggle(page, "Film 1");
+  assert.equal(differing(page), "0 of 9 Titles differ");
+  await page.type(page.find<HTMLInputElement>("Made Up films", "input"), "50");
+  assert.equal(pick(page, "Film 1"), "Made.Up.HDTV", "the same name");
+  assert.equal(card(page, "Film 1").querySelector(".tuner-mark")?.getAttribute("aria-label"), "Differs");
+  assert.equal(card(page, "Film 2").querySelector(".tuner-mark"), null);
+  assert.equal(differing(page), "1 of 9 Titles differ");
+});
+
+// #2952. Mutation: the top box filtered by keys gathered while the sections render: the field's refusal shows twice.
+test("a refusal shown at its field is not repeated in the top box; one no field shows is", async () => {
+  const errors = [
+    { kind: "profile", id: "hd", field: "levels.0.target", message: "A size per hour, like 1.8GB/h" },
+    { kind: null, id: null, field: "engine.points.hdr", message: "A whole number" },
+    { kind: "profile", id: "hd", field: "levels.0.resolution", message: "Not a resolution" },
+  ];
+  const page = await open({ settings_save: { ...SAVED, errors } });
+  await page.type(page.find<HTMLInputElement>("hd Level 1 target", "input"), "lots");
+  await page.click(apply(page));
+  const fieldErrors = page.findAll((element) => element.matches(".field-error")).map(words);
+  assert.deepEqual(fieldErrors.sort(), ["A size per hour, like 1.8GB/h", "A whole number"]);
+  const top = page.findAll((element) => element.matches(".tuner-page > .error-box")).map(words);
+  assert.equal(top.length, 1);
+  assert.match(top[0], /Not a resolution/);
+  assert.doesNotMatch(top[0], /size per hour|whole number/);
+});
+
+// #2986. Mutation: the Tracker, Quality or Score column given back a fixed width, or Score's gutter padding dropped.
+test("at 1400 Fitting shows a long Tracker name, the refusal words and every Score digit in full", { skip: noChrome }, async () => {
+  const out = { ...release("Made.Up.1080p.WEB-DL.HUN", -12345, false), ruled_out: "Hungarian, English", cause: "wrong_language" };
+  const rows = [...Array.from({ length: 30 }, (_, n) => release(`Made.Up.${n}.2026.1080p.AMZN.WEB-DL.DDP5.1.H.264-GROUP`, 100000 - n, n === 0)), out];
+  const page = await open({
+    tracker_list: { trackers: [{ id: "made-up-tracker", name: "Tracker One" }] },
+    release_rank: (args: Record<string, unknown>) => ({ ...ranked(args), releases: rows }),
+  });
+  await toggle(page, "Film 1");
+  const html = document.querySelector(".tuner-page")?.outerHTML ?? "";
+  const seen = await measure<{ cut: string[]; under: number; release: number }>(
+    FRAME(html),
+    1400,
+    `(() => {
+      const list = document.querySelector(".tuner-list");
+      // An overlay scrollbar is drawn over the last 12 px; a classic one takes them from clientWidth.
+      const edge = list.getBoundingClientRect().left + Math.min(list.clientWidth, list.offsetWidth - 12);
+      const right = (cell) => { const range = document.createRange(); range.selectNodeContents(cell); return range.getBoundingClientRect().right; };
+      const rows = [...document.querySelectorAll(".tuner-releases tbody tr")];
+      const cells = rows.flatMap((row) => [row.children[2], row.children[4], row.children[6], ...row.querySelectorAll(".tuner-tag")]);
+      return {
+        cut: cells.filter((cell) => cell.scrollWidth > cell.clientWidth).map((cell) => cell.textContent),
+        under: rows.filter((row) => right(row.children[6]) > edge).length,
+        release: Math.min(...rows.map((row) => row.children[1].getBoundingClientRect().width)),
+      };
+    })()`,
+    { height: 900 },
+  );
+  assert.deepEqual(seen.cut, []);
+  assert.equal(seen.under, 0);
+  assert.ok(seen.release >= 240, JSON.stringify(seen));
+});
+
+// #2986. Mutation: the Scoring keys back in the code font, or allowed to wrap.
+test("at 1400 every Scoring label is one line in the page's text font", { skip: noChrome }, async () => {
+  await open();
+  const html = document.querySelector(".tuner-page")?.outerHTML ?? "";
+  const seen = await measure<{ label: string; lines: number; over: boolean; font: string }[]>(
+    FRAME(html),
+    1400,
+    `[...document.querySelectorAll(".tuner-scoring .field")].map((row) => {
+      const end = row.querySelector(".key-end");
+      const word = end.querySelector("code");
+      return { label: word.textContent, lines: end.getClientRects().length, over: end.getBoundingClientRect().right > row.querySelector("input").getBoundingClientRect().left, font: getComputedStyle(word).fontFamily };
+    })`,
+    { height: 900 },
+  );
+  assert.equal(seen.length, 11);
+  assert.deepEqual(seen.filter((one) => one.lines !== 1 || one.over), []);
+  assert.deepEqual(seen.filter((one) => !one.font.startsWith('"Inter"') && !one.font.startsWith("Inter")), []);
 });

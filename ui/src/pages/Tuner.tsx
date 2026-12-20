@@ -107,7 +107,9 @@ function Board({ saved, fields, band, removeRefused }: BoardProps) {
   const [refusals, setRefusals] = useState<SaveFieldError[]>([]);
   const [failed, setFailed] = useState<OperationError>();
   const [busy, setBusy] = useState(false);
-  const [differs, setDiffers] = useState<Record<string, boolean>>({});
+  // Each Fitting Title's ranking, once it answered: whether its Releases are known and its pick differs.
+  const [ranked, setRanked] = useState<Record<string, Ranked>>({});
+  const [openProfile, setOpenProfile] = useState<string>();
   const changes = changeCount(draft, saved);
   const leaving = useLeaveGuard(changes > 0);
   const searches = usePlannedSearches(draft, saved);
@@ -153,23 +155,27 @@ function Board({ saved, fields, band, removeRefused }: BoardProps) {
     setFailed(undefined);
   };
 
-  const shownKeys = new Set<string>();
-  const refusalAt = (key: string) => {
-    shownKeys.add(key);
-    return refusals.find((refusal) => refusalKey(refusal) === key)?.message;
-  };
-  const differing = Object.values(differs).filter(Boolean).length;
+  const refusalAt = (key: string) => refusals.find((refusal) => refusalKey(refusal) === key)?.message;
+  // The count covers the Titles whose Releases are known: a Title never searched has no pick to compare.
+  const known = Object.values(ranked).filter((one) => one.known);
+  const differing = known.filter((one) => one.differs).length;
   const head = (
     <PageHead
       title="Tuner"
-      summary={`${differing} ${differing === 1 ? "Title differs" : "Titles differ"}`}
+      summary={`${differing} of ${countOf(known.length, "Title")} ${known.length === 1 ? "differs" : "differ"}`}
       actions={
         <>
           <button type="button" disabled={changes === 0 || busy} onClick={reset}>
             Reset
           </button>
           <button type="button" className="primary" disabled={changes === 0 || busy} aria-busy={busy || undefined} onClick={apply}>
-            {changes > 0 ? `Apply · ${dotJoined([countOf(changes, "change"), searches > 0 && countOf(searches, "search", "searches")])}` : "Apply"}
+            {changes > 0 ? (
+              <>
+                Apply · <span className="changed-count">{dotJoined([countOf(changes, "change"), searches > 0 && countOf(searches, "search", "searches")])}</span>
+              </>
+            ) : (
+              "Apply"
+            )}
           </button>
         </>
       }
@@ -179,11 +185,13 @@ function Board({ saved, fields, band, removeRefused }: BoardProps) {
     <>
       <Scoring draft={draft} saved={saved} edit={edit} refusalAt={refusalAt} />
       <TrackerPriority draft={draft} saved={saved} edit={edit} refusalAt={refusalAt} />
-      <Profiles draft={draft} saved={saved} fields={fields} band={band} removeRefused={removeRefused} edit={edit} refusalAt={refusalAt} />
+      <Languages draft={draft} saved={saved} fields={fields} edit={edit} refusalAt={refusalAt} />
+      <Profiles draft={draft} saved={saved} band={band} removeRefused={removeRefused} open={openProfile} setOpen={setOpenProfile} edit={edit} refusalAt={refusalAt} />
     </>
   );
-  // #2952: `sections` renders after this line, so `shownKeys` is empty and a field's refusal shows here too.
-  const elsewhere = refusals.filter((refusal) => !shownKeys.has(refusalKey(refusal)));
+  // #2952: known before the sections render, so the top box holds only what no field shows.
+  const shown = shownKeys(draft, fields, openProfile);
+  const elsewhere = refusals.filter((refusal) => !shown.has(refusalKey(refusal)));
   return (
     <section className="tuner-page" aria-label="Tuner">
       {head}
@@ -191,13 +199,44 @@ function Board({ saved, fields, band, removeRefused }: BoardProps) {
       {failed && <ErrorBox error={failed} />}
       {elsewhere.length > 0 && <ErrorBox error={{ kind: "invalid_input", message: elsewhere.map((refusal) => refusal.message).join("; ") }} />}
       {sections}
-      <Fitting draft={draft} saved={saved} onDiffers={(id, differ) => setDiffers((now) => (now[id] === differ ? now : { ...now, [id]: differ }))} />
+      <Fitting
+        draft={draft}
+        saved={saved}
+        onRanked={(id, one) =>
+          setRanked((now) => {
+            if (same(now[id], one)) return now;
+            const { [id]: _, ...rest } = now;
+            return one ? { ...rest, [id]: one } : rest;
+          })
+        }
+      />
     </section>
   );
 }
 
 type Edit = (change: (draft: Draft) => void) => void;
 type RefusalAt = (key: string) => string | undefined;
+type Ranked = { known: boolean; differs: boolean };
+
+const LANGUAGE_SETTINGS = ["languages", "upgrade_language_when_done"] as const;
+
+/** Every refusal key a field on the page shows; a Profile's description and wait show only while its dialog is open. */
+function shownKeys(draft: Draft, fields: Field[], openProfile: string | undefined): Set<string> {
+  const keys = [
+    ...POINTS.map(([key]) => `engine.points.${key}`),
+    ...Object.keys(draft.engine.min_increase).map((kind) => `engine.min_increase.${kind}`),
+    ...LANGUAGE_SETTINGS.filter((key) => fieldAt(fields, `engine.${key}`)).map((key) => `engine.${key}`),
+    ...Object.keys(draft.trackers).flatMap((id) => [`tracker/${id}/searching.film_points`, `tracker/${id}/searching.show_points`]),
+  ];
+  for (const [id, profile] of Object.entries(draft.profiles)) {
+    const at = (field: string) => `profile/${id}/${field}`;
+    keys.push(at(""), at("levels"));
+    if (!profile) continue;
+    keys.push(at("tolerance"), ...profile.levels.flatMap((_, index) => ["min", "target", "max"].map((end) => at(`levels.${index}.${end}`))));
+    if (openProfile === id) keys.push(at("description"), at("choose_after"));
+  }
+  return new Set(keys);
+}
 
 
 /** One setting's row, marked as every Settings row is when edited or refused. */
@@ -319,20 +358,37 @@ function TrackerPriority({ draft, saved, edit, refusalAt }: SectionProps) {
   );
 }
 
-function Profiles({ draft, saved, fields, band, removeRefused, edit, refusalAt }: SectionProps & { fields: Field[]; band: Field | undefined; removeRefused: Record<string, string[]> }) {
-  const [adding, setAdding] = useState(false);
-  const [open, setOpen] = useState<string>();
-  const profiles = Object.keys(draft.profiles).sort();
-  const setting = (key: "languages" | "upgrade_language_when_done") => {
+function Languages({ draft, saved, fields, edit, refusalAt }: SectionProps & { fields: Field[] }) {
+  const setting = (key: (typeof LANGUAGE_SETTINGS)[number]) => {
     const field = fieldAt(fields, `engine.${key}`);
     if (!field) return null;
     const name = TUNER_SETTING_NAMES[key];
     return (
-      <Row name={name} tip={`engine.${key}`} changed={!same(draft.engine[key], saved.draft.engine[key])} refused={refusalAt(`engine.${key}`)}>
+      <Row key={key} name={name} tip={`engine.${key}`} changed={!same(draft.engine[key], saved.draft.engine[key])} refused={refusalAt(`engine.${key}`)}>
         <Input field={field} label={name} value={draft.engine[key]} disabled={false} onChange={(value) => edit((d) => void (d.engine[key] = value))} />
       </Row>
     );
   };
+  return (
+    <>
+      <h2 className="section-title">Languages</h2>
+      <div className="panel settings-form tuner-languages">{LANGUAGE_SETTINGS.map(setting)}</div>
+    </>
+  );
+}
+
+function Profiles({
+  draft,
+  saved,
+  band,
+  removeRefused,
+  open,
+  setOpen,
+  edit,
+  refusalAt,
+}: SectionProps & { band: Field | undefined; removeRefused: Record<string, string[]>; open: string | undefined; setOpen: (id: string | undefined) => void }) {
+  const [adding, setAdding] = useState(false);
+  const profiles = Object.keys(draft.profiles).sort();
   return (
     <>
       <ListHead
@@ -343,10 +399,6 @@ function Profiles({ draft, saved, fields, band, removeRefused, edit, refusalAt }
           </button>
         }
       />
-      <div className="panel settings-form tuner-languages">
-        {setting("languages")}
-        {setting("upgrade_language_when_done")}
-      </div>
       {profiles.map((id) => (
         <ProfilePanel
           key={id}
@@ -646,7 +698,7 @@ function ProfileDialog(props: {
 type Offered = { title: Title; added: boolean };
 
 /** The Titles whose files arrived last; each ranks its stored search, and searches only once clicked. */
-function Fitting({ draft, saved, onDiffers }: { draft: Draft; saved: Saved; onDiffers: (id: string, differ: boolean) => void }) {
+function Fitting({ draft, saved, onRanked }: { draft: Draft; saved: Saved; onRanked: (id: string, ranked: Ranked | undefined) => void }) {
   const [offered, setOffered] = useState<Offered[]>();
   const [failed, setFailed] = useState<OperationError>();
   const [open, setOpen] = useState<string>();
@@ -662,7 +714,7 @@ function Fitting({ draft, saved, onDiffers }: { draft: Draft; saved: Saved; onDi
   };
   const remove = (id: string) => {
     setOffered((now) => now?.filter((one) => one.title.id !== id));
-    onDiffers(id, false);
+    onRanked(id, undefined);
   };
   return (
     <>
@@ -684,7 +736,7 @@ function Fitting({ draft, saved, onDiffers }: { draft: Draft; saved: Saved; onDi
               open={open === title.id}
               onToggle={() => setOpen((now) => (now === title.id ? undefined : title.id))}
               onRemove={added ? () => remove(title.id) : undefined}
-              onDiffers={(differ) => onDiffers(title.id, differ)}
+              onRanked={(ranked) => onRanked(title.id, ranked)}
             />
           ))}
         </div>
@@ -756,7 +808,7 @@ function TitleRow(props: {
   open: boolean;
   onToggle: () => void;
   onRemove?: () => void;
-  onDiffers: (differ: boolean) => void;
+  onRanked: (ranked: Ranked) => void;
 }) {
   const { title, draft, saved, open } = props;
   const input = useMemo(() => rankInput(title.id, draft, saved), [title.id, draft, saved]);
@@ -780,7 +832,7 @@ function TitleRow(props: {
         if (!current) return;
         setRank(answer);
         setRankFailed(undefined);
-        latest.current.onDiffers((answer.releases.find((release) => release.best)?.name ?? null) !== answer.saved_best);
+        latest.current.onRanked({ known: answer.searched_at !== null, differs: answer.differs });
       },
       (error: unknown) => current && setRankFailed(toOperationError(error)),
     );
@@ -814,8 +866,7 @@ function TitleRow(props: {
   );
   const failed = searchFailed ?? rankFailed ?? rank?.search_failed?.error;
   const unsearched = rank?.search_failed?.indexer_ids ?? [];
-  const best = rank?.releases.find((release) => release.best)?.name ?? null;
-  const differs = rank !== undefined && best !== rank.saved_best;
+  const differs = rank?.differs === true;
   const profile = rank ? draft.profiles[rank.profile_id] : undefined;
   return (
     <article className={`tuner-title${open ? " open" : ""}`} aria-label={title.name} aria-busy={searching || undefined} data-title={title.id}>
