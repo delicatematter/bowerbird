@@ -163,7 +163,7 @@ jobs:
     runs-on: ${{ vars.CI_RUNNER }}
     timeout-minutes: 15
     container:
-      image: ghcr.io/delicatematter/bowerbird-ci:c756982da39f1dff@sha256:766de32be2c0b4805abbec9433225cb4801bb01fa6f072059a9da8db56d7af22
+      image: ghcr.io/delicatematter/bowerbird-ci:4a2b6438db2e152e@sha256:ad435794361b594d89c5ab4e4bc468c02da0061238e723d0192778fd0f714d81
       credentials:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
