@@ -7,7 +7,8 @@ use bowerbird_core::{
     ExternalIds, HardcodedSubs, Modifier, ParsedRelease, Title, language_words, languages_words,
 };
 
-/// Ids the Indexer attaches decide when they agree with the Title's or contradict them.
+/// Ids the Indexer attaches decide when they agree with the Title's or contradict them; one
+/// agreement outweighs any contradiction.
 /// Otherwise the name must be one of `Title::release_names` and the year one the Title has.
 /// A name without a year passes: some Indexers strip it.
 pub(crate) fn title_match(candidate: &Candidate<'_>) -> Decision {
@@ -79,7 +80,7 @@ fn fits(parsed: &ParsedRelease, title: &Title) -> Result<String, String> {
 }
 
 /// `Some(Ok)` naming the id the Release and the Title share, `Some(Err)` naming one they
-/// disagree on, `None` when no id is on both. A disagreement wins over an agreement.
+/// disagree on, `None` when no id is on both. An agreement wins over a disagreement (#2902).
 fn compare_ids(release: &ExternalIds, title: &ExternalIds) -> Option<Result<String, String>> {
     let imdb = |id: &Option<String>| {
         id.as_deref()
@@ -90,17 +91,17 @@ fn compare_ids(release: &ExternalIds, title: &ExternalIds) -> Option<Result<Stri
         ("tvdb", release.tvdb_id, title.tvdb_id),
         ("imdb", imdb(&release.imdb_id), imdb(&title.imdb_id)),
     ];
-    let mut agreed = None;
+    let mut disagreed = None;
     for (source, found, wanted) in pairs {
         let (Some(found), Some(wanted)) = (found, wanted) else {
             continue;
         };
-        if found != wanted {
-            return Some(Err(format!("{source} id {found}, not {wanted}")));
+        if found == wanted {
+            return Some(Ok(format!("{source} id {found} matches")));
         }
-        agreed.get_or_insert_with(|| format!("{source} id {found} matches"));
+        disagreed.get_or_insert_with(|| format!("{source} id {found}, not {wanted}"));
     }
-    agreed.map(Ok)
+    disagreed.map(Err)
 }
 
 /// No seeders never finishes; a slow one is the stall limit's call. Unknown seeders pass:
@@ -286,10 +287,11 @@ mod tests {
                 ids(Some(99), None, None),
                 Reject,
             ),
+            // #2902: one equal id outweighs a different one beside it.
             (
                 "[G] Attack on Titan - 28 (1080p)",
                 ids(Some(1429), Some(1), None),
-                Reject,
+                Accept,
             ),
         ];
         for (name, release_ids, expected) in cases {
@@ -307,6 +309,34 @@ mod tests {
         let name = "Amelie.2001.1080p.BluRay-G";
         let (verdict_of, reason) = verdict("title_match", &amelie, &release_named(name));
         assert_eq!(verdict_of, Accept, "without the accent: {reason}");
+    }
+
+    /// #2902: A Tracker gave a show its own's imdb id and a tmdb id from elsewhere.
+    #[test]
+    fn night_garden_an_equal_imdb_id_outweighs_a_different_tmdb_id() {
+        let ids = |tmdb: Option<u64>, imdb: Option<&str>| ExternalIds {
+            tmdb_id: tmdb,
+            tvdb_id: None,
+            imdb_id: imdb.map(str::to_owned),
+        };
+        let show = title(
+            Kind::Show,
+            "Nora Quill's Night Garden",
+            2023,
+            &[],
+            ids(Some(940_012), Some("tt99400012")),
+        );
+        let name = "Nora Quills Night Garden S01E01 1080p HDTV H264-GRP";
+        let mixed = release(name, GIB, ids(Some(940_361), Some("tt99400012")));
+        assert_eq!(
+            verdict("title_match", &show, &mixed),
+            (Verdict::Accept, "imdb id 99400012 matches".to_owned())
+        );
+        let tmdb_only = release(name, GIB, ids(Some(940_361), None));
+        assert_eq!(
+            verdict("title_match", &show, &tmdb_only),
+            (Verdict::Reject, "tmdb id 940361, not 940012".to_owned())
+        );
     }
 
     /// #1449: a regional variant of the Title's own language is kept; a country Tag spelled
