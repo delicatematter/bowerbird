@@ -2612,6 +2612,20 @@ pub fn adopted_progress(connection: &Connection) -> Result<AdoptedProgress, Stor
     )?)
 }
 
+/// How many Wants are not matched and not canceled.
+pub fn wants_waiting(connection: &Connection) -> Result<u32, StoreError> {
+    Ok(connection.query_row(
+        concat!(
+            "SELECT count(*) FROM want JOIN title ON title.id = want.title_id WHERE NOT ",
+            matched_want!(),
+            " AND ",
+            crate::want::open_want!()
+        ),
+        [],
+        |row| row.get(0),
+    )?)
+}
+
 /// Whether the Title is one [`adopted_to_match`] could return, needing a match or not.
 pub fn is_adopted_unmatched(connection: &Connection, id: &TitleId) -> Result<bool, StoreError> {
     Ok(connection.query_row(
@@ -3483,7 +3497,8 @@ pub fn fulfill(
     let want = get(connection, &id)?;
     let done = reads_done(connection, &want)?;
     let mut record = read_want(connection, &id)?;
-    if done == record.done_at.is_some() {
+    // As [`done_want`] reads it: an unmatched Want's stored `done_at` is no reason to reopen.
+    if done == (record.done_at.is_some() && want.matched) {
         return Ok(logged);
     }
     record.done_at = done.then(|| date::timestamp(date::now_seconds()));
@@ -3877,7 +3892,10 @@ pub fn list(
         .map(|(want, title)| WantDetail::from(want.unstated(&title)))
         .collect();
     let open: HashSet<WantId> = connection
-        .prepare(concat!("SELECT want.id FROM want WHERE ", open_want!()))?
+        .prepare(concat!(
+            "SELECT want.id FROM want JOIN title ON title.id = want.title_id WHERE ",
+            open_want!()
+        ))?
         .query_map([], |row| row.get(0))?
         .collect::<Result<_, _>>()?;
     with_state(connection, served, &mut wants)?;
@@ -3948,12 +3966,14 @@ fn sorted(sort: WantSort, a: &WantDetail, b: &WantDetail) -> std::cmp::Ordering 
     }
 }
 
-/// A Want neither done nor canceled (its Scope empty, as [`Scope::is_empty`]), read from
-/// `want.body`. A macro, not a const, so `concat!` can build on it.
+/// A Want neither [`done_want`] nor canceled (its Scope empty, as [`Scope::is_empty`]),
+/// `want` its row and `title` its Title's. A macro, not a const, so `concat!` can build on it.
 macro_rules! open_want {
     () => {
         concat!(
-            "(json_extract(want.body, '$.done_at') IS NULL AND NOT ",
+            "((json_extract(want.body, '$.done_at') IS NULL OR NOT ",
+            $crate::want::matched_want!(),
+            ") AND NOT ",
             $crate::want::canceled_want!(),
             ")"
         )
@@ -3972,10 +3992,16 @@ macro_rules! canceled_want {
 }
 pub(crate) use canceled_want;
 
-/// The SQL test of a done Want, `want` its row: `done_at` set, as [`open_want`] reads it.
+/// The SQL test of a done Want, `want` its row and `title` its Title's: `done_at` set and
+/// [`matched_want`]. A `done_at` an older build wrote on a Want it read as matched stays
+/// stored; done needs a match first (#2885).
 macro_rules! done_want {
     () => {
-        "json_extract(want.body, '$.done_at') IS NOT NULL"
+        concat!(
+            "(json_extract(want.body, '$.done_at') IS NOT NULL AND ",
+            $crate::want::matched_want!(),
+            ")"
+        )
     };
 }
 use done_want;
@@ -5341,7 +5367,8 @@ pub fn available_done(connection: &Connection) -> Result<Vec<WantedPart>, StoreE
 pub fn is_open(connection: &Connection, title_id: &TitleId) -> Result<bool, StoreError> {
     Ok(connection.query_row(
         concat!(
-            "SELECT EXISTS (SELECT 1 FROM want WHERE want.title_id = ?1 AND ",
+            "SELECT EXISTS (SELECT 1 FROM want JOIN title ON title.id = want.title_id
+             WHERE want.title_id = ?1 AND ",
             open_want!(),
             ")"
         ),
@@ -5362,7 +5389,8 @@ pub fn open_or_done(
         open_want!(),
         ", ",
         done_want!(),
-        " FROM want WHERE want.title_id IN (SELECT value FROM json_each(?1))"
+        " FROM want JOIN title ON title.id = want.title_id
+         WHERE want.title_id IN (SELECT value FROM json_each(?1))"
     ))?;
     let rows = statement.query_map([ids], |row| Ok((row.get(0)?, (row.get(1)?, row.get(2)?))))?;
     Ok(rows.collect::<Result<_, _>>()?)
@@ -5373,7 +5401,8 @@ pub fn open_or_done(
 pub fn is_done(connection: &Connection, title_id: &TitleId) -> Result<bool, StoreError> {
     Ok(connection.query_row(
         concat!(
-            "SELECT EXISTS (SELECT 1 FROM want WHERE want.title_id = ?1 AND ",
+            "SELECT EXISTS (SELECT 1 FROM want JOIN title ON title.id = want.title_id
+             WHERE want.title_id = ?1 AND ",
             done_want!(),
             ")"
         ),

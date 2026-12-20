@@ -367,3 +367,204 @@ async fn a_title_with_one_id_stays_matched() {
         assert_eq!(want_of(&world, &title_id).await.matched, matched, "{ids}");
     }
 }
+
+/// [`left_without_id`] matched, and marked done on 2026-12-18 by the older build that read
+/// it as matched (#2885).
+async fn left_done_without_id(world: &World, name: &str) -> TitleId {
+    let title_id = left_without_id(world, name, true).await;
+    let id = title_id.clone();
+    (world.store)
+        .call(move |c| {
+            c.execute(
+                "UPDATE want SET body = json_set(body, '$.done_at', '2026-12-18T00:00:00Z')
+                 WHERE title_id = ?1",
+                [&id],
+            )?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+    title_id
+}
+
+async fn call(world: &World, engine: &Engine, name: &str) -> serde_json::Value {
+    let registry = world.registry_with(&profiles(), engine);
+    let context = CallContext {
+        caller: Caller::User(UserId::generate()),
+    };
+    registry.call(context, name, json!({})).await.unwrap()
+}
+
+/// #2885: "Glass Orchard Bonus Disc", done and matched by an older build with no id, is tried for a
+/// match at the next round. The start and the try rewrite no stored row.
+#[tokio::test]
+async fn a_done_want_on_a_title_with_no_id_is_tried_for_a_match() {
+    let world = World::new();
+    let title_id = left_done_without_id(&world, "Glass Orchard Bonus Disc").await;
+    let before = rows(&world).await;
+    let source = Arc::new(common::Uncached::new(Arc::new(OneIdSource::default())));
+    let plugins = Plugins {
+        metadata_source: source.clone(),
+        profiles: profiles(),
+        ..world.plugins()
+    };
+    let engine = world.engine(world.settings(), plugins);
+
+    engine.pace_at(now() + 1).await;
+
+    assert_eq!(source.requests_sent(), 1, "one search by name");
+    assert_eq!(rows(&world).await, before, "no stored row changed");
+    let listed = call(&world, &engine, "match_attempt_list").await;
+    assert_eq!(
+        listed["items"][0]["title_id"],
+        title_id.as_str(),
+        "{listed:#}"
+    );
+}
+
+/// #2885: after its try the done Want is listed with its reason and counted waiting.
+#[tokio::test]
+async fn a_done_unmatched_want_is_listed_and_counted_waiting() {
+    let world = World::new();
+    left_done_without_id(&world, "Glass Orchard Bonus Disc").await;
+    let engine = engine(&world, &Arc::new(OneIdSource::default()));
+
+    engine.pace_at(now() + 1).await;
+
+    let listed = call(&world, &engine, "match_attempt_list").await;
+    assert_eq!(listed["total"], 1, "{listed:#}");
+    assert!(
+        listed["items"][0]["reason"]
+            .as_str()
+            .is_some_and(|reason| !reason.is_empty())
+    );
+    assert_eq!(listed["wants_waiting"], 1, "{listed:#}");
+}
+
+/// #2885: the same stored Want reads open and Needs a match, with a next match time.
+#[tokio::test]
+async fn an_unmatched_want_never_reads_done() {
+    let world = World::new();
+    let title_id = left_done_without_id(&world, "Glass Orchard Bonus Disc").await;
+    let engine = engine(&world, &Arc::new(OneIdSource::default()));
+
+    let listed = call(&world, &engine, "want_list").await;
+
+    assert_eq!(listed["open"], 1, "{listed:#}");
+    let item = &listed["items"][0];
+    assert_eq!(item["title"]["id"], title_id.as_str(), "{listed:#}");
+    assert_eq!(item["state"], "not_matched");
+    assert!(item["match_at"].is_string(), "{listed:#}");
+}
+
+/// "Evergreen Nora Quill" (2017) with an id, as the source lists it, also known as
+/// "Nora Quill Evergreen". Any search and any lookup finds it.
+struct EvergreenSource {
+    searches: std::sync::atomic::AtomicU32,
+}
+
+const EVERGREEN_TMDB: u64 = 900_003;
+
+fn evergreen() -> TitleMetadata {
+    TitleMetadata {
+        kind: Kind::Film,
+        name: "Evergreen Nora Quill".into(),
+        year: Some(2017),
+        ids: ExternalIds {
+            tmdb_id: Some(EVERGREEN_TMDB),
+            ..ExternalIds::default()
+        },
+        parts: vec![PartMetadata::default()],
+        poster: None,
+        aliases: vec!["Nora Quill Evergreen".into()],
+        original_name: None,
+        overview: None,
+        status: None,
+        facts: Default::default(),
+        orders: Vec::new(),
+    }
+}
+
+impl MetadataSource for EvergreenSource {
+    fn search<'a>(
+        &'a self,
+        _: &'a TitleQuery,
+    ) -> BoxFuture<'a, Result<Vec<TitleMetadata>, OperationError>> {
+        (self.searches).fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        futures::future::ready(Ok(vec![evergreen()])).boxed()
+    }
+
+    fn lookup<'a>(
+        &'a self,
+        _: Kind,
+        _: &'a ExternalIds,
+    ) -> BoxFuture<'a, Result<TitleMetadata, OperationError>> {
+        futures::future::ready(Ok(evergreen())).boxed()
+    }
+
+    fn requests_sent(&self) -> u64 {
+        0
+    }
+}
+
+/// #2885: "Nora Quill Evergreen", done and matched by an older build with no id, is kept
+/// apart from "Evergreen Nora Quill", which holds its id under a Want of its own. Its try
+/// is refused, listed with the reason, and waits out the backoff like a miss.
+#[tokio::test]
+async fn a_kept_apart_title_with_no_id_is_listed_with_its_reason() {
+    let world = World::new();
+    let bus = world.bus.clone();
+    let holder = (world.store)
+        .call(move |c| {
+            let new = NewWant {
+                year: Some(2017),
+                ids: ExternalIds {
+                    tmdb_id: Some(EVERGREEN_TMDB),
+                    ..ExternalIds::default()
+                },
+                ..film("Evergreen Nora Quill")
+            };
+            let want = want::add(c, &bus, new, "local")?;
+            c.execute(
+                "UPDATE want SET body = json_set(body, '$.matched_at', '2026-12-18T00:00:00Z')
+                 WHERE id = ?1",
+                [&want.id],
+            )?;
+            Ok(want.title.id)
+        })
+        .await
+        .unwrap();
+    let title_id = left_done_without_id(&world, "Nora Quill Evergreen").await;
+    let (id, other) = (title_id.clone(), holder.clone());
+    (world.store)
+        .call(move |c| {
+            let reason = "Evergreen Nora Quill (2017) has a request";
+            bowerbird_wants::warning::not_merged(c, &id, &other, reason, reason.into())?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+    let source = Arc::new(EvergreenSource {
+        searches: Default::default(),
+    });
+    let plugins = Plugins {
+        metadata_source: source.clone(),
+        profiles: profiles(),
+        ..world.plugins()
+    };
+    let engine = world.engine(world.settings(), plugins);
+    let searches = || source.searches.load(std::sync::atomic::Ordering::Relaxed);
+
+    engine.pace_at(now() + 1).await;
+    assert_eq!(searches(), 1);
+    engine.pace_at(now() + 60).await;
+    assert_eq!(searches(), 1, "backs off like a miss");
+
+    assert!(!want_of(&world, &title_id).await.matched);
+    let listed = call(&world, &engine, "match_attempt_list").await;
+    let item = &listed["items"][0];
+    assert_eq!(item["title_id"], title_id.as_str(), "{listed:#}");
+    let reason = item["reason"].as_str().unwrap();
+    assert!(reason.contains("already wanted"), "{reason}");
+    assert_eq!(listed["wants_waiting"], 1, "{listed:#}");
+}

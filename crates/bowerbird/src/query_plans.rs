@@ -74,7 +74,10 @@ const WANTS: &[Walk] = &[
         "title",
         "FROM want JOIN title ON title.id = want.title_id WHERE (?1 IS NULL OR",
     ),
-    walk_of("want", "SELECT want.id FROM want WHERE (json_extract"),
+    walk_of(
+        "want",
+        "SELECT want.id FROM want JOIN title ON title.id = want.title_id WHERE ((json_extract",
+    ),
     walk_of("want", "WHERE NOT (json_extract(want.body, '$.matched_at')"),
     // The next search's forecast reads each Tracker's Feed: a row per Indexer.
     walk_of("feed", "FROM feed ORDER BY"),

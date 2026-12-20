@@ -612,8 +612,8 @@ pub struct WantListInput {
     /// Only Wants whose Title's name contains this, case and punctuation aside.
     #[serde(default)]
     pub name: Option<String>,
-    /// Only Wants in these states. Default: the open ones, neither fulfilled (`done_at`,
-    /// an `off_target` Want too) nor canceled.
+    /// Only Wants in these states. Default: the open ones, neither fulfilled (`done_at` on a
+    /// matched Want, an `off_target` one too) nor canceled.
     #[serde(default)]
     pub states: Option<Vec<WantState>>,
     /// Orders the whole list before paging; ties go by `state`.

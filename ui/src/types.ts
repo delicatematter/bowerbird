@@ -5037,6 +5037,8 @@ export type MatchAttemptListOutput = {
   next_offset: number | null;
   /** Across every page. */
   total: number;
+  /** Wants not matched and not canceled. */
+  wants_waiting: number;
 };
 
 export type MediaPathCheckOutput = {
@@ -6826,8 +6828,8 @@ export type WantListInput = {
   /** Orders the whole list before paging; ties go by `state`. */
   sort?: WantSort;
   /**
-   * Only Wants in these states. Default: the open ones, neither fulfilled (`done_at`,
-   * an `off_target` Want too) nor canceled.
+   * Only Wants in these states. Default: the open ones, neither fulfilled (`done_at` on a
+   * matched Want, an `off_target` one too) nor canceled.
    */
   states?: WantState[] | null;
 };

@@ -556,6 +556,8 @@ pub struct MatchAttemptListOutput {
     pub adopted_waiting: u32,
     /// Of `adopted_waiting`, the ones whose name fits several Titles.
     pub adopted_needs_pick: u32,
+    /// Wants not matched and not canceled.
+    pub wants_waiting: u32,
     /// Titles in the Library with metadata and no Want: a scan's matched since, and one a
     /// canceled Want left. Not a count of adopted Titles matched: once matched, a scan's
     /// Title and a Want's look alike.
@@ -597,6 +599,7 @@ impl Operation for MatchAttemptList {
                     page: Page::new(match_attempts, total, input.offset),
                     adopted_waiting: adopted.waiting,
                     adopted_needs_pick: adopted.needs_pick,
+                    wants_waiting: want::wants_waiting(c)?,
                     library_matched: adopted.library_matched,
                 })
             })
@@ -2957,7 +2960,10 @@ mod tests {
                 "no Want read per row"
             );
             assert_eq!(
-                runs("FROM want JOIN title ON title.id = want.title_id WHERE want.title_id IN"),
+                runs(
+                    "SELECT want.id, want.body, title.id, title.body \
+                     FROM want JOIN title ON title.id = want.title_id WHERE want.title_id IN"
+                ),
                 pages,
                 "each page's Wants in one statement"
             );

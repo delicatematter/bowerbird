@@ -31,7 +31,8 @@ pub fn prune_events(connection: &Connection, before: i64, limit: u32) -> Result<
                                   1e18)
                AND coalesce(json_extract(payload, '$.want.id'),
                             json_extract(payload, '$.want_id'), '')
-                   NOT IN (SELECT id FROM want WHERE ",
+                   NOT IN (SELECT want.id FROM want JOIN title ON title.id = want.title_id
+                       WHERE ",
             open_want!(),
             ")
                AND coalesce(json_extract(payload, '$.warning.id'), '')
@@ -52,7 +53,8 @@ const UNNEEDED_JOB: &str = concat!(
     AND json_extract(job.body, '$.seeding_since') IS NULL
     AND coalesce(json_array_length(job.body, '$.seeding_out'), 0) = 0
     AND json_extract(job.body, '$.updated_at') < strftime('%Y-%m-%dT%H:%M:%SZ', ?1, 'unixepoch')
-    AND job.title_id NOT IN (SELECT title_id FROM want WHERE ",
+    AND job.title_id NOT IN (SELECT want.title_id FROM want
+        JOIN title ON title.id = want.title_id WHERE ",
     open_want!(),
     ")
     AND job.title_id NOT IN (SELECT title_id FROM warning WHERE title_id IS NOT NULL)
@@ -346,10 +348,15 @@ mod tests {
                     (
                         "want_done",
                         "title_done",
-                        r#"{"done_at":"2026-01-01T00:00:00Z"}"#,
+                        r#"{"done_at":"2026-01-01T00:00:00Z","matched_at":"2025-12-01T00:00:00Z"}"#,
                     ),
                 ] {
                     title(c, title_id);
+                    // Done needs a match, and a match an id (#2885).
+                    c.execute(
+                        "UPDATE title SET body = json_set(body, '$.ids.tmdb_id', 1) WHERE id = ?1",
+                        [title_id],
+                    )?;
                     c.execute(
                         "INSERT INTO want (id, title_id, body) VALUES (?1, ?2, ?3)",
                         [want, title_id, body],
