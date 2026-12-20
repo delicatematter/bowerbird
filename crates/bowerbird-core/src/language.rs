@@ -121,7 +121,7 @@ impl Languages {
     }
 
     /// Whether a name the metadata source tags `language` counts as the Title's under
-    /// `matching.alias_language` (#2916): in its own language, one on the list, or English.
+    /// `matching.skip_names_in_other_languages` (#2916): in its own language, one on the list, or English.
     /// `None` is a tag naming a language Bowerbird does not know. Every name counts while
     /// the Title's own language is not known.
     pub fn counts_name(&self, language: Option<Language>) -> bool {

@@ -1,5 +1,5 @@
-//! #2915: a downloaded file is checked for length and audio before it is placed. A 95-minute film can pass by its name for a held 60-minute special and replace it. `matching.replace_length`
-//! refuses a file far from both the held file and the listed time; `matching.audio` refuses a
+//! #2915: a downloaded file is checked for length and audio before it is placed. A 95-minute film can pass by its name for a held 60-minute special and replace it. `matching.refuse_replacement_of_other_length`
+//! refuses a file far from both the held file and the listed time; `matching.refuse_video_without_audio` refuses a
 //! video with no audio or only commentary. A refused Release leaves the held file as it was,
 //! and the next Release is taken. #2917: each `matching` switch saved off turns its check
 //! off. Videos are Matroska heads read by `HeaderReader`.
@@ -373,13 +373,15 @@ async fn a_running_time_not_read_is_placed() {
     assert_eq!(ran.live, library.placed());
 }
 
-/// With `matching.replace_length` off the check does not run.
+/// With `matching.refuse_replacement_of_other_length` off the check does not run.
 ///
-/// Mutation: `matching.replace_length` not read: it is refused.
+/// Mutation: `matching.refuse_replacement_of_other_length` not read: it is refused.
 #[tokio::test(start_paused = true)]
-async fn the_91_minute_film_is_placed_with_replace_length_off() {
+async fn the_91_minute_film_is_placed_with_refuse_replacement_of_other_length_off() {
     let library = paper_harbor(Some(3_453)).await;
-    library.saving.save("matching.replace_length", json!(false));
+    library
+        .saving
+        .save("matching.refuse_replacement_of_other_length", json!(false));
     library.search().await;
     let ran = library.deliver(0, video(5_434, &[sound()])).await;
     assert_eq!(ran.refused, []);
@@ -442,13 +444,15 @@ async fn a_film_with_a_film_track_and_a_commentary_track_is_placed() {
     assert_eq!(ran.live, library.placed());
 }
 
-/// With `matching.audio` off the check does not run.
+/// With `matching.refuse_video_without_audio` off the check does not run.
 ///
-/// Mutation: `matching.audio` not read: it is refused.
+/// Mutation: `matching.refuse_video_without_audio` not read: it is refused.
 #[tokio::test(start_paused = true)]
 async fn a_file_with_only_a_commentary_track_is_placed_with_audio_off() {
     let library = missing().await;
-    library.saving.save("matching.audio", json!(false));
+    library
+        .saving
+        .save("matching.refuse_video_without_audio", json!(false));
     library.search().await;
     let ran = library.deliver(0, video(3_453, &[commentary()])).await;
     assert_eq!(ran.refused, []);
@@ -469,11 +473,11 @@ async fn a_picked_file_with_only_a_commentary_track_is_placed() {
 }
 
 /// #2917: a film 25 minutes long, under half the 57 listed, is refused, and placed with
-/// `matching.short_film` off.
+/// `matching.refuse_film_under_half_length` off.
 ///
-/// Mutation: `matching.short_film` not read: the second is refused.
+/// Mutation: `matching.refuse_film_under_half_length` not read: the second is refused.
 #[tokio::test(start_paused = true)]
-async fn a_film_under_half_its_listed_time_is_placed_with_short_film_off() {
+async fn a_film_under_half_its_listed_time_is_placed_with_refuse_film_under_half_length_off() {
     let library = missing().await;
     library.search().await;
     let ran = library.deliver(0, video(1_500, &[sound()])).await;
@@ -481,7 +485,9 @@ async fn a_film_under_half_its_listed_time_is_placed_with_short_film_off() {
     assert_eq!(ran.refused, refused("verify", reason));
 
     let library = missing().await;
-    library.saving.save("matching.short_film", json!(false));
+    library
+        .saving
+        .save("matching.refuse_film_under_half_length", json!(false));
     library.search().await;
     let ran = library.deliver(0, video(1_500, &[sound()])).await;
     assert_eq!(ran.refused, []);
@@ -489,11 +495,11 @@ async fn a_film_under_half_its_listed_time_is_placed_with_short_film_off() {
 }
 
 /// #2917: a lone video marked cd1 running 30 of the 57 listed minutes is one disc, and is
-/// placed with `matching.one_disc` off.
+/// placed with `matching.refuse_one_disc_of_a_set` off.
 ///
-/// Mutation: `matching.one_disc` not read: the second is refused.
+/// Mutation: `matching.refuse_one_disc_of_a_set` not read: the second is refused.
 #[tokio::test(start_paused = true)]
-async fn one_disc_of_a_film_is_placed_with_one_disc_off() {
+async fn one_disc_of_a_film_is_placed_with_refuse_one_disc_of_a_set_off() {
     let library = missing().await;
     library.search().await;
     let ran = library
@@ -503,7 +509,9 @@ async fn one_disc_of_a_film_is_placed_with_one_disc_off() {
     assert_eq!(ran.refused, [("no_video".to_owned(), reason)]);
 
     let library = missing().await;
-    library.saving.save("matching.one_disc", json!(false));
+    library
+        .saving
+        .save("matching.refuse_one_disc_of_a_set", json!(false));
     library.search().await;
     let ran = library
         .deliver_as(0, ".cd1", video(1_800, &[sound()]))
@@ -512,12 +520,12 @@ async fn one_disc_of_a_film_is_placed_with_one_disc_off() {
     assert_eq!(ran.live, library.placed());
 }
 
-/// #2917: a Release named as the film's extras is never sent; with `matching.extras` off it
+/// #2917: a Release named as the film's extras is never sent; with `matching.refuse_extras` off it
 /// is.
 ///
-/// Mutation: `matching.extras` not read by Decide: nothing is sent with it off.
+/// Mutation: `matching.refuse_extras` not read by Decide: nothing is sent with it off.
 #[tokio::test(start_paused = true)]
-async fn a_release_named_as_extras_is_taken_with_extras_off() {
+async fn a_release_named_as_extras_is_taken_with_refuse_extras_off() {
     const EXTRAS: Film = (
         "Nora Quill: Paper Harbor",
         2018,
@@ -530,7 +538,7 @@ async fn a_release_named_as_extras_is_taken_with_extras_off() {
     assert_eq!(library.ran().await.added, Vec::<String>::new());
 
     let library = film(EXTRAS, Some(57), None).await;
-    library.saving.save("matching.extras", json!(false));
+    library.saving.save("matching.refuse_extras", json!(false));
     library.search().await;
     tick(&library.engine).await;
     let wrong = "Nora.Quill.Paper.Harbor.2018.EXTRAS.2160p.WEB-DL.H.265-WRONG";

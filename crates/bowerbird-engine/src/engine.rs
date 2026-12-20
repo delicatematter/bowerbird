@@ -6826,7 +6826,7 @@ impl Engine {
             let in_pieces = match (joined, title.kind) {
                 (Some(_), Kind::Show) => Some("an episode in numbered pieces"),
                 (Some(_), Kind::Film) => None,
-                (None, _) if !matching.one_disc => None,
+                (None, _) if !matching.refuse_one_disc_of_a_set => None,
                 (None, kind) => match bowerbird_library::lone_piece(kind, &pieces[0].0) {
                     // A disc-marked video that runs the whole listed length is no disc of it
                     // (#1677). An assumed length or an unread one cannot show that.
@@ -6843,7 +6843,9 @@ impl Engine {
             }
             .map(|why| (RefusalCause::NoVideo, why.to_owned()));
             let named = in_pieces.or_else(|| {
-                let names = names.iter().filter(|_| matching.episode_name);
+                let names = names
+                    .iter()
+                    .filter(|_| matching.refuse_file_of_another_episode);
                 names.into_iter().find_map(|name| {
                     bowerbird_library::names_another(title, &parts, &release.name, name, &read_as)
                         .map(|another| (RefusalCause::WrongVideo, another))
@@ -6927,7 +6929,7 @@ impl Engine {
                         let reason = "numbered pieces, not certainly one film".to_owned();
                         Err((RefusalCause::Verify, reason, None))
                     } else {
-                        let short = matching.short_film;
+                        let short = matching.refuse_film_under_half_length;
                         verify::verify(title.kind, &whole, claimed, measured, profile, short)
                             .map(|v| {
                                 parsed.quality = v.quality;
@@ -6983,7 +6985,7 @@ impl Engine {
             let mut no_better = false;
             let checked = checked.and_then(|(reason, quality, measured)| {
                 // A pick comes with no Profile: it is taken in any language (4.8).
-                let language = profile.filter(|_| matching.audio_language);
+                let language = profile.filter(|_| matching.refuse_wrong_audio_language);
                 if let Some(why) = language.and_then(|_| wrong_language(&languages, &read)) {
                     return Err((RefusalCause::WrongLanguage, why, None));
                 }
@@ -8675,13 +8677,13 @@ fn matching_refusal(
     held: Option<Duration>,
     listed: Option<Duration>,
 ) -> Option<(RefusalCause, String)> {
-    if matching.audio {
+    if matching.refuse_video_without_audio {
         let silent = (read.iter()).find_map(|container| verify::no_audio(&container.tracks));
         if let Some(why) = silent {
             return Some((RefusalCause::NoAudio, why));
         }
     }
-    if !matching.replace_length {
+    if !matching.refuse_replacement_of_other_length {
         return None;
     }
     let new = read.iter().map(|container| container.duration).sum();
@@ -8689,7 +8691,7 @@ fn matching_refusal(
     other.map(|why| (RefusalCause::OtherLength, why))
 }
 
-/// What `matching.replace_length` compares a new video with: each wanted Part's held file,
+/// What `matching.refuse_replacement_of_other_length` compares a new video with: each wanted Part's held file,
 /// as its container gave its running time, with the other Parts it holds, and each Part's
 /// listed time. Not `DecideInputs::running`, which a held file's own time overwrites.
 struct Lengths {

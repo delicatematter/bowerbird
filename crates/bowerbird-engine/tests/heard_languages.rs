@@ -254,13 +254,13 @@ async fn a_download_heard_only_in_an_unwanted_language_is_refused_and_another_ta
     );
 }
 
-/// #2917: with `matching.audio_language` off the dub is placed.
+/// #2917: with `matching.refuse_wrong_audio_language` off the dub is placed.
 ///
-/// Mutation: `matching.audio_language` not read: the dub is refused.
+/// Mutation: `matching.refuse_wrong_audio_language` not read: the dub is refused.
 #[tokio::test(start_paused = true)]
-async fn a_download_heard_only_in_an_unwanted_language_is_placed_with_audio_language_off() {
+async fn an_unwanted_language_download_is_placed_with_refuse_wrong_audio_language_off() {
     let off = MatchingSettings {
-        audio_language: false,
+        refuse_wrong_audio_language: false,
         ..MatchingSettings::default()
     };
     let library = english_film_matching(vec![listed(DUB, 50, 20 * GB)], off).await;

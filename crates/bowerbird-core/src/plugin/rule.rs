@@ -26,22 +26,22 @@ pub struct Candidate<'a> {
 /// The `matching` switches a Release's name is judged by (#2916, #2917). All on by default.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct NameChecks {
-    /// `matching.alias_language`: an Alias or translation counts only in some languages,
+    /// `matching.skip_names_in_other_languages`: an Alias or translation counts only in some languages,
     /// and a film matched by one alone with no id needs its year.
-    pub alias_language: bool,
-    /// `matching.name_with_id`: a Release whose id agrees is still refused when its name
+    pub skip_names_in_other_languages: bool,
+    /// `matching.refuse_unrelated_name`: a Release whose id agrees is still refused when its name
     /// is none of the Title's.
-    pub name_with_id: bool,
-    /// `matching.extras`: a Release named as extras holds no episode and is not the film.
-    pub extras: bool,
+    pub refuse_unrelated_name: bool,
+    /// `matching.refuse_extras`: a Release named as extras holds no episode and is not the film.
+    pub refuse_extras: bool,
 }
 
 impl Default for NameChecks {
     fn default() -> Self {
         Self {
-            alias_language: true,
-            name_with_id: true,
-            extras: true,
+            skip_names_in_other_languages: true,
+            refuse_unrelated_name: true,
+            refuse_extras: true,
         }
     }
 }

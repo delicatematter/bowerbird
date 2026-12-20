@@ -1150,7 +1150,7 @@ pub(crate) fn held(
     names: NameChecks,
 ) -> Result<HeldParts, (RuledOut, String)> {
     let not_held = |reason: String| (RuledOut::Parts, reason);
-    if parsed.extras && names.extras {
+    if parsed.extras && names.refuse_extras {
         return Err(not_held(bowerbird_rules::EXTRAS_REFUSED.into()));
     }
     let own: Vec<&Part> = parts.iter().filter(|p| job_parts.contains(&p.id)).collect();

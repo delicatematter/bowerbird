@@ -8,11 +8,11 @@ use bowerbird_core::{
     languages_words,
 };
 
-/// Why a Release whose Tracker id agrees is refused by its name (`matching.name_with_id`).
+/// Why a Release whose Tracker id agrees is refused by its name (`matching.refuse_unrelated_name`).
 pub const NAME_NOT_THE_TITLES: &str = "id agrees, name is none of the Title's";
 
 /// Why a film matched by an alternative title alone, with no id, is refused
-/// (`matching.alias_language`).
+/// (`matching.skip_names_in_other_languages`).
 pub const ALIAS_WITHOUT_YEAR: &str = "alternative title, no year in name";
 
 /// Ids the Indexer attaches decide when they contradict the Title's; one agreement outweighs
@@ -25,7 +25,7 @@ pub(crate) fn title_match(candidate: &Candidate<'_>) -> Decision {
     match compare_ids(&candidate.release.ids, &candidate.title.ids) {
         Some(Err(contradiction)) => Decision::reject(contradiction),
         Some(Ok(_))
-            if checks.name_with_id
+            if checks.refuse_unrelated_name
                 && !names_the_title(
                     candidate.parsed,
                     &counted(candidate.title, candidate.languages, checks),
@@ -84,14 +84,16 @@ pub(crate) fn same_named(candidate: &Candidate<'_>) -> Decision {
     Decision::reject(format!("fits {} {kind} of this name", also + 1))
 }
 
-/// The Title's names a Release may carry: under `matching.alias_language` an Alias or
+/// The Title's names a Release may carry: under `matching.skip_names_in_other_languages` an Alias or
 /// translation only in a language `Languages::counts_name` takes.
 fn counted<'a>(title: &'a Title, languages: &Languages, checks: NameChecks) -> Vec<&'a String> {
-    title.names_counted(|language| !checks.alias_language || languages.counts_name(language))
+    title.names_counted(|language| {
+        !checks.skip_names_in_other_languages || languages.counts_name(language)
+    })
 }
 
 /// The name and year alone: `Ok` with the accept reason, `Err` with the reject reason.
-/// Under `matching.alias_language` a film named by an Alias alone needs its year: one
+/// Under `matching.skip_names_in_other_languages` a film named by an Alias alone needs its year: one
 /// wrong Alias at a source would otherwise let another film through (#2916).
 fn fits(
     parsed: &ParsedRelease,
@@ -112,7 +114,11 @@ fn fits(
             return Err(format!("names {named:?}, not {wanted:?}"));
         }
     };
-    if by_alias && checks.alias_language && !title.kind.is_show() && parsed.year.is_none() {
+    if by_alias
+        && checks.skip_names_in_other_languages
+        && !title.kind.is_show()
+        && parsed.year.is_none()
+    {
         return Err(ALIAS_WITHOUT_YEAR.to_owned());
     }
     match (parsed.year, title.year) {
@@ -263,9 +269,9 @@ pub(crate) fn reject_disc(candidate: &Candidate<'_>) -> Decision {
 /// Why a pack of extras is refused, by this Rule and by Decide's reading of its Parts.
 pub const EXTRAS_REFUSED: &str = "extras, names no episode";
 
-/// A pack of extras holds no episode, so it fills no Want. `matching.extras` off takes it.
+/// A pack of extras holds no episode, so it fills no Want. `matching.refuse_extras` off takes it.
 pub(crate) fn reject_extras(candidate: &Candidate<'_>) -> Decision {
-    if candidate.parsed.extras && candidate.names.extras {
+    if candidate.parsed.extras && candidate.names.refuse_extras {
         Decision::reject(EXTRAS_REFUSED)
     } else {
         Decision::accept("not extras")
@@ -852,7 +858,7 @@ mod tests {
         }
         let off = Named {
             checks: NameChecks {
-                name_with_id: false,
+                refuse_unrelated_name: false,
                 ..NameChecks::default()
             },
             ..paper_harbor
@@ -959,7 +965,7 @@ mod tests {
         }
         let off = Named {
             checks: NameChecks {
-                alias_language: false,
+                skip_names_in_other_languages: false,
                 ..NameChecks::default()
             },
             ..clones
@@ -1006,7 +1012,7 @@ mod tests {
             "its own name"
         );
         let off = NameChecks {
-            alias_language: false,
+            skip_names_in_other_languages: false,
             ..NameChecks::default()
         };
         let (paper_harbor, labyrinth) = (

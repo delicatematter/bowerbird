@@ -14,7 +14,7 @@ after(done);
 type Subpage = ComponentType<{ page: string; user: User; onChanged: () => void }>;
 const { SettingsSubpage } = await load<{ SettingsSubpage: Subpage }>("pages/Settings.tsx");
 
-const KEYS = ["name_with_id", "alias_language", "extras", "episode_name", "one_disc", "short_film", "audio", "audio_language", "replace_length"];
+const KEYS = ["refuse_unrelated_name", "skip_names_in_other_languages", "refuse_extras", "refuse_file_of_another_episode", "refuse_one_disc_of_a_set", "refuse_film_under_half_length", "refuse_video_without_audio", "refuse_wrong_audio_language", "refuse_replacement_of_other_length"];
 
 const field = (key: string, shape: Field["shape"], more: Partial<Field> = {}): Field =>
   ({ key, shape, nullable: false, required: false, default: null, choices: [], fields: [], item: null, pinned: null, restarts: null, expects: "text", ...more }) as Field;
@@ -54,16 +54,16 @@ test("Matching lists primary matching, always on, then every key with its switch
 
 test("each key is drawn once: the plain settings section is gone", async () => {
   const page = await open();
-  assert.equal(page.findAll((element) => element.matches("[data-key='matching.extras']")).length, 1);
+  assert.equal(page.findAll((element) => element.matches("[data-key='matching.refuse_extras']")).length, 1);
 });
 
 test("unchecking a key and saving sends it off", async () => {
   const page = await open();
-  await page.click(page.find("matching.short_film", "button"));
+  await page.click(page.find("matching.refuse_film_under_half_length", "button"));
   await page.click(page.find("Save", "button"));
   const saved = calls.filter((call) => call.name === "settings_save").map((call) => call.args);
   assert.deepEqual(
     saved.map((save) => save.values),
-    [{ "matching.short_film": false }],
+    [{ "matching.refuse_film_under_half_length": false }],
   );
 });

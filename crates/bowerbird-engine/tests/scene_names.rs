@@ -247,14 +247,14 @@ async fn a_scene_pack_holding_another_shows_episode_is_refused() {
     }
 }
 
-/// #2917: with `matching.episode_name` off a video's name is not read, and the pack is placed.
+/// #2917: with `matching.refuse_file_of_another_episode` off a video's name is not read, and the pack is placed.
 ///
-/// Mutation: `matching.episode_name` not read: nothing is placed.
+/// Mutation: `matching.refuse_file_of_another_episode` not read: nothing is placed.
 #[tokio::test]
-async fn a_scene_pack_holding_another_shows_episode_is_placed_with_episode_name_off() {
+async fn another_shows_episode_in_a_pack_is_placed_with_refuse_file_of_another_episode_off() {
     let name = "Lantern.Field.S01.1080p.BluRay.x264-KESTREL";
     let off = MatchingSettings {
-        episode_name: false,
+        refuse_file_of_another_episode: false,
         ..MatchingSettings::default()
     };
     let s = scene_matching(vec![release_from("fake", name)], off);

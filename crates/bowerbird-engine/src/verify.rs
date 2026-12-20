@@ -45,7 +45,7 @@ fn shortest(kind: Kind) -> Duration {
 /// the show's usual. Nothing caps the length: extended cuts and double
 /// episodes run long. The container's resolution replaces the claimed one, its HDR the
 /// claimed one where its headers say (as a scan reads it), and the file must meet a Level
-/// of the Profile over the container's running time. `short_film` off (`matching.short_film`),
+/// of the Profile over the container's running time. `matching.refuse_film_under_half_length` off,
 /// a film keeps the sample floor instead of its listed time.
 pub(crate) fn verify(
     kind: Kind,
@@ -53,7 +53,7 @@ pub(crate) fn verify(
     claimed: Quality,
     measured: Measured,
     profile: Option<&CompiledProfile>,
-    short_film: bool,
+    refuse_film_under_half_length: bool,
 ) -> Result<Verified, Refused> {
     let (what, noun) = match kind {
         Kind::Film => ("a film", "film"),
@@ -64,7 +64,7 @@ pub(crate) fn verify(
     };
     let runs = runtime(duration);
     let should = measured.running;
-    let listed = short_film && !should.assumed;
+    let listed = refuse_film_under_half_length && !should.assumed;
     if listed && let Some(incomplete) = Incomplete::of_running(kind, duration, should.minutes()) {
         let should = should.words();
         return Err(Refused {
