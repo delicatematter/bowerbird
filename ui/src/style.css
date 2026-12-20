@@ -3057,10 +3057,6 @@ code.release.inline {
   gap: 6px;
 }
 
-input.span {
-  width: 7rem;
-}
-
 .when-editor input[aria-invalid] {
   border-color: var(--red);
 }
@@ -4075,11 +4071,6 @@ select {
   flex: none;
 }
 
-.number input {
-  width: 132px;
-  font-family: var(--mono);
-}
-
 .any-input {
   flex: 1;
 }
@@ -4089,17 +4080,12 @@ select {
   width: 100%;
 }
 
-.number,
 .secret,
 .list-row {
   display: inline-flex;
   align-items: center;
   gap: 8px;
   white-space: nowrap;
-}
-
-.number .muted {
-  font-size: var(--type-s);
 }
 
 .list-input,
@@ -4148,10 +4134,6 @@ select {
 
 .list.rows tbody tr:hover {
   background: none;
-}
-
-.list.rows .number input {
-  width: 7rem;
 }
 
 .list.rows td > .field-error {
@@ -6473,9 +6455,21 @@ button.link.organizer-planned,
 }
 
 .unit-input input {
-  width: 5.5rem;
   font-family: var(--mono);
   text-align: right;
+}
+
+/* Rule 44: a few width steps, in digits, so fields on a page line up. 26px is the input's padding and border. */
+.unit-input input.digits-4 {
+  width: calc(4ch + 26px);
+}
+
+.unit-input input.digits-6 {
+  width: calc(6ch + 26px);
+}
+
+.unit-input input.digits-10 {
+  width: calc(10ch + 26px);
 }
 
 .unit-input .unit {

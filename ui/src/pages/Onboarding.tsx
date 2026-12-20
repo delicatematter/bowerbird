@@ -298,6 +298,7 @@ function FirstScan({ onNext, skip }: { onNext: () => void; skip: SkipButton }) {
         Every
         <span className="when-editor">
           <EveryInput
+            schedule={scan.name}
             autoFocus
             every={typed ?? scan.when}
             invalid={wrong !== undefined}

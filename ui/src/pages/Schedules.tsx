@@ -2,9 +2,10 @@ import { useEffect, useState, type KeyboardEvent } from "react";
 import { call } from "../api";
 import { PageHead } from "../page-head";
 import { ErrorBox, Joined, Loading, useAction, useLoad, useMediaPaths, When } from "../common";
-import { FieldError, useDraft, useShown } from "../fields";
+import { FieldError, UnitInput, useDraft, useShown } from "../fields";
+import { spanUnit, type Unit } from "../units";
 import type { LiveMessage } from "../live";
-import type { Schedule, ScheduleListOutput, ScheduleRun } from "../types";
+import type { Schedule, ScheduleListOutput, ScheduleName, ScheduleRun } from "../types";
 import { NOT_READ_LABEL, NO_FEED_OUTCOME, NO_TRACKER_OUTCOME, RUN_CAUSE_LABEL, RUNNING_LABEL, everyError } from "../words";
 import { Help } from "../help";
 import { Switch } from "../switch";
@@ -87,6 +88,7 @@ function Row({ schedule }: { schedule: Schedule }) {
       <td className={`nowrap${wrong ? " invalid" : ""}`} data-label="Every" onBlur={leave}>
         <span className="when-editor">
           <EveryInput
+            schedule={name}
             every={edit.when}
             label={`${name} every`}
             invalid={wrong !== undefined}
@@ -163,20 +165,29 @@ function LastScan({ last }: { last: ScheduleRun | undefined }) {
   );
 }
 
-/** A Schedule's `when`, like `15m`. */
-export function EveryInput(props: { every: string; onEvery: (every: string) => void; invalid?: boolean; label?: string; autoFocus?: boolean }) {
+/** Each built-in Schedule's unit: the unit of its built-in `when` (bowerbird-schedules `BUILT_IN`). */
+const EVERY_UNIT: Record<ScheduleName, Unit> = {
+  feed_poll: spanUnit("m"),
+  missing_search: spanUnit("d"),
+  library_scan: spanUnit("h"),
+  title_refresh: spanUnit("d"),
+  pruning: spanUnit("d"),
+  watch_sync: spanUnit("h"),
+  certificate: spanUnit("d"),
+};
+
+/** A Schedule's `when` as a number in its unit; it gives the Span to store, empty when nothing is typed. */
+export function EveryInput(props: { schedule: ScheduleName; every: string; onEvery: (every: string) => void; invalid?: boolean; label?: string; autoFocus?: boolean }) {
   return (
-    <input
-      type="text"
-      className="span"
-      aria-label={props.label ?? "Every"}
-      aria-invalid={props.invalid || undefined}
-      placeholder="15m"
+    <UnitInput
+      label={props.label ?? "Every"}
+      unit={EVERY_UNIT[props.schedule]}
+      digits={4}
+      stored={props.every}
+      invalid={props.invalid}
       autoFocus={props.autoFocus}
       required
-      spellCheck={false}
-      value={props.every}
-      onChange={(event) => props.onEvery(event.target.value)}
+      onChange={(stored) => props.onEvery(stored ?? "")}
     />
   );
 }

@@ -6,6 +6,7 @@ import { call } from "../api";
 import { ErrorBox, ErrorWords, Loading, ReleaseName, announceChange, refusalWords, toOperationError, useChoices, useLoad } from "../common";
 import { same } from "../draft";
 import { FieldError, FieldKey, Input, UnitInput, useLeaveGuard } from "../fields";
+import { GB_PER_HOUR, HOURS, PERCENT } from "../units";
 import { BinButton } from "../bin";
 import { Help } from "../help";
 import { onChange, type LiveMessage } from "../live";
@@ -44,7 +45,7 @@ import type {
   Title,
   TitleListOutput,
 } from "../types";
-import { DEFAULT_PROFILE_LABEL, DONE_LABEL, countOf, dotJoined, PREFER_HDR_WORD, RULED_OUT_LABEL, TUNER_SETTING_NAMES, percentOf, percentText, qualityTags, rateLabel, rateOf, rateText, sizeLabel, typedName } from "../words";
+import { DEFAULT_PROFILE_LABEL, DONE_LABEL, countOf, dotJoined, PREFER_HDR_WORD, RULED_OUT_LABEL, TUNER_SETTING_NAMES, qualityTags, rateLabel, sizeLabel, typedName } from "../words";
 import { fieldAt, useSettings } from "./SettingsBlocks";
 
 const RESOLUTIONS: LevelResolution[] = ["2160p", "1080p", "720p", "sd", "any"];
@@ -469,11 +470,12 @@ function ProfilePanel(props: {
           <Row name="Band" tip="profile.tolerance" changed={profile.tolerance !== was?.tolerance} refused={bandRefused}>
             <UnitInput
               label={`${id} band`}
-              unit="%"
-              value={percentText(profile.tolerance)}
-              placeholder={typeof props.band?.default === "string" ? percentText(props.band.default) : undefined}
+              unit={PERCENT}
+              digits={4}
+              stored={profile.tolerance}
+              placeholder={typeof props.band?.default === "string" ? props.band.default : undefined}
               invalid={!!bandRefused}
-              onChange={(text) => edit((p) => void (p.tolerance = percentOf(text)))}
+              onChange={(stored) => edit((p) => void (p.tolerance = stored))}
             />
           </Row>
           <table className="data tuner-levels stack">
@@ -527,7 +529,7 @@ function LevelRow(props: {
   const refused = (["min", "target", "max"] as const).map((end) => props.refusalAt(end)).filter(Boolean);
   const rate = (end: "min" | "target" | "max", label: string) => (
     <td data-label={label}>
-      <UnitInput label={`${name} ${end}`} unit="GB/h" value={rateText(level[end])} invalid={!!props.refusalAt(end)} onChange={(text) => set((l) => void (l[end] = rateOf(text)))} />
+      <UnitInput label={`${name} ${end}`} unit={GB_PER_HOUR} digits={6} stored={level[end]} invalid={!!props.refusalAt(end)} onChange={(stored) => set((l) => void (l[end] = stored))} />
     </td>
   );
   return (
@@ -662,7 +664,7 @@ function ProfileDialog(props: {
           {field(
             "choose_after",
             "Choose after",
-            <input id="tuner-choose_after" type="text" placeholder="1h" value={profile.choose_after ?? ""} onChange={(event) => set((p) => void (p.choose_after = event.target.value || undefined))} />,
+            <UnitInput id="tuner-choose_after" label="Choose after" unit={HOURS} digits={4} stored={profile.choose_after} placeholder="1h" onChange={(stored) => set((p) => void (p.choose_after = stored))} />,
           )}
           <Check profile={id} draft={profile} />
         </>

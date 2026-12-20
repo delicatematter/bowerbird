@@ -1076,22 +1076,6 @@ export function rateBytes(text: string): number | null {
   return text.endsWith("/h") ? sizeBytes(text.slice(0, -2)) : null;
 }
 
-/** A Rate as the number its input holds, in GB/h: `700MB/h` reads 0.7. One that does not read stays as stored. */
-export function rateText(rate: string | null | undefined): string {
-  if (!rate) return "";
-  const bytes = rateBytes(rate);
-  return bytes === null ? rate : String(Number((bytes / 1e9).toFixed(3)));
-}
-
-/** The number typed beside GB/h, as the Rate a Level stores; empty unsets it. */
-export const rateOf = (text: string) => (text.trim() ? `${text.trim()}GB/h` : undefined);
-
-/** A Percent as the number its input holds: `20%` reads 20. */
-export const percentText = (percent: string | null | undefined) => (percent ?? "").replace(/%$/, "");
-
-/** The number typed beside %, as the Percent a Profile stores; empty unsets it. */
-export const percentOf = (text: string) => (text.trim() ? `${text.trim()}%` : undefined);
-
 /** Whether `Frequency` reads it: a count, `/`, then a unit letter or a Span other than 0: `6/m`, `1/2h`. */
 export function isFrequency(text: string): boolean {
   const match = /^(\d+)\/(.+)$/.exec(text);
@@ -1105,23 +1089,17 @@ export function percentValue(text: string): number | null {
   return /^\d+(\.\d+)?%$/.test(text) ? Number(text.slice(0, -1)) : null;
 }
 
-/** What a field that takes a Span says to text it refuses: the server's `Span::EXPECTS`. */
-export function spanError(text: string): string | undefined {
-  return spanSeconds(text) === null ? "A length of time, like 1w2d, 6h or 90s" : undefined;
-}
-
 /** The bounds of a Schedule's `when`, as `bowerbird_core::schedule` holds them. */
 const SHORTEST_EVERY = 60;
 const LONGEST_EVERY = 365 * 86_400;
 
 /** Why `typed` cannot be a Schedule's `when`, if it cannot. A zero or a negative length is under the bound. */
 export function everyError(typed: string): string | undefined {
-  if (/^-|^0+$/.test(typed)) return "At least 1m";
-  const wrong = spanError(typed);
-  if (wrong) return wrong;
-  const seconds = spanSeconds(typed) ?? 0;
-  if (seconds < SHORTEST_EVERY) return "At least 1m";
-  return seconds > LONGEST_EVERY ? "At most 365d" : undefined;
+  if (/^-|^0+$/.test(typed)) return "At least 1 min";
+  const seconds = spanSeconds(typed);
+  if (seconds === null) return A_NUMBER;
+  if (seconds < SHORTEST_EVERY) return "At least 1 min";
+  return seconds > LONGEST_EVERY ? "At most 365 d" : undefined;
 }
 
 /**
@@ -1587,6 +1565,9 @@ export const NOT_TAKEN_LABEL = "Not taken";
 export const NO_SUCH_TITLE = "No such Title";
 /** Its Size field holds a size below zero. */
 export const SIZE_IN_GB = "A size in GB, at least 0";
+
+/** What a field that holds a number before its unit says to anything else. */
+export const A_NUMBER = "A number, at least 0";
 
 /** A Test whose call failed. */
 export const TEST_FAILED = "Failed";

@@ -17,6 +17,7 @@ import { marks, mustGive, originMark, scalar } from "./field-marks";
 import { sayDone } from "./notice";
 import { SaveCancel } from "./save-cancel";
 import { at, withAt } from "./tree";
+import { digitsOf, shownNumber, storedOf, unitOf, unitWords, type Digits, type Unit } from "./units";
 import {
   chosen,
   defaults,
@@ -36,7 +37,7 @@ import {
   type SettingsDraft,
 } from "./draft";
 import type { Field, SaveFieldError, SecretListOutput, SettingsSaveOutput, Written } from "./types";
-import { capitalized, choiceWords, everyError, groupWords, isFrequency, NOT_SET_UP, percentValue, rateBytes, REQUIRED, spanSeconds, type FieldMark } from "./words";
+import { A_NUMBER, capitalized, choiceWords, everyError, groupWords, isFrequency, NOT_SET_UP, percentValue, rateBytes, REQUIRED, spanSeconds, type FieldMark } from "./words";
 
 
 /** Why a simple field refuses `value`, before any save: what it takes. */
@@ -63,7 +64,9 @@ function invalid(field: Field, value: unknown): string | undefined {
                 : field.shape === "frequency"
                   ? typeof value === "string" && isFrequency(value)
                   : true;
-  return fits ? undefined : field.expects;
+  if (fits) return undefined;
+  // The field holds a bare number, so the served words, which show the stored form, would mislead.
+  return ["span", "rate", "frequency"].includes(field.shape) ? A_NUMBER : field.expects;
 }
 
 // ---- The Draft: every unsaved edit on a page.
@@ -597,12 +600,13 @@ export function FieldKey(props: { name: string; children?: ReactNode; origin?: R
   );
 }
 
-/** A value as its input shows it: "15m", "on", "unset". */
+/** A value as read-only text: "15 min", "on", "unset". */
 function shownValue(field: Field, value: unknown): string {
   if (value === null || value === undefined) return UNSET;
   if (field.shape === "switch") return value === true ? "on" : "off";
   if (field.shape === "choice" && typeof value === "string") return choiceWords(value, field);
-  return String(value);
+  const unit = unitOf(field);
+  return unit ? unitWords(String(value), unit) : String(value);
 }
 
 /** A pinned value as text, where it has one: a plain value, or a list of them. A switch stays a switch, disabled. */
@@ -789,18 +793,18 @@ export function Input(props: {
     case "rate":
     case "percent":
     case "frequency": {
-      const placeholder = placeholderOf(field);
+      // Every written shape has its unit.
+      const unit = unitOf(field) as Unit;
       return (
-        <input
-          type="text"
-          className="span"
-          aria-label={label}
-          aria-describedby={describedBy}
-          spellCheck={false}
-          value={typeof value === "string" ? value : ""}
-          placeholder={placeholder}
+        <UnitInput
+          label={label}
+          describedBy={describedBy}
+          unit={unit}
+          digits={digitsOf(field, unit)}
+          stored={typeof value === "string" ? value : null}
+          placeholder={placeholderOf(field)}
           disabled={disabled}
-          onChange={(e) => onChange(fromText(field, e.target.value))}
+          onChange={(stored) => onChange(fromText(field, stored ?? ""))}
         />
       );
     }
@@ -868,11 +872,13 @@ function NumberInput(props: {
   useEffect(() => {
     if (!same(fromText(field, text), value)) setText(value == null ? "" : String(value));
   }, [value]);
+  const unit = unitOf(field);
   return (
-    <span className="number">
+    <span className="unit-input">
       {/* Text, not number: a number input empties itself on "abc", and that would send null. */}
       <input
         type="text"
+        className={`digits-${digitsOf(field, unit)}`}
         inputMode={field.shape === "integer" ? "numeric" : "decimal"}
         aria-label={props.label}
         aria-describedby={props.describedBy}
@@ -884,30 +890,55 @@ function NumberInput(props: {
           onChange(fromText(field, event.target.value));
         }}
       />
+      {unit && <span className="unit">{unit.word}</span>}
     </span>
   );
 }
 
-/** A number typed bare, its unit after the box: `[ 30 ] GB/h`. A value set from outside replaces what was typed. */
-export function UnitInput(props: { label: string; value: string; unit: string; placeholder?: string; invalid?: boolean; onChange: (text: string) => void }) {
-  const [text, setText] = useState(props.value);
-  useEffect(() => setText((now) => (Number(now) === Number(props.value) && now.trim() !== "" ? now : props.value)), [props.value]);
+/**
+ * A number typed bare, its unit after the box: `[ 1.5 ] h`. It takes and gives the stored form (`1h30m`); empty gives
+ * undefined. A value set from outside replaces what was typed.
+ */
+export function UnitInput(props: {
+  label: string;
+  stored: string | null | undefined;
+  unit: Unit;
+  digits: Digits;
+  /** A stored value the empty field stands for. */
+  placeholder?: string | null;
+  invalid?: boolean;
+  disabled?: boolean;
+  describedBy?: string;
+  autoFocus?: boolean;
+  required?: boolean;
+  id?: string;
+  onChange: (stored: string | undefined) => void;
+}) {
+  const { unit } = props;
+  const [text, setText] = useState(shownNumber(props.stored, unit));
+  useEffect(() => setText((now) => (storedOf(now, unit) === (props.stored || undefined) ? now : shownNumber(props.stored, unit))), [props.stored]);
   return (
     <span className="unit-input">
       <input
         type="text"
+        id={props.id}
+        className={`digits-${props.digits}`}
         inputMode="decimal"
         aria-label={props.label}
+        aria-describedby={props.describedBy}
         aria-invalid={props.invalid || undefined}
+        autoFocus={props.autoFocus}
+        required={props.required}
         spellCheck={false}
         value={text}
-        placeholder={props.placeholder}
+        placeholder={props.placeholder ? shownNumber(props.placeholder, unit) : undefined}
+        disabled={props.disabled}
         onChange={(event) => {
           setText(event.target.value);
-          props.onChange(event.target.value);
+          props.onChange(storedOf(event.target.value, unit));
         }}
       />
-      <span className="unit">{props.unit}</span>
+      <span className="unit">{unit.word}</span>
     </span>
   );
 }

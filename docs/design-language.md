@@ -13,7 +13,7 @@ Every page follows these rules. Each names what implements it. `design-check` (`
 5. A setting row is its full key, its control and at most one `?`, and the key has a base and a name that says what the setting does (`library.auto_adopt`).
    `FieldEditor`, `FieldKey` (ui/src/fields.tsx). Checked.
 6. On or off is the `Switch`, the sliding switch that is red when on ; a number is an input with its unit after it.
-   `Switch` (ui/src/switch.tsx), red when on: none yet (#2977); `UnitInput` (fields.tsx). Checked: no on/off select, no checkbox.
+   `Switch` (ui/src/switch.tsx), red when on: none yet (#2977). Checked: no on/off select, no checkbox.
 7. An edited row carries the edited mark, and the mark is red: a change that is pending and not applied is marked red on every page, the edited mark of a row or a cell and a count of pending changes alike. An error stays told apart by its word and its box. A page saves the way every other Settings page saves.
    `FieldEditor` (`.field.changed`); the red is `--edited` (ui/src/style.css), read by `.field.changed`, `tr.changed`, `.changed-count` and the Organizer's marks; `DraftProvider` (fields.tsx) and `SaveCancel` (ui/src/save-cancel.tsx).
 8. A hint is one plain sentence behind a `?`, a line has at most one `?`, and a hint never mentions a default or that nothing is saved.
@@ -87,3 +87,7 @@ Every page follows these rules. Each names what implements it. `design-check` (`
     `Loading` (common.tsx).
 42. The settings of one thing (one top-level key, like `tmdb`) sit on one page. They are split across menus only for a reason a person using the pages would agree with. A product decision.
     `ui/src/settings-homes.json`. Checked: a top-level key homed on two pages fails, unless design-check's `SPLITS` gives its reason.
+43. An input field never contains a unit. The field holds the number, and the unit stands right after the field: `120` and then `GB/s`. Each key has one fixed unit, the unit of its built-in value; the number may have decimals. A read-only value is written the same way: number, space, unit. A product decision.
+    `UnitInput` (ui/src/fields.tsx), units in ui/src/units.ts. Checked: no input value or placeholder carries a unit, and a duration, size, rate, percentage or frequency key is a `UnitInput`.
+44. An input field is as wide as the value expected in it. A field for a few digits (days, hours, a percentage, a count) is narrow; a path, an address or a name is wide. A product decision.
+    `digitsOf` (ui/src/units.ts): widths of 4, 6 or 10 digits, so fields on a page line up. Checked: every `UnitInput` has one of those widths.

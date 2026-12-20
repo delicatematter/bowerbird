@@ -47,7 +47,6 @@ import {
   seasonsLabel,
   sizeBytes,
   sizeLabel,
-  spanError,
   spanSeconds,
   titleState,
   tone,
@@ -65,16 +64,12 @@ import {
 } from "../src/words.ts";
 import { HINTS } from "../src/hints.ts";
 
-test("a Span reads as the server reads it, and the rest is refused naming the form", () => {
+test("a Span reads as the server reads it", () => {
   assert.equal(spanSeconds("1w2d"), 9 * 86_400);
   assert.equal(spanSeconds("2h15s"), 7_215);
   assert.equal(spanSeconds("1d"), spanSeconds("24h"));
   assert.equal(spanSeconds("0s"), 0);
-  for (const wrong of ["", "7", "-1d", "1.5h", "1y", "1h1d", "1d1d", "1D", "4294967296s"]) {
-    assert.equal(spanSeconds(wrong), null, wrong);
-    assert.equal(spanError(wrong), "A length of time, like 1w2d, 6h or 90s", wrong);
-  }
-  assert.equal(spanError("90s"), undefined);
+  for (const wrong of ["", "7", "-1d", "1.5h", "1y", "1h1d", "1d1d", "1D", "4294967296s"]) assert.equal(spanSeconds(wrong), null, wrong);
 });
 
 test("a Frequency reads as the server reads it", () => {

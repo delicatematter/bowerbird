@@ -2,10 +2,11 @@
 import { useEffect, useId, useRef, useState, type ChangeEvent, type ReactNode } from "react";
 import { call, type OperationError } from "./api";
 import { ErrorBox, fieldOf, toOperationError } from "./common";
-import { FieldError, namedChoice } from "./fields";
+import { FieldError, namedChoice, UnitInput } from "./fields";
+import { GB, MINUTES } from "./units";
 import { TestButton } from "./test-button";
 import type { Profile, ProfileCheckOutput, Title, TitleListOutput } from "./types";
-import { choiceWords, nameAndYear, qualityLabel, spanLabel, NO_SUCH_TITLE, NOT_TAKEN_LABEL, SIZE_IN_GB, TAKEN_LEVEL_LABEL, TEST_FAILED } from "./words";
+import { A_NUMBER, choiceWords, nameAndYear, qualityLabel, sizeBytes, spanLabel, spanSeconds, NO_SUCH_TITLE, NOT_TAKEN_LABEL, SIZE_IN_GB, TAKEN_LEVEL_LABEL, TEST_FAILED } from "./words";
 
 /** The Check's answer as its result's first words read it. */
 const checkWords = (result: ProfileCheckOutput) =>
@@ -52,15 +53,17 @@ export function Check({ profile, draft }: { profile: string; draft?: Profile }) 
   const offered = useTitlesNamed(titleTyped);
   const titles = useId();
   const picked = titleNamed(titleTyped, offered);
-  const [gb, setGb] = useState("");
-  const [running, setRunning] = useState("");
+  const [size, setSize] = useState<string>();
+  const [running, setRunning] = useState<string>();
   const [result, setResult] = useState<ProfileCheckOutput>();
   const [error, setError] = useState<OperationError>();
   const button = useRef<HTMLButtonElement>(null);
-  const sizeRefused = Number(gb) < 0;
+  const bytes = size === undefined ? 0 : sizeBytes(size);
+  const sizeRefused = bytes === null;
+  const runningWrong = running !== undefined && spanSeconds(running) === null;
   const check = () => {
     setError(undefined);
-    if (sizeRefused) {
+    if (sizeRefused || runningWrong) {
       setResult(undefined);
       return Promise.resolve(undefined);
     }
@@ -71,8 +74,8 @@ export function Check({ profile, draft }: { profile: string; draft?: Profile }) 
     }
     const input: Record<string, unknown> = draft ? { draft, release_name: name.trim() } : { profile_id: profile, release_name: name.trim() };
     if (picked) input.title_id = picked.id;
-    if (Number(gb) > 0) input.bytes = Math.round(Number(gb) * 1e9);
-    if (running.trim()) input.running = running.trim();
+    if (bytes) input.bytes = bytes;
+    if (running) input.running = running;
     return call<ProfileCheckOutput>("profile_check", input).then(
       (answer) => {
         setResult(answer);
@@ -106,6 +109,10 @@ export function Check({ profile, draft }: { profile: string; draft?: Profile }) 
     set(event.target.value);
     if (runningRefused) setError(undefined);
   };
+  const retyped = (set: (stored: string | undefined) => void) => (stored: string | undefined) => {
+    set(stored);
+    if (runningRefused) setError(undefined);
+  };
   return (
     <>
       <h3>Check</h3>
@@ -121,14 +128,14 @@ export function Check({ profile, draft }: { profile: string; draft?: Profile }) 
         {field(
           "check-size",
           "Size",
-          <input id="check-size" type="number" min="0" step="any" placeholder="GB" value={gb} onChange={edit(setGb)} />,
+          <UnitInput id="check-size" label="Size" unit={GB} digits={6} stored={size} onChange={retyped(setSize)} />,
           sizeRefused ? SIZE_IN_GB : undefined,
         )}
         {field(
           "check-running",
           "Running time",
-          <input id="check-running" type="text" placeholder="2h10m" value={running} onChange={edit(setRunning)} />,
-          runningRefused,
+          <UnitInput id="check-running" label="Running time" unit={MINUTES} digits={4} stored={running} onChange={retyped(setRunning)} />,
+          runningWrong ? A_NUMBER : runningRefused,
         )}
         {field(
           "check-title",

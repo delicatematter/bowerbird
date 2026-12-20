@@ -33,25 +33,25 @@ const scheduleAnswers = {
   },
 };
 
-// Mutation: Row's `wrong` without `shown`: "1" is refused on the way to 15m.
+// Mutation: Row's `wrong` without `shown`: "0" is refused on the way to 0.5.
 test("an Every on its way to 15m is not refused until its box is left", async () => {
   const page = await mount(() => createElement(DraftProvider, null, createElement(Schedules)), "/settings/schedules", scheduleAnswers);
   const every = page.find<HTMLInputElement>("feed_poll every", "input");
   const cell = () => every.closest("td") ?? undefined;
-  await page.type(every, "1");
+  await page.type(every, "0");
   assert.equal(refusal(cell()), undefined, "nothing while typing");
   assert.equal(every.getAttribute("aria-invalid"), null);
   await page.leave(every);
-  assert.equal(refusal(cell()), "A length of time, like 1w2d, 6h or 90s");
+  assert.equal(refusal(cell()), "At least 1 min");
 });
 
 // Mutation: `save` not setting `tried`: Enter in a box never left sends nothing and says nothing.
 test("Enter in an Every never left shows its refusal and sends nothing", async () => {
   const page = await mount(() => createElement(DraftProvider, null, createElement(Schedules)), "/settings/schedules", scheduleAnswers);
   const every = page.find<HTMLInputElement>("feed_poll every", "input");
-  await page.type(every, "1");
+  await page.type(every, "0");
   await page.press(every, "Enter");
-  assert.equal(refusal(every.closest("td") ?? undefined), "A length of time, like 1w2d, 6h or 90s");
+  assert.equal(refusal(every.closest("td") ?? undefined), "At least 1 min");
   assert.equal(calls.filter((call) => call.name === "schedule_set").length, 0);
 });
 

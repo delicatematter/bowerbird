@@ -79,12 +79,12 @@ test("a running time past a day reads in days, as the Levels' words read it", as
 // `profile_check`'s refusal of a bad Span, word for word as the server answers it.
 const BAD_RUNNING = "running: a length of time, like 1w2d, 6h or 90s";
 
-test("a running time the server refuses reads at the Running time field, in the words it takes", async () => {
+test("a running time that is not a number reads at the Running time field and is never sent", async () => {
   const page = await open(() => refusal("invalid_input", BAD_RUNNING));
   await page.type(labeled(page, "Release name"), "Film.2020.1080p.WEB-DL-A");
   await page.type(labeled(page, "Running time"), "two hours");
   await page.click(page.find("Check", "button"));
-  assert.equal(shownAt(page, "Running time"), "A length of time, like 1w2d, 6h or 90s");
+  assert.equal(shownAt(page, "Running time"), "A number, at least 0");
   assert.equal(shownAt(page, "Release name"), undefined);
   assert.equal(alerts(page), 0);
   assert.doesNotMatch(page.text(), /Running:/);

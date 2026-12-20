@@ -58,7 +58,7 @@ test("a refusal on a Settings page and one in a dialog have one markup and one c
   await settings.leave(stalled);
   const [onPage] = refusals(settings);
   assert.ok(onPage, "the Settings page refuses soon");
-  assert.equal(words(onPage), "A length of time, like 1w2d, 6h or 90s");
+  assert.equal(words(onPage), "A number, at least 0");
   const page = shape(onPage);
 
   const library = await mount(() => createElement(SettingsSubpage, { page: "storage", user: {} as User, onChanged: () => {} }), "/settings/storage", {

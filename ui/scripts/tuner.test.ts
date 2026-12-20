@@ -251,7 +251,7 @@ test("a point typed as 200 reads +200 once left; -300 stays; a Minimum increase 
   assert.equal(values["engine.points"].recorded_from_tv, -400);
 });
 
-// #2932. Mutation: `rateText` returning the stored Rate, or the unit drawn inside the input.
+// #2932. Mutation: `shownNumber` returning the stored Rate, or the unit drawn inside the input.
 test("a size or a percent is a bare number in its input, the unit after it", async () => {
   const page = await open();
   const target = page.find<HTMLInputElement>("hd Level 1 target", "input");

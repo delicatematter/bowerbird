@@ -39,8 +39,8 @@ test("each Schedule shows its raw name, a Switch and its cadence; no Save before
   assert.equal(page.find("feed_poll", "code").tagName, "CODE");
   assert.equal(page.find("feed_poll on", "button").getAttribute("aria-checked"), "true");
   const every = page.find<HTMLInputElement>("feed_poll every", "input");
-  assert.equal(every.value, "15m");
-  assert.equal(every.placeholder, "15m");
+  assert.equal(every.value, "15");
+  assert.equal(every.nextElementSibling?.textContent, "min");
   assert.equal(saveButtons(page).length, 0);
 });
 
@@ -56,9 +56,9 @@ test("switching a Schedule off shows Save, which sends it off", async () => {
 test("a new cadence is saved by Enter; typed back to the old one, Save goes", async () => {
   const page = await mount(Page, "/settings/schedules", answers);
   const every = page.find<HTMLInputElement>("library_scan every", "input");
-  await page.type(every, "6h");
+  await page.type(every, "6");
   assert.equal(saveButtons(page).length, 0, "the same value is no change");
-  await page.type(every, "12h");
+  await page.type(every, "12");
   assert.ok(saveButtons(page).length > 0);
   await key(every, "Enter");
   await settle();
@@ -71,7 +71,7 @@ test("Escape puts the row back", async () => {
   await page.type(every, "30m");
   await page.click(page.find("feed_poll on", "button"));
   await key(every, "Escape");
-  assert.equal(page.find<HTMLInputElement>("feed_poll every", "input").value, "15m");
+  assert.equal(page.find<HTMLInputElement>("feed_poll every", "input").value, "15");
   assert.equal(page.find("feed_poll on", "button").getAttribute("aria-checked"), "true");
   assert.equal(saveButtons(page).length, 0);
 });
@@ -81,10 +81,10 @@ test("a wrong cadence is refused where it is typed and never sent", async () => 
   const every = page.find<HTMLInputElement>("feed_poll every", "input");
   await page.type(every, "15 minutes");
   await page.leave(every);
-  assert.ok(page.find("A length of time, like 1w2d, 6h or 90s"));
+  assert.ok(page.find("A number, at least 0"));
   assert.equal(every.getAttribute("aria-invalid"), "true");
-  await page.type(every, "30s");
-  assert.ok(page.find("At least 1m"));
+  await page.type(every, "0.5");
+  assert.ok(page.find("At least 1 min"));
   await key(every, "Enter");
   await page.click(saveButtons(page)[0]!);
   assert.deepEqual(sets(), []);

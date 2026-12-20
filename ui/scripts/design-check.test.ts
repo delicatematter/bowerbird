@@ -35,22 +35,22 @@ const answers: Answers = {
         field("engine.upgrade_language_when_done", "switch"),
       ),
       group("qbittorrent", field("qbittorrent.url", "text"), field("qbittorrent.password", "secret")),
-      group("downloads", field("downloads.replace_not_started_after", "span")),
+      group("downloads", field("downloads.replace_not_started_after", "span", { default: "12h" })),
       group("metadata", field("metadata.films", "text")),
       group("relay", field("relay.url", "text")),
-      group("tmdb", field("tmdb.api_key", "secret", { nullable: true }), field("tmdb.rate_limit", "rate")),
+      group("tmdb", field("tmdb.api_key", "secret", { nullable: true }), field("tmdb.rate_limit", "rate", { default: "1.8GB/h" })),
       group("compare", group("compare.sonarr", field("compare.sonarr.url", "text"), field("compare.sonarr.api_key", "secret", { nullable: true }))),
       group(
         "auth",
-        field("auth.token_lifetime", "span"),
+        field("auth.token_lifetime", "span", { default: "90d" }),
         field("auth.public_url", "text"),
         field("auth.oidc", "group", { nullable: true, fields: [field("auth.oidc.issuer", "text"), field("auth.oidc.client_secret", "secret")] }),
       ),
-      group("wants", field("wants.ask_after", "span")),
+      group("wants", field("wants.ask_after", "span", { default: "1h" })),
       group("trackers", field("trackers.backlog_search", "switch")),
       group("matching", field("matching.refuse_extras", "switch")),
       group("observability", field("observability.level", "text")),
-      group("retention", field("retention.events", "span")),
+      group("retention", field("retention.events", "span", { default: "30d" })),
       group("serve", field("serve.port", "integer", { default: 9090, restarts: "A new port applies after a restart." })),
     ],
     values: { tmdb: { api_key: "tmdb.api_key" }, auth: { oidc: { issuer: "https://accounts.example/", client_secret: "auth.oidc.client_secret" } }, compare: { sonarr: { url: "http://sonarr.example:8989", api_key: "compare.sonarr.api_key" } }, engine: { points: { hdr: 200 }, min_increase: { film: 100, show: 150 }, languages: ["original"], upgrade_language_when_done: true } },
@@ -100,6 +100,17 @@ const answers: Answers = {
   relay_about: { url: "https://relay.example/", reached: null },
   "/auth/session": { oidc: null, setup: false, password_sign_in: true, user: USER, by_oidc: false },
 };
+
+/** The keys whose served type carries a unit, by the fixture's shapes: each must be a `UnitInput` (rule 43). */
+const UNIT_SHAPES = new Set<Field["shape"]>(["span", "rate", "percent", "frequency"]);
+const fixtureFields = (fields: Field[]): Field[] => fields.flatMap((one) => [one, ...fixtureFields(one.fields)]);
+const UNIT_KEYS = new Set(
+  [...fixtureFields((answers.settings_get as { fields: Field[] }).fields), ...Object.values((answers.config_schema as { fields: Record<string, Field[]> }).fields).flat()]
+    .filter((one) => UNIT_SHAPES.has(one.shape))
+    .map((one) => one.key),
+);
+/** A number with a unit in one value: `12h`, `1d12h`, `1.8GB/h`, `20%`, `10/m`, `5 GB`. */
+const UNIT_IN_VALUE = /^\d+(\.\d+)?\s*(%|[KMGT]?B(\/[hs])?|min|\/[wdhms]|\/\d+[wdhms])$|^(\d+[wdhms])+$/i;
 
 /** A rule of docs/design-language.md, by its number, and what breaks it on the drawn page. */
 type Rule = { rule: number; name: string; broken: (root: HTMLElement) => string[] };
@@ -251,6 +262,19 @@ const RULES: Rule[] = [
     broken: (root) => [...root.querySelectorAll<HTMLElement>("button")].filter((button) => /^[^\p{L}\p{N}?]+$/u.test(words(button))).map(named),
   },
   {
+    rule: 43,
+    name: "an input never contains a unit",
+    broken: (root) => [
+      ...[...root.querySelectorAll<HTMLInputElement>("input:not([type=hidden]):not([type=password])")].filter((input) => UNIT_IN_VALUE.test(input.value.trim()) || UNIT_IN_VALUE.test(input.placeholder.trim())).map(named),
+      ...[...root.querySelectorAll<HTMLElement>(".field[data-key]")].filter((row) => UNIT_KEYS.has(row.dataset.key ?? "") && !row.querySelector(".unit-input input")).map((row) => row.dataset.key ?? ""),
+    ],
+  },
+  {
+    rule: 44,
+    name: "a field with a unit is as wide as its value",
+    broken: (root) => [...root.querySelectorAll(".unit-input input")].filter((input) => !/\bdigits-(4|6|10)\b/.test(input.className)).map(named),
+  },
+  {
     rule: 28,
     name: "a list's heading carries its ?",
     broken: (root) => [...root.querySelectorAll(".list-head")].filter((head) => !head.querySelector(".help-mark")).map(words),
@@ -309,6 +333,8 @@ const BREAKS: Record<number, string> = {
   28: `<div class="list-head"><h2>Users</h2></div>`,
   36: "<button>+</button>",
   30: `<div class="error-box"><p>Error <button class="help-mark">?</button></p></div>`,
+  43: `<div class="field" data-key="wants.ask_after"><input type="text" value="12h"></div>`,
+  44: `<span class="unit-input"><input type="text" aria-label="wants.ask_after"><span class="unit">h</span></span>`,
 };
 
 test("design-check sees a hand-made break of each rule it checks, and allows only Settings pages", () => {
