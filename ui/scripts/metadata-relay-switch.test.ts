@@ -78,7 +78,7 @@ test("a TMDB key that is set is not missing", async () => {
   assert.equal(page.findAll((element) => element.classList.contains("required-mark")).length, 0);
 });
 
-test("tvdb.pin and tmdb.rate_limit are drawn under Advanced, raw, and not on Metadata", async () => {
+test("with the Relay switch off, tmdb.rate_limit and tvdb.pin show beside their keys, and not under Advanced", async () => {
   const given = answers("tmdb", "skyhook");
   const limit = (key: string) => field(key, "group", { fields: [field(`${key}.burst`, "number", { default: 10 })] });
   const fields = [
@@ -87,12 +87,8 @@ test("tvdb.pin and tmdb.rate_limit are drawn under Advanced, raw, and not on Met
   ];
   given.settings_get = { ...(given.settings_get as object), fields } as never;
   given.system_info = { ...(given.system_info as object), version: "0.1.0", commit: "unknown" };
-  const row = (page: Awaited<ReturnType<typeof open>>) =>
-    page.findAll((element) => element.matches(".field") && element.dataset.key !== undefined).map((found) => found.dataset.key);
-  const advanced = await mount(() => createElement(SettingsSubpage, { page: "advanced", user: {} as User, onChanged: () => {} }), "/settings/advanced", given);
-  const drawn = row(advanced);
-  assert.ok(["tvdb.pin", "tmdb.rate_limit"].every((key) => drawn.includes(key)), `drawn: ${drawn}`);
-  assert.ok(!drawn.includes("tmdb.api_key") && !drawn.includes("tvdb.api_key"), "the keys stay on Metadata");
   const metadata = await mount(() => createElement(SettingsSubpage, { page: "metadata", user: {} as User, onChanged: () => {} }), "/settings/metadata", given);
-  assert.deepEqual(row(metadata), ["metadata.films", "tmdb.api_key", "tvdb.api_key"]);
+  assert.deepEqual(keys(metadata), ["metadata.films", "tmdb.api_key", "tmdb.rate_limit", "tvdb.api_key", "tvdb.pin"]);
+  const advanced = await mount(() => createElement(SettingsSubpage, { page: "advanced", user: {} as User, onChanged: () => {} }), "/settings/advanced", given);
+  assert.deepEqual(keys(advanced), []);
 });

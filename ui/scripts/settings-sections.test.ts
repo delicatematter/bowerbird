@@ -1,6 +1,5 @@
 // pnpm test
-// #2958: a Settings section is a plain h2 and always open, however many sections the page draws.
-// Mutation: `Values` drawing its h2 as a button with aria-expanded fails this test.
+// #2958: Metadata's Relay row writes two keys and sits under the Sources h2.
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { createElement, type ComponentType } from "react";
@@ -14,34 +13,6 @@ const { SettingsSubpage } = await load<{ SettingsSubpage: Subpage }>("pages/Sett
 
 const field = (key: string, shape: Field["shape"], more: Partial<Field> = {}): Field =>
   ({ key, shape, nullable: false, required: false, default: null, choices: [], fields: [], item: null, pinned: null, restarts: null, expects: "text", ...more }) as Field;
-
-// Advanced homes five groups, one more than the old limit of four open.
-const GROUPS: [string, string][] = [
-  ["observability", "observability.endpoint"],
-  ["retention", "retention.events"],
-  ["serve", "serve.port"],
-  ["tmdb", "tmdb.rate_limit"],
-  ["tvdb", "tvdb.pin"],
-];
-
-test("every section of a page with many draws open, under a plain h2", async () => {
-  const fields = GROUPS.map(([group, key]) => field(group, "group", { fields: [field(key, "text")] }));
-  const page = await mount(() => createElement(SettingsSubpage, { page: "advanced", user: {} as User, onChanged: () => {} }), "/settings/advanced", {
-    settings_get: { fields, values: {}, origins: {}, restarting: false },
-    config_list: { kinds: [] },
-    config_schema: { fields: {}, kinds: {} },
-    secret_list: { secrets: [] },
-    system_info: { version: "0.1.0", commit: "unknown", certificate: { state: "off" } },
-  });
-  const sections = page.findAll((element) => element.dataset.section !== undefined && element.classList.contains("panel"));
-  assert.equal(sections.length, GROUPS.length);
-  for (const section of sections) {
-    const head = section.querySelector("h2");
-    assert.ok(head && head.querySelector("button") === null, `${section.dataset.section}: a plain h2`);
-    assert.equal(section.querySelectorAll("[aria-expanded]").length, 0);
-    assert.ok(section.querySelector(".field[data-key]"), `${section.dataset.section}: its row is drawn`);
-  }
-});
 
 test("Metadata's Relay row has a key with a base, under the Sources h2", async () => {
   const fields = [

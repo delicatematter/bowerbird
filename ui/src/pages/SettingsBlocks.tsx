@@ -413,7 +413,9 @@ export function MetadataSources() {
         <>
           {/* Films from TMDB read nothing without its key; shows fall back to Skyhook without TheTVDB's. */}
           {show("tmdb.api_key", tmdbMissing ? { required: true, nullable: false } : undefined)}
+          {show("tmdb.rate_limit")}
           {show("tvdb.api_key")}
+          {show("tvdb.pin")}
         </>
       )}
     </div>

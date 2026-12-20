@@ -85,3 +85,5 @@ Every page follows these rules. Each names what implements it. `design-check` (`
     `KindTag`, `KindMark` (common.tsx); ui/scripts/color-off.test.ts.
 41. While something is fetched, the page shows a spinner or a progress line where the result will be. A product decision.
     `Loading` (common.tsx).
+42. The settings of one thing (one top-level key, like `tmdb`) sit on one page. They are split across menus only for a reason a person using the pages would agree with. A product decision.
+    `ui/src/settings-homes.json`. Checked: a top-level key homed on two pages fails, unless design-check's `SPLITS` gives its reason.
