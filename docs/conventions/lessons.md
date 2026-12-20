@@ -27,7 +27,7 @@ What has bitten us, one line each, and what to do instead. Lessons, not rules: n
 
 ## Outside services
 
-- Tracker Two's unasked gzip read as signed out (#602), Tracker One's empty 200 as no results (#477), and the relay's own 404 as TMDB's not found, because the stand-in relay answered a bare 404 (#2152): compare with what the site documents, or the relay's code, and record the real answer as a fixture first.
+- Tracker Two's unasked gzip read as signed out (#602), Tracker One's empty 200 as no results (#477), and the relay's own 404 as TMDB's not found, because the stand-in relay answered a bare 404 (#2152). The Let's Encrypt stand-in checked at once and never lost an account, so the crate's 16 s poll and a forgotten account passed every test until Pebble (#2859): compare with what the site documents, or the relay's code, and record the real answer as a fixture first.
 - A retried sign-in can lock a private tracker account (#599): once a request carrying the Access has left, the attempt is spent.
 - A passkey in a path slipped past a redactor that knew parameter names (#328), and a recorded Sonarr and Radarr listing is a list of what someone owns (#916): redact by the Access's values, and never record a listing of what the operator owns. Twelve Tracker fixtures kept real titles, groups, ids and info hashes, and #2424 rewrote them: a kept fixture gets made-up ones in the recorded shape.
 - reqwest sent `X-Api-Key` on across a redirect to another host (#855), and `matroska` allocated from sizes in the file, so 30 bytes aborted the process (#853): check what a crate does with hostile input before it sees an outside answer or file.
