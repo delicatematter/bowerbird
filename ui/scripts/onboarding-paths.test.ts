@@ -42,7 +42,9 @@ test("Next stays off until each slot has a found folder; the same-folder switch 
   assert.equal(next(page).disabled, true);
   assert.match(page.text(), /Pick a folder for films and for shows/);
   await pick(page, "Folder for films", "/media/films");
-  assert.match(words(slots(page)[0] as HTMLElement), /Found · Hard link/);
+  assert.match(words(slots(page)[0] as HTMLElement), /Found/);
+  // #2946: the probe's method is not what placement uses, so none is shown.
+  assert.doesNotMatch(words(slots(page)[0] as HTMLElement), /Hard link/);
   assert.equal(next(page).disabled, true);
   await pick(page, "Folder for shows", "/nowhere");
   assert.match(words(slots(page)[1] as HTMLElement), /No folder/);

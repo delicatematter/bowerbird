@@ -279,7 +279,7 @@ async function singleFieldDialogs(draw: () => Promise<Page>): Promise<string[]> 
  * that passes a rule listed here fails, so the pull request that fixes it removes the entry.
  */
 const ALLOWED: Record<string, Partial<Record<number, number>>> = {
-  storage: { 2: 2946, 3: 2946, 4: 2946, 5: 2946, 36: 2991 },
+  storage: { 36: 2991 },
   trackers: { 28: 2976 },
   downloads: { 36: 2991 },
   metadata: { 19: 2975, 36: 2975 },

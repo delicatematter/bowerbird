@@ -15,7 +15,6 @@ import { ConfigItems, DnsName, Matching, MediaPaths, MetadataSources, SettingVal
 import { Schedules } from "./Schedules";
 import { Stats } from "./Stats";
 import { Secrets } from "./Secrets";
-import { IMPORT_STEP_PATH, ONBOARDING_PATH } from "../onboarding";
 import { Warnings } from "./Warnings";
 import { CompareConnections } from "./CompareConnections";
 
@@ -140,9 +139,6 @@ function Blocks({ page, user, onChanged }: { page: SettingsPage; user: User; onC
       return (
         <Subpage page={page} head={<PageHead title="Storage" />}>
           <MediaPaths />
-          <p>
-            <Link to={ONBOARDING_PATH}>Onboarding</Link> · <Link to={IMPORT_STEP_PATH}>Import</Link>
-          </p>
         </Subpage>
       );
     case "tuner":

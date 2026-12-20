@@ -1,164 +1,108 @@
-// Explain… on Settings > Storage (#2520): one Title traced down its Kind's column to where it lands. Every verdict, the
-// Default card's step and where it lands are `placement_explain`'s `by_rules`; the page never judges a rule (BEHAVIORS 5.35).
-import { useState, type CSSProperties, type ReactNode } from "react";
-import { call } from "./api";
-import { ErrorBox, Loading, Tags, useLoad } from "./common";
-import type { LiveMessage } from "./live";
-import { TitleCard } from "./title-card";
-import type { PlacementExplainOutput, PlacementRule, PlacementStep, TitleSummary } from "./types";
-import { EXPLAIN_HEAD, EXPLAIN_STAGE, LANDS_BY, LANDS_NOWHERE, PLACEMENT_VERDICT_MARK, capitalized, everyOther, ordinal, placementVerdictWord } from "./words";
+// Explain on Settings > Storage (#2946): one fixed example that ships with the binary, never the Library. The Rust test
+// `the_explain_example_lands_where_it_is_drawn` runs the real placement over `placement-example.json`.
+import { useState, type CSSProperties } from "react";
+import { KindMark } from "./common";
+import EXAMPLE from "./placement-example.json";
+import { capitalized, everyOther, EXPLAIN_COLUMNS } from "./words";
+import { kindsWord } from "./placement-rules";
+import type { Kind, PlacementRule } from "./types";
 
-/** One Kind's column as the board draws it: its cards in order, then its Default. */
-export type Lane = { kind: string; cards: { id: string; rules: PlacementRule[] }[]; defaultId?: string };
+type Example = {
+  library: { media_paths: { id: string; path: string; placement?: PlacementRule[] }[]; default_for_films: string; default_for_shows: string };
+  titles: { kind: Kind; name: string; year: number; tags: string[]; media_path: string; folder: string }[];
+};
 
-const configApplied = (change: LiveMessage) => change.kind === "event" && change.event.name === "config_applied";
+const { library, titles: TITLES } = EXAMPLE as Example;
+const MEDIA_PATHS = library.media_paths;
 
-export function ExplainPanel(props: { lanes: Lane[]; examples: TitleSummary[]; method: (id: string) => string | undefined }) {
-  const { lanes, examples } = props;
-  const [picked, setPicked] = useState(examples[0]?.title.id);
-  const shown = examples.find((example) => example.title.id === picked) ?? examples[0];
+/** The rules in the order they are tried: each Media path's, top to bottom, then each Kind's default. */
+const RULES = [
+  ...MEDIA_PATHS.flatMap((media_path) =>
+    (media_path.placement ?? []).map((rule) => ({
+      words: `${capitalized(kindsWord(rule.kind))} tagged ${(rule.tags ?? []).join(", ")}`,
+      media_path: media_path.id,
+    })),
+  ),
+  { words: everyOther("film"), media_path: library.default_for_films },
+  { words: everyOther("show"), media_path: library.default_for_shows },
+];
+
+type Title = Example["titles"][number];
+
+// In the example each Media path has one rule, so a Title's Media path names its rule.
+const ruleOf = (title: Title) => RULES.findIndex((rule) => rule.media_path === title.media_path);
+const pathOf = (title: Title) => MEDIA_PATHS.findIndex((media_path) => media_path.id === title.media_path);
+
+/** The lines between two columns: one per Title, from row `from` to row `to`. */
+function Lines({ pairs, lit }: { pairs: [number, number][]; lit?: number }) {
+  const row = 100 / TITLES.length;
   return (
-    <section className="panel explain" aria-label={EXPLAIN_HEAD}>
-      <div className="explain-head">
-        <span className="explain-pick">
-          <span className="muted">{EXPLAIN_STAGE.example}</span>
-          <span className="segmented" role="group" aria-label={EXPLAIN_STAGE.example}>
-            {examples.map(({ title }) => (
-              <button key={title.id} type="button" className={title.id === shown?.title.id ? "on" : undefined} aria-pressed={title.id === shown?.title.id} onClick={() => setPicked(title.id)}>
-                {title.name}
-              </button>
-            ))}
-          </span>
-        </span>
-      </div>
-      {shown && <Traced key={shown.title.id} summary={shown} lanes={lanes} method={props.method} />}
-    </section>
+    <svg className="explain-lines" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+      {pairs.map(([from, to], index) => (
+        <line
+          key={index}
+          className={index === lit ? "lit" : undefined}
+          x1="0"
+          y1={(from + 0.5) * row}
+          x2="100"
+          y2={(to + 0.5) * row}
+          vectorEffect="non-scaling-stroke"
+        />
+      ))}
+    </svg>
   );
 }
 
-function Traced({ summary, lanes, method }: { summary: TitleSummary; lanes: Lane[]; method: (id: string) => string | undefined }) {
-  const { title } = summary;
-  const explained = useLoad(`placement_explain/${title.id}`, () => call<PlacementExplainOutput>("placement_explain", { title_id: title.id }), configApplied);
-  if (explained.status === "failed") return <ErrorBox error={explained.error} />;
-  if (explained.status !== "ready") return <Loading />;
-  const { steps, default: fallback, lands, folder } = explained.value.by_rules;
-  const stepOf = (id: string) => steps.find((step) => step.media_path_id === id);
+export function ExplainPanel() {
+  const [lit, setLit] = useState<number>();
+  const litTitle = lit === undefined ? undefined : TITLES[lit];
+  const on = (index: number) => ({ onMouseEnter: () => setLit(index), onMouseLeave: () => setLit(undefined) });
   return (
-    <div className="explain-diagram" style={{ "--lanes": lanes.length } as CSSProperties}>
-      <div className="explain-left">
-        <Stage n={1}>{EXPLAIN_STAGE.title}</Stage>
-        <ul className="grid explain-title">
-          <TitleCard summary={summary}>
-            <Tags tags={title.tags} />
-          </TitleCard>
-        </ul>
-        <Stage n={2}>{EXPLAIN_STAGE.kind}</Stage>
-        <span className="explain-kinds">
-          {lanes.map(({ kind }) => (
-            <span key={kind} className={kind === title.kind ? "explain-kind lit" : "explain-kind"}>
-              {capitalized(kind)}
-            </span>
+    <section className="panel explain" aria-label="Explain">
+      <div className="panel-head">
+        <h2>Explain</h2>
+      </div>
+      <div className="explain-picture" style={{ "--rows": TITLES.length } as CSSProperties}>
+        <span className="explain-col-head">{EXPLAIN_COLUMNS.title}</span>
+        <span />
+        <span className="explain-col-head">{EXPLAIN_COLUMNS.rule}</span>
+        <span />
+        <span className="explain-col-head">{EXPLAIN_COLUMNS.media_path}</span>
+        <ul className="explain-col">
+          {TITLES.map((title, index) => (
+            <li key={title.name} className={index === lit ? "explain-row lit" : "explain-row"} data-title={title.name} {...on(index)}>
+              <span className="explain-title-line">
+                <KindMark kind={title.kind} />
+                <b>{title.name}</b> <span className="figure muted">{title.year}</span>
+              </span>
+              <span className="explain-tags">{title.tags.join(" ")}</span>
+            </li>
           ))}
-        </span>
+        </ul>
+        <Lines pairs={TITLES.map((title, index) => [index, ruleOf(title)])} lit={lit} />
+        <ol className="explain-col">
+          {RULES.map((rule, index) => (
+            <li key={rule.words} className={litTitle && ruleOf(litTitle) === index ? "explain-row lit" : "explain-row"} data-rule={index + 1}>
+              <span className="explain-title-line">
+                <span className="figure muted">{index + 1}</span>
+                {rule.words}
+              </span>
+            </li>
+          ))}
+        </ol>
+        <Lines pairs={TITLES.map((title) => [ruleOf(title), pathOf(title)])} lit={lit} />
+        <ul className="explain-col">
+          {MEDIA_PATHS.map((media_path, index) => {
+            const title = TITLES.find((title) => pathOf(title) === index);
+            return (
+              <li key={media_path.id} className={litTitle && pathOf(litTitle) === index ? "explain-row lit" : "explain-row"} data-media-path={media_path.id}>
+                <b className="row-name">{media_path.id}</b>
+                <code className="path">{title?.folder ?? media_path.path}</code>
+              </li>
+            );
+          })}
+        </ul>
       </div>
-      <div className="explain-mid">
-        <Stage n={3}>
-          {EXPLAIN_STAGE.tags}
-          <span className="explain-n">4</span>
-          {EXPLAIN_STAGE.default}
-        </Stage>
-        <div className="explain-lanes">
-          {lanes.map((lane) =>
-            lane.kind === title.kind ? (
-              <section key={lane.kind} className="explain-lane" data-kind={lane.kind}>
-                <h4>{capitalized(`${lane.kind}s`)}</h4>
-                {lane.cards.map((card, index) => (
-                  <Rung key={card.id} order={ordinal(index + 1)} id={card.id} rules={card.rules} kind={lane.kind} step={stepOf(card.id)} />
-                ))}
-                <Floor lane={lane} step={fallback ?? undefined} />
-              </section>
-            ) : (
-              <section key={lane.kind} className="explain-lane off" data-kind={lane.kind}>
-                <h4>{capitalized(`${lane.kind}s`)}</h4>
-                {lane.cards.map((card, index) => (
-                  <Rung key={card.id} order={ordinal(index + 1)} id={card.id} rules={card.rules} kind={lane.kind} />
-                ))}
-                <Floor lane={lane} />
-              </section>
-            ),
-          )}
-        </div>
-      </div>
-      <div className="explain-right">
-        <Stage n={5}>{EXPLAIN_STAGE.lands}</Stage>
-        {lands ? (
-          <div className="explain-dest">
-            <span className="explain-dest-head">
-              <b className="row-name">{lands.media_path_id}</b>
-              <span className="muted">{LANDS_BY[lands.by]}</span>
-            </span>
-            {folder && <code>{folder}</code>}
-            <span className="muted">{method(lands.media_path_id)}</span>
-          </div>
-        ) : (
-          <span className="pill pill-trouble">{LANDS_NOWHERE}</span>
-        )}
-      </div>
-    </div>
-  );
-}
-
-function Stage({ n, children }: { n: number; children: ReactNode }) {
-  return (
-    <span className="explain-stage">
-      <span className="explain-n">{n}</span>
-      {children}
-    </span>
-  );
-}
-
-const verdictClass = (step?: PlacementStep) => (step?.verdict === "takes" ? " lit" : step?.verdict === "not_reached" ? " dim" : "");
-
-function Mark({ step, word }: { step: PlacementStep; word: string }) {
-  return (
-    <>
-      <span className="explain-why">{word}</span>
-      <span className={`explain-mark ${step.verdict}`} aria-hidden="true">
-        {PLACEMENT_VERDICT_MARK[step.verdict]}
-      </span>
-    </>
-  );
-}
-
-/** A card of the column; with its step, the verdict. */
-function Rung(props: { order: string; id: string; rules: PlacementRule[]; kind: string; step?: PlacementStep }) {
-  const { step } = props;
-  const tags = props.rules.filter((rule) => rule.kind === props.kind).flatMap((rule) => rule.tags ?? []);
-  return (
-    <div className={`explain-rung${verdictClass(step)}`} data-media-path={props.id}>
-      <span className="figure muted">{props.order}</span>
-      <b className="row-name">{props.id}</b>
-      <span className="media-tags">
-        {[...new Set(tags)].map((tag) => (
-          <span key={tag} className="tag rule">
-            {tag}
-          </span>
-        ))}
-      </span>
-      {step && <Mark step={step} word={placementVerdictWord(step.verdict, step.tags, props.kind)} />}
-    </div>
-  );
-}
-
-/** The column's Default; with its step, the verdict. */
-function Floor({ lane, step }: { lane: Lane; step?: PlacementStep }) {
-  const word = step && placementVerdictWord(step.verdict, [], lane.kind);
-  return (
-    <div className={`explain-rung floor${verdictClass(step)}`} data-media-path={lane.defaultId}>
-      <span className="explain-floor-name">
-        {everyOther(lane.kind)} <span aria-hidden="true">→</span> <b className="row-name">{lane.defaultId ?? LANDS_NOWHERE}</b>
-      </span>
-      {step && word && <Mark step={step} word={word} />}
-    </div>
+    </section>
   );
 }

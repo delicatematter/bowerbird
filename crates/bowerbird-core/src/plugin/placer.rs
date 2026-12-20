@@ -30,6 +30,12 @@ pub trait Placer: Send + Sync {
     /// placing a file there can do. An error when `dir` cannot be written at all.
     fn probe(&self, dir: PathBuf) -> BoxFuture<'_, Result<StorageProbe, OperationError>>;
 
+    /// The filesystem under `dir`, as `statfs` names it (`zfs`, `ext4`), writing nothing;
+    /// `unknown` where it cannot tell. Blocks: call it off the runtime.
+    fn filesystem_name(&self, _dir: &Path) -> String {
+        "unknown".to_owned()
+    }
+
     /// Whether `a` and `b` are on one filesystem, so a rename moves a folder between them:
     /// the same device. Two ZFS datasets of one pool are two. Blocks: call it off the runtime.
     fn same_filesystem(&self, a: &Path, b: &Path) -> std::io::Result<bool> {

@@ -237,7 +237,7 @@ test("seven Media paths read as a Films column of three cards over its Default, 
 // Mutation: RuleTags draws the rule's Kind too: a chip reads `film`.
 test("a card's chips are its rule's Tags, joined by +, and never its Kind", async () => {
   await mount(subpage("storage"), "/settings/storage", library());
-  const chips = (kind: string, id: string) => [...card(kind, id).querySelectorAll(".tag")].map(words);
+  const chips = (kind: string, id: string) => [...card(kind, id).querySelectorAll(".rule-tag")].map(words);
   assert.deepEqual(chips("show", "cartoons"), ["kids", "animation"]);
   assert.deepEqual(
     [...(card("show", "cartoons").querySelector(".media-tags")?.children ?? [])].map(words),
@@ -275,7 +275,7 @@ test("each card keeps both arrow slots, and an arrow that cannot move in its col
 
 // Mutations: Change opens a dialog, or saves the whole Library without the new Default; the replaced Default kept out of
 // the tray while it is no Default.
-test("Change then a pick saves the Default at once, with no dialog, and the Default it replaced lands in Takes nothing new", async () => {
+test("Change then a pick saves the Default at once, with no dialog, and the Default it replaced lands in Unsorted", async () => {
   const paths: [string, Rules][] = [["films-4k", [{ kind: "film", tags: ["4k"] }]], ["films", []], ["shows", [{ kind: "show" }]]];
   const page = await mount(subpage("storage"), "/settings/storage", library(paths));
   assert.deepEqual(tray(), []);
@@ -368,7 +368,9 @@ test("the Add dialog checks the folder as typed, and Add waits until it is found
   assert.equal((inDialog("Add") as HTMLButtonElement).disabled, true);
   await page.type(path, "/srv/comedy");
   await page.leave(path);
-  assert.match(words(dialog() as HTMLElement), /Found · Hard link/);
+  assert.match(words(dialog() as HTMLElement), /Found/);
+  // #2946: the probe's method is not what placement uses, so none is shown.
+  assert.doesNotMatch(words(dialog() as HTMLElement), /Hard link/);
   assert.equal((inDialog("Add") as HTMLButtonElement).disabled, false);
 });
 

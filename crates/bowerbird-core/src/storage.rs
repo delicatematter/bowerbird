@@ -8,30 +8,20 @@ use crate::text_enum;
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct Storage {
-    /// The filesystem this path is on, or Probe to check.
+    /// The filesystem this path is on.
     ///
     /// It decides how files are put here: sharing blocks, a reflink or a hard link where it can,
-    /// which take no extra space, else a copy. Probe checks the path itself, and assumes ZFS if it
-    /// cannot tell.
+    /// which take no extra space, else a copy.
     #[serde(skip_serializing_if = "Option::is_none")]
+    // Unset is Plain (#2946): served, so the form shows it and marks it default.
+    #[schemars(extend("default" = "plain"))]
     pub filesystem: Option<FilesystemPreset>,
 }
 
 impl Storage {
-    pub fn methods(&self) -> &[PlacementMethod] {
-        self.methods_with(None)
-    }
-
-    /// Config's preset wins, then what a probe found, then `zfs`.
-    pub fn methods_with<'a>(
-        &'a self,
-        detected: Option<&'a [PlacementMethod]>,
-    ) -> &'a [PlacementMethod] {
-        match (self.filesystem, detected) {
-            (Some(preset), _) => preset.methods(),
-            (None, Some(detected)) if !detected.is_empty() => detected,
-            (None, _) => FilesystemPreset::default().methods(),
-        }
+    /// The saved preset's, else Plain's: a probe never picks them (#2946).
+    pub fn methods(&self) -> &'static [PlacementMethod] {
+        self.filesystem.unwrap_or_default().methods()
     }
 }
 
@@ -40,11 +30,11 @@ text_enum! {
     #[derive(Default)]
     pub enum FilesystemPreset ("filesystem preset") {
         /// `copy_file_range` shares blocks across datasets; `FICLONE` fails there.
-        #[default]
         Zfs = "zfs",
         Btrfs = "btrfs",
         Xfs = "xfs",
-        /// No block sharing, e.g. ext4.
+        /// No block sharing, e.g. ext4. Safe on any filesystem.
+        #[default]
         Plain = "plain",
     }
 }
@@ -58,6 +48,18 @@ impl FilesystemPreset {
             Self::Btrfs | Self::Xfs => &[Reflink, Hardlink, Copy],
             // A copy doubles the space; hardlink is the only saving left.
             Self::Plain => &[Hardlink, Copy],
+        }
+    }
+
+    /// The preset for a filesystem `statfs` names; `None` for one it cannot stand for, such as
+    /// `nfs` or `unknown`.
+    pub fn of_filesystem(name: &str) -> Option<Self> {
+        match name {
+            "zfs" => Some(Self::Zfs),
+            "btrfs" => Some(Self::Btrfs),
+            "xfs" => Some(Self::Xfs),
+            "ext4" => Some(Self::Plain),
+            _ => None,
         }
     }
 }
@@ -74,12 +76,20 @@ mod tests {
     }
 
     #[test]
-    fn zfs_is_the_default() {
-        assert_eq!(storage(json!({})).methods(), [BlockShare, Hardlink, Copy]);
+    fn an_unset_kind_places_by_plain() {
+        assert_eq!(storage(json!({})).methods(), [Hardlink, Copy]);
+        assert_eq!(
+            storage(json!({"filesystem": null})).methods(),
+            [Hardlink, Copy]
+        );
     }
 
     #[test]
-    fn presets_name_their_order() {
+    fn a_saved_kind_places_by_its_own() {
+        assert_eq!(
+            storage(json!({"filesystem": "zfs"})).methods(),
+            [BlockShare, Hardlink, Copy]
+        );
         assert_eq!(
             storage(json!({"filesystem": "btrfs"})).methods(),
             [Reflink, Hardlink, Copy]
@@ -95,16 +105,17 @@ mod tests {
     }
 
     #[test]
-    fn a_probe_counts_only_when_config_is_silent() {
-        let probed = [Hardlink, Copy];
-        assert_eq!(storage(json!({})).methods_with(Some(&probed)), probed);
+    fn only_known_filesystems_name_a_preset() {
         assert_eq!(
-            storage(json!({"filesystem": "zfs"})).methods_with(Some(&probed)),
-            [BlockShare, Hardlink, Copy]
+            FilesystemPreset::of_filesystem("zfs"),
+            Some(FilesystemPreset::Zfs)
         );
         assert_eq!(
-            storage(json!({})).methods_with(Some(&[])),
-            [BlockShare, Hardlink, Copy]
+            FilesystemPreset::of_filesystem("ext4"),
+            Some(FilesystemPreset::Plain)
         );
+        for unsure in ["nfs", "tmpfs", "unknown", "unknown (0x1234)"] {
+            assert_eq!(FilesystemPreset::of_filesystem(unsure), None, "{unsure}");
+        }
     }
 }

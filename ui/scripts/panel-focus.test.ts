@@ -2,11 +2,10 @@
 // #2322: closing a panel gives focus back to the button that opened it, as `Modal` does for a dialog. Each panel
 // is opened from the keyboard (its opener focused, then pressed) and closed by its own close button or Escape.
 // Mutations: `useFocusBack`'s cleanup returning at once: every test fails on the body; its fallback by name dropped:
-// the Warning and rule tests fail, their opener being drawn anew.
+// the Warning test fails, its opener being drawn anew.
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { createElement, type ComponentType } from "react";
-import type { Field, PlacementRule } from "../src/types.ts";
 import { done, load, mount, words, type Answers, type Page } from "./page.ts";
 
 after(done);
@@ -15,8 +14,6 @@ const { TitlePage } = await load<{ TitlePage: ComponentType<{ titleId: string; o
 const { WantPage } = await load<{ WantPage: ComponentType<{ wantId: string }> }>("pages/WantPage.tsx");
 const { Warnings } = await load<{ Warnings: ComponentType }>("pages/Warnings.tsx");
 const { Library } = await load<{ Library: ComponentType }>("pages/Library.tsx");
-type RulesProps = { id: string; field: Field; rules: PlacementRule[]; tags: string[]; errors: string[]; onChange: (rules: PlacementRule[]) => void };
-const { Rules } = await load<{ Rules: ComponentType<RulesProps> }>("pages/SettingsBlocks.tsx");
 
 const TITLE_ID = "title_wrenfield00000000";
 const WANT_ID = "want_wrenfield000000000";
@@ -165,11 +162,3 @@ test("the Unmatched tab's Search for another… and Say what it is… give focus
   await walk(page, "Say what it is…", clickClose("Close"));
 });
 
-const placement = { key: "placement", shape: "list", nullable: false, required: false, default: null, choices: [], fields: [], item: null, pinned: null, restarts: null, expects: "text" } as unknown as Field;
-
-// The form is drawn in place of + Rule.
-test("a placement rule's form gives focus back to + Rule on Cancel rule and on Escape", async () => {
-  const page = await mount(() => createElement(Rules, { id: "films", field: placement, rules: [], tags: [], errors: [], onChange: () => {} }), "/", {});
-  await walk(page, "+ Rule", clickClose("Cancel rule"));
-  await walk(page, "+ Rule", escape);
-});

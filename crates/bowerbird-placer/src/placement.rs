@@ -34,6 +34,10 @@ impl Placer for FilePlacer {
         async move { Ok(placement.place_retiring(retire).await?) }.boxed()
     }
 
+    fn filesystem_name(&self, dir: &Path) -> String {
+        crate::filesystem::filesystem(dir)
+    }
+
     fn probe(&self, dir: PathBuf) -> BoxFuture<'_, Result<StorageProbe, OperationError>> {
         async move {
             let probed = tokio::task::spawn_blocking(move || probe(&dir))

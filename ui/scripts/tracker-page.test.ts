@@ -192,7 +192,8 @@ test("the add page says Added and the site's name", async () => {
   for (const secret of shown.findAll((element) => element.tagName === "INPUT" && (element as HTMLInputElement).type === "password")) {
     await shown.type(secret as HTMLInputElement, "made-up");
   }
-  await shown.click(shown.findAll((element) => element.tagName === "BUTTON" && words(element) === "Add")[0] as HTMLElement);
+  // Not a list's own Add, such as the placement rules'.
+  await shown.click(shown.findAll((element) => element.tagName === "BUTTON" && words(element) === "Add" && !element.classList.contains("add-button"))[0] as HTMLElement);
   assert.equal(words(shown.findAll((element) => element.classList.contains("action-notice"))[0] as HTMLElement), "Added Quiet Archive");
 });
 

@@ -1,5 +1,6 @@
 // The one dialog and the one form page: a list's Add and Edit open one of them, never a form on the list (#1218).
-import { useState, type KeyboardEvent, type ReactNode } from "react";
+import { useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useKeyColumn } from "./key-column";
 import { Confirm } from "./confirm";
 import { ErrorBox, Loading } from "./common";
 import { PageHead } from "./page-head";
@@ -91,7 +92,7 @@ export function Dialog(
               <h2>{props.label}</h2>
             </div>
           )}
-          <div className="dialog-scroll">{props.children}</div>
+          <DialogScroll>{props.children}</DialogScroll>
           {asking === undefined ? (
             // The dialog's own className is not the buttons'.
             <Buttons {...props} className={undefined} onCancel={close} />
@@ -103,6 +104,17 @@ export function Dialog(
         </>
       )}
     </Modal>
+  );
+}
+
+/** A dialog's fields, their key column as wide as its widest key, as a Settings page's is. */
+function DialogScroll({ children }: { children: ReactNode }) {
+  const scroll = useRef<HTMLDivElement>(null);
+  useKeyColumn(scroll);
+  return (
+    <div className="dialog-scroll" ref={scroll}>
+      {children}
+    </div>
   );
 }
 

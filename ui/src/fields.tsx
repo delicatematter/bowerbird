@@ -567,8 +567,7 @@ export function HelpMark({ field, name, id, under = "" }: { field: Field; name: 
 
 const simple = (field: Field) => ["text", "integer", "number", "span", "rate", "percent", "frequency", "choice", "switch", "profile", "media_path"].includes(field.shape);
 
-/** An empty choice: an unset `filesystem` is the probe's, as the Add Media path form says. */
-const unsetWord = (field: Field) => (field.key === "storage.filesystem" ? "Probe" : "unset");
+const UNSET = "unset";
 
 /**
  * A whole key, breaking only after a `.`, never inside a name (#2007); `children`, its marks, stay on its last line.
@@ -600,7 +599,7 @@ export function FieldKey(props: { name: string; children?: ReactNode; origin?: R
 
 /** A value as its input shows it: "15m", "on", "unset". */
 function shownValue(field: Field, value: unknown): string {
-  if (value === null || value === undefined) return unsetWord(field);
+  if (value === null || value === undefined) return UNSET;
   if (field.shape === "switch") return value === true ? "on" : "off";
   if (field.shape === "choice" && typeof value === "string") return choiceWords(value, field);
   return String(value);
@@ -671,7 +670,7 @@ function Group(props: { field: Field; access: Access; name: string; value: unkno
           {states.length === 0 && <Help tip={tip} about={name} id={about} />}
         </FieldKey>
         <div className="field-value">
-          {held?.words ?? (field.pinned ? <span className="pinned-value">{unsetWord(field)}</span> : <span className="pill pill-off">Unset</span>)}
+          {held?.words ?? (field.pinned ? <span className="pinned-value">{UNSET}</span> : <span className="pill pill-off">Unset</span>)}
           {field.nullable && !field.pinned && (
             <button type="button" aria-label={`Edit ${name}`} disabled={disabled} onClick={() => setOpen(true)}>
               Edit
@@ -811,7 +810,7 @@ export function Input(props: {
       return (
         <select aria-label={label} aria-describedby={describedBy} value={typeof value === "string" ? value : ""} disabled={disabled} onChange={(e) => onChange(chosen(e.target.value))}>
           {/* With a default, unset is that default: one choice, not two. */}
-          {((field.nullable && field.default == null) || typeof value !== "string") && <option value="">{unsetWord(field)}</option>}
+          {((field.nullable && field.default == null) || typeof value !== "string") && <option value="">{UNSET}</option>}
           {field.choices.map((choice) => (
             <option key={choice} value={choice}>
               {choiceWords(choice, field)}

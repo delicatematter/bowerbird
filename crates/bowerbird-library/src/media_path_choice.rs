@@ -707,4 +707,40 @@ media_paths:
             "files already there leave no choice"
         );
     }
+
+    /// Settings > Storage's Explain draws `placement-example.json` (#2946): each Title lands
+    /// where the picture says, by the real choice.
+    #[test]
+    fn the_explain_example_lands_where_it_is_drawn() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../ui/src/placement-example.json");
+        let example: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let library: Library = serde_json::from_value(example["library"].clone()).unwrap();
+        let titles = example["titles"].as_array().unwrap();
+        assert_eq!(titles.len(), 4);
+        for drawn in titles {
+            let kind: Kind = serde_json::from_value(drawn["kind"].clone()).unwrap();
+            let tags: Vec<&str> = drawn["tags"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|tag| tag.as_str().unwrap())
+                .collect();
+            let mut title = title(kind, &tags);
+            title.name = drawn["name"].as_str().unwrap().into();
+            title.year = drawn["year"].as_u64().map(|year| year.try_into().unwrap());
+            let by = by_rules(&library, &title);
+            let lands = by.lands.unwrap().media_path_id;
+            assert_eq!(lands.as_str(), drawn["media_path"], "{}", title.name);
+            let chosen = choose(&library, &title, &placed(None, None)).unwrap();
+            assert_eq!(chosen.media_path_id, lands, "{}", title.name);
+            assert_eq!(
+                by.folder.unwrap().to_str(),
+                drawn["folder"].as_str(),
+                "{}",
+                title.name
+            );
+        }
+    }
 }

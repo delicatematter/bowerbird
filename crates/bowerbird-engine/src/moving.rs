@@ -397,16 +397,10 @@ impl Engine {
         if std::fs::symlink_metadata(&staging).is_ok() {
             self.remove_copy(&to_dir, &staging).await;
         }
-        let id = to.id.clone();
-        let probe = (self.inner.store)
-            .call(move |c| media_path_storage::get(c, &id))
-            .await
-            .ok()
-            .flatten();
         // Never a hard link: the old file is deleted once the copy is checked.
         let mut methods: Vec<PlacementMethod> = to
             .storage
-            .methods_with(probe.as_ref().and_then(|p| p.methods_at(&to_dir)))
+            .methods()
             .iter()
             .copied()
             .filter(|m| {

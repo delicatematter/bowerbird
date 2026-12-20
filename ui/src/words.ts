@@ -85,8 +85,6 @@ import type {
   WarningAnswer,
   WarningKind,
   FixtureExpect,
-  LandsBy,
-  PlacementVerdict,
 } from "./types";
 import type { UnmatchedCounts } from "./unmatched-tab";
 import KIND_PHRASES from "../../crates/bowerbird-process/src/track_kind_words.json" with { type: "json" };
@@ -168,21 +166,21 @@ export const COVERED_LABEL = "Covered";
 /** A Kind's Default card: what no card above it takes. */
 export const everyOther = (kind: string) => `Every other ${kind}`;
 
-/** A Media path with no rule that is no default: only a pick or a move puts a Title there. */
-export const NOTHING_NEW_LABEL = "Takes nothing new";
+/** A Media path with no rule that is no default: it takes nothing new until it is dragged into a Kind's column. */
+export const UNSORTED_LABEL = "Unsorted";
 
-/** Explain… on Settings > Storage (#2520): its button, open and shut, and its heads. */
-export const EXPLAIN_LABEL = { open: "Explain…", shut: "Hide" } as const;
-export const EXPLAIN_HEAD = "Explain";
-export const EXPLAIN_STAGE = { example: "Example", title: "Title", kind: "Kind", tags: "Tags", default: "Default", lands: "Lands in" } as const;
+/** The Media path editor's Probe of its folder's filesystem (#2946), each result one word. */
+export const PROBE_LABEL = {
+  probe: "Probe",
+  running: "Probing",
+  found: "Found",
+  unsure: "Unsure",
+  failed: "Failed",
+} as const;
 
-/** A step of `placement_explain`'s `by_rules`: its mark, and its word from the Tags it has or lacks. */
-export const PLACEMENT_VERDICT_MARK = { takes: "✓", lacks: "×", not_reached: "·" } as const satisfies Record<PlacementVerdict, string>;
-export const placementVerdictWord = (verdict: PlacementVerdict, tags: string[], kind: string) =>
-  verdict === "not_reached" ? "Not reached" : verdict === "lacks" ? `No ${tags.join(", ")}` : tags.length > 0 ? `Has ${tags.join(", ")}` : `Every ${kind}`;
-/** `by_rules.lands.by`, and no Media path taking the Title. */
-export const LANDS_BY = { tag: "By Tag", kind: "By Kind", default: "Default" } as const satisfies Record<LandsBy, string>;
-export const LANDS_NOWHERE = "none";
+/** Explain on Settings > Storage (#2946): its button, open and shut, and its columns. */
+export const EXPLAIN_LABEL = { open: "Explain", shut: "Hide" } as const;
+export const EXPLAIN_COLUMNS = { title: "Title", rule: "Rule", media_path: "Media path" } as const;
 
 /** Every confirm's safe choice (#1870). */
 export const KEEP_LABEL = "Keep";

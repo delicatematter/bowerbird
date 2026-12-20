@@ -24,16 +24,16 @@
 **Because:** a Library that fails to load drops every Media path at once, and a rewrite at start would guess (#2127).
 **Revisit if:** no instance written before #2127 is left.
 
-### Probe each Media path; Config wins
-**Chose:** `serve` places a 64 KiB file in each Media path once by every method, at startup, after a Media path's path changes, and every ten minutes while it fails or the Media path is read-only (a read-only mount found by `statvfs` without writing, else the one write that fails; logged once); what worked is recorded (`media_path_storage`, shown by `media_path_list`) and used unless the Media path's `storage` names a preset or methods.
-**Over:** assuming ZFS everywhere, which left ext4 doing silent kernel copies; asking `statfs` alone.
-**Because:** trying is the most truthful test and needs no libc: `FICLONE` and hardlink either work or fail. What it cannot tell: whether `copy_file_range` shared blocks or copied them (only ZFS's pool counters say), so `block_share` is kept only where `statfs` names ZFS, and the filesystem name only on Linux; whether block cloning is enabled on the pool; and whether a method works from the Download's dataset, since the probe stays inside the Media path. A method that fails from there falls back at placement (`fell_back`).
+### The saved kind places, else Plain
+**Chose:** a Media path's `storage.filesystem` decides its Placement methods; unset is `plain` (#2946). `serve` still writes a 64 KiB file in each Media path at startup, after its path changes, and every ten minutes while it fails or is read-only, but only to find a read-only mount (`statvfs` first, else the write that fails). Probe in the editor reads `statfs` without writing (`FolderCheck::filesystem`, Shadow too) and `FilesystemPreset::of_filesystem` maps it; Save is what keeps it.
+**Over:** using what the probe found when Config was silent (before #2946), which made placement depend on a write nobody saw; defaulting to ZFS, which left ext4 doing silent kernel copies.
+**Because:** a person sees and saves the kind that decides placement. Cost: an instance that never saved a kind loses block sharing on ZFS until Probe and Save on each Media path. `statfs` names the filesystem only on Linux; elsewhere Probe reads Unsure.
 **Revisit if:** a filesystem exposes per-file sharing cheaply.
 
 ### A typed folder is checked by the real probe
-**Chose:** `media_path_check` runs the Media path probe on a folder not saved yet and records nothing; in Shadow it only looks for the folder.
+**Chose:** `media_path_check` runs the Media path probe on a folder not saved yet and records nothing; in Shadow it only looks for the folder and names its filesystem.
 **Over:** a check that only reads, by `statfs` and permissions.
-**Because:** onboarding shows the method a folder will use (#2519), and only writing a file once per method tells hard link from copy. The probe removes its files.
+**Because:** a folder that cannot take a write reads Read-only before it is saved, and only writing a file tells a read-only mount from a writable one. The method shown comes from the saved kind, not this probe (#2946). The probe removes its files.
 **Revisit if:** writing into a folder a person only typed, during setup, is ever unwelcome.
 
 ### Refuse placement into a read-only Media path before fetching

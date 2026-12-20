@@ -4,7 +4,7 @@ import { call } from "./api";
 import { toOperationError } from "./common";
 import { Help } from "./help";
 import type { MediaPathCheckOutput } from "./types";
-import { FOLDER_STATE_LABEL, PLACEMENT_METHOD_LABEL } from "./words";
+import { FOLDER_STATE_LABEL } from "./words";
 
 /** How long typing rests before the folder is checked. */
 const PAUSE = 400;
@@ -42,7 +42,7 @@ export function useFolderCheck(folders: string[], moving?: string) {
   return { checks, check };
 }
 
-/** Not picked, the check's word and the first method, or a saved folder's Found while its check is out. */
+/** Not picked, the check's word, or a saved folder's Found while its check is out. No method: placement uses the saved kind (#2946). */
 export function FolderState({ folder, check, saved }: { folder: string; check?: Check; saved: boolean }) {
   if (folder === "") return <>{FOLDER_STATE_LABEL.unpicked}</>;
   if (!check) return <>{saved ? FOLDER_STATE_LABEL.found : FOLDER_STATE_LABEL.checking}</>;
@@ -51,14 +51,7 @@ export function FolderState({ folder, check, saved }: { folder: string; check?: 
   if (!check.folder) return <Worded word={FOLDER_STATE_LABEL.missing} tip={check.error ?? undefined} />;
   if (check.found?.read_only) return <Worded word={FOLDER_STATE_LABEL.read_only} />;
   if (check.error) return <Worded word={FOLDER_STATE_LABEL.failed} tip={check.error} />;
-  const method = check.found?.methods[0];
-  if (!method) return <>{FOLDER_STATE_LABEL.found}</>;
-  return (
-    <>
-      {FOLDER_STATE_LABEL.found} · {PLACEMENT_METHOD_LABEL[method]}
-      <Help tip={`placement.${method}`} about={`${PLACEMENT_METHOD_LABEL[method]} in ${folder}`} />
-    </>
-  );
+  return <>{FOLDER_STATE_LABEL.found}</>;
 }
 
 /** A state word that keeps nothing from the step, its cause behind a mark. */

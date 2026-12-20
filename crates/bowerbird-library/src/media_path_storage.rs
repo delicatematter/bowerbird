@@ -45,14 +45,6 @@ pub struct MediaPathProbe {
 }
 
 impl MediaPathProbe {
-    /// What the probe found usable, when it probed this path.
-    pub fn methods_at(&self, path: &std::path::Path) -> Option<&[PlacementMethod]> {
-        (self.path == path)
-            .then_some(self.found.as_ref())
-            .flatten()
-            .map(|found| found.methods.as_slice())
-    }
-
     /// Whether it found `path` read-only, when it probed that path.
     pub fn read_only_at(&self, path: &std::path::Path) -> bool {
         self.path == path && self.found.as_ref().is_some_and(|found| found.read_only)
@@ -399,15 +391,15 @@ pub struct MediaPathStatus {
     /// What a save without it would refuse, each default it was given to the first Media path
     /// left; empty when it can be removed. Not the scan's `refused`.
     pub remove_refused: Vec<String>,
-    /// As Config gives it; unset fields mean the probe decides.
+    /// As Config gives it; an unset filesystem is Plain.
     pub storage: Storage,
     /// What placing a file here can do, found by trying each method once with a small file
-    /// at startup and after a Config change. Block sharing on ZFS cannot be told from a copy
-    /// by trying it; it is assumed on ZFS only. Absent until the worker of a running `serve`
+    /// at startup and after a Config change. Placement does not read it: `effective_methods`
+    /// comes from the saved kind (#2946). Absent until the worker of a running `serve`
     /// has probed this path.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub probe: Option<MediaPathProbe>,
-    /// What a placement here tries, in order: Config's, else the probe's, else `zfs`'s.
+    /// What a placement here tries, in order: the saved filesystem's, else Plain's.
     /// Empty while the probe found the Media path read-only: nothing can be placed there.
     pub effective_methods: Vec<PlacementMethod>,
     /// A scan of it runs now; `last_scan` is the one before.
@@ -517,7 +509,6 @@ impl Operation for MediaPathList {
             };
             let space = spaces.remove(&id);
             let covered_by = library.covered_by(&id);
-            let detected = probe.as_ref().and_then(|p| p.methods_at(&media_path.path));
             let read_only = probe
                 .as_ref()
                 .is_some_and(|p| p.read_only_at(&media_path.path));
@@ -533,7 +524,7 @@ impl Operation for MediaPathList {
                 effective_methods: if read_only {
                     Vec::new()
                 } else {
-                    media_path.storage.methods_with(detected).to_vec()
+                    media_path.storage.methods().to_vec()
                 },
                 probe,
                 scanning,

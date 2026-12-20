@@ -34,7 +34,7 @@ Every page follows these rules. Each names what implements it. `design-check` (`
 15. No dialog opens for a reversible action or for a single field; the field is edited in its row.
     `FieldEditor`. Checked: an Edit or Change opens no dialog of one field.
 16. An explainer uses a fixed example that ships with the binary, never the Library.
-    None yet (#2946).
+    `ExplainPanel` (ui/src/explain-placement.tsx), drawn from ui/src/placement-example.json.
 17. A page shows names, never ids, in the dark theme only, laid out for a desktop first.
     `TrackerName` (ui/src/tracker-names.tsx), `PathName` (common.tsx); style.css.
 18. The Organizer and the Tuner keep their own table style, and the Tuner names its settings in words; every other rule holds for them.

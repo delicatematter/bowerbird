@@ -318,6 +318,18 @@ pub struct FolderCheck {
     /// Bowerbird's own folders. Nothing is probed there.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub overlaps: Option<String>,
+    /// The filesystem kind there, read without writing, in Shadow too. Absent with no folder
+    /// or an overlap.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub filesystem: Option<FilesystemFound>,
+}
+
+/// A folder's filesystem kind, as `statfs` names it.
+#[derive(Debug, PartialEq, Eq, serde::Serialize, schemars::JsonSchema)]
+pub struct FilesystemFound {
+    pub kind: bowerbird_core::FilesystemPreset,
+    /// `statfs` named no kind Bowerbird knows, so `kind` is Plain, which is always safe.
+    pub unsure: bool,
 }
 
 async fn folder_exists(path: &Path) -> bool {
@@ -703,6 +715,7 @@ impl Engine {
                     bowerbird_core::MediaPath::EXAMPLE
                 )),
                 overlaps: None,
+                filesystem: None,
             };
         }
         let overlaps = self.overlaps(&path, moving).await;
@@ -712,14 +725,26 @@ impl Engine {
                 found: None,
                 error: Some("no folder there".to_owned()),
                 overlaps,
+                filesystem: None,
             };
         }
-        if overlaps.is_some() || !self.probes() {
+        if overlaps.is_some() {
             return FolderCheck {
                 folder: true,
                 found: None,
                 error: None,
                 overlaps,
+                filesystem: None,
+            };
+        }
+        let filesystem = Some(self.filesystem_found(&path).await);
+        if !self.probes() {
+            return FolderCheck {
+                folder: true,
+                found: None,
+                error: None,
+                overlaps: None,
+                filesystem,
             };
         }
         let (found, error) = match self.inner.plugins.placer.probe(path).await {
@@ -731,6 +756,19 @@ impl Engine {
             found,
             error,
             overlaps: None,
+            filesystem,
+        }
+    }
+
+    async fn filesystem_found(&self, path: &Path) -> FilesystemFound {
+        let (placer, path) = (self.inner.plugins.placer.clone(), path.to_owned());
+        let name = tokio::task::spawn_blocking(move || placer.filesystem_name(&path))
+            .await
+            .unwrap_or_default();
+        let kind = bowerbird_core::FilesystemPreset::of_filesystem(&name);
+        FilesystemFound {
+            kind: kind.unwrap_or_default(),
+            unsure: kind.is_none(),
         }
     }
 
@@ -6668,21 +6706,7 @@ impl Engine {
         if stop.load(Ordering::Relaxed) {
             return Placing::Canceled;
         }
-        let probe = {
-            let id = media_path_id.clone();
-            self.inner
-                .store
-                .call(move |c| media_path_storage::get(c, &id))
-                .await
-                .unwrap_or_else(|error| {
-                    tracing::warn!(%error, media_path = %media_path_id, "reading a Media path's probe");
-                    None
-                })
-        };
-        let methods = media_path
-            .storage
-            .methods_with(probe.as_ref().and_then(|p| p.methods_at(&media_path.path)))
-            .to_vec();
+        let methods = media_path.storage.methods().to_vec();
         // Only a file made in the Unpack folder moves: a Download's keeps seeding.
         let moving: Vec<PlacementMethod> = std::iter::once(PlacementMethod::Move)
             .chain(methods.iter().copied())

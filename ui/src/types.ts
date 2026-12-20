@@ -1239,6 +1239,13 @@ export type FileFacts = {
   running_seconds: number | null;
 };
 
+/** A folder's filesystem kind, as `statfs` names it. */
+export type FilesystemFound = {
+  kind: FilesystemPreset;
+  /** `statfs` named no kind Bowerbird knows, so `kind` is Plain, which is always safe. */
+  unsure: boolean;
+};
+
 /** The filesystem under a storage path, standing for its order of Placement methods. */
 export type FilesystemPreset = "btrfs" | "xfs" | "zfs" | "plain";
 
@@ -2573,7 +2580,7 @@ export type MediaPathStatus = {
    */
   default_for: Kind[];
   /**
-   * What a placement here tries, in order: Config's, else the probe's, else `zfs`'s.
+   * What a placement here tries, in order: the saved filesystem's, else Plain's.
    * Empty while the probe found the Media path read-only: nothing can be placed there.
    */
   effective_methods: PlacementMethod[];
@@ -2592,8 +2599,8 @@ export type MediaPathStatus = {
   placement: PlacementRule[];
   /**
    * What placing a file here can do, found by trying each method once with a small file
-   * at startup and after a Config change. Block sharing on ZFS cannot be told from a copy
-   * by trying it; it is assumed on ZFS only. Absent until the worker of a running `serve`
+   * at startup and after a Config change. Placement does not read it: `effective_methods`
+   * comes from the saved kind (#2946). Absent until the worker of a running `serve`
    * has probed this path.
    */
   probe?: MediaPathProbe | null;
@@ -2610,7 +2617,7 @@ export type MediaPathStatus = {
   remove_refused: string[];
   /** A scan of it runs now; `last_scan` is the one before. */
   scanning: boolean;
-  /** As Config gives it; unset fields mean the probe decides. */
+  /** As Config gives it; an unset filesystem is Plain. */
   storage: Storage;
   /**
    * The Kinds whose new Title with no Tags comes here: the first Media path with a rule
@@ -3925,11 +3932,10 @@ export type StepResult = {
 /** How a storage path behaves: the Placement methods tried there, in order. */
 export type Storage = {
   /**
-   * The filesystem this path is on, or Probe to check.
+   * The filesystem this path is on.
    * 
    * It decides how files are put here: sharing blocks, a reflink or a hard link where it can,
-   * which take no extra space, else a copy. Probe checks the path itself, and assumes ZFS if it
-   * cannot tell.
+   * which take no extra space, else a copy.
    */
   filesystem?: FilesystemPreset | null;
 };
@@ -5142,6 +5148,11 @@ export type MatchAttemptListOutput = {
 export type MediaPathCheckOutput = {
   /** Why there is no folder, or why the probe could not write there. */
   error?: string | null;
+  /**
+   * The filesystem kind there, read without writing, in Shadow too. Absent with no folder
+   * or an overlap.
+   */
+  filesystem?: FilesystemFound | null;
   /** A folder is there. */
   folder: boolean;
   /**
