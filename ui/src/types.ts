@@ -521,7 +521,7 @@ export type BowerbirdNothingCounts = {
 
 /**
  * Where a new Title goes by its placement rules alone, its files and pick set aside: [`choose`]
- * for it step by step, as Move to's By rules and Explain… read it.
+ * for it step by step, as Move to's By rules reads it.
  */
 export type ByRules = {
   /**

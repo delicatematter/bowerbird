@@ -484,7 +484,7 @@ async fn no_media_path_waits_for_onboarding_to_end() {
     assert_eq!(world.open_warnings(WarningKind::NoMediaPath).await.len(), 1);
 }
 
-/// #2520: Explain…'s Media paths for films, each asking for one Tag, then the default `films`.
+/// #2520: By rules' Media paths for films, each asking for one Tag, then the default `films`.
 fn tagged_columns(world: &World) -> Arc<BTreeMap<LibraryId, Library>> {
     let asking = |tag: &str| PlacementRule {
         kind: Kind::Film,

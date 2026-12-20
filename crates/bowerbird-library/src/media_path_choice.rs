@@ -173,7 +173,7 @@ pub fn choose(
 }
 
 /// Where a new Title goes by its placement rules alone, its files and pick set aside: [`choose`]
-/// for it step by step, as Move to's By rules and Explain… read it.
+/// for it step by step, as Move to's By rules reads it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct ByRules {
     /// Each Media path with a placement rule for the Title's Kind, top to bottom.
@@ -614,7 +614,7 @@ media_paths:
         assert_eq!(none_takes(&plain), "no Media path takes Inside");
     }
 
-    /// #2520: Explain… lands where a new Title goes, and a card it misses names only the Tags
+    /// #2520: By rules lands where a new Title goes, and a card it misses names only the Tags
     /// the Title lacks.
     #[test]
     fn by_rules_lands_where_choose_puts_a_new_title() {
