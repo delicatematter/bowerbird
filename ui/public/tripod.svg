@@ -1,0 +1,4 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="41" height="37.5" viewBox="0 0 41 37.5" preserveAspectRatio="none">
+<!-- Legs only, drawn to be stretched to any height: the lines keep their weight. The top edge sits 12px under the lens axis, behind the tripod head. -->
+<path d="M16.2 .5L5 36M17.8 .5L29 36M17.2 .5L20.6 36" fill="none" stroke="#fff1d6" stroke-width="1.2" stroke-linecap="round" vector-effect="non-scaling-stroke"/>
+</svg>
