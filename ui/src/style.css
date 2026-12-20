@@ -42,12 +42,13 @@
   --rule: #1a1b1f;
   --edge: #1d1e22;
   --edge-strong: #303137;
-  --row-hover: #1d1e22;
   --bezel: #34353b;
   --ink: #f1f1f3;
   --dim: #a3a5ad;
   --mute: #868891;
-  --red: #d0202f;
+  --red: #9c1723;
+  /* Red text on the dark page: lighter than the fill, so small words stay readable. */
+  --red-text: #f0505e;
   --redhi: #ff4655;
   --red-ground: #1a0a0d;
   --red-dim: #3a1217;
@@ -56,6 +57,16 @@
   --green: #5fc27e;
   --green-ground: #0e1c13;
   --beam: #fff1d6;
+  /* Selected, current, held or picked: one look in every table, menu and list. */
+  --selected: #ead9b6;
+  --selected-ink: #14110b;
+  /* What Bowerbird recommends (would take). */
+  --recommended: #17442e;
+  --recommended-ink: #eafff1;
+  /* Every table's rows: two grays that barely differ, one hover. */
+  --row: #111215;
+  --row-alt: #17181b;
+  --row-hover: #1d1e22;
   --film-base: #0f1013;
   --film-frame: #17181d;
   --held: linear-gradient(180deg, #e6e7ea, #b0b2b9);
@@ -646,7 +657,7 @@ button[aria-busy="true"] {
 
 /* Under its word alone, not its count: 4 px below the text. */
 .site-header nav a[aria-current="page"] .nav-word {
-  text-decoration: underline 2px var(--ink);
+  text-decoration: underline 2px var(--selected);
   text-decoration-skip-ink: none;
   text-underline-position: under;
   text-underline-offset: 4px;
@@ -998,7 +1009,12 @@ main {
 }
 
 .search-row.on {
-  background: var(--raised);
+  background: var(--selected);
+  color: var(--selected-ink);
+}
+
+.search-row.on * {
+  color: inherit;
 }
 
 .search-line {
@@ -1703,8 +1719,8 @@ td .field-error {
 /* Filled, not a shade: on must read apart from off in grayscale too (#2003). */
 .segmented button.on,
 .segmented button.on:hover {
-  background: var(--ink);
-  color: var(--ground);
+  background: var(--selected);
+  color: var(--selected-ink);
 }
 
 .segmented button.on .tab-count {
@@ -1712,7 +1728,7 @@ td .field-error {
 }
 
 .segmented button.on .trouble {
-  color: var(--red);
+  color: var(--red-text);
 }
 
 .tab-count {
@@ -2565,9 +2581,23 @@ table:not(:has(thead)) tbody tr:first-child td {
   border-top: 0;
 }
 
-/* The whole row lights, plain enough to read inside a panel (rule 37). */
-tbody tr:hover {
+/* One row look for every table: alternating grays, one hover, and selected over both. */
+table:not(.rows) > tbody > tr:nth-child(odd) {
+  background: var(--row);
+}
+
+table:not(.rows) > tbody > tr:nth-child(even) {
+  background: var(--row-alt);
+}
+
+table:not(.rows) > tbody > tr:hover {
   background: var(--row-hover);
+}
+
+table:not(.rows) > tbody > tr.selected,
+table:not(.rows) > tbody > tr[aria-selected="true"] {
+  background: var(--selected);
+  color: var(--selected-ink);
 }
 
 td button,
@@ -2625,15 +2655,10 @@ td.num {
   font-variant-numeric: tabular-nums;
 }
 
-.data tr.off td,
-.pick-list tr.off td {
+.data tr.off td {
   color: var(--mute);
 }
 
-.data tr.picked td {
-  background: rgb(241 241 243 / 0.05);
-  box-shadow: inset 0 1px 0 var(--edge-strong);
-}
 
 .table-scroll {
   overflow-x: auto;
@@ -3291,10 +3316,10 @@ span.nowrap {
 
 /* Explain (#2946): one fixed example, three columns joined by lines; rows of one height so the lines meet them. */
 .explain-picture {
-  --row: 56px;
+  --row-height: 56px;
   display: grid;
   grid-template-columns: minmax(0, 1fr) 72px minmax(0, 1fr) 72px minmax(0, 1.2fr);
-  grid-template-rows: auto calc(var(--rows) * var(--row));
+  grid-template-rows: auto calc(var(--rows) * var(--row-height));
   gap: 8px 0;
 }
 
@@ -3306,7 +3331,7 @@ span.nowrap {
 
 .explain-col {
   display: grid;
-  grid-template-rows: repeat(var(--rows), var(--row));
+  grid-template-rows: repeat(var(--rows), var(--row-height));
   margin: 0;
   padding: 0;
   list-style: none;
@@ -3544,8 +3569,8 @@ button.media-default-pick .radio {
 }
 
 button.media-default-pick[aria-pressed="true"] .radio {
-  border-color: var(--ink);
-  box-shadow: inset 0 0 0 3px var(--raised), inset 0 0 0 8px var(--ink);
+  border-color: var(--selected);
+  box-shadow: inset 0 0 0 3px var(--raised), inset 0 0 0 8px var(--selected);
 }
 
 /* `PathName` wraps only at its <wbr>s; `anywhere` let the column shrink to a letter (#2190). A folder name wider
@@ -3702,7 +3727,7 @@ code.path > span {
   content: "";
   position: absolute;
   inset: 0;
-  background: var(--beam);
+  background: var(--selected);
   mask:
     url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='18'%3E%3Crect y='5.5' width='10' height='7' rx='2'/%3E%3C/svg%3E") 4px 0 / 10px 18px repeat-y,
     url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='18'%3E%3Crect y='5.5' width='10' height='7' rx='2'/%3E%3C/svg%3E") calc(100% - 4px) 0 / 10px 18px repeat-y;
@@ -3759,7 +3784,7 @@ code.path > span {
 }
 
 .settings-side a:hover {
-  background: color-mix(in srgb, var(--beam) 9%, transparent);
+  background: color-mix(in srgb, var(--selected) 9%, transparent);
   color: var(--ink);
 }
 
@@ -3772,8 +3797,8 @@ code.path > span {
   margin: 2px 4px;
   padding: 0 8px;
   border-radius: 3px;
-  background: var(--beam);
-  color: #0b0b0d;
+  background: var(--selected);
+  color: var(--selected-ink);
   font-weight: 600;
 }
 
@@ -4142,32 +4167,6 @@ select {
 
 .facts dd > select {
   width: min(16rem, 100%);
-}
-
-.field-mark {
-  display: inline-flex;
-  align-items: center;
-  white-space: nowrap;
-}
-
-/* After a space it may wrap at: a wider margin would indent it on its own line. */
-.origin-mark,
-.origin-room {
-  margin-left: 2px;
-  vertical-align: 1px;
-}
-
-.origin-room {
-  visibility: hidden;
-}
-
-.origin-word {
-  color: var(--mute);
-  font: 500 var(--type-xs) var(--text);
-}
-
-.origin-mark[data-origin="Pinned"] .origin-word {
-  color: var(--dim);
 }
 
 /* A refusal under the input makes the row taller: the key stays level with the input. */
@@ -5858,41 +5857,6 @@ tr:hover > td.row-actions > .confirm {
   width: min(80rem, 100%);
 }
 
-.pick-list td:first-child,
-.pick-list thead th:first-child {
-  width: 6rem;
-}
-
-.pick-list tr.on {
-  background: var(--raised);
-}
-
-.pick-list .pill {
-  margin-left: 8px;
-}
-
-/* Not the ruled-out group's tbody: there nowrap kept Quality on one line, squeezing the names (#2447). */
-.pick-list span.ruled-out {
-  margin-left: 8px;
-  font-size: var(--type-m);
-  white-space: nowrap;
-}
-
-.pick-list tbody + tbody > tr:first-child > * {
-  border-top-color: var(--edge-strong);
-}
-
-.pick-list tr.pick-group:hover,
-.pick-list tr.confirm-row:hover,
-tr.pick-row:hover {
-  background: none;
-}
-
-.pick-list .per-hour {
-  color: var(--mute);
-  white-space: nowrap;
-}
-
 .episodes tr.pick-row > td {
   height: auto;
   padding: 8px 0 16px;
@@ -6130,8 +6094,7 @@ tr.pick-row:hover {
   align-items: center;
   min-width: var(--org-width);
   height: 40px;
-  background: linear-gradient(var(--org-over, transparent), var(--org-over, transparent)),
-    linear-gradient(var(--org-tint, transparent), var(--org-tint, transparent)), var(--graphite);
+  background: var(--org-over, var(--org-tint, var(--row)));
 }
 
 .organizer-row > * {
@@ -6267,12 +6230,35 @@ tr.pick-row:hover {
 }
 
 .organizer-body > .organizer-row:hover {
-  --org-over: rgb(255 255 255 / 0.04);
+  --org-over: var(--row-hover);
 }
 
 .organizer-body > .organizer-row.organizer-picked {
-  --org-over: rgb(255 255 255 / 0.08);
-  box-shadow: inset 3px 0 var(--ink);
+  --org-over: var(--selected);
+  color: var(--selected-ink);
+}
+
+/* On a picked row every gray and light mark reads dark; a planned change stays red. */
+.organizer-body > .organizer-row.organizer-picked :is(.organizer-dim, .off-target, .muted, .kind-mark, button) {
+  color: color-mix(in srgb, var(--selected-ink) 70%, var(--selected));
+}
+
+.organizer-body > .organizer-row.organizer-picked .dot::after {
+  border-color: color-mix(in srgb, var(--selected-ink) 45%, var(--selected));
+}
+
+.organizer-body > .organizer-row.organizer-picked .dot-now::after {
+  border-color: var(--selected-ink);
+  background: var(--selected-ink);
+}
+
+.organizer-body > .organizer-row.organizer-picked .dot-was::after {
+  border-color: var(--edited);
+}
+
+.organizer-body > .organizer-row.organizer-picked .dot-to::after {
+  border-color: var(--edited);
+  background: var(--edited);
 }
 
 .organizer-body > .organizer-row.organizer-focus {
@@ -6298,12 +6284,12 @@ tr.pick-row:hover {
 
 /* Rows alternate between two greys that barely differ. */
 .organizer-body > .organizer-row.organizer-odd {
-  --org-tint: rgb(255 255 255 / 0.025);
+  --org-tint: var(--row-alt);
 }
 
 /* Library Doctor (#2928): a row with a finding not ignored is warm, apart from the picked edge and the planned red. */
 .organizer-body > .organizer-row.organizer-finding {
-  --org-tint: rgb(217 160 102 / 0.12);
+  --org-tint: color-mix(in srgb, #d9a066 12%, var(--row));
 }
 
 button.link.organizer-finding-word {
@@ -6392,13 +6378,13 @@ button.link.organizer-planned,
   content: "";
   width: 12px;
   height: 12px;
-  border: 1px solid var(--seam);
+  border: 1px solid var(--rim);
   border-radius: 6px;
 }
 
 .organizer-row .dot-now::after {
-  border-color: var(--dim);
-  background: var(--dim);
+  border-color: var(--selected);
+  background: var(--selected);
 }
 
 .organizer-row .dot-was::after {
@@ -6796,116 +6782,6 @@ button.bin-button:active {
   border-top: 1px solid var(--rule);
 }
 
-/* Every column but Release is as wide as its content (#2986); Release takes the rest. */
-.tuner-releases {
-  width: 100%;
-}
-
-.tuner-releases thead th {
-  position: sticky;
-  top: 0;
-  z-index: 1;
-  background: var(--graphite);
-}
-
-.tuner-releases th:nth-child(1) {
-  width: 2.75rem;
-}
-
-.tuner-releases td:nth-child(2) {
-  width: 100%;
-  max-width: 0;
-}
-
-/* The scrollbar's gutter: an overlay scrollbar takes no width, so Score keeps clear of it by its own padding. */
-.tuner-releases th:last-child,
-.tuner-releases td:last-child {
-  padding-right: 20px;
-}
-
-.tuner-releases tbody tr:not(.tuner-why) {
-  cursor: pointer;
-}
-
-.tuner-releases td {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.tuner-release {
-  display: block;
-  max-width: 100%;
-  min-height: 0;
-  padding: 0;
-  overflow: hidden;
-  border: 0;
-  background: none;
-  text-align: left;
-  text-overflow: ellipsis;
-}
-
-.tuner-release:hover {
-  background: none;
-}
-
-.tuner-marks {
-  color: var(--ink);
-}
-
-.tuner-marks > span + span {
-  margin-left: 4px;
-}
-
-/* The pick: an outline, so it stays with color off. */
-.tuner-releases tr.tuner-pick td {
-  box-shadow: inset 0 1px 0 var(--ink), inset 0 -1px 0 var(--ink);
-}
-
-.tuner-releases tr.tuner-pick td:first-child {
-  box-shadow: inset 1px 1px 0 var(--ink), inset 0 -1px 0 var(--ink);
-}
-
-.tuner-releases tr.tuner-pick td:last-child {
-  box-shadow: inset -1px 1px 0 var(--ink), inset 0 -1px 0 var(--ink);
-}
-
-.tuner-releases tr.tuner-held td {
-  background: var(--green-ground);
-}
-
-.tuner-disk {
-  color: var(--green);
-}
-
-.tuner-tags {
-  display: inline-flex;
-  gap: 4px;
-}
-
-.tuner-tag {
-  padding: 0 6px;
-  border: 1px solid var(--seam);
-  border-radius: 3px;
-  color: var(--dim);
-  font: 500 var(--type-xs) var(--mono);
-  line-height: 18px;
-}
-
-.tuner-tag.tuner-out {
-  border-color: var(--red-dim);
-  color: var(--redhi);
-}
-
-.tuner-score {
-  font-family: var(--mono);
-  font-weight: 600;
-}
-
-.tuner-why td {
-  white-space: normal;
-}
-
 .tuner-parts {
   display: grid;
   grid-template-columns: max-content 5rem 1fr;
@@ -6926,4 +6802,119 @@ button.bin-button:active {
   padding-top: 4px;
   border-top: 1px solid var(--rule);
   font-weight: 600;
+}
+
+/* Every list of Releases to choose from (#3033): the row's look says held, recommended or ruled out. */
+.release-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.release-table th {
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--edge);
+  color: var(--dim);
+  font-size: var(--type-s);
+  font-weight: 500;
+  text-align: left;
+}
+
+.release-table td {
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--rule);
+  vertical-align: middle;
+}
+
+.release-table tr:last-child td {
+  border-bottom: 0;
+}
+
+.release-table .num {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.release-table .rel {
+  font: var(--type-s) / 1.25 var(--mono);
+  overflow-wrap: anywhere;
+}
+
+.release-table .release-tag {
+  display: inline-block;
+  margin-right: 4px;
+  padding: 1px 6px;
+  border: 1px solid var(--bezel);
+  border-radius: 4px;
+  color: #b9bac4;
+  font: 11.5px var(--mono);
+}
+
+.release-table tr.selected td {
+  border-bottom-color: var(--selected);
+  background: var(--selected);
+  color: var(--selected-ink);
+}
+
+.release-table tr.selected .release-tag {
+  border-color: color-mix(in srgb, var(--selected-ink) 30%, var(--selected));
+  color: color-mix(in srgb, var(--selected-ink) 80%, var(--selected));
+}
+
+.release-table tr.recommended td {
+  border-bottom-color: var(--recommended);
+  background: var(--recommended);
+  color: var(--recommended-ink);
+}
+
+.release-table tr.recommended .release-tag {
+  border-color: color-mix(in srgb, var(--recommended-ink) 35%, var(--recommended));
+  color: var(--recommended-ink);
+}
+
+.release-table tr.out td {
+  color: #6f707a;
+}
+
+.release-table tr.out .release-tag {
+  border-color: #26272d;
+  color: #6f707a;
+}
+
+.release-table tr.out .why,
+.release-table tr.out .release-tag.why {
+  color: var(--red-text);
+}
+
+.release-table tr.out .release-tag.why {
+  border-color: var(--red-dim);
+}
+
+.release-table-name {
+  display: inline;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+
+.release-table-name:hover {
+  background: none;
+  text-decoration: underline;
+}
+
+.release-table tr:has(.release-table-name) {
+  cursor: pointer;
+}
+
+.release-table-action {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.release-table .release-table-more td {
+  background: var(--graphite);
 }

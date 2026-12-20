@@ -564,18 +564,18 @@ function Steps({ job }: { job: JobSummary }) {
   const loaded = useLoad(
     `job_get:${job.id}:${job.updated_at}`,
     async () => {
-      const { steps } = await call<JobGetOutput>("job_get", { job_id: job.id });
+      const { steps, held } = await call<JobGetOutput>("job_get", { job_id: job.id });
       // An open Job choosing: its Releases as the Want page lists them.
-      if (job.state !== "running" || !job.choose_at || !job.want_id) return { steps };
+      if (job.state !== "running" || !job.choose_at || !job.want_id) return { steps, held };
       const { want } = await call<WantGetOutput>("want_get", { want_id: job.want_id }).catch(() => ({ want: undefined }));
       const found = want?.choosing.find((one) => one.job_id === job.id);
-      return { steps, choosing: found && want ? { ...found, profileId: want.title.profile_id } : undefined };
+      return { steps, held, choosing: found && want ? { ...found, profileId: want.title.profile_id } : undefined };
     },
     false,
   );
   if (loaded.status === "loading") return <Loading />;
   if (loaded.status === "failed") return <ErrorBox error={loaded.error} />;
-  return <JobStory steps={loaded.value.steps} choosing={loaded.value.choosing} />;
+  return <JobStory steps={loaded.value.steps} held={loaded.value.held} choosing={loaded.value.choosing} />;
 }
 
 /** Each Release the Job refused, and why; a forgotten one no longer refuses. */

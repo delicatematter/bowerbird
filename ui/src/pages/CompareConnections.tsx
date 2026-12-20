@@ -5,7 +5,7 @@ import { Empty, ErrorBox, Loading, announceChange, toOperationError } from "../c
 import { ADDRESS_PLACEHOLDER, SOURCES, connectionSave, type Source } from "../compare-connection";
 import { BinButton } from "../bin";
 import { Confirm, useConfirm } from "../confirm";
-import { FieldError, FieldKey, HelpMark, StateMarks, useSecretList } from "../fields";
+import { FieldError, FieldKey, HelpMark, useSecretList } from "../fields";
 import { AddButton, Dialog } from "../form";
 import { Help } from "../help";
 import { ListHead } from "../page-head";
@@ -153,7 +153,9 @@ function ConnectionRow(props: {
           <>
             <TestButton label={`Test ${name}`} ask={ask} />
             {connection.pinned ? (
-              <StateMarks name={name} states={[{ word: "Pinned", why: connection.pinned }]} />
+              <span>
+                Pinned <Help text={connection.pinned} about={`${name} pinned`} />
+              </span>
             ) : (
               <>
                 <button type="button" aria-label={`Edit ${name}`} onClick={props.onEdit}>

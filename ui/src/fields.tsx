@@ -492,23 +492,11 @@ export function FieldEditor(props: { field: Field; access: Access; label?: strin
   const disabled = access.disabled || field.pinned != null;
   const off = check && !check.on;
   const error = off ? undefined : ((changed && shown ? invalid(field, value) : undefined) ?? access.errorOf(field.key));
-  const origin = simple(field) || field.pinned ? originMark(field, read.value, changed, access.origin?.(field.key), above) : undefined;
-  // Without a mark, an unseen default still holds its room: the word may wrap to a line of its own (#2179).
-  const room = !origin && simple(field) && field.default != null;
+  const origin = simple(field) || field.pinned ? originMark(field, changed, access.origin?.(field.key), above) : undefined;
   const states: StateWord[] = [...(origin ? [{ word: origin.origin, why: origin.why }] : []), ...restarts];
   return (
     <div className={`field${changed ? " changed" : ""}${error ? " invalid" : ""}`} data-key={field.key} onBlur={leave}>
-      {/* The Origin mark beside the key, so a mark coming or going never moves the input (#2008). */}
-      <FieldKey
-        name={name}
-        origin={
-          states.length > 0 ? (
-            <StateMarks tip={tip} text={props.reason} name={name} id={described} states={states} />
-          ) : (
-            room && <StateMarks name={name} states={[{ word: "Default" }]} room />
-          )
-        }
-      >
+      <FieldKey name={name} origin={states.length > 0 && <StateMarks tip={tip} text={props.reason} name={name} id={described} states={states} />}>
         <RequiredMark when={mustGive(field)} />
         {states.length === 0 && <Help tip={props.reason === undefined ? tip : undefined} text={props.reason} about={name} id={described} />}
         {changed && <span className="visually-hidden"> changed</span>}
@@ -541,39 +529,26 @@ export function FieldEditor(props: { field: Field; access: Access; label?: strin
   );
 }
 
-/** One state a row or group head names: its word, and the fact behind it. Every word but Restarts is an Origin. */
-type StateWord = { word: FieldMark | "Restarts"; why?: string };
+/** One state a row or group head has: its word, and the fact behind it. Every word but Restarts is an Origin. */
+type StateWord = { word: FieldMark | "Restarts"; why: string };
 
 /**
- * A row's or group head's state words, then its one question mark (ui.md): it holds the key's help, then each state's.
- * `room`: unseen, holding the place of a Default that is not shown, so it holds no key help.
+ * A row's or group head's one question mark (#3031): the key's help, then a line per state. Beside a key stands only
+ * its `?` (design language rule 23), so a state is a line in it, never a word beside the key.
  */
-export function StateMarks(props: { tip?: string; text?: ReactNode; name: string; id?: string; states: StateWord[]; room?: boolean }) {
-  const { tip, name, id, states, room } = props;
-  const origin = states.find((state) => state.word !== "Restarts")?.word;
-  const tips = [room ? null : (props.text ?? tipText(tip)), ...states.map((state) => state.why)].filter((line) => line);
+export function StateMarks(props: { tip?: string; text?: ReactNode; name: string; id?: string; states: StateWord[] }) {
+  const { tip, name, id, states } = props;
+  const lines = [props.text ?? tipText(tip), ...states.map((state) => `${state.word}: ${state.why}`)].filter((line) => line);
   return (
-    <span className={`field-mark ${room ? "origin-room" : "origin-mark"}`} data-origin={origin} aria-hidden={room || undefined}>
-      {states.map((state, at) => (
-        <Fragment key={state.word}>
-          {at > 0 && " "}
-          <span className={state.word === "Restarts" ? "pill pill-off" : "origin-word"}>{state.word}</span>
-        </Fragment>
+    <Help
+      text={lines.map((line, at) => (
+        <span key={at} className="tip-line">
+          {line}
+        </span>
       ))}
-      <Help
-        text={
-          tips.length > 0
-            ? tips.map((line, at) => (
-                <span key={at} className="tip-line">
-                  {line}
-                </span>
-              ))
-            : undefined
-        }
-        about={`${name} ${states.map((state) => state.word.toLowerCase()).join(" ")}`}
-        id={room ? undefined : id}
-      />
-    </span>
+      about={name}
+      id={id}
+    />
   );
 }
 

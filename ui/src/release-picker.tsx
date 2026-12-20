@@ -1,5 +1,5 @@
 // Pick Release's list: what every Tracker has, best first; a row picked for Add, or taken at once.
-import { Fragment, type ReactNode, type Ref, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { call } from "./api";
 import { ErrorBox, Loading, StatePill, useAction, useLoad, type Loaded, ReleaseName, sameRelease } from "./common";
 import { Confirm, useConfirm } from "./confirm";
@@ -9,8 +9,9 @@ import { useClientDown } from "./hard-errors";
 import { useFocusBack } from "./panel";
 import { AskedTerms, TrackerName, TrackerNames } from "./tracker-names";
 import type { ExternalIds, Kind, ListedRelease, NotSearched, ReleaseListOutput, Tag, WantSearchOutput } from "./types";
-import { JOB_OUTCOME_LABEL, PART_STATE_LABEL, RELEASE_CHOICE_LABEL, RULED_OUT_LABEL, WANT_STATE_LABEL, qualityLeadAndHdr, sizeTextLabel } from "./words";
+import { JOB_OUTCOME_LABEL, PART_STATE_LABEL, WANT_STATE_LABEL, sizeTextLabel } from "./words";
 import { listedOf, type Listed, type PickAt } from "./release-pick";
+import { ReleaseTable } from "./release-table";
 
 /** A Title in the Library, or one not added yet as the add dialog has it. */
 export type ListFor =
@@ -44,15 +45,6 @@ export function headWords(list: ReleaseList): string | null {
   return releases.some(fits) ? null : JOB_OUTCOME_LABEL.none_fit;
 }
 
-/** Best, then the Releases that fit, then those ruled out: one body each, in the served order. */
-function groupsOf(releases: ListedRelease[]) {
-  return [
-    { group: "best", rows: releases.filter((release) => release.best) },
-    { group: "fits", rows: releases.filter((release) => !release.best && !isRuledOut(release)) },
-    { group: "ruled-out", rows: releases.filter(isRuledOut) },
-  ].filter(({ rows }) => rows.length > 0);
-}
-
 /** The add dialog picks a Release for Add to take; a Title's or Want's panel takes it at once. */
 type Choice =
   | { picked?: string; onPick: (name: string) => void }
@@ -72,59 +64,58 @@ export function ReleasePicker(props: { list: ReleaseListOutput } & Choice) {
     setAsked(name);
     confirm.ask(name);
   };
+  const busy = !!take?.busy || !!take?.blocked || confirm.asking !== undefined;
+  const verb = take ? "Take" : "Pick";
   return (
     <div className="release-pick">
       {releases.length > 0 && (
-        <table className="list releases stack pick-list">
-          <thead>
-            <tr>
-              <th aria-label={take ? "Take" : "Pick"} />
-              <th>Release</th>
-              <th>Tracker</th>
-              <th>Quality</th>
-              <th>Size</th>
-              <th>Seeds</th>
-            </tr>
-          </thead>
-          {groupsOf(releases).map(({ group, rows }) => (
-            <tbody key={group} className={group}>
-              {group === "ruled-out" && (
-                <tr className="pick-group">
-                  <th colSpan={COLUMNS} scope="rowgroup">
-                    {RULED_OUT_LABEL}
-                  </th>
-                </tr>
-              )}
-              {rows.map((release) => (
-                <Fragment key={release.name}>
-                  <Row
-                    release={release}
-                    verb={take ? "Take" : "Pick"}
-                    on={pick?.picked === release.name}
-                    busy={!!take?.busy || !!take?.blocked || confirm.asking !== undefined}
-                    opener={asked === release.name ? confirm.opener : undefined}
-                    onChoose={choose}
-                  />
-                  {take && running && confirm.asking === release.name && (
-                    <tr className="confirm-row">
-                      <td colSpan={COLUMNS}>
-                        <Confirm
-                          as="span"
-                          action="Replace"
-                          busy={take.busy}
-                          onConfirm={() => take.onTake(release.name)}
-                          onBack={confirm.back}
-                        >
-                          Replace <ReleaseName name={running} /> with <ReleaseName name={release.name} />?
-                        </Confirm>
-                      </td>
-                    </tr>
-                  )}
-                </Fragment>
-              ))}
-            </tbody>
-          ))}
-        </table>
+        <ReleaseTable
+          quality
+          score={false}
+          action={verb}
+          rows={releases.map((release) => {
+            const out = isRuledOut(release);
+            const on = pick?.picked === release.name;
+            const few = release.rule === "min_seeders";
+            return {
+              name: release.name,
+              tracker: <TrackerName id={release.indexer_id} />,
+              sizeText: sizeTextLabel(release.size),
+              seeders: release.seeders,
+              quality: release.quality,
+              selected: release.held || on,
+              recommended: release.best,
+              out,
+              fewSeeders: few,
+              reason:
+                release.ruled_out && !few ? (
+                  <>
+                    {release.ruled_out}
+                    {!release.compared?.length && <Help text={release.reason ?? undefined} about={release.ruled_out} />}
+                  </>
+                ) : undefined,
+              extra: <Comparisons compared={release.compared ?? []} />,
+              action: (
+                <button
+                  ref={asked === release.name ? confirm.opener : undefined}
+                  type="button"
+                  aria-pressed={verb === "Pick" ? on : undefined}
+                  aria-label={`${verb} ${release.name}`}
+                  disabled={!release.pickable || busy}
+                  onClick={() => choose(release.name)}
+                >
+                  {on ? "Picked" : out && release.pickable ? `${verb} anyway` : verb}
+                </button>
+              ),
+              open: !!take && !!running && confirm.asking === release.name,
+              expansion: take && running && (
+                <Confirm as="span" action="Replace" busy={take.busy} onConfirm={() => take.onTake(release.name)} onBack={confirm.back}>
+                  Replace <ReleaseName name={running} /> with <ReleaseName name={release.name} />?
+                </Confirm>
+              ),
+            };
+          })}
+        />
       )}
       {releases.length === 0 && terms.length > 0 && (
         <p className="muted">
@@ -135,8 +126,6 @@ export function ReleasePicker(props: { list: ReleaseListOutput } & Choice) {
     </div>
   );
 }
-
-const COLUMNS = 6;
 
 /**
  * Pick Release on a stored Title: the list for `at`, each row taking its Release in one click. The panel comes
@@ -190,56 +179,5 @@ export function PickPanel(props: {
         </button>
       </div>
     </section>
-  );
-}
-
-function Row(props: {
-  release: ListedRelease;
-  verb: "Pick" | "Take";
-  on: boolean;
-  busy: boolean;
-  opener?: Ref<HTMLButtonElement>;
-  onChoose: (name: string) => void;
-}) {
-  const { release, verb, on, busy, opener, onChoose } = props;
-  const ruledOut = isRuledOut(release);
-  return (
-    <tr className={on ? "on" : ruledOut ? "off" : undefined}>
-      <td>
-        <button
-          ref={opener}
-          type="button"
-          className={on ? "primary" : undefined}
-          aria-pressed={verb === "Pick" ? on : undefined}
-          disabled={!release.pickable || busy}
-          onClick={() => onChoose(release.name)}
-        >
-          {on ? "Picked" : ruledOut && release.pickable ? `${verb} anyway` : verb}
-        </button>
-      </td>
-      <td className="release-name" data-label="Release">
-        <ReleaseName name={release.name} />
-        {release.best && <span className="pill best">{RELEASE_CHOICE_LABEL.best}</span>}
-        {release.held && <span className="pill">{PART_STATE_LABEL.available}</span>}
-        {release.ruled_out && (
-          <span className="ruled-out">
-            {release.ruled_out}
-            {!release.compared?.length && <Help text={release.reason ?? undefined} about={release.ruled_out} />}
-          </span>
-        )}
-        <Comparisons compared={release.compared ?? []} />
-      </td>
-      <td data-label="Tracker">
-        <TrackerName id={release.indexer_id} />
-      </td>
-      <td data-label="Quality">{qualityLeadAndHdr(release.quality)}</td>
-      <td data-label="Size" className="pick-size">
-        {sizeTextLabel(release.size)}
-        {release.per_hour && <span className="per-hour">{release.size && " · "}{release.per_hour}</span>}
-      </td>
-      <td data-label="Seeds" className="figure">
-        {release.seeders ?? ""}
-      </td>
-    </tr>
   );
 }

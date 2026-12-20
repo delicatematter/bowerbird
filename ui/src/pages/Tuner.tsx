@@ -4,7 +4,7 @@
 import { Th } from "../columns";
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { call } from "../api";
-import { ErrorBox, ErrorWords, Loading, ReleaseName, announceChange, refusalWords, toOperationError, useChoices, useLoad } from "../common";
+import { ErrorBox, ErrorWords, Loading, announceChange, refusalWords, toOperationError, useChoices, useLoad } from "../common";
 import { same } from "../draft";
 import { FieldError, FieldKey, Input, UnitInput, useLeaveGuard } from "../fields";
 import { GB_PER_HOUR, HOURS, PERCENT } from "../units";
@@ -14,6 +14,7 @@ import { onChange, type LiveMessage } from "../live";
 import { Modal } from "../modal";
 import { say } from "../notice";
 import { ListHead, PageHead } from "../page-head";
+import { ReleaseTable } from "../release-table";
 import { Check, titleNamed, titleWords, useTitlesLookup } from "../profile-check";
 import { Switch } from "../switch";
 import { TrackerNames, useNames } from "../tracker-names";
@@ -46,7 +47,7 @@ import type {
   Title,
   TitleListOutput,
 } from "../types";
-import { DEFAULT_PROFILE_LABEL, DONE_LABEL, countOf, dotJoined, PREFER_HDR_WORD, RULED_OUT_LABEL, TUNER_SETTING_NAMES, qualityTags, rateLabel, sizeLabel, typedName } from "../words";
+import { DEFAULT_PROFILE_LABEL, DONE_LABEL, countOf, dotJoined, PREFER_HDR_WORD, RULED_OUT_LABEL, TUNER_SETTING_NAMES, rateLabel, sizeLabel, typedName } from "../words";
 import { fieldAt, useSettings } from "./SettingsBlocks";
 import { ResetIconButton } from "../icons";
 
@@ -919,110 +920,37 @@ function TitleRow(props: {
   );
 }
 
-const COLUMNS = ["", "Release", "Tracker", "Size", "Quality", "Level", "Score"];
-
 function Releases({ releases, levels }: { releases: RankedRelease[]; levels: Level[] }) {
   const [shown, setShown] = useState<string>();
+  const names = useNames();
   return (
     <div className="tuner-list">
-      <table className="data tuner-releases">
-        <thead>
-          <tr>
-            {COLUMNS.map((column, at) => (
-              <th key={at} className={column === "Size" || column === "Level" || column === "Score" ? "num" : undefined}>
-                {column}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {releases.map((release) => (
-            <ReleaseRow
-              key={release.name}
-              release={release}
-              pick={release.best}
-              target={release.level === null ? undefined : levels[release.level - 1]?.target}
-              open={shown === release.name}
-              onToggle={() => setShown((now) => (now === release.name ? undefined : release.name))}
-            />
-          ))}
-        </tbody>
-      </table>
+      <ReleaseTable
+        quality
+        score
+        rows={releases.map((release) => ({
+          name: release.name,
+          tracker: names.tracker(release.indexer_id),
+          sizeText: release.bytes != null && sizeLabel(release.bytes),
+          seeders: release.seeders,
+          quality: release.quality,
+          score: release.score.total,
+          selected: release.held,
+          recommended: release.best,
+          out: refused(release),
+          fewSeeders: release.rule === "min_seeders",
+          reason: release.rule === "min_seeders" ? undefined : release.ruled_out,
+          open: shown === release.name,
+          onToggle: () => setShown((now) => (now === release.name ? undefined : release.name)),
+          expansion: <Why release={release} target={release.level === null ? undefined : levels[release.level - 1]?.target} />,
+        }))}
+      />
     </div>
   );
 }
 
 /** Ruled out by the rules, not only no better than the held file. */
 const refused = (release: RankedRelease) => release.cause !== null && release.cause !== "not_upgrade";
-
-function Disk() {
-  return (
-    <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" aria-hidden="true">
-      <rect x="2" y="3" width="12" height="10" rx="1.5" />
-      <path d="M2 9.5h12M11 11.25h.5" />
-    </svg>
-  );
-}
-
-/** `pick`: the one Decide takes (`best`); none when the held file is as good. */
-function ReleaseRow({ release, pick, target, open, onToggle }: { release: RankedRelease; pick: boolean; target?: string | null; open: boolean; onToggle: () => void }) {
-  const names = useNames();
-  const out = refused(release);
-  const classes = [pick && "tuner-pick", release.held && "tuner-held", out && "off", open && "open"].filter(Boolean).join(" ");
-  return (
-    <>
-      <tr className={classes || undefined} data-release={release.name} onClick={onToggle}>
-        <td className="tuner-marks">
-          {pick && (
-            <span className="tuner-star" aria-label="Pick">
-              ★
-            </span>
-          )}
-          {release.held && (
-            <span className="tuner-disk" aria-label="Held">
-              <Disk />
-            </span>
-          )}
-        </td>
-        <td title={release.name}>
-          <button
-            type="button"
-            className="tuner-release"
-            aria-expanded={open}
-            onClick={(event) => {
-              event.stopPropagation();
-              onToggle();
-            }}
-          >
-            <ReleaseName name={release.name} />
-          </button>
-        </td>
-        <td>{names.tracker(release.indexer_id)}</td>
-        <td className="num">{release.bytes != null && sizeLabel(release.bytes)}</td>
-        <td>
-          <span className="tuner-tags">
-            {qualityTags(release.quality).map((tag) => (
-              <span key={tag} className="tuner-tag">
-                {tag}
-              </span>
-            ))}
-            {out && release.ruled_out && <span className="tuner-tag tuner-out">{release.ruled_out}</span>}
-          </span>
-        </td>
-        <td className="num">{release.level}</td>
-        <td className="num tuner-score">{signed(release.score.total)}</td>
-      </tr>
-      {open && (
-        <tr className="tuner-why">
-          <td />
-          <td colSpan={COLUMNS.length - 1}>
-            <Why release={release} target={target} />
-          </td>
-        </tr>
-      )}
-    </>
-  );
-}
 
 /** How a row's score adds up: each point's constant, its points and the value behind it, then the total. */
 function Why({ release, target }: { release: RankedRelease; target?: string | null }) {

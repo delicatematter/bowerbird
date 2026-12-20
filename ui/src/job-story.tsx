@@ -6,6 +6,7 @@ import { Empty, ReleaseName, sameRelease, When } from "./common";
 import { ChoosingTable } from "./choosing";
 import { Comparisons, FileCompared } from "./comparison";
 import { MissedWords } from "./missed-words";
+import { ReleaseTable } from "./release-table";
 import { TrackerNames, useNames } from "./tracker-names";
 import type { Choosing, StepDetail, StepResult } from "./types";
 import {
@@ -36,7 +37,8 @@ type Attempt = { steps: StepResult[] };
 /** Past this many rows, Seen starts folded. */
 const SEEN_OPEN = 12;
 
-export function JobStory({ steps, choosing }: { steps: StepResult[]; choosing?: ChoosingStory }) {
+/** `held`: the Releases its Parts' files on disk came from. */
+export function JobStory({ steps, choosing, held = [] }: { steps: StepResult[]; choosing?: ChoosingStory; held?: string[] }) {
   if (steps.length === 0) return <Empty title="No steps" />;
   const attempts = split(steps);
   return (
@@ -44,7 +46,7 @@ export function JobStory({ steps, choosing }: { steps: StepResult[]; choosing?: 
       {attempts.map((attempt, index) => (
         <section key={index} className="attempt">
           {attempts.length > 1 && <h3>Try {index + 1}</h3>}
-          <AttemptStory steps={attempt.steps} choosing={index === attempts.length - 1 ? choosing : undefined} />
+          <AttemptStory steps={attempt.steps} held={held} choosing={index === attempts.length - 1 ? choosing : undefined} />
         </section>
       ))}
     </div>
@@ -66,7 +68,7 @@ function split(steps: StepResult[]): Attempt[] {
   return attempts;
 }
 
-function AttemptStory({ steps, choosing }: { steps: StepResult[]; choosing?: ChoosingStory }) {
+function AttemptStory({ steps, choosing, held }: { steps: StepResult[]; choosing?: ChoosingStory; held: string[] }) {
   const offered = gather(steps);
   const chosenStep = steps.find((step) => step.detail?.name === "chosen");
   const chosen = chosenStep?.detail as Chosen | undefined;
@@ -84,6 +86,7 @@ function AttemptStory({ steps, choosing }: { steps: StepResult[]; choosing?: Cho
         steps={steps}
         offered={offered}
         picked={picked}
+        held={held}
         distinct={chosen?.distinct || missed?.missed.releases || offered.length}
       />
       {choosing ? (
@@ -185,8 +188,8 @@ const sizeWords = (judged: Judged) =>
 const perHourWords = (judged: Judged) =>
   judged.per_hour == null ? "–" : `${judged.per_hour}${judged.running_assumed ? " (assumed)" : ""}`;
 
-function Seen(props: { steps: StepResult[]; offered: Offered[]; picked?: Offered; distinct: number }) {
-  const { steps, offered, picked, distinct } = props;
+function Seen(props: { steps: StepResult[]; offered: Offered[]; picked?: Offered; held: string[]; distinct: number }) {
+  const { steps, offered, picked, held, distinct } = props;
   const names = useNames();
   const searched = steps.flatMap((step) => (step.detail?.name === "searched" ? [{ step, detail: step.detail }] : []));
   if (searched.length === 0 && offered.length === 0) return null;
@@ -197,45 +200,26 @@ function Seen(props: { steps: StepResult[]; offered: Offered[]; picked?: Offered
   const failed = searched.filter(({ step }) => step.outcome !== "ok");
   const table = (
     <div className="table-scroll">
-      <table className="data stack">
-        <thead>
-          <tr>
-            <th>Release</th>
-            <th>Size</th>
-            <Th tip="column.per_hour">Per hour</Th>
-            <Th tip="column.level">Level</Th>
-            <th>Seeders</th>
-            <th>Tracker</th>
-            <th>Why</th>
-          </tr>
-        </thead>
-        <tbody>
-          {offered.map((o) => (
-            <tr key={o.name} className={o === picked ? "picked" : o.step.outcome !== "accepted" ? "off" : undefined}>
-              <td data-label="Release">
-                <ReleaseName name={o.name} />
-              </td>
-              <td data-label="Size" className="num">{sizeWords(o.judged)}</td>
-              <td data-label="Per hour" className="num">{perHourWords(o.judged)}</td>
-              <td data-label="Level">
-                {o.judged.level_name ?? "none"}
-                {o.judged.on_target && ", on target"}
-              </td>
-              <td data-label="Seeders" className="num">{o.judged.seeders ?? "–"}</td>
-              <td data-label="Tracker">
-                <TrackerNames ids={o.trackers} />
-              </td>
-              <td data-label="Why">
-                {o.step.outcome === "accepted" ? null : o.judged.compared?.length ? (
-                  <Comparisons compared={o.judged.compared} />
-                ) : (
-                  o.judged.ruled_out_words
-                )}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+      <ReleaseTable
+        quality={false}
+        score={false}
+        rows={offered.map((o) => {
+          const rejects = o.judged.rules.filter((rule) => rule.verdict === "reject").map((rule) => rule.rule);
+          const few = rejects.includes("min_seeders");
+          return {
+            name: o.name,
+            tracker: <TrackerNames ids={o.trackers} />,
+            sizeText: sizeWords(o.judged),
+            seeders: o.judged.seeders,
+            selected: held.some((name) => sameRelease(name, o.name)),
+            recommended: o === picked,
+            out: o !== picked && o.step.outcome !== "accepted",
+            fewSeeders: few,
+            reason: few && rejects.length === 1 ? undefined : o.judged.ruled_out_words,
+            extra: o.judged.compared?.length ? <Comparisons compared={o.judged.compared} /> : undefined,
+          };
+        })}
+      />
     </div>
   );
   return (

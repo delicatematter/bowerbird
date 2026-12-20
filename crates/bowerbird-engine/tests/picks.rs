@@ -226,6 +226,7 @@ async fn the_list_puts_best_first_and_says_why_others_are_ruled_out() {
         (&json!("Outside the Profile"), &json!(true))
     );
     assert_eq!(row(LOW)["best"], false);
+    assert_eq!(row(LOW)["rule"], Value::Null, "the Profile is no Rule");
     assert_eq!(
         (&row(OTHER)["ruled_out"], &row(OTHER)["pickable"]),
         (&json!("Other Title"), &json!(false)),
@@ -245,14 +246,25 @@ async fn the_list_words_a_rule_as_the_rest_of_bowerbird_does() {
     let h = Harness::with(Mode::default(), OUT, vec![release(SUBBED), release(FRENCH)]);
     let listed = h.list().await;
     let rows: Vec<_> = (listed["releases"].as_array().into_iter().flatten())
-        .map(|row| (row["name"].clone(), row["ruled_out"].clone()))
+        .map(|row| {
+            (
+                row["name"].clone(),
+                row["ruled_out"].clone(),
+                row["rule"].clone(),
+            )
+        })
         .collect();
+    // #3033: `rule` names the Rule, so a page tells a reason with a number from one without.
     assert!(
-        rows.contains(&(json!(SUBBED), json!("Hardcoded subs"))),
+        rows.contains(&(
+            json!(SUBBED),
+            json!("Hardcoded subs"),
+            json!("reject_hardcoded_subs")
+        )),
         "{listed:#}"
     );
     assert!(
-        rows.contains(&(json!(FRENCH), json!("French audio"))),
+        rows.contains(&(json!(FRENCH), json!("French audio"), json!("languages"))),
         "{listed:#}"
     );
 }

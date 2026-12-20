@@ -20,20 +20,16 @@ export function marks(field: Field, above?: Field): { pinned?: string; restarts?
   };
 }
 
-/** A Field's Origin mark: its word, and the fact behind its question mark. */
-export type OriginMark = { origin: FieldMark; why?: string };
-
-/** A value that follows its default: left out, or null where the Field has one. */
-const followsDefault = (field: Field, value: unknown) => value === undefined || (value === null && field.default != null);
+/** A Field's Origin: its word, and the fact its question mark says. */
+export type OriginMark = { origin: FieldMark; why: string };
 
 /**
- * The one mark beside a simple Field's key (#2008): pinned, else its Origin. `origin` is settings_get's for the
- * key, null for none. A Config item serves no Origins, so `value` says whether it holds the default; so does an edit.
+ * Where a simple Field's value comes from, when its `?` says so (#2008, #3031): pinned, else a file. `origin` is
+ * settings_get's for the key; an edit no longer reads from the file.
  */
-export function originMark(field: Field, value: unknown, changed: boolean, origin?: string | null, above?: Field): OriginMark | undefined {
+export function originMark(field: Field, changed: boolean, origin?: string | null, above?: Field): OriginMark | undefined {
   const pinned = marks(field, above).pinned;
   if (pinned) return { origin: "Pinned", why: pinned };
   if (!changed && origin?.startsWith("file ")) return { origin: "File", why: origin.slice(5) };
-  const unset = changed || origin === undefined ? followsDefault(field, value) : origin === null;
-  return unset && field.default != null ? { origin: "Default" } : undefined;
+  return undefined;
 }

@@ -21,7 +21,7 @@ use serde_json::{Map, Value};
 use crate::EngineSettings;
 use crate::engine::Engine;
 use crate::job::{self, JobState, Stage, StepDetail, StepResult};
-use crate::pick::{RankedBy, judge, ruled_out_words, stored};
+use crate::pick::{RankedBy, judge, ruled_out_words, ruling_rule, stored};
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -95,6 +95,8 @@ pub struct RankedRelease {
     pub bytes: Option<u64>,
     /// Bytes per hour of running time; null without a size or a running time.
     pub per_hour: Option<u64>,
+    /// Null when its Tracker gave none.
+    pub seeders: Option<u32>,
     /// The Level its size and resolution meet, 1 being best.
     pub level: Option<usize>,
     /// Every row's, ruled out or not. One that meets no Level has no `on_target` or HDR rows.
@@ -108,6 +110,8 @@ pub struct RankedRelease {
     /// Why it is ruled out; `not_upgrade` is no worse than the rest, only no better than the
     /// held file.
     pub cause: Option<RuledOut>,
+    /// The Rule that rules it out, like `min_seeders`; null when no Rule does.
+    pub rule: Option<String>,
 }
 
 /// A Release as its `rule chain` step stored what its Tracker said. Its link is never fetched.
@@ -324,12 +328,14 @@ impl Engine {
                 quality: one.quality,
                 bytes: one.release.bytes,
                 per_hour: one.measured.bytes_per_hour(),
+                seeders: one.release.seeders,
                 level,
                 score: one.score.clone(),
                 best: best == Some(index),
                 held: (held_from.iter()).any(|held| held.eq_ignore_ascii_case(name)),
                 ruled_out: ruled_out_words(one, &subject),
                 cause: one.ruled_out,
+                rule: ruling_rule(one).map(str::to_owned),
             });
         }
         // Stable: each side keeps Decide's order.

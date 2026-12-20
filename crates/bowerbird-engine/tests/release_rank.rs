@@ -744,3 +744,58 @@ async fn every_row_is_scored_and_the_held_release_is_marked() {
         ]
     );
 }
+
+/// #3033: a row serves its seeders and the Rule that rules it out, so a list shows the number
+/// behind `Few seeders`; and `job_get` names the Release a held file came from.
+///
+/// Mutation: `seeders` or `rule` left null: the rows differ. `held` left empty: the Job's
+/// list is empty.
+#[tokio::test]
+async fn a_row_serves_its_seeders_and_ruling_rule_and_a_job_its_held_release() {
+    let h = Harness::new();
+    let dead = Release {
+        seeders: Some(0),
+        ..offer(CAPTURE, 10)
+    };
+    let unknown = Release {
+        seeders: None,
+        ..offer(SMALL, 4)
+    };
+    h.tracker.find(vec![dead, unknown, offer(WEB, 16)]);
+    let title_id = h.film().await;
+    let jobs = h.engine.search_title(title_id.clone()).await.unwrap();
+    h.engine.tick_at(now()).await.unwrap();
+
+    let answer = h.rank(json!({ "title_id": title_id })).await;
+    let mut rows: Vec<Value> = (answer["releases"].as_array().unwrap().iter())
+        .map(|row| json!([row["name"], row["seeders"], row["rule"]]))
+        .collect();
+    rows.sort_by_key(|row| row[0].as_str().unwrap().to_owned());
+    assert_eq!(
+        rows,
+        [
+            json!([CAPTURE, 0, "min_seeders"]),
+            json!([WEB, 50, null]),
+            json!([SMALL, null, null]),
+        ]
+    );
+
+    let id = title_id.clone();
+    h.world
+        .store
+        .call(move |c| {
+            let part_id = bowerbird_wants::want::parts(c, &id)?.remove(0).id;
+            let quality = json!({"source": "web_dl", "resolution": "1080p"}).to_string();
+            let path = "Glass Orchard (2019)/Glass Orchard (2019).mkv";
+            let file = common::hold(c, &part_id, "films", path, 16 * GB, &quality)?;
+            c.execute(
+                "UPDATE media_file SET body = json_set(body, '$.release_name', ?1) WHERE id = ?2",
+                (WEB, &file),
+            )?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+    let job = h.world.job_output(&h.engine, &jobs[0]).await;
+    assert_eq!(job["held"], json!([WEB]));
+}

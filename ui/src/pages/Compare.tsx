@@ -454,5 +454,5 @@ function Story({ jobId }: { jobId: string }) {
   );
   if (loaded.status === "loading") return <Loading />;
   if (loaded.status === "failed") return <ErrorBox error={loaded.error} />;
-  return <JobStory steps={loaded.value.steps} />;
+  return <JobStory steps={loaded.value.steps} held={loaded.value.held} />;
 }

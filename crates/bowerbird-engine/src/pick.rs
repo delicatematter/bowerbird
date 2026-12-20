@@ -203,6 +203,8 @@ pub struct ListedRelease {
     /// `Blocked`: a person canceled its Download, and a pick may still take it. `Unsure`: its
     /// numbers read as several episodes, and a pick settles it for this one.
     pub ruled_out: Option<String>,
+    /// The Rule that rules it out, like `min_seeders`; null when no Rule does.
+    pub rule: Option<String>,
     /// `ruled_out` in full, as the search's judged step says it: `meets no Level of hd: …`.
     /// Null when `ruled_out` is null, and for Running, Shadowed and Not wanted.
     pub reason: Option<String>,
@@ -530,6 +532,17 @@ fn blocked(judged: &Judged, subject: &Subject) -> bool {
     refusals.peek().is_some() && refusals.all(|refused| refused.blocked)
 }
 
+/// The first Rule that rejects it, when Rules rule it out.
+pub(crate) fn ruling_rule(judged: &Judged) -> Option<&str> {
+    if judged.ruled_out != Some(RuledOut::Rules) {
+        return None;
+    }
+    (judged.decision.iter())
+        .flat_map(|decision| decision.rejections())
+        .next()
+        .map(|rejection| rejection.rule.as_str())
+}
+
 /// Why the Profile or a Rule rules it out, in a word or two.
 pub(crate) fn ruled_out_words(judged: &Judged, subject: &Subject) -> Option<String> {
     let ruled_out = judged.ruled_out?;
@@ -544,10 +557,7 @@ pub(crate) fn ruled_out_words(judged: &Judged, subject: &Subject) -> Option<Stri
             );
         }
         RuledOut::Rules => {
-            let rule = (judged.decision.iter())
-                .flat_map(|decision| decision.rejections())
-                .next()
-                .map(|rejection| rejection.rule.as_str());
+            let rule = ruling_rule(judged);
             // The row names the language nowhere else; `audio` reads it as the reason, not a fact.
             if rule == Some(bowerbird_rules::LANGUAGES) {
                 return Some(format!("{} audio", languages_words(&judged.audio)));
@@ -1065,10 +1075,10 @@ impl Engine {
                     .then(|| held_word(&subject, one, &asked))
                     .flatten()
             });
-            let (ruled_out, reason) = if let Some(word) = held {
-                (Some(word.to_owned()), None)
+            let (ruled_out, reason, rule) = if let Some(word) = held {
+                (Some(word.to_owned()), None, None)
             } else if pickable && !wanted {
-                (Some("Not wanted".to_owned()), None)
+                (Some("Not wanted".to_owned()), None, None)
             } else {
                 // Pickable for every Part asked, it still says why the Want passes it over.
                 let shown =
@@ -1079,7 +1089,7 @@ impl Engine {
                     };
                 let words = ruled_out_words(shown, &subject);
                 let reason = words.is_some().then(|| shown.reason.clone());
-                (words, reason)
+                (words, reason, ruling_rule(shown).map(str::to_owned))
             };
             rows.push(ListedRelease {
                 name: one.release.name.clone(),
@@ -1092,6 +1102,7 @@ impl Engine {
                 seeders: one.release.seeders,
                 best: best == Some(index),
                 ruled_out,
+                rule,
                 reason,
                 pickable,
                 held: (held_from.iter()).any(|name| name.eq_ignore_ascii_case(&one.release.name)),

@@ -1900,6 +1900,8 @@ pub struct JobGetOutput {
     pub steps: Vec<StepResult>,
     /// Its Refusals, oldest first, forgotten ones too.
     pub refusals: Vec<job::JobRefusal>,
+    /// The Releases its Parts' files on disk came from, where known.
+    pub held: Vec<String>,
 }
 
 pub struct JobGet {
@@ -1925,7 +1927,14 @@ impl Operation for JobGet {
                 let job = job::get(connection, &input.job_id)?.job;
                 let steps = job::steps(connection, &input.job_id)?;
                 let refusals = job::refusals(connection, &input.job_id)?;
+                let mut held = Vec::new();
+                for part_id in &job.part_ids {
+                    for file in media_file::live(connection, part_id)? {
+                        held.extend(file.release_name.filter(|name| !held.contains(name)));
+                    }
+                }
                 Ok(JobGetOutput {
+                    held,
                     outcome: outcome(connection, &job)?,
                     job,
                     steps,

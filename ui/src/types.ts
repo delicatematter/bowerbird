@@ -1825,6 +1825,8 @@ export type ListedRelease = {
    * Null when `ruled_out` is null, and for Running, Shadowed and Not wanted.
    */
   reason: string | null;
+  /** The Rule that rules it out, like `min_seeders`; null when no Rule does. */
+  rule: string | null;
   /**
    * Why the Profile or a Rule rules it out, in a word or two; null when nothing does.
    * `Blocked`: a person canceled its Download, and a pick may still take it. `Unsure`: its
@@ -3075,10 +3077,14 @@ export type RankedRelease = {
   per_hour: number | null;
   /** Size per Part included. */
   quality: Quality;
+  /** The Rule that rules it out, like `min_seeders`; null when no Rule does. */
+  rule: string | null;
   /** Why it is ruled out, in a word or two. */
   ruled_out: string | null;
   /** Every row's, ruled out or not. One that meets no Level has no `on_target` or HDR rows. */
   score: Score;
+  /** Null when its Tracker gave none. */
+  seeders: number | null;
 };
 
 export type Rate = string;
@@ -5058,6 +5064,8 @@ export type JellyfinTestOutput = {
 };
 
 export type JobGetOutput = {
+  /** The Releases its Parts' files on disk came from, where known. */
+  held: string[];
   job: Job;
   /** What a failed Job came to; null for any other. */
   outcome: JobOutcome | null;

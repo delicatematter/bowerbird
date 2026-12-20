@@ -1331,7 +1331,7 @@ export const passwordMismatch = (password: string, again: string) => (again !== 
 export const REQUIRED = "Required";
 
 /** The one mark beside a Field's key (#2008). An environment or flag Origin pins its key, so it reads Pinned. */
-export type FieldMark = "Default" | "File" | "Pinned";
+export type FieldMark = "File" | "Pinned";
 
 export const CONFIG_ACTION_LABEL: Record<ConfigAction, string> = {
   create: "added",

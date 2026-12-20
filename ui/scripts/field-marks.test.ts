@@ -15,14 +15,11 @@ test("a key under a marked group does not repeat its group's mark", () => {
   assert.equal(marks(inside, field("tmdb.other", { shape: "group" })).restarts, "Read once at start");
 });
 
-// #2008: settings_get's Origin wins while unedited; an edit or a Config item reads its value.
+// #2008, #3031: a pinned key or one read from a file says so in its `?`; a default says nothing.
 test("a Field's Origin mark", () => {
   const span = field("retention.events", { shape: "span", default: "365d" });
-  assert.deepEqual(originMark(span, "365d", false, null), { origin: "Default" });
-  assert.deepEqual(originMark(span, "300d", false, "file /state/settings.yaml"), { origin: "File", why: "/state/settings.yaml" });
-  assert.equal(originMark(span, "300d", true, "file /state/settings.yaml"), undefined);
-  assert.deepEqual(originMark(span, undefined, true, "file /state/settings.yaml"), { origin: "Default" });
-  assert.deepEqual(originMark(field("serve.listen", { pinned: "Set by a flag" }), "x", false, "flag --listen"), { origin: "Pinned", why: "Set by a flag" });
-  assert.deepEqual(originMark(span, null, false), { origin: "Default" }, "null on a Field with a default follows it");
-  assert.equal(originMark(field("priority", { shape: "integer", default: null }), undefined, false), undefined, "no default: the example shows");
+  assert.equal(originMark(span, false, null), undefined);
+  assert.deepEqual(originMark(span, false, "file /state/settings.yaml"), { origin: "File", why: "/state/settings.yaml" });
+  assert.equal(originMark(span, true, "file /state/settings.yaml"), undefined, "an edit no longer reads from the file");
+  assert.deepEqual(originMark(field("serve.listen", { pinned: "Set by a flag" }), false, "flag --listen"), { origin: "Pinned", why: "Set by a flag" });
 });

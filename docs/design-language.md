@@ -48,7 +48,7 @@ Every page follows these rules. Each names what implements it. `design-check` (`
 22. One thing looks and reads the same on every page: one field for a Secret, one word for a state, one control that adds, one that deletes. A page names its settings by key or in words, never both. A product decision.
     The shared components of rules 6, 10, 11 and 19.
 23. Beside a key stand its control and its `?` and nothing else: no badge, no tag, no second label. A title is the thing's own name (`animation`, not `Media path animation`), and a name says what the thing does (`pruning`, not `retention`).
-    `FieldKey` (fields.tsx); the Origin word still stands beside the key: none yet (#3031).
+    `FieldKey`, `StateMarks` (fields.tsx): a pinned key, one read from a file and one a save restarts for say so in the key's `?`.
 24. A decision (a pick, a refusal, a replacement) shows its reason constant, one short technical line and a table of held against chosen. No generated sentence. A product decision.
     `Comparisons`, `FileCompared` (ui/src/comparison.tsx).
 25. An action on a row sits in the row or in its expansion, never in a new column. While it runs, the row shows a spinner. Its result is one state word in the row; the reason stands behind a `?` only when the row has no room for it (`Failed ?` in a settings row).
@@ -95,3 +95,15 @@ Every page follows these rules. Each names what implements it. `design-check` (`
     `timeWord`, `timeAmount` (ui/src/units.ts), `durationLabel`, `momentLabel` (ui/src/words.ts).
 46. A Reset button is a glyph with no text. It is the one button without words. It keeps `aria-label="Reset"` and `title="Reset"`.
     `ResetIconButton` (ui/src/icons.tsx).
+47. A list to choose from marks what is held and what would be taken by the row's look; it has no column for that. A product decision.
+    `ReleaseTable` (ui/src/release-table.tsx).
+48. A row ruled out for a number shows that number in a column. A reason with no number is a red tag in the row.
+    `ReleaseTable`: the Seeders column.
+49. Selected has one look everywhere: `--selected`. Held, current, active and picked are selected.
+    `--selected` and `--selected-ink` (ui/src/style.css).
+50. What Bowerbird recommends has one look: `--recommended`.
+    `--recommended` and `--recommended-ink` (style.css).
+51. Every table alternates `--row` and `--row-alt`. No page has its own row colors. A product decision.
+    `--row`, `--row-alt`, `--row-hover` (style.css), one rule on every `tbody`; the Organizer's virtual rows read the same tokens.
+52. A red fill is `--red`. Red text on the dark page is `--red-text`, lighter so small words stay readable.
+    style.css.
