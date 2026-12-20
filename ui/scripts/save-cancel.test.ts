@@ -45,7 +45,7 @@ const USER = { id: "u1", email: "someone@example.invalid", name: "Someone" } as 
 type Subpage = ComponentType<{ page: string; user: User; onChanged: () => void }>;
 const { SettingsSubpage } = await load<{ SettingsSubpage: Subpage }>("pages/Settings.tsx");
 const { TrackerPage } = await load<{ TrackerPage: ComponentType<{ id: string }> }>("pages/TrackerPage.tsx");
-const { SECRET_MASK } = await load<{ SECRET_MASK: string }>("fields.tsx");
+const { SECRET_MASK } = await load<{ SECRET_MASK: string }>("secret-box.tsx");
 
 test("no file but save-cancel.tsx draws a Save button", () => {
   const faults: string[] = [];
@@ -112,14 +112,16 @@ test("Escape in a field cancels where Enter saves", async () => {
   assert.deepEqual(saved().map((args) => args.values), [{ [ADDRESS]: OWN }]);
 });
 
-test("a stored Secret is one field showing the mask, which focus takes away", async () => {
+test("a stored Secret is one field holding the mask, which a click empties and leaving brings back", async () => {
   const page = await mountMetadata();
   const input = page.find<HTMLInputElement>("tmdb.api_key", "input");
-  assert.equal(input.value, "");
-  assert.equal(input.placeholder, SECRET_MASK);
-  assert.doesNotMatch(page.text(), /Replace|Remove|Unset/);
+  assert.equal(input.value, SECRET_MASK);
+  assert.doesNotMatch(page.text(), /Replace|Remove|Set\b|Unset|Missing/);
   await act(async () => input.dispatchEvent(new FocusEvent("focusin", { bubbles: true })));
-  assert.equal(page.find<HTMLInputElement>("tmdb.api_key", "input").placeholder, "");
+  assert.equal(page.find<HTMLInputElement>("tmdb.api_key", "input").value, "");
+  await page.leave(page.find("tmdb.api_key", "input"));
+  assert.equal(page.find<HTMLInputElement>("tmdb.api_key", "input").value, SECRET_MASK);
+  assert.deepEqual(saved(), []);
 });
 
 test("a Secret left untouched keeps its value; one typed is sent under its name", async () => {
@@ -136,9 +138,9 @@ test("a Secret left untouched keeps its value; one typed is sent under its name"
 test("one control clears a stored Secret, and Cancel brings it back", async () => {
   const page = await mountMetadata();
   await page.click(page.find("Remove tmdb.api_key", "button"));
-  assert.equal(page.find<HTMLInputElement>("tmdb.api_key", "input").placeholder, "");
+  assert.equal(page.find<HTMLInputElement>("tmdb.api_key", "input").value, "");
   await page.click(page.find("Cancel", "button"));
-  assert.equal(page.find<HTMLInputElement>("tmdb.api_key", "input").placeholder, SECRET_MASK);
+  assert.equal(page.find<HTMLInputElement>("tmdb.api_key", "input").value, SECRET_MASK);
   await page.click(page.find("Remove tmdb.api_key", "button"));
   await page.click(page.find("Save", "button"));
   assert.deepEqual(saved()[0]?.values, { "tmdb.api_key": null });

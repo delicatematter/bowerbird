@@ -10,7 +10,7 @@ import { calls, done, load, mount } from "./page.ts";
 after(done);
 
 const { TrackerPage } = await load<{ TrackerPage: ComponentType<{ id: string }> }>("pages/TrackerPage.tsx");
-const { SECRET_MASK } = await load<{ SECRET_MASK: string }>("fields.tsx");
+const { SECRET_MASK } = await load<{ SECRET_MASK: string }>("secret-box.tsx");
 
 const field = (key: string, shape: Field["shape"], more: Partial<Field> = {}): Field =>
   ({ key, shape, nullable: false, required: false, default: null, choices: [], fields: [], item: null, pinned: null, restarts: null, expects: "text", ...more }) as Field;
@@ -53,7 +53,7 @@ test("Add Tracker shows Secrets set under its own names as stored and saves with
   });
   await page.choose(page.find<HTMLSelectElement>("Site", "select"), "quietarchive");
   for (const name of ["site.access.username", "site.access.password"]) {
-    assert.equal(page.find<HTMLInputElement>(name, "input").placeholder, SECRET_MASK, name);
+    assert.equal(page.find<HTMLInputElement>(name, "input").value, SECRET_MASK, name);
   }
   await page.click(page.findAll((element) => element.tagName === "BUTTON" && element.textContent === "Add")[0] as HTMLElement);
   const save = calls.find((call) => call.name === "settings_save");

@@ -4,6 +4,7 @@ import { BinButton } from "../bin";
 import { Empty, ErrorBox, Loading, useAction, When } from "../common";
 import { Confirm, useConfirm } from "../confirm";
 import { useSecretList } from "../fields";
+import { SECRET_MASK } from "../secret-box";
 import { Link } from "../router";
 import type { SecretUse } from "../types";
 import { useNames } from "../tracker-names";
@@ -49,7 +50,7 @@ export function Secrets() {
               <thead>
                 <tr>
                   <th>Name</th>
-                  <th>State</th>
+                  <th>Value</th>
                   <th>Last used</th>
                   <th>By</th>
                   <th />
@@ -62,7 +63,7 @@ export function Secrets() {
                       <code>{secret.name}</code>
                     </td>
                     <td>
-                      <span className={secret.set ? "pill" : "pill pill-off"}>{secret.set ? "Set" : "Unset"}</span>
+                      {secret.set && <span className="muted">{SECRET_MASK}</span>}
                     </td>
                     <td>{secret.last_use && <When at={secret.last_use.at} />}</td>
                     <td>{secret.last_use && <By use={secret.last_use} />}</td>

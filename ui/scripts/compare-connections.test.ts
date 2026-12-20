@@ -3,7 +3,7 @@
 // changes and removes one through its own form.
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
-import { createElement, type ComponentType } from "react";
+import { act, createElement, type ComponentType } from "react";
 import type { Field, User } from "../src/types.ts";
 import { calls, done, load, mount, words, type Answers } from "./page.ts";
 
@@ -55,10 +55,10 @@ test("no connection: one empty line and Add, no row", async () => {
   assert.ok(shown.find("Add Compare connection", "button"));
 });
 
-test("a ready connection: its name, address, key Set and Answering, tested on load without a click", async () => {
+test("a ready connection: its name, address, key dots and Answering, tested on load without a click", async () => {
   const shown = await mount(connections, "/settings/connections", page({ sonarr: SONARR }, { sonarr: "ready" }));
   assert.equal(row("sonarr")?.querySelector(".row-name")?.textContent, "Sonarr");
-  assert.match(row("sonarr")?.textContent ?? "", /http:\/\/sonarr\.example:8989.*api_key\s*Set.*Answering/);
+  assert.match(row("sonarr")?.textContent ?? "", /http:\/\/sonarr\.example:8989.*api_key\s*••••••••.*Answering/);
   assert.equal(row("radarr"), null);
   assert.equal(calls.filter((call) => call.name === "compare_test").length, 1);
   assert.doesNotMatch(shown.text(), /No Compare connections/);
@@ -83,7 +83,8 @@ test("Add asks for the address and the key, each with a placeholder and a help m
   const url = dialog()?.querySelector<HTMLInputElement>('input[aria-label="url"]') as HTMLInputElement;
   const key = dialog()?.querySelector<HTMLInputElement>('input[aria-label="api_key"]') as HTMLInputElement;
   assert.equal(url.placeholder, "http://radarr:7878");
-  assert.ok(key.placeholder);
+  assert.equal(key.placeholder, "");
+  assert.equal(key.value, "");
   assert.equal(key.type, "password");
   const marks = [...(dialog()?.querySelectorAll(".help-mark") ?? [])].map((mark) => mark.getAttribute("aria-label"));
   assert.deepEqual(marks, ["About url", "About api_key"]);
@@ -99,11 +100,11 @@ test("Add asks for the address and the key, each with a placeholder and a help m
   assert.equal(dialog(), null);
 });
 
-test("Edit keeps the key set when none is typed, and never shows it", async () => {
+test("Edit shows the key as dots, and saves it unchanged when none is typed", async () => {
   const shown = await mount(connections, "/settings/connections", page({ sonarr: SONARR }, { sonarr: "ready" }));
   await shown.click(shown.find("Edit Sonarr", "button"));
   const key = dialog()?.querySelector<HTMLInputElement>('input[aria-label="api_key"]') as HTMLInputElement;
-  assert.equal(key.value, "");
+  assert.equal(key.value, "••••••••");
   await shown.type(dialog()?.querySelector<HTMLInputElement>('input[aria-label="url"]') as HTMLInputElement, "http://sonarr.example:9999");
   await shown.click(inDialog("Save"));
   assert.deepEqual(saves(), [{ values: { "compare.sonarr.url": "http://sonarr.example:9999" }, secrets: {} }]);
@@ -122,4 +123,29 @@ test("a confirmed Remove drops the connection and its key's Secret", async () =>
     calls.filter((call) => call.name === "secret_remove").map((call) => call.args),
     [{ name: "compare.sonarr.api_key" }],
   );
+});
+
+// #2934. Mutation: SecretBox shows the mask while focused: the click-empties line fails; the dialog sends the mask: the unchanged-save line fails.
+test("the key field is dots when stored, empty when a click opens it, dots again on leaving, and sends nothing for dots", async () => {
+  const shown = await mount(connections, "/settings/connections", page({ sonarr: SONARR }, { sonarr: "ready" }));
+  await shown.click(shown.find("Edit Sonarr", "button"));
+  const key = () => dialog()?.querySelector<HTMLInputElement>('input[aria-label="api_key"]') as HTMLInputElement;
+  assert.equal(key().value, "••••••••");
+  await act(async () => key().dispatchEvent(new FocusEvent("focusin", { bubbles: true })));
+  assert.equal(key().value, "");
+  await shown.leave(key());
+  assert.equal(key().value, "••••••••");
+  await shown.type(dialog()?.querySelector<HTMLInputElement>('input[aria-label="url"]') as HTMLInputElement, "http://sonarr.example:9999");
+  await shown.click(inDialog("Save"));
+  assert.deepEqual(saves().map((args) => (args as { secrets: unknown }).secrets), [{}]);
+});
+
+test("no page of a stored or missing key says Set, Unset, Missing or the key's format", async () => {
+  for (const stored of [{ sonarr: SONARR }, {}]) {
+    const shown = await mount(connections, "/settings/connections", page(stored, { sonarr: "ready" }));
+    if (Object.keys(stored).length === 0) await shown.click(shown.find("Add Compare connection", "button"));
+    else await shown.click(shown.find("Edit Sonarr", "button"));
+    assert.doesNotMatch(document.body.textContent ?? "", /\bSet\b|\bUnset\b|Missing|hex/);
+    assert.doesNotMatch([...document.querySelectorAll("input")].map((input) => input.placeholder).join(" "), /hex|characters/);
+  }
 });

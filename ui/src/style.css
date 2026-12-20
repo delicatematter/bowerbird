@@ -377,12 +377,6 @@ textarea:disabled {
   cursor: not-allowed;
 }
 
-/* A stored Secret's mask is a value, not an example. */
-.secret input.stored::placeholder {
-  color: var(--ink);
-  font-style: normal;
-}
-
 select {
   appearance: none;
   padding-right: 34px;

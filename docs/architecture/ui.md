@@ -124,8 +124,8 @@ The one exception is Compare's read-to (`clockLabel`): a position in history, no
 **Because:** the project (#1822): a page showed "1 changed" and Save with no way back. One control means no page can draw one without the other. A page's Cancel loses only edits still in view, and asking would make it two clicks. #2199: with Check above it, Save read as part of Check.
 
 ### A Secret is one masked field; a required value has an asterisk
-**Chose:** a stored Secret's field is an empty password input whose placeholder is a fixed mask in ink, gone on focus; typing drafts a new value, empty keeps the stored one, and × removes it (`SecretInput`). A value the person must give (`mustGive`: the schema's `required`, with no default, not nullable, not pinned) has an asterisk after its key; an emptied required text is refused as missing on both sides.
-**Over:** Set, Replace and Remove as separate controls; a mask the length of the value.
+**Chose:** every Secret on every page is one `SecretBox` (`ui/src/secret-box.tsx`). Not stored: an empty field. Stored: a fixed row of dots as its value; a click empties it, a blur with nothing typed brings the dots back, saving the dots changes nothing and a typed value replaces the Secret. No Set, Unset or Missing word and no format note: a wrong shape is refused at save, on its field. A × removes a stored one (`SecretInput`). A password typed to sign in or change it is stored nowhere, so it stays a plain password input. A value the person must give (`mustGive`: the schema's `required`, with no default, not nullable, not pinned) has an asterisk after its key; an emptied required text is refused as missing on both sides.
+**Over:** Set, Replace and Remove as separate controls; a mask the length of the value; a state pill or a placeholder such as "32 hex characters" beside the field.
 **Because:** a product decision. `secret_list` serves only whether a Secret is set, so a fixed mask needs nothing more from the server, and its length tells nothing.
 
 ### A Settings row or group head has one question mark

@@ -2,13 +2,14 @@
 import { useState, type ReactNode } from "react";
 import { ApiError, call, type OperationError } from "../api";
 import { Empty, ErrorBox, Loading, announceChange, toOperationError } from "../common";
-import { ADDRESS_PLACEHOLDER, KEY_PLACEHOLDER, SOURCES, connectionSave, type Source } from "../compare-connection";
+import { ADDRESS_PLACEHOLDER, SOURCES, connectionSave, type Source } from "../compare-connection";
 import { BinButton } from "../bin";
 import { Confirm, useConfirm } from "../confirm";
 import { FieldError, FieldKey, HelpMark, StateMarks, useSecretList } from "../fields";
 import { AddButton, Dialog } from "../form";
 import { Help } from "../help";
 import { ListHead } from "../page-head";
+import { SECRET_MASK, SecretBox } from "../secret-box";
 import { ReachedState, askRow, useReachTest } from "../reach";
 import { TestButton } from "../test-button";
 import { at } from "../tree";
@@ -140,7 +141,7 @@ function ConnectionRow(props: {
         <code className="connection-address">{connection.url}</code>
       </td>
       <td className="nowrap">
-        <code>api_key</code> <span className={connection.keySet ? "pill" : "pill pill-off"}>{connection.keySet ? "Set" : "Unset"}</span>
+        <code>api_key</code> {connection.keySet && <span className="muted">{SECRET_MASK}</span>}
       </td>
       <td className="nowrap" data-label="State">
         <ReachedState reached={reached} testing={props.testing} />
@@ -282,16 +283,7 @@ function ConnectionDialog(props: { stored?: Stored; choices: Source[]; fields: F
         keyKey,
         "api_key",
         <>
-          {stored && <span className={stored.keySet ? "pill" : "pill pill-off"}>{stored.keySet ? "Set" : "Unset"}</span>}
-          <input
-            type="password"
-            autoComplete="new-password"
-            aria-label="api_key"
-            spellCheck={false}
-            placeholder={KEY_PLACEHOLDER}
-            value={key}
-            onChange={(event) => setKey(event.target.value)}
-          />
+          <SecretBox label="api_key" stored={stored?.keySet ?? false} typed={key} onType={setKey} />
         </>,
       )}
     </Dialog>

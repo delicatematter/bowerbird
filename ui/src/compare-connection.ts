@@ -16,9 +16,6 @@ export const ADDRESS_PLACEHOLDER: Record<Source, string> = {
   radarr: "http://radarr:7878",
 };
 
-/** Sonarr's and Radarr's API keys are 32 hex digits. */
-export const KEY_PLACEHOLDER = "32 hex characters";
-
 /** The Secret a new key is kept in: the field's own key. */
 export const keyName = (source: Source) => `compare.${source}.api_key`;
 

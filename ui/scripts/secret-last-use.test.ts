@@ -25,7 +25,7 @@ test("Advanced shows Last used and By, empty for a Secret never used", async () 
     config_list: { kinds: [] },
   });
   const heads = page.findAll((element) => element.tagName === "TH").map(words);
-  assert.deepEqual(heads, ["Name", "State", "Last used", "By", ""]);
+  assert.deepEqual(heads, ["Name", "Value", "Last used", "By", ""]);
   const row = (name: string) => {
     const cells = page.findAll((element) => element.tagName === "TR" && words(element).startsWith(name))[0]?.children;
     assert.ok(cells, name);

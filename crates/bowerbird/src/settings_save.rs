@@ -2999,6 +2999,28 @@ async fn a_setting_takes_the_secret_set_under_its_key_until_removed() {
     assert!(!listed.to_string().contains("tmdb.api_key"), "{listed}");
 }
 
+/// #2934: a page that never saw a typed value saves the Secret's name with no secrets: the
+/// stored Secret stays set and in use.
+#[tokio::test]
+async fn a_save_with_the_unchanged_form_of_a_secret_keeps_it() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    sealed_before(dir.path(), &[("tmdb.api_key", "k")]);
+    let app = start(dir.path());
+    let unchanged = json!({"tmdb.api_key": "tmdb.api_key"});
+    let answer = call(&app, "settings_save", json!({ "values": unchanged })).await;
+    assert_eq!(answer["errors"], json!([]), "{answer}");
+    let listed = call(&app, "secret_list", json!({})).await;
+    let tmdb = (listed["secrets"].as_array().expect("secrets").iter())
+        .find(|secret| secret["name"] == "tmdb.api_key")
+        .expect("listed");
+    assert_eq!(tmdb["set"], true, "{listed}");
+    assert_eq!(
+        tmdb["used_by"].as_array().map(Vec::len),
+        Some(1),
+        "{listed}"
+    );
+}
+
 /// #2396: the save that removes an added Adapter removes its kept fixtures, so one saved later
 /// under the same id starts with none. A changed Adapter keeps them.
 #[tokio::test]

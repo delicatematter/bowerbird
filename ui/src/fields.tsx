@@ -5,6 +5,7 @@ import { call, type OperationError } from "./api";
 import { Bin } from "./bin";
 import { ErrorBox, announceChange, toOperationError, useCopy, useLoad, withCode } from "./common";
 import { ProfileSelect } from "./profile-select";
+import { SecretBox } from "./secret-box";
 import { secretNamed, secretTyped, type SecretTyping } from "./secret-typed";
 import { Switch } from "./switch";
 import { restarted } from "./live";
@@ -900,13 +901,7 @@ function secretName(prefix: string, label: string): string {
 
 export const useSecretList = () => useLoad("secret_list", () => call<SecretListOutput>("secret_list", {}));
 
-/** A stored Secret's field shows this, never the value or its length. */
-export const SECRET_MASK = "••••••••";
-
-/**
- * One field: the mask while a value is stored, gone on focus so a new one can be typed; left empty, the stored
- * value stays. The setting holds the Secret's name; a value typed waits in the Draft and is never shown again.
- */
+/** A Settings field's `SecretBox`. The setting holds the Secret's name; a typed value waits in the Draft. */
 function SecretInput(props: {
   field: Field;
   value: unknown;
@@ -918,7 +913,6 @@ function SecretInput(props: {
   const draft = useDraft();
   const prefix = useContext(SecretPrefix);
   const list = useSecretList();
-  const [focused, setFocused] = useState(false);
   const [before, setBefore] = useState<SecretTyping["before"]>();
   // The server's own name is `<prefix><dotted key>`; this matches it only while the label is the key.
   const own = secretName(prefix, props.label);
@@ -944,20 +938,7 @@ function SecretInput(props: {
   };
   return (
     <span className="secret">
-      <input
-        type="password"
-        autoComplete="new-password"
-        aria-label={props.label}
-        aria-describedby={props.describedBy}
-        value={pending ?? ""}
-        placeholder={isSet && !focused ? SECRET_MASK : undefined}
-        // The mask is a value held, not an example: it reads in ink, not placeholder gray (#2008).
-        className={isSet ? "stored" : undefined}
-        disabled={props.disabled}
-        onFocus={() => setFocused(true)}
-        onBlur={() => setFocused(false)}
-        onChange={(e) => type(e.target.value)}
-      />
+      <SecretBox label={props.label} describedBy={props.describedBy} stored={isSet} typed={pending ?? ""} disabled={props.disabled} onType={type} />
       {(named !== null || pending !== undefined) && props.field.nullable && (
         <button type="button" className="remove" title="Remove" aria-label={`Remove ${props.label}`} disabled={props.disabled} onClick={clear}>
           ×

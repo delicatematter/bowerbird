@@ -3,7 +3,8 @@ import { call, type OperationError } from "../api";
 import { PageHead } from "../page-head";
 import { ErrorBox, ErrorWords, fieldOf, Loading, type Loaded, PathName, toOperationError, useAction, useChoices, useLoad, useMediaPaths, withCode } from "../common";
 import { restarted, type LiveMessage } from "../live";
-import { ADDRESS_PLACEHOLDER, KEY_PLACEHOLDER, startInShadow, type Given, type Source } from "../compare-connection";
+import { SecretBox } from "../secret-box";
+import { ADDRESS_PLACEHOLDER, startInShadow, type Given, type Source } from "../compare-connection";
 import { DraftProvider, FieldError, HelpMark, SecretNamesUnder, useDraft, useShown } from "../fields";
 import { Refusals } from "../form";
 import { IMPORT_STEP_PATH, ONBOARDING_PATH, STEPS, stepAt, stepMark, type Step } from "../onboarding";
@@ -531,15 +532,7 @@ function ImportStep({ onNext, skip }: { onNext: () => void; skip: SkipButton }) 
             />
           </ConnectionField>
           <ConnectionField fields={fields} setting={`compare.${source}.api_key`} leaf="api_key" error={errorAt(`${source}_api_key`)}>
-            <input
-              type="password"
-              autoComplete="new-password"
-              aria-label={`${name} api_key`}
-              spellCheck={false}
-              placeholder={KEY_PLACEHOLDER}
-              value={given[source].api_key}
-              onChange={(e) => edit(source, "api_key", e.target.value)}
-            />
+            <SecretBox label={`${name} api_key`} stored={false} typed={given[source].api_key} onType={(text) => edit(source, "api_key", text)} />
           </ConnectionField>
           {found?.[source] && <Facts rows={foundRows(titles, found[source])} />}
           {found?.[source] && found[source].root_folders.length > 0 && (

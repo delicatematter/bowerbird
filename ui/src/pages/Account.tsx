@@ -11,6 +11,7 @@ import { followSession, type LiveMessage } from "../live";
 import type { SessionState, Token, TokenListOutput, User, UserListOutput } from "../types";
 import { displayNameProblem, emailProblem, passwordMismatch, passwordProblem, TOKENS_TIP } from "../words";
 import { Help } from "../help";
+import { SECRET_MASK } from "../secret-box";
 
 /** Your display name and password, how people sign in and who can, and the Tokens agents got through MCP login. */
 export function Account({ user, onChanged }: { user: User; onChanged: () => void }) {
@@ -34,9 +35,8 @@ export function Account({ user, onChanged }: { user: User; onChanged: () => void
             <dt>Password</dt>
             <dd>
               {/* A value like the name's, not a state pill: it read as a button beside Change (#2007). */}
-              <span className={user.password ? undefined : "muted"}>{user.password ? "Set" : "Unset"}</span>
+              {user.password && <span className="muted">{SECRET_MASK}</span>}
               <button type="button" onClick={() => setEditing("password")}>
-                {/* Not "Set": that is the state word beside it. */}
                 {user.password ? "Change" : "Add"}
               </button>
             </dd>
