@@ -396,6 +396,7 @@ export const ATTEMPT_OUTCOME_LABEL: Record<AttemptOutcome, string> = {
   searching: "Searching",
   choosing: "Choosing",
   taken: "Taken",
+  shadowed: WANT_STATE_LABEL.shadowed,
   none_fit: JOB_OUTCOME_LABEL.none_fit,
   nothing_found_yet: "Nothing found yet",
   canceled: JOB_OUTCOME_LABEL.canceled,

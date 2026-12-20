@@ -97,6 +97,8 @@ text_enum! {
         Choosing = "choosing",
         /// A Release was taken.
         Taken = "taken",
+        /// In Shadow, a Release was chosen and recorded, not fetched.
+        Shadowed = "shadowed",
         /// Releases were judged and none fit.
         NoneFit = "none_fit",
         /// The Trackers asked listed nothing. A Want with a last search is not canceled, so

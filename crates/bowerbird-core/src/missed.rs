@@ -127,6 +127,7 @@ impl Missed {
                     .map(|cause| {
                         let why = match (cause.ruled_out, cause.releases) {
                             (RuledOut::LeftOut, 1) => "season pack holds episodes left out",
+                            (RuledOut::OneMissing, 1) => "season pack, 1 episode missing",
                             (ruled_out, _) => ruled_out.words(cause.rule.as_deref()),
                         };
                         format!("{} {why}", cause.releases)
@@ -346,6 +347,29 @@ mod tests {
             assert_eq!(packs.lead, lead);
         }
         assert_eq!(RuledOut::LeftOut.short(None), "Left out");
+    }
+
+    /// #2866: beside another cause, one pack missing an episode reads in the singular.
+    /// Mutation: the count-1 arm removed fails the first lead.
+    #[test]
+    fn one_pack_missing_an_episode_beside_another_cause_reads_singular() {
+        for (packs, lead) in [
+            (1, "3 outside the Profile, 1 season pack, 1 episode missing"),
+            (
+                2,
+                "3 outside the Profile, 2 season packs, 1 episode missing",
+            ),
+        ] {
+            let mut missed = missed(
+                3 + packs,
+                vec![
+                    cause(RuledOut::NoLevel, None, 3),
+                    cause(RuledOut::OneMissing, None, packs),
+                ],
+            );
+            missed.write_words();
+            assert_eq!(missed.lead, lead);
+        }
     }
 
     /// #2640: terms stored before `releases` existed still read. Mutation: the default

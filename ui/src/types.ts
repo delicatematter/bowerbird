@@ -326,7 +326,7 @@ export type AttemptFile = {
 };
 
 /** What a search or match try came to, in one word. */
-export type AttemptOutcome = "searching" | "choosing" | "taken" | "none_fit" | "nothing_found_yet" | "canceled" | "failed" | "not_found" | "several" | "unanswered";
+export type AttemptOutcome = "searching" | "choosing" | "taken" | "shadowed" | "none_fit" | "nothing_found_yet" | "canceled" | "failed" | "not_found" | "several" | "unanswered";
 
 /**
  * An audio format, as a Release's name or a file's headers state it (#2585). Atmos rides
@@ -1752,7 +1752,7 @@ export type ListedRelease = {
   quality: Quality;
   /**
    * `ruled_out` in full, as the search's judged step says it: `meets no Level of hd: …`.
-   * Null when `ruled_out` is null, and for Running and Not wanted.
+   * Null when `ruled_out` is null, and for Running, Shadowed and Not wanted.
    */
   reason: string | null;
   /**

@@ -262,6 +262,31 @@ pub(crate) fn downloading(
         .collect())
 }
 
+/// A waiting Shadow choice, which a pick replaces with nothing to remove (BEHAVIORS.md 5.10).
+#[derive(Debug, Clone)]
+pub(crate) struct ShadowChoice {
+    pub release_name: String,
+    pub part_ids: Vec<PartId>,
+}
+
+/// The Title's waiting Shadow choices.
+pub(crate) fn shadow_choices(
+    connection: &Connection,
+    title_id: &TitleId,
+) -> Result<Vec<ShadowChoice>, StoreError> {
+    Ok(running(connection)?
+        .into_iter()
+        .filter(|row| row.job.title_id == *title_id && row.job.stage == Stage::Fetch)
+        .filter(|row| row.job.shadowed_at.is_some())
+        .filter_map(|row| {
+            Some(ShadowChoice {
+                release_name: row.release?.name,
+                part_ids: row.job.part_ids,
+            })
+        })
+        .collect())
+}
+
 /// Asks the worker to let go of `downloading` and go on with `pick` in its place
 /// (BEHAVIORS.md 1.24). The Job is the person's pick from here. Refused when the Job has since
 /// moved to another Download or ended.
@@ -1454,9 +1479,12 @@ fn take_from(
     now: i64,
 ) -> Result<Vec<Release>, StoreError> {
     let mut record = read(transaction, other)?;
-    // Unreachable: every caller checks `claim_moved` first. Kept so a stale claim never
-    // takes a Part from a Job that chose.
-    if !matches!(record.stage, Stage::Search | Stage::Decide) {
+    // A pick replaces a Shadow choice: it fetched nothing, so there is nothing to let go of.
+    let shadow_picked =
+        by.picked_by.is_some() && record.stage == Stage::Fetch && record.shadowed_at.is_some();
+    // Otherwise unreachable: every caller checks `claim_moved` first. Kept so a stale claim
+    // never takes a Part from a Job that chose.
+    if !matches!(record.stage, Stage::Search | Stage::Decide) && !shadow_picked {
         return Err(StoreError::Conflict(format!(
             "part {part_id} is held by job {other}"
         )));

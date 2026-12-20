@@ -1172,7 +1172,8 @@ pub fn with_last_attempt(
     let mut job = connection.prepare(
         "SELECT json_extract(job.body, '$.state'), json_extract(job.body, '$.stage'),
              json_extract(job.body, '$.choose_at') IS NOT NULL, job.id,
-             json_extract(job.body, '$.updated_at')
+             json_extract(job.body, '$.updated_at'),
+             json_extract(job.body, '$.shadowed_at') IS NOT NULL
          FROM job WHERE json_extract(job.body, '$.state') != 'canceled' AND job.id IN (
              SELECT job_part.job_id FROM part JOIN job_part ON job_part.part_id = part.id
              WHERE part.title_id = ?1 AND json_extract(part.body, '$.state') != ?2)
@@ -1189,20 +1190,20 @@ pub fn with_last_attempt(
             let newest = job
                 .query_row((&want.want.title.id, PartState::Skipped.as_str()), |row| {
                     let (state, stage): (String, String) = (row.get(0)?, row.get(1)?);
-                    let (choosing, id, updated): (bool, JobId, String) =
-                        (row.get(2)?, row.get(3)?, row.get(4)?);
-                    Ok((state, stage, choosing, id, updated))
+                    let (choosing, shadowed, id, updated): (bool, bool, JobId, String) =
+                        (row.get(2)?, row.get(5)?, row.get(3)?, row.get(4)?);
+                    Ok((state, stage, choosing, shadowed, id, updated))
                 })
                 .optional()?;
             match newest {
-                Some((state, stage, choosing, id, updated)) => {
+                Some((state, stage, choosing, shadowed, id, updated)) => {
                     let ended = match state.as_str() {
                         "failed" => Some(ended_outcome(connection, &id)?),
                         _ => None,
                     };
                     Some(Attempt {
                         at: searched.unwrap_or(updated),
-                        outcome: job_outcome(&state, &stage, choosing, ended),
+                        outcome: job_outcome(&state, &stage, choosing, shadowed, ended),
                     })
                 }
                 None => None,
@@ -1226,17 +1227,20 @@ pub fn with_last_attempt(
 }
 
 /// A Job's outcome in one word, from its `state` and `stage`, whether it collects to choose,
-/// and a failed one's [`ended_outcome`]. Nothing found reads Nothing found yet: a Want with
-/// a last search is not canceled, so its Feeds and searches go on looking.
+/// whether it holds a Shadow choice (`shadowed_at`), and a failed one's [`ended_outcome`].
+/// Nothing found reads Nothing found yet: a Want with a last search is not canceled, so its
+/// Feeds and searches go on looking.
 fn job_outcome(
     state: &str,
     stage: &str,
     choosing: bool,
+    shadowed: bool,
     ended: Option<JobOutcome>,
 ) -> AttemptOutcome {
     match (state, ended) {
         ("running", _) if choosing => AttemptOutcome::Choosing,
         ("running", _) if matches!(stage, "search" | "decide") => AttemptOutcome::Searching,
+        ("running", _) if shadowed => AttemptOutcome::Shadowed,
         ("running" | "succeeded", _) => AttemptOutcome::Taken,
         (_, Some(JobOutcome::NothingFound)) => AttemptOutcome::NothingFoundYet,
         (_, Some(JobOutcome::NoneFit)) => AttemptOutcome::NoneFit,
@@ -9134,7 +9138,7 @@ mod tests {
     #[test]
     fn a_jobs_outcome_is_one_word() {
         use AttemptOutcome::{
-            Canceled, Choosing, Failed, NoneFit, NothingFoundYet, Searching, Taken,
+            Canceled, Choosing, Failed, NoneFit, NothingFoundYet, Searching, Shadowed, Taken,
         };
         let (nothing, none_fit, failed, canceled) = (
             Some(JobOutcome::NothingFound),
@@ -9142,20 +9146,21 @@ mod tests {
             Some(JobOutcome::Failed),
             Some(JobOutcome::Canceled),
         );
-        for (state, stage, choosing, ended, word) in [
-            ("running", "decide", true, None, Choosing),
-            ("running", "search", false, None, Searching),
-            ("running", "decide", false, None, Searching),
-            ("running", "fetch", false, None, Taken),
-            ("succeeded", "place", false, None, Taken),
-            ("failed", "decide", false, none_fit, NoneFit),
-            ("failed", "decide", false, nothing, NothingFoundYet),
-            ("failed", "decide", false, failed, Failed),
-            ("failed", "fetch", false, failed, Failed),
-            ("failed", "fetch", false, canceled, Canceled),
+        for (state, stage, choosing, shadowed, ended, word) in [
+            ("running", "decide", true, false, None, Choosing),
+            ("running", "search", false, false, None, Searching),
+            ("running", "decide", false, false, None, Searching),
+            ("running", "fetch", false, false, None, Taken),
+            ("running", "fetch", false, true, None, Shadowed),
+            ("succeeded", "place", false, false, None, Taken),
+            ("failed", "decide", false, false, none_fit, NoneFit),
+            ("failed", "decide", false, false, nothing, NothingFoundYet),
+            ("failed", "decide", false, false, failed, Failed),
+            ("failed", "fetch", false, false, failed, Failed),
+            ("failed", "fetch", false, false, canceled, Canceled),
         ] {
             assert_eq!(
-                job_outcome(state, stage, choosing, ended),
+                job_outcome(state, stage, choosing, shadowed, ended),
                 word,
                 "{state} {stage} {ended:?}"
             );

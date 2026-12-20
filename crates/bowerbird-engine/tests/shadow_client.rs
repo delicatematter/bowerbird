@@ -166,11 +166,25 @@ impl Harness {
     }
 
     async fn call(&self, name: &str, input: Value) -> Value {
+        self.try_call(name, input).await.unwrap()
+    }
+
+    /// [`Harness::call`]'s answer, or its refusal's message.
+    async fn try_call(&self, name: &str, input: Value) -> Result<Value, String> {
         let profiles = common::profiles(profiles());
         let registry = self.world.registry_with(&profiles, &self.engine);
         let caller = Caller::User(UserId::generate());
         let answer = registry.call(CallContext { caller }, name, input).await;
-        answer.unwrap()
+        answer.map_err(|error| error.message.clone())
+    }
+
+    /// The Release names of the Want's running Jobs.
+    async fn running(&self) -> Vec<String> {
+        let input = json!({ "want_id": self.want_id, "state": "running" });
+        let listed = self.call("job_list", input).await;
+        (listed["items"].as_array().unwrap().iter())
+            .map(|job| job["release_name"].as_str().unwrap_or_default().to_owned())
+            .collect()
     }
 
     async fn state(&self) -> Value {
@@ -303,6 +317,63 @@ async fn a_release_picked_in_shadow_is_recorded_as_a_shadow_choice() {
     assert_eq!(h.choices().await, [SECOND]);
     assert_eq!(h.added(), Vec::<String>::new());
     assert_eq!(h.fetched(), Vec::<String>::new());
+}
+
+/// #2866: a film held by a waiting Shadow choice reads Shadowed
+/// as its last search, and Pick Release lists its Releases with the choice marked Shadowed.
+/// The choice cannot be picked again; another pick is recorded in its place, with nothing
+/// added or removed.
+#[tokio::test(start_paused = true)]
+async fn a_pick_over_a_waiting_shadow_choice_is_recorded_in_its_place() {
+    let mut h = Harness::wanted(
+        Mode::Shadow,
+        &[FIRST, SECOND],
+        common::fixed(SeedingRule::UNMANAGED),
+    )
+    .await;
+    assert_eq!(h.choices().await, [FIRST]);
+    let want = h.call("want_get", json!({ "want_id": h.want_id })).await;
+    assert_eq!(want["want"]["last_attempt"]["outcome"], "shadowed");
+    let title_id = want["want"]["title"]["id"].clone();
+
+    let listed = h
+        .call("release_list", json!({ "title_id": title_id }))
+        .await;
+    assert_eq!(
+        listed["running_release"],
+        Value::Null,
+        "a Take asks nothing first"
+    );
+    let rows: Vec<(&str, &Value, &Value)> = (listed["releases"].as_array().unwrap().iter())
+        .map(|row| {
+            (
+                row["name"].as_str().unwrap(),
+                &row["ruled_out"],
+                &row["pickable"],
+            )
+        })
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            (FIRST, &json!("Shadowed"), &json!(false)),
+            (SECOND, &Value::Null, &json!(true)),
+        ]
+    );
+
+    let again = json!({ "want_id": h.want_id, "release_name": FIRST });
+    let refused = h.try_call("want_search", again).await.unwrap_err();
+    assert!(refused.contains("Shadowed"), "{refused}");
+
+    let other = json!({ "want_id": h.want_id, "release_name": SECOND });
+    h.call("want_search", other).await;
+    h.rounds(3).await;
+    assert_eq!(h.choices().await, [FIRST, SECOND]);
+    assert_eq!(h.running().await, [SECOND], "the old choice is gone");
+    assert_eq!(h.state().await, "shadowed");
+    assert_eq!(h.added(), Vec::<String>::new());
+    assert_eq!(h.fetched(), Vec::<String>::new());
+    assert_eq!(h.world.client.removed(), []);
 }
 
 /// The `missing_search` Schedule in Shadow: what it finds is recorded, not added.
