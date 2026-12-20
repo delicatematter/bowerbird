@@ -58,6 +58,11 @@ pub(crate) trait TaskHandler: Send + Sync {
         false
     }
 
+    /// It moves, deletes or scans the Library's files: one such Task runs at a time.
+    fn files(&self) -> bool {
+        false
+    }
+
     /// When added by `task_add`: refused, or its Tasks, each keeping what the plan read. A
     /// bulk kind keeps the default: `add_tasks` refuses it before any plan.
     fn plan<'a>(
@@ -135,6 +140,10 @@ struct FileMoveChange {
 impl TaskHandler for FileMove {
     fn kind(&self) -> &'static str {
         FILE_MOVE
+    }
+
+    fn files(&self) -> bool {
+        true
     }
 
     fn schema(&self, generator: &mut SchemaGenerator) -> Schema {
@@ -376,6 +385,10 @@ struct TitleRemoveChange {
 impl TaskHandler for TitleRemove {
     fn kind(&self) -> &'static str {
         "title.remove"
+    }
+
+    fn files(&self) -> bool {
+        true
     }
 
     fn schema(&self, generator: &mut SchemaGenerator) -> Schema {
@@ -757,6 +770,10 @@ struct MediaPathScanChange {
 impl TaskHandler for MediaPathScanTask {
     fn kind(&self) -> &'static str {
         MEDIA_PATH_SCAN
+    }
+
+    fn files(&self) -> bool {
+        true
     }
 
     fn schema(&self, generator: &mut SchemaGenerator) -> Schema {

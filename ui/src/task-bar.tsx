@@ -39,17 +39,21 @@ export function TaskBar() {
   const [open, setOpen] = useState(false);
   if (run.status !== "ready") return null;
   const { queued, running, total } = run.value;
-  const waiting = queued + (running ? 1 : 0);
+  const waiting = queued + running.length;
   if (waiting === 0) return null;
   const ended = total - waiting;
   return (
     <div className="task-bar">
       <button type="button" className="task-progress" aria-expanded={open} onClick={() => setOpen(!open)}>
-        <Bar held={ended / total} fetching={running ? 1 / total : 0} />
+        <Bar held={ended / total} fetching={running.length / total} />
         <span className="task-count">
           {ended} / {total}
         </span>
-        {running && <span className="task-name">{[running.name, fileOf(running), running.searching && SEARCHING].filter(Boolean).join(" · ")}</span>}
+        {running.map((task) => (
+          <span key={task.id} className="task-name">
+            {[task.name, fileOf(task), task.searching && SEARCHING].filter(Boolean).join(" · ")}
+          </span>
+        ))}
       </button>
       {open && <TaskTable />}
     </div>

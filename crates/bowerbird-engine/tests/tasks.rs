@@ -166,8 +166,8 @@ async fn restart(lib: &Lib) -> Engine {
 }
 
 /// A Profile, a move, a removal and a move whose files changed after it was queued: the
-/// moves and the removal run in the order given, then the Profile, whose Task waits on its
-/// search (#2736). Each ends done, or failed with its reason. A change its plan refuses is
+/// moves and the removal run in the order given, one at a time; the Profile runs beside them
+/// (#2933). Each ends done, or failed with its reason. A change its plan refuses is
 /// answered refused and never queued.
 #[tokio::test]
 async fn a_list_of_mixed_changes_runs_in_order_and_each_ends_done_or_failed() {
@@ -219,15 +219,13 @@ async fn a_list_of_mixed_changes_runs_in_order_and_each_ends_done_or_failed() {
         ]
     );
     assert!(tasks[3].2.contains("changed"), "{tasks:?}");
-    assert_eq!(
-        lib.logged(),
-        [
-            "title_moved",
-            "want_canceled",
-            "title_removed",
-            "want_changed"
-        ]
-    );
+    let mut logged = lib.logged();
+    let profile = logged
+        .iter()
+        .position(|name| name == "want_changed")
+        .unwrap();
+    logged.remove(profile);
+    assert_eq!(logged, ["title_moved", "want_canceled", "title_removed"]);
     assert_eq!(lib.profile_of(&a).await, "uhd");
     assert!(lib.in_place("archive", &b) && !lib.in_place("films", &b));
     assert!(lib.in_place("films", &d) && !lib.in_place("archive", &d));
@@ -698,8 +696,8 @@ impl Placer for Stuck {
 }
 
 /// #2697: a move whose copy moves no byte for 10 minutes quits on its own: its Task fails
-/// with its reason, the half-written copy is gone and the film is whole where it was. The
-/// next Task waits until then. Mutation: `unless_stalled` awaiting the copy alone: the hour's
+/// with its reason, the half-written copy is gone and the film is whole where it was. Another
+/// Title's Profile change runs beside it (#2933). Mutation: `unless_stalled` awaiting the copy alone: the hour's
 /// limit ends the wait and the Task is still running.
 #[tokio::test(start_paused = true)]
 async fn a_move_whose_copy_moves_no_byte_for_10_minutes_fails_and_then_the_next_runs() {
@@ -725,7 +723,7 @@ async fn a_move_whose_copy_moves_no_byte_for_10_minutes_fails_and_then_the_next_
 
     tokio::time::sleep_until(start + Duration::from_secs(10 * 60 + 30)).await;
     let states: Vec<String> = lib.tasks().await.into_iter().map(|t| t.1).collect();
-    assert_eq!(states, ["running", "queued"]);
+    assert_eq!(states, ["running", "done"]);
 
     let ended = tokio::time::timeout(Duration::from_secs(60 * 60), &mut worker).await;
     let tasks = lib.tasks().await;

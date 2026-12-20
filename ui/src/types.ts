@@ -5646,8 +5646,8 @@ export type TaskListOutput = {
   /** The `offset` of the next page; null on the last. */
   next_offset: number | null;
   queued: number;
-  /** Also when not on this page. */
-  running: Task | null;
+  /** Every running one, also when not on this page. */
+  running: Task[];
   /** With `titles`; else empty. */
   titles: TitleTasks[];
   /** Across every page. */

@@ -64,7 +64,7 @@ function answers(more: Answers = {}): Answers {
     },
     // films and shows share one disk: the same free bytes.
     media_path_list: { held: { bytes: 0, files: 0, titles: 0 }, tags: [], media_paths: [mediaPath("films", "1TB"), mediaPath("shows", "1TB"), mediaPath("archive", "2TB")] },
-    task_list: run([], null),
+    task_list: run([], []),
     onboarding_get: { media_paths: 1, metadata: null, skipped: false, unfinished: false },
     library_unmatched: { ignored: {}, items: [], media_paths: {}, next_offset: null, reasons: {}, total: 0, waiting: 0 },
     match_attempt_list: { adopted_needs_pick: 0, adopted_waiting: 0, library_matched: 0, items: [], total: 0, next_offset: null },
@@ -81,8 +81,8 @@ const planning = (deletes: boolean | null) => (args: Record<string, unknown>) =>
   return { items: (args.changes as { kind: string }[]).map((change) => (change.kind === "title.remove" ? removal(deletes) : { task_ids: [], refused: null, searches: 0, deletes_files: null })) };
 };
 
-/** `task_list`'s answer with `titles`: each Title's counts, and the Task running. */
-function run(titles: { title_id: string; tasks: number; done: number; failed: number; reason?: string }[], running: object | null) {
+/** `task_list`'s answer with `titles`: each Title's counts, and the Tasks running. */
+function run(titles: { title_id: string; tasks: number; done: number; failed: number; reason?: string }[], running: object[]) {
   return {
     items: [], total: 0, next_offset: null, queued: 0, running, done: 0, failed: 0, canceled: 0,
     titles: titles.map((counts) => ({ reason: null, ...counts })),
@@ -418,14 +418,14 @@ test("a footer with only a move shows Used and no Profile group", async () => {
 // Mutation: the Task's state is not drawn: the cell is empty.
 test("a queued Task's state shows on its row", async () => {
   const task = { id: "task_1", change: { kind: "title.set_profile", title_id: "title_amber", profile_id: "uhd" }, name: "Amber Coast", files: [], state: "running", reason: null, queued_at: "2026-01-01T00:00:00Z", ended_at: null };
-  const page = await open({ task_list: run([{ title_id: "title_amber", tasks: 1, done: 0, failed: 0 }, { title_id: "title_birch", tasks: 1, done: 0, failed: 0 }], task) });
+  const page = await open({ task_list: run([{ title_id: "title_amber", tasks: 1, done: 0, failed: 0 }, { title_id: "title_birch", tasks: 1, done: 0, failed: 0 }], [task]) });
   assert.equal(words(rowOf(page, "Amber Coast").querySelector(".task-word") as HTMLElement), "Running");
   assert.equal(words(rowOf(page, "Birch Lane").querySelector(".task-word") as HTMLElement), "Queued");
 });
 
 // #2685. Mutation: `taskSaid` drawing the word of one Task: the count reads Queued.
 test("a Title's several Tasks read as one count, done of all", async () => {
-  const page = await open({ task_list: run([{ title_id: "title_birch", tasks: 5, done: 2, failed: 0 }], null) });
+  const page = await open({ task_list: run([{ title_id: "title_birch", tasks: 5, done: 2, failed: 0 }], []) });
   assert.equal(words(rowOf(page, "Birch Lane").querySelector(".task-word") as HTMLElement), "2 / 5");
 });
 

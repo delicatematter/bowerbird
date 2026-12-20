@@ -38,7 +38,7 @@ const TASKS = [
 
 const run = (tasks: typeof TASKS) => ({
   queued: tasks.filter((t) => t.state === "queued").length,
-  running: tasks.find((t) => t.state === "running") ?? null,
+  running: tasks.filter((t) => t.state === "running"),
   done: tasks.filter((t) => t.state === "done").length,
   failed: tasks.filter((t) => t.state === "failed").length,
   canceled: tasks.filter((t) => t.state === "canceled").length,
@@ -149,6 +149,27 @@ test("a running Profile change waiting for its search says Searching in its row 
   assert.equal(bar()?.querySelector(".task-progress")?.textContent, "1 / 2Birch Lane · Searching");
   await page.click(page.find("1 / 2Birch Lane · Searching", "button"));
   assert.equal(document.querySelectorAll(".task-list .task-running td")[3]?.textContent, "Searching · 3 min ago");
+});
+
+// #2933. Mutation: the bar drawing only the first running Task: it names Birch Lane alone.
+test("every running Task shows in the bar and as a Running row in the list", async () => {
+  tasks = [
+    task("t1", "Amber Field", { kind: "title.remove" }, "done"),
+    task("t2", "Birch Lane", { kind: "file.move", media_path_id: "archive" }, "running", null, "Birch Lane (2019)/Birch Lane (2019).mkv"),
+    { ...task("t3", "Cedar Point", { kind: "title.set_profile", profile_id: "uhd" }, "running"), searching: true },
+    task("t4", "Dune Road", { kind: "title.set_locked", locked: true }, "running"),
+    task("t5", "Elm Street", { kind: "title.remove" }, "queued"),
+  ];
+  const page = await mount(App, "/wants", answers);
+  const names = [...document.querySelectorAll(".task-progress .task-name")].map((name) => name.textContent);
+  assert.deepEqual(names, ["Birch Lane · Birch Lane (2019).mkv", "Cedar Point · Searching", "Dune Road"]);
+  await page.click(page.find("1 / 5Birch Lane · Birch Lane (2019).mkvCedar Point · SearchingDune Road", "button"));
+  const running = [...document.querySelectorAll(".task-list .task-running")].map((row) => [row.querySelector("td")?.textContent, row.querySelector(".task-state")?.textContent]);
+  assert.deepEqual(running, [
+    ["Birch Lane", "Running"],
+    ["Cedar Point", "Searching"],
+    ["Dune Road", "Running"],
+  ]);
 });
 
 test("a queued Task's Cancel cancels it", async () => {

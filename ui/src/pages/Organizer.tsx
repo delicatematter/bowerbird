@@ -177,7 +177,7 @@ export function Organizer(props: {
       profiles={choices.value.profiles.map((profile) => ({ id: profile.id, tolerance: parseFloat(profile.tolerance) || 0 }))}
       pathIds={mediaPaths.value.media_paths.map((path) => path.media_path_id)}
       tasks={tasks.status === "ready" ? tasks.value.titles : []}
-      running={tasks.status === "ready" ? tasks.value.running : null}
+      running={tasks.status === "ready" ? tasks.value.running : NONE_RUNNING}
     />
   );
 }
@@ -188,14 +188,16 @@ function deletesFiles(settings: { values: Record<string, unknown> }): boolean {
   return engine?.delete_removed_files === true;
 }
 
+const NONE_RUNNING: Task[] = [];
+
 type RowWord = { word: string; why: string | null };
 
 /** A Title's Tasks of the run as its row says them: Failed when any failed, else done of all, one Task by its state; none once all are done. */
-function taskSaid(counts: TitleTasks, running: Task | null): RowWord | undefined {
+function taskSaid(counts: TitleTasks, running: Task[]): RowWord | undefined {
   if (counts.failed > 0) return { word: TASK_WORDS.failed, why: counts.reason };
   if (counts.done >= counts.tasks) return undefined;
   if (counts.tasks > 1) return { word: `${counts.done} / ${counts.tasks}`, why: null };
-  const runs = running && "title_id" in running.change && running.change.title_id === counts.title_id;
+  const runs = running.some((task) => "title_id" in task.change && task.change.title_id === counts.title_id);
   return { word: TASK_WORDS[runs ? "running" : "queued"], why: null };
 }
 
@@ -210,7 +212,7 @@ function Board(props: {
   profiles: { id: string; tolerance: number }[];
   pathIds: string[];
   tasks: TitleTasks[];
-  running: Task | null;
+  running: Task[];
 }) {
   const { rows, shown, profiles, pathIds, tasks, running, watching, deleting } = props;
   const [marks, setMarks] = props.marks;

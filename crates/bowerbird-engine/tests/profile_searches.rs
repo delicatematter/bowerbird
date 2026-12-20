@@ -239,21 +239,28 @@ impl Lib {
             .collect()
     }
 
-    /// Waits until the running Task says Searching, and answers its name.
+    /// Waits until a running Task says Searching, and answers its name.
     async fn searching(&self) -> Value {
         let searching = async {
             let mut every = tokio::time::interval(Duration::from_secs(1));
             loop {
                 every.tick().await;
-                let listed = self.call("task_list", json!({})).await;
-                if listed["running"]["searching"] == true {
-                    return listed["running"]["name"].clone();
+                if let Some(task) = self.searching_now().await {
+                    return task["name"].clone();
                 }
             }
         };
         tokio::time::timeout(Duration::from_secs(60), searching)
             .await
             .expect("a Task says Searching")
+    }
+
+    /// The running Task that says Searching now.
+    async fn searching_now(&self) -> Option<Value> {
+        let listed = self.call("task_list", json!({})).await;
+        (listed["running"].as_array().unwrap().iter())
+            .find(|task| task["searching"] == true)
+            .cloned()
     }
 
     async fn call(&self, name: &str, input: Value) -> Value {
@@ -540,11 +547,8 @@ async fn a_task_waiting_on_its_search_reads_searching_before_its_alive_mark() {
 
     let searching = async {
         loop {
-            if nudges.recv().await.unwrap() == Nudge::Task {
-                let listed = lib.call("task_list", json!({})).await;
-                if listed["running"]["searching"] == true {
-                    return;
-                }
+            if nudges.recv().await.unwrap() == Nudge::Task && lib.searching_now().await.is_some() {
+                return;
             }
         }
     };
@@ -673,4 +677,51 @@ async fn a_locked_a_picked_and_a_stopped_film_get_no_title_search_and_a_waiting_
     assert_eq!(lib.states().await, ["done"]);
     let names = ["Amber Field", "Birch Lane", "Cedar Point", "Dune Road"];
     assert_eq!(names.map(|name| lib.tracker.calls_for(name)), [0, 0, 0, 2]);
+}
+
+/// #2933: "Tinker Comet"'s new Profile waits on a Tracker held shut.
+/// The Tasks queued behind it for other Titles that start no search finish meanwhile: a
+/// move, a removal and a lock. A second Profile change that searches waits for the search
+/// lane, then both end once the Tracker answers. Mutation: `PLACES` 1: nothing behind
+/// Tinker Comet finishes while it waits.
+#[tokio::test(start_paused = true)]
+async fn with_tinker_comet_waiting_on_a_paced_tracker_the_tasks_behind_it_finish() {
+    let lib = Lib::new();
+    let tinker_comet = lib.film("Tinker Comet", 0).await;
+    let moved = lib.held("Amber Field", 1).await;
+    let removed = lib.held("Birch Lane", 2).await;
+    let locked = lib.held("Cedar Point", 3).await;
+    let searched = lib.film("Dune Road", 4).await;
+    lib.tracker.shut();
+    let changes = json!([
+        {"kind": "title.set_profile", "title_id": tinker_comet, "profile_id": "uhd"},
+        {"kind": "file.move", "title_id": moved, "media_path_id": "archive"},
+        {"kind": "title.remove", "title_id": removed},
+        {"kind": "title.set_locked", "title_id": locked, "locked": true},
+        {"kind": "title.set_profile", "title_id": searched, "profile_id": "uhd"},
+    ]);
+    lib.call("task_add", json!({"changes": changes})).await;
+    let worker = work(&lib.engine);
+    let engine = lib.engine.clone();
+    let running = tokio::spawn(async move { engine.run_tasks().await });
+
+    assert_eq!(lib.searching().await, "Tinker Comet");
+    let behind = ["running", "done", "done", "done", "queued"];
+    let finished = async {
+        let mut every = tokio::time::interval(Duration::from_secs(1));
+        while lib.states().await != behind {
+            every.tick().await;
+        }
+    };
+    let finished = tokio::time::timeout(Duration::from_secs(60), finished).await;
+    assert!(finished.is_ok(), "{:?}", lib.states().await);
+    assert_eq!(lib.tracker.calls(), [], "the Tracker is still shut");
+
+    lib.tracker.open();
+    running.await.unwrap();
+    worker.abort();
+    assert_eq!(lib.states().await, vec!["done"; 5]);
+    for name in ["Tinker Comet", "Dune Road"] {
+        assert_eq!(lib.tracker.calls_for(name), 2, "{name}");
+    }
 }

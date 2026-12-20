@@ -43,7 +43,7 @@ function answers(sync: boolean, plexSyncs = false): Answers {
       args.kind === "jellyfin_sink" ? jellyfin(sync) : args.kind === "plex_server" && plexSyncs ? plex : { kinds: [] },
     profile_list: { new_want_profile_id: "hd", remove_refused: {}, titles: {}, profiles: [{ id: "hd", tolerance: "10%", levels: [], item: { levels: [] }, choose_after: "1h", description: null, origin: "builtin" }] },
     media_path_list: { held: { bytes: 0, files: 0, titles: 0 }, tags: [], media_paths: [] },
-    task_list: { items: [], total: 0, next_offset: null, queued: 0, running: null, done: 0, failed: 0, canceled: 0, titles: [] },
+    task_list: { items: [], total: 0, next_offset: null, queued: 0, running: [], done: 0, failed: 0, canceled: 0, titles: [] },
     onboarding_get: { media_paths: 1, metadata: null, skipped: false, unfinished: false },
     library_unmatched: { ignored: {}, items: [], media_paths: {}, next_offset: null, reasons: {}, total: 0, waiting: 0 },
     match_attempt_list: { adopted_needs_pick: 0, adopted_waiting: 0, library_matched: 0, items: [], total: 0, next_offset: null },
