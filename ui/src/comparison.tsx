@@ -44,7 +44,7 @@ function Table({ comparison, tracker }: { comparison: Comparison; tracker: (id: 
                 <Cell fact={fact} side={comparison.held} tracker={tracker} />
                 <Cell fact={fact} side={comparison.release} tracker={tracker} />
                 <td className="muted">
-                  {decided ? DECIDED_LABEL : fact === "size" && comparison.target ? targetLabel(comparison.target) : null}
+                  {decided ? DECIDED_LABEL : null}
                 </td>
               </tr>
             );
@@ -55,12 +55,13 @@ function Table({ comparison, tracker }: { comparison: Comparison; tracker: (id: 
   );
 }
 
-/** One side's fact; a score lists its parts under its total (#2657). */
+/** One side's fact; a score lists its parts under its total (#2657), a size its own Level's target (#2889). */
 function Cell({ fact, side, tracker }: { fact: Fact; side: Facts; tracker: (id: string) => string }) {
   return (
     <td>
       {factCell(fact, side, tracker)}
       {fact === "score" && side.score && side.score.parts.length > 0 && <div className="muted">{scoreParts(side.score)}</div>}
+      {fact === "size" && side.target && <div className="muted comparison-target">{targetLabel(side.target)}</div>}
     </td>
   );
 }

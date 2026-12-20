@@ -140,9 +140,8 @@ const levelUp: Comparison = {
   reason: "level_up",
   better: true,
   decided: "level",
-  held: { ...side(2, "1080p", "sdr", 6_100_000_000, "tracker-a"), bytes_per_hour_up_to: 6_400_000_000 },
-  release: side(1, "2160p", "dolby_vision_hdr10", 10_100_000_000, "tracker-b"),
-  target: { rate: "9GB/h", tolerance: "20%" },
+  held: { ...side(2, "1080p", "sdr", 6_100_000_000, "tracker-a"), bytes_per_hour_up_to: 6_400_000_000, target: { rate: "3GB/h", tolerance: "20%" } },
+  release: { ...side(1, "2160p", "dolby_vision_hdr10", 10_100_000_000, "tracker-b"), target: { rate: "10GB/h", tolerance: "20%" } },
   parts: "S03E07–E09",
 };
 
@@ -173,7 +172,6 @@ const alone: CompareRow = {
             decided: "level",
             held: side(2, "1080p", "sdr", 3_000_000_000, "tracker"),
             release: side(1, "2160p", "hdr10", 10_700_000_000, "tracker"),
-            target: null,
             parts: "S03E01–E08",
           },
         ],
@@ -314,7 +312,7 @@ test("#2488: a comparison reads one line; opened, the held and Release columns w
     ["Level", "Level 2, 1080p", "Level 1, 2160p", "decided"],
     ["Source", "WEB-DL", "WEB-DL", ""],
     ["HDR", "SDR", "Dolby Vision + HDR10", ""],
-    ["GB/h", "6.1GB/h–6.4GB/h", "10.1GB/h", "9GB/h ±20%"],
+    ["GB/h", "6.1GB/h–6.4GB/htarget 3GB/h ±20%", "10.1GB/htarget 10GB/h ±20%", ""],
     ["Language", "original", "original", ""],
     ["Tracker", "tracker-a", "tracker-b", ""],
     ["Score", "unknown", "unknown", ""],

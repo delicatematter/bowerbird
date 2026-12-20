@@ -37,7 +37,7 @@ const STEPS: Record<string, unknown[]> = {
   job_second: [chosen(SECOND, "score", 5)],
   job_replaces: [
     chosen(FIRST, "level", 2),
-    judged(FIRST, [{ better: true, reason: "score_up", decided: "score", parts: null, target: null, held: FACTS, release: { ...FACTS, score: { total: 250, parts: [] } } }]),
+    judged(FIRST, [{ better: true, reason: "score_up", decided: "score", parts: null, held: FACTS, release: { ...FACTS, score: { total: 250, parts: [] } } }]),
   ],
 };
 const answers: Answers = { job_get: (args) => ({ steps: STEPS[args.job_id as string] }) };

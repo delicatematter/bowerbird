@@ -73,7 +73,7 @@ const judged = (name: string, outcome: string, reason: string) => ({
     ruled_out: null,
     ruled_out_words: null,
     rules: [],
-    compared: [{ reason, better: false, decided: "hdr", held: side("hdr10"), release: side("sdr"), target: null, parts: null }],
+    compared: [{ reason, better: false, decided: "hdr", held: side("hdr10"), release: side("sdr"), parts: null }],
   },
   happened_at: AT,
 });

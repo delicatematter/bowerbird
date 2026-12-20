@@ -584,10 +584,12 @@ async fn judged_across_the_target(held: u64, offered: u64, reason: &str) {
     .await;
     served.agree(reason);
     for (reader, compared) in served.each() {
-        assert_eq!(
-            compared["target"]["rate"], "3GB/h",
-            "{reader}: {compared:#}"
-        );
+        for side in ["held", "release"] {
+            assert_eq!(
+                compared[side]["target"]["rate"], "3GB/h",
+                "{reader}: {compared:#}"
+            );
+        }
     }
     let better = served.step["better"].as_bool().unwrap();
     assert_eq!(!taken.is_empty(), better, "{reason}: {taken:?}");

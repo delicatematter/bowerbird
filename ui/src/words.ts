@@ -10,6 +10,7 @@ import type {
   Fact,
   Facts,
   Score,
+  Target,
   Hdr,
   HdrSeen,
   TaskState,
@@ -686,8 +687,8 @@ export function comparisonLine(comparison: Comparison, tracker?: (id: string) =>
 /** "on_target 915 · hdr 200 · dolby_vision 50": a score's parts by key, signed where negative. */
 export const scoreParts = (score: Score) => dotJoined(score.parts.map((part) => `${part.point} ${part.points}`));
 
-/** "9GB/h ±20%": the held Level's target beside the size row. */
-export const targetLabel = (target: NonNullable<Comparison["target"]>) => `${target.rate} ±${target.tolerance}`;
+/** "target 9GB/h ±20%": a side's own Level's target, under its size. */
+export const targetLabel = (target: Target) => `target ${target.rate} ±${target.tolerance}`;
 
 const AUDIO_WORDS: Record<Audio, string> = {
   aac: "AAC",

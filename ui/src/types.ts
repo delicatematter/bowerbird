@@ -808,8 +808,6 @@ export type Comparison = {
   /** Set through `new` or `with_reason` only, which keep `better` and `decided` in step. */
   reason: ComparisonReason;
   release: Facts;
-  /** The held Level's; absent when it has none. */
-  target: Target | null;
 };
 
 /** Why a Release betters, or does not better, the file it would replace (BEHAVIORS 2.3). */
@@ -1114,6 +1112,8 @@ export type Facts = {
   /** Absent for a file that meets no Level. */
   score?: Score | null;
   source: Source | null;
+  /** Its own Level's, shown beside its size; absent with no Level or no target there. */
+  target: Target | null;
   /** Absent when not known: an adopted file's, and `release_explain`'s. */
   tracker: IndexerId | null;
   /** Its name says upscaled; shown in the source row. */
@@ -3902,7 +3902,7 @@ export type Tag = string;
 /** Where a Title's Tag comes from. A refresh replaces only the Classifier's. */
 export type TagOrigin = "classifier" | "added" | "removed";
 
-/** The held Level's target and the band around it that counts as on target. */
+/** A Level's target and the band around it that counts as on target. */
 export type Target = {
   rate: Rate;
   tolerance: Percent;

@@ -130,7 +130,7 @@ impl HdrSeen {
 }
 
 /// The facts of the held file or the Release, as the comparison read them.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Facts {
     /// 1 is best; absent when it meets no Level.
     pub level: Option<usize>,
@@ -161,9 +161,12 @@ pub struct Facts {
     /// A held file that is incomplete; shown in the level row.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub incomplete: bool,
+    /// Its own Level's, shown beside its size; absent with no Level or no target there.
+    #[serde(default)]
+    pub target: Option<Target>,
 }
 
-/// The held Level's target and the band around it that counts as on target.
+/// A Level's target and the band around it that counts as on target.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Target {
     pub rate: Rate,
@@ -171,7 +174,7 @@ pub struct Target {
 }
 
 /// A Release held against a file it would replace.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
 pub struct Comparison {
     /// Set through `new` or `with_reason` only, which keep `better` and `decided` in step.
     // A retired one keeps the `better` and `decided` its build stored (#2682).
@@ -181,27 +184,19 @@ pub struct Comparison {
     pub decided: Option<Fact>,
     pub held: Facts,
     pub release: Facts,
-    /// The held Level's; absent when it has none.
-    pub target: Option<Target>,
     /// The Parts with this verdict and these held facts, `S03E07–E09`; absent for a film.
     #[serde(default)]
     pub parts: Option<String>,
 }
 
 impl Comparison {
-    pub fn new(
-        reason: ComparisonReason,
-        held: Facts,
-        release: Facts,
-        target: Option<Target>,
-    ) -> Self {
+    pub fn new(reason: ComparisonReason, held: Facts, release: Facts) -> Self {
         Self {
             reason: Word::Known(reason),
             better: false,
             decided: None,
             held,
             release,
-            target,
             parts: None,
         }
         .with_reason(reason)
@@ -236,6 +231,44 @@ impl Comparison {
                 (Ok(s), Ok(first), Ok(last)) => s == season && (first..=last).contains(&number),
                 _ => false,
             }
+        })
+    }
+}
+
+/// A comparison as stored: one an older build wrote holds the held side's target beside the
+/// facts (#2889).
+#[derive(Deserialize)]
+struct Stored {
+    reason: Word<ComparisonReason>,
+    better: bool,
+    decided: Option<Fact>,
+    held: Facts,
+    release: Facts,
+    #[serde(default)]
+    target: Option<Target>,
+    #[serde(default)]
+    parts: Option<String>,
+}
+
+impl<'de> Deserialize<'de> for Comparison {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let Stored {
+            reason,
+            better,
+            decided,
+            mut held,
+            release,
+            target,
+            parts,
+        } = Stored::deserialize(deserializer)?;
+        held.target = held.target.or(target);
+        Ok(Self {
+            reason,
+            better,
+            decided,
+            held,
+            release,
+            parts,
         })
     }
 }
@@ -297,8 +330,9 @@ mod tests {
             tracker: None,
             score: None,
             incomplete: false,
+            target: None,
         };
-        let film = Comparison::new(ComparisonReason::LevelUp, side.clone(), side, None);
+        let film = Comparison::new(ComparisonReason::LevelUp, side.clone(), side);
         assert!(film.covers(None, None));
         let pack = Comparison {
             parts: label,
@@ -311,5 +345,32 @@ mod tests {
             .collect();
         assert_eq!(covered, [(3, 7), (3, 9), (3, 11), (10, 100)]);
         assert!(!pack.covers(None, None));
+    }
+
+    /// #2889: a comparison an older build stored with one target beside the facts reads it as
+    /// the held side's; the Release side's reads none. Mutation: `Stored` not moving it: the
+    /// held side reads none.
+    #[test]
+    fn a_comparison_stored_with_one_target_reads_it_as_the_held_sides() {
+        let side = serde_json::json!({
+            "level": 2, "resolution": "1080p", "source": "web_dl", "hdr": "sdr",
+            "bytes_per_hour": 4_500_000_000_u64, "language": "original", "tracker": null,
+        });
+        let stored = serde_json::json!({
+            "reason": "level_up", "better": true, "decided": "level",
+            "held": side, "release": side,
+            "target": { "rate": "3GB/h", "tolerance": "20%" },
+            "parts": "S01E01",
+        });
+        let read: Comparison = serde_json::from_value(stored).unwrap();
+        let held = read
+            .held
+            .target
+            .map(|t| (t.rate.to_string(), t.tolerance.to_string()));
+        assert_eq!(held, Some(("3GB/h".into(), "20%".into())));
+        assert_eq!(read.release.target, None);
+        let served = serde_json::to_value(&read).unwrap();
+        assert!(served.get("target").is_none(), "{served}");
+        assert_eq!(served["held"]["target"]["rate"], "3GB/h");
     }
 }

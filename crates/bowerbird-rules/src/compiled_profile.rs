@@ -424,6 +424,7 @@ impl CompiledProfile {
                 })
             }),
             incomplete: false,
+            target: fit.and_then(|fit| self.target(fit.level)),
         }
     }
 
@@ -463,11 +464,8 @@ impl CompiledProfile {
             tracker: provenance.offered.clone(),
             score: Some(score.clone()),
             incomplete: false,
+            target: self.target(candidate.level),
         };
-        let target = (fitted.ok())
-            .and_then(|held| self.levels.get(held.level)?.target)
-            .zip(Percent::new(self.tolerance_percent))
-            .map(|(rate, tolerance)| Target { rate, tolerance });
         let reason = if candidate_in.place.is_none() {
             ComparisonReason::LanguageUnlisted
         } else if pre_release(on_disk).is_some() {
@@ -493,7 +491,14 @@ impl CompiledProfile {
         } else {
             ComparisonReason::HeldNoLevel
         };
-        Comparison::new(reason, held_facts, candidate_facts, target)
+        Comparison::new(reason, held_facts, candidate_facts)
+    }
+
+    /// The Level's target and the band around it; none with no target there.
+    fn target(&self, level: usize) -> Option<Target> {
+        (self.levels.get(level)?.target)
+            .zip(Percent::new(self.tolerance_percent))
+            .map(|(rate, tolerance)| Target { rate, tolerance })
     }
 
     /// The band's width: how far from `target_gb` still counts as on target.
@@ -658,7 +663,7 @@ fn can_stand_better(held_in: Spoken) -> bool {
 mod tests {
     use bowerbird_core::ConfigKind;
     use bowerbird_core::plugin::Parser;
-    use bowerbird_parser::FilmParser;
+    use bowerbird_parser::{FilmParser, ShowParser};
     use serde_json::json;
 
     use super::*;
@@ -1621,7 +1626,7 @@ mod tests {
             "score_up · 62 → 531"
         );
         assert_eq!(
-            upgrade.target.map(|t| t.rate.to_string()),
+            upgrade.held.target.map(|t| t.rate.to_string()),
             Some("5GB/h".into())
         );
     }
@@ -1919,5 +1924,79 @@ mod tests {
         };
         assert_eq!(totals(&level(true)), [250, 150, 0]);
         assert_eq!(totals(&level(false)), [0, 0, 0]);
+    }
+
+    /// #2889: each side of a comparison reads its own Level's target and band, held and
+    /// Release, as the score measured it.
+    fn targets(held: (&str, f64), offered: (&str, f64)) -> [Option<(String, String)>; 2] {
+        let profile = (crate::Profiles::builtin())
+            .compiled(&ProfileId::new("4k-web"))
+            .unwrap();
+        let q = |name: &str| ShowParser.parse(name).quality;
+        let held_quality = q(held.0);
+        let offered_quality = q(offered.0);
+        let fit = profile.fit(&offered_quality, at(offered.1)).unwrap();
+        let compared = profile.upgrade(
+            (&held_quality, at(held.1), ORIGINAL),
+            (&offered_quality, &fit, ORIGINAL),
+            &UNKNOWN,
+            Kind::Show,
+        );
+        [compared.held.target, compared.release.target]
+            .map(|t| t.map(|t| (t.rate.to_string(), t.tolerance.to_string())))
+    }
+
+    fn target(rate: &str) -> Option<(String, String)> {
+        Some((rate.into(), "20%".into()))
+    }
+
+    /// #2889: a 1080p file at 4 GB/h against a 2160p Release at 9.5 GB/h
+    /// under `4k-web`: 3 GB/h on the held side, 10 GB/h on the Release's.
+    ///
+    /// Mutation: the Release side given the held Level's target: it reads 3 GB/h.
+    #[test]
+    fn each_side_reads_against_its_own_levels_target() {
+        assert_eq!(
+            targets(
+                ("Cinder.Coast.S01E01.1080p.WEB-DL.H.264-GRP", 4.0),
+                (
+                    "Cinder.Coast.S01E01.Low.Tide.DV.HDR.2160p.HMAX.WEB-DL.DDPA5.1.H.265-NTb",
+                    9.998
+                ),
+            ),
+            [target("3GB/h"), target("10GB/h")]
+        );
+    }
+
+    /// #2889, Paper Boats: an incomplete file meets no Level, so it has no target; the Release
+    /// keeps its own.
+    ///
+    /// Mutation: the Release side's target taken from the held fit: it reads none.
+    #[test]
+    fn an_incomplete_held_file_has_no_target_and_the_release_keeps_its_own() {
+        assert_eq!(
+            targets(
+                ("Paper.Boats.1988.1080p.BluRay.x264-GRP", 0.2),
+                (
+                    "Paper.Boats.1988.1080p.Bluray.x264.DTS-HD.2.0.JPN-HUN-GRP",
+                    4.0
+                ),
+            ),
+            [None, target("3GB/h")]
+        );
+    }
+
+    /// #2889, Quiet Meadow: at one Level both sides read the same target.
+    ///
+    /// Mutation: the held side's target dropped from `facts`: it reads none.
+    #[test]
+    fn a_same_level_comparison_shows_one_target_on_both_sides() {
+        assert_eq!(
+            targets(
+                ("Quiet.Meadow.2019.2160p.WEB-DL.H.265-GRP", 7.0),
+                ("Quiet Meadow 2019 HDR 2160p WEB h265-OTHER", 11.0),
+            ),
+            [target("10GB/h"), target("10GB/h")]
+        );
     }
 }

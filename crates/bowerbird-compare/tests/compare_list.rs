@@ -2208,7 +2208,7 @@ async fn a_not_seen_grab_carries_bowerbirds_verdict_and_each_is_counted() {
         (&json!(429), &json!(286)),
         "{compared}"
     );
-    assert_eq!(compared["target"]["rate"], "3GB/h", "{compared}");
+    assert_eq!(compared["held"]["target"]["rate"], "3GB/h", "{compared}");
     assert_eq!(long_shore["bowerbird"]["held"]["level"], 1, "{long_shore}");
 }
 

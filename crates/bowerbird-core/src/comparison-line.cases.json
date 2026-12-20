@@ -4,7 +4,6 @@
       "reason": "held_incomplete", "better": true, "decided": "level",
       "held": { "level": 2, "resolution": "1080p", "source": "web_dl", "hdr": "sdr", "bytes_per_hour": 4000000000, "language": "original", "beside_another": false, "tracker": null, "incomplete": true },
       "release": { "level": 2, "resolution": "1080p", "source": "blu_ray", "hdr": "sdr", "bytes_per_hour": 9000000000, "language": "original", "beside_another": false, "tracker": "tracker-a" },
-      "target": null,
       "parts": null
     },
     "line": "held_incomplete · Level 2, 1080p, Incomplete → Level 2, 1080p",
@@ -15,7 +14,6 @@
       "reason": "held_pre_release", "better": true, "decided": "source",
       "held": { "level": 1, "resolution": "2160p", "source": "cam", "hdr": "sdr", "bytes_per_hour": 4200000000, "language": "original", "beside_another": false, "tracker": "tracker-a" },
       "release": { "level": 1, "resolution": "2160p", "source": "blu_ray", "upscaled": true, "hdr": "dolby_vision_hdr10", "bytes_per_hour": 10200000000, "language": "original", "beside_another": false, "tracker": "tracker-a" },
-      "target": { "rate": "10GB/h", "tolerance": "20%" },
       "parts": null
     },
     "line": "held_pre_release · CAM → Blu-ray upscaled",
@@ -26,7 +24,6 @@
       "reason": "score_short", "better": false, "decided": "score",
       "held": { "level": 1, "resolution": "2160p", "source": "web_dl", "hdr": "sdr", "bytes_per_hour": 6100000000, "bytes_per_hour_up_to": 6420000000, "language": "english", "beside_another": false, "tracker": "tracker-a", "score": { "total": 900, "parts": [{ "point": "on_target", "points": 900 }] } },
       "release": { "level": 1, "resolution": "2160p", "source": "web_dl", "hdr": "dolby_vision_hdr10", "bytes_per_hour": 10100000000, "language": "english", "beside_another": false, "tracker": "tracker-b", "score": { "total": 1000, "parts": [{ "point": "on_target", "points": 1000 }] } },
-      "target": { "rate": "9GB/h", "tolerance": "20%" },
       "parts": "S03E07–E09"
     },
     "line": "score_short · 900 → 1000 · S03E07–E09",
@@ -37,7 +34,6 @@
       "reason": "language_down", "better": false, "decided": "language",
       "held": { "level": 2, "resolution": "1080p", "source": "blu_ray", "hdr": "unread", "bytes_per_hour": 2345000000, "language": "french", "beside_another": true, "tracker": null },
       "release": { "level": 2, "resolution": "1080p", "source": "web_rip", "hdr": "hdr10_plus", "bytes_per_hour": 4980000000, "language": "original", "beside_another": false, "tracker": null },
-      "target": { "rate": "5GB/h", "tolerance": "10%" },
       "parts": null
     },
     "line": "language_down · french+ → original",
@@ -48,7 +44,6 @@
       "reason": "held_no_level", "better": true, "decided": "level",
       "held": { "level": null, "resolution": null, "source": null, "hdr": "sdr", "bytes_per_hour": null, "language": "original", "beside_another": false, "tracker": null },
       "release": { "level": 1, "resolution": "720p", "source": "tv", "hdr": "dolby_vision", "bytes_per_hour": 700000000, "language": "original", "beside_another": false, "tracker": null },
-      "target": null,
       "parts": "S01E01"
     },
     "line": "held_no_level · no Level → Level 1, 720p · S01E01",
@@ -59,7 +54,6 @@
       "reason": "picked", "better": false, "decided": null,
       "held": { "level": 1, "resolution": "2160p", "source": "blu_ray", "hdr": "hlg", "bytes_per_hour": 20000000000, "language": "original", "beside_another": false, "tracker": null },
       "release": { "level": 1, "resolution": "2160p", "source": "blu_ray", "hdr": "dolby_vision_hlg", "bytes_per_hour": 21000000000, "language": "original", "beside_another": false, "tracker": null },
-      "target": null,
       "parts": "S02E04, S02E06"
     },
     "line": "picked · S02E04, S02E06",
@@ -70,7 +64,6 @@
       "reason": "score_up", "better": true, "decided": "score",
       "held": { "level": 1, "resolution": "2160p", "source": "web_dl", "hdr": "sdr", "bytes_per_hour": 10000000000, "language": "original", "beside_another": false, "tracker": "tracker-a", "score": { "total": 1000, "parts": [{ "point": "on_target", "points": 1000 }] } },
       "release": { "level": 1, "resolution": "2160p", "source": "web_dl", "hdr": "hdr10", "bytes_per_hour": 10000000000, "language": "original", "beside_another": false, "tracker": "tracker-b", "score": { "total": 1200, "parts": [{ "point": "hdr", "points": 200 }, { "point": "on_target", "points": 1000 }] } },
-      "target": { "rate": "10GB/h", "tolerance": "20%" },
       "parts": null
     },
     "line": "score_up · 1000 → 1200",
