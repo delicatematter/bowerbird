@@ -210,7 +210,7 @@ const WIDTH = 600;
 const HEIGHT = 120;
 /** Series told apart by dash and label, so they read with color off. */
 const DASHES = ["", "6 4", "2 3", "8 3 2 3"];
-const STROKES = ["var(--ink)", "var(--dim)", "var(--mute)", "var(--ink)"];
+const STROKES = ["var(--ink)", "var(--dim)", "var(--faint)", "var(--ink)"];
 
 /**
  * The stretches of a series with a value at each poll and no gap between polls. A counter's rate is its mean

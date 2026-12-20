@@ -104,7 +104,6 @@ function AttemptStory({ steps, choosing, held }: { steps: StepResult[]; choosing
               <thead>
                 <tr>
                   <Th tip="column.best">Best</Th>
-                  <Th tip="column.level">Level</Th>
                   <th>Releases</th>
                   <Th tip="column.chooses">Chooses</Th>
                 </tr>
@@ -114,7 +113,6 @@ function AttemptStory({ steps, choosing, held }: { steps: StepResult[]; choosing
                   <td data-label="Best">
                     <ReleaseName name={choosingStep.best} />
                   </td>
-                  <td data-label="Level">{choosingStep.level_name}</td>
                   <td data-label="Releases" className="num">
                     {choosingStep.releases}
                   </td>
@@ -135,7 +133,6 @@ function AttemptStory({ steps, choosing, held }: { steps: StepResult[]; choosing
                   <th>Release</th>
                   <th>Size</th>
                   <Th tip="column.per_hour">Per hour</Th>
-                  <Th tip="column.level">Level</Th>
                   <Th tip="column.score">Score</Th>
                   <th>Seeders</th>
                   <Th tip="column.won_on">Won on</Th>
@@ -148,10 +145,6 @@ function AttemptStory({ steps, choosing, held }: { steps: StepResult[]; choosing
                   </td>
                   <td data-label="Size" className="num">{picked ? sizeWords(picked.judged) : "–"}</td>
                   <td data-label="Per hour" className="num">{picked ? perHourWords(picked.judged) : "–"}</td>
-                  <td data-label="Level">
-                    Level {chosen.level} of {chosen.levels}
-                    {chosen.largest ? ", largest" : chosen.on_target ? ", on target" : ", off target"}
-                  </td>
                   <td data-label="Score" className="num">
                     {chosen.score ? chosen.score.total : "–"}
                     {chosen.score && chosen.score.parts.length > 0 && <div className="muted">{scoreParts(chosen.score)}</div>}

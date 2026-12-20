@@ -20,7 +20,7 @@ export const loadSchedules = () => call<ScheduleListOutput>("schedule_list");
 
 /** Each row edits in place; the page's Save, or Enter, sends what changed. */
 /** Fixed, so a Run now's new times move no column (rule 34). */
-const SCHEDULE_COLUMNS: Columns = { name: "schedules", widths: ["12rem", "5rem", "8.5rem", null, "9rem", "7.5rem"] };
+const SCHEDULE_COLUMNS: Columns = { name: "schedules", widths: ["12rem", "5rem", "11rem", null, "9rem", "7.5rem"] };
 
 export function Schedules() {
   const loaded = useLoad("schedule_list", loadSchedules, schedulesChanged);

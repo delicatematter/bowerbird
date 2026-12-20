@@ -214,7 +214,6 @@ export const HINTS: Record<string, string> = {
   "column.expects": "What the function must answer for the fixture to pass.",
   "column.feed": "When the Tracker's new Releases were last read.",
   "column.function": "The Script function the answer came from.",
-  "column.level": "The Profile's Level it meets; Level 1 is wanted most.",
   "column.max": "The largest size per hour this Level takes.",
   "column.min": "The smallest size per hour this Level takes.",
   "column.origin": "Built in with Bowerbird, or added by you.",

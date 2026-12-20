@@ -1,6 +1,6 @@
 // design-check: the rules of docs/design-language.md that the source files prove.
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { globSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 
 /** Rule 42: each top-level name homed on two pages, with the reason a person using them would give. */
@@ -24,4 +24,68 @@ test("design-check: rule 42, the settings of one top-level name sit on one page 
   assert.deepEqual(splitNames({ metadata: { settings: ["tmdb"] }, advanced: { settings: ["tmdb.rate_limit", "serve"] } }), { tmdb: ["advanced", "metadata"] });
   const homes = JSON.parse(readFileSync(new URL("../src/settings-homes.json", import.meta.url), "utf8")) as Record<string, { settings: string[] }>;
   assert.deepEqual(Object.keys(splitNames(homes)).sort(), Object.keys(SPLITS).sort(), "docs/design-language.md rule 42");
+});
+
+/** Tokens: a new look is a new token in style.css's theme block, or it is an existing token. */
+const TOKEN_EXCEPTIONS: { file: string; pattern: RegExp; reason: string }[] = [];
+
+/** The theme block's text, and the lines of the rest with their numbers. */
+function cssOutsideTheme(css: string): { theme: string; lines: [number, string][] } {
+  const start = css.indexOf(":root {");
+  const end = css.indexOf("\n}\n", start) + 3;
+  const theme = css.slice(start, end);
+  const blank = css.slice(0, start) + theme.replace(/[^\n]/g, " ") + css.slice(end);
+  const stripped = blank.replace(/\/\*[\s\S]*?\*\//g, (comment) => comment.replace(/[^\n]/g, " "));
+  return { theme, lines: stripped.split("\n").map((line, index): [number, string] => [index + 1, line]) };
+}
+
+const RAW_COLOR = /#[0-9a-fA-F]{3,8}\b|\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch)\(|(?<![\w-])(?:white|black|red|green|blue|gray|grey|silver|beige)(?![\w-])/;
+
+function cssViolations(css: string): string[] {
+  const found: string[] = [];
+  for (const [n, line] of cssOutsideTheme(css).lines) {
+    const declaration = /^\s*([\w-]+)\s*:\s*(.*)$/.exec(line);
+    if (RAW_COLOR.test(line) && !/^\s*@|url\(/.test(line)) found.push(`${n}: color: ${line.trim()}`);
+    if (!declaration) continue;
+    const [, property, value] = declaration;
+    if ((property === "font-size" && /\d(px|rem|em)\b/.test(value) && !value.includes("var(")) || (property === "font" && /\b\d+(\.\d+)?(px|rem)\b(?!\))/.test(value.split("/")[0] ?? ""))) found.push(`${n}: font size: ${line.trim()}`);
+    if (property === "border-radius" && !value.replace(/;\s*$/, "").trim().split(/\s+/).every((part) => part === "0" || /^var\(--radius[\w-]*\)$/.test(part))) found.push(`${n}: radius: ${line.trim()}`);
+    if (property === "z-index" && !/^(0|var\(--layer-[\w-]+\)|calc\(var\(--layer-[\w-]+\) [+-] \d\))\s*;?$/.test(value.trim())) found.push(`${n}: z-index: ${line.trim()}`);
+  }
+  return found;
+}
+
+/** A `style={{ … }}` that sets a color, or a literal size, in a component. */
+function inlineViolations(source: string): string[] {
+  const found: string[] = [];
+  for (const match of source.matchAll(/style=\{\{([^}]*)\}\}/g)) {
+    const body = match[1];
+    const n = source.slice(0, match.index).split("\n").length;
+    if (/\b(color|background\w*|border\w*|fill|stroke|font\w*|padding\w*|margin\w*|gap)\s*:/.test(body) || /:\s*("|')?-?\d+(\.\d+)?(px|rem|em)?\1\s*(,|$)/.test(body)) found.push(`${n}: ${match[0]}`);
+  }
+  return found;
+}
+
+const allowed = (file: string, line: string) => TOKEN_EXCEPTIONS.some((entry) => entry.file === file && entry.pattern.test(line));
+
+test("design-check: tokens, the lint finds a raw color, size, radius or layer", () => {
+  const css = ":root {\n  --a: #fff;\n}\n.x {\n  color: #fff;\n  background: rgb(0 0 0 / 0.5);\n  font-size: 13px;\n  border-radius: 3px;\n  z-index: 4;\n}\n.y {\n  color: var(--a);\n  border-radius: var(--radius-s);\n  z-index: calc(var(--layer-raised) + 2);\n}\n";
+  assert.equal(cssViolations(css).length, 5);
+  assert.deepEqual(inlineViolations(`<i style={{ left: pct(x) }} /><b style={{ color: "red" }} /><u style={{ width: 12 }} />`).length, 2);
+});
+
+test("design-check: tokens, style.css and every component use only theme tokens", () => {
+  const css = readFileSync(new URL("../src/style.css", import.meta.url), "utf8");
+  const found = cssViolations(css).filter((line) => !allowed("style.css", line));
+  for (const file of globSync("src/**/*.tsx", { cwd: new URL("..", import.meta.url) })) {
+    const source = readFileSync(new URL(`../${file}`, import.meta.url), "utf8");
+    found.push(...inlineViolations(source).filter((line) => !allowed(file, line)).map((line) => `${file}:${line}`));
+  }
+  assert.deepEqual(found, [], "docs/design-language.md, Tokens");
+});
+
+test("design-check: tokens, the Organizer's ROW is --row-height-dense", () => {
+  const css = readFileSync(new URL("../src/style.css", import.meta.url), "utf8");
+  const organizer = readFileSync(new URL("../src/pages/Organizer.tsx", import.meta.url), "utf8");
+  assert.equal(`${/^const ROW = (\d+);/m.exec(organizer)?.[1]}px`, /--row-height-dense: (\d+px);/.exec(css)?.[1]);
 });

@@ -179,9 +179,7 @@ function Board({ saved, fields, band, removeRefused }: BoardProps) {
             )}
           </button>
           {/* After Apply, as Cancel follows Save: Apply's count grows leftward and moves nothing (rule 34). */}
-          <button type="button" disabled={changes === 0 || busy} onClick={reset}>
-            Reset
-          </button>
+          <ResetIconButton disabled={changes === 0 || busy} onClick={reset} />
         </>
       }
     />
