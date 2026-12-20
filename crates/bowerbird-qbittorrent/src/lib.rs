@@ -6,4 +6,4 @@ mod qbittorrent_settings;
 mod torrent;
 
 pub use qbittorrent::{Qbittorrent, QbittorrentError};
-pub use qbittorrent_settings::{PathMapping, QbittorrentLogin, QbittorrentSettings};
+pub use qbittorrent_settings::{PathMapping, QbittorrentSettings};

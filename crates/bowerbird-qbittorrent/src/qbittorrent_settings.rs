@@ -8,17 +8,20 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
-#[schemars(extend("x-order" = ["url", "login", "category", "save_path", "path_mappings"]))]
+#[schemars(extend("x-order" = ["url", "username", "password", "category", "save_path", "path_mappings"]))]
 pub struct QbittorrentSettings {
     /// qBittorrent's Web UI address, like `http://qbittorrent:8080`.
     ///
     /// If empty, there is no download client and nothing downloads.
     #[schemars(example = "http://qbittorrent:8080")]
     pub url: Option<String>,
-    /// qBittorrent's Web UI user name and password.
+    /// qBittorrent's Web UI user name.
     ///
-    /// Leave it empty when qBittorrent lets Bowerbird's address in without them.
-    pub login: Option<QbittorrentLogin>,
+    /// Leave it and the password empty when qBittorrent lets Bowerbird's address in without them.
+    #[schemars(example = "admin".to_owned())]
+    pub username: Option<String>,
+    /// qBittorrent's Web UI password.
+    pub password: Option<SecretName>,
     /// The qBittorrent category its downloads go in.
     ///
     /// Only torrents in this category are seen or removed, so your other torrents are left alone.
@@ -43,7 +46,8 @@ impl Default for QbittorrentSettings {
     fn default() -> Self {
         Self {
             url: None,
-            login: None,
+            username: None,
+            password: None,
             category: "bowerbird".to_owned(),
             save_path: None,
             path_mappings: Vec::new(),
@@ -52,6 +56,17 @@ impl Default for QbittorrentSettings {
 }
 
 impl QbittorrentSettings {
+    /// The user name and the Secret to sign in with; `None` when qBittorrent asks for none.
+    pub fn login(&self) -> Option<(&str, &SecretName)> {
+        Some((self.username()?, self.password.as_ref()?))
+    }
+
+    fn username(&self) -> Option<&str> {
+        self.username
+            .as_deref()
+            .filter(|name| !name.trim().is_empty())
+    }
+
     /// `save_path` as Bowerbird sees it; `None` when unset, since the category's folder is
     /// only qBittorrent's to say, and when relative, which would resolve against Bowerbird's
     /// working folder.
@@ -68,24 +83,23 @@ impl SettingsSection for QbittorrentSettings {
     const KEY: &'static str = "qbittorrent";
 
     fn validate(&self) -> Vec<ValidationError> {
-        (self.url.as_deref())
-            .and_then(|url| {
-                url_field::check("qbittorrent.url", url, Some("qbittorrent.login.password"))
-            })
+        let mut errors: Vec<ValidationError> = (self.url.as_deref())
+            .and_then(|url| url_field::check("qbittorrent.url", url, Some("qbittorrent.password")))
             .into_iter()
-            .collect()
+            .collect();
+        match (self.username(), &self.password) {
+            (Some(_), None) => errors.push(ValidationError::new(
+                "qbittorrent.password",
+                "empty: give its password too",
+            )),
+            (None, Some(_)) => errors.push(ValidationError::new(
+                "qbittorrent.username",
+                "empty: give its user name too",
+            )),
+            _ => {}
+        }
+        errors
     }
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-#[schemars(extend("x-order" = ["username", "password"]))]
-pub struct QbittorrentLogin {
-    /// qBittorrent's Web UI user name.
-    #[schemars(example = "admin".to_owned())]
-    pub username: String,
-    /// qBittorrent's Web UI password.
-    pub password: SecretName,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -123,11 +137,14 @@ mod tests {
         };
         assert_eq!(
             keys(&fields),
-            ["url", "login", "category", "save_path", "path_mappings"]
-        );
-        assert_eq!(
-            keys(&fields[1].fields),
-            ["login.username", "login.password"]
+            [
+                "url",
+                "username",
+                "password",
+                "category",
+                "save_path",
+                "path_mappings"
+            ]
         );
     }
 

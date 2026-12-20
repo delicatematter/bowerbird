@@ -2624,17 +2624,10 @@ fn saveable_leaves(fields: &[bowerbird_settings::Field], out: &mut Vec<String>) 
 async fn a_live_key_saved_restarts_nothing() {
     // #1304 to #1308 add a row for each key they take off the restart list.
     let live: Vec<(&str, Value)> = vec![
+        // The Secret `qbittorrent.password` is set below, so a user name comes first.
+        ("qbittorrent.username", json!("operator")),
         ("qbittorrent.url", json!("http://127.0.0.1:1/")),
-        // A login needs both fields before either changes alone.
-        (
-            "qbittorrent.login",
-            json!({"username": "admin", "password": "qbittorrent.password"}),
-        ),
-        ("qbittorrent.login.username", json!("operator")),
-        (
-            "qbittorrent.login.password",
-            json!("qbittorrent.login.password"),
-        ),
+        ("qbittorrent.password", json!("qbittorrent.password")),
         ("qbittorrent.category", json!("films")),
         ("qbittorrent.save_path", json!("/downloads")),
         (
@@ -2722,7 +2715,6 @@ async fn a_live_key_saved_restarts_nothing() {
     // group in the file.
     let secrets = json!({
         "qbittorrent.password": "x",
-        "qbittorrent.login.password": "y",
         "tmdb.api_key": "z",
         "tvdb.api_key": "k",
         "tvdb.pin": "p",
@@ -2870,7 +2862,7 @@ async fn the_download_client_follows_its_saved_settings() {
 
     assert_eq!(list().await["client"], "off");
     save(json!({
-        "values": {"qbittorrent.url": a_url, "qbittorrent.login": {"username": "admin", "password": "qbittorrent.password"}},
+        "values": {"qbittorrent.url": a_url, "qbittorrent.username": "admin", "qbittorrent.password": "qbittorrent.password"},
         "secrets": {"qbittorrent.password": STAND_IN_PASSWORD},
     }))
     .await;
@@ -2962,10 +2954,7 @@ async fn a_new_tracker_takes_the_secrets_set_under_its_own_names() {
 #[tokio::test]
 async fn a_setting_takes_the_secret_set_under_its_key_until_removed() {
     let dir = tempfile::tempdir().expect("temp dir");
-    sealed_before(
-        dir.path(),
-        &[("tmdb.api_key", "k"), ("qbittorrent.login.password", "p")],
-    );
+    sealed_before(dir.path(), &[("tmdb.api_key", "k")]);
     let app = start(dir.path());
     let view = call(&app, "settings_get", json!({})).await;
     assert_eq!(view["values"]["tmdb"]["api_key"], "tmdb.api_key", "{view}");
@@ -2977,16 +2966,6 @@ async fn a_setting_takes_the_secret_set_under_its_key_until_removed() {
         tmdb["used_by"],
         json!([{"by": "settings", "field": "tmdb.api_key"}]),
         "{listed}"
-    );
-
-    // A required Secret left empty in a group the save sets.
-    let login = json!({"qbittorrent.login": {"username": "u", "password": ""}});
-    let answer = call(&app, "settings_save", json!({ "values": login })).await;
-    assert_eq!(answer["errors"], json!([]), "{answer}");
-    let view = call(&app, "settings_get", json!({})).await;
-    assert_eq!(
-        view["values"]["qbittorrent"]["login"]["password"], "qbittorrent.login.password",
-        "{view}"
     );
 
     let removed = json!({"tmdb.api_key": null});
@@ -3052,4 +3031,71 @@ async fn a_removed_adapter_takes_its_fixtures_and_one_saved_again_has_none() {
     save(Value::Null).await;
     save(adapter("Example again")).await;
     assert_eq!(fixtures().await, json!([]));
+}
+
+/// #2943: a user name or a password alone is refused on the empty one; both empty is a client
+/// with no sign-in.
+#[tokio::test]
+async fn a_user_name_without_a_password_or_the_reverse_is_refused_on_the_empty_field() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let app = start(dir.path());
+    let refused = |values: Value, secrets: Value| {
+        let app = &app;
+        async move {
+            let answer = call(
+                app,
+                "settings_save",
+                json!({"values": values, "secrets": secrets}),
+            )
+            .await;
+            (answer["errors"][0]["field"].clone(), answer)
+        }
+    };
+    let (field, answer) = refused(json!({"qbittorrent.username": "admin"}), json!({})).await;
+    assert_eq!(field, "qbittorrent.password", "{answer}");
+    let (field, answer) = refused(
+        json!({"qbittorrent.password": "qbittorrent.password"}),
+        json!({"qbittorrent.password": "made-up"}),
+    )
+    .await;
+    assert_eq!(field, "qbittorrent.username", "{answer}");
+    let (field, answer) = refused(
+        json!({"qbittorrent.username": "", "qbittorrent.password": null}),
+        json!({}),
+    )
+    .await;
+    assert_eq!(field, Value::Null, "{answer}");
+}
+
+/// #2943: a settings file an older build wrote, with the old `login` group under `qbittorrent` in it, starts, and the
+/// download client reads it as having no sign-in.
+#[tokio::test]
+async fn a_stored_qbittorrent_login_is_not_read_and_stops_no_start() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let (stand_in, url) = stand_in().await;
+    let state = dir.path().join("state");
+    std::fs::create_dir_all(&state).expect("state folder");
+    let file = format!(
+        "qbittorrent:\n  url: {url}\n  login:\n    username: admin\n    password: qbittorrent.old-password\n"
+    );
+    std::fs::write(state.join(bowerbird_settings::SETTINGS_FILE), file).expect("settings.yaml");
+    sealed_before(
+        dir.path(),
+        &[("qbittorrent.old-password", STAND_IN_PASSWORD)],
+    );
+    let app = start(dir.path());
+    let view = call(&app, "settings_get", json!({})).await;
+    assert_eq!(
+        view["values"]["qbittorrent"]["username"],
+        Value::Null,
+        "{view}"
+    );
+    assert_eq!(
+        view["values"]["qbittorrent"]["password"],
+        Value::Null,
+        "{view}"
+    );
+    let list = call(&app, "download_list", json!({})).await;
+    assert_eq!(list["client"], "ready", "{list}");
+    assert_eq!(stand_in.logins.load(Ordering::SeqCst), 0);
 }

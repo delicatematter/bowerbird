@@ -81,11 +81,11 @@ const TRACKERS: Answers = {
   config_schema: { fields: { tracker: [field("adapter", "text")] }, kinds: {} },
 };
 
-const TRACKER_ROW = ["State", "Adapter", "Seeding", "Feed", "On"];
+const TRACKER_ROW = ["Secrets", "State", "Adapter", "Seeding", "Feed", "On"];
 const ADAPTER_ROW = ["Origin", "Used by", "Check", "Saved"];
 
 const PAGES: { name: string; page: ComponentType; address: string; answers: Answers; labels: string[] }[] = [
-  { name: "Connections", page: subpage("connections"), address: "/settings/connections", answers: CONNECTIONS, labels: ["Address", "State", "State", "State"] },
+  { name: "Connections", page: subpage("connections"), address: "/settings/connections", answers: CONNECTIONS, labels: ["Secrets", "Address", "State", "Secrets", "State", "Secrets", "State"] },
   {
     name: "Trackers and Adapters",
     page: Adapters,

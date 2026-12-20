@@ -29,9 +29,14 @@ const SAVED = { change: "1 setting", config: [], errors: [], restarting: false, 
 
 const page = (stored: Record<string, unknown>, reached: Record<string, unknown>): Answers => ({
   settings_get: { fields: FIELDS, values: { compare: stored }, origins: {} },
-  secret_list: {
-    secrets: Object.values(stored).map((c) => ({ name: (c as { api_key: string }).api_key, set: true, used_by: [] })),
-  },
+  // Once a connection is reset nothing names its key.
+  secret_list: () => ({
+    secrets: Object.entries(stored).map(([source, c]) => {
+      const reset = calls.some((call) => call.name === "settings_save" && Array.isArray(call.args.reset));
+      const name = (c as { api_key: string }).api_key;
+      return { name, set: true, used_by: reset ? [] : [{ by: "settings", field: `compare.${source}.api_key` }] };
+    }),
+  }),
   compare_test: { sonarr: null, radarr: null, ...reached },
   config_list: { kinds: [{ kind: "jellyfin_sink", folder: "jellyfin_sinks", items: [] }] },
   config_schema: { fields: { jellyfin_sink: [] }, kinds: {} },
@@ -55,10 +60,10 @@ test("no connection: one empty line and Add, no row", async () => {
   assert.ok(shown.find("Add Compare connection", "button"));
 });
 
-test("a ready connection: its name, address, key dots and Answering, tested on load without a click", async () => {
+test("a ready connection: its name, the Secret it names, address and Answering, tested on load without a click", async () => {
   const shown = await mount(connections, "/settings/connections", page({ sonarr: SONARR }, { sonarr: "ready" }));
   assert.equal(row("sonarr")?.querySelector(".row-name")?.textContent, "Sonarr");
-  assert.match(row("sonarr")?.textContent ?? "", /http:\/\/sonarr\.example:8989.*api_key\s*••••••••.*Answering/);
+  assert.match(row("sonarr")?.textContent ?? "", /compare\.sonarr\.api_key.*http:\/\/sonarr\.example:8989.*Answering/);
   assert.equal(row("radarr"), null);
   assert.equal(calls.filter((call) => call.name === "compare_test").length, 1);
   assert.doesNotMatch(shown.text(), /No Compare connections/);

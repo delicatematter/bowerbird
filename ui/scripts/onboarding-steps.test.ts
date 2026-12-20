@@ -38,13 +38,8 @@ const mediaPathField = field("media_paths", "list", {
 const qbittorrent = field("qbittorrent", "group", {
   fields: [
     field("qbittorrent.category", "text"),
-    field("qbittorrent.login", "group", {
-      nullable: true,
-      fields: [
-        field("qbittorrent.login.password", "secret", { required: true, expects: "a Secret's name" }),
-        field("qbittorrent.login.username", "text", { required: true }),
-      ],
-    }),
+    field("qbittorrent.username", "text", { nullable: true }),
+    field("qbittorrent.password", "secret", { nullable: true, expects: "a Secret's name" }),
     field("qbittorrent.url", "text", { nullable: true }),
   ],
 });
@@ -80,7 +75,7 @@ const answers = (client = "down", trackers: { id: string; item: unknown }[] = []
     },
     kinds: {},
   },
-  settings_get: { fields: [qbittorrent], values: { qbittorrent: { category: "bowerbird", login: null, url: null } }, origins: {} },
+  settings_get: { fields: [qbittorrent], values: { qbittorrent: { category: "bowerbird", username: null, password: null, url: null } }, origins: {} },
   secret_list: { secrets: [] },
   adapter_list: { adapters: [ADAPTER] }, tracker_list: { trackers: [{ id: "lanternhall", name: "Lantern Hall", rate_limit: ADAPTER.rate_limit, seeding: { managed: false }, standing: "none" }] },
   feed_list: { feeds: [] },
@@ -124,8 +119,8 @@ test("the Tracker step picks a site, takes its Secret and Next saves the Tracker
 // #2208: nothing has read from it yet, so it is not Ready.
 test("a saved Tracker is listed by name with its state", async () => {
   const page = await mount(Onboarding, "/start?step=tracker", answers("down", [{ id: "lanternhall", item: { adapter: "lanternhall", site: { url: ADAPTER.url } } }]));
-  const row = page.findAll((element) => element.tagName === "TR")[0];
-  assert.deepEqual([...(row?.querySelectorAll("td") ?? [])].slice(0, 2).map(words), ["Lantern Hall", "Unread"]);
+  const row = page.findAll((element) => element.tagName === "TR" && element.querySelector("td") !== null)[0];
+  assert.deepEqual([...(row?.querySelectorAll("td") ?? [])].slice(0, 3).map(words), ["Lantern Hall", "", "Unread"]);
 });
 
 // #2024. Mutations: the row without its Test or Remove; Remove saving without the confirm.
@@ -174,23 +169,23 @@ test("the client step shows the client's state, and Test asks the client again",
 test("the client step's Next saves the address, and the password as a Secret the setting only names", async () => {
   const page = await mount(Onboarding, "/start?step=client", answers("off"));
   await page.type(page.find<HTMLInputElement>("qbittorrent.url", "input"), "http://client.example:8080/");
-  await page.click(page.find("Edit", "button"));
-  await page.type(page.find<HTMLInputElement>("qbittorrent.login.username", "input"), "admin");
-  await page.type(page.find<HTMLInputElement>("qbittorrent.login.password", "input"), "made-up-pass");
+  await page.type(page.find<HTMLInputElement>("qbittorrent.username", "input"), "admin");
+  await page.type(page.find<HTMLInputElement>("qbittorrent.password", "input"), "made-up-pass");
   await page.click(page.find("Next", "button"));
   const saved = calls.filter((call) => call.name === "settings_save").map((call) => call.args);
   assert.equal(saved.length, 1);
   assert.deepEqual(saved[0]?.values, {
     "qbittorrent.url": "http://client.example:8080/",
-    "qbittorrent.login": { password: "qbittorrent.login.password", username: "admin" },
+    "qbittorrent.username": "admin",
+    "qbittorrent.password": "qbittorrent.password",
   });
-  assert.deepEqual(saved[0]?.secrets, { "qbittorrent.login.password": "made-up-pass" });
+  assert.deepEqual(saved[0]?.secrets, { "qbittorrent.password": "made-up-pass" });
 });
 
 test("the client step and Settings > Downloads draw the same fields and the same Test", async () => {
   const step = await mount(Onboarding, "/start?step=client", answers("ready"));
   const stepKeys = keys(step);
-  assert.deepEqual(stepKeys, ["qbittorrent.url", "qbittorrent.login"]);
+  assert.deepEqual(stepKeys, ["qbittorrent.url", "qbittorrent.username", "qbittorrent.password"]);
   assert.equal(head(step), "qBittorrent Answering");
   assert.ok(step.find("Test", "button"));
   const settings = await mount(() => createElement(SettingsSubpage, { page: "downloads", user: USER, onChanged: () => {} }), "/settings/downloads", answers("ready"));
@@ -286,7 +281,7 @@ const marks = (page: Page) =>
 
 // #2024. Mutations: `stepMark` ignoring `done` (Media paths reads Skipped); marking every unset step Skipped (the client, after the open step, reads Skipped).
 test("the step line marks a step with its setting Done and one passed without it Skipped", async () => {
-  const settings = { fields: [qbittorrent], values: { qbittorrent: { category: "bowerbird", login: null, url: null } }, origins: {} };
+  const settings = { fields: [qbittorrent], values: { qbittorrent: { category: "bowerbird", username: null, password: null, url: null } }, origins: {} };
   const page = await mount(Onboarding, "/start?step=import", { ...answers("off"), onboarding_get: ONBOARDING, settings_get: settings });
   assert.deepEqual(marks(page), [
     ["Media paths Done", "done"],
@@ -556,7 +551,7 @@ test("Next on the Tracker step with no site picked does nothing, and Skip skips"
 
 // #2605. Mutation: the Import step's refusal at the start of the walk only (Done reads nothing on the open step).
 test("opened again, every step shows its mark, the open one included", async () => {
-  const settings = { fields: [qbittorrent], values: { qbittorrent: { category: "bowerbird", login: null, url: "http://client.example:8080/" } }, origins: {} };
+  const settings = { fields: [qbittorrent], values: { qbittorrent: { category: "bowerbird", username: null, password: null, url: "http://client.example:8080/" } }, origins: {} };
   const page = await mount(Onboarding, "/start?step=paths", { ...answers("ready"), onboarding_get: ONBOARDING, settings_get: settings, token_list: { tokens: [TOKEN], mcp_url: MCP } });
   assert.deepEqual(marks(page), [
     ["Media paths Done", "done"],

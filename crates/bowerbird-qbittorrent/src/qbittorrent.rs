@@ -21,7 +21,7 @@ use tokio::sync::Mutex;
 use tokio::time::Instant;
 
 use crate::client_download_id;
-use crate::qbittorrent_settings::{QbittorrentLogin, QbittorrentSettings, map_path};
+use crate::qbittorrent_settings::{QbittorrentSettings, map_path};
 use crate::torrent::{TorrentContentEntry, TorrentInfo, TrackerEntry, why_stuck};
 
 #[derive(Debug, thiserror::Error)]
@@ -155,15 +155,8 @@ impl Qbittorrent {
     /// 5.0 and 5.1 refuse with 200 `Fails.` and no cookie, 5.2 on with 401; a banned
     /// address gets 403 on every version. Sent without the old cookie: 5.3.1 answers a
     /// login from a live session 204 with no new one.
-    async fn login(
-        &self,
-        login: &QbittorrentLogin,
-        password: &Plaintext,
-    ) -> Result<String, LoginRefusal> {
-        let form = [
-            ("username", login.username.as_str()),
-            ("password", password.expose()),
-        ];
+    async fn login(&self, username: &str, password: &Plaintext) -> Result<String, LoginRefusal> {
+        let form = [("username", username), ("password", password.expose())];
         let response = self
             .http
             .send(self.request(Method::POST, "auth/login").form(&form))
@@ -193,7 +186,7 @@ impl Qbittorrent {
     /// The cookie to send, logging in when there is none or it is `stale`. A refusal is
     /// remembered for [`REFUSED_FOR`], so a wrong password does not walk into the ban.
     async fn cookie(&self, stale: Option<&str>) -> Result<Option<String>, OperationError> {
-        let Some(login) = &self.settings.login else {
+        let Some((username, secret)) = self.settings.login() else {
             return Ok(None);
         };
         let mut session = self.session.lock().await;
@@ -202,17 +195,15 @@ impl Qbittorrent {
         {
             return Ok(Some(current.to_owned()));
         }
-        let password = (self
-            .secrets
-            .get(&login.password, SecretUse::part("qbittorrent")))
-        .ok_or_else(|| {
-            OperationError::new(
-                ErrorKind::Unavailable,
-                format!("Secret {} is not set", login.password),
-            )
-            .with_hint("set qBittorrent's password on Settings")
-            .client_state(ClientState::Off)
-        })?;
+        let password =
+            (self.secrets.get(secret, SecretUse::part("qbittorrent"))).ok_or_else(|| {
+                OperationError::new(
+                    ErrorKind::Unavailable,
+                    format!("Secret {secret} is not set"),
+                )
+                .with_hint("set qBittorrent's password on Settings")
+                .client_state(ClientState::Off)
+            })?;
         if let Some((at, error, refused)) = &session.refused
             && at.elapsed() < REFUSED_FOR
             && *refused == password
@@ -220,7 +211,7 @@ impl Qbittorrent {
             return Err(error.clone());
         }
         session.cookie = None;
-        match self.login(login, &password).await {
+        match self.login(username, &password).await {
             Ok(fresh) => {
                 *session = LoginState {
                     cookie: Some(fresh.clone()),
@@ -280,7 +271,7 @@ impl Qbittorrent {
         let error = OperationError::from(HttpError::status(response.url(), status));
         Err(match status {
             StatusCode::FORBIDDEN => error.with_hint(
-                "check qbittorrent.login, or whether qBittorrent banned Bowerbird's address",
+                "check qbittorrent.username and qbittorrent.password, or whether qBittorrent banned Bowerbird's address",
             ),
             // The same file would be refused again.
             StatusCode::UNSUPPORTED_MEDIA_TYPE => OperationError::new(
@@ -498,14 +489,14 @@ impl LoginRefusal {
             )
             // qBittorrent answers a Host header naming another port with the same 401.
             .with_hint(
-                "check qbittorrent.login, and that qbittorrent.url has the Web UI's own port",
+                "check qbittorrent.username and qbittorrent.password, and that qbittorrent.url has the Web UI's own port",
             )
             .client_state(ClientState::Refused),
             Self::Banned(said) => OperationError::new(
                 ErrorKind::Unavailable,
                 format!("qBittorrent banned the login: {said}"),
             )
-            .with_hint("check qbittorrent.login; wait out the ban or restart qBittorrent")
+            .with_hint("check qbittorrent.username and qbittorrent.password; wait out the ban or restart qBittorrent")
             .client_state(ClientState::Refused),
             Self::Other(error) => error,
         }

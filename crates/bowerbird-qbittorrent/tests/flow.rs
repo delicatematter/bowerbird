@@ -244,7 +244,8 @@ async fn start_with(
         bowerbird_secrets::testing::secrets_with(&[("qbittorrent.password", password)]);
     let settings: QbittorrentSettings = serde_json::from_value(json!({
         "url": format!("{url}/"),
-        "login": {"username": "admin", "password": "qbittorrent.password"},
+        "username": "admin",
+        "password": "qbittorrent.password",
         "path_mappings": [
             {"client": "/downloads", "local": "/data/torrents"},
             {"client": "/library/downloads", "local": "/data/torrents/bowerbird"},

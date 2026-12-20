@@ -9,7 +9,8 @@ import { FieldError, FieldKey, HelpMark, StateMarks, useSecretList } from "../fi
 import { AddButton, Dialog } from "../form";
 import { Help } from "../help";
 import { ListHead } from "../page-head";
-import { SECRET_MASK, SecretBox } from "../secret-box";
+import { SecretBox } from "../secret-box";
+import { SecretsCell, secretsOf } from "../secrets-column";
 import { ReachedState, askRow, useReachTest } from "../reach";
 import { TestButton } from "../test-button";
 import { at } from "../tree";
@@ -17,7 +18,7 @@ import type { CompareTestOutput, Field, SecretListOutput, SettingsGetOutput, Set
 import { fieldAt, useSettings } from "./SettingsBlocks";
 
 /** A stored connection as `settings_get` and `secret_list` give it. */
-type Stored = { source: Source; name: string; url: string; keyName: string | null; keySet: boolean; pinned: string | null };
+type Stored = { source: Source; name: string; url: string; keyName: string | null; keySet: boolean; secrets: string[]; pinned: string | null };
 
 function storedOf(settings: SettingsGetOutput, secrets: SecretListOutput): Stored[] {
   return SOURCES.flatMap(({ source, name }) => {
@@ -27,7 +28,8 @@ function storedOf(settings: SettingsGetOutput, secrets: SecretListOutput): Store
     if ((typeof url !== "string" || url === "") && keyName === null) return [];
     const pinned = [`compare.${source}.url`, `compare.${source}.api_key`].map((k) => fieldAt(settings.fields, k)?.pinned).find(Boolean) ?? null;
     const keySet = keyName !== null && secrets.secrets.some((secret) => secret.name === keyName && secret.set);
-    return [{ source, name, url: typeof url === "string" ? url : "", keyName, keySet, pinned }];
+    const names = secretsOf(secrets, (use) => use.field === `compare.${source}.api_key`);
+    return [{ source, name, url: typeof url === "string" ? url : "", keyName, keySet, secrets: names, pinned }];
   });
 }
 
@@ -64,8 +66,8 @@ export function CompareConnections() {
           <thead>
             <tr>
               <th>Name</th>
+              <th>Secrets</th>
               <th>Address</th>
-              <th />
               <th>State</th>
               <th />
             </tr>
@@ -137,11 +139,9 @@ function ConnectionRow(props: {
   return (
     <tr data-connection={source}>
       <td className="row-name">{name}</td>
+      <SecretsCell names={connection.secrets} />
       <td data-label="Address">
         <code className="connection-address">{connection.url}</code>
-      </td>
-      <td className="nowrap">
-        <code>api_key</code> {connection.keySet && <span className="muted">{SECRET_MASK}</span>}
       </td>
       <td className="nowrap" data-label="State">
         <ReachedState reached={reached} testing={props.testing} />

@@ -132,8 +132,8 @@ impl Operation for OnboardingGet {
         Library has no Media path and nobody skipped it. Its steps: Media paths (the library \
         Config item's media_paths, with settings_save); Tracker (a tracker Config item and its \
         access Secrets, with settings_save; `trackers` counts those that load); Import \
-        (import_check, import_run); Download client (qbittorrent.url, qbittorrent.login and \
-        its Secret, with settings_save; download_list's `client` tests it); First scan \
+        (import_check, import_run); Download client (qbittorrent.url, .username and .password, \
+        with settings_save; download_list's `client` tests it); First scan \
         (schedule_set or schedule_run on library_scan); Agent (token_list's mcp_url and \
         Tokens). `metadata` says why no Title can be \
         looked up yet, such as an empty relay.address or no tmdb.api_key for the source \

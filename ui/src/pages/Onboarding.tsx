@@ -5,7 +5,8 @@ import { ErrorBox, ErrorWords, fieldOf, Loading, type Loaded, PathName, toOperat
 import { restarted, type LiveMessage } from "../live";
 import { SecretBox } from "../secret-box";
 import { ADDRESS_PLACEHOLDER, startInShadow, type Given, type Source } from "../compare-connection";
-import { DraftProvider, FieldError, HelpMark, SecretNamesUnder, useDraft, useShown } from "../fields";
+import { DraftProvider, FieldError, HelpMark, SecretNamesUnder, useDraft, useSecretList, useShown } from "../fields";
+import { SecretsCell, itemSecrets } from "../secrets-column";
 import { Refusals } from "../form";
 import { IMPORT_STEP_PATH, ONBOARDING_PATH, STEPS, stepAt, stepMark, type Step } from "../onboarding";
 import { ProfileSelect } from "../profile-select";
@@ -162,12 +163,21 @@ function TrackerStep({ onNext, skip }: { onNext: () => void; skip: SkipButton })
   const listed = useTrackerList();
   const configured = useConfigList("tracker");
   const feeds = useFeeds();
+  const secrets = useSecretList();
   const saved = configured.status === "ready" ? (configured.value.kinds[0]?.items ?? []) : [];
   const names = useNames();
   return (
     <>
       {saved.length > 0 && (
         <table className="list tracker-rows">
+          <thead>
+            <tr>
+              <th>Name</th>
+              <th>Secrets</th>
+              <th>State</th>
+              <th />
+            </tr>
+          </thead>
           <tbody>
             {saved.map((file) => {
               const tracker = listed.status === "ready" ? listed.value.trackers.find((t) => t.id === file.id) : undefined;
@@ -179,6 +189,7 @@ function TrackerStep({ onNext, skip }: { onNext: () => void; skip: SkipButton })
                   <td className="row-name">
                     <Named id={file.id} name={name} />
                   </td>
+                  <SecretsCell names={itemSecrets(secrets, "tracker", file.id)} />
                   <td>
                     <StateWord listed={tracker} feed={feed} on={on} />
                   </td>
@@ -250,7 +261,7 @@ function ClientFields({ onNext, skip }: { onNext: () => void; skip: ReactNode })
   };
   return (
     <form noValidate onSubmit={next} ref={form}>
-      <SettingValues page="downloads" only={["qbittorrent.url", "qbittorrent.login"]} />
+      <SettingValues page="downloads" only={["qbittorrent.url", "qbittorrent.username", "qbittorrent.password"]} />
       <Refusals />
       <p className="actions">
         <button type="submit" className="primary" disabled={draft.saving}>

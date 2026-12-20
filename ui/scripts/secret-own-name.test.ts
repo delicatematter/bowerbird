@@ -19,7 +19,7 @@ test("a field left empty takes its own; null on a nullable field takes none", ()
   assert.equal(secretNamed("tmdb.other", true, "tmdb.api_key"), "tmdb.other");
   assert.equal(secretNamed("", false, "tracker.x.site.access.username"), "tracker.x.site.access.username");
   assert.equal(secretNamed(undefined, true, "tmdb.api_key"), "tmdb.api_key");
-  assert.equal(secretNamed(null, false, "qbittorrent.login.password"), "qbittorrent.login.password");
+  assert.equal(secretNamed(null, false, "qbittorrent.password"), "qbittorrent.password");
   assert.equal(secretNamed(null, true, "tmdb.api_key"), null);
 });
 

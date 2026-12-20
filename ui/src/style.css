@@ -5244,6 +5244,19 @@ td.row-actions {
   margin-bottom: 12px;
 }
 
+/* Name and Secrets start at the same place in every list on a page. */
+@media (min-width: 720px) {
+  .config-rows {
+    table-layout: fixed;
+  }
+  .config-rows th:nth-child(1) {
+    width: 140px;
+  }
+  .config-rows th:nth-child(2) {
+    width: 280px;
+  }
+}
+
 /* ---- A Profile's Levels as range bars on one log scale (level-bar.tsx). */
 
 /* Boxed like a tag, where .pill is plain text: Default reads as a tag. */

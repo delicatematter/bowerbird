@@ -381,9 +381,9 @@ async fn the_download_client_step_saves_a_secret_and_its_test_answers() {
             registry,
             "settings_save",
             json!({
-                "values": {"qbittorrent.url": url, "qbittorrent.login":
-                    {"username": "admin", "password": "qbittorrent.login.password"}},
-                "secrets": {"qbittorrent.login.password": password},
+                "values": {"qbittorrent.url": url, "qbittorrent.username": "admin",
+                    "qbittorrent.password": "qbittorrent.password"},
+                "secrets": {"qbittorrent.password": password},
             }),
         )
     };
@@ -401,7 +401,7 @@ async fn the_download_client_step_saves_a_secret_and_its_test_answers() {
         .join(bowerbird_settings::SETTINGS_FILE);
     let written = std::fs::read_to_string(file).unwrap();
     assert!(
-        written.contains("qbittorrent.login.password")
+        written.contains("qbittorrent.password")
             && !written.contains(crate::settings_save::STAND_IN_PASSWORD),
         "{written}"
     );
@@ -419,9 +419,9 @@ async fn a_client_address_saves_whether_or_not_it_answers_and_its_test_says_whic
             registry,
             "settings_save",
             json!({
-                "values": {"qbittorrent.url": url, "qbittorrent.login":
-                    {"username": "admin", "password": "qbittorrent.login.password"}},
-                "secrets": {"qbittorrent.login.password": crate::settings_save::STAND_IN_PASSWORD},
+                "values": {"qbittorrent.url": url, "qbittorrent.username": "admin",
+                    "qbittorrent.password": "qbittorrent.password"},
+                "secrets": {"qbittorrent.password": crate::settings_save::STAND_IN_PASSWORD},
             }),
         )
         .await;

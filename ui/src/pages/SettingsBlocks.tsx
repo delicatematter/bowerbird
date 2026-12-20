@@ -10,6 +10,7 @@ import { FolderState, folderOf, overlapOf, useFolderCheck } from "../folder-chec
 import { RULE_KINDS, defaultKey, kindsWord, movedPast, put, ruleOf, tagSuggestions, type RuleKind } from "../placement-rules";
 import { useLocation } from "../router";
 import { refusalWords as scanRefusalWords } from "../scan";
+import { SecretsCell, itemSecrets } from "../secrets-column";
 import { DraftProvider, FieldEditor, PinnedText, useSecretList, FieldError, FieldKey, HelpMark, type InForce, RequiredMark, SecretNamesUnder, errorLookup, useDraft, useShown, type Access } from "../fields";
 import { defaults, same } from "../draft";
 import { AddButton, DraftDialog, DraftPage } from "../form";
@@ -615,12 +616,14 @@ const answersOf = (tested: Tested): Record<string, Reached | null> => ("sinks" i
 function TestedRows(props: { kind: string; items: Item[]; onEdit: (id: string) => void }) {
   const { kind } = props;
   const { answer, testing, failed, test } = useReachTest<Tested>(TESTS[kind]);
+  const secrets = useSecretList();
   return (
     <>
       <table className="list stack config-rows">
         <thead>
           <tr>
             <th>Name</th>
+            <th>Secrets</th>
             <th>State</th>
             <th />
           </tr>
@@ -632,6 +635,7 @@ function TestedRows(props: { kind: string; items: Item[]; onEdit: (id: string) =
               kind={kind}
               file={file}
               onEdit={() => props.onEdit(file.id)}
+              secrets={itemSecrets(secrets, kind, file.id)}
               state={<ReachedState reached={answer && answersOf(answer)[file.id]} testing={testing} />}
               test={<TestButton name={file.id} label={`Test ${file.id}`} ask={askRow(test, (tested) => answersOf(tested)[file.id])} />}
             />
@@ -643,7 +647,7 @@ function TestedRows(props: { kind: string; items: Item[]; onEdit: (id: string) =
   );
 }
 
-function ConfigRow(props: { kind: string; file: Item; onEdit: () => void; state?: ReactNode; test?: ReactNode }) {
+function ConfigRow(props: { kind: string; file: Item; onEdit: () => void; secrets?: string[]; state?: ReactNode; test?: ReactNode }) {
   const { kind, file } = props;
   const id = file.id;
   return (
@@ -652,6 +656,7 @@ function ConfigRow(props: { kind: string; file: Item; onEdit: () => void; state?
         {id}
         <ItemTrouble file={file} />
       </td>
+      {props.secrets && <SecretsCell names={props.secrets} />}
       {props.state !== undefined && (
         <td className="nowrap" data-label="State">
           {props.state}

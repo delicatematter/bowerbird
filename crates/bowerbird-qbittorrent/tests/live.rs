@@ -48,7 +48,8 @@ impl Live {
             bowerbird_secrets::testing::secrets_with(&[("qbittorrent.password", password)]);
         let settings: QbittorrentSettings = serde_json::from_value(json!({
             "url": self.url,
-            "login": {"username": "admin", "password": "qbittorrent.password"},
+            "username": "admin",
+            "password": "qbittorrent.password",
             "category": category,
             "save_path": self.save_path,
             "path_mappings": [{"client": self.save_path, "local": self.here}],
