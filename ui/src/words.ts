@@ -433,7 +433,7 @@ const COUNTED: [Exclude<keyof WantProgress, "wants_better_reason">, string][] = 
 
 /**
  * "23 of 27 wanted episodes in library · 4 not out yet", the same on every page. `parts` is
- * the base `unit` names: a Want's Parts out or not, a season's episodes, a show's aired ones.
+ * the base `unit` names, the Parts out: never one not out yet, on any page (#2865).
  * `said`, the word of a State beside it, is left out: each state is said once.
  */
 export function countsWords(
@@ -446,10 +446,16 @@ export function countsWords(
   return [`${progress.available} of ${total}${held}`, ...restWords(progress, said)].join(" · ");
 }
 
+/** A Want's Parts out: its Scope's, less those not out yet, which show only as frames (#2865). */
+export function outOf(progress: Pick<WantProgress, "parts" | "unreleased">): number {
+  return progress.parts - progress.unreleased;
+}
+
 function restWords(progress: Partial<WantProgress>, said?: string): string[] {
   return COUNTED.flatMap(([field, word]) => {
     const n = progress[field] ?? 0;
-    if (n === 0 || WANT_STATE_LABEL[field as WantState] === said) return [];
+    // A Want reads Shadowed while other Parts are missing too, so its count is still said (#2865).
+    if (n === 0 || (field !== "shadowed" && WANT_STATE_LABEL[field as WantState] === said)) return [];
     return [field === "needs_help" ? helpLabel(n) : `${n} ${word}`];
   });
 }
@@ -490,11 +496,15 @@ export function restOf(counts: RestCounts) {
     missing: counts.parts_missing,
     needs_help: counts.parts_needs_help,
     processing: counts.parts_processing,
+    shadowed: counts.parts_shadowed,
     unreleased: counts.parts_unreleased,
   };
 }
 
-type RestCounts = Pick<PartGroup, "parts_missing" | "parts_needs_help" | "parts_processing" | "parts_unreleased">;
+type RestCounts = Pick<
+  PartGroup,
+  "parts_missing" | "parts_needs_help" | "parts_processing" | "parts_shadowed" | "parts_unreleased"
+>;
 
 /** A season's head, worded as the show's: held of out. With none out, how many it has. */
 export function seasonWords(

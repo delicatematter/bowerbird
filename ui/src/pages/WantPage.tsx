@@ -56,6 +56,7 @@ import {
   episodesLabel,
   isShow,
   nameAndYear,
+  outOf,
   partNumbers,
   scopeLabel,
   spanMinutes,
@@ -147,7 +148,7 @@ export function WantPage({ wantId }: { wantId: string }) {
                       </button>
                     )}
                   </span>
-                  <span>{countsWords(want.progress)}</span>
+                  <span>{countsWords({ ...want.progress, parts: outOf(want.progress) })}</span>
                 </dd>
               </>
             )}

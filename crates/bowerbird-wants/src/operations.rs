@@ -822,8 +822,13 @@ pub fn by_season(
         }
     }
     for group in &mut groups {
+        let shadowed = (group.parts.iter())
+            .filter(|dated| dated.shadowed)
+            .map(|dated| dated.part.id.clone())
+            .collect();
         group.counts = PartCounts::of(
             group.parts.iter().map(|dated| &dated.part),
+            &shadowed,
             film_year,
             today,
         );

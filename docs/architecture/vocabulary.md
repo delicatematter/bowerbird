@@ -175,7 +175,7 @@ Rust `WantState` (`WantState::of`, from `WantFacts` and `WantProgress`), field `
 | Not started | `not_started` | A downloading Part's Download, or a held file's upgrade's, is Stuck, not started. |
 | Paused | `paused` | A downloading Part's Download, or a held file's upgrade's, is paused in the client. |
 | Downloading | `downloading` | A Part, or a held file's upgrade, is downloading. |
-| Shadowed | `shadowed` | A Part's running Job holds a Shadow choice. |
+| Shadowed | `shadowed` | A Part's running Job holds a Shadow choice. `PartCounts::parts_shadowed` counts only searching or missing ones, which are then not counted missing. |
 | Queued | `queued` | No Part downloading, and one whose Release, or upgrade, is taken but not yet downloading. |
 | Processing | `processing` | A Part, or a held file's upgrade, is processing. |
 | Choosing | `choosing` | A Job is choosing for a Part. |

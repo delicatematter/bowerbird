@@ -528,3 +528,51 @@ async fn a_file_adopted_between_decide_and_the_shadow_round_ends_the_wait() {
     assert_eq!(job["job"]["state"], "canceled", "{job}");
     assert_eq!(h.fetched(), Vec::<String>::new());
 }
+
+/// #2865: S01E09 waits on a Shadow choice, the season's other eight
+/// held. `title_get` counts it shadowed, not missing, on its season and the Title, so held,
+/// missing and shadowed add up to the episodes out.
+#[tokio::test(start_paused = true)]
+async fn an_episode_held_by_a_shadow_choice_counts_shadowed_on_its_season_and_title() {
+    let h = Harness::shadow(false);
+    let mut episodes: Vec<(u32, u32)> = (1..=9).map(|number| (1, number)).collect();
+    episodes.push((2, 1));
+    let want = h
+        .matched_show("Who Hid the Lantern?", 2011, "hd", &episodes, Some(30))
+        .await;
+    let file = |(season, number): (u32, u32)| {
+        format!(
+            "Who Hid the Lantern (2011)/Season {season:02}/Who Hid the Lantern - S{season:02}E{number:02} [WEBDL-1080p].mkv"
+        )
+    };
+    h.placed_by_arr(
+        &episodes[..8].iter().copied().map(file).collect::<Vec<_>>(),
+        1,
+    )
+    .await;
+    let start = now();
+    h.run(start).await;
+    h.feed(
+        &["Who.Hid.the.Lantern.S01E09.1080p.WEB-DL-GROUP"],
+        start + 15 * MINUTE,
+    )
+    .await;
+    h.run(start + 15 * MINUTE + HOUR + MINUTE).await;
+    assert_eq!(h.shadowed().await.len(), 1, "{}", h.only_job().await);
+
+    let got = h
+        .call("title_get", json!({ "title_id": want.title.id }))
+        .await;
+    let counts = |of: &Value| {
+        [
+            "parts_out_all",
+            "parts_available",
+            "parts_missing",
+            "parts_shadowed",
+        ]
+        .map(|field| of[field].as_u64().unwrap())
+    };
+    assert_eq!(counts(&got["seasons"][0]), [9, 8, 0, 1], "{got}");
+    assert_eq!(counts(&got["seasons"][1]), [1, 0, 1, 0]);
+    assert_eq!(counts(&got), [10, 8, 1, 1], "the seasons add up");
+}

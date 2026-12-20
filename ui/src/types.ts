@@ -1793,7 +1793,7 @@ export type ListedTitle = {
   not_found: number;
   /** Of `parts_out`, the ones `available`. */
   parts_available: number;
-  /** Parts `missing`. */
+  /** Parts `missing`, but for those in `parts_shadowed`. */
   parts_missing: number;
   /** Of `parts_out`, the ones in `needs_help`. */
   parts_needs_help: number;
@@ -1810,6 +1810,8 @@ export type ListedTitle = {
   parts_out_all: number;
   /** Parts `processing`: fetched, their files being put in place. */
   parts_processing: number;
+  /** Searching or missing Parts a running Job holds with a Shadow choice. */
+  parts_shadowed: number;
   /** Parts not out yet and not `skipped`; not in `parts_out`. */
   parts_unreleased: number;
   /**
@@ -2751,7 +2753,7 @@ export type PartGroup = {
   parts: DatedPart[];
   /** Of `parts_out`, the ones `available`. */
   parts_available: number;
-  /** Parts `missing`. */
+  /** Parts `missing`, but for those in `parts_shadowed`. */
   parts_missing: number;
   /** Of `parts_out`, the ones in `needs_help`. */
   parts_needs_help: number;
@@ -2768,6 +2770,8 @@ export type PartGroup = {
   parts_out_all: number;
   /** Parts `processing`: fetched, their files being put in place. */
   parts_processing: number;
+  /** Searching or missing Parts a running Job holds with a Shadow choice. */
+  parts_shadowed: number;
   /** Parts not out yet and not `skipped`; not in `parts_out`. */
   parts_unreleased: number;
   season: number | null;
@@ -4196,7 +4200,7 @@ export type TitleSeason = {
   parts?: DatedPart[] | null;
   /** Of `parts_out`, the ones `available`. */
   parts_available: number;
-  /** Parts `missing`. */
+  /** Parts `missing`, but for those in `parts_shadowed`. */
   parts_missing: number;
   /** Of `parts_out`, the ones in `needs_help`. */
   parts_needs_help: number;
@@ -4213,6 +4217,8 @@ export type TitleSeason = {
   parts_out_all: number;
   /** Parts `processing`: fetched, their files being put in place. */
   parts_processing: number;
+  /** Searching or missing Parts a running Job holds with a Shadow choice. */
+  parts_shadowed: number;
   /** Its Parts, `skipped` ones too. */
   parts_total: number;
   /** Parts not out yet and not `skipped`; not in `parts_out`. */
@@ -4241,7 +4247,7 @@ export type TitleSummary = {
   not_found: number;
   /** Of `parts_out`, the ones `available`. */
   parts_available: number;
-  /** Parts `missing`. */
+  /** Parts `missing`, but for those in `parts_shadowed`. */
   parts_missing: number;
   /** Of `parts_out`, the ones in `needs_help`. */
   parts_needs_help: number;
@@ -4258,6 +4264,8 @@ export type TitleSummary = {
   parts_out_all: number;
   /** Parts `processing`: fetched, their files being put in place. */
   parts_processing: number;
+  /** Searching or missing Parts a running Job holds with a Shadow choice. */
+  parts_shadowed: number;
   /** Parts not out yet and not `skipped`; not in `parts_out`. */
   parts_unreleased: number;
   /**
@@ -5548,7 +5556,7 @@ export type TitleGetOutput = {
   orders?: EpisodeOrder[];
   /** Of `parts_out`, the ones `available`. */
   parts_available: number;
-  /** Parts `missing`. */
+  /** Parts `missing`, but for those in `parts_shadowed`. */
   parts_missing: number;
   /** Of `parts_out`, the ones in `needs_help`. */
   parts_needs_help: number;
@@ -5565,6 +5573,8 @@ export type TitleGetOutput = {
   parts_out_all: number;
   /** Parts `processing`: fetched, their files being put in place. */
   parts_processing: number;
+  /** Searching or missing Parts a running Job holds with a Shadow choice. */
+  parts_shadowed: number;
   /** Parts not out yet and not `skipped`; not in `parts_out`. */
   parts_unreleased: number;
   /** The read-only Media path its Want waits on, while the Want's `state` is `read_only`. */

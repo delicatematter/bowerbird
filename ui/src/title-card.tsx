@@ -13,6 +13,7 @@ import {
   notFoundLabel,
   NO_MATCH_LABEL,
   notWhole,
+  outOf,
   pillClass,
   sizeLabel,
   titleState,
@@ -52,6 +53,7 @@ function Card({ summary, to, counted, noMatch, children }: CardProps) {
     parts: summary.parts_out_all,
     unreleased: summary.parts_unreleased,
   };
+  const out = counted ? outOf(counted) : base;
   const film = title.kind === "film";
   const name = withoutYear(title.name, title.year);
   const ratio = base === 0 ? 0 : available / base;
@@ -90,9 +92,9 @@ function Card({ summary, to, counted, noMatch, children }: CardProps) {
             {pill && <span className={pillClass(state.tone)}>{state.word}</span>}
             {film
               ? summary.bytes > 0 && <FileLine summary={summary} named={state.word === notWhole(summary)?.word} />
-              : base > 0 && (
+              : out > 0 && (
                   // The size is the Title's, so a Scope's count goes without it.
-                  <HeldOf key={`${available}/${base}/${summary.bytes}`} held={available} total={base} bytes={counted ? 0 : summary.bytes} />
+                  <HeldOf key={`${available}/${out}/${summary.bytes}`} held={available} total={out} bytes={counted ? 0 : summary.bytes} />
                 )}
             {title.locked && <span className="card-locked">Locked</span>}
           </span>

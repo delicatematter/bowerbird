@@ -41,7 +41,7 @@ const want = {
   missed: [],
   not_searched: null,
   picked: [],
-  progress: { available: 0, choosing: 0, downloading: 8, missing: 0, needs_help: 0, parts: 8, processing: 0, queued: 0 },
+  progress: { available: 0, choosing: 0, downloading: 8, missing: 0, needs_help: 0, parts: 8, processing: 0, queued: 0, unreleased: 0 },
   refusals: 0,
   scope: { kind: "all" },
   state: "downloading",

@@ -1469,8 +1469,12 @@ mod tests {
                     (Some(2), 1, PartState::Skipped),
                 ]
             );
-            let counts =
-                want::PartCounts::of(&want::parts(connection, &title_id)?, None, "2026-12-14");
+            let counts = want::PartCounts::of(
+                &want::parts(connection, &title_id)?,
+                &std::collections::HashSet::new(),
+                None,
+                "2026-12-14",
+            );
             assert_eq!((counts.parts_out, counts.parts_available), (1, 1));
             assert_eq!(state(connection, &title_id), WantState::Available);
             Ok(())
