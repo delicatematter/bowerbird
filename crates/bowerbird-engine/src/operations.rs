@@ -3080,6 +3080,11 @@ mod tests {
                              WHERE id = ?1",
                             [&want.id],
                         )?;
+                        connection.execute(
+                            "UPDATE title SET body = json_set(body, '$.ids.tmdb_id', ?2)
+                             WHERE id = ?1",
+                            (&want.title.id, i64::try_from(n).unwrap()),
+                        )?;
                     }
                 }
                 Ok(())

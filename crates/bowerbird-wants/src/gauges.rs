@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use bowerbird_core::{Kind, PartState, WarningKind};
 use rusqlite::Connection;
 
-use crate::want::open_want;
+use crate::want::{matched_want, open_want};
 use bowerbird_store::StoreError;
 
 /// Sets every gauge of this area; `now` is Unix seconds. Every state, kind and Kind gets
@@ -16,10 +16,12 @@ pub fn set(connection: &Connection, now: i64) -> Result<(), StoreError> {
     let (unmatched, needs_pick, matched, oldest): (i64, i64, i64, Option<i64>) = connection
         .query_row(
             concat!(
-                "SELECT coalesce(sum(matched IS NULL AND needs_pick = 0), 0),
-                 coalesce(sum(matched IS NULL AND needs_pick = 1), 0),
-                 coalesce(sum(matched IS NOT NULL), 0), min(unixepoch(added_at))
-             FROM (SELECT json_extract(want.body, '$.matched_at') AS matched,
+                "SELECT coalesce(sum(NOT matched AND needs_pick = 0), 0),
+                 coalesce(sum(NOT matched AND needs_pick = 1), 0),
+                 coalesce(sum(matched), 0), min(unixepoch(added_at))
+             FROM (SELECT ",
+                matched_want!(),
+                " AS matched,
                      json_extract(title.body, '$.needs_pick') AS needs_pick,
                      json_extract(want.body, '$.added_at') AS added_at
                  FROM want JOIN title ON title.id = want.title_id

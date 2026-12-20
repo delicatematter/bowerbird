@@ -195,7 +195,29 @@ fn count(store: &rusqlite::Connection, table: &str) -> usize {
 fn fixture_copy() -> tempfile::TempDir {
     let dir = old_names_copy();
     hand_edited(dir.path());
+    shadow_ids(dir.path());
     dir
+}
+
+/// The Shadow capture stamped `matched_at` with a test helper and no id, which no source's
+/// match leaves; with no id a Want is not matched (#2870). Each gets an id, so its rows still
+/// read in the states the capture made.
+fn shadow_ids(dir: &Path) {
+    let store = rusqlite::Connection::open(dir.join("state/bowerbird.db")).unwrap();
+    for (tmdb_id, name) in [
+        (900_101, "Lantern Harbor"),
+        (900_102, "Quiet Meadow"),
+        (900_103, "Ember Road"),
+    ] {
+        let changed = store
+            .execute(
+                "UPDATE title SET body = json_set(body, '$.ids.tmdb_id', ?1)
+                 WHERE json_extract(body, '$.name') = ?2",
+                (tmdb_id, name),
+            )
+            .unwrap();
+        assert_eq!(changed, 1, "{name}");
+    }
 }
 
 /// The hand edits an operator makes at the deploy that renames a Tracker script to an
@@ -529,7 +551,7 @@ async fn the_first_start_gives_each_title_one_want_or_none() {
     store
         .execute(
             "UPDATE title SET body = json_set(body, '$.profile_id', '1080p',
-                 '$.metadata_at', '2026-12-13T20:46:00Z')
+                 '$.metadata_at', '2026-12-13T20:46:00Z', '$.ids.tmdb_id', 900104)
              WHERE json_extract(body, '$.name') = 'Paper Lanterns'",
             [],
         )

@@ -313,7 +313,10 @@ fn reed_hollow(alternate: bool) -> TitleMetadata {
         kind: Kind::Show,
         name: "Reed Hollow".into(),
         year: Some(2024),
-        ids: ExternalIds::default(),
+        ids: ExternalIds {
+            tvdb_id: Some(424_242),
+            ..ExternalIds::default()
+        },
         parts: (episodes.into_iter())
             .map(|(season, number, tvdb_id)| PartMetadata {
                 season: Some(season),

@@ -1798,15 +1798,20 @@ impl Engine {
                             &adopt_kept_of,
                             None,
                         )?;
-                        bowerbird_metadata::clear_attempt(c, &title)?;
+                        if want.matched {
+                            bowerbird_metadata::clear_attempt(c, &title)?;
+                        }
                         Ok(want)
                     })
                     .await;
                 match matched {
-                    Ok(want) => {
+                    Ok(want) if want.matched => {
                         tracing::info!(want_id = %want.id, title = %want.title.name, "matched");
                         return Ok(());
                     }
+                    // Its ids stayed with a Title it was kept apart from: the next try
+                    // waits out the backoff like a miss.
+                    Ok(_) => store_refused("kept apart, no id left".into()),
                     // Matched by an agent meanwhile, or a Kind that disagrees.
                     Err(StoreError::Conflict(reason)) => store_refused(reason),
                     Err(error) => return Err(error),

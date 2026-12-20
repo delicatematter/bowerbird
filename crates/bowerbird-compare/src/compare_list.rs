@@ -1958,23 +1958,25 @@ fn wants(
 ) -> Result<HashMap<TitleId, WantRead>, StoreError> {
     // The empty-Scope test is `open_want!`'s in bowerbird-wants (pub(crate) there): change
     // both together.
-    let mut statement = connection.prepare(
-        "SELECT title_id,
-             coalesce(json_extract(body, '$.future'), 0) = 0
-             AND coalesce(json_array_length(body, '$.selection.seasons'), 1) = 0
-             AND coalesce(json_array_length(body, '$.selection.parts'), 1) = 0
-             AND coalesce(json_extract(body, '$.selection.seasonless'), 0) = 0,
-             json_extract(body, '$.matched_at') IS NOT NULL,
+    let mut statement = connection.prepare(&format!(
+        "SELECT want.title_id,
+             coalesce(json_extract(want.body, '$.future'), 0) = 0
+             AND coalesce(json_array_length(want.body, '$.selection.seasons'), 1) = 0
+             AND coalesce(json_array_length(want.body, '$.selection.parts'), 1) = 0
+             AND coalesce(json_extract(want.body, '$.selection.seasonless'), 0) = 0,
+             {},
              -- The patch drops absent fields, so the Scope's defaults fill them. `->`, not
              -- json_extract: its JSON subtype keeps a chosen selection an object.
              -- An absent `future` reads false, as in the wants crate.
-             json_patch('{}', json_object(
-                 'selection', body -> '$.selection',
-                 'future', coalesce(body -> '$.future', json('false')),
-                 'specials', body -> '$.specials'
+             json_patch('{{}}', json_object(
+                 'selection', want.body -> '$.selection',
+                 'future', coalesce(want.body -> '$.future', json('false')),
+                 'specials', want.body -> '$.specials'
              ))
-         FROM want WHERE title_id IN (SELECT value FROM json_each(?1))",
-    )?;
+         FROM want JOIN title ON title.id = want.title_id
+         WHERE want.title_id IN (SELECT value FROM json_each(?1))",
+        want::MATCHED_WANT
+    ))?;
     let mut rows = statement.query([title_ids])?;
     let mut wants = HashMap::new();
     while let Some(row) = rows.next()? {

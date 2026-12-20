@@ -7067,7 +7067,8 @@ mod tests {
         store
             .call(move |c| {
                 c.execute(
-                    "UPDATE title SET body = json_set(body, '$.metadata_at', '2026-01-01T00:00:00Z')
+                    "UPDATE title SET body = json_set(body, '$.metadata_at', '2026-01-01T00:00:00Z',
+                         '$.ids.tmdb_id', rowid)
                      WHERE json_extract(body, '$.name') NOT LIKE 'Arrival%'",
                     [],
                 )?;

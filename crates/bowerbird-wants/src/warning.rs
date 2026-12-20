@@ -27,7 +27,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::want;
-use crate::want::open_want;
+use crate::want::{matched_want, open_want};
 use bowerbird_store::StoreError;
 use bowerbird_store::event_log;
 use bowerbird_store::record;
@@ -1599,14 +1599,16 @@ pub fn ask_still_wanted(
     let transaction = connection.transaction()?;
     let candidates: Vec<(WantId, String, Option<String>)> = {
         let mut statement = transaction.prepare(concat!(
-            "SELECT id, json_extract(body, '$.matched_at'), json_extract(body, '$.kept_at')
-             FROM want WHERE json_extract(body, '$.matched_at') IS NOT NULL
-             AND ",
+            "SELECT want.id, json_extract(want.body, '$.matched_at'),
+                 json_extract(want.body, '$.kept_at')
+             FROM want JOIN title ON title.id = want.title_id WHERE ",
+            matched_want!(),
+            " AND ",
             open_want!(),
             "
              AND NOT EXISTS (SELECT 1 FROM warning WHERE warning.want_id = want.id
                  AND json_extract(warning.body, '$.kind') = ?1)
-             ORDER BY id"
+             ORDER BY want.id"
         ))?;
         let rows = statement.query_map([WarningKind::StillWanted.as_str()], |row| {
             Ok((row.get(0)?, row.get(1)?, row.get(2)?))

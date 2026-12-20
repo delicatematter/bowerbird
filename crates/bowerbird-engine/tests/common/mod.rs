@@ -354,6 +354,10 @@ impl World {
                      WHERE id = ?1",
                     [&want.id],
                 )?;
+                c.execute(
+                    "UPDATE title SET body = json_set(body, '$.ids.tmdb_id', json(?2)) WHERE id = ?1",
+                    (&want.title.id, matched_id().to_string()),
+                )?;
                 let part_id = want::film_part(c, &want.title.id)?;
                 want::set_part_state(c, &part_id, state)?;
                 c.execute(
@@ -404,7 +408,10 @@ impl World {
             kind: Kind::Show,
             name: name.to_owned(),
             year: Some(year),
-            ids: ExternalIds::default(),
+            ids: ExternalIds {
+                tmdb_id: Some(matched_id()),
+                ..ExternalIds::default()
+            },
             parts: episodes
                 .iter()
                 .map(|&(season, number)| PartMetadata {
@@ -460,6 +467,12 @@ impl World {
             .await
             .unwrap()
     }
+}
+
+/// A TMDB id no other matched Title of the test has: a Title with none is not matched (#2870).
+pub fn matched_id() -> u64 {
+    static NEXT: AtomicU64 = AtomicU64::new(970_000_000);
+    NEXT.fetch_add(1, Ordering::Relaxed)
 }
 
 /// A Library of `media_paths`, the first taking every film and show, the rest none.

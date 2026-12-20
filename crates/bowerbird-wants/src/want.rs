@@ -480,8 +480,7 @@ pub fn ask_in(
             // refresh, replacing its poster, facts and Tags (#2016). Stamped now, not with
             // `metadata_at` as first_start does: `missed` reads `matched_at` as the cutoff
             // for failed Jobs, and Jobs before this ask are not this Want's.
-            let takes_match =
-                title.metadata_at.is_some() && scope_listed(transaction, &title, &scope)?;
+            let takes_match = title.matched() && scope_listed(transaction, &title, &scope)?;
             let matched_at = takes_match.then(|| date::timestamp(date::now_seconds()));
             let want = WantRecord::new(title_id.clone(), &scope, matched_at);
             write_want(transaction, &want)?;
@@ -608,10 +607,11 @@ pub fn ask_again(
         tag::set_kind(&mut title, again.kind);
     }
     let ids = title.ids.clone();
+    let matched = want.matched(&title);
     set_missing_ids(&mut title, &again.ids);
     if title.ids != ids {
         said.push("ids added".to_owned());
-        if want.matched_at.is_none() && title.needs_pick {
+        if !matched && title.needs_pick {
             title.needs_pick = false;
             said.push("matching again".to_owned());
         }
@@ -876,7 +876,7 @@ pub fn mark_needs_pick(
         return Ok(());
     };
     let mut title = read_title(&transaction, &want.title_id)?;
-    if want.matched_at.is_some() || title.needs_pick {
+    if want.matched(&title) || title.needs_pick {
         return Ok(());
     }
     title.needs_pick = true;
@@ -2320,6 +2320,52 @@ macro_rules! in_library_unwanted {
     };
 }
 
+/// The Title, `title` its row, has an id from some metadata source.
+macro_rules! has_id {
+    () => {
+        "(json_extract(title.body, '$.ids.tmdb_id') IS NOT NULL
+             OR json_extract(title.body, '$.ids.imdb_id') IS NOT NULL
+             OR json_extract(title.body, '$.ids.tvdb_id') IS NOT NULL)"
+    };
+}
+
+/// [`TitleRecord::matched`], `title` its row.
+macro_rules! matched_title {
+    () => {
+        concat!(
+            "(json_extract(title.body, '$.metadata_at') IS NOT NULL AND ",
+            has_id!(),
+            ")"
+        )
+    };
+}
+
+/// [`WantRecord::matched`], `want` its row and `title` its Title's.
+macro_rules! matched_want {
+    () => {
+        concat!(
+            "(json_extract(want.body, '$.matched_at') IS NOT NULL AND ",
+            $crate::want::has_id!(),
+            ")"
+        )
+    };
+}
+pub(crate) use has_id;
+pub(crate) use matched_want;
+
+/// [`matched_want`], for other crates' queries.
+pub const MATCHED_WANT: &str = matched_want!();
+
+/// A Title not removed and not matched: its Want's match decides, else its own. Reads
+/// `title` and `want` LEFT JOINed on the Title.
+pub const UNMATCHED_TITLE: &str = concat!(
+    "json_extract(title.body, '$.removed_at') IS NULL AND (want.id IS NOT NULL AND NOT ",
+    matched_want!(),
+    " OR want.id IS NULL AND NOT ",
+    matched_title!(),
+    ")"
+);
+
 /// A file of the Title went from disk; Gone when not also [`IN_LIBRARY`].
 const GONE_FILE: &str =
     "EXISTS (SELECT 1 FROM part CROSS JOIN media_file ON media_file.part_id = part.id
@@ -2348,12 +2394,11 @@ pub const IN_LIBRARY: &str = in_library!();
 /// In the Library with a file on disk, and no Want.
 const IN_LIBRARY_UNWANTED: &str = in_library_unwanted!();
 
+const MATCHED_TITLE: &str = matched_title!();
+
 /// Titles a scan adopted that no metadata source has filled in: [`IN_LIBRARY_UNWANTED`]
-/// without metadata, whose match is the worker's other loop.
-const ADOPTED_UNMATCHED: &str = concat!(
-    "json_extract(title.body, '$.metadata_at') IS NULL AND ",
-    in_library_unwanted!()
-);
+/// not [`TitleRecord::matched`], whose match is the worker's other loop.
+const ADOPTED_UNMATCHED: &str = concat!("NOT ", matched_title!(), " AND ", in_library_unwanted!());
 
 /// Gives every matched Title the Library holds that has no Want, no Profile and no
 /// `locked` its one Want over the Parts it holds, under `profile_id`; a show's
@@ -2371,8 +2416,9 @@ pub fn give_adopted_profile(
         let mut statement = transaction.prepare(concat!(
             "SELECT id FROM title WHERE json_extract(body, '$.profile_id') IS NULL
                  AND json_extract(body, '$.never_upgrade') = 0
-                 AND json_extract(body, '$.metadata_at') IS NOT NULL
                  AND json_extract(body, '$.needs_pick') = 0 AND ",
+            matched_title!(),
+            " AND ",
             in_library_unwanted!()
         ))?;
         let rows = statement.query_map([], |row| row.get(0))?;
@@ -2551,8 +2597,7 @@ pub fn adopted_progress(connection: &Connection) -> Result<AdoptedProgress, Stor
             "SELECT coalesce(sum({ADOPTED_UNMATCHED}), 0),
                  coalesce(sum(({ADOPTED_UNMATCHED})
                      AND json_extract(title.body, '$.needs_pick')), 0),
-                 coalesce(sum(json_extract(title.body, '$.metadata_at') IS NOT NULL
-                     AND {IN_LIBRARY_UNWANTED}), 0)
+                 coalesce(sum({MATCHED_TITLE} AND {IN_LIBRARY_UNWANTED}), 0)
              FROM title"
         ),
         [],
@@ -2760,13 +2805,10 @@ pub fn refreshed_shows(connection: &Connection) -> Result<Vec<Title>, StoreError
         connection,
         concat!(
             "json_extract(title.body, '$.kind') != ?1
-             AND (json_extract(title.body, '$.ids.tmdb_id') IS NOT NULL
-                 OR json_extract(title.body, '$.ids.tvdb_id') IS NOT NULL
-                 OR json_extract(title.body, '$.ids.imdb_id') IS NOT NULL)
              AND json_extract(title.body, '$.removed_at') IS NULL
-             AND EXISTS (SELECT 1 FROM want WHERE want.title_id = title.id
-                 AND json_extract(want.body, '$.matched_at') IS NOT NULL
-                 AND (",
+             AND EXISTS (SELECT 1 FROM want WHERE want.title_id = title.id AND ",
+            matched_want!(),
+            " AND (",
             open_want!(),
             " OR (",
             done_want!(),
@@ -3162,7 +3204,7 @@ fn set_scope(
     want.specials = scope.specials;
     want.future = Some(scope.future);
     write_want(connection, &want)?;
-    if want.matched_at.is_none() {
+    if !want.matched(&read_title(connection, &want.title_id)?) {
         return Ok((Vec::new(), Vec::new()));
     }
     // Narrowed to nothing it is canceled, and an upgrade stops (#1933).
@@ -3480,9 +3522,10 @@ fn count_fulfilled(logged: &[LoggedEvent]) -> usize {
 pub fn fulfill_all(connection: &mut Connection, bus: &EventBus) -> Result<u32, StoreError> {
     let transaction = connection.transaction()?;
     let titles: Vec<TitleId> = {
-        let mut statement = transaction.prepare(
-            "SELECT title_id FROM want WHERE json_extract(body, '$.matched_at') IS NOT NULL",
-        )?;
+        let mut statement = transaction.prepare(concat!(
+            "SELECT want.title_id FROM want JOIN title ON title.id = want.title_id WHERE ",
+            matched_want!()
+        ))?;
         let rows = statement.query_map([], |row| row.get(0))?;
         rows.collect::<Result<_, _>>()?
     };
@@ -3609,11 +3652,10 @@ pub fn set_title_in(
     Ok(record.title())
 }
 
-/// No metadata source matched the Title and it has no id to search by: Want it again
-/// has nothing to look for.
+/// The Title has no id to search by: Want it again has nothing to look for. An id a scan
+/// read from a file is enough, and `metadata_at` without one is not (#2870).
 pub fn unmatched(connection: &Connection, id: &TitleId) -> Result<bool, StoreError> {
-    let title = read_title(connection, id)?;
-    Ok(title.metadata_at.is_none() && title.ids.is_empty())
+    Ok(read_title(connection, id)?.ids.is_empty())
 }
 
 /// Whether a person set the Title's Locked ([`set_title_in`]).
@@ -5169,8 +5211,9 @@ pub fn to_match(connection: &Connection) -> Result<Vec<Want>, StoreError> {
     wants_where(
         connection,
         concat!(
-            "json_extract(want.body, '$.matched_at') IS NULL
-         AND json_extract(title.body, '$.needs_pick') = 0 AND ",
+            "NOT ",
+            matched_want!(),
+            " AND json_extract(title.body, '$.needs_pick') = 0 AND ",
             open_want!(),
             " ORDER BY want.id"
         ),
@@ -5182,7 +5225,7 @@ pub fn to_match(connection: &Connection) -> Result<Vec<Want>, StoreError> {
 pub fn matched_titles(connection: &Connection) -> Result<Vec<Title>, StoreError> {
     let wants = wants_where(
         connection,
-        "json_extract(want.body, '$.matched_at') IS NOT NULL ORDER BY want.id",
+        concat!(matched_want!(), " ORDER BY want.id"),
         [],
     )?;
     Ok(wants.into_iter().map(|want| want.title).collect())
@@ -5207,8 +5250,7 @@ pub fn missing(connection: &Connection) -> Result<Vec<WantedPart>, StoreError> {
         connection,
         PartState::Missing,
         &format!(
-            "EXISTS (SELECT 1 FROM want WHERE want.title_id = title.id
-                 AND json_extract(want.body, '$.matched_at') IS NOT NULL)
+            "EXISTS (SELECT 1 FROM want WHERE want.title_id = title.id AND {MATCHED_WANT})
              AND {SEARCHED}"
         ),
     )
@@ -5224,9 +5266,10 @@ pub fn missing_of(connection: &Connection, title_id: &TitleId) -> Result<Vec<Par
     Ok(records.into_iter().map(|record| record.part.id).collect())
 }
 
-/// Every `available` Part whose Title's Want is open: what the backlog search and a Feed may
-/// upgrade. Only a Want looks for better. Not while the Title's `file_gone` is open: the gone file
-/// reopened the Want, and nothing downloads until a person answers (BEHAVIORS.md 8.4).
+/// Every `available` Part whose Title's Want is matched and open: what the backlog search
+/// and a Feed may upgrade. Only a Want looks for better. Not while the Title's `file_gone`
+/// is open: the gone file reopened the Want, and nothing downloads until a person answers
+/// (BEHAVIORS.md 8.4).
 pub fn available(connection: &Connection) -> Result<Vec<WantedPart>, StoreError> {
     wanted(
         connection,
@@ -5234,6 +5277,8 @@ pub fn available(connection: &Connection) -> Result<Vec<WantedPart>, StoreError>
         concat!(
             "json_extract(title.body, '$.removed_at') IS NULL
              AND EXISTS (SELECT 1 FROM want WHERE want.title_id = title.id AND ",
+            matched_want!(),
+            " AND ",
             open_want!(),
             ")
              AND NOT EXISTS (SELECT 1 FROM warning WHERE warning.title_id = title.id
@@ -5244,8 +5289,8 @@ pub fn available(connection: &Connection) -> Result<Vec<WantedPart>, StoreError>
     )
 }
 
-/// Every `available` Part of a fulfilled Want. A Feed Release or an ask may still replace its
-/// file, and the backlog search takes only the off-target ones, last (#2142).
+/// Every `available` Part of a matched, fulfilled Want. A Feed Release or an ask may still
+/// replace its file, and the backlog search takes only the off-target ones, last (#2142).
 pub fn available_done(connection: &Connection) -> Result<Vec<WantedPart>, StoreError> {
     wanted(
         connection,
@@ -5253,6 +5298,8 @@ pub fn available_done(connection: &Connection) -> Result<Vec<WantedPart>, StoreE
         concat!(
             "json_extract(title.body, '$.removed_at') IS NULL
              AND EXISTS (SELECT 1 FROM want WHERE want.title_id = title.id AND ",
+            matched_want!(),
+            " AND ",
             done_want!(),
             ")
              AND NOT ",
@@ -6197,7 +6244,7 @@ pub fn find_show_part(
         // Counting is only sound once a match has brought every Part; before that, the
         // seasonless Part holding the number.
         FileNumbering::Absolute(absolute) => {
-            let matched = read_title(connection, title_id)?.metadata_at.is_some();
+            let matched = read_title(connection, title_id)?.matched();
             let all = parts(connection, title_id)?;
             let found = if matched {
                 AbsoluteNumbers::from_parts(&all)
@@ -6568,6 +6615,12 @@ impl TitleRecord {
             .map_or(self.named_by_folder, |namesakes| !namesakes.is_first())
     }
 
+    /// Filled in by a metadata source, with an id to search by. Older builds stored
+    /// `metadata_at` on Titles with no id (#2870): those are not confirmed (1.2).
+    fn matched(&self) -> bool {
+        self.metadata_at.is_some() && !self.ids.is_empty()
+    }
+
     pub(crate) fn title(&self) -> Title {
         Title {
             id: self.id.clone(),
@@ -6855,6 +6908,11 @@ impl WantRecord {
         }
     }
 
+    /// `matched_at` is not trusted on a Title with no id (#2870); as [`matched_want`].
+    fn matched(&self, title: &TitleRecord) -> bool {
+        self.matched_at.is_some() && !title.ids.is_empty()
+    }
+
     fn into_want(self, connection: &Connection, title: &TitleRecord) -> Result<Want, StoreError> {
         let mut want = self.unstated(title);
         want.progress = WantProgress::of(activity(connection, &title.id)?.into_values());
@@ -6865,12 +6923,12 @@ impl WantRecord {
 
     /// The Want with `progress` and `state` left unset for the caller to fill.
     fn unstated(self, title: &TitleRecord) -> Want {
-        let scope = self.scope();
+        let (scope, matched) = (self.scope(), self.matched(title));
         Want {
             id: self.id,
             scope,
             title: title.title(),
-            matched: self.matched_at.is_some(),
+            matched,
             progress: WantProgress::default(),
             state: WantState::NotStarted,
             added_at: self.added_at,

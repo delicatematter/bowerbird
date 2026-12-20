@@ -656,6 +656,46 @@ async fn no_fit_leaves_it_as_it_is_with_the_reason() {
     assert_eq!(not_found["total"], 0, "{not_found:#}");
 }
 
+/// #2870: an older build left `metadata_at` on "Glass Orchard Bonus Disc" and no id. It is not
+/// matched: it waits, and the worker tries it again.
+#[tokio::test]
+async fn an_adopted_title_with_no_id_is_retried_and_counted_waiting() {
+    let h = Harness::new(1);
+    let engine = h.engine();
+    let registry = h.registry(&engine);
+    let id = h
+        .adopt("Glass Orchard Bonus Disc", 2019, ExternalIds::default())
+        .await;
+    let stamped = id.clone();
+    h.store
+        .call(move |c| {
+            c.execute(
+                "UPDATE title SET body = json_set(body, '$.metadata_at', '2026-12-14T00:00:00Z')
+                 WHERE id = ?1",
+                [&stamped],
+            )?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+    let listed = call(&registry, "match_attempt_list", json!({}))
+        .await
+        .unwrap();
+    assert_eq!(listed["adopted_waiting"], 1, "{listed:#}");
+
+    engine.match_adopted_at(now()).await.unwrap();
+
+    let listed = call(&registry, "match_attempt_list", json!({}))
+        .await
+        .unwrap();
+    assert_eq!(listed["items"][0]["title_id"], id.as_str(), "{listed:#}");
+    assert_eq!(
+        listed["items"][0]["reason"],
+        "the metadata source found nothing"
+    );
+    assert_eq!(listed["adopted_waiting"], 1, "{listed:#}");
+}
+
 /// #255: a library of a thousand films fills in within minutes on the default budget, oldest
 /// first, never faster than it, and a Want added meanwhile is matched at its own pace.
 #[tokio::test]

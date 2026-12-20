@@ -78,11 +78,7 @@ impl Tried {
     }
 }
 
-/// A Title not removed and not matched: its Want's match decides, else its own metadata.
-/// Reads `title` and `want` LEFT JOINed on the Title.
-const UNMATCHED: &str = "json_extract(title.body, '$.removed_at') IS NULL
-    AND (json_extract(want.body, '$.matched_at') IS NULL AND want.id IS NOT NULL
-        OR want.id IS NULL AND json_extract(title.body, '$.metadata_at') IS NULL)";
+const UNMATCHED: &str = want::UNMATCHED_TITLE;
 
 /// A Want added since the try, which [`sweep`] forgets it for.
 const WANT_SINCE: &str = "EXISTS (SELECT 1 FROM want WHERE want.title_id = match_attempt.title_id

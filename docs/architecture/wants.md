@@ -195,3 +195,8 @@ What goes, daily unless said; a setting of `0s` keeps for ever:
 **Because:** a page runs as many statements for many rows as for 2. On a store of many Titles (many shows of many to many episodes, many files), release build, the whole Library read went from 0.99 to 1.02 s to 0.54 to 0.56 s, and a 500-row page from 0.74 to 0.75 s to 0.38 to 0.39 s. What is left is mostly judging: every held file is decoded and judged by its Profile in code (about 130 ms of a 500-row page of shows), which no statement can do. Nothing outlives a request. A page's cost follows its Parts and files, not its rows: a page of long shows costs far more than one of films., the last many rows 287 of each.
 **Revisit if:** judging passes half of a page's time.
 
+### Matched is read, not stored: a Title with no id is never matched (#2870)
+**Chose:** every read of a match (`Want::matched`, `matched_want!`, `matched_title!`) also asks for an id. A stored `matched_at` or `metadata_at` on a Title with none is left as written and not trusted.
+**Over:** a sweep at start that clears `matched_at` on those Wants.
+**Because:** stored records are never rewritten at start. Older builds, and a match whose ids stay with a Title it is kept apart from, leave that shape. Such a Want may keep Parts from that match: the search reads (`missing`, `available`, `available_done`) ask for the match themselves.
+**Revisit if:** a new read of `matched_at` skips the macros, or a fourth id source arrives: `has_id!` and `ExternalIds::is_empty` list the sources apart and must change together.

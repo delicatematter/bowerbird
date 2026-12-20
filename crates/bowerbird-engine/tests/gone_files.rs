@@ -170,9 +170,10 @@ impl Harness {
                 let found = want::title_for(c, Kind::Film, "Arrow Lake", Some(2019), &ids)?;
                 let (title_id, _) = found.unwrap();
                 c.execute(
-                    "UPDATE title SET body = json_set(body, '$.metadata_at', '2026-01-01T00:00:00Z')
+                    "UPDATE title SET body = json_set(body, '$.metadata_at', '2026-01-01T00:00:00Z',
+                         '$.ids.tmdb_id', json(?2))
                      WHERE id = ?1",
-                    [&title_id],
+                    (&title_id, common::matched_id().to_string()),
                 )?;
                 Ok(title_id)
             })
@@ -523,10 +524,21 @@ async fn a_done_films_deleted_file_is_fetched_only_once_wanted_again() {
 async fn a_gone_file_on_a_title_with_no_match_offers_no_want_it_again() {
     let h = Harness::new();
     h.engine.follow(now()).await;
-    let (_, part) = h
+    let (want, part) = h
         .world
         .matched_film("Arrow Lake", 2019, "two", PartState::Missing, Some(120))
         .await;
+    h.world
+        .store
+        .call(move |c| {
+            c.execute(
+                "UPDATE title SET body = json_set(body, '$.ids.tmdb_id', NULL) WHERE id = ?1",
+                [&want.title.id],
+            )?;
+            Ok(())
+        })
+        .await
+        .unwrap();
     h.hold(part, FILM, "1080p").await;
     h.delete(FILM);
     h.scan().await;

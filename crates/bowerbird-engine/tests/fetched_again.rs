@@ -143,9 +143,9 @@ impl Library {
                 c.execute(
                     "UPDATE title SET body = json_set(body,
                          '$.metadata_at', '2026-01-01T00:00:00Z', '$.never_upgrade', json('true'),
-                         '$.profile_id', ?2)
+                         '$.profile_id', ?2, '$.ids.tmdb_id', json(?3))
                      WHERE id = ?1",
-                    (&title_id, &profile),
+                    (&title_id, &profile, common::matched_id().to_string()),
                 )?;
                 assert!(want::of_title(c, &title_id)?.is_none(), "no Want");
                 Ok(title_id)
