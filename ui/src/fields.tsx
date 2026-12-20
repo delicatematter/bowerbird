@@ -17,7 +17,7 @@ import { marks, mustGive, originMark, scalar } from "./field-marks";
 import { sayDone } from "./notice";
 import { SaveCancel } from "./save-cancel";
 import { at, withAt } from "./tree";
-import { digitsOf, shownNumber, storedOf, unitOf, unitWords, type Digits, type Unit } from "./units";
+import { digitsOf, fittingLetter, shownNumber, spanUnit, storedOf, TIME_MENU, timeWord, unitOf, unitWords, type Digits, type Unit } from "./units";
 import {
   chosen,
   defaults,
@@ -653,7 +653,8 @@ function shownValue(field: Field, value: unknown): string {
   if (value === null || value === undefined) return UNSET;
   if (field.shape === "switch") return value === true ? "on" : "off";
   if (field.shape === "choice" && typeof value === "string") return choiceWords(value, field);
-  const unit = unitOf(field);
+  const given = unitOf(field);
+  const unit = given?.letter ? spanUnit(fittingLetter(String(value), given.letter)) : given;
   return unit ? unitWords(String(value), unit) : String(value);
 }
 
@@ -952,9 +953,17 @@ export function UnitInput(props: {
   id?: string;
   onChange: (stored: string | undefined) => void;
 }) {
-  const { unit } = props;
+  // A length of time shows in the largest menu unit that makes it whole (#3041); a typed number keeps the unit picked.
+  const fixed = props.unit;
+  const [letter, setLetter] = useState(() => (fixed.letter ? fittingLetter(props.stored, fixed.letter) : undefined));
+  const unit = fixed.letter && letter ? spanUnit(letter) : fixed;
   const [text, setText] = useState(shownNumber(props.stored, unit));
-  useEffect(() => setText((now) => (storedOf(now, unit) === (props.stored || undefined) ? now : shownNumber(props.stored, unit))), [props.stored]);
+  useEffect(() => {
+    if (storedOf(text, unit) === (props.stored || undefined)) return;
+    const next = fixed.letter ? spanUnit(fittingLetter(props.stored, fixed.letter)) : fixed;
+    setLetter(next.letter);
+    setText(shownNumber(props.stored, next));
+  }, [props.stored]);
   return (
     <span className="unit-input">
       <input
@@ -976,7 +985,26 @@ export function UnitInput(props: {
           props.onChange(storedOf(event.target.value, unit));
         }}
       />
-      <span className="unit">{unit.word}</span>
+      {letter ? (
+        <select
+          className="unit unit-menu"
+          aria-label={`${props.label} unit`}
+          value={letter}
+          disabled={props.disabled}
+          onChange={(event) => {
+            setLetter(event.target.value);
+            props.onChange(storedOf(text, spanUnit(event.target.value)));
+          }}
+        >
+          {(TIME_MENU.includes(letter) ? TIME_MENU : [letter, ...TIME_MENU]).map((one) => (
+            <option key={one} value={one}>
+              {timeWord(one)}
+            </option>
+          ))}
+        </select>
+      ) : (
+        <span className="unit">{unit.word}</span>
+      )}
     </span>
   );
 }

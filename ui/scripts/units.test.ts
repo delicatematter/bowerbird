@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Field } from "../src/types.ts";
-import { digitsOf, GB, shownNumber, spanUnit, storedOf, timeAmount, timeWord, unitOf, frequencyUnit } from "../src/units.ts";
+import { digitsOf, GB, shownNumber, fittingLetter, spanUnit, storedOf, timeAmount, timeWord, unitOf, frequencyUnit } from "../src/units.ts";
 import { rateBytes, sizeBytes, spanSeconds } from "../src/words.ts";
 
 const field = (key: string, shape: Field["shape"], more: Partial<Field> = {}) => ({ key, shape, default: null, example: null, maximum: null, fields: [], ...more }) as unknown as Field;
@@ -64,4 +64,24 @@ test("time units are words: plural after a field, singular for 1 in a shown dura
   assert.equal(frequencyUnit("m").word, "/min");
   assert.equal(GB.word, "GB");
   assert.equal(unitOf(field("x.rate", "rate", { default: "1.8GB/h" }))?.word, "GB/h");
+});
+
+// Mutation: the unit left fixed at the key's built-in one (3h reads 0.125 days), or the largest unit taken without a whole number.
+test("a duration shows in the largest menu unit that makes it whole", () => {
+  const cases: [string, string, string, string][] = [
+    ["3h", "d", "hrs", "3"],
+    ["7d", "h", "days", "7"],
+    ["90m", "d", "mins", "90"],
+    ["36h", "d", "hrs", "36"],
+    ["1d12h", "d", "hrs", "36"],
+    ["1w", "h", "days", "7"],
+    ["45s", "h", "secs", "45"],
+    ["0s", "h", "hrs", "0"],
+  ];
+  for (const [stored, fallback, word, shown] of cases) {
+    const unit = spanUnit(fittingLetter(stored, fallback));
+    assert.deepEqual([unit.word, shownNumber(stored, unit)], [word, shown], stored);
+  }
+  // Typing a number under a picked unit stores that unit's Span.
+  assert.equal(storedOf("3", spanUnit("h")), "3h");
 });

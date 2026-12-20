@@ -12,6 +12,8 @@ export type Unit = {
   stored: (number: number) => string;
   /** Whole numbers only: a count of calls or a port. */
   whole?: boolean;
+  /** A length of time: its unit letter (`h`). The field offers `TIME_MENU` and shows the fitting one. */
+  letter?: string;
 };
 
 const SPAN_PARTS: [letter: string, seconds: number][] = [
@@ -61,12 +63,23 @@ export function spanUnit(letter: string): Unit {
   const size = SPAN_PARTS.find(([l]) => l === letter)?.[1] ?? 1;
   return {
     word: timeWord(letter),
+    letter,
     number: (stored) => {
       const seconds = spanSeconds(stored);
       return seconds === null ? null : seconds / size;
     },
     stored: (number) => spanOf(Math.round(number * size), letter),
   };
+}
+
+/** The time units a duration field offers after it, largest first. */
+export const TIME_MENU = ["d", "h", "m", "s"];
+
+/** The largest menu unit in which a stored Span is a whole number (`3h` reads `h`, `36h` reads `h`, `90m` reads `m`); `fallback` for an empty or zero one. */
+export function fittingLetter(stored: string | null | undefined, fallback: string): string {
+  const seconds = stored ? spanSeconds(stored) : null;
+  if (!seconds) return fallback;
+  return TIME_MENU.find((letter) => seconds % (SPAN_PARTS.find(([l]) => l === letter)?.[1] ?? 1) === 0) ?? "s";
 }
 
 /** The letter of a Span's largest part other than 0: `1h30m` reads `h`, `0s` reads `s`. */

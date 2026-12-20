@@ -6610,6 +6610,15 @@ button.link.organizer-planned,
   font: 400 var(--type-s) var(--mono);
 }
 
+.unit-input select.unit-menu {
+  min-height: 0;
+  width: auto;
+  padding: 2px 22px 2px 4px;
+  border-color: transparent;
+  background-color: transparent;
+  background-position: right 4px center;
+}
+
 .tuner-table,
 .tuner-profile {
   padding-block: 8px;
