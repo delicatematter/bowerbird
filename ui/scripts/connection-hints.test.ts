@@ -1,11 +1,12 @@
 // pnpm test
 // The Jellyfin servers and Plex servers headings carry the one hint on why Bowerbird connects and what it keeps;
-// their Add and Edit dialogs carry none.
+// their Add and Edit dialogs carry none but Jellyfin's API key, which says where Jellyfin shows it.
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { createElement, type ComponentType } from "react";
 import type { Field, User } from "../src/types.ts";
 import { done, load, mount, type Answers } from "./page.ts";
+import { HINTS } from "../src/hints.ts";
 
 after(done);
 
@@ -21,9 +22,12 @@ const fields = [
   field("sync_watch_data", "switch", { default: false, description: "Reads what was watched." }),
 ];
 
+const jellyfin = [...fields, field("api_key", "secret", { description: "An API key." })];
+
 const answers: Answers = {
   config_list: (args: Record<string, unknown>) => ({ kinds: [{ kind: args.kind, folder: `${args.kind}s`, items: [] }] }),
-  config_schema: { fields: { jellyfin_sink: fields, plex_server: fields }, kinds: {} },
+  config_schema: { fields: { jellyfin_sink: jellyfin, plex_server: fields }, kinds: {} },
+  secret_list: { secrets: [] },
   settings_get: { fields: [], values: {}, origins: {} },
   compare_test: { sonarr: null, radarr: null },
   jellyfin_test: { sinks: {} },
@@ -35,20 +39,20 @@ const marks = (root: ParentNode) => [...root.querySelectorAll<HTMLElement>("butt
 const tips = () => [...document.querySelectorAll("[role=tooltip]")].map((tip) => tip.textContent ?? "");
 
 // Mutation: a heading left without its mark, or a dialog field drawing its description again: this fails.
-test("Jellyfin servers and Plex servers each have a mark, and their Add dialogs have none", async () => {
+test("Jellyfin servers and Plex servers each have a mark, and their Add dialogs only Jellyfin's API key", async () => {
   const first = await mount(connections, "/settings/connections", answers);
   const all = marks(document.body);
   assert.ok(all.includes("About Jellyfin servers"), all.join(" | "));
   assert.ok(all.includes("About Plex servers"), all.join(" | "));
   assert.ok(!tips().some((tip) => /saved|default/i.test(tip)), "no Default explainer in a tip");
-  assert.ok(tips().some((tip) => tip.includes("rescans only those") && tip.includes("Watched column")));
-  assert.ok(tips().some((tip) => tip.includes("X-Plex-Token") && tip.includes("Watched column")));
+  assert.ok(tips().includes(HINTS["connections.jellyfin_sink"]));
+  assert.ok(tips().includes(HINTS["connections.plex_server"]));
   for (const kind of ["Jellyfin server", "Plex server"]) {
     const shown = kind === "Jellyfin server" ? first : await mount(connections, "/settings/connections", answers);
     await shown.click(shown.find(`Add ${kind}`, "button"));
     const dialog = document.body.querySelector<HTMLElement>("[role=dialog]");
     assert.ok(dialog?.querySelector("input"), `${kind}: the dialog has its inputs`);
-    assert.deepEqual(marks(dialog), [], `${kind}: no hint in the dialog`);
+    assert.deepEqual(marks(dialog), kind === "Jellyfin server" ? ["About api_key"] : [], `${kind}: the dialog's hints`);
     assert.doesNotMatch(dialog?.textContent ?? "", /Reads what was watched|Its address/);
   }
 });

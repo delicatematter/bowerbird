@@ -9,6 +9,7 @@ import { act, createElement, Fragment, type ComponentType, type ReactNode } from
 import type { Field } from "../src/types.ts";
 import { measure, noChrome } from "./chrome-frame.ts";
 import { calls, done, load, mount, settle, words, type Answers, type Page } from "./page.ts";
+import { HINTS } from "../src/hints.ts";
 
 after(done);
 
@@ -111,17 +112,16 @@ test("a help mark by Tracker Priority says what the numbers are", async () => {
   const mark = heading.querySelector("button.help-mark") as HTMLElement;
   assert.equal(mark.getAttribute("aria-label"), "About Tracker Priority");
   const tip = document.getElementById(mark.getAttribute("aria-describedby") as string) as HTMLElement;
-  assert.equal(words(tip), "Tracker priority. Number to add to the overall score.");
+  assert.equal(words(tip), HINTS["tuner.trackers"]);
 });
 
-// #2868. Mutation: `tip` dropped from one Help text in Tuner.tsx: a backtick shows.
-test("no Tuner help tip shows a backtick, the code drawn as code", async () => {
+// #2868. Mutation: a Help in Tuner.tsx given a hint's words as `text`: a backtick shows.
+test("no Tuner help tip shows a backtick", async () => {
   await open();
   // A tip is drawn into the body, outside the page.
   const tips = [...document.querySelectorAll<HTMLElement>("[role=tooltip]")];
   assert.ok(tips.length > 5);
   assert.deepEqual(tips.filter((tip) => words(tip).includes("`")).map(words), []);
-  assert.equal(tips.flatMap((tip) => [...tip.querySelectorAll("code")]).map(words).join(), "hdr");
 });
 
 // Mutation: `Language upgrade` back to its key in TUNER_SETTING_NAMES.

@@ -48,7 +48,7 @@ export function CompareConnections() {
       <ListHead
         title={
           <>
-            Compare connections <Help text="Shadow compares its picks with this Sonarr and Radarr" about="Compare connections" />
+            Compare connections <Help tip="connections.compare" about="Compare connections" />
           </>
         }
         add={!loaded && missing.length > 0 && <AddButton thing="Compare connection" quiet={stored.length === 0} onClick={() => setOpen({})} />}

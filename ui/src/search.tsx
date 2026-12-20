@@ -647,7 +647,7 @@ export function AddDialog(props: {
         {keptFiles > 0 && (
           <>
             <dt>
-              On disk <Help text="Files of this Title that a scan found on disk" about="On disk" />
+              On disk <Help tip="search.on_disk" about="On disk" />
             </dt>
             <dd>{countOf(keptFiles, "file")}</dd>
           </>
@@ -669,14 +669,14 @@ export function AddDialog(props: {
               </button>
             ))}
           </div>
-          {show && !pickAt && <Help text="Pick Release takes one season or one episode" about={RELEASE_CHOICE_LABEL.pick} />}
+          {show && !pickAt && <Help tip="search.pick_release" about={RELEASE_CHOICE_LABEL.pick} />}
           {nothing && <span className="muted"> {nothing}</span>}
         </dd>
         {show &&
-          boxes.map(({ tag, label, help, checked, fixed }) => (
+          boxes.map(({ tag, label, checked, fixed }) => (
             <Fragment key={tag}>
               <dt>
-                {label} <Help text={help} about={label} />
+                {label} <Help tip={`tag.${tag}`} about={label} />
               </dt>
               <dd>
                 <Switch

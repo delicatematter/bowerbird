@@ -69,7 +69,7 @@ export function History({ title }: { title: Title }) {
 }
 
 function Row({ job }: { job: JobSummary }) {
-  const { word, tone, help } = jobWord(job);
+  const { word, tone, tip } = jobWord(job);
   const release = jobReleaseName(job);
   const closest = closestRelease(job);
   const names = useNames();
@@ -83,7 +83,7 @@ function Row({ job }: { job: JobSummary }) {
       </td>
       <td data-label="State">
         <span className={pillClass(tone)}>{word}</span>
-        {help && <Help text={help} about={word} />}
+        {tip && <Help tip={tip} about={word} />}
         {phrase && <span className="job-phrase"> · {phrase}</span>}
       </td>
       <td data-label="Release">

@@ -5,12 +5,12 @@ import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { createElement, type ComponentType } from "react";
 import { done, load, mount, words, type Page } from "./page.ts";
+import { HINTS } from "../src/hints.ts";
 
 after(done);
 
 const { TitlePage } = await load<{ TitlePage: ComponentType<{ titleId: string; onTab: () => void }> }>("pages/TitlePage.tsx");
 const { Wants } = await load<{ Wants: ComponentType }>("pages/Wants.tsx");
-const { WANT_STATE_HELP } = await load<{ WANT_STATE_HELP: Record<string, string> }>("words.ts");
 
 const TITLE_ID = "title_larchmont00000000";
 const WANT_ID = "want_larchmont00000000";
@@ -60,13 +60,13 @@ function help(page: Page, about: string): string {
 const fact = (page: Page, name: string) => words(page.find(name, "dt").nextElementSibling!);
 const times = (text: string, date: string) => text.split(date).length - 1;
 
-// Mutation: `wantStateHelp` returning WANT_STATE_HELP for a film: it reads the show's help.
+// Mutation: `wantStateTip` returning `want.unreleased` for a film: it reads the show's help.
 test("a film not out yet reads a film's help; a show keeps the show's", async () => {
   const film = await titlePage("film", { cinema: "2027-03-15" });
   const filmHelp = help(film, "Not out yet");
-  assert.match(filmHelp, /first cinema, digital or disc date/);
+  assert.equal(filmHelp, HINTS["want.unreleased.film"]);
   const show = await titlePage("show");
-  assert.equal(help(show, "Not out yet"), WANT_STATE_HELP.unreleased);
+  assert.equal(help(show, "Not out yet"), HINTS["want.unreleased"]);
 });
 
 // #2516: a film is out on its first date, so Released names the out date too.

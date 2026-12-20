@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { createElement, type ComponentType } from "react";
 import { done, load, mount, type Page } from "./page.ts";
+import { HINTS } from "../src/hints.ts";
 
 after(done);
 
@@ -62,7 +63,7 @@ function tip(page: Page, about: string): string {
 test("a picked download that never started reads its cause in the Needs help panel", async () => {
   const page = await wantPage(film, [part("part_film", "needs_help")], [fromJob(["part_film"], "did not start in 12 min")]);
   assert.match(panel(page), /^Needs help\s*did not start in 12 min\s*Best Release$/);
-  assert.equal(tip(page, "Needs help"), "A download or file failed and needs your choice");
+  assert.equal(tip(page, "Needs help"), HINTS["want.needs_help"]);
 });
 
 // Mutation: read the episodes of the first cause on every line: E02 reads S01E01, S01E03.
@@ -129,6 +130,6 @@ test("a done film whose file meets no Level reads In Library, and Upgrade beside
     adapter_list: { adapters: [] }, tracker_list: { trackers: [] },
     profile_list: { new_want_profile_id: "any", new_want_users: {}, profiles: [], titles: {} },
   });
-  assert.equal(tip(page, "In Library"), "Everything asked for is here");
+  assert.equal(tip(page, "In Library"), HINTS["want.available"]);
   assert.equal(tip(page, "Upgrade"), "No Level for 480p");
 });

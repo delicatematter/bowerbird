@@ -3,7 +3,7 @@
 // through `release_rank`; nothing is written before Apply.
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { call } from "../api";
-import { ErrorBox, ErrorWords, Loading, ReleaseName, announceChange, refusalWords, toOperationError, useChoices, useLoad, withCode } from "../common";
+import { ErrorBox, ErrorWords, Loading, ReleaseName, announceChange, refusalWords, toOperationError, useChoices, useLoad } from "../common";
 import { same } from "../draft";
 import { FieldError, FieldKey, Input, UnitInput, useLeaveGuard } from "../fields";
 import { BinButton } from "../bin";
@@ -44,7 +44,7 @@ import type {
   Title,
   TitleListOutput,
 } from "../types";
-import { DEFAULT_PROFILE_LABEL, DONE_LABEL, countOf, dotJoined, PREFER_HDR_WORD, RULED_OUT_LABEL, TRACKER_POINTS_HELP, TUNER_SETTING_NAMES, percentOf, percentText, qualityTags, rateLabel, rateOf, rateText, sizeLabel, typedName } from "../words";
+import { DEFAULT_PROFILE_LABEL, DONE_LABEL, countOf, dotJoined, PREFER_HDR_WORD, RULED_OUT_LABEL, TUNER_SETTING_NAMES, percentOf, percentText, qualityTags, rateLabel, rateOf, rateText, sizeLabel, typedName } from "../words";
 import { fieldAt, useSettings } from "./SettingsBlocks";
 
 const RESOLUTIONS: LevelResolution[] = ["2160p", "1080p", "720p", "sd", "any"];
@@ -177,7 +177,7 @@ function Board({ saved, fields, band, removeRefused }: BoardProps) {
   );
   const sections = (
     <>
-      <Scoring draft={draft} saved={saved} fields={fields} edit={edit} refusalAt={refusalAt} />
+      <Scoring draft={draft} saved={saved} edit={edit} refusalAt={refusalAt} />
       <TrackerPriority draft={draft} saved={saved} edit={edit} refusalAt={refusalAt} />
       <Profiles draft={draft} saved={saved} fields={fields} band={band} removeRefused={removeRefused} edit={edit} refusalAt={refusalAt} />
     </>
@@ -199,15 +199,13 @@ function Board({ saved, fields, band, removeRefused }: BoardProps) {
 type Edit = (change: (draft: Draft) => void) => void;
 type RefusalAt = (key: string) => string | undefined;
 
-/** A schema description with its `code` spans drawn as code, as the Settings page draws them. */
-const tip = (text?: string | null) => (text ? withCode(text) : undefined);
 
 /** One setting's row, marked as every Settings row is when edited or refused. */
-function Row(props: { name: string; help?: ReactNode; changed: boolean; refused?: string; children: ReactNode }) {
+function Row(props: { name: string; tip?: string; changed: boolean; refused?: string; children: ReactNode }) {
   return (
     <div className={`field${props.changed ? " changed" : ""}${props.refused ? " invalid" : ""}`}>
       <FieldKey name={props.name}>
-        <Help about={props.name} text={props.help} />
+        <Help about={props.name} tip={props.tip} />
         {props.changed && <span className="visually-hidden"> changed</span>}
       </FieldKey>
       <div className="field-value">
@@ -243,7 +241,7 @@ function NumberBox({ label, value, signs, refused, onChange }: { label: string; 
 
 type SectionProps = { draft: Draft; saved: Saved; edit: Edit; refusalAt: RefusalAt };
 
-function Scoring({ draft, saved, fields, edit, refusalAt }: SectionProps & { fields: Field[] }) {
+function Scoring({ draft, saved, edit, refusalAt }: SectionProps) {
   const kinds = Object.keys(draft.engine.min_increase);
   return (
     <>
@@ -252,7 +250,7 @@ function Scoring({ draft, saved, fields, edit, refusalAt }: SectionProps & { fie
         {POINTS.map(([key, label]) => {
           const refused = refusalAt(`engine.points.${key}`);
           return (
-            <Row key={key} name={label} help={tip(fieldAt(fields, `engine.points.${key}`)?.description)} changed={draft.engine.points[key] !== saved.draft.engine.points[key]} refused={refused}>
+            <Row key={key} name={label} tip={`engine.points.${key}`} changed={draft.engine.points[key] !== saved.draft.engine.points[key]} refused={refused}>
               <NumberBox label={label} signs value={draft.engine.points[key] ?? 0} refused={!!refused} onChange={(value) => edit((d) => void (d.engine.points[key] = value))} />
             </Row>
           );
@@ -261,7 +259,7 @@ function Scoring({ draft, saved, fields, edit, refusalAt }: SectionProps & { fie
           const name = `Minimum increase, ${kindsWord(kind).toLowerCase()}`;
           const refused = refusalAt(`engine.min_increase.${kind}`);
           return (
-            <Row key={kind} name={name} help={tip(fieldAt(fields, "engine.min_increase")?.description)} changed={draft.engine.min_increase[kind] !== saved.draft.engine.min_increase[kind]} refused={refused}>
+            <Row key={kind} name={name} tip="engine.min_increase" changed={draft.engine.min_increase[kind] !== saved.draft.engine.min_increase[kind]} refused={refused}>
               <NumberBox label={name} value={draft.engine.min_increase[kind]} refused={!!refused} onChange={(value) => edit((d) => void (d.engine.min_increase[kind] = value))} />
             </Row>
           );
@@ -283,7 +281,7 @@ function TrackerPriority({ draft, saved, edit, refusalAt }: SectionProps) {
     <>
       <h2 className="section-title">
         Tracker Priority
-        <Help about="Tracker Priority" text={TRACKER_POINTS_HELP} />
+        <Help about="Tracker Priority" tip="tuner.trackers" />
       </h2>
       <div className="panel tuner-table">
         <table className="data tuner-trackers">
@@ -330,7 +328,7 @@ function Profiles({ draft, saved, fields, band, removeRefused, edit, refusalAt }
     if (!field) return null;
     const name = TUNER_SETTING_NAMES[key];
     return (
-      <Row name={name} help={tip(field.description)} changed={!same(draft.engine[key], saved.draft.engine[key])} refused={refusalAt(`engine.${key}`)}>
+      <Row name={name} tip={`engine.${key}`} changed={!same(draft.engine[key], saved.draft.engine[key])} refused={refusalAt(`engine.${key}`)}>
         <Input field={field} label={name} value={draft.engine[key]} disabled={false} onChange={(value) => edit((d) => void (d.engine[key] = value))} />
       </Row>
     );
@@ -416,7 +414,7 @@ function ProfilePanel(props: {
       </div>
       {profile && (
         <>
-          <Row name="Band" help={tip(props.band?.description)} changed={profile.tolerance !== was?.tolerance} refused={bandRefused}>
+          <Row name="Band" tip="profile.tolerance" changed={profile.tolerance !== was?.tolerance} refused={bandRefused}>
             <UnitInput
               label={`${id} band`}
               unit="%"

@@ -24,8 +24,7 @@ import {
   kindWord,
   partWord,
   wantLine,
-  wantStateHelp,
-  ATTEMPT_OUTCOME_HELP,
+  wantStateTip,
   ATTEMPT_OUTCOME_LABEL,
   WANT_STATE_LABEL,
   clientSays,
@@ -39,12 +38,11 @@ import {
   reportAgeLabel,
   seedingWords,
   timeLabel,
-  UNMANAGED_HELP,
   itemTroubleWord,
   pillClass,
   tone,
 } from "./words";
-import { Help } from "./help";
+import { Help, tipText } from "./help";
 
 export type Loaded<T> =
   | { status: "loading" }
@@ -353,7 +351,7 @@ export function SeedingWords({ rule, trackerId }: { rule: SeedingRule; trackerId
   return (
     <>
       {trackerId ? <Link to={`/settings/trackers/${encodeURIComponent(trackerId)}`}>{words}</Link> : words}
-      {!rule.managed && <Help text={UNMANAGED_HELP} about={words} />}
+      {!rule.managed && <Help tip="seeding.unmanaged" about={words} />}
     </>
   );
 }
@@ -558,15 +556,15 @@ export function AttemptFacts({ want, missed = [] }: { want: WantDetail; missed?:
 /** A last search's or match try's word, with its tip when it has one. The mark is held to the last word, which wraps with it (#2455). */
 export function AttemptWord({ outcome }: { outcome: AttemptOutcome }) {
   const word = ATTEMPT_OUTCOME_LABEL[outcome];
-  const help = ATTEMPT_OUTCOME_HELP[outcome];
-  if (!help) return word;
+  const tip = `attempt.${outcome}`;
+  if (!tipText(tip)) return word;
   const last = word.lastIndexOf(" ") + 1;
   return (
     <>
       {word.slice(0, last)}
       <span className="nowrap">
         {word.slice(last)}
-        <Help text={help} about={word} />
+        <Help tip={tip} about={word} />
       </span>
     </>
   );
@@ -577,7 +575,7 @@ export function WantPill({ state, kind, to }: { state: WantState; kind: Kind | u
   return (
     <>
       <StatePill state={state} label={WANT_STATE_LABEL[state]} to={to} />
-      <Help text={wantStateHelp(state, kind)} about={WANT_STATE_LABEL[state]} />
+      <Help tip={wantStateTip(state, kind)} about={WANT_STATE_LABEL[state]} />
     </>
   );
 }
@@ -628,16 +626,17 @@ export function Tags(props: {
   onRemove?: (tag: string) => void;
   pending?: string[];
   fixed?: string[];
-  help?: Record<string, { help: string }>;
+  /** Each Tag's hint, `tag.<name>` in hints.ts, where it has one. */
+  tipped?: boolean;
 }) {
-  const { tags, onRemove, pending = [], fixed = [], help = {} } = props;
+  const { tags, onRemove, pending = [], fixed = [], tipped = false } = props;
   if (tags.length === 0) return <p className="muted">No Tags</p>;
   return (
     <ul className="tags">
       {tags.map((tag) => (
         <li key={tag} className={pending.includes(tag) ? "tag pending" : "tag"}>
           {tag}
-          {Object.hasOwn(help, tag) && <Help text={help[tag].help} about={tag} />}
+          {tipped && <Help tip={`tag.${tag}`} about={tag} />}
           {onRemove && !fixed.includes(tag) && (
             <button type="button" className="link" aria-label={`Remove the Tag ${tag}`} onClick={() => onRemove(tag)}>
               ×

@@ -44,7 +44,6 @@ import {
   MOVE_METHOD_LABEL,
   MOVE_REFUSED_LABEL,
   NO_MEDIA_PATH_LABEL,
-  NUMBERING_TAGS,
   RELEASE_CHOICE_LABEL,
   REMOVED_LABEL,
   SHOW_STATUS_LABEL,
@@ -549,7 +548,6 @@ export function TagEditor({ title }: { title: Title }) {
   // The kind badge says it already; removed, it would stay gone through every refresh
   // and the Media path holding it would lose the Title.
   const fixed = [title.kind].filter((tag) => !derived || derived.has(tag));
-  const help = isShow(title.kind) ? NUMBERING_TAGS : undefined;
   const remove = (tag: string) => {
     setRemoving((before) => [...before, tag]);
     action.run(() => call<Title>("tag_remove", { title_id: title.id, tag }));
@@ -561,7 +559,7 @@ export function TagEditor({ title }: { title: Title }) {
     : title.tags;
   return (
     <div className="tag-editor">
-      <Tags tags={ordered} onRemove={remove} fixed={fixed} pending={removing} help={help} />
+      <Tags tags={ordered} onRemove={remove} fixed={fixed} pending={removing} tipped={isShow(title.kind)} />
       <form className="toolbar" onSubmit={add}>
         <input
           aria-label="Add Tag"

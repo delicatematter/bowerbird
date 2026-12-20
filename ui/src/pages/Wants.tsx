@@ -21,7 +21,6 @@ import type {
 import { SORTS, TAB_OF, addressOf, filterOf, statesOf, type Shown } from "../wants-filter";
 import { PageHead } from "../page-head";
 import {
-  WANTS_BETTER_REASON_HELP,
   WANT_STATE_LABEL,
   countOf,
   countOfWhole,
@@ -221,7 +220,7 @@ function WantFacts({ want }: { want: WantDetail }) {
           <dt className="wide">Wants better</dt>
           <dd className="wide">
             <code className="muted">{reason}</code>
-            <Help text={WANTS_BETTER_REASON_HELP[reason]} about={reason} />
+            <Help tip={`wants_better.${reason}`} about={reason} />
           </dd>
         </>
       )}

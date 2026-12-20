@@ -34,7 +34,6 @@ import {
   CONFIG_ACTION_LABEL,
   HOSTS_ADDED_LABEL,
   NOT_READ_LABEL,
-  FEED_GAP_HELP,
   FEED_GAP_LABEL,
   changedValueWords,
   WANT_STATE_LABEL,
@@ -272,7 +271,7 @@ export function Activity() {
       {read.value.oldest_at && (
         <p className="muted">
           Kept since <When at={read.value.oldest_at} />
-          <Help text={<>Events older than <code>retention.events</code> are deleted</>} about="Kept since" />
+          <Help tip="activity.kept_since" about="Kept since" />
         </p>
       )}
     </section>
@@ -1052,7 +1051,7 @@ function Feeds() {
                 )}
                 {feed.gap_open && (
                   <span className="cell-note">
-                    {FEED_GAP_LABEL} <Help text={FEED_GAP_HELP} about={FEED_GAP_LABEL} />
+                    {FEED_GAP_LABEL} <Help tip="feed.gap" about={FEED_GAP_LABEL} />
                   </span>
                 )}
                 {feed.error && <span className="cell-note">{feed.error}</span>}

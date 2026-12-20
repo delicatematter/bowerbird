@@ -73,7 +73,7 @@ function Row({ schedule }: { schedule: Schedule }) {
     <tr data-schedule={name} className={changed ? "changed" : undefined} onKeyDown={escape}>
       <td className="nowrap row-name">
         <code>{name}</code>
-        <Help text={schedule.description} about={name} />
+        <Help tip={`schedule.${name}`} about={name} />
         {changed && <span className="visually-hidden"> changed</span>}
       </td>
       <td data-label="On">

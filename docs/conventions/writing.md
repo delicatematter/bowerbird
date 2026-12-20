@@ -7,7 +7,7 @@ File names and text are American English: behavior, color, catalog.
 
 ## The rules
 
-1. **Say the one thing that matters. Cut the rest.** A tooltip is one short line, 60 characters at most, one sentence, no semicolon. Edge cases, exceptions and how it works inside go in the docs, not the tooltip. A Rust doc comment's first paragraph is its tooltip. Detail an agent needs goes in a later paragraph, after a blank `///` line.
+1. **Say the one thing that matters. Cut the rest.** A tooltip is one short line, 60 characters at most, one sentence, no semicolon. Edge cases, exceptions and how it works inside go in the docs, not the tooltip. A page's tooltip lives in `ui/src/hints.ts`; it says what the key does not say, and where a value comes from another program, where to find it there ("In Sonarr: Settings → General → API key."). A key that says it all has none. A Rust doc comment is for agents: its first paragraph is one short line, and detail goes in a later paragraph, after a blank `///` line.
 2. **Use the simple word.** See the table below.
 3. **Write short sentences in the order you would say them.** Subject, verb, object. One idea per sentence. No clause inside a clause ("a Title the Library holds that has none"). No stacks of nouns. Say "if empty" or "when off", not "Unset:". No comparison the reader has to resolve ("as a Want's would be"): say what happens.
 4. **Talk to the reader.** "How long to wait…", "How many downloads to try".
@@ -69,6 +69,6 @@ Two examples, from Settings:
 
 `ui/scripts/copy-check.mjs` runs in CI. It fails when page text or a tooltip uses a word from the left column, or that word with an "s". A word in `code` does not count. It also fails when a tooltip is longer than 60 characters, and on a word cased against vocabulary.md's "Case on pages". The operator's longer example has 48.
 
-Settings, Config and Schedule descriptions are written in Rust. They reach the check through `ui/scripts/tooltips.json`, which `cargo test` rewrites with each one's first paragraph. `described.rs` fails on a first paragraph of more than one sentence.
+Settings, Config and Schedule descriptions are written in Rust for agents. They reach the check through `ui/scripts/tooltips.json`, which `cargo test` rewrites with each one's first paragraph. `described.rs` fails on a first paragraph of more than one sentence. The hints in `ui/src/hints.ts` are page text and checked as tooltips.
 
 A word kept on purpose goes in `ui/scripts/copy-allow.json` with its reason.

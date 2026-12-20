@@ -9,7 +9,7 @@ import { FieldError, PinnedText, RequiredMark, useShown } from "../fields";
 import { AddButton, Dialog } from "../form";
 import { followSession, type LiveMessage } from "../live";
 import type { SessionState, Token, TokenListOutput, User, UserListOutput } from "../types";
-import { displayNameProblem, emailProblem, passwordMismatch, passwordProblem, TOKENS_TIP } from "../words";
+import { displayNameProblem, emailProblem, passwordMismatch, passwordProblem } from "../words";
 import { Help } from "../help";
 import { SECRET_MASK } from "../secret-box";
 
@@ -332,7 +332,7 @@ function Tokens() {
   return (
     <>
       <h2 className="section-title">
-        Tokens <Help text={TOKENS_TIP} about="Tokens" />
+        Tokens <Help tip="tokens" about="Tokens" />
       </h2>
       {loaded.status === "ready" && (
         <dl className="fields">

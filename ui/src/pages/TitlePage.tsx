@@ -48,7 +48,6 @@ import type {
   Warning,
 } from "../types";
 import {
-  LOCKED_HELP,
   UNCHECKED_WORD,
   UNMATCHABLE_SHORT,
   WANT_STATE_LABEL,
@@ -549,7 +548,7 @@ function Facts(props: {
         />
       </dd>
       <dt>
-        Locked <Help about="Locked" text={LOCKED_HELP} />
+        Locked <Help about="Locked" tip="title.locked" />
       </dt>
       <dd>
         <SavedSwitch

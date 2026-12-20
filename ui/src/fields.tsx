@@ -10,7 +10,7 @@ import { secretNamed, secretTyped, type SecretTyping } from "./secret-typed";
 import { Switch } from "./switch";
 import { restarted } from "./live";
 import { setLeaveGuard } from "./router";
-import { Help } from "./help";
+import { Help, HintScope, tipText } from "./help";
 import { Confirm } from "./confirm";
 import { Modal } from "./modal";
 import { marks, mustGive, originMark, scalar } from "./field-marks";
@@ -400,7 +400,7 @@ export type InputProps = {
   field: Field;
   value: unknown;
   disabled: boolean;
-  /** The id of the field's description, for a screen reader. */
+  /** The id of the field's hint, for a screen reader. */
   describedBy?: string;
   errors: ErrorLookup;
   onChange: (value: unknown) => void;
@@ -422,9 +422,10 @@ export function FieldEditor(props: { field: Field; access: Access; label?: strin
   const { field, access, label, above, check } = props;
   const about = useId();
   const [shown, leave] = useShown();
+  const tip = useContext(HintScope) + field.key;
   if (access.shows && !access.shows(field)) return null;
   const name = label ?? field.key;
-  const described = field.description ? about : undefined;
+  const described = tipText(tip) ? about : undefined;
   const read = access.read(field.key);
   // A key left out, or a choice set to null, holds its default: the input shows that, not unset.
   const fallback = (v: unknown) => ((v === undefined || (v === null && field.shape === "choice")) && field.default != null ? field.default : v);
@@ -434,7 +435,7 @@ export function FieldEditor(props: { field: Field; access: Access; label?: strin
   const restarts: StateWord[] = marked.restarts ? [{ word: "Restarts", why: marked.restarts }] : [];
   if (field.shape === "group") {
     const pin: StateWord[] = marked.pinned ? [{ word: "Pinned", why: marked.pinned }] : [];
-    return <Group field={field} access={access} name={name} value={value} about={described} states={[...pin, ...restarts]} />;
+    return <Group field={field} access={access} name={name} value={value} tip={tip} about={described} states={[...pin, ...restarts]} />;
   }
   const changed = !same(value, original);
   const disabled = access.disabled || field.pinned != null;
@@ -451,14 +452,14 @@ export function FieldEditor(props: { field: Field; access: Access; label?: strin
         name={name}
         origin={
           states.length > 0 ? (
-            <StateMarks help={field.description} name={name} id={described} states={states} />
+            <StateMarks tip={tip} name={name} id={described} states={states} />
           ) : (
             room && <StateMarks name={name} states={[{ word: "Default" }]} room />
           )
         }
       >
         <RequiredMark when={mustGive(field)} />
-        {states.length === 0 && <HelpMark field={field} name={name} id={described} />}
+        {states.length === 0 && <Help tip={tip} about={name} id={described} />}
         {changed && <span className="visually-hidden"> changed</span>}
       </FieldKey>
       <div className="field-value">
@@ -496,10 +497,10 @@ type StateWord = { word: FieldMark | "Restarts"; why?: string };
  * A row's or group head's state words, then its one question mark (ui.md): it holds the key's help, then each state's.
  * `room`: unseen, holding the place of a Default that is not shown, so it holds no key help.
  */
-export function StateMarks(props: { help?: string | null; name: string; id?: string; states: StateWord[]; room?: boolean }) {
-  const { help, name, id, states, room } = props;
+export function StateMarks(props: { tip?: string; name: string; id?: string; states: StateWord[]; room?: boolean }) {
+  const { tip, name, id, states, room } = props;
   const origin = states.find((state) => state.word !== "Restarts")?.word;
-  const tips = [!room && help ? withCode(help.split("\n\n")[0]) : null, ...states.map((state) => state.why)].filter((tip) => tip);
+  const tips = [room ? null : tipText(tip), ...states.map((state) => state.why)].filter((line) => line);
   return (
     <span className={`field-mark ${room ? "origin-room" : "origin-mark"}`} data-origin={origin} aria-hidden={room || undefined}>
       {states.map((state, at) => (
@@ -511,9 +512,9 @@ export function StateMarks(props: { help?: string | null; name: string; id?: str
       <Help
         text={
           tips.length > 0
-            ? tips.map((tip, at) => (
+            ? tips.map((line, at) => (
                 <span key={at} className="tip-line">
-                  {tip}
+                  {line}
                 </span>
               ))
             : undefined
@@ -559,10 +560,9 @@ export function RequiredMark({ when }: { when: boolean }) {
   );
 }
 
-/** The key's description behind a question mark after its name: only its first paragraph, as later ones are for agents. */
-export function HelpMark({ field, name, id }: { field: Field; name: string; id?: string }) {
-  if (!field.description) return null;
-  return <Help text={withCode(field.description.split("\n\n")[0])} about={name} id={id} />;
+/** The key's hint behind a question mark after its name. `under`: the list whose item holds the key. */
+export function HelpMark({ field, name, id, under = "" }: { field: Field; name: string; id?: string; under?: string }) {
+  return <Help tip={`${useContext(HintScope)}${under}${field.key}`} about={name} id={id} />;
 }
 
 const simple = (field: Field) => ["text", "integer", "number", "span", "rate", "percent", "frequency", "choice", "switch", "profile", "media_path"].includes(field.shape);
@@ -650,8 +650,8 @@ function ResetButton(props: { field: Field; value: unknown; disabled: boolean; p
   );
 }
 
-function Group(props: { field: Field; access: Access; name: string; value: unknown; about?: string; states: StateWord[] }) {
-  const { field, access, name, value, about, states } = props;
+function Group(props: { field: Field; access: Access; name: string; value: unknown; tip: string; about?: string; states: StateWord[] }) {
+  const { field, access, name, value, tip, about, states } = props;
   const unset = value === null || value === undefined;
   const disabled = access.disabled || field.pinned != null;
   const error = access.errorOf(field.key);
@@ -667,8 +667,8 @@ function Group(props: { field: Field; access: Access; name: string; value: unkno
   if (unset && !open) {
     return (
       <div className="field" data-key={field.key}>
-        <FieldKey name={name} origin={states.length > 0 && <StateMarks help={field.description} name={name} id={about} states={states} />}>
-          {states.length === 0 && <HelpMark field={field} name={name} id={about} />}
+        <FieldKey name={name} origin={states.length > 0 && <StateMarks tip={tip} name={name} id={about} states={states} />}>
+          {states.length === 0 && <Help tip={tip} about={name} id={about} />}
         </FieldKey>
         <div className="field-value">
           {held?.words ?? (field.pinned ? <span className="pinned-value">{unsetWord(field)}</span> : <span className="pill pill-off">Unset</span>)}
@@ -710,10 +710,10 @@ function Group(props: { field: Field; access: Access; name: string; value: unkno
       <legend>
         <span>
           <span className="group-name">{groupWords(lastKey(name))}</span>
-          {states.length === 0 && <HelpMark field={field} name={name} id={about} />}
+          {states.length === 0 && <Help tip={tip} about={name} id={about} />}
         </span>
         {field.fields.some(needsSecret) && <NotSetUp field={field} access={inner} />}
-        {states.length > 0 && <StateMarks help={field.description} name={name} id={about} states={states} />}
+        {states.length > 0 && <StateMarks tip={tip} name={name} id={about} states={states} />}
         {refusal}
       </legend>
       {field.fields.map((child) => (
@@ -754,7 +754,7 @@ export function Input(props: {
   value: unknown;
   disabled: boolean;
   label: string;
-  /** The id of the field's description, for a screen reader. */
+  /** The id of the field's hint, for a screen reader. */
   describedBy?: string;
   errors?: ErrorLookup;
   media_paths?: string[];
@@ -1019,7 +1019,7 @@ function ListInput(props: {
                   <th key={column.key}>
                     <code>{column.key}</code>
                     <RequiredMark when={mustGive(column)} />
-                    <HelpMark field={column} name={column.key} />
+                    <HelpMark field={column} name={column.key} under={`${props.label}.`} />
                   </th>
                 ))}
                 <th />
@@ -1123,6 +1123,7 @@ function ItemEditor(props: {
   errors?: ErrorLookup;
   onChange: (value: unknown) => void;
 }) {
+  const scope = useContext(HintScope);
   const access: Access = {
     read: (key) => ({ value: at(props.value, key), original: at(props.value, key) }),
     write: (key, v) => props.onChange(withAt(props.value, key, v)),
@@ -1132,9 +1133,11 @@ function ItemEditor(props: {
   };
   return (
     <div className="item-editor">
-      {props.field.fields.map((child) => (
-        <FieldEditor key={child.key} field={child} access={access} />
-      ))}
+      <HintScope value={`${scope}${props.label}.`}>
+        {props.field.fields.map((child) => (
+          <FieldEditor key={child.key} field={child} access={access} />
+        ))}
+      </HintScope>
     </div>
   );
 }

@@ -57,19 +57,29 @@ fn every_operation_and_input_field_is_described() {
 }
 
 /// Each key in `fields` and under it that the Settings form labels, named after `whose`,
-/// with its description.
-fn labeled<'a>(whose: &str, fields: &'a [Value], out: &mut Vec<(String, Option<&'a str>)>) {
+/// with its description. An item's keys follow their list's (`media_paths.path`), as the UI's
+/// hint ids do (`ui/src/hints.ts`).
+fn labeled<'a>(
+    whose: &str,
+    under: &str,
+    fields: &'a [Value],
+    out: &mut Vec<(String, Option<&'a str>)>,
+) {
     for field in fields {
         let key = field["key"].as_str().unwrap_or_default();
         // A list's or map's `item` has no label of its own; its keys do.
         if !key.is_empty() {
-            out.push((format!("{whose}: {key}"), field["description"].as_str()));
+            out.push((
+                format!("{whose}: {under}{key}"),
+                field["description"].as_str(),
+            ));
         }
         if let Some(children) = field["fields"].as_array() {
-            labeled(whose, children, out);
+            labeled(whose, under, children, out);
         }
         if field["item"].is_object() {
-            labeled(whose, std::slice::from_ref(&field["item"]), out);
+            let item = format!("{under}{key}.");
+            labeled(whose, &item, std::slice::from_ref(&field["item"]), out);
         }
     }
 }
@@ -91,10 +101,15 @@ async fn form_keys(app: &crate::App) -> Vec<(String, Option<String>)> {
     // A section is a heading, not a key: its keys carry the descriptions.
     for section in settings["fields"].as_array().expect("fields") {
         let fields = section["fields"].as_array().expect("a section's fields");
-        labeled("settings", fields, &mut keys);
+        labeled("settings", "", fields, &mut keys);
     }
     for (kind, fields) in config["fields"].as_object().expect("fields by kind") {
-        labeled(kind, fields.as_array().expect("a kind's fields"), &mut keys);
+        labeled(
+            kind,
+            "",
+            fields.as_array().expect("a kind's fields"),
+            &mut keys,
+        );
     }
     keys.into_iter()
         .map(|(key, description)| (key, description.map(str::to_owned)))

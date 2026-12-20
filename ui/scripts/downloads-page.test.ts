@@ -7,6 +7,7 @@ import { createElement, type ComponentType } from "react";
 import type { User } from "../src/types.ts";
 import { measureAll, noChrome } from "./chrome-frame.ts";
 import { done, load, mount, words, type Answers } from "./page.ts";
+import { HINTS } from "../src/hints.ts";
 
 after(done);
 
@@ -134,7 +135,7 @@ test("Unmanaged carries a mark and opens its Tracker's page", async () => {
     indexer_id: "nimbus",
   };
   const page = await mount(App, "/downloads", { ...shell, download_list: listed("ready", [seeding]) });
-  assert.equal(tipOf(page, "Unmanaged"), "Bowerbird removes nothing: qBittorrent's own limits apply");
+  assert.equal(tipOf(page, "Unmanaged"), HINTS["seeding.unmanaged"]);
   assert.equal(page.find("Unmanaged", "A").getAttribute("href"), "/settings/trackers/nimbus");
 });
 

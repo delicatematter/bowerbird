@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import type { ComponentType } from "react";
 import { calls, done, load, mount, words } from "./page.ts";
+import { HINTS } from "../src/hints.ts";
 
 after(done);
 
@@ -300,7 +301,7 @@ test("a Feed's Gap word has a help mark", async () => {
   const shown = await mount(Activity, "/activity", { ...page([]), feed_list: { feeds: [feed] } });
   const mark = shown.find("About Gap: catching up", "button");
   const tip = document.getElementById(mark.getAttribute("aria-describedby") ?? "");
-  assert.equal(tip?.textContent, "A poll missed some Releases, so the backlog search hurries");
+  assert.equal(tip?.textContent, HINTS["feed.gap"]);
 });
 
 const cleared = (id: string, count: number) => ({

@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { createElement, type ComponentType } from "react";
 import { done, load, mount, type Page } from "./page.ts";
+import { HINTS } from "../src/hints.ts";
 
 after(done);
 
@@ -135,7 +136,7 @@ const tipOf = (page: Page) => {
 test("a Want that found only packs holding episodes left out reads None fits, none taken, and says why", async () => {
   const lead = "1 season pack holds episodes left out";
   const page = await wantPage([missed({ releases: 1, causes: [{ ruled_out: "left_out", rule: null, releases: 1 }], lead })], NONE_FIT);
-  assert.equal(tipOf(page), "It saw Releases but took none");
+  assert.equal(tipOf(page), HINTS["attempt.none_fit"]);
   assert.doesNotMatch(page.text(), /within the Profile/);
   assert.match(page.text(), new RegExp(lead));
 });
@@ -143,6 +144,6 @@ test("a Want that found only packs holding episodes left out reads None fits, no
 test("a Want whose Releases met no Level still says outside the Profile", async () => {
   const lead = "3 outside the Profile";
   const page = await wantPage([missed({ releases: 3, causes: [{ ruled_out: "no_level", rule: null, releases: 3 }], lead })], NONE_FIT);
-  assert.equal(tipOf(page), "It saw Releases but took none");
+  assert.equal(tipOf(page), HINTS["attempt.none_fit"]);
   assert.match(page.text(), new RegExp(lead));
 });

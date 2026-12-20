@@ -27,7 +27,7 @@ import type {
   SourceFound,
 } from "../types";
 import { Help } from "../help";
-import { CLIENT_STATE_WORDS, DOWNLOAD_CLIENT_NAME, SKIPPED_LABEL, STEP_MARK_WORDS, TEST_FAILED, TOKENS_TIP, WARNING_KIND_LABEL, countOf, everyError, trackerOn, trackerState } from "../words";
+import { CLIENT_STATE_WORDS, DOWNLOAD_CLIENT_NAME, SKIPPED_LABEL, STEP_MARK_WORDS, TEST_FAILED, WARNING_KIND_LABEL, countOf, everyError, trackerOn, trackerState } from "../words";
 import { McpAddress, useTokens } from "./Account";
 import { ConnectionField } from "./CompareConnections";
 import { ClientHeadOf, useClientState } from "./Downloads";
@@ -319,7 +319,7 @@ function AgentStep({ pathless, skip }: { pathless: boolean; skip: SkipButton }) 
         <dl className="fields">
           <McpAddress address={tokens.value.mcp_url} />
           <dt>
-            Tokens <Help text={TOKENS_TIP} about="Tokens" />
+            Tokens <Help tip="tokens" about="Tokens" />
           </dt>
           <dd>
             <Link to={TOKENS_PATH}>{count === 0 ? "None" : count}</Link>
@@ -581,7 +581,7 @@ function ImportStep({ onNext, skip }: { onNext: () => void; skip: SkipButton }) 
       ))}
       <label>
         <span>
-          Profile <Help text="Used when an imported Title's own Profile has no match" about="Profile" />
+          Profile <Help tip="onboarding.profile" about="Profile" />
         </span>
         <ProfileSelect value={profileId} onChange={setProfile} />
         {beside("profile_id")}

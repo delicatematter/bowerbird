@@ -87,7 +87,7 @@ test("Add asks for the address and the key, each with a placeholder and a help m
   assert.equal(key.value, "");
   assert.equal(key.type, "password");
   const marks = [...(dialog()?.querySelectorAll(".help-mark") ?? [])].map((mark) => mark.getAttribute("aria-label"));
-  assert.deepEqual(marks, ["About url", "About api_key"]);
+  assert.deepEqual(marks, ["About api_key"]);
   await shown.type(url, "http://radarr.example:7878");
   await shown.type(key, "made-up-radarr-key");
   await shown.click(inDialog("Add"));

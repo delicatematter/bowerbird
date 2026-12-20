@@ -54,7 +54,6 @@ import {
   momentLabel,
   upgradeWord,
   wantLine,
-  WANT_STATE_HELP,
   WANT_STATE_LABEL,
   WARNING_CLOSED_LABEL,
   WARNING_KIND_LABEL,
@@ -64,6 +63,7 @@ import {
   qualityLead,
   qualityLeadAndHdr,
 } from "../src/words.ts";
+import { HINTS } from "../src/hints.ts";
 
 test("a Span reads as the server reads it, and the rest is refused naming the form", () => {
   assert.equal(spanSeconds("1w2d"), 9 * 86_400);
@@ -192,16 +192,19 @@ test("a held film whose file is not whole reads why, not In Library (#1865)", ()
 test("every Want state has a short word and a line behind its question mark", () => {
   for (const [state, word] of Object.entries(WANT_STATE_LABEL)) {
     assert.ok(word.split(" ").length <= 3, state);
-    assert.ok(WANT_STATE_HELP[state as WantState], state);
+    assert.ok(HINTS[`want.${state as WantState}`], state);
   }
-  assert.deepEqual(Object.keys(WANT_STATE_HELP).sort(), Object.keys(WANT_STATE_LABEL).sort());
+  assert.deepEqual(
+    Object.keys(HINTS).flatMap((id) => (/^want\.[a-z_]+$/.test(id) ? [id.slice(5)] : [])).sort(),
+    Object.keys(WANT_STATE_LABEL).sort(),
+  );
   assert.equal(WANT_STATE_LABEL.available, "In Library");
   assert.equal(WANT_STATE_LABEL.off_target, "In Library");
 });
 
 // #2017. Mutation: put "Processor" back in `needs_help`'s line: the stage-name check fails.
 test("a Want state's help is plain words a person can act on, no stage name", () => {
-  for (const [state, help] of Object.entries(WANT_STATE_HELP)) {
+  for (const [state, help] of Object.entries(HINTS).filter(([id]) => id.startsWith("want."))) {
     assert.doesNotMatch(help, /\b(Processor|Placer|Guard)s?\b/, state);
   }
 });
@@ -276,8 +279,8 @@ test("the one Library is named once; other Config items by kind and id", () => {
 
 test("what a person sets up reads Tracker, never Indexer (#1225)", () => {
   assert.equal(WANT_STATE_LABEL.no_tracker, "No Tracker");
-  assert.equal(WANT_STATE_HELP.no_tracker, "No Tracker is set up to search");
-  assert.equal(WANT_STATE_HELP.searching, "Bowerbird is asking the Trackers now");
+  assert.equal(HINTS["want.no_tracker"], "No Tracker is set up to search.");
+  assert.equal(HINTS["want.searching"], "Bowerbird is asking the Trackers now.");
   assert.equal(configKindMany("tracker"), "Trackers");
   assert.equal(configKindMany("adapter"), "Adapters");
   assert.equal(configItemWords("tracker", "lantern"), "Tracker lantern");
@@ -684,7 +687,7 @@ test("search and match outcomes, a stuck Download, a miss and a source each read
   const w = await import("../src/words.ts");
   assert.deepEqual([w.ATTEMPT_OUTCOME_LABEL.none_fit, w.ATTEMPT_OUTCOME_LABEL.not_found], [w.NONE_FITS_LABEL, "No match"]);
   assert.notEqual(w.NO_MATCH_LABEL, w.NOT_FOUND, "a missing match is not a missing file");
-  assert.equal(w.WANT_STATE_HELP.not_matched.includes(w.NOT_FOUND), false);
+  assert.equal(HINTS["want.not_matched"].includes(w.NOT_FOUND), false);
   assert.equal(w.stuckWords({ kind: "stalled", since: "2026-12-11T10:00:00Z" }, Date.parse("2026-12-14T10:00:00Z")), "Stalled for 3 d");
   assert.equal(w.reportAgeLabel("2026-12-14T10:00:00Z", Date.parse("2026-12-14T10:00:09Z")), "reported 9 s ago");
   const best = { quality: { source: "web_dl", resolution: "2160p", modifier: null }, lacked: "no Level for 2160p" };
@@ -707,7 +710,7 @@ test("a product noun keeps its capital in a label, a count and a state", async (
   const matched = Array.from({ length: 17 }, (_, n) => ({ id: `title_${n}`, change: "matched" }));
   assert.equal(w.titleRunLabel(matched), "Matched 17 Titles");
   assert.equal(w.PART_STATE_LABEL.available, "In Library");
-  assert.equal(w.WANT_STATE_HELP.missing, "It is out, but not in the Library or on its way");
+  assert.equal(HINTS["want.missing"], "It is out, but not in the Library or on its way.");
   assert.deepEqual(w.RELEASE_CHOICE_LABEL, { best: "Best Release", pick: "Pick Release" });
   assert.equal(w.countsWords({ parts: 3, available: 1 }), "1 of 3 wanted episodes in Library");
 });

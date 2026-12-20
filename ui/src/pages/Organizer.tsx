@@ -7,6 +7,7 @@ import { Bin } from "../bin";
 import { ErrorBox, KindMark, Loading, announceChange, toOperationError, useAction, useChoices, useLoad, useMediaPaths } from "../common";
 import { Confirm } from "../confirm";
 import { Help } from "../help";
+import { HINTS } from "../hints";
 import { Modal } from "../modal";
 import { useSettings } from "./SettingsBlocks";
 import {
@@ -31,7 +32,7 @@ import {
 } from "../organizer";
 import { liveFindings } from "../library-filter";
 import type { AddedChange, LibraryScanOutput, ListedTitle, MediaFileId, OperationError, Task, TaskAdded, TaskAddOutput, TaskListOutput, TitleId, TitleTasks } from "../types";
-import { HDR_SHORT, LOCKED_HELP, RUNNING_LABEL, TASK_WORDS, countOf, dotJoined, errorWords, findingWords, removalFilesWords, rateLabel, sizeLabel, watchedLabel, nameAndYear, withoutYear } from "../words";
+import { HDR_SHORT, RUNNING_LABEL, TASK_WORDS, countOf, dotJoined, errorWords, findingWords, removalFilesWords, rateLabel, sizeLabel, watchedLabel, nameAndYear, withoutYear } from "../words";
 
 const KEYS = [
   ["↑ ↓", "Move"],
@@ -96,9 +97,6 @@ const HEADS: Record<Column["key"], string> = {
 /** The removal column's word: Delete while a removal deletes its files (`engine.delete_removed_files`). */
 const removeWord = (deleting: boolean) => (deleting ? "Delete" : "Remove");
 
-const TARGET_HELP = "Size per hour against the Level's target";
-
-const REMOVE_HELP = { remove: "Removes the Title, its files stay on disk", delete: "Removes the Title and deletes its files" };
 
 const startsGroup = (columns: Column[], index: number) =>
   index > 0 && ["profile", "mediaPath", "locked", "resolution", "remove"].includes(columns[index].key);
@@ -550,7 +548,7 @@ function Head(props: {
     );
   }
   const right = ["size", "target"].includes(column.key);
-  const hover = column.key === "locked" ? LOCKED_HELP : column.key === "remove" ? REMOVE_HELP[deleting ? "delete" : "remove"] : column.key === "target" ? TARGET_HELP : undefined;
+  const hover = HINTS[column.key === "remove" && deleting ? "organizer.delete" : `organizer.${column.key}`];
   return (
     <div className={[...classes, right ? "organizer-right" : "", column.key === "title" ? "organizer-title-head" : ""].join(" ")} style={style} title={hover}>
       <span>{column.key === "remove" ? removeWord(deleting) : HEADS[column.key]}</span>

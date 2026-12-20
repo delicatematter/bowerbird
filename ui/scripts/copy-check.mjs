@@ -206,10 +206,10 @@ function strings(file, code) {
       case "TSTypeAnnotation":
       case "TSTypeParameterInstantiation":
         return;
-      // A hint kept in a constant or function named ...Help or ...Tip is a tooltip, as a Help text is.
+      // The hints in hints.ts, and a text kept in a constant or function named ...Help or ...Tip, are tooltips, as a Help text is.
       case "VariableDeclarator":
       case "FunctionDeclaration": {
-        const hint = /(HELP|TIP|Help|Tip)$/.test(node.id?.name ?? "");
+        const hint = /(HELP|TIP|HINTS|Help|Tip)$/.test(node.id?.name ?? "");
         if (!hint) break;
         inTooltip++;
         for (const value of Object.values(node)) if (value && typeof value === "object") walk(value);
@@ -232,11 +232,16 @@ function strings(file, code) {
         }
         break;
       case "JSXOpeningElement":
-        // Its value is a Secret name prefix.
-        if (node.name?.name === "SecretNamesUnder") return;
+        // Its value is a Secret name prefix, or a hint id's.
+        if (node.name?.name === "SecretNamesUnder" || node.name?.name === "HintScope") return;
         if (node.name?.name !== "Help") break;
         for (const attribute of node.attributes) {
           const text = attribute.name?.name === "text";
+          // A hint's id in hints.ts.
+          if (attribute.name?.name === "tip") {
+            asCode(attribute);
+            continue;
+          }
           if (text) inTooltip++;
           walk(attribute);
           if (text) inTooltip--;
@@ -263,8 +268,9 @@ function strings(file, code) {
         if (typeof node.value === "string") add(node.value, node.start);
         return;
       case "TemplateLiteral":
-        // A CSS value, `minmax(${a}px, …)`, is never read.
+        // A CSS value, `minmax(${a}px, …)`, is never read; nor is a hint's id, `want.${state}`.
         if (/^[a-z-]+\(/.test(node.quasis[0]?.value.raw ?? "")) break;
+        if (/^[a-z_]+(\.[a-z_]+)*\.$/.test(node.quasis[0]?.value.raw ?? "")) break;
         add(node.quasis.map((q) => q.value.cooked ?? q.value.raw).join(" x "), node.start);
         break;
       case "JSXElement":

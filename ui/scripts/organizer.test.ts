@@ -6,6 +6,7 @@ import { after, test } from "node:test";
 import { act, type ComponentType } from "react";
 import { measure, noChrome } from "./chrome-frame.ts";
 import { calls, done, load, mount, refusal, settle, stepped, words, type Answers, type Page } from "./page.ts";
+import { HINTS } from "../src/hints.ts";
 
 after(done);
 
@@ -680,14 +681,14 @@ const headOf = (page: Page, word: string) => [...headsOf(page).children].find((e
 // #2795. Mutation: the title attribute dropped from the Locked head, or the same line for both.
 test("hovering Locked and Remove says what each means, one line", async () => {
   const page = await open();
-  assert.equal(headOf(page, "Locked").title, "The files held are kept. No Release replaces them.");
-  assert.equal(headOf(page, "Remove").title, "Removes the Title, its files stay on disk");
+  assert.equal(headOf(page, "Locked").title, HINTS["organizer.locked"]);
+  assert.equal(headOf(page, "Remove").title, HINTS["organizer.remove"]);
 });
 
 // #2868. Mutation: the Target head back to no title attribute.
 test("hovering Target says what it measures, one line", async () => {
   const page = await open();
-  assert.equal(headOf(page, "Target").title, "Size per hour against the Level's target");
+  assert.equal(headOf(page, "Target").title, HINTS["organizer.target"]);
 });
 
 // #2868. Mutation: the group name dropped from the head of Profile or Media path.
@@ -711,7 +712,7 @@ test("the column reads Delete with engine.delete_removed_files on and Remove wit
   assert.equal(cell(off, "Dusk Ward", "Remove") !== null, true);
   const on = await open({ settings_get: settings(true) });
   assert.equal(words(headOf(on, "Delete")), "Delete");
-  assert.equal(headOf(on, "Delete").title, "Removes the Title and deletes its files");
+  assert.equal(headOf(on, "Delete").title, HINTS["organizer.delete"]);
   await on.click(cell(on, "Dusk Ward", "Delete"));
   await on.click(apply(on));
   assert.deepEqual(groupHeads(), ["Deletions · 1"]);

@@ -6,7 +6,7 @@ import { Confirm, useConfirm } from "../confirm";
 import { type Access, DraftProvider, FieldEditor, FieldError, HelpMark, Input, type InputProps, RemoveButton, SecretNamesUnder, useDraft } from "../fields";
 import { same } from "../draft";
 import { DraftPage } from "../form";
-import { Help } from "../help";
+import { Help, HintScope } from "../help";
 import { Link, redirect } from "../router";
 import { adapterPage } from "./AdapterPage";
 import { TestButton } from "../test-button";
@@ -45,7 +45,9 @@ export function TrackerPage({ id }: { id: string }) {
   const [picked, setPicked] = useState<string>();
   return (
     <DraftProvider key={id} onSaved={() => id === NEW_TRACKER && picked && redirect(trackerPage(picked))}>
-      <TrackerForm id={id} picked={picked} setPicked={setPicked} />
+      <HintScope value="tracker.">
+        <TrackerForm id={id} picked={picked} setPicked={setPicked} />
+      </HintScope>
     </DraftProvider>
   );
 }

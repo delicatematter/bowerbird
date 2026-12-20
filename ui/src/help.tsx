@@ -1,6 +1,8 @@
 // The one explanation: a question mark whose tooltip opens on hover, keyboard focus or a tap.
-import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { createContext, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { withCode } from "./common";
+import { HINTS } from "./hints";
 
 const GAP = 6;
 const MARGIN = 8;
@@ -16,12 +18,24 @@ export function rowOf(mark: Element): Element {
   return at ?? document.body;
 }
 
+/** The id prefix of the keys a form draws, for their hints: `tracker.` on a Tracker's form; Settings has none. */
+export const HintScope = createContext("");
+
+/** The hint `tip` names in hints.ts, each `{name}` in it filled from `fill`; undefined when it has none. */
+export function tipText(tip: string | undefined, fill: Record<string, string> = {}): ReactNode | undefined {
+  if (tip === undefined || !Object.hasOwn(HINTS, tip)) return undefined;
+  return withCode(HINTS[tip].replace(/\{(\w+)\}/g, (whole, name: string) => fill[name] ?? whole));
+}
+
 /**
- * A question mark after the thing it explains, named "About `about`"; `text` shows above or below
- * that thing's row. With `details` it is an "i" named "Details of `about`", for facts the row has no room for (#1890). With `id`, a field's input names the tip in `aria-describedby` too. No `text`, no mark.
+ * A question mark after the thing it explains, named "About `about`"; its tip shows above or below
+ * that thing's row. `tip` names the hint in hints.ts; `text` is a fact the page holds instead (an error, a reason the
+ * server gave, a file's headers), never a hint written here (hints.test.ts). With `details` it is an "i" named
+ * "Details of `about`", for facts the row has no room for (#1890). With `id`, a field's input names the tip in
+ * `aria-describedby` too. Nothing to show, no mark.
  * The tip takes no pointer (style.css), so a control under it stays in reach, and it closes as the pointer leaves the mark.
  */
-export function Help(props: { text?: ReactNode; about: string; id?: string; details?: boolean }) {
+export function Help(props: { tip?: string; fill?: Record<string, string>; text?: ReactNode; about: string; id?: string; details?: boolean }) {
   const own = useId();
   const tipId = props.id ?? own;
   const mark = useRef<HTMLButtonElement>(null);
@@ -77,7 +91,8 @@ export function Help(props: { text?: ReactNode; about: string; id?: string; deta
     };
   }, [open]);
 
-  if (props.text == null || props.text === "") return null;
+  const text = props.tip === undefined ? props.text : tipText(props.tip, props.fill);
+  if (text == null || text === "") return null;
   return (
     <>
       <button
@@ -97,7 +112,7 @@ export function Help(props: { text?: ReactNode; about: string; id?: string; deta
       </button>
       {createPortal(
         <span ref={tip} id={tipId} role="tooltip" className="tooltip" hidden={!open} style={style}>
-          {props.text}
+          {text}
         </span>,
         document.body,
       )}

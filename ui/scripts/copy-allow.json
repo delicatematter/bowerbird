@@ -145,16 +145,6 @@
     "reason": "#2107: this step explains more than a page does (#2519)."
   },
   {
-    "file": "src/pages/SettingsBlocks.tsx",
-    "text": "Bowerbird tells Jellyfin which folders changed after it places, replaces or deletes files, so Jellyfin rescans only those. With Sync watch data on, it also reads what each Jellyfin account played and stores when each film and show was last played, for the Watched column.",
-    "reason": "The project asked for the connection heading's mark to say why Bowerbird connects and what it fetches and stores."
-  },
-  {
-    "file": "src/pages/SettingsBlocks.tsx",
-    "text": "With Sync watch data on, Bowerbird reads what the Plex account behind its X-Plex-Token played and stores when each film and show was last played, for the Watched column.",
-    "reason": "The project asked for the connection heading's mark to say why Bowerbird connects and what it fetches and stores."
-  },
-  {
     "file": "scripts/tooltips.json",
     "text": "qBittorrent tells Bowerbird where each download was saved. If qBittorrent runs in its own container, that folder can have another path there than in Bowerbird, and Bowerbird then cannot find the files. Each entry says: this path in qBittorrent is this path in Bowerbird. Leave it empty when both see the same paths.",
     "reason": "The project asked for a path mapping hint that says what it does and why it is needed."
@@ -163,5 +153,65 @@
     "file": "scripts/tooltips.json",
     "text": "Bowerbird tells Jellyfin which folders changed, by Bowerbird's paths. If Jellyfin runs in its own container, it can know those folders by other paths. Each entry says: this path in Bowerbird is this path in Jellyfin. Leave it empty when both see the same paths.",
     "reason": "The project asked for a path mapping hint that says what it does and why it is needed."
+  },
+  {
+    "file": "src/hints.ts",
+    "text": "Asks if you still want something not found for this long.",
+    "reason": "A verb, not the product noun (docs/architecture/vocabulary.md, Case on pages)."
+  },
+  {
+    "file": "src/hints.ts",
+    "text": "Checks each Tracker's newest Releases for what you want.",
+    "reason": "A verb, not the product noun (docs/architecture/vocabulary.md, Case on pages)."
+  },
+  {
+    "file": "src/hints.ts",
+    "text": "Refuses a Release whose name is none of the Title's names, even when the Tracker's id matches.",
+    "reason": "The project's wording for this hint (#2970)."
+  },
+  {
+    "file": "src/hints.ts",
+    "text": "Matches a name only against the Title's names in its own language, your languages and English.",
+    "reason": "The project's wording for this hint (#2970)."
+  },
+  {
+    "file": "src/hints.ts",
+    "text": "For when qBittorrent sees a download folder under another path than Bowerbird, as in its own container. Each entry says: this path in qBittorrent is this path in Bowerbird.",
+    "reason": "The project's wording for this hint (#2970)."
+  },
+  {
+    "file": "src/hints.ts",
+    "text": "A scan asks first before it drops more than this share of files.",
+    "reason": "The project's wording for this hint (#2970)."
+  },
+  {
+    "file": "src/hints.ts",
+    "text": "Tells Jellyfin which folders changed, so it rescans only those. With Sync watch data on, also reads when each film and show was last played.",
+    "reason": "The project's wording for this hint (#2970)."
+  },
+  {
+    "file": "src/hints.ts",
+    "text": "With Sync watch data on, reads when each film and show was last played.",
+    "reason": "The project's wording for this hint (#2970)."
+  },
+  {
+    "file": "src/hints.ts",
+    "text": "The Profile for imported films and shows whose own Profile has none here.",
+    "reason": "The project's wording for this hint (#2970)."
+  },
+  {
+    "file": "src/hints.ts",
+    "text": "On TMDB: Settings → API → API Key.",
+    "reason": "Another program's menu label, as it reads there."
+  },
+  {
+    "file": "src/hints.ts",
+    "text": "On TheTVDB: Dashboard → API Keys.",
+    "reason": "Another program's menu label, as it reads there."
+  },
+  {
+    "file": "src/hints.ts",
+    "text": "In Jellyfin: Dashboard → API Keys.",
+    "reason": "Another program's menu label, as it reads there."
   }
 ]

@@ -49,12 +49,10 @@ import type {
 } from "../types";
 import {
   BOWERBIRD,
-  BOWERBIRD_NOTHING_HELP,
   BOWERBIRD_NOTHING_WORDS,
   CHOICE_KIND_WORDS,
   CHOSE,
   COMPARE_DIFF_WORDS,
-  COMPARE_OUTCOME_HELP,
   COMPARE_OUTCOME_WORDS,
   NOTHING,
   RECORD_KIND_WORDS,
@@ -283,7 +281,7 @@ function Row({ row, theirs, now }: { row: CompareRow; theirs: string; now: numbe
           <span className={pillClass(row.outcome === "differed" ? "trouble" : undefined)}>
             {COMPARE_OUTCOME_WORDS[row.outcome]}
           </span>
-          <Help text={COMPARE_OUTCOME_HELP[row.outcome]} about={COMPARE_OUTCOME_WORDS[row.outcome]} />
+          <Help tip={`compare.${row.outcome}`} about={COMPARE_OUTCOME_WORDS[row.outcome]} />
           {row.first && <span className="muted compare-first">{firstWords(row.first)}</span>}
         </div>
       </div>
@@ -414,7 +412,7 @@ function BowerbirdsNothing({ nothing, held, on }: { nothing: BowerbirdNothing; h
     <>
       <span className="compare-nothing">
         <Part on={on}>{NOTHING}</Part> <span className="muted">·</span> {word}
-        <Help text={BOWERBIRD_NOTHING_HELP[nothing.cause]} about={word} />
+        <Help tip={`compare.nothing.${nothing.cause}`} about={word} />
         {verdict && <span className="compare-verdict">{verdict.word}</span>}
       </span>
       {compared ? (

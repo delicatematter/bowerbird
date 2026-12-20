@@ -4,7 +4,7 @@ import { call } from "./api";
 import { toOperationError } from "./common";
 import { Help } from "./help";
 import type { MediaPathCheckOutput } from "./types";
-import { FOLDER_STATE_LABEL, PLACEMENT_METHOD_LABEL, PLACEMENT_METHOD_WORDS } from "./words";
+import { FOLDER_STATE_LABEL, PLACEMENT_METHOD_LABEL } from "./words";
 
 /** How long typing rests before the folder is checked. */
 const PAUSE = 400;
@@ -56,7 +56,7 @@ export function FolderState({ folder, check, saved }: { folder: string; check?: 
   return (
     <>
       {FOLDER_STATE_LABEL.found} · {PLACEMENT_METHOD_LABEL[method]}
-      <Help text={PLACEMENT_METHOD_WORDS[method]} about={`${PLACEMENT_METHOD_LABEL[method]} in ${folder}`} />
+      <Help tip={`placement.${method}`} about={`${PLACEMENT_METHOD_LABEL[method]} in ${folder}`} />
     </>
   );
 }

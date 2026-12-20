@@ -6,6 +6,7 @@ import { after, test } from "node:test";
 import { createElement, type ComponentType } from "react";
 import type { Field, User } from "../src/types.ts";
 import { done, load, mount, words, type Answers } from "./page.ts";
+import { HINTS } from "../src/hints.ts";
 
 after(done);
 
@@ -23,7 +24,7 @@ const PREFIXES = [...new Set(Object.values(HOMES).flatMap((home) => home.setting
 const section = (p: string) =>
   field(p, "group", {
     fields: [
-      field(`${p}.pinned`, "text", { default: "1", pinned: "Set by BOWERBIRD_X", restarts: "Read once at start" }),
+      field(`${p}.category`, "text", { default: "1", pinned: "Set by BOWERBIRD_X", restarts: "Read once at start" }),
       field(`${p}.default`, "text", { default: "2" }),
       field(`${p}.file`, "text", { default: "3" }),
       field(`${p}.restarts`, "text", { restarts: "Read once at start" }),
@@ -34,7 +35,7 @@ const section = (p: string) =>
     ],
   });
 const nested = (p: string, leaf: object): object => p.split(".").reduceRight<object>((inner, name) => ({ [name]: inner }), leaf);
-const values = Object.assign({}, ...PREFIXES.map((p) => nested(p, { pinned: "x", set: { a: "y" } })));
+const values = Object.assign({}, ...PREFIXES.map((p) => nested(p, { category: "x", set: { a: "y" } })));
 const origins = Object.fromEntries(PREFIXES.map((p) => [`${p}.file`, "file /state/settings.yaml"]));
 
 const USER = { id: "user_1", email: "wren@example.invalid", display_name: "Wren", password: true } as unknown as User;
@@ -82,12 +83,12 @@ test("the OIDC-style group head and a pinned row each show one question mark hol
   const head = page.findAll((element) => element.matches("legend") && words(element).includes("Restarts"))[0];
   assert.ok(head);
   assert.match(words(head), /Pinned\s*Restarts\s*\?/);
-  const pinned = page.findAll((element) => element.dataset.key === "qbittorrent.pinned")[0];
-  assert.match(words(pinned.querySelector(".field-key") as Element), /qbittorrent\.pinned\s*Pinned\s*Restarts\s*\?$/);
+  const pinned = page.findAll((element) => element.dataset.key === "qbittorrent.category")[0];
+  assert.match(words(pinned.querySelector(".field-key") as Element), /qbittorrent\.category\s*Pinned\s*Restarts\s*\?$/);
   const mark = pinned.querySelector("button.help-mark") as HTMLElement;
   await page.click(mark);
   const tip = document.getElementById(mark.getAttribute("aria-describedby") ?? "") as HTMLElement;
-  assert.deepEqual([...tip.children].map((line) => words(line)), ["Its help.", "Set by BOWERBIRD_X", "Read once at start"]);
+  assert.deepEqual([...tip.children].map((line) => words(line)), [HINTS["qbittorrent.category"], "Set by BOWERBIRD_X", "Read once at start"]);
 });
 
 test("the pages that hold settings draw their rows", () => {

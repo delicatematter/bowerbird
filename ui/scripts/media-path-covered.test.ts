@@ -6,6 +6,7 @@ import { after, test } from "node:test";
 import { createElement, type ComponentType } from "react";
 import type { Field, PlacementRule, User } from "../src/types.ts";
 import { done, load, mount, words, type Answers, type Page } from "./page.ts";
+import { HINTS } from "../src/hints.ts";
 
 after(done);
 
@@ -75,7 +76,7 @@ for (const [where, page, address] of [
     const shown = await mount(page, address, answers({ standup: ["films", "shows"] }));
     assert.equal(cards("standup").length, 2);
     for (const card of cards("standup")) assert.match(words(card), /Covered/);
-    assert.equal(tip(shown, "standup covered"), "Its Titles go to films, shows first");
+    assert.equal(tip(shown, "standup covered"), HINTS["storage.covered"].replace("{by}", "films, shows"));
     for (const id of ["films", "shows"]) assert.doesNotMatch(row(id), /Covered/, id);
   });
 }
@@ -97,7 +98,7 @@ test("no two controls on Settings > Storage share a name, and a placement mark n
     .findAll((element) => element.tagName === "BUTTON" && !(element as HTMLButtonElement).disabled)
     .map((button) => button.getAttribute("aria-label") ?? words(button));
   assert.deepEqual(names.filter((name, at) => names.indexOf(name) !== at), []);
-  assert.equal(tip(page, "Hard link on standup"), "A second name for the download's file. No extra space");
+  assert.equal(tip(page, "Hard link on standup"), HINTS["placement.hardlink"]);
 });
 
 const fallback = (kind: string) => document.querySelector<HTMLElement>(`.media-column[data-kind="${kind}"] .media-default`) as HTMLElement;
@@ -110,6 +111,6 @@ test("a Default the server passes over for a Catch-all reads Covered, its mark n
   Object.assign(items, { default_for_films: "films", default_for_shows: "shows" });
   const page = await mount(settings, "/settings/storage", given);
   assert.match(words(fallback("film")), /Covered/);
-  assert.equal(tip(page, "films covered in Every other film"), "Its Titles go to standup first");
+  assert.equal(tip(page, "films covered in Every other film"), HINTS["storage.covered"].replace("{by}", "standup"));
   assert.doesNotMatch(words(fallback("show")), /Covered/);
 });

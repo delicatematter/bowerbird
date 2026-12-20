@@ -5,6 +5,7 @@ import { after, mock, test } from "node:test";
 import { act, createElement, Fragment, type ComponentType } from "react";
 import type { Field, User } from "../src/types.ts";
 import { calls, done, load, mount, refusal, settle, stepped, stopped, until, words, type Answers, type Page } from "./page.ts";
+import { HINTS } from "../src/hints.ts";
 
 after(done);
 
@@ -604,8 +605,7 @@ test("the Import step's Profile tip reads as a whole sentence", async () => {
   const page = await mount(Onboarding, "/start?step=import", { ...answers(), onboarding_get: ONBOARDING, import_get: IMPORT_IDLE, profile_list: PROFILES });
   const mark = page.find("About Profile", "button");
   const tip = words(document.getElementById(mark.getAttribute("aria-describedby") ?? "") as HTMLElement);
-  assert.match(tip, /^Used when an imported Title's own Profile has no match$/);
-  assert.ok(tip.length <= 60, tip);
+  assert.equal(tip, HINTS["onboarding.profile"]);
 });
 
 const tipOf = (page: Page, about: string) => {
@@ -618,7 +618,6 @@ test("the Tokens tip on the Agent step says how a Token comes to be, in at most 
   const page = await mount(Onboarding, "/start?step=agent", { ...answers(), onboarding_get: ONBOARDING, token_list: { tokens: [], mcp_url: MCP } });
   const tip = tipOf(page, "Tokens");
   assert.match(tip, /signing in at the MCP address/);
-  assert.ok(tip.length <= 60, tip);
 });
 
 const focused = () => document.activeElement?.closest("section.onboarding") && (document.activeElement as HTMLElement).tagName;

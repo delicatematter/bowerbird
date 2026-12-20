@@ -23,7 +23,8 @@ import {
 } from "../src/compare.ts";
 import { showsCompare } from "../src/nav.ts";
 import type { BowerbirdLine, BowerbirdNothing, CompareCounts, CompareRow, CompareVerdict, TheirLine } from "../src/types.ts";
-import { BOWERBIRD_NOTHING_HELP, BOWERBIRD_NOTHING_WORDS, COMPARE_OUTCOME_HELP, compareVerdictWords } from "../src/words.ts";
+import { BOWERBIRD_NOTHING_WORDS, compareVerdictWords } from "../src/words.ts";
+import { HINTS } from "../src/hints.ts";
 
 const ours = (at: string, release = "Paper.Lanterns.2025.2160p.WEB-DL-GRP"): BowerbirdLine => ({
   at,
@@ -111,7 +112,7 @@ test("in Shadow the header shows Compare and not Activity; in Active the reverse
 });
 
 test("every question mark says it in at most 60 characters", () => {
-  for (const help of [...Object.values(COMPARE_OUTCOME_HELP), ...Object.values(BOWERBIRD_NOTHING_HELP)]) {
+  for (const help of Object.entries(HINTS).flatMap(([id, text]) => (id.startsWith("compare.") ? [text] : []))) {
     assert.ok(help.length > 0 && help.length <= 60, help);
   }
 });
@@ -204,7 +205,10 @@ test("every cause of Bowerbird's nothing has a word and a question mark", () => 
     causes.map((cause) => BOWERBIRD_NOTHING_WORDS[cause]),
     ["Not wanted", "Not matched", "Not listed", "Refused", "Ruled out", "Choosing", "Same file", "Not seen"],
   );
-  assert.deepEqual(Object.keys(BOWERBIRD_NOTHING_HELP).sort(), [...causes].sort());
+  assert.deepEqual(
+    Object.keys(HINTS).flatMap((id) => (id.startsWith("compare.nothing.") ? [id.slice("compare.nothing.".length)] : [])).sort(),
+    [...causes].sort(),
+  );
 });
 
 test("a Not seen verdict is a word, with the Level, the reason or the episode named behind it", () => {

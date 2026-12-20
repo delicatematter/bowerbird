@@ -8,6 +8,7 @@ import { Confirm, useConfirm } from "../confirm";
 import { same } from "../draft";
 import { DraftProvider, FieldEditor, FieldError, useDraft, type Access } from "../fields";
 import { FormPage, Refusals } from "../form";
+import { HintScope } from "../help";
 import { PageHead } from "../page-head";
 import { Link, redirect, useLocation } from "../router";
 import { TestButton } from "../test-button";
@@ -63,7 +64,9 @@ export function AdapterPage({ id }: { id: string }) {
   const saved = useRef<() => void>(undefined);
   return (
     <DraftProvider key={`${id}?${from ?? ""}`} onSaved={() => saved.current?.()}>
-      <AdapterForm id={id} from={from} saved={saved} />
+      <HintScope value="adapter.">
+        <AdapterForm id={id} from={from} saved={saved} />
+      </HintScope>
     </DraftProvider>
   );
 }

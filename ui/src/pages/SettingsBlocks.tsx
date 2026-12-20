@@ -50,9 +50,7 @@ import {
   NOT_VALID_YAML,
   PASSWORD_OFF_NEEDS,
   PASSWORD_SIGN_IN,
-  passwordOffHelp,
   PLACEMENT_METHOD_LABEL,
-  PLACEMENT_METHOD_WORDS,
   PRIMARY_MATCHING,
   PRIMARY_MATCHING_WORDS,
   WARNING_KIND_LABEL,
@@ -62,13 +60,12 @@ import {
   configKindOne,
   capitalized,
   countOf,
-  coveredHelp,
   everyOther,
   groupWords,
   kindWord,
   typedName,
 } from "../words";
-import { Help } from "../help";
+import { Help, HintScope, tipText } from "../help";
 import { session } from "../auth";
 import { say } from "../notice";
 
@@ -203,7 +200,7 @@ function PasswordKept({ provider }: { provider: string }) {
       <Switch on label={PASSWORD_SIGN_IN} disabled onChange={() => {}} />
       <span className="field-mark">
         <span className="origin-word">{PASSWORD_OFF_NEEDS}</span>
-        <Help text={passwordOffHelp(provider)} about={`${PASSWORD_SIGN_IN} ${PASSWORD_OFF_NEEDS}`} />
+        <Help tip="auth.password_off" fill={{ provider }} about={`${PASSWORD_SIGN_IN} ${PASSWORD_OFF_NEEDS}`} />
       </span>
     </>
   );
@@ -560,31 +557,19 @@ export function ItemErrors({ file, errors, fields }: { file?: Item; errors: Save
 }
 
 /** One Config item's fields in the nearest Draft, with what refused it, on disk or in the last save. */
-/** Why Bowerbird connects to a Jellyfin or Plex server, and what it fetches and keeps: behind the heading's mark. */
-const CONNECTION_HELP: Record<string, string> = {
-  jellyfin_sink:
-    "Bowerbird tells Jellyfin which folders changed after it places, replaces or deletes files, so Jellyfin rescans only those. With Sync watch data on, it also reads what each Jellyfin account played and stores when each film and show was last played, for the Watched column.",
-  plex_server:
-    "With Sync watch data on, Bowerbird reads what the Plex account behind its X-Plex-Token played and stores when each film and show was last played, for the Watched column.",
-};
-
-/** Kinds whose hint sits on their Settings heading (`ConnectionHelp`), so their dialogs draw none. */
-const HINT_ON_HEADING = new Set(["jellyfin_sink", "plex_server"]);
-
-const withoutHints = (field: Field): Field => ({ ...field, description: null, fields: field.fields.map(withoutHints) });
-
 function ItemFields(props: { kind: string; id: string; fields: Field[]; file?: Item }) {
-  const { kind, id, file } = props;
-  const fields = HINT_ON_HEADING.has(kind) ? props.fields.map(withoutHints) : props.fields;
+  const { kind, id, file, fields } = props;
   const { access, drafted, errors } = useItemAccess(props);
   return (
     <>
       <ItemErrors file={file} errors={errors} fields={fields.filter((field) => access.shows?.(field) ?? true)} />
       {(file?.item !== null || drafted) && (
         <SecretNamesUnder value={`${kind}.${id}.`}>
-          {fields.map((field) => (
-            <FieldEditor key={field.key} field={field} access={access} />
-          ))}
+          <HintScope value={`${kind}.`}>
+            {fields.map((field) => (
+              <FieldEditor key={field.key} field={field} access={access} />
+            ))}
+          </HintScope>
         </SecretNamesUnder>
       )}
       {file && file.item === null && !drafted && <p className="trouble">{NOT_VALID_YAML}</p>}
@@ -601,8 +586,8 @@ export function ConfigList({ kind }: { kind: string }) {
   const one = configKindOne(kind) ?? kind;
   const many = configKindMany(kind) ?? kind;
   const empty = list.status === "ready" && (list.value.kinds[0]?.items ?? []).length === 0;
-  const help = CONNECTION_HELP[kind];
-  const head = <ListHead title={help ? <>{many} <Help text={help} about={many} /></> : many} add={<AddButton thing={one} quiet={empty} onClick={() => setOpen({})} />} />;
+  const tip = `connections.${kind}`;
+  const head = <ListHead title={tipText(tip) ? <>{many} <Help tip={tip} about={many} /></> : many} add={<AddButton thing={one} quiet={empty} onClick={() => setOpen({})} />} />;
   if (list.status !== "ready") {
     return (
       <>
@@ -845,7 +830,7 @@ function ItemForm(props: Parameters<typeof ConfigItemForm>[0]) {
   );
 }
 
-const MediaPathOrderHelp = () => <Help text="The first Media path to take a new Title gets it" about="Media path order" />;
+const MediaPathOrderHelp = () => <Help tip="storage.order" about="Media path order" />;
 
 /** A Media path as the board draws it. */
 type Placed = {
@@ -1069,7 +1054,7 @@ export function MediaPaths(props: { kinds?: readonly string[] }) {
             <h3 className="media-column-head">
               <span>
                 {NOTHING_NEW_LABEL}
-                <Help text="It keeps its files and takes only a pick or a move" about={NOTHING_NEW_LABEL} />
+                <Help tip="storage.nothing_new" about={NOTHING_NEW_LABEL} />
               </span>
             </h3>
             <ul className="media-cards">
@@ -1123,13 +1108,13 @@ export function MediaPaths(props: { kinds?: readonly string[] }) {
 }
 
 /** How files are put in a Media path, as its probe and Config say; nothing while unknown. */
-function methodOf(status?: MediaPathStatus): { word: string; detail?: string; trouble?: string } | undefined {
+function methodOf(status?: MediaPathStatus): { word: string; tip?: string; detail?: string; trouble?: string } | undefined {
   // The server gives no effective methods only to a Media path its probe found read-only.
   const first = status?.effective_methods[0];
   const probe = status?.probe;
   if (status !== undefined && first === undefined) return { word: FOLDER_STATE_LABEL.read_only, detail: probe?.error ?? undefined, trouble: "pill pill-trouble" };
   // Without Config or a probe the methods are only a default guess: say nothing about them.
-  if (first && (status?.storage.filesystem != null || probe?.found != null)) return { word: PLACEMENT_METHOD_LABEL[first], detail: PLACEMENT_METHOD_WORDS[first] };
+  if (first && (status?.storage.filesystem != null || probe?.found != null)) return { word: PLACEMENT_METHOD_LABEL[first], tip: `placement.${first}` };
   // Unprobed (always so in Shadow, which writes nothing there) shows nothing: no one can act on it.
   if (probe?.error) return { word: FOLDER_STATE_LABEL.failed, detail: probe.error, trouble: "trouble" };
   return undefined;
@@ -1150,7 +1135,7 @@ function PathState({ id, status, suffix }: { id: string; status?: MediaPathStatu
       {method && (
         <span className="nowrap media-method">
           <span className={method.trouble}>{method.word}</span>
-          <Help text={method.detail} about={`${method.word} on ${id}${suffix}`} />
+          <Help tip={method.tip} text={method.detail} about={`${method.word} on ${id}${suffix}`} />
         </span>
       )}
     </>
@@ -1190,7 +1175,7 @@ function Covered({ id, by, suffix }: { id: string; by?: string[]; suffix: string
   return (
     <span className="nowrap">
       <span className="pill pill-trouble">{COVERED_LABEL}</span>
-      <Help text={coveredHelp(by)} about={`${id} covered${suffix}`} />
+      <Help tip="storage.covered" fill={{ by: by.join(", ") }} about={`${id} covered${suffix}`} />
     </span>
   );
 }
@@ -1221,7 +1206,7 @@ function useRemove(props: Removal) {
       button: (
         <span className="nowrap">
           <BinButton label={label} disabled />
-          <Help text="The last Media path cannot be removed" about={label} />
+          <Help tip="storage.last" about={label} />
         </span>
       ),
       confirm: null,
@@ -1373,7 +1358,7 @@ function DefaultCard(props: {
       <span className="media-default-head">
         <span>
           {words}
-          <Help text={`Where a ${kind} goes when no card above takes it`} about={words} />
+          <Help tip={`storage.default.${kind}`} about={words} />
         </span>
         {entry && <PathState id={entry.id} status={entry.status} suffix={suffix} />}
       </span>
@@ -1579,48 +1564,52 @@ function MediaPathFields(props: Parameters<typeof MediaPathDialog>[0] & { latest
       ready={id !== "" && !taken && folderReady}
       onClose={() => props.onDone()}
     >
-      <ItemErrors errors={elsewhere} fields={[]} />
-      {adding && (
-        <div className={`field${nameError ? " invalid" : ""}`} data-key="id" onBlur={leave}>
-          <FieldKey name="id">
-            <RequiredMark when />
-            <HelpMark field={field.fields.find((child) => child.key === "id") ?? field} name="id" />
-          </FieldKey>
-          <div className="field-value">
-            <input type="text" aria-label="id" autoFocus required value={id} onChange={(event) => write({ ...added, id: typedName(event.target.value) })} />
-            {nameError && <FieldError>{nameError}</FieldError>}
-          </div>
-        </div>
-      )}
-      {field.fields
-        .filter((child) => child !== storage && child !== placementField && child.key !== "id")
-        .map((child) =>
-          child.key === "path" ? (
-            <div key={child.key} onBlur={() => check(folder)}>
-              <FieldEditor field={child} access={access} />
-              <p className="folder-state">
-                <FolderState folder={folder} check={checks[folder]} saved={savedHere} />
-                {overlaps && <FieldError>{overlaps}</FieldError>}
-              </p>
+      <HintScope value="library.media_paths.">
+        <ItemErrors errors={elsewhere} fields={[]} />
+        {adding && (
+          <div className={`field${nameError ? " invalid" : ""}`} data-key="id" onBlur={leave}>
+            <FieldKey name="id">
+              <RequiredMark when />
+              <HelpMark field={field.fields.find((child) => child.key === "id") ?? field} name="id" />
+            </FieldKey>
+            <div className="field-value">
+              <input type="text" aria-label="id" autoFocus required value={id} onChange={(event) => write({ ...added, id: typedName(event.target.value) })} />
+              {nameError && <FieldError>{nameError}</FieldError>}
             </div>
-          ) : (
-            <FieldEditor key={child.key} field={child} access={access} />
-          ),
+          </div>
         )}
-      {placementField && (
-        <Rules
-          id={id}
-          field={placementField}
-          rules={rules}
-          tags={props.tags}
-          errors={errors.filter((error) => error.field.startsWith(`${own}.placement`)).map((error) => error.message)}
-          onChange={(next) => write(withAt(value, "placement", next) as Record<string, unknown>)}
-        />
-      )}
-      {filesystem && <FieldEditor field={filesystem} access={access} />}
-      {unset.map((child) => (
-        <FieldEditor key={child.key} field={child} access={library} />
-      ))}
+        {field.fields
+          .filter((child) => child !== storage && child !== placementField && child.key !== "id")
+          .map((child) =>
+            child.key === "path" ? (
+              <div key={child.key} onBlur={() => check(folder)}>
+                <FieldEditor field={child} access={access} />
+                <p className="folder-state">
+                  <FolderState folder={folder} check={checks[folder]} saved={savedHere} />
+                  {overlaps && <FieldError>{overlaps}</FieldError>}
+                </p>
+              </div>
+            ) : (
+              <FieldEditor key={child.key} field={child} access={access} />
+            ),
+          )}
+        {placementField && (
+          <Rules
+            id={id}
+            field={placementField}
+            rules={rules}
+            tags={props.tags}
+            errors={errors.filter((error) => error.field.startsWith(`${own}.placement`)).map((error) => error.message)}
+            onChange={(next) => write(withAt(value, "placement", next) as Record<string, unknown>)}
+          />
+        )}
+        {filesystem && <FieldEditor field={filesystem} access={access} />}
+      </HintScope>
+      <HintScope value="library.">
+        {unset.map((child) => (
+          <FieldEditor key={child.key} field={child} access={library} />
+        ))}
+      </HintScope>
       {adding && <MediaPathPromise />}
     </DraftDialog>
   );

@@ -81,7 +81,6 @@ import type {
   WantDetail,
   WantProgress,
   WantState,
-  WantsBetterReason,
   Warning,
   WarningAnswer,
   WarningKind,
@@ -94,10 +93,10 @@ import KIND_PHRASES from "../../crates/bowerbird-process/src/track_kind_words.js
 
 export const kindWord = (kind: Kind) => (isShow(kind) ? "Show" : "Film");
 
-/** The Numbering Tags the add dialog offers; `help` is what one does to a show, behind its question mark. */
-export const NUMBERING_TAGS: Record<string, { label: string; help: string }> = {
-  daily: { label: "Daily", help: "Searched by air date, one episode at a time" },
-  anime: { label: "Anime", help: "Also searched by its number across all seasons" },
+/** The Numbering Tags the add dialog offers; what one does to a show is its hint, `tag.<name>`. */
+export const NUMBERING_TAGS: Record<string, { label: string }> = {
+  daily: { label: "Daily" },
+  anime: { label: "Anime" },
 };
 
 /** Pick Release's two answers: Bowerbird chooses, or the person does. */
@@ -165,9 +164,6 @@ export const STEP_MARK_WORDS = { done: "Done", skipped: SKIPPED_LABEL } as const
 
 /** A Media path no new Title goes to: other Media paths' rules take them first (`MediaPathStatus.covered_by`). */
 export const COVERED_LABEL = "Covered";
-
-/** Behind Covered's mark: where its Titles go instead. */
-export const coveredHelp = (by: string[]) => `Its Titles go to ${by.join(", ")} first`;
 
 /** A Kind's Default card: what no card above it takes. */
 export const everyOther = (kind: string) => `Every other ${kind}`;
@@ -346,44 +342,9 @@ export const WANT_STATE_LABEL: Record<WantState, string> = {
   canceled: "Canceled",
 };
 
-/** Each Want state's one line behind its question mark: plain words, no stage names. */
-export const WANT_STATE_HELP: Record<WantState, string> = {
-  needs_pick: "Several Titles match its name. Pick one.",
-  not_matched: "The metadata source has not matched it yet",
-  needs_help: "A download or file failed and needs your choice",
-  error: "The download client stopped a download on an error",
-  client_down: "The download client is not answering",
-  no_tracker: "No Tracker is set up to search",
-  read_only: "Its Media path takes no new files",
-  no_place: "No Media path takes it",
-  stalled: "A download stopped moving",
-  not_started: "A download has had no data yet",
-  paused: "A download is paused in the download client",
-  downloading: "It is downloading in the download client",
-  shadowed: "Bowerbird chose a Release and downloaded nothing",
-  queued: "A Release is taken and waits for the download client",
-  processing: "It is being unpacked, checked or moved into the Library",
-  choosing: "Bowerbird is collecting Releases to pick the best",
-  searching: "Bowerbird is asking the Trackers now",
-  stopped: "The download was canceled. It waits for Search now or a pick",
-  missing: "It is out, but not in the Library or on its way",
-  unreleased: "Everything released so far is here. More is still to come.",
-  may_return: "Everything is here. The show may get more episodes",
-  off_target: "Everything is here, but a file is off its size target",
-  available: "Everything asked for is here",
-  canceled: "Nothing is wanted. Its files stay",
-};
-
-/** Behind a Want's Wants better reason (#2791). */
-export const WANTS_BETTER_REASON_HELP: Record<WantsBetterReason, string> = {
-  below_top_level: "A file is below the Profile's top Level or meets none",
-  off_target: "A file is off its Level's size target",
-  language_standing: "A file's language ranks below the best on the Languages list",
-};
-
-/** A Want state's help for its Kind: a film not out yet waits for one date, not for more episodes. */
-export function wantStateHelp(state: WantState, kind: Kind | undefined): string {
-  return state === "unreleased" && kind === "film" ? "Waits for its first cinema, digital or disc date" : WANT_STATE_HELP[state];
+/** A Want state's hint id for its Kind: a film not out yet waits for one date, not for more episodes. */
+export function wantStateTip(state: WantState, kind: Kind | undefined): string {
+  return state === "unreleased" && kind === "film" ? "want.unreleased.film" : `want.${state}`;
 }
 
 /** What a failed Job came to (vocabulary.md, Job outcome). */
@@ -392,13 +353,6 @@ export const JOB_OUTCOME_LABEL: Record<JobOutcome, string> = {
   none_fit: NONE_FITS_LABEL,
   canceled: "Canceled",
   failed: "Failed",
-};
-
-/** Canceled needs none: who canceled sits beside it. */
-export const JOB_OUTCOME_HELP: Partial<Record<JobOutcome, string>> = {
-  nothing_found: "The Trackers it asked listed nothing",
-  none_fit: "It saw Releases but took none",
-  failed: "It hit an error, or no Tracker answered",
 };
 
 /** What a Want's last search or match try came to. */
@@ -415,13 +369,6 @@ export const ATTEMPT_OUTCOME_LABEL: Record<AttemptOutcome, string> = {
   several: "Several matches",
   refused: "Match refused",
   unanswered: "No answer",
-};
-
-/** Behind a last search's word; a match try's words need none. */
-export const ATTEMPT_OUTCOME_HELP: Partial<Record<AttemptOutcome, string>> = {
-  none_fit: JOB_OUTCOME_HELP.none_fit,
-  nothing_found_yet: "Nothing listed so far. It is still looking",
-  failed: JOB_OUTCOME_HELP.failed,
 };
 
 /** A show's Parts by state after the one in the Library, the same words in lower case. */
@@ -1259,15 +1206,6 @@ export function scanNews(scan: { adopted: number; unmatched: number; gone: numbe
   return words.join(", ");
 }
 
-/** What the first Placement method a Media path tries is, and what it costs: its label's tooltip. */
-export const PLACEMENT_METHOD_WORDS: Record<PlacementMethod, string> = {
-  block_share: "Shares the download's blocks and uses no extra space",
-  reflink: "Copies by sharing the download's blocks. No extra space",
-  hardlink: "A second name for the download's file. No extra space",
-  copy: "A full copy of the download. It takes its size again",
-  move: "Moves the file out of the Unpack folder. No extra space",
-};
-
 /** A typed folder's state on onboarding's Media paths step, from `media_path_check` (#2519), and a Settings Media path's probe. */
 export const FOLDER_STATE_LABEL = {
   unpicked: "Not picked",
@@ -1304,15 +1242,10 @@ export function ordinal(n: number): string {
 /** The only download client (BEHAVIORS 10.3). */
 export const DOWNLOAD_CLIENT_NAME = "qBittorrent";
 
-/** What makes a Token (BEHAVIORS 9.2): there is no button for one. */
-export const TOKENS_TIP = "An agent gets one by signing in at the MCP address";
-
 export const PASSWORD_SIGN_IN = "auth.password_sign_in";
 
 /** Why `auth.password_sign_in` cannot be turned off from this Session, in one word. */
 export const PASSWORD_OFF_NEEDS = "SSO";
-
-export const passwordOffHelp = (provider: string) => `Sign in with ${provider} to turn it off`;
 
 const CHOICE_NAMES: Record<string, string> = {
   auth: "Sign-in",
@@ -1435,9 +1368,8 @@ export function changedValueWords(value: unknown): string | undefined {
   return items.every((item, index) => item !== undefined && !Array.isArray(value[index])) ? items.join(", ") : undefined;
 }
 
-/** A Feed with a gap open (`feed_list` `gap_open`), and its tip. */
+/** A Feed with a gap open (`feed_list` `gap_open`); its tip is `feed.gap`. */
 export const FEED_GAP_LABEL = "Gap: catching up";
-export const FEED_GAP_HELP = "A poll missed some Releases, so the backlog search hurries";
 
 export const UNCHECKED_LABEL: Record<Unchecked, string> = {
   disc: "Disc image",
@@ -1688,9 +1620,6 @@ export function adapterSavedWords(adapter: Pick<ListedAdapter, "by" | "saved_at"
   return `${adapter.by.name} · ${momentLabel(adapter.saved_at, now)}`;
 }
 
-/** Behind Unmanaged's mark: BEHAVIORS.md 5.8. */
-export const UNMANAGED_HELP = `Bowerbird removes nothing: ${DOWNLOAD_CLIENT_NAME}'s own limits apply`;
-
 /**
  * A Tracker's seeding rule: Unmanaged, At once, or its conditions joined by `·` under any and `+` under all
  * (`ratio 2 · 5 d`). A `0s` seed time is met at once: under any it is the whole rule, under all it adds nothing.
@@ -1785,7 +1714,7 @@ export function jobWord(
   job: Pick<JobSummary, "state" | "stage"> &
     Partial<Pick<JobSummary, "needs_help" | "placed" | "shadowed_at" | "canceled" | "taken_over" | "outcome">>,
   download?: DownloadWordOf | null,
-): { word: string; tone?: Tone; help?: string } {
+): { word: string; tone?: Tone; tip?: string } {
   const placed = job.state === "succeeded" && job.placed ? PLACED_LABEL[job.placed] : undefined;
   if (placed) return placed;
   if (job.state === "running") {
@@ -1797,7 +1726,7 @@ export function jobWord(
     if (job.needs_help) return { word: WANT_STATE_LABEL.needs_help, tone: tone("needs_help") };
     const outcome = job.outcome ?? "failed";
     if (outcome === "canceled") return { word: JOB_OUTCOME_LABEL.canceled, tone: "off" };
-    return { word: JOB_OUTCOME_LABEL[outcome], tone: tone("missing"), help: JOB_OUTCOME_HELP[outcome] };
+    return { word: JOB_OUTCOME_LABEL[outcome], tone: tone("missing"), tip: `job.${outcome}` };
   }
   if (job.state === "succeeded") return { word: job.stage === "move" ? MOVED_LABEL : JOB_STATE_LABEL.succeeded };
   if (job.taken_over) return { word: TAKEN_OVER_LABEL, tone: "off" };
@@ -2126,8 +2055,6 @@ const STEP_WORDS: Record<string, string> = {
 export const PREFER_HDR_WORD = "Prefer HDR";
 /** Tuner names for the engine settings it shows; the stored keys stay `engine.<key>`. */
 export const TUNER_SETTING_NAMES = { languages: "Languages", upgrade_language_when_done: "Language upgrade" } as const;
-/** Help on the Tuner Trackers heading: what a Tracker's points are. */
-export const TRACKER_POINTS_HELP = "Tracker priority. Number to add to the overall score.";
 
 /** What set the picked Release above the next best. */
 export const DECIDED_BY_WORDS: Record<Exclude<DecidedBy, "only">, string> = {
@@ -2201,11 +2128,6 @@ export const COMPARE_OUTCOME_WORDS: Record<CompareOutcome, string> = {
   differed: "Differed",
 };
 
-export const COMPARE_OUTCOME_HELP: Record<CompareOutcome, string> = {
-  matched: "Both chose the same Release",
-  differed: "The latest choices differ, or one side chose nothing",
-};
-
 /** What differs on a Differed row: a word each, and the side that chose nothing named by the other. */
 export const COMPARE_DIFF_WORDS: Record<CompareDiff, string> = {
   release: "Release",
@@ -2251,17 +2173,6 @@ export const BOWERBIRD_NOTHING_WORDS: Record<BowerbirdNothing["cause"], string> 
   choosing: WANT_STATE_LABEL.choosing,
   same_as_their_file: "Same file",
   not_seen: "Not seen",
-};
-
-export const BOWERBIRD_NOTHING_HELP: Record<BowerbirdNothing["cause"], string> = {
-  not_wanted: "No open Want has it, or it is outside the Scope",
-  not_matched: WANT_STATE_HELP.not_matched,
-  not_listed: "It is wanted, but Bowerbird has not listed it yet",
-  refused: "A Refusal names their Release",
-  ruled_out: "Bowerbird judged their Release and did not take it",
-  choosing: "Bowerbird judged their Release and is still choosing",
-  same_as_their_file: "Their Release is no better than the file held",
-  not_seen: "Bowerbird has stored no Release with their name",
 };
 
 /** A cell that chose nothing. */
@@ -2312,5 +2223,4 @@ export const CHOSE = "chose";
 /** A line from Compare's own search for their grab: what Bowerbird would have taken. */
 export const WOULD_TAKE = "would take";
 
-/** What Locked means, in its one help mark (#2757). */
-export const LOCKED_HELP = "The files held are kept. No Release replaces them.";
+
