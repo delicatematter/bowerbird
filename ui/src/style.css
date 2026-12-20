@@ -6013,10 +6013,63 @@ tr.pick-row:hover {
   background: inherit;
 }
 
-.organizer-head {
+/* The names band and the one-row head stay at the top as the list scrolls. */
+.organizer-top {
   position: sticky;
   top: 0;
   z-index: 3;
+  min-width: var(--org-width);
+  background: var(--graphite);
+}
+
+.organizer-top .organizer-pin {
+  z-index: 4;
+}
+
+/* Only the Profile and Media path boxes draw; the band is as tall as the longest name. */
+.organizer-band {
+  display: grid;
+  grid-template-columns: var(--org-cols);
+  align-items: end;
+  padding-top: 6px;
+}
+
+.organizer-band > .organizer-pin {
+  position: sticky;
+  left: var(--org-left, 0);
+  align-self: stretch;
+  background: var(--graphite);
+}
+
+.organizer-band > .organizer-names {
+  display: flex;
+  overflow: auto hidden;
+  scrollbar-width: none;
+}
+
+.upright {
+  display: flex;
+  flex: 0 0 32px;
+  justify-content: center;
+  align-items: flex-end;
+  padding-bottom: 6px;
+}
+
+/* Read bottom to top: vertical-rl runs top to bottom, the turn reverses it. 108px and 6px each side make the band 120px at most. */
+.upright-name {
+  max-height: 108px;
+  overflow: hidden;
+  color: var(--mute);
+  font-size: var(--type-s);
+  line-height: 1;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+}
+
+.organizer-row.organizer-head {
+  height: 36px;
   border-bottom: 1px solid var(--rule);
   color: var(--mute);
   font-size: var(--type-s);
@@ -6025,40 +6078,38 @@ tr.pick-row:hover {
 
 .organizer-head > * {
   display: flex;
-  flex-direction: column;
-  justify-content: flex-end;
-  padding-bottom: 8px;
+  align-items: center;
   line-height: 1.3;
 }
 
-.organizer-head > .organizer-pin {
-  z-index: 4;
-}
-
 .organizer-head > .organizer-right {
-  align-items: flex-end;
+  justify-content: flex-end;
 }
 
 .organizer-head > :last-child {
-  align-items: center;
+  justify-content: center;
 }
 
 .organizer-head > .organizer-title-head {
-  flex-flow: row wrap;
-  align-content: flex-end;
-  align-items: center;
-  gap: 4px 12px;
-  overflow: visible;
+  gap: 12px;
 }
 
+/* Two 16px lines, counts over controls, so the Title cell fits the 36px row at its least width. */
 .organizer-picking {
-  display: contents;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  line-height: 16px;
 }
 
 .organizer-picks {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
+}
+
+.organizer-picks button.link {
+  font-size: var(--type-s);
 }
 
 .organizer-count {
@@ -6191,8 +6242,7 @@ tr.pick-row:hover {
   left: 0;
   z-index: 1;
   flex: 0 0 0;
-  align-self: flex-start;
-  padding: 4px 0 0 6px;
+  padding-left: 12px;
   white-space: nowrap;
   overflow: visible;
 }
@@ -6202,22 +6252,6 @@ tr.pick-row:hover {
   display: flex;
   flex: 0 0 auto;
   height: 100%;
-}
-
-.angled {
-  position: relative;
-  flex: 0 0 32px;
-  height: 100%;
-}
-
-.angled-name {
-  position: absolute;
-  bottom: 30px;
-  left: 16px;
-  font-size: var(--type-s);
-  line-height: 1;
-  transform-origin: 0 100%;
-  white-space: nowrap;
 }
 
 .organizer-row > .organizer-title {

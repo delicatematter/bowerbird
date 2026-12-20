@@ -43,33 +43,12 @@ type Column =
   | (Sized & { key: "kind" | "title" | "locked" | "resolution" | "hdr" | "size" | "target" | "watched" | "remove" })
   | (Sized & { key: "profile" | "mediaPath"; values: string[] });
 
-/** Row and column sizes in px: the product's list row, and a dot in its column. */
+/** Row and column sizes in px: the product's list row, and a dot in its column. The head row's 36px is in style.css. */
 const ROW = 40;
 const DOT = 32;
-/** A Profile or Media path head is drawn at ANGLE, reading upward to the right. */
-const ANGLE = 70;
 const BOX_MIN = 60;
-const HEAD_LETTER = 7;
-const HEAD_BASE = 32;
-/** The head row's least height: the Title cell's two lines. */
-const HEAD_MIN = 88;
-/** The head box's thin scrollbar takes its height from the names. */
-const HEAD_SCROLLBAR = 8;
 
-const nameLength = (values: string[]) => Math.max(0, ...values.map((value) => value.length)) * HEAD_LETTER;
-
-/** The room the longest name needs to the right of its column, so a head and its rows scroll the same distance. */
-const tailOf = (values: string[]) => (values.length > 0 ? Math.ceil(nameLength(values) * Math.cos((ANGLE * Math.PI) / 180)) + 6 : 0);
-const trackOf = (values: string[]) => values.length * DOT + tailOf(values);
-
-/** How tall the head row must be for the longest name at its angle. */
-const headHeight = (columns: Column[]) =>
-  Math.max(
-    HEAD_MIN,
-    ...columns.map((column) =>
-      "values" in column ? Math.ceil(HEAD_BASE + HEAD_SCROLLBAR + nameLength(column.values) * Math.sin((ANGLE * Math.PI) / 180) + 6) : 0,
-    ),
-  );
+const trackOf = (values: string[]) => values.length * DOT;
 
 function columnsOf(profiles: string[], mediaPaths: string[], watching: boolean): Column[] {
   const box = (values: string[]) => ({ width: values.length > 0 ? `minmax(${BOX_MIN}px, ${trackOf(values)}px)` : "0px", min: values.length > 0 ? BOX_MIN : 0 });
@@ -245,8 +224,8 @@ function Board(props: {
   const taskOf = useMemo(() => new Map(tasks.map((counts) => [counts.title_id, taskSaid(counts, running)])), [tasks, running]);
 
   const columns = useMemo(() => columnsOf(profileIds, pathIds, watching), [profileIds, pathIds, watching]);
-  const head = useMemo(() => headHeight(columns), [columns]);
   const box = useRef<HTMLDivElement>(null);
+  const heads = useRef<HTMLDivElement>(null);
   const place = useRef({ profile: 0, mediaPath: 0 });
   // Built once, so React keeps each box's ref instead of re-attaching it every render.
   const sideways: Sideways = useMemo(() => {
@@ -283,6 +262,7 @@ function Board(props: {
     const element = box.current;
     if (!element) return;
     const top = next * ROW;
+    const head = heads.current?.offsetHeight ?? 0;
     if (top < element.scrollTop) element.scrollTop = top;
     else if (top + ROW + head > element.scrollTop + element.clientHeight) element.scrollTop = top + ROW + head - element.clientHeight;
   };
@@ -398,36 +378,45 @@ function Board(props: {
       )}
       <div className="organizer-card">
         <div className="organizer-scroll" ref={box} tabIndex={0} aria-label="Titles" onClick={onClick} onContextMenu={onContextMenu}>
-          <div className="organizer-row organizer-head" style={{ ...grid, height: head }}>
-            {columns.map((column, index) => (
-              <Head
-                key={column.key}
-                column={column}
-                index={index}
-                columns={columns}
-                sideways={sideways}
-                deleting={deleting}
-                picking={
-                  <>
-                    <span className="organizer-count">
-                      <b>{shown.length}</b> shown
-                    </span>
-                    <span className="organizer-count">
-                      <b>{pickedCount}</b> picked
-                    </span>
-                    <span className="organizer-picks">
-                      <button type="button" onClick={() => setPicked(new Set(shown.map((row) => row.title.id)))}>
-                        Pick all
-                      </button>
-                      <button type="button" disabled={pickedCount === 0} onClick={() => setPicked(new Set())}>
-                        Unpick
-                      </button>
-                      <Help about="Keys" text={<KeyList />} />
-                    </span>
-                  </>
-                }
-              />
-            ))}
+          <div className="organizer-top" ref={heads} style={grid}>
+            <div className="organizer-band">
+              {columns.map((column, index) => (
+                <Band key={column.key} column={column} index={index} columns={columns} sideways={sideways} />
+              ))}
+            </div>
+            <div className="organizer-row organizer-head">
+              {columns.map((column, index) => (
+                <Head
+                  key={column.key}
+                  column={column}
+                  index={index}
+                  columns={columns}
+                  sideways={sideways}
+                  deleting={deleting}
+                  picking={
+                    <>
+                      <span className="organizer-picks">
+                        <span className="organizer-count">
+                          <b>{shown.length}</b> shown
+                        </span>
+                        <span className="organizer-count">
+                          <b>{pickedCount}</b> picked
+                        </span>
+                      </span>
+                      <span className="organizer-picks">
+                        <button type="button" className="link" onClick={() => setPicked(new Set(shown.map((row) => row.title.id)))}>
+                          Pick all
+                        </button>
+                        <button type="button" className="link" disabled={pickedCount === 0} onClick={() => setPicked(new Set())}>
+                          Unpick
+                        </button>
+                        <Help about="Keys" text={<KeyList />} />
+                      </span>
+                    </>
+                  }
+                />
+              ))}
+            </div>
           </div>
           <div className="organizer-body" style={{ height: shown.length * ROW }}>
             {shown.slice(first, last).map((row, offset) => {
@@ -514,15 +503,7 @@ function Head(props: {
     return (
       <div className={[...classes, "organizer-box"].join(" ")} {...sideways(column.key)}>
         <span className="organizer-group-name">{HEADS[column.key]}</span>
-        <div className="organizer-track" style={{ width: trackOf(column.values) }}>
-          {column.values.map((value) => (
-            <div key={value} className="angled" title={`${HEADS[column.key]} ${value}`}>
-              <span className="angled-name" style={{ transform: `rotate(-${ANGLE}deg)` }}>
-                {value}
-              </span>
-            </div>
-          ))}
-        </div>
+        <div className="organizer-track" style={{ width: trackOf(column.values) }} />
       </div>
     );
   }
@@ -532,6 +513,26 @@ function Head(props: {
     <div className={[...classes, right ? "organizer-right" : "", column.key === "title" ? "organizer-title-head" : ""].join(" ")} style={style} title={hover}>
       <span>{column.key === "remove" ? removeWord(deleting) : HEADS[column.key]}</span>
       {column.key === "title" && <div className="organizer-picking">{picking}</div>}
+    </div>
+  );
+}
+
+/** The names band over the head: each Profile or Media path name upright over its dots; every other column is empty. */
+function Band({ column, index, columns, sideways }: { column: Column; index: number; columns: Column[]; sideways: Sideways }) {
+  if (column.key !== "profile" && column.key !== "mediaPath") {
+    return <div className={column.pinned ? "organizer-pin" : undefined} style={column.pinned ? pinnedLeft(columns, index) : undefined} />;
+  }
+  return (
+    <div className="organizer-box organizer-names" {...sideways(column.key)}>
+      <div className="organizer-track" style={{ width: trackOf(column.values) }}>
+        {column.values.map((value) => (
+          <div key={value} className="upright">
+            <span className="upright-name" title={value}>
+              {value}
+            </span>
+          </div>
+        ))}
+      </div>
     </div>
   );
 }

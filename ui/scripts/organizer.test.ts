@@ -489,7 +489,7 @@ test("the Profile columns and the Media path columns each sit in a box that scro
 // Mutation: the ids kept in the server's order: uhd is first, not hd.
 test("the Profile columns follow the Tuner's order", async () => {
   const page = await open();
-  const heads = [...headsOf(page).querySelectorAll<HTMLElement>("[data-box=profile] .angled-name")].map(words);
+  const heads = page.findAll((element) => element.matches(".organizer-band [data-box=profile] .upright-name")).map(words);
   assert.deepEqual(heads, ["hd", "uhd"]);
 });
 
