@@ -106,7 +106,7 @@ CREATE INDEX IF NOT EXISTS task_media_path_id ON task (
 CREATE INDEX IF NOT EXISTS task_kind ON task (
     run, json_extract(body, '$.state'), json_extract(body, '$.change.kind'), id
 );
--- The next queued Task planned with no search while the search lane is taken (#2933).
+-- The next queued Task planned with no search while every searching place is taken (#2933).
 CREATE INDEX IF NOT EXISTS task_searches ON task (
     run, json_extract(body, '$.state'), json_extract(body, '$.change.kind'),
     json_extract(body, '$.searches'), id

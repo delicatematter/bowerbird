@@ -53,6 +53,9 @@ const ALIVE_EVERY: Duration = Duration::from_secs(60);
 
 /// How many Tasks run at once.
 const PLACES: usize = 4;
+/// Tasks that search take at most these places, so one is always free for a move, a removal
+/// or a lock (#2940).
+const SEARCHING_PLACES: usize = PLACES - 1;
 
 /// A running Task whose alive mark is this old has failed, and its place is free.
 const SILENT_SECONDS: i64 = 30 * 60;
@@ -170,7 +173,7 @@ pub(crate) struct TaskRecord {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub deletes_files: Option<bool>,
     /// The searches its plan counted: `task_add` answers it, and a Task of a kind that
-    /// searches with none planned runs outside the search lane ([`Busy`]).
+    /// searches with none planned is no searching Task ([`Busy`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub searches: Option<u32>,
 }
@@ -262,9 +265,9 @@ impl Kinds {
         }
     }
 
-    /// Whether `task` takes the search lane: of a kind that searches, unless its plan counted
+    /// Whether `task` is a searching Task: of a kind that searches, unless its plan counted
     /// no search.
-    fn in_search_lane(&self, task: &TaskRecord) -> bool {
+    fn is_searching(&self, task: &TaskRecord) -> bool {
         self.searching.contains(&task.change.kind.as_str()) && task.searches != Some(0)
     }
 
@@ -273,7 +276,8 @@ impl Kinds {
     }
 }
 
-/// What the running Tasks hold: their Titles, the file lane and the search lane.
+/// What the running Tasks hold: their Titles, the file lane and whether every searching
+/// place is taken.
 struct Busy {
     titles: BTreeSet<TitleId>,
     files: bool,
@@ -287,7 +291,11 @@ impl Busy {
                 .filter_map(|task| task.change.title_id.clone())
                 .collect(),
             files: running.iter().any(|task| kinds.on_files(task)),
-            searching: running.iter().any(|task| kinds.in_search_lane(task)),
+            searching: (running
+                .iter()
+                .filter(|task| kinds.is_searching(task))
+                .count())
+                >= SEARCHING_PLACES,
         }
     }
 
@@ -554,7 +562,7 @@ pub(crate) fn decoded(
 /// The run's oldest queued Task that may start, taking kinds that are not bulk and wait on
 /// no search first, then those that wait on one, then bulk kinds ([`Kinds::group`]); each
 /// group in the order queued, an index walk per kind. A file kind is not walked while a Task
-/// on files runs. While the search lane is taken, a searching kind's walk reads only Tasks
+/// on files runs. While every searching place is taken, a searching kind's walk reads only Tasks
 /// planned with no search (index `task_searches`). A Task passed over holds its Title, and
 /// so does an earlier Task of the Title left unread, so a Title's Tasks start in the order
 /// taken.
@@ -1423,11 +1431,12 @@ mod tests {
             .unwrap();
     }
 
-    /// #2933: with a search running, 20,000 queued searching Tasks are not read one by one:
-    /// the one planned with no search behind them starts in steps that do not grow with the
-    /// run. Mutation: index `task_searches` dropped (120,339 steps).
+    /// #2933, #2940: with three searches running, 20,000 queued searching Tasks are not read
+    /// one by one: the one planned with no search behind them starts in steps that do not
+    /// grow with the run. Mutations: index `task_searches` dropped (120,339 steps);
+    /// `SEARCHING_PLACES` 4: a fourth search starts.
     #[tokio::test]
-    async fn a_search_running_takes_a_task_planned_with_none_past_20000_that_search() {
+    async fn three_searches_running_take_a_task_planned_with_none_past_20000_that_search() {
         const RUN: usize = 20_000;
         const SET: &str = "title.set_profile";
         let dir = tempfile::tempdir().unwrap();
@@ -1448,6 +1457,7 @@ mod tests {
                 };
                 let searched = add("Salt Meridian")?;
                 let quiet = add("Paper Lanterns")?;
+                let first = [add("Amber Field")?, add("Birch Lane")?, add("Cedar Point")?];
                 let task = |title_id: &TitleId, searches| {
                     let change = TaskChange {
                         kind: SET.into(),
@@ -1459,7 +1469,8 @@ mod tests {
                         ..TaskRecord::new(change, "ada")
                     }
                 };
-                let mut tasks: Vec<TaskRecord> = (0..=RUN).map(|_| task(&searched, 1)).collect();
+                let mut tasks: Vec<TaskRecord> = first.iter().map(|id| task(id, 1)).collect();
+                tasks.extend((0..RUN).map(|_| task(&searched, 1)));
                 tasks.push(task(&quiet, 0));
                 let kinds = Kinds {
                     handled: format!(r#"["{SET}"]"#),
@@ -1469,8 +1480,10 @@ mod tests {
                     files: Vec::new(),
                 };
                 queue(c, &kinds, &tasks)?;
-                let first = take_next(c, &kinds, 0)?.unwrap();
-                assert_eq!(first.change.title_id.as_ref(), Some(&searched));
+                for title_id in first {
+                    let next = take_next(c, &kinds, 0)?.unwrap();
+                    assert_eq!(next.change.title_id, Some(title_id));
+                }
                 let (next, took) = steps(c, |c| take_next(c, &kinds, 0));
                 assert_eq!(next?.unwrap().change.title_id, Some(quiet));
                 assert!(took < 2_000, "{took} steps past {RUN} searching Tasks");

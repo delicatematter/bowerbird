@@ -176,6 +176,9 @@ pub(crate) struct Inner {
     pub(crate) transfer: Mutex<Transfer>,
     /// The one Job whose Process and Place runs off the round (engine.md).
     pub(crate) file_work: Mutex<Option<FileWork>>,
+    /// Each running Job's search, off the round (engine.md).
+    searches: std::sync::Mutex<HashMap<JobId, SearchWork>>,
+    pub(crate) tracker_lines: crate::tracker_line::TrackerLines,
     /// The Titles whose Tasks are planned and queued now, once per call: [`Engine::queuing`].
     pub(crate) queuing: std::sync::Mutex<Vec<TitleId>>,
     /// Wakes the Task worker.
@@ -195,6 +198,23 @@ pub(crate) struct FileWork {
     /// Set when the Job is to stop: the task places nothing once it reads it.
     stop: Arc<AtomicBool>,
     task: FileTask,
+}
+
+/// One Job's search and judgment, in a task of its own so the round goes on meanwhile
+/// (#2940), with what it judged from: the write checks those for moves (#397).
+struct SearchWork {
+    task: tokio::task::JoinHandle<Transition>,
+    running: JobRow,
+    profile_id: Option<ProfileId>,
+}
+
+/// Where a Job's search runs this round.
+enum Apart {
+    /// In the round, awaited.
+    Here,
+    /// Off the round, not ended.
+    Waiting,
+    Done(Box<(SearchWork, Transition)>),
 }
 
 enum FileTask {
@@ -678,6 +698,8 @@ impl Engine {
                 statting,
                 transfer: Mutex::default(),
                 file_work: Mutex::default(),
+                searches: std::sync::Mutex::default(),
+                tracker_lines: crate::tracker_line::TrackerLines::default(),
                 queuing: std::sync::Mutex::default(),
                 settings,
                 matching,
@@ -1214,6 +1236,12 @@ impl Engine {
         self.inner.watches.lock().await.retain(|id, _| runs(id));
         self.inner.judgments.lock().await.retain(|id, _| runs(id));
         self.inner.judged_from.lock().await.retain(|id, _| runs(id));
+        self.searches().retain(|id, work| {
+            if !runs(id) {
+                work.task.abort();
+            }
+            runs(id)
+        });
         self.inner.stuck.lock().await.retain(|id, _| {
             (running.iter()).any(|row| row.job.client_download_id.as_ref() == Some(id))
         });
@@ -3322,7 +3350,12 @@ impl Engine {
                 _ => None,
             }
         };
+        if stop.is_some() {
+            self.stop_search(&job.id);
+        }
         let mut profile_judged = None;
+        // A search run off the round judged from this row, not the one read now.
+        let mut searched_from = None;
         let transition = match (stop, job.stage, &running.release, &job.client_download_id) {
             (Some(stop), ..) => match self.file_work_for(&job.id, true).await {
                 // The Download's files are in use until the task stops.
@@ -3365,11 +3398,29 @@ impl Engine {
                     Some(_) if running.fed() => Judging::Choose,
                     _ => Judging::Search,
                 };
-                profile_judged = Some(title.profile_id.clone());
-                Some(
-                    self.search_and_decide(running, &title, &held, parts, now, judging)
-                        .await,
-                )
+                let asks = judging == Judging::Search && running.offered.is_empty();
+                let apart = if asks {
+                    self.search_apart(running, &title, &held, &parts, now, in_line)
+                        .await
+                } else {
+                    Apart::Here
+                };
+                match apart {
+                    Apart::Here => {
+                        profile_judged = Some(title.profile_id.clone());
+                        Some(
+                            self.search_and_decide(running, &title, &held, parts, now, judging)
+                                .await,
+                        )
+                    }
+                    Apart::Waiting => return Ok(Advanced::Waiting),
+                    Apart::Done(done) => {
+                        let (work, transition) = *done;
+                        profile_judged = Some(work.profile_id);
+                        searched_from = Some(work.running);
+                        Some(transition)
+                    }
+                }
             }
             (_, Stage::Fetch, Some(release), None) => {
                 // Started before its Title became unplaceable: it waits rather than download.
@@ -3453,9 +3504,10 @@ impl Engine {
             reason = transition.steps.last().map(|step| step.reason.as_str()),
             "Job step"
         );
-        let job = job.clone();
+        let basis = searched_from.as_ref().unwrap_or(running);
+        let job = basis.job.clone();
         let job_id = job.id.clone();
-        let (offered, from_feed) = (running.offered.clone(), running.from_feed.clone());
+        let (offered, from_feed) = (basis.offered.clone(), basis.from_feed.clone());
         let claims = transition.parts.clone();
         let library_config = self.inner.library_config.clone();
         // The Profile, `choose_at`, what a Feed offered, the Parts another Job holds or
@@ -3511,6 +3563,75 @@ impl Engine {
         } else {
             Ok(Advanced::TookFrom(applied.took_from))
         }
+    }
+
+    /// A Job's search off the round: started here, or its outcome once it ended. With
+    /// `in_line` (a tick) one running is awaited and none is started.
+    async fn search_apart(
+        &self,
+        running: &JobRow,
+        title: &Title,
+        held: &[Part],
+        parts: &[Part],
+        now: i64,
+        in_line: bool,
+    ) -> Apart {
+        let id = &running.job.id;
+        let work = {
+            let mut searches = self.searches();
+            match searches.get(id) {
+                None if in_line => return Apart::Here,
+                None => {
+                    let engine = self.clone();
+                    let (row, title_read) = (running.clone(), title.clone());
+                    let (held, parts) = (held.to_vec(), parts.to_vec());
+                    let task = tokio::spawn(async move {
+                        let decided = engine.search_and_decide(
+                            &row,
+                            &title_read,
+                            &held,
+                            parts,
+                            now,
+                            Judging::Search,
+                        );
+                        let transition = decided.await;
+                        engine.inner.wake.notify_one();
+                        transition
+                    });
+                    let work = SearchWork {
+                        task,
+                        running: running.clone(),
+                        profile_id: title.profile_id.clone(),
+                    };
+                    searches.insert(id.clone(), work);
+                    return Apart::Waiting;
+                }
+                Some(work) if !in_line && !work.task.is_finished() => return Apart::Waiting,
+                Some(_) => searches.remove(id),
+            }
+        };
+        let Some(mut work) = work else {
+            return Apart::Here;
+        };
+        match (&mut work.task).await {
+            Ok(transition) => Apart::Done(Box::new((work, transition))),
+            // A panic: the next round searches again.
+            Err(error) => {
+                tracing::error!(job_id = %id, %error, "searching");
+                Apart::Waiting
+            }
+        }
+    }
+
+    /// Ends a Job's search off the round; its waits at the Trackers give up their turns.
+    fn stop_search(&self, job_id: &JobId) {
+        if let Some(work) = self.searches().remove(job_id) {
+            work.task.abort();
+        }
+    }
+
+    fn searches(&self) -> std::sync::MutexGuard<'_, HashMap<JobId, SearchWork>> {
+        (self.inner.searches.lock()).unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     /// Run again from the top after a restart: searching twice is harmless, and the step
@@ -3931,67 +4052,28 @@ impl Engine {
             _ => HashSet::new(),
         };
         let mut answered = BTreeSet::new();
-        for (id, indexer) in &indexers {
-            let step = format!("indexer {id}");
-            let terms = indexer.search_terms(&query).await;
-            let Some(first) = self
-                .search_on(
-                    id,
-                    indexer.as_ref(),
-                    (&query, terms.clone()),
-                    &step,
-                    steps,
-                    now,
-                )
-                .await
-            else {
+        let asking = Asking {
+            title,
+            held,
+            parts,
+            episode_orders: &episode_orders,
+            query: &query,
+            queries: &queries,
+            season: season.as_ref(),
+            now,
+            line: (asker == Asker::Job).then_some(&title.id),
+        };
+        // Every Tracker at once: a search waits only for the Trackers it asks (#2940).
+        let asked = (indexers.iter())
+            .map(|(id, indexer)| asking.ask(self, id, indexer.as_ref(), season_asked.contains(id)));
+        let asked = futures::future::join_all(asked).await;
+        for (id, (tracker_steps, releases)) in indexers.keys().zip(asked) {
+            steps.extend(tracker_steps);
+            let Some(releases) = releases else {
                 found.push(Err(id.clone()));
                 continue;
             };
             answered.insert(id.clone());
-            // Each later query only while nothing found yet holds the Parts. A failed query
-            // leaves the Tracker counted as searched: it answered. An episode it answered
-            // with no Release is asked as its season last, unless it answered that season
-            // lately: a season search just left this episode (#2787).
-            let mut season = season.as_ref().filter(|_| first.is_empty());
-            if let Some((label, _)) = season.filter(|_| season_asked.contains(id)) {
-                steps.push(NewStepResult::new(
-                    Stage::Search,
-                    format!("indexer {id} ({label})"),
-                    StepOutcome::Ok,
-                    job::SEASON_ASKED,
-                ));
-                season = None;
-            }
-            let mut releases = first;
-            for (label, asked) in queries.iter().chain(season) {
-                let names = self.name_checks();
-                if any_held(title, held, parts, &episode_orders, &releases, names).await {
-                    break;
-                }
-                let asked_terms = indexer.search_terms(asked).await;
-                // Only where the Adapter names other words: one that ignores ids would send
-                // the same request again.
-                let by_name = asked.ids.is_empty() && !query.ids.is_empty();
-                if by_name && asked_terms == terms {
-                    continue;
-                }
-                let step = format!("indexer {id} ({label})");
-                let mut more = (self
-                    .search_on(
-                        id,
-                        indexer.as_ref(),
-                        (asked, asked_terms),
-                        &step,
-                        steps,
-                        now,
-                    )
-                    .await)
-                    .unwrap_or_default();
-                // A Tracker that ignores the episode tag answers the same twice.
-                more.retain(|release| releases.iter().all(|seen| seen.id != release.id));
-                releases.extend(more);
-            }
             found.extend(releases.into_iter().map(Ok));
         }
         if indexers.is_empty() && offered.is_empty() {
@@ -4046,17 +4128,23 @@ impl Engine {
     }
 
     /// One search of `indexer` for `query` with its Search `terms`, recorded as a Search
-    /// step; `None` when it failed.
+    /// step; `None` when it failed. With a `line`, it waits its turn there first.
     async fn search_on(
         &self,
         id: &IndexerId,
         indexer: &dyn IndexerProtocol,
         (query, terms): (&SearchQuery, Option<String>),
-        step: &str,
+        (step, line): (&str, Option<&TitleId>),
         steps: &mut Vec<NewStepResult>,
         now: i64,
     ) -> Option<Vec<Release>> {
-        match indexer.search(query).await {
+        let turn = match line {
+            Some(title_id) => Some(self.inner.tracker_lines.turn(id, title_id).await),
+            None => None,
+        };
+        let searched = indexer.search(query).await;
+        drop(turn);
+        match searched {
             Ok(releases) => {
                 let reason = format!("{} Releases", releases.len());
                 let mut step = NewStepResult::new(Stage::Search, step, StepOutcome::Ok, reason);
@@ -8429,6 +8517,93 @@ fn queries_after(
 pub(crate) enum Asker {
     Job,
     PickRelease,
+}
+
+/// What every Tracker of one search is asked from.
+struct Asking<'a> {
+    title: &'a Title,
+    held: &'a [Part],
+    parts: &'a [Part],
+    episode_orders: &'a [EpisodeOrder],
+    query: &'a SearchQuery,
+    queries: &'a [(String, SearchQuery)],
+    season: Option<&'a (String, SearchQuery)>,
+    now: i64,
+    /// A Job's search waits in its Trackers' lines as this Title; Pick Release asks at once.
+    line: Option<&'a TitleId>,
+}
+
+impl Asking<'_> {
+    /// One Tracker's queries, in turn, with their Search steps; `None` when the first failed.
+    async fn ask(
+        &self,
+        engine: &Engine,
+        id: &IndexerId,
+        indexer: &dyn IndexerProtocol,
+        season_asked: bool,
+    ) -> (Vec<NewStepResult>, Option<Vec<Release>>) {
+        let mut steps = Vec::new();
+        let step = format!("indexer {id}");
+        let terms = indexer.search_terms(self.query).await;
+        let first = engine
+            .search_on(
+                id,
+                indexer,
+                (self.query, terms.clone()),
+                (&step, self.line),
+                &mut steps,
+                self.now,
+            )
+            .await;
+        let Some(first) = first else {
+            return (steps, None);
+        };
+        // Each later query only while nothing found yet holds the Parts. A failed query
+        // leaves the Tracker counted as searched: it answered. An episode it answered
+        // with no Release is asked as its season last, unless it answered that season
+        // lately: a season search just left this episode (#2787).
+        let mut season = self.season.filter(|_| first.is_empty());
+        if let Some((label, _)) = season.filter(|_| season_asked) {
+            steps.push(NewStepResult::new(
+                Stage::Search,
+                format!("indexer {id} ({label})"),
+                StepOutcome::Ok,
+                job::SEASON_ASKED,
+            ));
+            season = None;
+        }
+        let mut releases = first;
+        for (label, asked) in self.queries.iter().chain(season) {
+            let names = engine.name_checks();
+            let (title, held, parts) = (self.title, self.held, self.parts);
+            if any_held(title, held, parts, self.episode_orders, &releases, names).await {
+                break;
+            }
+            let asked_terms = indexer.search_terms(asked).await;
+            // Only where the Adapter names other words: one that ignores ids would send
+            // the same request again.
+            let by_name = asked.ids.is_empty() && !self.query.ids.is_empty();
+            if by_name && asked_terms == terms {
+                continue;
+            }
+            let step = format!("indexer {id} ({label})");
+            let mut more = (engine
+                .search_on(
+                    id,
+                    indexer,
+                    (asked, asked_terms),
+                    (&step, self.line),
+                    &mut steps,
+                    self.now,
+                )
+                .await)
+                .unwrap_or_default();
+            // A Tracker that ignores the episode tag answers the same twice.
+            more.retain(|release| releases.iter().all(|seen| seen.id != release.id));
+            releases.extend(more);
+        }
+        (steps, Some(releases))
+    }
 }
 
 /// The `Sxx` query after an empty `SxxEyy` answer: a Tracker may hold the episode only inside a pack (#2784).

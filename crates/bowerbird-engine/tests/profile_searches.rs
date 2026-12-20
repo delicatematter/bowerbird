@@ -317,11 +317,11 @@ fn set_uhd(titles: &[TitleId]) -> Value {
 
 /// #2736: a Profile change over 100 Titles plans 100 searches and starts 100. Every Task
 /// is Done only once its Title's search has ended: when the queue is empty, all 200 calls
-/// went, two per Title, one Title after another in the order queued, and no 60 seconds hold
-/// more than the 14 calls 10 a minute with a burst of 5 lets go.
+/// went, two per Title, and no 60 seconds hold more than the 14 calls 10 a minute with a
+/// burst of 5 lets go.
 /// Mutation: the run not waiting for its search: the queue empties with calls left.
 #[tokio::test(start_paused = true)]
-async fn a_profile_change_over_100_titles_searches_in_queue_order_within_the_rate_limit() {
+async fn a_profile_change_over_100_titles_searches_each_within_the_rate_limit() {
     let lib = Lib::new();
     let mut titles = Vec::new();
     let names: Vec<String> = (0..100).map(|n| format!("Film {n:03}")).collect();
@@ -341,13 +341,10 @@ async fn a_profile_change_over_100_titles_searches_in_queue_order_within_the_rat
     assert_eq!(lib.jobs().await, 100, "the searches the plan counted");
     assert!(lib.tracker.refused.lock().unwrap().is_empty());
     let calls = lib.tracker.calls();
-    let order: Vec<&str> = (calls.chunks(2))
-        .map(|pair| {
-            assert_eq!(pair[0].1, pair[1].1, "{calls:?}");
-            pair[0].1.as_str()
-        })
-        .collect();
-    assert_eq!(order, names);
+    assert_eq!(calls.len(), 200, "{calls:?}");
+    for name in &names {
+        assert_eq!(lib.tracker.calls_for(name), 2, "{name}");
+    }
     for (n, (at, _)) in calls.iter().enumerate() {
         let minute = *at + Duration::from_secs(60);
         let within = calls[n..].iter().take_while(|(then, _)| *then < minute);
@@ -410,9 +407,9 @@ async fn title_set_searches_at_once_outside_the_queue() {
     assert_eq!(lib.tracker.calls_for("Amber Field"), 2);
 }
 
-/// #2736: a move and a removal asked while the first of 20 Profile changes searches run
-/// next, after that one search and before the other 19. Mutation: `next_queued` taking the
-/// oldest of every kind that is not bulk: both run after the 20th search.
+/// #2736: a move and a removal asked while the first of 20 Profile changes search run next,
+/// in the place searches leave free (#2940), before the other 17. Mutations: `next_queued`
+/// taking the oldest of every kind that is not bulk: both run after the 20th search.
 #[tokio::test(start_paused = true)]
 async fn a_move_asked_behind_20_profile_changes_waits_only_for_the_search_running() {
     let lib = Lib::new();
@@ -447,8 +444,9 @@ async fn a_move_asked_behind_20_profile_changes_waits_only_for_the_search_runnin
             changes.push(name);
         }
     }
-    let mut expected = vec!["want_changed", "title_moved", "title_removed"];
-    expected.extend(["want_changed"; 19]);
+    let mut expected = vec!["want_changed"; 3];
+    expected.extend(["title_moved", "title_removed"]);
+    expected.extend(["want_changed"; 17]);
     assert_eq!(changes, expected);
     assert_eq!(lib.states().await, vec!["done"; 22]);
     for n in 0..20 {
@@ -601,7 +599,7 @@ async fn unlocking_3_titles_through_the_queue_ends_with_the_3_searches_planned()
 
 /// #2792: eight `title.search` Tasks under a Tracker's cap of 12 calls an hour, burst 1, the
 /// most a call waits for at 5 minutes apart: each Task is done only once its search has, all
-/// 16 calls went, one Title after another, and no hour holds more than 12. Mutations: the run
+/// 16 calls went, two a Title, and no hour holds more than 12. Mutations: the run
 /// not waiting for its search: the queue empties with calls left; the cap not set: 16 calls
 /// in the first hour.
 #[tokio::test(start_paused = true)]
@@ -629,13 +627,9 @@ async fn title_searches_keep_a_trackers_hourly_cap() {
     assert_eq!(*lib.tracker.refused.lock().unwrap(), Vec::<String>::new());
     let calls = lib.tracker.calls();
     assert_eq!(calls.len(), 16);
-    let order: Vec<&str> = (calls.chunks(2))
-        .map(|pair| {
-            assert_eq!(pair[0].1, pair[1].1, "{calls:?}");
-            pair[0].1.as_str()
-        })
-        .collect();
-    assert_eq!(order, names);
+    for name in &names {
+        assert_eq!(lib.tracker.calls_for(name), 2, "{calls:?}");
+    }
     for (n, (at, _)) in calls.iter().enumerate() {
         let hour = *at + Duration::from_secs(60 * 60);
         let within = calls[n..].iter().take_while(|(then, _)| *then < hour);
@@ -681,9 +675,9 @@ async fn a_locked_a_picked_and_a_stopped_film_get_no_title_search_and_a_waiting_
 
 /// #2933: "Tinker Comet"'s new Profile waits on a Tracker held shut.
 /// The Tasks queued behind it for other Titles that start no search finish meanwhile: a
-/// move, a removal and a lock. A second Profile change that searches waits for the search
-/// lane, then both end once the Tracker answers. Mutation: `PLACES` 1: nothing behind
-/// Tinker Comet finishes while it waits.
+/// move, a removal and a lock. A second Profile change that searches runs beside it (#2940),
+/// and both end once the Tracker answers. Mutation: `PLACES` 1: nothing behind Adventure
+/// Time finishes while it waits.
 #[tokio::test(start_paused = true)]
 async fn with_tinker_comet_waiting_on_a_paced_tracker_the_tasks_behind_it_finish() {
     let lib = Lib::new();
@@ -706,7 +700,7 @@ async fn with_tinker_comet_waiting_on_a_paced_tracker_the_tasks_behind_it_finish
     let running = tokio::spawn(async move { engine.run_tasks().await });
 
     assert_eq!(lib.searching().await, "Tinker Comet");
-    let behind = ["running", "done", "done", "done", "queued"];
+    let behind = ["running", "done", "done", "done", "running"];
     let finished = async {
         let mut every = tokio::time::interval(Duration::from_secs(1));
         while lib.states().await != behind {
