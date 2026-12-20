@@ -85,6 +85,7 @@ fn film(name: &str, year: u16, tmdb_id: u64, aliases: &[&str]) -> TitleMetadata 
         overview: None,
         facts: Default::default(),
         orders: Vec::new(),
+        language_names: Vec::new(),
     }
 }
 

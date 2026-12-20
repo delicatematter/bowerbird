@@ -263,6 +263,7 @@ fn show() -> Show {
             overview: None,
             facts: Default::default(),
             orders: Vec::new(),
+            language_names: Vec::new(),
         }],
     });
     let indexer: Arc<dyn IndexerProtocol> = FakeFeed::finding(vec![

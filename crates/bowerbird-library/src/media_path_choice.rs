@@ -432,6 +432,7 @@ media_paths:
             namesakes: None,
             genre: None,
             rating: None,
+            language_names: Vec::new(),
         }
     }
 

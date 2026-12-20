@@ -9,7 +9,9 @@ use bowerbird_metadata_types::metadata::{
     EpisodeOrder, EpisodeOrderName, OrderedEpisode, PartMetadata, ReleaseDates, SearchRow,
     ShowStatus, TitleFacts, TitleMetadata,
 };
-use bowerbird_metadata_types::title::{ExternalIds, Kind, aliases, non_empty, original_name};
+use bowerbird_metadata_types::title::{
+    ExternalIds, Kind, aliases, language_names, non_empty, original_name,
+};
 use serde::{Deserialize, Deserializer};
 
 use crate::codes;
@@ -142,6 +144,9 @@ pub struct Named {
 #[derive(Debug, Deserialize)]
 pub struct Alias {
     pub name: String,
+    /// ISO 639-2, e.g. `spa`.
+    #[serde(default)]
+    pub language: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -403,8 +408,11 @@ impl Series {
         let name_languages = named_in.len();
         let mut english_aliases = Vec::new();
         let mut english_name = None;
+        let mut tagged = Vec::new();
         for translation in translations.name_translations {
             if translation.language != ENGLISH {
+                let language = Language::from_code(&translation.language);
+                tagged.extend(translation.name.map(|name| (name, language)));
                 continue;
             }
             if translation.is_alias {
@@ -419,6 +427,24 @@ impl Series {
             .find(|translation| translation.language == ENGLISH)
             .and_then(|translation| translation.overview);
         let (name, original) = self::english_name(self.name, english_name);
+        let own = self
+            .original_language
+            .as_deref()
+            .and_then(Language::from_code);
+        let language_names = language_names(
+            &name,
+            (original.clone().map(|original| (original, own)).into_iter())
+                .chain(
+                    english_aliases
+                        .iter()
+                        .map(|alias| (alias.clone(), Some(Language::English))),
+                )
+                .chain(self.aliases.iter().filter_map(|alias| {
+                    let language = Language::from_code(alias.language.as_deref()?);
+                    Some((alias.name.clone(), language))
+                }))
+                .chain(tagged),
+        );
         let others = original
             .clone()
             .into_iter()
@@ -448,6 +474,46 @@ impl Series {
                 name_languages,
             ),
             orders,
+            language_names,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// #2916: TheTVDB tags an alias and a translation by language. A translation in another
+    /// language than English is kept tagged, never as an Alias; an untagged alias counts as
+    /// before.
+    /// Mutation: the loop keeps no translation but English: the Spanish one is lost.
+    #[test]
+    fn a_translation_and_an_alias_keep_their_language() {
+        let series: Series = serde_json::from_value(serde_json::json!({
+            "id": 81001, "name": "Les Hirondelles", "originalLanguage": "fra",
+            "aliases": [{"name": "Hirondelles", "language": "fra"}, {"name": "The Birds"}],
+            "translations": {"nameTranslations": [
+                {"language": "eng", "name": "The Swallows"},
+                {"language": "spa", "name": "Las golondrinas"},
+            ]}
+        }))
+        .unwrap();
+        let show = series.into_metadata(Kind::Show, Vec::new(), Vec::new());
+        assert_eq!(show.name, "The Swallows");
+        let tagged: Vec<(&str, Option<Language>)> = (show.language_names.iter())
+            .map(|named| (named.name.as_str(), named.language))
+            .collect();
+        assert_eq!(
+            tagged,
+            [
+                ("Les Hirondelles", Some(Language::French)),
+                ("Hirondelles", Some(Language::French)),
+                ("Las golondrinas", Some(Language::Spanish)),
+            ]
+        );
+        assert_eq!(
+            show.aliases,
+            ["Les Hirondelles", "Hirondelles", "The Birds"]
+        );
     }
 }

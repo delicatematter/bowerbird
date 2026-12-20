@@ -36,4 +36,4 @@ pub use placer::{
     is_placing_name,
 };
 pub use processor::{Processed, Processor, Unread};
-pub use rule::{Candidate, Decision, Verdict};
+pub use rule::{Candidate, Decision, NameChecks, Verdict};

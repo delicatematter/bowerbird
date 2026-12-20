@@ -2,10 +2,12 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::id::{ProfileId, TitleId};
+use crate::language::Language;
 use crate::plugin::{Rating, ShowStatus, ShowType};
 use crate::tag::Tag;
 pub use bowerbird_metadata_types::title::{
-    ExternalIds, Kind, aliases, comparable, imdb_id, non_empty, original_name, release_spelling,
+    ExternalIds, Kind, LanguageName, aliases, comparable, imdb_id, language_names, non_empty,
+    original_name, release_spelling,
 };
 
 /// How a show's Parts are searched and matched, from its Tags.
@@ -51,9 +53,10 @@ pub const METADATA_REFRESH_AGE: i64 = 150 * DAY;
 /// The fields of a [`Title`] by which a Metadata source describes it, as serialized. Its
 /// id, Kind, name, year and ids name it and stay; these go from any copy kept past
 /// [`METADATA_REFRESH_AGE`] (#2149, #2150).
-pub const DESCRIBED: [&str; 6] = [
+pub const DESCRIBED: [&str; 7] = [
     "poster",
     "aliases",
+    "language_names",
     "show_type",
     "status",
     "genre",
@@ -75,6 +78,10 @@ pub struct Title {
     /// titles. A Release under any of them is the Title's.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub aliases: Vec<String>,
+    /// The Aliases and translations the source tags with a language or country; see
+    /// [`Title::names_counted`]. A stored Title gains them at its next refresh.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub language_names: Vec<LanguageName>,
     /// What it is looked for and upgraded with. A Want sets it and it stays after the Want
     /// is gone; `None` for a Title only adopted from disk, whose files nothing replaces.
     pub profile_id: Option<ProfileId>,
@@ -138,6 +145,26 @@ impl Title {
     /// name and Aliases, each also without a trailing year or country.
     pub fn release_names(&self) -> Vec<String> {
         release_names(std::iter::once(&self.name).chain(&self.aliases))
+    }
+
+    /// Its name, then each Alias and translation `counts` takes by language
+    /// (`Languages::counts_name`). An Alias the source tagged with no language counts.
+    pub fn names_counted(&self, counts: impl Fn(Option<Language>) -> bool) -> Vec<&String> {
+        let tagged = |alias: &str| {
+            let key = comparable(alias);
+            (self.language_names.iter()).filter(move |named| comparable(&named.name) == key)
+        };
+        let aliases = (self.aliases.iter()).filter(|alias| {
+            let mut tags = tagged(alias).peekable();
+            tags.peek().is_none() || tags.any(|named| counts(named.language))
+        });
+        let translations = (self.language_names.iter())
+            .filter(|named| counts(named.language))
+            .map(|named| &named.name);
+        std::iter::once(&self.name)
+            .chain(aliases)
+            .chain(translations)
+            .collect()
     }
 
     /// Whether a Release naming `year` can be this Title: its year or the one its name

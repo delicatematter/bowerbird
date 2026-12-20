@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use bowerbird_core::Reached;
 use bowerbird_core::{CallContext, NoInput, Operation, OperationError, Registry, RegistryError};
-use bowerbird_engine::EngineSettings;
+use bowerbird_engine::{EngineSettings, MatchingSettings};
 use bowerbird_http::HttpClient;
 use bowerbird_import::{ApiKey, Arr, ArrAccess, ImportSource};
 use bowerbird_rules::{DecideOf, Profiles, ReleaseExplain};
@@ -25,14 +25,15 @@ pub fn register(
     store: &Store,
     // What judges a Release: the Profiles, and Decide's reading of a stored Title.
     (profiles, decide_of, order_of): (&Profiles, DecideOf, TrackerOrderOf),
-    engine_settings: Live<EngineSettings>,
+    // What the Rule chain reads.
+    (engine_settings, matching): (Live<EngineSettings>, Live<MatchingSettings>),
 ) -> Result<(), RegistryError> {
     registry.register(CompareList {
         settings: settings.clone(),
         store: store.clone(),
         explain: ReleaseExplain::new(
             profiles.clone(),
-            bowerbird_engine::chain_settings_of(engine_settings.clone()),
+            bowerbird_engine::chain_settings_of(engine_settings.clone(), matching),
             bowerbird_wants::want::title_of(store.clone()),
             decide_of,
         ),
@@ -163,6 +164,7 @@ mod tests {
         let decide_of = bowerbird_engine::decide_of(
             store.clone(),
             engine_settings.clone(),
+            Live::fixed(MatchingSettings::default()),
             Arc::new(std::collections::BTreeMap::new),
             profiles.clone(),
         );
@@ -177,7 +179,7 @@ mod tests {
                 decide_of,
                 bowerbird_engine::tracker_order_of(Arc::new(std::collections::BTreeMap::new)),
             ),
-            engine_settings,
+            (engine_settings, Live::fixed(MatchingSettings::default())),
         )
         .expect("registers");
         registry

@@ -101,6 +101,12 @@
 **Because:** a 2160p disc scored near the top of `4k-bluray`, was fetched, then refused after the download (#2887). Two switches could disagree. The Rule reads the name and placement reads the files, so a disc whose name the parser misses (a BD25 name with x264 in it) is still fetched and then refused at placement.
 **Revisit if:** placement learns to read a disc image.
 
+### Names count by language, and an agreeing id still reads the name
+**Chose:** a source's alternative titles and translations are stored with their language (`Title::language_names`; TMDB's alternative titles by their country's languages) in every language, and `title_match` counts one only in the Title's own language, one on `engine.languages`, or English (#2916). An agreeing Tracker id is refused when `names_the_title` finds no loose match: the same words in any order as a whole name or one part split at a colon or dash, or a whole name inside the Release's.
+**Over:** keeping only the operator's languages at fetch; a fuzzy score; refusing a Release only when it names another known Title.
+**Because:** the relay gives every install the same answer, so the filter can only run at match. A score has no line the operator can read. Another known Title cannot stop a film the library never asked for. A name with no language, and a Title whose own language is unknown, count as before, so a stored Title or a source with no tags loses nothing. Radarr's metadata service tags 29 of the 37 `en` titles in its recorded answers wrongly, so through it the language rule protects little.
+**Revisit if:** a Tracker's own-language names are refused with an agreeing id; none was in a check over many Releases.
+
 ### A pack of extras holds no episode
 **Chose:** the show parser sets `extras` when a name numbers no episode and the words after its season start with an extras word (`EXTRAS`, `Bonus`, `Featurettes`, `Special Features`, `Behind the Scenes`, `Making Of`, `Deleted Scenes`). Such a Release is no season pack, and the Rule `reject_extras` refuses it under every Profile.
 **Over:** the word anywhere in the name; leaving it to a Level's size floor.

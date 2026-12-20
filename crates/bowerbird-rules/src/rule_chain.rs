@@ -100,7 +100,7 @@ impl ChainDecision {
 #[cfg(test)]
 mod tests {
     use bowerbird_core::id::{IndexerId, ReleaseId, TitleId};
-    use bowerbird_core::plugin::Parser;
+    use bowerbird_core::plugin::{NameChecks, Parser};
     use bowerbird_core::{DownloadLink, ExternalIds, Kind, Language, Languages, Release, Title};
     use bowerbird_parser::FilmParser;
 
@@ -140,6 +140,7 @@ mod tests {
             namesakes: None,
             genre: None,
             rating: None,
+            language_names: Vec::new(),
         };
         let parsed = FilmParser.parse(name);
         ChainDecision::of(&Candidate {
@@ -149,6 +150,7 @@ mod tests {
             same_named: &[],
             languages: &Languages::new(&[Language::Original], &title),
             place_unchecked: false,
+            names: NameChecks::default(),
         })
     }
 

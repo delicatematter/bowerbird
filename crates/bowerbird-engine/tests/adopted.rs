@@ -57,6 +57,7 @@ fn film(name: &str, year: u16, tmdb_id: u64, imdb_id: &str) -> TitleMetadata {
             ..TitleFacts::default()
         },
         orders: Vec::new(),
+        language_names: Vec::new(),
     }
 }
 
@@ -94,6 +95,7 @@ fn show(name: &str, year: u16, tmdb_id: u64, episodes: &[(u32, u32)]) -> TitleMe
         overview: None,
         facts: TitleFacts::default(),
         orders: Vec::new(),
+        language_names: Vec::new(),
     }
 }
 

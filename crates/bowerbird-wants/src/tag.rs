@@ -130,6 +130,7 @@ mod tests {
             genre: None,
             rating: None,
             first_file_id: None,
+            language_names: Vec::new(),
         };
         let facts = TitleFacts {
             genres: vec!["Anime".into()],

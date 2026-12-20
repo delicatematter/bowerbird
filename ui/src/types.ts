@@ -1571,6 +1571,15 @@ export type Language = "afrikaans" | "albanian" | "arabic" | "bengali" | "bulgar
 /** Where a Release's audio language comes from. */
 export type LanguageFrom = "name" | "category";
 
+/**
+ * A name a source tags with a language or a country: an alternative title, a translation or
+ * the original title. `language` is `None` when the tag names no Language Bowerbird knows.
+ */
+export type LanguageName = {
+  language?: Language | null;
+  name: string;
+};
+
 /** A Media path's last scan, whether or not it changed anything. */
 export type LastScan = {
   adopted: number;
@@ -4049,6 +4058,11 @@ export type Title = {
   ids: ExternalIds;
   kind: Kind;
   /**
+   * The Aliases and translations the source tags with a language or country; see
+   * [`Title::names_counted`]. A stored Title gains them at its next refresh.
+   */
+  language_names?: LanguageName[];
+  /**
    * Locked: its held files are kept and no Release replaces them, and the Library's
    * `adopted_profile` passes it by. A person's has no Profile; an Import's keeps one when
    * the source holds the item but does not upgrade it, so its missing Parts are still
@@ -4173,6 +4187,8 @@ export type TitleMetadata = {
   facts: TitleFacts;
   ids: ExternalIds;
   kind: Kind;
+  /** See `Title::language_names` in bowerbird-core. */
+  language_names?: LanguageName[];
   name: string;
   /** A show's other Episode orders; empty when the source gives none. */
   orders?: EpisodeOrder[];
@@ -5411,6 +5427,11 @@ export type TagAddOutput = {
   ids: ExternalIds;
   kind: Kind;
   /**
+   * The Aliases and translations the source tags with a language or country; see
+   * [`Title::names_counted`]. A stored Title gains them at its next refresh.
+   */
+  language_names?: LanguageName[];
+  /**
    * Locked: its held files are kept and no Release replaces them, and the Library's
    * `adopted_profile` passes it by. A person's has no Profile; an Import's keeps one when
    * the source holds the item but does not upgrade it, so its missing Parts are still
@@ -5470,6 +5491,11 @@ export type TagRemoveOutput = {
   /** Empty until a metadata source matches the Title. */
   ids: ExternalIds;
   kind: Kind;
+  /**
+   * The Aliases and translations the source tags with a language or country; see
+   * [`Title::names_counted`]. A stored Title gains them at its next refresh.
+   */
+  language_names?: LanguageName[];
   /**
    * Locked: its held files are kept and no Release replaces them, and the Library's
    * `adopted_profile` passes it by. A person's has no Profile; an Import's keeps one when

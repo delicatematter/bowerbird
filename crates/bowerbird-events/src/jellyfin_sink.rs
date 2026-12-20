@@ -482,6 +482,7 @@ mod tests {
             namesakes: None,
             genre: None,
             rating: None,
+            language_names: Vec::new(),
         }
     }
 

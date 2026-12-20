@@ -42,6 +42,7 @@ fn film(tmdb_id: u64, minutes: Option<u32>) -> TitleMetadata {
         status: None,
         facts: Default::default(),
         orders: Vec::new(),
+        language_names: Vec::new(),
     }
 }
 

@@ -145,3 +145,76 @@ impl Language {
         coded(code).and_then(|(_, codes)| codes.first().copied())
     }
 }
+
+/// The Languages spoken in a country, by its ISO 3166-1 code: TMDB tags an alternative title
+/// by country. Empty for a country whose languages Bowerbird names none of.
+pub fn of_country(code: &str) -> &'static [Language] {
+    use Language as L;
+    const SPANISH: &[Language] = &[L::Spanish];
+    match code.to_ascii_uppercase().as_str() {
+        "US" | "GB" | "AU" | "NZ" => &[L::English],
+        "IE" => &[L::English, L::Irish],
+        "CA" => &[L::English, L::French],
+        "ZA" => &[L::English, L::Afrikaans],
+        "SG" => &[L::English, L::Chinese],
+        "PH" => &[L::Tagalog, L::English],
+        "PK" => &[L::Urdu, L::English],
+        "IN" => &[
+            L::Hindi,
+            L::English,
+            L::Tamil,
+            L::Telugu,
+            L::Malayalam,
+            L::Kannada,
+            L::Marathi,
+            L::Bengali,
+        ],
+        "ES" | "MX" | "AR" | "BO" | "CL" | "CO" | "CR" | "CU" | "DO" | "EC" | "SV" | "GT"
+        | "HN" | "NI" | "PA" | "PY" | "PE" | "PR" | "UY" | "VE" => SPANISH,
+        "AD" => &[L::Catalan],
+        "AL" | "XK" => &[L::Albanian],
+        "BG" => &[L::Bulgarian],
+        "BR" | "PT" | "AO" | "MZ" => &[L::Portuguese],
+        "CN" | "TW" | "HK" | "MO" => &[L::Chinese],
+        "HR" => &[L::Croatian],
+        "CZ" => &[L::Czech],
+        "DK" => &[L::Danish],
+        "NL" => &[L::Dutch],
+        "BE" => &[L::Dutch, L::French, L::German],
+        "EE" => &[L::Estonian],
+        "FI" => &[L::Finnish, L::Swedish],
+        "FR" | "MC" => &[L::French],
+        "LU" => &[L::French, L::German],
+        "CH" => &[L::German, L::French, L::Italian, L::Romansh],
+        "DE" | "AT" | "LI" => &[L::German],
+        "GE" => &[L::Georgian],
+        "GR" | "CY" => &[L::Greek],
+        "IL" => &[L::Hebrew],
+        "BD" => &[L::Bengali],
+        "HU" => &[L::Hungarian],
+        "IS" => &[L::Icelandic],
+        "ID" => &[L::Indonesian],
+        "IT" | "SM" | "VA" => &[L::Italian],
+        "JP" => &[L::Japanese],
+        "KR" => &[L::Korean],
+        "LV" => &[L::Latvian],
+        "LT" => &[L::Lithuanian],
+        "MN" => &[L::Mongolian],
+        "NO" => &[L::Norwegian],
+        "IR" | "AF" => &[L::Persian],
+        "PL" => &[L::Polish],
+        "RO" | "MD" => &[L::Romanian],
+        "RU" | "BY" | "KZ" => &[L::Russian],
+        "RS" | "ME" => &[L::Serbian],
+        "BA" => &[L::Serbian, L::Croatian],
+        "SK" => &[L::Slovak],
+        "SE" => &[L::Swedish],
+        "TH" => &[L::Thai],
+        "TR" => &[L::Turkish],
+        "UA" => &[L::Ukrainian],
+        "VN" => &[L::Vietnamese],
+        "EG" | "SA" | "AE" | "MA" | "DZ" | "TN" | "JO" | "LB" | "IQ" | "SY" | "KW" | "QA"
+        | "BH" | "OM" | "YE" | "LY" | "SD" => &[L::Arabic],
+        _ => &[],
+    }
+}

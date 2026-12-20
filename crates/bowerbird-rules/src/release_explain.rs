@@ -1,5 +1,5 @@
 use bowerbird_core::id::{IndexerId, ProfileId, ReleaseId, TitleId};
-use bowerbird_core::plugin::{Candidate, Verdict};
+use bowerbird_core::plugin::{Candidate, NameChecks, Verdict};
 use std::pin::Pin;
 use std::sync::Arc;
 
@@ -142,20 +142,22 @@ pub struct ExplainedRelease {
 /// `engine.languages` as saved now; a closure because the engine depends on this crate.
 pub type LanguagesOf = Arc<dyn Fn() -> Vec<Language> + Send + Sync>;
 
-/// What the Rule chain reads of the `engine` settings.
+/// What the Rule chain reads of the `engine` and `matching` settings.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ChainSettings {
     pub languages: Vec<Language>,
     /// Placement reads it too.
     pub place_unchecked: bool,
+    pub names: NameChecks,
 }
 
-/// The `engine` defaults.
+/// The defaults.
 impl Default for ChainSettings {
     fn default() -> Self {
         Self {
             languages: vec![Language::Original],
             place_unchecked: false,
+            names: NameChecks::default(),
         }
     }
 }
@@ -388,6 +390,7 @@ pub(crate) fn explained_title(
         namesakes: None,
         genre: None,
         rating: None,
+        language_names: Vec::new(),
     }
 }
 
@@ -468,6 +471,7 @@ pub fn judge(
             same_named,
             languages: &languages,
             place_unchecked: settings.place_unchecked,
+            names: settings.names,
         });
         let upgrade = match decided {
             Some(decided) => decided.upgrade.clone(),
@@ -644,6 +648,7 @@ mod tests {
             &ChainSettings {
                 languages: languages.to_vec(),
                 place_unchecked: false,
+                names: NameChecks::default(),
             },
             (&title, &[]),
             input.running,

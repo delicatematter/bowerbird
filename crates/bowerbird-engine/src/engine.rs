@@ -12,9 +12,9 @@ use bowerbird_core::id::{
 use bowerbird_core::plugin::{
     Blame, ClientDownload, ClientDownloadId, ClientState, Container, DestinationPath,
     DownloadClient, DownloadFile, DownloadProgress, DownloadState, EpisodeOrder, EpisodeOrderName,
-    FailingCause, FetchedLink, IndexerProtocol, Placed, PlacementMethod, Processed, RemoveFiles,
-    Retire, SearchQuery, SourcePath, Stuck, StuckKind, Tracks, Unchecked, Unread, cannot_read,
-    past_the_cache, unchecked,
+    FailingCause, FetchedLink, IndexerProtocol, NameChecks, Placed, PlacementMethod, Processed,
+    RemoveFiles, Retire, SearchQuery, SourcePath, Stuck, StuckKind, Tracks, Unchecked, Unread,
+    cannot_read, past_the_cache, unchecked,
 };
 use bowerbird_core::reading::{Evidence, Orders, PackRead, Read};
 use bowerbird_core::start::{self, START_WAITS};
@@ -122,7 +122,7 @@ pub struct Changed {
 
 pub(crate) struct Inner {
     pub(crate) settings: Live<EngineSettings>,
-    matching: Live<MatchingSettings>,
+    pub(crate) matching: Live<MatchingSettings>,
     pub(crate) downloads: Live<DownloadSettings>,
     wants: Live<WantSettings>,
     pub(crate) indexer_settings: Live<TrackerSettings>,
@@ -3180,9 +3180,17 @@ impl Engine {
         self.inner.settings.get().place_unchecked
     }
 
+    /// The `matching` switches `title_match` reads.
+    pub(crate) fn name_checks(&self) -> NameChecks {
+        self.inner.matching.get().names()
+    }
+
     /// The `engine` settings the Rule chain reads, for `release_explain` and the Check.
     pub fn chain_settings_of(&self) -> bowerbird_rules::ChainSettingsOf {
-        crate::engine_settings::chain_settings_of(self.inner.settings.clone())
+        crate::engine_settings::chain_settings_of(
+            self.inner.settings.clone(),
+            self.inner.matching.clone(),
+        )
     }
 
     /// `engine.upgrade_language_when_done`.
@@ -3483,6 +3491,7 @@ impl Engine {
         let languages = self.languages(title);
         let when_done = self.when_done();
         let place_unchecked = self.place_unchecked();
+        let names = self.name_checks();
         let mut steps = Vec::new();
         let mut releases = Vec::new();
         let mut unsearched = Vec::new();
@@ -3626,6 +3635,7 @@ impl Engine {
                 title: &decide_title,
                 languages: &languages,
                 place_unchecked,
+                names,
                 job_parts: &job_parts,
                 pack_for: None,
                 parts: &parts,
@@ -5477,6 +5487,7 @@ impl Engine {
         let languages = self.languages(title);
         let when_done = self.when_done();
         let place_unchecked = self.place_unchecked();
+        let names = self.name_checks();
         let (title, parts, job_parts) = (title.clone(), parts.to_vec(), job_parts.to_vec());
         // Decide parses and judges every Release: CPU work.
         tokio::task::spawn_blocking(move || {
@@ -5484,6 +5495,7 @@ impl Engine {
                 title: &title,
                 languages: &languages,
                 place_unchecked,
+                names,
                 job_parts: &job_parts,
                 pack_for: None,
                 parts: &parts,
@@ -9992,6 +10004,7 @@ mod tests {
             namesakes: None,
             genre: None,
             rating: None,
+            language_names: Vec::new(),
         }
     }
 

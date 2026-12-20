@@ -1,21 +1,45 @@
 //! The Rules every Release passes whatever its Profile: is it the right film or show, can
 //! it download, is it watchable. The Profile only says which qualities are wanted.
 
-use bowerbird_core::plugin::{Candidate, Decision};
-use bowerbird_core::title::comparable;
+use bowerbird_core::plugin::{Candidate, Decision, NameChecks};
+use bowerbird_core::title::{comparable, release_names, split_qualifier};
 use bowerbird_core::{
-    ExternalIds, HardcodedSubs, Modifier, ParsedRelease, Title, language_words, languages_words,
+    ExternalIds, HardcodedSubs, Languages, Modifier, ParsedRelease, Title, language_words,
+    languages_words,
 };
 
-/// Ids the Indexer attaches decide when they agree with the Title's or contradict them; one
-/// agreement outweighs any contradiction.
-/// Otherwise the name must be one of `Title::release_names` and the year one the Title has.
-/// A name without a year passes: some Indexers strip it.
+/// Why a Release whose Tracker id agrees is refused by its name (`matching.name_with_id`).
+pub const NAME_NOT_THE_TITLES: &str = "id agrees, name is none of the Title's";
+
+/// Why a film matched by an alternative title alone, with no id, is refused
+/// (`matching.alias_language`).
+pub const ALIAS_WITHOUT_YEAR: &str = "alternative title, no year in name";
+
+/// Ids the Indexer attaches decide when they contradict the Title's; one agreement outweighs
+/// any contradiction. An agreeing id is refused still when the name is none of the Title's
+/// (`names_the_title`): Trackers have tagged one film with another's id (#2916).
+/// Otherwise the name must be one of the Title's counted names and the year one the Title
+/// has. A name without a year passes: some Indexers strip it.
 pub(crate) fn title_match(candidate: &Candidate<'_>) -> Decision {
+    let checks = candidate.names;
     match compare_ids(&candidate.release.ids, &candidate.title.ids) {
         Some(Err(contradiction)) => Decision::reject(contradiction),
+        Some(Ok(_))
+            if checks.name_with_id
+                && !names_the_title(
+                    candidate.parsed,
+                    &counted(candidate.title, candidate.languages, checks),
+                ) =>
+        {
+            Decision::reject(NAME_NOT_THE_TITLES)
+        }
         Some(Ok(agreed)) => Decision::accept(agreed),
-        None => match fits(candidate.parsed, candidate.title) {
+        None => match fits(
+            candidate.parsed,
+            candidate.title,
+            candidate.languages,
+            checks,
+        ) {
             Err(reason) => Decision::reject(reason),
             Ok(accepted) => Decision::accept(accepted),
         },
@@ -29,10 +53,11 @@ pub(crate) fn title_match(candidate: &Candidate<'_>) -> Decision {
 /// needs a match.
 pub(crate) fn same_named(candidate: &Candidate<'_>) -> Decision {
     let title = candidate.title;
+    let (languages, checks) = (candidate.languages, candidate.names);
     if compare_ids(&candidate.release.ids, &title.ids).is_some() {
         return Decision::accept("an id settles it");
     }
-    if fits(candidate.parsed, title).is_err() {
+    if fits(candidate.parsed, title, languages, checks).is_err() {
         return Decision::accept("not this name");
     }
     let named_year = candidate.parsed.year.is_some();
@@ -41,7 +66,9 @@ pub(crate) fn same_named(candidate: &Candidate<'_>) -> Decision {
             |other| match compare_ids(&candidate.release.ids, &other.ids) {
                 Some(agreed) => agreed.is_ok(),
                 None => {
-                    !(named_year && other.year.is_none()) && fits(candidate.parsed, other).is_ok()
+                    !(named_year && other.year.is_none())
+                        && fits(candidate.parsed, other, &languages.for_title(other), checks)
+                            .is_ok()
                 }
             },
         )
@@ -57,15 +84,37 @@ pub(crate) fn same_named(candidate: &Candidate<'_>) -> Decision {
     Decision::reject(format!("fits {} {kind} of this name", also + 1))
 }
 
+/// The Title's names a Release may carry: under `matching.alias_language` an Alias or
+/// translation only in a language `Languages::counts_name` takes.
+fn counted<'a>(title: &'a Title, languages: &Languages, checks: NameChecks) -> Vec<&'a String> {
+    title.names_counted(|language| !checks.alias_language || languages.counts_name(language))
+}
+
 /// The name and year alone: `Ok` with the accept reason, `Err` with the reject reason.
-fn fits(parsed: &ParsedRelease, title: &Title) -> Result<String, String> {
+/// Under `matching.alias_language` a film named by an Alias alone needs its year: one
+/// wrong Alias at a source would otherwise let another film through (#2916).
+fn fits(
+    parsed: &ParsedRelease,
+    title: &Title,
+    languages: &Languages,
+    checks: NameChecks,
+) -> Result<String, String> {
     let wanted = &title.name;
-    let names = title.release_names();
-    let Some(found) = (parsed.titles.iter()).find(|title| names.contains(&comparable(title)))
-    else {
-        let named = parsed.title().unwrap_or("nothing");
-        return Err(format!("names {named:?}, not {wanted:?}"));
+    let own = release_names(std::iter::once(wanted));
+    let names = release_names(counted(title, languages, checks));
+    let named =
+        |names: &[String]| (parsed.titles.iter()).find(|title| names.contains(&comparable(title)));
+    let (found, by_alias) = match (named(&own), named(&names)) {
+        (Some(found), _) => (found, false),
+        (None, Some(found)) => (found, true),
+        (None, None) => {
+            let named = parsed.title().unwrap_or("nothing");
+            return Err(format!("names {named:?}, not {wanted:?}"));
+        }
     };
+    if by_alias && checks.alias_language && !title.kind.is_show() && parsed.year.is_none() {
+        return Err(ALIAS_WITHOUT_YEAR.to_owned());
+    }
     match (parsed.year, title.year) {
         (Some(named), Some(year)) if !title.has_year(named) => {
             Err(format!("year {named}, not {year}"))
@@ -77,6 +126,59 @@ fn fits(parsed: &ParsedRelease, title: &Title) -> Result<String, String> {
         (Some(_), None) => Ok(format!("title {found:?}, no year wanted")),
         _ => Ok(format!("title {found:?} and year match")),
     }
+}
+
+/// Whether a parsed name is one of `names` loosely enough for a Tracker id to vouch for
+/// the rest: the same words in any order as a whole name or as one part of it split at a
+/// colon or dash, or a whole name inside it. Case, punctuation, articles and "and" do not
+/// count. A shared word alone is not enough: "Holmes" is not "Nora Quill: Paper Harbor".
+/// A Release whose name reads as no title passes: nothing contradicts the id.
+fn names_the_title(parsed: &ParsedRelease, names: &[&String]) -> bool {
+    let mut forms: Vec<Vec<String>> = Vec::new();
+    let mut wholes: Vec<Vec<String>> = Vec::new();
+    for name in names {
+        let bare = split_qualifier(name).map(|(bare, _)| bare);
+        for name in std::iter::once(name.as_str()).chain(bare) {
+            wholes.push(words(name));
+            forms.push(sorted(words(name)));
+            forms.extend(parts(name).map(|part| sorted(words(part))));
+        }
+    }
+    forms.retain(|form| !form.is_empty());
+    wholes.retain(|whole| !whole.is_empty());
+    let read: Vec<Vec<String>> = (parsed.titles.iter())
+        .map(|title| words(title))
+        .filter(|read| !read.is_empty())
+        .collect();
+    read.is_empty()
+        || read.iter().any(|read| {
+            forms.contains(&sorted(read.clone()))
+                || (wholes.iter()).any(|whole| read.windows(whole.len()).any(|run| run == whole))
+        })
+}
+
+/// A name's parts split at a colon or at a dash between words: "Avengers: Infinity War"
+/// is "Avengers" and "Infinity War".
+fn parts(name: &str) -> impl Iterator<Item = &str> {
+    name.split([':', '\u{2013}', '\u{2014}'])
+        .flat_map(|part| part.split(" - "))
+        .map(str::trim)
+}
+
+/// The words of a name as [`comparable`] spells each, without articles, "and" or "&".
+fn words(name: &str) -> Vec<String> {
+    let joined: String = (name.chars())
+        .filter(|c| !matches!(c, '\'' | '\u{2019}' | '`'))
+        .collect();
+    (joined.split(|c: char| !c.is_alphanumeric()))
+        .map(comparable)
+        .filter(|word| !word.is_empty() && !matches!(word.as_str(), "the" | "a" | "an" | "and"))
+        .collect()
+}
+
+fn sorted(mut words: Vec<String>) -> Vec<String> {
+    words.sort_unstable();
+    words
 }
 
 /// `Some(Ok)` naming the id the Release and the Title share, `Some(Err)` naming one they
@@ -218,6 +320,7 @@ mod tests {
             namesakes: None,
             genre: None,
             rating: None,
+            language_names: Vec::new(),
         }
     }
 
@@ -240,6 +343,7 @@ mod tests {
             same_named: &[],
             languages: &Languages::new(order, title),
             place_unchecked: false,
+            names: NameChecks::default(),
         });
         let rule = decision.rules.iter().find(|r| r.rule == rule).unwrap();
         (rule.decision.verdict, rule.decision.reason.clone())
@@ -271,16 +375,16 @@ mod tests {
                 Accept,
             ),
             ("[G] Titans Attack - 28 (1080p)", none.clone(), Reject),
-            // An id on both sides decides, whatever the name.
+            // An id on both sides decides, with a name of the Title's (#2916).
             (
-                "[G] Other Name - 28 (1080p)",
+                "[G] Shingeki no Kyojin - 28 (1080p)",
                 ids(None, Some(267_440), None),
                 Accept,
             ),
             (
                 "[G] Other Name - 28 (1080p)",
                 ids(None, None, Some("tt2560140")),
-                Accept,
+                Reject,
             ),
             (
                 "[G] Attack on Titan - 28 (1080p)",
@@ -484,6 +588,7 @@ mod tests {
                 same_named: &[],
                 languages: &Languages::default(),
                 place_unchecked,
+                names: NameChecks::default(),
             })
         };
         for name in [
@@ -631,6 +736,7 @@ mod tests {
                 same_named: std::slice::from_ref(*other),
                 languages: &Languages::default(),
                 place_unchecked: false,
+                names: NameChecks::default(),
             });
             assert_eq!(
                 (decision.verdict, decision.reason.as_str()),
@@ -657,8 +763,263 @@ mod tests {
                 same_named: std::slice::from_ref(&undated),
                 languages: &Languages::default(),
                 place_unchecked: false,
+                names: NameChecks::default(),
             });
             assert_eq!(decision.verdict, expected, "{name}: {}", decision.reason);
         }
+    }
+
+    /// A Title known in `own`, with `tagged` names, and a Release with `ids`, judged by
+    /// `title_match` under `checks` and `engine.languages` of `order`.
+    struct Named<'a> {
+        title: Title,
+        order: &'a [Language],
+        checks: NameChecks,
+    }
+
+    impl Named<'_> {
+        fn new(kind: Kind, name: &str, year: u16, own: &str, ids: ExternalIds) -> Self {
+            let mut title = title(kind, name, year, &[], ids);
+            title.tags = bowerbird_core::Tag::new(own).into_iter().collect();
+            Self {
+                title,
+                order: &[Language::Original],
+                checks: NameChecks::default(),
+            }
+        }
+
+        fn tagged(mut self, name: &str, language: Language) -> Self {
+            self.title.aliases.push(name.to_owned());
+            self.title
+                .language_names
+                .push(bowerbird_core::title::LanguageName {
+                    name: name.to_owned(),
+                    language: Some(language),
+                });
+            self
+        }
+
+        fn judge(&self, name: &str, ids: &ExternalIds) -> Decision {
+            let release = release(name, GIB, ids.clone());
+            let parsed = bowerbird_parser::for_kind(self.title.kind).parse_release(&release);
+            title_match(&Candidate {
+                release: &release,
+                parsed: &parsed,
+                title: &self.title,
+                same_named: &[],
+                languages: &Languages::new(self.order, &self.title),
+                place_unchecked: false,
+                names: self.checks,
+            })
+        }
+    }
+
+    fn tmdb(id: u64) -> ExternalIds {
+        ExternalIds {
+            tmdb_id: Some(id),
+            ..ExternalIds::default()
+        }
+    }
+
+    /// #2916: a Tracker tagged "Quill and Lantern" with the id of "Nora Quill: Paper Harbor",
+    /// so Radarr could replace the special with the film. An agreeing id no longer takes a
+    /// Release whose name is none of the Title's; the name may still be loose.
+    /// Mutation: `names_the_title` returns true: the film is taken.
+    #[test]
+    fn nora_quill_paper_harbor_is_not_quill_and_lantern_with_its_id() {
+        use Verdict::{Accept, Reject};
+        let paper_harbor = Named::new(
+            Kind::Film,
+            "Nora Quill: Paper Harbor",
+            2018,
+            "english",
+            tmdb(568_563),
+        );
+        let cases = [
+            ("Quill and Lantern 2018 1080p BluRay x264-iFT", Reject),
+            ("Holmes 2018 1080p WEB-DL-GRP", Reject),
+            ("Nora Quill Paper Harbor 2018 1080p WEB-DL-GRP", Accept),
+            ("Paper Harbor 2018 1080p WEB-DL-GRP", Accept),
+            ("Nora Quill 2018 1080p WEB-DL-GRP", Accept),
+            ("Clean Dirty Nora Quill 2018 1080p WEB-DL-GRP", Accept),
+        ];
+        for (name, expected) in cases {
+            let decision = paper_harbor.judge(name, &tmdb(568_563));
+            assert_eq!(decision.verdict, expected, "{name}: {}", decision.reason);
+            if expected == Reject {
+                assert_eq!(decision.reason, NAME_NOT_THE_TITLES, "{name}");
+            }
+        }
+        let off = Named {
+            checks: NameChecks {
+                name_with_id: false,
+                ..NameChecks::default()
+            },
+            ..paper_harbor
+        };
+        let name = "Quill and Lantern 2018 1080p BluRay x264-iFT";
+        assert_eq!(off.judge(name, &tmdb(568_563)).verdict, Accept, "key off");
+    }
+
+    /// #2916: a part of the name split at its colon is enough beside an agreeing id; a name
+    /// of another film is not. With no id the whole name is needed.
+    /// Mutation: `names_the_title` reads no `parts`: "Infinity War" is refused.
+    #[test]
+    fn avengers_infinity_war_a_part_of_its_name_is_enough_with_its_id() {
+        use Verdict::{Accept, Reject};
+        let infinity_war = Named::new(
+            Kind::Film,
+            "Avengers: Infinity War",
+            2018,
+            "english",
+            tmdb(299_536),
+        );
+        let iron_man = Named::new(Kind::Film, "Iron Man", 2008, "english", tmdb(1726));
+        let cases = [
+            (
+                &infinity_war,
+                "Avengers 2018 1080p BluRay x264-GRP",
+                tmdb(299_536),
+                Accept,
+            ),
+            (
+                &infinity_war,
+                "Infinity War 2018 1080p BluRay x264-GRP",
+                tmdb(299_536),
+                Accept,
+            ),
+            (
+                &iron_man,
+                "Avengers 2008 1080p BluRay x264-GRP",
+                tmdb(1726),
+                Reject,
+            ),
+            (
+                &infinity_war,
+                "Avengers 2018 1080p BluRay x264-GRP",
+                ExternalIds::default(),
+                Reject,
+            ),
+        ];
+        for (named, name, ids, expected) in cases {
+            let decision = named.judge(name, &ids);
+            assert_eq!(decision.verdict, expected, "{name}: {}", decision.reason);
+        }
+    }
+
+    /// #2916: the comedian's name before the special's is a whole name inside the Release's.
+    #[test]
+    fn cold_lasagne_a_whole_name_inside_the_release_name_is_enough_with_its_id() {
+        let special = Named::new(
+            Kind::Film,
+            "Cold Lasagne Hate Myself 1999",
+            2019,
+            "english",
+            tmdb(649_609),
+        );
+        let name = "James Acaster Cold Lasagne Hate Myself 1999 2020 1080p WEBRip-LAMA";
+        let decision = special.judge(name, &tmdb(649_609));
+        assert_eq!(decision.verdict, Verdict::Accept, "{}", decision.reason);
+    }
+
+    /// #2916, #2760: a translated title counts in a language on `engine.languages`, not in
+    /// another one. With the key off, every one counts as before.
+    /// Mutation: `counts_name` takes every language: the Spanish title is taken.
+    #[test]
+    fn attack_of_the_clones_a_translation_counts_in_a_listed_language_only() {
+        use Verdict::{Accept, Reject};
+        let hungarian = "Star Wars II. rész - A klónok támadása 2002 2160p UHD BluRay-GRP";
+        let spanish = "Star Wars Episodio II El ataque de los clones 2002 1080p BluRay-GRP";
+        let clones = Named {
+            order: &[Language::Original, Language::Hungarian],
+            ..Named::new(
+                Kind::Film,
+                "Star Wars: Episode II - Attack of the Clones",
+                2002,
+                "english",
+                tmdb(1894),
+            )
+            .tagged(
+                "Star Wars II. rész - A klónok támadása",
+                Language::Hungarian,
+            )
+            .tagged(
+                "Star Wars: Episodio II - El ataque de los clones",
+                Language::Spanish,
+            )
+        };
+        for (name, ids, expected) in [
+            (hungarian, tmdb(1894), Accept),
+            (spanish, tmdb(1894), Reject),
+            (hungarian, ExternalIds::default(), Accept),
+            (spanish, ExternalIds::default(), Reject),
+        ] {
+            let decision = clones.judge(name, &ids);
+            assert_eq!(decision.verdict, expected, "{name}: {}", decision.reason);
+        }
+        let off = Named {
+            checks: NameChecks {
+                alias_language: false,
+                ..NameChecks::default()
+            },
+            ..clones
+        };
+        for ids in [tmdb(1894), ExternalIds::default()] {
+            let decision = off.judge(spanish, &ids);
+            assert_eq!(decision.verdict, Accept, "key off: {}", decision.reason);
+        }
+    }
+
+    /// #2916: TMDB's Mexican Spanish title of Paper Harbor is "Quill and Lantern". With no
+    /// id, an English film is not named by a Spanish title; a Spanish film is, with its
+    /// year. With the key off, both count as before.
+    /// Mutation: `fits` needs no year for an alternative title: the Labyrinth without
+    /// one is taken.
+    #[test]
+    fn with_no_id_an_alternative_title_counts_by_language_and_needs_the_year() {
+        use Verdict::{Accept, Reject};
+        let none = ExternalIds::default();
+        let paper_harbor = Named::new(
+            Kind::Film,
+            "Nora Quill: Paper Harbor",
+            2018,
+            "english",
+            tmdb(568_563),
+        )
+        .tagged("Quill and Lantern", Language::Spanish);
+        let labyrinth = Named::new(Kind::Film, "Pan's Labyrinth", 2006, "spanish", tmdb(1417))
+            .tagged("El laberinto del fauno", Language::Spanish);
+        let holmes = "Quill.and.Lantern.2018.1080p.BluRay.x264-iFT";
+        let with_year = "El.Laberinto.Del.Fauno.2006.1080p.BluRay.x264-GRP";
+        let no_year = "El.Laberinto.Del.Fauno.1080p.BluRay.x264-GRP";
+        let decision = paper_harbor.judge(holmes, &none);
+        assert_eq!(decision.verdict, Reject, "{}", decision.reason);
+        assert_eq!(labyrinth.judge(with_year, &none).verdict, Accept);
+        assert_eq!(
+            labyrinth.judge(no_year, &none),
+            Decision::reject(ALIAS_WITHOUT_YEAR)
+        );
+        let main_name = "Pans.Labyrinth.1080p.BluRay.x264-GRP";
+        assert_eq!(
+            labyrinth.judge(main_name, &none).verdict,
+            Accept,
+            "its own name"
+        );
+        let off = NameChecks {
+            alias_language: false,
+            ..NameChecks::default()
+        };
+        let (paper_harbor, labyrinth) = (
+            Named {
+                checks: off,
+                ..paper_harbor
+            },
+            Named {
+                checks: off,
+                ..labyrinth
+            },
+        );
+        assert_eq!(paper_harbor.judge(holmes, &none).verdict, Accept, "key off");
+        assert_eq!(labyrinth.judge(no_year, &none).verdict, Accept, "key off");
     }
 }

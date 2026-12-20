@@ -13,7 +13,7 @@ mod release_explain;
 mod rule_chain;
 mod running;
 
-pub use builtin::EXTRAS_REFUSED;
+pub use builtin::{ALIAS_WITHOUT_YEAR, EXTRAS_REFUSED, NAME_NOT_THE_TITLES};
 pub use builtin_profiles::{builtin_profiles, default_profile};
 pub use compiled_profile::{
     CompiledProfile, Fit, HeldFile, LevelCheck, OfferedFit, Provenance, Unmet, WhenDone,

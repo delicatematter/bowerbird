@@ -2,6 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::language::Language;
 use crate::text_enum;
 
 text_enum! {
@@ -176,6 +177,46 @@ pub fn aliases(name: &str, others: impl IntoIterator<Item = String>) -> Vec<Stri
         aliases.push(other);
     }
     aliases
+}
+
+/// A name a source tags with a language or a country: an alternative title, a translation or
+/// the original title. `language` is `None` when the tag names no Language Bowerbird knows.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
+pub struct LanguageName {
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub language: Option<Language>,
+}
+
+/// The names in `tagged` a release could carry, Latin script as [`aliases`] keeps them, each
+/// once per language and none that is `name` itself.
+pub fn language_names(
+    name: &str,
+    tagged: impl IntoIterator<Item = (String, Option<Language>)>,
+) -> Vec<LanguageName> {
+    let own = comparable(name);
+    let mut seen: Vec<(String, Option<Language>)> = Vec::new();
+    let mut names = Vec::new();
+    for (other, language) in tagged {
+        let other = other.trim().to_owned();
+        let key = comparable(&other);
+        if key.is_empty() || key == own || !other.chars().all(latin) {
+            continue;
+        }
+        if seen
+            .iter()
+            .any(|(seen, was)| *seen == key && *was == language)
+        {
+            continue;
+        }
+        seen.push((key, language));
+        names.push(LanguageName {
+            name: other,
+            language,
+        });
+    }
+    names
 }
 
 /// Below U+0250: Latin letters with their accents.

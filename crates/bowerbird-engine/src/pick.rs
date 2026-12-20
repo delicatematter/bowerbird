@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use bowerbird_core::id::{IndexerId, PartId, ProfileId, TitleId, WantId};
 use bowerbird_core::part;
-use bowerbird_core::plugin::{EpisodeOrder, PartMetadata, ReleaseDates};
+use bowerbird_core::plugin::{EpisodeOrder, NameChecks, PartMetadata, ReleaseDates};
 use bowerbird_core::reading::{Named, Orders, Reading};
 use bowerbird_core::{
     Caller, Comparison, ErrorKind, ExternalIds, Kind, Languages, OperationError, Part, PartNumber,
@@ -27,12 +27,12 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use tokio::time::Instant;
 
-use crate::EngineSettings;
 use crate::decide::Holder;
 use crate::decide::{self, Judged, ListedBy, Wanted};
 use crate::engine::{Asker, DecideInputs, Engine, asked_terms, decide_inputs_at, judged_step};
 use crate::job::{self, Job, NewStepResult, RuledOut, Stage, StepOutcome};
 use crate::plugins::Indexers;
+use crate::{EngineSettings, MatchingSettings};
 
 /// How long a list's answers stay good. A pick in that time takes them with no second
 /// search; after it, a pick searches once more. Seeders move within the hour, and a
@@ -283,6 +283,7 @@ impl Subject {
             title: &self.title,
             languages: &read.languages,
             place_unchecked: read.place_unchecked,
+            names: read.names,
             job_parts,
             pack_for: Some(asked),
             parts: &self.parts,
@@ -563,6 +564,7 @@ pub(crate) struct DecideSettings {
     pub(crate) languages: Languages,
     pub(crate) when_done: WhenDone,
     pub(crate) place_unchecked: bool,
+    pub(crate) names: NameChecks,
 }
 
 /// What Decide ranks a Title's Releases by besides its Profile.
@@ -800,11 +802,13 @@ pub(crate) fn stored(
 pub fn decide_of(
     store: Store,
     settings: Live<EngineSettings>,
+    matching: Live<MatchingSettings>,
     indexers: Arc<Indexers>,
     profiles: Profiles,
 ) -> DecideOf {
     Arc::new(move |title_id, profile_id, offered| {
         let (store, settings) = (store.clone(), settings.get());
+        let names = matching.get().names();
         let (indexers, profiles) = (Arc::clone(&indexers), profiles.clone());
         Box::pin(async move {
             let profile = profiles.compiled(&profile_id)?;
@@ -814,6 +818,7 @@ pub fn decide_of(
                 languages: Languages::new(&settings.languages, &subject.title),
                 when_done: settings.when_done(),
                 place_unchecked: settings.place_unchecked,
+                names,
             };
             // Parses and judges every Release: CPU work.
             let judging = move || explained(subject, &profile, &order, at, offered);
@@ -864,6 +869,7 @@ impl Engine {
                 languages: self.languages(title),
                 when_done: self.when_done(),
                 place_unchecked: self.place_unchecked(),
+                names: self.name_checks(),
             },
             used: decide::used(indexers, title),
         }
@@ -874,6 +880,7 @@ impl Engine {
         decide_of(
             self.inner.store.clone(),
             self.inner.settings.clone(),
+            self.inner.matching.clone(),
             Arc::clone(&self.inner.plugins.indexers),
             self.inner.plugins.profiles.clone(),
         )
@@ -1473,6 +1480,7 @@ impl Engine {
             namesakes: None,
             genre: metadata.facts.genre(),
             rating: metadata.facts.rating,
+            language_names: metadata.language_names.clone(),
         };
         let mut running = HashMap::new();
         let mut parts = Vec::new();

@@ -4,7 +4,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::date;
 use crate::text_enum;
-use crate::title::{ExternalIds, Kind};
+use crate::title::{ExternalIds, Kind, LanguageName};
 
 /// What a metadata source knows about a Title.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -22,6 +22,9 @@ pub struct TitleMetadata {
     /// See `Title::aliases` in bowerbird-core.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub aliases: Vec<String>,
+    /// See `Title::language_names` in bowerbird-core.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub language_names: Vec<LanguageName>,
     /// The name in its original language and script, when it differs from `name`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub original_name: Option<String>,
@@ -93,6 +96,7 @@ impl From<SearchRow> for TitleMetadata {
             parts: Vec::new(),
             poster: row.poster,
             aliases: row.aliases,
+            language_names: Vec::new(),
             original_name: row.original_name,
             overview: None,
             status: None,

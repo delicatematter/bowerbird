@@ -5,8 +5,8 @@ use bowerbird_core::date::day;
 use bowerbird_core::plugin::{
     PartMetadata, Rating, ReleaseDates, SourceRating, TitleFacts, TitleMetadata,
 };
-use bowerbird_core::title::{aliases, non_empty, original_name};
-use bowerbird_core::{ExternalIds, Kind};
+use bowerbird_core::title::{aliases, language_names, non_empty, original_name};
+use bowerbird_core::{ExternalIds, Kind, Language};
 use serde::Deserialize;
 
 /// `GET /movie/{tmdb_id}`; `GET /search` and `GET /movie/imdb/{id}` answer lists of them.
@@ -72,6 +72,10 @@ pub struct Image {
 #[serde(rename_all = "PascalCase")]
 pub struct AlternativeTitle {
     pub title: String,
+    /// ISO 639-1. In the recorded answers, 29 of the 37 titles tagged `en` are in another
+    /// language.
+    #[serde(default)]
+    pub language: Option<String>,
 }
 
 /// TMDB's image host serves every size; `original` is megabytes per poster, so a card
@@ -96,11 +100,24 @@ impl Movie {
             .find(|image| image.cover_type.eq_ignore_ascii_case("poster"))
             .map(|image| image.url.replacen(ORIGINAL, CARD, 1));
         let tmdb = (self.movie_ratings.as_ref()).and_then(|ratings| ratings.tmdb.as_ref());
-        let others = self
-            .alternative_titles
-            .unwrap_or_default()
-            .into_iter()
-            .map(|t| t.title);
+        let alternative = self.alternative_titles.unwrap_or_default();
+        let own = self
+            .original_language
+            .as_deref()
+            .and_then(Language::from_code);
+        let language_names = language_names(
+            &self.title,
+            (self
+                .original_title
+                .clone()
+                .map(|title| (title, own))
+                .into_iter())
+            .chain(alternative.iter().filter_map(|t| {
+                let language = Language::from_code(t.language.as_deref()?);
+                Some((t.title.clone(), language))
+            })),
+        );
+        let others = alternative.into_iter().map(|t| t.title);
         let names = self.original_title.clone().into_iter().chain(others);
         TitleMetadata {
             kind: Kind::Film,
@@ -134,6 +151,7 @@ impl Movie {
                 name_languages: None,
             },
             orders: Vec::new(),
+            language_names,
         }
     }
 }
@@ -215,6 +233,31 @@ mod tests {
             Some("Le Fabuleux Destin d'Amélie Poulain")
         );
         assert_eq!(amelie.facts.original_language.as_deref(), Some("fr"));
+    }
+
+    #[test]
+    fn a_name_keeps_its_language_tag() {
+        let amelie = recorded::<Movie>("movie_194.json").into_metadata();
+        let language_of = |name: &str| {
+            let found = amelie.language_names.iter().find(|n| n.name == name);
+            found.unwrap_or_else(|| panic!("{name} missing")).language
+        };
+        let original = "Le Fabuleux Destin d'Amélie Poulain";
+        assert_eq!(language_of(original), Some(Language::French));
+        assert_eq!(
+            language_of("Neymovirna dolya Ameli Pulen"),
+            Some(Language::Ukrainian)
+        );
+        // An untagged title is an Alias with no Language name, so it counts always.
+        let untagged = serde_json::from_value::<Movie>(serde_json::json!({
+            "TmdbId": 900003,
+            "Title": "Quiet Orchard",
+            "AlternativeTitles": [{"Title": "Still Orchard"}],
+        }))
+        .unwrap()
+        .into_metadata();
+        assert_eq!(untagged.aliases, ["Still Orchard"]);
+        assert!(untagged.language_names.is_empty());
     }
 
     #[test]

@@ -29,6 +29,7 @@ fn show(tvdb_id: u64, name: &str) -> TitleMetadata {
         status: None,
         facts: Default::default(),
         orders: Vec::new(),
+        language_names: Vec::new(),
     }
 }
 

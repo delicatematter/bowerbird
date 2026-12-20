@@ -2656,6 +2656,8 @@ async fn a_live_key_saved_restarts_nothing() {
         ("engine.min_increase.film", json!(250)),
         ("engine.min_increase.show", json!(50)),
         ("engine.upgrade_language_when_done", json!(false)),
+        ("matching.alias_language", json!(false)),
+        ("matching.name_with_id", json!(false)),
         ("matching.replace_length", json!(false)),
         ("matching.audio", json!(false)),
         ("downloads.replace_not_started_after", json!("2d")),

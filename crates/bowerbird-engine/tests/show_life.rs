@@ -114,6 +114,7 @@ fn metadata(episodes: u32, special: bool) -> TitleMetadata {
         overview: None,
         facts: Default::default(),
         orders: Vec::new(),
+        language_names: Vec::new(),
     }
 }
 

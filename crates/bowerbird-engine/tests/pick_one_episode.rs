@@ -64,6 +64,7 @@ fn fernhollow(running_minutes: Option<u32>, episodes: u32) -> TitleMetadata {
         overview: None,
         facts: Default::default(),
         orders: Vec::new(),
+        language_names: Vec::new(),
     }
 }
 

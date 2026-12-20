@@ -59,6 +59,7 @@ fn larkspur(year: u16, tmdb_id: u64) -> TitleMetadata {
         overview: None,
         facts: Default::default(),
         orders: Vec::new(),
+        language_names: Vec::new(),
     }
 }
 

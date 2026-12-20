@@ -116,6 +116,7 @@ impl Harness {
                 namesakes: None,
                 genre: None,
                 rating: None,
+                language_names: Vec::new(),
             },
             want_id: None,
             parts: Vec::new(),

@@ -372,6 +372,7 @@ fn lantern_bay(status: ShowStatus, episodes: &[(u32, u32)]) -> TitleMetadata {
         overview: None,
         facts: Default::default(),
         orders: Vec::new(),
+        language_names: Vec::new(),
     }
 }
 
@@ -521,6 +522,7 @@ fn heron() -> TitleMetadata {
         overview: None,
         facts: Default::default(),
         orders: Vec::new(),
+        language_names: Vec::new(),
     }
 }
 

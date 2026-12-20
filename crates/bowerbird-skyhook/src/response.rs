@@ -164,6 +164,7 @@ impl Show {
                 name_languages: None,
             },
             orders: Vec::new(),
+            language_names: Vec::new(),
         }
     }
 }

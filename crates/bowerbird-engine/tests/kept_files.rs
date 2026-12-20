@@ -526,6 +526,7 @@ fn moss_lane() -> TitleMetadata {
         status: None,
         facts: TitleFacts::default(),
         orders: Vec::new(),
+        language_names: Vec::new(),
     }
 }
 

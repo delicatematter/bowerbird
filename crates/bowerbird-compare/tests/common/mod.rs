@@ -264,6 +264,7 @@ impl World {
                 bowerbird_engine::decide_of(
                     self.store.clone(),
                     engine_settings.clone(),
+                    bowerbird_settings::Live::fixed(bowerbird_engine::MatchingSettings::default()),
                     std::sync::Arc::new(std::collections::BTreeMap::new),
                     bowerbird_rules::Profiles::builtin().clone(),
                 ),
@@ -271,7 +272,10 @@ impl World {
                     std::collections::BTreeMap::new,
                 )),
             ),
-            engine_settings,
+            (
+                engine_settings,
+                bowerbird_settings::Live::fixed(bowerbird_engine::MatchingSettings::default()),
+            ),
         )
         .unwrap();
         let context = CallContext {

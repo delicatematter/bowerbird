@@ -19,6 +19,28 @@ pub struct Candidate<'a> {
     pub languages: &'a Languages,
     /// `engine.place_unchecked`, as placement reads it.
     pub place_unchecked: bool,
+    /// `matching.alias_language` and `matching.name_with_id`, as saved now.
+    pub names: NameChecks,
+}
+
+/// The `matching` switches `title_match` reads (#2916). Both on by default.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct NameChecks {
+    /// `matching.alias_language`: an Alias or translation counts only in some languages,
+    /// and a film matched by one alone with no id needs its year.
+    pub alias_language: bool,
+    /// `matching.name_with_id`: a Release whose id agrees is still refused when its name
+    /// is none of the Title's.
+    pub name_with_id: bool,
+}
+
+impl Default for NameChecks {
+    fn default() -> Self {
+        Self {
+            alias_language: true,
+            name_with_id: true,
+        }
+    }
 }
 
 /// One Rule's verdict on one Release, with a reason a person can read later.

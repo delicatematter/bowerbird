@@ -775,6 +775,7 @@ mod tests {
             namesakes: None,
             genre: Some("Science Fiction".into()),
             rating: None,
+            language_names: Vec::new(),
         };
         let at = move |days: i64| now - days * DAY;
         let rows = |c: &Connection| {
@@ -845,6 +846,7 @@ mod tests {
                 ..Default::default()
             },
             orders: Vec::new(),
+            language_names: Vec::new(),
         };
         let title_id = {
             let input = input.clone();

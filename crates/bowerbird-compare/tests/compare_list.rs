@@ -67,6 +67,7 @@ impl World {
                 bowerbird_engine::decide_of(
                     store.clone(),
                     engine_settings.clone(),
+                    bowerbird_settings::Live::fixed(bowerbird_engine::MatchingSettings::default()),
                     std::sync::Arc::new(std::collections::BTreeMap::new),
                     profiles.clone(),
                 ),
@@ -74,7 +75,10 @@ impl World {
                     std::collections::BTreeMap::new,
                 )),
             ),
-            engine_settings,
+            (
+                engine_settings,
+                bowerbird_settings::Live::fixed(bowerbird_engine::MatchingSettings::default()),
+            ),
         )
         .unwrap();
         Self {
@@ -2696,7 +2700,8 @@ async fn a_not_seen_grab_naming_no_year_is_turned_down_for_two_same_named_films(
 }
 
 /// #2760: a Feed reject under a foreign title carries its Tracker's ids, so a re-judging
-/// reads the Title match as the search did.
+/// reads the Title match as the search did. The foreign title holds the Title's name, as an
+/// agreeing id needs since #2916.
 ///
 /// Mutations: `Group::row` giving the explain input no `ids` fails on the first row; `release_of`
 /// dropping them fails the same.
@@ -2707,7 +2712,7 @@ async fn a_feed_reject_under_a_foreign_title_is_judged_by_its_tracker_ids() {
         tmdb_id: Some(tmdb_id),
         ..ExternalIds::default()
     };
-    let name = "Hosszu.Dagaly.2024.1080p.WEB-DL-GRP";
+    let name = "Hosszu.Dagaly.Long.Tide.2024.1080p.WEB-DL-GRP";
     let (same, _) = world.film("Long Tide", 20).await;
     world
         .kept_reject(
@@ -2758,7 +2763,7 @@ async fn a_feed_reject_under_a_foreign_title_is_judged_by_its_tracker_ids() {
     );
     assert_eq!(
         reason_of("Iron Lake"),
-        json!("turned down: names \"Hosszu Dagaly\", not \"Iron Lake\""),
+        json!("turned down: names \"Hosszu Dagaly Long Tide\", not \"Iron Lake\""),
         "{list}"
     );
 }

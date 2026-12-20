@@ -337,6 +337,7 @@ fn reed_hollow(alternate: bool) -> TitleMetadata {
         status: None,
         facts: Default::default(),
         orders,
+        language_names: Vec::new(),
     }
 }
 

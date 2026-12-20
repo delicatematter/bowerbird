@@ -72,6 +72,7 @@ impl Show {
             overview: None,
             facts: Default::default(),
             orders: Vec::new(),
+            language_names: Vec::new(),
         };
         let indexer = FakeFeed::new(true);
         let plugins = Plugins {

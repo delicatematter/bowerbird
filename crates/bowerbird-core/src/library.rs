@@ -542,6 +542,7 @@ mod tests {
             namesakes: None,
             genre: None,
             rating: None,
+            language_names: Vec::new(),
         };
         assert!(rule.matches(&title(Kind::Show, &["show", "anime"])));
         assert!(!rule.matches(&title(Kind::Film, &["anime"])));

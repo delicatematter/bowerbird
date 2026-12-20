@@ -43,6 +43,7 @@ fn dune() -> TitleMetadata {
         overview: None,
         facts: Default::default(),
         orders: Vec::new(),
+        language_names: Vec::new(),
     }
 }
 

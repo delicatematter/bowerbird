@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use bowerbird_core::id::{IndexerId, JobId, PartId};
-use bowerbird_core::plugin::{Candidate, Parser, Verdict};
+use bowerbird_core::plugin::{Candidate, NameChecks, Parser, Verdict};
 use bowerbird_core::reading::{Evidence, Named, Orders, PackReading, Reading};
 use bowerbird_core::{
     AbsoluteNumbers, BestMissed, Kind, Language, Languages, MissCause, Missed, ParsedRelease, Part,
@@ -166,6 +166,7 @@ pub(crate) struct Wanted<'a> {
     pub languages: &'a Languages,
     /// `engine.place_unchecked`, which placement also reads.
     pub place_unchecked: bool,
+    pub names: NameChecks,
     pub job_parts: &'a [PartId],
     /// A pick's Parts a season pack is read for (`pack_parts`, 4.47). `None` for a Job: its
     /// season is the one holding a Part of `job_parts`, read for every Part the Want covers.
@@ -624,6 +625,7 @@ pub(crate) fn judge_offered(
         same_named: wanted.same_named,
         languages: wanted.languages,
         place_unchecked: wanted.place_unchecked,
+        names: wanted.names,
     });
     // Another title or extras first: its episodes, a Refusal and its Level are not this
     // Title's to read.
@@ -1488,6 +1490,7 @@ mod tests {
             namesakes: None,
             genre: None,
             rating: None,
+            language_names: Vec::new(),
         }
     }
 
@@ -1576,6 +1579,7 @@ mod tests {
             title: &title(),
             languages: &Languages::default(),
             place_unchecked: false,
+            names: NameChecks::default(),
             job_parts: std::slice::from_ref(&film.id),
             pack_for: None,
             parts: std::slice::from_ref(&film),
@@ -1643,6 +1647,7 @@ mod tests {
             title: &show,
             languages: &Languages::default(),
             place_unchecked: false,
+            names: NameChecks::default(),
             job_parts: &part_ids,
             pack_for: None,
             parts: &parts,
@@ -1698,6 +1703,7 @@ mod tests {
                 title: &show,
                 languages: &Languages::default(),
                 place_unchecked: false,
+                names: NameChecks::default(),
                 job_parts: &[part_id(9)],
                 pack_for: None,
                 parts: &parts,
@@ -1909,6 +1915,7 @@ mod tests {
                 title: &show,
                 languages: &Languages::default(),
                 place_unchecked: false,
+                names: NameChecks::default(),
                 job_parts: &[part_id(9), part_id(10)],
                 pack_for: None,
                 parts: &parts,
@@ -2011,6 +2018,7 @@ mod tests {
             title: &show,
             languages: &Languages::default(),
             place_unchecked: false,
+            names: NameChecks::default(),
             job_parts: &job,
             pack_for: None,
             parts: &parts,
@@ -2188,6 +2196,7 @@ mod tests {
             title: &show,
             languages: &Languages::default(),
             place_unchecked: false,
+            names: NameChecks::default(),
             job_parts: &job_parts,
             pack_for: None,
             parts: &parts,

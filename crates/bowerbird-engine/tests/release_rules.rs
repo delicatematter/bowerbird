@@ -474,6 +474,7 @@ async fn in_own_language(code: &str, releases: Vec<Release>) -> (Vec<String>, Va
                     ..TitleFacts::default()
                 },
                 orders: Vec::new(),
+                language_names: Vec::new(),
             };
             let today = bowerbird_core::date::today();
             let adopts = want::adopts_nothing();

@@ -78,6 +78,7 @@ fn show(name: &str, episodes: &[Episode], orders: Vec<EpisodeOrder>) -> TitleMet
         overview: None,
         facts: Default::default(),
         orders,
+        language_names: Vec::new(),
     }
 }
 

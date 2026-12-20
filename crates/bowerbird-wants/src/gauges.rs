@@ -185,6 +185,7 @@ mod tests {
             poster: None,
             facts: Default::default(),
             orders: Vec::new(),
+            language_names: Vec::new(),
         };
         (want, metadata)
     }

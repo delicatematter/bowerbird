@@ -10,6 +10,7 @@ use bowerbird_settings::{Live, SettingsSection};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use crate::matching_settings::MatchingSettings;
 use crate::pacing::{Backoff, CallBudget, Pacer};
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -142,13 +143,18 @@ pub fn languages_of(settings: Live<EngineSettings>) -> LanguagesOf {
     Arc::new(move || settings.get().languages.clone())
 }
 
-/// What the Rule chain reads of `engine` as saved now, `place_unchecked` as placement does.
-pub fn chain_settings_of(settings: Live<EngineSettings>) -> ChainSettingsOf {
+/// What the Rule chain reads of `engine` and `matching` as saved now, `place_unchecked` as
+/// placement does.
+pub fn chain_settings_of(
+    settings: Live<EngineSettings>,
+    matching: Live<MatchingSettings>,
+) -> ChainSettingsOf {
     Arc::new(move || {
         let saved = settings.get();
         ChainSettings {
             languages: saved.languages.clone(),
             place_unchecked: saved.place_unchecked,
+            names: matching.get().names(),
         }
     })
 }

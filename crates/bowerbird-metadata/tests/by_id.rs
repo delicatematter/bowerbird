@@ -54,6 +54,7 @@ impl MetadataSource for OneShow {
                 status: None,
                 facts: TitleFacts::default(),
                 orders: Vec::new(),
+                language_names: Vec::new(),
             })
         } else {
             Err(OperationError::new(ErrorKind::NotFound, "no such Title"))

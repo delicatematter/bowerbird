@@ -66,7 +66,7 @@ const TMDB_IMAGES: &str = "https://image.tmdb.org/t/p/w342";
 
 /// What a film record appends: the fields the mapping reads, in one call.
 const FILM_APPENDS: &str =
-    "append_to_response=release_dates,external_ids,alternative_titles,keywords";
+    "append_to_response=release_dates,external_ids,alternative_titles,keywords,translations";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Ask {

@@ -477,6 +477,7 @@ impl Operation for TitleLookup {
             namesakes: None,
             genre: title.facts.genre(),
             rating: title.facts.rating,
+            language_names: Vec::new(),
         };
         let metadata = title.clone();
         let served = self.served.clone();

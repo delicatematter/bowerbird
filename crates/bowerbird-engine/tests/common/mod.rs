@@ -434,6 +434,7 @@ impl World {
             status: None,
             facts,
             orders: Vec::new(),
+            language_names: Vec::new(),
         };
         self.matched_metadata(metadata, profile).await
     }
@@ -793,6 +794,7 @@ pub fn show(
         overview: None,
         facts: Default::default(),
         orders: Vec::new(),
+        language_names: Vec::new(),
     }
 }
 

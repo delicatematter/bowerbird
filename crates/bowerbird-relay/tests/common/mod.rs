@@ -503,7 +503,7 @@ base = "http://{tmdb}/3"
 key_file = "{dir}/tmdb.key"
 attach = {{ mode = "bearer" }}
 paths = [
-  {{ prefix = "/movie/", query = ["append_to_response"], values = {{ append_to_response = ["release_dates", "external_ids", "alternative_titles", "keywords"] }} }},
+  {{ prefix = "/movie/", query = ["append_to_response"], values = {{ append_to_response = ["release_dates", "external_ids", "alternative_titles", "keywords", "translations"] }} }},
   {{ prefix = "/search/movie", query = ["query", "year"], search = true }},
   {{ prefix = "/find/", query = ["external_source"], values = {{ external_source = ["imdb_id", "tvdb_id"] }} }},
 ]

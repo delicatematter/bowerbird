@@ -51,6 +51,7 @@ impl OneIdSource {
             status: None,
             facts: Default::default(),
             orders: Vec::new(),
+            language_names: Vec::new(),
         });
     }
 }
@@ -492,6 +493,7 @@ fn evergreen() -> TitleMetadata {
         status: None,
         facts: Default::default(),
         orders: Vec::new(),
+        language_names: Vec::new(),
     }
 }
 

@@ -359,6 +359,7 @@ pub(crate) fn found_of(known: KnownTitle) -> Found {
                 ..TitleFacts::default()
             },
             orders: Vec::new(),
+            language_names: title.language_names,
         },
     }
 }
@@ -398,6 +399,7 @@ mod tests {
                     ..TitleFacts::default()
                 },
                 orders: Vec::new(),
+                language_names: Vec::new(),
             },
             known: None,
         }
@@ -456,6 +458,7 @@ mod tests {
                 namesakes: None,
                 genre: None,
                 rating: None,
+                language_names: Vec::new(),
             },
             want_id: None,
             held: true,

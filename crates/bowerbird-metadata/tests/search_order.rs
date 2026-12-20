@@ -35,6 +35,7 @@ fn title(kind: Kind, tmdb_id: u64, name: &str, year: u16, votes: Option<u64>) ->
             ..TitleFacts::default()
         },
         orders: Vec::new(),
+        language_names: Vec::new(),
     }
 }
 

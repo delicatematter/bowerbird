@@ -27,8 +27,8 @@ attach = { mode = "bearer" }
 paths = [
   { prefix = "/search/movie", query = ["query", "year"], search = true },
   { prefix = "/search/tv", query = ["query", "first_air_date_year"], search = true },
-  { prefix = "/movie/", query = ["append_to_response"], values = { append_to_response = ["release_dates", "external_ids", "alternative_titles", "keywords"] } },
-  { prefix = "/tv/", query = ["append_to_response"], values = { append_to_response = ["external_ids", "alternative_titles", "keywords", "season/*"] } },
+  { prefix = "/movie/", query = ["append_to_response"], values = { append_to_response = ["release_dates", "external_ids", "alternative_titles", "keywords", "translations"] } },
+  { prefix = "/tv/", query = ["append_to_response"], values = { append_to_response = ["external_ids", "alternative_titles", "keywords", "translations", "season/*"] } },
   { prefix = "/find/", query = ["external_source"], values = { external_source = ["imdb_id", "tvdb_id"] } },
 ]
 lifetime_secs = 86400

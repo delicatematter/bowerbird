@@ -835,14 +835,15 @@ async fn profile_check_given_a_title_judges_its_language_as_pick_release_does() 
 
 /// #2760: a Release under a foreign title whose Tracker id is the Title's is taken by the
 /// search, and `release_explain` given that id gives the same Title match. Without the id,
-/// or with another film's, it is another Title.
+/// or with another film's, it is another Title. The foreign title holds the Title's name,
+/// as an agreeing id needs since #2916.
 ///
 /// Mutations: `release_of` dropping `ids` fails on the id case; `ids` read as an empty
 /// default in the input fails the same; the id compared by name only fails on the other
 /// film's id.
 #[tokio::test]
 async fn release_explain_given_a_trackers_id_matches_a_foreign_title_as_the_search_does() {
-    const NAME: &str = "Hungarian.Orchard.2019.1080p.WEB-DL-GRP";
+    const NAME: &str = "Uveg.Gyumolcsos.Glass.Orchard.2019.1080p.WEB-DL-GRP";
     let world = World::new();
     let ids = |imdb: &str| bowerbird_core::ExternalIds {
         imdb_id: Some(imdb.to_owned()),

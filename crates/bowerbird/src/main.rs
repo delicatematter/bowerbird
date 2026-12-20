@@ -183,6 +183,7 @@ fn app(
     bowerbird_auth::register(&mut registry, &auth)?;
     let retention = Retention::new(store.clone(), bus.clone(), settings.section()?);
     let engine_settings = settings.section::<bowerbird_engine::EngineSettings>()?;
+    let matching = settings.section::<bowerbird_engine::MatchingSettings>()?;
     let own_folders = own_folders.with("the Config folder", config_dir.clone());
     if bowerbird_config::rewrite_before_load::<bowerbird_core::Library>(
         &config_dir,
@@ -278,13 +279,14 @@ fn app(
     let decide_of = bowerbird_engine::decide_of(
         store.clone(),
         engine_settings.clone(),
+        matching.clone(),
         Arc::clone(&indexers),
         profiles.clone(),
     );
     bowerbird_rules::register(
         &mut registry,
         &profiles,
-        bowerbird_engine::chain_settings_of(engine_settings.clone()),
+        bowerbird_engine::chain_settings_of(engine_settings.clone(), matching.clone()),
         bowerbird_wants::want::title_of(store.clone()),
         decide_of.clone(),
     )?;
@@ -299,14 +301,14 @@ fn app(
             decide_of,
             bowerbird_engine::tracker_order_of(Arc::clone(&indexers)),
         ),
-        engine_settings.clone(),
+        (engine_settings.clone(), matching.clone()),
     )?;
     let download_settings = settings.section::<bowerbird_engine::DownloadSettings>()?;
     let statting = bowerbird_library::gauges::Statting::default();
     // Before the store area's operations: a repeated want_add changes a Profile through it.
     let engine = Engine::new(
         engine_settings,
-        settings.section::<bowerbird_engine::MatchingSettings>()?,
+        matching.clone(),
         download_settings,
         wants,
         indexer_settings,

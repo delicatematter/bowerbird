@@ -16,7 +16,7 @@ use bowerbird_core::plugin::{
     ReleaseDates, ShowStatus, ShowType, TitleFacts, TitleMetadata, Unchecked,
 };
 use bowerbird_core::tag::classify;
-use bowerbird_core::title::{comparable, comparable_without_year, name_and_year};
+use bowerbird_core::title::{LanguageName, comparable, comparable_without_year, name_and_year};
 use bowerbird_core::{
     AbsoluteNumbers, Announced, Attempt, AttemptOutcome, BestSeen, Caller, Choosing,
     CollectedRelease, Event, EventBus, ExternalIds, FileNumbering, JobOutcome, Judged, Kind,
@@ -814,6 +814,7 @@ pub fn match_title(
     title.needs_pick = false;
     // A match replaces the aliases, so a wrong pick's do not linger; a refresh adds to them.
     title.aliases.clone_from(&metadata.aliases);
+    title.language_names.clone_from(&metadata.language_names);
     title.namesakes = namesakes;
     let before = title.ids.clone();
     fill_in(&mut title, metadata);
@@ -1867,6 +1868,13 @@ fn refresh_in(
         &record.name,
         metadata.aliases.iter().cloned().chain(earlier),
     );
+    // An earlier name keeps its language, as it stays an alias.
+    let earlier = std::mem::take(&mut record.language_names);
+    record.language_names = bowerbird_core::title::language_names(
+        &record.name,
+        (metadata.language_names.iter().chain(&earlier))
+            .map(|named| (named.name.clone(), named.language)),
+    );
     // Taken before merge_holders: a holder's merge logs its own Event.
     let change = refresh_change(&shown, &record.title(), says);
     let (mut logged, moved) = merge_holders(transaction, &mut record, &before)?;
@@ -2237,6 +2245,7 @@ fn take_match(
     record.needs_pick = false;
     // A wrong entry's names would match its releases; the refresh adds the source's.
     record.aliases.clear();
+    record.language_names.clear();
     record.namesakes = namesakes;
     write_title(transaction, &record)?;
     refresh_in(
@@ -2883,6 +2892,7 @@ pub fn forget_removed(connection: &Connection, before: i64) -> Result<u64, Store
         let named = TitleRecord {
             poster: None,
             aliases: Vec::new(),
+            language_names: Vec::new(),
             show_type: None,
             status: None,
             genre: None,
@@ -5801,6 +5811,7 @@ fn insert_title(connection: &Connection, named: &Named<'_>) -> Result<TitleId, S
         genre: None,
         rating: None,
         first_file_id: None,
+        language_names: Vec::new(),
     };
     // What the Classifier can say from Kind and year alone, before any metadata.
     tag::replace_classified(
@@ -6633,6 +6644,9 @@ pub(crate) struct TitleRecord {
     pub poster: Option<String>,
     /// Other names the metadata source knows it by.
     pub aliases: Vec<String>,
+    /// See `Title::language_names`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub language_names: Vec<LanguageName>,
     /// A show's, as of the last match or refresh.
     pub show_type: Option<ShowType>,
     /// A show's, as of the last match or refresh.
@@ -6725,6 +6739,7 @@ impl TitleRecord {
             namesakes: self.namesakes,
             genre: self.genre.clone(),
             rating: self.rating,
+            language_names: self.language_names.clone(),
         }
     }
 }
@@ -7316,6 +7331,7 @@ mod tests {
             genre: None,
             rating: None,
             first_file_id: None,
+            language_names: Vec::new(),
         }
     }
 
@@ -7492,6 +7508,7 @@ mod tests {
             aliases: Vec::new(),
             facts: Default::default(),
             orders: Vec::new(),
+            language_names: Vec::new(),
         }
     }
 
@@ -7523,6 +7540,7 @@ mod tests {
             poster: None,
             facts: Default::default(),
             orders: Vec::new(),
+            language_names: Vec::new(),
         }
     }
 
@@ -9740,6 +9758,7 @@ mod tests {
             genre: None,
             rating: None,
             first_file_id: None,
+            language_names: Vec::new(),
         };
         let named = |name, year, ids| Named {
             kind: Kind::Film,

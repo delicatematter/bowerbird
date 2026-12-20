@@ -76,6 +76,7 @@ fn metadata_source() -> Arc<dyn MetadataSource> {
         overview: None,
         facts: Default::default(),
         orders: Vec::new(),
+        language_names: Vec::new(),
     };
     Arc::new(FakeMetadataSource {
         titles: vec![film(2021, 438_631), film(1984, 841)],
@@ -1157,6 +1158,7 @@ fn show(name: &str, episodes: u32) -> Arc<dyn MetadataSource> {
             overview: None,
             facts: Default::default(),
             orders: Vec::new(),
+            language_names: Vec::new(),
         }],
     })
 }
@@ -1383,6 +1385,7 @@ fn show_source(
             overview: None,
             facts: Default::default(),
             orders: Vec::new(),
+            language_names: Vec::new(),
         }],
     })
 }

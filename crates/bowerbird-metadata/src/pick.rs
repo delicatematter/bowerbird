@@ -646,6 +646,7 @@ mod tests {
             namesakes: None,
             genre: None,
             rating: None,
+            language_names: Vec::new(),
         }
     }
 
@@ -666,6 +667,7 @@ mod tests {
             overview: None,
             facts: Default::default(),
             orders: Vec::new(),
+            language_names: Vec::new(),
         }
     }
 

@@ -2285,6 +2285,7 @@ mod tests {
             status: Some(ShowStatus::Ended),
             facts: Default::default(),
             orders: Vec::new(),
+            language_names: Vec::new(),
         };
         let at = |season, number| PartNumber { season, number };
         let scope = Scope {

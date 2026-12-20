@@ -115,6 +115,27 @@ impl Languages {
         (self.audio(heard).into_iter()).all(|language| self.place(language).is_none())
     }
 
+    /// The same list read for `title`.
+    pub fn for_title(&self, title: &Title) -> Self {
+        Self::new(&self.order, title)
+    }
+
+    /// Whether a name the metadata source tags `language` counts as the Title's under
+    /// `matching.alias_language` (#2916): in its own language, one on the list, or English.
+    /// `None` is a tag naming a language Bowerbird does not know. Every name counts while
+    /// the Title's own language is not known.
+    pub fn counts_name(&self, language: Option<Language>) -> bool {
+        if self.own.is_empty() {
+            return true;
+        }
+        let Some(language) = language.map(base) else {
+            return false;
+        };
+        language == Language::English
+            || self.own.contains(&language)
+            || self.order.iter().any(|taken| base(*taken) == language)
+    }
+
     /// The languages taken, best first, `original` as the Title's own where known.
     pub fn taken(&self) -> Vec<Language> {
         let mut taken = Vec::new();
@@ -281,6 +302,7 @@ mod tests {
             namesakes: None,
             genre: None,
             rating: None,
+            language_names: Vec::new(),
         }
     }
 

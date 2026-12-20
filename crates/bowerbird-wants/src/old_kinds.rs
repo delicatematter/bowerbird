@@ -162,6 +162,7 @@ mod tests {
             genre: None,
             rating: None,
             first_file_id: None,
+            language_names: Vec::new(),
         };
         want::write_title(&connection, &today).unwrap();
         connection

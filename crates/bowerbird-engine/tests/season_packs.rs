@@ -855,6 +855,7 @@ impl Script {
             overview: None,
             facts: Default::default(),
             orders: Vec::new(),
+            language_names: Vec::new(),
         };
         let world = World::with_media_paths(|dir| vec![("shows", dir.join("shows"))]);
         let indexer = FakeFeed::new(true);

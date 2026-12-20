@@ -1,11 +1,12 @@
 //! TMDB's JSON, read into the crossing types. Only the fields we use; serde skips the rest.
 
 use bowerbird_metadata_types::date::{day, year};
+use bowerbird_metadata_types::language::{Language, of_country};
 use bowerbird_metadata_types::metadata::{
     PartMetadata, Rating, ReleaseDates, SearchRow, ShowStatus, ShowType, TitleFacts, TitleMetadata,
 };
 use bowerbird_metadata_types::title::{
-    ExternalIds, Kind, aliases, non_empty, original_name as original,
+    ExternalIds, Kind, LanguageName, aliases, language_names, non_empty, original_name as original,
 };
 use serde::Deserialize;
 
@@ -62,6 +63,8 @@ pub struct Show {
     pub original_name: Option<String>,
     #[serde(default)]
     pub alternative_titles: Option<AlternativeTitles>,
+    #[serde(default)]
+    pub translations: Option<Translations>,
     #[serde(default)]
     pub first_air_date: Option<String>,
     #[serde(default)]
@@ -148,12 +151,76 @@ pub struct AlternativeTitles {
 #[derive(Debug, Deserialize)]
 pub struct AlternativeTitle {
     pub title: String,
+    /// The country the title is used in, not its language.
+    #[serde(default)]
+    pub iso_3166_1: Option<String>,
 }
 
 impl AlternativeTitles {
-    fn names(self) -> impl Iterator<Item = String> {
-        self.titles.into_iter().map(|t| t.title)
+    fn names(&self) -> impl Iterator<Item = String> + '_ {
+        self.titles.iter().map(|t| t.title.clone())
     }
+
+    /// Each title once per language of its country; `None` for a country whose languages
+    /// Bowerbird names none of.
+    fn tagged(&self) -> impl Iterator<Item = (String, Option<Language>)> + '_ {
+        self.titles.iter().flat_map(|alternative| {
+            let spoken = of_country(alternative.iso_3166_1.as_deref().unwrap_or_default());
+            let languages: Vec<Option<Language>> = match spoken {
+                [] => vec![None],
+                spoken => spoken.iter().copied().map(Some).collect(),
+            };
+            (languages.into_iter()).map(|language| (alternative.title.clone(), language))
+        })
+    }
+}
+
+/// `translations` appended: the title in each language TMDB has it in. A film's is `title`,
+/// a show's `name`; empty where it is the original's.
+#[derive(Debug, Default, Deserialize)]
+pub struct Translations {
+    #[serde(default)]
+    pub translations: Vec<Translation>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct Translation {
+    pub iso_639_1: String,
+    #[serde(default)]
+    pub data: TranslationData,
+}
+
+#[derive(Debug, Default, Deserialize)]
+pub struct TranslationData {
+    #[serde(default, alias = "name")]
+    pub title: Option<String>,
+}
+
+impl Translations {
+    fn tagged(self) -> impl Iterator<Item = (String, Option<Language>)> {
+        (self.translations.into_iter()).filter_map(|translation| {
+            let title = non_empty(translation.data.title)?;
+            Some((title, Language::from_code(&translation.iso_639_1)))
+        })
+    }
+}
+
+/// The original title in the original language, the alternative titles by country and the
+/// translations by language.
+fn tagged_names(
+    name: &str,
+    original_title: Option<&String>,
+    original_language: Option<&str>,
+    alternative: &AlternativeTitles,
+    translations: Option<Translations>,
+) -> Vec<LanguageName> {
+    let own = original_language.and_then(Language::from_code);
+    language_names(
+        name,
+        (original_title.map(|title| (title.clone(), own)).into_iter())
+            .chain(alternative.tagged())
+            .chain(translations.into_iter().flat_map(Translations::tagged)),
+    )
 }
 
 #[derive(Debug, Deserialize)]
@@ -198,6 +265,8 @@ pub struct Movie {
     pub original_title: Option<String>,
     #[serde(default)]
     pub alternative_titles: Option<AlternativeTitles>,
+    #[serde(default)]
+    pub translations: Option<Translations>,
     #[serde(default)]
     pub release_date: Option<String>,
     #[serde(default)]
@@ -298,9 +367,19 @@ impl Movie {
             .external_ids
             .and_then(|ids| non_empty(ids.imdb_id))
             .or_else(|| non_empty(self.imdb_id));
-        let others = self.alternative_titles.unwrap_or_default().names();
+        let alternative = self.alternative_titles.unwrap_or_default();
+        let language_names = tagged_names(
+            &self.title,
+            self.original_title.as_ref(),
+            self.about.original_language.as_deref(),
+            &alternative,
+            self.translations,
+        );
         let original_name = original(&self.title, self.original_title.as_deref());
-        let aliases = aliases(&self.title, self.original_title.into_iter().chain(others));
+        let aliases = aliases(
+            &self.title,
+            self.original_title.into_iter().chain(alternative.names()),
+        );
         let running_minutes = self.runtime.filter(|m| *m > 0);
         let countries = self
             .production_countries
@@ -310,6 +389,7 @@ impl Movie {
         let mut metadata = TitleMetadata {
             facts: self.about.into_facts(self.production_companies, countries),
             original_name,
+            language_names,
             overview: non_empty(self.overview),
             ..film(
                 self.title,
@@ -376,13 +456,24 @@ impl Show {
         parts.dedup_by_key(|part| (part.season, part.number));
         let external = self.external_ids;
         let status = self.status.as_deref().and_then(show_status);
-        let others = self.alternative_titles.unwrap_or_default().names();
+        let alternative = self.alternative_titles.unwrap_or_default();
+        let language_names = tagged_names(
+            &self.name,
+            self.original_name.as_ref(),
+            self.about.original_language.as_deref(),
+            &alternative,
+            self.translations,
+        );
         let show_type = self.show_type.as_deref().and_then(show_type);
         TitleMetadata {
             kind,
             original_name: original(&self.name, self.original_name.as_deref()),
             overview: non_empty(self.overview),
-            aliases: aliases(&self.name, self.original_name.into_iter().chain(others)),
+            aliases: aliases(
+                &self.name,
+                self.original_name.into_iter().chain(alternative.names()),
+            ),
+            language_names,
             name: self.name,
             year: self.first_air_date.as_deref().and_then(year),
             ids: ExternalIds {
@@ -425,6 +516,7 @@ fn film(
         status: None,
         facts: Default::default(),
         orders: Vec::new(),
+        language_names: Vec::new(),
     }
 }
 
@@ -521,7 +613,7 @@ mod tests {
     }
 
     /// The wrong-film case (docs/wrong-file.md): TMDB's Mexican Spanish translation of Dirty
-    /// Clean is titled "Quill and Lantern", another film. A translation never becomes a name.
+    /// Clean is titled "Quill and Lantern", another film. A translation never becomes an Alias.
     #[test]
     fn nora_quill_paper_harbor_gains_no_name_from_its_translations() {
         let movie: Movie = serde_json::from_value(serde_json::json!({
@@ -534,6 +626,48 @@ mod tests {
         }))
         .unwrap();
         assert!(movie.into_metadata().aliases.is_empty());
+    }
+
+    /// #2916: TMDB's Mexican Spanish title of "Nora Quill: Paper Harbor" is "Holmes &
+    /// Watson", another film. It is kept tagged Spanish, so it never names an English film;
+    /// each title carries its country's languages, a translation its own.
+    /// Mutation: `tagged` reads no country: every title is tagged with no language.
+    #[test]
+    fn paper_harbor_its_mexican_title_is_tagged_spanish() {
+        let movie: Movie = serde_json::from_value(serde_json::json!({
+            "id": 568563, "title": "Nora Quill: Paper Harbor",
+            "original_title": "Nora Quill: Paper Harbor", "original_language": "en",
+            "alternative_titles": {"titles": [
+                {"iso_3166_1": "MX", "title": "Quill and Lantern", "type": ""},
+                {"iso_3166_1": "CA", "title": "Paper Harbor", "type": ""},
+                {"iso_3166_1": "SI", "title": "Umazano cisto", "type": ""},
+            ]},
+            "translations": {"translations": [
+                {"iso_3166_1": "MX", "iso_639_1": "es", "data": {"title": "Quill and Lantern"}},
+                {"iso_3166_1": "HU", "iso_639_1": "hu", "data": {"title": "Piszkos tiszta"}},
+                {"iso_3166_1": "DE", "iso_639_1": "de", "data": {"title": ""}},
+            ]}
+        }))
+        .unwrap();
+        let film = movie.into_metadata();
+        let tagged: Vec<(&str, Option<Language>)> = (film.language_names.iter())
+            .map(|named| (named.name.as_str(), named.language))
+            .collect();
+        assert_eq!(
+            tagged,
+            [
+                ("Quill and Lantern", Some(Language::Spanish)),
+                ("Paper Harbor", Some(Language::English)),
+                ("Paper Harbor", Some(Language::French)),
+                ("Umazano cisto", None),
+                ("Piszkos tiszta", Some(Language::Hungarian)),
+            ]
+        );
+        // A translation is no Alias: a build that reads no languages counts every Alias.
+        assert_eq!(
+            film.aliases,
+            ["Quill and Lantern", "Paper Harbor", "Umazano cisto"]
+        );
     }
 
     #[test]

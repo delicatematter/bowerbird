@@ -6137,6 +6137,7 @@ mod tests {
             status: None,
             facts: Default::default(),
             orders: Vec::new(),
+            language_names: Vec::new(),
         };
         let severance = metadata(
             Kind::Show,

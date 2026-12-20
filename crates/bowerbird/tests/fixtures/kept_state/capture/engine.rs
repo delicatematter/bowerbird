@@ -128,6 +128,7 @@ fn capture(connection: &mut Connection) -> Result<(), StoreError> {
             overview: None,
             status: None,
             facts: Default::default(),
+            language_names: Vec::new(),
         },
         "2026-12-13",
         &want::adopts_nothing(),
