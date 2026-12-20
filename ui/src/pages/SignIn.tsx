@@ -12,7 +12,7 @@ function Card({ title, children }: { title: string; children: ReactNode }) {
     <main className="sign-in">
       <div className="sign-in-card">
         <p className="brand">
-          <i className="port" aria-hidden="true" />
+          <img src="/bowerbird-icon.svg" alt="" width="26" height="26" />
           Bowerbird
         </p>
         <h1>{title}</h1>

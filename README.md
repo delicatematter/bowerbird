@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/brand/logo.svg" alt="Bowerbird logo" width="128" />
+  <img src="ui/public/bowerbird-icon.svg" alt="Bowerbird logo" width="128" />
 </p>
 
 # Bowerbird
