@@ -6457,7 +6457,8 @@ impl Engine {
     /// only when every held Part still wanted has a file. Parts the Matcher found no video
     /// for refuse the Release, as do bytes the Processor or Verify read and found wrong;
     /// any other failure needs help, a file Bowerbird cannot read at all among them
-    /// ([`Blame`]).
+    /// ([`Blame`]). A video no better than its held file refuses only its own Parts
+    /// ([`refuse_no_better`]).
     #[allow(
         clippy::too_many_arguments,
         reason = "one placement's parts, passed once"
@@ -6734,6 +6735,8 @@ impl Engine {
             decide::running_of(title.kind, running, &over)
         };
         let mut verified = Vec::with_capacity(videos.len());
+        // Each video measured no better than a held file: its Parts, and why.
+        let mut no_better_parts: Vec<(Vec<PartId>, String)> = Vec::new();
         for (pieces, parts) in videos {
             let labels: Vec<String> = parts.iter().map(|part| decide::label(part)).collect();
             let names: Vec<String> = pieces
@@ -6915,6 +6918,7 @@ impl Engine {
                     ))
                 }
             };
+            let mut no_better = false;
             let checked = checked.and_then(|(reason, quality, measured)| {
                 // A pick comes with no Profile: it is taken in any language (4.8).
                 if let Some(why) = profile.and_then(|_| wrong_language(&languages, &read)) {
@@ -6932,7 +6936,11 @@ impl Engine {
                     )
                 });
                 match short {
-                    Some(why) => Err((RefusalCause::Verify, why, None)),
+                    Some(Short::BelowClaim(why)) => Err((RefusalCause::Verify, why, None)),
+                    Some(Short::NoBetter(why)) => {
+                        no_better = true;
+                        Err((RefusalCause::Verify, why, None))
+                    }
                     None => Ok(reason),
                 }
             });
@@ -6954,6 +6962,21 @@ impl Engine {
                         StepOutcome::Ok,
                         format!("{file_name}: {reason}"),
                     ));
+                }
+                // A pack's other videos still place: only this one's Parts keep their files.
+                Err((_, reason, _)) if no_better => {
+                    let mut reason = format!("{shown_name}: {reason}");
+                    if wanted.len() > 1 {
+                        reason = format!("{}: {reason}", labels.join(", "));
+                    }
+                    steps.push(NewStepResult::new(
+                        Stage::Place,
+                        "verify",
+                        StepOutcome::Rejected,
+                        reason.clone(),
+                    ));
+                    no_better_parts.push((part_ids, reason));
+                    continue;
                 }
                 Err((cause, reason, incomplete)) => {
                     let reason = format!("{shown_name}: {reason}");
@@ -6981,6 +7004,12 @@ impl Engine {
                     piece,
                 ));
             }
+        }
+        if verified.is_empty()
+            && let Some((_, reason)) = no_better_parts.first()
+        {
+            let refusal = (RefusalCause::Verify, reason.clone());
+            return refused(Stage::Place, &wanted, refusal, steps);
         }
         // The last point that places nothing: once placing starts, it ends and is recorded.
         if stop.load(Ordering::Relaxed) {
@@ -7218,11 +7247,26 @@ impl Engine {
                 !matches!(event, Event::PartAvailable { part, .. } if halved.contains(&part.id))
             });
         }
+        let no_better_ids: Vec<PartId> = (no_better_parts.iter())
+            .flat_map(|(ids, _)| ids.iter().cloned())
+            .collect();
         let without: Vec<&Part> = wanted
             .iter()
+            .filter(|part| !no_better_ids.contains(&part.id))
             .filter(|part| !media_files.iter().any(|file| file.part_id == part.id))
             .collect();
-        if !without.is_empty() {
+        let placing = if without.is_empty() {
+            Placing::Done(Transition {
+                events,
+                media_files,
+                ..ended(
+                    Stage::Place,
+                    JobState::Succeeded,
+                    PartState::Available,
+                    steps,
+                )
+            })
+        } else {
             let unmatched_labels: Vec<String> = without
                 .iter()
                 .filter(|part| !matches.iter().any(|m| m.part_id == part.id))
@@ -7252,7 +7296,7 @@ impl Engine {
             }
             let parts: Vec<PartId> = without.iter().map(|part| part.id.clone()).collect();
             if media_files.is_empty() {
-                return if unmatched {
+                if unmatched {
                     Placing::Refuse(Refusing {
                         stage: Stage::Place,
                         parts,
@@ -7265,43 +7309,36 @@ impl Engine {
                     })
                 } else {
                     Placing::NeedsHelp(steps)
-                };
-            }
-            // The placed Parts are recorded and go `available`.
-            let part_state = if unmatched {
-                PartState::Missing
+                }
             } else {
-                PartState::NeedsHelp
-            };
-            let placed = Transition {
-                media_files,
-                events,
-                ..ended(Stage::Place, JobState::Failed, part_state, steps)
-            };
-            if !unmatched {
-                return Placing::Done(placed);
+                // The placed Parts are recorded and go `available`.
+                let part_state = if unmatched {
+                    PartState::Missing
+                } else {
+                    PartState::NeedsHelp
+                };
+                let placed = Transition {
+                    media_files,
+                    events,
+                    ..ended(Stage::Place, JobState::Failed, part_state, steps)
+                };
+                if unmatched {
+                    Placing::Refuse(Refusing {
+                        stage: Stage::Place,
+                        parts,
+                        reason,
+                        cause: RefusalCause::NoVideo,
+                        steps: Vec::new(),
+                        placed: Some(placed),
+                        incomplete: None,
+                        blocked_by: None,
+                    })
+                } else {
+                    Placing::Done(placed)
+                }
             }
-            return Placing::Refuse(Refusing {
-                stage: Stage::Place,
-                parts,
-                reason,
-                cause: RefusalCause::NoVideo,
-                steps: Vec::new(),
-                placed: Some(placed),
-                incomplete: None,
-                blocked_by: None,
-            });
-        }
-        Placing::Done(Transition {
-            events,
-            media_files,
-            ..ended(
-                Stage::Place,
-                JobState::Succeeded,
-                PartState::Available,
-                steps,
-            )
-        })
+        };
+        refuse_no_better(placing, no_better_parts, &held_ids)
     }
 }
 
@@ -8522,16 +8559,16 @@ fn falls_short(
     (languages, release_in, indexer_id, order): (&Languages, Spoken, &IndexerId, &TrackerOrder),
     (quality, measured): (&Quality, Measured),
     kind: Kind,
-) -> Option<String> {
+) -> Option<Short> {
     let fit = profile.fit(quality, measured).ok()?;
     if let Ok(said) = profile.fit(&claimed, claimed_measured)
         && fit.level > said.level
     {
-        return Some(format!(
+        return Some(Short::BelowClaim(format!(
             "measured {quality}, {}, below the {} the Release claimed",
             profile.level_name(fit.level),
             profile.level_name(said.level)
-        ));
+        )));
     }
     parts.iter().find_map(|part_id| {
         let held = inputs.on_disk.get(part_id)?;
@@ -8551,9 +8588,17 @@ fn falls_short(
         );
         (!comparison.better).then(|| {
             let line = bowerbird_core::words::comparison_line(&comparison);
-            format!("measured {quality}: {line}")
+            Short::NoBetter(format!("measured {quality}: {line}"))
         })
     })
+}
+
+/// Why [`falls_short`] refuses a file.
+enum Short {
+    /// Below the Level its Release claimed: the whole Release is refused.
+    BelowClaim(String),
+    /// No better than a held file: only the video's Parts are left (2.6).
+    NoBetter(String),
 }
 
 /// `part` went available, once however many pieces it was placed in.
@@ -9498,6 +9543,51 @@ fn refused(
     steps: Vec<NewStepResult>,
 ) -> Placing {
     Placing::Refuse(refusing(stage, held, (cause, reason), steps))
+}
+
+/// A pack that placed some videos refuses itself only for the Parts whose video measured no
+/// better than the held file (2.6, 4.5): the Job no longer holds them and they keep their files.
+/// The Refusal keeps the Release from being taken for them again (#1210).
+fn refuse_no_better(
+    placing: Placing,
+    no_better: Vec<(Vec<PartId>, String)>,
+    held: &[PartId],
+) -> Placing {
+    if no_better.is_empty() {
+        return placing;
+    }
+    let ids: Vec<PartId> = (no_better.iter())
+        .flat_map(|(ids, _)| ids.iter().cloned())
+        .collect();
+    let kept: Vec<PartId> = (held.iter())
+        .filter(|id| !ids.contains(id))
+        .cloned()
+        .collect();
+    let narrowed = |placed: Transition| Transition {
+        parts: Some(kept),
+        ..placed
+    };
+    match placing {
+        Placing::Done(placed) => {
+            let reasons: Vec<String> = no_better.into_iter().map(|(_, reason)| reason).collect();
+            Placing::Refuse(Refusing {
+                stage: Stage::Place,
+                parts: ids,
+                reason: reasons.join("; "),
+                cause: RefusalCause::Verify,
+                steps: Vec::new(),
+                placed: Some(narrowed(placed)),
+                incomplete: None,
+                blocked_by: None,
+            })
+        }
+        Placing::Refuse(mut refusing) => {
+            refusing.parts.extend(ids);
+            refusing.placed = refusing.placed.map(narrowed);
+            Placing::Refuse(refusing)
+        }
+        other => other,
+    }
 }
 
 /// Why `end_seeding` removes a Download [`left_in_client`].

@@ -737,3 +737,63 @@ async fn a_pack_places_only_the_episodes_it_betters_and_keeps_the_rest() {
         }
     }
 }
+
+/// #2873, the Silo case in Active: fetched for all six while HDR counted for nothing, the pack
+/// completes under a Profile preferring HDR. Its SDR files better the 1080p E03 and E05 and no
+/// HDR10+ file: it places those two, and its Job refuses the four, each with a step saying
+/// why, their HDR10+ files kept.
+#[tokio::test(start_paused = true)]
+async fn a_pack_no_better_for_some_held_episodes_places_the_rest_and_refuses_them() {
+    let h = Harness::active(false, SILO).await;
+    let start = now();
+    h.run(start).await;
+    h.run(start + MINUTE).await;
+    let (_, labels) = h.chose_pack().await.expect("the pack is fetched");
+    assert_eq!(labels.len(), 6, "{labels:?}");
+
+    h.save.send_replace(profile(true));
+    let files = (1..=6)
+        .map(|number| DownloadFile {
+            path: PathBuf::from(format!("/downloads/{PACK}/Reed.Hollow.S01E{number:02}.mkv")),
+            bytes: 9 * GB,
+        })
+        .collect();
+    h.client.complete(&ClientDownloadId::new("fake-1"), files);
+    h.run(start + 2 * MINUTE).await;
+
+    let placed: Vec<String> = (h.placer.destinations().iter())
+        .map(|placed| placed.as_path().display().to_string())
+        .collect();
+    assert_eq!(placed.len(), 2, "{placed:#?}");
+    let (job, labels) = (h.jobs().await.into_iter())
+        .find(|(job, _)| job["job"]["release_name"] == PACK)
+        .unwrap();
+    assert_eq!(labels, ["S01E03", "S01E05"], "{job}");
+    // Never taken again for the four (2.6).
+    let refusals = job["refusals"].as_array().unwrap();
+    assert_eq!(refusals.len(), 1, "{job}");
+    let rejected: Vec<&str> = (job["steps"].as_array().unwrap().iter())
+        .filter(|step| step["step"] == "verify" && step["outcome"] == "rejected")
+        .map(|step| step["reason"].as_str().unwrap())
+        .collect();
+    assert_eq!(rejected.len(), 4, "{job}");
+    for (label, reason) in ["S01E01", "S01E02", "S01E04", "S01E06"]
+        .iter()
+        .zip(&rejected)
+    {
+        assert!(reason.starts_with(&format!("{label}: ")), "{reason}");
+        assert!(reason.contains("score_short"), "{reason}");
+    }
+    for (label, state, names) in h.episodes().await {
+        assert_eq!(state, "available", "{label}");
+        if ["S01E03", "S01E05"].contains(&label.as_str()) {
+            assert!(
+                placed.iter().any(|path| path.contains(&label)),
+                "{label}: {placed:#?}"
+            );
+            assert_ne!(names, [format!("Reed.Hollow.{label}.mkv")], "{label}");
+        } else {
+            assert_eq!(names, [format!("Reed.Hollow.{label}.mkv")], "{label}");
+        }
+    }
+}
