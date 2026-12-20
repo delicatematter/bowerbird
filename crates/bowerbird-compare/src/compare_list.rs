@@ -990,6 +990,9 @@ fn compare(
     let job_ids = serde_json::to_string(&job_ids)?;
     let chosen = chosen_steps(connection, &job_ids)?;
     let gone = withdrawn(connection, &job_ids)?;
+    let held_by_job = held_parts(connection, &job_ids)?;
+    // A kept search that took a Release one of our Jobs chose follows that Job instead.
+    let mut chosen_by_us: HashSet<(Key, String)> = HashSet::new();
     for (at, event) in choices {
         let Event::ReleaseShadowed {
             job_id,
@@ -1005,15 +1008,12 @@ fn compare(
             continue;
         };
         let step = chosen.get(&(job_id.clone(), release_name.clone()));
-        if gone.contains(&(job_id.clone(), release_name.clone())) {
-            continue;
-        }
+        let taken = !gone.contains(&(job_id.clone(), release_name.clone()));
         let read = bowerbird_parser::for_kind(title.kind)
             .parse(&release_name)
             .quality;
+        let held = held_by_job.get(&job_id);
         for part in parts {
-            let compared = step.map_or(&[][..], |step| &step.compared);
-            let kind = replacing(connection, &part, at, compared)?;
             let key = match (title.kind, title.ids.tmdb_id, title.ids.tvdb_id) {
                 (Kind::Film, Some(tmdb_id), _) => Key::Film(tmdb_id),
                 (Kind::Show, _, Some(tvdb_id)) => match (part.season, part.number) {
@@ -1026,6 +1026,12 @@ fn compare(
                 },
                 _ => Key::Part(part.id.to_string()),
             };
+            chosen_by_us.insert((key.clone(), release_name.to_lowercase()));
+            if !taken || held.is_some_and(|held| !held.contains(&part.id)) {
+                continue;
+            }
+            let compared = step.map_or(&[][..], |step| &step.compared);
+            let kind = replacing(connection, &part, at, compared)?;
             let entry = joined.entry(key).or_default();
             entry.title.get_or_insert_with(|| title.clone());
             entry.bowerbird.push((
@@ -1054,10 +1060,13 @@ fn compare(
             ComparedPart::Film { .. } => Kind::Film,
         };
         let (named, numbers, read) = NamedNumbers::read(kind, &record.release_name);
-        let entry = joined.entry(Key::of(&record.part)).or_default();
+        let key = Key::of(&record.part);
         let search = searches.get(&(source, id));
+        let entry = joined.entry(key.clone()).or_default();
         if let Some(search) = search {
-            if let Some(took) = &search.took {
+            let took = (search.took.as_ref())
+                .filter(|took| !chosen_by_us.contains(&(key.clone(), took.to_lowercase())));
+            if let Some(took) = took {
                 let took_read = bowerbird_parser::for_kind(kind).parse(took).quality;
                 entry.bowerbird.push((
                     record.at,
@@ -1502,6 +1511,22 @@ fn withdrawn(
         Ok((row.get(0)?, row.get(1)?))
     })?;
     Ok(rows.collect::<Result<_, _>>()?)
+}
+
+/// The Parts each Job in `job_ids` holds now: a choice judged again or a pick lets go of some.
+fn held_parts(
+    connection: &Connection,
+    job_ids: &str,
+) -> Result<HashMap<JobId, HashSet<PartId>>, StoreError> {
+    let mut statement = connection.prepare(
+        "SELECT job_id, part_id FROM job_part WHERE job_id IN (SELECT value FROM json_each(?1))",
+    )?;
+    let mut rows = statement.query([job_ids])?;
+    let mut held: HashMap<JobId, HashSet<PartId>> = HashMap::new();
+    while let Some(row) = rows.next()? {
+        held.entry(row.get(0)?).or_default().insert(row.get(1)?);
+    }
+    Ok(held)
 }
 
 /// Every `release_shadowed` from `from` on, with its time.

@@ -376,6 +376,47 @@ impl World {
         .await;
     }
 
+    /// `job_id`'s record, holding `parts` now.
+    async fn holds(&self, job_id: &JobId, title: &Title, parts: &[Part]) {
+        let (job_id, title_id) = (job_id.clone(), title.id.clone());
+        let parts: Vec<_> = parts.iter().map(|part| part.id.clone()).collect();
+        self.with(move |c| {
+            c.execute(
+                "INSERT INTO job (id, title_id, body) VALUES (?1, ?2, json_object(
+                     'id', ?1, 'title_id', ?2, 'state', 'running', 'stage', 'fetch'))",
+                (&job_id, &title_id),
+            )
+            .unwrap();
+            for part_id in parts {
+                c.execute(
+                    "INSERT INTO job_part (job_id, part_id) VALUES (?1, ?2)",
+                    (&job_id, &part_id),
+                )
+                .unwrap();
+            }
+        })
+        .await;
+    }
+
+    /// Compare's search, at `hours` ago, for `source`'s latest record, having taken `took`.
+    async fn searched(&self, source: ImportSource, hours: f64, took: Option<&str>) {
+        let search = bowerbird_compare::CompareSearch {
+            at: self.ago(hours),
+            took: took.map(str::to_owned),
+            seen: Some(true),
+            their_ruled_out: None,
+        };
+        self.with(move |c| {
+            c.execute(
+                "INSERT INTO compare_search (source, id, body)
+                 VALUES (?1, (SELECT max(id) FROM compare_record WHERE source = ?1), ?2)",
+                (source.as_str(), serde_json::to_string(&search).unwrap()),
+            )
+            .unwrap();
+        })
+        .await;
+    }
+
     /// One more step of `job_id`, `body` as stored.
     async fn step(&self, job_id: &JobId, body: Value) {
         let job_id = job_id.clone();
@@ -1841,6 +1882,87 @@ async fn a_choice_judged_again_reads_its_latest_step_and_one_no_longer_taken_is_
         [&json!("level_up"), &json!(3)],
         "{line}"
     );
+}
+
+/// #2888: a pack's rows follow its Job as it is now. A season pack was chosen for
+/// seven episodes, then judged again to hold only three.
+#[tokio::test]
+async fn a_pack_choice_shows_only_on_the_episodes_it_still_holds() {
+    let world = World::new(true);
+    let (show, parts) = world.show("Silo", 41, 10).await;
+    let release = "Silo S03 2160p ATVP WEB-DL DDP5 1 Atmos H 265-playWEB";
+    let chosen: Vec<Part> = (parts.iter())
+        .filter(|part| [1, 2, 3, 4, 5, 6, 10].contains(&part.number.unwrap()))
+        .cloned()
+        .collect();
+    let job = world.choose(2.0, &show, &chosen, release).await;
+    let still: Vec<Part> = (chosen.iter())
+        .filter(|part| [3, 5, 10].contains(&part.number.unwrap()))
+        .cloned()
+        .collect();
+    world.holds(&job, &show, &still).await;
+    world
+        .grab(
+            1.0,
+            episode(41, 1),
+            "Silo.S03E01.2160p.ATVP.WEB-DL.DDP5.1.DV.H.265-THEM",
+        )
+        .await;
+
+    let since = date::timestamp(world.ago(24.0));
+    let list = world.list(json!({"since": since})).await;
+    let mut ours: Vec<&str> = (list["items"].as_array().unwrap().iter())
+        .filter(|row| !row["bowerbird"]["lines"].as_array().unwrap().is_empty())
+        .map(|row| row["parts"].as_str().unwrap())
+        .collect();
+    ours.sort_unstable();
+    assert_eq!(ours, ["S02E03", "S02E05", "S02E10"], "{list}");
+    let first = (list["items"].as_array().unwrap().iter())
+        .find(|row| row["parts"] == "S02E01")
+        .unwrap();
+    assert_eq!(word(first), "bowerbird_nothing", "{first}");
+}
+
+/// #2888: a line kept from the search at their grab follows Bowerbird's own Job for that
+/// Release. A kept line with no Job stays as it was read then.
+#[tokio::test]
+async fn a_kept_search_follows_bowerbirds_own_job_for_its_release() {
+    let world = World::new(true);
+    let (title, part) = world.film("The Long Way to Lantern Bay", 51).await;
+    let theirs = "The.Long.Way.to.Lantern.Bay.2024.HDR.2160p.WEB.h265-THEM";
+    let took = "The Long Way to Lantern Bay 2024 2160p AMZN WEB-DL DDP5 1 HDR H 265-OURS";
+    world.grab(3.0, film(51), theirs).await;
+    world.searched(ImportSource::Radarr, 3.0, Some(took)).await;
+    let job = world.choose(2.0, &title, &[part], took).await;
+    world.decided((&job, &title), took, 1, json!([])).await;
+    world
+        .step(
+            &job,
+            json!({"stage": "fetch", "step": "shadow", "outcome": "ok",
+                "reason": bowerbird_engine::JUDGED_NOT_TAKEN, "release_name": took,
+                "happened_at": "2026-12-10T09:00:00Z"}),
+        )
+        .await;
+
+    world.film("Quiet Harbor", 52).await;
+    let alone = "Quiet.Harbor.2024.1080p.WEB-DL-OURS";
+    world
+        .grab(3.0, film(52), "Quiet.Harbor.2024.1080p.WEB-DL-THEM")
+        .await;
+    world.searched(ImportSource::Radarr, 3.0, Some(alone)).await;
+
+    let since = date::timestamp(world.ago(24.0));
+    let list = world.list(json!({"since": since})).await;
+    let lines = |name: &str| -> Vec<String> {
+        let row = (list["items"].as_array().unwrap().iter())
+            .find(|row| row["name"] == name)
+            .unwrap();
+        (row["bowerbird"]["lines"].as_array().unwrap().iter())
+            .map(|line| line["release"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    assert!(lines("The Long Way to Lantern Bay").is_empty(), "{list}");
+    assert_eq!(lines("Quiet Harbor"), [alone], "{list}");
 }
 
 /// #1772: a row only Bowerbird chose on says whether it fills a missing Part or replaces a
