@@ -21,7 +21,7 @@ const POINTS = { full_season: 1000, upscaled: -1000, multilanguage: -500, record
 const MIN_INCREASE = { film: 100, show: 100 };
 const ENGINE = field("engine", "group", {
   fields: [
-    field("engine.points", "group", { fields: Object.keys(POINTS).map((key) => field(`engine.points.${key}`, "number", { description: `About ${key}` })) }),
+    field("engine.points", "group", { fields: Object.keys(POINTS).map((key) => field(`engine.points.${key}`, "number", { description: key === "dolby_vision" ? "A Dolby Vision layer, added to `hdr`." : `About ${key}` })) }),
     field("engine.min_increase", "group", { description: "About the minimum increase", fields: ["film", "show"].map((kind) => field(`engine.min_increase.${kind}`, "integer")) }),
     field("engine.languages", "list", { item: field("", "choice", { choices: ["original", "english"] }) }),
     field("engine.upgrade_language_when_done", "switch", { default: true }),
@@ -106,6 +106,16 @@ test("a help mark by Trackers says what the numbers are", async () => {
   assert.equal(mark.getAttribute("aria-label"), "About Trackers");
   const tip = document.getElementById(mark.getAttribute("aria-describedby") as string) as HTMLElement;
   assert.equal(words(tip), "Tracker priority. Number to add to the overall score.");
+});
+
+// #2868. Mutation: `tip` dropped from one Help text in Tuner.tsx: a backtick shows.
+test("no Tuner help tip shows a backtick, the code drawn as code", async () => {
+  await open();
+  // A tip is drawn into the body, outside the page.
+  const tips = [...document.querySelectorAll<HTMLElement>("[role=tooltip]")];
+  assert.ok(tips.length > 5);
+  assert.deepEqual(tips.filter((tip) => words(tip).includes("`")).map(words), []);
+  assert.equal(tips.flatMap((tip) => [...tip.querySelectorAll("code")]).map(words).join(), "hdr");
 });
 
 // Mutation: `Language upgrade` back to its key in TUNER_SETTING_NAMES.
@@ -205,6 +215,15 @@ test("the cards are one column, each as wide as its pane, and nothing scrolls si
   assert.deepEqual(seen.widths, [seen.pane]);
   assert.ok(seen.wide <= 1440, JSON.stringify(seen));
   assert.equal(cards(page).length, 10);
+});
+
+// #2868. Mutation: `COLUMNS` back to `9rem, 8rem, 3.5rem, 11rem`: the Release cell is about 16 px wide.
+test("a Release cell is at least 240 px wide at 1400, beside the Settings menu", { skip: noChrome }, async () => {
+  await open();
+  const html = document.querySelector(".tuner-page")?.outerHTML ?? "";
+  const frame = `<div class="settings-layout"><nav class="settings-side"><ul><li><a href="#">Tuner</a></li></ul></nav><div class="settings-page">${html}</div></div>`;
+  const seen = await measure<number[]>(frame, 1400, `[...document.querySelectorAll(".tuner-releases tbody tr:not(.tuner-level-name) td:first-child")].map((cell) => Math.round(cell.getBoundingClientRect().width))`, { height: 900 });
+  assert.ok(seen.length > 0 && seen.every((width) => width >= 240), JSON.stringify(seen));
 });
 
 // Mutation: `sort: "released"` dropped from the default list: it opens on the first names. No search ask (#2839).

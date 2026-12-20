@@ -3,7 +3,7 @@
 // Every edit re-ranks through `release_rank`; nothing is written before Apply.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { call } from "../api";
-import { ErrorBox, ErrorWords, Loading, ReleaseName, announceChange, refusalWords, toOperationError, useChoices, useLoad } from "../common";
+import { ErrorBox, ErrorWords, Loading, ReleaseName, announceChange, refusalWords, toOperationError, useChoices, useLoad, withCode } from "../common";
 import { ColumnTable, type Columns } from "../columns";
 import { FieldError, Input, useLeaveGuard } from "../fields";
 import { BinButton } from "../bin";
@@ -375,7 +375,7 @@ function Dials({ draft, saved, fields, band, removeRefused, edit, refusalAt }: D
       <div className={`tuner-row tuner-setting${field.shape === "list" ? " tuner-stack" : ""}`}>
         <span>
           {name}
-          <Help about={name} text={field.description} />
+          <Help about={name} text={tip(field.description)} />
         </span>
         <span>
           <Input field={field} label={name} value={draft.engine[key]} disabled={false} onChange={(value) => edit((d) => void (d.engine[key] = value))} />
@@ -392,7 +392,7 @@ function Dials({ draft, saved, fields, band, removeRefused, edit, refusalAt }: D
           <div key={key} className="tuner-row">
             <span>
               {label}
-              <Help about={label} text={fieldAt(fields, `engine.points.${key}`)?.description} />
+              <Help about={label} text={tip(fieldAt(fields, `engine.points.${key}`)?.description)} />
             </span>
             <NumberBox
               label={label}
@@ -411,7 +411,7 @@ function Dials({ draft, saved, fields, band, removeRefused, edit, refusalAt }: D
         <div className="tuner-row tuner-kinds">
           <span>
             Minimum increase
-            <Help about="Minimum increase" text={fieldAt(fields, "engine.min_increase")?.description} />
+            <Help about="Minimum increase" text={tip(fieldAt(fields, "engine.min_increase")?.description)} />
           </span>
           {kinds.map((kind) => (
             <NumberBox
@@ -516,7 +516,7 @@ function ProfileCard(props: {
           <>
             <span className="tuner-band">
               Band
-              <Help about="Band" text={props.band?.description} />
+              <Help about="Band" text={tip(props.band?.description)} />
             </span>
             <TextBox
               label={`${id} band`}
@@ -808,7 +808,10 @@ function TitleCard(props: {
   );
 }
 
-const COLUMNS: Columns = { name: "tuner-releases", widths: [null, "9rem", "8rem", "3.5rem", "11rem"] };
+/** A schema description with its `code` spans drawn as code, as the Settings page draws them. */
+const tip = (text?: string | null) => (text ? withCode(text) : undefined);
+
+const COLUMNS: Columns = { name: "tuner-releases", widths: [null, "5rem", "4.5rem", "3.5rem", "4.5rem"] };
 
 function Releases({ releases, levels }: { releases: RankedRelease[]; levels: Level[] }) {
   const bodies: ReactNode[] = [];

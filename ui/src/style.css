@@ -6181,6 +6181,18 @@ tr.pick-row:hover {
   scrollbar-width: thin;
 }
 
+/* The group's name, held at the box's left edge as it scrolls. */
+.organizer-group-name {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  flex: 0 0 0;
+  align-self: flex-start;
+  padding: 4px 0 0 6px;
+  white-space: nowrap;
+  overflow: visible;
+}
+
 .organizer-track {
   position: relative;
   display: flex;
@@ -6637,6 +6649,13 @@ button.bin-button:active {
 .tuner-releases th:first-child,
 .tuner-releases td:first-child {
   padding-left: 16px;
+}
+
+/* The Release name keeps the width; the narrow columns wrap. */
+.tuner-releases td:nth-child(2),
+.tuner-releases .tuner-quality,
+.tuner-releases .tuner-parts {
+  white-space: normal;
 }
 
 .tuner-level-name th {

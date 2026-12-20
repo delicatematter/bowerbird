@@ -26,7 +26,7 @@ import {
   type Plan,
 } from "../organizer";
 import type { AddedChange, ListedTitle, OperationError, Task, TaskAdded, TaskAddOutput, TaskListOutput, TitleId, TitleTasks } from "../types";
-import { HDR_SHORT, LOCKED_HELP, TASK_WORDS, countOf, dotJoined, removalFilesWords, rateLabel, sizeLabel, watchedLabel } from "../words";
+import { HDR_SHORT, LOCKED_HELP, TASK_WORDS, countOf, dotJoined, removalFilesWords, rateLabel, sizeLabel, watchedLabel, nameAndYear, withoutYear } from "../words";
 
 const KEYS = [
   ["↑ ↓", "Move"],
@@ -108,6 +108,8 @@ const HEADS: Record<Column["key"], string> = {
 
 /** The removal column's word: Delete while a removal deletes its files (`engine.delete_removed_files`). */
 const removeWord = (deleting: boolean) => (deleting ? "Delete" : "Remove");
+
+const TARGET_HELP = "Size per hour against the Level's target";
 
 const REMOVE_HELP = { remove: "Removes the Title, its files stay on disk", delete: "Removes the Title and deletes its files" };
 
@@ -511,6 +513,7 @@ function Head(props: {
   if (column.key === "profile" || column.key === "mediaPath") {
     return (
       <div className={[...classes, "organizer-box"].join(" ")} {...sideways(column.key)}>
+        <span className="organizer-group-name">{HEADS[column.key]}</span>
         <div className="organizer-track" style={{ width: trackOf(column.values) }}>
           {column.values.map((value) => (
             <div key={value} className="angled" title={`${HEADS[column.key]} ${value}`}>
@@ -524,7 +527,7 @@ function Head(props: {
     );
   }
   const right = ["size", "target"].includes(column.key);
-  const hover = column.key === "locked" ? LOCKED_HELP : column.key === "remove" ? REMOVE_HELP[deleting ? "delete" : "remove"] : undefined;
+  const hover = column.key === "locked" ? LOCKED_HELP : column.key === "remove" ? REMOVE_HELP[deleting ? "delete" : "remove"] : column.key === "target" ? TARGET_HELP : undefined;
   return (
     <div className={[...classes, right ? "organizer-right" : "", column.key === "title" ? "organizer-title-head" : ""].join(" ")} style={style} title={hover}>
       <span>{column.key === "remove" ? removeWord(deleting) : HEADS[column.key]}</span>
@@ -558,9 +561,9 @@ function Cell(props: {
     case "title": {
       const said = refused ? { word: "Refused", why: refused } : task;
       return (
-        <div className={`organizer-pin organizer-title${group}`} style={pinnedLeft(columns, index)} title={title.year ? `${title.name} (${title.year})` : title.name}>
+        <div className={`organizer-pin organizer-title${group}`} style={pinnedLeft(columns, index)} title={nameAndYear(title.name, title.year)}>
           <span className="organizer-name">
-            {title.name}
+            {withoutYear(title.name, title.year)}
             {title.year != null && <span className="organizer-dim"> {title.year}</span>}
           </span>
           {said && (
@@ -788,7 +791,7 @@ function Group({ head, lines }: { head: string; lines: [ListedTitle, string, (st
         {lines.map(([row, line, refused]) => (
           <li key={row.title.id}>
             <span>
-              {row.title.name}
+              {withoutYear(row.title.name, row.title.year)}
               {row.title.year != null && <span className="organizer-dim"> {row.title.year}</span>}
             </span>
             <span>{line}</span>

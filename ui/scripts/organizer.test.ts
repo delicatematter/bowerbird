@@ -684,6 +684,26 @@ test("hovering Locked and Remove says what each means, one line", async () => {
   assert.equal(headOf(page, "Remove").title, "Removes the Title, its files stay on disk");
 });
 
+// #2868. Mutation: the Target head back to no title attribute.
+test("hovering Target says what it measures, one line", async () => {
+  const page = await open();
+  assert.equal(headOf(page, "Target").title, "Size per hour against the Level's target");
+});
+
+// #2868. Mutation: the group name dropped from the head of Profile or Media path.
+test("the Profile and Media path groups are named in the head", async () => {
+  const page = await open();
+  assert.deepEqual(page.findAll((element) => element.className === "organizer-group-name").map(words), ["Profile", "Media path"]);
+});
+
+// #2868. Mutation: `withoutYear` dropped from the title cell.
+test("a name that carries its year reads it once", async () => {
+  const named = row("title_paradise", "Paradise (2025)");
+  named.title.year = 2025;
+  const page = await open({ title_list: { items: [named], total: 1, next_offset: null, all: 1, media_paths: [] } });
+  assert.equal(words(titleOf(page, "Paradise")), "Paradise 2025");
+});
+
 // #2795. Mutation: the setting not read: the head stays Remove.
 test("the column reads Delete with engine.delete_removed_files on and Remove with it off", async () => {
   const off = await open();
