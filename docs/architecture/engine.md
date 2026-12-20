@@ -445,7 +445,7 @@
 **Revisit if:** a Tracker's searches for these crowd out its Feed on a real import.
 
 ### A Tuner card's search is stored, not a Job, and stands 12 hours (#2839)
-**Chose:** `release_rank` with `search` asks the Trackers as `release_list` does and stores the answers in `tuner_search`, the newest per Title. It searches only when neither that row nor a Job's search is younger than 12 hours. A per-Title lock makes a second ask wait for the first.
+**Chose:** `release_rank` with `search` asks the Trackers as `release_list` does and stores the answers in `tuner_search`, the newest per Title. It searches only when neither that row nor a Job's search is younger than 12 hours. The search is a background search, one per Title and not a Task (it keeps nothing across a restart, and a card must change nothing), that outlives the ask; the ask answers at once with `searching`, and a `tuner_search` Nudge tells the page when it ends (#2845). A failure lives in memory only, so a restart forgets it and the next ask searches.
 **Over:** `want_search`, the Tuner's add flow, which starts a Job that decides and grabs; or `release_list`'s half-hour Memory cache.
-**Because:** a card is for looking, so its search must change nothing. A Memory cache would search every card again after each restart.
+**Because:** a card is for looking, so its search must change nothing. A Memory cache would search every card again after each restart. A search inside the request died with a closed tab or a client timeout, and a Tracker allowing one call a minute takes minutes for five shows.
 **Revisit if:** a card should search a show season other than its newest out.

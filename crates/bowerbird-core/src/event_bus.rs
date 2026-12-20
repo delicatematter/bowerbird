@@ -62,6 +62,8 @@ pub enum Nudge {
     NewWantProfile,
     /// A Task was queued, started, ended or canceled.
     Task,
+    /// The Tuner's search of the Title ended, kept or failed.
+    TunerSearch { title_id: TitleId },
 }
 
 /// Room for a burst; a subscriber that falls further behind gets `Lagged` and should

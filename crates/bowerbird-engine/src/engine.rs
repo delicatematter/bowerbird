@@ -180,8 +180,10 @@ pub(crate) struct Inner {
     /// A handler for each Task kind (`task_handlers::HANDLERS`).
     pub(crate) task_handlers: Vec<&'static dyn crate::task_handlers::TaskHandler>,
     pub(crate) task_clock: crate::task::TaskClock,
-    /// One lock per Title a Tuner search runs for: a second ask waits on it (#2839).
-    pub(crate) tuner_searches: std::sync::Mutex<HashMap<TitleId, Arc<Mutex<()>>>>,
+    /// Each Title whose Tuner search runs, or whose last one failed (#2845). A restart forgets
+    /// both: the next ask searches.
+    pub(crate) tuner_searches:
+        std::sync::Mutex<HashMap<TitleId, crate::release_rank::TunerSearching>>,
 }
 
 /// One Job's Process and Place, in a task of its own so the round goes on meanwhile.

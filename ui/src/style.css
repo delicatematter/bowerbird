@@ -6615,7 +6615,8 @@ button.bin-button:active {
   }
 }
 
-.tuner-empty {
+.tuner-empty,
+.tuner-failed {
   margin: 0;
   padding: 0 16px 12px;
 }

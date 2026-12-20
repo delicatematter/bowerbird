@@ -3,7 +3,7 @@
 // Every edit re-ranks through `release_rank`; nothing is written before Apply.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { call } from "../api";
-import { ErrorBox, Loading, ReleaseName, announceChange, refusalWords, toOperationError, useChoices, useLoad } from "../common";
+import { ErrorBox, ErrorWords, Loading, ReleaseName, announceChange, refusalWords, toOperationError, useChoices, useLoad } from "../common";
 import { ColumnTable, type Columns } from "../columns";
 import { FieldError, Input, useLeaveGuard } from "../fields";
 import { BinButton } from "../bin";
@@ -14,7 +14,7 @@ import { say, titleNamed as titleNoticed } from "../notice";
 import { searchedNotice } from "../title-head";
 import { Check, titleNamed, titleWords, useTitlesLookup } from "../profile-check";
 import { Switch } from "../switch";
-import { useNames } from "../tracker-names";
+import { TrackerNames, useNames } from "../tracker-names";
 import {
   POINTS,
   changeCount,
@@ -54,8 +54,8 @@ const POINT_NAMES: Record<string, string> = { ...Object.fromEntries(POINTS), tra
 
 const configApplied = (change: LiveMessage) => change.kind === "event" && change.event.name === "config_applied";
 
-/** A card: a Title, and whether the page asked a search for it that has not answered yet. */
-type Card = { title: Title; asking: boolean };
+/** A card: a Title, whether the page asked a search for it that has not answered yet, and how that ask failed. */
+type Card = { title: Title; asking: boolean; refused?: OperationError };
 
 export function Tuner() {
   const settings = useSettings();
@@ -131,13 +131,15 @@ function Board({ saved, fields, band, removeRefused }: BoardProps) {
     );
   }, []);
 
-  /** A shown card's search (#2839): the engine searches only a Title with no search younger than 12 hours. */
+  const asked = (id: string, refused?: unknown) =>
+    setCards((now) => now?.map((card) => (card.title.id === id ? { ...card, asking: false, refused: refused === undefined ? undefined : toOperationError(refused) } : card)));
+  /** A shown card's search (#2839): the engine searches only a Title with no search younger than 12 hours. It
+   * answers at once and searches on (#2845). */
   const search = (title: Title) => {
-    const asked = () => setCards((now) => now?.map((card) => (card.title.id === title.id ? { ...card, asking: false } : card)));
-    call<ReleaseRankOutput>("release_rank", { title_id: title.id, search: true }).then(asked, (error: unknown) => {
-      asked();
-      setFailed(toOperationError(error));
-    });
+    call<ReleaseRankOutput>("release_rank", { title_id: title.id, search: true }).then(
+      () => asked(title.id),
+      (error: unknown) => asked(title.id, error),
+    );
   };
 
   const edit = (change: (draft: Draft) => void) => {
@@ -149,17 +151,13 @@ function Board({ saved, fields, band, removeRefused }: BoardProps) {
 
   const add = (title: Title) => {
     setCards((now) => [{ title, asking: true }, ...(now ?? []).filter((card) => card.title.id !== title.id)]);
-    const asked = (asking: boolean) => setCards((now) => now?.map((card) => (card.title.id === title.id ? { ...card, asking } : card)));
     call<WantSearchOutput>("want_search", { title_id: title.id }).then(
       (answer) => {
-        asked(false);
+        asked(title.id);
         const word = searchedNotice(answer);
         if (word) say({ word, ...titleNoticed(title) });
       },
-      (error: unknown) => {
-        asked(false);
-        setFailed(toOperationError(error));
-      },
+      (error: unknown) => asked(title.id, error),
     );
   };
   const remove = (id: string) => {
@@ -759,8 +757,19 @@ function TitleCard(props: {
       current = false;
     };
   }, [asked, tick, card.asking]);
-  // A search of this Title moves its Job: rank again until it ends.
-  useEffect(() => onChange((change) => change.kind === "nudge" && change.nudge.name === "job" && watching.current && setTick((n) => n + 1)), []);
+  // A search of this Title moves its Job, or ends the Tuner's: rank again.
+  useEffect(
+    () =>
+      onChange((change) => {
+        if (change.kind !== "nudge") return;
+        const { nudge } = change;
+        const ended = nudge.name === "tuner_search" && nudge.title_id === latest.current.card.title.id;
+        if (ended || (nudge.name === "job" && watching.current)) setTick((n) => n + 1);
+      }),
+    [],
+  );
+  const failed = card.refused ?? rank?.search_failed?.error;
+  const unsearched = rank?.search_failed?.indexer_ids ?? [];
 
   const best = rank?.releases.find((release) => release.best)?.name ?? null;
   const differs = rank !== undefined && best !== rank.saved_best;
@@ -779,8 +788,19 @@ function TitleCard(props: {
         <span className="tuner-spring" />
         <BinButton label={`Remove ${card.title.name}`} onClick={props.onRemove} />
       </header>
+      {failed && (
+        <p className="trouble tuner-failed">
+          {card.refused || unsearched.length === 0 ? (
+            <ErrorWords error={failed} />
+          ) : (
+            <>
+              Not searched: <TrackerNames ids={unsearched} />
+            </>
+          )}
+        </p>
+      )}
       {rank === undefined ? null : rank.releases.length === 0 ? (
-        !searching && <p className="muted tuner-empty">Nothing</p>
+        !searching && !failed && <p className="muted tuner-empty">Nothing</p>
       ) : (
         <Releases releases={rank.releases} levels={profile?.levels ?? []} />
       )}

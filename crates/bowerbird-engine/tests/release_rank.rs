@@ -10,16 +10,23 @@ mod common;
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::id::{IndexerId, ProfileId, ReleaseId, TitleId, UserId};
-use bowerbird_core::{CallContext, Caller, PartState, Profile, Release, Tag, TagOrigin};
+use bowerbird_core::plugin::{FeedPage, FetchedLink, IndexerProtocol, PageToken, SearchQuery};
+use bowerbird_core::{
+    CallContext, Caller, Kind, Nudge, OperationError, PartState, Profile, Release, Tag, TagOrigin,
+    Title,
+};
 use bowerbird_engine::{Engine, Plugins, min_increase_of, points_of};
 use bowerbird_rules::Profiles;
 use bowerbird_wants::tag;
 use common::{Saving, World, now};
+use futures::FutureExt as _;
+use futures::future::BoxFuture;
 use serde_json::{Value, json};
-use tokio::sync::watch;
+use tokio::sync::{Notify, broadcast, watch};
 
 const GB: u64 = 1_000_000_000;
 
@@ -50,9 +57,73 @@ fn offer(name: &str, gb: u64) -> Release {
     }
 }
 
+/// The tracker, but while `held` its searches wait for `open`.
+#[derive(Default)]
+struct Gate {
+    tracker: Arc<FakeFeed>,
+    held: AtomicBool,
+    entered: Notify,
+    open: Notify,
+}
+
+impl Gate {
+    /// Lets the waiting search and every later one through.
+    fn release(&self) {
+        self.held.store(false, Ordering::SeqCst);
+        self.open.notify_one();
+    }
+}
+
+impl IndexerProtocol for Gate {
+    fn search<'a>(
+        &'a self,
+        query: &'a SearchQuery,
+    ) -> BoxFuture<'a, Result<Vec<Release>, OperationError>> {
+        async move {
+            if self.held.load(Ordering::SeqCst) {
+                self.entered.notify_one();
+                self.open.notified().await;
+            }
+            self.tracker.search(query).await
+        }
+        .boxed()
+    }
+
+    fn has_feed(&self) -> bool {
+        self.tracker.has_feed()
+    }
+
+    fn priority(&self) -> Option<u32> {
+        self.tracker.priority()
+    }
+
+    fn used_for(&self, title: &Title) -> bool {
+        self.tracker.used_for(title)
+    }
+
+    fn points(&self, kind: Kind) -> i64 {
+        self.tracker.points(kind)
+    }
+
+    fn fetch_link<'a>(
+        &'a self,
+        release: &'a Release,
+    ) -> BoxFuture<'a, Result<FetchedLink, OperationError>> {
+        self.tracker.fetch_link(release)
+    }
+
+    fn feed_page<'a>(
+        &'a self,
+        next: Option<&'a PageToken>,
+    ) -> BoxFuture<'a, Result<FeedPage, OperationError>> {
+        self.tracker.feed_page(next)
+    }
+}
+
 struct Harness {
     world: World,
     tracker: Arc<FakeFeed>,
+    gate: Arc<Gate>,
     engine: Engine,
     saving: Saving,
     profiles: Profiles,
@@ -64,6 +135,10 @@ impl Harness {
         let world = World::new();
         let tracker = Arc::new(FakeFeed::default());
         tracker.find(vec![offer(CAPTURE, 10), offer(WEB, 16)]);
+        let gate = Arc::new(Gate {
+            tracker: Arc::clone(&tracker),
+            ..Gate::default()
+        });
         let (save_profiles, config) = watch::channel(saved(hd("5GB/h")));
         let mut kept = None;
         let (engine, saving) = world.saving_engine_with(|settings| {
@@ -72,7 +147,7 @@ impl Harness {
                 .with_min_increase(min_increase_of(settings.clone()));
             kept = Some(profiles.clone());
             Plugins {
-                indexers: common::indexers(vec![("t", Arc::clone(&tracker) as _)]),
+                indexers: common::indexers(vec![("t", Arc::clone(&gate) as _)]),
                 profiles,
                 ..world.plugins()
             }
@@ -81,6 +156,7 @@ impl Harness {
             profiles: kept.unwrap(),
             world,
             tracker,
+            gate,
             engine,
             saving,
             save_profiles,
@@ -122,6 +198,29 @@ impl Harness {
         };
         (registry.call(context, "release_rank", input).await)
             .unwrap_or_else(|error| panic!("release_rank: {}", error.message))
+    }
+
+    /// Asks with `search`, waits for the Tuner search it started, if any, then ranks again.
+    async fn rank_searched(&self, title_id: &TitleId) -> Value {
+        let mut nudges = self.world.bus.subscribe_nudges();
+        let ask = self
+            .rank(json!({ "title_id": title_id, "search": true }))
+            .await;
+        if ask["searching"] == true {
+            searched(&mut nudges, title_id).await;
+        }
+        self.rank(json!({ "title_id": title_id })).await
+    }
+}
+
+/// Waits for the Title's Tuner search to end.
+async fn searched(nudges: &mut broadcast::Receiver<Nudge>, title_id: &TitleId) {
+    loop {
+        if let Nudge::TunerSearch { title_id: ended } = nudges.recv().await.unwrap()
+            && &ended == title_id
+        {
+            return;
+        }
     }
 }
 
@@ -286,9 +385,7 @@ async fn a_card_for_a_title_never_searched_searches_once_and_ranks_with_no_job()
     let title_id = h.film().await;
     let before = jobs_and_wants(&h).await;
 
-    let answer = h
-        .rank(json!({ "title_id": title_id, "search": true }))
-        .await;
+    let answer = h.rank_searched(&title_id).await;
     assert_eq!(
         ranked(&answer),
         [
@@ -317,15 +414,14 @@ async fn a_card_for_a_title_never_searched_searches_once_and_ranks_with_no_job()
 async fn a_search_stands_12_hours() {
     let h = Harness::new();
     let title_id = h.film().await;
-    let ask = json!({ "title_id": title_id, "search": true });
 
-    h.rank(ask.clone()).await;
+    h.rank_searched(&title_id).await;
     assert_eq!(h.tracker.searches(), 1);
     tokio::time::advance(11 * HOUR).await;
-    h.rank(ask.clone()).await;
+    h.rank_searched(&title_id).await;
     assert_eq!(h.tracker.searches(), 1, "11 hours old stands");
     tokio::time::advance(2 * HOUR).await;
-    h.rank(ask).await;
+    h.rank_searched(&title_id).await;
     assert_eq!(h.tracker.searches(), 2, "13 hours old is searched again");
 }
 
@@ -348,45 +444,128 @@ async fn a_jobs_recent_search_stands_for_a_card() {
 
 /// #2839: the Tuner shown twice at once asks twice for a Title: one search.
 ///
-/// Mutation: the per-Title lock not taken: two searches.
+/// Mutation: a running search not looked for: two searches.
 #[tokio::test]
 async fn two_asks_at_once_search_a_title_once() {
     let h = Harness::new();
     let title_id = h.film().await;
+    let mut nudges = h.world.bus.subscribe_nudges();
+    h.gate.held.store(true, Ordering::SeqCst);
     let ask = json!({ "title_id": title_id, "search": true });
 
     let (first, second) = tokio::join!(h.rank(ask.clone()), h.rank(ask));
+    assert_eq!(
+        (&first["searching"], &second["searching"]),
+        (&json!(true), &json!(true))
+    );
+    h.gate.entered.notified().await;
+    h.gate.release();
+    searched(&mut nudges, &title_id).await;
     assert_eq!(h.tracker.searches(), 1);
-    assert_eq!(ranked(&first), ranked(&second));
-    assert_eq!(ranked(&second).len(), 2);
+    assert_eq!(
+        ranked(&h.rank(json!({ "title_id": title_id })).await).len(),
+        2
+    );
 }
 
-/// #2839: a search a Tracker failed shows its error and is not kept: the next ask searches.
+/// #2839, #2845: a search a Tracker failed is reported on its Title's answer, by Tracker, and
+/// is not kept: the next ask searches again.
 ///
 /// Mutation: the failed Tracker's answer kept: the second ask finds a search and asks no Tracker.
+/// The failure not kept in memory: the answer reports none.
 #[tokio::test]
-async fn a_search_a_tracker_failed_shows_the_error_and_is_not_kept() {
+async fn a_failed_search_is_not_kept() {
     let h = Harness::new();
     let title_id = h.film().await;
-    let ask = json!({ "title_id": title_id, "search": true });
-    let registry = h.world.registry_with(&h.profiles, &h.engine);
-    let context = || CallContext {
-        caller: Caller::User(UserId::generate()),
-    };
 
     *h.tracker.down.lock().unwrap() = true;
-    let error = (registry.call(context(), "release_rank", ask.clone()).await).unwrap_err();
-    assert!(
-        error.message.contains("not searched: t"),
-        "{}",
-        error.message
-    );
+    let failed = h.rank_searched(&title_id).await;
+    assert_eq!(failed["searching"], false);
+    assert_eq!(failed["search_failed"]["indexer_ids"], json!(["t"]));
+    let message = &failed["search_failed"]["error"]["message"];
+    assert_eq!(message, "not searched: t");
     assert_eq!(h.tracker.searches(), 1);
 
     *h.tracker.down.lock().unwrap() = false;
-    let answer = h.rank(ask).await;
+    let answer = h.rank_searched(&title_id).await;
     assert_eq!(h.tracker.searches(), 2, "the failed search was not kept");
     assert_eq!(ranked(&answer).len(), 2);
+    assert_eq!(answer["search_failed"], Value::Null);
+}
+
+/// #2845: an ask that ends while its Tracker still answers leaves the search running, and its
+/// answers are kept.
+///
+/// Mutation: the search run inside the ask, not spawned: dropping the ask ends it, so no
+/// search ends and the test waits for good.
+#[tokio::test]
+async fn a_search_outlives_the_ask_that_started_it() {
+    let h = Harness::new();
+    let title_id = h.film().await;
+    let mut nudges = h.world.bus.subscribe_nudges();
+    h.gate.held.store(true, Ordering::SeqCst);
+
+    let ask = h.rank(json!({ "title_id": title_id, "search": true }));
+    tokio::select! {
+        _ = ask => h.gate.entered.notified().await,
+        () = h.gate.entered.notified() => {}
+    }
+    h.gate.release();
+    searched(&mut nudges, &title_id).await;
+
+    let answer = h.rank(json!({ "title_id": title_id })).await;
+    assert_eq!(ranked(&answer).len(), 2, "{answer}");
+    assert_eq!(answer["searching"], false);
+    assert_eq!(h.tracker.searches(), 1);
+}
+
+/// #2845: an ask with `search` answers while its Tracker still waits, and says a search runs.
+///
+/// Mutation: the search awaited inside the ask: the ask waits for good. `searching` read
+/// from Jobs alone: the answer says none runs.
+#[tokio::test]
+async fn an_ask_answers_before_the_search_ends() {
+    let h = Harness::new();
+    let title_id = h.film().await;
+    let mut nudges = h.world.bus.subscribe_nudges();
+    h.gate.held.store(true, Ordering::SeqCst);
+
+    let answer = h
+        .rank(json!({ "title_id": title_id, "search": true }))
+        .await;
+    assert_eq!(answer["searching"], true);
+    assert_eq!(answer["releases"], json!([]));
+    let edit = h.rank(json!({ "title_id": title_id })).await;
+    assert_eq!(
+        edit["searching"], true,
+        "an ask without search says it runs"
+    );
+
+    h.gate.entered.notified().await;
+    h.gate.release();
+    searched(&mut nudges, &title_id).await;
+    let done = h.rank(json!({ "title_id": title_id })).await;
+    assert_eq!(done["searching"], false);
+    assert_eq!(ranked(&done).len(), 2);
+}
+
+/// #2845: once the search ends, the next ask with `search` ranks its Releases and asks no
+/// Tracker.
+///
+/// Mutation: the ended search's answers not kept: the second ask searches again.
+#[tokio::test]
+async fn a_second_ask_finds_the_kept_search() {
+    let h = Harness::new();
+    let title_id = h.film().await;
+    h.rank_searched(&title_id).await;
+    assert_eq!(h.tracker.searches(), 1);
+
+    let again = h
+        .rank(json!({ "title_id": title_id, "search": true }))
+        .await;
+    assert_eq!(again["searching"], false);
+    assert_eq!(ranked(&again).len(), 2);
+    assert_eq!(h.tracker.searches(), 1);
 }
 
 /// Rewrites the Job's judged steps as an older build stored them: `size` and `parts`, no

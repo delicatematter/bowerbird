@@ -1,15 +1,16 @@
 //! The Tuner's preview (#2658): a Title's last stored search ranked by Decide's own code under
 //! the points, Tracker numbers and Profiles a person is trying, beside what the saved ones pick.
 //! A ranking reads stored searches only, so an edit asks no Tracker. A card asks once with
-//! `search` (#2839): a Title with no search younger than 12 hours is searched then.
+//! `search` (#2839): a Title with no search younger than 12 hours is searched then, in a task
+//! of its own that outlives the ask (#2845).
 
 use std::collections::{BTreeMap, HashSet};
-use std::sync::{Arc, PoisonError};
+use std::sync::PoisonError;
 
 use bowerbird_core::id::{IndexerId, PartId, ProfileId, ReleaseId, TitleId};
 use bowerbird_core::{
-    Access, Caller, DownloadLink, ErrorKind, Languages, OperationError, Profile, Quality, Release,
-    Score, date,
+    Access, Caller, DownloadLink, ErrorKind, Languages, Nudge, OperationError, Profile, Quality,
+    Release, Score, date,
 };
 use bowerbird_store::StoreError;
 use rusqlite::{Connection, OptionalExtension};
@@ -35,8 +36,8 @@ pub struct ReleaseRankInput {
     /// Profiles to try, whole, as config_schema describes them.
     #[serde(default)]
     pub profiles: BTreeMap<ProfileId, Value>,
-    /// First search every Tracker as release_list does, unless the Title has a search under
-    /// 12 hours old. Starts no Job.
+    /// Start a search of every Tracker as release_list does, unless the Title has a search
+    /// under 12 hours old. Starts no Job.
     #[serde(default)]
     pub search: bool,
 }
@@ -56,13 +57,29 @@ pub struct ReleaseRankOutput {
     pub profile_id: ProfileId,
     /// RFC 3339, UTC: when the search ran; null when the Title was never searched.
     pub searched_at: Option<String>,
-    /// A Job of the Title is searching now.
+    /// A Job's or the Tuner's search of the Title runs now; a `tuner_search` Nudge tells
+    /// when the Tuner's ends.
     pub searching: bool,
+    /// The Tuner's last search of the Title failed, and none ran since.
+    pub search_failed: Option<SearchFailed>,
     /// One row per Release name, as Decide ranks them under what is tried: the one it takes,
     /// the rest it accepts, then those ruled out.
     pub releases: Vec<RankedRelease>,
     /// The Release the saved settings take; null when they take none.
     pub saved_best: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, JsonSchema)]
+pub struct SearchFailed {
+    /// The Trackers that failed; empty when the search could not run.
+    pub indexer_ids: Vec<IndexerId>,
+    pub error: OperationError,
+}
+
+/// A Title's Tuner search, in memory.
+pub(crate) enum TunerSearching {
+    Running,
+    Failed(SearchFailed),
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -214,7 +231,7 @@ impl Engine {
         input: ReleaseRankInput,
     ) -> Result<ReleaseRankOutput, OperationError> {
         if input.search {
-            self.tuner_search(&input.title_id).await?;
+            self.start_tuner_search(&input.title_id).await?;
         }
         let title_id = input.title_id.clone();
         let read = move |c: &mut rusqlite::Connection| {
@@ -231,12 +248,21 @@ impl Engine {
                 .any(|row| row.job.stage == Stage::Search && row.job.choose_at.is_none());
             Ok((subject, last, searching))
         };
-        let (mut subject, last, searching) = self.inner.store.call(read).await?;
+        let (mut subject, last, job_searching) = self.inner.store.call(read).await?;
+        let (tuner_searching, search_failed) = {
+            let all = (self.inner.tuner_searches.lock()).unwrap_or_else(PoisonError::into_inner);
+            match all.get(&input.title_id) {
+                Some(TunerSearching::Running) => (true, None),
+                Some(TunerSearching::Failed(failed)) => (false, Some(failed.clone())),
+                None => (false, None),
+            }
+        };
         let profile_id = self.profile_of(&subject.title, Some(caller)).await?;
         let mut answer = ReleaseRankOutput {
             profile_id: profile_id.clone(),
             searched_at: None,
-            searching,
+            searching: job_searching || tuner_searching,
+            search_failed,
             releases: Vec::new(),
             saved_best: None,
         };
@@ -287,27 +313,9 @@ impl Engine {
         Ok(answer)
     }
 
-    /// One Tuner search of the Title at a time: a second ask waits for the first, then finds
-    /// its answers young enough.
-    async fn tuner_search(&self, title_id: &TitleId) -> Result<(), OperationError> {
-        let lock = {
-            let mut all =
-                (self.inner.tuner_searches.lock()).unwrap_or_else(PoisonError::into_inner);
-            Arc::clone(all.entry(title_id.clone()).or_default())
-        };
-        let searched = {
-            let _alone = lock.lock().await;
-            self.tuner_search_alone(title_id).await
-        };
-        let mut all = (self.inner.tuner_searches.lock()).unwrap_or_else(PoisonError::into_inner);
-        // Only the map and this ask hold it: no ask waits.
-        if Arc::strong_count(&lock) == 2 {
-            all.remove(title_id);
-        }
-        searched
-    }
-
-    async fn tuner_search_alone(&self, title_id: &TitleId) -> Result<(), OperationError> {
+    /// Starts the Title's Tuner search as a task of its own, so it outlives the ask (#2845):
+    /// none while one runs, while a Job searches, or while a search under 12 hours old stands.
+    async fn start_tuner_search(&self, title_id: &TitleId) -> Result<(), OperationError> {
         let now = self.inner.task_clock.now();
         let id = title_id.clone();
         let read = move |c: &mut Connection| {
@@ -315,18 +323,73 @@ impl Engine {
             Ok((at, job::searching(c, &id)?))
         };
         let (at, searching) = self.inner.store.call(read).await?;
-        if searching || at.is_some_and(|at| now - at < TUNER_SEARCH_KEPT_FOR) {
-            return Ok(());
+        {
+            let mut all =
+                (self.inner.tuner_searches.lock()).unwrap_or_else(PoisonError::into_inner);
+            if matches!(all.get(title_id), Some(TunerSearching::Running)) {
+                return Ok(());
+            }
+            if searching || at.is_some_and(|at| now - at < TUNER_SEARCH_KEPT_FOR) {
+                // A search since stands over an older failure.
+                all.remove(title_id);
+                return Ok(());
+            }
+            all.insert(title_id.clone(), TunerSearching::Running);
         }
-        let Some((part_ids, releases)) = self.tuner_answers(title_id.clone()).await? else {
+        let (engine, id) = (self.clone(), title_id.clone());
+        tokio::spawn(async move {
+            // Run apart so a panic still clears `Running`; else the card spins until a restart.
+            let (search, searched) = (engine.clone(), id.clone());
+            let ended = tokio::spawn(async move { search.tuner_search(&searched, now).await })
+                .await
+                .unwrap_or_else(|panicked| {
+                    Err(SearchFailed {
+                        indexer_ids: Vec::new(),
+                        error: OperationError::new(ErrorKind::Internal, panicked.to_string()),
+                    })
+                });
+            {
+                let mut all =
+                    (engine.inner.tuner_searches.lock()).unwrap_or_else(PoisonError::into_inner);
+                match ended {
+                    Ok(()) => all.remove(&id),
+                    Err(failed) => all.insert(id.clone(), TunerSearching::Failed(failed)),
+                };
+            }
+            engine.inner.bus.nudge(Nudge::TunerSearch { title_id: id });
+        });
+        Ok(())
+    }
+
+    /// Asks the Trackers and keeps their answers, unless one failed: kept, the short list
+    /// would stand for 12 hours.
+    async fn tuner_search(&self, title_id: &TitleId, now: i64) -> Result<(), SearchFailed> {
+        let failed = |error: OperationError| SearchFailed {
+            indexer_ids: Vec::new(),
+            error,
+        };
+        let Some((part_ids, releases, unsearched)) =
+            self.tuner_answers(title_id.clone()).await.map_err(failed)?
+        else {
             return Ok(());
         };
+        if !unsearched.is_empty() {
+            let names: Vec<&str> = unsearched.iter().map(IndexerId::as_str).collect();
+            let error = OperationError::new(
+                ErrorKind::Unavailable,
+                format!("not searched: {}", names.join(", ")),
+            );
+            return Err(SearchFailed {
+                indexer_ids: unsearched,
+                error,
+            });
+        }
         let id = title_id.clone();
         let search = TunerSearch { part_ids, releases };
         (self.inner.store)
             .call(move |c| keep(c, &id, now, &search))
-            .await?;
-        Ok(())
+            .await
+            .map_err(|error| failed(error.into()))
     }
 
     /// The Title's Profile and what Decide ranks by, under what the input tries.

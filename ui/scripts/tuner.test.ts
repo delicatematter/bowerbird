@@ -281,6 +281,44 @@ test("a card whose search runs shows the spinner, then ranks; no card reads Unse
   assert.equal(searchAsks().filter((args) => (args as { title_id: string }).title_id === FILMS[2].id).length, 1);
 });
 
+// #2845: the search ask answers at once and the engine searches on. Mutation: the `tuner_search` nudge not ranking
+// again: Film 3 spins on. Another Title's nudge ranking it: Film 3 stops while its search runs.
+test("a card spins until its search ends", async () => {
+  let searching = true;
+  const empty = { releases: [], searched_at: null, saved_best: null };
+  const page = await open({
+    release_rank: (args: Record<string, unknown>) => {
+      if (args.title_id !== FILMS[2].id) return ranked(args);
+      if (args.search || searching) return { ...ranked(args), ...empty, searching: true };
+      return ranked(args);
+    },
+  });
+  assert.equal(card(page, "Film 3").getAttribute("aria-busy"), "true");
+  assert.equal(card(page, "Film 3").querySelector(".tuner-empty"), null);
+  searching = false;
+  await act(async () => emit({ kind: "nudge", nudge: { name: "tuner_search", title_id: FILMS[1].id } }));
+  await settle();
+  assert.equal(card(page, "Film 3").getAttribute("aria-busy"), "true", "another Title's search ended");
+  await act(async () => emit({ kind: "nudge", nudge: { name: "tuner_search", title_id: FILMS[2].id } }));
+  await settle();
+  assert.equal(card(page, "Film 3").getAttribute("aria-busy"), null);
+  assert.equal(pick(page, "Film 3"), "Made.Up.HDTV");
+  assert.equal(searchAsks().filter((args) => (args as { title_id: string }).title_id === FILMS[2].id).length, 1);
+});
+
+// #2845. Mutation: the card's failure line dropped, or its Trackers shown by id; the page-wide box back.
+test("a failed search shows on its card", async () => {
+  const failed = { indexer_ids: ["made-up-tracker"], error: { kind: "unavailable", message: "not searched: made-up-tracker" } };
+  const page = await open({
+    release_rank: (args: Record<string, unknown>) =>
+      args.title_id === FILMS[2].id ? { ...ranked(args), releases: [], searched_at: null, saved_best: null, search_failed: failed } : ranked(args),
+  });
+  assert.equal(words(card(page, "Film 3").querySelector(".tuner-failed") as HTMLElement), "Not searched: Made Up");
+  assert.equal(card(page, "Film 3").querySelector(".tuner-empty"), null);
+  assert.equal(card(page, "Film 2").querySelector(".tuner-failed"), null);
+  assert.equal(page.findAll((element) => element.matches(".error-box")).length, 0);
+});
+
 // Mutation: an empty card's word dropped.
 test("a card whose search found nothing says so in one word", async () => {
   const page = await open({ release_rank: (args: Record<string, unknown>) => ({ ...ranked(args), releases: [], saved_best: null }) });

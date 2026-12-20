@@ -1418,11 +1418,11 @@ impl Engine {
 
     /// A Tuner search's Parts and Releases (#2839), asked as `release_list` asks: a film
     /// whole, a show by its newest season with an episode out. None when nothing is out.
-    /// `unavailable` when a Tracker failed: kept, the short list would stand for 12 hours.
+    /// Last, the Trackers whose search failed.
     pub(crate) async fn tuner_answers(
         &self,
         title_id: TitleId,
-    ) -> Result<Option<(Vec<PartId>, Vec<Release>)>, OperationError> {
+    ) -> Result<Option<(Vec<PartId>, Vec<Release>, Vec<IndexerId>)>, OperationError> {
         let mut subject = self.stored(title_id).await?;
         let season = if subject.title.kind.is_show() {
             let newest = (subject.parts.iter())
@@ -1442,14 +1442,7 @@ impl Engine {
         }
         subject.unskip_asked(&asked);
         let answers = self.ask_trackers(&subject, &asked).await?;
-        if !answers.unsearched.is_empty() {
-            let names: Vec<&str> = answers.unsearched.iter().map(IndexerId::as_str).collect();
-            return Err(OperationError::new(
-                ErrorKind::Unavailable,
-                format!("not searched: {}", names.join(", ")),
-            ));
-        }
-        Ok(Some((asked, answers.releases)))
+        Ok(Some((asked, answers.releases, answers.unsearched)))
     }
 
     /// Every Tracker's answer for the Parts `asked`, asked as a Job's search asks (4.14, 4.29); and

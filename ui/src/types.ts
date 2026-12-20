@@ -3404,6 +3404,12 @@ export type ScriptLimits = {
   max_wall_time: Span;
 };
 
+export type SearchFailed = {
+  error: OperationError;
+  /** The Trackers that failed; empty when the search could not run. */
+  indexer_ids: IndexerId[];
+};
+
 /**
  * What the Search stage asks every Indexer. A protocol uses the ids when its Indexer
  * supports them and falls back to the name.
@@ -5219,9 +5225,14 @@ export type ReleaseRankOutput = {
   releases: RankedRelease[];
   /** The Release the saved settings take; null when they take none. */
   saved_best: string | null;
+  /** The Tuner's last search of the Title failed, and none ran since. */
+  search_failed: SearchFailed | null;
   /** RFC 3339, UTC: when the search ran; null when the Title was never searched. */
   searched_at: string | null;
-  /** A Job of the Title is searching now. */
+  /**
+   * A Job's or the Tuner's search of the Title runs now; a `tuner_search` Nudge tells
+   * when the Tuner's ends.
+   */
   searching: boolean;
 };
 
@@ -6425,8 +6436,8 @@ export type ReleaseRankInput = {
   /** Profiles to try, whole, as config_schema describes them. */
   profiles?: Record<string, unknown>;
   /**
-   * First search every Tracker as release_list does, unless the Title has a search under
-   * 12 hours old. Starts no Job.
+   * Start a search of every Tracker as release_list does, unless the Title has a search
+   * under 12 hours old. Starts no Job.
    */
   search?: boolean;
   title_id: TitleId;
@@ -6960,6 +6971,9 @@ export type Nudge = {
   name: "new_want_profile";
 } | {
   name: "task";
+} | {
+  name: "tuner_search";
+  title_id: TitleId;
 };
 
 /**
