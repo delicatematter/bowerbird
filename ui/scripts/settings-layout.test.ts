@@ -1,5 +1,5 @@
 // pnpm test
-// #2201, ui.md "A Settings subpage reads one way". happy-dom draws the pages; headless Chrome lays out Account.
+// #2201, ui.md "A Settings subpage reads one way". happy-dom draws the pages; headless Chrome lays out the side list.
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { createElement, type ComponentType } from "react";

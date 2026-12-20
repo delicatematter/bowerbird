@@ -463,16 +463,18 @@ export function errorLookup(errors: SaveFieldError[]): ErrorLookup {
 /** A condition's Switch before its value; off, the value is hidden. */
 type Check = { on: boolean; onChange: (on: boolean) => void; disabled?: boolean };
 
-/** A Field and everything under it, labeled with its whole key (#1805). `above`: the group it sits in. */
-/** `hint`: words for its `?` in place of its hints.ts id, as a lock's reason. */
-export function FieldEditor(props: { field: Field; access: Access; label?: string; above?: Field; check?: Check; hint?: ReactNode }) {
+/**
+ * A Field and everything under it, labeled with its whole key (#1805). `above`: the group it sits in. `reason`: words for
+ * its `?` in place of its hints.ts id, as a lock's.
+ */
+export function FieldEditor(props: { field: Field; access: Access; label?: string; above?: Field; check?: Check; reason?: ReactNode }) {
   const { field, access, label, above, check } = props;
   const about = useId();
   const [shown, leave] = useShown();
   const tip = useContext(HintScope) + field.key;
   if (access.shows && !access.shows(field)) return null;
   const name = label ?? field.key;
-  const described = (props.hint ?? tipText(tip)) ? about : undefined;
+  const described = (props.reason ?? tipText(tip)) ? about : undefined;
   const read = access.read(field.key);
   // A key left out, or a choice set to null, holds its default: the input shows that, not unset.
   const fallback = (v: unknown) => ((v === undefined || (v === null && field.shape === "choice")) && field.default != null ? field.default : v);
@@ -499,14 +501,14 @@ export function FieldEditor(props: { field: Field; access: Access; label?: strin
         name={name}
         origin={
           states.length > 0 ? (
-            <StateMarks tip={tip} text={props.hint} name={name} id={described} states={states} />
+            <StateMarks tip={tip} text={props.reason} name={name} id={described} states={states} />
           ) : (
             room && <StateMarks name={name} states={[{ word: "Default" }]} room />
           )
         }
       >
         <RequiredMark when={mustGive(field)} />
-        {states.length === 0 && <Help tip={props.hint === undefined ? tip : undefined} text={props.hint} about={name} id={described} />}
+        {states.length === 0 && <Help tip={props.reason === undefined ? tip : undefined} text={props.reason} about={name} id={described} />}
         {changed && <span className="visually-hidden"> changed</span>}
       </FieldKey>
       <div className="field-value">

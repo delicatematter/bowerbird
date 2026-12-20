@@ -122,7 +122,7 @@ export function SettingValues({ page, only, title }: { page: SettingsPage; only?
 }
 
 /** `?key=serve.mode` lands on that field once the page is `ready`, as Compare's Go Active does. */
-function useLanding(ready: boolean): string | null {
+function useLanding(ready: boolean) {
   const landing = useLocation().query.get("key");
   useEffect(() => {
     if (!ready || !landing) return;
@@ -130,7 +130,6 @@ function useLanding(ready: boolean): string | null {
     field?.scrollIntoView({ block: "center" });
     field?.querySelector<HTMLElement>("input, select, button")?.focus({ preventScroll: true });
   }, [ready, landing]);
-  return landing;
 }
 
 function Values({ page, only, title }: { page: SettingsPage; only?: string[]; title?: ReactNode }) {
@@ -259,7 +258,7 @@ export function SignInMethods({ signIn, password }: { signIn: SessionState; pass
 /** A Field drawn disabled while `lock` says why, in its `?`. */
 function Locked({ field, access, lock }: { field: Field; access: Access; lock?: ReactNode }) {
   if (!lock) return <FieldEditor field={field} access={access} />;
-  return <FieldEditor field={{ ...field, restarts: null }} access={{ ...access, disabled: true }} hint={lock} />;
+  return <FieldEditor field={{ ...field, restarts: null }} access={{ ...access, disabled: true }} reason={lock} />;
 }
 
 /** The address a person allows at the OIDC provider: the DNS name and `/sign-in`. */
