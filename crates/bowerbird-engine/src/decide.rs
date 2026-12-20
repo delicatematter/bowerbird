@@ -848,8 +848,9 @@ impl PackParts {
     }
 
     /// Judged per episode, for every episode it would serve, not the Job's alone: a pack
-    /// is taken when the episodes it would fill or better number more than one, and it
-    /// brings only those; the rest keep their files. `why` is the refusal, or what it fills.
+    /// is taken when some season has more than one episode it would fill or better, and it
+    /// brings every such episode, of any season; the rest keep their files. `why` is the
+    /// refusal, or what it fills.
     /// Its Comparisons name only its Job's Parts (#2561): taken, those it takes; refused, the
     /// Job's own. A Part outside the Job is never the why.
     fn judge(
@@ -924,17 +925,21 @@ impl PackParts {
             );
             return rejected(why, RuledOut::Parts);
         }
-        if count < 2 {
-            let why = if better.is_empty() {
-                format!(
-                    "a full season, and only {} is missing: its own Release is waited for",
-                    labels(wanted, &taking)
-                )
-            } else {
-                format!(
-                    "a full season that would only bring {}: its own Release is waited for",
-                    labels(wanted, &taking)
-                )
+        if !any_season_takes_two(wanted, &taking) {
+            let parts = labels(wanted, &taking);
+            let why = match (count < 2, better.is_empty()) {
+                (true, true) => format!(
+                    "a full season, and only {parts} is missing: its own Release is waited for"
+                ),
+                (true, false) => format!(
+                    "a full season that would only bring {parts}: its own Release is waited for"
+                ),
+                (false, true) => format!(
+                    "only {parts} are missing, one per season: their own Releases are waited for"
+                ),
+                (false, false) => format!(
+                    "a pack that would only bring {parts}, one per season: their own Releases are waited for"
+                ),
             };
             return rejected(why, RuledOut::OneMissing);
         }
@@ -943,6 +948,15 @@ impl PackParts {
         let compared = shown_for(&taking);
         (StepOutcome::Accepted, fills, None, taking, compared)
     }
+}
+
+/// Whether one season holds two of `taking` (4.5). Parts with no season count as one season.
+fn any_season_takes_two(wanted: &Wanted<'_>, taking: &[PartId]) -> bool {
+    let mut seasons: HashMap<Option<u32>, usize> = HashMap::new();
+    for part in (wanted.parts.iter()).filter(|part| taking.contains(&part.id)) {
+        *seasons.entry(part.season).or_default() += 1;
+    }
+    seasons.values().any(|&count| count >= 2)
 }
 
 /// "S10E04 and S10E05".
@@ -2114,6 +2128,139 @@ mod tests {
         let (judged, best) = run_show(&both_720p, &sharing, &names);
         assert_eq!(best, Some(1), "{judged:?}");
         assert_eq!(judged[0].reason, "file_shared · S04E01–E02");
+    }
+
+    /// "Who Hid the Lantern?" seasons 6 to 11, nine episodes each, every one held at 1080p but
+    /// `missing`; the Job is the missing ones. Each Release of `names`, judged.
+    fn run_hid_lantern(locked: bool, missing: &[(u32, u32)], names: &[&str]) -> Vec<Judged> {
+        let parts: Vec<Part> = (6..=11)
+            .flat_map(|season| (1..=9).map(move |number| (season, number)))
+            .zip(1..)
+            .map(|((season, number), id)| {
+                let state = if missing.contains(&(season, number)) {
+                    PartState::Searching
+                } else {
+                    PartState::Available
+                };
+                part(id, Some(season), Some(number), state)
+            })
+            .collect();
+        let file = |part: &Part| Held {
+            quality: (ShowParser.parse(&format!(
+                "Who.Hid.the.Lantern.{}.1080p.WEB-DL-GRP",
+                label(part)
+            )))
+            .quality,
+            measured: Measured {
+                bytes: None,
+                running: Running::assumed_for(Kind::Show, 1),
+                hdr_unread: false,
+            },
+            picked: false,
+            stated: Vec::new(),
+            several_tracks: false,
+            indexer_id: None,
+        };
+        let on_disk: HashMap<PartId, Held> = (parts.iter())
+            .filter(|part| part.state == PartState::Available)
+            .map(|part| (part.id.clone(), file(part)))
+            .collect();
+        let job_parts: Vec<PartId> = (parts.iter())
+            .filter(|part| part.state == PartState::Searching)
+            .map(|part| part.id.clone())
+            .collect();
+        let show = Title {
+            kind: Kind::Show,
+            name: "Who Hid the Lantern?".into(),
+            year: Some(2011),
+            locked,
+            ..title()
+        };
+        let wanted = Wanted {
+            title: &show,
+            languages: &Languages::default(),
+            job_parts: &job_parts,
+            pack_for: None,
+            parts: &parts,
+            on_disk: &on_disk,
+            incomplete: &HashMap::new(),
+            sharing: &HashMap::new(),
+            refused: &HashMap::new(),
+            running: &HashMap::new(),
+            holders: &HashMap::new(),
+            uncounted: &HashSet::new(),
+            left_out: &HashMap::new(),
+            done: false,
+            when_done: WhenDone::LevelOrLanguage,
+            same_named: &[],
+            orders: &Orders::default(),
+        };
+        let releases: Vec<Release> = names.iter().map(|name| release(name)).collect();
+        let (order, used) = (TrackerOrder::default(), trackers_of(&releases));
+        let (judged, _) = decide(
+            &ShowParser,
+            &by_resolution(),
+            &wanted,
+            &order,
+            &used,
+            releases,
+        );
+        judged
+    }
+
+    /// The part id of `run_hid_lantern`'s SxxEyy.
+    fn hid_lantern_part(season: u32, number: u32) -> PartId {
+        part_id(i64::from((season - 6) * 9 + number))
+    }
+
+    const FIVE_SEASONS: &str = "Who Hid The Lantern S07-S11 720p HDTV WEBRip,x264-Mixed";
+    const SEASON_SIX: &str = "Who.Hid.the.Lantern.S06.720p.HDTV.x264-GRP";
+
+    /// #2869: the S07-S11 pack would fill S07E09 and S09E09 alone, one per
+    /// season, so it is refused as the S06 pack is for S06E09.
+    #[test]
+    fn a_pack_of_several_seasons_filling_one_episode_in_each_is_refused() {
+        let judged = run_hid_lantern(
+            false,
+            &[(6, 9), (7, 9), (9, 9)],
+            &[FIVE_SEASONS, SEASON_SIX],
+        );
+        assert_eq!(judged[0].outcome, StepOutcome::Rejected, "{judged:?}");
+        assert_eq!(judged[0].ruled_out, Some(RuledOut::OneMissing));
+        assert_eq!(
+            judged[0].reason,
+            "only S07E09 and S09E09 are missing, one per season: their own Releases are waited for"
+        );
+        assert_eq!(judged[1].outcome, StepOutcome::Rejected, "{judged:?}");
+        assert_eq!(judged[1].ruled_out, Some(RuledOut::OneMissing));
+    }
+
+    /// #2869: season 8 lacks two, so the pack is taken, and fills the season 7 and 9 episodes
+    /// too.
+    #[test]
+    fn a_pack_of_several_seasons_is_taken_when_one_season_lacks_two() {
+        let judged = run_hid_lantern(false, &[(7, 9), (8, 8), (8, 9), (9, 9)], &[FIVE_SEASONS]);
+        assert_eq!(judged[0].outcome, StepOutcome::Accepted, "{judged:?}");
+        assert_eq!(
+            judged[0].held,
+            [
+                hid_lantern_part(7, 9),
+                hid_lantern_part(8, 8),
+                hid_lantern_part(8, 9),
+                hid_lantern_part(9, 9),
+            ]
+        );
+    }
+
+    /// 2.10: a Locked Title's held files stay; its missing episodes are filled by a pack that
+    /// passes 4.5.
+    #[test]
+    fn a_locked_titles_missing_episodes_are_filled_by_a_pack_of_several_seasons() {
+        let judged = run_hid_lantern(true, &[(7, 9), (8, 8), (8, 9), (9, 9)], &[FIVE_SEASONS]);
+        assert_eq!(judged[0].outcome, StepOutcome::Accepted, "{judged:?}");
+        assert_eq!(judged[0].held.len(), 4, "{judged:?}");
+        let locked_refused = run_hid_lantern(true, &[(7, 9), (9, 9)], &[FIVE_SEASONS]);
+        assert_eq!(locked_refused[0].ruled_out, Some(RuledOut::OneMissing));
     }
 
     /// #2488: three held episodes a pack betters for one reason, from like files, read as one
