@@ -1558,7 +1558,7 @@ impl PageParts {
         of_titles
     }
 
-    /// [`kept_as_is_of_titles`] of the Titles, of the Parts read.
+    /// [`kept_as_is_of_titles`] of the Titles, of the Parts read; `kept_as_is!` in code.
     pub fn kept_as_is(&self, titles: &[&Title]) -> HashSet<PartId> {
         (titles.iter())
             .flat_map(|title| {
@@ -3208,7 +3208,8 @@ macro_rules! picked {
 }
 
 /// A Part whose file nothing betters: a person picked it, or canceled its upgrade
-/// ([`PartRecord::stopped`]), or its Title is Locked.
+/// ([`PartRecord::stopped`]), or its Title is Locked. [`PageParts::kept_as_is`] states it
+/// again for a page: change both.
 macro_rules! kept_as_is {
     () => {
         concat!(
