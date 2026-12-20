@@ -7,7 +7,7 @@
 **Revisit if:** Media paths arrive that were not organized by Radarr.
 
 ### An id in a folder name names the Title
-**Chose:** the scan reads `[tmdbid-1]`, `[imdbid-tt1]`, `[tvdbid-1]`, `{tmdb-1}`, `{imdb-tt1}` and `{tvdb-1}` in a film or show folder's name, any case (`folder_id`). The first one counts, every one leaves the name. Only a Title carrying that id is the same, never one that merely shares the name, and the worker matches it by one lookup. The source judges whether the id fits the Kind: an IMDb id on a show is looked up like any (TMDB's `find`, Skyhook's `imdb:` search), and one the source does not know is a match attempt with its reason.
+**Chose:** the scan reads `[tmdbid-1]`, `[imdbid-tt1]`, `[tvdbid-1]`, `{tmdb-1}`, `{imdb-tt1}` and `{tvdb-1}` in a film or show folder's name, any case (`folder_id`). The first one counts, every one leaves the name. Only a Title carrying that id is the same, never one that merely shares the name, and the worker matches it by one lookup. The source judges whether the id fits the Kind: an IMDb id on a show is looked up like any (TMDB's `find`, TheTVDB's `/search/remoteid`), and one the source does not know is a match attempt with its reason.
 **Over:** reading the name only; trusting the id only when the name agrees.
 **Because:** Jellyfin, Plex, Radarr and Sonarr write these forms, and an id is how two Titles with one name and year are told apart (#1042).
 **Revisit if:** another form turns up in real libraries.

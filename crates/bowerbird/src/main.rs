@@ -573,8 +573,6 @@ fn metadata_source(
 )> {
     use bowerbird_metadata::{Relay, Routing, Sources, Through, Watched};
     let SourceConstants {
-        radarr,
-        skyhook,
         tmdb_url,
         tvdb_url,
         relay_clock,
@@ -589,14 +587,10 @@ fn metadata_source(
         secrets.clone(),
     )?);
     let tvdb_settings: Live<bowerbird_tvdb::TvdbSettings> = settings.section()?;
-    let keyed = tvdb_settings.clone();
-    let routing = Routing::new(settings.section()?, move || keyed.get().api_key.is_some());
+    let routing = Routing::new(settings.section()?);
     // `app` also runs in plain tests, outside any runtime.
     if let Ok(runtime) = tokio::runtime::Handle::try_current() {
-        let follow = routing
-            .clone()
-            .follow(tvdb_settings.clone(), store.clone(), bus.clone());
-        runtime.spawn(follow);
+        runtime.spawn(routing.clone().follow(store.clone(), bus.clone()));
     }
     let watched = |name, source: Arc<dyn MetadataSource>| -> Arc<dyn MetadataSource> {
         let routing = routing.clone();
@@ -608,8 +602,6 @@ fn metadata_source(
             bus.clone(),
         ))
     };
-    let radarr = bowerbird_radarr_metadata::RadarrMetadata::new(radarr, http.clone(), caches)?;
-    let skyhook = bowerbird_skyhook::Skyhook::new(skyhook, http.clone(), caches)?;
     let tvdb = Arc::new(bowerbird_tvdb::Tvdb::new(
         tvdb_settings,
         tvdb_url.as_deref().unwrap_or(bowerbird_tvdb::API),
@@ -655,8 +647,6 @@ fn metadata_source(
     ));
     let source = Arc::new(Sources {
         tmdb,
-        radarr_metadata: watched(MetadataSourceName::RadarrMetadata, Arc::new(radarr)),
-        skyhook: watched(MetadataSourceName::Skyhook, Arc::new(skyhook)),
         tvdb: watched(MetadataSourceName::Tvdb, tvdb),
         relay: watched(
             MetadataSourceName::Relay,
@@ -672,8 +662,6 @@ fn metadata_source(
 /// read from the file, where a test cannot set a skipped field.
 #[derive(Default)]
 struct SourceConstants {
-    radarr: bowerbird_radarr_metadata::RadarrMetadataSettings,
-    skyhook: bowerbird_skyhook::SkyhookSettings,
     /// In place of [`bowerbird_tmdb::API`].
     tmdb_url: Option<String>,
     /// In place of [`bowerbird_tvdb::API`].
@@ -892,13 +880,11 @@ pub(crate) fn app_with_sources(dir: &std::path::Path, sources: SourceConstants) 
 #[cfg(test)]
 pub(crate) fn app_offline(dir: &std::path::Path) -> App {
     let closed = "http://127.0.0.1:9".to_owned();
-    let mut sources = SourceConstants {
+    let sources = SourceConstants {
         tmdb_url: Some(closed.clone()),
-        tvdb_url: Some(closed.clone()),
+        tvdb_url: Some(closed),
         ..Default::default()
     };
-    sources.radarr.url = closed.clone();
-    sources.skyhook.url = closed;
     app_with_sources(dir, sources)
 }
 
@@ -948,18 +934,6 @@ fn warn_left_out(settings: &bowerbird_settings::Effective) {
     for (key, origin) in &settings.not_secret_names {
         tracing::warn!(key, %origin, "not a Secret's name; left out");
     }
-}
-
-/// A source crate's recorded answers, every call answered with `file`; its URL.
-#[cfg(test)]
-pub(crate) async fn recorded(source: &str, file: &'static str) -> String {
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join(format!("../{source}/tests/fixtures/recorded"));
-    bowerbird_http::testing::replay(dir, move |_| {
-        bowerbird_http::testing::Answer::Recorded(file.to_owned(), axum::http::StatusCode::OK)
-    })
-    .await
-    .expect("replay")
 }
 
 /// How the process ends: `serve` restarts to apply saved settings.

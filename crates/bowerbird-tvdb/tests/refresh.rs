@@ -1,5 +1,6 @@
-//! A show first read from Skyhook, refreshed once TheTVDB's key is set, gains its episode
-//! ids and orders and keeps its Parts, files and Want; a wrong key raises a Warning.
+//! A show stored without episode ids, as one read from Skyhook was, refreshed from TheTVDB
+//! gains its episode ids and orders and keeps its Parts, files and Want; a wrong key raises a
+//! Warning.
 #![allow(clippy::unwrap_used, reason = "test helpers; a failure should be loud")]
 
 use std::sync::Arc;
@@ -63,7 +64,7 @@ async fn hold(store: &Store, part_id: &PartId) {
 }
 
 #[tokio::test]
-async fn a_show_read_from_skyhook_gains_episode_ids_and_orders_and_keeps_its_files() {
+async fn a_show_stored_without_episode_ids_gains_them_and_orders_and_keeps_its_files() {
     let world = world(KEY).await;
     let tvdb_show = world
         .tvdb
@@ -76,13 +77,13 @@ async fn a_show_read_from_skyhook_gains_episode_ids_and_orders_and_keeps_its_fil
         )
         .await
         .unwrap();
-    // Skyhook's answer as the frozen store kept it: the same numbers, no ids, no orders.
-    let mut skyhook_show = tvdb_show.clone();
-    skyhook_show.orders.clear();
-    for part in &mut skyhook_show.parts {
+    // As the frozen store kept it: the same numbers, no ids, no orders.
+    let mut stored = tvdb_show.clone();
+    stored.orders.clear();
+    for part in &mut stored.parts {
         part.tvdb_id = None;
     }
-    let (bus, metadata) = (world.bus.clone(), skyhook_show);
+    let (bus, metadata) = (world.bus.clone(), stored);
     let wanted = world
         .store
         .call(move |connection| {
@@ -181,12 +182,11 @@ async fn a_show_read_from_skyhook_gains_episode_ids_and_orders_and_keeps_its_fil
 #[tokio::test]
 async fn a_wrong_key_raises_a_warning_naming_thetvdb() {
     let world = world("made-up-wrong-key").await;
-    // Skyhook chosen and keyed: shows go to TheTVDB.
     let chosen = MetadataSettings {
-        shows: ShowSource::Skyhook,
+        shows: ShowSource::Tvdb,
         ..MetadataSettings::default()
     };
-    let routing = Routing::new(Live::fixed(chosen), || true);
+    let routing = Routing::new(Live::fixed(chosen));
     let watched = Watched::new(
         MetadataSourceName::Tvdb,
         Arc::new(world.tvdb),
@@ -204,7 +204,10 @@ async fn a_wrong_key_raises_a_warning_naming_thetvdb() {
     assert_eq!(open.len(), 1, "{open:?}");
     let raised = &open[0];
     assert_eq!(raised.kind, WarningKind::MetadataUnavailable);
-    assert_eq!(raised.metadata_source, Some(MetadataSourceName::Tvdb));
+    assert_eq!(
+        raised.metadata_source,
+        Some(MetadataSourceName::Tvdb.into())
+    );
     assert!(
         raised.message.starts_with("TheTVDB: "),
         "{}",

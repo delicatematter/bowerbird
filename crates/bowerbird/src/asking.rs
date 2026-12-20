@@ -1,19 +1,18 @@
 //! #1424: asking for a film or a show end to end, as the web UI asks over REST and an agent
-//! over MCP, with Radarr's metadata service and Skyhook answering from recorded fixtures.
+//! over MCP, through the project's relay in front of the stand-in TMDB and TheTVDB.
 
 use axum::Router;
 use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
 use serde_json::{Value, json};
 
+use crate::relay_source::{TestRelay, project_relay};
 use crate::test_router::{router_with, send, session_of, token_of, tool};
 
-/// The router with Radarr's metadata service and Skyhook chosen, at their recordings, and a
-/// Library of `films`, `more` (films too) and `shows`. Its Session.
-async fn started(dir: &tempfile::TempDir) -> (Router, String) {
-    let mut sources = crate::SourceConstants::default();
-    sources.radarr.url = bowerbird_radarr_metadata::testing::serve().await;
-    sources.skyhook.url = bowerbird_skyhook::testing::serve().await;
+/// The router with the sources a fresh install asks, and a Library of `films`, `more` (films
+/// too) and `shows`. Its Session, and the relay to keep.
+async fn started(dir: &tempfile::TempDir) -> (Router, String, TestRelay) {
+    let (relay, sources) = project_relay().await;
     let (router, _) = router_with(dir, sources);
     let session = session_of(&router, "ada@example.com").await;
     let folder = |name: &str| {
@@ -30,12 +29,11 @@ async fn started(dir: &tempfile::TempDir) -> (Router, String) {
         &router,
         &session,
         "settings_save",
-        json!({"config": [library], "values": {
-            "metadata.films": "radarr_metadata", "metadata.shows": "skyhook"}}),
+        json!({"config": [library]}),
     )
     .await;
     assert_eq!(saved["errors"], json!([]), "{saved}");
-    (router, session)
+    (router, session, relay)
 }
 
 /// An operation over REST, as the web UI calls it.
@@ -56,7 +54,7 @@ async fn rest(router: &Router, session: &str, name: &str, input: Value) -> Value
 #[tokio::test]
 async fn a_person_asks_from_the_web_ui_for_a_film_in_another_place() {
     let dir = tempfile::tempdir().expect("temp dir");
-    let (router, session) = started(&dir).await;
+    let (router, session, _relay) = started(&dir).await;
     let known = json!({"local": true, "name": "Dune", "year": 2021});
     let nothing = rest(&router, &session, "title_search", known.clone()).await;
     assert_eq!(nothing["titles"], json!([]), "Bowerbird knows nothing yet");
@@ -135,15 +133,18 @@ async fn a_person_asks_from_the_web_ui_for_a_film_in_another_place() {
 #[tokio::test]
 async fn an_agent_asks_over_mcp_and_picks_when_the_name_is_unclear() {
     let dir = tempfile::tempdir().expect("temp dir");
-    let (router, session) = started(&dir).await;
+    let (router, session, _relay) = started(&dir).await;
     let token = token_of(&router, &session).await;
     let call = async |name: &str, input: Value| tool(&router, &token, name, input).await;
 
-    let found = call("title_search", json!({"kind": "show", "name": "Severance"}))
-        .await
-        .expect("found");
+    let found = call(
+        "title_search",
+        json!({"kind": "show", "name": "Harbor Lights"}),
+    )
+    .await
+    .expect("found");
     let show = found["titles"][0]["title"].clone();
-    assert_eq!(show["name"], "Severance", "{found}");
+    assert_eq!(show["name"], "Harbor Lights", "{found}");
     let preview = call("title_lookup", json!({"kind": "show", "ids": show["ids"]}))
         .await
         .expect("looked up");
@@ -205,7 +206,7 @@ async fn an_agent_asks_over_mcp_and_picks_when_the_name_is_unclear() {
 #[tokio::test]
 async fn a_removed_film_is_found_as_removed_and_asked_for_again() {
     let dir = tempfile::tempdir().expect("temp dir");
-    let (router, session) = started(&dir).await;
+    let (router, session, _relay) = started(&dir).await;
     let source = json!({"kind": "film", "name": "Dune", "year": 2021});
     let found = rest(&router, &session, "title_search", source.clone()).await;
     let dune = found["titles"][0]["title"].clone();
@@ -241,12 +242,12 @@ async fn a_removed_film_is_found_as_removed_and_asked_for_again() {
     );
 }
 
-/// #1829: a real stand-up special from Radarr's metadata service is tagged `standup` from its
-/// TMDB keyword `stand-up comedy`, and keeps TMDB's score.
+/// #1829: a real stand-up special recorded from TMDB is tagged `standup` from its keyword
+/// `stand-up comedy`, and keeps TMDB's score.
 #[tokio::test]
 async fn a_recorded_stand_up_special_is_tagged_standup() {
     let dir = tempfile::tempdir().expect("temp dir");
-    let (router, session) = started(&dir).await;
+    let (router, session, _relay) = started(&dir).await;
     let lookup = json!({"kind": "film", "tmdb_id": 529_531});
     let special = rest(&router, &session, "title_lookup", lookup).await;
     let tags = special["tags"].as_array().expect("tags");

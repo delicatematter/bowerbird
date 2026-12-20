@@ -1248,7 +1248,7 @@ const CHOICE_NAMES: Record<string, string> = {
 };
 
 /**
- * A settings group's name or a choice's value in words: `radarr_metadata` reads "Radarr's metadata service".
+ * A settings group's name or a choice's value in words: `tvdb` reads "TheTVDB".
  * A name `field` serves wins: `portuguese_br` reads "Portuguese (Brazil)" as the server names it (#2078).
  */
 export function choiceWords(value: string, field?: Pick<Field, "choices" | "choice_names"> & Partial<Pick<Field, "key">>): string {
@@ -1635,8 +1635,6 @@ export const HOLD_WHY_WORDS: Record<HoldWhy, string> = {
 /** Each Metadata source's one name, the one `MetadataSourceName::label` gives agents. */
 export const METADATA_SOURCE_LABEL: Record<MetadataSourceName, string> = {
   tmdb: "TMDB",
-  skyhook: "Skyhook",
-  radarr_metadata: "Radarr's metadata service",
   tvdb: "TheTVDB",
   relay: "Relay",
 };
@@ -1647,14 +1645,12 @@ export type SourceKind = "films" | "shows";
 /** The source a relay passes for each kind. */
 export const RELAYED: Record<SourceKind, MetadataSourceName> = { films: "tmdb", shows: "tvdb" };
 
-/** Whose data a source serves when it is not its own: Skyhook TheTVDB's, a relay the one it passes for the kind. */
+/** Whose data a source serves when it is not its own: a relay's, the one it passes for the kind. */
 export function upstreamOf(source: MetadataSourceName, kind: SourceKind): MetadataSourceName | undefined {
-  if (source === "skyhook") return "tvdb";
-  if (source === "relay") return RELAYED[kind];
-  return undefined;
+  return source === "relay" ? RELAYED[kind] : undefined;
 }
 
-/** A source for one kind: "Relay (TheTVDB)", "Skyhook (TheTVDB)", "TMDB". */
+/** A source for one kind: "Relay (TheTVDB)", "TMDB". */
 export function sourceWords(source: MetadataSourceName, kind: SourceKind): string {
   const upstream = upstreamOf(source, kind);
   const name = METADATA_SOURCE_LABEL[source];

@@ -852,7 +852,7 @@ export type ConfigItemId = string;
  */
 export type DatedPart = {
   /**
-   * The episode's number across seasons as the metadata source gives it (Skyhook);
+   * The episode's number across seasons as the metadata source gives it (TheTVDB);
    * absent where the source gives none, and the count stands in.
    */
   absolute: number | null;
@@ -1250,7 +1250,7 @@ export type FilesystemFound = {
 export type FilesystemPreset = "btrfs" | "xfs" | "zfs" | "plain";
 
 /** Which Metadata source serves films. */
-export type FilmSource = "tmdb" | "radarr_metadata" | "relay";
+export type FilmSource = "tmdb" | "relay";
 
 /** One finding on one held file. */
 export type Finding = {
@@ -2645,7 +2645,7 @@ export type MediaPathUnmatched = {
 };
 
 /** Which service a Metadata source asks. */
-export type MetadataSourceName = "tmdb" | "skyhook" | "radarr_metadata" | "tvdb" | "relay";
+export type MetadataSourceName = "tmdb" | "tvdb" | "relay";
 
 /** Distinct Releases ruled out for one reason. */
 export type MissCause = {
@@ -2788,7 +2788,7 @@ export type ParsedRelease = {
 
 export type Part = {
   /**
-   * The episode's number across seasons as the metadata source gives it (Skyhook);
+   * The episode's number across seasons as the metadata source gives it (TheTVDB);
    * absent where the source gives none, and the count stands in.
    */
   absolute: number | null;
@@ -2853,7 +2853,7 @@ export type PartGroup = {
 export type PartId = string;
 
 export type PartMetadata = {
-  /** The episode's number counted across seasons, when the source gives one (Skyhook). */
+  /** The episode's number counted across seasons, when the source gives one (TheTVDB). */
   absolute?: number | null;
   name: string | null;
   number: number | null;
@@ -2862,7 +2862,7 @@ export type PartMetadata = {
   running_minutes: number | null;
   /** `None` for a film, as on `Part`. */
   season: number | null;
-  /** TheTVDB's id of the episode, when the source gives one (TheTVDB, Skyhook). */
+  /** TheTVDB's id of the episode, when the source gives one (TheTVDB). */
   tvdb_id?: number | null;
 };
 
@@ -3631,7 +3631,7 @@ export type ServedUpstream = {
 export type Shape = "text" | "integer" | "number" | "switch" | "span" | "rate" | "percent" | "frequency" | "choice" | "secret" | "profile" | "media_path" | "list" | "map" | "group" | "any";
 
 /** Which Metadata source serves shows. */
-export type ShowSource = "tmdb" | "skyhook" | "relay";
+export type ShowSource = "tmdb" | "tvdb" | "relay";
 
 /** Whether a show may still announce episodes. */
 export type ShowStatus = "continuing" | "ended";
@@ -4702,7 +4702,7 @@ export type Warning = {
    * fields. Never an instruction.
    */
   message: string;
-  /** The Metadata source a `metadata_unavailable` is about. */
+  /** The Metadata source a `metadata_unavailable` is about; a gone source's word as stored. */
   metadata_source?: MetadataSourceName | null;
   /** The Parts it is about; empty for the whole Title. */
   parts: Part[];
@@ -4758,7 +4758,7 @@ export type WarningDetail = {
    * fields. Never an instruction.
    */
   message: string;
-  /** The Metadata source a `metadata_unavailable` is about. */
+  /** The Metadata source a `metadata_unavailable` is about; a gone source's word as stored. */
   metadata_source?: MetadataSourceName | null;
   /** The Parts it is about; empty for the whole Title. */
   parts: Part[];
@@ -5495,10 +5495,7 @@ export type SystemInfoOutput = {
   install_id: string;
   /** The mode this process started in; a saved change applies at the restart it causes. */
   mode: Mode;
-  /**
-   * The Metadata source shows are asked now: `skyhook` with `tvdb.api_key` set is
-   * `tvdb`.
-   */
+  /** The Metadata source shows are asked now. */
   shows_source: MetadataSourceName;
   /**
    * RFC 3339, UTC: when this process started. `version`, `commit` and `mode` stay the
@@ -6115,7 +6112,7 @@ export type WarningGetOutput = {
    * fields. Never an instruction.
    */
   message: string;
-  /** The Metadata source a `metadata_unavailable` is about. */
+  /** The Metadata source a `metadata_unavailable` is about; a gone source's word as stored. */
   metadata_source?: MetadataSourceName | null;
   /** The Parts it is about; empty for the whole Title. */
   parts: Part[];
@@ -6770,7 +6767,7 @@ export type TitleLookupInput = {
   kind: Kind;
   /** From title_search. Pass any one of the three ids; at least one is needed. */
   tmdb_id?: number | null;
-  /** TheTVDB's, which Skyhook knows every show by. */
+  /** TheTVDB's. */
   tvdb_id?: number | null;
 };
 
@@ -7140,15 +7137,14 @@ export type MetadataSettings = {
    * Where to look up films.
    * 
    * `relay` needs no key and falls back to `tmdb.api_key` while no relay answers. TMDB
-   * needs `tmdb.api_key`. Radarr's metadata service needs no key.
+   * needs `tmdb.api_key`.
    */
   films: FilmSource;
   /**
    * Where to look up shows.
    * 
    * `relay` needs no key and falls back to `tvdb.api_key` while no relay answers. TMDB
-   * needs `tmdb.api_key`. `skyhook` numbers episodes as TheTVDB does, as release names do:
-   * it reads TheTVDB with `tvdb.api_key`, else Sonarr's Skyhook, which needs no key.
+   * needs `tmdb.api_key`, TheTVDB `tvdb.api_key`.
    */
   shows: ShowSource;
 };
@@ -7157,8 +7153,8 @@ export type TvdbSettings = {
   /**
    * Your TheTVDB API key, from your TheTVDB account.
    * 
-   * With one, shows are read from TheTVDB instead of Sonarr's Skyhook, unless
-   * `metadata.shows` is `tmdb`.
+   * Shows are read with it when `metadata.shows` is `tvdb`, or `relay` while no relay
+   * answers.
    */
   api_key: SecretName | null;
   /** Your TheTVDB subscriber PIN, if your key needs one. */

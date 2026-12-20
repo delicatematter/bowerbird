@@ -32,7 +32,7 @@ pub struct Part {
     /// An episode's name from the metadata source.
     pub name: Option<String>,
     pub release_dates: ReleaseDates,
-    /// The episode's number across seasons as the metadata source gives it (Skyhook);
+    /// The episode's number across seasons as the metadata source gives it (TheTVDB);
     /// absent where the source gives none, and the count stands in.
     pub absolute: Option<u32>,
     /// TheTVDB's id of the episode, as of the last match or refresh; absent where the

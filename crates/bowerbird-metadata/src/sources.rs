@@ -15,40 +15,30 @@ use futures::future::BoxFuture;
 
 use crate::metadata_settings::{FilmSource, MetadataSettings, ShowSource};
 
-/// Which Metadata source a call goes to now. `tvdb_keyed` is a closure, not the tvdb `Live`,
-/// so this crate need not depend on bowerbird-tvdb; `follow` takes that `Live` to watch it.
+/// Which Metadata source a call goes to now.
 #[derive(Clone)]
 pub struct Routing {
     chosen: Live<MetadataSettings>,
-    tvdb_keyed: Arc<dyn Fn() -> bool + Send + Sync>,
 }
 
 impl Routing {
-    pub fn new(
-        chosen: Live<MetadataSettings>,
-        tvdb_keyed: impl Fn() -> bool + Send + Sync + 'static,
-    ) -> Self {
-        Self {
-            chosen,
-            tvdb_keyed: Arc::new(tvdb_keyed),
-        }
+    pub fn new(chosen: Live<MetadataSettings>) -> Self {
+        Self { chosen }
     }
 
     /// The source films are asked now.
     pub fn films(&self) -> MetadataSourceName {
         match self.chosen.get().films {
             FilmSource::Tmdb => MetadataSourceName::Tmdb,
-            FilmSource::RadarrMetadata => MetadataSourceName::RadarrMetadata,
             FilmSource::Relay => MetadataSourceName::Relay,
         }
     }
 
-    /// The source shows are asked now: `skyhook` with `tvdb.api_key` set is TheTVDB.
+    /// The source shows are asked now.
     pub fn shows(&self) -> MetadataSourceName {
         match self.chosen.get().shows {
             ShowSource::Tmdb => MetadataSourceName::Tmdb,
-            ShowSource::Skyhook if (self.tvdb_keyed)() => MetadataSourceName::Tvdb,
-            ShowSource::Skyhook => MetadataSourceName::Skyhook,
+            ShowSource::Tvdb => MetadataSourceName::Tvdb,
             ShowSource::Relay => MetadataSourceName::Relay,
         }
     }
@@ -73,12 +63,11 @@ impl Routing {
         if !self.routes(MetadataSourceName::Relay) {
             warning::relay_not_too_old(connection, bus)?;
         }
-        Ok(())
+        warning::close_about_gone_sources(connection, bus)
     }
 
-    /// [`Self::close_unrouted`] at start, then after each save of `metadata` or of
-    /// `tvdb`, whose key `tvdb_keyed` reads.
-    pub async fn follow<T: Send + Sync>(self, mut tvdb: Live<T>, store: Store, bus: EventBus) {
+    /// [`Self::close_unrouted`] at start, then after each save of `metadata`.
+    pub async fn follow(self, store: Store, bus: EventBus) {
         let mut chosen = self.chosen.clone();
         loop {
             let (routing, bus) = (self.clone(), bus.clone());
@@ -88,10 +77,8 @@ impl Routing {
             if let Err(error) = closed {
                 tracing::warn!(%error, "metadata Warnings not closed");
             }
-            tokio::select! {
-                true = chosen.changed() => {}
-                true = tvdb.changed() => {}
-                else => return,
+            if !chosen.changed().await {
+                return;
             }
         }
     }
@@ -102,8 +89,6 @@ impl Routing {
 pub struct Sources {
     pub routing: Routing,
     pub tmdb: Arc<dyn MetadataSource>,
-    pub radarr_metadata: Arc<dyn MetadataSource>,
-    pub skyhook: Arc<dyn MetadataSource>,
     pub tvdb: Arc<dyn MetadataSource>,
     pub relay: Arc<dyn MetadataSource>,
 }
@@ -112,8 +97,6 @@ impl Sources {
     fn source(&self, name: MetadataSourceName) -> &dyn MetadataSource {
         match name {
             MetadataSourceName::Tmdb => self.tmdb.as_ref(),
-            MetadataSourceName::RadarrMetadata => self.radarr_metadata.as_ref(),
-            MetadataSourceName::Skyhook => self.skyhook.as_ref(),
             MetadataSourceName::Tvdb => self.tvdb.as_ref(),
             MetadataSourceName::Relay => self.relay.as_ref(),
         }
@@ -157,15 +140,7 @@ impl MetadataSource for Sources {
     }
 
     fn requests_sent(&self) -> u64 {
-        self.tmdb.requests_sent()
-            + self.radarr_metadata.requests_sent()
-            + self.skyhook.requests_sent()
-            + self.tvdb.requests_sent()
-            + self.relay.requests_sent()
-    }
-
-    fn searches_whole(&self, kind: Kind) -> bool {
-        self.of(kind).searches_whole(kind)
+        self.tmdb.requests_sent() + self.tvdb.requests_sent() + self.relay.requests_sent()
     }
 
     fn search_lists_aliases(&self, kind: Kind) -> bool {
@@ -321,10 +296,6 @@ impl MetadataSource for Watched {
 
     fn requests_sent(&self) -> u64 {
         self.source.requests_sent()
-    }
-
-    fn searches_whole(&self, kind: Kind) -> bool {
-        self.source.searches_whole(kind)
     }
 
     fn search_lists_aliases(&self, kind: Kind) -> bool {

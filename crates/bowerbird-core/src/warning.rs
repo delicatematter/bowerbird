@@ -4,9 +4,9 @@ use serde::{Deserialize, Serialize};
 use crate::id::{IndexerId, MediaPathId, ReleaseId, WantId, WarningId};
 use crate::part::Part;
 use crate::plugin::{ClientState, MetadataSourceName};
-use crate::text_enum;
 use crate::title::Title;
 use crate::want::Want;
+use crate::{Word, text_enum};
 
 /// Something a person should look at and decide on. Not a state of a Want: it stays open
 /// until answered, while everything else carries on.
@@ -21,9 +21,9 @@ pub struct Warning {
     /// The Media path a `scan_refused`, `read_only` or `save_path_overlap` is about.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub media_path_id: Option<MediaPathId>,
-    /// The Metadata source a `metadata_unavailable` is about.
+    /// The Metadata source a `metadata_unavailable` is about; a gone source's word as stored.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub metadata_source: Option<MetadataSourceName>,
+    pub metadata_source: Option<Word<MetadataSourceName>>,
     /// The Tracker an `indexer_failing` or `tracker_unavailable` is about.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub indexer_id: Option<IndexerId>,

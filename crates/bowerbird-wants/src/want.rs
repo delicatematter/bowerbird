@@ -5848,8 +5848,8 @@ fn fill_in(title: &mut TitleRecord, metadata: &TitleMetadata) {
     title.status = metadata.status;
     title.genre = metadata.facts.genre();
     title.rating = metadata.facts.rating;
-    // A source with no orders (Skyhook once the key is cleared, a local fill) says nothing of
-    // them: the last stay until a rematch clears them (#1733).
+    // A source with no orders (TMDB, a local fill) says nothing of them: the last stay until
+    // a rematch clears them (#1733).
     if !metadata.orders.is_empty() {
         title.orders.clone_from(&metadata.orders);
     }
@@ -8166,7 +8166,7 @@ mod tests {
         .await;
     }
 
-    /// #1733: Skyhook once the key is cleared, or a local fill, gives no Episode orders and
+    /// #1733: TMDB, or a local fill, gives no Episode orders and
     /// says nothing of them; another entry's orders are not this one's.
     #[tokio::test]
     async fn a_fill_with_no_orders_keeps_the_last_until_a_rematch() {
@@ -10737,6 +10737,32 @@ mod tests {
         )
         .unwrap();
         assert_eq!(part.part.tvdb_id, None);
+    }
+
+    /// #3027: a show and an episode as an older build stored them from Skyhook, which is gone,
+    /// still read with their ids, absolute number, genre and rating.
+    #[test]
+    fn a_show_stored_from_skyhook_reads() {
+        let title: TitleRecord = record::decode(
+            "title",
+            "title_0VdiXxKILCbPcajs6",
+            r#"{"id":"title_0VdiXxKILCbPcajs6","kind":"show","name":"Harbor Lights","year":2019,"ids":{"tmdb_id":null,"imdb_id":"tt9000001","tvdb_id":900001},"poster":null,"aliases":[],"show_type":"scripted","status":"continuing","profile_id":"any","never_upgrade":false,"picked_media_path_id":null,"follow":false,"removed_at":null,"needs_pick":false,"metadata_at":"2026-12-01T00:00:00Z","tags":{},"genre":"Drama","rating":7.8}"#,
+        )
+        .unwrap();
+        let served = title.title();
+        assert_eq!(served.ids.tvdb_id, Some(900001));
+        assert_eq!(served.genre.as_deref(), Some("Drama"));
+        assert_eq!(served.rating.map(Rating::tenths), Some(78));
+        let part: PartRecord = record::decode(
+            "part",
+            "part_0VdiXxKH7oSf2u4qz",
+            r#"{"id":"part_0VdiXxKH7oSf2u4qz","title_id":"title_0VdiXxKILCbPcajs6","state":"missing","season":1,"number":3,"name":"Episode 1x3","release_dates":{"cinema":null,"digital":null,"physical":null,"air":"2019-01-17"},"absolute":3,"tvdb_id":9100013,"searched_at":null,"running_minutes":45,"download":null,"unlisted_kept":false}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            (part.part.absolute, part.part.tvdb_id),
+            (Some(3), Some(9100013))
+        );
     }
 
     /// #2757: a Title an older build stored reads Locked, is served as

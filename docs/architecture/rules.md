@@ -104,7 +104,7 @@
 ### Names count by language, and an agreeing id still reads the name
 **Chose:** a source's alternative titles and translations are stored with their language (`Title::language_names`; TMDB's alternative titles by their country's languages) in every language, and `title_match` counts one only in the Title's own language, one on `engine.languages`, or English (#2916). An agreeing Tracker id is refused when `names_the_title` finds no loose match: the same words in any order as a whole name or one part split at a colon or dash, or a whole name inside the Release's.
 **Over:** keeping only the operator's languages at fetch; a fuzzy score; refusing a Release only when it names another known Title.
-**Because:** the relay gives every install the same answer, so the filter can only run at match. A score has no line the operator can read. Another known Title cannot stop a film the library never asked for. A name with no language, and a Title whose own language is unknown, count as before, so a stored Title or a source with no tags loses nothing. Radarr's metadata service tags 29 of the 37 `en` titles in its recorded answers wrongly, so through it the language rule protects little.
+**Because:** the relay gives every install the same answer, so the filter can only run at match. A score has no line the operator can read. Another known Title cannot stop a film the library never asked for. A name with no language, and a Title whose own language is unknown, count as before, so a stored Title or a source with no tags loses nothing.
 **Revisit if:** a Tracker's own-language names are refused with an agreeing id; none was in a check over many Releases.
 
 ### A pack of extras holds no episode

@@ -33,7 +33,7 @@
 ### A long name that finds nothing is asked once more by its start ([#2023](https://github.com/delicatematter/bowerbird/issues/2023))
 **Chose:** every search by name (`by_name::search`: the match, `title_search`, the search that places namesakes) that the source answers with nothing asks once more with the name cut before its first " with ", ": " or " - ". The answers are ranked against the whole name, so one named exactly that is an exact fit.
 **Over:** cutting at "and" or "&" too; trying shorter and shorter names; a retry per source.
-**Because:** Skyhook found nothing for a show's whole "<Name> with <Host>" name and found it, listed under that whole name, by "<Name>". "and" and "&" join names ("Salt & Pepper"), so a cut there finds another show. One retry is at most one more call per lookup, and the File cache keeps it like the first. Ranking against the whole name means a wider answer makes nothing a better fit than before.
+**Because:** a source found nothing for a show's whole "<Name> with <Host>" name and found it, listed under that whole name, by "<Name>". "and" and "&" join names ("Salt & Pepper"), so a cut there finds another show. One retry is at most one more call per lookup, and the File cache keeps it like the first. Ranking against the whole name means a wider answer makes nothing a better fit than before.
 **Revisit if:** names the source misses whole keep reaching Unmatched for another joining word.
 
 ### A Want matched by id costs one more search
@@ -85,15 +85,9 @@ TMDB's terms (read once at themoviedb.org/api-terms-of-use, 2026-12-12) ask for 
 
 ### Adopted Titles have their own budget, counted in requests
 **Chose:** a token bucket of 100 calls a minute (capped at each round at the lowest `rate_limit.calls` of the chosen Metadata sources; burst 10), spent by the requests each match sent past the File cache (`MetadataSource::requests_sent`, counted by each source's own client), run by its own worker loop every second. Wants and show refreshes keep the one-a-minute match pacer and go first in `Engine::pace_at`.
-**Over:** the shared match pacer (a thousand Titles would take most of a day); one budget per Title; the HTTP rate limiter alone; an estimate of TMDB's request shape, which charged Skyhook and Radarr's metadata service for calls they never make.
+**Over:** the shared match pacer (a thousand Titles would take most of a day); one budget per Title; the HTTP rate limiter alone; an estimate of TMDB's request shape, which charged other sources for calls they never make.
 **Because:** a TMDB show costs one request plus one per 20 seasons, so a budget per Title would overrun the source on long shows; a cached answer costs nothing. Requests other callers send during a match count too, which errs on the safe side. Leaving a sixth of TMDB's limit unspent means a Want's lookup never queues behind a library. Run alone, the limiter would let a first import hold the worker's tick for minutes.
 **Revisit if:** Wants' matches during a first import starve the adopted budget.
-
-### A Radarr search result is the film, not asked for again
-**Chose:** `MetadataSource::searches_whole`: when it says so, `find` takes the result `pick` chose as the match instead of looking it up. Radarr's metadata service says so for films; TMDB and Skyhook do not.
-**Over:** looking up every pick.
-**Because:** `/search` and `/movie/{id}` answer the same Movie (the recorded Dune fixtures are identical), and the Call budget paces per request, so a second request per film doubles a first scan's matching (#419). Skyhook's search answers lack episodes, TMDB's ids and seasons.
-**Revisit if:** Radarr's search answer drops a field `Movie` reads.
 
 ### The metadata operations live in their own area crate
 **Chose:** `title_search`, `title_lookup`, `want_match` and `title_refresh` sit in `bowerbird-metadata` over `Arc<dyn MetadataSource>` (`Sources` picks one by Kind); each source crate only implements the trait.
@@ -212,7 +206,7 @@ TMDB's terms (read once at themoviedb.org/api-terms-of-use, 2026-12-12) ask for 
 ### Films and shows rank together by Votes
 **Chose:** `title_search` without a Kind asks the film and the show source and ranks one list by `SearchOrder` (`local.rs`), the key local search uses too. Votes are compared across Kinds as counted; a result with neither Votes nor a stand-in counts as zero. When any result holds the typed name, results that do not are left out (#2026).
 **Over:** taking turns between the film and show lists; a show's popularity from its detail page; keeping every answer the source gave.
-**Because:** turns put a same-named obscure film above the famous show whenever films went first. A detail page per result is one more call each. Skyhook carries `rating.count` on its search results; TheTVDB counts none, so each name language stands in for `VOTES_PER_NAME_LANGUAGE` (#2031).
+**Because:** turns put a same-named obscure film above the famous show whenever films went first. A detail page per result is one more call each. TMDB carries a vote count on its search results; TheTVDB counts none, so each name language stands in for `VOTES_PER_NAME_LANGUAGE` (#2031).
 **Revisit if:** one source's counts run so far below another's that a known show ranks under a film few have heard of.
 
 ### TheTVDB's shows stand in 500 Votes per language they are named in ([#2031](https://github.com/delicatematter/bowerbird/issues/2031))
@@ -223,48 +217,40 @@ TMDB's terms (read once at themoviedb.org/api-terms-of-use, 2026-12-12) ask for 
 
 ### A search typed as an IMDb id is looked up as a film, then a show ([#2210](https://github.com/delicatematter/bowerbird/issues/2210))
 **Chose:** with no Kind asked, an IMDb id costs one lookup through the film source and, when it does not know the id, one through the show source. A bare `tmdb:` number is a film.
-**Over:** both lookups at once, which spends two calls on every id; one call that answers both Kinds, which only TMDB's `/find` has, and the default sources are two others.
+**Over:** both lookups at once, which spends two calls on every id; one call that answers both Kinds, which only TMDB's `/find` has, and through the relay shows come from TheTVDB.
 **Because:** an IMDb id does not say its Kind, and films and shows can come from different sources. TMDB numbers films and shows apart, so a bare number names neither; Radarr reads `tmdb:` as a film. A TMDB link names its Kind and costs one lookup.
 **Revisit if:** most ids typed are shows', so the film lookup is mostly a wasted call.
 
 ## Sources
 
-Films come from `metadata.films` (`relay`, `tmdb` or `radarr_metadata`), shows from `metadata.shows` (`relay`, `tmdb` or `skyhook`); both default to the keyless `relay`. Under `skyhook`, shows are read from TheTVDB itself once `tvdb.api_key` names a Secret, else from Skyhook; a subscriber key also needs `tvdb.pin`. Bowerbird needs a TMDB key only while either choice is `tmdb`, and `onboarding_get`'s `metadata` says so while it is missing; the same goes for a `tvdb.api_key` whose Secret is not set.
+Films come from `metadata.films` (`relay` or `tmdb`), shows from `metadata.shows` (`relay`, `tvdb` or `tmdb`); both default to the keyless `relay`. `tvdb` needs `tvdb.api_key`, and a subscriber key also `tvdb.pin`. Bowerbird needs a TMDB key only while either choice is `tmdb`, and `onboarding_get`'s `metadata` says so while it is missing; the same goes for a `tvdb.api_key` whose Secret is not set.
 
-| Field | TMDB | TheTVDB (shows) | Skyhook (shows) | Radarr's metadata service (films) |
-| --- | --- | --- | --- | --- |
-| Key | yes | yes, and a PIN for a subscriber key | no | no |
-| Ids | TMDB, IMDb, TVDB | TVDB, plus TMDB and IMDb from `remoteIds` | TVDB, plus TMDB and IMDb when TheTVDB has them | TMDB, IMDb |
-| Look up by | TMDB id; IMDb or TVDB via `find` | TVDB id; TMDB or IMDb via `/search/remoteid` | TVDB id; TMDB or IMDb via a `tmdb:`/`imdb:` search term | TMDB id; IMDb id |
-| Name | yes | the English translation not marked `isAlias`, else its own | English | yes |
-| Original name | yes | its own name, when an English one differs | absent | yes |
-| Aliases | alternative titles | `aliases` and the English names marked `isAlias` | `alternativeTitles` (may be `null`) | `AlternativeTitles` |
-| Poster | yes | `image` | TheTVDB artwork URL | TMDB image, sized to `w342` |
-| Overview, genres | yes | yes; English overview where there is one; TheTVDB's genre names | yes; TheTVDB's genre names (`Anime`, `Talk Show`), so genre Tags differ from TMDB's | yes, TMDB's names |
-| Rating | `vote_average` | absent (`score` is popularity) | `rating`, IMDb's score as text with IMDb's vote count | `MovieRatings.Tmdb` |
-| Keywords | yes | absent | absent | yes |
-| Studios | production companies / networks | the original network, else the latest | the one network | the one `Studio` |
-| Countries | yes | `originalCountry`, alpha-3 mapped to alpha-2 | `originalCountry`, alpha-3 mapped to alpha-2 | absent |
-| Original language | yes | ISO 639-2, mapped to 639-1 | ISO 639-2, either form, mapped to 639-1 in `language.rs` | yes |
-| Show type | TMDB `type` | from genres, as Skyhook | from genres: `Talk Show`, `News`, `Mini-Series`, `Reality`, `Documentary`; scripted is never told | n/a |
-| Episodes | TMDB's numbering | the aired order (`official`), English names, absolute numbers, each episode's id | TheTVDB's aired order, with its absolute numbers and each episode's id | n/a |
-| Episode orders | absent | every other order its seasons name that lists an episode | absent | n/a |
-| Film dates | earliest per release type, any country | n/a | n/a | the service's `InCinema`, `DigitalRelease`, `PhysicalRelease` |
-| Collection | not read | n/a | n/a | not read |
+| Field | TMDB | TheTVDB (shows) |
+| --- | --- | --- |
+| Key | yes | yes, and a PIN for a subscriber key |
+| Ids | TMDB, IMDb, TVDB | TVDB, plus TMDB and IMDb from `remoteIds` |
+| Look up by | TMDB id; IMDb or TVDB via `find` | TVDB id; TMDB or IMDb via `/search/remoteid` |
+| Name | yes | the English translation not marked `isAlias`, else its own |
+| Original name | yes | its own name, when an English one differs |
+| Aliases | alternative titles | `aliases` and the English names marked `isAlias` |
+| Poster | yes | `image` |
+| Overview, genres | yes | yes; English overview where there is one; TheTVDB's genre names |
+| Rating | `vote_average` | absent (`score` is popularity) |
+| Keywords | yes | absent |
+| Studios | production companies / networks | the original network, else the latest |
+| Countries | yes | `originalCountry`, alpha-3 mapped to alpha-2 |
+| Original language | yes | ISO 639-2, mapped to 639-1 |
+| Show type | TMDB `type` | from genres: `Talk Show`, `News`, `Mini-Series`, `Reality`, `Documentary`; scripted is never told |
+| Episodes | TMDB's numbering | the aired order (`official`), English names, absolute numbers, each episode's id |
+| Episode orders | absent | every other order its seasons name that lists an episode |
+| Film dates | earliest per release type, any country | n/a |
+| Collection | not read | n/a |
 
-Neither Skyhook nor Radarr's metadata service publishes terms for other apps. Bowerbird sends an honest user agent and keeps their rate limits and File caches. Radarr's metadata service gets a plain credit where TMDB's notice shows. Skyhook serves TheTVDB's data, so it reads as Skyhook (TheTVDB), with TheTVDB linked as TheTVDB asks; the credit, the summary and the Settings select use one name (#1892, #2225).
-
-### A film's rating is TMDB's, from either film source
-**Chose:** from Radarr's metadata service, `MovieRatings.Tmdb`; one `Rating` out of 10, no scale stored; no score with no votes.
-**Over:** its IMDb score, better known; keeping every site's score.
-**Because:** a film then scores the same under `metadata.films: tmdb` and `radarr_metadata`. Every built-in source that scores at all scores out of 10, and TMDB answers 0 for a film nobody voted on.
-**Revisit if:** a source scoring on another scale is added.
-
-### TheTVDB under `metadata.shows: skyhook`, picked by its key
-**Chose:** no new choice in `metadata.shows`. While `tvdb.api_key` names a Secret, `Sources` asks TheTVDB where it would ask Skyhook; with none, Skyhook as before. A key whose Secret is missing makes TheTVDB unusable, as TMDB's does, rather than falling back.
-**Over:** a `tvdb` value in `metadata.shows`.
-**Because:** the project's ruling (#1720): add no switch the key alone can decide. Both read TheTVDB's data and aired order, so a Title read from one is refreshed from the other by season and number. A missing Secret is a mistake to show, not to hide behind another source.
-**Revisit if:** Skyhook and TheTVDB number a show differently.
+### Skyhook and Radarr's metadata service are gone ([#3027](https://github.com/delicatematter/bowerbird/issues/3027))
+**Chose:** shows come from `relay`, `tvdb` or `tmdb`, films from `relay` or `tmdb`. A saved `skyhook` or `radarr_metadata` reads as `relay` (`was` in `text_enum!`) and is never written back. A Warning stored about either reads with its stored word (`Word`), and `Routing::close_unrouted` closes it.
+**Over:** keeping them as keyless sources beside the relay; reading a saved `skyhook` as `tvdb`; rewriting saved settings.
+**Because:** the project's rulings: features work with Sonarr and Radarr gone, and metadata comes from one relay address or the person's own keys (#2502). Both were services the Sonarr and Radarr projects run. The relay is the default, so `relay` is what a person who never chose would have. A Title stored from either holds only ids, numbers and facts the store already reads from any source.
+**Revisit if:** a person needs shows with no key and no relay.
 
 ### TheTVDB's token is kept in memory and renewed on a refusal
 **Chose:** one sign-in (`POST /login`, key and PIN) gives a bearer token, kept in memory with the key and PIN it came from. A changed key or PIN signs in again at the next call. A call refused with 401 or 403 drops the token, signs in again and asks once more. A refused sign-in is the source's refusal: `Watched` raises `metadata_unavailable` naming TheTVDB.
@@ -273,27 +259,27 @@ Neither Skyhook nor Radarr's metadata service publishes terms for other apps. Bo
 **Revisit if:** TheTVDB starts refusing tokens for reasons a new one does not fix.
 
 ### Episode orders live on the Title's row, not on `Title`
-**Chose:** a show's other orders (`dvd`, `absolute`, `alternate`, `regional`, `alternate_dvd`, `alternate_two`, the API's `altdvd` and `alttwo`) are kept on its stored row, each episode by Episode id, and `title_get` serves them. Only the orders the show's seasons name are read: one call per page of 500 episodes. A match or refresh replaces them; a source that gives none keeps the last, and a rematch clears them ([choosing.md](choosing.md#readings-settled-in-1733)). Each Part keeps its Episode id from TheTVDB or Skyhook, cleared like its Absolute number when the source stops giving one.
+**Chose:** a show's other orders (`dvd`, `absolute`, `alternate`, `regional`, `alternate_dvd`, `alternate_two`, the API's `altdvd` and `alttwo`) are kept on its stored row, each episode by Episode id, and `title_get` serves them. Only the orders the show's seasons name are read: one call per page of 500 episodes. A match or refresh replaces them; a source that gives none keeps the last, and a rematch clears them ([choosing.md](choosing.md#readings-settled-in-1733)). Each Part keeps its Episode id from TheTVDB, cleared like its Absolute number when the source stops giving one.
 **Over:** a field on `Title`; a table of its own; a column per order on each Part.
 **Because:** every Event that holds a Title would copy a long show's orders whole. A table needs its own row in the kept-state fixture and a delete beside the Title's, for data only `title_get` and the next piece of #1518 read. The orders are TheTVDB's, joined by its ids, so nothing else needs them on a Part.
 **Revisit if:** search or matching read the orders often enough that reading the row costs. Decide reads them with the Title it already reads, and Place with the Parts.
 
-### Skyhook and Radarr's metadata service beside TMDB
-**Chose:** two more `MetadataSource`s behind one dispatcher (`Sources`), chosen per Kind group in settings, mapped onto the same `TitleMetadata`; a field a source lacks stays absent. Each is wrapped in `Watched`, which raises one `metadata_unavailable` Warning when the source refuses or is down and closes it on its next answer. Settings that send no call to the source close it too (`Routing::follow`), at start and after each save.
-**Over:** a TMDB key for every install; one source for both Kinds; filling missing fields from the other source.
-**Because:** shows numbered as TheTVDB numbers them match most release names (Friends: 236 episodes to TMDB's 228), and neither source needs a key. Absent beats guessed: a Tag or a date from the wrong source misleads Decide.
-**Revisit if:** either service asks apps other than Sonarr and Radarr to stop.
+### Every source behind one dispatcher, each watched
+**Chose:** each `MetadataSource` sits behind one dispatcher (`Sources`), chosen per Kind group in settings, mapped onto the same `TitleMetadata`; a field a source lacks stays absent. Each is wrapped in `Watched`, which raises one `metadata_unavailable` Warning when the source refuses or is down and closes it on its next answer. Settings that send no call to the source close it too (`Routing::follow`), at start and after each save.
+**Over:** one source for both Kinds; filling missing fields from the other source.
+**Because:** shows numbered as TheTVDB numbers them match most release names (Friends: 236 episodes to TMDB's 228). Absent beats guessed: a Tag or a date from the wrong source misleads Decide.
+**Revisit if:** a source needs a field another fills.
 
 ### The project's relay is the default ([#2590](https://github.com/delicatematter/bowerbird/issues/2590))
-**Chose:** `relay` for films and for shows when settings name none, step 7 of the relay design (#2108); `radarr_metadata`, `skyhook` and `tmdb` stay choices. An install that set either key keeps it.
+**Chose:** `relay` for films and for shows when settings name none, step 7 of the relay design (#2108); `tmdb`, and `tvdb` for shows, stay choices. An install that set either key keeps it.
 **Over:** `radarr_metadata` and `skyhook` by default, which leave a fresh install depending on Radarr's and Sonarr's services; `tmdb` by default, which refused every lookup on a fresh instance with no key (#866).
 **Because:** features must work with Sonarr and Radarr gone, and the relay needs no key either. A relay that refuses or does not answer falls back only to an own key (#2502), never to Radarr's or Sonarr's service: an install with neither keeps its data and gets one `metadata_unavailable` Warning.
 **Revisit if:** TMDB or TheTVDB revokes the project key, so the relay stops answering that Kind.
 
-### The keyless sources' dates and genres taken as given
-**Chose:** Radarr's metadata service dates are used as the service gives them, with no special case for a digital date equal to a TV date; Skyhook's TheTVDB genre names become genre Tags unmapped.
-**Over:** correcting dates, or mapping genres onto TMDB's names.
-**Because:** Radarr and Sonarr use them as given, and a mapping would be guesswork to keep up.
+### TheTVDB's genres taken as given
+**Chose:** TheTVDB's genre names become genre Tags unmapped.
+**Over:** mapping them onto TMDB's names.
+**Because:** Sonarr uses them as given, and a mapping would be guesswork to keep up.
 **Revisit if:** the Media path choice must work across sources.
 
 ### One rate-limit key per Metadata source; a 5xx pauses each
@@ -315,7 +301,7 @@ Neither Skyhook nor Radarr's metadata service publishes terms for other apps. Bo
 **Revisit if:** `not_merged` Warnings turn up often; then a person needs a way to join them.
 
 ### A save of `metadata`, `tmdb` or `tvdb` applies at the next call
-**Chose:** all four sources are built at start, and `Sources` picks one by `metadata` and `tvdb.api_key` at each call; a call in flight finishes on its source. `Tmdb` reads `tmdb.api_key` at each call, `Tvdb` its key and PIN. A watcher in `Tmdb` gives a changed `tmdb.rate_limit` to `HttpClient::set_rate_limit`, which changes the limit in place: calls already made, today's quota included, still count, a call already waiting keeps its turn, and the next is spaced by the new limit. The adopted budget's cap follows at its next round and keeps what it holds.
+**Chose:** every source is built at start, and `Sources` picks one by `metadata` at each call; a call in flight finishes on its source. `Tmdb` reads `tmdb.api_key` at each call, `Tvdb` its key and PIN. A watcher in `Tmdb` gives a changed `tmdb.rate_limit` to `HttpClient::set_rate_limit`, which changes the limit in place: calls already made, today's quota included, still count, a call already waiting keeps its turn, and the next is spaced by the new limit. The adopted budget's cap follows at its next round and keeps what it holds.
 **Over:** a fresh limiter, or a fresh budget, on each change.
 **Because:** a fresh one grants a full burst and a new day's quota on every save, so frequent saves (an agent's) would add up to bursts at TMDB. A Tracker's Config change already works this way.
 **Revisit if:** a lowered limit must also hold back calls already waiting.
@@ -325,12 +311,6 @@ Neither Skyhook nor Radarr's metadata service publishes terms for other apps. Bo
 **Over:** counting always; filling the gaps in a source's numbers with the count.
 **Because:** the count is wrong wherever specials or split seasons shift it, and release names follow TheTVDB's numbers. A count beside source numbers would hand two Parts the same number.
 **Revisit if:** a source gives numbers for only some regular episodes, leaving the rest unfindable by number.
-
-### Source answers recorded once, by hand
-**Chose:** 27 real calls (18 to Skyhook, 9 to Radarr's metadata service) made once with curl, one second apart, trimmed and stored under each crate's `tests/fixtures/recorded`, whose README names every call. Overviews, extra images and episode names are replaced as in TMDB's (#2425). Each crate's tests serve them back to its client.
-**Over:** a recording test like TMDB's `record.rs`.
-**Because:** neither service needs a key, and a recording test that runs again is a load on those services.
-**Revisit if:** the clients start reading a field the trim drops.
 
 ### Recorded answers keep their shape, not their licensed text
 **Chose:** keep the recorded files and rewrite the licensed text in them: overviews read "Made-up overview.", episodes are "Episode SxE", one poster is kept.
@@ -363,10 +343,10 @@ Neither Skyhook nor Radarr's metadata service publishes terms for other apps. Bo
 **Revisit if:** the relay ever paces or refuses by the id.
 
 ### One Relay switch over the two sources; Rotate replaces the Install ID ([#2661](https://github.com/delicatematter/bowerbird/issues/2661))
-**Chose:** Settings > Metadata draws one switch over `metadata.films` and `metadata.shows`: on when either is `relay`. On sets both to `relay` and shows `relay.address`; off sets films to `tmdb` and shows to `skyhook`, and shows the `tmdb.api_key` and `tvdb.api_key` boxes. Only the TMDB key can read as missing: shows fall back to Skyhook with no TheTVDB key. The two source settings stay as the only record; the page no longer draws them, `tmdb.rate_limit` or `tvdb.pin` (#2666). `install_rotate` makes a new id, keeps it in `install_id`, and every clone of `InstallId` reads it at once.
-**Over:** a stored `relay` flag beside the two sources; a `tvdb` show source; Rotate that waits for a restart.
-**Because:** the project asked for one switch, and a second flag would say the same thing twice. `skyhook` is the one show source that reads TheTVDB with a key. A restart would send the old id on the next relay calls.
-**Revisit if:** a show source reads TheTVDB only, or a person needs a mixed pair of sources from the page.
+**Chose:** Settings > Metadata draws one switch over `metadata.films` and `metadata.shows`: on when either is `relay`. On sets both to `relay` and shows `relay.address`; off sets films to `tmdb` and shows to `tvdb`, and shows the `tmdb.api_key` and `tvdb.api_key` boxes. The TMDB key reads as missing while its Secret is not set, the TheTVDB key while shows are `tvdb` too. The two source settings stay as the only record; the page no longer draws them, `tmdb.rate_limit` or `tvdb.pin` (#2666). `install_rotate` makes a new id, keeps it in `install_id`, and every clone of `InstallId` reads it at once.
+**Over:** a stored `relay` flag beside the two sources; Rotate that waits for a restart.
+**Because:** the project asked for one switch, and a second flag would say the same thing twice. A restart would send the old id on the next relay calls.
+**Revisit if:** a person needs a mixed pair of sources from the page.
 
 ### A relay's own refusal is told by its body ([#2152](https://github.com/delicatematter/bowerbird/issues/2152))
 **Chose:** a relayed 4xx whose whole body is `{"error": "<reason>"}` is the relay refusing, `forbidden`: the own key is asked. The relay's own 404 `not_found` (#2303) is the Title's absence, not a refusal. Any other 4xx body is the upstream's, passed through. A refused path is asked again at each call.
@@ -399,10 +379,10 @@ Neither Skyhook nor Radarr's metadata service publishes terms for other apps. Bo
 **Revisit if:** the relay enforces `per_day`.
 
 ### A TheTVDB slug is read by the show source, one call, before the number path ([#2217](https://github.com/delicatematter/bowerbird/issues/2217))
-**Chose:** `MetadataSource::tvdb_id_by_slug` turns the slug into TheTVDB's number: TheTVDB, keyed or through the relay, at `/series/slug/{slug}`; Skyhook by one search of the slug's words, kept only when a result's `slug` is exactly it. Then the search goes on as for a number link. A held show costs that one call; TMDB reads no slug and finds nothing.
+**Chose:** `MetadataSource::tvdb_id_by_slug` turns the slug into TheTVDB's number: TheTVDB, keyed or through the relay, at `/series/slug/{slug}`. Then the search goes on as for a number link. A held show costs that one call; TMDB reads no slug and finds nothing.
 **Over:** storing each Title's slug; a name search shown as the answer; slugs for TheTVDB with a key only.
-**Because:** the store is frozen and old Titles hold no slug. TheTVDB slugs are unique, so an exact match never takes a namesake. Most instances read shows from Skyhook, which has no slug lookup.
-**Revisit if:** Skyhook's search misses shows by their slug's words, the relay's own format (#2275) drops TheTVDB's paths, or Titles come to store the slug.
+**Because:** the store is frozen and old Titles hold no slug. TheTVDB slugs are unique, so an exact match never takes a namesake.
+**Revisit if:** the relay's own format (#2275) drops TheTVDB's paths, or Titles come to store the slug.
 
 ### A relay's own paths are asked where its document lists them, per Kind ([#2303](https://github.com/delicatematter/bowerbird/issues/2303))
 **Chose:** `RelayFormat` asks the relay's own paths and decodes with `bowerbird_upstream::relay`. An address is asked them for films when its `/about` lists every own prefix for films, and for shows likewise; else the pass-through clients answer, as before. An id no own path takes (a film with only a TheTVDB id) and a TheTVDB slug go through. An answer that does not decode is `unavailable` and never enters the File cache.

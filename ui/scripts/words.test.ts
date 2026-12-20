@@ -571,7 +571,7 @@ test("a settings group reads as page words, never a key (#842)", () => {
 });
 
 test("a choice reads as words, never its stored value (#872)", () => {
-  assert.equal(choiceWords("radarr_metadata"), "Radarr's metadata service");
+  assert.equal(choiceWords("tvdb"), "TheTVDB");
   assert.equal(choiceWords("keep"), "Keep");
   assert.equal(choiceWords("sd"), "SD");
   assert.equal(choiceWords("show"), "Show");
@@ -677,7 +677,7 @@ test("an episode name all in capitals reads word by word; a mixed or one-word na
 });
 
 // #1884, #1882, #1892 (vocabulary.md, "Miss reasons"). Mutation: "None fit", "Not found" for a match, "Stalled 3 d",
-// a closest with no comma, or Skyhook named TheTVDB: the assertion on that word fails.
+// or a closest with no comma: the assertion on that word fails.
 test("search and match outcomes, a stuck Download, a miss and a source each read one plain name", async () => {
   const w = await import("../src/words.ts");
   assert.deepEqual([w.ATTEMPT_OUTCOME_LABEL.none_fit, w.ATTEMPT_OUTCOME_LABEL.not_found], [w.NONE_FITS_LABEL, "No match"]);
@@ -694,7 +694,6 @@ test("search and match outcomes, a stuck Download, a miss and a source each read
   assert.deepEqual(w.unmatchedWords({ files: 7, picks: 1, notFound: 2 }), ["1 to match", "2 no match", "7 not recognized"]);
   assert.equal(w.dotJoined(["S01E01", "", null, false]), "S01E01");
   assert.equal(w.CURRENT_MATCH_LABEL, "Current match");
-  assert.notEqual(w.choiceWords("skyhook"), w.choiceWords("tvdb"), "Skyhook and TheTVDB read apart");
   assert.equal(w.cancelWantQuestion([]), "Cancel the Want? Library files stay.");
 });
 

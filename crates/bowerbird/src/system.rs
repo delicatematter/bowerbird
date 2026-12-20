@@ -62,8 +62,7 @@ pub struct SystemInfoOutput {
     pub hard_errors: Vec<HardError>,
     /// The Metadata source films are asked now.
     pub films_source: MetadataSourceName,
-    /// The Metadata source shows are asked now: `skyhook` with `tvdb.api_key` set is
-    /// `tvdb`.
+    /// The Metadata source shows are asked now.
     pub shows_source: MetadataSourceName,
     /// This install's random id, sent to a relay with every call and to nothing else.
     pub install_id: String,

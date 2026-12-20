@@ -683,7 +683,6 @@ impl Saving {
 pub struct Uncached {
     source: Arc<dyn MetadataSource>,
     sent: AtomicU64,
-    whole: bool,
 }
 
 impl Uncached {
@@ -691,15 +690,6 @@ impl Uncached {
         Self {
             source,
             sent: AtomicU64::new(0),
-            whole: false,
-        }
-    }
-
-    /// Says its searches answer whole, as the default film source does.
-    pub fn searching_whole(source: Arc<dyn MetadataSource>) -> Self {
-        Self {
-            whole: true,
-            ..Self::new(source)
         }
     }
 }
@@ -724,10 +714,6 @@ impl MetadataSource for Uncached {
 
     fn requests_sent(&self) -> u64 {
         self.sent.load(Ordering::Relaxed)
-    }
-
-    fn searches_whole(&self, _: Kind) -> bool {
-        self.whole
     }
 }
 

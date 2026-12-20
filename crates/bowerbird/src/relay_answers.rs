@@ -10,7 +10,7 @@ fn own_keys() -> Value {
     json!({
         "secrets": {"tmdb.api_key": OWN_TMDB_KEY, "tvdb.api_key": KEY},
         "values": {"tmdb.api_key": "tmdb.api_key", "tvdb.api_key": "tvdb.api_key",
-            "metadata.films": "tmdb", "metadata.shows": "skyhook"},
+            "metadata.films": "tmdb", "metadata.shows": "tvdb"},
     })
 }
 

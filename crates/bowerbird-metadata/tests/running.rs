@@ -51,19 +51,17 @@ fn minutes(tmdb_id: u64) -> u32 {
     u32::try_from(tmdb_id - FIRST).unwrap() + 90
 }
 
-/// Answers a film search with `films` films in one order; a lookup with the film whole, but
-/// for [`FAILING`]. `whole`: the search already answers each film whole.
+/// Answers a film search with `films` films in one order, with no running time; a lookup
+/// with the film whole, but for [`FAILING`].
 struct Films {
     films: u64,
-    whole: bool,
     lookups: AtomicUsize,
 }
 
 impl Films {
-    fn new(films: u64, whole: bool) -> Arc<Self> {
+    fn new(films: u64) -> Arc<Self> {
         Arc::new(Self {
             films,
-            whole,
             lookups: AtomicUsize::new(0),
         })
     }
@@ -75,7 +73,7 @@ impl MetadataSource for Films {
         _: &'a TitleQuery,
     ) -> BoxFuture<'a, Result<Vec<TitleMetadata>, OperationError>> {
         let films = (FIRST..FIRST + self.films)
-            .map(|id| film(id, self.whole.then(|| minutes(id))))
+            .map(|id| film(id, None))
             .collect();
         future::ready(Ok(films)).boxed()
     }
@@ -97,10 +95,6 @@ impl MetadataSource for Films {
 
     fn requests_sent(&self) -> u64 {
         0
-    }
-
-    fn searches_whole(&self, _: Kind) -> bool {
-        self.whole
     }
 }
 
@@ -138,7 +132,7 @@ async fn search(registry: &Registry, running: bool) -> Vec<Option<u64>> {
 #[tokio::test]
 async fn a_running_search_looks_up_the_first_8_films_and_a_failed_lookup_leaves_one_out() {
     let dir = tempfile::tempdir().unwrap();
-    let source = Films::new(10, false);
+    let source = Films::new(10);
     let registry = registry(&dir, source.clone());
 
     let served = search(&registry, true).await;
@@ -154,26 +148,11 @@ async fn a_running_search_looks_up_the_first_8_films_and_a_failed_lookup_leaves_
 #[tokio::test]
 async fn a_search_not_for_matching_a_file_looks_nothing_up() {
     let dir = tempfile::tempdir().unwrap();
-    let source = Films::new(10, false);
+    let source = Films::new(10);
     let registry = registry(&dir, source.clone());
 
     let served = search(&registry, false).await;
 
     assert_eq!(served, vec![None; 10]);
-    assert_eq!(source.lookups.load(Ordering::Relaxed), 0);
-}
-
-#[tokio::test]
-async fn a_source_that_searches_whole_costs_no_lookup() {
-    let dir = tempfile::tempdir().unwrap();
-    let source = Films::new(10, true);
-    let registry = registry(&dir, source.clone());
-
-    let served = search(&registry, true).await;
-
-    let expected: Vec<_> = (FIRST..FIRST + 10)
-        .map(|id| Some(u64::from(minutes(id))))
-        .collect();
-    assert_eq!(served, expected);
     assert_eq!(source.lookups.load(Ordering::Relaxed), 0);
 }

@@ -203,7 +203,7 @@ flowchart TD
 | Unsure is a Release's outcome, `RuledOut::Unsure`, with a reason naming the readings. Not a Warning | it is no fault, and a person settles it with a pick from one episode's list |
 | A hand pick settles an Unsure Release for the episode it was picked for | it names a Release, not a map;  |
 | Place reads the file's numbers by the reading that names the Job's Part, the evidence's when several do | the file carries the Release's numbers; the Job holds the Part its reading chose, a pick's too |
-| A fill from a source with no orders keeps the last; a rematch clears them | Skyhook once the key is cleared, or a local fill, says nothing of orders, and wrong placements would come back silently (D3) |
+| A fill from a source with no orders keeps the last; a rematch clears them | TMDB, or a local fill, says nothing of orders, and wrong placements would come back silently (D3) |
 | An order none of whose episodes is a Part counts for nothing | after a fill from a source without Episode ids, every episode of it would be an orphan |
 | `absolute` gives no reading | names write absolute numbers bare; the anime path reads them |
 

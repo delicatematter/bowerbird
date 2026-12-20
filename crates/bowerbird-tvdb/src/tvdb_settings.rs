@@ -10,8 +10,8 @@ use serde::{Deserialize, Serialize};
 pub struct TvdbSettings {
     /// Your TheTVDB API key, from your TheTVDB account.
     ///
-    /// With one, shows are read from TheTVDB instead of Sonarr's Skyhook, unless
-    /// `metadata.shows` is `tmdb`.
+    /// Shows are read with it when `metadata.shows` is `tvdb`, or `relay` while no relay
+    /// answers.
     pub api_key: Option<SecretName>,
     /// Your TheTVDB subscriber PIN, if your key needs one.
     pub pin: Option<SecretName>,

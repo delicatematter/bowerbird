@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 
 pub use bowerbird_metadata_types::metadata::{
     EpisodeOrder, EpisodeOrderName, OrderedEpisode, PartMetadata, Rating, ReleaseDates, ShowStatus,
-    ShowType, SourceRating, TitleFacts, TitleMetadata,
+    ShowType, TitleFacts, TitleMetadata,
 };
 
 use crate::frequency::Frequency;
@@ -40,12 +40,6 @@ pub trait MetadataSource: Send + Sync {
 
     /// Requests sent past the cache since start: what the Call budget spends.
     fn requests_sent(&self) -> u64;
-
-    /// Whether a search result for `kind` is the same Title `lookup` returns, so `find` keeps
-    /// the one it picked.
-    fn searches_whole(&self, _kind: Kind) -> bool {
-        false
-    }
 
     /// Whether a search result for `kind` lists its aliases, so `find` needs no lookup for them.
     fn search_lists_aliases(&self, _kind: Kind) -> bool {
@@ -90,10 +84,6 @@ text_enum! {
     pub enum MetadataSourceName ("metadata source") {
         /// The Movie Database: films and shows.
         Tmdb = "tmdb",
-        /// Sonarr's Skyhook, TheTVDB's data: shows.
-        Skyhook = "skyhook",
-        /// Radarr's metadata service: films.
-        RadarrMetadata = "radarr_metadata",
         /// TheTVDB, read with the user's key: shows.
         Tvdb = "tvdb",
         /// A relay: TMDB for films, TheTVDB for shows.
@@ -106,8 +96,6 @@ impl MetadataSourceName {
     pub fn label(self) -> &'static str {
         match self {
             Self::Tmdb => "TMDB",
-            Self::Skyhook => "Skyhook",
-            Self::RadarrMetadata => "Radarr's metadata service",
             Self::Tvdb => "TheTVDB",
             Self::Relay => "Relay",
         }

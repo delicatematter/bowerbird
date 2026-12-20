@@ -456,10 +456,6 @@ impl MetadataClient {
                 )
                 .with_hint(match self.name {
                     MetadataSourceName::Tmdb => "check tmdb.api_key",
-                    MetadataSourceName::Skyhook => "set metadata.shows to tmdb while it refuses",
-                    MetadataSourceName::RadarrMetadata => {
-                        "set metadata.films to tmdb while it refuses"
-                    }
                     MetadataSourceName::Tvdb => "check tvdb.api_key and tvdb.pin",
                     MetadataSourceName::Relay => "check relay.address",
                 })
@@ -646,7 +642,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("bowerbird-past-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let client = MetadataClient::new(
-            MetadataSourceName::Skyhook,
+            MetadataSourceName::Tvdb,
             HttpClient::new().unwrap(),
             &Caches::new(dir.clone()),
             &url,
@@ -684,7 +680,7 @@ mod tests {
         let caches = Caches::new(dir.clone());
         let http = HttpClient::new().unwrap();
         let client = MetadataClient::new(
-            MetadataSourceName::Skyhook,
+            MetadataSourceName::Tvdb,
             http,
             &caches,
             &url,

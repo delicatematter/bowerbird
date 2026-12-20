@@ -35,7 +35,7 @@ impl Late {
             Some(up_at) if Instant::now() >= up_at => Ok(found()),
             _ => Err(OperationError::new(
                 ErrorKind::Unavailable,
-                "Skyhook did not answer",
+                "TheTVDB did not answer",
             )),
         }
     }
@@ -86,16 +86,13 @@ impl MetadataSource for Late {
 /// An Engine over `late`, as `main` watches it, and a pending Want for its film.
 async fn started(world: &World, late: &Arc<Late>) -> (Engine, Want) {
     let watched = Watched::new(
-        MetadataSourceName::Skyhook,
+        MetadataSourceName::Tvdb,
         Arc::clone(late) as Arc<dyn MetadataSource>,
-        // Skyhook chosen: `Watched` warns only about a source that is asked.
-        Routing::new(
-            Live::fixed(MetadataSettings {
-                shows: ShowSource::Skyhook,
-                ..MetadataSettings::default()
-            }),
-            || false,
-        ),
+        // TheTVDB chosen: `Watched` warns only about a source that is asked.
+        Routing::new(Live::fixed(MetadataSettings {
+            shows: ShowSource::Tvdb,
+            ..MetadataSettings::default()
+        })),
         world.store.clone(),
         world.bus.clone(),
     );

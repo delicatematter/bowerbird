@@ -1,6 +1,5 @@
-//! #1720: shows come from TheTVDB once `tvdb.api_key` is set, with their episode ids and
-//! other orders, and from Skyhook without it. Neither key nor token reaches a log or an
-//! answer.
+//! #1720: shows come from TheTVDB with `tvdb.api_key`, with their episode ids and other
+//! orders. Neither key nor token reaches a log or an answer.
 
 use bowerbird_core::{CallContext, Caller};
 use bowerbird_tvdb::testing::{KEY, TOKEN};
@@ -33,9 +32,10 @@ async fn first_show(app: &crate::App, name: &str) -> Value {
 async fn shows_come_from_thetvdb_with_the_key_and_their_orders_join_by_episode_id() {
     let dir = tempfile::tempdir().expect("temp dir");
     crate::folders::Folders::under(dir.path());
-    let mut sources = crate::SourceConstants::default();
-    sources.skyhook.url = bowerbird_skyhook::testing::serve().await;
-    sources.tvdb_url = Some(bowerbird_tvdb::testing::serve().await);
+    let sources = crate::SourceConstants {
+        tvdb_url: Some(bowerbird_tvdb::testing::serve().await),
+        ..Default::default()
+    };
     let logs = Logs::capture_at(tracing::Level::DEBUG);
     let app = crate::app_with_sources(dir.path(), sources);
     let shows = dir.path().join("shows");
@@ -43,15 +43,8 @@ async fn shows_come_from_thetvdb_with_the_key_and_their_orders_join_by_episode_i
     let library = json!({"kind": "library", "id": "library", "item": {"media_paths": [
         {"id": "shows", "path": shows, "placement": [{"kind": "show"}]},
     ], "default_for_films": "shows", "default_for_shows": "shows"}});
-    let skyhook = json!({"config": [library], "values": {"metadata.shows": "skyhook"}});
-    let saved = ok(&app, "settings_save", skyhook).await;
-    assert_eq!(saved["errors"], json!([]), "{saved}");
-
-    let futurama = first_show(&app, "Futurama").await;
-    assert_eq!(futurama["name"], "Futurama", "Skyhook without a key");
-
-    let keyed =
-        json!({"secrets": {"tvdb.api_key": KEY}, "values": {"tvdb.api_key": "tvdb.api_key"}});
+    let keyed = json!({"config": [library], "secrets": {"tvdb.api_key": KEY},
+        "values": {"tvdb.api_key": "tvdb.api_key", "metadata.shows": "tvdb"}});
     let saved = ok(&app, "settings_save", keyed).await;
     assert_eq!(saved["errors"], json!([]), "{saved}");
     let show = first_show(&app, "Harbor Lights").await;
@@ -134,10 +127,10 @@ async fn shows_come_from_thetvdb_with_the_key_and_their_orders_join_by_episode_i
         .unwrap_or_else(|| panic!("no Warning: {warnings}"));
     assert_eq!(unavailable["metadata_source"], "tvdb", "{unavailable}");
 
-    // #1723: shows go back to Skyhook, so TheTVDB never answers to close it. Remove writes
-    // null: a reset would take the Secret set under the key again (#1852).
-    let removed = json!({"values": {"tvdb.api_key": null}});
-    let cleared = ok(&app, "settings_save", removed).await;
+    // #1723: shows go to TMDB, so TheTVDB never answers to close it. Remove writes null: a
+    // reset would take the Secret set under the key again (#1852).
+    let moved = json!({"values": {"tvdb.api_key": null, "metadata.shows": "tmdb"}});
+    let cleared = ok(&app, "settings_save", moved).await;
     assert_eq!(cleared["errors"], json!([]), "{cleared}");
     crate::test_router::until("the Warning closes", async || {
         let warnings = ok(&app, "warning_list", json!({})).await;
@@ -145,8 +138,6 @@ async fn shows_come_from_thetvdb_with_the_key_and_their_orders_join_by_episode_i
         (!items.iter().any(|w| w["kind"] == "metadata_unavailable")).then_some(())
     })
     .await;
-    let futurama = first_show(&app, "Futurama").await;
-    assert_eq!(futurama["name"], "Futurama", "Skyhook again");
 
     let logged = logs.finish();
     let mut answered = String::new();
@@ -158,28 +149,4 @@ async fn shows_come_from_thetvdb_with_the_key_and_their_orders_join_by_episode_i
         assert!(!logged.contains(secret), "{secret} logged: {logged}");
         assert!(!answered.contains(secret), "{secret} answered: {answered}");
     }
-}
-
-/// #2225: `system_info` names the source each kind is asked, so a page tells Skyhook from
-/// TheTVDB under `metadata.shows: skyhook`.
-#[tokio::test]
-async fn system_info_names_the_source_each_kind_is_asked() {
-    let (_dir, app) = crate::test_app();
-    let asked = async || {
-        let info = ok(&app, "system_info", json!({})).await;
-        (info["films_source"].clone(), info["shows_source"].clone())
-    };
-    assert_eq!(asked().await, (json!("relay"), json!("relay")));
-
-    let keyless =
-        json!({"values": {"metadata.films": "radarr_metadata", "metadata.shows": "skyhook"}});
-    let saved = ok(&app, "settings_save", keyless).await;
-    assert_eq!(saved["errors"], json!([]), "{saved}");
-    assert_eq!(asked().await, (json!("radarr_metadata"), json!("skyhook")));
-
-    let keyed =
-        json!({"secrets": {"tvdb.api_key": KEY}, "values": {"tvdb.api_key": "tvdb.api_key"}});
-    let saved = ok(&app, "settings_save", keyed).await;
-    assert_eq!(saved["errors"], json!([]), "{saved}");
-    assert_eq!(asked().await, (json!("radarr_metadata"), json!("tvdb")));
 }

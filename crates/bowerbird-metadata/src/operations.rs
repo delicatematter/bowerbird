@@ -276,12 +276,9 @@ impl Operation for TitleSearch {
 }
 
 impl TitleSearch {
-    /// Gives each of the first [`RUNNING_LIMIT`] films its looked-up Part, when the source's
-    /// search does not answer it whole. A failed lookup leaves that film as searched.
+    /// Gives each of the first [`RUNNING_LIMIT`] films its looked-up Part. A failed lookup
+    /// leaves that film as searched.
     async fn with_running(&self, found: &mut [Found]) {
-        if self.source.searches_whole(Kind::Film) {
-            return;
-        }
         let lookups = (found.iter_mut().take(RUNNING_LIMIT))
             .filter(|found| found.title.kind == Kind::Film)
             .map(|found| async move {
@@ -384,7 +381,7 @@ pub struct TitleLookupInput {
     /// From title_search. Pass any one of the three ids; at least one is needed.
     #[serde(default)]
     pub tmdb_id: Option<u64>,
-    /// TheTVDB's, which Skyhook knows every show by.
+    /// TheTVDB's.
     #[serde(default)]
     pub tvdb_id: Option<u64>,
     /// With the `tt` prefix.

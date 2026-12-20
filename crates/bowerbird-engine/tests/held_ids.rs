@@ -452,7 +452,7 @@ fn quiet_harbor(year: u16) -> TitleMetadata {
     metadata
 }
 
-/// The source names the show "Quiet Harbor (2018)", as Skyhook does to tell namesakes apart.
+/// The source names the show "Quiet Harbor (2018)", as TheTVDB does to tell namesakes apart.
 /// A Want for it takes the folder's Title, as it does for a name without its year.
 #[tokio::test(start_paused = true)]
 async fn a_want_for_a_name_that_carries_its_year_takes_the_folders_title() {

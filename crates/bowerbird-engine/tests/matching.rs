@@ -24,7 +24,7 @@ use common::{World, now};
 use futures::future::{self, BoxFuture, FutureExt};
 
 /// Answers a search with every Title of its Kind one of whose names contains the query,
-/// whatever the year, as Skyhook does; looks up by TMDB id.
+/// whatever the year, as TheTVDB does; looks up by TMDB id.
 struct Catalog(Vec<TitleMetadata>);
 
 impl MetadataSource for Catalog {

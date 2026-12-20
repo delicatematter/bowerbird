@@ -15,10 +15,10 @@ use bowerbird_wants::warning;
 use futures::FutureExt as _;
 use futures::future::{self, BoxFuture};
 
-/// Shows from Skyhook, or from TheTVDB once keyed: `Watched` warns only about a source asked.
-fn skyhook_chosen() -> Live<MetadataSettings> {
+/// Shows from TheTVDB: `Watched` warns only about a source asked.
+fn tvdb_chosen() -> Live<MetadataSettings> {
     Live::fixed(MetadataSettings {
-        shows: ShowSource::Skyhook,
+        shows: ShowSource::Tvdb,
         ..MetadataSettings::default()
     })
 }
@@ -36,7 +36,7 @@ impl Flaky {
         } else {
             Err(OperationError::new(
                 ErrorKind::Forbidden,
-                "Skyhook refused Bowerbird (403 Forbidden)",
+                "TheTVDB refused Bowerbird (403 Forbidden)",
             ))
         }
     }
@@ -69,9 +69,9 @@ async fn a_refusing_source_raises_one_warning_that_its_next_answer_closes() {
     let store = Store::open(dir.path().join("bowerbird.db"), &[bowerbird_wants::TABLES]).unwrap();
     let flaky = Arc::new(Flaky::default());
     let watched = Watched::new(
-        MetadataSourceName::Skyhook,
+        MetadataSourceName::Tvdb,
         Arc::clone(&flaky) as Arc<dyn MetadataSource>,
-        Routing::new(skyhook_chosen(), || false),
+        Routing::new(tvdb_chosen()),
         store.clone(),
         EventBus::default(),
     );
@@ -86,7 +86,10 @@ async fn a_refusing_source_raises_one_warning_that_its_next_answer_closes() {
     let open = store.call(|c| warning::list(c)).await.unwrap();
     assert_eq!(open.len(), 1, "one, however often it refuses");
     assert_eq!(open[0].kind, WarningKind::MetadataUnavailable);
-    assert_eq!(open[0].metadata_source, Some(MetadataSourceName::Skyhook));
+    assert_eq!(
+        open[0].metadata_source,
+        Some(MetadataSourceName::Tvdb.into())
+    );
     assert!(open[0].message.contains("refused"), "{}", open[0].message);
 
     flaky.up.store(true, Ordering::Relaxed);
@@ -101,11 +104,12 @@ async fn a_warning_closes_once_no_call_goes_to_its_source() {
     let dir = tempfile::tempdir().unwrap();
     let store = Store::open(dir.path().join("bowerbird.db"), &[bowerbird_wants::TABLES]).unwrap();
     let bus = EventBus::default();
-    let keyed = Arc::new(AtomicBool::new(true));
-    let routing = {
-        let keyed = Arc::clone(&keyed);
-        Routing::new(skyhook_chosen(), move || keyed.load(Ordering::Relaxed))
+    let chosen = MetadataSettings {
+        shows: ShowSource::Tvdb,
+        ..MetadataSettings::default()
     };
+    let (_dir, saved, chosen) = bowerbird_settings::testing::started(&chosen);
+    let routing = Routing::new(chosen);
     let watched = Watched::new(
         MetadataSourceName::Tvdb,
         Arc::new(Flaky::default()),
@@ -128,10 +132,10 @@ async fn a_warning_closes_once_no_call_goes_to_its_source() {
     let open = store.call(|c| warning::list(c)).await.unwrap();
     assert_eq!(open.len(), 1, "shows still go there: {open:#?}");
 
-    keyed.store(false, Ordering::Relaxed);
+    bowerbird_settings::testing::save(&saved, serde_json::json!({"metadata.shows": "tmdb"}));
     close().await.unwrap();
     let open = store.call(|c| warning::list(c)).await.unwrap();
-    assert!(open.is_empty(), "the key is cleared: {open:#?}");
+    assert!(open.is_empty(), "shows go to TMDB: {open:#?}");
 
     assert!(
         watched.search(&query).await.is_err(),
@@ -190,9 +194,9 @@ async fn after_searches(error: OperationError, unusable: bool, searches: usize) 
         unusable,
     });
     let watched = Watched::new(
-        MetadataSourceName::Skyhook,
+        MetadataSourceName::Tvdb,
         Arc::clone(&failing) as Arc<dyn MetadataSource>,
-        Routing::new(skyhook_chosen(), || false),
+        Routing::new(tvdb_chosen()),
         store.clone(),
         EventBus::default(),
     );

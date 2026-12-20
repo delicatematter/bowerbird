@@ -300,7 +300,6 @@ dependencies = [
  "bowerbird-placer",
  "bowerbird-process",
  "bowerbird-qbittorrent",
- "bowerbird-radarr-metadata",
  "bowerbird-relay",
  "bowerbird-rest",
  "bowerbird-rules",
@@ -308,7 +307,6 @@ dependencies = [
  "bowerbird-script",
  "bowerbird-secrets",
  "bowerbird-settings",
- "bowerbird-skyhook",
  "bowerbird-store",
  "bowerbird-tmdb",
  "bowerbird-tvdb",
@@ -770,23 +768,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "bowerbird-radarr-metadata"
-version = "0.3.0"
-dependencies = [
- "axum",
- "bowerbird-cache",
- "bowerbird-core",
- "bowerbird-http",
- "bowerbird-metadata",
- "bowerbird-radarr-metadata",
- "futures",
- "serde",
- "serde_json",
- "tempfile",
- "tokio",
-]
-
-[[package]]
 name = "bowerbird-relay"
 version = "0.3.0"
 dependencies = [
@@ -894,26 +875,6 @@ dependencies = [
  "serde_path_to_error",
  "tempfile",
  "thiserror",
- "tokio",
-]
-
-[[package]]
-name = "bowerbird-skyhook"
-version = "0.3.0"
-dependencies = [
- "axum",
- "bowerbird-cache",
- "bowerbird-core",
- "bowerbird-http",
- "bowerbird-metadata",
- "bowerbird-skyhook",
- "bowerbird-store",
- "bowerbird-upstream",
- "bowerbird-wants",
- "futures",
- "serde",
- "serde_json",
- "tempfile",
  "tokio",
 ]
 

@@ -243,10 +243,6 @@ impl MetadataSource for Relay {
             .sum()
     }
 
-    fn searches_whole(&self, kind: Kind) -> bool {
-        self.own(kind).searches_whole(kind)
-    }
-
     fn unusable(&self) -> Option<OperationError> {
         self.through().err()
     }

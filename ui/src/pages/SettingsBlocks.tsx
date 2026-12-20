@@ -416,7 +416,7 @@ function LetsEncrypt() {
 
 /**
  * Where films and shows come from, as one switch over `metadata.films` and `metadata.shows`: on, both through the
- * relay, with its address; off, TMDB for films and TheTVDB, through Skyhook, for shows, with their keys.
+ * relay, with its address; off, TMDB for films and TheTVDB for shows, with their keys.
  */
 export function MetadataSources() {
   const loaded = useSettings();
@@ -427,9 +427,11 @@ export function MetadataSources() {
   if (secrets.status === "failed") return <ErrorBox error={secrets.error} />;
   const access = settingsAccess(loaded.value, draft, "metadata");
   const { fields } = loaded.value;
-  const named = access.read("tmdb.api_key").value;
-  const own = typeof named === "string" && named !== "" ? named : "tmdb.api_key";
-  const tmdbMissing = draft.secrets[own] === undefined && !secrets.value.secrets.some((secret) => secret.name === own && secret.set);
+  const missing = (key: string) => {
+    const named = access.read(key).value;
+    const own = typeof named === "string" && named !== "" ? named : key;
+    return draft.secrets[own] === undefined && !secrets.value.secrets.some((secret) => secret.name === own && secret.set);
+  };
   const relayed = (read: "value" | "original") => access.read("metadata.films")[read] === "relay" || access.read("metadata.shows")[read] === "relay";
   const on = relayed("value");
   const changed = on !== relayed("original");
@@ -451,7 +453,7 @@ export function MetadataSources() {
             label="Relay"
             onChange={(next) => {
               access.write("metadata.films", next ? "relay" : "tmdb");
-              access.write("metadata.shows", next ? "relay" : "skyhook");
+              access.write("metadata.shows", next ? "relay" : "tvdb");
             }}
           />
         </div>
@@ -460,10 +462,10 @@ export function MetadataSources() {
         show("relay.address")
       ) : (
         <>
-          {/* Films from TMDB read nothing without its key; shows fall back to Skyhook without TheTVDB's. */}
-          {show("tmdb.api_key", tmdbMissing ? { required: true, nullable: false } : undefined)}
+          {/* Each source reads nothing without its key. */}
+          {show("tmdb.api_key", missing("tmdb.api_key") ? { required: true, nullable: false } : undefined)}
           {show("tmdb.rate_limit")}
-          {show("tvdb.api_key")}
+          {show("tvdb.api_key", access.read("metadata.shows").value === "tvdb" && missing("tvdb.api_key") ? { required: true, nullable: false } : undefined)}
           {show("tvdb.pin")}
         </>
       )}

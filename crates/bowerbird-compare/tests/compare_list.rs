@@ -2919,7 +2919,7 @@ async fn warnings_count_those_not_dismissed() {
             let bus = EventBus::default();
             for source in [
                 MetadataSourceName::Tmdb,
-                MetadataSourceName::Skyhook,
+                MetadataSourceName::Relay,
                 MetadataSourceName::Tvdb,
             ] {
                 let (reason, message) = ("down".to_owned(), "down".to_owned());

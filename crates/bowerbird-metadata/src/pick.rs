@@ -32,7 +32,7 @@ pub enum Pick<'a> {
 /// A wrong Title is worse than asking, so only an unambiguous result is taken; the ranking
 /// is in docs/architecture/metadata.md. A result's name agrees when, as `comparable` sees
 /// them, the Title's name equals its name, that name without a trailing year or country
-/// (Skyhook's "Copper Street (2009)", "The Depot (US)"), its original name or an alias.
+/// (TheTVDB's "Copper Street (2009)", "The Depot (US)"), its original name or an alias.
 /// Results that agree [`exactly`] shut out the rest, except that a show with no year keeps
 /// its suffixed namesakes beside them (#1031). Its year must equal the Title's when the
 /// Title has one; only when no agreeing result has that year does one a year off count,
@@ -435,21 +435,17 @@ async fn with_aliases(
     Ok(())
 }
 
-/// `picked`, looked up unless the source's search already answers whole.
+/// `picked`, looked up: a search answer lacks what a lookup gives.
 async fn take(
     source: &dyn MetadataSource,
     title: &Title,
     picked: &TitleMetadata,
     found: &[TitleMetadata],
 ) -> Result<Matched, NoMatch> {
-    let metadata = if source.searches_whole(title.kind) {
-        picked.clone()
-    } else {
-        source
-            .lookup(title.kind, &picked.ids)
-            .await
-            .map_err(|e| failed(e, found.to_vec()))?
-    };
+    let metadata = source
+        .lookup(title.kind, &picked.ids)
+        .await
+        .map_err(|e| failed(e, found.to_vec()))?;
     Ok(Matched {
         metadata,
         namesakes: namesakes(picked, found),
@@ -1003,7 +999,7 @@ mod tests {
         ));
     }
 
-    /// Searching answers every show, as Skyhook answers suffixed names; a lookup answers
+    /// Searching answers every show, as TheTVDB answers suffixed names; a lookup answers
     /// by TheTVDB id and is counted.
     #[derive(Default)]
     struct Shows {
@@ -1165,7 +1161,7 @@ mod tests {
         );
     }
 
-    /// Finds a title whose name contains the query, listing its aliases as Skyhook does, and
+    /// Finds a title whose name contains the query, listing its aliases as TheTVDB does, and
     /// counts every call.
     struct Counting {
         titles: Vec<TitleMetadata>,

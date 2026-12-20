@@ -56,8 +56,9 @@ pub(crate) async fn save(app: &crate::App, input: Value) {
 const FILM: fn() -> Value = || json!({"kind": "film", "tmdb_id": 438631});
 const SHOW: fn() -> Value = || json!({"kind": "show", "tvdb_id": 900001});
 
-/// A TMDB answering from the recorded films and searches; every key it got, in order, from
-/// `api_key` as Bowerbird sends it or as a bearer token as the relay does.
+/// A TMDB answering from the hand-written films and searches, then the recorded ones; every
+/// key it got, in order, from `api_key` as Bowerbird sends it or as a bearer token as the
+/// relay does.
 pub(crate) async fn tmdb() -> (String, Arc<Mutex<Vec<String>>>) {
     let keys = Arc::new(Mutex::new(Vec::new()));
     let seen = Arc::clone(&keys);
@@ -74,12 +75,15 @@ pub(crate) async fn tmdb() -> (String, Arc<Mutex<Vec<String>>>) {
         if key == REFUSED_TMDB_KEY {
             return Answer::Made(StatusCode::UNAUTHORIZED.into_response());
         }
-        let recorded = |name: String| {
-            if call.is_recorded(&name) {
-                Answer::Recorded(name, StatusCode::OK)
-            } else {
-                Answer::Made((StatusCode::NOT_FOUND, TMDB_NOT_FOUND).into_response())
-            }
+        let held = |name: String| {
+            let recorded = format!("recorded/{name}");
+            [name, recorded]
+                .into_iter()
+                .find(|name| call.is_recorded(name))
+        };
+        let recorded = |name: String| match held(name) {
+            Some(name) => Answer::Recorded(name, StatusCode::OK),
+            None => Answer::Made((StatusCode::NOT_FOUND, TMDB_NOT_FOUND).into_response()),
         };
         let segments: Vec<&str> = call.path.split('/').collect();
         match segments.as_slice() {
@@ -91,11 +95,8 @@ pub(crate) async fn tmdb() -> (String, Arc<Mutex<Vec<String>>>) {
                     .map(|year| format!("_{year}"))
                     .unwrap_or_default();
                 let name = format!("search_movie_{}{year}.json", query.replace(' ', "_"));
-                if call.is_recorded(&name) {
-                    Answer::Recorded(name, StatusCode::OK)
-                } else {
-                    Answer::Recorded("search_movie_none.json".to_owned(), StatusCode::OK)
-                }
+                let name = held(name).unwrap_or_else(|| "search_movie_none.json".to_owned());
+                Answer::Recorded(name, StatusCode::OK)
             }
             _ => Answer::Made((StatusCode::NOT_FOUND, TMDB_NOT_FOUND).into_response()),
         }
@@ -423,6 +424,21 @@ async fn pass(
     (status, sent, body).into_response()
 }
 
+/// The real relay in front of the stand-in TMDB and TheTVDB as the project's: what a fresh
+/// install asks, with no key. The relay serves while it is kept.
+pub(crate) async fn project_relay() -> (TestRelay, crate::SourceConstants) {
+    let (tmdb, _) = tmdb().await;
+    let tvdb = bowerbird_tvdb::testing::serve().await;
+    let relay = relay(&tmdb, &tvdb).await;
+    let sources = crate::SourceConstants {
+        tmdb_url: Some(tmdb),
+        tvdb_url: Some(tvdb),
+        project_relay: Some(relay.url.clone()),
+        ..Default::default()
+    };
+    (relay, sources)
+}
+
 pub(crate) async fn app(dir: &std::path::Path, tmdb: &str, tvdb: &str) -> crate::App {
     crate::folders::Folders::under(dir);
     let sources = crate::SourceConstants {
@@ -490,7 +506,7 @@ async fn a_film_and_a_show_through_the_relay_read_as_direct_and_no_key_reaches_i
     let own = json!({
         "secrets": {"tmdb.api_key": OWN_TMDB_KEY, "tvdb.api_key": KEY},
         "values": {"tmdb.api_key": "tmdb.api_key", "tvdb.api_key": "tvdb.api_key",
-            "metadata.films": "tmdb", "metadata.shows": "skyhook"},
+            "metadata.films": "tmdb", "metadata.shows": "tvdb"},
     });
     save(&app, own).await;
     let direct_film = ok(&app, "title_lookup", FILM()).await;
@@ -737,25 +753,8 @@ async fn a_fresh_install_looks_a_film_and_a_show_up_through_the_project_relay_al
     let (tmdb, tmdb_keys) = tmdb().await;
     let tvdb = bowerbird_tvdb::testing::serve().await;
     let project = relay(&tmdb, &tvdb).await;
-    let others = Arc::new(Mutex::new(Vec::new()));
-    let asked = Arc::clone(&others);
-    let nothing = tempfile::tempdir().expect("temp dir");
-    let other = replay(nothing.path().to_owned(), move |call| {
-        asked.lock().expect("asked").push(call.path.clone());
-        Answer::Made(StatusCode::SERVICE_UNAVAILABLE.into_response())
-    })
-    .await
-    .expect("replay");
     crate::folders::Folders::under(dir.path());
     let sources = crate::SourceConstants {
-        radarr: bowerbird_radarr_metadata::RadarrMetadataSettings {
-            url: other.clone(),
-            ..Default::default()
-        },
-        skyhook: bowerbird_skyhook::SkyhookSettings {
-            url: other,
-            ..Default::default()
-        },
         tmdb_url: Some(tmdb),
         tvdb_url: Some(tvdb),
         project_relay: Some(project.url.clone()),
@@ -776,7 +775,6 @@ async fn a_fresh_install_looks_a_film_and_a_show_up_through_the_project_relay_al
     for id in ["438631", "900001"] {
         assert!(seen.iter().any(|request| request.contains(id)), "{seen:?}");
     }
-    assert!(others.lock().expect("asked").is_empty(), "{others:?}");
     let keys = tmdb_keys.lock().expect("keys").clone();
     assert_eq!(keys, [RELAY_TMDB_KEY], "TMDB asked by the relay alone");
 }

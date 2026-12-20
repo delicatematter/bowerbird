@@ -29,7 +29,12 @@ async fn the_source_choice_and_tmdb_apply_at_the_next_call() {
     let dir = tempfile::tempdir().unwrap();
     let folders = Folders::under(dir.path());
     let secrets = Secrets::open(&folders.key, &folders.secrets).unwrap();
-    for (name, value) in [("tmdb.one", "first-key"), ("tmdb.two", "second-key")] {
+    let keys = [
+        ("tmdb.one", "first-key"),
+        ("tmdb.two", "second-key"),
+        ("tvdb.key", bowerbird_tvdb::testing::KEY),
+    ];
+    for (name, value) in keys {
         let name = SecretName::try_new(name).unwrap();
         secrets
             .set_blocking(&name, &Plaintext::new(value.to_owned()))
@@ -50,13 +55,13 @@ async fn the_source_choice_and_tmdb_apply_at_the_next_call() {
     })
     .await
     .unwrap();
-    let mut sources = crate::SourceConstants {
+    let sources = crate::SourceConstants {
         tmdb_url: Some(tmdb_url),
+        tvdb_url: Some(bowerbird_tvdb::testing::serve().await),
         // The discard port: nothing here may reach the real relay.
         project_relay: Some("http://127.0.0.1:9".to_owned()),
         ..Default::default()
     };
-    sources.skyhook.url = crate::recorded("bowerbird-skyhook", "search_futurama.json").await;
     let mut settings = Settings::load(&folders.state).unwrap();
     let http = HttpClient::new().unwrap();
     let (source, _, _) = crate::metadata_source(
@@ -84,12 +89,16 @@ async fn the_source_choice_and_tmdb_apply_at_the_next_call() {
         [Some("first-key".to_owned()), Some("second-key".to_owned())]
     );
 
-    save(&saved, json!({"metadata.shows": "skyhook"}));
-    assert_eq!(first_show(source.as_ref(), "futurama").await, "Futurama");
+    save(
+        &saved,
+        json!({"metadata.shows": "tvdb", "tvdb.api_key": "tvdb.key"}),
+    );
+    let show = first_show(source.as_ref(), "harbor lights").await;
+    assert_eq!(show, "Harbor Lights");
     assert_eq!(sent_keys.lock().unwrap().len(), 2, "TMDB is not asked");
 
     // The adopted cap is the lower of the chosen sources': TMDB's while it serves shows.
-    let keyless = source.calls_allowed().unwrap();
+    let before = source.calls_allowed().unwrap();
     save(
         &saved,
         json!({"metadata.shows": "tmdb", "tmdb.rate_limit": {"calls": "7/m", "burst": 20}}),
@@ -103,6 +112,6 @@ async fn the_source_choice_and_tmdb_apply_at_the_next_call() {
     .await
     .expect("the watcher applies the new limit");
     assert_eq!(source.calls_allowed(), Some("7/m".parse().unwrap()));
-    save(&saved, json!({"metadata.shows": "skyhook"}));
-    assert_eq!(source.calls_allowed(), Some(keyless));
+    save(&saved, json!({"metadata.shows": "tvdb"}));
+    assert_eq!(source.calls_allowed(), Some(before));
 }

@@ -191,15 +191,6 @@ impl Rating {
         Some(Self((score * 10.0).round() as u8))
     }
 
-    /// `None` when the score is text that is not a number.
-    pub fn from_source(rating: &SourceRating) -> Option<Self> {
-        let score = match &rating.value {
-            Score::Number(number) => *number,
-            Score::Text(text) => text.trim().parse().ok()?,
-        };
-        Self::out_of_ten(score, rating.count)
-    }
-
     pub fn score(self) -> f64 {
         f64::from(self.0) / 10.0
     }
@@ -213,24 +204,6 @@ impl Rating {
     pub fn from_tenths(tenths: u8) -> Option<Self> {
         (tenths <= 100).then_some(Self(tenths))
     }
-}
-
-/// A users' score, a number or text, and how many voted: `count` and `value` from Skyhook,
-/// `Count` and `Value` from Radarr's metadata service. Any other shape fails the whole
-/// answer: neither service sends one.
-#[derive(Debug, Deserialize)]
-pub struct SourceRating {
-    #[serde(alias = "Count")]
-    pub count: u64,
-    #[serde(alias = "Value")]
-    value: Score,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(untagged)]
-enum Score {
-    Number(f64),
-    Text(String),
 }
 
 impl Serialize for Rating {
@@ -314,10 +287,10 @@ pub struct PartMetadata {
     /// What a Level's sizes per hour are measured against.
     #[serde(default)]
     pub running_minutes: Option<u32>,
-    /// The episode's number counted across seasons, when the source gives one (Skyhook).
+    /// The episode's number counted across seasons, when the source gives one (TheTVDB).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub absolute: Option<u32>,
-    /// TheTVDB's id of the episode, when the source gives one (TheTVDB, Skyhook).
+    /// TheTVDB's id of the episode, when the source gives one (TheTVDB).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tvdb_id: Option<u64>,
 }

@@ -25,14 +25,12 @@ bowerbird-parser.workspace = true
 bowerbird-placer.workspace = true
 bowerbird-process.workspace = true
 bowerbird-qbittorrent.workspace = true
-bowerbird-radarr-metadata.workspace = true
 bowerbird-rest.workspace = true
 bowerbird-rules.workspace = true
 bowerbird-schedules.workspace = true
 bowerbird-secrets.workspace = true
 bowerbird-script.workspace = true
 bowerbird-settings.workspace = true
-bowerbird-skyhook.workspace = true
 bowerbird-onboarding.workspace = true
 bowerbird-store.workspace = true
 bowerbird-wants.workspace = true
@@ -63,13 +61,11 @@ zeroize.workspace = true
 [dev-dependencies]
 base64.workspace = true
 bowerbird-http = { workspace = true, features = ["testing"] }
-bowerbird-radarr-metadata = { workspace = true, features = ["testing"] }
 # Never a dependency of the binary.
 bowerbird-relay.workspace = true
 bowerbird-schedules = { workspace = true, features = ["testing"] }
 bowerbird-secrets = { workspace = true, features = ["testing"] }
 bowerbird-settings = { workspace = true, features = ["testing"] }
-bowerbird-skyhook = { workspace = true, features = ["testing"] }
 bowerbird-tvdb = { workspace = true, features = ["testing"] }
 bowerbird-wants = { workspace = true, features = ["testing"] }
 futures.workspace = true

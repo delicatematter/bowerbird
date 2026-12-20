@@ -1,8 +1,7 @@
 // Credit for the metadata sources in use. TMDB's API terms ask for their attribution and a
-// notice that TMDB does not endorse us (#330); TheTVDB's ask for a credit with a link (#1720);
-// Radarr's metadata service publishes no terms for other apps, so it gets a plain credit (#363).
-// Skyhook serves TheTVDB's data, so it reads with TheTVDB linked. Through a relay, each source
-// it passes through gets the credit the relay's `/about` names (#2133). Plain text, no logo:
+// notice that TMDB does not endorse us (#330); TheTVDB's ask for a credit with a link (#1720).
+// Through a relay, each source it passes through gets the credit the relay's `/about` names
+// (#2133). Plain text, no logo:
 // docs/architecture/ui.md says why.
 import type { ReactNode } from "react";
 import { call } from "./api";
@@ -16,7 +15,6 @@ const NOTICE = "This product uses the TMDB API but is not endorsed or certified 
 const HOME: Partial<Record<MetadataSourceName, string>> = {
   tmdb: "https://www.themoviedb.org/",
   tvdb: "https://thetvdb.com/",
-  radarr_metadata: "https://radarr.video/",
 };
 
 type Sources = Record<SourceKind, MetadataSourceName>;

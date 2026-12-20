@@ -1,4 +1,4 @@
-//! TheTVDB's words, as its API and Skyhook pass them on, read into the Classifier's.
+//! TheTVDB's words, as its API passes them on, read into the Classifier's.
 
 use bowerbird_metadata_types::metadata::ShowType;
 

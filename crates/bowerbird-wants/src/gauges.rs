@@ -298,7 +298,7 @@ mod tests {
                 let bus = EventBus::default();
                 for source in [
                     MetadataSourceName::Tmdb,
-                    MetadataSourceName::Skyhook,
+                    MetadataSourceName::Relay,
                     MetadataSourceName::Tvdb,
                 ] {
                     warning::source_unavailable(

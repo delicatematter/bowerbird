@@ -25,6 +25,7 @@ testing = ["dep:axum", "bowerbird-http/testing"]
 
 [dev-dependencies]
 bowerbird-tvdb = { path = ".", features = ["testing"] }
+bowerbird-core = { workspace = true, features = ["fake"] }
 bowerbird-http = { workspace = true, features = ["testing"] }
 bowerbird-metadata.workspace = true
 bowerbird-secrets = { workspace = true, features = ["testing"] }

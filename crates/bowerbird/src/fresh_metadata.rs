@@ -1,66 +1,48 @@
-//! #866: an instance looks Titles up with no key; one that chose TMDB without a key hears why
+//! #866: which sources an install asks at start; one that chose TMDB without a key hears why
 //! it cannot from `onboarding_get`. A fresh one asks the relay (`relay_source.rs`).
 
-use bowerbird_core::plugin::TitleQuery;
-use bowerbird_core::{CallContext, Caller, EventBus, Kind};
-use bowerbird_http::HttpClient;
-use bowerbird_secrets::Secrets;
-use bowerbird_settings::Settings;
-use bowerbird_store::Store;
-use serde_json::json;
+use bowerbird_core::{CallContext, Caller};
+use serde_json::{Value, json};
 
 use crate::folders::Folders;
+
+/// The sources an install's `settings.yaml` names at start, as `system_info` answers them,
+/// and the file after.
+async fn sources_at_start(saved: &str) -> (Value, Value, String) {
+    let dir = tempfile::tempdir().unwrap();
+    let folders = Folders::under(dir.path());
+    let file = folders.state.join(bowerbird_settings::SETTINGS_FILE);
+    std::fs::write(&file, saved).unwrap();
+    let app = crate::app_offline(dir.path());
+    let caller = Caller::User(bowerbird_core::id::UserId::generate());
+    let info = (app.registry)
+        .call(CallContext { caller }, "system_info", json!({}))
+        .await
+        .unwrap();
+    let after = std::fs::read_to_string(&file).unwrap();
+    (
+        info["films_source"].clone(),
+        info["shows_source"].clone(),
+        after,
+    )
+}
 
 /// #2590: an install that set `metadata.films` and `metadata.shows` keeps them now that
 /// `relay` is the default.
 #[tokio::test]
 async fn an_install_that_set_its_sources_keeps_them() {
-    let dir = tempfile::tempdir().unwrap();
-    let folders = Folders::under(dir.path());
-    std::fs::write(
-        folders.state.join(bowerbird_settings::SETTINGS_FILE),
-        "metadata: {films: radarr_metadata, shows: skyhook}\n",
-    )
-    .unwrap();
-    let mut settings = Settings::load(&folders.state).unwrap();
-    let secrets = Secrets::open(&folders.key, &folders.secrets).unwrap();
-    let store = Store::open(folders.state.join("bowerbird.db"), crate::AREAS).unwrap();
-    let mut sources = crate::SourceConstants {
-        // The discard port: a call to the relay is refused at once.
-        project_relay: Some("http://127.0.0.1:9".to_owned()),
-        ..Default::default()
-    };
-    sources.radarr.url =
-        crate::recorded("bowerbird-radarr-metadata", "search_dune_2021.json").await;
-    sources.skyhook.url = crate::recorded("bowerbird-skyhook", "search_futurama.json").await;
-    let (source, _, _) = crate::metadata_source(
-        &mut settings,
-        &HttpClient::new().unwrap(),
-        &bowerbird_cache::Caches::new(folders.cache.clone()),
-        &store,
-        &EventBus::default(),
-        &secrets,
-        sources,
-        bowerbird_http::InstallId::parse("made-up-install").unwrap(),
-    )
-    .unwrap();
+    let (films, shows, _) = sources_at_start("metadata: {films: tmdb, shows: tvdb}\n").await;
+    assert_eq!((films, shows), (json!("tmdb"), json!("tvdb")));
+}
 
-    assert!(source.unusable().is_none(), "{:?}", source.unusable());
-    let search = |kind, name: &str, year| TitleQuery {
-        kind,
-        name: name.into(),
-        year,
-    };
-    let films = source
-        .search(&search(Kind::Film, "Dune", Some(2021)))
-        .await
-        .unwrap();
-    assert_eq!(films[0].name, "Dune");
-    let shows = source
-        .search(&search(Kind::Show, "Futurama", None))
-        .await
-        .unwrap();
-    assert_eq!(shows[0].name, "Futurama");
+/// #3027: Radarr's metadata service and Skyhook are gone. An install that saved them starts,
+/// and asks the relay for both; the saved words stay as they are.
+#[tokio::test]
+async fn an_install_that_saved_a_gone_source_starts_on_the_relay() {
+    let saved = "metadata: {films: radarr_metadata, shows: skyhook}\n";
+    let (films, shows, after) = sources_at_start(saved).await;
+    assert_eq!((films, shows), (json!("relay"), json!("relay")));
+    assert_eq!(after, saved);
 }
 
 #[tokio::test]

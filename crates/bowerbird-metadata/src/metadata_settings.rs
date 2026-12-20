@@ -7,10 +7,9 @@ text_enum! {
     /// Which Metadata source serves films.
     pub enum FilmSource ("film source") {
         Tmdb = "tmdb",
-        /// Radarr's metadata service: no key; TMDB's data as Radarr reads it.
-        RadarrMetadata = "radarr_metadata",
-        /// TMDB through `relay.address`, with no key.
-        Relay = "relay",
+        /// TMDB through `relay.address`, with no key. `radarr_metadata`, a source that is
+        /// gone, reads as this.
+        Relay = "relay" (was "radarr_metadata"),
     }
 }
 
@@ -18,11 +17,11 @@ text_enum! {
     /// Which Metadata source serves shows.
     pub enum ShowSource ("show source") {
         Tmdb = "tmdb",
-        /// TheTVDB's data and numbering, which release names follow: from TheTVDB itself
-        /// with `tvdb.api_key`, else from Sonarr's Skyhook, which needs no key.
-        Skyhook = "skyhook",
-        /// TheTVDB through `relay.address`, with no key.
-        Relay = "relay",
+        /// TheTVDB with `tvdb.api_key`: its numbering is the one release names follow.
+        Tvdb = "tvdb",
+        /// TheTVDB through `relay.address`, with no key. `skyhook`, a source that is gone,
+        /// reads as this.
+        Relay = "relay" (was "skyhook"),
     }
 }
 
@@ -36,13 +35,12 @@ pub struct MetadataSettings {
     /// Where to look up films.
     ///
     /// `relay` needs no key and falls back to `tmdb.api_key` while no relay answers. TMDB
-    /// needs `tmdb.api_key`. Radarr's metadata service needs no key.
+    /// needs `tmdb.api_key`.
     pub films: FilmSource,
     /// Where to look up shows.
     ///
     /// `relay` needs no key and falls back to `tvdb.api_key` while no relay answers. TMDB
-    /// needs `tmdb.api_key`. `skyhook` numbers episodes as TheTVDB does, as release names do:
-    /// it reads TheTVDB with `tvdb.api_key`, else Sonarr's Skyhook, which needs no key.
+    /// needs `tmdb.api_key`, TheTVDB `tvdb.api_key`.
     pub shows: ShowSource,
 }
 
