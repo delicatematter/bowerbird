@@ -88,6 +88,7 @@ import type {
   FixtureExpect,
 } from "./types";
 import type { UnmatchedCounts } from "./unmatched-tab";
+import { timeAmount, timeWord } from "./units.ts";
 import KIND_PHRASES from "../../crates/bowerbird-process/src/track_kind_words.json" with { type: "json" };
 
 export const kindWord = (kind: Kind) => (isShow(kind) ? "Show" : "Film");
@@ -763,28 +764,28 @@ export function revisionWord(revision: Revision): string | undefined {
 const DURATION_UNITS: [number, string][] = [
   [86_400, "d"],
   [3_600, "h"],
-  [60, "min"],
+  [60, "m"],
 ];
 
 /**
  * The one way a length of time reads (ui.md, "A size and a duration read one way"): its largest unit and
- * the next, the next left out at 0: "45 s", "3 min", "2 h 11 min", "3 d 4 h". From a day, whole
+ * the next, the next left out at 0: "45 secs", "3 mins", "2 hrs 11 mins", "3 days 4 hrs". From a day, whole
  * hours. The server's `Running::words` writes a running time the same way.
  */
 export function durationLabel(seconds: number): string {
   const whole = Math.max(0, Math.round(seconds));
-  if (whole < 60) return `${whole} s`;
+  if (whole < 60) return timeAmount(whole, "s");
   const step = whole < 86_400 ? 60 : 3_600;
   const rounded = Math.round(whole / step) * step;
   const at = DURATION_UNITS.findIndex(([unit]) => rounded >= unit);
   const [unit, word] = DURATION_UNITS[at];
-  const lead = `${Math.floor(rounded / unit)} ${word}`;
+  const lead = timeAmount(Math.floor(rounded / unit), word);
   const next = DURATION_UNITS[at + 1];
   const rest = next && unit > 60 ? Math.floor((rounded % unit) / next[0]) : 0;
-  return rest > 0 && next ? `${lead} ${rest} ${next[1]}` : lead;
+  return rest > 0 && next ? `${lead} ${timeAmount(rest, next[1])}` : lead;
 }
 
-/** A served Span as `durationLabel` writes it: `2h10m` reads "2 h 10 min"; as served when it does not parse. */
+/** A served Span as `durationLabel` writes it: `2h10m` reads "2 hrs 10 mins"; as served when it does not parse. */
 export function spanLabel(span: Span): string {
   const seconds = spanSeconds(span);
   return seconds == null ? span : durationLabel(seconds);
@@ -797,7 +798,7 @@ export function spanLabel(span: Span): string {
 export function findingWords(finding: Finding): string {
   const value =
     finding.found_minutes != null && finding.listed_minutes != null
-      ? `${finding.found_minutes} / ${finding.listed_minutes} min`
+      ? `${finding.found_minutes} / ${finding.listed_minutes} ${timeWord("m")}`
       : (finding.other ?? finding.reason);
   return value ? `${finding.kind} · ${value}` : finding.kind;
 }
@@ -1038,7 +1039,7 @@ export function clockLabel(rfc3339: string, now: number): string {
   return date.toDateString() === new Date(now).toDateString() ? clock(date) : timeLabel(rfc3339);
 }
 
-/** "every 15 min", "every 1 d". */
+/** "every 15 mins", "every 1 day". */
 export function whenLabel(when: Span): string {
   return `every ${spanLabel(when)}`;
 }
@@ -1095,16 +1096,16 @@ const LONGEST_EVERY = 365 * 86_400;
 
 /** Why `typed` cannot be a Schedule's `when`, if it cannot. A zero or a negative length is under the bound. */
 export function everyError(typed: string): string | undefined {
-  if (/^-|^0+$/.test(typed)) return "At least 1 min";
+  if (/^-|^0+$/.test(typed)) return `At least ${timeAmount(1, "m")}`;
   const seconds = spanSeconds(typed);
   if (seconds === null) return A_NUMBER;
-  if (seconds < SHORTEST_EVERY) return "At least 1 min";
-  return seconds > LONGEST_EVERY ? "At most 365 d" : undefined;
+  if (seconds < SHORTEST_EVERY) return `At least ${timeAmount(1, "m")}`;
+  return seconds > LONGEST_EVERY ? `At most ${timeAmount(365, "d")}` : undefined;
 }
 
 /**
- * The one way a moment reads (ui.md, "A moment reads one way"): "just now", "40 s ago", "3 h ago"
- * within the last day; "in 40 s", "in 5 min" within the next hour; else as `dayTimeLabel`.
+ * The one way a moment reads (ui.md, "A moment reads one way"): "just now", "40 secs ago", "3 hrs ago"
+ * within the last day; "in 40 secs", "in 5 mins" within the next hour; else as `dayTimeLabel`.
  * `due`: a moment something is waiting for, which reads "now" once it has passed.
  */
 export function momentLabel(rfc3339: string, now: number, due = false): string {
@@ -1112,16 +1113,16 @@ export function momentLabel(rfc3339: string, now: number, due = false): string {
   if (Number.isNaN(then)) return rfc3339;
   const ahead = Math.floor((then - now) / 1000);
   if (ahead >= 10) {
-    if (ahead < 60) return `in ${ahead} s`;
-    if (ahead < 3600) return `in ${Math.floor(ahead / 60)} min`;
+    if (ahead < 60) return `in ${timeAmount(ahead, "s")}`;
+    if (ahead < 3600) return `in ${timeAmount(Math.floor(ahead / 60), "m")}`;
     return dayTimeLabel(rfc3339, now);
   }
   if (due) return "now";
   const ago = -ahead;
   if (ago < 10) return "just now";
-  if (ago < 60) return `${ago} s ago`;
-  if (ago < 3600) return `${Math.floor(ago / 60)} min ago`;
-  if (ago < 86400) return `${Math.floor(ago / 3600)} h ago`;
+  if (ago < 60) return `${timeAmount(ago, "s")} ago`;
+  if (ago < 3600) return `${timeAmount(Math.floor(ago / 60), "m")} ago`;
+  if (ago < 86400) return `${timeAmount(Math.floor(ago / 3600), "h")} ago`;
   return dayTimeLabel(rfc3339, now);
 }
 
@@ -1342,6 +1343,16 @@ export const CONFIG_ACTION_LABEL: Record<ConfigAction, string> = {
 /** Activity's words before the hosts a save added to an Adapter. */
 export const HOSTS_ADDED_LABEL = "hosts added";
 
+/** A stored Span with its units, nothing rounded: `1h30m` reads "1 hr 30 mins". Undefined for any other text. */
+function spanWords(text: string): string | undefined {
+  const match = SPAN.exec(text);
+  if (!match || !/\d/.test(text)) return undefined;
+  return ["w", "d", "h", "m", "s"]
+    .map((letter, index) => (Number(match[index + 1] ?? 0) > 0 ? timeAmount(Number(match[index + 1]), letter) : ""))
+    .filter(Boolean)
+    .join(" ") || timeAmount(0, "s");
+}
+
 /**
  * A changed setting's or Config field's value as Activity tells it: "on", "unset", "english, german".
  * Undefined for a group or a list of groups, which a line names by key alone.
@@ -1352,7 +1363,7 @@ export function changedValueWords(value: unknown): string | undefined {
   if (value === null || value === undefined || value === "") return "unset";
   if (typeof value === "boolean") return value ? "on" : "off";
   if (typeof value === "number") return String(value);
-  if (typeof value === "string") return value.replace(/^([a-z][a-z0-9+.-]*:\/\/)[^/@\s]*@/i, "$1");
+  if (typeof value === "string") return spanWords(value) ?? value.replace(/^([a-z][a-z0-9+.-]*:\/\/)[^/@\s]*@/i, "$1");
   if (!Array.isArray(value)) return undefined;
   if (value.length === 0) return "none";
   const items = value.map(changedValueWords);
@@ -1912,7 +1923,7 @@ export const REACHED_WORDS: Record<Reached, string> = {
   wrong_app: "Wrong app",
 };
 
-/** "Not started for 5 h", "Stalled for 3 d 2 h": how long a running Download has had no byte, or no new one. */
+/** "Not started for 5 hrs", "Stalled for 3 days 2 hrs": how long a running Download has had no byte, or no new one. */
 export function stuckWords(stuck: Stuck, now: number): string {
   const seconds = Math.max(1, (now - new Date(stuck.since).getTime()) / 1000);
   return `${STUCK_LABEL[stuck.kind]} for ${durationLabel(seconds)}`;
@@ -1976,11 +1987,11 @@ export function downloadWords(d: DownloadShown, now: number, stated = false): { 
 /** The Live read asks every 2 s (`live_progress::READ_EVERY`); older than this, the figures stopped moving. */
 const STALE_AFTER_SECONDS = 5;
 
-/** A stale report's age, "reported 6 s ago", to the second for its first minute (never "just now"); null while fresh. */
+/** A stale report's age, "reported 6 secs ago", to the second for its first minute (never "just now"); null while fresh. */
 export function reportAgeLabel(rfc3339: string, now: number): string | null {
   const seconds = Math.floor((now - new Date(rfc3339).getTime()) / 1000);
   if (seconds <= STALE_AFTER_SECONDS) return null;
-  return `reported ${seconds < 60 ? `${seconds} s ago` : momentLabel(rfc3339, now)}`;
+  return `reported ${seconds < 60 ? `${timeAmount(seconds, "s")} ago` : momentLabel(rfc3339, now)}`;
 }
 
 /** How far several Downloads are together, weighted by size when the client gives every size. */

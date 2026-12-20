@@ -294,18 +294,17 @@ button.link:active {
   transform: none;
 }
 
-button.reset {
-  min-height: 30px;
-  height: 30px;
-  padding: 0 10px;
-  border-color: var(--slate);
-  background: transparent;
-  color: var(--mute);
-  font-size: var(--type-s);
+button.reset-button {
+  min-height: 0;
+  padding: 4px 8px;
+  border: 0;
+  background: none;
+  color: var(--dim);
+  line-height: 0;
 }
 
-button.reset:hover {
-  background: var(--raised);
+button.reset-button:hover:not(:disabled),
+button.reset-button:active:not(:disabled) {
   color: var(--ink);
 }
 
@@ -4137,7 +4136,7 @@ select {
   min-width: 6rem;
 }
 
-.field-value > button.reset {
+.field-value > button.reset-button {
   flex: none;
 }
 

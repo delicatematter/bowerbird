@@ -9,18 +9,18 @@ import { firstWords } from "../src/compare.ts";
 
 test("a duration reads its largest unit and the next, as the server's running time does", () => {
   const cases: [number, string][] = [
-    [0, "0 s"],
-    [44.6, "45 s"],
-    [59.4, "59 s"],
+    [0, "0 secs"],
+    [44.6, "45 secs"],
+    [59.4, "59 secs"],
     [60, "1 min"],
-    [3_569, "59 min"],
-    [3_570, "1 h"],
-    [7_860, "2 h 11 min"],
-    [7_200, "2 h"],
-    [86_369, "23 h 59 min"],
-    [86_370, "1 d"],
-    [3 * 86_400 + 3_600, "3 d 1 h"],
-    [9 * 86_400, "9 d"],
+    [3_569, "59 mins"],
+    [3_570, "1 hr"],
+    [7_860, "2 hrs 11 mins"],
+    [7_200, "2 hrs"],
+    [86_369, "23 hrs 59 mins"],
+    [86_370, "1 day"],
+    [3 * 86_400 + 3_600, "3 days 1 hr"],
+    [9 * 86_400, "9 days"],
   ];
   assert.deepEqual(
     cases.map(([seconds]) => durationLabel(seconds)),
@@ -30,11 +30,11 @@ test("a duration reads its largest unit and the next, as the server's running ti
 
 // Mutation: `firstWords` back on the raw Span: "Bowerbird 38m".
 test("a served Span reads as a duration wherever a page states it", () => {
-  assert.equal(spanLabel("2h10m"), "2 h 10 min");
-  assert.equal(spanLabel("1w2d"), "9 d");
+  assert.equal(spanLabel("2h10m"), "2 hrs 10 mins");
+  assert.equal(spanLabel("1w2d"), "9 days");
   assert.equal(spanLabel("not a span"), "not a span");
-  assert.equal(whenLabel("15m"), "every 15 min");
-  assert.equal(firstWords({ side: "bowerbird", by: "38m" }), "Bowerbird 38 min");
+  assert.equal(whenLabel("15m"), "every 15 mins");
+  assert.equal(firstWords({ side: "bowerbird", by: "38m" }), "Bowerbird 38 mins");
 });
 
 function sources(folder: string): string[] {

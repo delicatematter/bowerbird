@@ -454,7 +454,7 @@ test("folded seasons read as runs, Specials last", () => {
 test("a file's header facts: runtime, picture and overall bitrate, each absent until read", () => {
   const file = (more: Partial<TitleFile>) => ({ bytes: 2_700_000_000, ...more }) as TitleFile;
   assert.deepEqual(headerLabels(file({ running_seconds: 7860, width: 3840, height: 1608 })), {
-    runtime: "2 h 11 min",
+    runtime: "2 hrs 11 mins",
     picture: "3840\u00d71608",
     bitrate: "2.75Mb/s",
   });
@@ -585,7 +585,7 @@ test("a Tracker not set up or not answering reads as the download client does (#
 test("an added Adapter says who saved it and when; a built-in one does not (#923)", () => {
   const now = new Date(2026, 11, 13, 9, 0).getTime();
   const savedAt = new Date(2026, 11, 13, 8, 15).toISOString();
-  assert.equal(adapterSavedWords({ by: { name: "Ada", removed: false }, saved_at: savedAt }, now), "Ada · 45 min ago");
+  assert.equal(adapterSavedWords({ by: { name: "Ada", removed: false }, saved_at: savedAt }, now), "Ada · 45 mins ago");
   assert.equal(adapterSavedWords({}, now), null);
 });
 
@@ -593,11 +593,11 @@ test("a Tracker's seeding rule reads as #1217's decision table names it", () => 
   assert.equal(seedingWords({ managed: false }), "Unmanaged");
   // Conditions saved under Unmanaged are not followed.
   assert.equal(seedingWords({ managed: false, ratio: 2, seed_time: "5d" }), "Unmanaged");
-  assert.equal(seedingWords({ managed: true, ratio: 2, seed_time: "5d", remove_when: "any" }), "ratio 2 · 5 d");
-  assert.equal(seedingWords({ managed: true, ratio: 2, seed_time: "5d", remove_when: "all" }), "ratio 2 + 5 d");
+  assert.equal(seedingWords({ managed: true, ratio: 2, seed_time: "5d", remove_when: "any" }), "ratio 2 · 5 days");
+  assert.equal(seedingWords({ managed: true, ratio: 2, seed_time: "5d", remove_when: "all" }), "ratio 2 + 5 days");
   for (const when of ["any", "all"] as const) {
     assert.equal(seedingWords({ managed: true, ratio: 1.5, remove_when: when }), "ratio 1.5", when);
-    assert.equal(seedingWords({ managed: true, seed_time: "1d12h", remove_when: when }), "1 d 12 h", when);
+    assert.equal(seedingWords({ managed: true, seed_time: "1d12h", remove_when: when }), "1 day 12 hrs", when);
   }
   // `0s` is how a person asks for at once (#1217).
   assert.equal(seedingWords({ managed: true, seed_time: "0s" }), "At once");
@@ -648,18 +648,18 @@ test("a served Size and Span read as a page writes them", () => {
   assert.equal(spanMinutes(undefined), undefined);
 });
 
-// #1887. Mutation: the hour bound widened to a day ("in 3 h" for 15:01).
+// #1887. Mutation: the hour bound widened to a day ("in 3 hrs" for 15:01).
 test("a moment reads ago for a day back, in minutes for an hour ahead, else its clock and day", () => {
   const now = Date.parse("2026-12-14T12:00:00");
   const ahead = (seconds: number) => new Date(now + seconds * 1000).toISOString();
   assert.equal(momentLabel(ahead(-30), now, true), "now", "a due moment passed reads now");
   assert.equal(momentLabel(ahead(-5), now), "just now");
-  assert.equal(momentLabel(ahead(-30), now), "30 s ago");
-  assert.equal(momentLabel(ahead(-5 * 60), now), "5 min ago");
-  assert.equal(momentLabel(ahead(-3 * 3600), now), "3 h ago");
+  assert.equal(momentLabel(ahead(-30), now), "30 secs ago");
+  assert.equal(momentLabel(ahead(-5 * 60), now), "5 mins ago");
+  assert.equal(momentLabel(ahead(-3 * 3600), now), "3 hrs ago");
   assert.equal(momentLabel(ahead(-2 * 86400), now), "12 Dec 12:00");
-  assert.equal(momentLabel(ahead(45), now), "in 45 s");
-  assert.equal(momentLabel(ahead(5 * 60), now), "in 5 min");
+  assert.equal(momentLabel(ahead(45), now), "in 45 secs");
+  assert.equal(momentLabel(ahead(5 * 60), now), "in 5 mins");
   assert.equal(momentLabel(ahead(3 * 3600 + 60), now), "today 15:01", "later today: today and its clock");
   assert.equal(momentLabel(ahead(23 * 3600), now), "15 Dec 11:00", "not today: its day");
   assert.equal(momentLabel(ahead(2 * 86400), now), "16 Dec 12:00");
@@ -676,15 +676,15 @@ test("an episode name all in capitals reads word by word; a mixed or one-word na
   assert.equal(episodeName("UFO 2"), "UFO 2");
 });
 
-// #1884, #1882, #1892 (vocabulary.md, "Miss reasons"). Mutation: "None fit", "Not found" for a match, "Stalled 3 d",
+// #1884, #1882, #1892 (vocabulary.md, "Miss reasons"). Mutation: "None fit", "Not found" for a match, "Stalled 3 days",
 // or a closest with no comma: the assertion on that word fails.
 test("search and match outcomes, a stuck Download, a miss and a source each read one plain name", async () => {
   const w = await import("../src/words.ts");
   assert.deepEqual([w.ATTEMPT_OUTCOME_LABEL.none_fit, w.ATTEMPT_OUTCOME_LABEL.not_found], [w.NONE_FITS_LABEL, "No match"]);
   assert.notEqual(w.NO_MATCH_LABEL, w.NOT_FOUND, "a missing match is not a missing file");
   assert.equal(HINTS["want.not_matched"].includes(w.NOT_FOUND), false);
-  assert.equal(w.stuckWords({ kind: "stalled", since: "2026-12-11T10:00:00Z" }, Date.parse("2026-12-14T10:00:00Z")), "Stalled for 3 d");
-  assert.equal(w.reportAgeLabel("2026-12-14T10:00:00Z", Date.parse("2026-12-14T10:00:09Z")), "reported 9 s ago");
+  assert.equal(w.stuckWords({ kind: "stalled", since: "2026-12-11T10:00:00Z" }, Date.parse("2026-12-14T10:00:00Z")), "Stalled for 3 days");
+  assert.equal(w.reportAgeLabel("2026-12-14T10:00:00Z", Date.parse("2026-12-14T10:00:09Z")), "reported 9 secs ago");
   const best = { quality: { source: "web_dl", resolution: "2160p", modifier: null }, lacked: "no Level for 2160p" };
   assert.equal(w.closestWords(best as Parameters<typeof w.closestWords>[0]), "closest: WEB-DL 2160p, no Level for 2160p");
   const names = (id: string) => ({ juniperbay: "Juniper Bay" })[id] ?? id;

@@ -48,6 +48,7 @@ import type {
 } from "../types";
 import { DEFAULT_PROFILE_LABEL, DONE_LABEL, countOf, dotJoined, PREFER_HDR_WORD, RULED_OUT_LABEL, TUNER_SETTING_NAMES, qualityTags, rateLabel, sizeLabel, typedName } from "../words";
 import { fieldAt, useSettings } from "./SettingsBlocks";
+import { ResetIconButton } from "../icons";
 
 const RESOLUTIONS: LevelResolution[] = ["2160p", "1080p", "720p", "sd", "any"];
 /** How many Titles whose files arrived last Fitting offers. */
@@ -641,7 +642,13 @@ function ProfileDialog(props: {
 }) {
   const { id, draft, edit } = props;
   const profile = draft.profiles[id];
-  const verb = props.builtin ? "Reset" : "Remove";
+  const gone = {
+    disabled: props.refused.length > 0 || draft.default === id,
+    onClick: () => {
+      edit((d) => void (d.profiles[id] = null));
+      props.onClose();
+    },
+  };
   const set = (change: (profile: Profile) => void) => edit((d) => change(d.profiles[id] as Profile));
   const field = (key: "description" | "choose_after", label: string, input: ReactNode) => {
     const refused = props.refusalAt(`profile/${id}/${key}`);
@@ -682,16 +689,10 @@ function ProfileDialog(props: {
             Make default
           </button>
         )}
-        {profile && (
-          <button
-            type="button"
-            disabled={props.refused.length > 0 || draft.default === id}
-            onClick={() => {
-              edit((d) => void (d.profiles[id] = null));
-              props.onClose();
-            }}
-          >
-            {verb}
+        {profile && props.builtin && <ResetIconButton disabled={gone.disabled} onClick={gone.onClick} />}
+        {profile && !props.builtin && (
+          <button type="button" disabled={gone.disabled} onClick={gone.onClick}>
+            Remove
           </button>
         )}
         <button type="button" onClick={props.onClose}>

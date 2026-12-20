@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Field } from "../src/types.ts";
-import { digitsOf, GB, shownNumber, storedOf, unitOf } from "../src/units.ts";
+import { digitsOf, GB, shownNumber, spanUnit, storedOf, timeAmount, timeWord, unitOf, frequencyUnit } from "../src/units.ts";
 import { rateBytes, sizeBytes, spanSeconds } from "../src/words.ts";
 
 const field = (key: string, shape: Field["shape"], more: Partial<Field> = {}) => ({ key, shape, default: null, example: null, maximum: null, fields: [], ...more }) as unknown as Field;
@@ -18,7 +18,7 @@ const roundTrip = (one: Field, stored: string) => {
 // Mutation: the unit taken from the stored value instead of the built-in one, or `stored` writing the number bare.
 test("a duration, a size and a rate show in the key's unit and store a value the server reads as before", () => {
   const span = roundTrip(field("wants.ask_after", "span", { default: "12h" }), "90m");
-  assert.deepEqual([span.word, span.shown], ["h", "1.5"]);
+  assert.deepEqual([span.word, span.shown], ["hrs", "1.5"]);
   assert.equal(spanSeconds(span.again ?? ""), 5_400);
 
   const rate = roundTrip(field("min", "rate", { default: "1.8GB/h" }), "700MB/h");
@@ -30,14 +30,14 @@ test("a duration, a size and a rate show in the key's unit and store a value the
   assert.equal(sizeBytes(storedOf("0.7", GB) ?? ""), 700e6);
 
   const days = roundTrip(field("retention.events", "span", { default: "30d" }), "30d");
-  assert.deepEqual([days.word, days.shown, days.again], ["d", "30", "30d"]);
+  assert.deepEqual([days.word, days.shown, days.again], ["days", "30", "30d"]);
 
   const calls = roundTrip(field("rate_limit.calls", "frequency", { default: "10/m" }), "40/10s");
   assert.deepEqual([calls.word, calls.shown, calls.again], ["/min", "240", "240/m"]);
 
   // Mutation: the quota taking the shape's per-minute example.
   const quota = roundTrip(field("tmdb.rate_limit.quota", "frequency", { example: "10/m" }), "1000/d");
-  assert.deepEqual([quota.word, quota.shown, quota.again], ["/d", "1000", "1000/d"]);
+  assert.deepEqual([quota.word, quota.shown, quota.again], ["/day", "1000", "1000/d"]);
 });
 
 test("text that is not a number stays as typed, so the field refuses it; empty stores nothing", () => {
@@ -52,4 +52,16 @@ test("a field is as wide as its expected value, in a few steps", () => {
   assert.equal(digitsOf(field("retention.events", "span", { default: "30d" }), unitOf(field("retention.events", "span", { default: "30d" }))), 4);
   assert.equal(digitsOf(field("serve.port", "integer", { default: 9090, maximum: 65535 }), undefined), 6);
   assert.equal(digitsOf(field("max_bytes", "integer", { maximum: 18446744073709552000 }), undefined), 10);
+});
+
+// Mutation: a letter shown for a word (`h`, `d`), or the plural kept for 1.
+test("time units are words: plural after a field, singular for 1 in a shown duration; data keeps its short form", () => {
+  const letters = ["s", "m", "h", "d", "w", "o", "y"];
+  assert.deepEqual(letters.map((l) => timeWord(l)), ["secs", "mins", "hrs", "days", "weeks", "months", "years"]);
+  assert.deepEqual(letters.map((l) => timeAmount(1, l)), ["1 sec", "1 min", "1 hr", "1 day", "1 week", "1 month", "1 year"]);
+  assert.deepEqual([timeAmount(41, "s"), timeAmount(5, "m"), timeAmount(12, "d"), timeAmount(2, "o"), timeAmount(0, "h")], ["41 secs", "5 mins", "12 days", "2 months", "0 hrs"]);
+  assert.equal(spanUnit("d").word, "days");
+  assert.equal(frequencyUnit("m").word, "/min");
+  assert.equal(GB.word, "GB");
+  assert.equal(unitOf(field("x.rate", "rate", { default: "1.8GB/h" }))?.word, "GB/h");
 });

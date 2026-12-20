@@ -76,7 +76,7 @@ test("the newest copy in a batch is drawn over a page's own, until a reload", ()
 
 test("a downloading bar leads with percent, speed and time left; never 'downloading' beside Downloading", () => {
   assert.deepEqual(downloadWords(progress(), NOW), {
-    lead: ["25%", "↓ 512KB/s", "3 min left"],
+    lead: ["25%", "↓ 512KB/s", "3 mins left"],
     rest: ["↑ 0B/s", "1 seeder", "0 leechers", "25MB of 100MB"],
   });
   const bare = progress({ bytes_per_second: null, upload_bytes_per_second: null, seconds_left: null, seeders: null, leechers: null, bytes: null, reported_state: null });
@@ -85,12 +85,12 @@ test("a downloading bar leads with percent, speed and time left; never 'download
 
 test("a stuck Download leads with Not started or Stalled and how long, not the client's word", () => {
   const unstarted = progress({ progress: 0, stuck: { kind: "not_started", since: "2026-12-13T05:00:00Z" } });
-  assert.deepEqual(downloadWords(unstarted, NOW).lead, ["Not started for 5 h"]);
+  assert.deepEqual(downloadWords(unstarted, NOW).lead, ["Not started for 5 hrs"]);
   const since = "2026-12-10T09:00:00Z";
   const stalled = progress({ progress: 0.4, message: "stalled", stuck: { kind: "stalled", since } });
-  assert.deepEqual(downloadWords(stalled, NOW).lead, ["Stalled for 3 d 1 h", "40%"]);
+  assert.deepEqual(downloadWords(stalled, NOW).lead, ["Stalled for 3 days 1 hr", "40%"]);
   const brief = progress({ stuck: { kind: "stalled", since: "2026-12-13T09:48:00Z" } });
-  assert.deepEqual(downloadWords(brief, NOW).lead, ["Stalled for 12 min", "25%"]);
+  assert.deepEqual(downloadWords(brief, NOW).lead, ["Stalled for 12 mins", "25%"]);
 });
 
 test("each state's bar has one state word", () => {
@@ -147,6 +147,6 @@ test("a report's age shows only once stale, to the second for its first minute",
   const at = Date.parse("2026-12-13T10:00:00Z");
   assert.equal(reportAgeLabel("2026-12-13T10:00:00Z", at + 1_000), null);
   assert.equal(reportAgeLabel("2026-12-13T10:00:00Z", at + 5_900), null);
-  assert.equal(reportAgeLabel("2026-12-13T10:00:00Z", at + 6_000), "reported 6 s ago");
-  assert.equal(reportAgeLabel("2026-12-13T10:00:00Z", at + 125_000), "reported 2 min ago");
+  assert.equal(reportAgeLabel("2026-12-13T10:00:00Z", at + 6_000), "reported 6 secs ago");
+  assert.equal(reportAgeLabel("2026-12-13T10:00:00Z", at + 125_000), "reported 2 mins ago");
 });

@@ -36,6 +36,7 @@ import {
   type SchedulesDraft,
   type SettingsDraft,
 } from "./draft";
+import { ResetIconButton } from "./icons";
 import type { Field, SaveFieldError, SecretListOutput, SettingsSaveOutput, Written } from "./types";
 import { A_NUMBER, capitalized, choiceWords, everyError, groupWords, isFrequency, NOT_SET_UP, percentValue, rateBytes, REQUIRED, spanSeconds, type FieldMark } from "./words";
 
@@ -685,18 +686,8 @@ export function PinnedText({ name, text, copy = false }: { name: string; text: s
 
 function ResetButton(props: { field: Field; value: unknown; disabled: boolean; pinned: boolean; onReset: () => void }) {
   const fallback = props.field.default ?? null;
-  const words = `Reset to: ${shownValue(props.field, fallback)}`;
   return (
-    <button
-      type="button"
-      className="reset"
-      title={words}
-      aria-label={`Reset ${props.field.key} to: ${shownValue(props.field, fallback)}`}
-      disabled={props.disabled || (same(props.value, fallback) && !props.pinned)}
-      onClick={props.onReset}
-    >
-      Reset
-    </button>
+    <ResetIconButton disabled={props.disabled || (same(props.value, fallback) && !props.pinned)} onClick={props.onReset} />
   );
 }
 

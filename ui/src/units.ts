@@ -4,7 +4,7 @@ import type { Field } from "./types.ts";
 import { percentValue, rateBytes, sizeBytes, spanSeconds } from "./words.ts";
 
 export type Unit = {
-  /** What stands after the field: `h`, `GB/h`, `%`. */
+  /** What stands after the field: `hrs`, `GB/h`, `%`. */
   word: string;
   /** The stored value's number in this unit; null when it does not read. */
   number: (stored: string) => number | null;
@@ -21,7 +21,26 @@ const SPAN_PARTS: [letter: string, seconds: number][] = [
   ["m", 60],
   ["s", 1],
 ];
-const SPAN_WORDS: Record<string, string> = { w: "w", d: "d", h: "h", m: "min", s: "s" };
+
+/** Time units are words (design language rule 45): singular for 1, else plural. Data sizes and rates keep their short forms. */
+const TIME_WORDS: Record<string, [one: string, many: string]> = {
+  s: ["sec", "secs"],
+  m: ["min", "mins"],
+  h: ["hr", "hrs"],
+  d: ["day", "days"],
+  w: ["week", "weeks"],
+  o: ["month", "months"],
+  y: ["year", "years"],
+};
+
+/** The word for a time unit letter (`s m h d w`, `o` months, `y`): plural unless `count` is 1. After an input field it is always plural. */
+export function timeWord(letter: string, count = 2): string {
+  const [one, many] = TIME_WORDS[letter] ?? [letter, letter];
+  return count === 1 ? one : many;
+}
+
+/** A shown duration part: `1 hr`, `41 secs`. */
+export const timeAmount = (count: number, letter: string) => `${count} ${timeWord(letter, count)}`;
 
 /** Whole seconds as a Span, in `letter` when they divide evenly, else largest part first: `1h30m`. */
 function spanOf(seconds: number, letter: string): string {
@@ -41,7 +60,7 @@ function spanOf(seconds: number, letter: string): string {
 export function spanUnit(letter: string): Unit {
   const size = SPAN_PARTS.find(([l]) => l === letter)?.[1] ?? 1;
   return {
-    word: SPAN_WORDS[letter] ?? letter,
+    word: timeWord(letter),
     number: (stored) => {
       const seconds = spanSeconds(stored);
       return seconds === null ? null : seconds / size;
@@ -86,7 +105,7 @@ export const PERCENT: Unit = { word: "%", number: percentValue, stored: (number)
 export function frequencyUnit(letter: string): Unit {
   const size = SPAN_PARTS.find(([l]) => l === letter)?.[1] ?? 60;
   return {
-    word: `/${SPAN_WORDS[letter] ?? letter}`,
+    word: `/${timeWord(letter, 1)}`,
     number: (stored) => {
       const match = /^(\d+)\/(.+)$/.exec(stored);
       const per = match && spanSeconds(/^[wdhms]$/.test(match[2]) ? `1${match[2]}` : match[2]);
@@ -109,10 +128,10 @@ const frequencyLetter = (frequency: string) => {
 
 /** A plain number whose key names its unit: `engine.poll_interval_seconds` is in seconds. */
 const NAMED: [suffix: string, word: string][] = [
-  ["_seconds", "s"],
-  ["_minutes", "min"],
-  ["_hours", "h"],
-  ["_days", "d"],
+  ["_seconds", timeWord("s")],
+  ["_minutes", timeWord("m")],
+  ["_hours", timeWord("h")],
+  ["_days", timeWord("d")],
 ];
 
 const plain = (word: string, whole: boolean): Unit => ({ word, number: (stored) => (stored.trim() === "" ? null : Number(stored)), stored: (number) => String(number), whole });
@@ -159,7 +178,7 @@ export function storedOf(text: string, unit: Unit): string | undefined {
   return Number.isFinite(number) && number >= 0 && /^[0-9.]+$/.test(typed) ? unit.stored(number) : typed;
 }
 
-/** A value with its unit, as a read-only place writes it: `1.5 h`. */
+/** A value with its unit, as a read-only place writes it: `1.5 hrs`. */
 export const unitWords = (stored: string, unit: Unit) => `${shownNumber(stored, unit)} ${unit.word}`;
 
 /** The width steps, in digits: a few, so fields on a page line up (design language rule 44). */

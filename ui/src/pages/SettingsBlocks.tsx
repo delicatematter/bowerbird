@@ -1,6 +1,7 @@
 // What a Settings subpage edits of Config and the settings: only the keys and Config kinds
 // `settings-homes.json` gives it, each drawn from its Field.
 import { Fragment, useEffect, useRef, useState, type CSSProperties, type DragEvent, type ReactNode } from "react";
+import { ResetIconButton } from "../icons";
 import { ApiError, call, type OperationError } from "../api";
 import { BinButton } from "../bin";
 import { Confirm, useConfirm } from "../confirm";
@@ -769,9 +770,7 @@ export function RemoveItem(props: { kind: string; id: string; name?: string; res
           {reset && " to built-in"}?
         </Confirm>
       ) : reset ? (
-        <button ref={confirm.opener} type="button" aria-label={`${verb} ${name}`} onClick={() => confirm.ask(true)}>
-          {verb}
-        </button>
+        <ResetIconButton opener={confirm.opener} onClick={() => confirm.ask(true)} />
       ) : (
         <BinButton opener={confirm.opener} label={`${verb} ${name}`} onClick={() => confirm.ask(true)} />
       )}

@@ -103,7 +103,7 @@ const figure = (value: number) => (value >= 10 || Number.isInteger(value) ? Stri
 /** A counter's rate per second reads per minute. */
 function valueLabel(graph: Graph, value: number): string {
   if (graph.bytes) return speedLabel(value);
-  return graph.counter ? `${figure(value * 60)}/m` : figure(value);
+  return graph.counter ? `${figure(value * 60)}/min` : figure(value);
 }
 
 /** The scale's top: the peak rounded up to 1, 2 or 5 times a power of ten as the graph reads it, at least 1. */

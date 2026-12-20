@@ -56,14 +56,14 @@ afterEach(() => {
 async function countDown() {
   for (const seconds of [3, 2, 1]) {
     watch.restarting(seconds);
-    assert.equal(line, `Restarting in ${seconds} s`);
+    assert.equal(line, `Restarting in ${seconds === 1 ? "1 sec" : `${seconds} secs`}`);
     await wait(1000);
   }
   server.up = false;
   watch.down(Date.now());
 }
 
-test("a restart counts down, connects, says Back online from the new process, and goes 1 s later", async () => {
+test("a restart counts down, connects, says Back online from the new process, and goes 1 sec later", async () => {
   const done = watch.restarted(3);
   await countDown();
   assert.equal(line, "Connecting…");
@@ -80,10 +80,10 @@ test("a restart counts down, connects, says Back online from the new process, an
   assert.equal(line, "Back online");
   await wait(1);
   assert.equal(line, undefined);
-  assert.deepEqual(seen, ["Restarting in 3 s", "Restarting in 2 s", "Restarting in 1 s", "Connecting…", "Back online", undefined]);
+  assert.deepEqual(seen, ["Restarting in 3 secs", "Restarting in 2 secs", "Restarting in 1 sec", "Connecting…", "Back online", undefined]);
 });
 
-test("after a countdown the old process answering is not Back online; 60 s on it says Offline and keeps trying", async () => {
+test("after a countdown the old process answering is not Back online; 60 secs on it says Offline and keeps trying", async () => {
   const done = watch.restarted(3);
   const failed = assert.rejects(done, /Restart failed/);
   await countDown();
@@ -109,10 +109,10 @@ test("the countdown's end is the loss even before the stream says so", async () 
 
 test("the save's restart_in starts the countdown before the first Nudge", () => {
   void watch.restarted(3);
-  assert.equal(line, "Restarting in 3 s");
+  assert.equal(line, "Restarting in 3 secs");
 });
 
-test("an unplanned loss is quiet for 15 s, then Connecting…, then Offline at 60 s", async () => {
+test("an unplanned loss is quiet for 15 secs, then Connecting…, then Offline at 60 secs", async () => {
   server.up = false;
   watch.down(Date.now());
   await wait(14_000);
@@ -130,7 +130,7 @@ test("an unplanned loss is quiet for 15 s, then Connecting…, then Offline at 6
   assert.equal(line, undefined);
 });
 
-test("a blip shorter than 15 s shows nothing and re-reads nothing", async () => {
+test("a blip shorter than 15 secs shows nothing and re-reads nothing", async () => {
   server.up = false;
   watch.down(Date.now());
   await wait(5000);
@@ -141,7 +141,7 @@ test("a blip shorter than 15 s shows nothing and re-reads nothing", async () => 
   assert.equal(backs, 0);
 });
 
-test("a tab that joins while the server is down still shows the line at 15 s", async () => {
+test("a tab that joins while the server is down still shows the line at 15 secs", async () => {
   watch.stop();
   watch = new RestartWatch(server.ask, (words) => (line = words), () => backs++);
   watch.start();

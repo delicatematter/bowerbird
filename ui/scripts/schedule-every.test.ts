@@ -10,7 +10,7 @@ test("a minute and up is a Schedule's time; less, or not a length of time, is re
   assert.equal(everyError("0s"), "At least 1 min");
   for (const when of ["0", "-5m", "-1h", "00"]) assert.equal(everyError(when), "At least 1 min", when);
   assert.equal(everyError("365d"), undefined);
-  assert.equal(everyError("366d"), "At most 365 d");
-  assert.equal(everyError("99999d"), "At most 365 d");
+  assert.equal(everyError("366d"), "At most 365 days");
+  assert.equal(everyError("99999d"), "At most 365 days");
   for (const when of ["", "6", "6 hours", "1.5h"]) assert.equal(everyError(when), A_NUMBER, when);
 });

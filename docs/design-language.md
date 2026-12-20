@@ -74,7 +74,7 @@ Every page follows these rules. Each names what implements it. `design-check` (`
 35. Related things share one page under headings (Adapters sit under Trackers).
     `TrackersAndAdapters` (ui/src/pages/Adapters.tsx).
 36. A button is a word that says what it does (`Add`, not `+`; `Delete` when files are deleted, `Remove` when they stay), and it is drawn disabled while it cannot act.
-    The buttons of rule 10; `ResetButton` (fields.tsx).
+    The buttons of rule 10; `ResetIconButton` (icons.tsx), the one exception (rule 46).
 37. The whole row highlights. A click on a row only expands or selects it; an action is a labeled button inside. No mark stays after a row is unselected.
     `tbody tr:hover` (ui/src/style.css); a row opens by its name's link, never by a click on the row.
 38. In a view that collects changes (Organizer, Tuner), a click only marks. `Apply` carries the marks out. Leaving the view drops them.
@@ -91,3 +91,7 @@ Every page follows these rules. Each names what implements it. `design-check` (`
     `UnitInput` (ui/src/fields.tsx), units in ui/src/units.ts.
 44. An input field is as wide as the value expected in it. A field for a few digits (days, hours, a percentage, a count) is narrow; a path, an address or a name is wide. A product decision.
     `digitsOf` (ui/src/units.ts): widths of 4, 6 or 10 digits, so fields on a page line up.
+45. Units are words: secs, mins, hrs, days, weeks, months, years. Data sizes and rates keep their short forms: MB, GB, MB/s, GB/h. A shown duration or age is singular for 1 (`1 hr`, `41 secs ago`). A product decision.
+    `timeWord`, `timeAmount` (ui/src/units.ts), `durationLabel`, `momentLabel` (ui/src/words.ts).
+46. A Reset button is a glyph with no text. It is the one button without words. It keeps `aria-label="Reset"` and `title="Reset"`.
+    `ResetIconButton` (ui/src/icons.tsx).
