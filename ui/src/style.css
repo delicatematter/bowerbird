@@ -499,16 +499,16 @@ button[aria-busy="true"] {
   border-bottom: 1px solid var(--unlit);
 }
 
-/* The curtain, hung on the right; the mask keeps the name and nav on plain black. */
+/* The curtain: one drawing, centered, never tiled. It comes out of the dark where the projector light ends, and the light falls off toward the right end at any width. */
 .site-header::before {
   content: "";
   position: absolute;
   inset: 0;
   z-index: -3;
   background:
-    linear-gradient(180deg, rgb(0 0 0 / 0.35), rgb(0 0 0 / 0) 30%, rgb(0 0 0 / 0) 60%, rgb(0 0 0 / 0.6)),
-    repeating-linear-gradient(90deg, #0a0103 0, #2c070e 8px, #4a0f19 14px, #2c070e 20px, #0a0103 28px);
-  mask: linear-gradient(90deg, transparent 40%, rgb(0 0 0 / 0.6) 66%, var(--black) 90%);
+    linear-gradient(90deg, transparent 66%, rgb(0 0 0 / 0.3) 84%, rgb(0 0 0 / 0.58)),
+    url("/curtain.svg") center / 2400px 104px no-repeat;
+  mask: linear-gradient(90deg, transparent 380px, rgb(0 0 0 / 0.1) 520px, rgb(0 0 0 / 0.38) 680px, rgb(0 0 0 / 0.78) 840px, #000 980px);
 }
 
 /* Where the beam lands on the curtain. */

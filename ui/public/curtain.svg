@@ -1,0 +1,192 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="2400" height="208" viewBox="0 0 2400 208" preserveAspectRatio="none">
+<defs>
+  <!-- One fold's shade from its crest to the next crest, light from the left: long shaded flank, round valley, short lit flank. The number is where the valley sits, in percent. -->
+  <linearGradient id="c50">
+    <stop offset="0" stop-opacity="0"/><stop offset=".05" stop-opacity=".005"/><stop offset=".1" stop-opacity=".037"/><stop offset=".15" stop-opacity=".11"/><stop offset=".2" stop-opacity=".225"/><stop offset=".25" stop-opacity=".379"/><stop offset=".3" stop-opacity=".553"/><stop offset=".35" stop-opacity=".724"/><stop offset=".4" stop-opacity=".87"/><stop offset=".45" stop-opacity=".967"/>
+    <stop offset=".5" stop-opacity="1"/>
+    <stop offset=".55" stop-opacity=".967"/><stop offset=".6" stop-opacity=".87"/><stop offset=".65" stop-opacity=".724"/><stop offset=".7" stop-opacity=".553"/><stop offset=".75" stop-opacity=".379"/><stop offset=".8" stop-opacity=".225"/><stop offset=".85" stop-opacity=".11"/><stop offset=".9" stop-opacity=".037"/><stop offset=".95" stop-opacity=".005"/><stop offset="1" stop-opacity="0"/>
+  </linearGradient>
+  <linearGradient id="c60">
+    <stop offset="0" stop-opacity="0"/><stop offset=".06" stop-opacity=".005"/><stop offset=".12" stop-opacity=".037"/><stop offset=".18" stop-opacity=".11"/><stop offset=".24" stop-opacity=".225"/><stop offset=".3" stop-opacity=".379"/><stop offset=".36" stop-opacity=".553"/><stop offset=".42" stop-opacity=".724"/><stop offset=".48" stop-opacity=".87"/><stop offset=".54" stop-opacity=".967"/>
+    <stop offset=".6" stop-opacity="1"/>
+    <stop offset=".64" stop-opacity=".967"/><stop offset=".68" stop-opacity=".87"/><stop offset=".72" stop-opacity=".724"/><stop offset=".76" stop-opacity=".553"/><stop offset=".8" stop-opacity=".379"/><stop offset=".84" stop-opacity=".225"/><stop offset=".88" stop-opacity=".11"/><stop offset=".92" stop-opacity=".037"/><stop offset=".96" stop-opacity=".005"/><stop offset="1" stop-opacity="0"/>
+  </linearGradient>
+  <linearGradient id="c66">
+    <stop offset="0" stop-opacity="0"/><stop offset=".066" stop-opacity=".005"/><stop offset=".132" stop-opacity=".037"/><stop offset=".198" stop-opacity=".11"/><stop offset=".264" stop-opacity=".225"/><stop offset=".33" stop-opacity=".379"/><stop offset=".396" stop-opacity=".553"/><stop offset=".462" stop-opacity=".724"/><stop offset=".528" stop-opacity=".87"/><stop offset=".594" stop-opacity=".967"/>
+    <stop offset=".66" stop-opacity="1"/>
+    <stop offset=".694" stop-opacity=".967"/><stop offset=".728" stop-opacity=".87"/><stop offset=".762" stop-opacity=".724"/><stop offset=".796" stop-opacity=".553"/><stop offset=".83" stop-opacity=".379"/><stop offset=".864" stop-opacity=".225"/><stop offset=".898" stop-opacity=".11"/><stop offset=".932" stop-opacity=".037"/><stop offset=".966" stop-opacity=".005"/><stop offset="1" stop-opacity="0"/>
+  </linearGradient>
+  <linearGradient id="c70">
+    <stop offset="0" stop-opacity="0"/><stop offset=".07" stop-opacity=".005"/><stop offset=".14" stop-opacity=".037"/><stop offset=".21" stop-opacity=".11"/><stop offset=".28" stop-opacity=".225"/><stop offset=".35" stop-opacity=".379"/><stop offset=".42" stop-opacity=".553"/><stop offset=".49" stop-opacity=".724"/><stop offset=".56" stop-opacity=".87"/><stop offset=".63" stop-opacity=".967"/>
+    <stop offset=".7" stop-opacity="1"/>
+    <stop offset=".73" stop-opacity=".967"/><stop offset=".76" stop-opacity=".87"/><stop offset=".79" stop-opacity=".724"/><stop offset=".82" stop-opacity=".553"/><stop offset=".85" stop-opacity=".379"/><stop offset=".88" stop-opacity=".225"/><stop offset=".91" stop-opacity=".11"/><stop offset=".94" stop-opacity=".037"/><stop offset=".97" stop-opacity=".005"/><stop offset="1" stop-opacity="0"/>
+  </linearGradient>
+  <!-- The one light: lands right of the middle, falls off to both ends; a little darker at the top and bottom edge. -->
+  <linearGradient id="pool" gradientUnits="userSpaceOnUse" x1="0" x2="2400" y1="0" y2="0">
+    <stop offset="0" stop-opacity=".8"/><stop offset=".125" stop-opacity=".68"/><stop offset=".25" stop-opacity=".5"/><stop offset=".375" stop-opacity=".3"/><stop offset=".479" stop-opacity=".14"/><stop offset=".583" stop-opacity=".04"/><stop offset=".646" stop-opacity="0"/><stop offset=".771" stop-opacity="0"/><stop offset=".833" stop-opacity=".1"/><stop offset=".896" stop-opacity=".28"/><stop offset=".958" stop-opacity=".46"/><stop offset="1" stop-opacity=".58"/>
+  </linearGradient>
+  <linearGradient id="drop" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-opacity=".22"/><stop offset=".08" stop-opacity=".12"/><stop offset=".16" stop-opacity=".04"/><stop offset=".25" stop-opacity="0"/><stop offset=".62" stop-opacity="0"/><stop offset=".74" stop-opacity=".05"/><stop offset=".87" stop-opacity=".15"/><stop offset="1" stop-opacity=".27"/>
+  </linearGradient>
+</defs>
+
+<rect width="2400" height="208" fill="#d60409"/>
+
+<!-- skewX pivots at mid height -->
+<g transform="translate(0 104)" fill="#060001">
+  <!-- stretches of several folds hanging a little back -->
+  <rect x="300" y="-112" width="180" height="224" fill="url(#c50)" opacity=".18"/>
+  <rect x="700" y="-112" width="140" height="224" fill="url(#c50)" opacity=".14"/>
+  <rect x="1010" y="-112" width="120" height="224" fill="url(#c50)" opacity=".12"/>
+  <rect x="1560" y="-112" width="150" height="224" fill="url(#c50)" opacity=".12"/>
+  <rect x="1900" y="-112" width="130" height="224" fill="url(#c50)" opacity=".14"/>
+  <rect x="2180" y="-112" width="200" height="224" fill="url(#c50)" opacity=".18"/>
+
+  <!-- the folds, left to right -->
+  <rect x="-32" y="-112" width="34" height="224" fill="url(#c66)" opacity=".84" transform="skewX(.3)"/>
+  <rect x="2" y="-112" width="22" height="224" fill="url(#c60)" opacity=".64" transform="skewX(.4)"/>
+  <rect x="24" y="-112" width="40" height="224" fill="url(#c70)" opacity=".88" transform="skewX(.5)"/>
+  <rect x="64" y="-112" width="26" height="224" fill="url(#c60)" opacity=".76" transform="skewX(.3)"/>
+  <rect x="90" y="-112" width="18" height="224" fill="url(#c50)" opacity=".5" transform="skewX(.2)"/>
+  <rect x="108" y="-112" width="30" height="224" fill="url(#c66)" opacity=".8"/>
+  <rect x="138" y="-112" width="44" height="224" fill="url(#c70)" opacity=".9" transform="skewX(-.4)"/>
+  <rect x="182" y="-112" width="24" height="224" fill="url(#c60)" opacity=".68" transform="skewX(-.3)"/>
+  <rect x="206" y="-112" width="20" height="224" fill="url(#c50)" opacity=".56" transform="skewX(-.1)"/>
+  <rect x="226" y="-112" width="32" height="224" fill="url(#c66)" opacity=".8" transform="skewX(.1)"/>
+  <rect x="258" y="-112" width="18" height="224" fill="url(#c60)" opacity=".5" transform="skewX(.3)"/>
+
+  <rect x="276" y="-112" width="28" height="224" fill="url(#c60)" opacity=".78" transform="skewX(.4)"/>
+  <rect x="304" y="-112" width="16" height="224" fill="url(#c50)" opacity=".45" transform="skewX(.5)"/>
+  <rect x="320" y="-112" width="32" height="224" fill="url(#c66)" opacity=".82" transform="skewX(.6)"/>
+  <rect x="352" y="-112" width="42" height="224" fill="url(#c70)" opacity=".9" transform="skewX(.4)"/>
+  <rect x="394" y="-112" width="22" height="224" fill="url(#c60)" opacity=".62" transform="skewX(.2)"/>
+  <rect x="416" y="-112" width="26" height="224" fill="url(#c60)" opacity=".74"/>
+  <rect x="442" y="-112" width="38" height="224" fill="url(#c66)" opacity=".86" transform="skewX(-.5)"/>
+  <rect x="480" y="-112" width="18" height="224" fill="url(#c50)" opacity=".5" transform="skewX(-.3)"/>
+  <rect x="498" y="-112" width="24" height="224" fill="url(#c60)" opacity=".68" transform="skewX(-.4)"/>
+  <rect x="522" y="-112" width="34" height="224" fill="url(#c66)" opacity=".84" transform="skewX(-.3)"/>
+  <rect x="556" y="-112" width="28" height="224" fill="url(#c60)" opacity=".76" transform="skewX(-.1)"/>
+
+  <rect x="584" y="-112" width="46" height="224" fill="url(#c70)" opacity=".9" transform="skewX(.1)"/>
+  <rect x="630" y="-112" width="24" height="224" fill="url(#c60)" opacity=".66" transform="skewX(.3)"/>
+  <rect x="654" y="-112" width="20" height="224" fill="url(#c50)" opacity=".55" transform="skewX(.4)"/>
+  <rect x="674" y="-112" width="30" height="224" fill="url(#c66)" opacity=".8" transform="skewX(.5)"/>
+  <rect x="704" y="-112" width="16" height="224" fill="url(#c50)" opacity=".44" transform="skewX(.6)"/>
+  <rect x="720" y="-112" width="40" height="224" fill="url(#c70)" opacity=".88" transform="skewX(.7)"/>
+  <rect x="760" y="-112" width="28" height="224" fill="url(#c60)" opacity=".74" transform="skewX(.2)"/>
+  <rect x="788" y="-112" width="22" height="224" fill="url(#c60)" opacity=".62"/>
+  <rect x="810" y="-112" width="36" height="224" fill="url(#c66)" opacity=".85" transform="skewX(-.2)"/>
+  <rect x="846" y="-112" width="26" height="224" fill="url(#c50)" opacity=".66" transform="skewX(-.3)"/>
+  <rect x="872" y="-112" width="20" height="224" fill="url(#c60)" opacity=".56" transform="skewX(-.4)"/>
+
+  <rect x="892" y="-112" width="18" height="224" fill="url(#c50)" opacity=".48" transform="skewX(-.5)"/>
+  <rect x="910" y="-112" width="34" height="224" fill="url(#c66)" opacity=".84" transform="skewX(-.4)"/>
+  <rect x="944" y="-112" width="44" height="224" fill="url(#c70)" opacity=".9" transform="skewX(-.2)"/>
+  <rect x="988" y="-112" width="24" height="224" fill="url(#c60)" opacity=".66"/>
+  <rect x="1012" y="-112" width="28" height="224" fill="url(#c60)" opacity=".78" transform="skewX(.2)"/>
+  <rect x="1040" y="-112" width="20" height="224" fill="url(#c50)" opacity=".52" transform="skewX(.3)"/>
+  <rect x="1060" y="-112" width="38" height="224" fill="url(#c66)" opacity=".87" transform="skewX(.8)"/>
+  <rect x="1098" y="-112" width="30" height="224" fill="url(#c60)" opacity=".76" transform="skewX(.4)"/>
+  <rect x="1128" y="-112" width="16" height="224" fill="url(#c50)" opacity=".45" transform="skewX(.3)"/>
+  <rect x="1144" y="-112" width="32" height="224" fill="url(#c66)" opacity=".82" transform="skewX(.1)"/>
+  <rect x="1176" y="-112" width="24" height="224" fill="url(#c60)" opacity=".64" transform="skewX(-.1)"/>
+
+  <rect x="1200" y="-112" width="36" height="224" fill="url(#c66)" opacity=".86" transform="skewX(-.2)"/>
+  <rect x="1236" y="-112" width="22" height="224" fill="url(#c60)" opacity=".6" transform="skewX(-.4)"/>
+  <rect x="1258" y="-112" width="26" height="224" fill="url(#c60)" opacity=".74" transform="skewX(-.5)"/>
+  <rect x="1284" y="-112" width="46" height="224" fill="url(#c70)" opacity=".9" transform="skewX(-.7)"/>
+  <rect x="1330" y="-112" width="20" height="224" fill="url(#c50)" opacity=".54" transform="skewX(-.1)"/>
+  <rect x="1350" y="-112" width="18" height="224" fill="url(#c50)" opacity=".48"/>
+  <rect x="1368" y="-112" width="34" height="224" fill="url(#c66)" opacity=".84" transform="skewX(.2)"/>
+  <rect x="1402" y="-112" width="28" height="224" fill="url(#c60)" opacity=".76" transform="skewX(.4)"/>
+  <rect x="1430" y="-112" width="40" height="224" fill="url(#c70)" opacity=".88" transform="skewX(.5)"/>
+  <rect x="1470" y="-112" width="16" height="224" fill="url(#c50)" opacity=".42" transform="skewX(.6)"/>
+  <rect x="1486" y="-112" width="22" height="224" fill="url(#c60)" opacity=".62" transform="skewX(.4)"/>
+
+  <rect x="1508" y="-112" width="30" height="224" fill="url(#c66)" opacity=".8" transform="skewX(.3)"/>
+  <rect x="1538" y="-112" width="16" height="224" fill="url(#c50)" opacity=".46" transform="skewX(.1)"/>
+  <rect x="1554" y="-112" width="36" height="224" fill="url(#c66)" opacity=".86" transform="skewX(-.1)"/>
+  <rect x="1590" y="-112" width="22" height="224" fill="url(#c60)" opacity=".62" transform="skewX(-.2)"/>
+  <rect x="1612" y="-112" width="42" height="224" fill="url(#c70)" opacity=".9" transform="skewX(-.8)"/>
+  <rect x="1654" y="-112" width="26" height="224" fill="url(#c60)" opacity=".7" transform="skewX(-.5)"/>
+  <rect x="1680" y="-112" width="20" height="224" fill="url(#c50)" opacity=".54" transform="skewX(-.3)"/>
+  <rect x="1700" y="-112" width="32" height="224" fill="url(#c66)" opacity=".82" transform="skewX(-.1)"/>
+  <rect x="1732" y="-112" width="28" height="224" fill="url(#c60)" opacity=".76" transform="skewX(.1)"/>
+  <rect x="1760" y="-112" width="38" height="224" fill="url(#c66)" opacity=".87" transform="skewX(.3)"/>
+  <rect x="1798" y="-112" width="18" height="224" fill="url(#c50)" opacity=".48" transform="skewX(.4)"/>
+
+  <rect x="1816" y="-112" width="24" height="224" fill="url(#c60)" opacity=".68" transform="skewX(.5)"/>
+  <rect x="1840" y="-112" width="44" height="224" fill="url(#c70)" opacity=".9" transform="skewX(.8)"/>
+  <rect x="1884" y="-112" width="30" height="224" fill="url(#c66)" opacity=".8" transform="skewX(.2)"/>
+  <rect x="1914" y="-112" width="22" height="224" fill="url(#c60)" opacity=".6"/>
+  <rect x="1936" y="-112" width="36" height="224" fill="url(#c66)" opacity=".86" transform="skewX(-.2)"/>
+  <rect x="1972" y="-112" width="16" height="224" fill="url(#c50)" opacity=".44" transform="skewX(-.3)"/>
+  <rect x="1988" y="-112" width="28" height="224" fill="url(#c60)" opacity=".74" transform="skewX(-.4)"/>
+  <rect x="2016" y="-112" width="34" height="224" fill="url(#c66)" opacity=".84" transform="skewX(-.3)"/>
+  <rect x="2050" y="-112" width="20" height="224" fill="url(#c50)" opacity=".54" transform="skewX(-.1)"/>
+  <rect x="2070" y="-112" width="26" height="224" fill="url(#c60)" opacity=".7" transform="skewX(.1)"/>
+  <rect x="2096" y="-112" width="28" height="224" fill="url(#c60)" opacity=".78" transform="skewX(.2)"/>
+
+  <rect x="2124" y="-112" width="26" height="224" fill="url(#c60)" opacity=".72" transform="skewX(.3)"/>
+  <rect x="2150" y="-112" width="20" height="224" fill="url(#c50)" opacity=".54" transform="skewX(.4)"/>
+  <rect x="2170" y="-112" width="38" height="224" fill="url(#c66)" opacity=".87" transform="skewX(.5)"/>
+  <rect x="2208" y="-112" width="24" height="224" fill="url(#c60)" opacity=".64" transform="skewX(.3)"/>
+  <rect x="2232" y="-112" width="32" height="224" fill="url(#c66)" opacity=".82" transform="skewX(.1)"/>
+  <rect x="2264" y="-112" width="42" height="224" fill="url(#c70)" opacity=".9" transform="skewX(-.7)"/>
+  <rect x="2306" y="-112" width="18" height="224" fill="url(#c50)" opacity=".48" transform="skewX(-.3)"/>
+  <rect x="2324" y="-112" width="28" height="224" fill="url(#c60)" opacity=".76" transform="skewX(-.4)"/>
+  <rect x="2352" y="-112" width="22" height="224" fill="url(#c60)" opacity=".6" transform="skewX(-.2)"/>
+  <rect x="2374" y="-112" width="36" height="224" fill="url(#c66)" opacity=".86"/>
+  <rect x="2410" y="-112" width="22" height="224" fill="url(#c60)" opacity=".64" transform="skewX(.2)"/>
+
+  <!-- crests that sit back: a shade centered on the crest; the deepest ones are folds half hidden behind a neighbor -->
+  <rect x="-13" y="-112" width="30" height="224" fill="url(#c50)" opacity=".25" transform="skewX(.4)"/>
+  <rect x="47" y="-112" width="34" height="224" fill="url(#c50)" opacity=".15" transform="skewX(.3)"/>
+  <rect x="78" y="-112" width="24" height="224" fill="url(#c50)" opacity=".4" transform="skewX(.2)"/>
+  <rect x="118" y="-112" width="40" height="224" fill="url(#c50)" opacity=".12" transform="skewX(-.4)"/>
+  <rect x="193" y="-112" width="26" height="224" fill="url(#c50)" opacity=".3" transform="skewX(-.1)"/>
+  <rect x="246" y="-112" width="24" height="224" fill="url(#c50)" opacity=".2" transform="skewX(.3)"/>
+  <rect x="293" y="-112" width="22" height="224" fill="url(#c50)" opacity=".45" transform="skewX(.5)"/>
+  <rect x="330" y="-112" width="44" height="224" fill="url(#c50)" opacity=".1" transform="skewX(.4)"/>
+  <rect x="380" y="-112" width="28" height="224" fill="url(#c50)" opacity=".28" transform="skewX(.2)"/>
+  <rect x="468" y="-112" width="24" height="224" fill="url(#c50)" opacity=".35" transform="skewX(-.3)"/>
+  <rect x="504" y="-112" width="36" height="224" fill="url(#c50)" opacity=".14" transform="skewX(-.3)"/>
+  <rect x="564" y="-112" width="40" height="224" fill="url(#c50)" opacity=".08" transform="skewX(.1)"/>
+  <rect x="615" y="-112" width="30" height="224" fill="url(#c50)" opacity=".22" transform="skewX(.3)"/>
+  <rect x="693" y="-112" width="22" height="224" fill="url(#c50)" opacity=".42" transform="skewX(.6)"/>
+  <rect x="743" y="-112" width="34" height="224" fill="url(#c50)" opacity=".18" transform="skewX(.2)"/>
+  <rect x="831" y="-112" width="30" height="224" fill="url(#c50)" opacity=".26" transform="skewX(-.3)"/>
+  <rect x="880" y="-112" width="24" height="224" fill="url(#c50)" opacity=".36" transform="skewX(-.5)"/>
+  <rect x="973" y="-112" width="30" height="224" fill="url(#c50)" opacity=".2"/>
+  <rect x="1027" y="-112" width="26" height="224" fill="url(#c50)" opacity=".32" transform="skewX(.3)"/>
+  <rect x="1080" y="-112" width="36" height="224" fill="url(#c50)" opacity=".12" transform="skewX(.4)"/>
+  <rect x="1117" y="-112" width="22" height="224" fill="url(#c50)" opacity=".44" transform="skewX(.3)"/>
+  <rect x="1161" y="-112" width="30" height="224" fill="url(#c50)" opacity=".16" transform="skewX(-.1)"/>
+  <rect x="1222" y="-112" width="28" height="224" fill="url(#c50)" opacity=".24" transform="skewX(-.4)"/>
+  <rect x="1264" y="-112" width="40" height="224" fill="url(#c50)" opacity=".08" transform="skewX(-.7)"/>
+  <rect x="1317" y="-112" width="26" height="224" fill="url(#c50)" opacity=".3" transform="skewX(-.1)"/>
+  <rect x="1385" y="-112" width="34" height="224" fill="url(#c50)" opacity=".16" transform="skewX(.4)"/>
+  <rect x="1459" y="-112" width="22" height="224" fill="url(#c50)" opacity=".46" transform="skewX(.6)"/>
+  <rect x="1490" y="-112" width="36" height="224" fill="url(#c50)" opacity=".1" transform="skewX(.3)"/>
+  <rect x="1527" y="-112" width="22" height="224" fill="url(#c50)" opacity=".3" transform="skewX(.1)"/>
+  <rect x="1576" y="-112" width="28" height="224" fill="url(#c50)" opacity=".22" transform="skewX(-.2)"/>
+  <rect x="1638" y="-112" width="32" height="224" fill="url(#c50)" opacity=".14" transform="skewX(-.5)"/>
+  <rect x="1667" y="-112" width="26" height="224" fill="url(#c50)" opacity=".34" transform="skewX(-.3)"/>
+  <rect x="1740" y="-112" width="40" height="224" fill="url(#c50)" opacity=".1" transform="skewX(.3)"/>
+  <rect x="1786" y="-112" width="24" height="224" fill="url(#c50)" opacity=".4" transform="skewX(.4)"/>
+  <rect x="1820" y="-112" width="40" height="224" fill="url(#c50)" opacity=".12" transform="skewX(.8)"/>
+  <rect x="1900" y="-112" width="28" height="224" fill="url(#c50)" opacity=".26"/>
+  <rect x="1961" y="-112" width="22" height="224" fill="url(#c50)" opacity=".44" transform="skewX(-.3)"/>
+  <rect x="1998" y="-112" width="36" height="224" fill="url(#c50)" opacity=".14" transform="skewX(-.3)"/>
+  <rect x="2055" y="-112" width="30" height="224" fill="url(#c50)" opacity=".28" transform="skewX(.1)"/>
+  <rect x="2108" y="-112" width="32" height="224" fill="url(#c50)" opacity=".18" transform="skewX(.3)"/>
+  <rect x="2137" y="-112" width="26" height="224" fill="url(#c50)" opacity=".34" transform="skewX(.4)"/>
+  <rect x="2193" y="-112" width="30" height="224" fill="url(#c50)" opacity=".2" transform="skewX(.3)"/>
+  <rect x="2244" y="-112" width="40" height="224" fill="url(#c50)" opacity=".1" transform="skewX(-.7)"/>
+  <rect x="2294" y="-112" width="24" height="224" fill="url(#c50)" opacity=".38" transform="skewX(-.3)"/>
+  <rect x="2338" y="-112" width="28" height="224" fill="url(#c50)" opacity=".26" transform="skewX(-.2)"/>
+</g>
+
+<rect width="2400" height="208" fill="url(#pool)"/>
+<rect width="2400" height="208" fill="url(#drop)"/>
+</svg>
