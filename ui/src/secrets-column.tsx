@@ -1,4 +1,4 @@
-// The `Secrets` column every list of connections has, right after Name: each stored Secret's name, one per line.
+// The columns every list of connections shares: `Secrets` right after Name, each stored Secret's name one per line, and `Address`.
 import type { Loaded } from "./common";
 import type { SecretListOutput, SecretUse } from "./types";
 
@@ -18,6 +18,14 @@ export function SecretsCell({ names }: { names: string[] }) {
           <code>{name}</code>
         </div>
       ))}
+    </td>
+  );
+}
+
+export function AddressCell({ url }: { url: string }) {
+  return (
+    <td data-label="Address">
+      <code className="connection-address">{url}</code>
     </td>
   );
 }

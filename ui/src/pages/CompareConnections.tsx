@@ -10,7 +10,7 @@ import { AddButton, Dialog } from "../form";
 import { Help } from "../help";
 import { ListHead } from "../page-head";
 import { SecretBox } from "../secret-box";
-import { SecretsCell, secretsOf } from "../secrets-column";
+import { AddressCell, SecretsCell, secretsOf } from "../secrets-column";
 import { ReachedState, askRow, useReachTest } from "../reach";
 import { TestButton } from "../test-button";
 import { at } from "../tree";
@@ -140,9 +140,7 @@ function ConnectionRow(props: {
     <tr data-connection={source}>
       <td className="row-name">{name}</td>
       <SecretsCell names={connection.secrets} />
-      <td data-label="Address">
-        <code className="connection-address">{connection.url}</code>
-      </td>
+      <AddressCell url={connection.url} />
       <td className="nowrap" data-label="State">
         <ReachedState reached={reached} testing={props.testing} />
       </td>

@@ -22,7 +22,7 @@ Every page follows these rules. Each names what implements it. `design-check` (`
 9. The page surface holds no explanatory text.
    `copy-check` (ui/scripts/copy-check.mjs).
 10. A list of things (connections, Media paths, rules) is the shared table: lists share their columns, columns never change over time, the add control reads `Add`, and the delete control is the gray bin that turns red on a click.
-    `ColumnTable` (ui/src/columns.tsx); one connection table: `SecretsCell` (ui/src/secrets-column.tsx) under Name, Secrets, Address, State; `AddButton` (ui/src/form.tsx), `AddEntryButton` (fields.tsx); `BinButton` (ui/src/bin.tsx), `RemoveButton` (fields.tsx). Checked.
+    `ColumnTable` (ui/src/columns.tsx); one connection table: `SecretsCell` and `AddressCell` (ui/src/secrets-column.tsx) under Name, Secrets, Address, State; `AddButton` (ui/src/form.tsx), `AddEntryButton` (fields.tsx); `BinButton` (ui/src/bin.tsx), `RemoveButton` (fields.tsx). Checked.
 11. A state is one capitalized word in plain text.
     `.pill`, `StatePill` (ui/src/common.tsx); the words in ui/src/words.ts. Checked.
 12. Only a thing that can be clicked has a border, a fill or a pill shape.

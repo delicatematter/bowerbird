@@ -9,7 +9,7 @@ import { FolderState, folderOf, overlapOf, useFolderCheck } from "../folder-chec
 import { RULE_KINDS, defaultKey, kindsWord, movedPast, put, tagSuggestions, tagsOf, type RuleKind } from "../placement-rules";
 import { useLocation } from "../router";
 import { refusalWords as scanRefusalWords } from "../scan";
-import { SecretsCell, itemSecrets } from "../secrets-column";
+import { AddressCell, SecretsCell, itemSecrets } from "../secrets-column";
 import { DraftProvider, FieldEditor, Input, PinnedText, useSecretList, FieldError, FieldKey, HelpMark, type InForce, RequiredMark, SecretNamesUnder, errorLookup, useDraft, useShown, type Access } from "../fields";
 import { defaults, same } from "../draft";
 import { AddButton, DraftDialog, DraftPage } from "../form";
@@ -669,11 +669,7 @@ function ConfigRow(props: { kind: string; file: Item; onEdit: () => void; secret
         <ItemTrouble file={file} />
       </td>
       {props.secrets && <SecretsCell names={props.secrets} />}
-      {props.address !== undefined && (
-        <td data-label="Address">
-          <code className="connection-address">{props.address}</code>
-        </td>
-      )}
+      {props.address !== undefined && <AddressCell url={props.address} />}
       {props.state !== undefined && (
         <td className="nowrap" data-label="State">
           {props.state}
