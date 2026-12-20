@@ -1,4 +1,4 @@
-// pnpm test
+// pnpm check
 // #1229: Settings > Trackers is rows. A Tracker is added and edited on its own page, so the list draws no input. Its
 // one Switch is a Tracker's `on` (#1523).
 import assert from "node:assert/strict";

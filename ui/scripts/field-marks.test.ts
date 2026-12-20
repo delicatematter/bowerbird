@@ -1,4 +1,4 @@
-// pnpm test
+// pnpm check
 // #1309: a key a save restarts for says Restarts beside it, with settings_get's reason behind its mark.
 import assert from "node:assert/strict";
 import { test } from "node:test";

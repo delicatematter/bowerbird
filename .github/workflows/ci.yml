@@ -60,22 +60,14 @@ jobs:
         run: deploy/relay/release-test.sh
 
       # The UI builds first: bowerbird-ui embeds ui/dist at compile time.
-      - name: UI typecheck and build
+      # Type check, build, source lints and logic tests; no browser.
+      - name: UI check
         working-directory: ui
         run: |
           pnpm install --frozen-lockfile
-          pnpm build
+          pnpm check
 
-      # Page text and tooltips (docs/architecture/ui.md, docs/conventions/writing.md).
-      - name: UI copy check
-        working-directory: ui
-        run: node scripts/copy-check.mjs
-
-      - name: UI tests
-        working-directory: ui
-        run: pnpm test
-
-      # The Worker's own test command lists every test file, under the UI tests' limits. No
+      # The Worker's own test command lists every test file, under the frontend tests' limits. No
       # install: they import only the Worker's own source.
       - name: relay Worker tests
         working-directory: deploy/relay

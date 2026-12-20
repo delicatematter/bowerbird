@@ -1,4 +1,4 @@
-// pnpm test
+// pnpm check
 // BEHAVIORS.md 3.7: a Schedule retimes to any length of time from a minute to a year.
 import assert from "node:assert/strict";
 import { test } from "node:test";

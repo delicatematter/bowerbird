@@ -1,4 +1,4 @@
-// pnpm test
+// pnpm check
 // A Tracker page's Seeding section, as it edits the Tracker in the Draft (#1230).
 import assert from "node:assert/strict";
 import { test } from "node:test";

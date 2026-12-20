@@ -1,7 +1,7 @@
-// The limits every UI test process runs under (#2101): `run.ts` applies them, `watchdog.ts` holds
+// The limits every frontend test process runs under (#2101): `run.ts` applies them, `watchdog.ts` holds
 // the resident cap and the grace past the timeout.
 
-/** Set well above today's suite: its largest page test process peaks near 0.35 GB resident, its slowest test near 2.3 s. */
+/** Set well above what a logic test needs. */
 export const LIMITS = {
   /** V8's old space, per test process. */
   heapMb: 512,
@@ -17,4 +17,4 @@ export const LIMITS = {
 
 export const HEAP_FLAG = `--max-old-space-size=${LIMITS.heapMb}`;
 
-export const COMMAND = "pnpm test scripts/<file>.test.ts";
+export const COMMAND = "node scripts/run.ts scripts/<file>.test.ts";

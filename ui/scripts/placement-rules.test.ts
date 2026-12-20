@@ -1,4 +1,4 @@
-// pnpm test
+// pnpm check
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { movedPast, ruleOf, tagSuggestions } from "../src/placement-rules.ts";

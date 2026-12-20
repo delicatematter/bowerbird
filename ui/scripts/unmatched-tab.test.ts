@@ -1,4 +1,4 @@
-// pnpm test
+// pnpm check
 // The head's words; unmatched-page.test.ts draws and clicks the tab itself.
 import assert from "node:assert/strict";
 import { test } from "node:test";

@@ -1,4 +1,4 @@
-// pnpm test
+// pnpm check
 // Design language rule 43: a field shows a bare number in its key's one unit and stores the served form.
 import assert from "node:assert/strict";
 import { test } from "node:test";

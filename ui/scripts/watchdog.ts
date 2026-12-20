@@ -1,5 +1,5 @@
 // Ends a test process that passes its resident cap, outlives its test's time, or loses its parent.
-// `run.ts` preloads it; `page.ts` imports it so a bare `node --test` of a page test fails at once.
+// `run.ts` preloads it.
 // A worker thread: the test's own thread can be stuck in a synchronous loop (#2101).
 import { writeSync } from "node:fs";
 import { afterEach, beforeEach } from "node:test";
@@ -13,7 +13,7 @@ export let currentTest = "loading the file";
 
 if (isMainThread) {
   if (!process.execArgv.includes(HEAP_FLAG)) {
-    throw new Error(`UI tests run under their memory and time limits: \`${COMMAND}\` (AGENTS.md)`);
+    throw new Error(`Frontend tests run under their memory and time limits: \`${COMMAND}\` (AGENTS.md)`);
   }
   const given: Given = { file: process.argv[1] ?? "test", parent: process.ppid };
   const watchdog = new Worker(new URL(import.meta.url), { workerData: given });
