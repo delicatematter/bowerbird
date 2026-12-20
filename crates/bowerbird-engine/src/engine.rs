@@ -497,6 +497,8 @@ struct JudgedFrom {
 struct ChoiceJudged {
     /// The choice's own `rule chain` step: it may no longer be accepted.
     chosen: NewStepResult,
+    /// The Parts the choice still fills or betters.
+    held: Vec<PartId>,
     /// The best alternative that betters the choice, with its step and why.
     better: Option<(Release, NewStepResult, String)>,
 }
@@ -4223,8 +4225,8 @@ impl Engine {
     /// appeared since the choice, and gives way to an alternative the Profile counts as better
     /// than it. Judged again when what it was judged from changed ([`JudgedFrom`]): no longer
     /// taken, it ends `canceled`; still taken, its step is written again when it reads
-    /// otherwise. New alternatives judge it too, so they can also end it. `None` while nothing
-    /// holds.
+    /// otherwise, and it lets go of the Parts it no longer takes. New alternatives judge it
+    /// too, so they can also end it. `None` while nothing holds.
     async fn shadow_waits(
         &self,
         running: &JobRow,
@@ -4290,7 +4292,11 @@ impl Engine {
                 Vec::new(),
             )
         };
-        let ChoiceJudged { chosen, better } = match judged {
+        let ChoiceJudged {
+            chosen,
+            held: takes,
+            better,
+        } = match judged {
             Ok(judged) => judged,
             Err(error) => {
                 tracing::warn!(job_id = %job.id, %error, "judging a Shadow choice again");
@@ -4343,11 +4349,26 @@ impl Engine {
                 && stored.reason == chosen.reason
                 && stored.detail.as_ref() == chosen.detail.as_deref()
         });
-        if same {
+        // Checked even when the step reads the same: a narrower step stored by an older build
+        // left the Job's Parts as they were (#2871).
+        let kept: Vec<PartId> = (job.part_ids.iter())
+            .filter(|id| {
+                takes.contains(id)
+                    || (held.iter()).any(|part| part.id == **id && part.state == PartState::Skipped)
+            })
+            .cloned()
+            .collect();
+        let narrowed = !takes.is_empty() && kept.len() < job.part_ids.len();
+        if same && !narrowed {
             return Ok((!seen.is_empty()).then(unchanged));
         }
         let mut transition = unchanged();
-        transition.steps.push(chosen);
+        if !same {
+            transition.steps.push(chosen);
+        }
+        if narrowed {
+            transition.parts = Some(kept);
+        }
         Ok(Some(transition))
     }
 
@@ -4402,6 +4423,7 @@ impl Engine {
             });
         Ok(ChoiceJudged {
             chosen: judged_step(&chosen, &profile),
+            held: chosen.held,
             better,
         })
     }

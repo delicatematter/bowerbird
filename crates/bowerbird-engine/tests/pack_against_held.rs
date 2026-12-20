@@ -2,6 +2,8 @@
 //! is taken for what it fills or betters, keeps the files it does not better, and its
 //! Comparisons name only its Job's Parts. #2570: a file too short is no copy to better.
 //! #2571: a pack under another order reads the same held files in every reader.
+//! #2871: a choice judged again for fewer episodes lets go of the rest; in Active such a pack
+//! places only the episodes it betters.
 #![allow(
     clippy::unwrap_used,
     reason = "test helpers, outside #[test] functions"
@@ -14,12 +16,16 @@
 mod common;
 
 use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 
 use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::id::{ProfileId, UserId};
 use bowerbird_core::plugin::{
-    EpisodeOrder, EpisodeOrderName, OrderedEpisode, PartMetadata, ReleaseDates, TitleMetadata,
+    ClientDownloadId, Color, Container, ContainerReader, DownloadFile, EpisodeOrder,
+    EpisodeOrderName, OrderedEpisode, PartMetadata, Picture, ReadFailure, ReleaseDates,
+    TitleMetadata,
 };
 use bowerbird_core::{
     CallContext, Caller, ExternalIds, Kind, Mode, PartState, Points, Profile, Release,
@@ -27,6 +33,8 @@ use bowerbird_core::{
 use bowerbird_engine::{Engine, Plugins};
 use bowerbird_rules::Profiles;
 use common::{World, now};
+use futures::FutureExt as _;
+use futures::future::BoxFuture;
 use serde_json::{Value, json};
 use tokio::sync::watch;
 
@@ -43,6 +51,8 @@ const ALTERNATE_PACK: &str = "Reed.Hollow.S02.2160p.WEB-DL.x265-GRP";
 enum File {
     /// 2160p HDR10+.
     Hdr,
+    /// 1080p, no HDR: below the Profile's one Level.
+    Hd,
     /// 2160p, its headers read and stating no HDR.
     Sdr,
     /// [`File::Sdr`] whose container declares twice its size: `cut_short`.
@@ -58,6 +68,7 @@ struct Harness {
     profiles: Profiles,
     engine: Engine,
     pack: &'static str,
+    mode: Mode,
 }
 
 impl std::ops::Deref for Harness {
@@ -73,16 +84,22 @@ impl Harness {
     /// headers read: off target, so it wants better. Shadow; every search finds an SDR pack
     /// on target, 54 GB.
     async fn new(prefer_hdr: bool, files: [File; 6]) -> Self {
-        Self::built(prefer_hdr, files, false).await
+        Self::built(prefer_hdr, files, false, Mode::Shadow).await
+    }
+
+    /// [`Harness::new`] in Active: the pack is fetched, and each of its files reads an hour
+    /// of 2160p stating no HDR.
+    async fn active(prefer_hdr: bool, files: [File; 6]) -> Self {
+        Self::built(prefer_hdr, files, false, Mode::Active).await
     }
 
     /// [`Harness::new`], with `alternate`'s S02 being aired S01 and an aired S02E01 left out
     /// by hand; every search finds [`ALTERNATE_PACK`].
     async fn alternate(prefer_hdr: bool, files: [File; 6]) -> Self {
-        Self::built(prefer_hdr, files, true).await
+        Self::built(prefer_hdr, files, true, Mode::Shadow).await
     }
 
-    async fn built(prefer_hdr: bool, files: [File; 6], alternate: bool) -> Self {
+    async fn built(prefer_hdr: bool, files: [File; 6], alternate: bool, mode: Mode) -> Self {
         let world = World::new();
         let (save, read) = watch::channel(profile(prefer_hdr));
         // HDR weighs a whole target here, so an HDR10+ file off target outscores the SDR pack on
@@ -109,8 +126,12 @@ impl Harness {
         for (number, file) in (1..).zip(files) {
             let hdr = match file {
                 File::Hdr => Some("hdr10_plus"),
-                File::Sdr | File::CutShort => None,
+                File::Hd | File::Sdr | File::CutShort => None,
                 File::Missing => continue,
+            };
+            let (resolution, width, height) = match file {
+                File::Hd => ("1080p", 1920, 1080),
+                _ => ("2160p", 3840, 2160),
             };
             let declared = match file {
                 File::CutShort => Some(12 * GB),
@@ -121,7 +142,7 @@ impl Harness {
             let on_disk = world.path("films").join(&relative);
             std::fs::create_dir_all(on_disk.parent().unwrap()).unwrap();
             std::fs::write(&on_disk, b"").unwrap();
-            let quality = json!({"source": "web_dl", "resolution": "2160p", "hdr": hdr});
+            let quality = json!({"source": "web_dl", "resolution": resolution, "hdr": hdr});
             world
                 .store
                 .call(move |c| {
@@ -140,9 +161,9 @@ impl Harness {
                     c.execute(
                         "UPDATE media_file SET body = json_set(body,
                              '$.headers_read', json_object('version', '0.1.0', 'color_stated', json('true')),
-                             '$.width', 3840, '$.height', 2160)
+                             '$.width', ?2, '$.height', ?3)
                          WHERE id = ?1",
-                        [id.to_string()],
+                        (id.to_string(), width, height),
                     )?;
                     if let Some(declared) = declared {
                         c.execute(
@@ -165,7 +186,7 @@ impl Harness {
             bytes: Some(54 * GB),
             ..common::release_from("tracker", pack)
         }]);
-        let engine = shadow_engine(&world, &tracker, &profiles);
+        let engine = engine(&world, &tracker, &profiles, mode);
         Self {
             world,
             tracker,
@@ -173,12 +194,13 @@ impl Harness {
             profiles,
             engine,
             pack,
+            mode,
         }
     }
 
     /// A new build's first start: every waiting choice is judged again.
     fn restart(&mut self) {
-        self.engine = shadow_engine(&self.world, &self.tracker, &self.profiles);
+        self.engine = engine(&self.world, &self.tracker, &self.profiles, self.mode);
     }
 
     async fn run(&self, at: i64) {
@@ -324,15 +346,41 @@ fn profile(prefer_hdr: bool) -> Saved {
     Arc::new(serde_json::from_value(profiles).unwrap())
 }
 
-fn shadow_engine(world: &World, tracker: &Arc<FakeFeed>, profiles: &Profiles) -> Engine {
-    let plugins = Plugins {
+/// Shadow runs with no download client.
+fn engine(world: &World, tracker: &Arc<FakeFeed>, profiles: &Profiles, mode: Mode) -> Engine {
+    let mut plugins = Plugins {
         indexers: common::indexers(vec![("tracker", tracker.clone())]),
         profiles: profiles.clone(),
-        download_client: Arc::new(|| None),
+        container_reader: Arc::new(SdrHour),
         ..world.plugins()
     };
+    if mode == Mode::Shadow {
+        plugins.download_client = Arc::new(|| None);
+    }
     let library = world.library_config.clone();
-    world.engine_as(Mode::Shadow, world.settings(), plugins, library)
+    world.engine_as(mode, world.settings(), plugins, library)
+}
+
+/// Every video runs an hour of 2160p whose headers state no HDR.
+struct SdrHour;
+
+impl ContainerReader for SdrHour {
+    fn read<'a>(&'a self, _: &'a Path) -> BoxFuture<'a, Result<Option<Container>, ReadFailure>> {
+        let container = Container {
+            duration: Some(Duration::from_secs(3600)),
+            picture: Some(Picture {
+                width: 3840,
+                height: 2160,
+            }),
+            color: Some(Color {
+                dolby_vision: false,
+                hdr: None,
+                silent: false,
+            }),
+            ..Container::default()
+        };
+        futures::future::ready(Ok(Some(container))).boxed()
+    }
 }
 
 /// The newest `rule chain` step about [`PACK`].
@@ -572,4 +620,117 @@ async fn every_reader_compares_a_pack_under_another_order_with_the_same_held_fil
     assert_eq!(step.as_array().map(Vec::len), Some(1), "{step:#}");
     assert_eq!(listed, step, "the season's list");
     assert_eq!(explained, step, "release_explain");
+}
+
+/// A 2160p SDR pack against HDR10+ files on E01, E02, E04 and E06 and 1080p files
+/// on E03 and E05.
+const SILO: [File; 6] = [
+    File::Hdr,
+    File::Hdr,
+    File::Hd,
+    File::Hdr,
+    File::Hd,
+    File::Hdr,
+];
+
+impl Harness {
+    /// Each episode, as `title_get` serves it: its label, its state and its live files' names.
+    async fn episodes(&self) -> Vec<(String, String, Vec<String>)> {
+        let title_id: String = (self.store)
+            .call(|c| Ok(c.query_row("SELECT id FROM title", [], |r| r.get(0))?))
+            .await
+            .unwrap();
+        let input = json!({ "title_id": title_id, "held_or_wanted": true });
+        let title = self.call("title_get", input).await;
+        let files = title["media_files"].as_array().unwrap();
+        (title["seasons"][0]["parts"].as_array().unwrap().iter())
+            .map(|part| {
+                let names = (files.iter())
+                    .filter(|file| file["part_id"] == part["id"])
+                    .map(|file| {
+                        let path = file["path"].as_str().unwrap();
+                        path.rsplit('/').next().unwrap().to_owned()
+                    })
+                    .collect();
+                let label = format!("S01E{:02}", part["number"].as_u64().unwrap());
+                (label, part["state"].as_str().unwrap().to_owned(), names)
+            })
+            .collect()
+    }
+}
+
+/// #2871, the Silo case: chosen for all six while HDR counted for nothing, the pack is judged
+/// again under a Profile preferring HDR. Still taken for E03 and E05, its Job lets go of the
+/// four HDR10+ episodes, which read available with their files.
+///
+/// Mutation: `shadow_waits` leaving `parts` `None` on a narrower judgment: the Job holds all
+/// six.
+#[tokio::test(start_paused = true)]
+async fn a_choice_judged_again_lets_go_of_the_episodes_it_no_longer_betters() {
+    let h = Harness::new(false, SILO).await;
+    let start = now();
+    h.run(start).await;
+    h.run(start + MINUTE).await;
+    let (_, labels) = h.chose_pack().await.expect("the pack is chosen");
+    assert_eq!(labels.len(), 6, "{labels:?}");
+
+    h.save.send_replace(profile(true));
+    h.run(start + 10 * MINUTE).await;
+    let (job, labels) = h.chose_pack().await.expect("still chosen");
+    assert_eq!(labels, ["S01E03", "S01E05"], "{job}");
+    assert_eq!(pack_step(&job)["outcome"], "accepted");
+    for (label, state, names) in h.episodes().await {
+        let held = format!("Reed.Hollow.{label}.mkv");
+        assert_eq!(
+            (state, names),
+            ("available".to_owned(), vec![held]),
+            "{label}"
+        );
+    }
+
+    h.run(start + 20 * MINUTE).await;
+    let (_, labels) = h.chose_pack().await.unwrap();
+    assert_eq!(labels, ["S01E03", "S01E05"], "judged again, unchanged");
+    assert_eq!(h.shadowed().await, [PACK], "chosen once");
+}
+
+/// #2871 in Active: the same pack, fetched and complete with all six episodes, places E03 and
+/// E05 and leaves the HDR10+ files of the other four in place.
+///
+/// Mutation: Decide taking every Part the pack names (`parts: Some(job.part_ids)`): the Job
+/// holds all six and the pack is refused at Place, placing none.
+#[tokio::test(start_paused = true)]
+async fn a_pack_places_only_the_episodes_it_betters_and_keeps_the_rest() {
+    let h = Harness::active(true, SILO).await;
+    let start = now();
+    h.run(start).await;
+    h.run(start + MINUTE).await;
+    let added: Vec<String> = h.client.added().into_iter().map(|r| r.name).collect();
+    assert_eq!(added, [PACK]);
+    let files = (1..=6)
+        .map(|number| DownloadFile {
+            path: PathBuf::from(format!("/downloads/{PACK}/Reed.Hollow.S01E{number:02}.mkv")),
+            bytes: 9 * GB,
+        })
+        .collect();
+    h.client.complete(&ClientDownloadId::new("fake-1"), files);
+    h.run(start + 2 * MINUTE).await;
+
+    let placed: Vec<String> = (h.placer.destinations().iter())
+        .map(|placed| placed.as_path().display().to_string())
+        .collect();
+    assert_eq!(placed.len(), 2, "{placed:#?}");
+    for (label, state, names) in h.episodes().await {
+        assert_eq!(state, "available", "{label}");
+        if ["S01E03", "S01E05"].contains(&label.as_str()) {
+            assert!(
+                placed.iter().any(|path| path.contains(&label)),
+                "{label}: {placed:#?}"
+            );
+            assert_eq!(names.len(), 1, "{label}: {names:?}");
+            assert_ne!(names, [format!("Reed.Hollow.{label}.mkv")], "{label}");
+        } else {
+            assert_eq!(names, [format!("Reed.Hollow.{label}.mkv")], "{label}");
+        }
+    }
 }
