@@ -810,7 +810,7 @@ function TitleRow(props: {
   open: boolean;
   onToggle: () => void;
   onRemove?: () => void;
-  onRanked: (ranked: Ranked) => void;
+  onRanked: (ranked: Ranked | undefined) => void;
 }) {
   const { title, draft, saved, open } = props;
   const input = useMemo(() => rankInput(title.id, draft, saved), [title.id, draft, saved]);
@@ -836,7 +836,12 @@ function TitleRow(props: {
         setRankFailed(undefined);
         latest.current.onRanked({ known: answer.searched_at !== null, differs: answer.differs });
       },
-      (error: unknown) => current && setRankFailed(toOperationError(error)),
+      (error: unknown) => {
+        if (!current) return;
+        setRankFailed(toOperationError(error));
+        // A failed ranking says nothing about the numbers now tried: the count leaves the Title out.
+        latest.current.onRanked(undefined);
+      },
     );
     return () => {
       current = false;

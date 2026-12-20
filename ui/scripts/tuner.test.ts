@@ -806,3 +806,19 @@ test("at 1400 every Scoring label is one line in the page's text font", { skip: 
   assert.deepEqual(seen.filter((one) => one.lines !== 1 || one.over), []);
   assert.deepEqual(seen.filter((one) => !one.font.startsWith('"Inter"') && !one.font.startsWith("Inter")), []);
 });
+
+// Review of #3012. Mutation: a failed ranking leaving the Title's last answer in the count: it still reads 1 of 9.
+test("a Title whose ranking fails after an edit leaves the count", async () => {
+  const page = await open({
+    release_rank: (args: Record<string, unknown>) => {
+      if (args.title_id === FILMS[4].id) return { ...ranked(args), releases: [], searched_at: null, saved_best: null, differs: false };
+      const tried = (args.trackers as Record<string, { film_points: number }> | undefined)?.["made-up-tracker"]?.film_points;
+      if (args.title_id === FILMS[0].id && tried === 60) throw { kind: "internal", message: "Could not rank" };
+      return { ...ranked(args), differs: args.title_id === FILMS[0].id && tried === 50 };
+    },
+  });
+  await page.type(page.find<HTMLInputElement>("Made Up films", "input"), "50");
+  assert.equal(differing(page), "1 of 9 Titles differ");
+  await page.type(page.find<HTMLInputElement>("Made Up films", "input"), "60");
+  assert.equal(differing(page), "0 of 8 Titles differ");
+});
