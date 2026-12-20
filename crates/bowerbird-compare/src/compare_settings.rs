@@ -1,5 +1,5 @@
+use crate::import::ImportSource;
 use bowerbird_core::{ValidationError, url_field};
-use bowerbird_import::ImportSource;
 use bowerbird_secrets::SecretName;
 use bowerbird_settings::SettingsSection;
 use schemars::JsonSchema;

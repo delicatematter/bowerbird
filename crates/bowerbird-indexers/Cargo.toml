@@ -10,7 +10,6 @@ base64.workspace = true
 bowerbird-auth.workspace = true
 bowerbird-core = { workspace = true, features = ["sqlite"] }
 bowerbird-http.workspace = true
-bowerbird-script.workspace = true
 bowerbird-secrets.workspace = true
 bowerbird-store.workspace = true
 futures.workspace = true
@@ -22,7 +21,7 @@ markup5ever_rcdom.workspace = true
 metrics.workspace = true
 regex.workspace = true
 # gzip: Tracker Two answers gzip even to a request that never offered it (#469).
-reqwest = { workspace = true, features = ["http2", "json", "gzip"] }
+reqwest = { workspace = true, features = ["form", "gzip", "http2", "json", "multipart", "query"] }
 rhai.workspace = true
 rusqlite.workspace = true
 schemars.workspace = true
@@ -34,6 +33,8 @@ tokio.workspace = true
 tracing.workspace = true
 url.workspace = true
 zeroize.workspace = true
+thiserror.workspace = true
+bowerbird-settings.workspace = true
 
 [dev-dependencies]
 bowerbird-http = { workspace = true, features = ["testing"] }
@@ -45,6 +46,9 @@ flate2.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 tracing-subscriber.workspace = true
+http.workspace = true
+sha1.workspace = true
+sha2.workspace = true
 
 [lints]
 workspace = true

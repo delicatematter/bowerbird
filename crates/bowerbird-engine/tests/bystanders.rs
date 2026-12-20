@@ -23,8 +23,8 @@ use bowerbird_core::plugin::{ClientDownloadId, DownloadFile, IndexerProtocol};
 use bowerbird_core::want::{FileNumbering, PartNumber};
 use bowerbird_core::{ExternalIds, Kind, PartState, Release, Scope};
 use bowerbird_engine::{Engine, EngineSettings, Indexers, JobState, Plugins};
+use bowerbird_files::placer::FilePlacer;
 use bowerbird_library::{LibraryConfig, LibraryScanOutput, OwnFolders, Unmatchable};
-use bowerbird_placer::FilePlacer;
 use bowerbird_wants::want::{self, Commit, NewWant};
 use common::{World, release_from};
 use tokio::sync::watch;
@@ -196,7 +196,7 @@ impl Lib {
                 "levels": [{ "resolution": "1080p" }, { "resolution": "720p" }],
                 "choose_after": "0s",
             }})),
-            container_reader: Arc::new(bowerbird_process::HeaderReader),
+            container_reader: Arc::new(bowerbird_files::process::HeaderReader),
             placer: Arc::new(FilePlacer),
             ..world.plugins()
         };

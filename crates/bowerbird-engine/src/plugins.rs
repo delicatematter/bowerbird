@@ -10,7 +10,7 @@ use bowerbird_rules::Profiles;
 
 /// The plugins a Job runs over. Built once in `main.rs`. A missing download client fails
 /// Fetch with the reason recorded. The Parser is not one:
-/// `bowerbird_parser::for_kind` picks it by the Title's Kind.
+/// `bowerbird_rules::parser::for_kind` picks it by the Title's Kind.
 #[derive(Clone)]
 pub struct Plugins {
     /// Matches pending Wants as the worker paces them.

@@ -1,8 +1,8 @@
 //! Why their side chose nothing for a film or episode: the quality cutoff of the file
 //! their Sonarr or Radarr holds, as the hourly Import read it.
 
+use crate::import::{FileCutoff, ImportSource};
 use bowerbird_core::{Kind, date};
-use bowerbird_import::{FileCutoff, ImportSource};
 use bowerbird_store::StoreError;
 use rusqlite::{Connection, OptionalExtension as _};
 

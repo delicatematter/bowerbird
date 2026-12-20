@@ -8,15 +8,15 @@ mod common;
 
 use std::sync::Arc;
 
+use bowerbird_compare::import::{
+    EpisodeMonitoring, FoundFile, Mapped, SeasonMonitoring, ShowMonitoring, SourceItem, Upgrades,
+    import_item,
+};
 use bowerbird_core::fake::FakeMetadataSource;
 use bowerbird_core::id::{MediaPathId, ProfileId};
 use bowerbird_core::plugin::{PartMetadata, ReleaseDates, ShowStatus, TitleMetadata};
 use bowerbird_core::{ExternalIds, Kind, LibraryPath, PartNumber, WantState};
 use bowerbird_engine::Plugins;
-use bowerbird_import::{
-    EpisodeMonitoring, FoundFile, Mapped, SeasonMonitoring, ShowMonitoring, SourceItem, Upgrades,
-    import_item,
-};
 use bowerbird_wants::want;
 use common::World;
 

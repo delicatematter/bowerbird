@@ -2,13 +2,13 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use bowerbird_config::KindReceiver;
+use bowerbird::events::Outlets;
 use bowerbird_core::schedule::{RunCause, ScheduleName};
 use bowerbird_core::{ConfigKind, ErrorKind, date};
+use bowerbird_engine::schedules::{Outcome, Run, Schedules, Work, work};
 use bowerbird_engine::{Engine, MissingSearch, OWN, Polls};
-use bowerbird_events::Outlets;
 use bowerbird_library::LibraryScanInput;
-use bowerbird_schedules::{Outcome, Run, Schedules, Work, work};
+use bowerbird_settings::config::KindReceiver;
 use bowerbird_store::Store;
 use bowerbird_wants::Retention;
 
@@ -33,9 +33,9 @@ pub fn works(
 /// Whether the feature `certificate` and `watch_sync` follow is set up, read at each look.
 pub fn follows(
     lets_encrypt: bowerbird_settings::Live<bowerbird_auth::AuthSettings>,
-    jellyfin: KindReceiver<bowerbird_events::JellyfinSink>,
-    plex: KindReceiver<bowerbird_events::PlexServer>,
-) -> bowerbird_schedules::Follows {
+    jellyfin: KindReceiver<bowerbird::events::JellyfinSink>,
+    plex: KindReceiver<bowerbird::events::PlexServer>,
+) -> bowerbird_engine::schedules::Follows {
     std::sync::Arc::new(move |name| match name {
         ScheduleName::Certificate => Some(lets_encrypt.get().lets_encrypt_name().is_some()),
         ScheduleName::WatchSync => Some(
@@ -468,7 +468,7 @@ mod tests {
         let app = crate::app_offline(dir.path());
         let media = dir.path().join("media");
         std::fs::create_dir_all(&media).unwrap();
-        crate::onboarding::save_media_paths(&app.registry, &[("media", &media)]).await;
+        crate::onboarding_steps::save_media_paths(&app.registry, &[("media", &media)]).await;
         let input = json!({"schedule_id": "library_scan"});
         let mut outcomes = Vec::new();
         for _ in 0..2 {

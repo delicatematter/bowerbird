@@ -393,7 +393,7 @@ fn episode_tag(query: Map) -> Dynamic {
 
 #[cfg(test)]
 mod tests {
-    use bowerbird_script::{ScriptHost, ScriptLimits};
+    use crate::script::{ScriptHost, ScriptLimits};
     use serde_json::{Value, json};
 
     use super::*;

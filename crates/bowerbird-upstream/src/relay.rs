@@ -2,7 +2,7 @@
 //! `TitleMetadata`; a search is a list of `SearchRow`. The upstream mappings target
 //! `TitleMetadata`, never the format, so the two paths cannot disagree.
 
-use bowerbird_metadata_types::metadata::{
+use crate::metadata_types::metadata::{
     EpisodeOrderName, SearchRow, ShowStatus, ShowType, TitleMetadata,
 };
 use serde_json::Value;

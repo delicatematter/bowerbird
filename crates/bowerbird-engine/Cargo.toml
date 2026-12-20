@@ -10,7 +10,6 @@ bowerbird-auth.workspace = true
 bowerbird-core = { workspace = true, features = ["sqlite"] }
 bowerbird-library.workspace = true
 bowerbird-metadata.workspace = true
-bowerbird-parser.workspace = true
 bowerbird-rules.workspace = true
 bowerbird-settings.workspace = true
 bowerbird-store.workspace = true
@@ -26,15 +25,9 @@ tracing.workspace = true
 
 [dev-dependencies]
 axum.workspace = true
-bowerbird-cache.workspace = true
 bowerbird-core = { workspace = true, features = ["fake"] }
-bowerbird-events.workspace = true
 bowerbird-http = { workspace = true, features = ["testing"] }
-bowerbird-import.workspace = true
 bowerbird-indexers.workspace = true
-bowerbird-placer.workspace = true
-bowerbird-process = { workspace = true, features = ["testing"] }
-bowerbird-script.workspace = true
 bowerbird-secrets = { workspace = true, features = ["testing"] }
 bowerbird-settings = { workspace = true, features = ["testing"] }
 bowerbird-wants = { workspace = true, features = ["testing"] }
@@ -43,6 +36,12 @@ tempfile.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 tracing-subscriber.workspace = true
 zip.workspace = true
+bowerbird-compare.workspace = true
+bowerbird-files = { workspace = true, features = ["testing"] }
+bowerbird-engine = { path = ".", features = ["testing"] }
 
 [lints]
 workspace = true
+
+[features]
+testing = []

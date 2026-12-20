@@ -5,8 +5,8 @@
 use std::io::Write as _;
 use std::time::Duration;
 
-use bowerbird_metadata_types::metadata::TitleMetadata;
-use bowerbird_metadata_types::title::Kind;
+use bowerbird_upstream::metadata_types::metadata::TitleMetadata;
+use bowerbird_upstream::metadata_types::title::Kind;
 use bowerbird_upstream::relay::{self, OWN_FILM_PATHS, OWN_SHOW_PATHS};
 use bowerbird_upstream::tmdb::{self, FindResponse, Movie, SearchResponse};
 use bowerbird_upstream::tvdb::{

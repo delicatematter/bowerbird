@@ -94,7 +94,7 @@ impl Harness {
             &world.store,
             &world.bus,
             &world.library_config,
-            &bowerbird_cache::Caches::new(world.path("cache")),
+            &bowerbird_http::cache::Caches::new(world.path("cache")),
             &served,
             world.mode,
             &bowerbird_wants::testing::no_refresh_queue(),

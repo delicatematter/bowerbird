@@ -89,7 +89,7 @@ import type {
 } from "./types";
 import type { UnmatchedCounts } from "./unmatched-tab";
 import { timeAmount, timeWord } from "./units.ts";
-import KIND_PHRASES from "../../crates/bowerbird-process/src/track_kind_words.json" with { type: "json" };
+import KIND_PHRASES from "../../crates/bowerbird-files/src/process/track_kind_words.json" with { type: "json" };
 
 export const kindWord = (kind: Kind) => (isShow(kind) ? "Show" : "Film");
 

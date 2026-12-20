@@ -5,6 +5,7 @@ mod builtin;
 mod builtin_profiles;
 mod compiled_profile;
 mod operations;
+pub mod parser;
 mod profile_check;
 mod profile_summary;
 mod profiles;

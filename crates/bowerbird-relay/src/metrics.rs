@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::limit::Cap;
 use crate::names::UpstreamName;
-use bowerbird_metadata_types::build::Version;
+use bowerbird_upstream::metadata_types::build::Version;
 
 #[derive(Default)]
 pub struct Counters {

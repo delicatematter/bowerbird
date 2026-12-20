@@ -9,34 +9,18 @@ publish.workspace = true
 anyhow.workspace = true
 axum.workspace = true
 bowerbird-auth.workspace = true
-bowerbird-cache.workspace = true
 bowerbird-compare.workspace = true
-bowerbird-config.workspace = true
-bowerbird-core.workspace = true
+bowerbird-core = { workspace = true, features = ["sqlite"] }
 bowerbird-engine.workspace = true
-bowerbird-events.workspace = true
 bowerbird-http.workspace = true
 bowerbird-indexers.workspace = true
 bowerbird-library.workspace = true
-bowerbird-mcp.workspace = true
 bowerbird-metadata.workspace = true
-bowerbird-observability.workspace = true
-bowerbird-parser.workspace = true
-bowerbird-placer.workspace = true
-bowerbird-process.workspace = true
-bowerbird-qbittorrent.workspace = true
-bowerbird-rest.workspace = true
 bowerbird-rules.workspace = true
-bowerbird-schedules.workspace = true
 bowerbird-secrets.workspace = true
-bowerbird-script.workspace = true
 bowerbird-settings.workspace = true
-bowerbird-onboarding.workspace = true
 bowerbird-store.workspace = true
 bowerbird-wants.workspace = true
-bowerbird-import.workspace = true
-bowerbird-tmdb.workspace = true
-bowerbird-tvdb.workspace = true
 bowerbird-ui.workspace = true
 bytes.workspace = true
 clap.workspace = true
@@ -45,7 +29,7 @@ http-body-util.workspace = true
 instant-acme.workspace = true
 metrics.workspace = true
 rcgen.workspace = true
-reqwest.workspace = true
+reqwest = { workspace = true, features = ["gzip", "http2", "json"] }
 rusqlite.workspace = true
 rustix.workspace = true
 rustls.workspace = true
@@ -57,16 +41,21 @@ tokio-rustls.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 zeroize.workspace = true
+bowerbird-files.workspace = true
+futures.workspace = true
+url.workspace = true
+thiserror.workspace = true
+metrics-exporter-prometheus.workspace = true
+bowerbird-upstream.workspace = true
+rmcp.workspace = true
 
 [dev-dependencies]
 base64.workspace = true
 bowerbird-http = { workspace = true, features = ["testing"] }
 # Never a dependency of the binary.
 bowerbird-relay.workspace = true
-bowerbird-schedules = { workspace = true, features = ["testing"] }
 bowerbird-secrets = { workspace = true, features = ["testing"] }
 bowerbird-settings = { workspace = true, features = ["testing"] }
-bowerbird-tvdb = { workspace = true, features = ["testing"] }
 bowerbird-wants = { workspace = true, features = ["testing"] }
 futures.workspace = true
 reqwest = { workspace = true, features = ["http2", "json", "gzip"] }
@@ -76,6 +65,10 @@ tempfile.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 tower.workspace = true
 url.workspace = true
+bowerbird-metadata = { workspace = true, features = ["testing"] }
+bowerbird-engine = { workspace = true, features = ["testing"] }
+bowerbird-core = { workspace = true, features = ["fake"] }
+bowerbird-files = { workspace = true, features = ["testing"] }
 
 [lints]
 workspace = true

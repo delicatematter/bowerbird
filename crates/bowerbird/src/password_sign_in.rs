@@ -7,9 +7,9 @@
 use std::sync::Arc;
 
 use bowerbird_auth::{Auth, AuthSettings};
-use bowerbird_config::{Joint, JointCheck, JointSave, SaveFieldError};
 use bowerbird_core::{Caller, Event, EventBus};
 use bowerbird_settings::SettingsSection;
+use bowerbird_settings::config::{Joint, JointCheck, JointSave, SaveFieldError};
 use bowerbird_store::Store;
 use serde_json::{Map, Value};
 use tokio::sync::broadcast::error::RecvError;

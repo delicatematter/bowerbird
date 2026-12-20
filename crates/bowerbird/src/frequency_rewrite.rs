@@ -35,8 +35,8 @@ pub(crate) fn run(folders: &Folders) -> anyhow::Result<Rewritten> {
     let config = folders.state.join("config");
     Ok(Rewritten {
         settings: bowerbird_settings::rewrite_section_before_load(&folders.state, "tmdb", item)?,
-        trackers: bowerbird_config::rewrite_each_before_load::<Tracker>(&config, item)?,
-        adapters: bowerbird_config::rewrite_each_before_load::<Adapter>(&config, item)?,
+        trackers: bowerbird_settings::config::rewrite_each_before_load::<Tracker>(&config, item)?,
+        adapters: bowerbird_settings::config::rewrite_each_before_load::<Adapter>(&config, item)?,
     })
 }
 

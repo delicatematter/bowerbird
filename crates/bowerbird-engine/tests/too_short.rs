@@ -25,7 +25,7 @@ use bowerbird_core::plugin::{
 };
 use bowerbird_core::{CallContext, Caller, PartState, Release, WantState, Warning, WarningKind};
 use bowerbird_engine::{Engine, Plugins};
-use bowerbird_placer::FilePlacer;
+use bowerbird_files::placer::FilePlacer;
 use bowerbird_wants::want;
 use bowerbird_wants::warning::{self, NewWarning, Subject};
 use common::World;
@@ -94,7 +94,7 @@ async fn run(
             "levels": [{ "resolution": "1080p" }],
             "choose_after": "0s",
         }})),
-        container_reader: Arc::new(bowerbird_process::HeaderReader),
+        container_reader: Arc::new(bowerbird_files::process::HeaderReader),
         processor,
         ..world.plugins()
     };
@@ -272,7 +272,7 @@ async fn an_empty_video_out_of_an_unpack_is_a_failed_unpack() {
 async fn scan_short_episode(video: Vec<u8>, warned_before: bool) -> (Vec<String>, PartState) {
     let world = World::new();
     let plugins = Plugins {
-        container_reader: Arc::new(bowerbird_process::HeaderReader),
+        container_reader: Arc::new(bowerbird_files::process::HeaderReader),
         ..world.plugins()
     };
     let engine = world.engine(world.settings(), plugins);
@@ -369,7 +369,7 @@ async fn a_short_file_in_the_library_is_wanted_again_and_replaced_once_placed() 
             "levels": [{ "resolution": "1080p" }],
             "choose_after": "0s",
         }})),
-        container_reader: Arc::new(bowerbird_process::HeaderReader),
+        container_reader: Arc::new(bowerbird_files::process::HeaderReader),
         placer: Arc::new(FilePlacer),
         ..world.plugins()
     };
@@ -494,7 +494,7 @@ async fn an_unreadable_library_file_is_not_whole_until_a_read_works() {
     let profiles = common::profiles(json!({"hd": { "levels": [{ "resolution": "1080p" }] }}));
     let plugins = Plugins {
         profiles: profiles.clone(),
-        container_reader: Arc::new(bowerbird_process::HeaderReader),
+        container_reader: Arc::new(bowerbird_files::process::HeaderReader),
         ..world.plugins()
     };
     let engine = world.engine(world.settings(), plugins);
@@ -675,7 +675,7 @@ async fn a_want_whose_held_file_is_incomplete_reads_shadowed_once_its_search_too
     let plugins = Plugins {
         indexers: common::indexers(vec![("tracker", indexer)]),
         profiles: profiles.clone(),
-        container_reader: Arc::new(bowerbird_process::HeaderReader),
+        container_reader: Arc::new(bowerbird_files::process::HeaderReader),
         placer: Arc::new(FilePlacer),
         ..world.plugins()
     };
@@ -765,7 +765,7 @@ async fn a_want_whose_held_file_is_incomplete_reads_its_running_upgrades_downloa
     let plugins = Plugins {
         indexers: common::indexers(vec![("tracker", indexer)]),
         profiles: profiles.clone(),
-        container_reader: Arc::new(bowerbird_process::HeaderReader),
+        container_reader: Arc::new(bowerbird_files::process::HeaderReader),
         placer: Arc::new(FilePlacer),
         ..world.plugins()
     };
@@ -891,7 +891,7 @@ async fn an_incomplete_held_file_is_compared_as_incomplete_and_still_filled() {
     let plugins = Plugins {
         indexers: common::indexers(vec![("tracker", indexer)]),
         profiles: profiles.clone(),
-        container_reader: Arc::new(bowerbird_process::HeaderReader),
+        container_reader: Arc::new(bowerbird_files::process::HeaderReader),
         placer: Arc::new(FilePlacer),
         ..world.plugins()
     };

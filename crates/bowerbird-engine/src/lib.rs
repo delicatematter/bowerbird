@@ -22,6 +22,7 @@ mod placing;
 mod plugins;
 mod refusal;
 mod release_rank;
+pub mod schedules;
 mod seeding;
 mod stall;
 mod task;

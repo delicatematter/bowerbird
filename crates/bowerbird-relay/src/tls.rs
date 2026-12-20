@@ -94,7 +94,7 @@ pub async fn validity(tls: &Tls) -> Result<Validity, TlsError> {
         .next()
         .and_then(Result::ok)
         .ok_or_else(unreadable)?;
-    let validity = bowerbird_metadata_types::certificate::validity(first.as_ref());
+    let validity = bowerbird_upstream::metadata_types::certificate::validity(first.as_ref());
     let unix = |seconds: i64| u64::try_from(seconds).ok();
     validity
         .and_then(|v| {
@@ -107,7 +107,7 @@ pub async fn validity(tls: &Tls) -> Result<Validity, TlsError> {
 }
 
 fn date(unix: u64) -> String {
-    bowerbird_metadata_types::date::date(i64::try_from(unix / 86_400).unwrap_or(0))
+    bowerbird_upstream::metadata_types::date::date(i64::try_from(unix / 86_400).unwrap_or(0))
 }
 
 async fn read(key: &'static str, path: &Path) -> Result<Vec<u8>, TlsError> {

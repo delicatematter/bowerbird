@@ -21,8 +21,8 @@ use bowerbird_core::plugin::{
 };
 use bowerbird_core::{ExternalIds, Kind, Release, Scope};
 use bowerbird_engine::{Engine, Plugins};
+use bowerbird_files::placer::FilePlacer;
 use bowerbird_library::OwnFolders;
-use bowerbird_placer::FilePlacer;
 use bowerbird_wants::want::{self, NewWant};
 use common::World;
 use serde_json::json;

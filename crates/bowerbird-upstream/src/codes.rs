@@ -1,6 +1,6 @@
 //! TheTVDB's words, as its API passes them on, read into the Classifier's.
 
-use bowerbird_metadata_types::metadata::ShowType;
+use crate::metadata_types::metadata::ShowType;
 
 /// ISO 3166-1 alpha-3, lowercase as TheTVDB sends it, to alpha-2, which the Classifier reads.
 /// Only the countries most shows come from: any other is left out, never guessed.

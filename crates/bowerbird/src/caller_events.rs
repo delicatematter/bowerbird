@@ -8,7 +8,7 @@ use bowerbird_core::{CallContext, Caller};
 use serde_json::{Value, json};
 
 async fn start(dir: &Path) -> crate::App {
-    crate::onboarding::app_with_a_media_path(dir).await
+    crate::onboarding_steps::app_with_a_media_path(dir).await
 }
 
 async fn call(app: &crate::App, caller: &Caller, name: &str, input: Value) -> Value {

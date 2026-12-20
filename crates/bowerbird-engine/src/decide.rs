@@ -1512,7 +1512,7 @@ mod tests {
     use bowerbird_core::id::{IndexerId, ProfileId, ReleaseId, TitleId};
     use bowerbird_core::plugin::ReleaseDates;
     use bowerbird_core::{DownloadLink, ExternalIds, Kind, Profile};
-    use bowerbird_parser::{FilmParser, ShowParser};
+    use bowerbird_rules::parser::{FilmParser, ShowParser};
     use serde_json::{Value, json};
 
     use super::*;

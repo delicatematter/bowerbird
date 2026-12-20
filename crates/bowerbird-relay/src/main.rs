@@ -17,7 +17,7 @@ const CUT_EVERY: Duration = Duration::from_secs(1);
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    bowerbird_metadata_types::build::stamp(
+    bowerbird_upstream::metadata_types::build::stamp(
         option_env!("BOWERBIRD_VERSION"),
         option_env!("BOWERBIRD_COMMIT"),
     );

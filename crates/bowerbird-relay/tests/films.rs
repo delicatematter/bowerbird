@@ -7,7 +7,7 @@ mod common;
 
 use std::io::Read as _;
 
-use bowerbird_metadata_types::metadata::TitleMetadata;
+use bowerbird_upstream::metadata_types::metadata::TitleMetadata;
 use bowerbird_upstream::relay::{decode, decode_search};
 use bowerbird_upstream::tmdb::{Movie, SearchResponse, SearchResult};
 use common::{Options, Setup, clock, fixture_bytes};

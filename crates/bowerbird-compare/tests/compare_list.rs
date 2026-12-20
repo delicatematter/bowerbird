@@ -1,6 +1,7 @@
 //! `compare_list` over made-up choices and records, one case per word and cause.
 #![allow(clippy::unwrap_used, reason = "a failure should be loud")]
 
+use bowerbird_compare::import::ImportSource;
 use bowerbird_compare::{CompareRecord, CompareSettings, ComparedPart, Connection, RecordKind};
 use bowerbird_core::id::{
     EventId, IndexerId, JobId, MediaPathId, ProfileId, ReleaseId, StepResultId, TitleId,
@@ -12,7 +13,6 @@ use bowerbird_core::{
     Part, Quality, Registry, Release, Resolution, Scope, Title, date,
 };
 use bowerbird_http::HttpClient;
-use bowerbird_import::ImportSource;
 use bowerbird_library::media_file::{self, Header, NewMediaFile};
 use bowerbird_secrets::SecretName;
 use bowerbird_store::Store;

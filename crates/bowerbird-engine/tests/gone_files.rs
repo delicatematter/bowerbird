@@ -23,8 +23,8 @@ use bowerbird_core::{
     CallContext, Caller, ExternalIds, Kind, Library, PartState, Release, WantState, WarningKind,
 };
 use bowerbird_engine::{Engine, Plugins};
+use bowerbird_files::placer::FilePlacer;
 use bowerbird_library::{LibraryConfig, LibraryScanOutput};
-use bowerbird_placer::FilePlacer;
 use bowerbird_rules::Profiles;
 use bowerbird_wants::want;
 use common::{World, now};

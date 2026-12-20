@@ -1,10 +1,10 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use crate::script::{ScriptFunction, ScriptHost};
 use bowerbird_core::id::{AdapterId, ConfigItemId};
 use bowerbird_core::{ConfigKind, Kind, KindReceiver, SaveItems, ValidationError, url_field};
 use bowerbird_http::RateLimit;
-use bowerbird_script::{ScriptFunction, ScriptHost};
 use schemars::JsonSchema;
 use schemars::generate::SchemaSettings;
 use serde::{Deserialize, Serialize};
@@ -451,7 +451,7 @@ pub fn built_in() -> BTreeMap<AdapterId, Adapter> {
 
 #[cfg(test)]
 mod tests {
-    use bowerbird_script::ScriptLimits;
+    use crate::script::ScriptLimits;
 
     use super::*;
 

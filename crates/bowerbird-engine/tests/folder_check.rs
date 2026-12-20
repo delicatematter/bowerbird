@@ -14,7 +14,7 @@ use bowerbird_core::id::JobId;
 use bowerbird_core::plugin::{
     DestinationPath, Placed, PlacementMethod, Placer, Retire, SourcePath, StorageProbe,
 };
-use bowerbird_placer::FilePlacer;
+use bowerbird_files::placer::FilePlacer;
 use common::World;
 use futures::future::BoxFuture;
 use serde_json::{Value, json};

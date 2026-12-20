@@ -112,7 +112,7 @@ def rar4_volumes(name: str, data: bytes, new_numbering: bool) -> list[bytes]:
     return volumes
 
 
-# RAR 5: the layout RAR 7.11 wrote for the RAR 5 volumes in bowerbird-process's fixtures.
+# RAR 5: the layout RAR 7.11 wrote for the RAR 5 volumes in bowerbird_files::process's fixtures.
 
 RAR5_MARK = b"Rar!\x1a\x07\x01\x00"
 

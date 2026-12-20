@@ -21,8 +21,8 @@ use bowerbird_core::id::{MediaPathId, PartId, TitleId, UserId};
 use bowerbird_core::plugin::{ClientDownloadId, DownloadFile};
 use bowerbird_core::{CallContext, Caller, LibraryPath, PartState, Release, Tag, TagOrigin};
 use bowerbird_engine::{Engine, Plugins};
+use bowerbird_files::process::testing::{self, Track, Video};
 use bowerbird_library::media_file::{self, Header, NewMediaFile};
-use bowerbird_process::testing::{self, Track, Video};
 use bowerbird_wants::tag;
 use common::{Saving, World};
 use serde_json::{Value, json};
@@ -125,7 +125,7 @@ async fn film(
     let (engine, saving) = world.saving_engine(Plugins {
         indexers: common::indexers(vec![("tracker", FakeFeed::finding(releases))]),
         profiles: common::profiles(uhd()),
-        container_reader: Arc::new(bowerbird_process::HeaderReader),
+        container_reader: Arc::new(bowerbird_files::process::HeaderReader),
         ..world.plugins()
     });
     let state = match held {

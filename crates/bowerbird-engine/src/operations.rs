@@ -1810,7 +1810,7 @@ fn summarize(connection: &Connection, rows: Vec<JobRow>) -> Result<Vec<JobSummar
     } in rows
     {
         let title = title_of(connection, &mut titles, &job.title_id)?;
-        let parser = bowerbird_parser::for_kind(title.kind);
+        let parser = bowerbird_rules::parser::for_kind(title.kind);
         let needs_help = job::left_needs_help(connection, &job.id)?;
         let last_step = job::last_step(connection, &job.id)?;
         let outcome = outcome(connection, &job)?;

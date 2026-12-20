@@ -1,7 +1,7 @@
 //! #2210: the search finds a Title by its IMDb, TMDB or TheTVDB id or link. A Title
 //! Bowerbird has costs no call; any other one lookup by id, never a search by name.
 
-use bowerbird_tvdb::testing::KEY;
+use bowerbird_metadata::tvdb::testing::KEY;
 use serde_json::{Value, json};
 
 use crate::relay_source::{
@@ -27,7 +27,7 @@ fn only(found: &Value) -> &Value {
 #[tokio::test]
 async fn a_tmdb_link_finds_its_film_with_one_lookup_direct_and_through_the_relay() {
     let (tmdb, keys) = tmdb().await;
-    let tvdb = bowerbird_tvdb::testing::serve().await;
+    let tvdb = bowerbird_metadata::tvdb::testing::serve().await;
     let relay = relay(&tmdb, &tvdb).await;
 
     let dir = tempfile::tempdir().expect("temp dir");
@@ -57,7 +57,7 @@ async fn a_tmdb_link_finds_its_film_with_one_lookup_direct_and_through_the_relay
 #[tokio::test]
 async fn a_tvdb_id_finds_its_show_with_no_search_by_name() {
     let (tmdb, _) = tmdb().await;
-    let tvdb = bowerbird_tvdb::testing::serve().await;
+    let tvdb = bowerbird_metadata::tvdb::testing::serve().await;
     let relay = relay(&tmdb, &tvdb).await;
     let dir = tempfile::tempdir().expect("temp dir");
     let app = app(dir.path(), &tmdb, &tvdb).await;
@@ -81,7 +81,7 @@ async fn a_tvdb_id_finds_its_show_with_no_search_by_name() {
 #[tokio::test]
 async fn a_title_bowerbird_has_is_found_by_any_of_its_ids_with_no_call() {
     let (tmdb, keys) = tmdb().await;
-    let tvdb = bowerbird_tvdb::testing::serve().await;
+    let tvdb = bowerbird_metadata::tvdb::testing::serve().await;
     let dir = tempfile::tempdir().expect("temp dir");
     let app = app(dir.path(), &tmdb, &tvdb).await;
     let films = dir.path().join("films");
@@ -125,7 +125,7 @@ async fn a_title_bowerbird_has_is_found_by_any_of_its_ids_with_no_call() {
 #[tokio::test]
 async fn an_id_the_source_does_not_know_finds_nothing() {
     let (tmdb, keys) = tmdb().await;
-    let tvdb = bowerbird_tvdb::testing::serve().await;
+    let tvdb = bowerbird_metadata::tvdb::testing::serve().await;
     let dir = tempfile::tempdir().expect("temp dir");
     let app = app(dir.path(), &tmdb, &tvdb).await;
     save(&app, own_keys()).await;
@@ -153,7 +153,7 @@ fn through(relay: &TestRelay) -> Value {
 #[tokio::test]
 async fn a_tvdb_link_by_slug_finds_its_show_by_its_id_never_by_name() {
     let (tmdb, _) = tmdb().await;
-    let tvdb = bowerbird_tvdb::testing::serve().await;
+    let tvdb = bowerbird_metadata::tvdb::testing::serve().await;
     let relay = relay(&tmdb, &tvdb).await;
     let dir = tempfile::tempdir().expect("temp dir");
     let app = app(dir.path(), &tmdb, &tvdb).await;
@@ -186,7 +186,7 @@ async fn a_tvdb_link_by_slug_finds_its_show_by_its_id_never_by_name() {
 #[tokio::test]
 async fn a_slug_no_show_has_finds_nothing_with_one_call() {
     let (tmdb, _) = tmdb().await;
-    let tvdb = bowerbird_tvdb::testing::serve().await;
+    let tvdb = bowerbird_metadata::tvdb::testing::serve().await;
     let relay = relay(&tmdb, &tvdb).await;
     let dir = tempfile::tempdir().expect("temp dir");
     let app = app(dir.path(), &tmdb, &tvdb).await;
@@ -203,7 +203,7 @@ async fn a_slug_no_show_has_finds_nothing_with_one_call() {
 #[tokio::test]
 async fn a_held_show_is_found_by_its_slug_with_one_call() {
     let (tmdb, _) = tmdb().await;
-    let tvdb = bowerbird_tvdb::testing::serve().await;
+    let tvdb = bowerbird_metadata::tvdb::testing::serve().await;
     let relay = relay(&tmdb, &tvdb).await;
     let dir = tempfile::tempdir().expect("temp dir");
     let app = app(dir.path(), &tmdb, &tvdb).await;

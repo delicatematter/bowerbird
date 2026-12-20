@@ -9,6 +9,10 @@ mod common;
 
 use std::sync::{Arc, Mutex};
 
+use bowerbird_compare::import::{
+    EpisodeMonitoring, FoundFile, Mapped, SeasonMonitoring, ShowMonitoring, SourceItem, Upgrades,
+    import_item,
+};
 use bowerbird_core::fake::{FakeFeed, FakeMetadataSource};
 use bowerbird_core::id::{MediaPathId, PartId, ProfileId, TitleId};
 use bowerbird_core::plugin::{
@@ -20,10 +24,6 @@ use bowerbird_core::{
     Release, Title,
 };
 use bowerbird_engine::{Engine, Plugins};
-use bowerbird_import::{
-    EpisodeMonitoring, FoundFile, Mapped, SeasonMonitoring, ShowMonitoring, SourceItem, Upgrades,
-    import_item,
-};
 use bowerbird_wants::want;
 use common::{World, now};
 use futures::FutureExt as _;

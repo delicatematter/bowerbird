@@ -46,9 +46,11 @@ pub(crate) fn run(folders: &Folders) -> anyhow::Result<Renamed> {
     let config = folders.state.join("config");
     let mut renamed = Renamed {
         secrets: rename_secrets(&folders.secrets)?,
-        trackers: bowerbird_config::move_before_load::<Tracker>(&config, "indexers", tracker)?
-            .len(),
-        adapters: bowerbird_config::move_before_load::<Adapter>(
+        trackers: bowerbird_settings::config::move_before_load::<Tracker>(
+            &config, "indexers", tracker,
+        )?
+        .len(),
+        adapters: bowerbird_settings::config::move_before_load::<Adapter>(
             &config,
             "indexer_scripts",
             |_, _| None,
@@ -87,7 +89,8 @@ fn move_seeding(state: &Path, config: &Path) -> anyhow::Result<usize> {
             item.insert("seeding".to_owned(), rule.clone());
             Some(Value::Object(item))
         };
-        written = bowerbird_config::rewrite_each_before_load::<Tracker>(config, rewrite)?.len();
+        written =
+            bowerbird_settings::config::rewrite_each_before_load::<Tracker>(config, rewrite)?.len();
     }
     bowerbird_settings::remove_keys_before_load(state, "downloads", &SEEDING_KEYS)?;
     Ok(written)

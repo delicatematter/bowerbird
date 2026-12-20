@@ -1595,7 +1595,7 @@ impl ShowLife {
             &world.store,
             &world.bus,
             &world.library_config,
-            &bowerbird_cache::Caches::new(world.dir.path().join("cache")),
+            &bowerbird_http::cache::Caches::new(world.dir.path().join("cache")),
             &bowerbird_wants::testing::served(),
             world.mode,
             &bowerbird_wants::testing::no_refresh_queue(),
@@ -2450,7 +2450,7 @@ async fn read_and_place(
     let h = harness_reading(
         false,
         vec![release("Dune.2021.1080p.WEB-DL-GROUP")],
-        Arc::new(bowerbird_process::HeaderReader),
+        Arc::new(bowerbird_files::process::HeaderReader),
         place_unchecked,
     );
     let mut download = Vec::new();

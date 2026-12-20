@@ -673,9 +673,9 @@ fn can_stand_better(held_in: Spoken) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use crate::parser::{FilmParser, ShowParser};
     use bowerbird_core::ConfigKind;
     use bowerbird_core::plugin::Parser;
-    use bowerbird_parser::{FilmParser, ShowParser};
     use serde_json::json;
 
     use super::*;

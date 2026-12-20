@@ -22,8 +22,8 @@ use bowerbird_core::{
     Registry, Release, Scope, Span, Title,
 };
 use bowerbird_engine::{Engine, OWN, Plugins};
+use bowerbird_files::placer::FilePlacer;
 use bowerbird_http::{HttpClient, RateLimit, RateLimitKey};
-use bowerbird_placer::FilePlacer;
 use bowerbird_rules::Profiles;
 use bowerbird_wants::want::{self, NewWant};
 use common::World;

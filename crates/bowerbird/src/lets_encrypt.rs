@@ -13,7 +13,7 @@ use bowerbird_auth::AuthSettings;
 use bowerbird_core::certificate::{self, Validity};
 use bowerbird_core::date;
 use bowerbird_core::schedule::{RunCause, ScheduleName};
-use bowerbird_schedules::{Outcome, Run, Schedules, Work, work};
+use bowerbird_engine::schedules::{Outcome, Run, Schedules, Work, work};
 use bowerbird_secrets::{Plaintext, SecretName, SecretUse, Secrets};
 use bowerbird_settings::Live;
 use bowerbird_store::{Store, StoreError, record};

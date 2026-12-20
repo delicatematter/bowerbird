@@ -1,13 +1,13 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 
+use crate::script::{ScriptHost, ScriptLimits};
 use bowerbird_core::KindReceiver;
 use bowerbird_core::config::{foreign_secrets, nests};
 use bowerbird_core::id::{AdapterId, ConfigItemId, IndexerId};
 use bowerbird_core::plugin::IndexerProtocol;
 use bowerbird_core::{ConfigKind, ErrorKind, OperationError, ValidationError};
 use bowerbird_http::{HttpClient, RateLimitKey};
-use bowerbird_script::{ScriptHost, ScriptLimits};
 use bowerbird_secrets::{Plaintext, SecretName, SecretUse, Secrets};
 use bowerbird_store::Store;
 
@@ -379,8 +379,8 @@ fn apply_rate_limits(
 mod tests {
     use std::time::Duration;
 
+    use crate::script::ScriptLimits;
     use bowerbird_http::RateLimit;
-    use bowerbird_script::ScriptLimits;
     use tokio::sync::watch;
 
     use super::*;

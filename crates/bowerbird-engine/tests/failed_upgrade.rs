@@ -27,8 +27,8 @@ use bowerbird_core::{ExternalIds, Kind, OperationError, PartState, Release, Scop
 use bowerbird_engine::{
     DownloadSettings, Engine, EngineSettings, Indexers, Job, JobState, Plugins, StepResult,
 };
+use bowerbird_files::placer::{FilePlacer, PlacementError};
 use bowerbird_library::OwnFolders;
-use bowerbird_placer::{FilePlacer, PlacementError};
 use bowerbird_settings::Live;
 use bowerbird_wants::WantSettings;
 use bowerbird_wants::want::{self, NewWant};
@@ -168,8 +168,8 @@ async fn lib(holder: Holder, failure: Failure) -> Lib {
             "levels": [{ "resolution": "1080p" }, { "resolution": "720p" }],
             "choose_after": "0s",
         }})),
-        processor: Some(Arc::new(bowerbird_process::Unpack)),
-        container_reader: Arc::new(bowerbird_process::HeaderReader),
+        processor: Some(Arc::new(bowerbird_files::process::Unpack)),
+        container_reader: Arc::new(bowerbird_files::process::HeaderReader),
         placer: Arc::new(Failing {
             failure,
             media: world.path("media"),

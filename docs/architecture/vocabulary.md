@@ -45,7 +45,7 @@ Text a person reads is sentence case, and a product noun keeps its capital where
 | Part | `Part`, `PartId` | `part`, `part_id` | One thing to acquire: the film itself, or one episode. |
 | Kind | `Kind` | `kind` | What sort of media a Title is, `film` or `show`; supplies parsing and naming. A show's Numbering comes from its Tags. |
 | Season | `PartGroup`, `DatedPart`, `TitleSeason` | `season`, `seasons` | A number on a Part of a show; `0` holds specials. `PartGroup` is a season in `want_get`, `TitleSeason` one in `title_get`. |
-| Year season | `engine::by_year`, `bowerbird_parser::YEARS` | | A Season numbered by its year (1900 or later), named `S1933` in Releases with no episode number, so it is searched whole, even for one episode. |
+| Year season | `engine::by_year`, `bowerbird_rules::parser::YEARS` | | A Season numbered by its year (1900 or later), named `S1933` in Releases with no episode number, so it is searched whole, even for one episode. |
 | Number | | `number`, `numbers` | A Part's place within its season (the `05` of `S02E05`). |
 | Part number | `PartNumber` | `{season, number}` | Where a Part of a show sits, e.g. S01E04, before the Part exists. |
 | Scope | `Scope` | `scope` | Which Parts of a Title a Want covers: a Selection, `future` and `specials`. Parts outside, and Parts whose file is gone, are `skipped`. |
@@ -372,8 +372,8 @@ Rust `Stage`, column `stage`. Search to Place are fixed, in this order; Move sta
 | Term | Rust trait | snake_case | Meaning |
 |---|---|---|---|
 | Metadata source | `MetadataSource`, `MetadataSourceName`, `Sources`, `Routing`, `Watched`, `FilmSource`, `ShowSource`, `MetadataSettings`, `MetadataClient`, `SourceKey`, `METADATA_SOURCE_LABEL`, `sourceWords` | `metadata_source`, `metadata.films`, `metadata.shows`, `films_source`, `shows_source` (`system_info`) | Where a Title's Parts and dates come from: films from `metadata.films` (`relay` by default, or `tmdb`), shows from `metadata.shows` (`relay` by default, `tvdb` or `tmdb`). `system_info` names the source each kind is asked now. Each has one name (`METADATA_SOURCE_LABEL`, `MetadataSourceName::label`). The relay reads with the source it serves: Relay (TMDB) for films, Relay (TheTVDB) for shows. [metadata.md](metadata.md). |
-| TMDB | `Tmdb`, `TmdbSettings` | `tmdb` | The Movie Database, for films and shows; needs `tmdb.api_key`. Crate `bowerbird-tmdb`. |
-| TheTVDB | `Tvdb`, `TvdbSettings` | `tvdb`, `tvdb.api_key`, `tvdb.pin` | TheTVDB's own API, read with the user's key (and PIN, for a subscriber key), for shows. Crate `bowerbird-tvdb`, which also holds TheTVDB's words for countries and genres (`codes`). |
+| TMDB | `Tmdb`, `TmdbSettings` | `tmdb` | The Movie Database, for films and shows; needs `tmdb.api_key`. Crate `bowerbird_metadata::tmdb`. |
+| TheTVDB | `Tvdb`, `TvdbSettings` | `tvdb`, `tvdb.api_key`, `tvdb.pin` | TheTVDB's own API, read with the user's key (and PIN, for a subscriber key), for shows. Crate `bowerbird_metadata::tvdb`, which also holds TheTVDB's words for countries and genres (`codes`). |
 | Episode order | `EpisodeOrder`, `EpisodeOrderName`, `OrderedEpisode` | `orders`, `dvd`, `absolute`, `alternate`, `regional`, `alternate_dvd`, `alternate_two` | One of a show's other numberings on TheTVDB besides the aired one, which numbers its Parts: each episode's season and number, by Episode id. Kept on the Title's row, not on `Title`; `title_get` serves them. |
 | Episode id | `Part::tvdb_id`, `PartMetadata::tvdb_id` | `tvdb_id` (on a Part) | TheTVDB's id of one episode, from TheTVDB: what joins a Part to its place in each Episode order. |
 | Reading | `reading::Reading`, `reading::Orders`, `reading::Read`, `reading::Named`, `reading::Evidence`, `reading::PackReading`, `reading::PackRead` | | One Episode order's episode for a Release name's season and number: a Part, or an orphan, an episode no Part is. The aired reading stands unless evidence (publish time, Fresh, an episode name in the Release) rules it out. Lone: the aired order lacks the number and one Part is every other reading. A season pack's readings come from its file list. [choosing.md](choosing.md#readings-settled-in-1733). |
@@ -525,7 +525,7 @@ What the Parser reads from a Release name.
 
 ## Import
 
-Bringing over what a person's Radarr and Sonarr hold: once, or in Shadow every hour and their additions at each poll (Compare poller). Crate `bowerbird-import`. Not the Library scan.
+Bringing over what a person's Radarr and Sonarr hold: once, or in Shadow every hour and their additions at each poll (Compare poller). Crate `bowerbird_compare::import`. Not the Library scan.
 
 | Term | Rust | snake_case | Meaning |
 |---|---|---|---|
@@ -709,7 +709,7 @@ Compare: in Shadow, Bowerbird's Shadow choices set against what Sonarr and Radar
 | Tables | `Tables`, `TABLES`, `Tables::at_open` | `tables.sql` | One area's `CREATE ... IF NOT EXISTS` statements, run at every open. `at_open` then rewrites what an older build stored, in the same transaction. |
 | Document | | `body` | A table whose row is an id, a few fixed columns and `body`, its Record as JSON. |
 | Record | `record::encode`, `record::decode`, `ScheduleRecord`, `UserRecord`, `RateLimitRecord`, `JobRecord`, `StepRecord`, `CollectedRecord`, `MatchAttemptRecord`, `FeedRecord`, `TitleRecord`, `PartRecord`, `WantRecord`, `WarningRecord`, `SignInHoldRecord`, `CompareRecord` | | The struct a Document's `body` holds. |
-| Config | `Config` | `config` | The declarative files agents manage through `settings_save`. Crate `bowerbird-config`. |
+| Config | `Config` | `config` | The declarative files agents manage through `settings_save`. Crate `bowerbird_settings::config`. |
 | Config kind | `ConfigKind`, `KindItems` | `kind` | One sort of Config item, e.g. `library`. Not a media Kind. |
 | Config item | `Item`, `ConfigItemId`; UI `ItemTrouble` | `item`, `id` | One file in a Config kind's folder; its id is the file name. One the running process leaves out reads Ignored, or Not valid YAML; not an Ignored path. |
 | Kind receiver | `KindReceiver` | | A kind's valid items, replaced on every save that touches it. |

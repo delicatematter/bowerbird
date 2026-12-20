@@ -145,7 +145,7 @@
 **Revisit if:** a Job with no archive waits long behind another's unpack.
 
 ### Indexers through a closure, Profiles, the Library, the Matcher and Parsers direct
-**Chose:** `Plugins.indexers` is a closure, over `bowerbird_indexers::Indexers::indexers` in `main.rs`; Profiles (`bowerbird_rules::Profiles`), media files and the Matcher (`bowerbird_library`, `match_files`) and Parsers (`bowerbird_parser::for_kind`) are concrete crates the engine depends on.
+**Chose:** `Plugins.indexers` is a closure, over `bowerbird_indexers::Indexers::indexers` in `main.rs`; Profiles (`bowerbird_rules::Profiles`), media files and the Matcher (`bowerbird_library`, `match_files`) and Parsers (`bowerbird_rules::parser::for_kind`) are concrete crates the engine depends on.
 **Over:** one pattern for both, either all plugins or all direct dependencies.
 **Because:** the engine stays off `bowerbird_indexers` and its protocols, and its tests hand it fake Indexers. Rules, the Library and the Matcher have one implementation each and no test fakes them, so a trait would only hide it. `for_kind` is the one place a Kind picks its Parser, shared with `release_parse` and `release_explain`. A new per-Kind piece follows the same test: a plugin if tests fake it, a `for_kind` function if not.
 **Revisit if:** a Kind needs a Parser or Matcher that tests must fake.

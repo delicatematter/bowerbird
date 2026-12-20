@@ -3,10 +3,10 @@
 
 use std::sync::Arc;
 
+use crate::script::ScriptLimits;
 use bowerbird_core::id::{AdapterId, IndexerId};
 use bowerbird_core::{CallContext, ErrorKind, Frequency, Operation, OperationError, Size, Span};
 use bowerbird_http::RateLimit;
-use bowerbird_script::ScriptLimits;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;

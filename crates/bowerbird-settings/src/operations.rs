@@ -7,7 +7,7 @@ use bowerbird_core::{
 use crate::saved::{SaveError, SavedSettings, SettingsView};
 
 /// Register last: `saved` holds what [`crate::Settings::finish`] gave, after every crate
-/// claimed its section. `settings_save` is `bowerbird-config`'s: one save covers both.
+/// claimed its section. `settings_save` is `bowerbird_settings::config`'s: one save covers both.
 pub fn register(registry: &mut Registry, saved: &Arc<SavedSettings>) -> Result<(), RegistryError> {
     registry.register(SettingsGet(Arc::clone(saved)))?;
     Ok(())

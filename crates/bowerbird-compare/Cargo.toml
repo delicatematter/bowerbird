@@ -9,9 +9,7 @@ publish.workspace = true
 bowerbird-core.workspace = true
 bowerbird-engine.workspace = true
 bowerbird-http.workspace = true
-bowerbird-import.workspace = true
 bowerbird-library.workspace = true
-bowerbird-parser.workspace = true
 bowerbird-rules.workspace = true
 bowerbird-secrets.workspace = true
 bowerbird-settings.workspace = true
@@ -24,6 +22,8 @@ serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
 tracing.workspace = true
+bowerbird-metadata.workspace = true
+reqwest = { workspace = true, features = ["http2", "json", "gzip"] }
 
 [dev-dependencies]
 axum.workspace = true

@@ -14,7 +14,7 @@ use tower::ServiceExt as _;
 /// The address MCP login names; the settings of a test that logs in must set it.
 pub(crate) const PUBLIC_URL_SETTING: &str = "auth: {public_url: 'http://bowerbird.test'}\n";
 
-/// `app`'s router, as `serve` builds it. `/metrics` is left out: the observability crate's
+/// `app`'s router, as `serve` builds it. `/metrics` is left out: the observability module's
 /// one route, which needs the global recorder.
 pub(crate) fn router_of(app: crate::App) -> (Router, Arc<Registry>) {
     let crate::App {
@@ -165,7 +165,7 @@ pub(crate) async fn mcp_answer(
     name: Option<&str>,
     mut params: Value,
 ) -> (usize, Value) {
-    let served = bowerbird_mcp::SERVED.to_string();
+    let served = bowerbird::mcp::SERVED.to_string();
     params["_meta"] = json!({
         "io.modelcontextprotocol/protocolVersion": served,
         "io.modelcontextprotocol/clientCapabilities": {},

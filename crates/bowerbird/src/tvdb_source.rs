@@ -2,7 +2,7 @@
 //! orders. Neither key nor token reaches a log or an answer.
 
 use bowerbird_core::{CallContext, Caller};
-use bowerbird_tvdb::testing::{KEY, TOKEN};
+use bowerbird_metadata::tvdb::testing::{KEY, TOKEN};
 use serde_json::{Value, json};
 
 use crate::logs::Logs;
@@ -33,7 +33,7 @@ async fn shows_come_from_thetvdb_with_the_key_and_their_orders_join_by_episode_i
     let dir = tempfile::tempdir().expect("temp dir");
     crate::folders::Folders::under(dir.path());
     let sources = crate::SourceConstants {
-        tvdb_url: Some(bowerbird_tvdb::testing::serve().await),
+        tvdb_url: Some(bowerbird_metadata::tvdb::testing::serve().await),
         ..Default::default()
     };
     let logs = Logs::capture_at(tracing::Level::DEBUG);

@@ -7,12 +7,15 @@ publish.workspace = true
 
 [dependencies]
 bowerbird-core.workspace = true
-bowerbird-parser.workspace = true
 schemars.workspace = true
 serde.workspace = true
 serde-saphyr.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
+regex.workspace = true
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

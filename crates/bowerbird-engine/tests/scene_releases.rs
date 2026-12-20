@@ -21,8 +21,8 @@ use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::id::WantId;
 use bowerbird_core::plugin::{ClientDownloadId, DownloadFile};
 use bowerbird_engine::{Engine, JobState, Plugins};
-use bowerbird_placer::FilePlacer;
-use bowerbird_process::{HeaderReader, Unpack};
+use bowerbird_files::placer::FilePlacer;
+use bowerbird_files::process::{HeaderReader, Unpack};
 use common::World;
 use serde_json::json;
 

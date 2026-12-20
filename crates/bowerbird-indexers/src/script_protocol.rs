@@ -4,6 +4,7 @@
 use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
 
+use crate::script::{Script, ScriptError, ScriptHost};
 use bowerbird_core::id::IndexerId;
 use bowerbird_core::plugin::{
     Dropped, FailingCause, FeedPage, FetchedLink, IndexerProtocol, PageToken, SearchQuery,
@@ -13,7 +14,6 @@ use bowerbird_http::{
     CHALLENGE_HINT, HttpClient, HttpError, MITIGATED, RateLimitKey, is_challenge, read_body,
     refused_for_good, refuses_the_key,
 };
-use bowerbird_script::{Script, ScriptError, ScriptHost};
 use bowerbird_secrets::Plaintext;
 use futures::FutureExt as _;
 use futures::future::BoxFuture;

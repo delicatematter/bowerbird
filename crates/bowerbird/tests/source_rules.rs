@@ -337,7 +337,7 @@ const GUARDS: &[&str] = &[
     // Bowerbird's own folders.
     "crates/bowerbird-core/src/confined.rs",
     // The rename into the Library, after the Guard's `destination`, and hardlinking.
-    "crates/bowerbird-placer/src/placement.rs",
+    "crates/bowerbird-files/src/placer/placement.rs",
     // The relay binary's own cache and traffic count; it has no Library.
     "crates/bowerbird-relay/src/cache.rs",
     "crates/bowerbird-relay/src/limit.rs",
@@ -430,7 +430,10 @@ fn unlimited_sends(code: &str) -> Vec<String> {
 fn indexer_requests_go_through_the_rate_limit() {
     let mut stray = Vec::new();
     for (relative, text) in sources(&["src"]) {
-        if !relative.starts_with("crates/bowerbird-indexers/") {
+        // The download client is local, not a Tracker: no Tracker's limit applies.
+        if !relative.starts_with("crates/bowerbird-indexers/")
+            || relative.starts_with("crates/bowerbird-indexers/src/qbittorrent")
+        {
             continue;
         }
         let product = tests_start(&text).map_or(text.as_str(), |start| &text[..start]);
@@ -462,7 +465,9 @@ fn qbittorrent_is_the_only_download_client() {
     }
     assert_eq!(
         clients,
-        ["crates/bowerbird-qbittorrent/src/qbittorrent.rs: impl DownloadClient for Qbittorrent {"]
+        [
+            "crates/bowerbird-indexers/src/qbittorrent/client.rs: impl DownloadClient for Qbittorrent {"
+        ]
     );
     let protocol = fs::read_to_string(
         workspace().join("crates/bowerbird-core/src/plugin/indexer_protocol.rs"),
@@ -485,10 +490,13 @@ const SECTION_COPIED: &[(&str, &str)] = &[
     ("crates/bowerbird/src/main.rs", "Loaded"),
     // Built from one value and rebuilt at the first use after a save (#1307, settings.md).
     (
-        "crates/bowerbird-qbittorrent/src/qbittorrent.rs",
+        "crates/bowerbird-indexers/src/qbittorrent/client.rs",
         "Qbittorrent",
     ),
-    ("crates/bowerbird-qbittorrent/src/qbittorrent.rs", "Built"),
+    (
+        "crates/bowerbird-indexers/src/qbittorrent/client.rs",
+        "Built",
+    ),
 ];
 
 /// Whether `line` names `word` whole, not inside a longer name.
@@ -761,7 +769,8 @@ fn the_version_is_the_workspaces_x_y_0_and_stated_from_one_constant() {
     let stated: Vec<String> = sources(&["src", "tests", "benches"])
         .into_iter()
         .filter(|(relative, text)| {
-            text.contains(cargos) && !relative.ends_with("bowerbird-metadata-types/src/build.rs")
+            text.contains(cargos)
+                && !relative.ends_with("bowerbird-upstream/src/metadata_types/build.rs")
         })
         .map(|(relative, _)| relative)
         .collect();

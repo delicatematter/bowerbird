@@ -4,10 +4,12 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use bowerbird_config::{ItemNote, Joint, JointCheck, JointSave, SaveFieldError, SaveNote};
 use bowerbird_core::id::{AdapterId, ConfigItemId, IndexerId};
 use bowerbird_core::{ConfigKind, ErrorKind, OperationError};
 use bowerbird_indexers::{Adapter, Indexers, SaveChecked, Tracker};
+use bowerbird_settings::config::{
+    ItemNote, Joint, JointCheck, JointSave, SaveFieldError, SaveNote,
+};
 use serde_json::Value;
 
 pub(crate) fn joint_check(indexers: Arc<Indexers>) -> JointCheck {

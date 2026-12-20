@@ -131,7 +131,7 @@ async fn want_match_after_the_workers_match_answers_the_matched_want() {
         &world.store,
         &world.bus,
         &world.library_config,
-        &bowerbird_cache::Caches::new(world.path("cache")),
+        &bowerbird_http::cache::Caches::new(world.path("cache")),
         &engine.served(),
         world.mode,
         &bowerbird_wants::testing::no_refresh_queue(),

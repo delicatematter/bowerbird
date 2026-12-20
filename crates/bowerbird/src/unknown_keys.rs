@@ -4,8 +4,8 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use bowerbird_config::Config;
 use bowerbird_core::{Event, EventBus};
+use bowerbird_settings::config::Config;
 use bowerbird_settings::{Origin, SavedSettings};
 use bowerbird_store::Store;
 use tokio::sync::broadcast::error::RecvError;

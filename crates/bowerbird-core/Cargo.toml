@@ -6,7 +6,6 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
-bowerbird-metadata-types = { workspace = true, features = ["schemars"] }
 futures.workspace = true
 getrandom.workspace = true
 metrics.workspace = true
@@ -21,6 +20,7 @@ thiserror.workspace = true
 tokio.workspace = true
 tracing.workspace = true
 url.workspace = true
+bowerbird-upstream = { workspace = true, features = ["schemars"] }
 
 [dev-dependencies]
 tempfile.workspace = true

@@ -1,7 +1,7 @@
 //! #2303: a relay that serves its own paths is asked them, one answer per search, film or
 //! show. Each answer is read through Bowerbird's results, so these hold whatever the format.
 
-use bowerbird_tvdb::testing::KEY;
+use bowerbird_metadata::tvdb::testing::KEY;
 use serde_json::{Value, json};
 
 use crate::relay_source::{OWN_TMDB_KEY, TestRelay, app, call, ok, relay, save, unreadable_at};
@@ -43,7 +43,7 @@ fn names_and_ids(found: &Value) -> Vec<(Value, Value)> {
 #[tokio::test]
 async fn the_relays_own_answers_read_as_the_own_keys_read_the_same_fixture() {
     let (tmdb, _) = crate::relay_source::tmdb().await;
-    let tvdb = bowerbird_tvdb::testing::serve().await;
+    let tvdb = bowerbird_metadata::tvdb::testing::serve().await;
     let relay = relay(&tmdb, &tvdb).await;
     let direct_dir = tempfile::tempdir().expect("temp dir");
     let direct = app(direct_dir.path(), &tmdb, &tvdb).await;
@@ -101,7 +101,7 @@ async fn the_relays_own_answers_read_as_the_own_keys_read_the_same_fixture() {
 #[tokio::test]
 async fn a_blank_search_asks_nothing_and_a_year_not_of_4_digits_is_left_off() {
     let (tmdb, _) = crate::relay_source::tmdb().await;
-    let tvdb = bowerbird_tvdb::testing::serve().await;
+    let tvdb = bowerbird_metadata::tvdb::testing::serve().await;
     let relay = relay(&tmdb, &tvdb).await;
     let direct_dir = tempfile::tempdir().expect("temp dir");
     let direct = app(direct_dir.path(), &tmdb, &tvdb).await;
@@ -150,7 +150,7 @@ async fn a_blank_search_asks_nothing_and_a_year_not_of_4_digits_is_left_off() {
 #[tokio::test]
 async fn one_show_refresh_is_one_relay_call_where_the_relay_serves_its_own_paths() {
     let (tmdb, _) = crate::relay_source::tmdb().await;
-    let tvdb = bowerbird_tvdb::testing::serve().await;
+    let tvdb = bowerbird_metadata::tvdb::testing::serve().await;
     let relay = relay(&tmdb, &tvdb).await;
     let dir = tempfile::tempdir().expect("temp dir");
     let app = app(dir.path(), &tmdb, &tvdb).await;
@@ -188,7 +188,7 @@ const UNREADABLE: &str = "900999";
 #[tokio::test]
 async fn an_unknown_id_is_not_found_and_an_answer_that_does_not_read_is_never_kept() {
     let (tmdb, _) = crate::relay_source::tmdb().await;
-    let tvdb = bowerbird_tvdb::testing::serve().await;
+    let tvdb = bowerbird_metadata::tvdb::testing::serve().await;
     let relay = relay(&tmdb, &tvdb).await;
     relay.behind(unreadable_at(UNREADABLE));
     let dir = tempfile::tempdir().expect("temp dir");

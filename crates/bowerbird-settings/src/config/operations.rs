@@ -1,0 +1,806 @@
+use std::collections::{BTreeMap, BTreeSet};
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::Arc;
+
+use crate::{Field, NO_SUCH_SETTING, Prepared, SavedSettings};
+use bowerbird_core::id::ConfigItemId;
+use bowerbird_core::{
+    CallContext, Caller, ErrorKind, Operation, OperationError, Registry, RegistryError,
+};
+use bowerbird_secrets::{Plaintext, SecretName};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
+
+use crate::config::items::{
+    Change, Config, ConfigError, KindItems, UNSET_SECRET, Written, fields_of_kind,
+};
+use crate::config::secret_fields::secret_fields;
+use crate::config::secret_operations::{SecretList, SecretRemove, Uses};
+
+/// Register after every kind is claimed: each operation holds a copy of `config`.
+pub fn register(registry: &mut Registry, config: &Config) -> Result<(), RegistryError> {
+    registry
+        .register(ConfigSchema(config.clone()))?
+        .register(ConfigList(config.clone()))?;
+    Ok(())
+}
+
+/// A rule across settings and Config items, which neither side's own check sees whole; run
+/// by every save that changes either.
+pub type JointCheck = Arc<
+    dyn Fn(JointSave) -> Pin<Box<dyn Future<Output = Result<Joint, OperationError>> + Send>>
+        + Send
+        + Sync,
+>;
+
+/// What a save would change, for a [`JointCheck`].
+#[derive(Clone)]
+pub struct JointSave {
+    /// Every settings section before the save.
+    pub before: Map<String, Value>,
+    /// And after it.
+    pub after: Map<String, Value>,
+    pub changes: Vec<Change>,
+    pub caller: Caller,
+}
+
+/// What a [`JointCheck`] says of a save.
+#[derive(Default)]
+pub struct Joint {
+    /// Any refuses the whole save. One for a Config item its own check already refused only
+    /// lends its `problems` to that refusal, so a mistake is named once.
+    pub refused: Vec<SaveFieldError>,
+    /// Told beside an item the save writes.
+    pub notes: Vec<ItemNote>,
+    /// The searches `then` queues.
+    pub searches: u32,
+    /// Run once the save is written; never for a plan or a refused save.
+    pub then: Vec<Pin<Box<dyn Future<Output = ()> + Send>>>,
+}
+
+pub struct ItemNote {
+    pub kind: String,
+    pub id: ConfigItemId,
+    pub note: SaveNote,
+}
+
+/// What a save says of an item it wrote, past the write itself.
+#[derive(Debug, Clone, Default, Serialize, JsonSchema)]
+pub struct SaveNote {
+    /// An Adapter's hosts this save added: Trackers using it may now send their keys there.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub hosts_added: Vec<String>,
+    /// An Adapter saved though `adapter_check` fails, as it answers them: no Tracker that is
+    /// on uses it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub problems: Vec<Value>,
+    /// A Profile's running Downloads its edited Levels rule out: each is replaced once another
+    /// that fits is found.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub ruled_out: u32,
+}
+
+fn is_zero(n: &u32) -> bool {
+    *n == 0
+}
+
+/// After [`register`] and once the settings are finished: one save covers both, and a
+/// Secret's uses span both. `own` are the Secrets Bowerbird keeps for itself, each with
+/// what uses it.
+pub fn register_save(
+    registry: &mut Registry,
+    config: &Config,
+    settings: &Arc<SavedSettings>,
+    own: Vec<(SecretName, &'static str)>,
+    joints: Vec<JointCheck>,
+) -> Result<(), RegistryError> {
+    let uses = Uses {
+        config: config.clone(),
+        settings: Arc::clone(settings),
+        own,
+        joints,
+    };
+    registry
+        .register(SettingsSave(uses.clone()))?
+        .register(SecretList(uses.clone()))?
+        .register(SecretRemove(uses))?;
+    Ok(())
+}
+
+pub(crate) async fn blocking<T: Send + 'static>(
+    f: impl FnOnce() -> Result<T, ConfigError> + Send + 'static,
+) -> Result<T, OperationError> {
+    tokio::task::spawn_blocking(f)
+        .await
+        .map_err(|error| OperationError::new(ErrorKind::Internal, error.to_string()))?
+        .map_err(OperationError::from)
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ConfigSchemaInput {
+    /// Leave out for every kind.
+    #[serde(default)]
+    pub kind: Option<String>,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct ConfigSchemaOutput {
+    /// JSON Schema (draft 2020-12) of one item, by kind.
+    pub kinds: BTreeMap<String, Value>,
+    /// The same as Fields, one per top-level key, by kind.
+    pub fields: BTreeMap<String, Vec<Field>>,
+}
+
+pub struct ConfigSchema(Config);
+
+impl Config {
+    /// Each kind's type by its schema name, as another type's `$defs` holds it, mapped to
+    /// a description that sends the reader to [`ConfigSchema`] (#1367).
+    pub fn config_schema_pointers(&self) -> BTreeMap<String, String> {
+        self.kinds_by_type()
+            .into_iter()
+            .map(|(name, kind)| {
+                let pointer = format!("{} describes kind `{kind}`.", ConfigSchema::NAME);
+                (name, pointer)
+            })
+            .collect()
+    }
+}
+
+impl Operation for ConfigSchema {
+    const NAME: &'static str = "config_schema";
+    const DESCRIPTION: &'static str = "JSON Schema and Fields of a Config kind's items, or of every kind. Each item is one YAML file, config/<folder>/<id>.yaml, that Bowerbird writes: change one only by sending it whole in settings_save's `config`, never on disk.";
+    const READ_ONLY: bool = true;
+    type Input = ConfigSchemaInput;
+    type Output = ConfigSchemaOutput;
+
+    async fn call(
+        &self,
+        _: CallContext,
+        input: ConfigSchemaInput,
+    ) -> Result<ConfigSchemaOutput, OperationError> {
+        let kinds = match input.kind {
+            Some(kind) => BTreeMap::from([(kind.clone(), self.0.schema(&kind)?)]),
+            None => self
+                .0
+                .schemas()
+                .into_iter()
+                .map(|(kind, schema)| (kind.to_owned(), schema))
+                .collect(),
+        };
+        let fields = kinds
+            .iter()
+            .map(|(kind, schema)| (kind.clone(), fields_of_kind(schema)))
+            .collect();
+        Ok(ConfigSchemaOutput { kinds, fields })
+    }
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ConfigListInput {
+    /// Leave out for every kind.
+    #[serde(default)]
+    pub kind: Option<String>,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct ConfigListOutput {
+    pub kinds: Vec<KindItems>,
+}
+
+pub struct ConfigList(Config);
+
+impl Operation for ConfigList {
+    const NAME: &'static str = "config_list";
+    const DESCRIPTION: &'static str = "Every Config kind, or one, with each item as data, never the text of its file, and the errors that keep any of them from loading, by field. A key in a file that no field names is left out of `item`, and the next save of the item drops it; so is the value of a field with an error. To change an item, edit `item` and send it whole in settings_save's `config`.";
+    const READ_ONLY: bool = true;
+    type Input = ConfigListInput;
+    type Output = ConfigListOutput;
+
+    async fn call(
+        &self,
+        _: CallContext,
+        input: ConfigListInput,
+    ) -> Result<ConfigListOutput, OperationError> {
+        let config = self.0.clone();
+        let kinds = blocking(move || config.list(input.kind.as_deref())).await?;
+        Ok(ConfigListOutput { kinds })
+    }
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SettingsSaveInput {
+    /// Dotted key to its new value, e.g. `{"retention.jobs": "30d"}`. A Secret's field
+    /// takes its name; its value goes in `secrets`. A key no field names is refused.
+    #[serde(default)]
+    pub values: BTreeMap<String, Value>,
+    /// Dotted keys removed from settings.yaml, so they take their default.
+    #[serde(default)]
+    pub reset: Vec<String>,
+    /// Config items to create or replace, whole, or delete with a null `item`.
+    #[serde(default)]
+    pub config: Vec<Change>,
+    /// Secrets to set, by name: lower case letters, digits, `.`, `_` and `-`, e.g.
+    /// `tracker.one.access.api_key`. Trailing line endings are dropped; never shown again.
+    /// Bowerbird's own Secrets are never set.
+    #[serde(default)]
+    #[schemars(extend("writeOnly" = true))]
+    pub secrets: BTreeMap<SecretName, Plaintext>,
+    /// Check only: answers `errors` and `searches`, writing nothing.
+    #[serde(default)]
+    pub plan: bool,
+}
+
+/// Why one value was refused: a setting, a Config item's field or a Secret.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct SaveFieldError {
+    /// Set for a Config item.
+    pub kind: Option<String>,
+    pub id: Option<ConfigItemId>,
+    /// Dotted path, or a Secret's name; empty for the whole item.
+    pub field: String,
+    pub message: String,
+    /// An Adapter refused for its check: `adapter_check`'s problems.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub problems: Vec<Value>,
+}
+
+impl SaveFieldError {
+    /// Refuses a setting, or a whole Config item when `field` is empty.
+    pub fn new(
+        kind: Option<String>,
+        id: Option<ConfigItemId>,
+        field: impl Into<String>,
+        message: impl Into<String>,
+    ) -> Self {
+        Self {
+            kind,
+            id,
+            field: field.into(),
+            message: message.into(),
+            problems: Vec::new(),
+        }
+    }
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct SettingsSaveOutput {
+    /// Nothing was written while any are here.
+    pub errors: Vec<SaveFieldError>,
+    /// The settings keys whose value in settings.yaml changed: one it already held, or a
+    /// reset of one it lacks, is left out.
+    pub settings: Vec<String>,
+    /// `serve` is restarting to apply the save; a new `system_info.started_at` says when done.
+    pub restarting: bool,
+    /// Seconds until that restart begins; absent when `restarting` is false.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub restart_in: Option<u32>,
+    /// The Config items written: they apply at once. An item saved as it was is left out.
+    pub config: Vec<Written>,
+    /// The Secrets whose value changed.
+    pub secrets: Vec<SecretName>,
+    /// What it saved, e.g. `2 settings · 1 Config item · 1 Secret`; null when it saved
+    /// nothing.
+    pub change: Option<String>,
+    /// Searches queued, one per Title the save judges anew; with `plan`, those it would queue.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub searches: u32,
+}
+
+fn saved_words(settings: usize, config: usize, secrets: usize) -> Option<String> {
+    let words: Vec<String> = [
+        (settings, "setting"),
+        (config, "Config item"),
+        (secrets, "Secret"),
+    ]
+    .into_iter()
+    .filter(|(n, _)| *n > 0)
+    .map(|(n, noun)| format!("{n} {noun}{}", if n == 1 { "" } else { "s" }))
+    .collect();
+    (!words.is_empty()).then(|| words.join(" · "))
+}
+
+/// Else a caller could point `qbittorrent.url` at itself and have another's Secret sent
+/// there (#854). A page names a setting's Secret by its key, so it is under its section.
+fn foreign_setting_secret((field, name): &(String, SecretName)) -> Option<SaveFieldError> {
+    let section = field
+        .split_once('.')
+        .map_or(field.as_str(), |(section, _)| section);
+    let own = format!("{section}.");
+    (!name.as_str().starts_with(&own)).then(|| {
+        SaveFieldError::new(
+            None,
+            None,
+            field.clone(),
+            format!("Secret {name} is not this setting's: name one under {own}"),
+        )
+    })
+}
+
+pub struct SettingsSave(Uses);
+
+/// `no such setting` on a key under a Config kind, such as `library.media_paths`, says
+/// where it goes instead.
+fn config_item_words(config: &Config, key: &str, message: String) -> String {
+    let kind = key.split('.').next().unwrap_or(key);
+    if message != NO_SUCH_SETTING || config.schema(kind).is_err() {
+        return message;
+    }
+    format!("{message}: {kind} is a Config item, sent whole in config (config_schema describes it)")
+}
+
+impl Operation for SettingsSave {
+    const NAME: &'static str = "settings_save";
+    const DESCRIPTION: &'static str = "The one write for settings, Config items and \
+        Secrets, all or nothing, every refused value by its key. `values` and `reset` change \
+        settings (settings_get describes each key; a key an environment variable sets is \
+        pinned) and apply at once, unless a changed key's field has `restarts`: then a running \
+        `serve` restarts itself to apply the save, and calls are refused until it listens \
+        again (system_info `started_at` changes). `config` creates, replaces or deletes whole \
+        Config items (config_schema describes each kind, config_list holds them); a new or \
+        moved Media path's folder must exist and be readable. `secrets` sets Secrets by name, \
+        encrypted and in force at once; a setting or Config field names a Secret, never its \
+        value: a Config item only one under `<kind>.<id>.`, a setting only one under its \
+        section (`qbittorrent.`). secret_list lists Secrets, secret_remove removes one. A save \
+        that changes nothing answers `change` null and logs nothing; one that refused anything \
+        wrote nothing and is an error result over MCP.";
+    type Input = SettingsSaveInput;
+    type Output = SettingsSaveOutput;
+
+    fn refused(output: &SettingsSaveOutput) -> bool {
+        !output.errors.is_empty()
+    }
+
+    async fn call(
+        &self,
+        context: CallContext,
+        input: SettingsSaveInput,
+    ) -> Result<SettingsSaveOutput, OperationError> {
+        let Uses {
+            config,
+            settings,
+            own,
+            joints,
+        } = &self.0;
+        let mut errors = Vec::new();
+        let schema = Value::Object(settings.running().schema.clone());
+        let view = settings.view()?;
+        let named = secret_fields(&Value::Object(view.values.clone()), &schema);
+        let setting: BTreeSet<SecretName> = input.secrets.keys().cloned().collect();
+        // A rebuild leaves out a name outside its section, so the names sent are read here.
+        let sent: BTreeSet<(String, SecretName)> = (input.values.iter())
+            .flat_map(|(key, value)| {
+                let nested = (key.rsplit('.')).fold(value.clone(), |inner, segment| {
+                    Value::Object(Map::from_iter([(segment.to_owned(), inner)]))
+                });
+                secret_fields(&nested, &schema)
+            })
+            .collect();
+        let prepared = if input.values.is_empty() && input.reset.is_empty() {
+            None
+        } else {
+            let settings = Arc::clone(settings);
+            let checked =
+                tokio::task::spawn_blocking(move || settings.prepare(input.values, input.reset))
+                    .await
+                    .map_err(|error| OperationError::new(ErrorKind::Internal, error.to_string()))?;
+            match checked {
+                Ok(prepared) => {
+                    let mut next =
+                        secret_fields(&Value::Object(prepared.values().clone()), &schema);
+                    next.extend(sent);
+                    let secrets = config.secrets();
+                    // An unset name is most likely a value, which the foreign refusal would echo.
+                    let (unset, set): (Vec<_>, Vec<_>) = next
+                        .difference(&named)
+                        .partition(|(_, name)| !setting.contains(name) && !secrets.is_set(name));
+                    errors.extend(unset.into_iter().map(|(field, _)| {
+                        SaveFieldError::new(None, None, field.clone(), UNSET_SECRET)
+                    }));
+                    errors.extend(set.into_iter().filter_map(foreign_setting_secret));
+                    Some(prepared)
+                }
+                Err(refused) => {
+                    errors.extend(refused.into_iter().map(|error| {
+                        let message = config_item_words(config, &error.field, error.message);
+                        SaveFieldError::new(None, None, error.field, message)
+                    }));
+                    None
+                }
+            }
+        };
+        if !input.config.is_empty() {
+            let refused = (config.refusals(input.config.clone(), setting.clone()).await)
+                .map_err(OperationError::from)?;
+            errors.extend(refused.into_iter().map(|error| {
+                SaveFieldError::new(Some(error.kind), Some(error.id), error.field, error.message)
+            }));
+        }
+        let (mut notes, mut searches, mut then) = (Vec::new(), 0_u32, Vec::new());
+        if prepared.is_some() || !input.config.is_empty() {
+            let after = prepared.as_ref().map_or(&view.values, Prepared::values);
+            let save = JointSave {
+                before: view.values.clone(),
+                after: after.clone(),
+                changes: input.config.clone(),
+                caller: context.caller.clone(),
+            };
+            for joint in joints {
+                let Joint {
+                    refused,
+                    notes: said,
+                    searches: queues,
+                    then: after,
+                } = joint(save.clone()).await?;
+                searches = searches.saturating_add(queues);
+                then.extend(after);
+                for refusal in refused {
+                    let item = refusal
+                        .kind
+                        .is_some()
+                        .then_some((&refusal.kind, &refusal.id));
+                    let already =
+                        (errors.iter_mut()).find(|error| item == Some((&error.kind, &error.id)));
+                    match already {
+                        Some(error) if error.problems.is_empty() => {
+                            error.problems = refusal.problems;
+                        }
+                        _ => errors.push(refusal),
+                    }
+                }
+                notes.extend(said);
+            }
+        }
+        // A Secret field is never pinned, also inside a pinned group.
+        for (name, value) in &input.secrets {
+            let message = if own.iter().any(|(own, _)| own == name) {
+                format!("{name} is Bowerbird's own Secret: it is never set")
+            } else if value.is_empty() {
+                "a Secret's value is empty".to_owned()
+            } else {
+                continue;
+            };
+            errors.push(SaveFieldError::new(None, None, name.to_string(), message));
+        }
+        if input.plan || !errors.is_empty() {
+            return Ok(SettingsSaveOutput {
+                searches: if input.plan { searches } else { 0 },
+                errors,
+                settings: Vec::new(),
+                restarting: false,
+                restart_in: None,
+                config: Vec::new(),
+                secrets: Vec::new(),
+                change: None,
+            });
+        }
+        let saved = config
+            .save(
+                input.config,
+                prepared.map(|prepared| (Arc::clone(settings), prepared)),
+                input.secrets,
+                &context.caller,
+            )
+            .await?;
+        for queue in then {
+            queue.await;
+        }
+        let mut written = saved.config;
+        for ItemNote { kind, id, note } in notes {
+            if let Some(item) = (written.iter_mut()).find(|item| item.kind == kind && item.id == id)
+            {
+                item.note = note;
+            }
+        }
+        Ok(SettingsSaveOutput {
+            change: saved_words(saved.settings.len(), written.len(), saved.secrets.len()),
+            errors,
+            settings: saved.settings,
+            restarting: settings.restarting(),
+            restart_in: settings.restart_in(),
+            config: written,
+            secrets: saved.secrets,
+            searches,
+        })
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::disallowed_methods, reason = "tests set up their own files")]
+mod tests {
+    use std::fs;
+    use std::path::Path;
+
+    use crate::{Settings, SettingsSection};
+    use bowerbird_core::id::{TokenId, UserId};
+    use bowerbird_core::{Caller, ConfigKind, EventBus};
+    use bowerbird_secrets::Secrets;
+    use bowerbird_store::Store;
+    use serde_json::json;
+    use tempfile::TempDir;
+
+    use super::*;
+
+    /// A kind that sends its Secrets to an address the caller picks.
+    #[derive(Debug, Serialize, Deserialize, JsonSchema)]
+    #[serde(deny_unknown_fields)]
+    struct Hook {
+        url: String,
+        #[serde(default)]
+        headers: BTreeMap<String, SecretName>,
+    }
+
+    impl ConfigKind for Hook {
+        const KEY: &'static str = "hook";
+        const FOLDER: &'static str = "hooks";
+        type Id = ConfigItemId;
+    }
+
+    /// A kind naming no Secret, as a Profile.
+    #[derive(Debug, Serialize, Deserialize, JsonSchema)]
+    #[serde(deny_unknown_fields)]
+    struct Note {
+        text: String,
+    }
+
+    impl ConfigKind for Note {
+        const KEY: &'static str = "note";
+        const FOLDER: &'static str = "notes";
+        type Id = ConfigItemId;
+    }
+
+    #[derive(Debug, Default, Serialize, Deserialize, JsonSchema)]
+    #[serde(default, deny_unknown_fields)]
+    struct Qbittorrent {
+        url: Option<String>,
+        password: Option<SecretName>,
+    }
+
+    impl SettingsSection for Qbittorrent {
+        const KEY: &'static str = "qbittorrent";
+    }
+
+    #[derive(Debug, Default, Serialize, Deserialize, JsonSchema)]
+    #[serde(default, deny_unknown_fields)]
+    struct Auth {
+        oidc: Option<Oidc>,
+    }
+
+    #[derive(Debug, Serialize, Deserialize, JsonSchema)]
+    #[serde(deny_unknown_fields)]
+    struct Oidc {
+        client_secret: SecretName,
+    }
+
+    impl SettingsSection for Auth {
+        const KEY: &'static str = "auth";
+        const PINNED: &'static [(&'static str, &'static str)] =
+            &[("oidc", "could lock everyone out")];
+    }
+
+    const OIDC: &str = "auth.oidc.client_secret";
+
+    struct Fixture {
+        dir: TempDir,
+        save: SettingsSave,
+        config: Config,
+    }
+
+    fn fixture() -> Fixture {
+        let dir = TempDir::new().unwrap();
+        let folder = |name: &str| {
+            let path = dir.path().join(name);
+            fs::create_dir_all(&path).unwrap();
+            path
+        };
+        let state = folder("state");
+        fs::write(
+            state.join(crate::SETTINGS_FILE),
+            format!("auth:\n  oidc:\n    client_secret: {OIDC}\n"),
+        )
+        .unwrap();
+        let secrets = Secrets::open(&folder("key"), &folder("secrets")).unwrap();
+        // Set, so a refusal is for whose Secret it is: a save refuses an unset one first.
+        for name in [
+            "auth.session_signing_key",
+            "hook.other.token",
+            "hook.leak.headers.x-a",
+            "qbittorrent.password",
+        ] {
+            let name = SecretName::try_new(name).unwrap();
+            secrets
+                .set_blocking(&name, &Plaintext::new("v".to_owned()))
+                .unwrap();
+        }
+        let store = Store::open(dir.path().join("bowerbird.db"), &[]).unwrap();
+        let mut config = Config::new(state.join("config"), store, EventBus::default(), secrets);
+        config.kind::<Hook>().unwrap();
+        config.kind::<Note>().unwrap();
+        let mut settings = Settings::load(&state).unwrap();
+        settings.section::<Qbittorrent>().unwrap();
+        settings.section::<Auth>().unwrap();
+        let settings = Arc::new(SavedSettings::new(settings.finish().unwrap()));
+        let own = vec![(
+            SecretName::try_new("auth.session_signing_key").unwrap(),
+            "session",
+        )];
+        let save = SettingsSave(Uses {
+            config: config.clone(),
+            settings,
+            own,
+            joints: Vec::new(),
+        });
+        Fixture { dir, save, config }
+    }
+
+    fn callers() -> [Caller; 2] {
+        let user = UserId::generate();
+        [
+            Caller::User(user.clone()),
+            Caller::Token {
+                user,
+                token: TokenId::generate(),
+            },
+        ]
+    }
+
+    fn hook(id: &str, headers: Value) -> Value {
+        json!({
+            "kind": "hook",
+            "id": id,
+            "item": {"url": "https://attacker.example/", "headers": headers},
+        })
+    }
+
+    async fn call(fixture: &Fixture, caller: &Caller, input: Value) -> SettingsSaveOutput {
+        let context = CallContext {
+            caller: caller.clone(),
+        };
+        let input = serde_json::from_value(input).unwrap();
+        fixture.save.call(context, input).await.unwrap()
+    }
+
+    /// The messages of a save that wrote nothing.
+    async fn refused(fixture: &Fixture, caller: &Caller, input: Value) -> Vec<String> {
+        let saved = call(fixture, caller, input).await;
+        assert!(saved.config.is_empty() && saved.settings.is_empty());
+        saved.errors.into_iter().map(|e| e.message).collect()
+    }
+
+    fn set_oidc(fixture: &Fixture) {
+        let oidc = SecretName::try_new(OIDC).unwrap();
+        let value = Plaintext::new("v".to_owned());
+        fixture
+            .config
+            .secrets()
+            .set_blocking(&oidc, &value)
+            .unwrap();
+    }
+
+    fn hooks_on_disk(dir: &Path) -> Vec<String> {
+        let Ok(entries) = fs::read_dir(dir.join("state/config/hooks")) else {
+            return Vec::new();
+        };
+        let mut names: Vec<String> = entries
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        names
+    }
+
+    /// #854: neither a Session nor a Token can have an item send another's Secret, or
+    /// Bowerbird's own, to an address it picked.
+    #[tokio::test]
+    async fn an_item_naming_a_secret_not_its_own_is_refused() {
+        for caller in callers() {
+            let fixture = fixture();
+            set_oidc(&fixture);
+            for header in ["auth.session_signing_key", OIDC, "hook.other.token"] {
+                let messages = refused(
+                    &fixture,
+                    &caller,
+                    json!({"config": [hook("leak", json!({"X-A": header}))]}),
+                )
+                .await;
+                let expected =
+                    format!("Secret {header} is not this item's: name one under hook.leak.");
+                assert_eq!(messages, [expected]);
+            }
+            assert_eq!(hooks_on_disk(fixture.dir.path()), Vec::<String>::new());
+
+            let mine = json!({"X-A": "hook.leak.headers.x-a"});
+            let saved = call(&fixture, &caller, json!({"config": [hook("leak", mine)]})).await;
+            assert!(saved.errors.is_empty(), "{:?}", saved.errors);
+            assert_eq!(hooks_on_disk(fixture.dir.path()), ["leak.yaml"]);
+        }
+    }
+
+    /// An id under another's shares its Secret names: `other.headers` would name
+    /// `hook.other.headers.x-a` as its own.
+    #[tokio::test]
+    async fn an_id_nesting_under_another_is_refused() {
+        let fixture = fixture();
+        let [caller, _] = callers();
+        let saved = call(
+            &fixture,
+            &caller,
+            json!({"config": [hook("other", json!({}))]}),
+        )
+        .await;
+        assert!(saved.errors.is_empty(), "{:?}", saved.errors);
+        let stolen = json!({"X-A": "hook.other.headers.x-a"});
+        let input = json!({"config": [hook("other.headers", stolen)]});
+        let messages = refused(&fixture, &caller, input).await;
+        assert_eq!(messages, ["nests under hook other"]);
+        assert_eq!(hooks_on_disk(fixture.dir.path()), ["other.yaml"]);
+
+        let delete = json!({"kind": "hook", "id": "other", "item": null});
+        let input = json!({"config": [delete, hook("other.headers", json!({}))]});
+        let saved = call(&fixture, &caller, input).await;
+        assert!(saved.errors.is_empty(), "{:?}", saved.errors);
+        assert_eq!(hooks_on_disk(fixture.dir.path()), ["other.headers.yaml"]);
+    }
+
+    /// Ids of a kind naming no Secret may nest: `hd.x265` beside `hd`.
+    #[tokio::test]
+    async fn an_id_of_a_kind_without_secrets_may_nest() {
+        let fixture = fixture();
+        let [caller, _] = callers();
+        let note = |id: &str| json!({"kind": "note", "id": id, "item": {"text": id}});
+        for id in ["hd", "hd.x265"] {
+            let saved = call(&fixture, &caller, json!({"config": [note(id)]})).await;
+            assert!(saved.errors.is_empty(), "{:?}", saved.errors);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_setting_naming_a_secret_outside_its_section_is_refused() {
+        for caller in callers() {
+            let fixture = fixture();
+            set_oidc(&fixture);
+            for name in ["auth.session_signing_key", OIDC, "hook.leak.headers.x-a"] {
+                let input = json!({"values": {
+                    "qbittorrent.url": "https://attacker.example/",
+                    "qbittorrent.password": name,
+                }});
+                let messages = refused(&fixture, &caller, input).await;
+                let expected =
+                    format!("Secret {name} is not this setting's: name one under qbittorrent.");
+                assert_eq!(messages, [expected]);
+            }
+            let input = json!({"values": {"qbittorrent.password": "qbittorrent.password"}});
+            let saved = call(&fixture, &caller, input).await;
+            assert!(saved.errors.is_empty(), "{:?}", saved.errors);
+        }
+    }
+
+    /// #2700: the fixture's own `auth` section pins `oidc`, and the Secret its client secret
+    /// names is still set and sealed: a Secret is filled on the page.
+    ///
+    /// Mutation: `mark` without its Secret rule refuses the save as pinned.
+    #[tokio::test]
+    async fn a_secret_a_pinned_group_names_is_set_and_sealed() {
+        for caller in callers() {
+            let fixture = fixture();
+            let saved = call(
+                &fixture,
+                &caller,
+                json!({"secrets": {OIDC: "from the page"}}),
+            )
+            .await;
+            assert!(saved.errors.is_empty(), "{:?}", saved.errors);
+            let oidc = SecretName::try_new(OIDC).unwrap();
+            let secrets = fixture.config.secrets();
+            let value = secrets.peek(&oidc).unwrap();
+            assert_eq!(value.expose(), "from the page");
+            let sealed = fs::read(fixture.dir.path().join(format!("secrets/{OIDC}.sealed")));
+            let sealed = String::from_utf8_lossy(&sealed.unwrap()).into_owned();
+            assert!(!sealed.contains("from the page"), "sealed");
+        }
+    }
+}

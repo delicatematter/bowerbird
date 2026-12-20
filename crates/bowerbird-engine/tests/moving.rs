@@ -18,9 +18,9 @@ use bowerbird_core::{
     CallContext, Caller, Kind, Mode, OperationError, PartState, PlacementRule, Registry,
 };
 use bowerbird_engine::{Engine, Plugins};
+use bowerbird_files::placer::FilePlacer;
 use bowerbird_library::gauges::Statting;
 use bowerbird_library::{LibraryConfig, media_path_storage};
-use bowerbird_placer::FilePlacer;
 use common::{Across, World, read};
 use serde_json::{Value, json};
 use tokio::sync::watch;

@@ -5,6 +5,7 @@ mod compare_list;
 mod compare_record;
 mod compare_search;
 mod compare_settings;
+pub mod import;
 mod operations;
 mod poller;
 mod their_nothing;

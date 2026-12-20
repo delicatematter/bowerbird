@@ -2,10 +2,10 @@
 
 use bowerbird_core::plugin::{ContainerReader as _, Parser as _};
 use bowerbird_core::{Audio, Codec};
-use bowerbird_parser::FilmParser;
-use bowerbird_process::HeaderReader;
-use bowerbird_process::testing::sequence_header::Hevc;
-use bowerbird_process::testing::{self, Track, Video};
+use bowerbird_files::process::HeaderReader;
+use bowerbird_files::process::testing::sequence_header::Hevc;
+use bowerbird_files::process::testing::{self, Track, Video};
+use bowerbird_rules::parser::FilmParser;
 
 /// Mutation: the Matroska reader mapping `A_TRUEHD` to E-AC-3, or `V_MPEGH/ISO/HEVC` to
 /// H.264, fails it.

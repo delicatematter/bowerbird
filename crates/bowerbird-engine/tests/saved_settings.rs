@@ -103,7 +103,7 @@ async fn a_saved_off_keeps_a_removed_titles_files() {
 async fn place_unchecked_applies_to_the_next_release() {
     let world = World::new();
     let plugins = Plugins {
-        container_reader: Arc::new(bowerbird_process::HeaderReader),
+        container_reader: Arc::new(bowerbird_files::process::HeaderReader),
         ..plugins(&world, dune())
     };
     let (engine, saving) = world.saving_engine(plugins);

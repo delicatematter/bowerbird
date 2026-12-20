@@ -1,5 +1,5 @@
 //! Wants, Parts, Warnings, the Library's Titles, the store's size and the event log, as
-//! `/metrics` shows them. Read on a scrape and kept for bowerbird-observability's
+//! `/metrics` shows them. Read on a scrape and kept for bowerbird::observability's
 //! `GAUGES_EVERY`, so they lag the store by up to that (docs/metrics.md).
 
 use std::collections::HashMap;

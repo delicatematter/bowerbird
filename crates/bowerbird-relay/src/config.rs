@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use serde::Deserialize;
 
 use crate::names::UpstreamName;
-use bowerbird_metadata_types::build::Version;
+use bowerbird_upstream::metadata_types::build::Version;
 
 #[derive(Debug, thiserror::Error)]
 pub enum StartupError {

@@ -15,15 +15,15 @@ mod common;
 
 use std::sync::Arc;
 
+use bowerbird_compare::import::{
+    EpisodeMonitoring, FoundFile, Mapped, SeasonMonitoring, ShowMonitoring, SourceItem, Upgrades,
+    import_item,
+};
 use bowerbird_core::fake::{FakeFeed, FakeMetadataSource};
 use bowerbird_core::id::{MediaPathId, PartId, ProfileId, TitleId, UserId};
 use bowerbird_core::plugin::{SearchQuery, ShowStatus};
 use bowerbird_core::{CallContext, Caller, ExternalIds, Kind, LibraryPath, PartNumber};
 use bowerbird_engine::{Engine, Plugins};
-use bowerbird_import::{
-    EpisodeMonitoring, FoundFile, Mapped, SeasonMonitoring, ShowMonitoring, SourceItem, Upgrades,
-    import_item,
-};
 use bowerbird_rules::Profiles;
 use bowerbird_wants::want;
 use common::{World, now};
@@ -116,7 +116,7 @@ impl Harness {
             &self.world.store,
             &self.world.bus,
             &self.world.library_config,
-            &bowerbird_cache::Caches::new(self.world.path("cache")),
+            &bowerbird_http::cache::Caches::new(self.world.path("cache")),
             &bowerbird_wants::testing::served(),
             self.world.mode,
             &bowerbird_wants::testing::no_refresh_queue(),

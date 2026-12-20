@@ -76,7 +76,7 @@ async fn a_repeated_skip_answers_change_null() {
     let (dir, app) = crate::test_app();
     let media = dir.path().join("media");
     std::fs::create_dir_all(&media).expect("media");
-    crate::onboarding::save_media_paths(&app.registry, &[("media", &media)]).await;
+    crate::onboarding_steps::save_media_paths(&app.registry, &[("media", &media)]).await;
     let skip = || async {
         let context = bowerbird_core::CallContext {
             caller: bowerbird_core::Caller::User(bowerbird_core::id::UserId::generate()),

@@ -23,8 +23,8 @@ use bowerbird_core::plugin::{
 };
 use bowerbird_core::{CallContext, Caller, PartState};
 use bowerbird_engine::{Engine, Job, Plugins, Stage, TaskChange};
+use bowerbird_files::placer::FilePlacer;
 use bowerbird_library::gauges::Statting;
-use bowerbird_placer::FilePlacer;
 use bowerbird_wants::want;
 use bowerbird_wants::want::Commit;
 use common::World;

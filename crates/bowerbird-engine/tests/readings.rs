@@ -28,8 +28,8 @@ use bowerbird_core::{
     Selection, Title,
 };
 use bowerbird_engine::{Engine, Plugins};
+use bowerbird_files::placer::FilePlacer;
 use bowerbird_library::OwnFolders;
-use bowerbird_placer::FilePlacer;
 use bowerbird_rules::Profiles;
 use bowerbird_wants::want::{self, NewWant};
 use common::{WEEK, World};

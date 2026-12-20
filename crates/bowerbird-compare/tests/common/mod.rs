@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex};
 
 use axum::http::StatusCode;
 use axum::response::IntoResponse as _;
+use bowerbird_compare::import::ImportSource;
 use bowerbird_compare::{CompareRecord, CompareSettings, Connection, Poller};
 use bowerbird_core::fake::{
     FakeContainerReader, FakeDownloadClient, FakeFeed, FakeMetadataSource, FakePlacer,
@@ -23,7 +24,6 @@ use bowerbird_core::{
 use bowerbird_engine::{DownloadSettings, Engine, EngineSettings, Plugins, TrackerSettings};
 use bowerbird_http::HttpClient;
 use bowerbird_http::testing::{Answer, Call, replay};
-use bowerbird_import::ImportSource;
 use bowerbird_library::LibraryConfig;
 use bowerbird_rules::Profiles;
 use bowerbird_secrets::{SecretName, Secrets};
@@ -140,7 +140,7 @@ pub struct World {
     pub store: Store,
     pub secrets: Secrets,
     pub bus: EventBus,
-    importer: bowerbird_import::Importer,
+    importer: bowerbird_compare::import::Importer,
     http: HttpClient,
     /// Bowerbird's one Tracker, which every search finds `found` on.
     pub tracker: Arc<FakeFeed>,
@@ -166,8 +166,13 @@ impl World {
         let libraries = tokio::sync::watch::channel(library(media_path)).1;
         let library_config = LibraryConfig::new(libraries);
         let profiles = Profiles::builtin();
-        let importer =
-            bowerbird_import::Importer::new(&http, &store, &bus, &profiles, &library_config);
+        let importer = bowerbird_compare::import::Importer::new(
+            &http,
+            &store,
+            &bus,
+            &profiles,
+            &library_config,
+        );
         let tracker = FakeFeed::finding(Vec::new());
         let indexer: Arc<dyn IndexerProtocol> = tracker.clone();
         let indexers = BTreeMap::from([(IndexerId::new("tracker"), indexer)]);

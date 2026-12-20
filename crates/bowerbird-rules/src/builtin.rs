@@ -327,7 +327,7 @@ mod tests {
         title: &Title,
         release: &Release,
     ) -> (Verdict, String) {
-        let parsed = bowerbird_parser::for_kind(title.kind).parse_release(release);
+        let parsed = crate::parser::for_kind(title.kind).parse_release(release);
         let decision = ChainDecision::of(&Candidate {
             release,
             parsed: &parsed,
@@ -572,7 +572,7 @@ mod tests {
         let film = title(Kind::Film, "Obsession", 2025, &[], ExternalIds::default());
         let disc_of = |name: &str, place_unchecked: bool| {
             let release = release(name, 70 * GIB, ExternalIds::default());
-            let parsed = bowerbird_parser::for_kind(Kind::Film).parse_release(&release);
+            let parsed = crate::parser::for_kind(Kind::Film).parse_release(&release);
             reject_disc(&Candidate {
                 release: &release,
                 parsed: &parsed,
@@ -720,7 +720,7 @@ mod tests {
         ];
         for (wanted, other, name, expected, why) in cases {
             let release = release(name, GIB, none.clone());
-            let parsed = bowerbird_parser::for_kind(Kind::Show).parse(name);
+            let parsed = crate::parser::for_kind(Kind::Show).parse(name);
             let decision = matched(&Candidate {
                 release: &release,
                 parsed: &parsed,
@@ -747,7 +747,7 @@ mod tests {
             ("Copper.Street.S01E01.720p.HDTV.x264-GRP", Reject),
         ] {
             let release = release(name, GIB, ExternalIds::default());
-            let parsed = bowerbird_parser::for_kind(Kind::Show).parse(name);
+            let parsed = crate::parser::for_kind(Kind::Show).parse(name);
             let decision = matched(&Candidate {
                 release: &release,
                 parsed: &parsed,
@@ -793,7 +793,7 @@ mod tests {
 
         fn judge(&self, name: &str, ids: &ExternalIds) -> Decision {
             let release = release(name, GIB, ids.clone());
-            let parsed = bowerbird_parser::for_kind(self.title.kind).parse_release(&release);
+            let parsed = crate::parser::for_kind(self.title.kind).parse_release(&release);
             title_match(&Candidate {
                 release: &release,
                 parsed: &parsed,

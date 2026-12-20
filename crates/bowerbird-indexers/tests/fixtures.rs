@@ -20,8 +20,8 @@
 use std::path::{Path, PathBuf};
 
 use bowerbird_core::id::AdapterId;
+use bowerbird_indexers::script::{Script, ScriptHost, ScriptLimits};
 use bowerbird_indexers::{Adapter, RecordedResponse, built_in, run_recorded};
-use bowerbird_script::{Script, ScriptHost, ScriptLimits};
 use serde_json::{Value, json};
 use url::Url;
 

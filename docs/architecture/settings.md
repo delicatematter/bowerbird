@@ -167,7 +167,7 @@ Every key below needs a restart or is pinned; every other key applies live. A ke
 **Because:** a product decision. A field only names its Secret, so a pinned one left the page no way to fill it.
 
 ### One write for settings, Config and Secrets
-**Chose:** `settings_save` in `bowerbird-config` takes setting keys, resets, Config changes and Secrets, checks all of them, then sets the Secrets and, inside the store's call, writes the Config changes and `settings.yaml`. It is the only write for all three; `secret_remove` removes a Secret.
+**Chose:** `settings_save` in `bowerbird_settings::config` takes setting keys, resets, Config changes and Secrets, checks all of them, then sets the Secrets and, inside the store's call, writes the Config changes and `settings.yaml`. It is the only write for all three; `secret_remove` removes a Secret.
 **Over:** separate operations to plan and apply Config and to set a Secret beside it.
 **Because:** a subpage holds both (Trackers: the kind and the `trackers` settings) and its Save is one action; an agent learns one way to change anything (#746). A failure writing the settings file after Config was written leaves Config written; both are checked first, so that is an I/O failure only.
 

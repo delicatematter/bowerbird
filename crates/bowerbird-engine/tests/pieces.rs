@@ -17,7 +17,7 @@ use bowerbird_core::plugin::{
 };
 use bowerbird_core::{OperationError, PartState, WantState};
 use bowerbird_engine::{Engine, EngineSettings, Indexers, JobState, Plugins, StepResult};
-use bowerbird_placer::{FilePlacer, PlacementError};
+use bowerbird_files::placer::{FilePlacer, PlacementError};
 use bowerbird_wants::want;
 use common::{World, release_from};
 use futures::future::BoxFuture;
@@ -58,8 +58,8 @@ fn hunt_placing(release: &'static str, placer: impl FnOnce(&World) -> Arc<dyn Pl
             "levels": [{ "resolution": "1080p" }, { "resolution": "720p" }],
             "choose_after": "0s",
         }})),
-        processor: Some(Arc::new(bowerbird_process::Unpack)),
-        container_reader: Arc::new(bowerbird_process::HeaderReader),
+        processor: Some(Arc::new(bowerbird_files::process::Unpack)),
+        container_reader: Arc::new(bowerbird_files::process::HeaderReader),
         placer: placer(&world),
         ..world.plugins()
     };

@@ -1,11 +1,13 @@
 //! The one outbound HTTP client.
 
+pub mod cache;
 mod http_client;
 mod key_scan;
 mod metadata_client;
 mod rate_limiter;
 mod redact;
 mod relay;
+pub mod rest;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
 

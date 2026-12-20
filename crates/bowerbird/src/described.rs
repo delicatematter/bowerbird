@@ -209,7 +209,7 @@ async fn tooltips(app: &crate::App) -> std::collections::BTreeMap<String, String
         .into_iter()
         .filter_map(|(key, description)| Some((key, description?)))
         .collect();
-    for schedule in bowerbird_schedules::BUILT_IN {
+    for schedule in bowerbird_engine::schedules::BUILT_IN {
         descriptions.push((
             format!("schedule: {}", schedule.name.as_str()),
             schedule.description.to_owned(),

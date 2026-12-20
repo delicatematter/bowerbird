@@ -1,11 +1,11 @@
 //! TMDB's JSON, read into the crossing types. Only the fields we use; serde skips the rest.
 
-use bowerbird_metadata_types::date::{day, year};
-use bowerbird_metadata_types::language::{Language, of_country};
-use bowerbird_metadata_types::metadata::{
+use crate::metadata_types::date::{day, year};
+use crate::metadata_types::language::{Language, of_country};
+use crate::metadata_types::metadata::{
     PartMetadata, Rating, ReleaseDates, SearchRow, ShowStatus, ShowType, TitleFacts, TitleMetadata,
 };
-use bowerbird_metadata_types::title::{
+use crate::metadata_types::title::{
     ExternalIds, Kind, LanguageName, aliases, language_names, non_empty, original_name as original,
 };
 use serde::Deserialize;
@@ -547,7 +547,7 @@ mod tests {
 
     fn fixture<T: serde::de::DeserializeOwned>(name: &str) -> T {
         let path = format!(
-            "{}/../bowerbird-tmdb/tests/fixtures/{name}",
+            "{}/../bowerbird-metadata/tests/fixtures/tmdb/{name}",
             env!("CARGO_MANIFEST_DIR")
         );
         serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap()
@@ -826,18 +826,6 @@ mod tests {
         let second = &new.parts[1];
         assert_eq!(second.name, None, "empty name is no name");
         assert_eq!(second.release_dates, ReleaseDates::default());
-    }
-
-    #[test]
-    fn a_show_type_nobody_mapped_is_none_and_tags_nothing() {
-        let show: Show = serde_json::from_value(serde_json::json!({
-            "id": 4, "name": "Odd", "type": "Video"
-        }))
-        .unwrap();
-        let odd = show.into_metadata(Kind::Show, Vec::new());
-        assert_eq!(odd.facts.show_type, None);
-        let tags = bowerbird_core::tag::classify(odd.kind, odd.year, &odd.facts);
-        assert_eq!(tags.len(), 1, "show only: {tags:?}");
     }
 
     #[test]

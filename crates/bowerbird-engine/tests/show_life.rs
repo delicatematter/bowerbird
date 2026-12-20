@@ -24,8 +24,8 @@ use bowerbird_core::plugin::{
 };
 use bowerbird_core::{ExternalIds, Kind, OperationError, Release, Scope, Selection};
 use bowerbird_engine::{Engine, EngineSettings, Plugins};
+use bowerbird_files::placer::FilePlacer;
 use bowerbird_library::OwnFolders;
-use bowerbird_placer::FilePlacer;
 use bowerbird_wants::want::{self, NewWant};
 use common::World;
 use futures::future::BoxFuture;
@@ -212,7 +212,7 @@ impl Show {
                 "levels": [{ "resolution": "1080p" }, { "resolution": "720p" }],
                 "choose_after": "0s",
             }})),
-            container_reader: Arc::new(bowerbird_process::HeaderReader),
+            container_reader: Arc::new(bowerbird_files::process::HeaderReader),
             placer: placer.clone(),
             ..world.plugins()
         };

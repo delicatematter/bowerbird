@@ -7,7 +7,7 @@ export default defineConfig({
   plugins: [react()],
   server: {
     // Setting `allow` replaces Vite's default, so the project root is listed too.
-    fs: { allow: ["../crates/bowerbird-process/src", "."] },
+    fs: { allow: ["../crates/bowerbird-files/src/process", "."] },
     proxy: { "/api": SERVER, "/auth": SERVER, "/.well-known": SERVER },
   },
 });

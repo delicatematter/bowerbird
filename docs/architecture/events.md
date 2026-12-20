@@ -1,9 +1,9 @@
 # Events
 
 ### The bus lives in core
-**Chose:** `EventBus` and `LoggedEvent` in `bowerbird-core`; `bowerbird-events` holds the Jellyfin sink and `event_list`.
-**Over:** the bus in `bowerbird-events`.
-**Because:** publishers (the store's `want_add`, the engine) would depend on `bowerbird-events`, which depends on the store: a cycle. A broadcast channel is small enough for core.
+**Chose:** `EventBus` and `LoggedEvent` in `bowerbird-core`; `bowerbird::events` holds the Jellyfin sink and `event_list`.
+**Over:** the bus in `bowerbird::events`.
+**Because:** publishers (the store's `want_add`, the engine) would depend on `bowerbird::events`, which depends on the store: a cycle. A broadcast channel is small enough for core.
 
 ### Sinks read the event log, the bus only wakes them
 **Chose:** each Sink keeps a cursor in `sink_cursor` and reads Events from the log in order; the bus and a 10 s poll wake it. Delivery is at least once.
@@ -17,7 +17,7 @@
 **Because:** adding a Jellyfin server should not announce the whole history. Renaming a Sink therefore skips what the old name had not sent.
 
 ### Sinks are Config
-**Chose:** Config kind `jellyfin_sink`, owned by `bowerbird-events`, picked up live by `serve`.
+**Chose:** Config kind `jellyfin_sink`, owned by `bowerbird::events`, picked up live by `serve`.
 **Over:** the `events` settings section.
 **Because:** agents add and change them, so they belong in Config and need no restart. A removed Sink's cursor is forgotten, so re-adding the id starts at the newest Event. A Secret resolves as the item loads, so one not set leaves the Sink `ignored` until it is.
 

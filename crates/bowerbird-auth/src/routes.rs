@@ -11,7 +11,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{MethodRouter, get, post};
 use axum::{Json, Router};
 use bowerbird_core::{ErrorKind, OperationError};
-use bowerbird_rest::ApiError;
+use bowerbird_http::rest::ApiError;
 use schemars::JsonSchema;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -144,7 +144,7 @@ pub fn page_takes_get(path: &str) -> Response {
         format!(
             "set up with POST {SETUP_PATH}, sign in with POST {SIGN_IN_PATH}, then call POST \
             {}/<name> with the Session",
-            bowerbird_rest::OPERATIONS_PATH
+            bowerbird_http::rest::OPERATIONS_PATH
         ),
     );
     response
@@ -213,7 +213,7 @@ pub async fn authenticate_agent(
         };
         let rest = format!(
             "POST {}/<name> takes a Session from POST {SIGN_IN_PATH} instead",
-            bowerbird_rest::OPERATIONS_PATH
+            bowerbird_http::rest::OPERATIONS_PATH
         );
         let hint = match (auth.setup_needed().await, auth.mcp_login()) {
             (Ok(true), _) => setup_hint(),
@@ -230,7 +230,7 @@ pub async fn authenticate_agent(
 }
 
 fn bearer(headers: &HeaderMap) -> Option<TokenValue> {
-    bowerbird_rest::bearer_token(headers).map(TokenValue::new)
+    bowerbird_http::rest::bearer_token(headers).map(TokenValue::new)
 }
 
 fn sign_in_hint() -> String {
@@ -1298,7 +1298,7 @@ mod tests {
         crate::register(&mut registry, &auth).unwrap();
         // As `serve` mounts them: REST takes a Session or a Token, MCP a Token only.
         let app = Router::new()
-            .merge(bowerbird_rest::router(Arc::new(registry)))
+            .merge(bowerbird_http::rest::router(Arc::new(registry)))
             .layer(middleware::from_fn_with_state(auth.clone(), authenticate))
             .merge(
                 Router::new()
@@ -1425,7 +1425,7 @@ mod tests {
         }
 
         async fn operation(&self, name: &str, bearer: &str, input: Value) -> Reply {
-            let path = format!("{}/{name}", bowerbird_rest::OPERATIONS_PATH);
+            let path = format!("{}/{name}", bowerbird_http::rest::OPERATIONS_PATH);
             send(&self.app, "POST", &path, Some(bearer), Some(input)).await
         }
     }

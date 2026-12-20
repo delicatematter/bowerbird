@@ -1,5 +1,5 @@
 //! #2565: a held file's record holds every track its headers state, as `title_get` serves
-//! it. Videos are Matroska heads built by `bowerbird_process::testing`, read from disk by
+//! it. Videos are Matroska heads built by `bowerbird_files::process::testing`, read from disk by
 //! `HeaderReader`.
 #![allow(
     clippy::unwrap_used,
@@ -19,7 +19,7 @@ use bowerbird_core::id::{MediaPathId, TitleId, UserId};
 use bowerbird_core::plugin::{ClientDownloadId, DownloadFile};
 use bowerbird_core::{CallContext, Caller, PartState, Release};
 use bowerbird_engine::{Engine, Plugins};
-use bowerbird_process::testing::{self, Track, Video};
+use bowerbird_files::process::testing::{self, Track, Video};
 use common::World;
 use serde_json::{Value, json};
 
@@ -98,7 +98,7 @@ async fn an_imported_film_serves_its_tracks_through_title_get() {
     let plugins = Plugins {
         indexers: common::indexers(vec![("tracker", FakeFeed::finding(vec![release]))]),
         profiles: common::profiles(uhd()),
-        container_reader: Arc::new(bowerbird_process::HeaderReader),
+        container_reader: Arc::new(bowerbird_files::process::HeaderReader),
         ..world.plugins()
     };
     let engine = world.engine(world.settings(), plugins);
@@ -135,7 +135,7 @@ async fn a_record_written_before_tracks_reads_and_gains_them_at_the_next_scan() 
     let world = World::new();
     let plugins = Plugins {
         profiles: common::profiles(uhd()),
-        container_reader: Arc::new(bowerbird_process::HeaderReader),
+        container_reader: Arc::new(bowerbird_files::process::HeaderReader),
         ..world.plugins()
     };
     let engine = world.engine(world.settings(), plugins);
@@ -175,7 +175,7 @@ async fn scanned_tracks(bytes: Vec<u8>) -> Value {
     let world = World::new();
     let plugins = Plugins {
         profiles: common::profiles(uhd()),
-        container_reader: Arc::new(bowerbird_process::HeaderReader),
+        container_reader: Arc::new(bowerbird_files::process::HeaderReader),
         ..world.plugins()
     };
     let engine = world.engine(world.settings(), plugins);

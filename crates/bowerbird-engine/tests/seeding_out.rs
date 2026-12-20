@@ -238,7 +238,7 @@ async fn a_sample_verify_reads_seeds_out_its_tracker_s_seed_time() {
     let files = vec![on_disk(&world, "heron.mkv", sample)];
     let setup = Setup {
         place_unchecked: false,
-        reader: Some(Arc::new(bowerbird_process::HeaderReader)),
+        reader: Some(Arc::new(bowerbird_files::process::HeaderReader)),
         ..Setup::new(sample.len() as u64, hours_72())
     };
     seeds_out_after(world, setup, files, "sample").await;
@@ -253,7 +253,7 @@ async fn the_wrong_resolution_seeds_out_its_tracker_s_seed_time() {
         release: release("Heron.2020.2160p.WEB-DL-GROUP", film.len() as u64),
         resolution: "2160p",
         place_unchecked: false,
-        reader: Some(Arc::new(bowerbird_process::HeaderReader)),
+        reader: Some(Arc::new(bowerbird_files::process::HeaderReader)),
         ..Setup::new(1, hours_72())
     };
     seeds_out_after(world, setup, files, "verify").await;

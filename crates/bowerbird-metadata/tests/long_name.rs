@@ -6,10 +6,10 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
-use bowerbird_cache::Caches;
 use bowerbird_core::fake::{FakeMetadataSource, LongNameMissingSource};
 use bowerbird_core::plugin::{MetadataSource, TitleMetadata};
 use bowerbird_core::{CallContext, Caller, EventBus, ExternalIds, Kind, Mode, Registry};
+use bowerbird_http::cache::Caches;
 use serde_json::{Value, json};
 
 fn show(tvdb_id: u64, name: &str) -> TitleMetadata {

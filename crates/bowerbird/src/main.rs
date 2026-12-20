@@ -29,7 +29,7 @@ mod metadata_live;
 #[cfg(test)]
 mod new_want_profile;
 #[cfg(test)]
-mod onboarding;
+mod onboarding_steps;
 mod password_sign_in;
 #[cfg(test)]
 mod query_plans;
@@ -69,16 +69,16 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use anyhow::Context as _;
+use bowerbird::events::Outlets;
+use bowerbird::observability::{Observability, ObservabilitySettings};
 use bowerbird_auth::Auth;
 use bowerbird_core::plugin::{MetadataSource, MetadataSourceName};
 use bowerbird_core::{EventBus, Mode, Registry};
+use bowerbird_engine::schedules::Schedules;
 use bowerbird_engine::{DownloadClientNow, Engine, Indexers, Plugins, SeedingRules};
-use bowerbird_events::Outlets;
 use bowerbird_http::HttpClient;
-use bowerbird_observability::{Observability, ObservabilitySettings};
+use bowerbird_indexers::script::ScriptHost;
 use bowerbird_rules::Profiles;
-use bowerbird_schedules::Schedules;
-use bowerbird_script::ScriptHost;
 use bowerbird_secrets::Secrets;
 use bowerbird_settings::{Live, Settings, SettingsError, SettingsSection};
 use bowerbird_store::{Store, Tables};
@@ -92,12 +92,12 @@ pub(crate) use crate::folders::Folders;
 /// A crate with tables adds its `TABLES` here.
 const AREAS: &[Tables] = &[
     bowerbird_wants::TABLES,
-    bowerbird_events::TABLES,
+    bowerbird::events::TABLES,
     bowerbird_auth::TABLES,
     bowerbird_engine::TABLES,
     bowerbird_library::TABLES,
-    bowerbird_schedules::TABLES,
-    bowerbird_onboarding::TABLES,
+    bowerbird_engine::schedules::TABLES,
+    bowerbird::onboarding::TABLES,
     bowerbird_indexers::TABLES,
     bowerbird_compare::TABLES,
 ];
@@ -115,7 +115,7 @@ struct App {
     /// Shadow's poller; none in Active.
     compare: Option<bowerbird_compare::Poller>,
     /// What MCP's tool list says in place of an embedded Config item.
-    config_pointers: bowerbird_mcp::ConfigPointers,
+    config_pointers: bowerbird::mcp::ConfigPointers,
     unknown_keys: unknown_keys::UnknownKeys,
     save_path_overlap: save_path_overlap::SavePathOverlap,
     password_sign_in: password_sign_in::PasswordSignIn,
@@ -132,8 +132,8 @@ fn app(
     started_at: i64,
 ) -> anyhow::Result<App> {
     let mut registry = Registry::default();
-    bowerbird_parser::register(&mut registry)?;
-    let mut script_host = ScriptHost::new(bowerbird_script::ScriptLimits::default());
+    bowerbird_rules::parser::register(&mut registry)?;
+    let mut script_host = ScriptHost::new(bowerbird_indexers::script::ScriptLimits::default());
     bowerbird_indexers::register_host_functions(script_host.engine_mut());
     let scripts = Arc::new(script_host);
     let database = folders.state.join("bowerbird.db");
@@ -143,14 +143,15 @@ fn app(
         .with("the secrets folder", folders.secrets.clone())
         .with("the key folder", folders.key.clone())
         .with("the database", database.clone());
-    let caches = bowerbird_cache::Caches::new(folders.cache.clone());
-    bowerbird_cache::register(&mut registry, &caches)?;
+    let caches = bowerbird_http::cache::Caches::new(folders.cache.clone());
+    bowerbird_http::cache::register(&mut registry, &caches)?;
     // Built once: clones share the connection pool and the Rate limits. Plugin
     // crates take a clone at registration.
     let http = HttpClient::new()?;
-    let qbittorrent: Live<bowerbird_qbittorrent::QbittorrentSettings> = settings.section()?;
+    let qbittorrent: Live<bowerbird_indexers::qbittorrent::QbittorrentSettings> =
+        settings.section()?;
     let download_client: Arc<DownloadClientNow> =
-        Arc::new(bowerbird_qbittorrent::Qbittorrent::following(
+        Arc::new(bowerbird_indexers::qbittorrent::Qbittorrent::following(
             qbittorrent.clone(),
             http.clone(),
             secrets.clone(),
@@ -186,21 +187,21 @@ fn app(
     let engine_settings = settings.section::<bowerbird_engine::EngineSettings>()?;
     let matching = settings.section::<bowerbird_engine::MatchingSettings>()?;
     let own_folders = own_folders.with("the Config folder", config_dir.clone());
-    if bowerbird_config::rewrite_before_load::<bowerbird_core::Library>(
+    if bowerbird_settings::config::rewrite_before_load::<bowerbird_core::Library>(
         &config_dir,
         bowerbird_core::Library::ID,
         bowerbird_library::old_library::rewrite,
     )? {
         tracing::info!("library.yaml: holds and default_media_path rewritten as placement rules");
     }
-    if bowerbird_config::rewrite_before_load::<bowerbird_core::Library>(
+    if bowerbird_settings::config::rewrite_before_load::<bowerbird_core::Library>(
         &config_dir,
         bowerbird_core::Library::ID,
         bowerbird_core::library::rewrite_max_gone_percent,
     )? {
         tracing::info!("library.yaml: max_gone_percent rewritten as max_gone");
     }
-    let profiles = bowerbird_config::rewrite_each_before_load::<bowerbird_core::Profile>(
+    let profiles = bowerbird_settings::config::rewrite_each_before_load::<bowerbird_core::Profile>(
         &config_dir,
         bowerbird_core::profile::rewrite_older,
     )?;
@@ -208,8 +209,12 @@ fn app(
         tracing::info!(?profiles, "Profiles rewritten: their keys name no unit");
     }
     // A crate with a Config kind claims it here and hands the receiver to whatever uses it.
-    let mut config =
-        bowerbird_config::Config::new(config_dir, store.clone(), bus.clone(), secrets.clone());
+    let mut config = bowerbird_settings::config::Config::new(
+        config_dir,
+        store.clone(),
+        bus.clone(),
+        secrets.clone(),
+    );
     // Before the Library, whose `adopted_profile` names one.
     let profiles = Profiles::new(config.kind()?)
         .with_points(bowerbird_engine::points_of(engine_settings.clone()))
@@ -230,8 +235,9 @@ fn app(
     let wants = settings.section::<bowerbird_wants::WantSettings>()?;
     let languages_of = bowerbird_engine::languages_of(engine_settings.clone());
     let indexer_settings = settings.section::<bowerbird_engine::TrackerSettings>()?;
-    let importer = bowerbird_import::Importer::new(&http, &store, &bus, &profiles, &library_config);
-    bowerbird_import::register(&mut registry, &importer)?;
+    let importer =
+        bowerbird_compare::import::Importer::new(&http, &store, &bus, &profiles, &library_config);
+    bowerbird_compare::import::register(&mut registry, &importer)?;
     let compare = settings.section::<bowerbird_compare::CompareSettings>()?;
     let adapters = bowerbird_indexers::Adapters::new(
         config.kind_validated(bowerbird_indexers::validate_adapter(&scripts))?,
@@ -376,10 +382,10 @@ fn app(
         &statting,
         &media_path_remove_refused_of(config.clone(), library_config.clone()),
     )?;
-    let jellyfin_sinks = config.kind::<bowerbird_events::JellyfinSink>()?;
-    let plex_servers = config.kind::<bowerbird_events::PlexServer>()?;
-    bowerbird_onboarding::register(&mut registry, &store, &bus, &config, &metadata_source)?;
-    bowerbird_config::register(&mut registry, &config)?;
+    let jellyfin_sinks = config.kind::<bowerbird::events::JellyfinSink>()?;
+    let plex_servers = config.kind::<bowerbird::events::PlexServer>()?;
+    bowerbird::onboarding::register(&mut registry, &store, &bus, &config, &metadata_source)?;
+    bowerbird_settings::config::register(&mut registry, &config)?;
     bowerbird_engine::register(&mut registry, &engine, &store)?;
     let syncing = (jellyfin_sinks.clone(), plex_servers.clone());
     let follows = schedule_work::follows(
@@ -416,13 +422,13 @@ fn app(
     // `app` also runs in plain tests, outside any runtime.
     if let Ok(runtime) = tokio::runtime::Handle::try_current() {
         let (jellyfin, plex) = syncing;
-        let syncs = |sink: &bowerbird_events::JellyfinSink| sink.sync_watch_data;
+        let syncs = |sink: &bowerbird::events::JellyfinSink| sink.sync_watch_data;
         runtime.spawn(schedule_work::watch_sync_switched(
             jellyfin,
             syncs,
             schedules.clone(),
         ));
-        let syncs = |server: &bowerbird_events::PlexServer| server.sync_watch_data;
+        let syncs = |server: &bowerbird::events::PlexServer| server.sync_watch_data;
         runtime.spawn(schedule_work::watch_sync_switched(
             plex,
             syncs,
@@ -435,8 +441,8 @@ fn app(
             }
         });
     }
-    bowerbird_schedules::register(&mut registry, &schedules)?;
-    bowerbird_events::register(&mut registry, &store, &outlets)?;
+    bowerbird_engine::schedules::register(&mut registry, &schedules)?;
+    bowerbird::events::register(&mut registry, &store, &outlets)?;
     system::register(
         &mut registry,
         mode,
@@ -454,7 +460,7 @@ fn app(
     bowerbird_settings::register(&mut registry, &saved)?;
     let mut own_secrets = vec![(bowerbird_auth::session_key(), bowerbird_auth::SESSION_USE)];
     own_secrets.extend(lets_encrypt::own_secrets());
-    bowerbird_config::register_save(
+    bowerbird_settings::config::register_save(
         &mut registry,
         &config,
         &saved,
@@ -502,9 +508,9 @@ fn app(
     })
 }
 
-/// [`bowerbird_config::Config::delete_refused`] for Profiles, as `profile_list` asks it.
+/// [`bowerbird_settings::config::Config::delete_refused`] for Profiles, as `profile_list` asks it.
 fn profile_remove_refused_of(
-    config: bowerbird_config::Config,
+    config: bowerbird_settings::config::Config,
 ) -> bowerbird_core::RemoveRefusedOf<bowerbird_core::id::ProfileId> {
     Arc::new(move |ids| {
         let config = config.clone();
@@ -515,11 +521,11 @@ fn profile_remove_refused_of(
     })
 }
 
-/// [`bowerbird_config::Config::replace_refused`] on the Library without each Media path, as
+/// [`bowerbird_settings::config::Config::replace_refused`] on the Library without each Media path, as
 /// `media_path_list` asks it. A default it was moves to the first Media path left, as a Remove
 /// that names the new default saves it (#2518).
 fn media_path_remove_refused_of(
-    config: bowerbird_config::Config,
+    config: bowerbird_settings::config::Config,
     library_config: bowerbird_library::LibraryConfig,
 ) -> bowerbird_core::RemoveRefusedOf<bowerbird_core::id::MediaPathId> {
     Arc::new(move |ids| {
@@ -560,7 +566,7 @@ fn media_path_remove_refused_of(
 fn metadata_source(
     settings: &mut Settings,
     http: &HttpClient,
-    caches: &bowerbird_cache::Caches,
+    caches: &bowerbird_http::cache::Caches,
     store: &Store,
     bus: &EventBus,
     secrets: &Secrets,
@@ -579,14 +585,14 @@ fn metadata_source(
         project_relay,
         acme: _,
     } = sources;
-    let tmdb = Arc::new(bowerbird_tmdb::Tmdb::new(
+    let tmdb = Arc::new(bowerbird_metadata::tmdb::Tmdb::new(
         settings.section()?,
-        tmdb_url.as_deref().unwrap_or(bowerbird_tmdb::API),
+        tmdb_url.as_deref().unwrap_or(bowerbird_metadata::tmdb::API),
         http.clone(),
         caches,
         secrets.clone(),
     )?);
-    let tvdb_settings: Live<bowerbird_tvdb::TvdbSettings> = settings.section()?;
+    let tvdb_settings: Live<bowerbird_metadata::tvdb::TvdbSettings> = settings.section()?;
     let routing = Routing::new(settings.section()?);
     // `app` also runs in plain tests, outside any runtime.
     if let Ok(runtime) = tokio::runtime::Handle::try_current() {
@@ -602,9 +608,9 @@ fn metadata_source(
             bus.clone(),
         ))
     };
-    let tvdb = Arc::new(bowerbird_tvdb::Tvdb::new(
+    let tvdb = Arc::new(bowerbird_metadata::tvdb::Tvdb::new(
         tvdb_settings,
-        tvdb_url.as_deref().unwrap_or(bowerbird_tvdb::API),
+        tvdb_url.as_deref().unwrap_or(bowerbird_metadata::tvdb::API),
         http.clone(),
         caches,
         secrets.clone(),
@@ -630,8 +636,14 @@ fn metadata_source(
         )?);
         let cache = || relay_cache.clone();
         Ok(Through {
-            films: Arc::new(bowerbird_tmdb::Tmdb::relayed(cache(), address.clone())),
-            shows: Arc::new(bowerbird_tvdb::Tvdb::relayed(cache(), address.clone())),
+            films: Arc::new(bowerbird_metadata::tmdb::Tmdb::relayed(
+                cache(),
+                address.clone(),
+            )),
+            shows: Arc::new(bowerbird_metadata::tvdb::Tvdb::relayed(
+                cache(),
+                address.clone(),
+            )),
             format: Arc::new(bowerbird_metadata::RelayFormat::new(
                 bowerbird_http::MetadataClient::relayed(cache(), address.clone(), None),
             )),
@@ -662,9 +674,9 @@ fn metadata_source(
 /// read from the file, where a test cannot set a skipped field.
 #[derive(Default)]
 struct SourceConstants {
-    /// In place of [`bowerbird_tmdb::API`].
+    /// In place of [`bowerbird_metadata::tmdb::API`].
     tmdb_url: Option<String>,
-    /// In place of [`bowerbird_tvdb::API`].
+    /// In place of [`bowerbird_metadata::tvdb::API`].
     tvdb_url: Option<String>,
     /// In place of the wall clock, for when a relay's config document is due.
     relay_clock: Option<bowerbird_http::Clock>,
@@ -691,9 +703,9 @@ fn plugins(
         indexers,
         profiles,
         download_client,
-        processor: Some(Arc::new(bowerbird_process::Unpack)),
-        container_reader: Arc::new(bowerbird_process::HeaderReader),
-        placer: Arc::new(bowerbird_placer::FilePlacer),
+        processor: Some(Arc::new(bowerbird_files::process::Unpack)),
+        container_reader: Arc::new(bowerbird_files::process::HeaderReader),
+        placer: Arc::new(bowerbird_files::placer::FilePlacer),
         seeding_rules,
     }
 }

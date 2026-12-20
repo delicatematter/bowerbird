@@ -3,12 +3,12 @@
 
 use std::collections::{BTreeMap, HashMap};
 
+use crate::import::ImportSource;
 use bowerbird_core::id::PartId;
 use bowerbird_core::{
     Event, ExternalIds, Kind, Language, OperationError, PartState, WantState, date,
 };
 use bowerbird_engine::{ReleaseListInput, ReleaseListOutput};
-use bowerbird_import::ImportSource;
 use bowerbird_library::media_file;
 use bowerbird_rules::{Profiles, WhenDone};
 use bowerbird_store::{StoreError, record};

@@ -1,4 +1,4 @@
-pub use bowerbird_metadata_types::language::Language;
+pub use bowerbird_upstream::metadata_types::language::Language;
 use serde::Serialize;
 
 use crate::plugin::AudioTrack;
@@ -229,7 +229,7 @@ pub fn language_words(language: Language) -> String {
 
 #[cfg(test)]
 mod tests {
-    use bowerbird_metadata_types::language::CODES;
+    use bowerbird_upstream::metadata_types::language::CODES;
 
     use super::*;
     use crate::tag::Tag;

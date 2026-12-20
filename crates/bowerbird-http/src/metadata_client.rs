@@ -2,7 +2,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
-use bowerbird_cache::{CacheError, Caches, FileCache};
+use crate::cache::{CacheError, Caches, FileCache};
 use bowerbird_core::plugin::{MetadataSourceName, is_past_the_cache};
 use bowerbird_core::{ErrorKind, Frequency, OperationError};
 use reqwest::header::RETRY_AFTER;

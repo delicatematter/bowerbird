@@ -6,7 +6,7 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
-bowerbird-core.workspace = true
+bowerbird-core = { workspace = true, features = ["sqlite"] }
 bowerbird-secrets.workspace = true
 schemars.workspace = true
 serde.workspace = true
@@ -15,13 +15,17 @@ serde_json.workspace = true
 serde_path_to_error.workspace = true
 thiserror.workspace = true
 tempfile = { workspace = true, optional = true }
-tokio.workspace = true
+tokio = { workspace = true, features = ["sync"] }
+bowerbird-store.workspace = true
+rusqlite.workspace = true
+tracing.workspace = true
 
 [features]
 testing = ["dep:tempfile"]
 
 [dev-dependencies]
 tempfile.workspace = true
+tracing-subscriber.workspace = true
 
 [lints]
 workspace = true

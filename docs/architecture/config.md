@@ -1,8 +1,8 @@
 # Config
 
 ### The kind contract lives in core
-**Chose:** `ConfigKind` (and `Library`) in `bowerbird-core`; the files and the save in `bowerbird-config`; the binary claims each kind with `config.kind::<K>()`.
-**Over:** the trait in `bowerbird-config`, as `SettingsSection` is in `bowerbird-settings`.
+**Chose:** `ConfigKind` (and `Library`) in `bowerbird-core`; the files and the save in `bowerbird_settings::config`; the binary claims each kind with `config.kind::<K>()`.
+**Over:** the trait in `bowerbird_settings::config`, as `SettingsSection` is in `bowerbird-settings`.
 **Because:** Profiles, Trackers and the Library belong to crates that should not depend on the store and config machinery just to describe a file, and the orphan rule would forbid the binary from joining the two.
 
 ### Crates add checks to a kind at claim time

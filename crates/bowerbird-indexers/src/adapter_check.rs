@@ -4,12 +4,12 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
+use crate::script::{ScriptError, ScriptErrorKind, ScriptHost};
 use bowerbird_core::id::{AdapterId, IndexerId};
 use bowerbird_core::plugin::Dropped;
 use bowerbird_core::{
     CallContext, ConfigKind, ErrorKind, Operation, OperationError, ValidationError,
 };
-use bowerbird_script::{ScriptError, ScriptErrorKind, ScriptHost};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 

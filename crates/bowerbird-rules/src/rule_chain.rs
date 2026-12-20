@@ -99,10 +99,10 @@ impl ChainDecision {
 
 #[cfg(test)]
 mod tests {
+    use crate::parser::FilmParser;
     use bowerbird_core::id::{IndexerId, ReleaseId, TitleId};
     use bowerbird_core::plugin::{NameChecks, Parser};
     use bowerbird_core::{DownloadLink, ExternalIds, Kind, Language, Languages, Release, Title};
-    use bowerbird_parser::FilmParser;
 
     use super::*;
 

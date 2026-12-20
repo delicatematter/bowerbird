@@ -109,7 +109,7 @@ impl Rank {
         order: &TrackerOrder,
         release_id: ReleaseId,
     ) -> Rank {
-        let parsed = bowerbird_parser::for_kind(kind)
+        let parsed = crate::parser::for_kind(kind)
             .parse(name)
             .in_category(category_language);
         let scored = Scored {
@@ -351,7 +351,7 @@ mod tests {
             .unwrap();
         let languages = Languages::default();
         let ranked = |name: &str, gb_per_episode: u64| {
-            let quality = bowerbird_parser::for_kind(Kind::Show).parse(name).quality;
+            let quality = crate::parser::for_kind(Kind::Show).parse(name).quality;
             let measured = Measured {
                 bytes: Some(gb_per_episode * GB),
                 running: Running::known(60),

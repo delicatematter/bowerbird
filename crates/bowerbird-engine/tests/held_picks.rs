@@ -81,9 +81,9 @@ async fn lib(wanted: bool) -> Lib {
     let plugins = Plugins {
         indexers: common::indexers(vec![("tracker", tracker.clone())]),
         profiles: profiles(),
-        processor: Some(Arc::new(bowerbird_process::Unpack)),
-        container_reader: Arc::new(bowerbird_process::HeaderReader),
-        placer: Arc::new(bowerbird_placer::FilePlacer),
+        processor: Some(Arc::new(bowerbird_files::process::Unpack)),
+        container_reader: Arc::new(bowerbird_files::process::HeaderReader),
+        placer: Arc::new(bowerbird_files::placer::FilePlacer),
         ..world.plugins()
     };
     let settings = EngineSettings {

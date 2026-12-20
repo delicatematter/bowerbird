@@ -194,7 +194,7 @@ impl Operation for ProfileCheck {
                 (quality, bytes)
             }
             (None, Some(name)) => {
-                let parser = bowerbird_parser::for_kind(kind);
+                let parser = crate::parser::for_kind(kind);
                 let quality = parser.parse(name).quality;
                 (quality, input.bytes)
             }

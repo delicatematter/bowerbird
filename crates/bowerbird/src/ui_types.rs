@@ -34,7 +34,7 @@ fn served() -> Vec<Value> {
         served_schema::<bowerbird_core::Nudge>(),
         served_schema::<bowerbird_core::OperationError>(),
         served_schema::<bowerbird_metadata::MetadataSettings>(),
-        served_schema::<bowerbird_tvdb::TvdbSettings>(),
+        served_schema::<bowerbird_metadata::tvdb::TvdbSettings>(),
     ]
 }
 

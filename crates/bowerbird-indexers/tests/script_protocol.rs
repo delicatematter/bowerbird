@@ -19,10 +19,10 @@ use bowerbird_core::{
     Access, CallContext, Caller, ErrorKind, EventBus, ExternalIds, Kind, OperationError, Registry,
 };
 use bowerbird_http::HttpClient;
+use bowerbird_indexers::script::{ScriptHost, ScriptLimits};
 use bowerbird_indexers::{
     Adapter, Adapters, Contract, Hosts, Indexers, Listing, SiteText, TABLES, Tracker,
 };
-use bowerbird_script::{ScriptHost, ScriptLimits};
 use bowerbird_secrets::{Plaintext, SecretName};
 use bowerbird_store::Store;
 use serde_json::{Value, json};

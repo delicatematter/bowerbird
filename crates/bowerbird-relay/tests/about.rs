@@ -8,9 +8,9 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use bowerbird_cache::Caches;
 use bowerbird_core::plugin::{MetadataSource as _, TitleQuery};
 use bowerbird_core::{ErrorKind, ExternalIds, Kind};
+use bowerbird_http::cache::Caches;
 use bowerbird_http::{Clock, HttpClient, MetadataClient, RelayAddress, RelayConfig};
 use bowerbird_metadata::RelayFormat;
 use bowerbird_upstream::relay::{OWN_FILM_PATHS, OWN_SHOW_PATHS};
@@ -58,7 +58,7 @@ async fn about_serves_the_pace_paths_minimum_version_and_how_long_to_keep_it() {
     assert_eq!(document["keep_secs"], 3600, "the default hour");
     assert_eq!(
         document["version"],
-        bowerbird_metadata_types::build::version()
+        bowerbird_upstream::metadata_types::build::version()
     );
     assert_eq!(tmdb["paths"][0]["prefix"], "/movie/", "the router's rules");
     assert_eq!(
@@ -355,7 +355,7 @@ async fn the_merged_client_asks_and_reads_as_the_relay_serves() {
         r#"min_version = "1.0.0""#,
         &format!(
             r#"min_version = "{}""#,
-            bowerbird_metadata_types::build::version()
+            bowerbird_upstream::metadata_types::build::version()
         ),
     );
     common::tvdb_show(&setup.tvdb).await;

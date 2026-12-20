@@ -24,7 +24,7 @@ expect() {
 }
 expect new "the relay crate" crates/bowerbird-relay/src/main.rs
 expect new "a crate it links" crates/bowerbird-upstream/src/lib.rs
-expect new "another crate it links" crates/bowerbird-metadata-types/src/lib.rs
+expect new "a module of that crate" crates/bowerbird-upstream/src/metadata_types.rs
 expect new "the lock file" Cargo.lock
 expect new "the workspace manifest" Cargo.toml
 expect new "the toolchain" rust-toolchain.toml
@@ -41,7 +41,7 @@ expect same "the behavior list" BEHAVIORS.md
 expect same "a crate the relay does not link yet" crates/bowerbird-ui/src/lib.rs
 
 # A crate the relay comes to link counts from then on.
-manifest=crates/bowerbird-metadata-types/Cargo.toml
+manifest=crates/bowerbird-upstream/Cargo.toml
 awk '{ print } /^\[dependencies\]$/ { print "bowerbird-ui = { path = \"../bowerbird-ui\" }" }' "$manifest" >"$copy.toml"
 mv "$copy.toml" "$manifest"
 before=$(id)

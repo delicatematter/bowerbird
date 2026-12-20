@@ -5,7 +5,7 @@ use std::sync::LazyLock;
 
 use bowerbird_core::plugin::{DownloadFile, Parser};
 use bowerbird_core::{ExternalIds, ParsedRelease, Part, text_enum};
-use bowerbird_parser::FilmParser;
+use bowerbird_rules::parser::FilmParser;
 use regex::Regex;
 
 use crate::FileMatch;

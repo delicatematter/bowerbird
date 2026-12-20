@@ -2,6 +2,7 @@
 //! `BOWERBIRD_<SECTION>__<KEY>` environment variables, which win and pin their keys. Each
 //! crate owns a [`SettingsSection`] and claims it with [`Settings::section`].
 
+pub mod config;
 mod deserialize_error;
 mod field;
 mod operations;

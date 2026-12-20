@@ -7,8 +7,8 @@ mod common;
 
 use std::io::Read as _;
 
-use bowerbird_metadata_types::metadata::{EpisodeOrderName, TitleMetadata};
-use bowerbird_metadata_types::title::Kind;
+use bowerbird_upstream::metadata_types::metadata::{EpisodeOrderName, TitleMetadata};
+use bowerbird_upstream::metadata_types::title::Kind;
 use bowerbird_upstream::relay::{decode, decode_search};
 use bowerbird_upstream::tvdb::{Answer, EpisodePage, SearchResult, Series};
 use common::{Options, Setup, TestRelay, clock, fixture_bytes};

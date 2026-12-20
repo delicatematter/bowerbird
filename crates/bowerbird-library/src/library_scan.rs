@@ -14,7 +14,7 @@ use bowerbird_core::{
     OperationError, Page, ParsedRelease, PartState, Percent, ReplacedFile, Resolution, Title, Want,
     WantState, WarningKind,
 };
-use bowerbird_parser::ShowParser;
+use bowerbird_rules::parser::ShowParser;
 use bowerbird_store::{Store, StoreError, event_log, record};
 use bowerbird_wants::want;
 use bowerbird_wants::warning::{self, NewWarning, Subject};

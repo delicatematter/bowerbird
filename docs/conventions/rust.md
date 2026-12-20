@@ -8,13 +8,13 @@ Below are only the rules that change how code is written here. Clippy enforces w
 
 ## Layout
 
-- `crates/bowerbird`: the binary. Wiring, its arguments and `serve`; no domain logic.
+- `crates/bowerbird`: the binary. Wiring, its arguments and `serve`; no domain logic. Its library holds what only the binary uses (events, observability, onboarding, MCP), so their tests can link it.
 - `crates/bowerbird-relay`: a second binary, the metadata relay. Bowerbird never depends on it; build.md has the why.
 - `crates/bowerbird-core`: ids, the model types and `Event`, `Operation`, `Registry`, `OperationError`. Small; a type goes here only when several crates need it.
-- `crates/bowerbird-metadata-types`: the plain types the relay's mappings read into (`TitleMetadata`, `Kind`, `Language` ...); core re-exports them. A type the relay encodes goes here, not in core.
-- `crates/bowerbird-rest`, `crates/bowerbird-mcp`: surfaces over the registry. They never name an operation.
+- `crates/bowerbird-upstream/src/metadata_types`: the plain types the relay's mappings read into (`TitleMetadata`, `Kind`, `Language` ...); core re-exports them. A type the relay encodes goes here, not in core.
+- `crates/bowerbird-http/src/rest.rs`, `crates/bowerbird/src/mcp.rs`: surfaces over the registry. They never name an operation.
 - `crates/bowerbird-ui`: embeds the built `ui/` app and serves it as the HTTP fallback. Not a surface, no operations.
-- A new area is a new crate `crates/bowerbird-<area>`. Add it to `[workspace.dependencies]` and to the binary's dependencies; `members = ["crates/*"]` picks it up.
+- A new area is a module of the crate it belongs with. A new crate needs one of four reasons: it is its own deliverable, it holds a boundary the compiler should keep, it keeps a heavy dependency out of the rest, or dependency direction forces it. Add it to `[workspace.dependencies]`; `members = ["crates/*"]` picks it up.
 - Its operations: one `impl Operation` per capability (see `crates/bowerbird/src/system.rs`), a `pub fn register(registry: &mut Registry, <handles>) -> Result<(), RegistryError>` in the crate, and one line calling it in `crates/bowerbird/src/main.rs`. Handles the operation needs (store, clients) are fields of the operation value, passed in at registration.
 - Operations with no arguments take `bowerbird_core::NoInput`.
 - A plugin crate implements a trait from `bowerbird_core::plugin`, takes the shared `bowerbird_http::HttpClient` (built once in `main.rs`) as a parameter, and tests against `bowerbird_core::fake`.

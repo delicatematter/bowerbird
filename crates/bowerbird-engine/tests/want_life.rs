@@ -28,8 +28,8 @@ use bowerbird_core::{
     RemoveWhen, SeedingRule, Span, WarningKind, date,
 };
 use bowerbird_engine::{Engine, Plugins};
+use bowerbird_files::placer::FilePlacer;
 use bowerbird_library::OwnFolders;
-use bowerbird_placer::FilePlacer;
 use bowerbird_wants::want;
 use common::World;
 use futures::future::BoxFuture;

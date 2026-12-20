@@ -6,7 +6,7 @@ mod common;
 use std::io::Write;
 use std::sync::{Arc, Mutex};
 
-use bowerbird_import::ImportSource;
+use bowerbird_compare::import::ImportSource;
 use bowerbird_secrets::{Plaintext, SecretName};
 use common::{KEY, StandIn, World};
 

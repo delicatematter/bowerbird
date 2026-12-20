@@ -1842,7 +1842,7 @@ async fn a_stored_adapter_under_a_built_in_id_is_refused_and_its_trackers_run_th
 #[tokio::test]
 async fn removing_a_profile_a_title_has_is_refused_and_the_title_keeps_it() {
     let dir = tempfile::tempdir().expect("temp dir");
-    let app = crate::onboarding::app_with_a_media_path(dir.path()).await;
+    let app = crate::onboarding_steps::app_with_a_media_path(dir.path()).await;
     let profile = json!({"levels": [{"resolution": "1080p", "target": "5GB/h"}]});
     let save = async |item: Value| {
         let change = json!({"kind": "profile", "id": "kept", "item": item});
@@ -1959,7 +1959,7 @@ async fn adopted_profile_never_names_a_removed_profile() {
 #[tokio::test]
 async fn profile_list_serves_the_refusal_the_save_gives() {
     let dir = tempfile::tempdir().expect("temp dir");
-    let app = crate::onboarding::app_with_a_media_path(dir.path()).await;
+    let app = crate::onboarding_steps::app_with_a_media_path(dir.path()).await;
     let profile = json!({"levels": [{"resolution": "1080p", "target": "5GB/h"}]});
     let change = |id: &str, item: &Value| json!({"kind": "profile", "id": id, "item": item});
     let save =
@@ -2870,7 +2870,7 @@ async fn the_download_client_follows_its_saved_settings() {
     // has ended (BEHAVIORS.md 8.12).
     let media = dir.path().join("media");
     std::fs::create_dir_all(&media).expect("media");
-    crate::onboarding::save_media_paths(&app.registry, &[("media", &media)]).await;
+    crate::onboarding_steps::save_media_paths(&app.registry, &[("media", &media)]).await;
     save(json!({"reset": ["qbittorrent.url"]})).await;
     assert_eq!(list().await["client"], "off");
     app.engine.tick().await.expect("round");

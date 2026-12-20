@@ -2,7 +2,7 @@ use futures::future::BoxFuture;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-pub use bowerbird_metadata_types::metadata::{
+pub use bowerbird_upstream::metadata_types::metadata::{
     EpisodeOrder, EpisodeOrderName, OrderedEpisode, PartMetadata, Rating, ReleaseDates, ShowStatus,
     ShowType, TitleFacts, TitleMetadata,
 };

@@ -1,5 +1,5 @@
 //! The Import from Radarr and Sonarr (BEHAVIORS.md 8.7), through the registry, against a
-//! stand-in serving the hand-written answers of `bowerbird-import` with their paths moved
+//! stand-in serving the hand-written answers of `bowerbird_compare::import` with their paths moved
 //! into a temp folder.
 
 use std::collections::BTreeMap;
@@ -34,7 +34,7 @@ async fn call(registry: &Registry, name: &str, input: Value) -> Value {
 /// written there.
 fn lay_out(dir: &Path) -> PathBuf {
     let from = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../bowerbird-import/tests/fixtures/hand-written");
+        .join("../bowerbird-compare/tests/fixtures/import/hand-written");
     let (arr, media) = (dir.join("arr"), dir.join("media"));
     for source in ["radarr", "sonarr"] {
         std::fs::create_dir_all(arr.join(source)).unwrap();

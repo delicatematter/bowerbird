@@ -1,6 +1,5 @@
 use std::sync::Arc;
 
-use bowerbird_cache::{CacheError, Caches};
 use bowerbird_core::id::{PartId, TitleId, WantId};
 use bowerbird_core::part::{is_out, out_day};
 use bowerbird_core::plugin::{
@@ -11,6 +10,7 @@ use bowerbird_core::{
     CallContext, ErrorKind, EventBus, ExternalIds, Kind, Mode, Nudge, Operation, OperationError,
     Part, Registry, RegistryError, Scope, Tag, Title, Want, WantState,
 };
+use bowerbird_http::cache::{CacheError, Caches};
 use bowerbird_library::media_file;
 use bowerbird_library::media_path_storage::{self, MediaPathOffer};
 use bowerbird_library::{LibraryConfig, MediaPathChoice, TitleMediaPaths, media_path_choice};

@@ -1,534 +1,205 @@
-//! Onboarding's library step (BEHAVIORS.md 8.12) and removing a Media path (8.13), through
-//! the registry.
+//! Onboarding, after the first person: the Library's Media paths, a Tracker, an import, the
+//! download client and the first Library scan. The person is made by `bowerbird-auth`'s anonymous
+//! setup route; everything here needs sign-in.
 
-use std::path::Path;
+use std::sync::Arc;
 
-use bowerbird_core::date;
-use bowerbird_core::{CallContext, Caller, Registry};
-use serde_json::{Value, json};
+use bowerbird_core::plugin::MetadataSource;
+use bowerbird_core::{
+    CallContext, ConfigKind, ErrorKind, Event, EventBus, Library, NoInput, Operation,
+    OperationError, Registry, RegistryError,
+};
+use bowerbird_library::onboarding;
+use bowerbird_settings::config::{Config, ConfigError};
+use bowerbird_store::{Store, StoreError, Tables, event_log};
+use schemars::JsonSchema;
+use serde::Serialize;
+use serde_json::Value;
 
-async fn call(registry: &Registry, name: &str, input: Value) -> Value {
-    let context = CallContext {
-        caller: Caller::User(bowerbird_core::id::UserId::generate()),
+pub const TABLES: Tables = Tables {
+    area: "onboarding",
+    sql: include_str!("onboarding/tables.sql"),
+    at_open: None,
+};
+
+pub fn register(
+    registry: &mut Registry,
+    store: &Store,
+    bus: &EventBus,
+    config: &Config,
+    metadata_source: &Arc<dyn MetadataSource>,
+) -> Result<(), RegistryError> {
+    let onboarding = Onboarding {
+        store: store.clone(),
+        bus: bus.clone(),
+        config: config.clone(),
+        metadata_source: Arc::clone(metadata_source),
     };
-    match registry.call(context, name, input).await {
-        Ok(output) => output,
-        Err(error) => panic!("{name}: {error:?}"),
-    }
+    registry
+        .register(OnboardingGet(onboarding.clone()))?
+        .register(OnboardingSkip(onboarding))?;
+    Ok(())
 }
 
-fn touch(media_path: &Path, path: &str) {
-    let path = media_path.join(path);
-    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    std::fs::write(path, b"video").unwrap();
+#[derive(Clone)]
+struct Onboarding {
+    store: Store,
+    bus: EventBus,
+    config: Config,
+    metadata_source: Arc<dyn MetadataSource>,
 }
 
-/// [`crate::app_in`] with one Media path, `media`: want_add is refused without one (#2496).
-pub(crate) async fn app_with_a_media_path(dir: &Path) -> crate::App {
-    let app = crate::app_in(dir);
-    let media = dir.join("media");
-    std::fs::create_dir_all(&media).unwrap();
-    save_media_paths(&app.registry, &[("media", &media)]).await;
-    app
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct OnboardingState {
+    /// Media paths the Library has in Config.
+    pub media_paths: u32,
+    /// Tracker items in Config that load, on or off.
+    pub trackers: u32,
+    pub skipped: bool,
+    /// No Media path and not skipped: the onboarding page asks for media paths next.
+    pub unfinished: bool,
+    /// Why no Title can be looked up yet, such as a missing key; none when one can.
+    pub metadata: Option<String>,
 }
 
-/// `settings_save` of the Library with these Media paths, asserting it gives no errors.
-pub(crate) async fn save_media_paths(registry: &Registry, media_paths: &[(&str, &Path)]) {
-    let media_paths: Vec<Value> = media_paths
-        .iter()
-        .map(|(id, path)| json!({"id": id, "path": path}))
-        .collect();
-    let saved = call(
-        registry,
-        "settings_save",
-        json!({"config": [{"kind": "library", "id": "library", "item": {
-            "media_paths": media_paths,
-            "default_for_films": media_paths[0]["id"], "default_for_shows": media_paths[0]["id"],
-        }}]}),
-    )
-    .await;
-    assert_eq!(saved["errors"], json!([]), "{saved}");
-}
-
-/// The Library's Titles by name, sorted.
-async fn library(registry: &Registry) -> Vec<String> {
-    let listed = call(registry, "title_list", json!({})).await;
-    let mut names: Vec<String> = listed["items"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|summary| summary["title"]["name"].as_str().unwrap().to_owned())
-        .collect();
-    names.sort();
-    names
-}
-
-/// Each file under `folder` with its size and modified time; a folder's own time is left out,
-/// as a probe's file coming and going changes it.
-fn files_under(folder: &Path) -> Vec<(std::path::PathBuf, u64, std::time::SystemTime)> {
-    let mut files = Vec::new();
-    for entry in std::fs::read_dir(folder).unwrap() {
-        let path = entry.unwrap().path();
-        if path.is_dir() {
-            files.extend(files_under(&path));
-        } else {
-            let meta = std::fs::metadata(&path).unwrap();
-            files.push((path, meta.len(), meta.modified().unwrap()));
-        }
-    }
-    files.sort();
-    files
-}
-
-/// #2558: onboarding's "A scan only reads the folder." Adding a Media path over a folder of
-/// files, its check and its first scan leave each file's name, size and modified time as they
-/// were, in Shadow and in Active.
-#[tokio::test]
-async fn adding_a_folder_and_its_first_scan_change_no_file_in_it() {
-    for mode in ["active", "shadow"] {
-        let dir = tempfile::tempdir().unwrap();
-        let state = crate::Folders::under(dir.path()).state;
-        std::fs::create_dir_all(&state).unwrap();
-        std::fs::write(
-            state.join("settings.yaml"),
-            format!("serve:\n  mode: {mode}\n"),
-        )
-        .unwrap();
-        let app = crate::app_offline(dir.path());
-        let registry = &app.registry;
-        let media = dir.path().join("media");
-        touch(&media, "Paper Lanterns (2019)/Paper Lanterns (2019).mkv");
-        touch(&media, "Paper Lanterns (2019)/movie.nfo");
-        touch(&media, "loose clip.mkv");
-        let old = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_500_000_000);
-        for (path, _, _) in files_under(&media) {
-            std::fs::File::options()
-                .write(true)
-                .open(&path)
-                .unwrap()
-                .set_modified(old)
-                .unwrap();
-        }
-        let before = files_under(&media);
-
-        let checked = call(registry, "media_path_check", json!({"path": &media})).await;
-        assert_eq!(checked["folder"], true, "{mode}: {checked}");
-        let probed = checked.get("found").is_some();
-        assert_eq!(probed, mode == "active", "only Active probes: {checked}");
-        save_media_paths(registry, &[("media", &media)]).await;
-        let set = json!({"schedule_id": "library_scan", "on": true, "when": "2h"});
-        call(registry, "schedule_set", set).await;
-        app.schedules
-            .run_due_at(date::now_seconds() + 7_200 + 60)
-            .await
-            .unwrap();
-        app.engine.run_tasks().await;
-
-        assert_eq!(
-            library(registry).await,
-            ["Paper Lanterns"],
-            "{mode}: scanned"
-        );
-        assert_eq!(files_under(&media), before, "{mode}");
-    }
-}
-
-/// The first Library scan runs when onboarding's last step timed it, not when the Media
-/// path is saved.
-#[tokio::test]
-async fn the_library_fills_when_onboarding_timed_the_first_scan() {
-    let dir = tempfile::tempdir().unwrap();
-    let app = crate::app_offline(dir.path());
-    let registry = &app.registry;
-    let media = dir.path().join("media");
-    touch(&media, "Paper Lanterns (2019)/Paper Lanterns (2019).mkv");
-
-    let state = call(registry, "onboarding_get", json!({})).await;
-    assert_eq!(
-        (&state["unfinished"], &state["media_paths"]),
-        (&json!(true), &json!(0)),
-        "a fresh Bowerbird asks where the media is: {state}"
-    );
-    save_media_paths(registry, &[("media", &media)]).await;
-    let state = call(registry, "onboarding_get", json!({})).await;
-    assert_eq!(state["unfinished"], false, "{state}");
-
-    let set = json!({"schedule_id": "library_scan", "on": true,
-        "when": "2h"});
-    call(registry, "schedule_set", set).await;
-    let now = date::now_seconds();
-    app.schedules.run_due_at(now + 7_200 - 60).await.unwrap();
-    app.engine.run_tasks().await;
-    assert_eq!(
-        library(registry).await,
-        Vec::<String>::new(),
-        "before it is due"
-    );
-    app.schedules.run_due_at(now + 7_200 + 60).await.unwrap();
-    app.engine.run_tasks().await;
-    assert_eq!(library(registry).await, ["Paper Lanterns"]);
-}
-
-/// #2024: with no Media path a skip is refused and onboarding stays unfinished; with
-/// one it is skipped once.
-#[tokio::test]
-async fn onboarding_is_skipped_only_once_a_media_path_exists() {
-    let dir = tempfile::tempdir().unwrap();
-    let registry = &crate::app_offline(dir.path()).registry;
-    let media = dir.path().join("media");
-    std::fs::create_dir_all(&media).unwrap();
-
-    let context = CallContext {
-        caller: Caller::User(bowerbird_core::id::UserId::generate()),
-    };
-    let refused = registry
-        .call(context, "onboarding_skip", json!({}))
-        .await
-        .expect_err("no Media path yet");
-    assert_eq!(
-        refused.kind,
-        bowerbird_core::ErrorKind::Conflict,
-        "{refused}"
-    );
-    let state = call(registry, "onboarding_get", json!({})).await;
-    assert_eq!(
-        (&state["skipped"], &state["unfinished"]),
-        (&json!(false), &json!(true)),
-        "{state}"
-    );
-
-    save_media_paths(registry, &[("media", &media)]).await;
-    let skipped = call(registry, "onboarding_skip", json!({})).await;
-    assert_eq!(
-        (
-            &skipped["change"],
-            &skipped["skipped"],
-            &skipped["unfinished"]
-        ),
-        (&json!("skipped"), &json!(true), &json!(false)),
-        "{skipped}"
-    );
-    let again = call(registry, "onboarding_skip", json!({})).await;
-    assert_eq!(again["change"], Value::Null, "{again}");
-}
-
-/// `onboarding_get` counts the Trackers that load: a saved one counts, a file Config ignores
-/// does not.
-#[tokio::test]
-async fn onboarding_says_whether_a_tracker_is_set() {
-    let dir = tempfile::tempdir().unwrap();
-    let registry = &crate::app_offline(dir.path()).registry;
-    let state = call(registry, "onboarding_get", json!({})).await;
-    assert_eq!(state["trackers"], 0, "{state}");
-
-    let access =
-        json!({"username": "tracker.ok.access.username", "password": "tracker.ok.access.password"});
-    let saved = call(
-        registry,
-        "settings_save",
-        json!({
-            "config": [{"kind": "tracker", "id": "ok", "item": {
-                "adapter": "tracker_three", "site": {"url": "http://127.0.0.1:9/", "access": access},
-            }}],
-            "secrets": {"tracker.ok.access.username": "x", "tracker.ok.access.password": "x"},
-        }),
-    )
-    .await;
-    assert_eq!(saved["errors"], json!([]), "{saved}");
-    std::fs::write(
-        dir.path().join("state/config/trackers/broken.yaml"),
-        "adapter: [",
-    )
-    .unwrap();
-    let state = call(registry, "onboarding_get", json!({})).await;
-    assert_eq!(state["trackers"], 1, "only the one that loads: {state}");
-}
-
-/// A removed Media path's films, shows and files stay on disk and in the Library, and a
-/// scan no longer looks there: a file added is not taken in, one deleted is not gone.
-#[tokio::test]
-async fn a_removed_media_path_keeps_its_titles_and_files_and_is_not_scanned() {
-    let dir = tempfile::tempdir().unwrap();
-    let app = crate::app_offline(dir.path());
-    let registry = &app.registry;
-    let films = dir.path().join("films");
-    touch(&films, "Paper Lanterns (2019)/Paper Lanterns (2019).mkv");
-    let shows = dir.path().join("shows");
-    let both = ["Harbour Lights", "Paper Lanterns"];
-    let episode = "Harbour Lights/Season 01/Harbour.Lights.S01E01.720p.mkv";
-    touch(&shows, episode);
-    touch(
-        &shows,
-        "Harbour Lights/Season 01/Harbour.Lights.S01E02.720p.mkv",
-    );
-    save_media_paths(registry, &[("films", &films), ("shows", &shows)]).await;
-    let scan = json!({"schedule_id": "library_scan"});
-    let started = call(registry, "schedule_run", scan.clone()).await;
-    crate::ended(&app, &started).await;
-    assert_eq!(library(registry).await, both);
-
-    save_media_paths(registry, &[("films", &films)]).await;
-    assert!(shows.join(episode).is_file(), "nothing is deleted");
-    assert_eq!(library(registry).await, both);
-
-    touch(
-        &shows,
-        "Quiet Orchard/Season 01/Quiet.Orchard.S01E01.720p.mkv",
-    );
-    bowerbird_core::confined::remove_file(&shows, &shows.join(episode)).unwrap();
-    assert!(!shows.join(episode).exists());
-    let started = call(registry, "schedule_run", scan).await;
-    let run = crate::ended(&app, &started).await;
-    assert_eq!(run["outcome"], "1 Media path queued", "{run}");
-    assert_eq!(library(registry).await, both);
-    let listed = call(registry, "media_path_list", json!({})).await;
-    assert_eq!(
-        (&listed["held"]["titles"], &listed["held"]["files"]),
-        (&json!(1), &json!(1)),
-        "only the films are counted: {listed}"
-    );
-}
-
-/// #2604: a removed Media path's Titles are under no Media path. The Library's tabs, its header
-/// and a Media path's Remove count them the same way: in the Library, in no tab.
-#[tokio::test]
-async fn a_removed_media_paths_titles_are_under_no_tab_and_every_count_agrees() {
-    let dir = tempfile::tempdir().unwrap();
-    let app = crate::app_offline(dir.path());
-    let registry = &app.registry;
-    let films = dir.path().join("films");
-    touch(&films, "Paper Lanterns (2019)/Paper Lanterns (2019).mkv");
-    let standup = dir.path().join("standup");
-    touch(&standup, "Quiet Orchard (2021)/Quiet Orchard (2021).mkv");
-    save_media_paths(registry, &[("films", &films), ("standup", &standup)]).await;
-    let started = call(
-        registry,
-        "schedule_run",
-        json!({"schedule_id": "library_scan"}),
-    )
-    .await;
-    crate::ended(&app, &started).await;
-
-    save_media_paths(registry, &[("films", &films)]).await;
-    let tabs = call(registry, "title_list", json!({"limit": 1})).await;
-    let listed = call(registry, "media_path_list", json!({})).await;
-    assert_eq!(
-        (
-            &tabs["media_paths"],
-            &tabs["all"],
-            &listed["media_paths"][0]["held"]["titles"],
-            &listed["held"]["titles"],
-        ),
-        (
-            &json!([{"media_path_id": "films", "titles": 1}]),
-            &json!(2),
-            &json!(1),
-            &json!(1),
-        ),
-        "{tabs} {listed}"
-    );
-}
-
-/// #2604: a Media path saved with only an id and a folder takes nothing new, so no default it
-/// joins reads Covered. The page's Add starts from the same save.
-#[tokio::test]
-async fn a_media_path_saved_with_only_an_id_and_a_folder_takes_nothing_new() {
-    let dir = tempfile::tempdir().unwrap();
-    let registry = &crate::app_offline(dir.path()).registry;
-    let films = dir.path().join("films");
-    let standup = dir.path().join("standup");
-    std::fs::create_dir_all(&films).unwrap();
-    std::fs::create_dir_all(&standup).unwrap();
-    save_media_paths(registry, &[("films", &films), ("standup", &standup)]).await;
-    let listed = call(registry, "media_path_list", json!({})).await;
-    let takes = |at: usize| {
-        let status = &listed["media_paths"][at];
-        (
-            status["media_path_id"].clone(),
-            status["placement"].clone(),
-            status["takes_untagged"].clone(),
-            status["covered_by"].clone(),
-        )
-    };
-    assert_eq!(
-        [takes(0), takes(1)],
-        [
-            (
-                json!("films"),
-                json!([]),
-                json!(["film", "show"]),
-                json!([])
-            ),
-            (json!("standup"), json!([]), json!([]), json!([])),
-        ],
-        "{listed}"
-    );
-}
-
-/// The download client step saves through `settings_save`, its password a Secret that
-/// settings.yaml only names. `download_list` is its Test: refused with a wrong password,
-/// answering with the right one.
-#[tokio::test]
-async fn the_download_client_step_saves_a_secret_and_its_test_answers() {
-    let dir = tempfile::tempdir().unwrap();
-    let registry = &crate::app_offline(dir.path()).registry;
-    let (_client, url) = crate::settings_save::stand_in().await;
-    let test = || call(registry, "download_list", json!({"limit": 1}));
-    assert_eq!(test().await["client"], "off");
-
-    let save = |password: &str| {
-        call(
-            registry,
-            "settings_save",
-            json!({
-                "values": {"qbittorrent.url": url, "qbittorrent.username": "admin",
-                    "qbittorrent.password": "qbittorrent.password"},
-                "secrets": {"qbittorrent.password": password},
-            }),
-        )
-    };
-    let saved = save("not-the-password").await;
-    assert_eq!(saved["errors"], json!([]), "{saved}");
-    let refused = test().await;
-    assert_eq!(refused["client"], "refused", "{refused}");
-    assert!(refused["error"].is_string(), "the cause is said: {refused}");
-
-    save(crate::settings_save::STAND_IN_PASSWORD).await;
-    assert_eq!(test().await["client"], "ready");
-    let file = dir
-        .path()
-        .join("state")
-        .join(bowerbird_settings::SETTINGS_FILE);
-    let written = std::fs::read_to_string(file).unwrap();
-    assert!(
-        written.contains("qbittorrent.password")
-            && !written.contains(crate::settings_save::STAND_IN_PASSWORD),
-        "{written}"
-    );
-}
-
-/// #2497: a save is never refused because the client does not answer. The address is kept, and
-/// its test reads `down`.
-#[tokio::test]
-async fn a_client_address_saves_whether_or_not_it_answers_and_its_test_says_which() {
-    let dir = tempfile::tempdir().unwrap();
-    let registry = &crate::app_offline(dir.path()).registry;
-    let (_client, answering) = crate::settings_save::stand_in().await;
-    let save_and_test = |url: String| async move {
-        let saved = call(
-            registry,
-            "settings_save",
-            json!({
-                "values": {"qbittorrent.url": url, "qbittorrent.username": "admin",
-                    "qbittorrent.password": "qbittorrent.password"},
-                "secrets": {"qbittorrent.password": crate::settings_save::STAND_IN_PASSWORD},
-            }),
-        )
-        .await;
-        assert_eq!(saved["errors"], json!([]), "{saved}");
-        call(registry, "download_list", json!({"limit": 1})).await["client"].clone()
-    };
-    // Port 1 is closed: nothing answers there.
-    assert_eq!(
-        save_and_test("http://127.0.0.1:1/".to_owned()).await,
-        "down"
-    );
-    let kept = call(registry, "settings_get", json!({})).await;
-    assert_eq!(
-        kept["values"]["qbittorrent"]["url"], "http://127.0.0.1:1/",
-        "{kept}"
-    );
-    assert_eq!(save_and_test(answering).await, "ready");
-}
-
-/// Ended without the client step, onboarding sets no download client.
-#[tokio::test]
-async fn an_onboarding_ended_without_a_download_client_leaves_it_off() {
-    let dir = tempfile::tempdir().unwrap();
-    let registry = &crate::app_offline(dir.path()).registry;
-    let media = dir.path().join("media");
-    std::fs::create_dir_all(&media).unwrap();
-    save_media_paths(registry, &[("media", &media)]).await;
-    let listed = call(registry, "download_list", json!({"limit": 1})).await;
-    assert_eq!(listed["client"], "off", "{listed}");
-}
-
-/// The open Warnings' kinds, each with when it was raised.
-async fn warnings(registry: &Registry) -> Vec<(String, i64)> {
-    let listed = call(registry, "warning_list", json!({})).await;
-    let items = listed["items"].as_array().cloned().unwrap_or_default();
-    items
-        .iter()
-        .map(|w| {
-            let raised = date::seconds(w["raised_at"].as_str().unwrap()).unwrap();
-            (w["kind"].as_str().unwrap().to_owned(), raised)
+impl Onboarding {
+    async fn state(&self) -> Result<OnboardingState, OperationError> {
+        let media_paths = self.media_paths().await?;
+        let (skipped, unfinished) = self
+            .store
+            .call(move |c| {
+                Ok((
+                    onboarding::skipped(c)?,
+                    onboarding::unfinished(c, media_paths)?,
+                ))
+            })
+            .await?;
+        Ok(OnboardingState {
+            media_paths: u32::try_from(media_paths).unwrap_or(u32::MAX),
+            trackers: self.trackers().await?,
+            skipped,
+            unfinished,
+            metadata: self.metadata_source.unusable().map(|error| error.message),
         })
-        .collect()
+    }
+
+    /// The Tracker items that load: one Config ignores sets nothing up.
+    async fn trackers(&self) -> Result<u32, OperationError> {
+        let config = self.config.clone();
+        let kinds = tokio::task::spawn_blocking(move || {
+            config.list(Some(<bowerbird_indexers::Tracker as ConfigKind>::KEY))
+        })
+        .await
+        .map_err(|e| OperationError::new(ErrorKind::Internal, e.to_string()))??;
+        let loaded = kinds
+            .iter()
+            .flat_map(|kind| &kind.items)
+            .filter(|item| item.errors.is_empty())
+            .count();
+        Ok(u32::try_from(loaded).unwrap_or(u32::MAX))
+    }
+
+    async fn media_paths(&self) -> Result<usize, OperationError> {
+        let library = self.library().await?;
+        Ok(library
+            .as_ref()
+            .and_then(|item| item.get("media_paths"))
+            .and_then(Value::as_array)
+            .map_or(0, Vec::len))
+    }
+
+    /// The Library's Config item as on disk, if there is one.
+    async fn library(&self) -> Result<Option<Value>, OperationError> {
+        let config = self.config.clone();
+        let item = tokio::task::spawn_blocking(move || {
+            config.get(<Library as ConfigKind>::KEY, Library::ID)
+        })
+        .await
+        .map_err(|e| OperationError::new(ErrorKind::Internal, e.to_string()))?;
+        match item {
+            Ok(item) => Ok(item.item),
+            Err(ConfigError::NotFound { .. }) => Ok(None),
+            Err(error) => Err(error.into()),
+        }
+    }
 }
 
-async fn hard_errors(registry: &Registry) -> Vec<String> {
-    let info = call(registry, "system_info", json!({})).await;
-    let errors = info["hard_errors"].as_array().unwrap();
-    errors
-        .iter()
-        .map(|e| e["kind"].as_str().unwrap().to_owned())
-        .collect()
+pub struct OnboardingGet(Onboarding);
+
+impl Operation for OnboardingGet {
+    const NAME: &'static str = "onboarding_get";
+    const DESCRIPTION: &'static str = "Whether Onboarding is unfinished: the \
+        Library has no Media path and nobody skipped it. Its steps: Media paths (the library \
+        Config item's media_paths, with settings_save); Tracker (a tracker Config item and its \
+        access Secrets, with settings_save; `trackers` counts those that load); Import \
+        (import_check, import_run); Download client (qbittorrent.url, .username and .password, \
+        with settings_save; download_list's `client` tests it); First scan \
+        (schedule_set or schedule_run on library_scan); Agent (token_list's mcp_url and \
+        Tokens). `metadata` says why no Title can be \
+        looked up yet, such as an empty relay.address or no tmdb.api_key for the source \
+        metadata.films or metadata.shows names: save it with settings_save, or another source.";
+    const READ_ONLY: bool = true;
+    type Input = NoInput;
+    type Output = OnboardingState;
+
+    async fn call(&self, _: CallContext, _: NoInput) -> Result<OnboardingState, OperationError> {
+        self.0.state().await
+    }
 }
 
-/// Unfinished Onboarding has not reached the client, the Media paths or a Tracker: none is a
-/// Warning or a Hard error until it ends, and the Warning is dated from then.
-#[tokio::test]
-async fn what_onboarding_has_not_set_up_waits_for_it_to_end() {
-    let dir = tempfile::tempdir().unwrap();
-    let app = crate::app_offline(dir.path());
-    let registry = &app.registry;
-    let start = date::now_seconds();
-    app.engine.check_client_configured().await;
-    app.engine.round_at(start).await.unwrap();
-    assert_eq!(warnings(registry).await, []);
-    assert_eq!(hard_errors(registry).await, Vec::<String>::new());
-
-    let ended = date::now_seconds();
-    let media = dir.path().join("media");
-    std::fs::create_dir_all(&media).unwrap();
-    save_media_paths(registry, &[("media", &media)]).await;
-    app.engine.round_at(ended).await.unwrap();
-    let open = warnings(registry).await;
-    assert_eq!(open.len(), 1, "{open:?}");
-    assert_eq!(open[0].0, "client_unavailable");
-    assert!(open[0].1 >= ended, "its Since is not before the end");
-    assert_eq!(hard_errors(registry).await, ["download_client", "trackers"]);
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct OnboardingSkipOutput {
+    #[serde(flatten)]
+    pub state: OnboardingState,
+    /// `skipped`; null when it was already: nothing is logged.
+    pub change: Option<String>,
 }
 
-/// #2519: onboarding's folder check answers what `media_path_list`'s probe would, for a folder
-/// that is no Media path yet, and leaves the folder and the Library as they were.
-#[tokio::test]
-async fn the_folder_check_probes_a_folder_and_records_nothing() {
-    let dir = tempfile::tempdir().unwrap();
-    let registry = &crate::app_offline(dir.path()).registry;
-    let films = dir.path().join("films");
-    std::fs::create_dir_all(&films).unwrap();
-    let check = |path: &Path| call(registry, "media_path_check", json!({"path": path}));
+pub struct OnboardingSkip(Onboarding);
 
-    let found = check(&films).await;
-    assert_eq!(found["folder"], true, "{found}");
-    assert_eq!(found["found"]["read_only"], false, "{found}");
-    let methods = found["found"]["methods"].as_array().unwrap();
-    assert!(methods.contains(&json!("hardlink")), "{found}");
-    assert_eq!(
-        std::fs::read_dir(&films).unwrap().count(),
-        0,
-        "the probe's files are gone"
-    );
-    let listed = call(registry, "media_path_list", json!({})).await;
-    assert_eq!(listed["media_paths"], json!([]), "{listed}");
+impl Operation for OnboardingSkip {
+    const NAME: &'static str = "onboarding_skip";
+    const DESCRIPTION: &'static str = "Skip Onboarding: onboarding_get \
+        stops calling it unfinished. Settings still reaches them. Refused while the Library \
+        has no Media path. Skipped already, `change` is null.";
+    type Input = NoInput;
+    type Output = OnboardingSkipOutput;
 
-    let missing = check(&dir.path().join("shows")).await;
-    assert_eq!(missing["folder"], false, "{missing}");
-    assert_eq!(missing["error"], "no folder there", "{missing}");
-    assert!(missing.get("found").is_none(), "{missing}");
-    assert!(
-        !dir.path().join("shows").exists(),
-        "a missing folder is not made"
-    );
+    async fn call(
+        &self,
+        context: CallContext,
+        _: NoInput,
+    ) -> Result<OnboardingSkipOutput, OperationError> {
+        // onboarding never ends with nowhere to put a Title.
+        if self.0.media_paths().await? == 0 {
+            return Err(
+                OperationError::new(ErrorKind::Conflict, "the Library has no Media path")
+                    .with_hint("add one first"),
+            );
+        }
+        let by = context.caller.to_string();
+        let bus = self.0.bus.clone();
+        let skipped = self
+            .0
+            .store
+            .call(move |c| {
+                let transaction = c.transaction()?;
+                let added = transaction.execute(
+                    "INSERT OR IGNORE INTO onboarding_skipped (id) VALUES (1)",
+                    [],
+                )?;
+                if added == 0 {
+                    return Ok(false);
+                }
+                let logged = event_log::append(&transaction, &Event::OnboardingSkipped { by })?;
+                transaction.commit()?;
+                bus.publish(logged);
+                Ok::<_, StoreError>(true)
+            })
+            .await?;
+        Ok(OnboardingSkipOutput {
+            state: self.0.state().await?,
+            change: skipped.then(|| "skipped".to_owned()),
+        })
+    }
 }

@@ -18,10 +18,10 @@ use axum::response::{IntoResponse, Response};
 use bowerbird_core::build::Version;
 use bowerbird_core::{CallContext, Caller};
 use bowerbird_http::testing::{Answer, replay};
+use bowerbird_metadata::tvdb::testing::{KEY, TOKEN};
 use bowerbird_relay::clock::ManualClock;
 use bowerbird_relay::config::{Attach, Pace, Startup, UpstreamConfig};
 use bowerbird_relay::{Deps, Handler, connections, server};
-use bowerbird_tvdb::testing::{KEY, TOKEN};
 use serde_json::{Value, json};
 use tokio::task::JoinHandle;
 
@@ -62,8 +62,8 @@ const SHOW: fn() -> Value = || json!({"kind": "show", "tvdb_id": 900001});
 pub(crate) async fn tmdb() -> (String, Arc<Mutex<Vec<String>>>) {
     let keys = Arc::new(Mutex::new(Vec::new()));
     let seen = Arc::clone(&keys);
-    let dir =
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../bowerbird-tmdb/tests/fixtures");
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../bowerbird-metadata/tests/fixtures/tmdb");
     let url = replay(dir, move |call| {
         let bearer = (call.headers.get(header::AUTHORIZATION))
             .and_then(|value| value.to_str().ok())
@@ -428,7 +428,7 @@ async fn pass(
 /// install asks, with no key. The relay serves while it is kept.
 pub(crate) async fn project_relay() -> (TestRelay, crate::SourceConstants) {
     let (tmdb, _) = tmdb().await;
-    let tvdb = bowerbird_tvdb::testing::serve().await;
+    let tvdb = bowerbird_metadata::tvdb::testing::serve().await;
     let relay = relay(&tmdb, &tvdb).await;
     let sources = crate::SourceConstants {
         tmdb_url: Some(tmdb),
@@ -499,7 +499,7 @@ fn of_kind(warnings: &Value, kind: &str) -> Vec<Value> {
 async fn a_film_and_a_show_through_the_relay_read_as_direct_and_no_key_reaches_it() {
     let dir = tempfile::tempdir().expect("temp dir");
     let (tmdb, tmdb_keys) = tmdb().await;
-    let tvdb = bowerbird_tvdb::testing::serve().await;
+    let tvdb = bowerbird_metadata::tvdb::testing::serve().await;
     let relay = relay(&tmdb, &tvdb).await;
     let app = app(dir.path(), &tmdb, &tvdb).await;
 
@@ -549,7 +549,7 @@ const SPENT: &str = "/film/tmdb/900500";
 async fn a_refusing_relay_waits_its_retry_after_then_the_own_key() {
     let dir = tempfile::tempdir().expect("temp dir");
     let (tmdb, tmdb_keys) = tmdb().await;
-    let tvdb = bowerbird_tvdb::testing::serve().await;
+    let tvdb = bowerbird_metadata::tvdb::testing::serve().await;
     let refusing = relay_with(&tmdb, &tvdb, |config| tmdb_budget(config, 0.001, 1)).await;
     refusing.spend(SPENT).await;
     let serving = relay(&tmdb, &tvdb).await;
@@ -675,7 +675,7 @@ async fn refusing(tmdb: &str, tvdb: &str, how: Refusing) -> TestRelay {
 #[tokio::test]
 async fn each_refusal_of_the_relays_own_goes_on_to_the_own_key() {
     let (tmdb, tmdb_keys) = tmdb().await;
-    let tvdb = bowerbird_tvdb::testing::serve().await;
+    let tvdb = bowerbird_metadata::tvdb::testing::serve().await;
     for how in [
         Refusing::TooLarge,
         Refusing::UpstreamError,
@@ -708,7 +708,7 @@ async fn each_refusal_of_the_relays_own_goes_on_to_the_own_key() {
 async fn a_refused_relay_falls_back_to_the_own_key_not_to_another_address() {
     let dir = tempfile::tempdir().expect("temp dir");
     let (tmdb, tmdb_keys) = tmdb().await;
-    let tvdb = bowerbird_tvdb::testing::serve().await;
+    let tvdb = bowerbird_metadata::tvdb::testing::serve().await;
     let project = relay(&tmdb, &tvdb).await;
     let own = refusing(&tmdb, &tvdb, Refusing::HardCap).await;
     let app = app_with_project_relay(dir.path(), &tmdb, &tvdb, &project.url).await;
@@ -731,7 +731,7 @@ async fn a_refused_relay_falls_back_to_the_own_key_not_to_another_address() {
 async fn a_fresh_instance_uses_the_project_relay_address() {
     let dir = tempfile::tempdir().expect("temp dir");
     let (tmdb, _) = tmdb().await;
-    let tvdb = bowerbird_tvdb::testing::serve().await;
+    let tvdb = bowerbird_metadata::tvdb::testing::serve().await;
     let project = relay(&tmdb, &tvdb).await;
     let app = app_with_project_relay(dir.path(), &tmdb, &tvdb, &project.url).await;
     save(&app, json!({"values": {"metadata.films": "relay"}})).await;
@@ -751,7 +751,7 @@ async fn a_fresh_instance_uses_the_project_relay_address() {
 async fn a_fresh_install_looks_a_film_and_a_show_up_through_the_project_relay_alone() {
     let dir = tempfile::tempdir().expect("temp dir");
     let (tmdb, tmdb_keys) = tmdb().await;
-    let tvdb = bowerbird_tvdb::testing::serve().await;
+    let tvdb = bowerbird_metadata::tvdb::testing::serve().await;
     let project = relay(&tmdb, &tvdb).await;
     crate::folders::Folders::under(dir.path());
     let sources = crate::SourceConstants {
@@ -784,7 +784,7 @@ async fn a_fresh_install_looks_a_film_and_a_show_up_through_the_project_relay_al
 async fn an_own_relay_address_is_asked_like_the_project_one() {
     let dir = tempfile::tempdir().expect("temp dir");
     let (tmdb, _) = tmdb().await;
-    let tvdb = bowerbird_tvdb::testing::serve().await;
+    let tvdb = bowerbird_metadata::tvdb::testing::serve().await;
     let own = relay(&tmdb, &tvdb).await;
     let app = app(dir.path(), &tmdb, &tvdb).await;
     let relayed = json!({"values": {"metadata.films": "relay", "metadata.shows": "relay",
@@ -807,7 +807,7 @@ async fn an_own_relay_address_is_asked_like_the_project_one() {
 async fn the_install_id_is_the_same_on_every_relay_call_and_survives_a_restart() {
     let dir = tempfile::tempdir().expect("temp dir");
     let (tmdb, _) = tmdb().await;
-    let tvdb = bowerbird_tvdb::testing::serve().await;
+    let tvdb = bowerbird_metadata::tvdb::testing::serve().await;
     let relay = relay(&tmdb, &tvdb).await;
     let relayed = json!({"values": {"metadata.films": "relay", "metadata.shows": "relay",
         "relay.address": relay.url}});
@@ -842,7 +842,7 @@ async fn the_install_id_is_the_same_on_every_relay_call_and_survives_a_restart()
 async fn rotate_gives_the_next_relay_call_a_new_install_id_and_a_restart_keeps_it() {
     let dir = tempfile::tempdir().expect("temp dir");
     let (tmdb, _) = tmdb().await;
-    let tvdb = bowerbird_tvdb::testing::serve().await;
+    let tvdb = bowerbird_metadata::tvdb::testing::serve().await;
     let relay = relay(&tmdb, &tvdb).await;
     let relayed = json!({"values": {"metadata.films": "relay", "metadata.shows": "relay",
         "relay.address": relay.url}});
@@ -882,7 +882,7 @@ async fn rotate_gives_the_next_relay_call_a_new_install_id_and_a_restart_keeps_i
 async fn a_relay_that_does_not_serve_tmdb_is_unavailable_never_not_found() {
     let dir = tempfile::tempdir().expect("temp dir");
     let (tmdb, tmdb_keys) = tmdb().await;
-    let tvdb = bowerbird_tvdb::testing::serve().await;
+    let tvdb = bowerbird_metadata::tvdb::testing::serve().await;
     let refusing = relay_with(&tmdb, &tvdb, without_tmdb).await;
     // With no document Bowerbird asks, and the relay's own 404 `unknown_path` answers.
     refusing.without_document();
@@ -977,7 +977,7 @@ pub(crate) fn clock() -> Arc<AtomicI64> {
 async fn a_served_pace_is_the_addresss_rate_limit() {
     let dir = tempfile::tempdir().expect("temp dir");
     let (tmdb, _) = tmdb().await;
-    let tvdb = bowerbird_tvdb::testing::serve().await;
+    let tvdb = bowerbird_metadata::tvdb::testing::serve().await;
     let relay = relay_with(&tmdb, &tvdb, |config| pace(config, 1.0, 2, 50_000)).await;
     let app = films_through(dir.path(), &tmdb, &tvdb, &relay, &clock(), false).await;
 
@@ -1010,7 +1010,7 @@ async fn a_served_pace_is_the_addresss_rate_limit() {
 async fn a_served_per_day_once_spent_sends_the_days_calls_to_the_own_key() {
     let dir = tempfile::tempdir().expect("temp dir");
     let (tmdb, tmdb_keys) = tmdb().await;
-    let tvdb = bowerbird_tvdb::testing::serve().await;
+    let tvdb = bowerbird_metadata::tvdb::testing::serve().await;
     let relay = relay_with(&tmdb, &tvdb, |config| pace(config, 100.0, 10, 2)).await;
     let app = films_through(dir.path(), &tmdb, &tvdb, &relay, &clock(), true).await;
 
@@ -1028,7 +1028,7 @@ async fn a_served_per_day_once_spent_sends_the_days_calls_to_the_own_key() {
 async fn the_document_is_fetched_again_after_keep_secs_and_its_new_pace_holds() {
     let dir = tempfile::tempdir().expect("temp dir");
     let (tmdb, _) = tmdb().await;
-    let tvdb = bowerbird_tvdb::testing::serve().await;
+    let tvdb = bowerbird_metadata::tvdb::testing::serve().await;
     let per_day = |per_day| {
         move |config: &mut Startup| {
             config.keep_secs = 600;
@@ -1067,7 +1067,7 @@ async fn the_document_is_fetched_again_after_keep_secs_and_its_new_pace_holds() 
 async fn a_document_kept_from_before_a_restart_holds_while_the_relay_is_down() {
     let dir = tempfile::tempdir().expect("temp dir");
     let (tmdb, tmdb_keys) = tmdb().await;
-    let tvdb = bowerbird_tvdb::testing::serve().await;
+    let tvdb = bowerbird_metadata::tvdb::testing::serve().await;
     // It serves TheTVDB alone.
     let relay = relay_with(&tmdb, &tvdb, without_tmdb).await;
     let clock = clock();
@@ -1102,7 +1102,7 @@ async fn a_document_kept_from_before_a_restart_holds_while_the_relay_is_down() {
 async fn with_no_document_the_built_in_defaults_hold() {
     let dir = tempfile::tempdir().expect("temp dir");
     let (tmdb, tmdb_keys) = tmdb().await;
-    let tvdb = bowerbird_tvdb::testing::serve().await;
+    let tvdb = bowerbird_metadata::tvdb::testing::serve().await;
     let relay = relay(&tmdb, &tvdb).await;
     relay.without_document();
     let app = films_through(dir.path(), &tmdb, &tvdb, &relay, &clock(), true).await;
@@ -1125,7 +1125,7 @@ async fn with_no_document_the_built_in_defaults_hold() {
 async fn a_path_the_document_does_not_serve_is_never_called() {
     let dir = tempfile::tempdir().expect("temp dir");
     let (tmdb, tmdb_keys) = tmdb().await;
-    let tvdb = bowerbird_tvdb::testing::serve().await;
+    let tvdb = bowerbird_metadata::tvdb::testing::serve().await;
     let relay = relay_with(&tmdb, &tvdb, without_tmdb).await;
     let app = films_through(dir.path(), &tmdb, &tvdb, &relay, &clock(), true).await;
 
@@ -1150,7 +1150,7 @@ async fn raise_min_version(relay: &TestRelay) {
 async fn a_relay_that_says_bowerbird_is_too_old_is_not_asked_again_and_one_warning_says_so() {
     let dir = tempfile::tempdir().expect("temp dir");
     let (tmdb, tmdb_keys) = tmdb().await;
-    let tvdb = bowerbird_tvdb::testing::serve().await;
+    let tvdb = bowerbird_metadata::tvdb::testing::serve().await;
     let relay = relay(&tmdb, &tvdb).await;
     let app = films_through(dir.path(), &tmdb, &tvdb, &relay, &clock(), true).await;
     ok(&app, "relay_about", json!({})).await;
@@ -1182,7 +1182,7 @@ async fn a_relay_that_says_bowerbird_is_too_old_is_not_asked_again_and_one_warni
 async fn a_min_version_above_bowerbird_warns_with_no_call_and_a_lower_one_asks_again() {
     let dir = tempfile::tempdir().expect("temp dir");
     let (tmdb, _) = tmdb().await;
-    let tvdb = bowerbird_tvdb::testing::serve().await;
+    let tvdb = bowerbird_metadata::tvdb::testing::serve().await;
     let at = |version: &'static str| {
         move |config: &mut Startup| {
             min_version(config, version);
@@ -1220,7 +1220,7 @@ async fn a_min_version_above_bowerbird_warns_with_no_call_and_a_lower_one_asks_a
 async fn an_answer_from_the_file_cache_leaves_too_old_open() {
     let dir = tempfile::tempdir().expect("temp dir");
     let (tmdb, _) = tmdb().await;
-    let tvdb = bowerbird_tvdb::testing::serve().await;
+    let tvdb = bowerbird_metadata::tvdb::testing::serve().await;
     let relay = relay(&tmdb, &tvdb).await;
     let app = films_through(dir.path(), &tmdb, &tvdb, &relay, &clock(), true).await;
     ok(&app, "title_lookup", FILM()).await;
@@ -1243,7 +1243,7 @@ async fn an_answer_from_the_file_cache_leaves_too_old_open() {
 async fn a_refused_own_key_raises_its_own_warning_beside_too_old() {
     let dir = tempfile::tempdir().expect("temp dir");
     let (tmdb, _) = tmdb().await;
-    let tvdb = bowerbird_tvdb::testing::serve().await;
+    let tvdb = bowerbird_metadata::tvdb::testing::serve().await;
     let relay = relay_with(&tmdb, &tvdb, |config| min_version(config, "999.0.0")).await;
     let app = app_at(dir.path(), &tmdb, &tvdb, &clock()).await;
     let input = json!({
@@ -1269,7 +1269,7 @@ async fn a_refused_own_key_raises_its_own_warning_beside_too_old() {
 async fn a_503_with_retry_after_pauses_lookups_and_says_when_to_ask_again() {
     let dir = tempfile::tempdir().expect("temp dir");
     let (tmdb, _) = tmdb().await;
-    let tvdb = bowerbird_tvdb::testing::serve().await;
+    let tvdb = bowerbird_metadata::tvdb::testing::serve().await;
     // One call each 30 seconds, and that one spent.
     let busy = relay_with(&tmdb, &tvdb, |config| tmdb_budget(config, 1.0 / 30.0, 1)).await;
     busy.spend(SPENT).await;
@@ -1304,7 +1304,7 @@ const DAY: i64 = 24 * 60 * 60;
 #[tokio::test]
 async fn an_edge_page_holds_the_address_for_a_day_and_the_own_key_answers() {
     let (tmdb, tmdb_keys) = tmdb().await;
-    let tvdb = bowerbird_tvdb::testing::serve().await;
+    let tvdb = bowerbird_metadata::tvdb::testing::serve().await;
     for edge in [BLOCKED, DOWN] {
         tmdb_keys.lock().expect("keys").clear();
         let dir = tempfile::tempdir().expect("temp dir");
@@ -1354,7 +1354,7 @@ async fn an_edge_page_holds_the_address_for_a_day_and_the_own_key_answers() {
 async fn an_edge_page_with_no_own_key_is_the_one_metadata_warning_and_is_never_shown() {
     let dir = tempfile::tempdir().expect("temp dir");
     let (tmdb, _) = tmdb().await;
-    let tvdb = bowerbird_tvdb::testing::serve().await;
+    let tvdb = bowerbird_metadata::tvdb::testing::serve().await;
     let relay = relay(&tmdb, &tvdb).await;
     relay.behind(BLOCKED);
     let app = films_through(dir.path(), &tmdb, &tvdb, &relay, &clock(), false).await;
@@ -1400,7 +1400,7 @@ async fn searches_spent(tmdb: &str, tvdb: &str) -> TestRelay {
 async fn a_search_503_pauses_searches_alone_and_at_most_five_minutes() {
     let dir = tempfile::tempdir().expect("temp dir");
     let (tmdb, _) = tmdb().await;
-    let tvdb = bowerbird_tvdb::testing::serve().await;
+    let tvdb = bowerbird_metadata::tvdb::testing::serve().await;
     let relay = searches_spent(&tmdb, &tvdb).await;
     let clock = clock();
     let app = films_through(dir.path(), &tmdb, &tvdb, &relay, &clock, false).await;
@@ -1432,7 +1432,7 @@ async fn a_search_503_pauses_searches_alone_and_at_most_five_minutes() {
 async fn a_first_search_at_a_busy_relay_is_refused_at_once() {
     let dir = tempfile::tempdir().expect("temp dir");
     let (tmdb, _) = tmdb().await;
-    let tvdb = bowerbird_tvdb::testing::serve().await;
+    let tvdb = bowerbird_metadata::tvdb::testing::serve().await;
     let relay = searches_spent(&tmdb, &tvdb).await;
     let app = films_through(dir.path(), &tmdb, &tvdb, &relay, &clock(), false).await;
 
@@ -1471,7 +1471,7 @@ async fn reset_sets_the_relay_address_back_to_the_project_one() {
 async fn an_empty_relay_address_asks_no_relay() {
     let dir = tempfile::tempdir().expect("temp dir");
     let (tmdb, _) = tmdb().await;
-    let tvdb = bowerbird_tvdb::testing::serve().await;
+    let tvdb = bowerbird_metadata::tvdb::testing::serve().await;
     let project = relay(&tmdb, &tvdb).await;
     let app = app_with_project_relay(dir.path(), &tmdb, &tvdb, &project.url).await;
     save(

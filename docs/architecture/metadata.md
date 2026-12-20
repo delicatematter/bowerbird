@@ -58,7 +58,7 @@
 **Revisit if:** a library shows this list ranking a right result below a wrong one: change the list, not a rule beside it.
 
 ### Show and film tests run on answers recorded from TMDB
-**Chose:** about forty real calls, recorded through Bowerbird's own client and rate limit by an ignored test (`tests/record.rs`, which says how to run it), trimmed of fields the client never reads and stored compact (about 400 KB) in `crates/bowerbird-tmdb/tests/fixtures/recorded`. Overviews, extra images and episode names are then replaced by made-up text (#2425); everything else is as served. Each title is there for a shape: 38 seasons, specials, an anime, a daily show, a miniseries, no TVDB id, shared names, an accent, an ampersand. The film fixtures for Dune stay hand-written.
+**Chose:** about forty real calls, recorded through Bowerbird's own client and rate limit by an ignored test (`tests/record.rs`, which says how to run it), trimmed of fields the client never reads and stored compact (about 400 KB) in `crates/bowerbird-metadata/tests/fixtures/tmdb/recorded`. Overviews, extra images and episode names are then replaced by made-up text (#2425); everything else is as served. Each title is there for a shape: 38 seasons, specials, an anime, a daily show, a miniseries, no TVDB id, shared names, an accent, an ampersand. The film fixtures for Dune stay hand-written.
 **Over:** hand-written show answers, which had the wrong air dates (a day late), no specials and no announced-but-empty season; recording on every CI run.
 **Because:** only real answers show the shapes the client must survive, and CI must not need a key or the network.
 **Revisit if:** the client starts reading a field the trim drops (`BULKY` in `tests/record.rs`), or the answers go stale enough to mislead.
@@ -194,7 +194,7 @@ TMDB's terms (read once at themoviedb.org/api-terms-of-use, 2026-12-12) ask for 
 ### Local search ranks Title rows and recent search answers, in memory
 **Chose:** `title_search` with `local: true` reads every Title row (held, wanted or neither) and the Searched cache, a Memory cache (`searched_titles`, 24 h, 5,000 entries) of every Metadata source search answer, and ranks them in Rust by `title::comparable`: whole name, start of the name, start of a later word, aliases counting. Each title once: a Title row wins over a search answer with its TMDB id, or its Kind, name and year while it has none.
 **Over:** a table of search answers in SQLite; searching the File cache, which is keyed by URL; SQL `LIKE`, which cannot see `Spider-Man` in `spiderman`.
-**Because:** a ranking by comparable names needs every name in Rust anyway, and 563 Titles rank in about 1.5 ms of server time. SQLite holds state, never cache (`bowerbird-cache`); the answers are the source's, gone at a restart and kept no longer than their File cache.
+**Because:** a ranking by comparable names needs every name in Rust anyway, and 563 Titles rank in about 1.5 ms of server time. SQLite holds state, never cache (`bowerbird_http::cache`); the answers are the source's, gone at a restart and kept no longer than their File cache.
 **Revisit if:** the Library grows past tens of thousands of Titles (precompute the comparable forms).
 
 ### Search ranks the better known by its vote count
@@ -366,10 +366,10 @@ Films come from `metadata.films` (`relay` or `tmdb`), shows from `metadata.shows
 **Because:** the project picked JSON with gzip: gzip takes back most of what protobuf saved, and one format has no schema, build step or dependency. A search row is what the search bar shows, the names the folder-name matcher reads and what ranking reads; the rest comes from the Title's lookup. Skipping unknown words lets an older install read a newer relay.
 **Revisit if:** a long show's answer grows past what one request should carry, or a page needs a search-row field it does not have.
 
-### The relay's model types live in a crate of their own ([#2301](https://github.com/delicatematter/bowerbird/issues/2301))
-**Chose:** `bowerbird-metadata-types` holds `TitleMetadata` and what it holds, `Kind`, `ExternalIds`, `Language`, `date`, the name helpers the mappings call and `text_enum!`. `bowerbird-core` re-exports each at its old path. `bowerbird-upstream` depends on this crate, never on core. `JsonSchema` sits behind the crate's `schemars` feature, which core turns on.
+### The relay's model types live in the one crate the relay links ([#2301](https://github.com/delicatematter/bowerbird/issues/2301))
+**Chose:** `bowerbird_upstream::metadata_types` holds `TitleMetadata` and what it holds, `Kind`, `ExternalIds`, `Language`, `date`, the name helpers the mappings call and `text_enum!`. `bowerbird-core` re-exports each at its old path. `bowerbird-upstream` never depends on core. `JsonSchema` sits behind upstream's `schemars` feature, which core turns on.
 **Over:** a `bowerbird-core` feature that drops its runtime half; a copy of the types in the relay.
-**Because:** `bowerbird-upstream` went from 95 crates to 20: no tokio, schemars, metrics, tracing, sha1, sha2 or futures. Core's runtime parts (the plugin traits, `EventBus`, operations) run through most of its modules, so a feature would gate half the crate. One crate keeps one definition.
+**Because:** `bowerbird-upstream` went from 95 crates to 20: no tokio, schemars, metrics, tracing, sha1, sha2 or futures. Core's runtime parts (the plugin traits, `EventBus`, operations) run through most of its modules, so a feature would gate half the crate. One module keeps one definition.
 **Revisit if:** the mapping needs a type that holds an id, a Tag or anything else of core.
 
 ### A relay's config document is kept in its File cache and its pace in memory ([#2272](https://github.com/delicatematter/bowerbird/issues/2272))

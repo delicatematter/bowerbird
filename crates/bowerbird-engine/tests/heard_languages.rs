@@ -1,7 +1,7 @@
 //! #2566: a downloaded video is judged by the languages its audio tracks state, not by its
 //! Release's name. When every track states one and none is taken, the Release is refused
 //! as `wrong_language` and the next is taken. Videos are Matroska heads built by
-//! `bowerbird_process::testing`, read from disk by `HeaderReader`.
+//! `bowerbird_files::process::testing`, read from disk by `HeaderReader`.
 #![allow(
     clippy::unwrap_used,
     reason = "test helpers, outside #[test] functions"
@@ -20,7 +20,7 @@ use bowerbird_core::id::{TitleId, UserId};
 use bowerbird_core::plugin::{ClientDownloadId, DownloadFile, TitleFacts};
 use bowerbird_core::{CallContext, Caller, PartState, Release, Tag, TagOrigin};
 use bowerbird_engine::{Engine, MatchingSettings, Plugins};
-use bowerbird_process::testing::{self, Track, Video};
+use bowerbird_files::process::testing::{self, Track, Video};
 use bowerbird_wants::tag;
 use common::World;
 use serde_json::{Value, json};
@@ -94,7 +94,7 @@ async fn english_film_matching(releases: Vec<Release>, matching: MatchingSetting
     let plugins = Plugins {
         indexers: common::indexers(vec![("tracker", FakeFeed::finding(releases))]),
         profiles: common::profiles(uhd()),
-        container_reader: Arc::new(bowerbird_process::HeaderReader),
+        container_reader: Arc::new(bowerbird_files::process::HeaderReader),
         ..world.plugins()
     };
     let config = world.library_config.clone();
@@ -338,7 +338,7 @@ async fn a_pack_with_one_episode_heard_in_an_unwanted_language_is_refused_whole(
     let plugins = Plugins {
         indexers: common::indexers(vec![("tracker", FakeFeed::finding(releases))]),
         profiles: common::profiles(uhd()),
-        container_reader: Arc::new(bowerbird_process::HeaderReader),
+        container_reader: Arc::new(bowerbird_files::process::HeaderReader),
         ..world.plugins()
     };
     let engine = world.engine(world.settings(), plugins);

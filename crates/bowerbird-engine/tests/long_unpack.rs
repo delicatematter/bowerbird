@@ -25,9 +25,9 @@ use bowerbird_core::plugin::{
 };
 use bowerbird_core::{OperationError, PartState};
 use bowerbird_engine::{Engine, EngineSettings, Job, JobState, Plugins, Stage};
+use bowerbird_files::placer::FilePlacer;
+use bowerbird_files::process::{HeaderReader, Unpack};
 use bowerbird_library::OwnFolders;
-use bowerbird_placer::FilePlacer;
-use bowerbird_process::{HeaderReader, Unpack};
 use bowerbird_wants::want;
 use common::World;
 use futures::FutureExt as _;

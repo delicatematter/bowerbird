@@ -22,7 +22,8 @@ fn read<T: DeserializeOwned>(path: &Path) -> T {
 }
 
 fn fixtures(source: &str) -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../bowerbird-{source}/tests/fixtures"))
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join(format!("../bowerbird-metadata/tests/fixtures/{source}"))
 }
 
 fn json_files(dir: &Path) -> Vec<PathBuf> {

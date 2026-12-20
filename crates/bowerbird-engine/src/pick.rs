@@ -458,7 +458,7 @@ fn named(
     orders: &[EpisodeOrder],
     name: &str,
 ) -> Result<(Vec<PartId>, Vec<PartId>), OperationError> {
-    let parsed = bowerbird_parser::for_kind(title.kind).parse(name);
+    let parsed = bowerbird_rules::parser::for_kind(title.kind).parse(name);
     let names_none = parsed.seasons.is_empty()
         && parsed.numbers.is_empty()
         && parsed.absolute_numbers.is_empty()
@@ -597,7 +597,7 @@ pub(crate) fn judge(
     let order = &by.order;
     let orders = Orders::new(&subject.inputs.orders, &subject.parts);
     let wanted = subject.wanted(&by.read, &orders, asked, job_parts);
-    let parser = bowerbird_parser::for_kind(subject.title.kind);
+    let parser = bowerbird_rules::parser::for_kind(subject.title.kind);
     let (judged, best) = decide::decide(parser, profile, &wanted, order, &by.used, releases);
     let mut sequence: Vec<usize> = (0..judged.len()).collect();
     // Best first, then the rest Decide accepts, then those ruled out, each by Decide's rank.
@@ -628,7 +628,8 @@ fn pick_parts(
     job_parts: &[PartId],
     names: NameChecks,
 ) -> Result<Vec<PartId>, String> {
-    let parsed = bowerbird_parser::for_kind(subject.title.kind).parse_release(&judged.release);
+    let parsed =
+        bowerbird_rules::parser::for_kind(subject.title.kind).parse_release(&judged.release);
     let orders = Orders::new(&subject.inputs.orders, &subject.parts);
     let published_at = judged.release.published_at.as_deref();
     let named = decide::named(&parsed, published_at, &subject.parts, &orders, asked);
@@ -702,7 +703,8 @@ fn held_word(subject: &Subject, judged: &Judged, asked: &[PartId]) -> Option<&'s
     if subject.elsewhere.is_empty() {
         return None;
     }
-    let parsed = bowerbird_parser::for_kind(subject.title.kind).parse_release(&judged.release);
+    let parsed =
+        bowerbird_rules::parser::for_kind(subject.title.kind).parse_release(&judged.release);
     let orders = Orders::new(&subject.inputs.orders, &subject.parts);
     let published_at = judged.release.published_at.as_deref();
     let named: Vec<&Part> =
@@ -854,7 +856,7 @@ fn explained(
     read: DecideSettings,
     offered: Vec<Release>,
 ) -> Vec<Decided> {
-    let parser = bowerbird_parser::for_kind(subject.title.kind);
+    let parser = bowerbird_rules::parser::for_kind(subject.title.kind);
     // A running Download does not change what Decide makes of a Release: the Parts it holds
     // are judged as the Job's own.
     subject.elsewhere.clear();
@@ -1268,7 +1270,7 @@ impl Engine {
                 "release_name needs the Title's ids",
             ));
         }
-        let parsed = bowerbird_parser::for_kind(kind).parse(&name);
+        let parsed = bowerbird_rules::parser::for_kind(kind).parse(&name);
         let mut subject = self
             .unsaved(kind, &ids, tags, |part| {
                 (parsed.seasons.is_empty()

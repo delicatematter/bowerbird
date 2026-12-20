@@ -20,7 +20,7 @@ use bowerbird_core::id::{MediaPathId, TitleId, UserId};
 use bowerbird_core::plugin::{ClientDownloadId, DownloadFile};
 use bowerbird_core::{CallContext, Caller, PartState, Release};
 use bowerbird_engine::{Engine, Plugins};
-use bowerbird_placer::FilePlacer;
+use bowerbird_files::placer::FilePlacer;
 use bowerbird_rules::Profiles;
 use bowerbird_wants::warning;
 use common::World;
@@ -77,7 +77,7 @@ impl Library {
         let plugins = Plugins {
             indexers: common::indexers(vec![("tracker", FakeFeed::finding(releases))]),
             profiles: profiles.clone(),
-            container_reader: Arc::new(bowerbird_process::HeaderReader),
+            container_reader: Arc::new(bowerbird_files::process::HeaderReader),
             placer: Arc::new(FilePlacer),
             ..world.plugins()
         };

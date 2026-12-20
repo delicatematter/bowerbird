@@ -12,11 +12,10 @@
 **Because:** core cannot name types from crates that depend on it, and a shared struct is a file every parallel PR would edit.
 **Revisit if:** many operations need the same long list of handles.
 
-### Surfaces in their own crates
-**Chose:** `bowerbird-rest` and `bowerbird-mcp` as crates.
-**Over:** all surfaces in the binary, or all in core.
-**Because:** core stays free of axum and rmcp, so domain crates compile without them, and the auth and MCP work can change a surface without touching the binary.
-**Revisit if:** a surface crate ends up holding nothing but a re-export.
+### Surfaces outside core
+**Chose:** `bowerbird_http::rest` and `bowerbird::mcp` outside core.
+**Over:** all surfaces in core.
+**Because:** core stays free of axum and rmcp, so domain crates compile without them.
 
 ### The binary only serves
 **Chose:** `bowerbird` starts the server and takes only the four folder flags, `--help` and `--version`; settings come from `settings.yaml` and the environment. Agents call REST or MCP with a Token.
@@ -25,7 +24,7 @@
 **Revisit if:** an agent needs host-side recovery, such as a forgotten only password.
 
 ### MCP: one protocol revision
-**Chose:** MCP `2026-07-28` (`bowerbird_mcp::SERVED`), the specification's current revision, over stateless Streamable HTTP. Any other revision is refused with `-32022` and `supported: ["2026-07-28"]`. `initialize` is refused the same way whatever revision it names, with a message saying this revision has none, since rmcp's own refusal named the served revision as unsupported.
+**Chose:** MCP `2026-07-28` (`bowerbird::mcp::SERVED`), the specification's current revision, over stateless Streamable HTTP. Any other revision is refused with `-32022` and `supported: ["2026-07-28"]`. `initialize` is refused the same way whatever revision it names, with a message saying this revision has none, since rmcp's own refusal named the served revision as unsupported.
 **Over:** rmcp's default, every revision it knows, with `initialize` negotiation and sessions for the older ones.
 **Because:** a product decision. The cost: a client that only knows `2025-11-25` or older cannot connect.
 **Revisit if:** the specification names a newer current revision: move `SERVED` to it.

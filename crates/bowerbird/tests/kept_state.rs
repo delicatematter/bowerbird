@@ -37,14 +37,26 @@ fn fixture_store() -> rusqlite::Connection {
     connection
 }
 
+/// Every `tables.sql` under `folder`.
+fn table_files(folder: &Path, found: &mut Vec<std::path::PathBuf>) {
+    for entry in std::fs::read_dir(folder).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            table_files(&path, found);
+        } else if path.file_name().is_some_and(|name| name == "tables.sql") {
+            found.push(path);
+        }
+    }
+}
+
 /// Every table some area's `tables.sql` makes.
 fn tables() -> BTreeSet<String> {
     let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let mut files = Vec::new();
+    table_files(&crates, &mut files);
     let mut tables = BTreeSet::new();
-    for entry in std::fs::read_dir(crates).unwrap() {
-        let Ok(sql) = std::fs::read_to_string(entry.unwrap().path().join("tables.sql")) else {
-            continue;
-        };
+    for file in files {
+        let sql = std::fs::read_to_string(file).unwrap();
         for line in sql.lines() {
             if let Some(rest) = line.strip_prefix("CREATE TABLE IF NOT EXISTS ") {
                 tables.insert(rest.split_whitespace().next().unwrap().to_owned());
@@ -115,8 +127,8 @@ fn the_fixture_holds_every_table_and_event_kind() {
 fn every_kept_compare_record_decodes() {
     let store = fixture_store();
     for source in [
-        bowerbird_import::ImportSource::Sonarr,
-        bowerbird_import::ImportSource::Radarr,
+        bowerbird_compare::import::ImportSource::Sonarr,
+        bowerbird_compare::import::ImportSource::Radarr,
     ] {
         let kept = bowerbird_compare::list(&store, source).unwrap();
         assert_eq!(kept.len(), 1, "{source:?}: {kept:?}");
@@ -126,7 +138,7 @@ fn every_kept_compare_record_decodes() {
 #[test]
 fn every_kept_compare_search_decodes() {
     let store = fixture_store();
-    let kept = bowerbird_compare::searches(&store, bowerbird_import::ImportSource::Radarr);
+    let kept = bowerbird_compare::searches(&store, bowerbird_compare::import::ImportSource::Radarr);
     assert_eq!(kept.unwrap().len(), 1);
 }
 

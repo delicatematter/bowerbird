@@ -15,7 +15,7 @@ use bowerbird_core::id::{IndexerId, PartId, WantId};
 use bowerbird_core::plugin::{ClientDownloadId, DownloadFile, IndexerProtocol};
 use bowerbird_core::{PartState, Release};
 use bowerbird_engine::{Engine, EngineSettings, Indexers, Plugins, StepResult};
-use bowerbird_placer::FilePlacer;
+use bowerbird_files::placer::FilePlacer;
 use common::{World, release_from};
 
 const FILM: &[u8] = include_bytes!("fixtures/ffmpeg/film-1h52m-1920x800.avi");
@@ -50,8 +50,8 @@ fn hunt(found: Vec<Release>) -> Hunt {
             "levels": [{ "resolution": "1080p" }],
             "choose_after": "0s",
         }})),
-        processor: Some(Arc::new(bowerbird_process::Unpack)),
-        container_reader: Arc::new(bowerbird_process::HeaderReader),
+        processor: Some(Arc::new(bowerbird_files::process::Unpack)),
+        container_reader: Arc::new(bowerbird_files::process::HeaderReader),
         placer: Arc::new(FilePlacer),
         ..world.plugins()
     };

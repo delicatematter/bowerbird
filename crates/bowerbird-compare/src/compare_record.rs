@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
+use crate::import::ImportSource;
 use bowerbird_core::date;
-use bowerbird_import::ImportSource;
 use bowerbird_store::{StoreError, record};
 use rusqlite::{Connection, OptionalExtension as _};
 use serde::{Deserialize, Serialize};

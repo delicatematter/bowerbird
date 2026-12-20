@@ -2,10 +2,10 @@
 //! runs each fixture and response through, and what `tests/fixtures.rs` holds each fixture
 //! to.
 
+use crate::script::{Script, ScriptError, ScriptErrorKind, ScriptHost};
 use bowerbird_core::id::IndexerId;
 use bowerbird_core::plugin::Dropped;
 use bowerbird_core::{Access, ErrorKind, OperationError};
-use bowerbird_script::{Script, ScriptError, ScriptErrorKind, ScriptHost};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};

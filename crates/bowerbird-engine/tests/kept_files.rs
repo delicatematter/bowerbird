@@ -25,8 +25,8 @@ use bowerbird_core::{
     CallContext, Caller, ExternalIds, Kind, LibraryPath, PartState, Registry, Release,
 };
 use bowerbird_engine::{Engine, EngineSettings, Plugins};
+use bowerbird_files::placer::FilePlacer;
 use bowerbird_library::{media_file, media_path_storage};
-use bowerbird_placer::FilePlacer;
 use bowerbird_rules::Profiles;
 use bowerbird_wants::want;
 use common::{World, now};
@@ -356,7 +356,7 @@ impl Harness {
             &self.world.store,
             &self.world.bus,
             &self.world.library_config,
-            &bowerbird_cache::Caches::new(self.world.path("cache")),
+            &bowerbird_http::cache::Caches::new(self.world.path("cache")),
             &served,
             self.world.mode,
             &bowerbird_wants::testing::no_refresh_queue(),

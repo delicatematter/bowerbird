@@ -32,7 +32,7 @@ async fn the_source_choice_and_tmdb_apply_at_the_next_call() {
     let keys = [
         ("tmdb.one", "first-key"),
         ("tmdb.two", "second-key"),
-        ("tvdb.key", bowerbird_tvdb::testing::KEY),
+        ("tvdb.key", bowerbird_metadata::tvdb::testing::KEY),
     ];
     for (name, value) in keys {
         let name = SecretName::try_new(name).unwrap();
@@ -42,7 +42,7 @@ async fn the_source_choice_and_tmdb_apply_at_the_next_call() {
     }
     let sent_keys = Arc::new(Mutex::new(Vec::new()));
     let tmdb = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../bowerbird-tmdb/tests/fixtures/recorded");
+        .join("../bowerbird-metadata/tests/fixtures/tmdb/recorded");
     let keys = Arc::clone(&sent_keys);
     let tmdb_url = replay(tmdb, move |call| {
         keys.lock()
@@ -57,7 +57,7 @@ async fn the_source_choice_and_tmdb_apply_at_the_next_call() {
     .unwrap();
     let sources = crate::SourceConstants {
         tmdb_url: Some(tmdb_url),
-        tvdb_url: Some(bowerbird_tvdb::testing::serve().await),
+        tvdb_url: Some(bowerbird_metadata::tvdb::testing::serve().await),
         // The discard port: nothing here may reach the real relay.
         project_relay: Some("http://127.0.0.1:9".to_owned()),
         ..Default::default()
@@ -67,7 +67,7 @@ async fn the_source_choice_and_tmdb_apply_at_the_next_call() {
     let (source, _, _) = crate::metadata_source(
         &mut settings,
         &http,
-        &bowerbird_cache::Caches::new(folders.cache.clone()),
+        &bowerbird_http::cache::Caches::new(folders.cache.clone()),
         &Store::open(folders.state.join("bowerbird.db"), crate::AREAS).unwrap(),
         &EventBus::default(),
         &secrets,

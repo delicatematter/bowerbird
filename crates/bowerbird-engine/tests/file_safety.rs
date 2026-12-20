@@ -27,9 +27,9 @@ use bowerbird_core::{Mode, OperationError, PartState, Release, WarningKind};
 use bowerbird_engine::{
     Engine, EngineSettings, Indexers, Job, JobState, Plugins, StepOutcome, StepResult,
 };
+use bowerbird_files::placer::{FilePlacer, PlacementError};
+use bowerbird_files::process::Unpack;
 use bowerbird_library::{LibraryScanOutput, OwnFolders};
-use bowerbird_placer::{FilePlacer, PlacementError};
-use bowerbird_process::Unpack;
 use bowerbird_wants::want::{self, Commit};
 use common::{World, read, release_from};
 use futures::future::BoxFuture;
@@ -1921,9 +1921,9 @@ async fn a_scan_while_a_file_is_placed_leaves_it_to_the_placement() {
 /// The video every RAR fixture holds, split across three volumes.
 const VIDEO: &[u8] = &[0; 2048];
 const VOLUMES: [&[u8]; 3] = [
-    include_bytes!("../../bowerbird-process/tests/fixtures/rar/volumes/1.rar"),
-    include_bytes!("../../bowerbird-process/tests/fixtures/rar/volumes/2.rar"),
-    include_bytes!("../../bowerbird-process/tests/fixtures/rar/volumes/3.rar"),
+    include_bytes!("../../bowerbird-files/tests/fixtures/process/rar/volumes/1.rar"),
+    include_bytes!("../../bowerbird-files/tests/fixtures/process/rar/volumes/2.rar"),
+    include_bytes!("../../bowerbird-files/tests/fixtures/process/rar/volumes/3.rar"),
 ];
 const NFO: &[u8] = b"Dune.2021.1080p.WEB-DL-GROUP nfo";
 const UNPACKED_PATH: &str = "Dune (2021)/Dune (2021) [WEBDL-1080p].mkv";

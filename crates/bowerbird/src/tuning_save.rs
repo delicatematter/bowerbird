@@ -4,11 +4,11 @@
 
 use std::sync::Arc;
 
-use bowerbird_config::{ItemNote, Joint, JointCheck, JointSave, SaveNote};
 use bowerbird_core::id::{IndexerId, ProfileId};
 use bowerbird_core::{ConfigKind, Kind, OperationError, Profile};
 use bowerbird_engine::{Engine, Tuned};
 use bowerbird_indexers::{Indexers, Tracker};
+use bowerbird_settings::config::{ItemNote, Joint, JointCheck, JointSave, SaveNote};
 use serde_json::{Map, Value};
 
 pub(crate) fn joint_check(engine: Engine, indexers: Arc<Indexers>) -> JointCheck {

@@ -6,9 +6,9 @@
 
 mod common;
 
+use bowerbird_compare::import::{FoundFile, Mapped, SourceItem, Upgrades, import_item};
 use bowerbird_core::id::{MediaPathId, ProfileId, UserId};
 use bowerbird_core::{CallContext, Caller, ExternalIds, Kind, LibraryPath, Registry};
-use bowerbird_import::{FoundFile, Mapped, SourceItem, Upgrades, import_item};
 use common::World;
 use futures::future::join_all;
 use serde_json::{Value, json};

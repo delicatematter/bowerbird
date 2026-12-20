@@ -169,7 +169,7 @@ function LastScan({ last }: { last: ScheduleRun | undefined }) {
   );
 }
 
-/** Each built-in Schedule's unit: the unit of its built-in `when` (bowerbird-schedules `BUILT_IN`). */
+/** Each built-in Schedule's unit: the unit of its built-in `when` (bowerbird_engine::schedules `BUILT_IN`). */
 const EVERY_UNIT: Record<ScheduleName, Unit> = {
   feed_poll: spanUnit("m"),
   missing_search: spanUnit("d"),

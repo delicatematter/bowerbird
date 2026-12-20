@@ -32,9 +32,9 @@ use bowerbird_engine::{
     DownloadClientNow, DownloadSettings, Engine, EngineSettings, Indexers, Job, MatchingSettings,
     Plugins, StepResult, TrackerSettings,
 };
+use bowerbird_files::placer::FilePlacer;
 use bowerbird_library::media_file::{self, NewMediaFile};
 use bowerbird_library::{LibraryConfig, media_path_storage};
-use bowerbird_placer::FilePlacer;
 use bowerbird_rules::Profiles;
 use bowerbird_settings::{Live, SavedSettings, Settings};
 use bowerbird_store::{Store, StoreError};

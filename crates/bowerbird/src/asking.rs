@@ -38,7 +38,7 @@ async fn started(dir: &tempfile::TempDir) -> (Router, String, TestRelay) {
 
 /// An operation over REST, as the web UI calls it.
 async fn rest(router: &Router, session: &str, name: &str, input: Value) -> Value {
-    let request = Request::post(format!("{}/{name}", bowerbird_rest::OPERATIONS_PATH))
+    let request = Request::post(format!("{}/{name}", bowerbird_http::rest::OPERATIONS_PATH))
         .header(header::CONTENT_TYPE, "application/json")
         .header(header::AUTHORIZATION, format!("Bearer {session}"))
         .body(Body::from(input.to_string()))

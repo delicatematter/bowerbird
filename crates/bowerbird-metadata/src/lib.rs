@@ -13,6 +13,8 @@ mod pick;
 mod relay;
 mod relay_format;
 mod sources;
+pub mod tmdb;
+pub mod tvdb;
 
 pub use adopted::find_for_adopted;
 pub use attempt::{MatchAttemptRecord, clear_attempt, leave_adopted_unmatched, record_attempt};

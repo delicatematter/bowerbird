@@ -6,7 +6,6 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
-bowerbird-cache.workspace = true
 bowerbird-core.workspace = true
 bowerbird-http.workspace = true
 bowerbird-library.workspace = true
@@ -21,6 +20,9 @@ serde.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
 tracing.workspace = true
+bowerbird-secrets.workspace = true
+serde_json.workspace = true
+axum = { workspace = true, optional = true }
 
 [lints]
 workspace = true
@@ -32,3 +34,14 @@ bowerbird-wants = { workspace = true, features = ["testing"] }
 serde_json.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
+bowerbird-http = { workspace = true, features = ["testing"] }
+bowerbird-secrets = { workspace = true, features = ["testing"] }
+bowerbird-library.workspace = true
+bowerbird-store.workspace = true
+bowerbird-rules.workspace = true
+axum.workspace = true
+reqwest = { workspace = true, features = ["http2", "json", "gzip"] }
+bowerbird-metadata = { path = ".", features = ["testing"] }
+
+[features]
+testing = ["dep:axum", "bowerbird-http/testing"]

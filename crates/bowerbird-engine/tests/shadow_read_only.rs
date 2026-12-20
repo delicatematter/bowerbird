@@ -17,8 +17,8 @@ use bowerbird_core::id::MediaPathId;
 use bowerbird_core::plugin::{IndexerProtocol, StorageProbe};
 use bowerbird_core::{CallContext, Caller, ErrorKind, Mode, OperationError, PartState, Registry};
 use bowerbird_engine::{Engine, EngineSettings, Plugins};
+use bowerbird_files::placer::FilePlacer;
 use bowerbird_library::media_path_storage;
-use bowerbird_placer::FilePlacer;
 use common::World;
 use serde_json::{Value, json};
 

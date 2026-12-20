@@ -26,7 +26,7 @@ pub struct ScrubRules {
 /// Every folder of recorded Fixtures, with what was kept when they were recorded.
 pub const SCRUB_RULES: &[ScrubRules] = &[
     ScrubRules {
-        folder: "crates/bowerbird-tmdb/tests/fixtures/recorded",
+        folder: "crates/bowerbird-metadata/tests/fixtures/tmdb/recorded",
         keep: &[
             "adult",
             "air_date",
@@ -99,7 +99,7 @@ pub const SCRUB_RULES: &[ScrubRules] = &[
         as_is: &["poster_path"],
     },
     ScrubRules {
-        folder: "crates/bowerbird-qbittorrent/tests/fixtures/recorded-5.3.1",
+        folder: "crates/bowerbird-indexers/tests/fixtures/qbittorrent/recorded-5.3.1",
         keep: &[
             "added_on",
             "amount_left",

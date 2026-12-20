@@ -10,14 +10,14 @@ use axum::http::{Method, StatusCode, Uri};
 use axum::middleware;
 use axum::response::Response;
 use axum::routing::get;
+use bowerbird::events::Outlets;
+use bowerbird::mcp::{ConfigPointers, McpServer};
+use bowerbird::observability::{Observability, ScrapeRecorder, SetGauges, track_requests};
 use bowerbird_auth::Auth;
 use bowerbird_core::{Mode, Nudge, Registry};
 use bowerbird_engine::Engine;
-use bowerbird_events::Outlets;
+use bowerbird_engine::schedules::Schedules;
 use bowerbird_indexers::Indexers;
-use bowerbird_mcp::{ConfigPointers, McpServer};
-use bowerbird_observability::{Observability, ScrapeRecorder, SetGauges, track_requests};
-use bowerbird_schedules::Schedules;
 use bowerbird_settings::{SavedSettings, SettingsSection};
 use bowerbird_store::Store;
 use schemars::JsonSchema;
@@ -204,7 +204,7 @@ fn surfaces(
             bowerbird_auth::authenticate_agent,
         ));
     Router::new()
-        .merge(bowerbird_rest::router(registry))
+        .merge(bowerbird_http::rest::router(registry))
         .merge(live)
         .layer(middleware::from_fn_with_state(
             auth.clone(),
@@ -247,8 +247,8 @@ pub(crate) fn set_gauges(gauged: Gauged) -> SetGauges {
                     metrics::with_local_recorder(&*into, || {
                         metrics::gauge!("bowerbird_live_streams").set(live_streams as f64);
                         bowerbird_wants::gauges::set(connection, now)?;
-                        bowerbird_schedules::gauges::set(connection, now)?;
-                        bowerbird_events::gauges::set(connection, now)
+                        bowerbird_engine::schedules::gauges::set(connection, now)?;
+                        bowerbird::events::gauges::set(connection, now)
                     })
                 })
                 .await;
@@ -324,8 +324,9 @@ pub(crate) mod tests {
     };
 
     fn operation(name: &str, bearer: Option<&str>) -> Request<Body> {
-        let mut request = Request::post(format!("{}/{name}", bowerbird_rest::OPERATIONS_PATH))
-            .header(header::CONTENT_TYPE, "application/json");
+        let mut request =
+            Request::post(format!("{}/{name}", bowerbird_http::rest::OPERATIONS_PATH))
+                .header(header::CONTENT_TYPE, "application/json");
         if let Some(bearer) = bearer {
             request = request.header(header::AUTHORIZATION, format!("Bearer {bearer}"));
         }
@@ -389,11 +390,11 @@ pub(crate) mod tests {
                 assert_eq!(status, StatusCode::UNAUTHORIZED, "{stage}, {what}: {body}");
                 assert!(body.contains(expected), "{stage}, {what}: {body}");
             };
-            let list = Request::get(bowerbird_rest::OPERATIONS_PATH)
+            let list = Request::get(bowerbird_http::rest::OPERATIONS_PATH)
                 .body(Body::empty())
                 .unwrap();
             refused("the list", send(&router, list).await);
-            let live = Request::get(bowerbird_events::LIVE_PATH)
+            let live = Request::get(bowerbird::events::LIVE_PATH)
                 .body(Body::empty())
                 .unwrap();
             refused("the live stream", send(&router, live).await);
@@ -452,7 +453,7 @@ pub(crate) mod tests {
     }
 
     async fn open_live(router: &Router, bearer: &str) -> axum::body::BodyDataStream {
-        let request = Request::get(bowerbird_events::LIVE_PATH)
+        let request = Request::get(bowerbird::events::LIVE_PATH)
             .header(header::AUTHORIZATION, format!("Bearer {bearer}"))
             .body(Body::empty())
             .unwrap();
@@ -527,7 +528,7 @@ pub(crate) mod tests {
         assert_eq!(status, StatusCode::OK, "{body}");
         let tokens: serde_json::Value = serde_json::from_str(&body).unwrap();
         let remove = post(
-            &format!("{}/token_remove", bowerbird_rest::OPERATIONS_PATH),
+            &format!("{}/token_remove", bowerbird_http::rest::OPERATIONS_PATH),
             &kept,
             json!({"token_id": tokens["tokens"][0]["id"]}),
         );
@@ -536,7 +537,7 @@ pub(crate) mod tests {
         assert!(ends_within(&mut stream, tick).await, "Token revoked");
 
         let password = post(
-            &format!("{}/user_set", bowerbird_rest::OPERATIONS_PATH),
+            &format!("{}/user_set", bowerbird_http::rest::OPERATIONS_PATH),
             &kept,
             json!({"password": "new white horse"}),
         );
@@ -624,10 +625,13 @@ pub(crate) mod tests {
             .await
             .unwrap();
 
-        let put = Request::put(format!("{}/title_list", bowerbird_rest::OPERATIONS_PATH))
-            .header(header::AUTHORIZATION, format!("Bearer {token}"))
-            .body(Body::empty())
-            .unwrap();
+        let put = Request::put(format!(
+            "{}/title_list",
+            bowerbird_http::rest::OPERATIONS_PATH
+        ))
+        .header(header::AUTHORIZATION, format!("Bearer {token}"))
+        .body(Body::empty())
+        .unwrap();
         let (status, body) = send(&router, put).await;
         assert_eq!(status, StatusCode::METHOD_NOT_ALLOWED, "{body}");
         let body: serde_json::Value = serde_json::from_str(&body).unwrap();
@@ -640,7 +644,7 @@ pub(crate) mod tests {
         let (router, _) = router(&dir);
         let session = session_of(&router, "ada@example.com").await;
         let token = token_of(&router, &session).await;
-        let served = bowerbird_mcp::SERVED.to_string();
+        let served = bowerbird::mcp::SERVED.to_string();
 
         let call = json!({
             "jsonrpc": "2.0", "id": 1, "method": "tools/call",
@@ -790,7 +794,7 @@ pub(crate) mod tests {
         );
 
         let get = |bearer: Option<&str>| {
-            let path = format!("{}/settings_get", bowerbird_rest::OPERATIONS_PATH);
+            let path = format!("{}/settings_get", bowerbird_http::rest::OPERATIONS_PATH);
             let mut request = Request::get(path);
             if let Some(bearer) = bearer {
                 request = request.header(header::AUTHORIZATION, format!("Bearer {bearer}"));
@@ -841,7 +845,10 @@ pub(crate) mod tests {
         let session = session_of(&router, "ada@example.com").await;
         let mut stream = open_live(&router, &session).await;
         let set = post(
-            &format!("{}/new_want_profile_set", bowerbird_rest::OPERATIONS_PATH),
+            &format!(
+                "{}/new_want_profile_set",
+                bowerbird_http::rest::OPERATIONS_PATH
+            ),
             &session,
             json!({"profile_id": "1080p"}),
         );
@@ -907,7 +914,7 @@ pub(crate) mod tests {
         );
         let session = session_of(&router, "ada@example.com").await;
         let save = |values: serde_json::Value| {
-            let path = format!("{}/settings_save", bowerbird_rest::OPERATIONS_PATH);
+            let path = format!("{}/settings_save", bowerbird_http::rest::OPERATIONS_PATH);
             post(&path, &session, values)
         };
         // Paused time does not auto-advance during Store::call's spawn_blocking.

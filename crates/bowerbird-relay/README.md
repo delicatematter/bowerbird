@@ -166,7 +166,7 @@ Each `[[upstream]]`:
 | `GET /film/tmdb/{id}` | `TitleMetadata` | TMDB `/movie/{id}` with its release dates, outside ids, other titles and keywords appended |
 | `GET /film/imdb/{id}` | the same answer | TMDB `/find/{id}?external_source=imdb_id`, then the film as above |
 
-- **Format:** JSON of `TitleMetadata`, or of a list of `SearchRow`, from `bowerbird-metadata-types`, written and read by `bowerbird_upstream::relay`. `Content-Type: application/json`. An episode holds no overview. The answer is compressed once when stored and sent with `Content-Encoding: gzip`. A client that does not take gzip gets the plain bytes.
+- **Format:** JSON of `TitleMetadata`, or of a list of `SearchRow`, from `bowerbird_upstream::metadata_types`, written and read by `bowerbird_upstream::relay`. `Content-Type: application/json`. An episode holds no overview. The answer is compressed once when stored and sent with `Content-Encoding: gzip`. A client that does not take gzip gets the plain bytes.
 - **Caching:** kept for the upstream's `lifetime_secs` and served stale for up to `max_stale_secs` when the upstream fails, as on the pass-through paths. `Cache-Control: public, max-age=…`. A title asked for by an outside id is answered from the one kept under the upstream's own id. The relay remembers which own id an outside id names for as long as an answer lasts, at most 100,000 of them.
 - **Posters:** a whole URL. A TMDB poster path, one that starts with `/`, goes on `https://image.tmdb.org/t/p/w342`, the host and size Bowerbird uses with its own key.
 - **Unknown title:** 404 `{"error":"not_found"}`, kept 5 minutes.

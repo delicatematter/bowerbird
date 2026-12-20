@@ -23,7 +23,7 @@ use bowerbird_core::plugin::{
 };
 use bowerbird_core::{CallContext, Caller, PartState, Release, Want, WantState, WarningKind};
 use bowerbird_engine::{Engine, Plugins};
-use bowerbird_placer::FilePlacer;
+use bowerbird_files::placer::FilePlacer;
 use bowerbird_rules::Profiles;
 use bowerbird_wants::want;
 use common::World;
@@ -58,7 +58,7 @@ struct Counted(AtomicUsize);
 impl ContainerReader for Counted {
     fn read<'a>(&'a self, path: &'a Path) -> BoxFuture<'a, Result<Option<Container>, ReadFailure>> {
         self.0.fetch_add(1, Ordering::SeqCst);
-        bowerbird_process::HeaderReader.read(path)
+        bowerbird_files::process::HeaderReader.read(path)
     }
 }
 
@@ -298,7 +298,7 @@ async fn a_film_bowerbird_places_59_percent_over_warns_at_placement() {
             "levels": [{ "resolution": "1080p" }],
             "choose_after": "0s",
         }})),
-        container_reader: Arc::new(bowerbird_process::HeaderReader),
+        container_reader: Arc::new(bowerbird_files::process::HeaderReader),
         placer: Arc::new(FilePlacer),
         ..world.plugins()
     };

@@ -4,10 +4,10 @@
 
 mod common;
 
+use bowerbird_compare::import::ImportSource;
 use bowerbird_compare::{CompareRecord, ComparedPart, GrabbedFrom, RecordKind};
 use bowerbird_core::id::ProfileId;
 use bowerbird_core::{ExternalIds, Kind, Nudge, WantState, date};
-use bowerbird_import::ImportSource;
 use bowerbird_secrets::{Plaintext, SecretName};
 use bowerbird_store::Store;
 use bowerbird_wants::want;

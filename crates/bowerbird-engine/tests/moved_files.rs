@@ -21,11 +21,11 @@ use bowerbird_core::id::{IndexerId, MediaPathId, TitleId};
 use bowerbird_core::plugin::{ClientDownloadId, DownloadFile, IndexerProtocol};
 use bowerbird_core::{PartState, Release, WarningKind};
 use bowerbird_engine::{Engine, Indexers, Plugins};
+use bowerbird_files::placer::FilePlacer;
 use bowerbird_library::{
     LibraryConfig, LibraryScan, LibraryScanInput, LibraryScanOutput, MediaPathScan, OwnFolders,
     ScanRefusalCause,
 };
-use bowerbird_placer::FilePlacer;
 use common::World;
 use serde_json::json;
 use tokio::sync::watch;
@@ -120,7 +120,7 @@ impl Lib {
                 "levels": [{ "resolution": "1080p" }],
                 "choose_after": "0s",
             }})),
-            container_reader: Arc::new(bowerbird_process::HeaderReader),
+            container_reader: Arc::new(bowerbird_files::process::HeaderReader),
             placer: Arc::new(FilePlacer),
             ..world.plugins()
         };
@@ -535,7 +535,7 @@ async fn a_file_moved_out_of_an_emptied_media_path_is_not_recorded_twice() {
         lib.store.clone(),
         lib.bus.clone(),
         lib.library_config.clone(),
-        Arc::new(bowerbird_process::HeaderReader),
+        Arc::new(bowerbird_files::process::HeaderReader),
     );
     let confirmed = scan
         .scan(LibraryScanInput {
@@ -739,8 +739,8 @@ async fn an_imported_upgrade_does_not_excuse_an_emptied_media_path() {
 /// As the Import takes in Radarr's upgrade of Brass Kite, with no scan: [`UPGRADE`] written
 /// and adopted for the film's Part.
 async fn import_upgrade(lib: &Lib) {
+    use bowerbird_compare::import::{FoundFile, Mapped, SourceFile, SourceItem, Upgrades};
     use bowerbird_core::{ExternalIds, Kind};
-    use bowerbird_import::{FoundFile, Mapped, SourceFile, SourceItem, Upgrades};
     lib.write("films", UPGRADE, &video(100.0, 999));
     let bytes = std::fs::metadata(lib.path("films").join(UPGRADE))
         .unwrap()
@@ -776,7 +776,7 @@ async fn import_upgrade(lib: &Lib) {
                 episodes: vec![],
             };
             let tx = c.unchecked_transaction()?;
-            let brought = bowerbird_import::import_item(
+            let brought = bowerbird_compare::import::import_item(
                 &tx,
                 &item,
                 &[file],

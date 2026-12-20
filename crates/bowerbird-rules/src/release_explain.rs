@@ -345,7 +345,7 @@ fn on_disk(input: &ReleaseExplainInput) -> HeldFiles {
     let kind = input.kind.unwrap_or(Kind::Film);
     let bytes = input.on_disk.map(Size::bytes);
     let on_disk = input.on_disk_name.as_ref().map(|name| {
-        let parsed = bowerbird_parser::for_kind(kind).parse_file(name);
+        let parsed = crate::parser::for_kind(kind).parse_file(name);
         OnDisk {
             stated: parsed.languages.clone(),
             several_tracks: parsed.several_tracks,
@@ -407,7 +407,7 @@ pub fn judge(
     held: &HeldFiles,
 ) -> Vec<ExplainedRelease> {
     let kind = title.kind;
-    let parser = bowerbird_parser::for_kind(kind);
+    let parser = crate::parser::for_kind(kind);
     let running = |parts: usize| {
         Running::of(
             kind,

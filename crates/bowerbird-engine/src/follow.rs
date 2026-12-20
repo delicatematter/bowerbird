@@ -81,7 +81,7 @@ impl Targets {
                 continue;
             }
             let kind = if show { Kind::Show } else { Kind::Film };
-            let parsed = bowerbird_parser::for_kind(kind).parse_release(release);
+            let parsed = bowerbird_rules::parser::for_kind(kind).parse_release(release);
             for name in &parsed.titles {
                 let indices = self.by_name.get(&comparable(name)).into_iter().flatten();
                 for index in indices {
@@ -420,7 +420,7 @@ impl Engine {
             }
         }
         let indexers = (self.inner.plugins.indexers)();
-        let parser = bowerbird_parser::for_kind(Kind::Show);
+        let parser = bowerbird_rules::parser::for_kind(Kind::Show);
         let mut named: BTreeMap<usize, Vec<(&Release, ParsedRelease)>> = BTreeMap::new();
         for release in releases {
             let parsed = parser.parse_release(release);
@@ -662,7 +662,7 @@ impl Engine {
                 when_done,
                 same_named: &inputs.same_named,
             };
-            let parser = bowerbird_parser::for_kind(title.kind);
+            let parser = bowerbird_rules::parser::for_kind(title.kind);
             let decided = decide::decide(parser, &profile, &wanted, &order, &used, releases);
             (decided, order, profile)
         })
@@ -853,7 +853,7 @@ mod tests {
 
     #[test]
     fn a_name_is_not_listed_when_the_scope_would_take_what_the_title_lacks() {
-        let parse = |name: &str| bowerbird_parser::for_kind(Kind::Show).parse(name);
+        let parse = |name: &str| bowerbird_rules::parser::for_kind(Kind::Show).parse(name);
         let follows = Scope::default();
         let whole_only = Scope {
             future: false,

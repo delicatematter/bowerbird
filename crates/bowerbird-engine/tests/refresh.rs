@@ -208,7 +208,7 @@ fn refreshing(world: &World, source: Arc<dyn MetadataSource>, engine: &Engine) -
         &world.store,
         &world.bus,
         &world.library_config,
-        &bowerbird_cache::Caches::new(world.dir.path().join("cache")),
+        &bowerbird_http::cache::Caches::new(world.dir.path().join("cache")),
         &bowerbird_wants::testing::served(),
         bowerbird_core::Mode::Active,
         &engine.refresh_queue_of(),

@@ -1,6 +1,6 @@
 //! #2250: a held file's HDR, as `title_get` serves it. A scan takes it from the file's
 //! headers where they say, else from its name; a placed file keeps its Release's, and its
-//! name says it. Videos are Matroska and MP4 heads built by `bowerbird_process::testing`
+//! name says it. Videos are Matroska and MP4 heads built by `bowerbird_files::process::testing`
 //! and read from disk by `HeaderReader`.
 #![allow(
     clippy::unwrap_used,
@@ -20,9 +20,9 @@ use bowerbird_core::id::{MediaPathId, TitleId, UserId};
 use bowerbird_core::plugin::{ClientDownloadId, DownloadFile, Parser as _, Unchecked};
 use bowerbird_core::{CallContext, Caller, LibraryPath, PartState, Release};
 use bowerbird_engine::{Engine, Plugins};
+use bowerbird_files::process::testing::{self, Video};
 use bowerbird_library::media_file::{self, NewMediaFile};
-use bowerbird_parser::FilmParser;
-use bowerbird_process::testing::{self, Video};
+use bowerbird_rules::parser::FilmParser;
 use bowerbird_wants::want;
 use common::World;
 use serde_json::{Value, json};
@@ -74,7 +74,7 @@ async fn a_scan_takes_an_episodes_hdr_from_its_headers_else_from_its_name() {
     let world = World::new();
     let plugins = Plugins {
         profiles: common::profiles(uhd()),
-        container_reader: Arc::new(bowerbird_process::HeaderReader),
+        container_reader: Arc::new(bowerbird_files::process::HeaderReader),
         ..world.plugins()
     };
     let engine = world.engine(world.settings(), plugins);
@@ -163,7 +163,7 @@ async fn a_scan_takes_the_first_frames_hdr_and_keeps_the_names_where_it_shows_no
     let world = World::new();
     let plugins = Plugins {
         profiles: common::profiles(uhd()),
-        container_reader: Arc::new(bowerbird_process::HeaderReader),
+        container_reader: Arc::new(bowerbird_files::process::HeaderReader),
         ..world.plugins()
     };
     let engine = world.engine(world.settings(), plugins);
@@ -261,7 +261,7 @@ async fn episodes_held_before_scans_read_hdr_gain_it_at_the_next_scan() {
     let world = World::new();
     let plugins = Plugins {
         profiles: common::profiles(uhd()),
-        container_reader: Arc::new(bowerbird_process::HeaderReader),
+        container_reader: Arc::new(bowerbird_files::process::HeaderReader),
         ..world.plugins()
     };
     let engine = world.engine(world.settings(), plugins);
@@ -329,7 +329,7 @@ async fn a_placed_dolby_vision_release_keeps_dolby_vision_in_its_name_and_record
     let plugins = Plugins {
         indexers: common::indexers(vec![("tracker", FakeFeed::finding(vec![release]))]),
         profiles: common::profiles(uhd()),
-        container_reader: Arc::new(bowerbird_process::HeaderReader),
+        container_reader: Arc::new(bowerbird_files::process::HeaderReader),
         ..world.plugins()
     };
     let engine = world.engine(world.settings(), plugins);
@@ -389,7 +389,7 @@ async fn scanned(named: &str, bytes: Vec<u8>, stored_before: bool) -> Value {
     let world = World::new();
     let plugins = Plugins {
         profiles: common::profiles(uhd()),
-        container_reader: Arc::new(bowerbird_process::HeaderReader),
+        container_reader: Arc::new(bowerbird_files::process::HeaderReader),
         ..world.plugins()
     };
     let engine = world.engine(world.settings(), plugins);
@@ -545,7 +545,7 @@ async fn a_placed_disc_stream_takes_its_headers_hdr_at_the_first_scan_that_reads
     let world = World::new();
     let plugins = Plugins {
         profiles: common::profiles(uhd()),
-        container_reader: Arc::new(bowerbird_process::HeaderReader),
+        container_reader: Arc::new(bowerbird_files::process::HeaderReader),
         ..world.plugins()
     };
     let engine = world.engine(world.settings(), plugins);

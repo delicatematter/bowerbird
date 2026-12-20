@@ -93,10 +93,10 @@ pub fn served() -> crate::want::Served {
 
 /// One area's tables, by crate.
 macro_rules! area {
-    ($area:literal) => {
+    ($area:literal, $folder:literal) => {
         Tables {
             area: $area,
-            sql: include_str!(concat!("../../bowerbird-", $area, "/tables.sql")),
+            sql: include_str!(concat!("../../", $folder, "/tables.sql")),
             at_open: None,
         }
     };
@@ -105,14 +105,14 @@ macro_rules! area {
 /// `main.rs`'s `AREAS`, which a test there checks.
 pub const AREAS: &[Tables] = &[
     crate::TABLES,
-    area!("events"),
-    area!("auth"),
-    area!("engine"),
-    area!("library"),
-    area!("schedules"),
-    area!("onboarding"),
-    area!("indexers"),
-    area!("compare"),
+    area!("events", "bowerbird/src/events"),
+    area!("auth", "bowerbird-auth"),
+    area!("engine", "bowerbird-engine"),
+    area!("library", "bowerbird-library"),
+    area!("schedules", "bowerbird-engine/src/schedules"),
+    area!("onboarding", "bowerbird/src/onboarding"),
+    area!("indexers", "bowerbird-indexers"),
+    area!("compare", "bowerbird-compare"),
 ];
 
 /// `bowerbird.db` in `dir`.

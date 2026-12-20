@@ -18,7 +18,7 @@ use bowerbird_core::plugin::{
 };
 use bowerbird_core::{CallContext, Caller, LoggedEvent, Mode, OperationError, PartState, Registry};
 use bowerbird_engine::{Engine, Plugins};
-use bowerbird_placer::FilePlacer;
+use bowerbird_files::placer::FilePlacer;
 use bowerbird_rules::Profiles;
 use common::{Across, World, read};
 use futures::FutureExt;
