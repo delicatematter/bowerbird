@@ -1529,7 +1529,7 @@ export const BOWERBIRD = "Bowerbird";
 export type TrackerState = "unset" | "off" | "sign_in_held" | "refused" | "paused" | "failing" | "down" | "signed_in" | "working" | "not_read" | "ready";
 
 /** A Feed or a Tracker nothing was read from yet. */
-export const NOT_READ_LABEL = "Not read yet";
+export const NOT_READ_LABEL = "Unread";
 
 /** What is missing a value it needs to work: a Tracker, or a settings group without its required Secret. */
 export const NOT_SET_UP = "Not set up";

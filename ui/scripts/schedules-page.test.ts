@@ -179,11 +179,11 @@ test("the first Tracker's run says its cause in one word", async () => {
 });
 
 // #2618, mutation: `LastPoll` dropped: the row says "no Feed", which the Trackers and Activity pages never do.
-test("feed_poll with no Feed reads Not read yet, the word Trackers and Activity use", async () => {
+test("feed_poll with no Feed reads Unread, the word Trackers and Activity use", async () => {
   const page = await mount(Page, "/settings/schedules", {
     schedule_list: { schedules: [ran("feed_poll", "schedule_feed", NO_FEED_OUTCOME)] },
   });
-  assert.equal(lastRun(page, "feed_poll"), `${momentLabel(RAN, Date.now())} · Not read yet`);
+  assert.equal(lastRun(page, "feed_poll"), `${momentLabel(RAN, Date.now())} · Unread`);
 });
 
 // #2618, mutation: `LastSearch` keeping the outcome: "no Tracker" reads as current beside a listed Tracker. Nothing is struck through.

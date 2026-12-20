@@ -125,7 +125,7 @@ test("the Tracker step picks a site, takes its Secret and Next saves the Tracker
 test("a saved Tracker is listed by name with its state", async () => {
   const page = await mount(Onboarding, "/start?step=tracker", answers("down", [{ id: "lanternhall", item: { adapter: "lanternhall", site: { url: ADAPTER.url } } }]));
   const row = page.findAll((element) => element.tagName === "TR")[0];
-  assert.deepEqual([...(row?.querySelectorAll("td") ?? [])].slice(0, 2).map(words), ["Lantern Hall", "Not read yet"]);
+  assert.deepEqual([...(row?.querySelectorAll("td") ?? [])].slice(0, 2).map(words), ["Lantern Hall", "Unread"]);
 });
 
 // #2024. Mutations: the row without its Test or Remove; Remove saving without the confirm.

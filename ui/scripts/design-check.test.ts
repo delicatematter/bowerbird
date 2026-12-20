@@ -103,7 +103,7 @@ const answers: Answers = {
 /** A rule of docs/design-language.md, by its number, and what breaks it on the drawn page. */
 type Rule = { rule: number; name: string; broken: (root: HTMLElement) => string[] };
 
-const keyOf = (row: Element) => [...row.querySelectorAll(":scope > .field-key code")].map(words).join("");
+const keyOf = (row: Element) => [...row.querySelectorAll(":scope > .field-key code, :scope > .field-keys code")].map(words).join("");
 const tipOf = (mark: Element) => document.getElementById(mark.getAttribute("aria-describedby") ?? "")?.textContent ?? "";
 /** A `?` on `line` itself, not on a row nested in it. */
 const ownMarks = (line: Element) => [...line.querySelectorAll(".help-mark")].filter((mark) => mark.parentElement?.closest(".field, tr, .panel-head, .list-head") === line);
@@ -279,15 +279,15 @@ async function singleFieldDialogs(draw: () => Promise<Page>): Promise<string[]> 
  */
 const ALLOWED: Record<string, Partial<Record<number, number>>> = {
   storage: { 2: 2946, 3: 2946, 4: 2946, 5: 2946, 36: 2991 },
-  trackers: { 11: 2962, 28: 2976 },
-  downloads: { 3: 2958, 36: 2991 },
-  metadata: { 2: 2960, 5: 2960, 19: 2975, 36: 2975 },
-  account: { 3: 2944, 10: 2944, 15: 2944, 21: 2944, 28: 2976, 36: 2991 },
+  trackers: { 28: 2976 },
+  downloads: { 36: 2991 },
+  metadata: { 19: 2975, 36: 2975 },
+  account: { 10: 2944, 15: 2944, 21: 2944, 28: 2976, 36: 2991 },
   connections: { 10: 2939 },
-  schedules: { 3: 2958, 36: 2991 },
-  warnings: { 3: 2958, 36: 2991 },
+  schedules: { 36: 2991 },
+  warnings: { 36: 2991 },
   tuner: { 28: 2976 },
-  advanced: { 2: 2961, 3: 2958, 36: 2991 },
+  advanced: { 36: 2991 },
 };
 
 /** A hand-made break of each rule, so a check that stops seeing its rule fails here instead of passing every page. */

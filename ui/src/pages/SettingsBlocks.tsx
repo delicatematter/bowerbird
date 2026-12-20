@@ -157,18 +157,23 @@ function Values({ page, only, signIn }: { page: SettingsPage; only?: string[]; s
   return (
     <>
       {sections.map((section) => (
-        <Fold
-          key={section.key}
-          className="panel settings-form"
-          data={{ "data-section": section.key }}
-          open={sections.length <= 5 || !!landing?.startsWith(`${section.key}.`)}
-          refused={draft.errors.some((error) => error.kind == null && (error.field === section.key || error.field.startsWith(`${section.key}.`)))}
-          title={<span className="group-name">{groupWords(section.key)}</span>}
-        >
+        <div key={section.key} className="panel settings-form" data-section={section.key}>
+          <SectionHead title={groupWords(section.key)} />
           {section.fields.map((field) => (APART.includes(field.key) ? null : <FieldEditor key={field.key} field={field} access={access} />))}
-        </Fold>
+        </div>
       ))}
     </>
+  );
+}
+
+/** A section's head: a plain h2, always open. */
+function SectionHead({ title }: { title: string }) {
+  return (
+    <div className="panel-head">
+      <h2>
+        <span className="group-name">{title}</span>
+      </h2>
+    </div>
   );
 }
 
@@ -217,8 +222,19 @@ function RedirectUrl({ publicUrl }: { publicUrl: unknown }) {
   );
 }
 
-/** `auth.public_url` behind a switch, off while unset; OIDC needs it, so it stays on while OIDC is. */
+/** The DNS name section: `auth.public_url`, then `auth.lets_encrypt` that needs it. */
 export function DnsName() {
+  return (
+    <div className="panel settings-form">
+      <SectionHead title="DNS name" />
+      <DnsNameRow />
+      <LetsEncrypt />
+    </div>
+  );
+}
+
+/** `auth.public_url` behind a switch, off while unset; OIDC needs it, so it stays on while OIDC is. */
+function DnsNameRow() {
   const loaded = useSettings();
   const draft = useDraft();
   const [asked, setAsked] = useState(false);
@@ -231,20 +247,18 @@ export function DnsName() {
   const on = asked || (typeof value === "string" && value !== "");
   const needed = access.read("auth.oidc").value != null;
   return (
-    <div className="panel settings-form">
-      <FieldEditor
-        field={field}
-        access={access}
-        check={{
-          on,
-          disabled: needed && on,
-          onChange: (next) => {
-            setAsked(next);
-            if (!next) access.write(field.key, undefined);
-          },
-        }}
-      />
-    </div>
+    <FieldEditor
+      field={field}
+      access={access}
+      check={{
+        on,
+        disabled: needed && on,
+        onChange: (next) => {
+          setAsked(next);
+          if (!next) access.write(field.key, undefined);
+        },
+      }}
+    />
   );
 }
 
@@ -304,7 +318,7 @@ const certificateChanged = (change: LiveMessage) =>
   change.kind === "event" && (change.event.name === "settings_saved" || change.event.name === "schedule_ran");
 
 /** `auth.lets_encrypt`, the account email, behind a switch that needs the DNS name; then its state, expiry and failure. */
-export function LetsEncrypt() {
+function LetsEncrypt() {
   const loaded = useSettings();
   const info = useLoad("system_info", () => call<SystemInfoOutput>("system_info", {}), certificateChanged);
   const draft = useDraft();
@@ -320,7 +334,7 @@ export function LetsEncrypt() {
   const on = asked || (typeof value === "string" && value !== "");
   const { state, expires_at, reason } = info.value.certificate;
   return (
-    <div className="panel settings-form">
+    <>
       <FieldEditor
         field={field}
         access={access}
@@ -346,7 +360,7 @@ export function LetsEncrypt() {
           </>
         )}
       </dl>
-    </div>
+    </>
   );
 }
 
@@ -374,34 +388,34 @@ export function MetadataSources() {
     return field ? <FieldEditor key={key} field={{ ...field, ...more }} access={access} /> : null;
   };
   return (
-    <>
-      <div className="panel settings-form">
-        <div className={`field${changed ? " changed" : ""}`} data-key="relay">
-          <FieldKey name="Relay">{changed && <span className="visually-hidden"> changed</span>}</FieldKey>
-          <div className="field-value">
-            <Switch
-              on={on}
-              label="Relay"
-              onChange={(next) => {
-                access.write("metadata.films", next ? "relay" : "tmdb");
-                access.write("metadata.shows", next ? "relay" : "skyhook");
-              }}
-            />
-          </div>
+    <div className="panel settings-form">
+      <SectionHead title="Sources" />
+      <div className={`field${changed ? " changed" : ""}`} data-key="metadata.films">
+        <span className="field-keys">
+          <FieldKey name="metadata.films" />
+          <FieldKey name="metadata.shows">{changed && <span className="visually-hidden"> changed</span>}</FieldKey>
+        </span>
+        <div className="field-value">
+          <Switch
+            on={on}
+            label="Relay"
+            onChange={(next) => {
+              access.write("metadata.films", next ? "relay" : "tmdb");
+              access.write("metadata.shows", next ? "relay" : "skyhook");
+            }}
+          />
         </div>
       </div>
-      <div className="panel settings-form">
-        {on ? (
-          show("relay.address")
-        ) : (
-          <>
-            {/* Films from TMDB read nothing without its key; shows fall back to Skyhook without TheTVDB's. */}
-            {show("tmdb.api_key", tmdbMissing ? { required: true, nullable: false } : undefined)}
-            {show("tvdb.api_key")}
-          </>
-        )}
-      </div>
-    </>
+      {on ? (
+        show("relay.address")
+      ) : (
+        <>
+          {/* Films from TMDB read nothing without its key; shows fall back to Skyhook without TheTVDB's. */}
+          {show("tmdb.api_key", tmdbMissing ? { required: true, nullable: false } : undefined)}
+          {show("tvdb.api_key")}
+        </>
+      )}
+    </div>
   );
 }
 
@@ -467,40 +481,6 @@ function LibraryItem() {
   return (
     <div className={`panel config-item${changed ? " changed" : ""}`} data-item={`${kind}/${LIBRARY}`}>
       <ItemFields kind={kind} id={LIBRARY} fields={schema.value.fields[kind] ?? []} file={file} />
-    </div>
-  );
-}
-
-/** A panel whose body its heading shows and hides; edits stay in the Draft while hidden. */
-function Fold(props: {
-  className: string;
-  data: Record<string, string>;
-  open: boolean;
-  /** A save refused a key inside: it opens, so the refusal shows and Save stops at it. */
-  refused?: boolean;
-  title: ReactNode;
-  side?: ReactNode;
-  children: ReactNode;
-}) {
-  const [open, setOpen] = useState(props.open);
-  const [refused, setRefused] = useState(false);
-  // Set while drawing, so the refusal is on the page when the save looks for it.
-  if (!!props.refused !== refused) {
-    setRefused(!!props.refused);
-    if (props.refused) setOpen(true);
-  }
-  return (
-    <div className={props.className} {...props.data}>
-      <div className="panel-head">
-        <h2>
-          <button type="button" className="link fold" aria-expanded={open} onClick={() => setOpen(!open)}>
-            <span className="caret" aria-hidden="true" />
-            {props.title}
-          </button>
-        </h2>
-        {props.side}
-      </div>
-      {open && props.children}
     </div>
   );
 }

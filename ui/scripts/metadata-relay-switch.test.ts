@@ -42,20 +42,20 @@ const keys = (page: Awaited<ReturnType<typeof open>>) =>
 test("with the Relay switch on, the relay address shows and no credential box does", async () => {
   const page = await open("relay", "relay");
   assert.equal(page.find("Relay", "button").getAttribute("aria-checked"), "true");
-  assert.deepEqual(keys(page), ["relay", "relay.address"]);
+  assert.deepEqual(keys(page), ["metadata.films", "relay.address"]);
 });
 
 test("with the Relay switch off, the two credential boxes show and the relay address does not", async () => {
   const page = await open("tmdb", "skyhook");
   assert.equal(page.find("Relay", "button").getAttribute("aria-checked"), "false");
-  assert.deepEqual(keys(page), ["relay", "tmdb.api_key", "tvdb.api_key"]);
+  assert.deepEqual(keys(page), ["metadata.films", "tmdb.api_key", "tvdb.api_key"]);
   assert.equal(page.findAll((element) => element.classList.contains("required-mark")).length, 1, "only the TMDB key is missing");
 });
 
 test("the switch sets both sources, and Save sends them", async () => {
   const page = await open("relay", "relay");
   await page.click(page.find("Relay", "button"));
-  assert.deepEqual(keys(page), ["relay", "tmdb.api_key", "tvdb.api_key"]);
+  assert.deepEqual(keys(page), ["metadata.films", "tmdb.api_key", "tvdb.api_key"]);
   await page.click(page.find("Save", "button"));
   const saved = calls.filter((call) => call.name === "settings_save").map((call) => call.args.values);
   assert.deepEqual(saved, [{ "metadata.films": "tmdb", "metadata.shows": "skyhook" }]);
@@ -94,5 +94,5 @@ test("tvdb.pin and tmdb.rate_limit are drawn under Advanced, raw, and not on Met
   assert.ok(["tvdb.pin", "tmdb.rate_limit"].every((key) => drawn.includes(key)), `drawn: ${drawn}`);
   assert.ok(!drawn.includes("tmdb.api_key") && !drawn.includes("tvdb.api_key"), "the keys stay on Metadata");
   const metadata = await mount(() => createElement(SettingsSubpage, { page: "metadata", user: {} as User, onChanged: () => {} }), "/settings/metadata", given);
-  assert.deepEqual(row(metadata), ["relay", "tmdb.api_key", "tvdb.api_key"]);
+  assert.deepEqual(row(metadata), ["metadata.films", "tmdb.api_key", "tvdb.api_key"]);
 });

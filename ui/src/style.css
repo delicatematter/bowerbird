@@ -3926,6 +3926,11 @@ tr.changed {
   white-space: nowrap;
 }
 
+/* One row writing two keys stacks them (Metadata's Relay switch). */
+.field-keys {
+  display: grid;
+}
+
 /* A name's last piece and its marks never wrap apart (FieldKey #2007, ReleaseName #2443). */
 .key-end {
   white-space: nowrap;

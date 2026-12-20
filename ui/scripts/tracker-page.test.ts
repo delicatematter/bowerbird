@@ -148,14 +148,14 @@ test("access names are the Adapter's, as text, each on one row with its one Secr
 });
 
 // #2208, mutation: `trackerState` without its `unread` step: both read Ready.
-test("a Tracker nothing has read from yet reads Not read yet, never Ready, on the list and its page", async () => {
+test("a Tracker nothing has read from yet reads Unread, never Ready, on the list and its page", async () => {
   const given = answers({ standing: "none" });
   const list = await mount(Trackers, "/settings/trackers", given);
-  assert.equal(words(list.findAll((element) => element.dataset.label === "State")[0] as HTMLElement), "Not read yet");
-  assert.match(head(await page(given)), /^Not read yet/);
+  assert.equal(words(list.findAll((element) => element.dataset.label === "State")[0] as HTMLElement), "Unread");
+  assert.match(head(await page(given)), /^Unread/);
 });
 
-// #2237, mutation: `trackerState` reading `polled_at` for `worked_at`: this reads Not read yet.
+// #2237, mutation: `trackerState` reading `polled_at` for `worked_at`: this reads Unread.
 test("a Tracker with no Feed and no Site session reads Ready once a search answered, on the list and its page", async () => {
   const given = answers({ standing: "none", polled: true, feed: { has_feed: false, polled_at: null } });
   const list = await mount(Trackers, "/settings/trackers", given);
@@ -196,9 +196,9 @@ test("the add page says Added and the site's name", async () => {
   assert.equal(words(shown.findAll((element) => element.classList.contains("action-notice"))[0] as HTMLElement), "Added Quiet Archive");
 });
 
-// #2618, mutation: the Feed column's "Not read yet" put back as "Never": this reads Never.
-test("a Feed never read reads Not read yet in the Trackers list, as Activity says it", async () => {
+// #2618, mutation: the Feed column's "Unread" put back as "Never": this reads Never.
+test("a Feed never read reads Unread in the Trackers list, as Activity says it", async () => {
   const list = await mount(Trackers, "/settings/trackers", answers({ standing: "none", polled: true, feed: { polled_at: null } }));
   const [cell] = list.findAll((element) => element.dataset.label === "Feed");
-  assert.equal(words(cell as HTMLElement), "Not read yet");
+  assert.equal(words(cell as HTMLElement), "Unread");
 });

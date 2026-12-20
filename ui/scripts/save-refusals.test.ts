@@ -207,18 +207,3 @@ test("a refused Remove's banner goes once a later save of the Media paths succee
   assert.equal(dialog(), null);
   assert.doesNotMatch(page.text(), new RegExp(INSIDE, "i"));
 });
-
-test("a section folded away opens when a save refuses a key in it", async () => {
-  const stalled = field("downloads.replace_stalled_after", "span", { expects: "a length of time" });
-  const page = await mount(subpage("downloads"), "/settings/downloads", {
-    settings_get: { fields: [field("downloads", "group", { fields: [stalled] })], values: { downloads: { replace_stalled_after: "7d" } }, origins: {} },
-    config_list: { kinds: [] },
-    config_schema: { fields: {}, kinds: {} },
-    settings_save: { ...SAVED, errors: [{ field: "downloads.replace_stalled_after", message: "at most 30d" }] },
-  });
-  await page.type(page.find<HTMLInputElement>("downloads.replace_stalled_after", "input"), "90d");
-  await page.click(page.find("Downloads", "button"));
-  assert.equal(page.findAll((element) => element.dataset.key === "downloads.replace_stalled_after").length, 0, "folded away");
-  await page.click(page.findAll((element) => element.tagName === "BUTTON" && element.textContent === "Save")[0] as HTMLElement);
-  assert.match(at(page, "downloads.replace_stalled_after"), /At most 30d/);
-});
