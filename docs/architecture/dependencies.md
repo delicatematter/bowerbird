@@ -16,11 +16,13 @@ The rule: do not rebuild what a clean, well-kept library does. Drop what is unus
 | `argon2` | Hashes passwords | No password sign-in |
 | `aws-lc-rs` | TLS, OIDC signature checks, sealing Secrets | No HTTPS, OIDC or Secrets |
 | `axum` | The HTTP server | No REST, MCP or UI |
+| `bytes` | Named only by `instant-acme`'s client trait | Nothing; `http` links it anyway |
 | `base64` | Session keys, PKCE, tokens | Our own base64, with its edge cases |
 | `clap` | Command-line flags, `--help`, `--version` | Hand-parsed flags. No hand parsing, and it only runs at boot |
 | `flate2` | Tests only: gzip test answers | No tests of gzip answers |
 | `futures` | Streams, and joining many futures | Our own stream helpers. `rmcp` links it anyway |
 | `getrandom` | Random ids and tokens | No safe random tokens. Kept, like `hmac` |
+| `instant-acme` | Talks to Let's Encrypt (ACME) | No Let's Encrypt. Its `hyper-rustls` is off: it sends through our `reqwest` |
 | `hmac` | Signs Sessions and Tokens (HS256) | The operator kept it: use the crate made for this, not the TLS library |
 | `html5ever` | Parses tracker HTML for Adapters | Adapters cannot read HTML pages |
 | `markup5ever_rcdom` | The tree `html5ever` builds | Our own tree sink |
@@ -28,12 +30,14 @@ The rule: do not rebuild what a clean, well-kept library does. Drop what is unus
 | `jiff` | Dates and time zones in Adapters | Tracker dates read wrong |
 | `metrics` | Counters, gauges and histograms | No `/metrics` |
 | `metrics-exporter-prometheus` | Serves `/metrics` as Prometheus text | The operator kept it: no Prometheus exporter of our own |
+| `rcgen` | The Let's Encrypt key and request, and the TLS-ALPN-01 answer | Hand-built DER |
 | `rar-reader` | Unpacks RAR downloads | RAR releases stay packed |
 | `regex` | Parses release names | No parser |
 | `reqwest` | The HTTP client | No indexers, download clients or metadata |
 | `rhai` | Runs Adapters | No scripted Indexers |
 | `rmcp` | The MCP server | No MCP |
 | `rusqlite` | The store, with SQLite bundled | No store |
+| `rustls`, `tokio-rustls` | Serves HTTPS with the Let's Encrypt certificate | No HTTPS without a proxy in front. `reqwest` links them anyway |
 | `rustix` | Free disk space, filesystem type, no core dumps | `unsafe` libc calls of our own |
 | `schemars` | JSON Schemas for operations | No MCP tool schemas |
 | `serde` | Reads and writes every format | Everything |

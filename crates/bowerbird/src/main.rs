@@ -15,9 +15,11 @@ mod form_order;
 mod frequency_rewrite;
 #[cfg(test)]
 mod fresh_metadata;
+mod https;
 #[cfg(test)]
 mod import;
 mod install_id;
+mod lets_encrypt;
 #[cfg(test)]
 mod lists;
 #[cfg(test)]
@@ -117,6 +119,7 @@ struct App {
     unknown_keys: unknown_keys::UnknownKeys,
     save_path_overlap: save_path_overlap::SavePathOverlap,
     password_sign_in: password_sign_in::PasswordSignIn,
+    lets_encrypt: lets_encrypt::LetsEncrypt,
 }
 
 /// Every crate with operations exposes `register`; add one line here per crate.
@@ -124,7 +127,7 @@ fn app(
     mut settings: Settings,
     folders: &Folders,
     secrets: Secrets,
-    sources: SourceConstants,
+    mut sources: SourceConstants,
     mode: Mode,
     started_at: i64,
 ) -> anyhow::Result<App> {
@@ -158,6 +161,10 @@ fn app(
         store.clone(),
     )));
     let install = install_id::kept(&folders.state)?;
+    let acme = match sources.acme.take() {
+        Some(stand_in) => stand_in,
+        None => lets_encrypt::Acme::lets_encrypt()?,
+    };
     let (metadata_source, relay, routing) = metadata_source(
         &mut settings,
         &http,
@@ -169,12 +176,10 @@ fn app(
         install.clone(),
     )?;
     registry.register(bowerbird_metadata::RelayAbout { relay })?;
-    let auth = Auth::new(
-        settings.section()?,
-        store.clone(),
-        bus.clone(),
-        secrets.clone(),
-    )?;
+    let auth_settings: Live<bowerbird_auth::AuthSettings> = settings.section()?;
+    let lets_encrypt =
+        lets_encrypt::LetsEncrypt::new(auth_settings.clone(), secrets.clone(), store.clone(), acme);
+    let auth = Auth::new(auth_settings, store.clone(), bus.clone(), secrets.clone())?;
     bowerbird_auth::register(&mut registry, &auth)?;
     let retention = Retention::new(store.clone(), bus.clone(), settings.section()?);
     let engine_settings = settings.section::<bowerbird_engine::EngineSettings>()?;
@@ -385,7 +390,13 @@ fn app(
     let schedules = Schedules::new(
         store.clone(),
         bus.clone(),
-        schedule_work::works(engine.clone(), retention, outlets.clone(), store.clone()),
+        schedule_work::works(
+            engine.clone(),
+            retention,
+            outlets.clone(),
+            store.clone(),
+            lets_encrypt.work(),
+        ),
         Arc::new(move || {
             (trackers_on().into_iter())
                 .map(|(id, tracker)| (id, tracker.has_feed()))
@@ -422,11 +433,13 @@ fn app(
         routing,
         install,
         &folders.state,
+        lets_encrypt.clone(),
     )?;
     // Last: it rejects any section no crate claimed above.
     let saved = Arc::new(bowerbird_settings::SavedSettings::new(settings.finish()?));
     bowerbird_settings::register(&mut registry, &saved)?;
-    let own_secrets = vec![(bowerbird_auth::session_key(), bowerbird_auth::SESSION_USE)];
+    let mut own_secrets = vec![(bowerbird_auth::session_key(), bowerbird_auth::SESSION_USE)];
+    own_secrets.extend(lets_encrypt::own_secrets());
     bowerbird_config::register_save(
         &mut registry,
         &config,
@@ -471,6 +484,7 @@ fn app(
         unknown_keys,
         save_path_overlap,
         password_sign_in,
+        lets_encrypt,
     })
 }
 
@@ -551,6 +565,7 @@ fn metadata_source(
         tvdb_url,
         relay_clock,
         project_relay,
+        acme: _,
     } = sources;
     let tmdb = Arc::new(bowerbird_tmdb::Tmdb::new(
         settings.section()?,
@@ -653,6 +668,8 @@ struct SourceConstants {
     relay_clock: Option<bowerbird_http::Clock>,
     /// In place of [`bowerbird_metadata::PROJECT_RELAY`]: no test reaches the real relay.
     project_relay: Option<String>,
+    /// In place of Let's Encrypt: no test reaches it.
+    acme: Option<lets_encrypt::Acme>,
 }
 
 /// A relay answer that sends nothing this long went silent, and is asked again on a new
@@ -795,6 +812,7 @@ async fn run() -> anyhow::Result<Exit> {
         unknown_keys,
         save_path_overlap,
         password_sign_in,
+        lets_encrypt,
     } = tokio::task::spawn_blocking({
         let mode = serve.mode;
         move || {
@@ -823,7 +841,11 @@ async fn run() -> anyhow::Result<Exit> {
         store,
         &outlets,
         indexers,
-        &serve::Workers { engine, schedules },
+        &serve::Workers {
+            engine,
+            schedules,
+            lets_encrypt,
+        },
         serve,
         &saved,
         &observability,
@@ -874,6 +896,9 @@ pub(crate) fn try_app_in(
 ) -> anyhow::Result<App> {
     // The discard port: nothing listens, so a call is refused at once.
     (sources.project_relay).get_or_insert_with(|| "http://127.0.0.1:9".to_owned());
+    if sources.acme.is_none() {
+        sources.acme = Some(lets_encrypt::Acme::at("http://127.0.0.1:9/directory")?);
+    }
     logs::install();
     let folders = Folders::under(dir);
     let secrets = Secrets::open(&folders.key, &folders.secrets)?;

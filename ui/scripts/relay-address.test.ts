@@ -25,7 +25,7 @@ test("Settings > Metadata shows one relay address with Reset, which puts the pro
     secret_list: { secrets: [] },
     config_list: { kinds: [] },
     config_schema: { fields: {}, kinds: {} },
-    system_info: { films_source: "radarr_metadata", shows_source: "skyhook", install_id: "made-up-install" },
+    system_info: { films_source: "radarr_metadata", shows_source: "skyhook", install_id: "made-up-install", certificate: { state: "off" } },
   });
   const rows = page.findAll((element) => element.dataset.key?.startsWith("relay.") ?? false);
   assert.deepEqual(

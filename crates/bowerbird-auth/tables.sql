@@ -17,3 +17,10 @@ CREATE TABLE IF NOT EXISTS credential (
     expires_at INTEGER NOT NULL,
     revoked INTEGER NOT NULL DEFAULT 0 CHECK (revoked IN (0, 1))
 ) STRICT;
+
+-- Let's Encrypt's last failed request (#2665), until one succeeds; `body` is its `Failure`.
+-- In the store, not memory, so a restart never shortens the back-off.
+CREATE TABLE IF NOT EXISTS lets_encrypt_failure (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    body TEXT NOT NULL CHECK (json_valid(body))
+) STRICT;

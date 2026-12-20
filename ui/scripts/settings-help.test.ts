@@ -48,7 +48,7 @@ const answers: Answers = {
   adapter_list: { adapters: [] }, tracker_list: { trackers: [] },
   feed_list: { feeds: [] },
   download_list: { client: "ready", error: null, items: [], total: 0, next_offset: null },
-  system_info: { hard_errors: [], mode: "live", version: "0.1.0", commit: "unknown" },
+  system_info: { hard_errors: [], mode: "live", version: "0.1.0", commit: "unknown", certificate: { state: "off" } },
   secret_list: { secrets: [] },
   compare_test: { radarr: null, sonarr: null },
   schedule_list: { schedules: [] },

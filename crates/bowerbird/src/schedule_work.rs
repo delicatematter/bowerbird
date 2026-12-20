@@ -17,6 +17,7 @@ pub fn works(
     retention: Retention,
     outlets: Outlets,
     store: Store,
+    certificate: Work,
 ) -> impl Fn(ScheduleName) -> Work {
     move |name| match name {
         ScheduleName::FeedPoll => feed_poll(engine.clone()),
@@ -25,6 +26,7 @@ pub fn works(
         ScheduleName::TitleRefresh => title_refresh(engine.clone()),
         ScheduleName::Retention => prune(retention.clone()),
         ScheduleName::WatchSync => watch_sync(outlets.clone(), store.clone()),
+        ScheduleName::Certificate => certificate.clone(),
     }
 }
 

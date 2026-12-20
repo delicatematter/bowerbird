@@ -43,7 +43,7 @@ const answers = (secretSet: boolean): Answers => ({
   config_list: { kinds: [] },
   config_schema: { fields: {}, kinds: {} },
   secret_list: { secrets: secretSet ? [{ name: "auth.oidc.client_secret", set: true, used_by: [] }] : [] },
-  system_info: { version: "0.1.0", commit: "unknown", install_id: "made-up-install" },
+  system_info: { version: "0.1.0", commit: "unknown", install_id: "made-up-install", certificate: { state: "off" } },
   "/auth/session": { setup_needed: false, oidc: null, user: ADA },
   user_list: { users: [ADA] },
   token_list: { tokens: [], mcp_url: MCP },

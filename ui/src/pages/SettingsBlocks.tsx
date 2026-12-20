@@ -4,7 +4,7 @@ import { Fragment, useEffect, useRef, useState, type CSSProperties, type ReactNo
 import { ApiError, call, type OperationError } from "../api";
 import { BinButton } from "../bin";
 import { Confirm, useConfirm } from "../confirm";
-import { Empty, ErrorBox, ItemTrouble, Loading, NotFound, PathName, announceChange, toOperationError, useAction, useLibraryConfig, useLoad, useMediaPaths, refusalWords } from "../common";
+import { Empty, ErrorBox, ItemTrouble, Loading, NotFound, PathName, announceChange, toOperationError, useAction, useLibraryConfig, useLoad, useMediaPaths, refusalWords, When } from "../common";
 import { ruleWords } from "../placement-rule-list";
 import { FolderState, folderOf, overlapOf, useFolderCheck } from "../folder-check";
 import { RULE_KINDS, defaultKey, kindsWord, movedPast, put, ruleOf, tagSuggestions, type RuleKind } from "../placement-rules";
@@ -36,9 +36,11 @@ import type {
   SessionState,
   SettingsGetOutput,
   SettingsSaveOutput,
+  SystemInfoOutput,
   TitleListOutput,
 } from "../types";
 import {
+  CERTIFICATE_WORDS,
   COVERED_LABEL,
   DONE_LABEL,
   EXPLAIN_LABEL,
@@ -110,7 +112,7 @@ export function fieldAt(fields: Field[], key: string): Field | undefined {
 }
 
 /** Keys a page draws with a block of its own, so the sections leave them out. */
-const APART = ["auth.public_url"];
+const APART = ["auth.public_url", "auth.lets_encrypt"];
 
 /** Every setting homed on `page`, by section, as fields; with `only`, just those keys in that order, in one panel. */
 export function SettingValues({ page, only }: { page: SettingsPage; only?: string[] }) {
@@ -241,6 +243,57 @@ export function DnsName() {
           },
         }}
       />
+    </div>
+  );
+}
+
+/** What refreshes Let's Encrypt's state: a save, or a `certificate` run ending. */
+const certificateChanged = (change: LiveMessage) =>
+  change.kind === "event" && (change.event.name === "settings_saved" || change.event.name === "schedule_ran");
+
+/** `auth.lets_encrypt`, the account email, behind a switch that needs the DNS name; then its state, expiry and failure. */
+export function LetsEncrypt() {
+  const loaded = useSettings();
+  const info = useLoad("system_info", () => call<SystemInfoOutput>("system_info", {}), certificateChanged);
+  const draft = useDraft();
+  const [asked, setAsked] = useState(false);
+  if (loaded.status === "loading" || info.status === "loading") return <Loading />;
+  if (loaded.status === "failed") return <ErrorBox error={loaded.error} />;
+  if (info.status === "failed") return <ErrorBox error={info.error} />;
+  const field = fieldAt(loaded.value.fields, "auth.lets_encrypt");
+  if (!field) return null;
+  const access = settingsAccess(loaded.value, draft, "advanced");
+  const value = access.read(field.key).value;
+  const named = access.read("auth.public_url").value;
+  const on = asked || (typeof value === "string" && value !== "");
+  const { state, expires_at, reason } = info.value.certificate;
+  return (
+    <div className="panel settings-form">
+      <FieldEditor
+        field={field}
+        access={access}
+        check={{
+          on,
+          disabled: !on && (typeof named !== "string" || named === ""),
+          onChange: (next) => {
+            setAsked(next);
+            if (!next) access.write(field.key, undefined);
+          },
+        }}
+      />
+      <dl className="fields" data-key="certificate">
+        <dt>Certificate</dt>
+        <dd>
+          <span className={state === "failed" ? "pill pill-trouble" : state === "off" ? "pill pill-off" : "pill"}>{CERTIFICATE_WORDS[state]}</span>
+          {expires_at && <> <When at={expires_at} /></>}
+        </dd>
+        {reason && (
+          <>
+            <dt>Reason</dt>
+            <dd>{reason}</dd>
+          </>
+        )}
+      </dl>
     </div>
   );
 }

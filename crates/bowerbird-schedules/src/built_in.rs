@@ -12,7 +12,7 @@ pub struct BuiltIn {
     pub when: Span,
 }
 
-pub const BUILT_IN: [BuiltIn; 6] = [
+pub const BUILT_IN: [BuiltIn; 7] = [
     BuiltIn {
         name: ScheduleName::FeedPoll,
         description: "Reads each Tracker's newest Releases for what is wanted.",
@@ -48,5 +48,11 @@ pub const BUILT_IN: [BuiltIn; 6] = [
         description: "Reads what was watched from each syncing Jellyfin and Plex.",
         on: true,
         when: Span::hours(6),
+    },
+    BuiltIn {
+        name: ScheduleName::Certificate,
+        description: "Gets and renews the Let's Encrypt certificate.",
+        on: true,
+        when: Span::hours(1),
     },
 ];

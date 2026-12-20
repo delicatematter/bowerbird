@@ -15,6 +15,7 @@ const PART_WORDS: Record<string, string> = {
   ...METADATA_SOURCE_LABEL,
   qbittorrent: DOWNLOAD_CLIENT_NAME,
   oidc: choiceWords("oidc"),
+  lets_encrypt: "Let's Encrypt",
   sonarr: "Sonarr",
   radarr: "Radarr",
 };

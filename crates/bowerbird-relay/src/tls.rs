@@ -94,90 +94,20 @@ pub async fn validity(tls: &Tls) -> Result<Validity, TlsError> {
         .next()
         .and_then(Result::ok)
         .ok_or_else(unreadable)?;
-    parse_validity(first.as_ref()).ok_or_else(unreadable)
-}
-
-/// One DER element: its tag, its content and what follows it.
-fn element(input: &[u8]) -> Option<(u8, &[u8], &[u8])> {
-    let (&tag, rest) = input.split_first()?;
-    let (&first, rest) = rest.split_first()?;
-    let (length, rest) = if first < 0x80 {
-        (usize::from(first), rest)
-    } else {
-        let count = usize::from(first & 0x7f);
-        if count == 0 || count > 4 || rest.len() < count {
-            return None;
-        }
-        let length = rest[..count]
-            .iter()
-            .fold(0usize, |n, &b| (n << 8) | usize::from(b));
-        (length, &rest[count..])
-    };
-    (rest.len() >= length).then(|| (tag, &rest[..length], &rest[length..]))
-}
-
-/// RFC 5280 section 4.1: Certificate holds TBSCertificate, which holds an optional version,
-/// the serial, the signature algorithm, the issuer, then the validity.
-fn parse_validity(der: &[u8]) -> Option<Validity> {
-    const SEQUENCE: u8 = 0x30;
-    let (SEQUENCE, certificate, _) = element(der)? else {
-        return None;
-    };
-    let (SEQUENCE, mut tbs, _) = element(certificate)? else {
-        return None;
-    };
-    if tbs.first() == Some(&0xa0) {
-        tbs = element(tbs)?.2;
-    }
-    for _ in 0..3 {
-        tbs = element(tbs)?.2;
-    }
-    let (SEQUENCE, validity, _) = element(tbs)? else {
-        return None;
-    };
-    let (before_tag, before, rest) = element(validity)?;
-    let (after_tag, after, _) = element(rest)?;
-    Some(Validity {
-        not_before: time(before_tag, before)?,
-        not_after: time(after_tag, after)?,
-    })
-}
-
-/// UTCTime (`YYMMDDHHMMSSZ`) or GeneralizedTime (`YYYYMMDDHHMMSSZ`) to Unix seconds.
-fn time(tag: u8, bytes: &[u8]) -> Option<u64> {
-    let text = std::str::from_utf8(bytes).ok()?.strip_suffix('Z')?;
-    let (year, rest) = match (tag, text.len()) {
-        (0x17, 12) => {
-            let yy: i64 = text.get(..2)?.parse().ok()?;
-            (if yy < 50 { 2000 + yy } else { 1900 + yy }, &text[2..])
-        }
-        (0x18, 14) => (text.get(..4)?.parse().ok()?, &text[4..]),
-        _ => return None,
-    };
-    let field = |i: usize| -> Option<i64> { rest.get(i..i + 2)?.parse().ok() };
-    let (month, day) = (field(0)?, field(2)?);
-    let seconds = field(4)? * 3600 + field(6)? * 60 + field(8)?;
-    // Howard Hinnant's days-from-civil.
-    let y = if month <= 2 { year - 1 } else { year };
-    let era = y.div_euclid(400);
-    let yoe = y - era * 400;
-    let doy = (153 * ((month + 9) % 12) + 2) / 5 + day - 1;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    let days = era * 146_097 + doe - 719_468;
-    u64::try_from(days * 86_400 + seconds).ok()
+    let validity = bowerbird_metadata_types::certificate::validity(first.as_ref());
+    let unix = |seconds: i64| u64::try_from(seconds).ok();
+    validity
+        .and_then(|v| {
+            Some(Validity {
+                not_before: unix(v.not_before)?,
+                not_after: unix(v.not_after)?,
+            })
+        })
+        .ok_or_else(unreadable)
 }
 
 fn date(unix: u64) -> String {
-    let days = i64::try_from(unix / 86_400).unwrap_or(0) + 719_468;
-    let era = days.div_euclid(146_097);
-    let doe = days - era * 146_097;
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let day = doy - (153 * mp + 2) / 5 + 1;
-    let month = if mp < 10 { mp + 3 } else { mp - 9 };
-    let year = yoe + era * 400 + i64::from(month <= 2);
-    format!("{year:04}-{month:02}-{day:02}")
+    bowerbird_metadata_types::date::date(i64::try_from(unix / 86_400).unwrap_or(0))
 }
 
 async fn read(key: &'static str, path: &Path) -> Result<Vec<u8>, TlsError> {

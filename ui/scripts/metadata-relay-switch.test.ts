@@ -29,7 +29,7 @@ const answers = (films: string, shows: string): Answers => ({
   config_list: { kinds: [] },
   config_schema: { fields: {}, kinds: {} },
   secret_list: { secrets: [] },
-  system_info: { films_source: films, shows_source: shows, install_id: "made-up-install" },
+  system_info: { films_source: films, shows_source: shows, install_id: "made-up-install", certificate: { state: "off" } },
   install_rotate: { install_id: "made-up-rotated" },
   settings_save: { change: "2 settings", config: [], errors: [], restarting: false, secrets: [], settings: [] },
 });

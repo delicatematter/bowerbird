@@ -59,6 +59,7 @@ import type {
   Quality,
   Revision,
   RunCause,
+  CertificateWord,
   AdapterOrigin,
   SeedingRule,
   Title,
@@ -192,6 +193,15 @@ export const RUNNING_LABEL = "Running";
 export const RUN_CAUSE_LABEL: Record<RunCause, string> = {
   first_tracker: "Tracker",
   watch_sync_on: "Sync on",
+  lets_encrypt_on: "Let's Encrypt on",
+};
+
+/** Let's Encrypt's state at its switch. */
+export const CERTIFICATE_WORDS: Record<CertificateWord, string> = {
+  off: "Off",
+  requesting: "Requesting",
+  active: "Active",
+  failed: "Failed",
 };
 
 /** `missing_search`'s outcome with no Tracker, as `MissingSearch::NoTracker` in `bowerbird-core/src/want.rs` words it. */

@@ -51,6 +51,8 @@ argon2 = "0.6"
 aws-lc-rs = { version = "1.19", default-features = false, features = ["aws-lc-sys", "prebuilt-nasm"] }
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "json", "query", "form"] }
 base64 = "0.23"
+# Named only by `instant_acme::HttpClient`'s signature.
+bytes = "1"
 # Tests only: CRC of hand-built RAR headers.
 crc32fast = "1"
 clap = { version = "4.6", default-features = false, features = ["std", "help", "usage", "error-context", "string"] }
@@ -67,6 +69,9 @@ http = "1"
 http-body-util = "0.1"
 hyper = { version = "1", features = ["server", "http1"] }
 hyper-util = { version = "0.1", features = ["tokio", "server-graceful"] }
+# Let's Encrypt for `auth.lets_encrypt` (#2665). No `hyper-rustls`: requests go through our reqwest, so
+# no second TLS client; `aws-lc-rs` as rustls uses it.
+instant-acme = { version = "0.8", default-features = false, features = ["aws-lc-rs"] }
 # Script dates; bowerbird-indexers bundles the zone database (script.md).
 jiff = { version = "1", default-features = false, features = ["std"] }
 metrics = "0.25"
@@ -79,10 +84,10 @@ reqwest = { version = "0.13", default-features = false, features = ["rustls"] }
 # Pure Rust. Never enable `unchecked`: it compiles the limits out.
 rhai = { version = "1.27", default-features = false, features = ["std", "sync", "serde"] }
 rmcp = { version = "3.13", default-features = false, features = ["server", "transport-streamable-http-server"] }
-# Tests only: the relay's TLS certificates.
+# The Let's Encrypt key, its request and the TLS-ALPN-01 answer; in tests, the relay's certificates.
 rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs", "pem"] }
 rusqlite = { version = "0.44", default-features = false, features = ["bundled", "functions", "trace"] }
-# The relay ends TLS itself where no tunnel does. aws-lc-rs as reqwest uses it: rustls
+# The relay ends TLS itself where no tunnel does, and Bowerbird with Let's Encrypt. aws-lc-rs as reqwest uses it: rustls
 # deprecates ring for lacking post-quantum key exchange.
 rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "std", "tls12"] }
 rustix = { version = "1", features = ["fs", "process", "termios"] }

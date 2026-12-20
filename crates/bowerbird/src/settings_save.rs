@@ -2681,8 +2681,14 @@ async fn a_live_key_saved_restarts_nothing() {
         ("tvdb.pin", json!("tvdb.pin")),
         ("observability.log_level", json!("debug")),
         ("observability.metrics", json!(false)),
+        // Needs `auth.public_url`, a restart key: the file sets it.
+        ("auth.lets_encrypt", json!("you@example.com")),
     ];
     let dir = tempfile::tempdir().expect("temp dir");
+    let state = dir.path().join("state");
+    std::fs::create_dir_all(&state).expect("state folder");
+    let file = "auth:\n  public_url: https://bowerbird.example.com\n";
+    std::fs::write(state.join(bowerbird_settings::SETTINGS_FILE), file).expect("settings.yaml");
     let app = start(dir.path());
     // A connection is saved whole, so the rows above change one half of a stored one.
     let compare = json!({

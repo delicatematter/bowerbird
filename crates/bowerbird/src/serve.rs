@@ -58,6 +58,7 @@ impl SettingsSection for ServeSettings {
 pub struct Workers {
     pub engine: Engine,
     pub schedules: Schedules,
+    pub(crate) lets_encrypt: crate::lets_encrypt::LetsEncrypt,
 }
 
 impl Workers {
@@ -65,6 +66,11 @@ impl Workers {
         crate::schedule_work::resume(&self.engine, &self.schedules).await;
         self.engine.start();
         self.schedules.start().await;
+        // After the start, which ends every unfinished run as interrupted.
+        tokio::spawn(crate::lets_encrypt::certificate_when_on(
+            self.lets_encrypt.settings(),
+            self.schedules.clone(),
+        ));
     }
 }
 
@@ -92,13 +98,14 @@ pub async fn serve(
         live_streams: Arc::new(outlets.live_streams()),
     }));
     let router = router(registry, config_pointers, auth, outlets, store, metrics);
-    let listener = TcpListener::bind(listen)
+    let tcp = TcpListener::bind(listen)
         .await
         .with_context(|| format!("binding {listen}"))?;
+    // The bound address, so `serve.listen` with port 0 says which port it got.
+    let listen = tcp.local_addr().unwrap_or(listen);
+    let listener = crate::https::Listener::new(tcp, workers.lets_encrypt.certificates())?;
     outlets.start_sinks().await?;
     workers.start().await;
-    // The bound address, so `serve.listen` with port 0 says which port it got.
-    let listen = listener.local_addr().unwrap_or(listen);
     tracing::info!(%listen, "serving");
     // Held until the last answer is sent: while one is, a save answers `restarting`.
     let holder = saved.restart();

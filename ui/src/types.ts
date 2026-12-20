@@ -555,6 +555,18 @@ export type CallerName = {
   removed: boolean;
 };
 
+/** The state Settings > Advanced shows beside the switch. */
+export type CertificateState = {
+  /** RFC 3339, UTC: when the certificate served now expires. */
+  expires_at?: string | null;
+  /** Why the last request failed; only while `failed`. */
+  reason?: string | null;
+  state: CertificateWord;
+};
+
+/** Where Let's Encrypt stands. */
+export type CertificateWord = "off" | "requesting" | "active" | "failed";
+
 /** One item to create, replace or delete. */
 export type Change = {
   id: ConfigItemId;
@@ -3224,7 +3236,7 @@ export type RuledOutBy = {
 };
 
 /** What started a run that neither its time nor a Caller started. */
-export type RunCause = "first_tracker" | "watch_sync_on";
+export type RunCause = "first_tracker" | "watch_sync_on" | "lets_encrypt_on";
 
 /**
  * The running time a size is measured against: a film's, or the sum of the episodes a
@@ -3292,7 +3304,7 @@ export type Schedule = {
 export type ScheduleId = string;
 
 /** One of the built-in Schedules. */
-export type ScheduleName = "feed_poll" | "missing_search" | "library_scan" | "title_refresh" | "retention" | "watch_sync";
+export type ScheduleName = "feed_poll" | "missing_search" | "library_scan" | "title_refresh" | "retention" | "watch_sync" | "certificate";
 
 /** A Schedule as a caller names it: by its name, as a person would, or by its id. */
 export type ScheduleRef = ScheduleName | ScheduleId;
@@ -5339,6 +5351,8 @@ export type SinkListOutput = {
 };
 
 export type SystemInfoOutput = {
+  /** Let's Encrypt's state, as `auth.lets_encrypt` shows it. */
+  certificate: CertificateState;
   /**
    * Git commit this binary was built from, or `unknown` when the build was not given
    * `BOWERBIRD_COMMIT`.
