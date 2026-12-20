@@ -238,6 +238,56 @@ async fn a_failed_request_shows_its_reason_and_backs_off() {
     assert_eq!((state.state, state.reason), (CertificateWord::Active, None));
 }
 
+/// Pebble failed a check that could not connect after 15 s; the reason is the check's (#2859).
+#[tokio::test]
+async fn a_slow_check_is_waited_for() {
+    let s = started(true).await;
+    let refusing: SocketAddr = bowerbird_http::testing::REFUSING.parse().unwrap();
+    let takes = Some(std::time::Duration::from_secs(20));
+    s.ca.set(|ca| (ca.checks, ca.check_takes) = (refusing, takes));
+
+    let reason = s.lets_encrypt.run(START, false).await.unwrap_err();
+
+    assert!(
+        reason.contains("refused"),
+        "the check's own words: {reason}"
+    );
+}
+
+/// Pebble, restarted, refused the kept account at the next renewal (#2859).
+#[tokio::test]
+async fn an_account_the_server_no_longer_knows_is_made_again() {
+    let s = started(true).await;
+    s.lets_encrypt.run(START, false).await.unwrap();
+    let accounts = |s: &Started| {
+        let asked = s.ca.asked();
+        asked.iter().filter(|a| *a == "POST /account").count()
+    };
+    let renew_at = START + LIFETIME - LIFETIME / 3;
+    s.ca.set(|ca| (ca.now, ca.forgot_account) = (renew_at, true));
+
+    let renewed = s.lets_encrypt.run(renew_at, false).await.unwrap();
+
+    assert!(!renewed.nothing, "{renewed:?}");
+    assert_eq!(accounts(&s), 2, "a new account renews");
+
+    // A changed email moves the contact first, which meets the lost account too.
+    s.ca.set(|ca| ca.forgot_account = true);
+    let moved = AuthSettings {
+        lets_encrypt: Some("moved@example.com".to_owned()),
+        ..settings(true)
+    };
+    let live = Live::fixed(moved);
+    let restarted = LetsEncrypt::new(live, s.secrets.clone(), s.store.clone(), s.ca.acme());
+    let tcp = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = tcp.local_addr().unwrap();
+    serve(tcp, &restarted);
+    s.ca.set(|ca| ca.checks = address);
+    let renewed = restarted.run(renew_at + LIFETIME, false).await.unwrap();
+    assert!(!renewed.nothing, "{renewed:?}");
+    assert_eq!(accounts(&s), 3);
+}
+
 #[tokio::test]
 async fn with_the_switch_off_nothing_changes() {
     let s = started(false).await;

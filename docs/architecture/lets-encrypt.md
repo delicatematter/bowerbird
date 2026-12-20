@@ -18,3 +18,9 @@
 **Over:** the back-off in memory; a restart or the switch skipping it.
 **Because:** Let's Encrypt allows 5 failed validations per name an hour. A restart loop that asked each time would lock the name out. `settings_get` belongs to the generic settings crate, which knows nothing of certificates.
 **Revisit if:** another area wants per-setting state on `settings_get`.
+
+### The stand-in is the test seam ([#2859](https://github.com/delicatematter/bowerbird/issues/2859))
+**Chose:** tests run against the in-code stand-in. No start input names another ACME directory or root to trust.
+**Over:** a start input pointing at Pebble or Let's Encrypt staging.
+**Because:** an operator would meet it. A one-off hand check against Pebble found two faults; both are now stand-in tests.
+**Revisit if:** a public name on port 443 against Let's Encrypt itself, never tried, refuses something Pebble accepts.

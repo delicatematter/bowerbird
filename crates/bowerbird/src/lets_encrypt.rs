@@ -7,6 +7,7 @@ use std::fmt;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, RwLock};
+use std::time::Duration;
 
 use bowerbird_auth::AuthSettings;
 use bowerbird_core::certificate::{self, Validity};
@@ -47,6 +48,13 @@ fn back_off(failures: u32) -> i64 {
     const HOUR: i64 = 3600;
     (HOUR << failures.saturating_sub(1).min(5)).min(24 * HOUR)
 }
+
+/// How long the check and the certificate are waited for. A check that cannot connect waits out
+/// the server's connection timeout; giving up sooner shows "timed out" in place of its reason.
+const POLL: RetryPolicy = RetryPolicy::new()
+    .initial_delay(Duration::from_secs(1))
+    .backoff(1.5)
+    .timeout(Duration::from_secs(120));
 
 /// Renewed when a third of the lifetime is left, as Let's Encrypt advises.
 fn renew_at(validity: Validity) -> i64 {
@@ -420,7 +428,14 @@ impl LetsEncrypt {
         let inner = &self.0;
         let account = self.account(email).await?;
         let identifiers = [Identifier::Dns(name.to_owned())];
-        let mut order = (account.new_order(&NewOrder::new(&identifiers)).await).map_err(said)?;
+        let new_order = NewOrder::new(&identifiers);
+        let mut order = match account.new_order(&new_order).await {
+            Err(error) if gone(&error) => {
+                self.new_account(email).await?.new_order(&new_order).await
+            }
+            asked => asked,
+        }
+        .map_err(said)?;
         let mut authorizations = order.authorizations();
         while let Some(authorization) = authorizations.next().await {
             let mut authorization = authorization.map_err(said)?;
@@ -435,10 +450,10 @@ impl LetsEncrypt {
                 .answer(Some((name.to_owned(), answer(name, digest.as_ref())?)));
             challenge.set_ready().await.map_err(said)?;
         }
-        // A stand-in checks within `set_ready`; Let's Encrypt within seconds.
+        // The stand-in may check within `set_ready`; a real server checks after it.
         let mut status = order.refresh().await.map_err(said)?.status;
         if status == OrderStatus::Pending {
-            status = (order.poll_ready(&RetryPolicy::default()).await).map_err(said)?;
+            status = (order.poll_ready(&POLL).await).map_err(said)?;
         }
         if status != OrderStatus::Ready {
             return Err(refused(&mut order).await);
@@ -451,7 +466,7 @@ impl LetsEncrypt {
         order.finalize_csr(csr.der()).await.map_err(said)?;
         let chain = match order.certificate().await.map_err(said)? {
             Some(chain) => chain,
-            None => (order.poll_certificate(&RetryPolicy::default()).await).map_err(said)?,
+            None => (order.poll_certificate(&POLL).await).map_err(said)?,
         };
         let kept = KeptCertificate {
             name: name.to_owned(),
@@ -468,19 +483,20 @@ impl LetsEncrypt {
     /// The kept account, its contact moved to `email` if it changed; else a new one.
     async fn account(&self, email: &str) -> Result<Account, String> {
         let inner = &self.0;
-        let builder = || Account::builder_with_http((inner.acme.client)());
-        let contact = format!("mailto:{email}");
         let kept = secret(ACCOUNT).and_then(|name| inner.secrets.get(&name, SecretUse::part(USE)));
         if let Some(Ok(kept)) = kept.map(|kept| serde_json::from_str::<KeptAccount>(kept.expose()))
         {
             let credentials = serde_json::from_value(kept.credentials.clone())
                 .map_err(|error| error.to_string())?;
-            let account = builder()
+            let account = Account::builder_with_http((inner.acme.client)())
                 .from_credentials(credentials)
                 .await
                 .map_err(said)?;
             if kept.email != email {
-                account.update_contacts(&[&contact]).await.map_err(said)?;
+                match account.update_contacts(&[&format!("mailto:{email}")]).await {
+                    Err(error) if gone(&error) => return self.new_account(email).await,
+                    updated => updated.map_err(said)?,
+                }
                 let moved = KeptAccount {
                     email: email.to_owned(),
                     ..kept
@@ -489,6 +505,13 @@ impl LetsEncrypt {
             }
             return Ok(account);
         }
+        self.new_account(email).await
+    }
+
+    /// A new account for `email`, kept in place of any other.
+    async fn new_account(&self, email: &str) -> Result<Account, String> {
+        let inner = &self.0;
+        let contact = format!("mailto:{email}");
         // Turning the switch on is agreeing to Let's Encrypt's subscriber agreement.
         let new = NewAccount {
             contact: &[&contact],
@@ -496,8 +519,10 @@ impl LetsEncrypt {
             only_return_existing: false,
         };
         let directory = inner.acme.directory.clone();
-        let (account, credentials) =
-            (builder().create(&new, directory, None).await).map_err(said)?;
+        let (account, credentials) = (Account::builder_with_http((inner.acme.client)())
+            .create(&new, directory, None)
+            .await)
+            .map_err(said)?;
         let kept = KeptAccount {
             email: email.to_owned(),
             credentials: serde_json::to_value(&credentials).map_err(|e| e.to_string())?,
@@ -511,6 +536,12 @@ impl LetsEncrypt {
         let value = serde_json::to_string(value).map_err(|error| error.to_string())?;
         (self.0.secrets.set(name, Plaintext::new(value)).await).map_err(|error| error.to_string())
     }
+}
+
+/// The server no longer knows the kept account: without a new one every request is refused.
+fn gone(error: &instant_acme::Error) -> bool {
+    matches!(error, instant_acme::Error::Api(problem)
+        if problem.r#type.as_deref() == Some("urn:ietf:params:acme:error:accountDoesNotExist"))
 }
 
 /// `certificate`'s outcome while `auth.lets_encrypt` is not set.

@@ -1227,14 +1227,14 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Tests: `lets_encrypt_gets_a_certificate_and_serves_https_with_it`, `lets_encrypt_renews_when_a_third_of_its_lifetime_is_left` (`crates/bowerbird/src/lets_encrypt/tests.rs`)
   - Code: `Listener`, `told_apart` (`bowerbird/src/https.rs`); `LetsEncrypt::request`, `Certificates` (`bowerbird/src/lets_encrypt.rs`)
   - Mutated: every connection taken as plain HTTP failed both tests
-- **9.44** The `certificate` Schedule renews the certificate when a third of its lifetime is left: 30 days before the end of a 90-day one. It runs every hour, and once at start and when the switch turns on. A failed request waits 1 hour before the next, then 2, 4, 8, 16, and 24 hours from then on. So a name sees at most 5 failed requests in its first day and one a day after that. A restart and the switch do not skip the wait. Run now does. The kept account is used again.
-  - Tests: `lets_encrypt_renews_when_a_third_of_its_lifetime_is_left`, `a_failed_request_shows_its_reason_and_backs_off` (`crates/bowerbird/src/lets_encrypt/tests.rs`)
+- **9.44** The `certificate` Schedule renews the certificate when a third of its lifetime is left: 30 days before the end of a 90-day one. It runs every hour, and once at start and when the switch turns on. A failed request waits 1 hour before the next, then 2, 4, 8, 16, and 24 hours from then on. So a name sees at most 5 failed requests in its first day and one a day after that. A restart and the switch do not skip the wait. Run now does. The kept account is used again. If Let's Encrypt no longer knows it, a new one is made in the same request.
+  - Tests: `lets_encrypt_renews_when_a_third_of_its_lifetime_is_left`, `a_failed_request_shows_its_reason_and_backs_off`, `an_account_the_server_no_longer_knows_is_made_again` (`crates/bowerbird/src/lets_encrypt/tests.rs`)
   - Code: `renew_at`, `back_off`, `LetsEncrypt::run` (`bowerbird/src/lets_encrypt.rs`); `BUILT_IN` (`bowerbird-schedules/src/built_in.rs`)
-  - Mutated: renewing only at expiry failed the renew test; no back-off failed the failure test
-- **9.45** Beside the switch, the page shows one word: Off, Requesting, Active or Failed. Active shows the expiry date. Failed shows Let's Encrypt's reason, or why the request could not be made. `system_info` answers the same in `certificate`.
-  - Tests: `a_failed_request_shows_its_reason_and_backs_off`, `lets_encrypt_gets_a_certificate_and_serves_https_with_it` (`crates/bowerbird/src/lets_encrypt/tests.rs`); `ui/scripts/lets-encrypt.test.ts`
+  - Mutated: renewing only at expiry failed the renew test; no back-off failed the failure test; no new account for an unknown one failed the account test, at the order and at the contact change
+- **9.45** Beside the switch, the page shows one word: Off, Requesting, Active or Failed. Active shows the expiry date. Failed shows Let's Encrypt's reason, or why the request could not be made. A check is waited for up to two minutes, so a slow failed check still shows its own reason. `system_info` answers the same in `certificate`.
+  - Tests: `a_failed_request_shows_its_reason_and_backs_off`, `a_slow_check_is_waited_for`, `lets_encrypt_gets_a_certificate_and_serves_https_with_it` (`crates/bowerbird/src/lets_encrypt/tests.rs`); `ui/scripts/lets-encrypt.test.ts`
   - Code: `LetsEncrypt::state` (`bowerbird/src/lets_encrypt.rs`); `LetsEncrypt` (`ui/src/pages/SettingsBlocks.tsx`)
-  - Mutated: the expiry left out, and the reason shown in every state, each failed `lets-encrypt.test.ts`
+  - Mutated: the expiry left out, and the reason shown in every state, each failed `lets-encrypt.test.ts`; the crate's default wait failed `a_slow_check_is_waited_for` with "timed out"
 - **9.46** With the switch off, nothing changes. Let's Encrypt is never called, no TLS is served and the `certificate` Schedule's runs say `off`.
   - Tests: `with_the_switch_off_nothing_changes` (`crates/bowerbird/src/lets_encrypt/tests.rs`)
   - Code: `LetsEncrypt::run`, `Listener::accept` (`bowerbird/src/lets_encrypt.rs`, `bowerbird/src/https.rs`)

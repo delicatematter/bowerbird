@@ -6,6 +6,7 @@
 use std::net::SocketAddr;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
@@ -33,6 +34,11 @@ pub(super) struct Ca {
     pub(super) checks: SocketAddr,
     /// Every request, by method and path.
     pub(super) asked: Vec<String>,
+    /// How long a check takes to show, in the clock it pauses: the order stays pending.
+    pub(super) check_takes: Option<Duration>,
+    pending_until: Option<tokio::time::Instant>,
+    /// Refuses the account it made, as a server that lost it does, until a new one is made.
+    pub(super) forgot_account: bool,
     thumbprint: String,
     name: String,
     token: u32,
@@ -58,6 +64,9 @@ impl StandIn {
             lifetime,
             checks,
             asked: Vec::new(),
+            check_takes: None,
+            pending_until: None,
+            forgot_account: false,
             thumbprint: String::new(),
             name: String::new(),
             token: 0,
@@ -107,6 +116,10 @@ impl StandIn {
             self.check().await;
         }
         let mut ca = self.0.lock().unwrap();
+        if ca.forgot_account && matches!(path, "/order" | "/account/1") {
+            let gone = "urn:ietf:params:acme:error:accountDoesNotExist";
+            return (400, json!({"type": gone, "detail": "Account not found."}));
+        }
         match path {
             "/directory" => (
                 200,
@@ -127,6 +140,7 @@ impl StandIn {
                     jwk["y"].as_str().unwrap_or_default(),
                 );
                 ca.thumbprint = URL_SAFE_NO_PAD.encode(Sha256::digest(canonical));
+                ca.forgot_account = false;
                 (201, json!({"status": "valid"}))
             }
             "/order" => {
@@ -136,11 +150,12 @@ impl StandIn {
                     .into();
                 ca.token += 1;
                 (ca.order, ca.problem, ca.issued) = ("pending", None, None);
+                ca.pending_until = None;
                 (201, ca.order_body())
             }
             "/order/1" => (200, ca.order_body()),
             "/authorization" => {
-                let status = match ca.order {
+                let status = match ca.shown() {
                     "pending" => "pending",
                     "invalid" => "invalid",
                     _ => "valid",
@@ -225,6 +240,10 @@ impl StandIn {
             Ok(()) => ca.order = "ready",
             Err(problem) => (ca.order, ca.problem) = ("invalid", Some(problem)),
         }
+        if let Some(takes) = ca.check_takes {
+            tokio::time::pause();
+            ca.pending_until = Some(tokio::time::Instant::now() + takes);
+        }
     }
 }
 
@@ -233,9 +252,17 @@ impl Ca {
         format!("token{}", self.token)
     }
 
+    /// The order's state as a client sees it: pending until a slow check shows.
+    fn shown(&self) -> &'static str {
+        match self.pending_until {
+            Some(until) if tokio::time::Instant::now() < until => "pending",
+            _ => self.order,
+        }
+    }
+
     fn order_body(&self) -> Value {
         let mut body = json!({
-            "status": self.order,
+            "status": self.shown(),
             "identifiers": [{"type": "dns", "value": self.name}],
             "authorizations": [format!("{BASE}/authorization")],
             "finalize": format!("{BASE}/finalize"),
