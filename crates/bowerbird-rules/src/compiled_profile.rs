@@ -1863,6 +1863,24 @@ mod tests {
         assert_eq!(dv.of(Point::DolbyVision), 50);
     }
 
+    /// #2886: `DV HDR10P` scores the HDR10+ base, not Dolby Vision alone.
+    ///
+    /// Mutation: `HDR10P` unread in the parser: `dolby_vision_alone` scores, `hdr10_plus` does not.
+    #[test]
+    fn a_dolby_vision_hdr10p_release_scores_its_hdr10_plus_base() {
+        let profile = (crate::Profiles::builtin())
+            .compiled(&ProfileId::new("4k-web"))
+            .unwrap();
+        let quality = FilmParser
+            .parse("Glass Orchard 2019 Hybrid 2160p UHD BluRay DTS-HD MA 5 1 DV HDR10P x265-GRP")
+            .quality;
+        let score = scored(&profile, &quality, at(12.97));
+        assert_eq!(score.of(Point::Hdr), 200, "{score:?}");
+        assert_eq!(score.of(Point::DolbyVision), 50, "{score:?}");
+        assert_eq!(score.of(Point::Hdr10Plus), 10, "{score:?}");
+        assert_eq!(score.of(Point::DolbyVisionAlone), 0, "{score:?}");
+    }
+
     /// #2657: each number may be negative or positive, and 0 turns its row off.
     ///
     /// Mutation: `Score::add` keeping a row of 0: the 0 case lists `hdr`.

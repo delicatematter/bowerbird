@@ -100,3 +100,38 @@ fn a_disc_image_named_as_a_2160p_blu_ray_silent_on_hdr_reads_hdr10_from_its_sour
         );
     }
 }
+
+/// Mutation: `HDR10P` dropped from the HDR10+ pattern: the Dolby Vision rows read
+/// `dolby_vision`, the web row reads no HDR.
+#[test]
+fn an_hdr10p_name_reads_hdr10_plus() {
+    let dv_plus = (Some(Hdr::DolbyVisionHdr10Plus), Some(HdrFrom::Name));
+    for name in [
+        "Glass Orchard 2019 Hybrid 2160p UHD BluRay DTS-HD MA 5 1 DV HDR10P x265-GRP",
+        "The Odyssey 2026 UHD BluRay 2160p DTS-HD MA 5 1 DV HDR10P HEVC HYBRID REMUX-FraMeSToR",
+        "Obsession 2025 HYBRID 2160p MA WEB-DL DDP5 1 Atmos DV HDR10P H 265-BYNDR",
+    ] {
+        assert_eq!(hdr(name), dv_plus, "{name}");
+    }
+    let show = ShowParser
+        .parse("Silo 2023 S03 2160p WEBRip DV HDR10P DDPA 5 1 x265-cTurtle")
+        .quality;
+    assert_eq!((show.hdr, show.hdr_from), dv_plus);
+    assert_eq!(
+        hdr("Film.2023.2160p.WEB-DL.HDR10P.H.265-FLUX"),
+        (Some(Hdr::Hdr10Plus), Some(HdrFrom::Name))
+    );
+}
+
+/// Mutation: `first` alone picks the base: HDR10 named first wins.
+#[test]
+fn hdr10_plus_named_after_hdr10_still_reads_hdr10_plus() {
+    assert_eq!(
+        hdr("Film 2026 2160p WEB-DL DDP5 1 Atmos DV HDR10 HDR10+ H 265-GRP"),
+        (Some(Hdr::DolbyVisionHdr10Plus), Some(HdrFrom::Name))
+    );
+    assert_eq!(
+        hdr("Film 2026 2160p WEB-DL HDR HDR10Plus H 265-GRP"),
+        (Some(Hdr::Hdr10Plus), Some(HdrFrom::Name))
+    );
+}
