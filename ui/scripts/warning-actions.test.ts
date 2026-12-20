@@ -101,7 +101,7 @@ const incomplete = {
   title_want: { id: "want_1", state: "searching" },
 };
 
-test("an incomplete file's row shows its Want and picks a Release for its episode", async () => {
+test("an incomplete file's row picks a Release for its episode", async () => {
   const page = await mount(
     Warnings,
     "/settings/warnings",
@@ -114,7 +114,7 @@ test("an incomplete file's row shows its Want and picks a Release for its episod
       want_search: { jobs: [{ id: "job_1" }], part_ids: ["part_s1e2"], not_searched: null, widened: [] },
     }),
   );
-  assert.deepEqual(actions(rows(page)[0]), ["Searching", "Pick Release"]);
+  assert.deepEqual(actions(rows(page)[0]), ["Pick Release"]);
   await page.click(page.find("Pick Release", "BUTTON"));
   assert.deepEqual(sent("release_list"), [{ title_id: "title_copper", season: 1, episode: 2 }]);
   await page.click(page.find("Take", "BUTTON"));

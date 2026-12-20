@@ -7,7 +7,6 @@ import {
   ErrorBox,
   Loading,
   NotFound,
-  WantPill,
   announceChange,
   libraryTab,
   toOperationError,
@@ -383,7 +382,7 @@ function WarningAnswers({ warning }: { warning: WarningDetail }) {
   // Failed: the answers come back, with the error beside them. One the Warning no longer takes was settled.
   const answered = action.error || !sent || !warning.answers.includes(sent) ? undefined : sent;
   const unmatched = warning.kind === "no_match" ? warning.want_id : undefined;
-  if (!want && warning.answers.length === 0 && !refusedPath && !pickable && !unmatched) return null;
+  if (warning.answers.length === 0 && !refusedPath && !pickable && !unmatched) return null;
   const episodes = episodesLabel(partNumbers(warning.parts));
   return (
     <div className={choosing || removing || picking || action.error ? "warning-answers open" : "warning-answers"}>
@@ -401,7 +400,6 @@ function WarningAnswers({ warning }: { warning: WarningDetail }) {
         </Confirm>
       ) : (
         <div className="actions">
-          {want && <WantPill state={want.state} kind={warning.title?.kind} to={`/wants/${want.id}`} />}
           {warning.answers.map((choice) => (
             <button
               key={choice}
