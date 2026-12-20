@@ -404,7 +404,7 @@ export const ATTEMPT_OUTCOME_LABEL: Record<AttemptOutcome, string> = {
   failed: JOB_OUTCOME_LABEL.failed,
   not_found: NO_MATCH_LABEL,
   several: "Several matches",
-  refused: "Refused",
+  refused: "Match refused",
   unanswered: "No answer",
 };
 
