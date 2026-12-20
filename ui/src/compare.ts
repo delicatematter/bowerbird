@@ -25,6 +25,7 @@ import {
   hdrLabel,
   SDR_WORD,
   THEIR_NOTHING_WORDS,
+  clockLabel,
   momentLabel,
   sizeLabel,
   spanLabel,
@@ -154,7 +155,7 @@ export function readLines(reads: CompareReads, now: number): { source: string; w
     const words = late
       ? LATE
       : read.read_at && read.read_to
-        ? `read to ${momentLabel(read.read_to, now)}, ${momentLabel(read.read_at, now)}`
+        ? `read to ${clockLabel(read.read_to, now)}, ${momentLabel(read.read_at, now)}`
         : "Not read";
     return [{ source: COMPARE_SIDE_WORDS[source], words, late }];
   });

@@ -310,3 +310,13 @@ test("#1778: their why is what found the grab, and a score when not 0", () => {
   assert.deepEqual(theirWhy({ ...line, grabbed_from: "feed", score: 0 }), ["Feed"]);
   assert.deepEqual(theirWhy(line), []);
 });
+
+// #2906. Mutation: `read to` written through `momentLabel`: the words read "4 h ago".
+test("a read line writes how far the history is read as a clock time", () => {
+  const at = (day: number, hour: number, minute: number) => new Date(2026, 11, day, hour, minute).toISOString();
+  const now = new Date(2026, 11, 15, 10, 34).getTime();
+  const today = { read_at: at(15, 10, 30), read_to: at(15, 6, 30), late: false };
+  assert.equal(readLines({ sonarr: today, radarr: null }, now)[0].words, "read to 06:30, 4 min ago");
+  const earlier = { ...today, read_to: at(12, 6, 30) };
+  assert.equal(readLines({ sonarr: earlier, radarr: null }, now)[0].words, "read to 12 Dec 2026, 06:30, 4 min ago");
+});

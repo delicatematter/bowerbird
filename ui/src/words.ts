@@ -644,7 +644,7 @@ export const COMPARISON_COLUMN_LABEL = { held: "Held", release: "Release" } as c
 export const DECIDED_LABEL = "decided";
 
 const UNKNOWN_FACT = "unknown";
-const INCOMPLETE_WORD = "Incomplete";
+export const INCOMPLETE_WORD = "Incomplete";
 
 /** One side's cell in a comparison's row, as `words::fact_cell` writes it: "Level 1, 2160p", "HDR10", "6.1GB/h". */
 export function factCell(fact: Fact, side: Facts, tracker: (id: string) => string = (id) => id): string {
@@ -1013,11 +1013,22 @@ export function partDateLabel(part: { episode: boolean; out: boolean; out_date: 
   return bare ? dateLabel(date) : `${airs ? "Airs" : "Out"} ${dateLabel(date)}`;
 }
 
+/** "14:05", local time. */
+function clock(date: Date): string {
+  return `${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
 /** "11 Dec 2026, 14:05", local time. */
 export function timeLabel(rfc3339: string): string {
   const date = new Date(rfc3339);
   if (Number.isNaN(date.getTime())) return rfc3339;
-  return `${dateLabel(rfc3339)}, ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  return `${dateLabel(rfc3339)}, ${clock(date)}`;
+}
+
+/** "06:30" for a time today, else as `timeLabel`. */
+export function clockLabel(rfc3339: string, now: number): string {
+  const date = new Date(rfc3339);
+  return date.toDateString() === new Date(now).toDateString() ? clock(date) : timeLabel(rfc3339);
 }
 
 /** "every 15 min", "every 1 d". */
@@ -1119,10 +1130,9 @@ function dayTimeLabel(rfc3339: string, now: number): string {
   if (Number.isNaN(date.getTime())) return rfc3339;
   const today = new Date(now);
   if (date.getFullYear() !== today.getFullYear()) return timeLabel(rfc3339);
-  const clock = `${pad(date.getHours())}:${pad(date.getMinutes())}`;
   return date.toDateString() === today.toDateString()
-    ? `today ${clock}`
-    : `${date.getDate()} ${MONTHS[date.getMonth()]} ${clock}`;
+    ? `today ${clock(date)}`
+    : `${date.getDate()} ${MONTHS[date.getMonth()]} ${clock(date)}`;
 }
 
 /** Where the Parts sit in a show; none for a film. */

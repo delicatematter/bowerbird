@@ -92,6 +92,7 @@ import {
   titleState,
   notWhole,
   type Tone,
+  INCOMPLETE_WORD,
   NOT_FOUND,
   NO_MATCH_LABEL,
   notFoundLabel,
@@ -361,7 +362,7 @@ export function TitlePage(props: { titleId: string; onTab: (lit: LitTab) => void
           </>
         )
       ) : (
-        <Film titleId={title.id} parts={parts} files={files} downloads={downloads} jobs={jobs} />
+        <Film titleId={title.id} parts={parts} files={files} incomplete={fileIncomplete ?? []} downloads={downloads} jobs={jobs} />
       )}
 
       <Unchecked files={files} />
@@ -639,8 +640,8 @@ function NewEpisodes(props: {
 }
 
 /** The film's file paths and its Download. */
-function Film(props: { titleId: string; parts: Part[]; files: TitleFile[]; downloads: DownloadProgress[]; jobs: Job[] }) {
-  const { titleId, parts, files, downloads, jobs } = props;
+function Film(props: { titleId: string; parts: Part[]; files: TitleFile[]; incomplete: Warning[]; downloads: DownloadProgress[]; jobs: Job[] }) {
+  const { titleId, parts, files, incomplete, downloads, jobs } = props;
   const part = parts[0];
   const download = part && downloads.find((d) => d.part_ids.includes(part.id));
   if (!download && files.length === 0) return null;
@@ -648,7 +649,7 @@ function Film(props: { titleId: string; parts: Part[]; files: TitleFile[]; downl
     <section className="panel">
       <h2>{files.length === 0 ? "Download" : files.length > 1 ? "Files" : "File"}</h2>
       {download && <RunningDownload titleId={titleId} jobs={jobs} download={download} />}
-      {files.length > 0 && <Files files={files} />}
+      {files.length > 0 && <Files files={files} incomplete={incomplete} />}
       {files.length > 0 && <ExtraVideos files={files} />}
     </section>
   );
@@ -1111,8 +1112,12 @@ function ReleaseDate({ part }: { part: DatedPart }) {
   return date && <span className="muted"> {date}</span>;
 }
 
-/** Each file's quality, size, what its headers say, when it came in and where it is. */
-function Files({ files }: { files: TitleFile[] }) {
+/**
+ * Each file's quality, size, what its headers say, when it came in and where it is.
+ * `incomplete`: the Title's `file_incomplete` Warnings, dismissed or not; each names its files by path.
+ */
+function Files({ files, incomplete }: { files: TitleFile[]; incomplete: Warning[] }) {
+  const short = new Set(incomplete.flatMap((warning) => warning.paths));
   return (
     <table className="data file-facts stack">
       <thead>
@@ -1162,6 +1167,7 @@ function Files({ files }: { files: TitleFile[] }) {
               <td colSpan={8}>
                 <code>{file.path}</code>
                 {file.not_found && <span className="muted"> {NOT_FOUND}</span>}
+                {short.has(file.path) && !file.unchecked && <span className="muted"> {INCOMPLETE_WORD}</span>}
               </td>
             </tr>
           </tbody>

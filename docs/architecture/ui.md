@@ -70,6 +70,7 @@ This says what a page shows. How to word it: [writing.md](../conventions/writing
 
 ### A moment reads one way
 **Chose:** `momentLabel` (`ui/src/words.ts`) and `When` (`ui/src/common.tsx`), which ticks and shows the full time on hover, for every past or coming moment on every page. A past one reads ago for a day ("3 h ago"), then its day and clock ("13 Dec 16:31"). A coming one reads in seconds or minutes within the hour ("in 15 min"), then "today 17:33" or its day and clock. A moment something waits for (a next run, a next search) reads "now" once passed. One fact shows once per page. `ui/scripts/one-moment.test.ts` fails on a page that formats a moment itself.
+The one exception is Compare's read-to (`clockLabel`): a position in history, not a moment something happened, so it reads as a clock time (#2906; Rule 5.13).
 **Over:** a bare clock time, which read as current for a run eight hours old; "in 23 h"; a bare date.
 **Because:** #1887: one search read "searched 23:33" and "22 s ago" on one page, and a last run at "15:16" with no day read as current.
 **Revisit if:** a page needs exact times, such as a log; then it shows them in a column, not a second form beside this one.

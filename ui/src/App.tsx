@@ -107,15 +107,16 @@ function Shell({ user, onChanged }: { user: User; onChanged: () => void }) {
           <Link to={DOWNLOADS_PATH} current={on(DOWNLOADS_PATH)}>
             Downloads
           </Link>
-          {mode && showsCompare(mode) ? (
-            <Link to={COMPARE_PATH} current={on(COMPARE_PATH)}>
-              Compare
-            </Link>
-          ) : (
-            <Link to="/activity" current={on("/activity")}>
-              Activity
-            </Link>
-          )}
+          {mode &&
+            (showsCompare(mode) ? (
+              <Link to={COMPARE_PATH} current={on(COMPARE_PATH)}>
+                Compare
+              </Link>
+            ) : (
+              <Link to="/activity" current={on("/activity")}>
+                Activity
+              </Link>
+            ))}
           {warnings > 0 && <WarningsLink open={warnings} current={onWarnings} />}
           <Link to="/settings" current={!onWarnings && on("/settings")}>
             Settings
