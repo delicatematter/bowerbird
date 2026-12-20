@@ -4,6 +4,7 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { call } from "../api";
 import { ErrorBox, ErrorWords, Loading, ReleaseName, announceChange, refusalWords, toOperationError, useChoices, useLoad, withCode } from "../common";
+import { same } from "../draft";
 import { FieldError, FieldKey, Input, UnitInput, useLeaveGuard } from "../fields";
 import { BinButton } from "../bin";
 import { Help } from "../help";
@@ -22,7 +23,6 @@ import {
   kindsWord,
   rankInput,
   refusalKey,
-  same,
   savedOf,
   signed,
   type Draft,

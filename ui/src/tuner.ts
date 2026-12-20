@@ -1,4 +1,5 @@
 // Settings > Tuner (#2658): what is tried, held in memory until Apply. The engine ranks; nothing here scores or orders.
+import { same } from "./draft.ts";
 import type { Change, Item, Point, Profile, ProfileListOutput, ReleaseRankInput, SaveFieldError, TrackerPoints } from "./types";
 
 export const TUNER_PATH = "/settings/tuner";
@@ -51,8 +52,6 @@ export function savedOf(engine: Engine, trackers: Item[], profiles: ProfileListO
   const builtins = new Set(profiles.profiles.filter((profile) => profile.origin === "builtin").map((profile) => profile.id));
   return { draft, trackerItems: Object.fromEntries(trackers.map(({ id, item }) => [id, item])), builtins };
 }
-
-export const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
 export function changesOf(draft: Draft, saved: Saved) {
   const values = Object.fromEntries(
