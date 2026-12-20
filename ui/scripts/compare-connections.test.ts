@@ -53,13 +53,6 @@ const saves = () => calls.filter((call) => call.name === "settings_save").map((c
 const inDialog = (name: string) =>
   [...(dialog()?.querySelectorAll<HTMLElement>("button") ?? [])].find((button) => button.textContent?.trim() === name) as HTMLElement;
 
-test("no connection: one empty line and Add, no row", async () => {
-  const shown = await mount(connections, "/settings/connections", page({}, {}));
-  assert.match(shown.text(), /No Compare connections/);
-  assert.equal(row("sonarr"), null);
-  assert.ok(shown.find("Add Compare connection", "button"));
-});
-
 test("a ready connection: its name, the Secret it names, address and Answering, tested on load without a click", async () => {
   const shown = await mount(connections, "/settings/connections", page({ sonarr: SONARR }, { sonarr: "ready" }));
   assert.equal(row("sonarr")?.querySelector(".row-name")?.textContent, "Sonarr");

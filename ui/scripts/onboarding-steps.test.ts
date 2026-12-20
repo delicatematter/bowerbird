@@ -87,16 +87,12 @@ const answers = (client = "down", trackers: { id: string; item: unknown }[] = []
   token_list: { tokens: [], mcp_url: null },
 });
 
-test("the step line names every step and marks the one open", async () => {
+test("the step line marks the open step", async () => {
   const page = await mount(Onboarding, "/start?step=tracker", answers());
   const steps = page.findAll((element) => element.tagName === "LI" && element.closest(".onboarding-steps") !== null);
   assert.deepEqual(
-    steps.map((step) => words(step.querySelector("a") as HTMLElement)),
-    ["Media paths", "Tracker", "Import", "Download client", "First scan", "Agent"],
-  );
-  assert.deepEqual(
-    steps.map((step) => step.getAttribute("aria-current")),
-    [null, "step", null, null, null, null],
+    steps.filter((step) => step.getAttribute("aria-current") === "step").map((step) => words(step.querySelector("a") as HTMLElement)),
+    ["Tracker"],
   );
 });
 

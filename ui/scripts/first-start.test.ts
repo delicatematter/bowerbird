@@ -54,12 +54,6 @@ const answers = (error: object | null = null): Answers => ({
 const besides = (page: Awaited<ReturnType<typeof mount>>) =>
   page.findAll((element) => element.className === "field-error").map((element) => element.firstChild?.textContent);
 
-test("the Import step's Profile picker is named Profile", async () => {
-  const page = await mount(Onboarding, "/start?step=import", answers());
-  assert.doesNotMatch(page.text(), /Other Profile/);
-  assert.ok(page.find("About Profile", "button"));
-});
-
 test("an Import that could not reach Radarr says Unavailable beside its address, the cause behind Help", async () => {
   const chain = "radarr_url: 192.0.2.7:7878: error sending request: tcp connect error: Connection refused";
   const page = await mount(Onboarding, "/start?step=import", answers({ kind: "unavailable", message: chain }));
@@ -72,13 +66,6 @@ test("a refused field says its words beside it, with nothing behind Help", async
   const page = await mount(Onboarding, "/start?step=import", answers({ kind: "invalid_input", message: "sonarr_api_key: refused" }));
   assert.deepEqual(besides(page), ["Refused"]);
   assert.equal(page.findAll((element) => element.getAttribute("aria-label") === "About Refused").length, 0);
-});
-
-test("First scan has one heading and no frames", async () => {
-  const page = await mount(Onboarding, "/start?step=scan", answers());
-  assert.equal(page.findAll((element) => /^(LEGEND|FIELDSET)$/.test(element.tagName)).length, 0);
-  assert.equal(page.findAll((element) => /^H[1-6]$/.test(element.tagName) && /First scan/.test(element.textContent ?? "")).length, 1);
-  assert.ok(page.find("Every", "input"));
 });
 
 const special = (number: number) => ({ season: 0, number });

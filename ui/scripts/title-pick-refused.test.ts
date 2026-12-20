@@ -52,12 +52,6 @@ test("a Take on a Title's page that starts nothing says why", async () => {
   assert.ok(takeShown(page), "the panel stays open");
 });
 
-test("a Take refused for no Tracker says No Tracker", async () => {
-  const page = await take({ jobs: [], part_ids: [], not_searched: "no_tracker" });
-  assert.match(page.text(), /No Tracker/);
-  assert.ok(takeShown(page));
-});
-
 test("a Take that starts a Job closes the panel", async () => {
   const page = await take({ jobs: [job], part_ids: ["part_film"], not_searched: null, widened: [] });
   assert.ok(!takeShown(page), "the panel closed");

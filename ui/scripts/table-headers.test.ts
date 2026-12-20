@@ -41,8 +41,9 @@ document.head.innerHTML = `<style>${css}</style>`;
 
 test("a column header is in the text font, whatever its column holds", () => {
   const faults: string[] = [];
+  const headers = classesOf("th");
   for (const table of classesOf("table")) {
-    for (const th of classesOf("th")) {
+    for (const th of headers) {
       document.body.innerHTML = `<table class="${table}"><thead><tr><th>Name</th><th class="${th}">Size</th></tr></thead></table>`;
       const [plain, header] = [...document.querySelectorAll("th")].map((cell) => getComputedStyle(cell));
       if (header.fontFamily !== plain.fontFamily || header.fontSize !== plain.fontSize) {

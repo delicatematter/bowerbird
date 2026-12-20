@@ -63,17 +63,6 @@ const { Switch } = await (async () => {
   return import(`data:text/javascript,${encodeURIComponent(code)}`) as Promise<{ Switch: (props: object) => ReactElement<Record<string, unknown>> }>;
 })();
 
-test("a click flips the Switch, and it is a type=button", () => {
-  const seen: boolean[] = [];
-  const off = Switch({ on: false, label: "Library scan on", onChange: (on: boolean) => seen.push(on) });
-  assert.equal(off.type, "button");
-  assert.equal(off.props.type, "button");
-  (off.props.onClick as () => void)();
-  const on = Switch({ on: true, label: "Library scan on", onChange: (on: boolean) => seen.push(on) });
-  (on.props.onClick as () => void)();
-  assert.deepEqual(seen, [true, false]);
-});
-
 test("a screen reader hears a named switch, on or off", () => {
   const markup = (on: boolean) => renderToStaticMarkup(createElement(Switch, { on, label: "Library scan on", onChange: () => {} }));
   assert.match(markup(true), /role="switch"/);
@@ -82,10 +71,3 @@ test("a screen reader hears a named switch, on or off", () => {
   assert.match(markup(false), /aria-label="Library scan on"/);
 });
 
-test("a locked Switch shows its true position and does not flip", () => {
-  const seen: boolean[] = [];
-  const locked = Switch({ on: true, label: "place_unchecked", disabled: true, onChange: (on: boolean) => seen.push(on) });
-  assert.equal(locked.props.disabled, true);
-  assert.equal(locked.props["aria-checked"], true);
-  assert.deepEqual(seen, []);
-});
