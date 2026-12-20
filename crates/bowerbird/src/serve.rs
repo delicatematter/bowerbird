@@ -458,7 +458,14 @@ pub(crate) mod tests {
             .unwrap();
         let response = router.clone().oneshot(request).await.unwrap();
         assert_eq!(response.status(), StatusCode::OK);
-        response.into_body().into_data_stream()
+        let mut stream = response.into_body().into_data_stream();
+        // The answer comes before the stream listens for Nudges; its first message, `reload`,
+        // comes after (#2862).
+        use futures::StreamExt as _;
+        let first = stream.next().await.unwrap().unwrap();
+        let first = String::from_utf8_lossy(&first);
+        assert!(first.lines().any(|line| line == "event: reload"), "{first}");
+        stream
     }
 
     /// Whether the stream ends within `wait`, the messages before then read and dropped.
