@@ -755,7 +755,10 @@ mod tests {
             None,
         );
         assert_eq!(names(&ranked), [&c, &b, &a], "{ranked:#?}");
-        assert_eq!(ranked[0].why, "best: Level 1, 2160p, score 914 over 800");
+        assert_eq!(
+            ranked[0].why,
+            "best: Level 1, 2160p, score 10914 over 10800"
+        );
         let proper = "Alien.1979.PROPER.2160p.WEB-DL.x265-D";
         let ranked = run_over("4k-web", &[(&a, 18 * GB, 5000), (proper, 18 * GB, 5)], None);
         assert_eq!(ranked[0].name, proper, "{ranked:#?}");
@@ -801,7 +804,7 @@ mod tests {
         assert_eq!(ranked[0].name, on_target, "{ranked:#?}");
         assert_eq!(
             ranked[0].why,
-            "best: Level 1, 2160p, on target, score 1000 over 857"
+            "best: Level 1, 2160p, on target, score 11000 over 10857"
         );
         let hd = "Glass.Orchard.2019.1080p.WEB-DL.x264-C";
         let ranked = explained(vec![
@@ -835,7 +838,7 @@ mod tests {
             ],
             "{ranked:#?}"
         );
-        assert_eq!(ranked[1].why, "score_short · 429 → 457");
+        assert_eq!(ranked[1].why, "score_short · 10429 → 10457");
     }
 
     #[test]
@@ -933,10 +936,13 @@ mod tests {
         let sdr = "Alien.1979.2160p.WEB-DL.x265-B";
         let ranked = run_over("4k-web", &[(sdr, 18 * GB, 50), (hdr, 25 * GB, 50)], None);
         assert_eq!(names(&ranked), [hdr, sdr], "{ranked:#?}");
-        assert_eq!(ranked[0].why, "best: Level 1, 2160p, score 1129 over 833");
+        assert_eq!(
+            ranked[0].why,
+            "best: Level 1, 2160p, score 11129 over 10833"
+        );
         let on_disk = Some(("Alien (1979) [WEBDL-2160p][HDR10].mkv", 30 * GB));
         let ranked = run_over("4k-web", &[(sdr, 18 * GB, 50)], on_disk);
-        assert_eq!(ranked[0].why, "score_short · 1057 → 833");
+        assert_eq!(ranked[0].why, "score_short · 11057 → 10833");
     }
 
     #[test]

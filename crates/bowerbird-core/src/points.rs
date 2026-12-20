@@ -11,6 +11,8 @@ use crate::title::Kind;
 text_enum! {
     /// One row of a score.
     pub enum Point ("point") {
+        /// [`LEVEL_POINTS`] for each Level above the Profile's lowest.
+        Level = "level",
         FullSeason = "full_season",
         Upscaled = "upscaled",
         Multilanguage = "multilanguage",
@@ -22,8 +24,17 @@ text_enum! {
         OnTarget = "on_target",
         /// The Tracker's number for the Title's Kind.
         Tracker = "tracker",
+        /// Holds the other rows' sum within [`OTHER_POINTS_CAP`].
+        Capped = "capped",
     }
 }
+
+/// What each Level above a Profile's lowest adds (BEHAVIORS 4.3): one score, Level a part
+/// of it.
+pub const LEVEL_POINTS: i64 = 10_000;
+/// The other rows' sum is held within plus or minus this, so a Release never outscores one a
+/// Level above it.
+pub const OTHER_POINTS_CAP: i64 = LEVEL_POINTS / 2 - 1;
 
 /// The number each row adds. Signed; 0 turns a row off.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

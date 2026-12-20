@@ -1,9 +1,9 @@
 use bowerbird_core::id::{IndexerId, ProfileId};
 use bowerbird_core::words;
 use bowerbird_core::{
-    Comparison, ComparisonReason, Facts, Hdr, HdrSeen, Kind, Level, LevelResolution, MinIncrease,
-    Percent, Point, Points, Profile, Quality, Rate, Resolution, RuledOut, Score, Size, Source,
-    Span, Spoken, Target, ValidationError,
+    Comparison, ComparisonReason, Facts, Hdr, HdrSeen, Kind, LEVEL_POINTS, Level, LevelResolution,
+    MinIncrease, OTHER_POINTS_CAP, Percent, Point, Points, Profile, Quality, Rate, Resolution,
+    RuledOut, Score, Size, Source, Span, Spoken, Target, ValidationError,
 };
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -198,7 +198,19 @@ impl CompiledProfile {
         }
         score.add(Point::OnTarget, self.on_target_points(scored.fit));
         score.add(Point::Tracker, scored.tracker);
-        score
+        let held = score.total.clamp(-OTHER_POINTS_CAP, OTHER_POINTS_CAP);
+        score.add(Point::Capped, held - score.total);
+        // One that meets no Level ranks below the lowest; it gets none.
+        let above_lowest = (self.levels.len().saturating_sub(1)).saturating_sub(scored.fit.level);
+        let mut leveled = Score::default();
+        leveled.add(
+            Point::Level,
+            LEVEL_POINTS * i64::try_from(above_lowest).unwrap_or(0),
+        );
+        for part in score.parts {
+            leveled.add(part.point, part.points);
+        }
+        leveled
     }
 
     /// `on_target` in full at the Level's target, falling in a straight line to 0 at its min
@@ -832,7 +844,7 @@ mod tests {
                 pref(0, 200),
                 false,
                 ComparisonReason::ScoreUp,
-                ["300", "500"],
+                ["10300", "10500"],
             ),
             (
                 &four_k,
@@ -841,7 +853,7 @@ mod tests {
                 pref(200, 0),
                 false,
                 ComparisonReason::ScoreShort,
-                ["500", "300"],
+                ["10500", "10300"],
             ),
             (
                 &hdr_level,
@@ -886,7 +898,7 @@ mod tests {
                 any(),
                 false,
                 ComparisonReason::ScoreUp,
-                ["300", "1000"],
+                ["10300", "11000"],
             ),
             (
                 &four_k,
@@ -895,7 +907,7 @@ mod tests {
                 any(),
                 false,
                 ComparisonReason::ScoreShort,
-                ["300", "350"],
+                ["10300", "10350"],
             ),
             (
                 &four_k,
@@ -904,7 +916,7 @@ mod tests {
                 any(),
                 false,
                 ComparisonReason::ScoreShort,
-                ["300", "0"],
+                ["10300", "10000"],
             ),
             (
                 &four_k,
@@ -913,7 +925,7 @@ mod tests {
                 any(),
                 false,
                 ComparisonReason::ScoreShort,
-                ["1000", "950"],
+                ["11000", "10950"],
             ),
             (
                 &largest,
@@ -1864,7 +1876,7 @@ mod tests {
             scored(&profile, &dolby_vision, at(12.97)),
             scored(&profile, &hdr10, at(9.6)),
         );
-        assert_eq!((dv.total, plain.total), (1165, 1133), "{dv:?} {plain:?}");
+        assert_eq!((dv.total, plain.total), (11165, 11133), "{dv:?} {plain:?}");
         assert_eq!(dv.of(Point::DolbyVision), 50);
     }
 
@@ -1904,6 +1916,75 @@ mod tests {
             let rows: Vec<Point> = score.parts.iter().map(|part| part.point).collect();
             assert_eq!(rows.contains(&Point::Hdr), hdr != 0, "{score:?}");
         }
+    }
+
+    /// One score, Level a part of it: each Level above the Profile's lowest adds 10,000. The
+    /// One Level adds no row.
+    ///
+    /// Mutation: the Level row counted from the highest Level: the three-Level case reads
+    /// [0, 10000, 20000].
+    #[test]
+    fn each_level_above_the_lowest_adds_ten_thousand() {
+        let sd = FilmParser.parse("Dune.2021.720p.WEB-DL-A").quality;
+        let level = |levels: serde_json::Value, quality: &Quality| {
+            scored(&compiled(json!({ "levels": levels })), quality, film(40)).of(Point::Level)
+        };
+        let three =
+            json!([{ "resolution": "2160p" }, { "resolution": "1080p" }, { "resolution": "720p" }]);
+        assert_eq!(
+            [&uhd(), &hd(), &sd].map(|quality| level(three.clone(), quality)),
+            [20_000, 10_000, 0]
+        );
+        let two = json!([{ "resolution": "2160p" }, { "resolution": "1080p" }]);
+        assert_eq!([&uhd(), &hd()].map(|q| level(two.clone(), q)), [10_000, 0]);
+        let one = compiled(json!({ "levels": [{ "resolution": "2160p" }] }));
+        let score = scored(&one, &uhd(), film(40));
+        assert!(
+            !score.parts.iter().any(|part| part.point == Point::Level),
+            "{score:?}"
+        );
+    }
+
+    /// A Tracker number past 4,999 is held there, so a 1080p Release with +20,000 from its
+    /// Tracker still scores below a 2160p one with -20,000.
+    ///
+    /// Mutation: no cap: the 1080p one scores 20,000 against -10,000.
+    #[test]
+    fn the_other_points_are_capped_so_a_level_below_never_outscores() {
+        let profile = compiled(json!({ "levels": [
+            { "resolution": "2160p" }, { "resolution": "1080p" },
+        ] }));
+        let with = |quality: &Quality, tracker: i64| {
+            let fit = profile.fit(quality, film(40)).unwrap();
+            profile.score(Scored {
+                quality,
+                fit: &fit,
+                spoken: ORIGINAL,
+                full_season: false,
+                tracker,
+            })
+        };
+        let (liked, disliked) = (with(&hd(), 20_000), with(&uhd(), -20_000));
+        assert_eq!((liked.total, disliked.total), (4_999, 5_001));
+        assert_eq!(liked.of(Point::Capped), 4_999 - 20_000, "{liked:?}");
+    }
+
+    /// A held 1080p file is replaced by a 2160p Release whatever the minimum increase: the
+    /// Level decides, as before Level was points.
+    #[test]
+    fn a_held_file_a_level_down_is_replaced_whatever_the_minimum_increase() {
+        let profile = four_k().with_min_increase(MinIncrease {
+            film: 50_000,
+            show: 50_000,
+        });
+        let fit = profile.fit(&uhd(), film(40)).unwrap();
+        let compared = profile.upgrade(
+            (&hd(), film(10), ORIGINAL),
+            (&uhd(), &fit, ORIGINAL),
+            &UNKNOWN,
+            Kind::Film,
+        );
+        assert_eq!(compared.reason, ComparisonReason::LevelUp, "{compared:?}");
     }
 
     /// #2253, #2657: at a Level that prefers HDR, a base under Dolby Vision scores 250 and

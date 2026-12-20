@@ -2290,7 +2290,7 @@ async fn a_not_seen_grab_carries_bowerbirds_verdict_and_each_is_counted() {
             ("Wide Shore".to_owned(), takes.clone()),
             (
                 "Long Shore".to_owned(),
-                turned_down("upgrade", level_1.clone(), "score_short · 429 → 286")
+                turned_down("upgrade", level_1.clone(), "score_short · 10429 → 10286")
             ),
             (
                 "Iron Bridge".to_owned(),
@@ -2331,7 +2331,7 @@ async fn a_not_seen_grab_carries_bowerbirds_verdict_and_each_is_counted() {
             &compared["held"]["score"]["total"],
             &compared["release"]["score"]["total"]
         ),
-        (&json!(429), &json!(286)),
+        (&json!(10429), &json!(10286)),
         "{compared}"
     );
     assert_eq!(compared["held"]["target"]["rate"], "3GB/h", "{compared}");

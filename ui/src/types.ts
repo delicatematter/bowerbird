@@ -2911,7 +2911,7 @@ export type PlacementStep = {
 export type PlacementVerdict = "takes" | "lacks" | "not_reached";
 
 /** One row of a score. */
-export type Point = "full_season" | "upscaled" | "multilanguage" | "recorded_from_tv" | "hdr" | "dolby_vision" | "hdr10_plus" | "dolby_vision_alone" | "on_target" | "tracker";
+export type Point = "full_season" | "upscaled" | "multilanguage" | "recorded_from_tv" | "hdr" | "dolby_vision" | "hdr10_plus" | "dolby_vision_alone" | "on_target" | "level" | "tracker" | "capped";
 
 /**
  * What we look for: Levels best first, and how long to collect releases before choosing.
