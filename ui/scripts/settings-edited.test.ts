@@ -58,7 +58,7 @@ const EDITS: Record<string, Edit | string> = {
     edit: (page) => page.click(page.find("Relay", "button")),
     row: (page) => page.find("Relay", "button"),
   },
-  account: setting("auth", "auth.session_lifetime"),
+  account: setting("auth", "auth.token_lifetime"),
   connections: "its connections and servers are edited in dialogs that save at once",
   schedules: setting("trackers", "trackers.backlog_search"),
   warnings: setting("wants", "wants.ask_after"),

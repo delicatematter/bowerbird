@@ -958,7 +958,7 @@ pub fn password_sign_in(
         client: None,
         release_id: None,
         release_name: None,
-        message: "auth.password_sign_in: on while OIDC is set".to_owned(),
+        message: "auth.password.enabled: on while OIDC is on".to_owned(),
     };
     Ok(vec![insert(connection, &new, Vec::new())?])
 }

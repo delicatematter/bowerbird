@@ -1,6 +1,6 @@
 // pnpm test
 // #2681: Settings > Advanced draws `auth.public_url`, the DNS name, behind a switch that is off while it is unset and stays
-// on while OIDC is set; the OIDC settings show `Redirect URL`, the DNS name and `/sign-in`, with Copy.
+// on while OIDC is on; the OIDC settings show `Redirect URL`, the DNS name and `/sign-in`, with Copy.
 // Mutations: the switch writing nothing on off fails the reset test; the switch enabled with OIDC set fails the
 // disabled test; a trailing slash kept in the address fails the Redirect URL test.
 import assert from "node:assert/strict";
@@ -21,7 +21,12 @@ const FIELDS = [
   field("auth", "group", {
     fields: [
       field("auth.public_url", "text", { nullable: true, restarts: "Built once at start" }),
-      field("auth.oidc", "group", { nullable: true, restarts: "Built once at start", fields: [field("auth.oidc.issuer", "text", { required: true })] }),
+      field("auth.password", "group", { fields: [field("auth.password.enabled", "switch", { default: true })] }),
+      field("auth.oidc", "group", {
+        nullable: true,
+        restarts: "Built once at start",
+        fields: [field("auth.oidc.enabled", "switch", { default: true }), field("auth.oidc.issuer", "text", { required: true })],
+      }),
       field("auth.token_lifetime", "span", { default: "90d" }),
     ],
   }),

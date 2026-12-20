@@ -6879,8 +6879,6 @@ export type UserRemoveInput = {
 };
 
 export type UserSetInput = {
-  /** The caller's password now, needed with `password` unless they have none yet. */
-  current_password?: string | null;
   /** The name the web UI shows for the user. */
   display_name?: string | null;
   /** The user to change. Defaults to the caller. */
@@ -7051,7 +7049,7 @@ export type SessionState = {
   by_oidc: boolean;
   /** The OIDC provider's name, when OIDC sign-in is on. */
   oidc: string | null;
-  /** A password signs in, and may be set (`auth.password_sign_in`). */
+  /** A password signs in, and may be set (`auth.password.enabled`). */
   password_sign_in: boolean;
   /** No user exists: only setup, or a first OIDC sign-in, works. */
   setup: boolean;

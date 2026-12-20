@@ -157,12 +157,7 @@ function Blocks({ page, user, onChanged }: { page: SettingsPage; user: User; onC
         </section>
       );
     case "account":
-      return (
-        <>
-          <Account user={user} onChanged={onChanged} />
-          <SettingValues page={page} />
-        </>
-      );
+      return <Account user={user} onChanged={onChanged} />;
     case "connections":
       return (
         <section>

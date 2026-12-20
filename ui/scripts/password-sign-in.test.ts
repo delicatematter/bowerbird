@@ -1,9 +1,10 @@
 // pnpm test
-// #2694: with `auth.password_sign_in` off the sign-in and setup pages show only the OIDC button and Settings hides every
-// password box; the switch turns off only from a Session made by OIDC, else it is disabled and says SSO.
+// #2694, #2944: with `auth.password.enabled` off the sign-in and setup pages show only the OIDC button and Settings hides
+// every password box. Password sign-in turns off only from a Session made by OIDC, OIDC only from one made with a
+// password, and on only with the DNS name; else the checkbox is disabled and its `?` says why.
 // Mutations: the sign-in form drawn whatever the setting fails the sign-in test; the Setup form likewise fails the
-// setup test; `by_oidc` ignored fails the OIDC switch test; a pinned field not exempt fails the pinned test; the Add
-// User password drawn always fails the Add User test.
+// setup test; a pinned field not exempt fails the pinned test; the Password row drawn whatever the setting fails the
+// Add User test; OIDC off writing null fails the password Session and kept-fields tests.
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { createElement, type ComponentType } from "react";
@@ -19,6 +20,8 @@ const { SettingsSubpage } = await load<{ SettingsSubpage: Subpage }>("pages/Sett
 
 const ADA: User = { id: "usr_ada", email: "ada@example.com", display_name: "Ada", password: true, added_at: "2026-01-02T03:04:05Z" };
 const state = (password_sign_in: boolean, more: Partial<SessionState> = {}): SessionState => ({ setup: false, oidc: "Example", password_sign_in, user: null, by_oidc: false, ...more });
+const PASSWORD = "auth.password.enabled";
+const OIDC = "auth.oidc.enabled";
 const passwordBoxes = () => document.body.querySelectorAll("input[type=password]").length;
 
 test("with password sign-in off the sign-in page shows only the OIDC button", async () => {
@@ -44,14 +47,24 @@ const field = (key: string, shape: Field["shape"], more: Partial<Field> = {}): F
 const fields = (pinned: string | null) => [
   field("auth", "group", {
     fields: [
-      field("auth.oidc", "group", { nullable: true, restarts: "Built once at start", fields: [field("auth.oidc.issuer", "text", { required: true })] }),
-      field("auth.password_sign_in", "switch", { default: true, pinned }),
+      field("auth.public_url", "text", { nullable: true }),
+      field("auth.password", "group", { fields: [field("auth.password.enabled", "switch", { default: true, pinned, description: "Sign in with an email and password." })] }),
+      field("auth.oidc", "group", {
+        nullable: true,
+        restarts: "Built once at start",
+        fields: [
+          field("auth.oidc.enabled", "switch", { default: true, restarts: "Built once at start", description: "Sign in with the provider below." }),
+          field("auth.oidc.issuer", "text", { required: true, restarts: "Built once at start" }),
+        ],
+      }),
     ],
   }),
 ];
 
-const answers = (session: SessionState, pinned: string | null = null): Answers => ({
-  settings_get: { fields: fields(pinned), values: { auth: { public_url: "https://bowerbird.example", oidc: { issuer: "https://id.example" }, password_sign_in: session.password_sign_in } }, origins: {}, restarting: false },
+const OIDC_SET = { issuer: "https://id.example" };
+
+const answers = (session: SessionState, auth: Record<string, unknown>, pinned: string | null = null): Answers => ({
+  settings_get: { fields: fields(pinned), values: { auth }, origins: {}, restarting: false },
   config_list: { kinds: [] },
   config_schema: { fields: {}, kinds: {} },
   secret_list: { secrets: [] },
@@ -61,39 +74,70 @@ const answers = (session: SessionState, pinned: string | null = null): Answers =
   settings_save: { change: "1 setting", config: [], errors: [], restarting: false, secrets: [], settings: [] },
 });
 
-const open = (session: SessionState, pinned: string | null = null) =>
-  mount(() => createElement(SettingsSubpage, { page: "account", user: ADA, onChanged: () => {} }), "/settings/account", answers(session, pinned));
-const row = () => document.body.querySelector<HTMLElement>("[data-key='auth.password_sign_in']") as HTMLElement;
-const toggle = () => row().querySelector<HTMLButtonElement>("button[role=switch]") as HTMLButtonElement;
-const sso = () => row().querySelector(".field-value .origin-word")?.textContent;
+const withOidc = (session: SessionState) => ({ public_url: "https://bowerbird.example", oidc: OIDC_SET, password: { enabled: session.password_sign_in } });
 
-test("from a Session made with a password the switch is disabled and says SSO", async () => {
-  await open(state(true));
-  assert.equal(toggle().getAttribute("aria-checked"), "true");
-  assert.equal(toggle().disabled, true);
-  assert.equal(sso(), "SSO");
-});
+const open = (session: SessionState, auth: Record<string, unknown> = withOidc(session), pinned: string | null = null) =>
+  mount(() => createElement(SettingsSubpage, { page: "account", user: ADA, onChanged: () => {} }), "/settings/account", answers(session, auth, pinned));
+const toggle = (key: string) => document.body.querySelector<HTMLButtonElement>(`[data-key='${key}'] button[role=switch]`) as HTMLButtonElement;
+/** The first line of a row's `?`: the key's own help, before any state's. */
+const help = (key: string) => {
+  const mark = document.body.querySelector(`[data-key='${key}'] .help-mark`);
+  const tip = document.getElementById(mark?.getAttribute("aria-describedby") ?? "");
+  return (tip?.querySelector(".tip-line") ?? tip)?.textContent;
+};
+const saved = () => calls.filter((call) => call.name === "settings_save").map((call) => call.args.values);
 
-test("from a Session made by OIDC the switch turns password sign-in off", async () => {
-  const page = await open(state(true, { by_oidc: true }));
-  assert.equal(toggle().disabled, false);
-  assert.equal(sso(), undefined);
-  await page.click(toggle());
+test("in a Session made with a password, password sign-in is disabled and OIDC turns off", async () => {
+  const page = await open(state(true));
+  assert.equal(toggle(PASSWORD).getAttribute("aria-checked"), "true");
+  assert.equal(toggle(PASSWORD).disabled, true);
+  assert.equal(help(PASSWORD), "Sign in with Example to turn it off.");
+  assert.equal(toggle(OIDC).disabled, false);
+  await page.click(toggle(OIDC));
   await page.click(page.find("Save", "button"));
-  const saved = calls.filter((call) => call.name === "settings_save").map((call) => call.args.values);
-  assert.deepEqual(saved.at(-1), { "auth.password_sign_in": false });
+  assert.deepEqual(saved().at(-1), { [OIDC]: false });
+  assert.equal(/\bSSO\b/.test(document.body.textContent ?? ""), false);
 });
 
-test("set by the environment the switch reads pinned, not SSO", async () => {
-  await open(state(true), "set by BOWERBIRD_AUTH__PASSWORD_SIGN_IN");
-  assert.equal(toggle().disabled, true);
-  assert.equal(sso(), undefined);
-  assert.equal(row().querySelector("[data-origin=Pinned]")?.textContent?.startsWith("Pinned"), true);
+test("in a Session made by OIDC, password sign-in turns off and OIDC is disabled", async () => {
+  const page = await open(state(true, { by_oidc: true }));
+  assert.equal(toggle(OIDC).disabled, true);
+  assert.equal(help(OIDC), "Sign in with a password to turn it off.");
+  assert.equal(toggle(PASSWORD).disabled, false);
+  assert.equal(help(PASSWORD), "Sign in with an email and password.");
+  await page.click(toggle(PASSWORD));
+  await page.click(page.find("Save", "button"));
+  assert.deepEqual(saved().at(-1), { [PASSWORD]: false });
+});
+
+test("with OIDC off password sign-in is disabled, and OIDC turned on again keeps its fields", async () => {
+  const page = await open(state(true), { public_url: "https://bowerbird.example", oidc: { ...OIDC_SET, enabled: false } });
+  assert.equal(toggle(PASSWORD).disabled, true);
+  assert.equal(help(PASSWORD), "Turn OIDC on first.");
+  assert.equal(toggle(OIDC).getAttribute("aria-checked"), "false");
+  await page.click(toggle(OIDC));
+  const issuer = document.body.querySelector<HTMLInputElement>("[data-key='auth.oidc.issuer'] input");
+  assert.equal(issuer?.value, "https://id.example");
+  await page.click(page.find("Save", "button"));
+  assert.deepEqual(saved().at(-1), { [OIDC]: true });
+});
+
+test("without the DNS name OIDC cannot be turned on", async () => {
+  await open(state(true), {});
+  assert.equal(toggle(OIDC).getAttribute("aria-checked"), "false");
+  assert.equal(toggle(OIDC).disabled, true);
+  assert.equal(help(OIDC), "Set the DNS name in Advanced first.");
+});
+
+test("set by the environment the switch reads pinned", async () => {
+  await open(state(true, { by_oidc: true }), withOidc(state(true)), "set by BOWERBIRD_AUTH__PASSWORD__ENABLED");
+  assert.equal(toggle(PASSWORD).disabled, true);
+  assert.equal(document.body.querySelector(`[data-key='${PASSWORD}'] [data-origin=Pinned]`)?.textContent?.startsWith("Pinned"), true);
 });
 
 test("with password sign-in off Settings shows no Password row and Add User asks for no password", async () => {
   const page = await open(state(false, { by_oidc: true }));
-  assert.equal(page.findAll((element) => element.tagName === "DT" && element.textContent === "Password").length, 0);
-  await page.click(page.find("Add User", "button"));
+  assert.equal(document.body.querySelector("[data-own='password']"), null);
+  await page.click(page.find("Add user", "button"));
   assert.equal(passwordBoxes(), 0);
 });

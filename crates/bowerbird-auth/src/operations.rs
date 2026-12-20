@@ -228,10 +228,6 @@ pub struct UserSetInput {
     #[serde(default)]
     #[schemars(length(min = PASSWORD_MIN), extend("writeOnly" = true))]
     pub password: Option<String>,
-    /// The caller's password now, needed with `password` unless they have none yet.
-    #[serde(default)]
-    #[schemars(extend("writeOnly" = true))]
-    pub current_password: Option<String>,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -249,8 +245,7 @@ pub struct UserSet {
 
 impl Operation for UserSet {
     const NAME: &'static str = "user_set";
-    const DESCRIPTION: &'static str = "Change a user's display name, or your own password with \
-        `current_password`. A new password ends your Sessions and revokes your Tokens; only a \
+    const DESCRIPTION: &'static str = "Change a user's display name, or your own password. A new password ends your Sessions and revokes your Tokens; only a \
         person's Session may set one, never an agent's Token. Its current display name \
         changes nothing: `change` null.";
     type Input = UserSetInput;
@@ -283,29 +278,7 @@ impl Operation for UserSet {
                     "only its own user changes a password",
                 ));
             }
-            Some(password) => {
-                let id = user_id.clone();
-                let stored = self
-                    .auth
-                    .store()
-                    .call(move |connection| user::password_hash(connection, &id))
-                    .await?;
-                if stored.is_some() {
-                    let current = input.current_password.ok_or_else(|| {
-                        OperationError::new(
-                            ErrorKind::InvalidInput,
-                            "give current_password to change a password",
-                        )
-                    })?;
-                    if !self.auth.password_matches(current, stored.clone()).await? {
-                        return Err(OperationError::new(
-                            ErrorKind::Forbidden,
-                            "the current password is wrong",
-                        ));
-                    }
-                }
-                Some((hash(&self.auth, password).await?, stored))
-            }
+            Some(password) => Some(hash(&self.auth, password).await?),
             None => None,
         };
         let caller = context.caller.clone();
@@ -334,13 +307,7 @@ impl Operation for UserSet {
                     user::set_display_name(&transaction, &user_id, display_name)?;
                 }
                 let password = password_hash.is_some();
-                if let Some((hash, checked)) = password_hash {
-                    // The check above awaited: a change since then wins.
-                    if user::password_hash(&transaction, &user_id)? != checked {
-                        return Err(StoreError::Conflict(
-                            "the password changed meanwhile".into(),
-                        ));
-                    }
+                if let Some(hash) = password_hash {
                     user::set_password(&transaction, &user_id, &hash)?;
                 }
                 let user = user::by_id(&transaction, &user_id)?;

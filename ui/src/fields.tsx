@@ -79,6 +79,10 @@ type Draft = {
   scheduleErrors: Record<string, OperationError>;
   /** Secret values by name, sent once and never read back. */
   secrets: Record<string, string>;
+  /** Edits a page saves by an operation of its own, such as its User's Username, by name. */
+  own: Record<string, OwnEdit>;
+  /** What an own edit's save refused, by name. */
+  ownErrors: Record<string, string>;
   errors: SaveFieldError[];
   setSetting: (key: string, value: unknown, original: unknown) => void;
   setItem: (kind: string, id: string, item: unknown, original: unknown) => void;
@@ -87,6 +91,8 @@ type Draft = {
   setSecret: (name: string, value: string | undefined) => void;
   /** A Secret a field stopped naming: removed after Save unless something still names it. */
   forgetSecret: (name: string) => void;
+  /** `undefined` drops it. */
+  setOwn: (name: string, edit: OwnEdit | undefined) => void;
   changes: number;
   saving: boolean;
   /** Once a save was tried: every refusal shows, in fields never left too (`useShown`). */
@@ -99,6 +105,9 @@ type Draft = {
   /** The Config items the last save wrote, with what it says of each (an Adapter's `hosts_added`). */
   written: Written[];
 };
+
+/** An edit outside settings: `save` sends `value`, and throws if refused. Saved before the settings, in name order. */
+export type OwnEdit = { value: string; save: () => Promise<void> };
 
 const DraftContext = createContext<Draft | null>(null);
 
@@ -166,6 +175,8 @@ export function DraftProvider({ children, onSaved }: { children: ReactNode; onSa
   const [schedules, setSchedules] = useState<SchedulesDraft>({});
   const [scheduleErrors, setScheduleErrors] = useState<Record<string, OperationError>>({});
   const [secrets, setSecrets] = useState<Record<string, string>>({});
+  const [own, setOwnEdits] = useState<Record<string, OwnEdit>>({});
+  const [ownErrors, setOwnErrors] = useState<Record<string, string>>({});
   const [forgotten, setForgotten] = useState<string[]>([]);
   const [errors, setErrors] = useState<SaveFieldError[]>([]);
   const [saving, setSaving] = useState(false);
@@ -174,7 +185,7 @@ export function DraftProvider({ children, onSaved }: { children: ReactNode; onSa
   const [done, setDone] = useState(0);
   const [written, setWritten] = useState<Written[]>([]);
   const settingsChanges = Object.keys(settings).length + Object.keys(items).length + Object.keys(secrets).length;
-  const changes = settingsChanges + Object.keys(schedules).length;
+  const changes = settingsChanges + Object.keys(schedules).length + Object.keys(own).length;
 
   const leaving = useLeaveGuard(changes > 0);
 
@@ -208,6 +219,32 @@ export function DraftProvider({ children, onSaved }: { children: ReactNode; onSa
       else next[name] = value;
       return next;
     });
+  };
+
+  const setOwn = (name: string, edit: OwnEdit | undefined) => {
+    setOwnErrors((old) => Object.fromEntries(Object.entries(old).filter(([key]) => key !== name)));
+    setOwnEdits((draft) => {
+      const next = { ...draft };
+      if (edit === undefined) delete next[name];
+      else next[name] = edit;
+      return next;
+    });
+  };
+
+  // One at a time: a new password ends the Session the next call would use, until the page signs in again.
+  // Sorted, so Password goes before Username and the Username save rides the new Session.
+  const saveOwn = async (): Promise<boolean> => {
+    const sent = own;
+    const refused: Record<string, string> = {};
+    for (const name of Object.keys(sent).sort()) {
+      await sent[name].save().catch((error: unknown) => {
+        refused[name] = toOperationError(error).message;
+      });
+    }
+    setOwnErrors(refused);
+    // One edited again while its save was out keeps the newer edit.
+    setOwnEdits((draft) => Object.fromEntries(Object.entries(draft).filter(([name, edit]) => name in refused || edit !== sent[name])));
+    return Object.keys(refused).length === 0;
   };
 
   const forgetSecret = (name: string) => setForgotten((old) => (old.includes(name) ? old : [...old, name]));
@@ -279,8 +316,9 @@ export function DraftProvider({ children, onSaved }: { children: ReactNode; onSa
     setSaving(true);
     setFailed(undefined);
     try {
+      const ownSaved = await saveOwn();
       const [schedulesSaved, settingsSaved] = await Promise.all([saveSchedules(), saveSettings()]);
-      const worked = schedulesSaved && settingsSaved;
+      const worked = ownSaved && schedulesSaved && settingsSaved;
       // The provider outlives a save: a field typed in next is judged once left again.
       if (worked) setTried(false);
       if (!worked) setTimeout(stopAt); // Once React has drawn the refusals.
@@ -305,6 +343,8 @@ export function DraftProvider({ children, onSaved }: { children: ReactNode; onSa
     setForgotten([]);
     setSchedules({});
     setScheduleErrors({});
+    setOwnEdits({});
+    setOwnErrors({});
     setErrors([]);
     setFailed(undefined);
     setTried(false);
@@ -337,12 +377,15 @@ export function DraftProvider({ children, onSaved }: { children: ReactNode; onSa
         schedules,
         scheduleErrors,
         secrets,
+        own,
+        ownErrors,
         errors,
         setSetting,
         setItem,
         setSchedule,
         setSecret,
         forgetSecret,
+        setOwn,
         changes,
         saving,
         tried,
@@ -421,14 +464,15 @@ export function errorLookup(errors: SaveFieldError[]): ErrorLookup {
 type Check = { on: boolean; onChange: (on: boolean) => void; disabled?: boolean };
 
 /** A Field and everything under it, labeled with its whole key (#1805). `above`: the group it sits in. */
-export function FieldEditor(props: { field: Field; access: Access; label?: string; above?: Field; check?: Check }) {
+/** `hint`: words for its `?` in place of its hints.ts id, as a lock's reason. */
+export function FieldEditor(props: { field: Field; access: Access; label?: string; above?: Field; check?: Check; hint?: ReactNode }) {
   const { field, access, label, above, check } = props;
   const about = useId();
   const [shown, leave] = useShown();
   const tip = useContext(HintScope) + field.key;
   if (access.shows && !access.shows(field)) return null;
   const name = label ?? field.key;
-  const described = tipText(tip) ? about : undefined;
+  const described = (props.hint ?? tipText(tip)) ? about : undefined;
   const read = access.read(field.key);
   // A key left out, or a choice set to null, holds its default: the input shows that, not unset.
   const fallback = (v: unknown) => ((v === undefined || (v === null && field.shape === "choice")) && field.default != null ? field.default : v);
@@ -455,14 +499,14 @@ export function FieldEditor(props: { field: Field; access: Access; label?: strin
         name={name}
         origin={
           states.length > 0 ? (
-            <StateMarks tip={tip} name={name} id={described} states={states} />
+            <StateMarks tip={tip} text={props.hint} name={name} id={described} states={states} />
           ) : (
             room && <StateMarks name={name} states={[{ word: "Default" }]} room />
           )
         }
       >
         <RequiredMark when={mustGive(field)} />
-        {states.length === 0 && <Help tip={tip} about={name} id={described} />}
+        {states.length === 0 && <Help tip={props.hint === undefined ? tip : undefined} text={props.hint} about={name} id={described} />}
         {changed && <span className="visually-hidden"> changed</span>}
       </FieldKey>
       <div className="field-value">
@@ -500,10 +544,10 @@ type StateWord = { word: FieldMark | "Restarts"; why?: string };
  * A row's or group head's state words, then its one question mark (ui.md): it holds the key's help, then each state's.
  * `room`: unseen, holding the place of a Default that is not shown, so it holds no key help.
  */
-export function StateMarks(props: { tip?: string; name: string; id?: string; states: StateWord[]; room?: boolean }) {
+export function StateMarks(props: { tip?: string; text?: ReactNode; name: string; id?: string; states: StateWord[]; room?: boolean }) {
   const { tip, name, id, states, room } = props;
   const origin = states.find((state) => state.word !== "Restarts")?.word;
-  const tips = [room ? null : tipText(tip), ...states.map((state) => state.why)].filter((line) => line);
+  const tips = [room ? null : (props.text ?? tipText(tip)), ...states.map((state) => state.why)].filter((line) => line);
   return (
     <span className={`field-mark ${room ? "origin-room" : "origin-mark"}`} data-origin={origin} aria-hidden={room || undefined}>
       {states.map((state, at) => (
@@ -738,7 +782,7 @@ function Group(props: { field: Field; access: Access; name: string; value: unkno
 const needsSecret = (field: Field) => field.shape === "secret" && field.required && !field.nullable;
 
 /** A group reads Not set up while a Secret it needs is neither set nor typed: it works once that Secret is filled. */
-function NotSetUp({ field, access }: { field: Field; access: Access }) {
+export function NotSetUp({ field, access }: { field: Field; access: Access }) {
   const draft = useDraft();
   const list = useSecretList();
   const prefix = useContext(SecretPrefix);

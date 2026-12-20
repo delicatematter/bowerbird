@@ -4,7 +4,9 @@
 export const HINTS: Record<string, string> = {
   // Settings
   "auth.lets_encrypt": "Your email, to get an HTTPS certificate from Let's Encrypt.",
+  "auth.password.enabled": "Sign in with an email and password.",
   "auth.oidc": "Sign in with Google, Authentik or another OpenID provider.",
+  "auth.oidc.enabled": "Sign in with the provider below.",
   "auth.oidc.allowed_domains": "Only emails at these domains may sign in.",
   "auth.oidc.issuer": "The provider's address, like `https://accounts.google.com`.",
   "auth.oidc.provider_name": "The name on the sign-in button.",
@@ -142,6 +144,9 @@ export const HINTS: Record<string, string> = {
 
   // Sign-in, Tokens and connections
   "auth.password_off": "Sign in with {provider} to turn it off.",
+  "auth.password_needs_oidc": "Turn OIDC on first.",
+  "auth.oidc_off": "Sign in with a password to turn it off.",
+  "auth.oidc_needs_name": "Set the DNS name in Advanced first.",
   "tokens": "An agent gets one by signing in at the MCP address.",
   "connections.compare": "Shadow checks its picks against these Sonarr and Radarr.",
   "connections.jellyfin_sink": "Tells Jellyfin which folders changed, so it rescans only those. With Sync watch data on, also reads when each film and show was last played.",

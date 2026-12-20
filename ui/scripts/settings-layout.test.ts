@@ -84,24 +84,6 @@ test("the Compare connections heading has a help mark with a short tip", BOUNDED
   assert.ok(tip.length > 0 && tip.length <= 60, `a tip of 1 to 60 characters: "${tip}"`);
 });
 
-/** For each Account row: px from its value's last letter to its button. */
-const GAPS = `[...document.querySelectorAll(".account-rows dd")].map((dd) => {
-  const range = document.createRange();
-  range.selectNodeContents(dd.firstElementChild);
-  return Math.round(dd.querySelector("button").getBoundingClientRect().left - range.getBoundingClientRect().right);
-})`;
-
-// Mutation: `.account-rows dd` sets one value column again (grid-template-columns: 16rem auto).
-for (const width of [1440, 390]) {
-  test(`at ${width} px Account's Edit and Change sit right after the name and the password state`, { ...BOUNDED, skip: noChrome }, async () => {
-    const page = await mount(subpage("account"), "/settings/account", answers);
-    const section = page.findAll((element) => element.tagName === "SECTION")[0];
-    const gaps = await measure<number[]>(section?.outerHTML ?? "", width, GAPS);
-    assert.equal(gaps.length, 2, "two rows");
-    for (const gap of gaps) assert.ok(gap >= 0 && gap <= 16, `a button ${gap} px after its value`);
-  });
-}
-
 const { SettingsLayout } = await load<{ SettingsLayout: ComponentType<{ path: string; children?: unknown }> }>("pages/Settings.tsx");
 
 /** The open entry's look; the strip's gaps (read from its background) against the items: after which items one is centered on the boundary. */

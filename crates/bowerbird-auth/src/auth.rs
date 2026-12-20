@@ -70,7 +70,7 @@ impl std::fmt::Debug for Auth {
 struct Inner {
     store: Store,
     bus: EventBus,
-    /// `token_lifetime` and `password_sign_in` are read live: `public_url` and `oidc` are
+    /// `token_lifetime` and `password` are read live: `public_url` and `oidc` are
     /// built into `oidc` and `mcp_login` at start.
     settings: Live<AuthSettings>,
     key: SigningKey,
@@ -125,7 +125,7 @@ impl Auth {
             .map(Url::parse)
             .transpose()
             .map_err(|error| AuthError::Settings(format!("public_url: {error}")))?;
-        let oidc = match (&start.oidc, &public_url) {
+        let oidc = match (start.oidc.as_ref().filter(|oidc| oidc.enabled), &public_url) {
             (None, _) => None,
             (Some(oidc), Some(public_url)) => {
                 Some(Oidc::new(oidc.clone(), public_url, secrets.clone())?)
@@ -160,7 +160,7 @@ impl Auth {
         &self.inner.bus
     }
 
-    /// Single sign-on, once its client secret is set: the page sets it with no restart.
+    /// OIDC, once its client secret is set: the page sets it with no restart.
     pub(crate) fn oidc(&self) -> Option<&Oidc> {
         self.inner.oidc.as_ref().filter(|oidc| oidc.ready())
     }
@@ -171,11 +171,11 @@ impl Auth {
 
     /// Whether a password signs in, and may be set.
     pub fn password_sign_in(&self) -> bool {
-        self.inner.settings.get().password_sign_in
+        self.inner.settings.get().password.enabled
     }
 
     /// Whether OIDC sign-in runs: set at start.
-    pub fn oidc_on(&self) -> bool {
+    pub fn oidc_running(&self) -> bool {
         self.inner.oidc.is_some()
     }
 
@@ -186,7 +186,7 @@ impl Auth {
             return Ok(());
         }
         Err(AuthError::Refused(
-            "password sign-in is off (auth.password_sign_in)".into(),
+            "password sign-in is off (auth.password.enabled)".into(),
         ))
     }
 

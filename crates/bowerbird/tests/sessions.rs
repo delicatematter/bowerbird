@@ -214,7 +214,7 @@ async fn a_session_outlives_a_restart_and_ends_at_sign_out_or_a_new_password() {
     );
 
     let path = "/api/v1/operations/user_set";
-    let new_password = json!({"password": "second horse", "current_password": "first horse"});
+    let new_password = json!({"password": "second horse"});
     let (status, body) = bowerbird.post(path, Some(&two), new_password).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(bowerbird.as_session(&two).await, StatusCode::UNAUTHORIZED);

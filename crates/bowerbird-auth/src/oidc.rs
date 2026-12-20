@@ -192,7 +192,7 @@ impl Oidc {
         &self.provider_name
     }
 
-    /// Its client secret is set: until then single sign-on is not set up.
+    /// Its client secret is set: until then OIDC is not set up.
     pub(crate) fn ready(&self) -> bool {
         self.secrets.is_set(&self.client_secret)
     }
@@ -407,6 +407,7 @@ mod tests {
 
     fn settings(issuer: &str) -> OidcSettings {
         OidcSettings {
+            enabled: true,
             issuer: issuer.into(),
             client_id: "bowerbird".into(),
             client_secret: SecretName::try_new("auth.oidc.client_secret").unwrap(),

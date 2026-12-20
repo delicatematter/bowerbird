@@ -10,7 +10,7 @@ import { RULE_KINDS, defaultKey, kindsWord, movedPast, put, tagSuggestions, tags
 import { useLocation } from "../router";
 import { refusalWords as scanRefusalWords } from "../scan";
 import { AddressCell, SecretsCell, itemSecrets } from "../secrets-column";
-import { DraftProvider, FieldEditor, Input, PinnedText, useSecretList, FieldError, FieldKey, HelpMark, type InForce, RequiredMark, SecretNamesUnder, errorLookup, useDraft, useShown, type Access } from "../fields";
+import { DraftProvider, FieldEditor, Input, NotSetUp, PinnedText, useSecretList, FieldError, FieldKey, HelpMark, type InForce, RequiredMark, SecretNamesUnder, errorLookup, useDraft, useShown, type Access } from "../fields";
 import { defaults, same } from "../draft";
 import { AddButton, DraftDialog, DraftPage } from "../form";
 import { ListHead } from "../page-head";
@@ -49,8 +49,10 @@ import {
   UNSORTED_LABEL,
   PROBE_LABEL,
   NOT_VALID_YAML,
-  PASSWORD_OFF_NEEDS,
-  PASSWORD_SIGN_IN,
+  OIDC,
+  OIDC_ENABLED,
+  OIDC_WORD,
+  PASSWORD_ENABLED,
   PLACEMENT_METHOD_LABEL,
   PRIMARY_MATCHING,
   PRIMARY_MATCHING_WORDS,
@@ -67,7 +69,6 @@ import {
   typedName,
 } from "../words";
 import { Help, HintScope, tipText } from "../help";
-import { session } from "../auth";
 import { say } from "../notice";
 
 export type SettingsPage = keyof typeof HOMES;
@@ -114,37 +115,36 @@ export function fieldAt(fields: Field[], key: string): Field | undefined {
 /** Keys and sections a page draws with a block of its own, so the sections leave them out. */
 const APART = ["auth.public_url", "auth.lets_encrypt", "matching"];
 
-/** Every setting homed on `page`, by section, as fields; with `only`, just those keys in that order, in one panel. */
-export function SettingValues({ page, only }: { page: SettingsPage; only?: string[] }) {
+/** Every setting homed on `page`, by section, as fields; with `only`, just those keys in that order, in one panel under `title`. */
+export function SettingValues({ page, only, title }: { page: SettingsPage; only?: string[]; title?: ReactNode }) {
   if (HOMES[page].settings.length === 0) return null;
-  return page === "account" ? <SignInValues /> : <Values page={page} only={only} />;
+  return <Values page={page} only={only} title={title} />;
 }
 
-/** The Sign-in block reads how this Session was made: only one made through OIDC turns the password off. */
-function SignInValues() {
-  const signIn = useLoad("session:methods", session, false);
-  return <Values page="account" signIn={signIn.status === "ready" ? signIn.value : undefined} />;
-}
-
-function Values({ page, only, signIn }: { page: SettingsPage; only?: string[]; signIn?: SessionState }) {
-  const loaded = useSettings();
-  const draft = useDraft();
-  // `?key=serve.mode` lands on that field, as Compare's Go Active does.
+/** `?key=serve.mode` lands on that field once the page is `ready`, as Compare's Go Active does. */
+function useLanding(ready: boolean): string | null {
   const landing = useLocation().query.get("key");
-  const ready = loaded.status === "ready";
   useEffect(() => {
     if (!ready || !landing) return;
     const field = document.querySelector(`[data-key="${CSS.escape(landing)}"]`);
     field?.scrollIntoView({ block: "center" });
     field?.querySelector<HTMLElement>("input, select, button")?.focus({ preventScroll: true });
   }, [ready, landing]);
+  return landing;
+}
+
+function Values({ page, only, title }: { page: SettingsPage; only?: string[]; title?: ReactNode }) {
+  const loaded = useSettings();
+  const draft = useDraft();
+  useLanding(loaded.status === "ready" && !only);
   if (loaded.status === "loading") return <Loading />;
   if (loaded.status === "failed") return <ErrorBox error={loaded.error} />;
   const { fields } = loaded.value;
-  const access = settingsAccess(loaded.value, draft, page, signIn);
+  const access = settingsAccess(loaded.value, draft, page);
   if (only) {
     return (
       <div className="panel settings-form">
+        {title && <h2>{title}</h2>}
         {only.flatMap((key) => {
           const field = fieldAt(fields, key);
           return field ? [<FieldEditor key={key} field={field} access={access} />] : [];
@@ -179,7 +179,7 @@ function SectionHead({ title }: { title: string }) {
 }
 
 /** How `page`'s fields read and write the draft of the settings. */
-function settingsAccess({ values, origins }: SettingsGetOutput, draft: ReturnType<typeof useDraft>, page: SettingsPage, signIn?: SessionState): Access {
+function settingsAccess({ values, origins }: SettingsGetOutput, draft: ReturnType<typeof useDraft>, page: SettingsPage): Access {
   const read = (key: string) => {
     const original = at(values, key);
     const above = Object.keys(draft.settings).find((k) => key === k || key.startsWith(`${k}.`));
@@ -194,22 +194,72 @@ function settingsAccess({ values, origins }: SettingsGetOutput, draft: ReturnTyp
     ...errorLookup(draft.errors.filter((error) => error.kind == null)),
     shows: (field) => homedOn(field, page),
     origin: (key) => origins[key] ?? null,
-    rows: (field) => (field.key === "auth.oidc" ? <RedirectUrl publicUrl={read("auth.public_url").value} /> : undefined),
-    input: (props) => (props.field.key === PASSWORD_SIGN_IN && !props.disabled && signIn?.oidc && !signIn.by_oidc && props.value !== false ? <PasswordKept provider={signIn.oidc} /> : undefined),
   };
 }
 
-/** On, and this Session was made with a password: it cannot turn the password off. */
-function PasswordKept({ provider }: { provider: string }) {
+/** Whether `auth.oidc` as stored or drafted signs in: a block without `enabled` does. */
+const oidcOn = (oidc: unknown) => oidc != null && typeof oidc === "object" && (oidc as { enabled?: unknown }).enabled !== false;
+
+/**
+ * Sign-in's Password and OIDC sections (#2944). A switch the server would refuse from this Session is drawn disabled, its
+ * `?` saying why: password sign-in turns off only from a Session OIDC made while OIDC is on, OIDC only from a password
+ * Session, and on only with the DNS name (#2694). Off, OIDC keeps its fields for turning on again.
+ */
+export function SignInMethods({ signIn, password }: { signIn: SessionState; password: (on: boolean) => ReactNode }) {
+  const loaded = useSettings();
+  const draft = useDraft();
+  useLanding(loaded.status === "ready");
+  if (loaded.status === "loading") return <Loading />;
+  if (loaded.status === "failed") return <ErrorBox error={loaded.error} />;
+  const { fields } = loaded.value;
+  const access = settingsAccess(loaded.value, draft, "account");
+  const passwordField = fieldAt(fields, PASSWORD_ENABLED);
+  const group = fieldAt(fields, OIDC);
+  const oidcField = fieldAt(fields, OIDC_ENABLED);
+  if (!passwordField || !group || !oidcField) return null;
+  const oidc = access.read(OIDC);
+  // A drafted `enabled` sits under its own key, which a read of the group does not see.
+  const on = oidc.value != null && access.read(OIDC_ENABLED).value !== false;
+  const wasOn = oidcOn(oidc.original);
+  const passwordOn = access.read(PASSWORD_ENABLED).value !== false;
+  const named = access.read("auth.public_url").value != null;
+  const passwordLock = !passwordOn ? undefined : !on ? tipText("auth.password_needs_oidc") : signIn.by_oidc ? undefined : tipText("auth.password_off", { provider: signIn.oidc ?? OIDC_WORD });
+  const oidcLock = on ? (signIn.by_oidc ? tipText("auth.oidc_off") : undefined) : named ? undefined : tipText("auth.oidc_needs_name");
+  const turn = (next: boolean) => {
+    if (oidc.original == null) access.write(OIDC, next ? { ...(defaults(group) as object), enabled: true } : undefined);
+    else access.write(OIDC_ENABLED, next);
+  };
+  const oidcAccess: Access = {
+    ...access,
+    read: (key) => (key === OIDC_ENABLED ? { value: on, original: wasOn } : access.read(key)),
+    write: (key, value) => (key === OIDC_ENABLED ? turn(value !== false) : access.write(key, value)),
+  };
   return (
     <>
-      <Switch on label={PASSWORD_SIGN_IN} disabled onChange={() => {}} />
-      <span className="field-mark">
-        <span className="origin-word">{PASSWORD_OFF_NEEDS}</span>
-        <Help tip="auth.password_off" fill={{ provider }} about={`${PASSWORD_SIGN_IN} ${PASSWORD_OFF_NEEDS}`} />
-      </span>
+      <div className="panel settings-form">
+        <h2>Password</h2>
+        <Locked field={passwordField} access={access} lock={passwordLock} />
+        {password(passwordOn)}
+      </div>
+      <div className="panel settings-form">
+        <h2>
+          OIDC {on && <NotSetUp field={group} access={access} />}
+        </h2>
+        <Locked field={oidcField} access={oidcAccess} lock={oidcLock} />
+        {on &&
+          group.fields
+            .filter((field) => field.key !== OIDC_ENABLED)
+            .map((field) => <FieldEditor key={field.key} field={field} access={access} above={group} />)}
+        {on && <RedirectUrl publicUrl={access.read("auth.public_url").value} />}
+      </div>
     </>
   );
+}
+
+/** A Field drawn disabled while `lock` says why, in its `?`. */
+function Locked({ field, access, lock }: { field: Field; access: Access; lock?: ReactNode }) {
+  if (!lock) return <FieldEditor field={field} access={access} />;
+  return <FieldEditor field={{ ...field, restarts: null }} access={{ ...access, disabled: true }} hint={lock} />;
 }
 
 /** The address a person allows at the OIDC provider: the DNS name and `/sign-in`. */
@@ -246,7 +296,7 @@ function DnsNameRow() {
   const access = settingsAccess(loaded.value, draft, "advanced");
   const value = access.read(field.key).value;
   const on = asked || (typeof value === "string" && value !== "");
-  const needed = access.read("auth.oidc").value != null;
+  const needed = oidcOn(access.read(OIDC).value);
   return (
     <FieldEditor
       field={field}

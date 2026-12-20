@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
-#[schemars(extend("x-order" = ["public_url", "lets_encrypt", "oidc", "password_sign_in", "token_lifetime"]))]
+#[schemars(extend("x-order" = ["public_url", "lets_encrypt", "password", "oidc", "token_lifetime"]))]
 pub struct AuthSettings {
     /// How long an agent stays signed in after MCP login.
     pub token_lifetime: Span,
@@ -23,16 +23,12 @@ pub struct AuthSettings {
     /// `serve.listen`.
     #[schemars(example = "you@example.com")]
     pub lets_encrypt: Option<String>,
+    /// Sign in with an email and password.
+    pub password: PasswordSettings,
     /// Sign in with Google, Authentik or another OpenID provider.
     ///
-    /// Anyone it signs in from `allowed_domains` gets an account here the first time. If empty,
-    /// people sign in only with their email and password.
+    /// Anyone it signs in from `allowed_domains` gets an account here the first time.
     pub oidc: Option<OidcSettings>,
-    /// Sign in with an email and password.
-    ///
-    /// It can be off only while `oidc` is set, and only a Session made through `oidc` turns it
-    /// off here. Stored passwords are kept: turned on again, they sign in again.
-    pub password_sign_in: bool,
 }
 
 impl Default for AuthSettings {
@@ -41,9 +37,25 @@ impl Default for AuthSettings {
             token_lifetime: Span::days(90),
             public_url: None,
             lets_encrypt: None,
+            password: PasswordSettings::default(),
             oidc: None,
-            password_sign_in: true,
         }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct PasswordSettings {
+    /// Sign in with an email and password.
+    ///
+    /// It turns off only while `auth.oidc` is on, and only from a Session made through OIDC.
+    /// Stored passwords are kept: turned on again, they sign in again.
+    pub enabled: bool,
+}
+
+impl Default for PasswordSettings {
+    fn default() -> Self {
+        Self { enabled: true }
     }
 }
 
@@ -67,17 +79,17 @@ impl SettingsSection for AuthSettings {
         let lifetime = self.token_lifetime.is_zero().then(|| {
             ValidationError::new("auth.token_lifetime", "a length of time over 0s, like 6h")
         });
-        let needs_url = (self.oidc.is_some() && self.public_url.is_none()).then(|| {
+        let needs_url = (self.oidc_on() && self.public_url.is_none()).then(|| {
             ValidationError::new(
-                "auth.oidc",
+                "auth.oidc.enabled",
                 "needs auth.public_url, to build its Redirect URL",
             )
         });
         // Else no one could sign in. The settings file and the environment are refused too.
-        let needs_oidc = (!self.password_sign_in && self.oidc.is_none()).then(|| {
+        let needs_oidc = (!self.password.enabled && !self.oidc_on()).then(|| {
             ValidationError::new(
-                "auth.password_sign_in",
-                "can be off only while auth.oidc is set",
+                "auth.password.enabled",
+                "can be off only while auth.oidc is on",
             )
         });
         lifetime
@@ -92,6 +104,11 @@ impl SettingsSection for AuthSettings {
 }
 
 impl AuthSettings {
+    /// `auth.oidc` set and enabled.
+    pub fn oidc_on(&self) -> bool {
+        self.oidc.as_ref().is_some_and(|oidc| oidc.enabled)
+    }
+
     /// The DNS name Let's Encrypt certifies: `public_url`'s host, while `lets_encrypt` is set.
     pub fn lets_encrypt_name(&self) -> Option<String> {
         self.lets_encrypt.as_ref()?;
@@ -127,8 +144,15 @@ fn dns_name(url: &str) -> Option<String> {
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-#[schemars(extend("x-order" = ["issuer", "client_id", "client_secret", "provider_name", "allowed_domains"]))]
+#[schemars(extend("x-order" = ["enabled", "issuer", "client_id", "client_secret", "provider_name", "allowed_domains"]))]
 pub struct OidcSettings {
+    /// Sign in with the provider below.
+    ///
+    /// It turns on only with `auth.public_url` set, and off only from a Session made with a
+    /// password. Off keeps the provider's settings. A block stored without it reads as on, so
+    /// an older build's OIDC keeps signing in.
+    #[serde(default = "on")]
+    pub enabled: bool,
     /// The provider's issuer URL, like `https://accounts.google.com`.
     ///
     /// It must start with `https://` unless the provider runs on this machine.
@@ -152,6 +176,10 @@ pub struct OidcSettings {
     pub allowed_domains: Vec<String>,
 }
 
+fn on() -> bool {
+    true
+}
+
 fn default_provider_name() -> String {
     "single sign-on".to_owned()
 }
@@ -173,6 +201,7 @@ mod tests {
     #[test]
     fn oidc_without_a_public_url_is_refused_by_the_oidc_key_naming_the_url() {
         let oidc = OidcSettings {
+            enabled: true,
             issuer: "https://id.example.com".into(),
             client_id: "bowerbird".into(),
             client_secret: SecretName::try_new("auth.oidc.client_secret").unwrap(),
@@ -185,7 +214,7 @@ mod tests {
         };
         let errors = settings.validate();
         assert_eq!(errors.len(), 1);
-        assert_eq!(errors[0].field, "auth.oidc");
+        assert_eq!(errors[0].field, "auth.oidc.enabled");
         assert!(errors[0].message.contains("auth.public_url"), "{errors:?}");
         settings.public_url = Some("https://bowerbird.example.com".into());
         assert!(settings.validate().is_empty());

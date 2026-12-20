@@ -271,7 +271,7 @@ pub struct SessionState {
     setup: bool,
     /// The OIDC provider's name, when OIDC sign-in is on.
     oidc: Option<String>,
-    /// A password signs in, and may be set (`auth.password_sign_in`).
+    /// A password signs in, and may be set (`auth.password.enabled`).
     password_sign_in: bool,
     /// Who the bearer Session signs in as.
     user: Option<User>,
@@ -608,7 +608,7 @@ mod tests {
     use super::*;
     use bowerbird_secrets::{Plaintext, SecretName, Secrets};
 
-    use crate::auth_settings::{AuthSettings, OidcSettings};
+    use crate::auth_settings::{AuthSettings, OidcSettings, PasswordSettings};
     use crate::credential::Claims;
     use crate::session::{SigningKey, session_key};
     use crate::value::{base64url, from_base64url};
@@ -1108,6 +1108,7 @@ mod tests {
         AuthSettings {
             public_url: Some("http://127.0.0.1:7979".into()),
             oidc: Some(OidcSettings {
+                enabled: true,
                 issuer: issuer.to_owned(),
                 client_id: "bowerbird".into(),
                 client_secret: SecretName::try_new("auth.oidc.client_secret").unwrap(),
@@ -1198,7 +1199,7 @@ mod tests {
             .session();
         drop(on);
         let settings = AuthSettings {
-            password_sign_in: false,
+            password: PasswordSettings { enabled: false },
             ..oidc_settings(&url)
         };
         let (_settings, saved, live) = bowerbird_settings::testing::started(&settings);
@@ -1208,7 +1209,7 @@ mod tests {
         let refused = send(&app, "POST", SIGN_IN_PATH, None, Some(input.clone())).await;
         assert_eq!(refused.status, StatusCode::FORBIDDEN, "{}", refused.body);
         assert!(
-            refused.body.contains("auth.password_sign_in"),
+            refused.body.contains("auth.password.enabled"),
             "{}",
             refused.body
         );
@@ -1229,7 +1230,7 @@ mod tests {
         let caller = auth.verify(&TokenValue::new(by_oidc)).await.unwrap();
         assert!(matches!(caller, Some(Caller::OidcUser(_))), "{caller:?}");
 
-        bowerbird_settings::testing::save(&saved, json!({"auth.password_sign_in": true}));
+        bowerbird_settings::testing::save(&saved, json!({"auth.password.enabled": true}));
         sign_in(&app).await;
 
         let empty = tempfile::tempdir().unwrap();
@@ -1237,7 +1238,7 @@ mod tests {
         let value = Plaintext::new("client secret".to_owned());
         secrets(&empty).set(name, value).await.unwrap();
         let fresh = AuthSettings {
-            password_sign_in: false,
+            password: PasswordSettings { enabled: false },
             ..oidc_settings(&url)
         };
         let fresh = self::app(&started(fresh, &empty).await);
@@ -1604,7 +1605,7 @@ mod tests {
             .operation(
                 "user_set",
                 &login.session,
-                json!({"password": "new white horse", "current_password": "correct horse"}),
+                json!({"password": "new white horse"}),
             )
             .await;
         assert_eq!(changed.status, StatusCode::OK, "{}", changed.body);
@@ -1810,37 +1811,9 @@ mod tests {
         let renamed = json!({"email": "bob@example.com", "display_name": "Bob"});
         let renamed = login.operation("user_set", &login.session, renamed).await;
         assert_eq!(renamed.status, StatusCode::OK, "{}", renamed.body);
-        let own = json!({"email": ADA, "password": "new white horse", "current_password": "correct horse"});
+        let own = json!({"email": ADA, "password": "new white horse"});
         let own = login.operation("user_set", &login.session, own).await;
         assert_eq!(own.status, StatusCode::OK, "{}", own.body);
-    }
-
-    #[tokio::test]
-    async fn a_new_password_needs_the_current_one() {
-        let dir = tempfile::tempdir().unwrap();
-        let login = login(&dir).await;
-        for (what, input, status) in [
-            (
-                "missing",
-                json!({"password": "new white horse"}),
-                StatusCode::UNPROCESSABLE_ENTITY,
-            ),
-            (
-                "wrong",
-                json!({"password": "new white horse", "current_password": "wrong horse"}),
-                StatusCode::FORBIDDEN,
-            ),
-        ] {
-            let reply = login.operation("user_set", &login.session, input).await;
-            assert_eq!(reply.status, status, "{what}: {}", reply.body);
-        }
-        let reply = login
-            .operation("user_list", &login.session, json!({}))
-            .await;
-        assert_eq!(reply.status, StatusCode::OK, "still signed in");
-        let old = json!({"email": ADA, "password": "correct horse"});
-        let reply = send(&login.app, "POST", SIGN_IN_PATH, None, Some(old)).await;
-        assert_eq!(reply.status, StatusCode::OK, "the password is unchanged");
     }
 
     #[tokio::test]
@@ -1896,12 +1869,17 @@ mod tests {
     async fn a_new_password_shorter_than_10_characters_is_refused() {
         let dir = tempfile::tempdir().unwrap();
         let login = login(&dir).await;
-        let short = json!({"password": NINE, "current_password": "correct horse"});
+        let short = json!({"password": NINE});
         let reply = login.operation("user_set", &login.session, short).await;
         assert_eq!(
             reply.status,
             StatusCode::UNPROCESSABLE_ENTITY,
             "{}",
+            reply.body
+        );
+        assert!(
+            reply.body.contains("password is shorter than 10"),
+            "names the field: {}",
             reply.body
         );
         let old = json!({"email": ADA, "password": "correct horse"});
@@ -1942,8 +1920,7 @@ mod tests {
         let token = login.token().await;
         let bob = json!({"email": "bob@example.com", "password": "bobs horse"});
         let ada = json!({"email": ADA});
-        let new_password =
-            json!({"password": "new white horse", "current_password": "correct horse"});
+        let new_password = json!({"password": "new white horse"});
         for (name, input) in [
             ("user_add", bob.clone()),
             ("user_remove", ada.clone()),
@@ -2024,7 +2001,7 @@ mod tests {
             .clone();
         for input in [
             json!({"email": "bob@example.com", "display_name": "Bob"}),
-            json!({"password": "new white horse", "current_password": "correct horse"}),
+            json!({"password": "new white horse"}),
         ] {
             let reply = login.operation("user_set", &login.session, input).await;
             assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
@@ -2061,7 +2038,7 @@ mod tests {
         }
     }
 
-    /// #2700: single sign-on whose client secret is unset offers no button and cannot start.
+    /// #2700: OIDC whose client secret is unset offers no button and cannot start.
     /// Once the page seals it, with no restart, the next sign-on sends it.
     ///
     /// Mutation: `Auth::oidc` without its `ready` filter fails the first assertion.

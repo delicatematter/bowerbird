@@ -25,17 +25,17 @@
 **Revisit if:** an instance is reachable by people the operator does not trust.
 
 ### Setup sets up no sign-in method
-**Chose:** the setup page offers email and password, and the OIDC button when `auth.oidc` is set; only the button while `auth.password_sign_in` is off. OIDC is set afterward, on Settings > Sign-in and Tokens.
+**Chose:** the setup page offers email and password, and the OIDC button when `auth.oidc` is set; only the button while `auth.password.enabled` is off. OIDC is set afterward, on Settings > Sign-in and Tokens.
 **Over:** typing a provider's settings into the setup page.
 **Because:** setup assumes an environment nobody else can reach, so it asks for the least.
 
 ### OIDC needs `auth.public_url`
-**Chose:** `AuthSettings::validate` refuses `auth.oidc` without `auth.public_url`, so the page, `settings_save` and the settings file are refused alike. `auth.oidc` and `auth.public_url` are `RESTART` keys, not `PINNED`: the page sets both, and the environment still pins what it sets but the client secret, which it never sets. Settings > Advanced draws `auth.public_url` behind a checkbox; OIDC shows its `Redirect URL`, `auth.public_url` plus `/sign-in`.
+**Chose:** `AuthSettings::validate` refuses `auth.oidc.enabled` on without `auth.public_url`, so the page, `settings_save` and the settings file are refused alike. `auth.oidc` and `auth.public_url` are `RESTART` keys, not `PINNED`: the page sets both, and the environment still pins what it sets but the client secret, which it never sets. Settings > Advanced draws `auth.public_url` behind a checkbox; OIDC shows its `Redirect URL`, `auth.public_url` plus `/sign-in`.
 **Over:** a check only at start; keeping both pinned to the file.
 **Because:** the project's call (#2681). The provider must be told the redirect address, and one that fails only at start leaves a saved setting that stops the next start.
 
 ### Password sign-in can be turned off
-**Chose:** `auth.password_sign_in`, on by default and read live. Off, no password signs in or is set; stored passwords, Sessions and Tokens stay. `AuthSettings::validate` refuses it off without `auth.oidc`, by every way it is set. A save turns it off only from a Session made by OIDC (its JWT's `by_oidc`; one without counts as password), never from a password Session or a Token; `auth.oidc` is removed only from a password Session. The settings file and the environment set either, unchecked for who signed in. While OIDC runs and it is on, one `password_sign_in` Warning suggests turning it off.
+**Chose:** `auth.password.enabled`, on by default and read live. Off, no password signs in or is set; stored passwords, Sessions and Tokens stay. `AuthSettings::validate` refuses it off without OIDC on, by every way it is set. A save turns it off only from a Session made by OIDC (its JWT's `by_oidc`; one without counts as password), never from a password Session or a Token; `auth.oidc.enabled` goes off only from a password Session. The settings file and the environment set either, unchecked for who signed in. While OIDC runs and it is on, one `password_sign_in` Warning suggests turning it off.
 **Over:** a `credential` column saying how a Session was made; a host command to turn the password back on.
 **Because:** a product decision. A leaked password is otherwise a way in for good. Only a Session OIDC made proves it signs this person in. The claim lives in the signed JWT, so the store's tables stay as they are. The way back in when the provider is gone is whoever runs the host: set it on in the file or the environment and restart. No lockout, reset or mail follows (above).
 **Revisit if:** the host's operator is not the instance's.
@@ -58,11 +58,11 @@
 **Because:** with no User, setup is an anonymous write: anyone on the network could take the instance. A wipe still empties it on purpose.
 **Revisit if:** an operator needs to hand an instance over without wiping it.
 
-### A new password needs the current one
-**Chose:** `user_set`'s `password` needs `current_password` unless the User has no password yet (OIDC only). The page signs in again with the new password, since the change ends this Session too.
-**Over:** the Session alone being enough.
-**Because:** a Session left open in a browser, or a Token, should not be able to lock its owner out: a lost password means a wipe. A wrong `current_password` is throttled like sign-in, by the hashing limit only (no lockouts, above).
-**Revisit if:** sign-in gains a lockout; this check should share it.
+### A new password needs only a Session
+**Chose:** `user_set`'s `password` needs a person's Session, no current password. The page's Password row is the shared Secret field; the page signs in again with the new password, since the change ends this Session too.
+**Over:** a current-password box beside it, as before #2944.
+**Because:** a product decision. A Token still cannot change one (above), and the change ends every Session and Token of the user.
+**Revisit if:** a browser left signed in is a real risk; the current password would come back.
 
 ### Users are emails; the display name comes later
 **Chose:** a user is an email, trimmed, lowercased and checked loosely (one `@`, no spaces). The display name is chosen at the first sign-in, when the UI asks for it, and changed with `user_set`.

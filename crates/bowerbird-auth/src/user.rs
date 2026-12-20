@@ -295,13 +295,6 @@ pub fn set_password(connection: &Connection, id: &UserId, hash: &str) -> Result<
     credential::end_sessions(connection, id)
 }
 
-/// `None` for a user who signs in through OIDC only.
-pub fn password_hash(connection: &Connection, id: &UserId) -> Result<Option<String>, StoreError> {
-    read(connection, id)?
-        .map(|user| user.password_hash)
-        .ok_or_else(|| StoreError::NotFound(format!("user {id}")))
-}
-
 /// The Profile the user last set or named in want_add; `None` for a user no longer there.
 pub fn new_want_profile(
     connection: &Connection,

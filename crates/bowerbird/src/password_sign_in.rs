@@ -1,8 +1,8 @@
 //! Password sign-in off once OIDC works (#2694): only a Session OIDC made may turn it off
-//! by a save, which proves OIDC signs that person in; likewise only a password Session removes
-//! `auth.oidc`. The settings file and the environment
-//! set it either way: the way back in when the provider is gone. While both sign in, one
-//! `password_sign_in` Warning suggests turning the password off.
+//! by a save, which proves OIDC signs that person in; likewise only a password Session turns
+//! OIDC off. The settings file and the environment set either way: the way back in when the
+//! provider is gone. While both sign in, one `password_sign_in` Warning suggests turning the
+//! password off.
 
 use std::sync::Arc;
 
@@ -14,8 +14,8 @@ use bowerbird_store::Store;
 use serde_json::{Map, Value};
 use tokio::sync::broadcast::error::RecvError;
 
-const KEY: &str = "auth.password_sign_in";
-const OIDC_KEY: &str = "auth.oidc";
+const KEY: &str = "auth.password.enabled";
+const OIDC_KEY: &str = "auth.oidc.enabled";
 
 fn auth_in(values: &Map<String, Value>) -> AuthSettings {
     values
@@ -25,13 +25,13 @@ fn auth_in(values: &Map<String, Value>) -> AuthSettings {
 }
 
 /// A way to sign in is never turned off by a Session made with it, nor by a Token: password
-/// sign-in goes off only from an OIDC Session, `auth.oidc` goes only from a password Session.
+/// sign-in goes off only from an OIDC Session, OIDC only from a password Session.
 pub(crate) fn joint_check() -> JointCheck {
     Arc::new(|save: JointSave| {
         Box::pin(async move {
             let (before, after) = (auth_in(&save.before), auth_in(&save.after));
-            let password_off = before.password_sign_in && !after.password_sign_in;
-            let oidc_off = before.oidc.is_some() && after.oidc.is_none();
+            let password_off = before.password.enabled && !after.password.enabled;
+            let oidc_off = before.oidc_on() && !after.oidc_on();
             let mut refused = Vec::new();
             let mut refuse = |key: &str, message: &str| {
                 refused.push(SaveFieldError::new(None, None, key, message));
@@ -51,7 +51,7 @@ pub(crate) fn joint_check() -> JointCheck {
                     if oidc_off {
                         refuse(
                             OIDC_KEY,
-                            "a Token cannot remove it: sign in with a password",
+                            "a Token cannot turn it off: sign in with a password",
                         );
                     }
                 }
@@ -75,7 +75,7 @@ pub(crate) struct PasswordSignIn {
 
 impl PasswordSignIn {
     pub(crate) async fn check(&self) -> anyhow::Result<()> {
-        let open = self.auth.oidc_on() && self.auth.password_sign_in();
+        let open = self.auth.oidc_running() && self.auth.password_sign_in();
         let logged = (self.store)
             .call(move |connection| {
                 let transaction = connection.transaction()?;
@@ -146,7 +146,7 @@ mod tests {
     }
 
     async fn save_off(app: &crate::App, caller: &Caller) -> Vec<String> {
-        let input = json!({"values": {"auth.password_sign_in": false}});
+        let input = json!({"values": {"auth.password.enabled": false}});
         let answer = call(app, caller, "settings_save", input).await;
         (answer["errors"].as_array().expect("errors").iter())
             .map(|error| format!("{}: {}", error["field"], error["message"]))
@@ -169,7 +169,7 @@ mod tests {
             Ok(session) => session.is_some(),
             Err(error) => {
                 assert!(
-                    error.to_string().contains("auth.password_sign_in"),
+                    error.to_string().contains("auth.password.enabled"),
                     "{error}"
                 );
                 false
@@ -221,19 +221,19 @@ mod tests {
         assert!(
             answer["refused"]
                 .as_str()
-                .is_some_and(|m| m.contains("auth.password_sign_in")),
+                .is_some_and(|m| m.contains("auth.password.enabled")),
             "{answer}"
         );
-        let changed = json!({"password": "another horse battery", "current_password": PASSWORD});
+        let changed = json!({"password": "another horse battery"});
         let answer = call(&app, &by_oidc, "user_set", changed).await;
         assert!(
             answer["refused"]
                 .as_str()
-                .is_some_and(|m| m.contains("auth.password_sign_in")),
+                .is_some_and(|m| m.contains("auth.password.enabled")),
             "{answer}"
         );
 
-        let on = json!({"values": {"auth.password_sign_in": true}});
+        let on = json!({"values": {"auth.password.enabled": true}});
         let answer = call(&app, &by_password, "settings_save", on).await;
         assert_eq!(answer["errors"], json!([]), "{answer}");
         assert!(
@@ -242,10 +242,10 @@ mod tests {
         );
     }
 
-    /// #2694: off needs OIDC, from a save and from the settings file; removing OIDC while it
-    /// is off is refused. The file sets it off without a Session.
+    /// #2694: off needs OIDC on, from a save and from the settings file; turning OIDC off
+    /// while it is off is refused. The file sets it off without a Session.
     #[tokio::test]
-    async fn password_sign_in_is_off_only_while_oidc_is_set() {
+    async fn password_sign_in_is_off_only_while_oidc_is_on() {
         let by_oidc = Caller::OidcUser(UserId::generate());
         let dir = tempfile::tempdir().expect("temp dir");
         let app = crate::app_in(dir.path());
@@ -257,35 +257,45 @@ mod tests {
         drop(app);
 
         let dir = tempfile::tempdir().expect("temp dir");
-        let off = "auth:\n  password_sign_in: false\n";
+        let off = "auth:\n  password:\n    enabled: false\n";
         let error = match with_settings(dir.path(), off) {
             Ok(_) => panic!("started with password sign-in off and no OIDC"),
             Err(error) => format!("{error:#}"),
         };
-        assert!(error.contains("auth.password_sign_in"), "{error}");
+        assert!(error.contains("auth.password.enabled"), "{error}");
 
         let dir = tempfile::tempdir().expect("temp dir");
-        let app = with_settings(dir.path(), &format!("{OIDC}  password_sign_in: false\n"))
-            .expect("the file sets it off");
+        let app = with_settings(
+            dir.path(),
+            &format!("{OIDC}  password:\n    enabled: false\n"),
+        )
+        .expect("the file sets it off");
         assert!(!password_signs_in(&app).await);
         let by_password = Caller::User(UserId::generate());
         assert_eq!(
-            remove_oidc(&app, &by_password).await,
-            ["auth.password_sign_in"]
+            set_oidc(&app, &by_password, false).await,
+            ["auth.password.enabled"]
         );
     }
 
-    async fn remove_oidc(app: &crate::App, caller: &Caller) -> Vec<String> {
-        let input = json!({"reset": ["auth.oidc"]});
+    async fn set_oidc(app: &crate::App, caller: &Caller, on: bool) -> Vec<String> {
+        let input = json!({"values": {"auth.oidc.enabled": on}});
         let answer = call(app, caller, "settings_save", input).await;
         (answer["errors"].as_array().expect("errors").iter())
             .map(|error| error["field"].as_str().expect("field").to_owned())
             .collect()
     }
 
-    /// #2694, the other way round: only a Session made with a password removes `auth.oidc`.
+    async fn oidc_saved(app: &crate::App) -> Value {
+        let caller = Caller::User(UserId::generate());
+        let answer = call(app, &caller, "settings_get", json!({})).await;
+        answer["values"]["auth"]["oidc"].clone()
+    }
+
+    /// #2694, the other way round: only a Session made with a password turns OIDC off. Off
+    /// keeps the provider's settings, so on again needs no retyping (#2944).
     #[tokio::test]
-    async fn only_a_session_made_with_a_password_removes_oidc() {
+    async fn only_a_session_made_with_a_password_turns_oidc_off() {
         let dir = tempfile::tempdir().expect("temp dir");
         let app = with_settings(dir.path(), OIDC).expect("starts");
         let user = UserId::generate();
@@ -293,15 +303,39 @@ mod tests {
             user: user.clone(),
             token: TokenId::generate(),
         };
+        let by_password = Caller::User(user.clone());
         assert_eq!(
-            remove_oidc(&app, &Caller::OidcUser(user.clone())).await,
-            ["auth.oidc"]
+            set_oidc(&app, &Caller::OidcUser(user), false).await,
+            ["auth.oidc.enabled"]
         );
-        assert_eq!(remove_oidc(&app, &token).await, ["auth.oidc"]);
+        assert_eq!(set_oidc(&app, &token, false).await, ["auth.oidc.enabled"]);
         assert_eq!(
-            remove_oidc(&app, &Caller::User(user)).await,
+            set_oidc(&app, &by_password, false).await,
             Vec::<String>::new()
         );
+        let off = oidc_saved(&app).await;
+        assert_eq!(off["enabled"], json!(false), "{off}");
+        assert_eq!(off["issuer"], json!("http://127.0.0.1:9"), "kept: {off}");
+
+        assert_eq!(
+            set_oidc(&app, &by_password, true).await,
+            Vec::<String>::new()
+        );
+        let on = oidc_saved(&app).await;
+        assert_eq!(on["enabled"], json!(true), "{on}");
+        assert_eq!(on["client_id"], json!("c"), "{on}");
+    }
+
+    /// #2944: what an older build stored locks nobody out. Its OIDC block, with no `enabled`,
+    /// reads as on; its `auth.password_sign_in: false` is not read, so a password signs in.
+    #[tokio::test]
+    async fn an_older_store_starts_with_oidc_on_and_password_sign_in_on() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let older = format!("{OIDC}  password_sign_in: false\n");
+        let app = with_settings(dir.path(), &older).expect("starts");
+        assert!(app.auth.oidc_running());
+        ada(&app).await;
+        assert!(password_signs_in(&app).await);
     }
 
     async fn open(app: &crate::App) -> Vec<Value> {

@@ -35,7 +35,7 @@ import {
   DOWNLOAD_CLIENT_NAME,
   MATCH_BY_HAND_LABEL,
   METADATA_SOURCE_LABEL,
-  PASSWORD_SIGN_IN,
+  PASSWORD_ENABLED,
   RELEASE_CHOICE_LABEL,
   WARNING_ANSWER_LABEL,
   capitalized,
@@ -218,8 +218,8 @@ export function WarningSubject({ warning }: { warning: Warning }) {
   if (warning.kind === "metadata_expired") return <Link to="/settings/metadata">{EXPIRED_SUBJECT}</Link>;
   if (warning.kind === "password_sign_in") {
     return (
-      <Link to={`/settings/account?key=${PASSWORD_SIGN_IN}`}>
-        <code>{PASSWORD_SIGN_IN}</code>
+      <Link to={`/settings/account?key=${PASSWORD_ENABLED}`}>
+        <code>{PASSWORD_ENABLED}</code>
       </Link>
     );
   }
@@ -524,7 +524,7 @@ function aboutWords(warning: Warning, names: Names): string {
   if (warning.kind === "unknown_key") return warning.reason ?? "";
   if (warning.kind === "no_media_path") return unplacedWords(warning);
   if (warning.kind === "metadata_expired") return EXPIRED_SUBJECT;
-  if (warning.kind === "password_sign_in") return PASSWORD_SIGN_IN;
+  if (warning.kind === "password_sign_in") return PASSWORD_ENABLED;
   if (warning.indexer_id) return names.tracker(warning.indexer_id);
   return warning.media_path_id ?? "";
 }

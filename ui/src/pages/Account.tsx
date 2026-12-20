@@ -5,49 +5,121 @@ import { Empty, ErrorBox, Loading, When, useAction, useLoad } from "../common";
 import { BinButton } from "../bin";
 import { Confirm, useConfirm } from "../confirm";
 import { session, signIn } from "../auth";
-import { FieldError, PinnedText, RequiredMark, useShown } from "../fields";
+import { FieldError, PinnedText, RequiredMark, useDraft, useShown } from "../fields";
 import { AddButton, Dialog } from "../form";
 import { followSession, type LiveMessage } from "../live";
 import type { SessionState, Token, TokenListOutput, User, UserListOutput } from "../types";
-import { displayNameProblem, emailProblem, passwordMismatch, passwordProblem } from "../words";
+import { displayNameProblem, emailProblem, passwordMismatch, passwordProblem, REQUIRED } from "../words";
 import { Help } from "../help";
-import { SECRET_MASK } from "../secret-box";
+import { SecretBox } from "../secret-box";
+import { SettingValues, SignInMethods } from "./SettingsBlocks";
 
-/** Your display name and password, how people sign in and who can, and the Tokens agents got through MCP login. */
+const TOKEN_LIFETIME = "auth.token_lifetime";
+
+/** Your Username and password, how people sign in and who can, and the Tokens agents got through MCP login. */
 export function Account({ user, onChanged }: { user: User; onChanged: () => void }) {
-  const [editing, setEditing] = useState<"name" | "password">();
   const methods = useLoad("session:methods", session, false);
-  // While it is off, no password is set (`auth.password_sign_in`).
-  const passwords = methods.status === "ready" && methods.value.password_sign_in;
   return (
     <section>
       <PageHead title="Sign-in and Tokens" summary={user.email} />
-      <dl className="fields account-rows">
-        <dt>Name</dt>
-        <dd>
-          <span className="user-name">{user.display_name}</span>
-          <button type="button" onClick={() => setEditing("name")}>
-            Edit
-          </button>
-        </dd>
-        {passwords && (
-          <>
-            <dt>Password</dt>
-            <dd>
-              {/* A value like the name's, not a state pill: it read as a button beside Change (#2007). */}
-              {user.password && <span className="muted">{SECRET_MASK}</span>}
-              <button type="button" onClick={() => setEditing("password")}>
-                {user.password ? "Change" : "Add"}
-              </button>
-            </dd>
-          </>
-        )}
-      </dl>
-      {editing === "name" && <NameDialog user={user} onChanged={onChanged} onClose={() => setEditing(undefined)} />}
-      {editing === "password" && <PasswordDialog user={user} onChanged={onChanged} onClose={() => setEditing(undefined)} />}
+      <div className="panel settings-form">
+        <h2>Account</h2>
+        <Username user={user} onChanged={onChanged} />
+      </div>
+      {methods.status === "loading" && <Loading />}
+      {methods.status === "failed" && <ErrorBox error={methods.error} />}
+      {methods.status === "ready" && (
+        <SignInMethods signIn={methods.value} password={(on) => on && <Password user={user} onChanged={onChanged} />} />
+      )}
       <Users user={user} />
       <Tokens />
     </section>
+  );
+}
+
+const USERNAME = "username";
+const PASSWORD = "password";
+
+/** A row the page's Save sends by `user_set`, as it sends a setting (#2944); `data-own`, not `data-key`: it is no setting. */
+function OwnRow(props: { id: string; label: string; changed: boolean; refusal?: string; children: ReactNode }) {
+  const draft = useDraft();
+  const [shown, leave] = useShown(draft.tried);
+  const refusal = (shown ? props.refusal : undefined) ?? draft.ownErrors[props.id];
+  return (
+    <div className={`field${props.changed ? " changed" : ""}${refusal ? " invalid" : ""}`} data-own={props.id} onBlur={leave}>
+      <label className="field-key" htmlFor={props.id}>
+        {props.label}
+        {props.changed && <span className="visually-hidden"> changed</span>}
+      </label>
+      <div className="field-value">
+        {props.children}
+        {refusal && <FieldError>{refusal}</FieldError>}
+      </div>
+    </div>
+  );
+}
+
+const usernameProblem = (name: string) => (name.trim() === "" ? REQUIRED : displayNameProblem(name));
+
+function Username({ user, onChanged }: { user: User; onChanged: () => void }) {
+  const draft = useDraft();
+  const saved = user.display_name ?? "";
+  const edit = draft.own[USERNAME];
+  const name = edit?.value ?? saved;
+  const problem = usernameProblem(name);
+  const type = (text: string) =>
+    draft.setOwn(
+      USERNAME,
+      text === saved
+        ? undefined
+        : {
+            value: text,
+            save: async () => {
+              const refused = usernameProblem(text);
+              if (refused) throw new Error(refused);
+              await call<User>("user_set", { display_name: text });
+              onChanged();
+            },
+          },
+    );
+  return (
+    <OwnRow id={USERNAME} label="Username" changed={edit !== undefined} refusal={problem}>
+      <input id={USERNAME} type="text" autoComplete="username" value={name} onChange={(e) => type(e.target.value)} />
+    </OwnRow>
+  );
+}
+
+/**
+ * The shared Secret field: a typed password replaces the stored one at Save. It ends every Session of the user, this one
+ * too, so the save signs in again with it.
+ */
+function Password({ user, onChanged }: { user: User; onChanged: () => void }) {
+  const draft = useDraft();
+  const typed = draft.own[PASSWORD]?.value ?? "";
+  const problem = passwordProblem(typed);
+  const type = (text: string) =>
+    draft.setOwn(
+      PASSWORD,
+      text === ""
+        ? undefined
+        : {
+            value: text,
+            save: async () => {
+              const refused = passwordProblem(text);
+              if (refused) throw new Error(refused);
+              await call<User>("user_set", { password: text });
+              await signIn(user.email, text);
+              followSession();
+              onChanged();
+            },
+          },
+    );
+  return (
+    <OwnRow id={PASSWORD} label="Password" changed={typed !== ""} refusal={problem}>
+      <span className="secret">
+        <SecretBox label="Password" stored={user.password} typed={typed} onType={type} />
+      </span>
+    </OwnRow>
   );
 }
 
@@ -109,96 +181,6 @@ function NewPassword(props: {
   );
 }
 
-function NameDialog({ user, onChanged, onClose }: { user: User; onChanged: () => void; onClose: () => void }) {
-  const [name, setName] = useState(user.display_name ?? "");
-  const { pending, error, run } = useAction();
-  const dirty = name.trim() !== (user.display_name ?? "");
-  const refusal = displayNameProblem(name);
-  return (
-    <Dialog
-      label="Name"
-      submit="Save"
-      dirty={dirty}
-      ready={dirty && name.trim() !== "" && !refusal}
-      busy={pending}
-      actions={error && <ErrorBox error={error} />}
-      onSubmit={() =>
-        run(
-          () => call<User>("user_set", { display_name: name }),
-          () => {
-            onChanged();
-            onClose();
-          },
-        ).then((worked) => worked && { name: name.trim() })
-      }
-      onClose={onClose}
-    >
-      <Row id="display-name" label="Name" required refusal={refusal}>
-        <input id="display-name" autoFocus required value={name} onChange={(e) => setName(e.target.value)} />
-      </Row>
-    </Dialog>
-  );
-}
-
-/**
- * A new password ends every Session of the user, this one too: the page signs in again with it,
- * then re-reads the session, since a 401 meanwhile may have shown sign-in.
- */
-function PasswordDialog({ user, onChanged, onClose }: { user: User; onChanged: () => void; onClose: () => void }) {
-  const [current, setCurrent] = useState("");
-  const [next, setNext] = useState("");
-  const [again, setAgain] = useState("");
-  const { pending, error, run } = useAction();
-  const save = () =>
-    run(
-      async () => {
-        await call<User>("user_set", user.password ? { password: next, current_password: current } : { password: next });
-        await signIn(user.email, next);
-        followSession();
-      },
-      () => {
-        onChanged();
-        onClose();
-      },
-    ).then((worked) => worked && {});
-  return (
-    <Dialog
-      label="Password"
-      submit="Save"
-      dirty={current !== "" || next !== "" || again !== ""}
-      ready={next !== "" && !passwordProblem(next) && again === next && (!user.password || current !== "")}
-      busy={pending}
-      actions={error && <ErrorBox error={error} />}
-      onSubmit={save}
-      onClose={onClose}
-    >
-      {user.password && (
-        <Row id="password-current" label="Current password" required>
-          <input
-            id="password-current"
-            type="password"
-            autoFocus
-            required
-            autoComplete="current-password"
-            value={current}
-            onChange={(e) => setCurrent(e.target.value)}
-          />
-        </Row>
-      )}
-      <NewPassword
-        id="password-new"
-        label="New password"
-        value={next}
-        again={again}
-        required
-        autoFocus={!user.password}
-        onChange={setNext}
-        onAgain={setAgain}
-      />
-    </Dialog>
-  );
-}
-
 const userChanged = (change: LiveMessage) =>
   change.kind === "event" && ["user_added", "user_changed"].includes(change.event.name);
 
@@ -209,7 +191,7 @@ function Users({ user }: { user: User }) {
   const [adding, setAdding] = useState(false);
   return (
     <>
-      <ListHead title="Users" add={<AddButton thing="user" label="Add User" onClick={() => setAdding(true)} />} />
+      <ListHead title="Users" add={<AddButton thing="user" onClick={() => setAdding(true)} />} />
       {methods.status === "ready" && (
         <dl className="fields">
           <dt>Methods</dt>
@@ -269,8 +251,7 @@ function Users({ user }: { user: User }) {
 }
 
 function methodWords({ oidc, password_sign_in }: SessionState): string {
-  const sso = oidc && `${oidc} (SSO)`;
-  return [password_sign_in && "password", sso].filter(Boolean).join(", ");
+  return [password_sign_in && "password", oidc].filter(Boolean).join(", ");
 }
 
 function AddUserDialog({ passwordNeeded, passwords, onClose }: { passwordNeeded: boolean; passwords: boolean; onClose: () => void }) {
@@ -331,9 +312,15 @@ function Tokens() {
 
   return (
     <>
-      <h2 className="section-title">
-        Tokens <Help tip="tokens" about="Tokens" />
-      </h2>
+      <SettingValues
+        page="account"
+        only={[TOKEN_LIFETIME]}
+        title={
+          <>
+            Tokens <Help tip="tokens" about="Tokens" />
+          </>
+        }
+      />
       {loaded.status === "ready" && (
         <dl className="fields">
           <McpAddress address={loaded.value.mcp_url} />

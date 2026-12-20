@@ -696,7 +696,7 @@ async fn oidc_needs_a_public_url_by_every_way_it_is_set() {
     let answer = call(&app, "settings_save", alone).await;
     assert_eq!(
         refusals(&answer).first().map(|(field, _)| field.as_str()),
-        Some("auth.oidc"),
+        Some("auth.oidc.enabled"),
         "{answer}"
     );
     assert!(
@@ -724,7 +724,7 @@ async fn oidc_needs_a_public_url_by_every_way_it_is_set() {
     let answer = call(&app, "settings_save", json!({"reset": ["auth.public_url"]})).await;
     assert_eq!(
         refusals(&answer).first().map(|(field, _)| field.as_str()),
-        Some("auth.oidc"),
+        Some("auth.oidc.enabled"),
         "{answer}"
     );
     drop(app);
@@ -2671,7 +2671,7 @@ async fn a_live_key_saved_restarts_nothing() {
         ("compare.radarr.api_key", json!("compare.sonarr.api_key")),
         ("auth.token_lifetime", json!("30d")),
         // Off needs `auth.oidc`, a restart key: on is the save here.
-        ("auth.password_sign_in", json!(true)),
+        ("auth.password.enabled", json!(true)),
         ("metadata.films", json!("tmdb")),
         ("metadata.shows", json!("tmdb")),
         ("relay.address", json!("https://relay.example.org")),

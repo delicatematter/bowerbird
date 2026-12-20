@@ -5131,22 +5131,6 @@ section > table.account-list:last-child {
   overflow-wrap: anywhere;
 }
 
-/* A value's button right after it (#2201); a long name is cut, never pushing it off. */
-.account-rows dd {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-
-.account-rows .user-name {
-  min-width: 0;
-  max-width: 100%;
-}
-
-.account-rows dd > button {
-  flex: none;
-}
-
 .user-name {
   display: inline-block;
   max-width: 24rem;

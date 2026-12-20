@@ -24,11 +24,13 @@ const OIDC = field("auth.oidc", "group", {
   nullable: true,
   pinned: PINNED,
   fields: [
+    field("auth.oidc.enabled", "switch", { default: true, pinned: PINNED }),
     field("auth.oidc.issuer", "text", { required: true, pinned: PINNED }),
     field("auth.oidc.client_secret", "secret", { required: true, expects: "a Secret's name" }),
   ],
 });
-const FIELDS = [field("auth", "group", { fields: [field("auth.public_url", "text", { nullable: true }), OIDC] })];
+const PASSWORD = field("auth.password", "group", { fields: [field("auth.password.enabled", "switch", { default: true })] });
+const FIELDS = [field("auth", "group", { fields: [field("auth.public_url", "text", { nullable: true }), PASSWORD, OIDC] })];
 
 const ADA: User = { id: "usr_ada", email: "ada@example.com", display_name: "Ada", password: true, added_at: "2026-01-02T03:04:05Z" };
 const MCP = "https://bowerbird.example/mcp";
@@ -52,7 +54,9 @@ const answers = (secretSet: boolean): Answers => ({
 
 const open = (secretSet: boolean) =>
   mount(() => createElement(SettingsSubpage, { page: "account", user: ADA, onChanged: () => {} }), "/settings/account", answers(secretSet));
-const legend = (page: Awaited<ReturnType<typeof open>>) => (page.findAll((element) => element.matches("[data-key='auth.oidc'] legend"))[0] as HTMLElement).textContent ?? "";
+/** The OIDC section's heading, where Not set up shows. */
+const legend = (page: Awaited<ReturnType<typeof open>>) =>
+  (page.findAll((element) => element.tagName === "H2" && !!element.textContent?.startsWith("OIDC"))[0] as HTMLElement).textContent ?? "";
 const secretBox = (page: Awaited<ReturnType<typeof open>>) =>
   page.findAll((element) => element.matches("[data-key='auth.oidc.client_secret'] input"))[0] as HTMLInputElement | undefined;
 
