@@ -1,8 +1,8 @@
 name: ci
 
 on:
-  # closed: cancels the PR's run; its jobs skip. Every PR runs checks and test, but no check
-  # is required: the local gate is the gate for dev work (docs/architecture/ci.md).
+  # Only Renovate's PRs run jobs; ours merge on the Mac's local gate (docs/architecture/ci.md).
+  # closed: cancels the PR's run; its jobs skip.
   pull_request:
     types: [opened, synchronize, reopened, closed]
   push:
@@ -34,7 +34,7 @@ defaults:
 jobs:
   checks:
     name: fmt, deny, clippy, UI (arm64)
-    if: ${{ github.event.action != 'closed' }}
+    if: ${{ github.event_name != 'pull_request' || (github.event.action != 'closed' && github.event.pull_request.user.login == 'renovate') }}
     runs-on: catflap
     timeout-minutes: 28
     steps:
@@ -129,7 +129,7 @@ jobs:
 
   test:
     name: test (arm64)
-    if: ${{ github.event.action != 'closed' }}
+    if: ${{ github.event_name != 'pull_request' || (github.event.action != 'closed' && github.event.pull_request.user.login == 'renovate') }}
     runs-on: catflap
     timeout-minutes: 28
     steps:
@@ -163,8 +163,8 @@ jobs:
           .github/catflap-test.sh
 
   # The shipped architecture. On main, image.yml checks the release binary and relay.yml the
-  # relay, so this runs for Renovate's PRs only: four Catflap VMs at once, and image.yml's is
-  # the one deploys wait for.
+  # relay, so this runs for Renovate's PRs and on dispatch only: image.yml's is the one deploys
+  # wait for.
   static-link:
     name: static link (x86_64 cross build)
     if: ${{ github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.action != 'closed' && github.event.pull_request.user.login == 'renovate') }}

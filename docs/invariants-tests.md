@@ -28,4 +28,4 @@ A change that moves one of these updates its row. Behavior statements and their 
 
 | Aim | Code | Test | Mutated |
 |---|---|---|---|
-| Few dependencies, patched automatically: known vulnerabilities watched for | `advisories.yml` daily on main, opening or updating one `security` issue (`.github/report-advisories.sh`); ci.yml's `cargo deny` and `UI advisories` on every PR | none: CI run | slab 0.4.10 and lodash 4.17.20 pinned (#953): both checks failed in CI and in `advisories.yml`, which opened #965 and updated it on the next run instead of opening a second |
+| Few dependencies, patched automatically: known vulnerabilities watched for | `advisories.yml` daily on main, opening or updating one `security` issue (`.github/report-advisories.sh`); ci.yml's `cargo deny` and `UI advisories` on Renovate PRs and main | none: CI run | slab 0.4.10 and lodash 4.17.20 pinned (#953): both checks failed in CI and in `advisories.yml`, which opened #965 and updated it on the next run instead of opening a second |

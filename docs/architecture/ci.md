@@ -7,7 +7,7 @@
 **Revisit if:** a job needs something the self-hosted runner cannot give (another OS or arch); widen the Adapter on purpose.
 
 ### Jobs run on Catflap, arm64, cold
-**Chose:** every job but two runs on `catflap`: one fresh arm64 Linux VM per job, nothing kept on the runner, destroyed at 30 minutes, at most four at once. `.github/catflap-setup.sh` installs the CI image's tools on each VM. Clippy and the tests run natively for `aarch64-unknown-linux-musl`. The shipped x86_64 binaries are cross-built: zig compiles the C deps and clang with lld links them against Rust's own musl, so they stay static-pie; and the job checks they are x86-64 and static, and that the image is `linux/amd64`, before it pushes. ci.yml is split into jobs that each fit 30 minutes cold; a PR runs two of them, checks and test, and no check is required.
+**Chose:** every job but two runs on `catflap`: one fresh arm64 Linux VM per job, nothing kept on the runner, destroyed at 30 minutes, at most four at once. `.github/catflap-setup.sh` installs the CI image's tools on each VM. Clippy and the tests run natively for `aarch64-unknown-linux-musl`. The shipped x86_64 binaries are cross-built: zig compiles the C deps and clang with lld links them against Rust's own musl, so they stay static-pie; and the job checks they are x86-64 and static, and that the image is `linux/amd64`, before it pushes. ci.yml is split into jobs that each fit 30 minutes cold; a Renovate PR runs all three, and no check is required.
 **Still on the server:** ci-image.yml, which builds the x86_64 CI image by running its installs, and image.yml's hardened-restart check, which runs the x86_64 image under rootless runc with the amd64 seccomp profile. On arm64 both would need full emulation.
 **Given up:** the tested binary is arm64 and the shipped one x86_64.
 **Fallback:** point a job back at `${{ vars.CI_RUNNER }}` with its CI-image container.
@@ -67,20 +67,21 @@
 **Because:** merged PRs' runs held runner slots while live runs waited. Once a main run leaves pending, nothing cancels it, so a new main run starts as each one ends; a run waiting for a runner already counts as in progress. One pending run is GitHub's default ([concurrency docs](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency)). PR groups are keyed on the PR number, because a merged PR's closed run has `github.ref` = `refs/heads/main` and would otherwise join main's group. Main cannot go ahead of PR runs: GitHub has no priority between runs on one runner set.
 **Revisit if:** the runner budget grows; then a runner set for main alone gives it priority.
 
-### Every PR runs ci.yml on Catflap, and no check is required
-**Chose:** ci.yml's checks and test jobs run on every PR; static link runs on Renovate's PRs and on `workflow_dispatch`. No check is required: landers merge on the Mac's local gate and do not wait for the run.
-**Over:** runs for Renovate's PRs only, as when the server ran them.
-**Because:** Catflap's VMs run checks cold in about 3 minutes. A PR pushed twice holds one set of VMs, as its run cancels the last.
+### Only Renovate's PRs run ci.yml; ours merge on the local gate
+**Chose:** ci.yml's jobs run on Renovate's PRs (`renovate`), on pushes to main and on `workflow_dispatch`. A PR by anyone else gets no job. No check is required: the local gate is the gate for dev work, and landers merge on it.
+**Over:** a run for every PR, as before 20 Dec.
+**Because:** the Mac that builds also hosts the Catflap VMs, so every PR was tested twice on it and overloaded it. A product decision.
+**Revisit if:** a break reaches main that the local gate missed.
 
 | Case | ci.yml | ci-image.yml |
 |---|---|---|
-| Any PR opened or pushed | checks, test; static link for Renovate | job runs if the inputs changed |
+| Renovate PR opened or pushed | checks, test, static link | job runs if the inputs changed |
+| Other PR opened or pushed | no job | job runs if the inputs changed |
 | A PR closes | jobs skip, cancels the PR's run | job skips, cancels the PR's run |
 | Push to main | checks, test; one in progress, newest pending | — |
 | `gh workflow run ci.yml --ref <branch>` | all three jobs | `gh workflow run ci-image.yml --ref <branch>` rebuilds |
 
 ci-image.yml keeps its PR runs: the PR that changes the image's inputs needs the build to pin its digest. tag.sh hashes ci-image.yml, so editing it would also force a repin.
-**Revisit if:** the server gets more runners than dev work needs.
 
 ### The published image restarts in place under rootless runc, hardened
 **Chose:** image.yml's push step, once the image is pushed, starts it by digest from the job's local registry under the CI image's runc, rootless. The trial's settings hold: user 65534, a read-only root mount, an empty capability set, no new privileges, and Docker's default seccomp profile. The check reads them back from the running process, saves `serve.mode` and checks it restarted in place. A second start hides `/proc`; there a save exits non-zero and names `/proc/self/exe`.

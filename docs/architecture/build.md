@@ -42,7 +42,7 @@
 **Because:** Unpack's test of a member over 4 GiB reads and checks all of it. Unoptimized, that took 40 s of CPU, not 4. A debug build unpacking a real set gains the same.
 **Revisit if:** the 4 GiB test goes, or Unpack moves off rar-reader.
 
-### Known vulnerabilities: checked on every PR and daily on main
+### Known vulnerabilities: checked in CI and daily on main
 **Chose:** `cargo deny check` and `pnpm audit --prod` in ci.yml; both again daily in `advisories.yml`, which opens or updates one open `security` issue titled `Known vulnerability: <ids>`.
 **Over:** auditing dev dependencies too; one issue per failure.
 **Because:** only production packages ship in the embedded UI; an advisory against a build tool would block every PR. An issue per run would add one a day until the fix lands.
