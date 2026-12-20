@@ -4826,7 +4826,7 @@ export type CompareListOutput = {
   reads: CompareReads;
   /** Across every page. */
   total: number;
-  /** Open Warnings now. */
+  /** Warnings not dismissed now. */
   warnings: number;
 };
 

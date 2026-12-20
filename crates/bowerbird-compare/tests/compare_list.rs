@@ -5,7 +5,7 @@ use bowerbird_compare::{CompareRecord, CompareSettings, ComparedPart, Connection
 use bowerbird_core::id::{
     EventId, IndexerId, JobId, MediaPathId, ProfileId, ReleaseId, StepResultId, TitleId,
 };
-use bowerbird_core::plugin::PartMetadata;
+use bowerbird_core::plugin::{MetadataSourceName, PartMetadata};
 use bowerbird_core::want::Announced;
 use bowerbird_core::{
     Access, CallContext, Caller, DownloadLink, Event, EventBus, ExternalIds, Kind, LibraryPath,
@@ -2781,4 +2781,28 @@ async fn an_incomplete_held_file_reads_incomplete_and_a_choice_over_it_reads_mis
     let line = &row("Attack of the Clones")["bowerbird"]["lines"][0];
     assert_eq!(line["kind"], "missing", "{line}");
     assert_eq!(line["compared"][0]["held"]["incomplete"], true, "{line}");
+}
+
+/// #2867: the count is the header badge's, without dismissed Warnings.
+#[tokio::test]
+async fn warnings_count_those_not_dismissed() {
+    let world = World::new(false);
+    world
+        .with(|c| {
+            let bus = EventBus::default();
+            for source in [
+                MetadataSourceName::Tmdb,
+                MetadataSourceName::Skyhook,
+                MetadataSourceName::Tvdb,
+            ] {
+                let (reason, message) = ("down".to_owned(), "down".to_owned());
+                bowerbird_wants::warning::source_unavailable(c, &bus, source, reason, message)
+                    .unwrap();
+            }
+            let first = bowerbird_wants::warning::list(c).unwrap().remove(0);
+            bowerbird_wants::warning::dismiss(c, &bus, Some(&first.id), false, "test").unwrap();
+        })
+        .await;
+    let list = world.list(json!({})).await;
+    assert_eq!(list["warnings"], 2, "{list}");
 }

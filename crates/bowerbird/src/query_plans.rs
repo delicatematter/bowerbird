@@ -125,7 +125,7 @@ const SCRAPE: &[Walk] = &[
         "part",
         "FROM part WHERE json_extract(body, '$.download') IS NOT NULL",
     ),
-    walk_of("warning", "FROM warning GROUP BY"),
+    walk_of("warning", "FROM warning WHERE NOT"),
     walk_of("job", "AS stage, count(*), min("),
     LIVE_BYTES,
     walk_of("event", "unixepoch(min(happened_at)) FROM event"),
@@ -135,13 +135,13 @@ const SCRAPE: &[Walk] = &[
 ];
 
 /// Titles have no index by external id, so the Titles both sides name are found in one walk;
-/// the open Warnings are counted whole, as for a scrape.
+/// the Warnings not dismissed are counted whole, as for a scrape.
 const COMPARE: &[Walk] = &[
     walk_of(
         "title",
         "FROM title WHERE json_extract(body, '$.removed_at') IS NULL AND",
     ),
-    walk_of("warning", "SELECT count(*) FROM warning"),
+    walk_of("warning", "SELECT count(*) FROM warning WHERE NOT"),
 ];
 
 fn screens(title_id: &str, event_id: &str) -> Vec<Screen> {

@@ -496,7 +496,7 @@ pub struct BowerbirdCell {
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct CompareListOutput {
     pub counts: CompareCounts,
-    /// Open Warnings now.
+    /// Warnings not dismissed now.
     pub warnings: u32,
     pub connected: CompareConnected,
     pub reads: CompareReads,
@@ -572,8 +572,14 @@ impl Operation for CompareList {
                     since,
                     &sources,
                 )?;
-                let warnings: u32 =
-                    connection.query_row("SELECT count(*) FROM warning", [], |row| row.get(0))?;
+                let warnings: u32 = connection.query_row(
+                    &format!(
+                        "SELECT count(*) FROM warning WHERE NOT {}",
+                        bowerbird_wants::warning::IS_DISMISSED
+                    ),
+                    [],
+                    |row| row.get(0),
+                )?;
                 Ok((found, warnings, reads))
             })
             .await?;

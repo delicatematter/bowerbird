@@ -251,7 +251,8 @@ pub fn open_about_held_files(connection: &Connection) -> Result<Vec<HeldFileWarn
 const ABOUT_TITLE: &str =
     "EXISTS (SELECT 1 FROM want WHERE want.id = ?1 AND want.title_id = warning.title_id)";
 
-const IS_DISMISSED: &str = "(json_extract(body, '$.dismissed') IS NOT NULL)";
+/// True for a dismissed Warning; the badge and counts leave these out.
+pub const IS_DISMISSED: &str = "(json_extract(body, '$.dismissed') IS NOT NULL)";
 
 /// Which open Warnings `list_page` reads.
 #[derive(Debug, Clone, Copy, Default)]

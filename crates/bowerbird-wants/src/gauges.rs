@@ -68,7 +68,11 @@ pub fn set(connection: &Connection, now: i64) -> Result<(), StoreError> {
 
     let warnings = counts(
         connection,
-        "SELECT json_extract(body, '$.kind') AS kind, count(*) FROM warning GROUP BY kind",
+        &format!(
+            "SELECT json_extract(body, '$.kind') AS kind, count(*) FROM warning
+             WHERE NOT {} GROUP BY kind",
+            crate::warning::IS_DISMISSED
+        ),
     )?;
     for kind in WarningKind::ALL {
         let count = warnings.get(kind.as_str()).copied().unwrap_or(0);
@@ -134,13 +138,14 @@ fn counts(connection: &Connection, sql: &str) -> Result<HashMap<String, i64>, St
 #[cfg(test)]
 mod tests {
     use bowerbird_core::id::ProfileId;
-    use bowerbird_core::plugin::{PartMetadata, ReleaseDates, TitleMetadata};
+    use bowerbird_core::plugin::{MetadataSourceName, PartMetadata, ReleaseDates, TitleMetadata};
     use bowerbird_core::{EventBus, ExternalIds, Scope};
     use metrics_exporter_prometheus::PrometheusBuilder;
 
     use super::*;
     use crate::testing;
     use crate::want::{self, NewWant};
+    use crate::warning;
 
     fn film(name: &str, tmdb_id: u64, digital: &str) -> (NewWant, TitleMetadata) {
         let want = NewWant {
@@ -276,6 +281,40 @@ mod tests {
         }
         let oldest = value(&rendered, "bowerbird_wants_oldest_age_seconds").unwrap();
         assert_eq!(oldest, f64::from(12 * 86_400), "{rendered}");
+    }
+
+    /// #2867: the gauges count Warnings as the badge does, without dismissed ones.
+    #[tokio::test]
+    async fn dismissed_warnings_are_not_counted() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = testing::store(&dir);
+        let recorder = PrometheusBuilder::new().build_recorder();
+        let handle = recorder.handle();
+        store
+            .call(move |connection| {
+                let bus = EventBus::default();
+                for source in [
+                    MetadataSourceName::Tmdb,
+                    MetadataSourceName::Skyhook,
+                    MetadataSourceName::Tvdb,
+                ] {
+                    warning::source_unavailable(
+                        connection,
+                        &bus,
+                        source,
+                        "down".into(),
+                        "down".into(),
+                    )?;
+                }
+                let first = warning::list(connection)?.remove(0);
+                warning::dismiss(connection, &bus, Some(&first.id), false, "test")?;
+                metrics::with_local_recorder(&recorder, || set(connection, 1_797_120_000))
+            })
+            .await
+            .unwrap();
+        let rendered = handle.render();
+        let series = r#"bowerbird_warnings{kind="metadata_unavailable"}"#;
+        assert_eq!(value(&rendered, series), Some(2.0), "{rendered}");
     }
 
     /// #742: a fulfilled Want is timed from when it was added.
