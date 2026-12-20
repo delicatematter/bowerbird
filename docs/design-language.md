@@ -13,7 +13,7 @@ Every page follows these rules. Each names what implements it. `design-check` (`
 5. A setting row is its full key, its control and at most one `?`, and the key has a base and a name that says what the setting does (`library.auto_adopt`).
    `FieldEditor`, `FieldKey` (ui/src/fields.tsx).
 6. On or off is the `Switch`, the sliding switch that is red when on ; a number is an input with its unit after it.
-   `Switch` (ui/src/switch.tsx), red when on: none yet (#2977).
+   `Switch` (ui/src/switch.tsx), red when on.
 7. An edited row carries the edited mark, and the mark is red: a change that is pending and not applied is marked red on every page, the edited mark of a row or a cell and a count of pending changes alike. An error stays told apart by its word and its box. A page saves the way every other Settings page saves.
    `FieldEditor` (`.field.changed`); the red is `--edited` (ui/src/style.css), read by `.field.changed`, `tr.changed`, `.changed-count` and the Organizer's marks; `DraftProvider` (fields.tsx) and `SaveCancel` (ui/src/save-cancel.tsx).
 8. A hint is one plain sentence behind a `?`, a line has at most one `?`, and a hint never mentions a default or that nothing is saved.
@@ -40,7 +40,7 @@ Every page follows these rules. Each names what implements it. `design-check` (`
 18. The Organizer and the Tuner keep their own table style, and the Tuner names its settings in words; every other rule holds for them.
     ui/src/pages/Organizer.tsx, ui/src/pages/Tuner.tsx.
 19. A password, key or token is the one Secret field: empty when nothing is stored, a fixed row of dots when something is. A click into the dots empties the field. Saving the dots untouched keeps what is stored. Beside it stand no `Set` word, no Set, Replace or Remove button, no note about its format and no dialog. A product decision.
-    `SecretBox` (ui/src/secret-box.tsx), `SecretInput` (fields.tsx); no Remove beside it: none yet (#2975).
+    `SecretBox` (ui/src/secret-box.tsx), `SecretInput` (fields.tsx).
 20. A user name and a password are two plain fields in their rows (`qbittorrent.username`, `qbittorrent.password`). A list shows an entry's Secrets in one `Secrets` column, by key name (`sonarr.api_key`).
     Two fields: `qbittorrent.username` and `qbittorrent.password`; the `Secrets` column: `SecretsCell` (ui/src/secrets-column.tsx).
 21. A feature that can be off (Password sign-in, OIDC, Let's Encrypt) is a section of its own with its on/off switch first. It has no Remove button. Its other fields are not shown while it is off. A product decision.
@@ -48,7 +48,7 @@ Every page follows these rules. Each names what implements it. `design-check` (`
 22. One thing looks and reads the same on every page: one field for a Secret, one word for a state, one control that adds, one that deletes. A page names its settings by key or in words, never both. A product decision.
     The shared components of rules 6, 10, 11 and 19.
 23. Beside a key stand its control and its `?` and nothing else: no badge, no tag, no second label. A title is the thing's own name (`animation`, not `Media path animation`), and a name says what the thing does (`pruning`, not `retention`).
-    `FieldKey` (fields.tsx).
+    `FieldKey` (fields.tsx); the Origin word still stands beside the key: none yet (#3031).
 24. A decision (a pick, a refusal, a replacement) shows its reason constant, one short technical line and a table of held against chosen. No generated sentence. A product decision.
     `Comparisons`, `FileCompared` (ui/src/comparison.tsx).
 25. An action on a row sits in the row or in its expansion, never in a new column. While it runs, the row shows a spinner. Its result is one state word in the row; the reason stands behind a `?` only when the row has no room for it (`Failed ?` in a settings row).
@@ -74,7 +74,7 @@ Every page follows these rules. Each names what implements it. `design-check` (`
 35. Related things share one page under headings (Adapters sit under Trackers).
     `TrackersAndAdapters` (ui/src/pages/Adapters.tsx).
 36. A button is a word that says what it does (`Add`, not `+`; `Delete` when files are deleted, `Remove` when they stay), and it is drawn disabled while it cannot act.
-    The buttons of rule 10; Reset as a word: none yet (#2991).
+    The buttons of rule 10; `ResetButton` (fields.tsx).
 37. The whole row highlights. A click on a row only expands or selects it; an action is a labeled button inside. No mark stays after a row is unselected.
     None yet (#2990).
 38. In a view that collects changes (Organizer, Tuner), a click only marks. `Apply` carries the marks out. Leaving the view drops them.

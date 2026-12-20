@@ -1,5 +1,6 @@
 // Settings > Trackers, under the Adapters headline: every Adapter, built in and added, in the same rows (#1820); a row opens its page (#1821).
 import { useEffect, useRef } from "react";
+import { Help } from "../help";
 import { ListHead } from "../page-head";
 import { ErrorBox, ItemTrouble, Loading } from "../common";
 import { Named, TrackerNames, namesOf, useAdapterList, useTrackerList } from "../tracker-names";
@@ -30,7 +31,15 @@ export function Adapters() {
   const adapterList = useAdapterList();
   const trackerList = useTrackerList();
   const configured = useConfigList("adapter");
-  const head = <ListHead title="Adapters" />;
+  const head = (
+    <ListHead
+      title={
+        <>
+          Adapters <Help tip="adapters" about="Adapters" />
+        </>
+      }
+    />
+  );
   if (adapterList.status === "failed") return <ErrorBox error={adapterList.error} />;
   if (trackerList.status === "failed") return <ErrorBox error={trackerList.error} />;
   if (configured.status === "failed") return <ErrorBox error={configured.error} />;

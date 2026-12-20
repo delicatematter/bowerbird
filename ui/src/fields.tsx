@@ -694,7 +694,7 @@ function ResetButton(props: { field: Field; value: unknown; disabled: boolean; p
       disabled={props.disabled || (same(props.value, fallback) && !props.pinned)}
       onClick={props.onReset}
     >
-      ↺
+      Reset
     </button>
   );
 }
@@ -1019,7 +1019,7 @@ function SecretInput(props: {
   const [before, setBefore] = useState<SecretTyping["before"]>();
   // The server's own name is `<prefix><dotted key>`; this matches it only while the label is the key.
   const own = secretName(prefix, props.label);
-  // `named`: what the field holds, which Remove forgets. `shown`: the Secret read as set, which a
+  // `named`: what the field holds, which emptying forgets. `shown`: the Secret read as set, which a
   // null on a nullable field never is. `name`: where a typed value goes, own when the field holds none.
   const named = typeof props.value === "string" && props.value !== "" ? props.value : null;
   const name = named ?? own;
@@ -1027,26 +1027,23 @@ function SecretInput(props: {
   const shown = secretNamed(props.value, props.field.nullable, own);
   const isSet = shown !== null && list.status === "ready" && list.value.secrets.some((entry) => entry.name === shown && entry.set);
   const type = (text: string) => {
+    // Emptying a nullable field that names a Secret removes it at save (#2975).
+    if (text === "" && props.field.nullable && named !== null) return clear();
     // `before` counts only while this Draft holds the typed value: a save or Reset ends it.
     const typed = secretTyped({ value: props.value, before: pending === undefined ? undefined : before }, own, text);
     draft.setSecret(typed.name, typed.pending);
     setBefore(typed.field.before);
     if (!same(typed.field.value, props.value)) props.onChange(typed.field.value);
   };
-  const clear = () => {
+  function clear() {
     draft.setSecret(name, undefined);
     if (named !== null) draft.forgetSecret(named);
     setBefore(undefined);
     props.onChange(null);
-  };
+  }
   return (
     <span className="secret">
       <SecretBox label={props.label} describedBy={props.describedBy} stored={isSet} typed={pending ?? ""} disabled={props.disabled} onType={type} />
-      {(named !== null || pending !== undefined) && props.field.nullable && (
-        <button type="button" className="remove" title="Remove" aria-label={`Remove ${props.label}`} disabled={props.disabled} onClick={clear}>
-          ×
-        </button>
-      )}
     </span>
   );
 }

@@ -294,14 +294,13 @@ button.link:active {
 }
 
 button.reset {
-  width: 30px;
   min-height: 30px;
   height: 30px;
-  padding: 0;
+  padding: 0 10px;
   border-color: var(--slate);
-  border-radius: 50%;
   background: transparent;
   color: var(--mute);
+  font-size: var(--type-s);
 }
 
 button.reset:hover {
@@ -452,15 +451,16 @@ button.switch::after {
   height: 20px;
   margin-top: -10px;
   border-radius: 50%;
-  background: var(--ink);
+  background: var(--dim);
 }
 
+/* On is the theme red, off is gray. */
 button.switch[aria-checked="true"]::before {
-  background: var(--ink);
+  background: var(--red);
 }
 
 button.switch[aria-checked="true"]::after {
-  background: var(--ground);
+  background: var(--white);
   transform: translateX(18px);
 }
 

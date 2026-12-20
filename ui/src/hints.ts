@@ -141,12 +141,15 @@ export const HINTS: Record<string, string> = {
   // Ranking
   "profile.tolerance": "How far from the target size a file may be.",
   "tuner.trackers": "Extra points for every Release from this Tracker.",
+  "profiles": "What a film or show aims for: size, quality and languages.",
+  "adapters": "How Bowerbird reads each kind of Tracker site.",
 
   // Sign-in, Tokens and connections
   "auth.password_off": "Sign in with {provider} to turn it off.",
   "auth.password_needs_oidc": "Turn OIDC on first.",
   "auth.oidc_off": "Sign in with a password to turn it off.",
   "auth.oidc_needs_name": "Set the DNS name in Advanced first.",
+  "users": "The people who may sign in.",
   "tokens": "An agent gets one by signing in at the MCP address.",
   "connections.compare": "Shadow checks its picks against these Sonarr and Radarr.",
   "connections.jellyfin_sink": "Tells Jellyfin which folders changed, so it rescans only those. With Sync watch data on, also reads when each film and show was last played.",

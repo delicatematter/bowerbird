@@ -6,7 +6,8 @@ export const SECRET_MASK = "••••••••";
 /**
  * The one input for a Secret. Nothing stored: empty. Stored: the mask, which a click empties and a blur
  * with nothing typed brings back. The mask is display only, so a save that never saw a typed value sends
- * no change (#2934).
+ * no change (#2934). Backspace or Delete in the emptied field reports an empty value: where a Secret can be
+ * removed, that removes it (#2975).
  */
 export function SecretBox(props: {
   label: string;
@@ -30,6 +31,9 @@ export function SecretBox(props: {
       onFocus={() => setFocused(true)}
       onBlur={() => setFocused(false)}
       onChange={(event) => props.onType(event.target.value)}
+      onKeyDown={(event) => {
+        if (props.stored && props.typed === "" && (event.key === "Backspace" || event.key === "Delete")) props.onType("");
+      }}
     />
   );
 }

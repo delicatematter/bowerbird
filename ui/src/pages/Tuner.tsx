@@ -393,7 +393,11 @@ function Profiles({
   return (
     <>
       <ListHead
-        title="Profiles"
+        title={
+          <>
+            Profiles <Help tip="profiles" about="Profiles" />
+          </>
+        }
         add={
           <button type="button" aria-label="Add Profile" onClick={() => setAdding(true)}>
             Add
