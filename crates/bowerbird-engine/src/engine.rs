@@ -55,6 +55,7 @@ use crate::job::{
 };
 use crate::live_progress::{self, Fetching};
 use crate::match_attempt;
+use crate::matching_settings::MatchingSettings;
 use crate::pacing::{self, AgedRefresh, BacklogSearch, CallBudget, Pacer, Searched};
 use crate::placing;
 use crate::plugins::Plugins;
@@ -121,6 +122,7 @@ pub struct Changed {
 
 pub(crate) struct Inner {
     pub(crate) settings: Live<EngineSettings>,
+    matching: Live<MatchingSettings>,
     pub(crate) downloads: Live<DownloadSettings>,
     wants: Live<WantSettings>,
     pub(crate) indexer_settings: Live<TrackerSettings>,
@@ -619,6 +621,7 @@ impl Engine {
     )]
     pub fn new(
         settings: Live<EngineSettings>,
+        matching: Live<MatchingSettings>,
         downloads: Live<DownloadSettings>,
         wants: Live<WantSettings>,
         indexer_settings: Live<TrackerSettings>,
@@ -661,6 +664,7 @@ impl Engine {
                 file_work: Mutex::default(),
                 queuing: std::sync::Mutex::default(),
                 settings,
+                matching,
                 downloads,
                 wants,
                 store,
@@ -6737,18 +6741,25 @@ impl Engine {
         let parser = bowerbird_parser::for_kind(title.kind);
         // Every Part of the Title, so the Release's running time is Decide's (#2395).
         let parts = all_parts.clone();
-        let inputs = match self
+        let wanted_ids: Vec<PartId> = wanted.iter().map(|part| part.id.clone()).collect();
+        let title_id = title.id.clone();
+        let read = self
             .inner
             .store
-            .call(move |c| decide_inputs(c, &parts))
-            .await
-        {
-            Ok(inputs) => inputs,
+            .call(move |c| {
+                let inputs = decide_inputs(c, &parts)?;
+                let lengths = Lengths::read(c, &title_id, &wanted_ids)?;
+                Ok((inputs, lengths))
+            })
+            .await;
+        let (inputs, lengths) = match read {
+            Ok(read) => read,
             Err(error) => {
                 steps.push(NewStepResult::failed(Stage::Place, "store", error.into()));
                 return Placing::NeedsHelp(steps);
             }
         };
+        let matching = self.inner.matching.get();
         let languages = self.languages(title);
         let when_done = self.when_done();
         let place_unchecked = self.place_unchecked();
@@ -6883,16 +6894,21 @@ impl Engine {
                 .map(|container| (Header::from(container), Some(container.tracks.clone())))
                 .collect();
             let mut shown_name = file_name.clone();
+            // A video placed on its size alone has no tracks or length to judge.
+            let all_read = unread.is_none();
             let checked = match unread {
                 None => {
-                    let lengths: Vec<Option<Duration>> = read.iter().map(|c| c.duration).collect();
+                    let piece_lengths: Vec<Option<Duration>> =
+                        read.iter().map(|c| c.duration).collect();
                     let whole = Container {
-                        duration: lengths
+                        duration: piece_lengths
                             .iter()
                             .try_fold(Duration::ZERO, |sum, length| Some(sum + (*length)?)),
                         ..read[0].clone()
                     };
-                    if joined.is_some_and(|joined| !bowerbird_library::certain(joined, &lengths)) {
+                    if joined
+                        .is_some_and(|joined| !bowerbird_library::certain(joined, &piece_lengths))
+                    {
                         let reason = "numbered pieces, not certainly one film".to_owned();
                         Err((RefusalCause::Verify, reason, None))
                     } else {
@@ -6971,7 +6987,16 @@ impl Engine {
                         no_better = true;
                         Err((RefusalCause::Verify, why, None))
                     }
-                    None => Ok(reason),
+                    None => {
+                        let (held, listed) = lengths.of(&part_ids);
+                        // As the language, a pick is placed anyway (4.8).
+                        let judged = profile.filter(|_| all_read);
+                        match judged.and_then(|_| matching_refusal(&matching, &read, held, listed))
+                        {
+                            Some((cause, why)) => Err((cause, why, None)),
+                            None => Ok(reason),
+                        }
+                    }
                 }
             });
             tracing::debug!(
@@ -8621,6 +8646,75 @@ fn falls_short(
             Short::NoBetter(format!("measured {quality}: {line}"))
         })
     })
+}
+
+/// The `matching` checks (#2915) on a read video that would be placed: why it is refused.
+/// Any piece with no audio refuses the whole video.
+fn matching_refusal(
+    matching: &MatchingSettings,
+    read: &[Container],
+    held: Option<Duration>,
+    listed: Option<Duration>,
+) -> Option<(RefusalCause, String)> {
+    if matching.audio {
+        let silent = (read.iter()).find_map(|container| verify::no_audio(&container.tracks));
+        if let Some(why) = silent {
+            return Some((RefusalCause::NoAudio, why));
+        }
+    }
+    if !matching.replace_length {
+        return None;
+    }
+    let new = read.iter().map(|container| container.duration).sum();
+    let other = verify::other_length(held, new, listed);
+    other.map(|why| (RefusalCause::OtherLength, why))
+}
+
+/// What `matching.replace_length` compares a new video with: each wanted Part's held file,
+/// as its container gave its running time, with the other Parts it holds, and each Part's
+/// listed time. Not `DecideInputs::running`, which a held file's own time overwrites.
+struct Lengths {
+    held: HashMap<PartId, (Duration, Vec<PartId>)>,
+    listed: HashMap<PartId, u32>,
+}
+
+impl Lengths {
+    fn read(
+        connection: &rusqlite::Connection,
+        title_id: &TitleId,
+        wanted: &[PartId],
+    ) -> Result<Self, StoreError> {
+        let mut held = HashMap::new();
+        for part_id in wanted {
+            let Some(file) = media_file::on_disk(connection, part_id)? else {
+                continue;
+            };
+            // A piece's time is not the film's.
+            let Some(seconds) = file.header.running_seconds.filter(|_| file.piece.is_none()) else {
+                continue;
+            };
+            let others = media_file::sharing(connection, &file)?;
+            let running = Duration::from_secs(u64::from(seconds));
+            held.insert(part_id.clone(), (running, others));
+        }
+        let listed = want::running_minutes(connection, title_id)?;
+        Ok(Self { held, listed })
+    }
+
+    /// The held time of the one file that holds exactly `parts`, and their listed time
+    /// when each Part lists one.
+    fn of(&self, parts: &[PartId]) -> (Option<Duration>, Option<Duration>) {
+        let held = parts.split_first().and_then(|(first, rest)| {
+            let (running, others) = self.held.get(first)?;
+            let same = others.len() == rest.len() && rest.iter().all(|id| others.contains(id));
+            same.then_some(*running)
+        });
+        let listed = (parts.iter())
+            .map(|id| self.listed.get(id).map(|minutes| u64::from(*minutes) * 60))
+            .sum::<Option<u64>>()
+            .map(Duration::from_secs);
+        (held, listed)
+    }
 }
 
 /// Why [`falls_short`] refuses a file.

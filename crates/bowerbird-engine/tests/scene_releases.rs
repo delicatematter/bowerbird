@@ -199,7 +199,7 @@ async fn a_rar4_film_in_r00_volumes_is_placed_and_verified() {
         Scene {
             release: "Copper.Meadow.2019.720p.BluRay.x264-PLOVER",
             placed: "Copper Meadow (2019)/Copper Meadow (2019) [Bluray-720p].mkv",
-            bytes: 9_957,
+            bytes: 10_720,
             running_seconds: 117 * 60,
             width: 1280,
             height: 720,
@@ -218,7 +218,7 @@ async fn a_rar4_episode_in_part_volumes_is_placed_and_verified() {
         Scene {
             release: "Quiet.Orchard.S02E03.1080p.WEB.H264-PLOVER",
             placed: "Quiet Orchard (2020)/Season 02/Quiet Orchard - S02E03 [WEBDL-1080p].mkv",
-            bytes: 5_425,
+            bytes: 6_130,
             running_seconds: 22 * 60,
             width: 1920,
             height: 1080,
@@ -236,7 +236,7 @@ async fn a_rar5_film_in_part_volumes_is_placed_and_verified() {
         Scene {
             release: "Tin.Lighthouse.2016.1080p.BluRay.x264-PLOVER",
             placed: "Tin Lighthouse (2016)/Tin Lighthouse (2016) [Bluray-1080p].mkv",
-            bytes: 11_688,
+            bytes: 12_451,
             running_seconds: 101 * 60,
             width: 1920,
             height: 800,

@@ -2,8 +2,8 @@
 
 use std::time::Duration;
 
-use bowerbird_core::plugin::{Container, Unchecked};
-use bowerbird_core::{Incomplete, Kind, Quality};
+use bowerbird_core::plugin::{AudioTrack, Container, Tracks, Unchecked};
+use bowerbird_core::{Incomplete, Kind, Quality, RefusalCause};
 use bowerbird_rules::{CompiledProfile, Measured, Running};
 
 /// The Quality to record, what it was measured at, and why it passed.
@@ -151,6 +151,51 @@ pub(crate) fn size_only(
         "{}: only its size was checked",
         unchecked_reason(why)
     ))
+}
+
+/// How far apart, the longer over the shorter, two running times are another work's (#2915).
+/// Extended cuts run up to about 35% over their theatrical cut; another film ran 59%.
+pub(crate) const OTHER_LENGTH_PERCENT: u64 = 40;
+
+fn far_apart(a: Duration, b: Duration) -> bool {
+    let (shorter, longer) = if a <= b { (a, b) } else { (b, a) };
+    longer.as_millis() * 100 > shorter.as_millis() * u128::from(100 + OTHER_LENGTH_PERCENT)
+}
+
+/// Why a new video is not the held file's work: it runs far from the held file and, when the
+/// Part lists one, far from its listed time too, so a broken held file can still be fixed.
+/// Nothing when either file's running time is not read.
+pub(crate) fn other_length(
+    held: Option<Duration>,
+    new: Option<Duration>,
+    listed: Option<Duration>,
+) -> Option<String> {
+    let (held, new) = (held?, new?);
+    let off_listed = listed.is_none_or(|listed| far_apart(listed, new));
+    (far_apart(held, new) && off_listed).then(|| {
+        let listed = listed.map_or_else(|| "none".to_owned(), runtime);
+        format!(
+            "{} · held {} · new {} · listed {listed}",
+            RefusalCause::OtherLength.as_str(),
+            runtime(held),
+            runtime(new),
+        )
+    })
+}
+
+/// Why a video has no audio a person would watch it with: no audio track, or only commentary.
+/// Headers with no video track listed none: a reader that states no tracks.
+pub(crate) fn no_audio(tracks: &Tracks) -> Option<String> {
+    tracks.video.as_ref()?;
+    let commentary = |track: &AudioTrack| track.commentary == Some(true);
+    let what = if tracks.audio.is_empty() {
+        "no audio track".to_owned()
+    } else if tracks.audio.iter().all(commentary) {
+        format!("{} audio, all commentary", tracks.audio.len())
+    } else {
+        return None;
+    };
+    Some(format!("{} · {what}", RefusalCause::NoAudio.as_str()))
 }
 
 fn runtime(duration: Duration) -> String {
@@ -404,5 +449,132 @@ mod tests {
             ),
             "the claimed resolution, measured over the real running time"
         );
+    }
+
+    /// Replacement cases, `(case, held, new, listed, refused)`
+    /// in seconds. The edition swaps are public runtimes, not measured.
+    ///
+    /// Mutation: the listed-time condition dropped, `OTHER_LENGTH_PERCENT` at 30, or
+    /// `other_length` answering `None`: each fails.
+    #[test]
+    fn the_replacement_cases() {
+        let cases = [
+            (
+                "Paper Harbor replaced by Quill and Lantern",
+                3_600,
+                5_700,
+                3_600,
+                true,
+            ),
+            (
+                "Paper Harbor restored over Quill and Lantern",
+                5_700,
+                3_600,
+                3_600,
+                false,
+            ),
+            (
+                "Harbor of Glass: 20-min disc segment to the film",
+                960,
+                8_820,
+                8_820,
+                false,
+            ),
+            (
+                "Star Wars Episode II: partial disc stream to the film",
+                3_540,
+                8_520,
+                8_520,
+                false,
+            ),
+            (
+                "LOTR Fellowship: theatrical to Extended",
+                10_680,
+                13_680,
+                10_740,
+                false,
+            ),
+            (
+                "LOTR Two Towers: theatrical to Extended",
+                10_740,
+                14_100,
+                10_740,
+                false,
+            ),
+            (
+                "LOTR Return of the King: theatrical to Extended",
+                12_060,
+                15_780,
+                12_060,
+                false,
+            ),
+            (
+                "Kingdom of Heaven: theatrical to Director's Cut",
+                8_640,
+                11_640,
+                8_640,
+                false,
+            ),
+            (
+                "Aliens: theatrical to Special Edition",
+                8_220,
+                9_240,
+                8_220,
+                false,
+            ),
+            (
+                "Once Upon a Time in America: European to Extended",
+                13_740,
+                15_060,
+                8_340,
+                false,
+            ),
+        ];
+        let at = |seconds: u64| Some(Duration::from_secs(seconds));
+        for (case, held, new, listed, refused) in cases {
+            let got = other_length(at(held), at(new), at(listed));
+            assert_eq!(got.is_some(), refused, "{case}: {got:?}");
+        }
+        assert_eq!(
+            other_length(at(3_600), at(5_700), None).as_deref(),
+            Some("other_length · held 57m 33s · new 1h 30m · listed none"),
+            "with no listed time the held file decides"
+        );
+        assert_eq!(
+            other_length(None, at(5_700), at(3_600)),
+            None,
+            "held not read"
+        );
+        assert_eq!(
+            other_length(at(3_600), None, at(3_600)),
+            None,
+            "new not read"
+        );
+    }
+
+    /// Mutation: the commentary test on any track, not every, or no track read as sound: fails.
+    #[test]
+    fn no_audio_refuses_silence_and_commentary_alone() {
+        use bowerbird_core::plugin::VideoTrack;
+        let tracks = |audio: Vec<AudioTrack>| Tracks {
+            video: Some(VideoTrack::default()),
+            audio,
+            subtitles: Vec::new(),
+        };
+        let film = AudioTrack::default();
+        let commentary = AudioTrack {
+            commentary: Some(true),
+            ..AudioTrack::default()
+        };
+        assert_eq!(
+            no_audio(&tracks(Vec::new())).as_deref(),
+            Some("no_audio · no audio track")
+        );
+        assert_eq!(
+            no_audio(&tracks(vec![commentary.clone(), commentary.clone()])).as_deref(),
+            Some("no_audio · 2 audio, all commentary")
+        );
+        assert_eq!(no_audio(&tracks(vec![film, commentary])), None);
+        assert_eq!(no_audio(&Tracks::default()), None, "no tracks stated");
     }
 }

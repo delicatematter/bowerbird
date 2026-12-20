@@ -93,6 +93,8 @@
   "settings: engine.points.upscaled": "The name says upscaled.",
   "settings: engine.upgrade_language_when_done": "Let a done film or show upgrade to a better language.",
   "settings: local": "The same place as Bowerbird sees it, like `/data/torrents`.",
+  "settings: matching.audio": "Refuse a download with no audio, or only commentary.",
+  "settings: matching.replace_length": "Refuse a download far off the held file's length.",
   "settings: metadata.films": "Where to look up films.",
   "settings: metadata.shows": "Where to look up shows.",
   "settings: observability.log_level": "The lowest level of Bowerbird's own lines to write.",

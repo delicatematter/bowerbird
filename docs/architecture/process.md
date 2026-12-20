@@ -42,6 +42,12 @@
 **Because:** a product decision. An unstated track may be the one that counts, as `heard` already rules for a held file. With no known own language, any heard language may be the original.
 **Revisit if:** right videos are refused because a muxer left out the Matroska `Language` element (read as English, 8.36) on a track in another language.
 
+### A replacement far from both the held file and the listed time is another work
+**Chose:** under `matching.replace_length`, a video is refused as `other_length` when it runs more than 40% off the held file of the same Parts, the longer over the shorter, and also more than 40% off their listed time; with no listed time the held file decides. Under `matching.audio`, one with no audio track or only commentary tracks is refused as `no_audio`. Both run after the quality check, skip a pick, and refuse the Release as `wrong_language` does (#2915).
+**Over:** the held file alone, which locks in a broken held file (a short file held for a long film); the listed time alone, which refuses an extended cut (251 minutes held for 139 listed); keeping the replaced file for recovery, which costs disk.
+**Because:** an upgrade can replace a special with a much longer film, 59% apart. Extended cuts run up to about 35% over (Kingdom of Heaven's Director's Cut 35%). In our tests, both rules gave every case right and refused no held file. Headers that list no video track stated no tracks, so they decide nothing about audio.
+**Revisit if:** a right replacement is refused as `other_length`, or a wrong film within 40% of the held one is placed.
+
 ### A container Bowerbird does not read is refused by default
 **Chose:** a video in any other container (a disc image or folder, WMV, FLV) is refused as `unchecked`; `engine.place_unchecked` places it with only its size held to the Profile's Levels, and marks the media file `unchecked`.
 **Over:** placing it unread; a reader for every container.

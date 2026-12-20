@@ -13,6 +13,7 @@ mod held_rate;
 mod job;
 mod live_progress;
 mod match_attempt;
+mod matching_settings;
 mod moving;
 mod operations;
 mod pacing;
@@ -41,6 +42,7 @@ pub use job::{
     JUDGED_NOT_TAKEN, Job, JobState, Stage, StepOutcome, StepResult, TABLES, history as job_history,
 };
 pub use match_attempt::MatchAttempt;
+pub use matching_settings::MatchingSettings;
 pub use moving::{MoveFile, MoveMethod, MoveRefusal, MoveRefused, TitleMoveOutput};
 pub use operations::register;
 pub use pacing::PastJob;

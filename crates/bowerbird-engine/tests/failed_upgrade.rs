@@ -187,6 +187,7 @@ async fn lib(holder: Holder, failure: Failure) -> Lib {
     };
     let engine = Engine::new(
         Live::fixed(settings),
+        Live::fixed(Default::default()),
         Live::fixed(downloads),
         Live::fixed(WantSettings::default()),
         Live::fixed(world.indexer_settings.clone()),

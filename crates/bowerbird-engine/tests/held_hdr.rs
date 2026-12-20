@@ -344,7 +344,12 @@ async fn a_placed_dolby_vision_release_keeps_dolby_vision_in_its_name_and_record
         .join(&taken.name)
         .join(format!("{}.mkv", taken.name));
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    std::fs::write(&path, testing::matroska(Video::uhd())).unwrap();
+    let sound = testing::Track {
+        codec: "A_EAC3",
+        ..testing::Track::default()
+    };
+    let film = testing::matroska_tracks(Video::uhd(), None, &[sound]);
+    std::fs::write(&path, film).unwrap();
     let bytes = taken.bytes.unwrap();
     world.client.complete(
         &ClientDownloadId::new("fake-1"),

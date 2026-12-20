@@ -22,7 +22,7 @@
   "warnings": { "settings": ["wants.ask_after"], "config": [] },
   "stats": { "settings": [], "config": [] },
   "advanced": {
-    "settings": ["auth.lets_encrypt", "auth.public_url", "observability", "retention", "serve", "tmdb.rate_limit", "tvdb.pin"],
+    "settings": ["auth.lets_encrypt", "auth.public_url", "matching", "observability", "retention", "serve", "tmdb.rate_limit", "tvdb.pin"],
     "config": []
   }
 }

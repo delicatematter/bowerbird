@@ -57,6 +57,8 @@ pub(crate) fn complete_when_refused(cause: RefusalCause) -> bool {
         | RefusalCause::NoVideo
         | RefusalCause::WrongVideo
         | RefusalCause::WrongLanguage
+        | RefusalCause::OtherLength
+        | RefusalCause::NoAudio
         | RefusalCause::Unchecked
         | RefusalCause::Unsure => true,
     }

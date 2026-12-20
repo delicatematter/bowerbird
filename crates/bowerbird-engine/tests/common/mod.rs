@@ -174,6 +174,7 @@ impl World {
     ) -> Engine {
         Engine::new(
             Live::fixed(settings),
+            Live::fixed(Default::default()),
             Live::fixed(DownloadSettings::default()),
             Live::fixed(WantSettings::default()),
             Live::fixed(self.indexer_settings.clone()),
@@ -204,6 +205,7 @@ impl World {
         let plugins = plugins(&engine_settings);
         let engine = Engine::new(
             engine_settings,
+            settings.section().unwrap(),
             settings.section().unwrap(),
             settings.section().unwrap(),
             settings.section().unwrap(),

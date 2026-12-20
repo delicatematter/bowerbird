@@ -114,6 +114,7 @@ async fn fetching(world: &World, setup: Setup) -> (Engine, WantId) {
     };
     let engine = Engine::new(
         Live::fixed(settings),
+        Live::fixed(Default::default()),
         Live::fixed(setup.downloads),
         Live::fixed(WantSettings::default()),
         Live::fixed(world.indexer_settings.clone()),
@@ -838,6 +839,7 @@ async fn picked(world: &World) -> (Engine, WantId, i64) {
     };
     let engine = Engine::new(
         Live::fixed(world.settings()),
+        Live::fixed(Default::default()),
         Live::fixed(downloads),
         Live::fixed(WantSettings::default()),
         Live::fixed(world.indexer_settings.clone()),

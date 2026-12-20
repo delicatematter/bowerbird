@@ -25,17 +25,16 @@ SUBS = {
 
 
 def encode(out: Path, size: str, seconds: int, sample: bool) -> None:
-    """Bit-exact, so a rerun writes the same bytes. One frame a minute and no sound fit a full
-    running time in a few KB."""
+    """Bit-exact, so a rerun writes the same bytes. One frame a minute and one second of
+    silence fit a full running time in a few KB; the audio track is there, as in a real film."""
     rate = "24" if sample else "1/60"
-    audio = (
-        [
-            "-f", "lavfi", "-i", f"sine=frequency=440:sample_rate=48000:duration={seconds}",
-            "-c:a", "aac", "-b:a", "24k", "-ac", "1", "-flags:a", "+bitexact",
-        ]
-        if sample
-        else []
+    sound = f"sine=frequency=440:sample_rate=48000:duration={seconds}" if sample else (
+        "anullsrc=r=48000:cl=mono:d=1"
     )
+    audio = [
+        "-f", "lavfi", "-i", sound,
+        "-c:a", "aac", "-b:a", "24k", "-ac", "1", "-flags:a", "+bitexact",
+    ]
     subprocess.run(
         [
             "ffmpeg", "-hide_banner", "-loglevel", "error", "-y",

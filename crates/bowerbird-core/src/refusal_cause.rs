@@ -28,6 +28,11 @@ text_enum! {
         WrongVideo = "wrong_video",
         /// Every audio track of its video states a language, and none is taken (#2566).
         WrongLanguage = "wrong_language",
+        /// Its video runs far from the held file it would replace and from the listed
+        /// time: another work (#2915).
+        OtherLength = "other_length",
+        /// Its video has no audio track, or only commentary (#2915).
+        NoAudio = "no_audio",
         /// Its video's container is not read (a disc image, WMV, …) and
         /// `engine.place_unchecked` is off.
         Unchecked = "unchecked",
