@@ -605,6 +605,14 @@ pub fn read(path: &Path) -> Vec<u8> {
     std::fs::read(path).unwrap_or_else(|error| panic!("{}: {error}", path.display()))
 }
 
+/// `task_list`'s Tasks in the order queued; the list puts running ones first and ended ones last
+/// queued first.
+pub fn queue_order(listed: &serde_json::Value) -> Vec<serde_json::Value> {
+    let mut items = listed["items"].as_array().cloned().unwrap_or_default();
+    items.sort_by(|a, b| a["id"].as_str().cmp(&b["id"].as_str()));
+    items
+}
+
 /// Real now: the store stamps Jobs with its own clock, so a test clock starts here.
 pub fn now() -> i64 {
     bowerbird_core::date::now_seconds()

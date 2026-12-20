@@ -931,7 +931,8 @@ impl Engine {
         Ok(())
     }
 
-    /// The newest run's Tasks, a page of them, with its counts; with `titles`, each Title's.
+    /// The newest run's Tasks, a page of them: running, then queued, then ended, last queued first;
+    /// with its counts, and with `titles` each Title's.
     pub async fn list_tasks(
         &self,
         offset: Offset,
@@ -1127,17 +1128,47 @@ fn list(
             reason: task.reason,
         })
     };
-    let running_tasks = (in_state(connection, kinds, &run, TaskState::Running, i64::MAX)?)
-        .into_iter()
+    // Running, then queued oldest first, then ended last queued first; each part an index walk.
+    let running_records = in_state(connection, kinds, &run, TaskState::Running, i64::MAX)?;
+    let (from, mut left) = (offset.get() as usize, limit.get() as usize);
+    let mut records: Vec<TaskRecord> = (running_records.iter().skip(from).take(left))
+        .cloned()
+        .collect();
+    left -= records.len();
+    let from = from.saturating_sub(running_records.len());
+    let queued_count = usize::try_from(queued).unwrap_or_default();
+    let parts = [
+        ("= 'queued'", "id", from),
+        (
+            "NOT IN ('queued', 'running')",
+            "id DESC",
+            from.saturating_sub(queued_count),
+        ),
+    ];
+    for (state, order, from) in parts {
+        if left == 0 {
+            break;
+        }
+        let mut statement = connection.prepare(&format!(
+            "SELECT id, body FROM task WHERE run = ?1 AND json_extract(body, '$.state') {state}
+                 AND {} ORDER BY {order} LIMIT ?2 OFFSET ?3",
+            handled(4)
+        ))?;
+        let (left_sql, from_sql) = (i64::try_from(left), i64::try_from(from));
+        let page = params![
+            run.as_str(),
+            left_sql.unwrap_or(i64::MAX),
+            from_sql.unwrap_or(i64::MAX),
+            kinds.handled
+        ];
+        let part = decoded(statement.query_map(page, pair)?)?;
+        left -= part.len();
+        records.extend(part);
+    }
+    let running_tasks = (running_records.into_iter())
         .map(&served)
         .collect::<Result<_, _>>()?;
-    let mut statement = connection.prepare(&format!(
-        "SELECT id, body FROM task WHERE run = ?1 AND {} ORDER BY id LIMIT ?2 OFFSET ?3",
-        handled(4)
-    ))?;
-    let page = params![run.as_str(), limit.get(), offset.get(), kinds.handled];
-    let items = decoded(statement.query_map(page, pair)?)?
-        .into_iter()
+    let items = (records.into_iter())
         .map(&served)
         .collect::<Result<_, _>>()?;
     let titles = if titles {
@@ -1601,13 +1632,20 @@ mod tests {
             let mut second = tokio::time::interval(Duration::from_secs(1));
             second.tick().await;
             second.tick().await;
-            let items = self.listed().await.page.items;
+            let items = self.queue_order().await;
             items.into_iter().map(|t| (t.name, t.state)).collect()
         }
 
         fn release(&self) {
             self.probe.permits.add_permits(100);
             self.file_probe.permits.add_permits(100);
+        }
+
+        /// The listed Tasks in the order queued; the list puts running ones first.
+        async fn queue_order(&self) -> Vec<Task> {
+            let mut items = self.listed().await.page.items;
+            items.sort_by(|a, b| a.id.as_str().cmp(b.id.as_str()));
+            items
         }
 
         async fn listed(&self) -> TaskListOutput {
@@ -1617,9 +1655,9 @@ mod tests {
                 .unwrap()
         }
 
-        /// Each listed Task's state and reason.
+        /// Each listed Task's state and reason, in the order queued.
         async fn states(&self) -> Vec<(TaskState, Option<String>)> {
-            let items = self.listed().await.page.items;
+            let items = self.queue_order().await;
             items.into_iter().map(|t| (t.state, t.reason)).collect()
         }
 

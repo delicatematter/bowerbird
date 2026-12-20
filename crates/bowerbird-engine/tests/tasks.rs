@@ -109,9 +109,7 @@ impl Lib {
     /// The newest run's Tasks: `(kind, state, reason)`, in the order queued.
     async fn tasks(&self) -> Vec<(String, String, String)> {
         let listed = self.call("task_list", json!({})).await.unwrap();
-        listed["items"]
-            .as_array()
-            .unwrap()
+        common::queue_order(&listed)
             .iter()
             .map(|task| {
                 (
@@ -413,7 +411,8 @@ async fn a_move_of_five_files_queues_five_tasks_that_run_in_order() {
 
     assert_eq!(lib.move_to_archive(&title).await.len(), 5);
     let listed = lib.call("task_list", json!({})).await.unwrap();
-    let files: Vec<&str> = (listed["items"].as_array().unwrap().iter())
+    let queued = common::queue_order(&listed);
+    let files: Vec<&str> = (queued.iter())
         .map(|task| task["file"].as_str().unwrap())
         .collect();
     assert_eq!(files, FIVES);
@@ -452,7 +451,8 @@ async fn a_titles_recorded_file_moves_last_so_it_is_listed_where_it_was_until_th
 
     let task_ids = lib.move_to_archive(&title).await;
     let listed = lib.call("task_list", json!({})).await.unwrap();
-    let files: Vec<&str> = (listed["items"].as_array().unwrap().iter())
+    let queued = common::queue_order(&listed);
+    let files: Vec<&str> = (queued.iter())
         .map(|task| task["file"].as_str().unwrap())
         .collect();
     assert_eq!(files, [FIVES[0], FIVES[1], FIVES[3], FIVES[4], FIVES[2]]);

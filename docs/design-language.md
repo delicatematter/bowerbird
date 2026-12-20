@@ -56,7 +56,7 @@ Every page follows these rules. Each names what implements it. `design-check` (`
 26. What keeps Bowerbird from working shows in one banner under the menu and above the page, on every page.
     `HardErrors` (ui/src/hard-errors.tsx).
 27. A thing that opens and closes carries a chevron. An open list shows at most eight rows and scrolls inside.
-    None yet (#2957).
+    `TaskBar` (ui/src/task-bar.tsx).
 28. A list's heading carries the `?` that says what the list is for. The form that adds an entry explains nothing.
     `ListHead` (page-head.tsx) with `Help`.
 29. A column head that needs a word of explanation gives it on hover.

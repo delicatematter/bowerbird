@@ -620,14 +620,12 @@ button[aria-busy="true"] {
   color: var(--ink);
 }
 
-.site-header nav a[aria-current="page"]::after {
-  content: "";
-  position: absolute;
-  left: 12px;
-  right: 12px;
-  bottom: 0;
-  height: 2px;
-  background: var(--ink);
+/* Under its word alone, not its count: 4 px below the text. */
+.site-header nav a[aria-current="page"] .nav-word {
+  text-decoration: underline 2px var(--ink);
+  text-decoration-skip-ink: none;
+  text-underline-position: under;
+  text-underline-offset: 4px;
 }
 
 .nav-count {
@@ -708,14 +706,28 @@ button[aria-busy="true"] {
 }
 
 .task-name {
+  min-width: 0;
   overflow: hidden;
   color: var(--ink);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
+.task-chevron {
+  flex: none;
+  width: 10px;
+  height: 6px;
+  margin-left: auto;
+  background: var(--chevron) center / 10px 6px no-repeat;
+}
+
+.task-progress[aria-expanded="true"] .task-chevron {
+  transform: rotate(180deg);
+}
+
+/* Eight rows of 26 px, then the list scrolls inside itself. */
 .task-scroll {
-  max-height: 60vh;
+  max-height: calc(8 * 26px + 8px);
   overflow-y: auto;
 }
 
@@ -726,6 +738,7 @@ button[aria-busy="true"] {
 }
 
 .task-list td {
+  box-sizing: border-box;
   height: 26px;
   padding: 2px 16px 2px 0;
   color: var(--dim);
@@ -1409,8 +1422,8 @@ td .field-error {
     color: inherit !important;
   }
 
-  .site-header nav a[aria-current="page"]::after {
-    background: CanvasText;
+  .site-header nav a[aria-current="page"] .nav-word {
+    text-decoration-color: CanvasText;
   }
 
   .settings-side a[aria-current="page"] {
@@ -4753,11 +4766,6 @@ section > table.account-list:last-child {
   .site-header nav a {
     height: 44px;
     padding: 0 6px;
-  }
-
-  .site-header nav a[aria-current="page"]::after {
-    left: 6px;
-    right: 6px;
   }
 
   .search {

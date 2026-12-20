@@ -99,27 +99,27 @@ function Shell({ user, onChanged }: { user: User; onChanged: () => void }) {
         </Link>
         <nav>
           <Link to="/" current={path === "/" || tab === "library"}>
-            Library
+            <span className="nav-word">Library</span>
           </Link>
           <Link to="/wants" current={tab === "wants" || on("/wants")}>
-            Wants
+            <span className="nav-word">Wants</span>
           </Link>
           <Link to={DOWNLOADS_PATH} current={on(DOWNLOADS_PATH)}>
-            Downloads
+            <span className="nav-word">Downloads</span>
           </Link>
           {mode &&
             (showsCompare(mode) ? (
               <Link to={COMPARE_PATH} current={on(COMPARE_PATH)}>
-                Compare
+                <span className="nav-word">Compare</span>
               </Link>
             ) : (
               <Link to="/activity" current={on("/activity")}>
-                Activity
+                <span className="nav-word">Activity</span>
               </Link>
             ))}
           {warnings > 0 && <WarningsLink open={warnings} current={onWarnings} />}
           <Link to="/settings" current={!onWarnings && on("/settings")}>
-            Settings
+            <span className="nav-word">Settings</span>
           </Link>
         </nav>
         <SearchBar />
@@ -195,7 +195,7 @@ function WarningsLink({ open, current }: { open: number; current: boolean }) {
   const words = countOf(open, "open Warning");
   return (
     <Link to={WARNINGS_PATH} current={current}>
-      Warnings
+      <span className="nav-word">Warnings</span>
       <span className="nav-count alert" title={words} aria-label={words}>
         {open}
       </span>

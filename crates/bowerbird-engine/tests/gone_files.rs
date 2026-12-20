@@ -309,7 +309,7 @@ impl Harness {
         self.engine.run_tasks().await;
         worker.abort();
         let listed = self.call("task_list", json!({})).await;
-        (listed["items"].as_array().unwrap().iter())
+        (common::queue_order(&listed).iter())
             .map(|task| format!("{} {}", task["change"]["kind"], task["state"]).replace('"', ""))
             .collect()
     }

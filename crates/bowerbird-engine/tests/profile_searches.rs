@@ -273,7 +273,7 @@ impl Lib {
     /// The newest run's Tasks' states, in the order queued.
     async fn states(&self) -> Vec<String> {
         let listed = self.call("task_list", json!({})).await;
-        (listed["items"].as_array().unwrap().iter())
+        (common::queue_order(&listed).iter())
             .map(|task| task["state"].as_str().unwrap().to_owned())
             .collect()
     }
