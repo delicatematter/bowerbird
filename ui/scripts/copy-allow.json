@@ -1,16 +1,6 @@
 [
   {
     "file": "src/words.ts",
-    "text": "Tracker priority. Number to add to the overall score.",
-    "reason": "The project's own words for the Trackers help line (#2800)."
-  },
-  {
-    "file": "src/words.ts",
-    "text": "The files held are kept. No Release replaces them.",
-    "reason": "Locked needs an explanation, in one help line (#2757)."
-  },
-  {
-    "file": "src/words.ts",
     "text": "Select different Release",
     "reason": "Says exactly what the choice does (#1899)."
   },
@@ -106,7 +96,7 @@
   },
   {
     "file": "scripts/tooltips.json",
-    "text": "The lowest level of Bowerbird's own lines to write.",
+    "text": "The lowest level Bowerbird writes to its own log.",
     "reason": "A log level, not a Profile's Level."
   },
   {
@@ -153,5 +143,25 @@
     "file": "src/pages/MediaPathsStep.tsx",
     "text": "Folders for stand-up, documentaries or kids: add them after setup in x .",
     "reason": "#2107: this step explains more than a page does (#2519)."
+  },
+  {
+    "file": "src/pages/SettingsBlocks.tsx",
+    "text": "Bowerbird tells Jellyfin which folders changed after it places, replaces or deletes files, so Jellyfin rescans only those. With Sync watch data on, it also reads what each Jellyfin account played and stores when each film and show was last played, for the Watched column.",
+    "reason": "The project asked for the connection heading's mark to say why Bowerbird connects and what it fetches and stores."
+  },
+  {
+    "file": "src/pages/SettingsBlocks.tsx",
+    "text": "With Sync watch data on, Bowerbird reads what the Plex account behind its X-Plex-Token played and stores when each film and show was last played, for the Watched column.",
+    "reason": "The project asked for the connection heading's mark to say why Bowerbird connects and what it fetches and stores."
+  },
+  {
+    "file": "scripts/tooltips.json",
+    "text": "qBittorrent tells Bowerbird where each download was saved. If qBittorrent runs in its own container, that folder can have another path there than in Bowerbird, and Bowerbird then cannot find the files. Each entry says: this path in qBittorrent is this path in Bowerbird. Leave it empty when both see the same paths.",
+    "reason": "The project asked for a path mapping hint that says what it does and why it is needed."
+  },
+  {
+    "file": "scripts/tooltips.json",
+    "text": "Bowerbird tells Jellyfin which folders changed, by Bowerbird's paths. If Jellyfin runs in its own container, it can know those folders by other paths. Each entry says: this path in Bowerbird is this path in Jellyfin. Leave it empty when both see the same paths.",
+    "reason": "The project asked for a path mapping hint that says what it does and why it is needed."
   }
 ]

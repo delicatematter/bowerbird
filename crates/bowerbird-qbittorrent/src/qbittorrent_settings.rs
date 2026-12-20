@@ -29,11 +29,13 @@ pub struct QbittorrentSettings {
     /// If empty, qBittorrent uses the save folder of `category`.
     #[schemars(example = "/downloads")]
     pub save_path: Option<PathBuf>,
-    /// Needed when qBittorrent sees your folders at other paths.
+    /// qBittorrent tells Bowerbird where each download was saved. If qBittorrent runs in its
+    /// own container, that folder can have another path there than in Bowerbird, and Bowerbird
+    /// then cannot find the files. Each entry says: this path in qBittorrent is this path in
+    /// Bowerbird. Leave it empty when both see the same paths.
     ///
-    /// This happens when each runs in its own container. The first entry that matches turns
-    /// qBittorrent's path into Bowerbird's. A path no entry matches is used as qBittorrent gives
-    /// it.
+    /// The first entry that matches turns qBittorrent's path into Bowerbird's. A path no entry
+    /// matches is used as qBittorrent gives it.
     pub path_mappings: Vec<PathMapping>,
 }
 
@@ -93,7 +95,7 @@ pub struct PathMapping {
     /// A path as qBittorrent shows it, like `/downloads`.
     #[schemars(example = "/downloads")]
     pub client: PathBuf,
-    /// The same place as Bowerbird sees it, like `/data/torrents`.
+    /// That path as Bowerbird sees it, like `/data/torrents`.
     #[schemars(example = "/data/downloads")]
     pub local: PathBuf,
 }

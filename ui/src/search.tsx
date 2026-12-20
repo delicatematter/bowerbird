@@ -647,7 +647,7 @@ export function AddDialog(props: {
         {keptFiles > 0 && (
           <>
             <dt>
-              On disk <Help text="Files of it a scan found on disk" about="On disk" />
+              On disk <Help text="Files of this Title that a scan found on disk" about="On disk" />
             </dt>
             <dd>{countOf(keptFiles, "file")}</dd>
           </>

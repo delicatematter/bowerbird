@@ -276,8 +276,8 @@ test("the one Library is named once; other Config items by kind and id", () => {
 
 test("what a person sets up reads Tracker, never Indexer (#1225)", () => {
   assert.equal(WANT_STATE_LABEL.no_tracker, "No Tracker");
-  assert.equal(WANT_STATE_HELP.no_tracker, "No Tracker set up to search");
-  assert.equal(WANT_STATE_HELP.searching, "Asking the Trackers now");
+  assert.equal(WANT_STATE_HELP.no_tracker, "No Tracker is set up to search");
+  assert.equal(WANT_STATE_HELP.searching, "Bowerbird is asking the Trackers now");
   assert.equal(configKindMany("tracker"), "Trackers");
   assert.equal(configKindMany("adapter"), "Adapters");
   assert.equal(configItemWords("tracker", "lantern"), "Tracker lantern");
@@ -707,7 +707,7 @@ test("a product noun keeps its capital in a label, a count and a state", async (
   const matched = Array.from({ length: 17 }, (_, n) => ({ id: `title_${n}`, change: "matched" }));
   assert.equal(w.titleRunLabel(matched), "Matched 17 Titles");
   assert.equal(w.PART_STATE_LABEL.available, "In Library");
-  assert.equal(w.WANT_STATE_HELP.missing, "Out, not in the Library, nothing on the way");
+  assert.equal(w.WANT_STATE_HELP.missing, "It is out, but not in the Library or on its way");
   assert.deepEqual(w.RELEASE_CHOICE_LABEL, { best: "Best Release", pick: "Pick Release" });
   assert.equal(w.countsWords({ parts: 3, available: 1 }), "1 of 3 wanted episodes in Library");
 });

@@ -36,7 +36,7 @@ import {
   type SettingsDraft,
 } from "./draft";
 import type { Field, SaveFieldError, SecretListOutput, SettingsSaveOutput, Written } from "./types";
-import { capitalized, choiceWords, DEFAULT_HELP, everyError, groupWords, isFrequency, NOT_SET_UP, percentValue, rateBytes, REQUIRED, spanSeconds, type FieldMark } from "./words";
+import { capitalized, choiceWords, everyError, groupWords, isFrequency, NOT_SET_UP, percentValue, rateBytes, REQUIRED, spanSeconds, type FieldMark } from "./words";
 
 
 /** Why a simple field refuses `value`, before any save: what it takes. */
@@ -443,7 +443,7 @@ export function FieldEditor(props: { field: Field; access: Access; label?: strin
   const origin = simple(field) || field.pinned ? originMark(field, read.value, changed, access.origin?.(field.key), above) : undefined;
   // Without a mark, an unseen default still holds its room: the word may wrap to a line of its own (#2179).
   const room = !origin && simple(field) && field.default != null;
-  const states: StateWord[] = [...(origin ? [{ word: origin.origin, why: origin.why ?? DEFAULT_HELP }] : []), ...restarts];
+  const states: StateWord[] = [...(origin ? [{ word: origin.origin, why: origin.why }] : []), ...restarts];
   return (
     <div className={`field${changed ? " changed" : ""}${error ? " invalid" : ""}`} data-key={field.key} onBlur={leave}>
       {/* The Origin mark beside the key, so a mark coming or going never moves the input (#2008). */}
@@ -453,7 +453,7 @@ export function FieldEditor(props: { field: Field; access: Access; label?: strin
           states.length > 0 ? (
             <StateMarks help={field.description} name={name} id={described} states={states} />
           ) : (
-            room && <StateMarks name={name} states={[{ word: "Default", why: DEFAULT_HELP }]} room />
+            room && <StateMarks name={name} states={[{ word: "Default" }]} room />
           )
         }
       >
@@ -490,7 +490,7 @@ export function FieldEditor(props: { field: Field; access: Access; label?: strin
 }
 
 /** One state a row or group head names: its word, and the fact behind it. Every word but Restarts is an Origin. */
-type StateWord = { word: FieldMark | "Restarts"; why: string };
+type StateWord = { word: FieldMark | "Restarts"; why?: string };
 
 /**
  * A row's or group head's state words, then its one question mark (ui.md): it holds the key's help, then each state's.
@@ -509,11 +509,15 @@ export function StateMarks(props: { help?: string | null; name: string; id?: str
         </Fragment>
       ))}
       <Help
-        text={tips.map((tip, at) => (
-          <span key={at} className="tip-line">
-            {tip}
-          </span>
-        ))}
+        text={
+          tips.length > 0
+            ? tips.map((tip, at) => (
+                <span key={at} className="tip-line">
+                  {tip}
+                </span>
+              ))
+            : undefined
+        }
         about={`${name} ${states.map((state) => state.word.toLowerCase()).join(" ")}`}
         id={room ? undefined : id}
       />

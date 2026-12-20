@@ -7,7 +7,7 @@ use tracing_subscriber::filter::LevelFilter;
 #[serde(default, deny_unknown_fields)]
 #[schemars(extend("x-order" = ["log_level", "metrics"]))]
 pub struct ObservabilitySettings {
-    /// The lowest level of Bowerbird's own lines to write.
+    /// The lowest level Bowerbird writes to its own log.
     pub log_level: LogLevel,
     /// Serve `/metrics`, which the Stats page draws from.
     ///

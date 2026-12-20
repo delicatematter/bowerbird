@@ -46,7 +46,7 @@ pub struct Library {
     ///
     /// A new Title goes to the first one with a placement rule it matches.
     pub media_paths: Vec<MediaPath>,
-    /// Ask first if a scan finds over this share of files gone.
+    /// A scan asks first if more than this share of files are gone.
     ///
     /// Per Media path: the scan stops and asks you to confirm before removing them from the
     /// library. This guards against a disk that is not mounted.

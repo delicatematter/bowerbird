@@ -272,7 +272,7 @@ export function Activity() {
       {read.value.oldest_at && (
         <p className="muted">
           Kept since <When at={read.value.oldest_at} />
-          <Help text={<>Events deleted after <code>retention.events</code></>} about="Kept since" />
+          <Help text={<>Events older than <code>retention.events</code> are deleted</>} about="Kept since" />
         </p>
       )}
     </section>

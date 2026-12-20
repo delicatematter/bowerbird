@@ -21,7 +21,7 @@ pub struct SeedingRule {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(example = "7d")]
     pub seed_time: Option<Span>,
-    /// Remove at the first condition met, or once all are.
+    /// Remove when any condition is met, or only when all are.
     #[serde(default, skip_serializing_if = "RemoveWhen::is_any")]
     pub remove_when: RemoveWhen,
 }

@@ -353,9 +353,9 @@ export type AudioTrack = {
 
 /** A copy's built-in, and the hash of the built-in's YAML when it was copied. */
 export type BasedOn = {
-  /** SHA-256 of its YAML, in hex. */
+  /** The SHA-256 hash of that built-in's YAML, in hex. */
   hash: string;
-  /** Its built-in, whose YAML it was copied from. */
+  /** The built-in it was copied from. */
   id: AdapterId;
 };
 
@@ -3527,7 +3527,7 @@ export type SeedingRule = {
   managed: boolean;
   /** Removed once its upload ratio reaches this. */
   ratio?: number | null;
-  /** Remove at the first condition met, or once all are. */
+  /** Remove when any condition is met, or only when all are. */
   remove_when?: RemoveWhen;
   /** Removed once it has seeded this long. */
   seed_time?: Span | null;

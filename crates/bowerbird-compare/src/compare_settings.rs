@@ -11,9 +11,9 @@ use serde::{Deserialize, Serialize};
 #[serde(default, deny_unknown_fields)]
 #[schemars(extend("x-order" = ["sonarr", "radarr"]))]
 pub struct CompareSettings {
-    /// The Sonarr whose shows Shadow compares.
+    /// The Sonarr to compare Shadow's show picks with.
     pub sonarr: Connection,
-    /// The Radarr whose films Shadow compares.
+    /// The Radarr to compare Shadow's film picks with.
     pub radarr: Connection,
 }
 

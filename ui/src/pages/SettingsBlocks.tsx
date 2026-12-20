@@ -558,8 +558,22 @@ export function ItemErrors({ file, errors, fields }: { file?: Item; errors: Save
 }
 
 /** One Config item's fields in the nearest Draft, with what refused it, on disk or in the last save. */
+/** Why Bowerbird connects to a Jellyfin or Plex server, and what it fetches and keeps: behind the heading's mark. */
+const CONNECTION_HELP: Record<string, string> = {
+  jellyfin_sink:
+    "Bowerbird tells Jellyfin which folders changed after it places, replaces or deletes files, so Jellyfin rescans only those. With Sync watch data on, it also reads what each Jellyfin account played and stores when each film and show was last played, for the Watched column.",
+  plex_server:
+    "With Sync watch data on, Bowerbird reads what the Plex account behind its X-Plex-Token played and stores when each film and show was last played, for the Watched column.",
+};
+
+/** Kinds whose hint sits on their Settings heading (`ConnectionHelp`), so their dialogs draw none. */
+const HINT_ON_HEADING = new Set(["jellyfin_sink", "plex_server"]);
+
+const withoutHints = (field: Field): Field => ({ ...field, description: null, fields: field.fields.map(withoutHints) });
+
 function ItemFields(props: { kind: string; id: string; fields: Field[]; file?: Item }) {
-  const { kind, id, file, fields } = props;
+  const { kind, id, file } = props;
+  const fields = HINT_ON_HEADING.has(kind) ? props.fields.map(withoutHints) : props.fields;
   const { access, drafted, errors } = useItemAccess(props);
   return (
     <>
@@ -585,7 +599,8 @@ export function ConfigList({ kind }: { kind: string }) {
   const one = configKindOne(kind) ?? kind;
   const many = configKindMany(kind) ?? kind;
   const empty = list.status === "ready" && (list.value.kinds[0]?.items ?? []).length === 0;
-  const head = <ListHead title={many} add={<AddButton thing={one} quiet={empty} onClick={() => setOpen({})} />} />;
+  const help = CONNECTION_HELP[kind];
+  const head = <ListHead title={help ? <>{many} <Help text={help} about={many} /></> : many} add={<AddButton thing={one} quiet={empty} onClick={() => setOpen({})} />} />;
   if (list.status !== "ready") {
     return (
       <>
@@ -828,7 +843,7 @@ function ItemForm(props: Parameters<typeof ConfigItemForm>[0]) {
   );
 }
 
-const MediaPathOrderHelp = () => <Help text="The first that takes a new film or show gets it" about="Media path order" />;
+const MediaPathOrderHelp = () => <Help text="The first Media path to take a new Title gets it" about="Media path order" />;
 
 /** A Media path as the board draws it. */
 type Placed = {
@@ -1052,7 +1067,7 @@ export function MediaPaths(props: { kinds?: readonly string[] }) {
             <h3 className="media-column-head">
               <span>
                 {NOTHING_NEW_LABEL}
-                <Help text="Keeps its files; takes only a pick or a move" about={NOTHING_NEW_LABEL} />
+                <Help text="It keeps its files and takes only a pick or a move" about={NOTHING_NEW_LABEL} />
               </span>
             </h3>
             <ul className="media-cards">
@@ -1204,7 +1219,7 @@ function useRemove(props: Removal) {
       button: (
         <span className="nowrap">
           <BinButton label={label} disabled />
-          <Help text="The last Media path stays" about={label} />
+          <Help text="The last Media path cannot be removed" about={label} />
         </span>
       ),
       confirm: null,
@@ -1356,7 +1371,7 @@ function DefaultCard(props: {
       <span className="media-default-head">
         <span>
           {words}
-          <Help text={`A ${kind} no card above takes`} about={words} />
+          <Help text={`Where a ${kind} goes when no card above takes it`} about={words} />
         </span>
         {entry && <PathState id={entry.id} status={entry.status} suffix={suffix} />}
       </span>

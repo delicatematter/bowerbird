@@ -96,7 +96,7 @@ test("the Jellyfin list's heading, its empty line and its Add name it one way", 
   const page = await mount(subpage("connections"), "/settings/connections", empty);
   assert.ok(page.find("Add Jellyfin server", "button"));
   const heads = page.findAll((element) => element.matches(".list-head h2, .list-head h3")).map(words);
-  assert.ok(heads.includes("Jellyfin servers"), heads.join(" | "));
+  assert.ok(heads.some((head) => /^Jellyfin servers\b/.test(head)), heads.join(" | "));
   assert.match(page.text(), /No Jellyfin servers/);
   assert.doesNotMatch(page.text(), /[Ss]ink/);
 });

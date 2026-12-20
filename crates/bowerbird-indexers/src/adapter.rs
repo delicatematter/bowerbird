@@ -116,9 +116,9 @@ pub struct Adapter {
 #[serde(deny_unknown_fields)]
 #[schemars(extend("x-order" = ["id", "hash"]))]
 pub struct BasedOn {
-    /// Its built-in, whose YAML it was copied from.
+    /// The built-in it was copied from.
     pub id: AdapterId,
-    /// SHA-256 of its YAML, in hex.
+    /// The SHA-256 hash of that built-in's YAML, in hex.
     pub hash: String,
 }
 

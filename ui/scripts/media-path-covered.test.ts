@@ -97,7 +97,7 @@ test("no two controls on Settings > Storage share a name, and a placement mark n
     .findAll((element) => element.tagName === "BUTTON" && !(element as HTMLButtonElement).disabled)
     .map((button) => button.getAttribute("aria-label") ?? words(button));
   assert.deepEqual(names.filter((name, at) => names.indexOf(name) !== at), []);
-  assert.equal(tip(page, "Hard link on standup"), "A second name for the download's file; no extra space");
+  assert.equal(tip(page, "Hard link on standup"), "A second name for the download's file. No extra space");
 });
 
 const fallback = (kind: string) => document.querySelector<HTMLElement>(`.media-column[data-kind="${kind}"] .media-default`) as HTMLElement;

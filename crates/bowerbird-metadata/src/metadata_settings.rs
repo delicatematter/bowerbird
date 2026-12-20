@@ -67,7 +67,7 @@ pub const PROJECT_RELAY: &str = "https://relay.bowerbird.sh";
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct RelaySettings {
-    /// Where a source set to `relay` is asked.
+    /// Where to ask when a source is set to `relay`.
     ///
     /// The project's relay by default; your own relay's works the same. Empty, `relay` cannot
     /// be used.

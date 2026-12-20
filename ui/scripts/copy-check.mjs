@@ -206,6 +206,16 @@ function strings(file, code) {
       case "TSTypeAnnotation":
       case "TSTypeParameterInstantiation":
         return;
+      // A hint kept in a constant or function named ...Help or ...Tip is a tooltip, as a Help text is.
+      case "VariableDeclarator":
+      case "FunctionDeclaration": {
+        const hint = /(HELP|TIP|Help|Tip)$/.test(node.id?.name ?? "");
+        if (!hint) break;
+        inTooltip++;
+        for (const value of Object.values(node)) if (value && typeof value === "object") walk(value);
+        inTooltip--;
+        return;
+      }
       case "Property":
         // A key, `"media path choice": …`, is matched against data, not read.
         if (!node.computed) asCode(node.key);
@@ -333,7 +343,8 @@ for (const path of files(src).sort()) {
       if (words > MAX) console.log(`${where}\t${words}\t${text}`);
       continue;
     }
-    const why = words > MAX ? `${words} words` : explains(text);
+    // A hint behind a question mark may be a sentence; the page itself may not.
+    const why = words > MAX ? `${words} words` : tooltip ? null : explains(text);
     // A name in code, not page text: one lowercase word ("display-name"), or text without a
     // capital that code reads (a selector, "button, select, textarea").
     const name = !unit && !label && !pageText && (/^[a-z_-]+$/.test(text) || (read && !/\p{Lu}/u.test(text)));

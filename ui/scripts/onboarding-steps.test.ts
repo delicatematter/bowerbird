@@ -604,7 +604,7 @@ test("the Import step's Profile tip reads as a whole sentence", async () => {
   const page = await mount(Onboarding, "/start?step=import", { ...answers(), onboarding_get: ONBOARDING, import_get: IMPORT_IDLE, profile_list: PROFILES });
   const mark = page.find("About Profile", "button");
   const tip = words(document.getElementById(mark.getAttribute("aria-describedby") ?? "") as HTMLElement);
-  assert.match(tip, /^Applies to a Title whose own Profile has no match$/);
+  assert.match(tip, /^Used when an imported Title's own Profile has no match$/);
   assert.ok(tip.length <= 60, tip);
 });
 

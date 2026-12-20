@@ -581,7 +581,7 @@ function ImportStep({ onNext, skip }: { onNext: () => void; skip: SkipButton }) 
       ))}
       <label>
         <span>
-          Profile <Help text="Applies to a Title whose own Profile has no match" about="Profile" />
+          Profile <Help text="Used when an imported Title's own Profile has no match" about="Profile" />
         </span>
         <ProfileSelect value={profileId} onChange={setProfile} />
         {beside("profile_id")}

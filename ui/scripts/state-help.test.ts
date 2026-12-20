@@ -129,6 +129,6 @@ test("a done film whose file meets no Level reads In Library, and Upgrade beside
     adapter_list: { adapters: [] }, tracker_list: { trackers: [] },
     profile_list: { new_want_profile_id: "any", new_want_users: {}, profiles: [], titles: {} },
   });
-  assert.equal(tip(page, "In Library"), "All asked for here");
+  assert.equal(tip(page, "In Library"), "Everything asked for is here");
   assert.equal(tip(page, "Upgrade"), "No Level for 480p");
 });

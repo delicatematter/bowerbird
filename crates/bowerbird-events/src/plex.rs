@@ -31,7 +31,7 @@ pub struct PlexServer {
     /// Plex's address, like `http://plex:32400`.
     #[schemars(example = "http://plex:32400")]
     pub url: String,
-    /// An `X-Plex-Token` of the account whose plays are read.
+    /// The `X-Plex-Token` of the account to read plays from.
     pub token: SecretName,
     /// Reads what was watched in Plex, for the Watched column.
     ///

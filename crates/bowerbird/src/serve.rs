@@ -34,7 +34,7 @@ pub struct ServeSettings {
     /// The address and port to serve pages, REST and MCP on.
     #[schemars(example = "127.0.0.1:7979")]
     pub listen: SocketAddr,
-    /// Shadow chooses Releases, fetches nothing.
+    /// In Shadow, Bowerbird chooses Releases but fetches nothing.
     pub mode: Mode,
 }
 

@@ -10,9 +10,9 @@ use crate::stall::Limits;
 #[serde(default, deny_unknown_fields)]
 #[schemars(extend("x-order" = ["replace_not_started_after", "replace_stalled_after"]))]
 pub struct DownloadSettings {
-    /// How long with no byte before looking for another Release.
+    /// How long to wait for data before trying another Release.
     pub replace_not_started_after: Span,
-    /// How long stalled before looking for another Release.
+    /// How long a download can stall before trying another Release.
     pub replace_stalled_after: Span,
 }
 

@@ -44,10 +44,12 @@ pub struct JellyfinSink {
     /// The `watch_sync` Schedule reads every Jellyfin user's plays; any one counts.
     #[serde(default)]
     pub sync_watch_data: bool,
-    /// Needed when Jellyfin sees your Library at other paths.
+    /// Bowerbird tells Jellyfin which folders changed, by Bowerbird's paths. If Jellyfin runs in
+    /// its own container, it can know those folders by other paths. Each entry says: this path
+    /// in Bowerbird is this path in Jellyfin. Leave it empty when both see the same paths.
     ///
-    /// This happens when each runs in its own container. The first entry that matches turns
-    /// Bowerbird's path into Jellyfin's. A path no entry matches is sent as Bowerbird sees it.
+    /// The first entry that matches turns Bowerbird's path into Jellyfin's. A path no entry
+    /// matches is sent as Bowerbird sees it.
     #[serde(default)]
     pub path_mappings: Vec<PathMapping>,
 }
@@ -59,7 +61,7 @@ pub struct PathMapping {
     /// A path as Bowerbird sees it, like a Media path's.
     #[schemars(example = MediaPath::EXAMPLE)]
     pub local: PathBuf,
-    /// The same place as Jellyfin sees it.
+    /// That path as Jellyfin sees it.
     #[schemars(example = PathMapping::JELLYFIN_EXAMPLE)]
     pub jellyfin: PathBuf,
 }

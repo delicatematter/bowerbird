@@ -343,37 +343,37 @@ export const WANT_STATE_LABEL: Record<WantState, string> = {
 
 /** Each Want state's one line behind its question mark: plain words, no stage names. */
 export const WANT_STATE_HELP: Record<WantState, string> = {
-  needs_pick: "Several Titles fit its name: choose one",
+  needs_pick: "Several Titles match its name. Pick one.",
   not_matched: "The metadata source has not matched it yet",
   needs_help: "A download or file failed and needs your choice",
   error: "The download client stopped a download on an error",
-  client_down: "No answer from the download client",
-  no_tracker: "No Tracker set up to search",
+  client_down: "The download client is not answering",
+  no_tracker: "No Tracker is set up to search",
   read_only: "Its Media path takes no new files",
   no_place: "No Media path takes it",
   stalled: "A download stopped moving",
   not_started: "A download has had no data yet",
-  paused: "A download paused in the download client",
-  downloading: "In the download client",
+  paused: "A download is paused in the download client",
+  downloading: "It is downloading in the download client",
   shadowed: "Bowerbird chose a Release and downloaded nothing",
-  queued: "Release taken, waiting for the download client",
-  processing: "Unpacking, checking or moving into the Library",
-  choosing: "Collecting Releases to choose the best",
-  searching: "Asking the Trackers now",
-  stopped: "Download canceled: waits for Search now or a pick",
-  missing: "Out, not in the Library, nothing on the way",
-  unreleased: "All out so far here, more to come",
-  may_return: "All here, the show may get more episodes",
-  off_target: "All here, a file off its size target",
-  available: "All asked for here",
-  canceled: "Nothing wanted, files kept",
+  queued: "A Release is taken and waits for the download client",
+  processing: "It is being unpacked, checked or moved into the Library",
+  choosing: "Bowerbird is collecting Releases to pick the best",
+  searching: "Bowerbird is asking the Trackers now",
+  stopped: "The download was canceled. It waits for Search now or a pick",
+  missing: "It is out, but not in the Library or on its way",
+  unreleased: "Everything released so far is here. More is still to come.",
+  may_return: "Everything is here. The show may get more episodes",
+  off_target: "Everything is here, but a file is off its size target",
+  available: "Everything asked for is here",
+  canceled: "Nothing is wanted. Its files stay",
 };
 
 /** Behind a Want's Wants better reason (#2791). */
 export const WANTS_BETTER_REASON_HELP: Record<WantsBetterReason, string> = {
-  below_top_level: "A file below the Profile's top Level, or at none",
-  off_target: "A file off its Level's size target",
-  language_standing: "A file whose languages rank below the best on the Languages list",
+  below_top_level: "A file is below the Profile's top Level or meets none",
+  off_target: "A file is off its Level's size target",
+  language_standing: "A file's language ranks below the best on the Languages list",
 };
 
 /** A Want state's help for its Kind: a film not out yet waits for one date, not for more episodes. */
@@ -391,9 +391,9 @@ export const JOB_OUTCOME_LABEL: Record<JobOutcome, string> = {
 
 /** Canceled needs none: who canceled sits beside it. */
 export const JOB_OUTCOME_HELP: Partial<Record<JobOutcome, string>> = {
-  nothing_found: "Nothing listed by the Trackers asked",
-  none_fit: "Releases seen, none taken",
-  failed: "An error, or no Tracker answered",
+  nothing_found: "The Trackers it asked listed nothing",
+  none_fit: "It saw Releases but took none",
+  failed: "It hit an error, or no Tracker answered",
 };
 
 /** What a Want's last search or match try came to. */
@@ -415,7 +415,7 @@ export const ATTEMPT_OUTCOME_LABEL: Record<AttemptOutcome, string> = {
 /** Behind a last search's word; a match try's words need none. */
 export const ATTEMPT_OUTCOME_HELP: Partial<Record<AttemptOutcome, string>> = {
   none_fit: JOB_OUTCOME_HELP.none_fit,
-  nothing_found_yet: "Nothing listed so far; still looking",
+  nothing_found_yet: "Nothing listed so far. It is still looking",
   failed: JOB_OUTCOME_HELP.failed,
 };
 
@@ -1202,11 +1202,11 @@ export function scanNews(scan: { adopted: number; unmatched: number; gone: numbe
 
 /** What the first Placement method a Media path tries is, and what it costs: its label's tooltip. */
 export const PLACEMENT_METHOD_WORDS: Record<PlacementMethod, string> = {
-  block_share: "Shares the download's blocks; no extra space",
-  reflink: "A copy sharing the download's blocks; no extra space",
-  hardlink: "A second name for the download's file; no extra space",
-  copy: "A full copy of the download; takes its size again",
-  move: "Moved out of the Unpack folder; no extra space",
+  block_share: "Shares the download's blocks and uses no extra space",
+  reflink: "Copies by sharing the download's blocks. No extra space",
+  hardlink: "A second name for the download's file. No extra space",
+  copy: "A full copy of the download. It takes its size again",
+  move: "Moves the file out of the Unpack folder. No extra space",
 };
 
 /** A typed folder's state on onboarding's Media paths step, from `media_path_check` (#2519), and a Settings Media path's probe. */
@@ -1348,9 +1348,6 @@ export const REQUIRED = "Required";
 
 /** The one mark beside a Field's key (#2008). An environment or flag Origin pins its key, so it reads Pinned. */
 export type FieldMark = "Default" | "File" | "Pinned";
-
-/** Behind the default's mark; the other marks name their file or reason. */
-export const DEFAULT_HELP = "Nothing saved: Bowerbird's own value applies";
 
 export const CONFIG_ACTION_LABEL: Record<ConfigAction, string> = {
   create: "added",
@@ -2189,14 +2186,14 @@ export const BOWERBIRD_NOTHING_WORDS: Record<BowerbirdNothing["cause"], string> 
 };
 
 export const BOWERBIRD_NOTHING_HELP: Record<BowerbirdNothing["cause"], string> = {
-  not_wanted: "No open Want, or outside its Scope",
+  not_wanted: "No open Want has it, or it is outside the Scope",
   not_matched: WANT_STATE_HELP.not_matched,
-  not_listed: "Wanted, but Bowerbird does not list it yet",
+  not_listed: "It is wanted, but Bowerbird has not listed it yet",
   refused: "A Refusal names their Release",
-  ruled_out: "Judged, and not taken",
-  choosing: "Judged, and still choosing",
-  same_as_their_file: "Judged, and no better than the file held",
-  not_seen: "No stored Release has their name",
+  ruled_out: "Bowerbird judged their Release and did not take it",
+  choosing: "Bowerbird judged their Release and is still choosing",
+  same_as_their_file: "Their Release is no better than the file held",
+  not_seen: "Bowerbird has stored no Release with their name",
 };
 
 /** A cell that chose nothing. */
