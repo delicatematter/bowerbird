@@ -668,7 +668,6 @@ function Group(props: { field: Field; access: Access; name: string; value: unkno
         </FieldKey>
         <div className="field-value">
           {held?.words ?? (field.pinned ? <span className="pinned-value">{unsetWord(field)}</span> : <span className="pill pill-off">Unset</span>)}
-          {/* Not "Set": that is a Secret's state word. */}
           {field.nullable && !field.pinned && (
             <button type="button" aria-label={`Edit ${name}`} disabled={disabled} onClick={() => setOpen(true)}>
               Edit
