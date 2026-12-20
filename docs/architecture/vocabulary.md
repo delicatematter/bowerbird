@@ -464,8 +464,8 @@ The data the plugin-point traits take and return. `Release`, `ParsedRelease`, `P
 | Verdict | `Verdict` | `verdict` | `accept` or `reject`. |
 | Rule chain | `RULE_CHAIN` | | The fixed Rules every Release passes. Crate `bowerbird-rules`. |
 | Chain decision | `ChainDecision`, `RuleDecision` | `rules[]` | What the whole Rule chain says about one Release. |
-| Chain settings | `ChainSettings`, `ChainSettingsOf` | `engine.languages`, `engine.place_unchecked`, `matching.alias_language`, `matching.name_with_id` | The settings the Rule chain reads, from one snapshot. |
-| Name checks | `NameChecks`, `MatchingSettings::names`, `NAME_NOT_THE_TITLES`, `ALIAS_WITHOUT_YEAR` | `matching.alias_language`, `matching.name_with_id` | The `matching` switches `title_match` reads, both on by default: names count by language, and a Release whose id agrees is still refused for a name none of the Title's. |
+| Chain settings | `ChainSettings`, `ChainSettingsOf` | `engine.languages`, `engine.place_unchecked`, `matching.alias_language`, `matching.name_with_id`, `matching.extras` | The settings the Rule chain reads, from one snapshot. |
+| Name checks | `NameChecks`, `MatchingSettings::names`, `NAME_NOT_THE_TITLES`, `ALIAS_WITHOUT_YEAR` | `matching.alias_language`, `matching.name_with_id`, `matching.extras` | The `matching` switches a Release's name is judged by, all on by default: names count by language, a Release whose id agrees is still refused for a name none of the Title's, and a Release named as extras is refused. |
 | Built-in Profile | `builtin_profiles` | | `4k-web`, `4k`, `4k-bluray`, `1080p`, `1080p-bluray`, `any`; a Config Profile of the same id replaces one. |
 | Profiles | `Profiles`, `CompiledProfile`, `ProfileSummary` | `profile_list` | Every Profile by id, compiled; listed with its origin. |
 | Profile check | `ProfileCheck`, `LevelCheck` | `profile_check`, `release_name`, `part_count`, `lacked`, `why`, `rule_reason`, `language_judged` | Judging a release name or Quality against a Profile, Level by Level, and a name by the Rules that read it alone. |
@@ -678,7 +678,7 @@ Compare: in Shadow, Bowerbird's Shadow choices set against what Sonarr and Radar
 | Entry function | `ScriptFunction` | `function` | The Script function a caller names. |
 | Settings | `Settings` | `settings` | How the process runs: `settings.yaml`, the environment, which wins over it, and `--log-level`, which wins over both. Not the UI's Settings. |
 | Settings section | `SettingsSection`, `<Area>Settings` | | Part of the Settings under its own top-level key. |
-| Matching settings | `MatchingSettings` | `matching` | The switches of the checks that refuse a wrong file, each on by default. Not the Match or the Matcher. |
+| Matching settings | `MatchingSettings` | `matching` | The switches of the safety nets that refuse a wrong Release or file, each on by default; Settings > Advanced lists them. Primary matching (the Tracker's id, the name, the year) has none; with `name_with_id` off an agreeing id skips the name. Not the Match or the Matcher. |
 | State folder | `Folders::state` | `/state`, `--state-folder` | The database, `config/`, `settings.yaml` and `bowerbird.lock`. |
 | State lock | `StateLock` | `bowerbird.lock` | An exclusive system lock on a file in the State folder, taken by `serve` before it touches anything there. A second `serve` on the folder ends at once. The system drops it when the process ends. `bowerbird secret` does not take it. |
 | Secret | `Secrets`, `SecretName`, `Plaintext`, `Event::SecretSaved`, `Event::SecretRemoved` | `secrets`, `secret_list`, `secret_remove`, `secret_saved`, `secret_removed`, `<name>.sealed`, `bowerbird secret` | A value sealed at rest, one `.sealed` file each; a field holds its name or, left empty, uses the one under its own key. The relay holds its own `Plaintext` copy: it links no `bowerbird-secrets`. |

@@ -2543,6 +2543,11 @@ table.columns td {
   overflow-wrap: anywhere;
 }
 
+/* Advanced > Matching: an explainer and its example, one paragraph each. */
+table.matching td p {
+  margin: 0;
+}
+
 .list {
   border-radius: var(--radius);
   background: var(--graphite);

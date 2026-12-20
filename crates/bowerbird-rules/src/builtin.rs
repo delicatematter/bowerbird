@@ -263,9 +263,9 @@ pub(crate) fn reject_disc(candidate: &Candidate<'_>) -> Decision {
 /// Why a pack of extras is refused, by this Rule and by Decide's reading of its Parts.
 pub const EXTRAS_REFUSED: &str = "extras, names no episode";
 
-/// A pack of extras holds no episode, so it fills no Want.
+/// A pack of extras holds no episode, so it fills no Want. `matching.extras` off takes it.
 pub(crate) fn reject_extras(candidate: &Candidate<'_>) -> Decision {
-    if candidate.parsed.extras {
+    if candidate.parsed.extras && candidate.names.extras {
         Decision::reject(EXTRAS_REFUSED)
     } else {
         Decision::accept("not extras")

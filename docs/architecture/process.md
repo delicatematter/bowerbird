@@ -48,6 +48,12 @@
 **Because:** an upgrade can replace a special with a much longer film, 59% apart. Extended cuts run up to about 35% over (Kingdom of Heaven's Director's Cut 35%). In our tests, both rules gave every case right and refused no held file. Headers that list no video track stated no tracks, so they decide nothing about audio.
 **Revisit if:** a right replacement is refused as `other_length`, or a wrong film within 40% of the held one is placed.
 
+### Which checks get a `matching` switch
+**Chose:** a switch for each check that refuses a Release or file as the wrong work: the name checks, extras, a video named as another episode, one disc, a film under half its listed time, audio, audio language, replacement length (#2917). `matching.short_film` off keeps the 20-minute sample floor. Primary matching, samples, unreadable archives and a download with no video have none.
+**Over:** a switch for every refusal after download.
+**Because:** a product decision. Samples and extra files pick which file of a download is the film; with that off the largest video still wins, so a switch changes nothing worth having. A download with no readable video has nothing to place either way. There is no executable check: only videos are placed, so an executable is never taken.
+**Revisit if:** the project asks to switch off one of those.
+
 ### A container Bowerbird does not read is refused by default
 **Chose:** a video in any other container (a disc image or folder, WMV, FLV) is refused as `unchecked`; `engine.place_unchecked` places it with only its size held to the Profile's Levels, and marks the media file `unchecked`.
 **Over:** placing it unread; a reader for every container.

@@ -197,6 +197,10 @@ export const RUN_CAUSE_LABEL: Record<RunCause, string> = {
   lets_encrypt_on: "Let's Encrypt on",
 };
 
+/** Settings > Advanced > Matching's first row: what always decides, with no switch (#2917). */
+export const PRIMARY_MATCHING = "Primary matching";
+export const PRIMARY_MATCHING_WORDS = "The Tracker's id, the full name and the year";
+
 /** Let's Encrypt's state at its switch. */
 export const CERTIFICATE_WORDS: Record<CertificateWord, string> = {
   off: "Off",

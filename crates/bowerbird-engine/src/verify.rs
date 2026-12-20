@@ -45,13 +45,15 @@ fn shortest(kind: Kind) -> Duration {
 /// the show's usual. Nothing caps the length: extended cuts and double
 /// episodes run long. The container's resolution replaces the claimed one, its HDR the
 /// claimed one where its headers say (as a scan reads it), and the file must meet a Level
-/// of the Profile over the container's running time.
+/// of the Profile over the container's running time. `short_film` off (`matching.short_film`),
+/// a film keeps the sample floor instead of its listed time.
 pub(crate) fn verify(
     kind: Kind,
     container: &Container,
     claimed: Quality,
     measured: Measured,
     profile: Option<&CompiledProfile>,
+    short_film: bool,
 ) -> Result<Verified, Refused> {
     let (what, noun) = match kind {
         Kind::Film => ("a film", "film"),
@@ -62,9 +64,8 @@ pub(crate) fn verify(
     };
     let runs = runtime(duration);
     let should = measured.running;
-    if !should.assumed
-        && let Some(incomplete) = Incomplete::of_running(kind, duration, should.minutes())
-    {
+    let listed = short_film && !should.assumed;
+    if listed && let Some(incomplete) = Incomplete::of_running(kind, duration, should.minutes()) {
         let should = should.words();
         return Err(Refused {
             reason: format!("runs {runs}, under half the {noun}'s {should}"),
@@ -72,7 +73,7 @@ pub(crate) fn verify(
         });
     }
     // A film's listed time replaces the floor; an episode's may be the show's usual.
-    if (should.assumed || kind.is_show()) && duration < shortest(kind) {
+    if (!listed || kind.is_show()) && duration < shortest(kind) {
         return Err(format!("runs {runs}, too short for {what}: a sample").into());
     }
     let Some(picture) = container.picture else {
@@ -321,7 +322,7 @@ mod tests {
             ),
         ];
         for (name, kind, container, profile, want) in cases {
-            let got = verify(kind, &container, film_1080, unsized_(), profile);
+            let got = verify(kind, &container, film_1080, unsized_(), profile, true);
             let got = got
                 .as_ref()
                 .map(|v| v.reason.as_str())
@@ -334,6 +335,7 @@ mod tests {
             film_1080,
             unsized_(),
             None,
+            true,
         )
         .unwrap();
         assert_eq!(
@@ -351,7 +353,8 @@ mod tests {
                 &container(6720, 1280, 720),
                 unclaimed,
                 unsized_(),
-                Some(&minimum_1080)
+                Some(&minimum_1080),
+                true
             )
             .map_err(|refused| refused.reason),
             Err(
@@ -377,6 +380,7 @@ mod tests {
                 claimed,
                 measured,
                 profile,
+                true,
             )
             .map(|v| v.reason)
             .map_err(|refused| refused.reason)
@@ -393,7 +397,8 @@ mod tests {
                 &container(10 * 60 + 59, 1920, 1080),
                 claimed,
                 known,
-                None
+                None,
+                true
             )
             .map(|v| v.reason)
             .map_err(|refused| refused.incomplete.map(Incomplete::words)),

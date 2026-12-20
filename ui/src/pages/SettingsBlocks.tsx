@@ -4,7 +4,7 @@ import { Fragment, useEffect, useRef, useState, type CSSProperties, type ReactNo
 import { ApiError, call, type OperationError } from "../api";
 import { BinButton } from "../bin";
 import { Confirm, useConfirm } from "../confirm";
-import { Empty, ErrorBox, ItemTrouble, Loading, NotFound, PathName, announceChange, toOperationError, useAction, useLibraryConfig, useLoad, useMediaPaths, refusalWords, When } from "../common";
+import { Empty, ErrorBox, ItemTrouble, Loading, NotFound, PathName, announceChange, toOperationError, useAction, useLibraryConfig, useLoad, useMediaPaths, refusalWords, When, withCode } from "../common";
 import { ruleWords } from "../placement-rule-list";
 import { FolderState, folderOf, overlapOf, useFolderCheck } from "../folder-check";
 import { RULE_KINDS, defaultKey, kindsWord, movedPast, put, ruleOf, tagSuggestions, type RuleKind } from "../placement-rules";
@@ -53,6 +53,8 @@ import {
   passwordOffHelp,
   PLACEMENT_METHOD_LABEL,
   PLACEMENT_METHOD_WORDS,
+  PRIMARY_MATCHING,
+  PRIMARY_MATCHING_WORDS,
   WARNING_KIND_LABEL,
   ordinal,
   configItemWords,
@@ -111,8 +113,8 @@ export function fieldAt(fields: Field[], key: string): Field | undefined {
   return undefined;
 }
 
-/** Keys a page draws with a block of its own, so the sections leave them out. */
-const APART = ["auth.public_url", "auth.lets_encrypt"];
+/** Keys and sections a page draws with a block of its own, so the sections leave them out. */
+const APART = ["auth.public_url", "auth.lets_encrypt", "matching"];
 
 /** Every setting homed on `page`, by section, as fields; with `only`, just those keys in that order, in one panel. */
 export function SettingValues({ page, only }: { page: SettingsPage; only?: string[] }) {
@@ -152,7 +154,9 @@ function Values({ page, only, signIn }: { page: SettingsPage; only?: string[]; s
       </div>
     );
   }
-  const sections = fields.filter((section) => homedOn(section, page) && section.fields.some((field) => !APART.includes(field.key) && homedOn(field, page)));
+  const sections = fields.filter(
+    (section) => !APART.includes(section.key) && homedOn(section, page) && section.fields.some((field) => !APART.includes(field.key) && homedOn(field, page)),
+  );
   return (
     <>
       {sections.map((section) => (
@@ -244,6 +248,57 @@ export function DnsName() {
         }}
       />
     </div>
+  );
+}
+
+/** Advanced's Matching: primary matching, always on, then each `matching` safety net with its switch and explainer (#2917). */
+export function Matching() {
+  const loaded = useSettings();
+  const draft = useDraft();
+  if (loaded.status === "loading") return <Loading />;
+  if (loaded.status === "failed") return <ErrorBox error={loaded.error} />;
+  const section = fieldAt(loaded.value.fields, "matching");
+  if (!section) return null;
+  const access = settingsAccess(loaded.value, draft, "advanced");
+  return (
+    <>
+      <h2 className="section-title">Matching</h2>
+      <div className="panel">
+        <table className="matching" data-section="matching">
+          <tbody>
+            <tr>
+              <td>
+                <Switch on disabled label={PRIMARY_MATCHING} onChange={() => {}} />
+              </td>
+              <td>{PRIMARY_MATCHING}</td>
+              <td>{PRIMARY_MATCHING_WORDS}</td>
+            </tr>
+            {section.fields.map((field) => {
+              const { value, original } = access.read(field.key);
+              const on = (value ?? field.default) !== false;
+              const changed = on !== ((original ?? field.default) !== false);
+              return (
+                <tr key={field.key} data-key={field.key} className={changed ? "changed" : undefined}>
+                  <td>
+                    <Switch on={on} label={field.key} disabled={field.pinned != null} onChange={(next) => access.write(field.key, next)} />
+                  </td>
+                  <td>
+                    <code>{field.key}</code>
+                  </td>
+                  <td>
+                    {field.description?.split("\n\n").map((paragraph, index) => (
+                      <p key={index} className={index > 0 ? "muted" : undefined}>
+                        {withCode(paragraph)}
+                      </p>
+                    ))}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </>
   );
 }
 

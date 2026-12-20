@@ -29,8 +29,8 @@ use bowerbird_core::{
     WarningKind,
 };
 use bowerbird_engine::{
-    DownloadClientNow, DownloadSettings, Engine, EngineSettings, Indexers, Job, Plugins,
-    StepResult, TrackerSettings,
+    DownloadClientNow, DownloadSettings, Engine, EngineSettings, Indexers, Job, MatchingSettings,
+    Plugins, StepResult, TrackerSettings,
 };
 use bowerbird_library::media_file::{self, NewMediaFile};
 use bowerbird_library::{LibraryConfig, media_path_storage};
@@ -172,9 +172,21 @@ impl World {
         plugins: Plugins,
         library_config: LibraryConfig,
     ) -> Engine {
+        self.engine_matching(mode, settings, plugins, library_config, Default::default())
+    }
+
+    /// [`World::engine_as`] with the `matching` section `matching`.
+    pub fn engine_matching(
+        &self,
+        mode: Mode,
+        settings: EngineSettings,
+        plugins: Plugins,
+        library_config: LibraryConfig,
+        matching: MatchingSettings,
+    ) -> Engine {
         Engine::new(
             Live::fixed(settings),
-            Live::fixed(Default::default()),
+            Live::fixed(matching),
             Live::fixed(DownloadSettings::default()),
             Live::fixed(WantSettings::default()),
             Live::fixed(self.indexer_settings.clone()),

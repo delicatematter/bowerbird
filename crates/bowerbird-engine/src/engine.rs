@@ -3923,7 +3923,8 @@ impl Engine {
             }
             let mut releases = first;
             for (label, asked) in queries.iter().chain(season) {
-                if any_held(title, held, parts, &episode_orders, &releases).await {
+                let names = self.name_checks();
+                if any_held(title, held, parts, &episode_orders, &releases, names).await {
                     break;
                 }
                 let asked_terms = indexer.search_terms(asked).await;
@@ -6825,6 +6826,7 @@ impl Engine {
             let in_pieces = match (joined, title.kind) {
                 (Some(_), Kind::Show) => Some("an episode in numbered pieces"),
                 (Some(_), Kind::Film) => None,
+                (None, _) if !matching.one_disc => None,
                 (None, kind) => match bowerbird_library::lone_piece(kind, &pieces[0].0) {
                     // A disc-marked video that runs the whole listed length is no disc of it
                     // (#1677). An assumed length or an unread one cannot show that.
@@ -6841,7 +6843,8 @@ impl Engine {
             }
             .map(|why| (RefusalCause::NoVideo, why.to_owned()));
             let named = in_pieces.or_else(|| {
-                names.iter().find_map(|name| {
+                let names = names.iter().filter(|_| matching.episode_name);
+                names.into_iter().find_map(|name| {
                     bowerbird_library::names_another(title, &parts, &release.name, name, &read_as)
                         .map(|another| (RefusalCause::WrongVideo, another))
                 })
@@ -6924,7 +6927,8 @@ impl Engine {
                         let reason = "numbered pieces, not certainly one film".to_owned();
                         Err((RefusalCause::Verify, reason, None))
                     } else {
-                        verify::verify(title.kind, &whole, claimed, measured, profile)
+                        let short = matching.short_film;
+                        verify::verify(title.kind, &whole, claimed, measured, profile, short)
                             .map(|v| {
                                 parsed.quality = v.quality;
                                 (v.reason, v.quality, v.measured)
@@ -6979,7 +6983,8 @@ impl Engine {
             let mut no_better = false;
             let checked = checked.and_then(|(reason, quality, measured)| {
                 // A pick comes with no Profile: it is taken in any language (4.8).
-                if let Some(why) = profile.and_then(|_| wrong_language(&languages, &read)) {
+                let language = profile.filter(|_| matching.audio_language);
+                if let Some(why) = language.and_then(|_| wrong_language(&languages, &read)) {
                     return Err((RefusalCause::WrongLanguage, why, None));
                 }
                 let short = profile.and_then(|profile| {
@@ -8403,6 +8408,7 @@ async fn any_held(
     parts: &[Part],
     orders: &[EpisodeOrder],
     releases: &[Release],
+    checks: NameChecks,
 ) -> bool {
     let parser = bowerbird_parser::for_kind(title.kind);
     let job_parts: Vec<PartId> = held.iter().map(|part| part.id.clone()).collect();
@@ -8431,6 +8437,7 @@ async fn any_held(
                 &holders,
                 &uncounted,
                 &left_out,
+                checks,
             )
             .is_ok()
         })

@@ -19,11 +19,11 @@ pub struct Candidate<'a> {
     pub languages: &'a Languages,
     /// `engine.place_unchecked`, as placement reads it.
     pub place_unchecked: bool,
-    /// `matching.alias_language` and `matching.name_with_id`, as saved now.
+    /// The `matching` switches a Release's name is judged by, as saved now.
     pub names: NameChecks,
 }
 
-/// The `matching` switches `title_match` reads (#2916). Both on by default.
+/// The `matching` switches a Release's name is judged by (#2916, #2917). All on by default.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct NameChecks {
     /// `matching.alias_language`: an Alias or translation counts only in some languages,
@@ -32,6 +32,8 @@ pub struct NameChecks {
     /// `matching.name_with_id`: a Release whose id agrees is still refused when its name
     /// is none of the Title's.
     pub name_with_id: bool,
+    /// `matching.extras`: a Release named as extras holds no episode and is not the film.
+    pub extras: bool,
 }
 
 impl Default for NameChecks {
@@ -39,6 +41,7 @@ impl Default for NameChecks {
         Self {
             alias_language: true,
             name_with_id: true,
+            extras: true,
         }
     }
 }

@@ -19,7 +19,7 @@ use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::id::{TitleId, UserId};
 use bowerbird_core::plugin::{ClientDownloadId, DownloadFile, TitleFacts};
 use bowerbird_core::{CallContext, Caller, PartState, Release, Tag, TagOrigin};
-use bowerbird_engine::{Engine, Plugins};
+use bowerbird_engine::{Engine, MatchingSettings, Plugins};
 use bowerbird_process::testing::{self, Track, Video};
 use bowerbird_wants::tag;
 use common::World;
@@ -85,6 +85,11 @@ struct Library {
 /// Paper Lantern (2011), an English film of 120 minutes, wanted under the default
 /// `engine.languages` (`original`), whose Tracker lists `releases`.
 async fn english_film(releases: Vec<Release>) -> Library {
+    english_film_matching(releases, MatchingSettings::default()).await
+}
+
+/// [`english_film`] under the `matching` section `matching`.
+async fn english_film_matching(releases: Vec<Release>, matching: MatchingSettings) -> Library {
     let world = World::new();
     let plugins = Plugins {
         indexers: common::indexers(vec![("tracker", FakeFeed::finding(releases))]),
@@ -92,7 +97,8 @@ async fn english_film(releases: Vec<Release>) -> Library {
         container_reader: Arc::new(bowerbird_process::HeaderReader),
         ..world.plugins()
     };
-    let engine = world.engine(world.settings(), plugins);
+    let config = world.library_config.clone();
+    let engine = world.engine_matching(world.mode, world.settings(), plugins, config, matching);
     let (want, _) = world
         .matched_film("Paper Lantern", 2011, "uhd", PartState::Missing, Some(120))
         .await;
@@ -246,6 +252,24 @@ async fn a_download_heard_only_in_an_unwanted_language_is_refused_and_another_ta
         json!(["fake-1"]),
         "it seeds out: {listed:#}"
     );
+}
+
+/// #2917: with `matching.audio_language` off the dub is placed.
+///
+/// Mutation: `matching.audio_language` not read: the dub is refused.
+#[tokio::test(start_paused = true)]
+async fn a_download_heard_only_in_an_unwanted_language_is_placed_with_audio_language_off() {
+    let off = MatchingSettings {
+        audio_language: false,
+        ..MatchingSettings::default()
+    };
+    let library = english_film_matching(vec![listed(DUB, 50, 20 * GB)], off).await;
+    search(&library).await;
+    let ran = library
+        .deliver(vec![vec![(&*format!("{DUB}.mkv"), film(&[audio("hun")]))]])
+        .await;
+    assert_eq!(ran.refused, []);
+    assert_eq!(ran.placed, [PLACED]);
 }
 
 /// Mutation: `takes_none_of` refusing when any heard language is not taken: the film with

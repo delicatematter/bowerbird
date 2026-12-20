@@ -663,6 +663,7 @@ pub(crate) fn judge_offered(
         wanted.holders,
         wanted.uncounted,
         wanted.left_out,
+        wanted.names,
     ) {
         Ok(held) => held,
         Err((ruled_out, reason)) => {
@@ -1146,9 +1147,10 @@ pub(crate) fn held(
     holders: &HashMap<PartId, Holder>,
     uncounted: &HashSet<PartId>,
     left_out: &HashMap<PartId, LeftOut>,
+    names: NameChecks,
 ) -> Result<HeldParts, (RuledOut, String)> {
     let not_held = |reason: String| (RuledOut::Parts, reason);
-    if parsed.extras {
+    if parsed.extras && names.extras {
         return Err(not_held(bowerbird_rules::EXTRAS_REFUSED.into()));
     }
     let own: Vec<&Part> = parts.iter().filter(|p| job_parts.contains(&p.id)).collect();
@@ -1432,7 +1434,15 @@ mod tests {
     ) -> Result<Vec<PartId>, String> {
         let named = named(parsed, None, parts, &Orders::default(), &[]);
         held(
-            parsed, &named, job_parts, None, parts, holders, uncounted, left_out,
+            parsed,
+            &named,
+            job_parts,
+            None,
+            parts,
+            holders,
+            uncounted,
+            left_out,
+            NameChecks::default(),
         )
         .map(|holding| holding.held)
         .map_err(|(_, reason)| reason)

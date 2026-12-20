@@ -1,7 +1,8 @@
 //! #2915: a downloaded file is checked for length and audio before it is placed. A 95-minute film can pass by its name for a held 60-minute special and replace it. `matching.replace_length`
 //! refuses a file far from both the held file and the listed time; `matching.audio` refuses a
 //! video with no audio or only commentary. A refused Release leaves the held file as it was,
-//! and the next Release is taken. Videos are Matroska heads read by `HeaderReader`.
+//! and the next Release is taken. #2917: each `matching` switch saved off turns its check
+//! off. Videos are Matroska heads read by `HeaderReader`.
 #![allow(
     clippy::unwrap_used,
     reason = "test helpers, outside #[test] functions"
@@ -192,11 +193,16 @@ impl Library {
 
     /// The `index`th Download the client was sent completes with `video`.
     async fn deliver(&self, index: usize, video: Vec<u8>) -> Ran {
+        self.deliver_as(index, "", video).await
+    }
+
+    /// [`Library::deliver`], `mark` after the Release's name in the video's file name.
+    async fn deliver_as(&self, index: usize, mark: &str, video: Vec<u8>) -> Ran {
         tick(&self.engine).await;
         let taken = self.world.client.added()[index].clone();
         let path = (self.world.path("downloads"))
             .join(&taken.name)
-            .join(format!("{}.mkv", taken.name));
+            .join(format!("{}{mark}.mkv", taken.name));
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(&path, video).unwrap();
         let bytes = taken.bytes.unwrap();
@@ -460,4 +466,73 @@ async fn a_picked_file_with_only_a_commentary_track_is_placed() {
     let ran = library.deliver(0, video(3_453, &[commentary()])).await;
     assert_eq!(ran.refused, []);
     assert_eq!(ran.live, library.placed());
+}
+
+/// #2917: a film 25 minutes long, under half the 57 listed, is refused, and placed with
+/// `matching.short_film` off.
+///
+/// Mutation: `matching.short_film` not read: the second is refused.
+#[tokio::test(start_paused = true)]
+async fn a_film_under_half_its_listed_time_is_placed_with_short_film_off() {
+    let library = missing().await;
+    library.search().await;
+    let ran = library.deliver(0, video(1_500, &[sound()])).await;
+    let reason = "runs 25m 0s, under half the film's 57 min";
+    assert_eq!(ran.refused, refused("verify", reason));
+
+    let library = missing().await;
+    library.saving.save("matching.short_film", json!(false));
+    library.search().await;
+    let ran = library.deliver(0, video(1_500, &[sound()])).await;
+    assert_eq!(ran.refused, []);
+    assert_eq!(ran.live, library.placed());
+}
+
+/// #2917: a lone video marked cd1 running 30 of the 57 listed minutes is one disc, and is
+/// placed with `matching.one_disc` off.
+///
+/// Mutation: `matching.one_disc` not read: the second is refused.
+#[tokio::test(start_paused = true)]
+async fn one_disc_of_a_film_is_placed_with_one_disc_off() {
+    let library = missing().await;
+    library.search().await;
+    let ran = library
+        .deliver_as(0, ".cd1", video(1_800, &[sound()]))
+        .await;
+    let reason = format!("{WRONG}.cd1.mkv: one disc, not the whole film");
+    assert_eq!(ran.refused, [("no_video".to_owned(), reason)]);
+
+    let library = missing().await;
+    library.saving.save("matching.one_disc", json!(false));
+    library.search().await;
+    let ran = library
+        .deliver_as(0, ".cd1", video(1_800, &[sound()]))
+        .await;
+    assert_eq!(ran.refused, []);
+    assert_eq!(ran.live, library.placed());
+}
+
+/// #2917: a Release named as the film's extras is never sent; with `matching.extras` off it
+/// is.
+///
+/// Mutation: `matching.extras` not read by Decide: nothing is sent with it off.
+#[tokio::test(start_paused = true)]
+async fn a_release_named_as_extras_is_taken_with_extras_off() {
+    const EXTRAS: Film = (
+        "Nora Quill: Paper Harbor",
+        2018,
+        "Nora Quill - Paper Harbor (2018)",
+        "Nora.Quill.Paper.Harbor.2018.EXTRAS",
+    );
+    let library = film(EXTRAS, Some(57), None).await;
+    library.search().await;
+    tick(&library.engine).await;
+    assert_eq!(library.ran().await.added, Vec::<String>::new());
+
+    let library = film(EXTRAS, Some(57), None).await;
+    library.saving.save("matching.extras", json!(false));
+    library.search().await;
+    tick(&library.engine).await;
+    let wrong = "Nora.Quill.Paper.Harbor.2018.EXTRAS.2160p.WEB-DL.H.265-WRONG";
+    assert_eq!(library.ran().await.added, [wrong]);
 }
