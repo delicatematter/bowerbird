@@ -1,4 +1,4 @@
-// The one Save on every page, always with Cancel beside it (#1822); `save-cancel.test.ts` fails on a Save drawn elsewhere.
+// The one Save on every page, always with Cancel beside it (#1822).
 // Once a save works it says so through the Notice (#1881): `onSave` must answer what it saved, or false.
 import type { ReactNode } from "react";
 import { sayDone, type Saved, type Submit } from "./notice";

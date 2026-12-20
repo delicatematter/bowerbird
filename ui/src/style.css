@@ -63,7 +63,7 @@
   --text: "Inter", "Helvetica Neue", Arial, sans-serif;
   --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
 
-  /* The type scale: every font size on every page is one of these (`type-scale.test.ts`). */
+  /* The type scale: every font size on every page is one of these. */
   --type-xs: 12px;
   --type-s: 13px;
   --type-m: 14px;

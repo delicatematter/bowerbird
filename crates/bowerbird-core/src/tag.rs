@@ -178,8 +178,8 @@ mod tests {
         tags.into_iter().map(|tag| tag.0).collect()
     }
 
-    /// The cases `ui/scripts/tag-form.test.ts` holds the page's `tagOf` and `TAG_MAX_CHARS`
-    /// to, so the form a person sees is the one saved.
+    /// The cases `Tag::new` is held to; the page's `tagOf` (`ui/src/placement-rules.ts`) writes the
+    /// same forms, so the form a person sees is the one saved.
     #[derive(Deserialize)]
     struct Forms {
         max_chars: usize,

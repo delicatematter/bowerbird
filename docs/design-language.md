@@ -1,38 +1,38 @@
 # Design language
 
-Every page follows these rules. Each names what implements it. `design-check` (`ui/scripts/design-check.test.ts`, run by `pnpm test`) fails on a rule marked checked.
+Every page follows these rules. Each names what implements it. `design-check` (`ui/scripts/design-check.test.ts`, run by `pnpm check`) fails on a rule marked checked.
 
 1. A page has one h1, its name, with the page's actions at its right.
-   `PageHead` (ui/src/page-head.tsx). Checked.
+   `PageHead` (ui/src/page-head.tsx).
 2. Every setting sits in a section under an h2.
-   A `.panel` headed by an h2; `ListHead` (page-head.tsx) for a list. Checked.
+   A `.panel` headed by an h2; `ListHead` (page-head.tsx) for a list.
 3. No section collapses, not even one that holds a single setting.
-   Checked.
+   Not checked.
 4. Settings holds settings and never links to Onboarding or another one-time setup.
-   Checked.
+   Not checked.
 5. A setting row is its full key, its control and at most one `?`, and the key has a base and a name that says what the setting does (`library.auto_adopt`).
-   `FieldEditor`, `FieldKey` (ui/src/fields.tsx). Checked.
+   `FieldEditor`, `FieldKey` (ui/src/fields.tsx).
 6. On or off is the `Switch`, the sliding switch that is red when on ; a number is an input with its unit after it.
-   `Switch` (ui/src/switch.tsx), red when on: none yet (#2977). Checked: no on/off select, no checkbox.
+   `Switch` (ui/src/switch.tsx), red when on: none yet (#2977).
 7. An edited row carries the edited mark, and the mark is red: a change that is pending and not applied is marked red on every page, the edited mark of a row or a cell and a count of pending changes alike. An error stays told apart by its word and its box. A page saves the way every other Settings page saves.
    `FieldEditor` (`.field.changed`); the red is `--edited` (ui/src/style.css), read by `.field.changed`, `tr.changed`, `.changed-count` and the Organizer's marks; `DraftProvider` (fields.tsx) and `SaveCancel` (ui/src/save-cancel.tsx).
 8. A hint is one plain sentence behind a `?`, a line has at most one `?`, and a hint never mentions a default or that nothing is saved.
 8a. A hint says what the key does not say; a key that explains itself has no `?`.
-   `Help` (ui/src/help.tsx); `HelpMark`, `StateMarks` (fields.tsx). Checked.
+   `Help` (ui/src/help.tsx); `HelpMark`, `StateMarks` (fields.tsx).
 9. The page surface holds no explanatory text.
    `copy-check` (ui/scripts/copy-check.mjs).
 10. A list of things (connections, Media paths, rules) is the shared table: lists share their columns, columns never change over time, the add control reads `Add`, and the delete control is the gray bin that turns red on a click.
-    `ColumnTable` (ui/src/columns.tsx); one connection table: `SecretsCell` and `AddressCell` (ui/src/secrets-column.tsx) under Name, Secrets, Address, State; `AddButton` (ui/src/form.tsx), `AddEntryButton` (fields.tsx); `BinButton` (ui/src/bin.tsx), `RemoveButton` (fields.tsx). Checked.
+    `ColumnTable` (ui/src/columns.tsx); one connection table: `SecretsCell` and `AddressCell` (ui/src/secrets-column.tsx) under Name, Secrets, Address, State; `AddButton` (ui/src/form.tsx), `AddEntryButton` (fields.tsx); `BinButton` (ui/src/bin.tsx), `RemoveButton` (fields.tsx).
 11. A state is one capitalized word in plain text.
-    `.pill`, `StatePill` (ui/src/common.tsx); the words in ui/src/words.ts. Checked.
+    `.pill`, `StatePill` (ui/src/common.tsx); the words in ui/src/words.ts.
 12. Only a thing that can be clicked has a border, a fill or a pill shape.
     `KindTag` and `.pill` (common.tsx) are plain text.
 13. Only a button that deletes or destroys is red.
-    `Confirm` (ui/src/confirm.tsx) draws the one `button.danger`. Checked.
+    `Confirm` (ui/src/confirm.tsx) draws the one `button.danger`.
 14. A control that depends on a feature is drawn disabled and follows the feature.
     `Switch` with `disabled`, its `?` saying why.
 15. No dialog opens for a reversible action or for a single field; the field is edited in its row.
-    `FieldEditor`. Checked: an Edit or Change opens no dialog of one field.
+    `FieldEditor`.
 16. An explainer uses a fixed example that ships with the binary, never the Library.
     `ExplainPanel` (ui/src/explain-placement.tsx), drawn from ui/src/placement-example.json.
 17. A page shows names, never ids, in the dark theme only, laid out for a desktop first.
@@ -40,15 +40,15 @@ Every page follows these rules. Each names what implements it. `design-check` (`
 18. The Organizer and the Tuner keep their own table style, and the Tuner names its settings in words; every other rule holds for them.
     ui/src/pages/Organizer.tsx, ui/src/pages/Tuner.tsx.
 19. A password, key or token is the one Secret field: empty when nothing is stored, a fixed row of dots when something is. A click into the dots empties the field. Saving the dots untouched keeps what is stored. Beside it stand no `Set` word, no Set, Replace or Remove button, no note about its format and no dialog. A product decision.
-    `SecretBox` (ui/src/secret-box.tsx), `SecretInput` (fields.tsx); no Remove beside it: none yet (#2975). Checked: no Secret outside `SecretBox`, no Secret state word, no button beside it.
+    `SecretBox` (ui/src/secret-box.tsx), `SecretInput` (fields.tsx); no Remove beside it: none yet (#2975).
 20. A user name and a password are two plain fields in their rows (`qbittorrent.username`, `qbittorrent.password`). A list shows an entry's Secrets in one `Secrets` column, by key name (`sonarr.api_key`).
-    Two fields: `qbittorrent.username` and `qbittorrent.password`; the `Secrets` column: `SecretsCell` (ui/src/secrets-column.tsx). Checked: a Secret field is alone in its row, no column head names one Secret.
+    Two fields: `qbittorrent.username` and `qbittorrent.password`; the `Secrets` column: `SecretsCell` (ui/src/secrets-column.tsx).
 21. A feature that can be off (Password sign-in, OIDC, Let's Encrypt) is a section of its own with its on/off switch first. It has no Remove button. Its other fields are not shown while it is off. A product decision.
-    None yet (#2944). Checked: no group Remove; a section led by its `<feature>.enabled` Switch holds no Remove and, while off, no other control.
+    None yet (#2944).
 22. One thing looks and reads the same on every page: one field for a Secret, one word for a state, one control that adds, one that deletes. A page names its settings by key or in words, never both. A product decision.
     The shared components of rules 6, 10, 11 and 19.
 23. Beside a key stand its control and its `?` and nothing else: no badge, no tag, no second label. A title is the thing's own name (`animation`, not `Media path animation`), and a name says what the thing does (`pruning`, not `retention`).
-    `FieldKey` (fields.tsx). Checked: no badge or tag beside a key, no h2 that starts with the page's name.
+    `FieldKey` (fields.tsx).
 24. A decision (a pick, a refusal, a replacement) shows its reason constant, one short technical line and a table of held against chosen. No generated sentence. A product decision.
     `Comparisons`, `FileCompared` (ui/src/comparison.tsx).
 25. An action on a row sits in the row or in its expansion, never in a new column. While it runs, the row shows a spinner. Its result is one state word in the row; the reason stands behind a `?` only when the row has no room for it (`Failed ?` in a settings row).
@@ -58,13 +58,13 @@ Every page follows these rules. Each names what implements it. `design-check` (`
 27. A thing that opens and closes carries a chevron. An open list shows at most eight rows and scrolls inside.
     None yet (#2957).
 28. A list's heading carries the `?` that says what the list is for. The form that adds an entry explains nothing.
-    `ListHead` (page-head.tsx) with `Help`. Checked: a list heading has its `?`.
+    `ListHead` (page-head.tsx) with `Help`.
 29. A column head that needs a word of explanation gives it on hover.
     None yet (#2979).
 30. A `?` is only for a place with no room, like a key in a settings row. Where there is room (a panel, a banner, a dialog, an expansion), the text is shown. An error message is shown in full as text. A `?` with no text is never drawn. A product decision.
-    `Help` (help.tsx) draws nothing without text; `ErrorBox` (common.tsx) shows the message in full. Checked: no `?` in an error box, no `?` with empty text.
+    `Help` (help.tsx) draws nothing without text; `ErrorBox` (common.tsx) shows the message in full.
 31. No page scrolls sideways, unless a rule here allows it for that page. A product decision.
-    `ui/scripts/narrow.mjs` measures it in Chrome.
+    Not checked.
 32. No dead space: a row, a field or a section does not leave empty room beside it; tighten the layout. A product decision.
     None yet (#2988).
 33. A toolbar fits one line: a search box, a sort control and a `Filters` button. Filters open in a second row.
@@ -74,7 +74,7 @@ Every page follows these rules. Each names what implements it. `design-check` (`
 35. Related things share one page under headings (Adapters sit under Trackers).
     `TrackersAndAdapters` (ui/src/pages/Adapters.tsx).
 36. A button is a word that says what it does (`Add`, not `+`; `Delete` when files are deleted, `Remove` when they stay), and it is drawn disabled while it cannot act.
-    The buttons of rule 10; Reset as a word: none yet (#2991). Checked: no button reads only a sign.
+    The buttons of rule 10; Reset as a word: none yet (#2991).
 37. The whole row highlights. A click on a row only expands or selects it; an action is a labeled button inside. No mark stays after a row is unselected.
     None yet (#2990).
 38. In a view that collects changes (Organizer, Tuner), a click only marks. `Apply` carries the marks out. Leaving the view drops them.
@@ -82,12 +82,12 @@ Every page follows these rules. Each names what implements it. `design-check` (`
 39. A page uses no internal term.
     The words in ui/src/words.ts; `copy-check`.
 40. A kind (film, show) is told by a glyph or a shape, never by color alone.
-    `KindTag`, `KindMark` (common.tsx); ui/scripts/color-off.test.ts.
+    `KindTag`, `KindMark` (common.tsx).
 41. While something is fetched, the page shows a spinner or a progress line where the result will be. A product decision.
     `Loading` (common.tsx).
 42. The settings of one thing (one top-level key, like `tmdb`) sit on one page. They are split across menus only for a reason a person using the pages would agree with. A product decision.
     `ui/src/settings-homes.json`. Checked: a top-level key homed on two pages fails, unless design-check's `SPLITS` gives its reason.
 43. An input field never contains a unit. The field holds the number, and the unit stands right after the field: `120` and then `GB/s`. Each key has one fixed unit, the unit of its built-in value; the number may have decimals. A read-only value is written the same way: number, space, unit. A product decision.
-    `UnitInput` (ui/src/fields.tsx), units in ui/src/units.ts. Checked: no input value or placeholder carries a unit, and a duration, size, rate, percentage or frequency key is a `UnitInput`.
+    `UnitInput` (ui/src/fields.tsx), units in ui/src/units.ts.
 44. An input field is as wide as the value expected in it. A field for a few digits (days, hours, a percentage, a count) is narrow; a path, an address or a name is wide. A product decision.
-    `digitsOf` (ui/src/units.ts): widths of 4, 6 or 10 digits, so fields on a page line up. Checked: every `UnitInput` has one of those widths.
+    `digitsOf` (ui/src/units.ts): widths of 4, 6 or 10 digits, so fields on a page line up.
