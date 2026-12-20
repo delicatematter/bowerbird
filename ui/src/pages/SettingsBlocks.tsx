@@ -369,7 +369,9 @@ export function MetadataSources() {
   const named = access.read("tmdb.api_key").value;
   const own = typeof named === "string" && named !== "" ? named : "tmdb.api_key";
   const tmdbMissing = draft.secrets[own] === undefined && !secrets.value.secrets.some((secret) => secret.name === own && secret.set);
-  const on = access.read("metadata.films").value === "relay" || access.read("metadata.shows").value === "relay";
+  const relayed = (read: "value" | "original") => access.read("metadata.films")[read] === "relay" || access.read("metadata.shows")[read] === "relay";
+  const on = relayed("value");
+  const changed = on !== relayed("original");
   const show = (key: string, more?: Partial<Field>) => {
     const field = fieldAt(fields, key);
     return field ? <FieldEditor key={key} field={{ ...field, ...more }} access={access} /> : null;
@@ -377,8 +379,8 @@ export function MetadataSources() {
   return (
     <>
       <div className="panel settings-form">
-        <div className="field" data-key="relay">
-          <FieldKey name="Relay" />
+        <div className={`field${changed ? " changed" : ""}`} data-key="relay">
+          <FieldKey name="Relay">{changed && <span className="visually-hidden"> changed</span>}</FieldKey>
           <div className="field-value">
             <Switch
               on={on}

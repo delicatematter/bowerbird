@@ -10,7 +10,7 @@ use std::sync::PoisonError;
 use bowerbird_core::id::{IndexerId, PartId, ProfileId, ReleaseId, TitleId};
 use bowerbird_core::{
     Access, Caller, DownloadLink, ErrorKind, Languages, Nudge, OperationError, Profile, Quality,
-    Release, Score, date,
+    Release, RuledOut, Score, date,
 };
 use bowerbird_store::StoreError;
 use rusqlite::{Connection, OptionalExtension};
@@ -63,7 +63,7 @@ pub struct ReleaseRankOutput {
     /// The Tuner's last search of the Title failed, and none ran since.
     pub search_failed: Option<SearchFailed>,
     /// One row per Release name, as Decide ranks them under what is tried: the one it takes,
-    /// the rest it accepts, then those ruled out.
+    /// the rest it accepts, those only no better than the held file, then those ruled out.
     pub releases: Vec<RankedRelease>,
     /// The Release the saved settings take; null when they take none.
     pub saved_best: Option<String>,
@@ -88,16 +88,23 @@ pub struct RankedRelease {
     pub indexer_id: IndexerId,
     /// Size per Part included.
     pub quality: Quality,
+    /// The whole size; null when its Tracker gave none.
+    pub bytes: Option<u64>,
     /// Bytes per hour of running time; null without a size or a running time.
     pub per_hour: Option<u64>,
-    /// The Level it meets, 1 being best.
+    /// The Level its size and resolution meet, 1 being best.
     pub level: Option<usize>,
-    /// Null when it meets no Level.
-    pub score: Option<Score>,
+    /// Every row's, ruled out or not. One that meets no Level has no `on_target` or HDR rows.
+    pub score: Score,
     /// The one Decide takes.
     pub best: bool,
+    /// A held file of the Title came from it.
+    pub held: bool,
     /// Why it is ruled out, in a word or two.
     pub ruled_out: Option<String>,
+    /// Why it is ruled out; `not_upgrade` is no worse than the rest, only no better than the
+    /// held file.
+    pub cause: Option<RuledOut>,
 }
 
 /// A Release as its `rule chain` step stored what its Tracker said. Its link is never fetched.
@@ -293,23 +300,35 @@ impl Engine {
         );
         answer.saved_best = best.map(|index| judged[index].release.name.clone());
         let (profile, by) = tried;
+        let held_from = self.held_from(&subject, &asked).await?;
         let (judged, best) = judge(&subject, &profile, &by, &asked, &job_parts, releases);
         for (index, one) in judged.iter().enumerate() {
             let name = &one.release.name;
             if (answer.releases.iter()).any(|row| row.name.eq_ignore_ascii_case(name)) {
                 continue;
             }
+            // A row refused before its Profile read it still shows the Level its size meets.
+            let fit = one
+                .fit
+                .or_else(|| profile.fit(&one.quality, one.measured).ok());
+            let level = fit.map(|fit| fit.level + 1);
             answer.releases.push(RankedRelease {
                 name: name.clone(),
                 indexer_id: one.release.indexer_id.clone(),
                 quality: one.quality,
+                bytes: one.release.bytes,
                 per_hour: one.measured.bytes_per_hour(),
-                level: one.fit.map(|fit| fit.level + 1),
+                level,
                 score: one.score.clone(),
                 best: best == Some(index),
+                held: (held_from.iter()).any(|held| held.eq_ignore_ascii_case(name)),
                 ruled_out: ruled_out_words(one, &subject),
+                cause: one.ruled_out,
             });
         }
+        // Stable: each side keeps Decide's order.
+        (answer.releases)
+            .sort_by_key(|row| row.cause.is_some_and(|cause| cause != RuledOut::NotUpgrade));
         Ok(answer)
     }
 

@@ -889,6 +889,30 @@ function NumberInput(props: {
   );
 }
 
+/** A number typed bare, its unit after the box: `[ 30 ] GB/h`. A value set from outside replaces what was typed. */
+export function UnitInput(props: { label: string; value: string; unit: string; placeholder?: string; invalid?: boolean; onChange: (text: string) => void }) {
+  const [text, setText] = useState(props.value);
+  useEffect(() => setText((now) => (Number(now) === Number(props.value) && now.trim() !== "" ? now : props.value)), [props.value]);
+  return (
+    <span className="unit-input">
+      <input
+        type="text"
+        inputMode="decimal"
+        aria-label={props.label}
+        aria-invalid={props.invalid || undefined}
+        spellCheck={false}
+        value={text}
+        placeholder={props.placeholder}
+        onChange={(event) => {
+          setText(event.target.value);
+          props.onChange(event.target.value);
+        }}
+      />
+      <span className="unit">{props.unit}</span>
+    </span>
+  );
+}
+
 /** Where a Secret's field sits, so a new one is named for it: `<kind>.<id>.` in a Config item. */
 const SecretPrefix = createContext("");
 export const SecretNamesUnder = SecretPrefix.Provider;

@@ -1,7 +1,8 @@
 // pnpm test
-// #2658: Settings > Tuner opens on the Library's 5 newest shows and 5 newest films, each ranked by `release_rank` from
-// its stored search, each card asking once with `search` (#2839). Every edit ranks again and writes nothing; Apply writes through `settings_save` and
-// `new_want_profile_set`, a refusal at its field; Reset goes back to what is saved.
+// #2658, #2932: Settings > Tuner: Scoring, Tracker Priority and Profiles on top; Fitting offers the 10 Titles whose
+// files arrived last, each ranked by `release_rank` from its stored search, searching only once clicked (#2839). Every
+// edit ranks again and writes nothing; Apply writes through `settings_save` and `new_want_profile_set`, a refusal at its
+// field; Reset goes back to what is saved.
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { act, createElement, Fragment, type ComponentType, type ReactNode } from "react";
@@ -32,10 +33,12 @@ const title = (n: number, kind: string) => ({ id: `title_${kind}${n}`, ids: {}, 
 const SHOWS = [1, 2, 3, 4, 5].map((n) => title(n, "show"));
 const FILMS = [1, 2, 3, 4, 5].map((n) => title(n, "film"));
 const LANTERN = { ...title(9, "film"), id: "title_lantern", name: "Paper Lanterns" };
+/** Only wanted, with no file: its Want is the newest, so `added` without `held` lists it first. */
+const WANTED = { ...title(8, "film"), id: "title_wanted", name: "Only Wanted" };
 
 const quality = { audio: null, codec: null, hdr: null, modifier: null, resolution: "1080p", size: 5e9, source: "web_dl" };
 const release = (name: string, total: number, best: boolean) => ({
-  name, indexer_id: "made-up-tracker", level: 1, per_hour: 4e9, quality, ruled_out: null, best, score: { total, parts: [{ point: "on_target", points: total }] },
+  name, indexer_id: "made-up-tracker", level: 1, bytes: 8e9, per_hour: 4e9, quality, ruled_out: null, cause: null, held: false, best, score: { total, parts: [{ point: "on_target", points: total }] },
 });
 /** The engine stand-in: Recorded from TV at -800 or below moves the pick from the capture to the WEB-DL; a show's
  * minimum increase over 100 keeps its held file, so no row replaces it. */
@@ -43,7 +46,7 @@ function ranked(args: Record<string, unknown>) {
   // A card's search sends no `engine`: the saved numbers rank it.
   const { points, min_increase } = (args.engine ?? { points: POINTS, min_increase: MIN_INCREASE }) as { points: typeof POINTS; min_increase: Record<string, number> };
   if (String(args.title_id).startsWith("title_show") && min_increase.show > 100) {
-    const kept = (name: string, total: number) => ({ ...release(name, total, false), ruled_out: "Not better" });
+    const kept = (name: string, total: number) => ({ ...release(name, total, false), ruled_out: "Not better", cause: "not_upgrade" });
     return { profile_id: "hd", searched_at: "2026-12-01T00:00:00Z", searching: false, saved_best: "Made.Up.HDTV", releases: [kept("Made.Up.HDTV", 700), kept("Made.Up.WEB-DL", 400)] };
   }
   const web = points.recorded_from_tv <= -800;
@@ -73,7 +76,7 @@ function answers(more: Answers = {}): Answers {
     tracker_list: { trackers: [{ id: "made-up-tracker", name: "Made Up" }] },
     adapter_list: { adapters: [] },
     title_list: (args) => {
-      const items = args.name ? [LANTERN].filter((t) => t.name.includes(String(args.name))) : (args.kinds as string[])[0] === "show" ? SHOWS : FILMS;
+      const items = args.name ? [LANTERN].filter((t) => t.name.includes(String(args.name))) : [...(args.held ? [] : [WANTED]), ...SHOWS, ...FILMS];
       return { all: items.length, items: items.map((t) => ({ title: t })), media_paths: [], next_offset: null, total: items.length };
     },
     release_rank: ranked,
@@ -84,9 +87,12 @@ function answers(more: Answers = {}): Answers {
 }
 
 const open = (more?: Answers) => mount(Tuner, "/settings/tuner", answers(more));
-const cards = (page: Page) => page.findAll((element) => element.matches("article.tuner-card")).map((card) => card.getAttribute("aria-label"));
-const card = (page: Page, name: string) => page.findAll((element) => element.matches("article.tuner-card") && element.getAttribute("aria-label") === name)[0];
-const pick = (page: Page, name: string) => card(page, name)?.querySelector(".tuner-best")?.getAttribute("data-release");
+const cards = (page: Page) => page.findAll((element) => element.matches("article.tuner-title")).map((card) => card.getAttribute("aria-label"));
+const card = (page: Page, name: string) => page.findAll((element) => element.matches("article.tuner-title") && element.getAttribute("aria-label") === name)[0];
+/** Opens a Title's list in Fitting, or closes it. */
+const toggle = (page: Page, name: string) => page.click(card(page, name).querySelector("button.tuner-title-name") as HTMLElement);
+const pick = (page: Page, name: string) => card(page, name)?.querySelector(".tuner-pick")?.getAttribute("data-release");
+const differing = (page: Page) => words(page.findAll((element) => element.matches(".page-head .head-summary"))[0]);
 /** What `name` was sent, a `settings_save` plan left out: a plan writes nothing. */
 const sent = (name: string) => calls.filter((call) => call.name === name && !(call.args as { plan?: boolean }).plan).map((call) => call.args);
 /** Each card's search ask (#2839), and the rankings apart from them. */
@@ -98,12 +104,12 @@ const dialog = () => document.querySelector<HTMLElement>("[role=dialog]") as HTM
 const inDialog = (name: string) =>
   [...dialog().querySelectorAll<HTMLElement>("button, input, select, label")].find((element) => words(element) === name || element.getAttribute("aria-label") === name) as HTMLElement;
 
-// Mutation: the Help dropped from the Trackers heading, or its text changed.
-test("a help mark by Trackers says what the numbers are", async () => {
+// Mutation: the Help dropped from the Tracker Priority heading, or its text changed.
+test("a help mark by Tracker Priority says what the numbers are", async () => {
   const page = await open();
-  const heading = page.findAll((element) => element.matches("h2") && words(element).startsWith("Trackers"))[0];
+  const heading = page.findAll((element) => element.matches("h2") && words(element).startsWith("Tracker Priority"))[0];
   const mark = heading.querySelector("button.help-mark") as HTMLElement;
-  assert.equal(mark.getAttribute("aria-label"), "About Trackers");
+  assert.equal(mark.getAttribute("aria-label"), "About Tracker Priority");
   const tip = document.getElementById(mark.getAttribute("aria-describedby") as string) as HTMLElement;
   assert.equal(words(tip), "Tracker priority. Number to add to the overall score.");
 });
@@ -128,37 +134,46 @@ test("no visible text on the page is a snake_case key", async () => {
   };
   const keys = shown(document.body).flatMap((text) => text.match(/\b[a-z]+(?:_[a-z0-9]+)+\b/g) ?? []);
   assert.deepEqual(keys, []);
-  assert.ok(page.find("Language upgrade", "span"));
+  assert.ok(page.find("Language upgrade", "code"));
 });
 
-// Mutation: a row's bin drawn as `×` again, or the Level's Add as `+`.
-test("a row deletes with the bin icon and a row adds with a button that starts with Add", async () => {
+// #2932. Mutation: the PageHead dropped for a hidden h1, or Reset or Apply moved out of it.
+test("the page opens on the Settings page head: Tuner, the Titles that differ, Reset and Apply", async () => {
+  const page = await open();
+  const head = page.findAll((element) => element.matches(".page-head"))[0];
+  assert.equal(words(head.querySelector("h1") as HTMLElement), "Tuner");
+  assert.equal(differing(page), "0 Titles differ");
+  assert.deepEqual([...head.querySelectorAll(".head-actions button")].map(words), ["Reset", "Apply"]);
+  const sections = page.findAll((element) => element.matches("h2")).map((h2) => words(h2).replace(/(\?)$/, ""));
+  assert.deepEqual(sections, ["Scoring", "Tracker Priority", "Profiles", "Fitting"]);
+});
+
+// Mutation: a row's bin drawn as `×` again, or the Level's Add as `+` or `Add Level`.
+test("a row deletes with the bin icon and a row adds with a button that reads Add", async () => {
   const page = await open();
   const buttons = page.findAll((element) => element.matches("button"));
-  const drawn = buttons.map(words);
-  assert.deepEqual(buttons.filter((b) => words(b) === "×").map((b) => b.outerHTML), []);
-  assert.equal(drawn.includes("+"), false);
+  assert.deepEqual(buttons.filter((b) => words(b) === "×" || words(b) === "+").map((b) => b.outerHTML), []);
   const removes = buttons.filter((button) => (button.getAttribute("aria-label") ?? "").startsWith("Remove "));
   assert.ok(removes.length > 0);
   for (const remove of removes) assert.ok(remove.querySelector("svg") && words(remove) === "", remove.outerHTML);
-  assert.equal(words(profileCard(page, "hd").foot), "Add Level");
+  assert.equal(words(page.find("Add Level to hd", "button")), "Add");
+  assert.equal(words(page.find("Add Profile", "button")), "Add");
 });
 
-/** A Profile's card: its head line, its Level rows (the column heads left out) and its foot. */
-const profileCard = (page: Page, id: string) => {
+/** A Profile's panel: its Level rows and a bin per row. */
+const profilePanel = (page: Page, id: string) => {
   const group = page.findAll((element) => element.getAttribute("role") === "group" && element.getAttribute("aria-label") === id)[0];
-  const rows = [...group.querySelectorAll<HTMLElement>(".tuner-level:not([aria-hidden])")];
+  const rows = [...group.querySelectorAll<HTMLElement>(".tuner-levels tbody tr")];
   return {
-    head: group.firstElementChild as HTMLElement,
-    columns: [...group.querySelectorAll(".tuner-level[aria-hidden] > span")].map(words),
+    group,
+    columns: [...group.querySelectorAll(".tuner-levels thead th")].map(words),
     levels: rows.map((row) => row.querySelector("select")?.getAttribute("aria-label")),
     bin: (n: number) => rows[n].querySelector("button.bin-button") as HTMLElement,
-    foot: group.lastElementChild as HTMLElement,
   };
 };
 
-// Mutation: the bin splicing the first row, a card's edit reaching every Profile, or the Level column head dropped.
-test("each Profile is one card: name and Band on its head, its Level rows under one column head, Add Level and the bin on that card only", async () => {
+// Mutation: the bin splicing the first row, an edit reaching every Profile, or a column head dropped.
+test("each Profile is a panel: name, Band, its Levels as table rows, Add and the bin on that Profile only", async () => {
   const page = await open({
     profile_list: {
       new_want_profile_id: "hd", remove_refused: {}, titles: {},
@@ -168,94 +183,153 @@ test("each Profile is one card: name and Band on its head, its Level rows under 
       ],
     },
   });
-  const cardsShown = page.findAll((element) => element.getAttribute("role") === "group" && element.hasAttribute("data-profile")).map((group) => group.getAttribute("aria-label"));
-  assert.deepEqual(cardsShown, ["hd", "uhd"]);
-  const hd = profileCard(page, "hd");
-  assert.ok(words(hd.head).startsWith("hd"));
-  assert.ok(hd.head.querySelector("input[aria-label='hd band']"));
-  assert.deepEqual(hd.columns, ["Level", "Min", "Target", "Max", "HDR", ""]);
+  const shown = page.findAll((element) => element.getAttribute("role") === "group" && element.hasAttribute("data-profile")).map((group) => group.getAttribute("aria-label"));
+  assert.deepEqual(shown, ["hd", "uhd"]);
+  const hd = profilePanel(page, "hd");
+  assert.ok(hd.group.querySelector("input[aria-label='hd band']"));
+  assert.deepEqual(hd.columns, ["Level", "Resolution", "Min", "Target", "Max", "Prefer HDR", ""]);
   assert.deepEqual(hd.levels, ["hd Level 1 resolution", "hd Level 2 resolution", "hd Level 3 resolution"]);
-  assert.deepEqual(profileCard(page, "uhd").levels, ["uhd Level 1 resolution"]);
+  assert.deepEqual(profilePanel(page, "uhd").levels, ["uhd Level 1 resolution"]);
 
-  await page.click(profileCard(page, "uhd").foot.querySelector("button") as HTMLElement);
-  assert.equal(profileCard(page, "uhd").levels.length, 2);
-  assert.equal(profileCard(page, "hd").levels.length, 3);
+  await page.click(page.find("Add Level to uhd", "button"));
+  assert.equal(profilePanel(page, "uhd").levels.length, 2);
+  assert.equal(profilePanel(page, "hd").levels.length, 3);
 
-  const resolutions = (id: string) => [...page.findAll((element) => element.getAttribute("aria-label") === id)[0].querySelectorAll<HTMLSelectElement>(".tuner-level select")].map((select) => select.value);
-  await page.click(profileCard(page, "hd").bin(1));
+  const resolutions = (id: string) => [...profilePanel(page, id).group.querySelectorAll<HTMLSelectElement>(".tuner-levels select")].map((select) => select.value);
+  await page.click(profilePanel(page, "hd").bin(1));
   assert.deepEqual(resolutions("hd"), ["1080p", "sd"]);
   assert.deepEqual(resolutions("uhd"), ["2160p", "1080p"]);
 });
 
-// Mutation: the heading or the parts column back to `Points`, or the page's h1 drawn visibly again, or a `dense-` class on the page.
-test("no page title is drawn; the numbers are headed Scoring; nothing reads the dense layout (#2701)", async () => {
+/** Whether the row holding `input` carries the shared edited mark: a `.field` or a table row with `changed`. */
+const marked = (input: HTMLElement) => (input.closest(".field, tr") as HTMLElement).classList.contains("changed");
+
+// #2932. Mutation: `changed` dropped from Row, the Tracker row or the Level row; Reset keeping the draft.
+test("an edited Scoring value, Tracker Priority value and Profile field each show the edited mark, gone on Reset", async () => {
   const page = await open();
-  // The browser's tab title and screen readers still get the page's one h1.
-  assert.deepEqual(page.findAll((element) => element.matches("h1")).map((head) => head.className), ["visually-hidden"]);
-  const heads = page.findAll((element) => element.matches("h2")).map((head) => words(head).replace(/(Add|\?)$/, ""));
-  assert.deepEqual(heads, ["Scoring", "Trackers", "Profiles"]);
-  const columns = page.findAll((element) => element.matches(".tuner-releases thead th")).map(words);
-  assert.deepEqual([...new Set(columns)], ["Release", "Size", "Quality", "Score", "Scoring"]);
-  assert.deepEqual(page.findAll((element) => /\bdense-/.test(element.className)), []);
+  const inputs = () => ["HDR", "Made Up films", "hd band", "hd Level 1 target", "Minimum increase, shows"].map((name) => page.find<HTMLInputElement>(name, "input"));
+  assert.deepEqual(inputs().map(marked), [false, false, false, false, false]);
+  const [hdr, tracker, band, target, shows] = inputs();
+  await page.type(hdr, "300");
+  await page.type(tracker, "50");
+  await page.type(band, "15");
+  await page.type(target, "4");
+  await page.type(shows, "150");
+  assert.deepEqual(inputs().map(marked), [true, true, true, true, true]);
+  assert.equal(page.find<HTMLInputElement>("Upscaled", "input").closest(".field")?.classList.contains("changed"), false, "an untouched row stays plain");
+  await page.click(page.find("Reset", "button"));
+  assert.deepEqual(inputs().map(marked), [false, false, false, false, false]);
 });
 
-const COLUMN = `(() => {
-  const cards = [...document.querySelectorAll("article.tuner-card")].map((card) => card.getBoundingClientRect());
-  const pane = document.querySelector(".tuner-cards").getBoundingClientRect();
-  return { lefts: [...new Set(cards.map((box) => Math.round(box.left)))], widths: [...new Set(cards.map((box) => Math.round(box.width)))], pane: Math.round(pane.width), wide: document.documentElement.scrollWidth };
-})()`;
-
-// Mutation: `.tuner-cards` back to `columns: 480px`, or `grid-template-columns: repeat(2, minmax(0, 1fr))`.
-test("the cards are one column, each as wide as its pane, and nothing scrolls sideways at 1440", { skip: noChrome }, async () => {
+// #2932. Mutation: `signs` left off a Scoring or Tracker box, or the blur not writing the sign; `signs` on Minimum increase.
+test("a point typed as 200 reads +200 once left; -300 stays; a Minimum increase shows no sign", async () => {
   const page = await open();
-  // `mount` draws into the jsdom global, so `document` holds the page.
-  const html = document.querySelector(".tuner-page")?.outerHTML ?? "";
-  const seen = await measure<{ lefts: number[]; widths: number[]; pane: number; wide: number }>(`<div style="display:flex;flex-direction:column;height:800px">${html}</div>`, 1440, COLUMN, { height: 800 });
-  assert.equal(seen.lefts.length, 1, JSON.stringify(seen));
-  assert.deepEqual(seen.widths, [seen.pane]);
-  assert.ok(seen.wide <= 1440, JSON.stringify(seen));
-  assert.equal(cards(page).length, 10);
+  const hdr = page.find<HTMLInputElement>("HDR", "input");
+  assert.equal(hdr.value, "+200");
+  assert.equal(page.find<HTMLInputElement>("Recorded from TV", "input").value, "-300");
+  await page.type(hdr, "250");
+  assert.equal(hdr.value, "250", "not rewritten while typing");
+  await page.leave(hdr);
+  assert.equal(hdr.value, "+250");
+  const tracker = page.find<HTMLInputElement>("Made Up films", "input");
+  await page.type(tracker, "75");
+  await page.leave(tracker);
+  assert.equal(tracker.value, "+75");
+  const recorded = page.find<HTMLInputElement>("Recorded from TV", "input");
+  await page.type(recorded, "-400");
+  await page.leave(recorded);
+  assert.equal(recorded.value, "-400");
+  assert.equal(page.find<HTMLInputElement>("Minimum increase, films", "input").value, "100");
+  await page.click(apply(page));
+  const values = (sent("settings_save")[0] as { values: Record<string, Record<string, number>> }).values;
+  assert.equal(values["engine.points"].hdr, 250);
+  assert.equal(values["engine.points"].recorded_from_tv, -400);
 });
 
-// #2868. Mutation: `COLUMNS` back to `9rem, 8rem, 3.5rem, 11rem`: the Release cell is about 16 px wide.
-test("a Release cell is at least 240 px wide at 1400, beside the Settings menu", { skip: noChrome }, async () => {
-  await open();
-  const html = document.querySelector(".tuner-page")?.outerHTML ?? "";
-  const frame = `<div class="settings-layout"><nav class="settings-side"><ul><li><a href="#">Tuner</a></li></ul></nav><div class="settings-page">${html}</div></div>`;
-  const seen = await measure<number[]>(frame, 1400, `[...document.querySelectorAll(".tuner-releases tbody tr:not(.tuner-level-name) td:first-child")].map((cell) => Math.round(cell.getBoundingClientRect().width))`, { height: 900 });
-  assert.ok(seen.length > 0 && seen.every((width) => width >= 240), JSON.stringify(seen));
+// #2932. Mutation: `rateText` returning the stored Rate, or the unit drawn inside the input.
+test("a size or a percent is a bare number in its input, the unit after it", async () => {
+  const page = await open();
+  const target = page.find<HTMLInputElement>("hd Level 1 target", "input");
+  assert.equal(target.value, "3");
+  assert.equal(words(target.nextElementSibling as HTMLElement), "GB/h");
+  const band = page.find<HTMLInputElement>("hd band", "input");
+  assert.equal(words(band.nextElementSibling as HTMLElement), "%");
+  const units = page.findAll((element) => element.matches("input")).filter((input) => /GB|%/.test((input as HTMLInputElement).value + (input as HTMLInputElement).placeholder));
+  assert.deepEqual(units.map((input) => input.getAttribute("aria-label")), []);
+  await page.type(target, "4.5");
+  await page.type(band, "15");
+  await page.click(apply(page));
+  assert.deepEqual((sent("settings_save")[0] as { config: unknown[] }).config, [{ kind: "profile", id: "hd", item: { ...HD, levels: [{ ...HD.levels[0], target: "4.5GB/h" }], tolerance: "15%" } }]);
 });
 
-// Mutation: `sort: "released"` dropped from the default list: it opens on the first names. No search ask (#2839).
-test("it opens on the 5 newest shows and 5 newest films, each asking its search once and ranked, and starts no Job", async () => {
+// #2932. Mutation: the search ask made on mount, a Title opening without one, or `held` dropped so a wanted-only Title is offered.
+test("opening the page asks no Tracker; Fitting offers the 10 Titles whose files arrived last; a click searches that one", async () => {
   const page = await open();
-  assert.deepEqual(
-    sent("title_list").map(({ kinds, sort, limit }) => [kinds, sort, limit]),
-    [[["show"], "released", 5], [["film"], "released", 5]],
-  );
-  assert.deepEqual(cards(page), [...SHOWS, ...FILMS].map((t) => t.name));
-  assert.deepEqual(searchAsks(), [...SHOWS, ...FILMS].map((t) => ({ title_id: t.id, search: true })));
-  assert.ok(ranks().length >= 10);
-  assert.equal(pick(page, "Show 1"), "Made.Up.HDTV");
-  assert.deepEqual(sent("want_search"), []);
+  assert.deepEqual(sent("title_list").map(({ held, sort, limit }) => [held, sort, limit]), [[true, "added", 10]]);
+  assert.deepEqual(cards(page), [...SHOWS, ...FILMS].map((t) => t.name), "no wanted-only Title");
+  assert.deepEqual(searchAsks(), []);
+  assert.ok(ranks().length >= 10, "each ranks its stored search");
+  assert.equal(page.findAll((element) => element.matches(".tuner-releases")).length, 0, "no list open");
+  await toggle(page, "Film 2");
+  assert.deepEqual(searchAsks(), [{ title_id: FILMS[1].id, search: true }]);
+  assert.equal(pick(page, "Film 2"), "Made.Up.HDTV");
+  await toggle(page, "Film 2");
+  assert.equal(page.findAll((element) => element.matches(".tuner-releases")).length, 0, "a second click closes it");
+  await toggle(page, "Film 2");
+  assert.equal(searchAsks().length, 1, "searched once");
   assert.equal(apply(page).disabled, true);
 });
 
-// Mutation: `remove` keeping the card.
-test("A card's bin takes it off the page and sends nothing", async () => {
-  const page = await open();
-  await page.click(page.find("Remove Show 2", "button"));
-  assert.equal(cards(page).includes("Show 2"), false);
-  assert.equal(cards(page).length, 9);
-  assert.deepEqual(sent("settings_save"), []);
+const LIST = [
+  { ...release("Made.Up.2160p.WEB-DL.DV", 1270, true), level: 1, quality: { ...quality, resolution: "2160p", hdr: "dolby_vision_hdr10" }, bytes: 61.2e9, score: { total: 1270, parts: [{ point: "on_target", points: 870 }, { point: "hdr", points: 200 }, { point: "tracker", points: 200 }] } },
+  { ...release("Made.Up.2160p.WEB-DL", 900, false), level: 1, held: true, cause: "not_upgrade", ruled_out: "Not better" },
+  { ...release("Made.Up.1080p.BluRay", 1000, false), level: 2 },
+  { ...release("Made.Up.1080p.CAM", -1000, false), level: null, cause: "no_level", ruled_out: "CAM", score: { total: -1000, parts: [{ point: "upscaled", points: -1000 }] } },
+];
+const listed = () => open({ release_rank: (args: Record<string, unknown>) => ({ ...ranked(args), releases: LIST }) });
+const rows = (page: Page) => [...card(page, "Film 1").querySelectorAll<HTMLElement>(".tuner-releases tbody tr[data-release]")];
+
+// #2932. Mutation: the rows sorted on the page, a score cell left out for a refused row, the pick or held mark dropped,
+// the size per hour back in the Size column, Quality as one text, or the star on a row that is not `best`.
+test("an open list keeps the engine's order, scores every row, stars the pick and marks the held Release", async () => {
+  const page = await listed();
+  await toggle(page, "Film 1");
+  assert.deepEqual(rows(page).map((row) => row.getAttribute("data-release")), LIST.map((r) => r.name));
+  const cells = (row: HTMLElement) => [...row.querySelectorAll("td")].map(words);
+  assert.deepEqual(cells(rows(page)[0]), ["★", "Made.Up.2160p.WEB-DL.DV", "Made Up", "61.2GB", "2160pWEB-DLDVHDR10", "1", "+1270"]);
+  assert.deepEqual(rows(page).map((row) => words(row.querySelector(".tuner-score") as HTMLElement)), ["+1270", "+900", "+1000", "-1000"]);
+  assert.deepEqual([...rows(page)[0].querySelectorAll(".tuner-tag")].map(words), ["2160p", "WEB-DL", "DV", "HDR10"]);
+  assert.ok(rows(page)[0].classList.contains("tuner-pick"));
+  assert.deepEqual(rows(page).map((row) => row.querySelector("[aria-label=Pick]") !== null), [true, false, false, false]);
+  assert.deepEqual(rows(page).map((row) => row.classList.contains("tuner-held") && row.querySelector("[aria-label=Held] svg") !== null), [false, true, false, false]);
+  assert.deepEqual(rows(page).map((row) => row.classList.contains("off")), [false, false, false, true], "only a refused row is dimmed");
+  assert.doesNotMatch(page.text(), /Not better/);
+  assert.equal(words(rows(page)[3].querySelector(".tuner-out") as HTMLElement), "CAM");
+  assert.equal(page.findAll((element) => element.matches(".tuner-releases th")).map(words).join(), ",Release,Tracker,Size,Quality,Level,Score");
+  const kept = await open({ release_rank: (args: Record<string, unknown>) => ({ ...ranked(args), releases: LIST.slice(1) }) });
+  await toggle(kept, "Film 1");
+  assert.equal(pick(kept, "Film 1"), undefined, "no star while the held file stays");
 });
 
-// Mutation: the job nudge not ranking again: the card spins on.
-test("a Title added from the search bar comes first with a spinner, searches once, and fills when its search ends", async () => {
+// #2932. Mutation: a part's points left out of the expansion, the total not the row's, or on_target without its value.
+test("a row opens a block of its score's parts, each with its points, adding up to the row's score", async () => {
+  const page = await listed();
+  await toggle(page, "Film 1");
+  await page.click(rows(page)[0]);
+  const block = card(page, "Film 1").querySelector(".tuner-why dl") as HTMLElement;
+  const points = [...block.querySelectorAll<HTMLElement>("[data-points]")].map((cell) => Number(cell.dataset.points));
+  const total = Number((block.querySelector("[data-total]") as HTMLElement).dataset.total);
+  assert.equal(points.reduce((sum, n) => sum + n, 0), total);
+  assert.equal(words(rows(page)[0].querySelector(".tuner-score") as HTMLElement), `+${total}`);
+  assert.deepEqual([...block.children].map(words), ["on_target", "+870", "4GB/h of 3GB/h", "hdr", "+200", "", "tracker", "+200", "Made Up", "total", "+1270", ""]);
+  await page.click(rows(page)[0]);
+  assert.equal(card(page, "Film 1").querySelector(".tuner-why"), null, "a second click closes it");
+});
+
+// Mutation: the job nudge not ranking again: the Title spins on. The added Title not opened.
+test("a Title added from the search bar comes first, opens with a spinner, searches once, and fills when its search ends", async () => {
   let searching = true;
-  let answer: (value: unknown) => void = () => {};
   const page = await open({
-    want_search: () => new Promise((resolve) => (answer = resolve)),
     release_rank: (args: Record<string, unknown>) =>
       args.title_id === LANTERN.id ? (searching ? { ...ranked(args), searching: true, releases: [], searched_at: null } : ranked(args)) : ranked(args),
   });
@@ -263,55 +337,32 @@ test("a Title added from the search bar comes first with a spinner, searches onc
   await page.type(box, "Lantern");
   await page.press(box, "Enter");
   assert.equal(cards(page)[0], "Paper Lanterns");
-  assert.deepEqual(sent("want_search"), [{ title_id: LANTERN.id }]);
+  assert.deepEqual(searchAsks(), [{ title_id: LANTERN.id, search: true }]);
   assert.equal(card(page, "Paper Lanterns").getAttribute("aria-busy"), "true");
-  await act(async () => answer({ jobs: [{ id: "job_1" }], not_searched: null, part_ids: [], widened: [] }));
-  await settle();
-  assert.equal(card(page, "Paper Lanterns").getAttribute("aria-busy"), "true", "its Job still searches");
   searching = false;
-  await act(async () => emit({ kind: "nudge", nudge: { name: "job", job_id: "job_1" } }));
+  await act(async () => emit({ kind: "nudge", nudge: { name: "tuner_search", title_id: LANTERN.id } }));
   await settle();
   assert.equal(card(page, "Paper Lanterns").getAttribute("aria-busy"), null);
   assert.equal(pick(page, "Paper Lanterns"), "Made.Up.HDTV");
-  assert.equal(sent("want_search").length, 1);
-});
-
-// #2839. Mutation: the cards opened with `asking: false`: no spinner while Film 3 searches. The search ask's answer
-// dropped: Film 3 spins on. `Unsearched` back for a Title never searched.
-test("a card whose search runs shows the spinner, then ranks; no card reads Unsearched", async () => {
-  let answer: () => void = () => {};
-  let searched = false;
-  const page = await open({
-    release_rank: (args: Record<string, unknown>) => {
-      if (args.title_id !== FILMS[2].id) return { ...ranked(args), releases: [], searched_at: null, saved_best: null };
-      if (!args.search) return searched ? ranked(args) : { ...ranked(args), releases: [], searched_at: null, saved_best: null };
-      return new Promise((resolve) => (answer = () => ((searched = true), resolve(ranked(args)))));
-    },
-  });
-  assert.equal(card(page, "Film 3").getAttribute("aria-busy"), "true");
-  assert.equal(card(page, "Film 3").querySelector(".tuner-empty"), null);
-  assert.equal(card(page, "Film 2").getAttribute("aria-busy"), null);
-  assert.equal(words(card(page, "Film 2").querySelector(".tuner-empty") as HTMLElement), "Nothing");
-  assert.equal(page.findAll((element) => words(element) === "Unsearched").length, 0);
-  await act(async () => answer());
-  await settle();
-  assert.equal(card(page, "Film 3").getAttribute("aria-busy"), null);
-  assert.equal(pick(page, "Film 3"), "Made.Up.HDTV");
-  assert.equal(searchAsks().filter((args) => (args as { title_id: string }).title_id === FILMS[2].id).length, 1);
+  assert.equal(sent("want_search").length, 0, "no Job is started");
+  await page.click(page.find("Remove Paper Lanterns", "button"));
+  assert.equal(cards(page).includes("Paper Lanterns"), false);
+  assert.equal(page.findAll((element) => element.getAttribute("aria-label") === "Remove Show 1").length, 0, "an offered Title has no bin");
 });
 
 // #2845: the search ask answers at once and the engine searches on. Mutation: the `tuner_search` nudge not ranking
 // again: Film 3 spins on. Another Title's nudge ranking it: Film 3 stops while its search runs.
-test("a card spins until its search ends", async () => {
+test("an opened Title spins until its search ends", async () => {
   let searching = true;
   const empty = { releases: [], searched_at: null, saved_best: null };
   const page = await open({
     release_rank: (args: Record<string, unknown>) => {
       if (args.title_id !== FILMS[2].id) return ranked(args);
-      if (args.search || searching) return { ...ranked(args), ...empty, searching: true };
+      if (args.search || searching) return { ...ranked(args), ...empty, searching: !!args.search || searching };
       return ranked(args);
     },
   });
+  await toggle(page, "Film 3");
   assert.equal(card(page, "Film 3").getAttribute("aria-busy"), "true");
   assert.equal(card(page, "Film 3").querySelector(".tuner-empty"), null);
   searching = false;
@@ -325,54 +376,52 @@ test("a card spins until its search ends", async () => {
   assert.equal(searchAsks().filter((args) => (args as { title_id: string }).title_id === FILMS[2].id).length, 1);
 });
 
-// #2845. Mutation: the card's failure line dropped, or its Trackers shown by id; the page-wide box back.
-test("a failed search shows on its card", async () => {
+// #2845. Mutation: the failure line dropped, or its Trackers shown by id; the page-wide box back.
+test("a failed search shows on its open Title", async () => {
   const failed = { indexer_ids: ["made-up-tracker"], error: { kind: "unavailable", message: "not searched: made-up-tracker" } };
   const page = await open({
     release_rank: (args: Record<string, unknown>) =>
       args.title_id === FILMS[2].id ? { ...ranked(args), releases: [], searched_at: null, saved_best: null, search_failed: failed } : ranked(args),
   });
+  await toggle(page, "Film 3");
   assert.equal(words(card(page, "Film 3").querySelector(".tuner-failed") as HTMLElement), "Not searched: Made Up");
   assert.equal(card(page, "Film 3").querySelector(".tuner-empty"), null);
-  assert.equal(card(page, "Film 2").querySelector(".tuner-failed"), null);
   assert.equal(page.findAll((element) => element.matches(".error-box")).length, 0);
 });
 
-// Mutation: an empty card's word dropped.
-test("a card whose search found nothing says so in one word", async () => {
+// Mutation: an empty list's word dropped.
+test("an open Title whose search found nothing says so in one word", async () => {
   const page = await open({ release_rank: (args: Record<string, unknown>) => ({ ...ranked(args), releases: [], saved_best: null }) });
+  await toggle(page, "Film 3");
   assert.equal(words(card(page, "Film 3").querySelector(".tuner-empty") as HTMLElement), "Nothing");
 });
 
 // Mutation: `rankInput` sending the saved numbers: the pick never moves.
-test("an edit ranks every card again through release_rank and writes nothing; each changed pick is marked and counted", async () => {
+test("an edit ranks every Title again through release_rank and writes nothing; each changed pick is marked and counted", async () => {
   const page = await open();
-  assert.equal(words(page.findAll((element) => element.matches(".tuner-count"))[0]), "0 Titles differ");
+  await toggle(page, "Show 1");
+  assert.equal(differing(page), "0 Titles differ");
   await page.type(page.find<HTMLInputElement>("Recorded from TV", "input"), "-800");
   const last = sent("release_rank").at(-1) as { engine: { points: typeof POINTS } };
   assert.equal(last.engine.points.recorded_from_tv, -800);
   assert.equal(pick(page, "Show 1"), "Made.Up.WEB-DL");
   assert.equal(card(page, "Show 1").querySelector(".tuner-mark")?.getAttribute("aria-label"), "Differs");
-  assert.equal(words(page.findAll((element) => element.matches(".tuner-count"))[0]), "10 Titles differ");
+  assert.equal(differing(page), "10 Titles differ");
   assert.deepEqual(sent("settings_save"), []);
   assert.equal(words(apply(page)), "Apply · 1 change");
 });
 
-// Mutation: the Minimum increase boxes left out of `Dials`, or their edit not put in `draft.engine`: the shows' cards keep
+// Mutation: the Minimum increase boxes left out of Scoring, or their edit not put in `draft.engine`: the shows keep
 // their pick.
-test("Minimum increase is one number per kind beside the points; an edit judges the rows by it before Apply", async () => {
+test("Minimum increase is one number per kind in Scoring; an edit judges the rows by it before Apply", async () => {
   const page = await open();
-  const row = page.findAll((element) => element.matches(".tuner-kinds") && !element.matches(".tuner-columns"))[0];
-  assert.equal(words(row), "Minimum increase?", "the label and its help mark");
-  const heads = page.findAll((element) => element.matches(".tuner-kinds.tuner-columns"))[0];
-  assert.deepEqual([...heads.querySelectorAll("span")].map(words), ["", "Films", "Shows"]);
-  assert.equal(page.find<HTMLInputElement>("Minimum increase films", "input").value, "100");
-  await page.type(page.find<HTMLInputElement>("Minimum increase shows", "input"), "150");
+  assert.equal(page.find<HTMLInputElement>("Minimum increase, films", "input").closest(".tuner-scoring") !== null, true);
+  assert.equal(page.find<HTMLInputElement>("Minimum increase, films", "input").value, "100");
+  await toggle(page, "Show 1");
+  await page.type(page.find<HTMLInputElement>("Minimum increase, shows", "input"), "150");
   const last = sent("release_rank").at(-1) as { engine: { min_increase: Record<string, number> } };
   assert.deepEqual(last.engine.min_increase, { film: 100, show: 150 });
-  assert.equal(pick(page, "Show 1"), undefined);
-  assert.match(words(card(page, "Show 1")), /Not better/);
-  assert.equal(pick(page, "Film 1"), "Made.Up.HDTV");
+  assert.equal(card(page, "Show 1").querySelector(".tuner-mark")?.getAttribute("aria-label"), "Differs", "the held file stays");
   assert.deepEqual(sent("settings_save"), []);
   await page.click(apply(page));
   assert.deepEqual((sent("settings_save")[0] as { values: unknown }).values, { "engine.min_increase": { film: 100, show: 150 } });
@@ -403,6 +452,7 @@ test("an edit's Apply says the searches the save would queue, counted by a plan 
 // Mutation: Reset keeping the draft.
 test("Reset goes back to what is saved", async () => {
   const page = await open();
+  await toggle(page, "Show 1");
   await page.type(page.find<HTMLInputElement>("Recorded from TV", "input"), "-800");
   await page.click(page.find("Reset", "button"));
   assert.equal(page.find<HTMLInputElement>("Recorded from TV", "input").value, "-300");
@@ -416,7 +466,7 @@ test("Apply writes the numbers, a Tracker's item whole and a Profile, then the d
   const page = await open();
   await page.type(page.find<HTMLInputElement>("HDR", "input"), "300");
   await page.type(page.find<HTMLInputElement>("Made Up films", "input"), "50");
-  await page.type(page.find<HTMLInputElement>("hd Level 1 target", "input"), "4GB/h");
+  await page.type(page.find<HTMLInputElement>("hd Level 1 target", "input"), "4");
   await page.click(page.find("uhd", "button"));
   await page.click(inDialog("Make default"));
   await page.click(inDialog("Close"));
@@ -445,7 +495,7 @@ test("a refused Apply shows each refusal at its field and sets no default", asyn
   await page.click(inDialog("Make default"));
   await page.click(inDialog("Close"));
   await page.click(apply(page));
-  const at = page.find<HTMLInputElement>("hd Level 1 target", "input").parentElement as HTMLElement;
+  const at = page.find<HTMLInputElement>("hd Level 1 target", "input").closest("tr") as HTMLElement;
   assert.equal(words(at.querySelector(".field-error") as HTMLElement), "A size per hour, like 1.8GB/h");
   assert.deepEqual(sent("new_want_profile_set"), []);
   assert.equal(apply(page).disabled, false, "the draft stays");
@@ -468,7 +518,7 @@ test("Add opens a dialog for a new Profile from another's Levels, ranked at once
   assert.deepEqual((sent("settings_save")[0] as { config: unknown[] }).config, [{ kind: "profile", id: "small-tv", item: HD }]);
 });
 
-// Mutation: Remove offered while the server would refuse it.
+// Mutation: Remove offered while the server would refuse it; the removed Profile's head left unmarked.
 test("a Profile's dialog removes it on Apply, and one in use says why and cannot be removed", async () => {
   const page = await open();
   await page.click(page.find("uhd", "button"));
@@ -478,6 +528,7 @@ test("a Profile's dialog removes it on Apply, and one in use says why and cannot
   await page.click(inDialog("Close"));
   await page.click(page.find("hd", "button"));
   await page.click(inDialog("Reset"));
+  assert.ok(page.find("hd", "button").closest(".field")?.classList.contains("changed"));
   await page.click(apply(page));
   assert.deepEqual((sent("settings_save")[0] as { config: unknown[] }).config, [{ kind: "profile", id: "hd", item: null }]);
   assert.deepEqual(sent("new_want_profile_set"), [{ profile_id: "uhd" }]);
@@ -488,8 +539,26 @@ test("an empty Band shows the served default tolerance and its schema help", asy
   const page = await open();
   const band = page.find<HTMLInputElement>("hd band", "input");
   assert.equal(band.value, "");
-  assert.equal(band.placeholder, "25%");
+  assert.equal(band.placeholder, "25");
   assert.equal(page.findAll((element) => element.getAttribute("aria-label") === "About Band").length, 2);
+});
+
+const FRAME = (html: string) => `<div class="settings-layout"><nav class="settings-side"><ul><li><a href="#">Tuner</a></li></ul></nav><div class="settings-page">${html}</div></div>`;
+
+// #2868, #2932. Mutation: the Release column given a fixed width the others squeeze, or the list not scrolling inside itself.
+test("at 1400 beside the Settings menu nothing scrolls sideways, a Release cell is at least 240 px and the list scrolls in its box", { skip: noChrome }, async () => {
+  const page = await open({ release_rank: (args: Record<string, unknown>) => ({ ...ranked(args), releases: Array.from({ length: 40 }, (_, n) => release(`Made.Up.${n}.1080p.WEB-DL`, 1000 - n, n === 0)) }) });
+  await toggle(page, "Film 1");
+  const html = document.querySelector(".tuner-page")?.outerHTML ?? "";
+  const seen = await measure<{ release: number[]; wide: number; list: number; scroll: number }>(
+    FRAME(html),
+    1400,
+    `(() => ({ release: [...document.querySelectorAll(".tuner-releases tbody tr td:nth-child(2)")].map((cell) => Math.round(cell.getBoundingClientRect().width)), wide: document.documentElement.scrollWidth, list: document.querySelector(".tuner-list").clientHeight, scroll: document.querySelector(".tuner-list").scrollHeight }))()`,
+    { height: 900 },
+  );
+  assert.ok(seen.wide <= 1400, JSON.stringify(seen));
+  assert.ok(seen.release.length > 0 && seen.release.every((width) => width >= 240), JSON.stringify(seen));
+  assert.ok(seen.scroll > seen.list && seen.list <= 480, JSON.stringify(seen));
 });
 
 // ---- Leaving, Saved, the Title's own Profile and a search that started nothing (#2731 to #2734).
@@ -566,46 +635,27 @@ test("an Apply that saves says Saved; one the server refuses says nothing", asyn
 test("one edit with two Titles differing reads 2 Titles differ and Apply 1 change", async () => {
   const page = await open();
   await page.type(page.find<HTMLInputElement>("Recorded from TV", "input"), "-800");
-  const seen = (element: HTMLElement) => element.matches(".tuner-count");
-  assert.equal(words(page.findAll(seen)[0]), "10 Titles differ");
+  assert.equal(differing(page), "10 Titles differ");
   assert.equal(words(apply(page)), "Apply · 1 change");
   const two = await open({ release_rank: (args: Record<string, unknown>) => ({ ...ranked(args), saved_best: (args.title_id as string) === SHOWS[0].id || args.title_id === SHOWS[1].id ? "Made.Up.WEB-DL" : "Made.Up.HDTV" }) });
   await two.type(two.find<HTMLInputElement>("Recorded from TV", "input"), "-800");
-  assert.equal(words(two.findAll(seen)[0]), "8 Titles differ");
+  assert.equal(differing(two), "8 Titles differ");
 });
 
 // Mutation: the head reading `rank.profile_id` alone.
-test("a card names the Title's own Profile, None for a Title without one, and the ranking Profile after it", async () => {
+test("a Title names its own Profile, None for one without, and the ranking Profile after it", async () => {
   const bare = { ...FILMS[0], profile_id: null };
   const page = await open({
-    title_list: (args: Record<string, unknown>) => {
-      const items = (args.kinds as string[])[0] === "show" ? SHOWS : [bare, ...FILMS.slice(1)];
+    title_list: () => {
+      const items = [...SHOWS, bare, ...FILMS.slice(1)];
       return { all: items.length, items: items.map((t) => ({ title: t })), media_paths: [], next_offset: null, total: items.length };
     },
   });
-  const head = (name: string) => words(card(page, name).querySelector(".tuner-card-head .muted:nth-of-type(2)") as HTMLElement);
+  const head = (name: string) => words(card(page, name).querySelector(".tuner-profile-name") as HTMLElement);
   assert.equal(head("Film 1"), "None · hd");
   assert.equal(head("Show 1"), "hd");
+  await toggle(page, "Film 1");
   assert.equal(pick(page, "Film 1"), "Made.Up.HDTV", "still ranked under the default");
-});
-
-// Mutation: the answer dropped in `add`.
-test("adding a Title that started no search says why; one that started a Job says nothing", async () => {
-  const add = async (page: Page) => {
-    const box = page.find<HTMLInputElement>("Add a Title", "input");
-    await page.type(box, "Lantern");
-    await page.press(box, "Enter");
-    await settle();
-  };
-  const none = await openFramed({ want_search: { jobs: [], not_searched: "no_tracker", part_ids: [], widened: [] } });
-  await add(none);
-  assert.match(said(none)[0] ?? "", /^No Tracker/);
-  const idle = await openFramed({ want_search: { jobs: [], not_searched: null, part_ids: [], widened: [] } });
-  await add(idle);
-  assert.match(said(idle)[0] ?? "", /^Already running/);
-  const started = await openFramed({ want_search: { jobs: [{ id: "job_1" }], not_searched: null, part_ids: [], widened: [] } });
-  await add(started);
-  assert.deepEqual(said(started), []);
 });
 
 // #2775. Mutation: Enter taking only the answer already in (no wait): the card never comes.

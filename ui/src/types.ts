@@ -3027,8 +3027,17 @@ export type QuotaToday = {
 export type RankedRelease = {
   /** The one Decide takes. */
   best: boolean;
+  /** The whole size; null when its Tracker gave none. */
+  bytes: number | null;
+  /**
+   * Why it is ruled out; `not_upgrade` is no worse than the rest, only no better than the
+   * held file.
+   */
+  cause: RuledOut | null;
+  /** A held file of the Title came from it. */
+  held: boolean;
   indexer_id: IndexerId;
-  /** The Level it meets, 1 being best. */
+  /** The Level its size and resolution meet, 1 being best. */
   level: number | null;
   name: string;
   /** Bytes per hour of running time; null without a size or a running time. */
@@ -3037,8 +3046,8 @@ export type RankedRelease = {
   quality: Quality;
   /** Why it is ruled out, in a word or two. */
   ruled_out: string | null;
-  /** Null when it meets no Level. */
-  score: Score | null;
+  /** Every row's, ruled out or not. One that meets no Level has no `on_target` or HDR rows. */
+  score: Score;
 };
 
 export type Rate = string;
@@ -5297,7 +5306,7 @@ export type ReleaseRankOutput = {
   profile_id: ProfileId;
   /**
    * One row per Release name, as Decide ranks them under what is tried: the one it takes,
-   * the rest it accepts, then those ruled out.
+   * the rest it accepts, those only no better than the held file, then those ruled out.
    */
   releases: RankedRelease[];
   /** The Release the saved settings take; null when they take none. */

@@ -52,7 +52,7 @@ export function savedOf(engine: Engine, trackers: Item[], profiles: ProfileListO
   return { draft, trackerItems: Object.fromEntries(trackers.map(({ id, item }) => [id, item])), builtins };
 }
 
-const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+export const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
 export function changesOf(draft: Draft, saved: Saved) {
   const values = Object.fromEntries(

@@ -1,17 +1,16 @@
-// Settings > Tuner (#2658): the ranking numbers, the Trackers' numbers and the Profiles on the left,
-// real Titles ranked under them in one column on the right, each pane scrolling by itself.
-// Every edit re-ranks through `release_rank`; nothing is written before Apply.
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+// Settings > Tuner (#2658, #2932): the ranking numbers, the Trackers' numbers and the Profiles on top, as the other
+// Settings pages lay out their settings; Fitting below ranks real Titles' Releases under them. Every edit re-ranks
+// through `release_rank`; nothing is written before Apply.
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { call } from "../api";
 import { ErrorBox, ErrorWords, Loading, ReleaseName, announceChange, refusalWords, toOperationError, useChoices, useLoad, withCode } from "../common";
-import { ColumnTable, type Columns } from "../columns";
-import { FieldError, Input, useLeaveGuard } from "../fields";
+import { FieldError, FieldKey, Input, UnitInput, useLeaveGuard } from "../fields";
 import { BinButton } from "../bin";
 import { Help } from "../help";
 import { onChange, type LiveMessage } from "../live";
 import { Modal } from "../modal";
-import { say, titleNamed as titleNoticed } from "../notice";
-import { searchedNotice } from "../title-head";
+import { say } from "../notice";
+import { ListHead, PageHead } from "../page-head";
 import { Check, titleNamed, titleWords, useTitlesLookup } from "../profile-check";
 import { Switch } from "../switch";
 import { TrackerNames, useNames } from "../tracker-names";
@@ -23,6 +22,7 @@ import {
   kindsWord,
   rankInput,
   refusalKey,
+  same,
   savedOf,
   signed,
   type Draft,
@@ -43,19 +43,15 @@ import type {
   SettingsSaveOutput,
   Title,
   TitleListOutput,
-  WantSearchOutput,
 } from "../types";
-import { DEFAULT_PROFILE_LABEL, DONE_LABEL, HDR_SHORT, countOf, dotJoined, PREFER_HDR_WORD, RULED_OUT_LABEL, TRACKER_POINTS_HELP, TUNER_SETTING_NAMES, qualityLead, rateBytes, sizeLabel, typedName } from "../words";
+import { DEFAULT_PROFILE_LABEL, DONE_LABEL, countOf, dotJoined, PREFER_HDR_WORD, RULED_OUT_LABEL, TRACKER_POINTS_HELP, TUNER_SETTING_NAMES, percentOf, percentText, qualityTags, rateLabel, rateOf, rateText, sizeLabel, typedName } from "../words";
 import { fieldAt, useSettings } from "./SettingsBlocks";
 
 const RESOLUTIONS: LevelResolution[] = ["2160p", "1080p", "720p", "sd", "any"];
-const CARDS_EACH = 5;
-const POINT_NAMES: Record<string, string> = { ...Object.fromEntries(POINTS), tracker: "Tracker" };
+/** How many Titles whose files arrived last Fitting offers. */
+const OFFERED = 10;
 
 const configApplied = (change: LiveMessage) => change.kind === "event" && change.event.name === "config_applied";
-
-/** A card: a Title, whether the page asked a search for it that has not answered yet, and how that ask failed. */
-type Card = { title: Title; asking: boolean; refused?: OperationError };
 
 export function Tuner() {
   const settings = useSettings();
@@ -111,58 +107,15 @@ function Board({ saved, fields, band, removeRefused }: BoardProps) {
   const [refusals, setRefusals] = useState<SaveFieldError[]>([]);
   const [failed, setFailed] = useState<OperationError>();
   const [busy, setBusy] = useState(false);
-  const [cards, setCards] = useState<Card[]>();
   const [differs, setDiffers] = useState<Record<string, boolean>>({});
-  const [rankRefused, setRankRefused] = useState<OperationError>();
   const changes = changeCount(draft, saved);
   const leaving = useLeaveGuard(changes > 0);
   const searches = usePlannedSearches(draft, saved);
-
-  useEffect(() => {
-    const newest = (kind: string) =>
-      call<TitleListOutput>("title_list", { kinds: [kind], sort: "released", limit: CARDS_EACH }).then((page) => page.items.map((item) => item.title));
-    Promise.all([newest("show"), newest("film")]).then(
-      ([shows, films]) => {
-        const titles = [...shows, ...films];
-        setCards(titles.map((title) => ({ title, asking: true })));
-        titles.forEach(search);
-      },
-      (error: unknown) => setFailed(toOperationError(error)),
-    );
-  }, []);
-
-  const asked = (id: string, refused?: unknown) =>
-    setCards((now) => now?.map((card) => (card.title.id === id ? { ...card, asking: false, refused: refused === undefined ? undefined : toOperationError(refused) } : card)));
-  /** A shown card's search (#2839): the engine searches only a Title with no search younger than 12 hours. It
-   * answers at once and searches on (#2845). */
-  const search = (title: Title) => {
-    call<ReleaseRankOutput>("release_rank", { title_id: title.id, search: true }).then(
-      () => asked(title.id),
-      (error: unknown) => asked(title.id, error),
-    );
-  };
 
   const edit = (change: (draft: Draft) => void) => {
     const next = structuredClone(draft);
     change(next);
     setEdited(next);
-  };
-  const refusalAt = (key: string) => refusals.find((refusal) => refusalKey(refusal) === key)?.message;
-
-  const add = (title: Title) => {
-    setCards((now) => [{ title, asking: true }, ...(now ?? []).filter((card) => card.title.id !== title.id)]);
-    call<WantSearchOutput>("want_search", { title_id: title.id }).then(
-      (answer) => {
-        asked(title.id);
-        const word = searchedNotice(answer);
-        if (word) say({ word, ...titleNoticed(title) });
-      },
-      (error: unknown) => asked(title.id, error),
-    );
-  };
-  const remove = (id: string) => {
-    setCards((now) => now?.filter((card) => card.title.id !== id));
-    setDiffers(({ [id]: _, ...rest }) => rest);
   };
 
   const apply = async () => {
@@ -200,280 +153,216 @@ function Board({ saved, fields, band, removeRefused }: BoardProps) {
     setFailed(undefined);
   };
 
-  const differing = Object.values(differs).filter(Boolean).length;
-  const bar = (
-    <div className="tuner-bar">
-      <TitleSearch onPick={add} />
-      <span className="tuner-count">
-        <b>{differing}</b> {differing === 1 ? "Title differs" : "Titles differ"}
-      </span>
-      <span className="tuner-spring" />
-      <button type="button" disabled={changes === 0 || busy} onClick={reset}>
-        Reset
-      </button>
-      <button type="button" className="primary" disabled={changes === 0 || busy} aria-busy={busy || undefined} onClick={apply}>
-        {changes > 0 ? `Apply · ${dotJoined([countOf(changes, "change"), searches > 0 && countOf(searches, "search", "searches")])}` : "Apply"}
-      </button>
-    </div>
-  );
   const shownKeys = new Set<string>();
-  const at = (key: string) => {
+  const refusalAt = (key: string) => {
     shownKeys.add(key);
-    return refusalAt(key);
+    return refusals.find((refusal) => refusalKey(refusal) === key)?.message;
   };
-  const left = (
-    <Dials draft={draft} saved={saved} fields={fields} band={band} removeRefused={removeRefused} edit={edit} refusalAt={at} />
+  const differing = Object.values(differs).filter(Boolean).length;
+  const head = (
+    <PageHead
+      title="Tuner"
+      summary={`${differing} ${differing === 1 ? "Title differs" : "Titles differ"}`}
+      actions={
+        <>
+          <button type="button" disabled={changes === 0 || busy} onClick={reset}>
+            Reset
+          </button>
+          <button type="button" className="primary" disabled={changes === 0 || busy} aria-busy={busy || undefined} onClick={apply}>
+            {changes > 0 ? `Apply · ${dotJoined([countOf(changes, "change"), searches > 0 && countOf(searches, "search", "searches")])}` : "Apply"}
+          </button>
+        </>
+      }
+    />
   );
+  const sections = (
+    <>
+      <Scoring draft={draft} saved={saved} fields={fields} edit={edit} refusalAt={refusalAt} />
+      <TrackerPriority draft={draft} saved={saved} edit={edit} refusalAt={refusalAt} />
+      <Profiles draft={draft} saved={saved} fields={fields} band={band} removeRefused={removeRefused} edit={edit} refusalAt={refusalAt} />
+    </>
+  );
+  // #2952: `sections` renders after this line, so `shownKeys` is empty and a field's refusal shows here too.
   const elsewhere = refusals.filter((refusal) => !shownKeys.has(refusalKey(refusal)));
   return (
-    <section className="tuner-page fill-window" aria-label="Tuner">
-      <h1 className="visually-hidden">Tuner</h1>
+    <section className="tuner-page" aria-label="Tuner">
+      {head}
       {leaving}
-      {bar}
-      <div className="tuner">
-        {left}
-        <div className="tuner-cards" aria-label="Titles">
-          {failed && <ErrorBox error={failed} />}
-          {rankRefused && <ErrorBox error={rankRefused} />}
-          {elsewhere.length > 0 && <ErrorBox error={{ kind: "invalid_input", message: elsewhere.map((refusal) => refusal.message).join("; ") }} />}
-          {cards === undefined ? (
-            <Loading />
-          ) : (
-            cards.map((card) => (
-              <TitleCard
-                key={card.title.id}
-                card={card}
-                draft={draft}
-                saved={saved}
-                onRemove={() => remove(card.title.id)}
-                onDiffers={(differ) => setDiffers((now) => (now[card.title.id] === differ ? now : { ...now, [card.title.id]: differ }))}
-                onRefused={setRankRefused}
-              />
-            ))
-          )}
-        </div>
-      </div>
+      {failed && <ErrorBox error={failed} />}
+      {elsewhere.length > 0 && <ErrorBox error={{ kind: "invalid_input", message: elsewhere.map((refusal) => refusal.message).join("; ") }} />}
+      {sections}
+      <Fitting draft={draft} saved={saved} onDiffers={(id, differ) => setDiffers((now) => (now[id] === differ ? now : { ...now, [id]: differ }))} />
     </section>
   );
 }
 
-/** A Library Title by name; choosing one adds its card. */
-function TitleSearch({ onPick }: { onPick: (title: Title) => void }) {
-  const [typed, setTyped] = useState("");
-  const { offered, waiting } = useTitlesLookup(typed, true);
-  // The text Enter was pressed on before its lookup answered.
-  const [entered, setEntered] = useState<string>();
-  const list = "tuner-titles";
-  const pick = (text: string) => {
-    const title = titleNamed(text, offered);
-    if (!title) return false;
-    onPick(title);
-    setTyped("");
-    return true;
-  };
-  useEffect(() => {
-    if (entered === undefined || waiting) return;
-    setEntered(undefined);
-    if (!pick(entered)) say({ word: `No Title named "${entered}"` });
-  });
+type Edit = (change: (draft: Draft) => void) => void;
+type RefusalAt = (key: string) => string | undefined;
+
+/** A schema description with its `code` spans drawn as code, as the Settings page draws them. */
+const tip = (text?: string | null) => (text ? withCode(text) : undefined);
+
+/** One setting's row, marked as every Settings row is when edited or refused. */
+function Row(props: { name: string; help?: ReactNode; changed: boolean; refused?: string; children: ReactNode }) {
+  return (
+    <div className={`field${props.changed ? " changed" : ""}${props.refused ? " invalid" : ""}`}>
+      <FieldKey name={props.name}>
+        <Help about={props.name} text={props.help} />
+        {props.changed && <span className="visually-hidden"> changed</span>}
+      </FieldKey>
+      <div className="field-value">
+        {props.children}
+        {props.refused && <FieldError>{props.refused}</FieldError>}
+      </div>
+    </div>
+  );
+}
+
+/** A whole number; `signed`, it reads `+200` once left. A half-typed one (`-`) waits for its digits. */
+function NumberBox({ label, value, signs, refused, onChange }: { label: string; value: number; signs?: boolean; refused?: boolean; onChange: (value: number) => void }) {
+  const shown = (n: number) => (signs ? signed(n) : String(n));
+  const [text, setText] = useState(shown(value));
+  useEffect(() => setText((now) => (Number(now) === value ? now : shown(value))), [value]);
+  const whole = (typed: string) => /^[+-]?\d+$/.test(typed.trim());
+  return (
+    <input
+      className="tuner-number"
+      type="text"
+      inputMode="numeric"
+      aria-label={label}
+      aria-invalid={refused || undefined}
+      value={text}
+      onChange={(event) => {
+        setText(event.target.value);
+        if (whole(event.target.value)) onChange(Number(event.target.value));
+      }}
+      onBlur={() => whole(text) && setText(shown(Number(text)))}
+    />
+  );
+}
+
+type SectionProps = { draft: Draft; saved: Saved; edit: Edit; refusalAt: RefusalAt };
+
+function Scoring({ draft, saved, fields, edit, refusalAt }: SectionProps & { fields: Field[] }) {
+  const kinds = Object.keys(draft.engine.min_increase);
   return (
     <>
-      <input
-        type="search"
-        aria-label="Add a Title"
-        placeholder="Add a Title"
-        list={list}
-        value={typed}
-        autoComplete="off"
-        onChange={(event) => {
-          // A choice from the list arrives as its whole label.
-          if (offered.some((title) => titleWords(title) === event.target.value) && pick(event.target.value)) return;
-          setEntered(undefined);
-          setTyped(event.target.value);
-        }}
-        onKeyDown={(event) => {
-          if (event.key === "Enter") {
-            event.preventDefault();
-            if (!typed.trim()) return;
-            if (waiting) setEntered(typed);
-            else if (!pick(typed)) say({ word: `No Title named "${typed}"` });
-          }
-        }}
-      />
-      <datalist id={list}>
-        {offered.map((title) => (
-          <option key={title.id} value={titleWords(title)} />
-        ))}
-      </datalist>
+      <h2 className="section-title">Scoring</h2>
+      <div className="panel settings-form tuner-scoring">
+        {POINTS.map(([key, label]) => {
+          const refused = refusalAt(`engine.points.${key}`);
+          return (
+            <Row key={key} name={label} help={tip(fieldAt(fields, `engine.points.${key}`)?.description)} changed={draft.engine.points[key] !== saved.draft.engine.points[key]} refused={refused}>
+              <NumberBox label={label} signs value={draft.engine.points[key] ?? 0} refused={!!refused} onChange={(value) => edit((d) => void (d.engine.points[key] = value))} />
+            </Row>
+          );
+        })}
+        {kinds.map((kind) => {
+          const name = `Minimum increase, ${kindsWord(kind).toLowerCase()}`;
+          const refused = refusalAt(`engine.min_increase.${kind}`);
+          return (
+            <Row key={kind} name={name} help={tip(fieldAt(fields, "engine.min_increase")?.description)} changed={draft.engine.min_increase[kind] !== saved.draft.engine.min_increase[kind]} refused={refused}>
+              <NumberBox label={name} value={draft.engine.min_increase[kind]} refused={!!refused} onChange={(value) => edit((d) => void (d.engine.min_increase[kind] = value))} />
+            </Row>
+          );
+        })}
+      </div>
     </>
   );
 }
 
-/** A signed whole number; a half-typed one (`-`) waits for its digits. */
-function NumberBox({ label, value, refused, onChange }: { label: string; value: number; refused?: string; onChange: (value: number) => void }) {
-  const [text, setText] = useState(String(value));
-  useEffect(() => setText((now) => (Number(now) === value ? now : String(value))), [value]);
-  return (
-    <span className={refused ? "invalid" : undefined}>
-      <input
-        className="tuner-number"
-        type="text"
-        inputMode="numeric"
-        aria-label={label}
-        aria-invalid={refused ? true : undefined}
-        value={text}
-        onChange={(event) => {
-          setText(event.target.value);
-          if (/^-?\d+$/.test(event.target.value.trim())) onChange(Number(event.target.value));
-        }}
-      />
-      {refused && <FieldError>{refused}</FieldError>}
-    </span>
-  );
-}
-
-function TextBox(props: { label: string; value: string; refused?: string; placeholder?: string; onChange: (value: string) => void }) {
-  return (
-    <span className={props.refused ? "invalid" : undefined}>
-      <input
-        type="text"
-        aria-label={props.label}
-        aria-invalid={props.refused ? true : undefined}
-        placeholder={props.placeholder}
-        value={props.value}
-        onChange={(event) => props.onChange(event.target.value)}
-      />
-      {props.refused && <FieldError>{props.refused}</FieldError>}
-    </span>
-  );
-}
-
-type DialsProps = {
-  draft: Draft;
-  saved: Saved;
-  fields: Field[];
-  /** A Profile's `tolerance`, as config_schema describes it. */
-  band: Field | undefined;
-  removeRefused: Record<string, string[]>;
-  edit: (change: (draft: Draft) => void) => void;
-  refusalAt: (key: string) => string | undefined;
-};
-
-function Dials({ draft, saved, fields, band, removeRefused, edit, refusalAt }: DialsProps) {
+function TrackerPriority({ draft, saved, edit, refusalAt }: SectionProps) {
   const names = useNames();
+  const trackers = Object.keys(draft.trackers).sort();
+  if (trackers.length === 0) return null;
+  const columns = [
+    ["film_points", "Films"],
+    ["show_points", "Shows"],
+  ] as const;
+  return (
+    <>
+      <h2 className="section-title">
+        Tracker Priority
+        <Help about="Tracker Priority" text={TRACKER_POINTS_HELP} />
+      </h2>
+      <div className="panel tuner-table">
+        <table className="data tuner-trackers">
+          <thead>
+            <tr>
+              <th>Tracker</th>
+              {columns.map(([key, label]) => (
+                <th key={key}>{label}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {trackers.map((id) => {
+              const changed = !same(draft.trackers[id], saved.draft.trackers[id]);
+              const refused = columns.map(([key]) => refusalAt(`tracker/${id}/searching.${key}`)).filter(Boolean);
+              return (
+                <tr key={id} className={changed ? "changed" : undefined} data-tracker={id}>
+                  <td>
+                    {names.tracker(id)}
+                    {changed && <span className="visually-hidden"> changed</span>}
+                  </td>
+                  {columns.map(([key, label]) => (
+                    <td key={key}>
+                      <NumberBox label={`${names.tracker(id)} ${label.toLowerCase()}`} signs value={draft.trackers[id][key]} refused={!!refusalAt(`tracker/${id}/searching.${key}`)} onChange={(value) => edit((d) => void (d.trackers[id][key] = value))} />
+                    </td>
+                  ))}
+                  {refused.length > 0 && <td>{refused.map((message) => <FieldError key={message}>{message}</FieldError>)}</td>}
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </>
+  );
+}
+
+function Profiles({ draft, saved, fields, band, removeRefused, edit, refusalAt }: SectionProps & { fields: Field[]; band: Field | undefined; removeRefused: Record<string, string[]> }) {
   const [adding, setAdding] = useState(false);
   const [open, setOpen] = useState<string>();
-  const trackers = Object.keys(draft.trackers).sort();
-  const kinds = Object.keys(draft.engine.min_increase);
   const profiles = Object.keys(draft.profiles).sort();
   const setting = (key: "languages" | "upgrade_language_when_done") => {
     const field = fieldAt(fields, `engine.${key}`);
     if (!field) return null;
-    const refused = refusalAt(`engine.${key}`);
     const name = TUNER_SETTING_NAMES[key];
     return (
-      <div className={`tuner-row tuner-setting${field.shape === "list" ? " tuner-stack" : ""}`}>
-        <span>
-          {name}
-          <Help about={name} text={tip(field.description)} />
-        </span>
-        <span>
-          <Input field={field} label={name} value={draft.engine[key]} disabled={false} onChange={(value) => edit((d) => void (d.engine[key] = value))} />
-          {refused && <FieldError>{refused}</FieldError>}
-        </span>
-      </div>
+      <Row name={name} help={tip(field.description)} changed={!same(draft.engine[key], saved.draft.engine[key])} refused={refusalAt(`engine.${key}`)}>
+        <Input field={field} label={name} value={draft.engine[key]} disabled={false} onChange={(value) => edit((d) => void (d.engine[key] = value))} />
+      </Row>
     );
   };
   return (
-    <div className="tuner-dials" aria-label="Ranking">
-      <section>
-        <h2>Scoring</h2>
-        {POINTS.map(([key, label]) => (
-          <div key={key} className="tuner-row">
-            <span>
-              {label}
-              <Help about={label} text={tip(fieldAt(fields, `engine.points.${key}`)?.description)} />
-            </span>
-            <NumberBox
-              label={label}
-              value={draft.engine.points[key] ?? 0}
-              refused={refusalAt(`engine.points.${key}`)}
-              onChange={(value) => edit((d) => void (d.engine.points[key] = value))}
-            />
-          </div>
-        ))}
-        <div className="tuner-row tuner-kinds tuner-columns" aria-hidden="true">
-          <span />
-          {kinds.map((kind) => (
-            <span key={kind}>{kindsWord(kind)}</span>
-          ))}
-        </div>
-        <div className="tuner-row tuner-kinds">
-          <span>
-            Minimum increase
-            <Help about="Minimum increase" text={tip(fieldAt(fields, "engine.min_increase")?.description)} />
-          </span>
-          {kinds.map((kind) => (
-            <NumberBox
-              key={kind}
-              label={`Minimum increase ${kindsWord(kind).toLowerCase()}`}
-              value={draft.engine.min_increase[kind]}
-              refused={refusalAt(`engine.min_increase.${kind}`)}
-              onChange={(value) => edit((d) => void (d.engine.min_increase[kind] = value))}
-            />
-          ))}
-        </div>
-      </section>
-      {trackers.length > 0 && (
-        <section>
-          <h2>
-            Trackers
-            <Help about="Trackers" text={TRACKER_POINTS_HELP} />
-          </h2>
-          <div className="tuner-row tuner-trackers tuner-columns" aria-hidden="true">
-            <span />
-            <span>Films</span>
-            <span>Shows</span>
-          </div>
-          {trackers.map((id) => (
-            <div key={id} className="tuner-row tuner-trackers">
-              <span>{names.tracker(id)}</span>
-              {(["film_points", "show_points"] as const).map((key) => (
-                <NumberBox
-                  key={key}
-                  label={`${names.tracker(id)} ${key === "film_points" ? "films" : "shows"}`}
-                  value={draft.trackers[id][key]}
-                  refused={refusalAt(`tracker/${id}/searching.${key}`)}
-                  onChange={(value) => edit((d) => void (d.trackers[id][key] = value))}
-                />
-              ))}
-            </div>
-          ))}
-        </section>
-      )}
-      <section>
-        <h2 className="tuner-head">
-          <span>Profiles</span>
+    <>
+      <ListHead
+        title="Profiles"
+        add={
           <button type="button" aria-label="Add Profile" onClick={() => setAdding(true)}>
             Add
           </button>
-        </h2>
+        }
+      />
+      <div className="panel settings-form tuner-languages">
         {setting("languages")}
         {setting("upgrade_language_when_done")}
-        {profiles.map((id) => (
-          <ProfileCard
-            key={id}
-            id={id}
-            profile={draft.profiles[id]}
-            isDefault={draft.default === id}
-            band={band}
-            changed={JSON.stringify(draft.profiles[id]) !== JSON.stringify(saved.draft.profiles[id] ?? null)}
-            refusalAt={refusalAt}
-            onOpen={() => setOpen(id)}
-            edit={(change) => edit((d) => change(d.profiles[id] as Profile))}
-          />
-        ))}
-      </section>
+      </div>
+      {profiles.map((id) => (
+        <ProfilePanel
+          key={id}
+          id={id}
+          profile={draft.profiles[id]}
+          was={saved.draft.profiles[id] ?? null}
+          isDefault={draft.default === id}
+          wasDefault={saved.draft.default === id}
+          band={band}
+          refusalAt={refusalAt}
+          onOpen={() => setOpen(id)}
+          edit={(change) => edit((d) => change(d.profiles[id] as Profile))}
+        />
+      ))}
       {adding && <AddProfile draft={draft} onClose={() => setAdding(false)} onAdd={(id, profile) => edit((d) => void (d.profiles[id] = profile))} />}
       {open !== undefined && draft.profiles[open] !== undefined && (
         <ProfileDialog
@@ -486,65 +375,86 @@ function Dials({ draft, saved, fields, band, removeRefused, edit, refusalAt }: D
           onClose={() => setOpen(undefined)}
         />
       )}
-    </div>
+    </>
   );
 }
 
-function ProfileCard(props: {
+const resolutionWord = (resolution: LevelResolution) => (resolution === "sd" ? "SD" : resolution === "any" ? "Any" : resolution);
+
+function ProfilePanel(props: {
   id: string;
   profile: Profile | null;
+  was: Profile | null;
   isDefault: boolean;
+  wasDefault: boolean;
   band: Field | undefined;
-  changed: boolean;
-  refusalAt: (key: string) => string | undefined;
+  refusalAt: RefusalAt;
   onOpen: () => void;
   edit: (change: (profile: Profile) => void) => void;
 }) {
-  const { id, profile, refusalAt, edit } = props;
+  const { id, profile, was, refusalAt, edit } = props;
   const key = (field: string) => `profile/${id}/${field}`;
   const whole = refusalAt(key("")) ?? refusalAt(key("levels"));
+  // What the head stands for: the Profile whole, its dialog's fields, and whether it is the default.
+  const headChanged =
+    (profile === null) !== (was === null) ||
+    profile?.description !== was?.description ||
+    profile?.choose_after !== was?.choose_after ||
+    props.isDefault !== props.wasDefault;
+  const bandRefused = refusalAt(key("tolerance"));
   return (
-    <div className={`tuner-profile${props.changed ? " tuner-changed" : ""}${profile ? "" : " tuner-removed"}`} role="group" aria-label={id} data-profile={id}>
-      <div className="tuner-profile-head">
-        <span className="tuner-title">
+    <div className={`panel tuner-profile${profile ? "" : " tuner-removed"}`} role="group" aria-label={id} data-profile={id}>
+      <div className={`field tuner-profile-head${headChanged ? " changed" : ""}${whole ? " invalid" : ""}`}>
+        <span className="field-key">
           <button type="button" className="tuner-name" onClick={props.onOpen}>
             {id}
           </button>
-          {props.isDefault && <span className="tuner-mark">{DEFAULT_PROFILE_LABEL}</span>}
+          {props.isDefault && <span className="pill pill-off">{DEFAULT_PROFILE_LABEL}</span>}
+          {headChanged && <span className="visually-hidden"> changed</span>}
         </span>
-        {profile && (
-          <>
-            <span className="tuner-band">
-              Band
-              <Help about="Band" text={tip(props.band?.description)} />
-            </span>
-            <TextBox
-              label={`${id} band`}
-              value={profile.tolerance ?? ""}
-              placeholder={typeof props.band?.default === "string" ? props.band.default : undefined}
-              refused={refusalAt(key("tolerance"))}
-              onChange={(value) => edit((p) => void (p.tolerance = value || undefined))}
-            />
-          </>
-        )}
+        <div className="field-value">{whole && <FieldError>{whole}</FieldError>}</div>
       </div>
-      {whole && <FieldError>{whole}</FieldError>}
       {profile && (
         <>
-          <div className="tuner-level tuner-columns" aria-hidden="true">
-            <span>Level</span>
-            <span>Min</span>
-            <span>Target</span>
-            <span>Max</span>
-            <span>HDR</span>
-            <span />
-          </div>
-          {profile.levels.map((level, index) => (
-            <LevelRow key={index} id={id} index={index} level={level} refusalAt={(field) => refusalAt(key(`levels.${index}.${field}`))} edit={edit} />
-          ))}
+          <Row name="Band" help={tip(props.band?.description)} changed={profile.tolerance !== was?.tolerance} refused={bandRefused}>
+            <UnitInput
+              label={`${id} band`}
+              unit="%"
+              value={percentText(profile.tolerance)}
+              placeholder={typeof props.band?.default === "string" ? percentText(props.band.default) : undefined}
+              invalid={!!bandRefused}
+              onChange={(text) => edit((p) => void (p.tolerance = percentOf(text)))}
+            />
+          </Row>
+          <table className="data tuner-levels stack">
+            <thead>
+              <tr>
+                <th>Level</th>
+                <th>Resolution</th>
+                <th>Min</th>
+                <th>Target</th>
+                <th>Max</th>
+                <th>{PREFER_HDR_WORD}</th>
+                <th />
+              </tr>
+            </thead>
+            <tbody>
+              {profile.levels.map((level, index) => (
+                <LevelRow
+                  key={index}
+                  id={id}
+                  index={index}
+                  level={level}
+                  changed={!same(level, was?.levels[index])}
+                  refusalAt={(field) => refusalAt(key(`levels.${index}.${field}`))}
+                  edit={edit}
+                />
+              ))}
+            </tbody>
+          </table>
           <div className="tuner-profile-foot">
-            <button type="button" onClick={() => edit((p) => void p.levels.push({ resolution: "1080p" }))}>
-              Add Level
+            <button type="button" aria-label={`Add Level to ${id}`} onClick={() => edit((p) => void p.levels.push({ resolution: "1080p" }))}>
+              Add
             </button>
           </div>
         </>
@@ -557,35 +467,47 @@ function LevelRow(props: {
   id: string;
   index: number;
   level: Level;
+  changed: boolean;
   refusalAt: (field: string) => string | undefined;
   edit: (change: (profile: Profile) => void) => void;
 }) {
   const { id, index, level, edit } = props;
   const name = `${id} Level ${index + 1}`;
   const set = (change: (level: Level) => void) => edit((p) => change(p.levels[index]));
-  const rate = (end: "min" | "target" | "max") => (
-    <TextBox
-      label={`${name} ${end}`}
-      value={level[end] ?? ""}
-      refused={props.refusalAt(end)}
-      onChange={(value) => set((l) => void (l[end] = value || undefined))}
-    />
+  const refused = (["min", "target", "max"] as const).map((end) => props.refusalAt(end)).filter(Boolean);
+  const rate = (end: "min" | "target" | "max", label: string) => (
+    <td data-label={label}>
+      <UnitInput label={`${name} ${end}`} unit="GB/h" value={rateText(level[end])} invalid={!!props.refusalAt(end)} onChange={(text) => set((l) => void (l[end] = rateOf(text)))} />
+    </td>
   );
   return (
-    <div className="tuner-level">
-      <select aria-label={`${name} resolution`} value={level.resolution} onChange={(event) => set((l) => void (l.resolution = event.target.value as LevelResolution))}>
-        {RESOLUTIONS.map((resolution) => (
-          <option key={resolution} value={resolution}>
-            {resolution === "sd" ? "SD" : resolution === "any" ? "Any" : resolution}
-          </option>
+    <tr className={props.changed ? "changed" : undefined}>
+      <td className="num" data-label="Level">
+        {index + 1}
+        {props.changed && <span className="visually-hidden"> changed</span>}
+      </td>
+      <td data-label="Resolution">
+        <select aria-label={`${name} resolution`} value={level.resolution} onChange={(event) => set((l) => void (l.resolution = event.target.value as LevelResolution))}>
+          {RESOLUTIONS.map((resolution) => (
+            <option key={resolution} value={resolution}>
+              {resolutionWord(resolution)}
+            </option>
+          ))}
+        </select>
+      </td>
+      {rate("min", "Min")}
+      {rate("target", "Target")}
+      {rate("max", "Max")}
+      <td data-label={PREFER_HDR_WORD}>
+        <Switch label={`${name} ${PREFER_HDR_WORD}`} on={level.prefer_hdr ?? false} onChange={(on) => set((l) => void (l.prefer_hdr = on || undefined))} />
+      </td>
+      <td className="tuner-bin">
+        <BinButton label={`Remove ${name}`} onClick={() => edit((p) => void p.levels.splice(index, 1))} />
+        {refused.map((message) => (
+          <FieldError key={message}>{message}</FieldError>
         ))}
-      </select>
-      {rate("min")}
-      {rate("target")}
-      {rate("max")}
-      <Switch label={`${name} ${PREFER_HDR_WORD}`} on={level.prefer_hdr ?? false} onChange={(on) => set((l) => void (l.prefer_hdr = on || undefined))} />
-      <BinButton label={`Remove ${name}`} onClick={() => edit((p) => void p.levels.splice(index, 1))} />
-    </div>
+      </td>
+    </tr>
   );
 }
 
@@ -655,8 +577,8 @@ function ProfileDialog(props: {
   draft: Draft;
   builtin: boolean;
   refused: string[];
-  refusalAt: (key: string) => string | undefined;
-  edit: (change: (draft: Draft) => void) => void;
+  refusalAt: RefusalAt;
+  edit: Edit;
   onClose: () => void;
 }) {
   const { id, draft, edit } = props;
@@ -722,23 +644,134 @@ function ProfileDialog(props: {
   );
 }
 
-/** One Title's last search, ranked by the engine under what the page tries. */
-function TitleCard(props: {
-  card: Card;
+/** A Title Fitting shows: one of the last placed, or one added by name, which has a bin. */
+type Offered = { title: Title; added: boolean };
+
+/** The Titles whose files arrived last; each ranks its stored search, and searches only once clicked. */
+function Fitting({ draft, saved, onDiffers }: { draft: Draft; saved: Saved; onDiffers: (id: string, differ: boolean) => void }) {
+  const [offered, setOffered] = useState<Offered[]>();
+  const [failed, setFailed] = useState<OperationError>();
+  const [open, setOpen] = useState<string>();
+  useEffect(() => {
+    call<TitleListOutput>("title_list", { held: true, sort: "added", limit: OFFERED }).then(
+      (page) => setOffered(page.items.map((item) => ({ title: item.title, added: false }))),
+      (error: unknown) => setFailed(toOperationError(error)),
+    );
+  }, []);
+  const add = (title: Title) => {
+    setOffered((now) => [{ title, added: true }, ...(now ?? []).filter((one) => one.title.id !== title.id)]);
+    setOpen(title.id);
+  };
+  const remove = (id: string) => {
+    setOffered((now) => now?.filter((one) => one.title.id !== id));
+    onDiffers(id, false);
+  };
+  return (
+    <>
+      <h2 className="section-title">Fitting</h2>
+      <div className="toolbar add-item">
+        <TitleSearch onPick={add} />
+      </div>
+      {failed && <ErrorBox error={failed} />}
+      {offered === undefined && !failed ? (
+        <Loading />
+      ) : (
+        <div className="panel tuner-fitting" aria-label="Fitting">
+          {(offered ?? []).map(({ title, added }) => (
+            <TitleRow
+              key={title.id}
+              title={title}
+              draft={draft}
+              saved={saved}
+              open={open === title.id}
+              onToggle={() => setOpen((now) => (now === title.id ? undefined : title.id))}
+              onRemove={added ? () => remove(title.id) : undefined}
+              onDiffers={(differ) => onDiffers(title.id, differ)}
+            />
+          ))}
+        </div>
+      )}
+    </>
+  );
+}
+
+/** A Library Title by name; choosing one adds it to Fitting. */
+function TitleSearch({ onPick }: { onPick: (title: Title) => void }) {
+  const [typed, setTyped] = useState("");
+  const { offered, waiting } = useTitlesLookup(typed, true);
+  // The text Enter was pressed on before its lookup answered.
+  const [entered, setEntered] = useState<string>();
+  const list = "tuner-titles";
+  const pick = (text: string) => {
+    const title = titleNamed(text, offered);
+    if (!title) return false;
+    onPick(title);
+    setTyped("");
+    return true;
+  };
+  useEffect(() => {
+    if (entered === undefined || waiting) return;
+    setEntered(undefined);
+    if (!pick(entered)) say({ word: `No Title named "${entered}"` });
+  });
+  return (
+    <>
+      <input
+        type="search"
+        aria-label="Add a Title"
+        placeholder="Add a Title"
+        list={list}
+        value={typed}
+        autoComplete="off"
+        onChange={(event) => {
+          // A choice from the list arrives as its whole label.
+          if (offered.some((title) => titleWords(title) === event.target.value) && pick(event.target.value)) return;
+          setEntered(undefined);
+          setTyped(event.target.value);
+        }}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") {
+            event.preventDefault();
+            if (!typed.trim()) return;
+            if (waiting) setEntered(typed);
+            else if (!pick(typed)) say({ word: `No Title named "${typed}"` });
+          }
+        }}
+      />
+      <datalist id={list}>
+        {offered.map((title) => (
+          <option key={title.id} value={titleWords(title)} />
+        ))}
+      </datalist>
+    </>
+  );
+}
+
+/**
+ * One Title: its stored search ranked under what the page tries, on every edit. Opened, it searches once (the
+ * engine skips a Title with a search younger than 12 hours) and lists its Releases.
+ */
+function TitleRow(props: {
+  title: Title;
   draft: Draft;
   saved: Saved;
-  onRemove: () => void;
+  open: boolean;
+  onToggle: () => void;
+  onRemove?: () => void;
   onDiffers: (differ: boolean) => void;
-  onRefused: (error: OperationError | undefined) => void;
 }) {
-  const { card, draft, saved } = props;
-  const input = useMemo(() => rankInput(card.title.id, draft, saved), [card.title.id, draft, saved]);
+  const { title, draft, saved, open } = props;
+  const input = useMemo(() => rankInput(title.id, draft, saved), [title.id, draft, saved]);
   const asked = JSON.stringify(input);
   const [rank, setRank] = useState<ReleaseRankOutput>();
+  const [rankFailed, setRankFailed] = useState<OperationError>();
+  const [asking, setAsking] = useState(false);
+  const [searched, setSearched] = useState(false);
+  const [searchFailed, setSearchFailed] = useState<OperationError>();
   const [tick, setTick] = useState(0);
   const latest = useRef(props);
   latest.current = props;
-  const searching = card.asking || rank?.searching === true;
+  const searching = asking || rank?.searching === true;
   const watching = useRef(searching);
   watching.current = searching;
 
@@ -748,49 +781,68 @@ function TitleCard(props: {
       (answer) => {
         if (!current) return;
         setRank(answer);
-        latest.current.onRefused(undefined);
+        setRankFailed(undefined);
         latest.current.onDiffers((answer.releases.find((release) => release.best)?.name ?? null) !== answer.saved_best);
       },
-      (error: unknown) => current && latest.current.onRefused(toOperationError(error)),
+      (error: unknown) => current && setRankFailed(toOperationError(error)),
     );
     return () => {
       current = false;
     };
-  }, [asked, tick, card.asking]);
+  }, [asked, tick, asking]);
+  // Opened the first time: one search ask (#2839), answered at once while the engine searches on (#2845).
+  useEffect(() => {
+    if (!open || searched) return;
+    setSearched(true);
+    setAsking(true);
+    call<ReleaseRankOutput>("release_rank", { title_id: title.id, search: true }).then(
+      () => setAsking(false),
+      (error: unknown) => {
+        setAsking(false);
+        setSearchFailed(toOperationError(error));
+      },
+    );
+  }, [open]);
   // A search of this Title moves its Job, or ends the Tuner's: rank again.
   useEffect(
     () =>
       onChange((change) => {
         if (change.kind !== "nudge") return;
         const { nudge } = change;
-        const ended = nudge.name === "tuner_search" && nudge.title_id === latest.current.card.title.id;
+        const ended = nudge.name === "tuner_search" && nudge.title_id === latest.current.title.id;
         if (ended || (nudge.name === "job" && watching.current)) setTick((n) => n + 1);
       }),
     [],
   );
-  const failed = card.refused ?? rank?.search_failed?.error;
+  const failed = searchFailed ?? rankFailed ?? rank?.search_failed?.error;
   const unsearched = rank?.search_failed?.indexer_ids ?? [];
-
   const best = rank?.releases.find((release) => release.best)?.name ?? null;
   const differs = rank !== undefined && best !== rank.saved_best;
   const profile = rank ? draft.profiles[rank.profile_id] : undefined;
   return (
-    <article className={`tuner-card${differs ? " tuner-differs" : ""}`} aria-label={card.title.name} aria-busy={searching || undefined} data-title={card.title.id}>
-      <header className="tuner-card-head">
-        <h3>{card.title.name}</h3>
-        {card.title.year != null && <span className="muted">{card.title.year}</span>}
-        <span className="muted">
-          {card.title.profile_id ?? "None"}
-          {rank && rank.profile_id !== card.title.profile_id && ` · ${rank.profile_id}`}
+    <article className={`tuner-title${open ? " open" : ""}`} aria-label={title.name} aria-busy={searching || undefined} data-title={title.id}>
+      <div className="tuner-title-head">
+        <button type="button" className="tuner-title-name" aria-expanded={open} onClick={props.onToggle}>
+          <span className="tuner-title-words">{title.name}</span>
+          {title.year != null && <span className="muted">{title.year}</span>}
+        </button>
+        <span className="muted tuner-profile-name">
+          {title.profile_id ?? "None"}
+          {rank && rank.profile_id !== title.profile_id && ` · ${rank.profile_id}`}
         </span>
-        {differs && <span className="tuner-mark" aria-label="Differs">≠</span>}
+        {rank && rank.searched_at !== null && <span className="muted num">{countOf(rank.releases.length, "Release")}</span>}
+        {differs && (
+          <span className="tuner-mark" aria-label="Differs">
+            ≠
+          </span>
+        )}
         {searching && <span className="tuner-spinner" aria-label="Searching" />}
         <span className="tuner-spring" />
-        <BinButton label={`Remove ${card.title.name}`} onClick={props.onRemove} />
-      </header>
-      {failed && (
+        {props.onRemove && <BinButton label={`Remove ${title.name}`} onClick={props.onRemove} />}
+      </div>
+      {open && failed && (
         <p className="trouble tuner-failed">
-          {card.refused || unsearched.length === 0 ? (
+          {searchFailed || rankFailed || unsearched.length === 0 ? (
             <ErrorWords error={failed} />
           ) : (
             <>
@@ -799,95 +851,144 @@ function TitleCard(props: {
           )}
         </p>
       )}
-      {rank === undefined ? null : rank.releases.length === 0 ? (
-        !searching && !failed && <p className="muted tuner-empty">Nothing</p>
-      ) : (
-        <Releases releases={rank.releases} levels={profile?.levels ?? []} />
-      )}
+      {open && rank !== undefined && (rank.releases.length === 0 ? !searching && !failed && <p className="muted tuner-empty">Nothing</p> : <Releases releases={rank.releases} levels={profile?.levels ?? []} />)}
     </article>
   );
 }
 
-/** A schema description with its `code` spans drawn as code, as the Settings page draws them. */
-const tip = (text?: string | null) => (text ? withCode(text) : undefined);
-
-const COLUMNS: Columns = { name: "tuner-releases", widths: [null, "5rem", "4.5rem", "3.5rem", "4.5rem"] };
+const COLUMNS = ["", "Release", "Tracker", "Size", "Quality", "Level", "Score"];
 
 function Releases({ releases, levels }: { releases: RankedRelease[]; levels: Level[] }) {
-  const bodies: ReactNode[] = [];
-  let shown: number | null | undefined;
-  let rows: ReactNode[] = [];
-  const close = () => {
-    if (rows.length > 0) bodies.push(<tbody key={bodies.length}>{rows}</tbody>);
-    rows = [];
-  };
-  for (const release of releases) {
-    if (release.level !== shown) close();
-    if (release.level !== null && release.level !== shown) {
-      const level = levels[release.level - 1];
-      rows.push(
-        <tr key={`level-${release.level}`} className="tuner-level-name">
-          <th colSpan={COLUMNS.widths.length} scope="rowgroup">
-            Level {release.level}
-            {level && ` · ${level.resolution === "sd" ? "SD" : level.resolution === "any" ? "Any" : level.resolution}`}
-          </th>
-        </tr>,
-      );
-    }
-    shown = release.level;
-    const level = release.level === null ? undefined : levels[release.level - 1];
-    rows.push(<ReleaseRow key={release.name} release={release} target={level?.target} />);
-  }
-  close();
+  const [shown, setShown] = useState<string>();
   return (
-    <ColumnTable columns={COLUMNS} className="data tuner-releases">
-      <thead>
-        <tr>
-          <th>Release</th>
-          <th className="num">Size</th>
-          <th>Quality</th>
-          <th className="num">Score</th>
-          <th>Scoring</th>
-        </tr>
-      </thead>
-      {bodies}
-    </ColumnTable>
+    <div className="tuner-list">
+      <table className="data tuner-releases">
+        <thead>
+          <tr>
+            {COLUMNS.map((column, at) => (
+              <th key={at} className={column === "Size" || column === "Level" || column === "Score" ? "num" : undefined}>
+                {column}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {releases.map((release) => (
+            <ReleaseRow
+              key={release.name}
+              release={release}
+              pick={release.best}
+              target={release.level === null ? undefined : levels[release.level - 1]?.target}
+              open={shown === release.name}
+              onToggle={() => setShown((now) => (now === release.name ? undefined : release.name))}
+            />
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }
 
-function ReleaseRow({ release, target }: { release: RankedRelease; target?: string | null }) {
-  const goal = target ? rateBytes(target) : null;
-  const off = release.per_hour != null && goal ? Math.round(((release.per_hour - goal) / goal) * 100) : null;
-  const quality = [qualityLead(release.quality), release.quality.hdr && HDR_SHORT[release.quality.hdr], release.quality.upscaled && "upscaled"].filter(Boolean).join(", ");
-  const out = release.ruled_out !== null;
+/** Ruled out by the rules, not only no better than the held file. */
+const refused = (release: RankedRelease) => release.cause !== null && release.cause !== "not_upgrade";
+
+function Disk() {
   return (
-    <tr className={`${release.best ? "tuner-best" : ""}${out ? " off" : ""}`} data-release={release.name}>
-      <td title={release.name}>
-        <ReleaseName name={release.name} />
-      </td>
-      <td className="num">
-        {release.per_hour != null && `${sizeLabel(release.per_hour)}/h`}
-        {off !== null && <span className="per-hour"> {signed(off)}%</span>}
-      </td>
-      <td className="tuner-quality" title={quality}>
-        {quality}
-      </td>
-      {out ? (
-        <td colSpan={2}>
-          <span className="trouble">{release.ruled_out}</span>
+    <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" aria-hidden="true">
+      <rect x="2" y="3" width="12" height="10" rx="1.5" />
+      <path d="M2 9.5h12M11 11.25h.5" />
+    </svg>
+  );
+}
+
+/** `pick`: the one Decide takes (`best`); none when the held file is as good. */
+function ReleaseRow({ release, pick, target, open, onToggle }: { release: RankedRelease; pick: boolean; target?: string | null; open: boolean; onToggle: () => void }) {
+  const names = useNames();
+  const out = refused(release);
+  const classes = [pick && "tuner-pick", release.held && "tuner-held", out && "off", open && "open"].filter(Boolean).join(" ");
+  return (
+    <>
+      <tr className={classes || undefined} data-release={release.name} onClick={onToggle}>
+        <td className="tuner-marks">
+          {pick && (
+            <span className="tuner-star" aria-label="Pick">
+              ★
+            </span>
+          )}
+          {release.held && (
+            <span className="tuner-disk" aria-label="Held">
+              <Disk />
+            </span>
+          )}
         </td>
-      ) : (
-        <>
-          <td className="num tuner-score">{release.score?.total ?? ""}</td>
-          <td className="tuner-parts">
-            {release.score?.parts.map((part) => (
-              <span key={part.point} title={POINT_NAMES[part.point] ?? part.point} aria-label={`${POINT_NAMES[part.point] ?? part.point} ${signed(part.points)}`}>
-                {signed(part.points)}
+        <td title={release.name}>
+          <button
+            type="button"
+            className="tuner-release"
+            aria-expanded={open}
+            onClick={(event) => {
+              event.stopPropagation();
+              onToggle();
+            }}
+          >
+            <ReleaseName name={release.name} />
+          </button>
+        </td>
+        <td>{names.tracker(release.indexer_id)}</td>
+        <td className="num">{release.bytes != null && sizeLabel(release.bytes)}</td>
+        <td>
+          <span className="tuner-tags">
+            {qualityTags(release.quality).map((tag) => (
+              <span key={tag} className="tuner-tag">
+                {tag}
               </span>
             ))}
+            {out && release.ruled_out && <span className="tuner-tag tuner-out">{release.ruled_out}</span>}
+          </span>
+        </td>
+        <td className="num">{release.level}</td>
+        <td className="num tuner-score">{signed(release.score.total)}</td>
+      </tr>
+      {open && (
+        <tr className="tuner-why">
+          <td />
+          <td colSpan={COLUMNS.length - 1}>
+            <Why release={release} target={target} />
           </td>
-        </>
+        </tr>
       )}
-    </tr>
+    </>
+  );
+}
+
+/** How a row's score adds up: each point's constant, its points and the value behind it, then the total. */
+function Why({ release, target }: { release: RankedRelease; target?: string | null }) {
+  const names = useNames();
+  const behind = (point: string): ReactNode => {
+    if (point === "on_target" && release.per_hour != null) return `${rateLabel(release.per_hour)}${target ? ` of ${target}` : ""}`;
+    if (point === "tracker") return names.tracker(release.indexer_id);
+    return null;
+  };
+  return (
+    <dl className="tuner-parts" aria-label={`Score of ${release.name}`}>
+      {release.score.parts.map((part) => (
+        <Fragment key={part.point}>
+          <dt>
+            <code>{part.point}</code>
+          </dt>
+          <dd className="num" data-points={part.points}>
+            {signed(part.points)}
+          </dd>
+          <dd className="muted">{behind(part.point)}</dd>
+        </Fragment>
+      ))}
+      <dt className="tuner-total">
+        <code>total</code>
+      </dt>
+      <dd className="num tuner-total" data-total={release.score.total}>
+        {signed(release.score.total)}
+      </dd>
+      <dd />
+    </dl>
   );
 }

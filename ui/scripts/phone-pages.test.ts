@@ -216,7 +216,7 @@ test("at 390 px the Choosing table fits the window", BOUNDED, async () => {
 const POINTS = { full_season: 1000, upscaled: -1000, multilanguage: -500, recorded_from_tv: -300, hdr: 200, dolby_vision: 50, hdr10_plus: 10, dolby_vision_alone: -100, on_target: 1000 };
 const quality = { audio: null, codec: null, hdr: null, modifier: null, resolution: "1080p", size: 5e9, source: "web_dl" };
 const ranked = (name: string, total: number, best: boolean) => ({
-  name, indexer_id: "made-up-tracker", level: 1, per_hour: 4e9, quality, ruled_out: null, best, score: { total, parts: [{ point: "on_target", points: total }] },
+  name, indexer_id: "made-up-tracker", level: 1, bytes: 8e9, per_hour: 4e9, quality, ruled_out: null, cause: null, held: false, best, score: { total, parts: [{ point: "on_target", points: total }] },
 });
 /** What the Tuner reads besides the common answers: the engine's points, one Profile, one Tracker, a film to rank. */
 const tuner: Answers = {
@@ -243,7 +243,10 @@ const tuner: Answers = {
 for (const { page: name, label } of SETTINGS) {
   test(`at 390 px Settings > ${label} fits the window`, BOUNDED, async () => {
     const page = await mount(App, `/settings/${name}`, name === "tuner" ? { ...answers, ...tuner } : answers);
-    if (name === "tuner") assert.match(page.text(), /Made\.Up\.HDTV/);
+    if (name === "tuner") {
+      await page.click(page.findAll((element) => element.matches("button.tuner-title-name"))[0]);
+      assert.match(page.text(), /Made\.Up\.HDTV/);
+    }
     if (name === "warnings") assert.match(page.text(), /The Paper Lantern/);
     await fits(document.body.innerHTML, 10);
   });

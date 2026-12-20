@@ -638,3 +638,61 @@ async fn a_step_with_no_size_still_reads_size_unknown() {
     stored_before_bytes(&h, None, 1).await;
     assert_eq!(per_hours(&h, &title_id).await, [Value::Null, Value::Null]);
 }
+
+/// 4 GB of 720p: the Profile has no 720p Level, so it meets none.
+const SMALL: &str = "Glass.Orchard.2019.720p.HDTV.x264-C";
+
+/// #2932: every row is scored, a refused one too; a row says its whole size, whether the
+/// held file came from it, and why it is out as a constant. A row only no better than the
+/// held file stays above the refused ones.
+///
+/// Mutation: `scored` returning Decide's score alone: the 720p row's score is null.
+/// `held` always false: the WEB-DL row is not marked.
+#[tokio::test]
+async fn every_row_is_scored_and_the_held_release_is_marked() {
+    let h = Harness::new();
+    h.tracker
+        .find(vec![offer(SMALL, 4), offer(CAPTURE, 10), offer(WEB, 16)]);
+    let title_id = h.film().await;
+    h.search(&title_id).await;
+    let id = title_id.clone();
+    h.world
+        .store
+        .call(move |c| {
+            let part_id = bowerbird_wants::want::parts(c, &id)?.remove(0).id;
+            bowerbird_wants::want::set_part_state(c, &part_id, PartState::Available)?;
+            let quality = json!({"source": "web_dl", "resolution": "1080p"}).to_string();
+            let path = "Glass Orchard (2019)/Glass Orchard (2019).mkv";
+            let file = common::hold(c, &part_id, "films", path, 16 * GB, &quality)?;
+            c.execute(
+                "UPDATE media_file SET body = json_set(body, '$.release_name', ?1) WHERE id = ?2",
+                (WEB, &file),
+            )?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+
+    let answer = h.rank(json!({ "title_id": title_id })).await;
+    let rows: Vec<Value> = (answer["releases"].as_array().unwrap().iter())
+        .map(|row| {
+            json!([
+                row["name"],
+                row["bytes"],
+                row["level"],
+                row["score"]["total"],
+                row["held"],
+                row["cause"]
+            ])
+        })
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            json!([CAPTURE, 10 * GB, 1, 700, false, null]),
+            json!([WEB, 16 * GB, 1, 400, true, "not_upgrade"]),
+            // Recorded from TV alone: no Level, so no `on_target`.
+            json!([SMALL, 4 * GB, null, -300, false, "no_level"]),
+        ]
+    );
+}

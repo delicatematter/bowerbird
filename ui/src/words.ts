@@ -1087,6 +1087,22 @@ export function rateBytes(text: string): number | null {
   return text.endsWith("/h") ? sizeBytes(text.slice(0, -2)) : null;
 }
 
+/** A Rate as the number its input holds, in GB/h: `700MB/h` reads 0.7. One that does not read stays as stored. */
+export function rateText(rate: string | null | undefined): string {
+  if (!rate) return "";
+  const bytes = rateBytes(rate);
+  return bytes === null ? rate : String(Number((bytes / 1e9).toFixed(3)));
+}
+
+/** The number typed beside GB/h, as the Rate a Level stores; empty unsets it. */
+export const rateOf = (text: string) => (text.trim() ? `${text.trim()}GB/h` : undefined);
+
+/** A Percent as the number its input holds: `20%` reads 20. */
+export const percentText = (percent: string | null | undefined) => (percent ?? "").replace(/%$/, "");
+
+/** The number typed beside %, as the Percent a Profile stores; empty unsets it. */
+export const percentOf = (text: string) => (text.trim() ? `${text.trim()}%` : undefined);
+
 /** Whether `Frequency` reads it: a count, `/`, then a unit letter or a Span other than 0: `6/m`, `1/2h`. */
 export function isFrequency(text: string): boolean {
   const match = /^(\d+)\/(.+)$/.exec(text);
@@ -2109,6 +2125,15 @@ export function listWords(items: readonly string[], last: "and" | "or" = "and"):
 
 /** "Blu-ray 2160p remux": a Quality's source, resolution and modifier. */
 export const qualityLead = (quality: Quality) => leadWords(quality) ?? "quality unknown";
+
+/** A Release's quality as tags: `2160p`, `WEB-DL`, `DV`, `HDR10`, `upscaled`. */
+export const qualityTags = (quality: Quality): string[] =>
+  [
+    quality.resolution,
+    quality.source && (SOURCE_WORDS[quality.source] ?? quality.source),
+    ...(quality.hdr ? HDR_SHORT[quality.hdr].split(" ") : []),
+    quality.upscaled && "upscaled",
+  ].filter((tag): tag is string => !!tag);
 
 /** A pick list row's quality: "WEB-DL 2160p, Dolby Vision + HDR10". */
 export const qualityLeadAndHdr = (quality: Quality) =>

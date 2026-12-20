@@ -3282,7 +3282,7 @@ mod tests {
                             hdr_unread: false,
                         },
                         compared: Vec::new(),
-                        score: None,
+                        score: bowerbird_core::Score::default(),
                     };
                     crate::engine::judged_step(&judged, &profile)
                 };

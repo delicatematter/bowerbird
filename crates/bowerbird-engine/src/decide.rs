@@ -59,8 +59,9 @@ pub(crate) struct Judged {
     pub measured: Measured,
     /// Against each held file it would replace, Parts that share a verdict as one.
     pub compared: Vec<Comparison>,
-    /// Where it meets a Level.
-    pub score: Option<Score>,
+    /// Every row's, ruled out or not; one that meets no Level gets no `on_target` or HDR
+    /// rows (the Tuner shows it).
+    pub score: Score,
 }
 
 impl Judged {
@@ -76,7 +77,7 @@ impl Judged {
         Rank {
             level: self.fit.map_or(usize::MAX, |fit| fit.level),
             place: self.spoken.place,
-            score: self.score.clone().unwrap_or_default(),
+            score: self.score.clone(),
             bytes_per_hour: self.fit.and_then(|fit| fit.bytes_per_hour),
             revision: self.revision,
             seeders: self.release.seeders,
@@ -593,6 +594,27 @@ pub(crate) fn judge_offered(
         .languages
         .spoken_of(&parsed.languages, parsed.several_tracks);
     let audio = wanted.languages.audio(&parsed.languages);
+    let tracker = match listed {
+        ListedBy::Tracker => Some(&release.indexer_id),
+        ListedBy::Nobody => None,
+    }
+    .cloned();
+    let full_season = parsed.is_season_pack();
+    let score_of = |quality: &Quality, fit: Result<Fit, Unmet>, measured: Measured| {
+        let fit = fit.unwrap_or(Fit {
+            level: profile.level_count(),
+            on_target: false,
+            bytes_per_hour: measured.bytes_per_hour(),
+            hdr_preferred: false,
+        });
+        profile.score(Scored {
+            quality,
+            fit: &fit,
+            spoken,
+            full_season,
+            tracker: order.points(tracker.as_ref()),
+        })
+    };
     let refused = |release: Release, reason: String, ruled_out, held, quality, measured| Judged {
         release,
         outcome: StepOutcome::Rejected,
@@ -610,14 +632,8 @@ pub(crate) fn judge_offered(
         quality,
         measured,
         compared: Vec::new(),
-        score: None,
+        score: score_of(&quality, profile.fit(&quality, measured), measured),
     };
-    let tracker = match listed {
-        ListedBy::Tracker => Some(&release.indexer_id),
-        ListedBy::Nobody => None,
-    }
-    .cloned();
-    let full_season = parsed.is_season_pack();
     let decision = ChainDecision::of(&Candidate {
         release: &release,
         parsed: &parsed,
@@ -703,15 +719,7 @@ pub(crate) fn judge_offered(
     }
     let fit = profile.fit(&quality, measured);
     let revision = parsed.revision.version;
-    let score = fit.ok().map(|fit| {
-        profile.score(Scored {
-            quality: &quality,
-            fit: &fit,
-            spoken,
-            full_season,
-            tracker: order.points(tracker.as_ref()),
-        })
-    });
+    let score = score_of(&quality, fit, measured);
     let judged = |outcome, reason, ruled_out, decision, held| Judged {
         release: release.clone(),
         outcome,

@@ -3702,7 +3702,7 @@ impl Engine {
                             on_target: fit.on_target,
                             largest: profile.takes_largest(fit.level),
                             decided_by: decided_by.into(),
-                            score: judged[best].score.clone(),
+                            score: Some(judged[best].score.clone()),
                             next_score,
                         },
                     }

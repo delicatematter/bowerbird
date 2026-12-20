@@ -50,6 +50,8 @@
   --redhi: #ff4655;
   --red-ground: #1a0a0d;
   --red-dim: #3a1217;
+  --green: #5fc27e;
+  --green-ground: #0e1c13;
   --beam: #fff1d6;
   --held: linear-gradient(180deg, #e6e7ea, #b0b2b9);
 
@@ -6426,214 +6428,69 @@ button.link.organizer-planned,
   white-space: nowrap;
 }
 
-/* ---- Tuner (#2658, #2701): inside Settings, two panes under one line; each pane scrolls, the page does not. */
+/* ---- Tuner (#2658, #2932): Settings sections on top, Fitting below; the page scrolls as every Settings page does. */
 
-.tuner-page {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
+/* Scoring: three cells a line, each a key and its number. */
+.settings-form.tuner-scoring {
+  grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr));
 }
 
-.tuner-bar {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-
-.tuner-bar input[type="search"] {
-  flex: 0 1 18rem;
-  min-width: 0;
-}
-
-.tuner-count {
-  color: var(--dim);
-  white-space: nowrap;
-}
-
-.tuner-count b {
-  color: var(--ink);
-  font-variant-numeric: tabular-nums;
-}
-
-.tuner-spring {
-  flex: 1;
-}
-
-.tuner {
-  display: grid;
-  flex: 1;
-  grid-template-columns: 32rem minmax(0, 1fr);
-  gap: 16px;
-  min-height: 0;
-}
-
-.tuner-dials,
-.tuner-cards {
-  min-height: 0;
-  overflow: hidden auto;
-}
-
-.tuner-cards {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  grid-auto-rows: max-content;
-  align-content: start;
-  gap: 12px;
-}
-
-.tuner-dials h2 {
-  margin: 20px 0 8px;
-}
-
-.tuner-dials section:first-child h2 {
-  margin-top: 0;
-}
-
-.tuner-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
-.tuner-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 7rem;
-  align-items: center;
-  gap: 8px;
-  min-height: 48px;
-  border-top: 1px solid var(--rule);
-}
-
-.tuner-row > span {
-  min-width: 0;
-}
-
-.tuner-number {
-  width: 100%;
-  text-align: right;
-  font-variant-numeric: tabular-nums;
-}
-
-.tuner-trackers {
-  grid-template-columns: minmax(0, 1fr) 7rem 7rem;
-}
-
-.tuner-kinds {
-  grid-template-columns: minmax(0, 1fr);
-  grid-auto-flow: column;
-  grid-auto-columns: 7rem;
-}
-
-.tuner-kinds.tuner-columns > span:not(:first-child) {
-  text-align: right;
-}
-
-.tuner-columns {
-  min-height: 0;
-  border-top: 0;
-  color: var(--mute);
-  font-size: var(--type-s);
-}
-
-.tuner-trackers.tuner-columns > span:not(:first-child) {
-  text-align: right;
-}
-
-.tuner-setting {
+.tuner-scoring .field {
   grid-template-columns: minmax(0, 1fr) auto;
 }
 
-.tuner-setting.tuner-stack {
-  grid-template-columns: minmax(0, 1fr);
+.tuner-scoring .field-key,
+.tuner-scoring .key-end {
+  width: auto;
+  white-space: normal;
+}
+
+.tuner-number {
+  width: 5.5rem;
+  font-family: var(--mono);
+  text-align: right;
+}
+
+.unit-input {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.unit-input input {
+  width: 5.5rem;
+  font-family: var(--mono);
+  text-align: right;
+}
+
+.unit-input .unit {
+  color: var(--mute);
+  font: 400 var(--type-s) var(--mono);
+}
+
+.tuner-table,
+.tuner-profile {
   padding-block: 8px;
 }
 
-.tuner-profile {
-  margin-top: 10px;
-  padding: 0 12px;
-  border-radius: var(--radius);
-  background: var(--graphite);
-  box-shadow: 0 0 0 1px var(--edge);
+.tuner-trackers th:not(:first-child),
+.tuner-trackers td:not(:first-child) {
+  width: 9rem;
+}
+
+.tuner-trackers td,
+.tuner-levels td {
+  vertical-align: middle;
 }
 
 .tuner-profile-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 48px;
-}
-
-.tuner-profile-head .tuner-title {
-  flex: 1;
-  min-width: 0;
-}
-
-.tuner-profile-head input {
-  width: 5.5rem;
-  padding-inline: 10px;
-  font-family: var(--mono);
-}
-
-.tuner-level {
-  display: grid;
-  grid-template-columns: 6rem repeat(3, minmax(0, 1fr)) 48px 28px;
-  align-items: center;
-  gap: 8px;
-  min-height: 48px;
-  border-top: 1px solid var(--edge);
-}
-
-.tuner-level > span {
-  min-width: 0;
-}
-
-.tuner-level select,
-.tuner-level input[type="text"] {
-  width: 100%;
-  min-width: 0;
-  padding-inline: 10px;
-}
-
-.tuner-level input[type="text"] {
-  font-family: var(--mono);
-}
-
-.tuner-level.tuner-columns {
-  min-height: 0;
-  padding-bottom: 4px;
   border-top: 0;
 }
 
-.tuner-level.tuner-columns > span:nth-child(-n + 4) {
-  padding-left: 10px;
-}
-
-.tuner-level.tuner-columns > span:nth-child(5) {
-  text-align: center;
-}
-
-.tuner-level button {
-  justify-self: center;
-  min-width: 0;
-  padding: 0;
-}
-
-.tuner-profile-foot {
-  display: flex;
-  padding: 6px 0 10px;
-  border-top: 1px solid var(--edge);
-}
-
-.tuner-profile-foot button {
-  min-height: 32px;
-  padding: 0 12px;
-  font-size: var(--type-s);
-}
-
-.tuner-title {
+.tuner-profile-head .field-key {
   display: flex;
   align-items: baseline;
-  gap: 8px;
+  gap: 10px;
 }
 
 .tuner-name {
@@ -6641,7 +6498,7 @@ button.link.organizer-planned,
   padding: 0;
   border: 0;
   background: none;
-  font-weight: 600;
+  font: 600 var(--type-m) var(--mono);
 }
 
 .tuner-name:hover {
@@ -6649,49 +6506,81 @@ button.link.organizer-planned,
   text-decoration: underline;
 }
 
-.tuner-band {
-  color: var(--mute);
+.tuner-removed .tuner-name {
+  color: var(--dim);
+  text-decoration: line-through;
+}
+
+.tuner-levels {
+  width: 100%;
+  margin-top: 4px;
+}
+
+.tuner-levels th:first-child,
+.tuner-levels td:first-child {
+  width: 3.5rem;
+}
+
+.tuner-levels td.tuner-bin {
+  width: 2.5rem;
+  text-align: right;
+}
+
+.tuner-profile-foot {
+  display: flex;
+  justify-content: flex-end;
+  padding-top: 8px;
+}
+
+.tuner-dialog textarea {
+  width: 100%;
+}
+
+/* Fitting: a row per Title; an open one lists its Releases in a box that scrolls by itself. */
+.tuner-fitting {
+  padding: 0;
+}
+
+.tuner-title + .tuner-title {
+  border-top: 1px solid var(--rule);
+}
+
+.tuner-title-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  min-height: 44px;
+  padding: 0 12px 0 16px;
+}
+
+.tuner-title-name {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  min-width: 0;
+  text-align: left;
+  gap: 8px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: 600 var(--type-base) var(--text);
+}
+
+.tuner-title-name:hover {
+  background: none;
+  text-decoration: underline;
+}
+
+.tuner-spring {
+  flex: 1;
 }
 
 .tuner-mark {
   color: var(--beam);
   font-weight: 600;
-}
-
-.tuner-changed .tuner-name::after {
-  content: " •";
-  color: var(--beam);
-}
-
-.tuner-removed .tuner-name {
-  color: var(--redhi);
-  text-decoration: line-through;
-}
-
-.tuner-card {
-  overflow: hidden;
-  border-radius: var(--radius);
-  background: var(--graphite);
-  box-shadow: 0 0 0 1px var(--edge);
-}
-
-/* An outline, not only a color: it stays with color off. */
-.tuner-card.tuner-differs {
-  outline: 1px solid var(--beam);
-  outline-offset: 0;
-}
-
-.tuner-card-head {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 8px 12px 8px 16px;
-}
-
-.tuner-card-head h3 {
-  margin: 0;
-  color: var(--ink);
-  font: 600 var(--type-base) / 1.3 var(--text);
 }
 
 button.bin-button {
@@ -6727,84 +6616,149 @@ button.bin-button:active {
   padding: 0 16px 12px;
 }
 
-.tuner-releases tbody + tbody > tr:first-child > * {
-  border-top-color: var(--edge-strong);
+.tuner-list {
+  max-height: 480px;
+  overflow: auto;
+  border-top: 1px solid var(--rule);
 }
 
-.tuner-releases td,
-.tuner-releases th {
+.tuner-releases {
+  width: 100%;
+  table-layout: fixed;
+}
+
+.tuner-releases thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--graphite);
+}
+
+.tuner-releases th:nth-child(1) {
+  width: 2.75rem;
+}
+
+.tuner-releases th:nth-child(3) {
+  width: 8rem;
+}
+
+.tuner-releases th:nth-child(4) {
+  width: 5.5rem;
+}
+
+.tuner-releases th:nth-child(5) {
+  width: 15rem;
+}
+
+.tuner-releases th:nth-child(6) {
+  width: 3.5rem;
+}
+
+.tuner-releases th:nth-child(7) {
+  width: 5rem;
+}
+
+.tuner-releases tbody tr:not(.tuner-why) {
+  cursor: pointer;
+}
+
+.tuner-releases td {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  padding-inline: 8px;
-  vertical-align: middle;
 }
 
-.tuner-releases th:first-child,
-.tuner-releases td:first-child {
-  padding-left: 16px;
+.tuner-release {
+  display: block;
+  max-width: 100%;
+  min-height: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  background: none;
+  text-align: left;
+  text-overflow: ellipsis;
 }
 
-/* The Release name keeps the width; the narrow columns wrap. */
-.tuner-releases td:nth-child(2),
-.tuner-releases .tuner-quality,
-.tuner-releases .tuner-parts {
-  white-space: normal;
+.tuner-release:hover {
+  background: none;
 }
 
-.tuner-level-name th {
-  padding-block: 6px;
-  background: var(--field);
+.tuner-marks {
+  color: var(--ink);
 }
 
-/* One line with an ellipsis: the name's <wbr> breaks would wrap it. */
-.tuner-releases wbr {
-  display: none;
+.tuner-marks > span + span {
+  margin-left: 4px;
 }
 
-.tuner-releases .per-hour,
-.tuner-quality,
-.tuner-parts {
-  font-size: var(--type-xs);
+/* The pick: an outline, so it stays with color off. */
+.tuner-releases tr.tuner-pick td {
+  box-shadow: inset 0 1px 0 var(--ink), inset 0 -1px 0 var(--ink);
 }
 
-.tuner-releases .per-hour {
-  color: var(--mute);
+.tuner-releases tr.tuner-pick td:first-child {
+  box-shadow: inset 1px 1px 0 var(--ink), inset 0 -1px 0 var(--ink);
 }
 
-.tuner-best td:first-child {
-  box-shadow: inset 2px 0 0 var(--beam);
+.tuner-releases tr.tuner-pick td:last-child {
+  box-shadow: inset -1px 1px 0 var(--ink), inset 0 -1px 0 var(--ink);
+}
+
+.tuner-releases tr.tuner-held td {
+  background: var(--green-ground);
+}
+
+.tuner-disk {
+  color: var(--green);
+}
+
+.tuner-tags {
+  display: inline-flex;
+  gap: 4px;
+}
+
+.tuner-tag {
+  padding: 0 6px;
+  border: 1px solid var(--seam);
+  border-radius: 3px;
+  color: var(--dim);
+  font: 500 var(--type-xs) var(--mono);
+  line-height: 18px;
+}
+
+.tuner-tag.tuner-out {
+  border-color: var(--red-dim);
+  color: var(--redhi);
 }
 
 .tuner-score {
-  color: var(--ink);
+  font-family: var(--mono);
   font-weight: 600;
 }
 
-.tuner-parts span + span {
-  margin-left: 6px;
+.tuner-why td {
+  white-space: normal;
 }
 
 .tuner-parts {
-  color: var(--mute);
+  display: grid;
+  grid-template-columns: max-content 5rem 1fr;
+  gap: 2px 16px;
+  margin: 0;
+  font-size: var(--type-s);
 }
 
-.tuner-dialog textarea {
-  width: 100%;
+.tuner-parts dd {
+  margin: 0;
 }
 
-/* A phone drops the panes for one page that scrolls; the page stops filling the window at the same width. */
-@media (max-width: 64rem) {
-  .tuner {
-    display: block;
-  }
+.tuner-parts .num {
+  font-family: var(--mono);
+}
 
-  .tuner-dials,
-  .tuner-cards {
-    overflow: visible;
-  }
-
-  .tuner-cards {
-    margin-top: 16px;
-  }
+.tuner-parts .tuner-total {
+  padding-top: 4px;
+  border-top: 1px solid var(--rule);
+  font-weight: 600;
 }

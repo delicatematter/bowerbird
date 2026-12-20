@@ -1378,7 +1378,7 @@ impl Engine {
     }
 
     /// The Releases the held files of the Parts asked for came from, where known.
-    async fn held_from(
+    pub(crate) async fn held_from(
         &self,
         subject: &Subject,
         asked: &[PartId],
