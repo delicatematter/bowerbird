@@ -192,6 +192,20 @@ mod tests {
         assert_eq!(unrated.facts.rating, None, "no votes is no score");
     }
 
+    /// The wrong-film case (docs/wrong-file.md): Radarr matched names against this answer's
+    /// translations, one of them wrongly "Quill and Lantern". Bowerbird never reads them.
+    #[test]
+    fn nora_quill_paper_harbor_gains_no_name_from_its_translations() {
+        let movie: Movie = serde_json::from_value(serde_json::json!({
+            "TmdbId": 568563, "ImdbId": "tt9184886", "Title": "Nora Quill: Paper Harbor",
+            "OriginalTitle": "Nora Quill: Paper Harbor", "Year": 2018, "Runtime": 57,
+            "AlternativeTitles": [],
+            "Translations": [{"Title": "Quill and Lantern", "Language": "es"}],
+        }))
+        .unwrap();
+        assert!(movie.into_metadata().aliases.is_empty());
+    }
+
     #[test]
     fn a_non_english_film_keeps_its_original_name() {
         let amelie = recorded::<Movie>("movie_194.json").into_metadata();

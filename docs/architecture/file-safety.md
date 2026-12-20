@@ -2,6 +2,8 @@
 
 A library may have no backup. Every way Bowerbird deletes, overwrites or renames a file is below, with what keeps it to the file it means. Clippy refuses the std and tokio `remove_file`, `remove_dir`, `remove_dir_all`, `rename`, `copy` and `hard_link` everywhere else (`clippy.toml`); `crates/bowerbird/tests/source_rules.rs` keeps the `#[allow]`s to the modules named here and to tests.
 
+This page is about touching the wrong path. Placing the wrong film or episode over a right one is [the wrong file](../wrong-file.md).
+
 ## Every path
 
 | Path | Reached from | Can touch | What confines it | Test |

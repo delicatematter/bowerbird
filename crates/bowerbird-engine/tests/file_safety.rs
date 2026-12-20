@@ -2473,3 +2473,36 @@ async fn old_pieces_put_back_beside_new_pieces_survive_an_upgrade() {
         assert!(!lib.path(format!("films/{piece}")).exists(), "{piece}");
     }
 }
+
+/// A download named as Paper Harbor that
+/// holds a program and no video is refused, and the held film stays.
+#[tokio::test]
+async fn a_paper_harbor_download_holding_only_a_program_keeps_the_held_film() {
+    let lib = lib(|_| Vec::new(), false);
+    let (title, part) = lib.film("Nora Quill: Paper Harbor", 2018).await;
+    let held = "Nora Quill Paper Harbor (2018)/Nora Quill Paper Harbor (2018) [WEBRip-720p].mkv";
+    lib.write(&format!("films/{held}"), OLD);
+    lib.row("films", held, &part).await;
+    let download = [
+        "downloads/Nora.Quill.Paper.Harbor.2018/Nora.Quill.Paper.Harbor.2018.1080p.exe",
+        "downloads/Nora.Quill.Paper.Harbor.2018/Nora.Quill.Paper.Harbor.2018.1080p.mkv.lnk",
+    ];
+    for path in download {
+        lib.write(path, NEW);
+    }
+
+    let (job, steps) = lib
+        .upgrade(&title, "Nora.Quill.Paper.Harbor.2018", &download)
+        .await;
+    assert_ne!(job.state, JobState::Succeeded, "{steps:#?}");
+    assert!(
+        steps
+            .iter()
+            .any(|s| s.step == "matcher" && s.outcome == StepOutcome::Failed),
+        "{steps:#?}"
+    );
+    assert_eq!(
+        tree(&lib, "films"),
+        [(format!("films/{held}"), OLD.to_vec())]
+    );
+}

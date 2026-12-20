@@ -339,6 +339,39 @@ mod tests {
         );
     }
 
+    /// The wrong-film case (docs/wrong-file.md): Radarr took this film for Paper Harbor
+    /// A wrong translated title could pass this film off as Paper Harbor. Its Tracker's ids are the
+    /// film's own; with none, the name is none of Paper Harbor's.
+    #[test]
+    fn quill_and_lantern_is_refused_for_nora_quill_paper_harbor() {
+        let ids = |tmdb: u64, imdb: &str| ExternalIds {
+            tmdb_id: Some(tmdb),
+            tvdb_id: None,
+            imdb_id: Some(imdb.to_owned()),
+        };
+        let paper_harbor = title(
+            Kind::Film,
+            "Nora Quill: Paper Harbor",
+            2018,
+            &[],
+            ids(568_563, "tt9184886"),
+        );
+        let name = "Quill and Lantern 2018 1080p BluRay x264-iFT";
+        let tagged = release(name, 11_600_000_000, ids(426_563, "tt1255919"));
+        assert_eq!(
+            verdict("title_match", &paper_harbor, &tagged),
+            (Verdict::Reject, "tmdb id 426563, not 568563".to_owned())
+        );
+        let bare = release(name, 11_600_000_000, ExternalIds::default());
+        assert_eq!(
+            verdict("title_match", &paper_harbor, &bare),
+            (
+                Verdict::Reject,
+                r#"names "Quill and Lantern", not "Nora Quill: Paper Harbor""#.to_owned()
+            )
+        );
+    }
+
     /// #1449: a regional variant of the Title's own language is kept; a country Tag spelled
     /// like a language code is no language.
     #[test]

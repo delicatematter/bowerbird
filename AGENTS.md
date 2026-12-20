@@ -7,6 +7,7 @@ One static Rust binary that finds, fetches and files media. It replaces Prowlarr
 - Metrics and example alerts: [`docs/metrics.md`](docs/metrics.md)
 - How Bowerbird behaves, each statement with its tests: [`BEHAVIORS.md`](BEHAVIORS.md)
 - Which test holds each invariant: [`docs/invariants-tests.md`](docs/invariants-tests.md)
+- Every way a wrong file can reach the library, and what stops it: [`docs/wrong-file.md`](docs/wrong-file.md)
 
 ## Hard rules
 

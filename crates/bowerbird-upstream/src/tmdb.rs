@@ -520,6 +520,22 @@ mod tests {
         );
     }
 
+    /// The wrong-film case (docs/wrong-file.md): TMDB's Mexican Spanish translation of Dirty
+    /// Clean is titled "Quill and Lantern", another film. A translation never becomes a name.
+    #[test]
+    fn nora_quill_paper_harbor_gains_no_name_from_its_translations() {
+        let movie: Movie = serde_json::from_value(serde_json::json!({
+            "id": 568563, "title": "Nora Quill: Paper Harbor",
+            "original_title": "Nora Quill: Paper Harbor", "runtime": 57,
+            "alternative_titles": {"titles": []},
+            "translations": {"translations": [
+                {"iso_3166_1": "MX", "iso_639_1": "es", "data": {"title": "Quill and Lantern"}},
+            ]}
+        }))
+        .unwrap();
+        assert!(movie.into_metadata().aliases.is_empty());
+    }
+
     #[test]
     fn an_original_differing_only_in_case_or_punctuation_is_not_kept() {
         assert_eq!(original("Spider-Man", Some("Spider Man")), None);
