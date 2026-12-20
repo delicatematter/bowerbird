@@ -34,6 +34,10 @@ test("a duration, a size and a rate show in the key's unit and store a value the
 
   const calls = roundTrip(field("rate_limit.calls", "frequency", { default: "10/m" }), "40/10s");
   assert.deepEqual([calls.word, calls.shown, calls.again], ["/min", "240", "240/m"]);
+
+  // Mutation: the quota taking the shape's per-minute example.
+  const quota = roundTrip(field("tmdb.rate_limit.quota", "frequency", { example: "10/m" }), "1000/d");
+  assert.deepEqual([quota.word, quota.shown, quota.again], ["/d", "1000", "1000/d"]);
 });
 
 test("text that is not a number stays as typed, so the field refuses it; empty stores nothing", () => {

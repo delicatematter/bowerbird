@@ -59,8 +59,8 @@ export function spanLetter(span: string): string | null {
 
 const SIZE_UNITS = ["TB", "GB", "MB", "KB"];
 const SIZE_POWERS: Record<string, number> = { TB: 12, GB: 9, MB: 6, KB: 3 };
-/** A typed number as a Size's digits: never in exponent form, which a Size does not read. */
-const digits = (number: number) => String(Number(number.toFixed(9)));
+/** A typed number as a Size's digits: never in exponent form, and no part of a byte, which a Size does not read. */
+const digits = (number: number, power = 9) => String(Number(number.toFixed(power)));
 
 /** A size in `size` (`GB`), or with `perHour` a Rate in `GB/h`. */
 export function sizeUnit(size: string, perHour = false): Unit {
@@ -72,7 +72,7 @@ export function sizeUnit(size: string, perHour = false): Unit {
       const read = perHour ? rateBytes(stored) : sizeBytes(stored);
       return read === null ? null : read / bytes;
     },
-    stored: (number) => `${digits(number)}${size}${per}`,
+    stored: (number) => `${digits(number, SIZE_POWERS[size] ?? 9)}${size}${per}`,
   };
 }
 
@@ -131,6 +131,8 @@ export function unitOf(field: Field): Unit | undefined {
     case "percent":
       return PERCENT;
     case "frequency":
+      // A quota counts a day's calls; it has no built-in value, and the shape's example is per minute.
+      if (field.key.endsWith("quota")) return frequencyUnit("d");
       return frequencyUnit((given && frequencyLetter(given)) || "m");
     case "integer":
     case "number": {

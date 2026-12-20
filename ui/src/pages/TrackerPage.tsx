@@ -4,6 +4,7 @@ import { call } from "../api";
 import { ErrorBox, Loading, NotFound, When, announceChange, toOperationError, useAction, useLoad, useMediaPaths } from "../common";
 import { Confirm, useConfirm } from "../confirm";
 import { type Access, DraftProvider, FieldEditor, FieldError, HelpMark, Input, type InputProps, RemoveButton, SecretNamesUnder, useDraft } from "../fields";
+import { frequencyUnit, unitWords } from "../units";
 import { same } from "../draft";
 import { DraftPage } from "../form";
 import { Help, HintScope } from "../help";
@@ -367,9 +368,10 @@ function AdapterSaved({ adapter }: { adapter: ListedAdapter }) {
   return saved ? <span className="adapter-saved muted">{saved}</span> : null;
 }
 
+/** As the fields below it read: `10 /min · burst 5 · 1000 /d` (design language rule 43). */
 function rateLimitWords(limit: RateLimit): string {
-  const words = [limit.calls, `burst ${limit.burst}`];
-  if (limit.quota != null) words.push(limit.quota);
+  const words = [unitWords(limit.calls, frequencyUnit("m")), `burst ${limit.burst}`];
+  if (limit.quota != null) words.push(unitWords(limit.quota, frequencyUnit("d")));
   return words.join(" · ");
 }
 
