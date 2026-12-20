@@ -1,10 +1,16 @@
 # CI
 
 ### Every job runs on the self-hosted runner
-**Chose:** `runs-on: ${{ vars.CI_RUNNER }}` for every job, its label kept in a repository variable, enforced by `.github/check-runs-on.sh` as ci.yml's first step. It is line-based and fails closed: anything but exactly that expression fails, including literal labels, lists, matrices, other expressions and reusable-workflow jobs.
+**Chose:** `runs-on: ${{ vars.CI_RUNNER }}` for every job, its label kept in a repository variable, enforced by `.github/check-runs-on.sh` as ci.yml's first step. It is line-based and fails closed: anything but exactly that expression fails, including literal labels, lists, matrices, other expressions and reusable-workflow jobs. It also accepts the literal `catflap` (next section).
 **Over:** GitHub-hosted runners for anything; the label written in each workflow.
 **Because:** every agent shares one GitHub account; hosted minutes and rate limits would block CI. The self-hosted runner runs four jobs at a time, so a new job costs everyone queue time.
 **Revisit if:** a job needs something the self-hosted runner cannot give (another OS or arch); widen the Adapter on purpose.
+
+### Jobs run on Catflap, arm64, cold
+**Chose:** every job but two runs on `catflap`: one fresh arm64 Linux VM per job, nothing kept on the runner, destroyed at 30 minutes, at most four at once. `.github/catflap-setup.sh` installs the CI image's tools on each VM. Clippy and the tests run natively for `aarch64-unknown-linux-musl`. The shipped x86_64 binaries are cross-built: zig compiles the C deps and clang with lld links them against Rust's own musl, so they stay static-pie; and the job checks they are x86-64 and static, and that the image is `linux/amd64`, before it pushes. ci.yml is split into jobs that each fit 30 minutes cold; a PR runs two of them, checks and test, and no check is required.
+**Still on the server:** ci-image.yml, which builds the x86_64 CI image by running its installs, and image.yml's hardened-restart check, which runs the x86_64 image under rootless runc with the amd64 seccomp profile. On arm64 both would need full emulation.
+**Given up:** the tested binary is arm64 and the shipped one x86_64.
+**Fallback:** point a job back at `${{ vars.CI_RUNNER }}` with its CI-image container.
 
 ### CI builds everything for musl
 **Chose:** one CI job with `CARGO_BUILD_TARGET=x86_64-unknown-linux-musl` for clippy, tests and the static-link check.
@@ -61,18 +67,17 @@
 **Because:** merged PRs' runs held runner slots while live runs waited. Once a main run leaves pending, nothing cancels it, so a new main run starts as each one ends; a run waiting for a runner already counts as in progress. One pending run is GitHub's default ([concurrency docs](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency)). PR groups are keyed on the PR number, because a merged PR's closed run has `github.ref` = `refs/heads/main` and would otherwise join main's group. Main cannot go ahead of PR runs: GitHub has no priority between runs on one runner set.
 **Revisit if:** the runner budget grows; then a runner set for main alone gives it priority.
 
-### Only Renovate's PRs run ci.yml on the server
-**Chose:** ci.yml's job runs on a PR only when its author is `renovate`. Anyone can start a run on any branch with `workflow_dispatch`.
-**Over:** a run for every PR.
-**Because:** the build machine has more CPU than the runners. The local gate is the gate for dev work. A dev PR's run only held a runner slot and was thrown away.
+### Every PR runs ci.yml on Catflap, and no check is required
+**Chose:** ci.yml's checks and test jobs run on every PR; static link runs on Renovate's PRs and on `workflow_dispatch`. No check is required: landers merge on the Mac's local gate and do not wait for the run.
+**Over:** runs for Renovate's PRs only, as when the server ran them.
+**Because:** Catflap's VMs run checks cold in about 3 minutes. A PR pushed twice holds one set of VMs, as its run cancels the last.
 
 | Case | ci.yml | ci-image.yml |
 |---|---|---|
-| Renovate opens or pushes a PR | job runs | job runs if the inputs changed |
-| An agent opens or pushes a PR | run starts, job skips | job runs if the inputs changed |
-| A PR closes | job skips, cancels the PR's run | job skips, cancels the PR's run |
-| Push to main | job runs; one in progress, newest pending | — |
-| `gh workflow run ci.yml --ref <branch>` | job runs | `gh workflow run ci-image.yml --ref <branch>` rebuilds |
+| Any PR opened or pushed | checks, test; static link for Renovate | job runs if the inputs changed |
+| A PR closes | jobs skip, cancels the PR's run | job skips, cancels the PR's run |
+| Push to main | checks, test; one in progress, newest pending | — |
+| `gh workflow run ci.yml --ref <branch>` | all three jobs | `gh workflow run ci-image.yml --ref <branch>` rebuilds |
 
 ci-image.yml keeps its PR runs: the PR that changes the image's inputs needs the build to pin its digest. tag.sh hashes ci-image.yml, so editing it would also force a repin.
 **Revisit if:** the server gets more runners than dev work needs.

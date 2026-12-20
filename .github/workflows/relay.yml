@@ -16,23 +16,18 @@ concurrency:
   group: relay
   cancel-in-progress: false
 
+# Cross-built on Catflap's arm64 VMs, as in image.yml.
 env:
   CARGO_TERM_COLOR: always
   CARGO_BUILD_TARGET: x86_64-unknown-linux-musl
-  CC_x86_64_unknown_linux_musl: musl-gcc
 
 jobs:
   relay:
     name: build if changed, publish, deploy
     # A hand run on a branch would deploy that branch and move :main.
     if: github.ref == 'refs/heads/main'
-    runs-on: ${{ vars.CI_RUNNER }}
-    timeout-minutes: 45
-    container:
-      image: ghcr.io/delicatematter/bowerbird-ci:c756982da39f1dff@sha256:766de32be2c0b4805abbec9433225cb4801bb01fa6f072059a9da8db56d7af22
-      credentials:
-        username: ${{ github.actor }}
-        password: ${{ secrets.GITHUB_TOKEN }}
+    runs-on: catflap
+    timeout-minutes: 28
     defaults:
       run:
         shell: bash
@@ -40,6 +35,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0 # version.sh counts commits on main
+
+      - name: install tools
+        run: .github/catflap-setup.sh node rust cross crane
 
       - name: version
         id: version
@@ -70,6 +68,7 @@ jobs:
         run: |
           cargo build --locked --profile relay -p bowerbird-relay
           bin=target/$CARGO_BUILD_TARGET/relay/bowerbird-relay
+          file -b "$bin" | grep -q 'x86-64'
           file -b "$bin" | grep -Eq 'static(-pie)? linked'
           if readelf -lW "$bin" | grep -q INTERP || readelf -dW "$bin" | grep -q '(NEEDED)'; then
             echo "::error::$bin links a shared library"; exit 1

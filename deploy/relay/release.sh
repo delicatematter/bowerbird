@@ -22,7 +22,7 @@ CLOUDFLARE=registry.cloudflare.com
 REPOSITORY=bowerbird-relay
 RELAY_ADDRESS=https://relay.bowerbird.sh
 # Fixed, as in image.yml: the registry the images are assembled in lives only for this run.
-LOCAL=localhost:55000
+LOCAL=127.0.0.1:55000
 # A deploy rolls the container on its next miss, and an edge copy of /about holds 5 minutes.
 DEPLOY_WAIT_SECS=600
 

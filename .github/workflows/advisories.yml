@@ -11,22 +11,19 @@ permissions: {}
 jobs:
   advisories:
     name: cargo deny advisories, pnpm audit
-    runs-on: ${{ vars.CI_RUNNER }}
+    runs-on: catflap
     timeout-minutes: 15
     permissions:
       contents: read
-      packages: read # the CI image
       issues: write # report-advisories.sh
-    container:
-      image: ghcr.io/delicatematter/bowerbird-ci:c756982da39f1dff@sha256:766de32be2c0b4805abbec9433225cb4801bb01fa6f072059a9da8db56d7af22
-      credentials:
-        username: ${{ github.actor }}
-        password: ${{ secrets.GITHUB_TOKEN }}
     defaults:
       run:
         shell: bash
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: install tools
+        run: .github/catflap-setup.sh node rust lint
 
       # Both run whatever the other says; the token stays out of this step.
       - name: check

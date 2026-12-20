@@ -16,25 +16,20 @@ concurrency:
   group: image-${{ github.ref }}
   cancel-in-progress: false
 
+# Catflap VMs are arm64: the server's x86_64 binary is cross-built (catflap-setup.sh cross).
 env:
   CARGO_TERM_COLOR: always
   CARGO_BUILD_TARGET: x86_64-unknown-linux-musl
-  CC_x86_64_unknown_linux_musl: musl-gcc
   BOWERBIRD_UI_REQUIRED: "1"
   IMAGE: ghcr.io/delicatematter/bowerbird
 
 jobs:
   image:
     name: static binary and image
-    runs-on: ${{ vars.CI_RUNNER }}
-    timeout-minutes: 30
-    # Same CI image as ci.yml, pinned to the same tag@digest. No Docker daemon, so
-    # crane assembles and pushes the image.
-    container:
-      image: ghcr.io/delicatematter/bowerbird-ci:c756982da39f1dff@sha256:766de32be2c0b4805abbec9433225cb4801bb01fa6f072059a9da8db56d7af22
-      credentials:
-        username: ${{ github.actor }}
-        password: ${{ secrets.GITHUB_TOKEN }}
+    runs-on: catflap
+    timeout-minutes: 28
+    outputs:
+      digest: ${{ steps.push.outputs.digest }}
     defaults:
       run:
         shell: bash
@@ -42,6 +37,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0 # main-tag.sh compares commits on main; version.sh counts them
+
+      - name: install tools
+        run: .github/catflap-setup.sh node rust cross crane qemu
 
       - name: version
         id: version
@@ -76,20 +74,23 @@ jobs:
           BOWERBIRD_VERSION: ${{ steps.version.outputs.version }}
         run: cargo build --locked --release -p bowerbird
 
-      - name: the binary is statically linked and runs
+      - name: the binary is x86_64, statically linked and runs
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           bin=target/$CARGO_BUILD_TARGET/release/bowerbird
           file -b "$bin"
-          # Same check as ci.yml, against the binary that ships.
+          file -b "$bin" | grep -q 'x86-64'
           file -b "$bin" | grep -Eq 'static(-pie)? linked'
           if readelf -lW "$bin" | grep -q INTERP || readelf -dW "$bin" | grep -q '(NEEDED)'; then
             echo "::error::$bin links a shared library"; exit 1
           fi
-          "$bin" --version | tee /dev/stderr | grep -qxF "bowerbird $VERSION ($GITHUB_SHA)"
+          # Under user-mode QEMU: the VM is arm64.
+          out=$(qemu-x86_64-static "$bin" --version)
+          echo "$out"
+          grep -qxF "bowerbird $VERSION ($GITHUB_SHA)" <<<"$out"
 
-      - name: push images, then check the hardened restart
+      - name: push images
         id: push
         env:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -100,15 +101,17 @@ jobs:
           # Images are assembled in a registry inside the job and only copied to ghcr.io,
           # never read back from it: ghcr.io can answer MANIFEST_UNKNOWN for a manifest it
           # accepted half a second earlier.
-          crane registry serve --address localhost:55000 2>"$RUNNER_TEMP/registry.log" &
+          crane registry serve --address 127.0.0.1:55000 2>"$RUNNER_TEMP/registry.log" &
           trap 'kill $!' EXIT
-          curl -fs --retry 20 --retry-connrefused --retry-delay 1 localhost:55000/v2/ >/dev/null
+          # 127.0.0.1, not localhost: a Catflap VM's /etc/hosts may not name it.
+          curl -fs --retry 20 --retry-connrefused --retry-delay 1 127.0.0.1:55000/v2/ >/dev/null \
+            || { cat "$RUNNER_TEMP/registry.log"; exit 1; }
           printf '%s' "$GHCR_TOKEN" | crane auth login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           # push <binary> <image> <crane mutate flags>: prints the digest.
           push() {
             local bin="$1" image="$2"
             shift 2
-            local root="$RUNNER_TEMP/rootfs-$bin" build="localhost:55000/$bin"
+            local root="$RUNNER_TEMP/rootfs-$bin" build="127.0.0.1:55000/$bin"
             mkdir -p "$root"
             install -m 0755 "target/$CARGO_BUILD_TARGET/release/$bin" "$root/$bin"
             tar --owner=0 --group=0 --numeric-owner -cf "$RUNNER_TEMP/$bin-layer.tar" -C "$root" "$bin"
@@ -126,6 +129,9 @@ jobs:
               -l org.opencontainers.image.revision="$GITHUB_SHA" \
               -l org.opencontainers.image.version="$VERSION" \
               "$@" >&2
+            local platform
+            platform=$(crane config "$build:final" | jq -r '"\(.os)/\(.architecture)"')
+            [ "$platform" = linux/amd64 ] || { echo "::error::the image is $platform, not linux/amd64" >&2; exit 1; }
             local digest
             digest=$(crane digest "$build:final")
             # Only the final image ever gets a tag: consumers pin <sha>@<digest>.
@@ -148,11 +154,36 @@ jobs:
             --env BOWERBIRD_SERVE__LISTEN=0.0.0.0:7979)
           [ -n "$digest" ] || exit 1
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
-          # docs/architecture/ci.md. Here, not in a second job, which queued for a runner;
-          # from the local registry, which holds the same digest.
+
+  # Runs the x86_64 image under rootless runc with Docker's amd64 seccomp profile: the server, as
+  # a Catflap VM could only emulate it. After the push, as before; a failure fails the run.
+  hardened-restart:
+    name: hardened restart
+    needs: image
+    runs-on: ${{ vars.CI_RUNNER }}
+    timeout-minutes: 15
+    container:
+      image: ghcr.io/delicatematter/bowerbird-ci:c756982da39f1dff@sha256:766de32be2c0b4805abbec9433225cb4801bb01fa6f072059a9da8db56d7af22
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # docs/architecture/ci.md. ghcr.io can answer MANIFEST_UNKNOWN just after a push: retry.
+      - name: check the hardened restart
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DIGEST: ${{ needs.image.outputs.digest }}
+        run: |
+          printf '%s' "$GHCR_TOKEN" | crane auth login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          ref="$IMAGE@$DIGEST"
+          for i in $(seq 10); do crane digest "$ref" >/dev/null && break; [ "$i" -lt 10 ] || exit 1; sleep 3; done
           root="$RUNNER_TEMP/root"
           mkdir "$root"
-          crane export "localhost:55000/bowerbird@$digest" - | tar -x -C "$root" --no-same-owner
-          crane config "localhost:55000/bowerbird@$digest" > "$RUNNER_TEMP/config.json"
+          crane export "$ref" - | tar -x -C "$root" --no-same-owner
+          crane config "$ref" > "$RUNNER_TEMP/config.json"
           .github/hardened-restart.sh "$root" "$RUNNER_TEMP/config.json" /usr/local/share/seccomp/default.json
-
