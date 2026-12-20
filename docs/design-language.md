@@ -22,7 +22,7 @@ Every page follows these rules. Each names what implements it. `design-check` (`
 9. The page surface holds no explanatory text.
    `copy-check` (ui/scripts/copy-check.mjs).
 10. A list of things (connections, Media paths, rules) is the shared table: lists share their columns, columns never change over time, the add control reads `Add`, and the delete control is the gray bin that turns red on a click.
-    `ColumnTable` (ui/src/columns.tsx); one connection table: none yet (#2939); `AddButton` (ui/src/form.tsx), `AddEntryButton` (fields.tsx); `BinButton` (ui/src/bin.tsx), `RemoveButton` (fields.tsx). Checked.
+    `ColumnTable` (ui/src/columns.tsx); one connection table: `SecretsCell` (ui/src/secrets-column.tsx) under Name, Secrets, Address, State; `AddButton` (ui/src/form.tsx), `AddEntryButton` (fields.tsx); `BinButton` (ui/src/bin.tsx), `RemoveButton` (fields.tsx). Checked.
 11. A state is one capitalized word in plain text.
     `.pill`, `StatePill` (ui/src/common.tsx); the words in ui/src/words.ts. Checked.
 12. Only a thing that can be clicked has a border, a fill or a pill shape.
@@ -42,7 +42,7 @@ Every page follows these rules. Each names what implements it. `design-check` (`
 19. A password, key or token is the one Secret field: empty when nothing is stored, a fixed row of dots when something is. A click into the dots empties the field. Saving the dots untouched keeps what is stored. Beside it stand no `Set` word, no Set, Replace or Remove button, no note about its format and no dialog. A product decision.
     `SecretBox` (ui/src/secret-box.tsx), `SecretInput` (fields.tsx); no Remove beside it: none yet (#2975). Checked: no Secret outside `SecretBox`, no Secret state word, no button beside it.
 20. A user name and a password are two plain fields in their rows (`qbittorrent.username`, `qbittorrent.password`). A list shows an entry's Secrets in one `Secrets` column, by key name (`sonarr.api_key`).
-    Two fields: none yet (#2943); the `Secrets` column: none yet (#2939). Checked: a Secret field is alone in its row, no column head names one Secret.
+    Two fields: `qbittorrent.username` and `qbittorrent.password`; the `Secrets` column: `SecretsCell` (ui/src/secrets-column.tsx). Checked: a Secret field is alone in its row, no column head names one Secret.
 21. A feature that can be off (Password sign-in, OIDC, Let's Encrypt) is a section of its own with its on/off switch first. It has no Remove button. Its other fields are not shown while it is off. A product decision.
     None yet (#2944). Checked: no group Remove; a section led by its `<feature>.enabled` Switch holds no Remove and, while off, no other control.
 22. One thing looks and reads the same on every page: one field for a Secret, one word for a state, one control that adds, one that deletes. A page names its settings by key or in words, never both. A product decision.

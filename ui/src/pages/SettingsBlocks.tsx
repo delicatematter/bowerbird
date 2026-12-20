@@ -624,6 +624,7 @@ function TestedRows(props: { kind: string; items: Item[]; onEdit: (id: string) =
           <tr>
             <th>Name</th>
             <th>Secrets</th>
+            <th>Address</th>
             <th>State</th>
             <th />
           </tr>
@@ -636,6 +637,7 @@ function TestedRows(props: { kind: string; items: Item[]; onEdit: (id: string) =
               file={file}
               onEdit={() => props.onEdit(file.id)}
               secrets={itemSecrets(secrets, kind, file.id)}
+              address={addressOf(file)}
               state={<ReachedState reached={answer && answersOf(answer)[file.id]} testing={testing} />}
               test={<TestButton name={file.id} label={`Test ${file.id}`} ask={askRow(test, (tested) => answersOf(tested)[file.id])} />}
             />
@@ -647,7 +649,13 @@ function TestedRows(props: { kind: string; items: Item[]; onEdit: (id: string) =
   );
 }
 
-function ConfigRow(props: { kind: string; file: Item; onEdit: () => void; secrets?: string[]; state?: ReactNode; test?: ReactNode }) {
+/** A server's `url`, as its file holds it; empty when the file has none. */
+function addressOf(file: Item): string {
+  const url = (file.item as { url?: unknown } | undefined)?.url;
+  return typeof url === "string" ? url : "";
+}
+
+function ConfigRow(props: { kind: string; file: Item; onEdit: () => void; secrets?: string[]; address?: string; state?: ReactNode; test?: ReactNode }) {
   const { kind, file } = props;
   const id = file.id;
   return (
@@ -657,6 +665,11 @@ function ConfigRow(props: { kind: string; file: Item; onEdit: () => void; secret
         <ItemTrouble file={file} />
       </td>
       {props.secrets && <SecretsCell names={props.secrets} />}
+      {props.address !== undefined && (
+        <td data-label="Address">
+          <code className="connection-address">{props.address}</code>
+        </td>
+      )}
       {props.state !== undefined && (
         <td className="nowrap" data-label="State">
           {props.state}

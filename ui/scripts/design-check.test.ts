@@ -283,7 +283,6 @@ const ALLOWED: Record<string, Partial<Record<number, number>>> = {
   downloads: { 36: 2991 },
   metadata: { 19: 2975, 36: 2975 },
   account: { 10: 2944, 15: 2944, 21: 2944, 28: 2976, 36: 2991 },
-  connections: { 10: 2939 },
   schedules: { 36: 2991 },
   warnings: { 36: 2991 },
   tuner: { 28: 2976 },
