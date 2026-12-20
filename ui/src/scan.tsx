@@ -79,9 +79,9 @@ function ScanAnyway(props: { refused: GoneCounts; busy: boolean; onScanAnyway: (
  * with no `mediaPath`, every Media path's totals, the oldest last scan and Scan for all. A
  * refusal shows until a scan of its Media path succeeds, its Warning dismissed or not: in full
  * on its own tab, by name with no `mediaPath`. Without `figures`, only a refusal, Scan and its
- * error.
+ * error; without `scan`, no Scan.
  */
-export function ScanHead({ mediaPath, figures = true }: { mediaPath: string; figures?: boolean }) {
+export function ScanHead({ mediaPath, figures = true, scan = true }: { mediaPath: string; figures?: boolean; scan?: boolean }) {
   const loaded = useMediaPaths();
   if (loaded.status !== "ready") return null;
   const listed = loaded.value.media_paths;
@@ -136,7 +136,7 @@ export function ScanHead({ mediaPath, figures = true }: { mediaPath: string; fig
           </>
         )}
       </span>
-      <ScanButton mediaPath={mediaPath} />
+      {scan && <ScanButton mediaPath={mediaPath} />}
     </div>
   );
 }

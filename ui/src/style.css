@@ -1797,24 +1797,6 @@ td .field-error {
   accent-color: var(--ink);
 }
 
-/* Organize beside Scan, in a red tint (#2794); filled while on. */
-.head-actions button.organize {
-  border-color: var(--red-dim);
-  background: var(--red-ground);
-  color: var(--redhi);
-}
-
-.head-actions button.organize:hover {
-  border-color: var(--red);
-}
-
-.head-actions button.organize[aria-pressed="true"] {
-  border-color: var(--red);
-  background: var(--red);
-  color: var(--white);
-  box-shadow: none;
-}
-
 .grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(12rem, 100%), 1fr));
@@ -6017,7 +5999,6 @@ tr.pick-row:hover {
   flex: 1;
   flex-direction: column;
   min-height: 0;
-  font-variant-numeric: tabular-nums;
 }
 
 .organizer-page .toolbar {
@@ -6036,7 +6017,9 @@ tr.pick-row:hover {
   }
 }
 
+/* Not on the page: the head's figures read as on the Library (#2941). */
 .organizer-card {
+  font-variant-numeric: tabular-nums;
   display: flex;
   flex: 1;
   flex-direction: column;

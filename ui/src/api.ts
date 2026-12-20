@@ -1,4 +1,4 @@
-import type { OperationError } from "./types";
+import { READ_OPERATIONS, type OperationError } from "./types.ts";
 
 export type { OperationError };
 
@@ -63,13 +63,41 @@ async function parse<T>(response: Response): Promise<T> {
   return (await response.json()) as T;
 }
 
+const READS = new Set(READ_OPERATIONS);
+
+/** The waits before each new try of a read the server did not answer, as during a restart: 12 s in all. */
+export const READ_WAITS_MS = [2_000, 4_000, 6_000];
+
+/**
+ * How long to wait before trying `name` again after `tries` tries, or undefined to stop there. Only a read is tried
+ * again, and only when no answer came (`status` undefined) or the proxy answered 502 to 504.
+ */
+export function retryWait(name: string, tries: number, status?: number): number | undefined {
+  if (!READS.has(name) || (status !== undefined && (status < 502 || status > 504))) return undefined;
+  return READ_WAITS_MS[tries - 1];
+}
+
+const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
+
 /** `signal` drops a call whose answer is no longer wanted, as a search typed past. */
 export async function call<T>(name: string, args: object = {}, signal?: AbortSignal): Promise<T> {
-  const response = await fetch(`${OPERATIONS}/${encodeURIComponent(name)}`, {
-    method: "POST",
-    headers: { "content-type": "application/json", ...authorization() },
-    body: JSON.stringify(args),
-    signal,
-  });
-  return parse(response);
+  for (let tries = 1; ; tries++) {
+    let response: Response;
+    try {
+      response = await fetch(`${OPERATIONS}/${encodeURIComponent(name)}`, {
+        method: "POST",
+        headers: { "content-type": "application/json", ...authorization() },
+        body: JSON.stringify(args),
+        signal,
+      });
+    } catch (error) {
+      const wait = signal?.aborted ? undefined : retryWait(name, tries);
+      if (wait === undefined) throw error;
+      await pause(wait);
+      continue;
+    }
+    const wait = retryWait(name, tries, response.status);
+    if (wait === undefined) return parse(response);
+    await pause(wait);
+  }
 }

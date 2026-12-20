@@ -1,6 +1,6 @@
 import { type ReactNode, useEffect, useId, useMemo, useState } from "react";
 import { MAX_PAGE, call } from "../api";
-import { Empty, ErrorBox, Loading, NoMatches, useChoices, useLoad, useWatchSync } from "../common";
+import { Empty, ErrorBox, Loading, NoMatches, type Loaded, useChoices, useLoad, useWatchSync } from "../common";
 import { rereadsLibrary } from "../live";
 import { redirect, useLocation } from "../router";
 import type { ListedTitle, MediaPathId, TitleId, TitleListOutput } from "../types";
@@ -85,13 +85,6 @@ export function Library() {
   // Chips or a tab: only decides whether the summary counts against the whole Library.
   const filtered = chipped || !!filters.mediaPath;
   const setFilters = (next: Partial<LibraryFilter>) => redirect(addressOf({ ...filters, ...next }));
-  // Kept here, not in the Organizer, so Apply's list and the leave guard see them; Organize turned off drops them all.
-  const marks = useState<Marks>({});
-  const leaving = useLeaveGuard(Object.keys(marks[0]).length > 0);
-  const dropMarks = marks[1];
-  useEffect(() => {
-    if (!filters.organize) dropMarks((kept) => (Object.keys(kept).length > 0 ? {} : kept));
-  }, [filters.organize, dropMarks]);
 
   const [arrived, setArrived] = useState<ListedTitle[]>();
   const listed = useLoad("library:titles", () => everyHeld(setArrived), (change, { rows }) =>
@@ -101,11 +94,6 @@ export function Library() {
   // Before the last page, only the Recently added order is true: the rows come in it.
   const rows = whole ?? (filters.sort === "added" ? arrived : undefined);
   const view = useMemo(() => rows && libraryView(rows, filters, watching), [rows, address, watching]);
-  // The cards drawn: a page more as the end nears, from the top again at each new view.
-  const [drawn, setDrawn] = useState({ address, count: PAGE });
-  const count = drawn.address === address ? drawn.count : PAGE;
-  const more = { count, left: Math.max(0, (view?.shown.length ?? 0) - count), loading: false, more: () => setDrawn({ address, count: count + PAGE }) };
-
   const choices = useChoices();
   const total = whole && view?.shown.length;
   const clear = () => redirect(addressOf({ ...filterOf(new URLSearchParams()), sort: filters.sort, organize: filters.organize }));
@@ -178,24 +166,7 @@ export function Library() {
   if (filters.profile) profiles.add(filters.profile);
   // With no Title at all there is nothing to filter or sort (#2204).
   const none = total === 0 && !chipped;
-  const organizing = filters.organize && !none;
-  const head = (
-    <PageHead
-      title="Library"
-      summary={total !== undefined && countOfWhole(total, filtered ? whole?.length : undefined, "Title")}
-      actions={
-        <>
-          <ScanHead key={filters.mediaPath} mediaPath={filters.mediaPath} />
-          {!none && (
-            <button type="button" className="organize" aria-pressed={filters.organize} onClick={() => setFilters({ organize: !filters.organize })}>
-              Organize
-            </button>
-          )}
-        </>
-      }
-      tabs={tabRow}
-    />
-  );
+  const summary = total !== undefined && countOfWhole(total, filtered ? whole?.length : undefined, "Title");
   // A sort only Organize or the Watched column has reads as the default without it.
   const sortKept = filters.sort === FINDINGS_SORT.value ? filters.organize : watching || filters.sort !== WATCHED_SORT.value;
   const sortShown = sortKept ? filters.sort : SORTS[0].value;
@@ -255,6 +226,50 @@ export function Library() {
         <FilterChips chips={chips} clear={total ? clear : undefined} />
       </>
     );
+  const shared: Shared = { listed, view, whole, summary, tabRow, bar, mediaPath: filters.mediaPath, setFilters };
+  return filters.organize && !none ? (
+    <OrganizeLibrary {...shared} watching={watching} onDoctor={() => setFilters({ sort: FINDINGS_SORT.value })} />
+  ) : (
+    <CardsLibrary {...shared} none={none} clear={chipped ? clear : undefined} address={address} noMatch={noMatch} />
+  );
+}
+
+/** What both views take from the page: the Titles read once, the filters' view of them, and the head's tabs and filter bar. */
+type Shared = {
+  listed: Loaded<Listed>;
+  view: ReturnType<typeof libraryView> | undefined;
+  whole: ListedTitle[] | undefined;
+  summary: ReactNode;
+  tabRow: ReactNode;
+  bar: (actions: ReactNode) => ReactNode;
+  mediaPath: string;
+  setFilters: (next: Partial<LibraryFilter>) => void;
+};
+
+/** The Library: the cards, Scan and Organize. `clear`: set while a filter is on. */
+function CardsLibrary(props: Shared & { none: boolean; clear: (() => void) | undefined; address: string; noMatch: Set<string> }) {
+  const { listed, view, whole, address } = props;
+  // The cards drawn: a page more as the end nears, from the top again at each new view.
+  const [drawn, setDrawn] = useState({ address, count: PAGE });
+  const count = drawn.address === address ? drawn.count : PAGE;
+  const more = { count, left: Math.max(0, (view?.shown.length ?? 0) - count), loading: false, more: () => setDrawn({ address, count: count + PAGE }) };
+  const head = (
+    <PageHead
+      title="Library"
+      summary={props.summary}
+      actions={
+        <>
+          <ScanHead key={props.mediaPath} mediaPath={props.mediaPath} />
+          {!props.none && (
+            <button type="button" onClick={() => props.setFilters({ organize: true })}>
+              Organize
+            </button>
+          )}
+        </>
+      }
+      tabs={props.tabRow}
+    />
+  );
   if (listed.status === "failed") {
     return (
       <section>
@@ -263,29 +278,53 @@ export function Library() {
       </section>
     );
   }
-  if (organizing && whole && view) {
-    return (
-      <section className="organizer-page fill-window">
-        {head}
-        <Organizer rows={whole} shown={view.shown} watching={watching} marks={marks} bar={bar} onDoctor={() => setFilters({ sort: FINDINGS_SORT.value })} />
-        {leaving}
-      </section>
-    );
-  }
   const cards = view?.shown.slice(0, count) ?? [];
   const reading = listed.status === "loading" && cards.length < count;
+  const empty = whole && view?.shown.length === 0;
   return (
     <section>
       {head}
-      {bar(null)}
-      {total === 0 && (chipped ? <NoMatches clear={clear} /> : <Empty title="No Titles" />)}
+      {props.bar(null)}
+      {empty && (props.clear ? <NoMatches clear={props.clear} /> : <Empty title="No Titles" />)}
       <ul className="grid">
         {cards.map((summary) => (
-          <TitleCard key={summary.title.id} summary={summary} noMatch={noMatch.has(summary.title.id)} />
+          <TitleCard key={summary.title.id} summary={summary} noMatch={props.noMatch.has(summary.title.id)} />
         ))}
       </ul>
       {reading && <Loading />}
       {!reading && cards.length > 0 && <MoreOnScroll list={more} />}
+    </section>
+  );
+}
+
+/** Organize Library: the table, its marks and Apply; Back to Library drops the marks. */
+function OrganizeLibrary(props: Shared & { watching: boolean; onDoctor: () => void }) {
+  const { listed, view, whole } = props;
+  // Here, not in the Organizer, so the leave guard sees them; leaving the view drops them.
+  const marks = useState<Marks>({});
+  const leaving = useLeaveGuard(Object.keys(marks[0]).length > 0);
+  return (
+    <section className="organizer-page fill-window">
+      <PageHead
+        title="Organize Library"
+        summary={props.summary}
+        actions={
+          <>
+            <ScanHead key={props.mediaPath} mediaPath={props.mediaPath} scan={false} />
+            <button type="button" onClick={() => props.setFilters({ organize: false })}>
+              Back to Library
+            </button>
+          </>
+        }
+        tabs={props.tabRow}
+      />
+      {listed.status === "failed" ? (
+        <ErrorBox error={listed.error} />
+      ) : whole && view ? (
+        <Organizer rows={whole} shown={view.shown} watching={props.watching} marks={marks} bar={props.bar} onDoctor={props.onDoctor} />
+      ) : (
+        <Loading />
+      )}
       {leaving}
     </section>
   );

@@ -1,6 +1,6 @@
 //! Renders `ui/src/types.ts` from the registry's JSON Schemas, so a renamed or added field
-//! fails the UI's typecheck instead of the browser. The test rewrites a stale file and
-//! fails, so CI catches a forgotten commit.
+//! fails the UI's typecheck instead of the browser, and lists the operations that only read.
+//! The test rewrites a stale file and fails, so CI catches a forgotten commit.
 //!
 //! Handles the subset schemars emits: `$ref`, `const`, `enum`, `oneOf`/`anyOf`,
 //! `properties`, `items`, `additionalProperties` and `type` (one or a list).
@@ -102,6 +102,17 @@ fn render(registry: &Registry) -> String {
         );
         declare(&mut out, name, schema, renames);
     }
+    // The UI tries a read again while the server restarts, never a write (#2998).
+    let reads: Vec<String> = registry
+        .iter()
+        .filter(|spec| spec.read_only)
+        .map(|spec| format!("  {:?},\n", spec.name))
+        .collect();
+    let _ = write!(
+        out,
+        "\n/** The operations that only read. */\nexport const READ_OPERATIONS: readonly string[] = [\n{}];\n",
+        reads.concat()
+    );
     out
 }
 
