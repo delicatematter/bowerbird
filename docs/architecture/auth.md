@@ -25,7 +25,7 @@
 **Revisit if:** an instance is reachable by people the operator does not trust.
 
 ### Setup sets up no sign-in method
-**Chose:** the setup page offers email and password, and the OIDC button when `auth.oidc` is set; only the button while `auth.password.enabled` is off. OIDC is set afterward, on Settings > Sign-in and Tokens.
+**Chose:** the setup page offers email and password, and the OIDC button while OIDC is on; only the button while `auth.password.enabled` is off. OIDC is set afterward, on Settings > Sign-in and Tokens.
 **Over:** typing a provider's settings into the setup page.
 **Because:** setup assumes an environment nobody else can reach, so it asks for the least.
 
