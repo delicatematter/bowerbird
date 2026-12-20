@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use crate::compiled_profile::{CompiledProfile, LevelCheck, Unmet};
 use crate::profiles::Profiles;
 use crate::release_explain::{
-    HeldFiles, LanguagesOf, ReleaseInput, TitleOf, explained_title, judge,
+    HeldFiles, LanguagesOf, PlaceUncheckedOf, ReleaseInput, TitleOf, explained_title, judge,
 };
 use crate::rule_chain::{LANGUAGES, NAME_RULES};
 use crate::running::{Measured, Running};
@@ -89,14 +89,20 @@ pub struct ProfileCheckOutput {
 pub struct ProfileCheck {
     profiles: Profiles,
     languages: LanguagesOf,
+    place_unchecked: PlaceUncheckedOf,
     title_of: TitleOf,
 }
 
 impl ProfileCheck {
-    pub(crate) fn new(profiles: Profiles, languages: LanguagesOf, title_of: TitleOf) -> Self {
+    pub(crate) fn new(
+        profiles: Profiles,
+        (languages, place_unchecked): (LanguagesOf, PlaceUncheckedOf),
+        title_of: TitleOf,
+    ) -> Self {
         Self {
             profiles,
             languages,
+            place_unchecked,
             title_of,
         }
     }
@@ -134,7 +140,7 @@ impl ProfileCheck {
         };
         let explained = judge(
             profile,
-            &order,
+            (&order, (self.place_unchecked)()),
             (title, same_named),
             None,
             std::slice::from_ref(&given),
@@ -249,8 +255,12 @@ mod tests {
 
     use super::*;
 
-    fn original() -> LanguagesOf {
-        std::sync::Arc::new(|| vec![Language::Original])
+    /// `engine.languages` and `engine.place_unchecked` at their defaults.
+    fn defaults() -> (LanguagesOf, PlaceUncheckedOf) {
+        (
+            std::sync::Arc::new(|| vec![Language::Original]),
+            std::sync::Arc::new(|| false),
+        )
     }
 
     fn no_title() -> TitleOf {
@@ -280,7 +290,7 @@ mod tests {
             own_languages: None,
             category_language: None,
         };
-        let check = ProfileCheck::new(Profiles::builtin(), original(), no_title());
+        let check = ProfileCheck::new(Profiles::builtin(), defaults(), no_title());
         check.call(context, input).await.unwrap().level
     }
 
@@ -297,7 +307,7 @@ mod tests {
             "running": "1h29m31s",
         }))
         .unwrap();
-        let check = ProfileCheck::new(Profiles::builtin(), original(), no_title());
+        let check = ProfileCheck::new(Profiles::builtin(), defaults(), no_title());
         let out = check.call(context, input).await.unwrap();
         assert_eq!(out.running, Running::known(90));
         assert_eq!(out.per_hour.as_deref(), Some("2GB/h"));
@@ -311,7 +321,7 @@ mod tests {
                 caller: Caller::User(UserId::generate()),
             };
             let input: ProfileCheckInput = serde_json::from_value(input).unwrap();
-            let check = ProfileCheck::new(Profiles::builtin(), original(), no_title());
+            let check = ProfileCheck::new(Profiles::builtin(), defaults(), no_title());
             let out = check.call(context, input).await.unwrap();
             serde_json::to_value(out).unwrap()["running"].clone()
         };
@@ -349,7 +359,7 @@ mod tests {
             "release_name": "Paper.Lanterns.2021.3D.1080p.BluRay.x264-GRP",
         }))
         .unwrap();
-        let check = ProfileCheck::new(Profiles::builtin(), original(), no_title());
+        let check = ProfileCheck::new(Profiles::builtin(), defaults(), no_title());
         let out = check.call(context, input).await.unwrap();
         assert_eq!(out.quality.to_string(), "Blu-ray 1080p, 3D, H.264");
     }

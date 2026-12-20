@@ -1746,7 +1746,8 @@ export type ListedRelease = {
   per_hour: string | null;
   /**
    * A pick may overrule the Profile and the Rules on seeders, dubs and subtitles, but not
-   * another film or show, other episodes, a Release refused before or a shared file.
+   * another film or show, a disc image not placed, other episodes, a Release refused before
+   * or a shared file.
    */
   pickable: boolean;
   quality: Quality;

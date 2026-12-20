@@ -32,7 +32,10 @@ pub fn register(
         store: store.clone(),
         explain: ReleaseExplain::new(
             profiles.clone(),
-            bowerbird_engine::languages_of(engine_settings.clone()),
+            (
+                bowerbird_engine::languages_of(engine_settings.clone()),
+                bowerbird_engine::place_unchecked_of(engine_settings.clone()),
+            ),
             bowerbird_wants::want::title_of(store.clone()),
             decide_of,
         ),

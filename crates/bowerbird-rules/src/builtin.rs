@@ -4,7 +4,7 @@
 use bowerbird_core::plugin::{Candidate, Decision};
 use bowerbird_core::title::comparable;
 use bowerbird_core::{
-    ExternalIds, HardcodedSubs, ParsedRelease, Title, language_words, languages_words,
+    ExternalIds, HardcodedSubs, Modifier, ParsedRelease, Title, language_words, languages_words,
 };
 
 /// Ids the Indexer attaches decide when they agree with the Title's or contradict them.
@@ -146,6 +146,17 @@ pub(crate) fn reject_3d(candidate: &Candidate<'_>) -> Decision {
     }
 }
 
+/// Placement refuses a disc image while `engine.place_unchecked` is off, so Decide does not
+/// fetch one (5.4). A pick may not take it either.
+pub(crate) fn reject_disc(candidate: &Candidate<'_>) -> Decision {
+    let disc = candidate.parsed.quality.modifier == Some(Modifier::Disc);
+    match (disc, candidate.place_unchecked) {
+        (true, false) => Decision::reject("disc image, not placed"),
+        (true, true) => Decision::accept("disc image, placed unchecked"),
+        (false, _) => Decision::accept("not a disc image"),
+    }
+}
+
 /// Why a pack of extras is refused, by this Rule and by Decide's reading of its Parts.
 pub const EXTRAS_REFUSED: &str = "extras, names no episode";
 
@@ -227,6 +238,7 @@ mod tests {
             title,
             same_named: &[],
             languages: &Languages::new(order, title),
+            place_unchecked: false,
         });
         let rule = decision.rules.iter().find(|r| r.rule == rule).unwrap();
         (rule.decision.verdict, rule.decision.reason.clone())
@@ -393,6 +405,45 @@ mod tests {
         assert_eq!(verdict("languages", &film, &german).0, Verdict::Reject);
     }
 
+    /// #2887: a disc image is refused while `engine.place_unchecked` is off, and passes
+    /// once it is on. A codec word reads as an encode.
+    /// Mutation: `reject_disc` reads no setting: every disc is refused with it on.
+    #[test]
+    fn a_disc_image_is_refused_while_place_unchecked_is_off() {
+        let film = title(Kind::Film, "Obsession", 2025, &[], ExternalIds::default());
+        let disc_of = |name: &str, place_unchecked: bool| {
+            let release = release(name, 70 * GIB, ExternalIds::default());
+            let parsed = bowerbird_parser::for_kind(Kind::Film).parse_release(&release);
+            reject_disc(&Candidate {
+                release: &release,
+                parsed: &parsed,
+                title: &film,
+                same_named: &[],
+                languages: &Languages::default(),
+                place_unchecked,
+            })
+        };
+        for name in [
+            "Obsession 2025 COMPLETE UHD BLURAY-SURCODE",
+            "The.Odyssey.2026.COMPLETE.UHD.BLURAY-SURCODE",
+            "Obsession 2025 COMPLETE BLURAY-UNTOUCHED",
+            "The.Odyssey.2026.BD50.AVC.DTSHD.HUN-TRiNiTY",
+        ] {
+            assert_eq!(
+                disc_of(name, false),
+                Decision::reject("disc image, not placed"),
+                "{name}"
+            );
+            assert_eq!(disc_of(name, true).verdict, Verdict::Accept, "{name}");
+        }
+        for name in [
+            "Insomnia.2002.BD25.AVC.x264.DTS-HD.MA.6.1.HUN-Mont",
+            "The Odyssey 2026 2160p UHD Blu-ray Remux HDR HEVC DTS-HD MA 5 1-playBD",
+        ] {
+            assert_eq!(disc_of(name, false).verdict, Verdict::Accept, "{name}");
+        }
+    }
+
     /// #1082: a release may leave out the year or country a source adds in brackets, but
     /// one it gives must be the Title's.
     #[test]
@@ -516,6 +567,7 @@ mod tests {
                 title: wanted,
                 same_named: std::slice::from_ref(*other),
                 languages: &Languages::default(),
+                place_unchecked: false,
             });
             assert_eq!(
                 (decision.verdict, decision.reason.as_str()),
@@ -541,6 +593,7 @@ mod tests {
                 title: &remake,
                 same_named: std::slice::from_ref(&undated),
                 languages: &Languages::default(),
+                place_unchecked: false,
             });
             assert_eq!(decision.verdict, expected, "{name}: {}", decision.reason);
         }

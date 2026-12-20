@@ -3156,6 +3156,16 @@ impl Engine {
         self.inner.settings.get().languages.clone()
     }
 
+    /// `engine.place_unchecked`: placement and the Rule chain read this one switch.
+    pub(crate) fn place_unchecked(&self) -> bool {
+        self.inner.settings.get().place_unchecked
+    }
+
+    /// [`Engine::place_unchecked`] for `release_explain` and the Check.
+    pub fn place_unchecked_of(&self) -> bowerbird_rules::PlaceUncheckedOf {
+        crate::engine_settings::place_unchecked_of(self.inner.settings.clone())
+    }
+
     /// `engine.upgrade_language_when_done`.
     pub fn when_done(&self) -> WhenDone {
         self.inner.settings.get().when_done()
@@ -3453,6 +3463,7 @@ impl Engine {
         let used = decide::used(plugins.indexers.as_ref(), title);
         let languages = self.languages(title);
         let when_done = self.when_done();
+        let place_unchecked = self.place_unchecked();
         let mut steps = Vec::new();
         let mut releases = Vec::new();
         let mut unsearched = Vec::new();
@@ -3595,6 +3606,7 @@ impl Engine {
             let wanted = Wanted {
                 title: &decide_title,
                 languages: &languages,
+                place_unchecked,
                 job_parts: &job_parts,
                 pack_for: None,
                 parts: &parts,
@@ -5445,12 +5457,14 @@ impl Engine {
         let used = decide::used(self.inner.plugins.indexers.as_ref(), title);
         let languages = self.languages(title);
         let when_done = self.when_done();
+        let place_unchecked = self.place_unchecked();
         let (title, parts, job_parts) = (title.clone(), parts.to_vec(), job_parts.to_vec());
         // Decide parses and judges every Release: CPU work.
         tokio::task::spawn_blocking(move || {
             let wanted = Wanted {
                 title: &title,
                 languages: &languages,
+                place_unchecked,
                 job_parts: &job_parts,
                 pack_for: None,
                 parts: &parts,
@@ -6722,6 +6736,7 @@ impl Engine {
         };
         let languages = self.languages(title);
         let when_done = self.when_done();
+        let place_unchecked = self.place_unchecked();
         let parsed = parser.parse_release(release);
         let release_in = languages.spoken_of(&parsed.languages, parsed.several_tracks);
         let order = decide::tracker_order(self.inner.plugins.indexers.as_ref(), title);
@@ -6882,7 +6897,7 @@ impl Engine {
                     let why = unchecked(path).unwrap_or(Unchecked::Container);
                     unchecked_why = Some(why);
                     // A piece unread cannot show its set is one film.
-                    if self.inner.settings.get().place_unchecked && joined.is_none() {
+                    if place_unchecked && joined.is_none() {
                         // The file's own size: the Release's share would re-pass Decide's check.
                         let (claimed, measured) = sized(own_bytes);
                         // Sized alike, so a left-out sample is never "below the claim" (#873).

@@ -15,7 +15,7 @@ use bowerbird_core::fake::{FakeFeed, FakeMetadataSource};
 use bowerbird_core::id::UserId;
 use bowerbird_core::plugin::{ClientDownloadId, DownloadFile, ReleaseDates, TitleMetadata};
 use bowerbird_core::{
-    CallContext, Caller, ErrorKind, ExternalIds, Kind, Mode, OperationError, Release,
+    CallContext, Caller, ErrorKind, ExternalIds, Kind, Mode, OperationError, PartState, Release,
 };
 use bowerbird_engine::{Engine, Plugins};
 use bowerbird_rules::Profiles;
@@ -982,4 +982,193 @@ async fn search_now_keeps_a_running_pick() {
         "the same pick after it places"
     );
     assert_eq!(h.added(), [LOW], "nothing replaced it");
+}
+
+/// 4k-bluray's Levels, choosing at once.
+fn bluray() -> Profiles {
+    common::profiles(json!({"4k-bluray": {
+        "levels": [
+            {"resolution": "2160p", "min": "18GB/h", "max": "45GB/h", "target": "30GB/h",
+             "prefer_hdr": true},
+            {"resolution": "2160p", "min": "4GB/h", "max": "18GB/h", "target": "10GB/h",
+             "prefer_hdr": true},
+            {"resolution": "1080p", "min": "1GB/h", "max": "11GB/h", "target": "8GB/h"},
+        ],
+        "choose_after": "0s",
+    }}))
+}
+
+const ODYSSEY_DISC: &str = "The.Odyssey.2026.COMPLETE.UHD.BLURAY-SURCODE";
+const ODYSSEY_BD50: &str = "The.Odyssey.2026.BD50.AVC.DTSHD.HUN-TRiNiTY";
+const ODYSSEY_REMUX: &str =
+    "The Odyssey 2026 2160p UHD Blu-ray Remux HDR HEVC DTS-HD MA 5 1-playBD";
+const OBSESSION_DISC: &str = "Obsession 2025 COMPLETE UHD BLURAY-SURCODE";
+const OBSESSION_UNTOUCHED: &str = "Obsession 2025 COMPLETE BLURAY-UNTOUCHED";
+const DISC_REFUSED: &str = "disc image, not placed";
+
+/// A two-hour film under `4k-bluray`, out, with `engine.place_unchecked` as given, its one
+/// Tracker finding each name at its GB/h.
+struct Discs {
+    world: World,
+    engine: Engine,
+    title_id: Value,
+}
+
+impl Discs {
+    async fn new(place_unchecked: bool, (name, year): (&str, u16), found: &[(&str, f64)]) -> Self {
+        let world = World::new();
+        let found = (found.iter())
+            .map(|(name, per_hour)| Release {
+                bytes: Some((per_hour * 2.0 * 1e9) as u64),
+                seeders: Some(10),
+                ..common::release_from("tracker", name)
+            })
+            .collect();
+        let plugins = Plugins {
+            indexers: common::indexers(vec![("tracker", FakeFeed::finding(found))]),
+            profiles: bluray(),
+            ..world.plugins()
+        };
+        let settings = bowerbird_engine::EngineSettings {
+            place_unchecked,
+            ..world.settings()
+        };
+        let engine = world.engine(settings, plugins);
+        let (want, part_id) = world
+            .matched_film(name, year, "4k-bluray", PartState::Missing, Some(120))
+            .await;
+        world
+            .store
+            .call(move |c| {
+                c.execute(
+                    "UPDATE part SET body = json_set(body, '$.release_dates.digital', ?2)
+                     WHERE id = ?1",
+                    (&part_id, OUT),
+                )?;
+                Ok(())
+            })
+            .await
+            .unwrap();
+        Self {
+            world,
+            engine,
+            title_id: json!(want.title.id),
+        }
+    }
+
+    /// One search and its Fetch: each name's judged step.
+    async fn search(&self) -> Vec<Value> {
+        let title_id = serde_json::from_value(self.title_id.clone()).unwrap();
+        let jobs = self.engine.search_title(title_id).await.unwrap();
+        for _ in 0..3 {
+            self.engine.tick_at(now()).await.unwrap();
+        }
+        let steps = self.world.job_output(&self.engine, &jobs[0]).await["steps"].clone();
+        (steps.as_array().unwrap().iter())
+            .filter(|step| step["detail"]["name"] == "judged")
+            .cloned()
+            .collect()
+    }
+
+    async fn call(&self, name: &str, input: Value) -> Result<Value, OperationError> {
+        let registry = self.world.registry_with(&bluray(), &self.engine);
+        let context = CallContext {
+            caller: Caller::User(UserId::generate()),
+        };
+        registry.call(context, name, input).await
+    }
+
+    fn added(&self) -> Vec<String> {
+        (self.world.client.added().into_iter())
+            .map(|r| r.name)
+            .collect()
+    }
+}
+
+fn judged<'a>(steps: &'a [Value], name: &str) -> &'a Value {
+    (steps.iter())
+        .find(|step| step["release_name"] == name)
+        .unwrap_or_else(|| panic!("{name} not judged: {steps:#?}"))
+}
+
+/// #2887, BEHAVIORS.md 4.1 and 5.4: placement refuses a disc image while
+/// `engine.place_unchecked` is off, so Decide never fetches one, whatever its resolution.
+/// Mutation: `reject_disc` accepts every Release: the Odyssey disc is fetched.
+/// Mutation: Decide reads the Level before `rejects_at_any_size`: the 1080p discs read
+/// "unknown resolution".
+#[tokio::test(start_paused = true)]
+async fn a_disc_image_is_never_chosen_while_place_unchecked_is_off() {
+    let odyssey = [
+        (ODYSSEY_DISC, 33.8),
+        (ODYSSEY_REMUX, 30.8),
+        (ODYSSEY_BD50, 33.8),
+    ];
+    let discs = Discs::new(false, ("The Odyssey", 2026), &odyssey).await;
+    let steps = discs.search().await;
+    assert_eq!(discs.added(), [ODYSSEY_REMUX], "{steps:#?}");
+    for name in [ODYSSEY_DISC, ODYSSEY_BD50] {
+        let step = judged(&steps, name);
+        assert_eq!(step["detail"]["ruled_out"], "rules", "{name}: {step:#}");
+        let reason = step["reason"].as_str().unwrap();
+        assert!(reason.contains(DISC_REFUSED), "{name}: {reason}");
+        assert!(!reason.contains("resolution"), "{name}: {reason}");
+    }
+
+    let obsession = [(OBSESSION_DISC, 36.5), (OBSESSION_UNTOUCHED, 20.0)];
+    let discs = Discs::new(false, ("Obsession", 2025), &obsession).await;
+    let steps = discs.search().await;
+    assert!(discs.added().is_empty(), "{steps:#?}");
+    for name in [OBSESSION_DISC, OBSESSION_UNTOUCHED] {
+        let step = judged(&steps, name);
+        assert_eq!(step["reason"], DISC_REFUSED, "{name}: {step:#}");
+    }
+}
+
+/// #2887: with `engine.place_unchecked` on, a disc image is judged by its size like any
+/// Release, and the nearer target wins.
+/// Mutation: `reject_disc` ignores the setting: the disc is ruled out.
+#[tokio::test(start_paused = true)]
+async fn a_disc_image_is_judged_by_size_once_place_unchecked_is_on() {
+    let odyssey = [(ODYSSEY_DISC, 33.8), (ODYSSEY_REMUX, 30.8)];
+    let discs = Discs::new(true, ("The Odyssey", 2026), &odyssey).await;
+    let steps = discs.search().await;
+    let step = judged(&steps, ODYSSEY_DISC);
+    assert!(step["detail"]["ruled_out"].is_null(), "{step:#}");
+    assert_eq!(discs.added().len(), 1, "{steps:#?}");
+}
+
+/// #2887: a pick of a disc image is refused before any fetch while placement would refuse
+/// it, with the search's words.
+/// Mutation: `not_pickable` allows `reject_disc`: the disc is fetched.
+#[tokio::test(start_paused = true)]
+async fn a_picked_disc_image_is_refused_before_fetch_while_place_unchecked_is_off() {
+    let discs = Discs::new(false, ("Obsession", 2025), &[(OBSESSION_DISC, 36.5)]).await;
+    let listed = (discs
+        .call("release_list", json!({ "title_id": discs.title_id }))
+        .await)
+        .unwrap();
+    let row = &listed["releases"][0];
+    assert_eq!(
+        (
+            &row["name"],
+            &row["ruled_out"],
+            &row["pickable"],
+            &row["reason"]
+        ),
+        (
+            &json!(OBSESSION_DISC),
+            &json!("Disc image"),
+            &json!(false),
+            &json!(DISC_REFUSED)
+        ),
+        "{listed:#}"
+    );
+    let input = json!({ "title_id": discs.title_id, "release_name": OBSESSION_DISC });
+    let refused = discs.call("want_search", input).await.unwrap_err();
+    assert_eq!(refused.kind, ErrorKind::Conflict, "{refused:?}");
+    assert!(refused.message.contains(DISC_REFUSED), "{refused:?}");
+    for _ in 0..3 {
+        discs.engine.tick_at(now()).await.unwrap();
+    }
+    assert!(discs.added().is_empty());
 }

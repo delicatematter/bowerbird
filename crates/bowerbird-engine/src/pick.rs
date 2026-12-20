@@ -16,7 +16,8 @@ use bowerbird_core::{
 };
 use bowerbird_library::media_file;
 use bowerbird_rules::{
-    CompiledProfile, DecideOf, Decided, Profiles, TITLE_MATCH, TrackerOrder, Unmet, WhenDone,
+    CompiledProfile, DecideOf, Decided, Profiles, REJECT_DISC, TITLE_MATCH, TrackerOrder, Unmet,
+    WhenDone,
 };
 use bowerbird_settings::Live;
 use bowerbird_store::Store;
@@ -206,7 +207,8 @@ pub struct ListedRelease {
     /// Null when `ruled_out` is null, and for Running, Shadowed and Not wanted.
     pub reason: Option<String>,
     /// A pick may overrule the Profile and the Rules on seeders, dubs and subtitles, but not
-    /// another film or show, other episodes, a Release refused before or a shared file.
+    /// another film or show, a disc image not placed, other episodes, a Release refused before
+    /// or a shared file.
     pub pickable: bool,
     /// A held file of a Part asked for came from it. False when unknown, as for an adopted
     /// file.
@@ -275,11 +277,12 @@ impl Subject {
         (languages, orders): (&'a Languages, &'a Orders<'a>),
         asked: &'a [PartId],
         job_parts: &'a [PartId],
-        when_done: WhenDone,
+        (when_done, place_unchecked): (WhenDone, bool),
     ) -> Wanted<'a> {
         Wanted {
             title: &self.title,
             languages,
+            place_unchecked,
             job_parts,
             pack_for: Some(asked),
             parts: &self.parts,
@@ -495,10 +498,11 @@ fn named(
 
 /// Why a pick may not overrule it, in a word or two.
 fn not_pickable(judged: &Judged, subject: &Subject, parts: &[PartId]) -> Option<&'static str> {
-    let other_title = (judged.decision.as_ref()).is_some_and(|d| d.rejects(TITLE_MATCH));
-    if other_title {
-        // `rule_words` holds the title_match words.
-        return Some(RuledOut::Rules.short(Some(TITLE_MATCH)));
+    // `rule_words` holds each Rule's words. Placement would refuse a disc image.
+    for rule in [TITLE_MATCH, REJECT_DISC] {
+        if (judged.decision.as_ref()).is_some_and(|d| d.rejects(rule)) {
+            return Some(RuledOut::Rules.short(Some(rule)));
+        }
     }
     match judged.ruled_out {
         Some(why @ RuledOut::Parts) => return Some(why.short(None)),
@@ -559,6 +563,7 @@ pub(crate) struct RankedBy {
     pub(crate) order: TrackerOrder,
     pub(crate) languages: Languages,
     pub(crate) when_done: WhenDone,
+    pub(crate) place_unchecked: bool,
     pub(crate) used: HashSet<IndexerId>,
 }
 
@@ -574,7 +579,12 @@ pub(crate) fn judge(
 ) -> (Vec<Judged>, Option<usize>) {
     let order = &by.order;
     let orders = Orders::new(&subject.inputs.orders, &subject.parts);
-    let wanted = subject.wanted((&by.languages, &orders), asked, job_parts, by.when_done);
+    let wanted = subject.wanted(
+        (&by.languages, &orders),
+        asked,
+        job_parts,
+        (by.when_done, by.place_unchecked),
+    );
     let parser = bowerbird_parser::for_kind(subject.title.kind);
     let (judged, best) = decide::decide(parser, profile, &wanted, order, &by.used, releases);
     let mut sequence: Vec<usize> = (0..judged.len()).collect();
@@ -803,6 +813,7 @@ pub fn decide_of(
             let at = (
                 Languages::new(&settings.languages, &subject.title),
                 settings.when_done(),
+                settings.place_unchecked,
             );
             // Parses and judges every Release: CPU work.
             let judging = move || explained(subject, &profile, &order, at, offered);
@@ -817,7 +828,7 @@ fn explained(
     mut subject: Subject,
     profile: &CompiledProfile,
     order: &TrackerOrder,
-    (languages, when_done): (Languages, WhenDone),
+    (languages, when_done, place_unchecked): (Languages, WhenDone, bool),
     offered: Vec<Release>,
 ) -> Vec<Decided> {
     let parser = bowerbird_parser::for_kind(subject.title.kind);
@@ -835,7 +846,12 @@ fn explained(
         subject.unskip_asked(&asked);
         let job_parts = subject.job_parts(&asked);
         let orders = Orders::new(&subject.inputs.orders, &subject.parts);
-        let wanted = subject.wanted((&languages, &orders), &asked, &job_parts, when_done);
+        let wanted = subject.wanted(
+            (&languages, &orders),
+            &asked,
+            &job_parts,
+            (when_done, place_unchecked),
+        );
         let judged =
             decide::judge_offered(parser, profile, &wanted, order, release, ListedBy::Nobody);
         decided.push(self::decided(judged));
@@ -851,6 +867,7 @@ impl Engine {
             order: decide::tracker_order(indexers, title),
             languages: self.languages(title),
             when_done: self.when_done(),
+            place_unchecked: self.place_unchecked(),
             used: decide::used(indexers, title),
         }
     }

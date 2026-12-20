@@ -17,6 +17,8 @@ pub struct Candidate<'a> {
     /// The other known Titles of its Kind that share one of its names.
     pub same_named: &'a [Title],
     pub languages: &'a Languages,
+    /// `engine.place_unchecked`, as placement reads it.
+    pub place_unchecked: bool,
 }
 
 /// One Rule's verdict on one Release, with a reason a person can read later.

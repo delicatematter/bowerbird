@@ -163,7 +163,10 @@ impl Harness {
         bowerbird_rules::register(
             &mut registry,
             &profiles(),
-            bowerbird_wants::testing::default_languages(),
+            (
+                bowerbird_wants::testing::default_languages(),
+                self.engine.place_unchecked_of(),
+            ),
             want::title_of(self.world.store.clone()),
             self.engine.decide_of(),
         )

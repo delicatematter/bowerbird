@@ -15,7 +15,7 @@ use crate::compiled_profile::{CompiledProfile, Fit, Provenance, Unmet};
 use crate::profile_check::invalid;
 use crate::profiles::Profiles;
 use crate::rank::{Listed, Rank, Scored, TrackerOrder};
-use crate::rule_chain::{ChainDecision, SAME_NAMED};
+use crate::rule_chain::ChainDecision;
 use crate::running::{Measured, Running};
 use bowerbird_core::{ComparisonReason, DecidedBy};
 
@@ -142,6 +142,9 @@ pub struct ExplainedRelease {
 /// `engine.languages` as saved now; a closure because the engine depends on this crate.
 pub type LanguagesOf = Arc<dyn Fn() -> Vec<Language> + Send + Sync>;
 
+/// `engine.place_unchecked` as saved now, as [`LanguagesOf`].
+pub type PlaceUncheckedOf = Arc<dyn Fn() -> bool + Send + Sync>;
+
 /// A stored Title and the other Titles a Release under its name may be, as Decide reads
 /// them; a closure because the store's crates depend on this one.
 pub type TitleOf = Arc<dyn Fn(TitleId) -> TitleRead + Send + Sync>;
@@ -175,6 +178,7 @@ pub enum HeldFiles {
 pub struct ReleaseExplain {
     profiles: Profiles,
     languages: LanguagesOf,
+    place_unchecked: PlaceUncheckedOf,
     title_of: TitleOf,
     decide_of: DecideOf,
 }
@@ -182,13 +186,14 @@ pub struct ReleaseExplain {
 impl ReleaseExplain {
     pub fn new(
         profiles: Profiles,
-        languages: LanguagesOf,
+        (languages, place_unchecked): (LanguagesOf, PlaceUncheckedOf),
         title_of: TitleOf,
         decide_of: DecideOf,
     ) -> Self {
         Self {
             profiles,
             languages,
+            place_unchecked,
             title_of,
             decide_of,
         }
@@ -201,6 +206,11 @@ impl ReleaseExplain {
     /// `engine.languages` as saved now.
     pub fn languages(&self) -> Vec<Language> {
         (self.languages)()
+    }
+
+    /// `engine.place_unchecked` as saved now.
+    pub fn place_unchecked(&self) -> bool {
+        (self.place_unchecked)()
     }
 }
 
@@ -220,7 +230,7 @@ impl Operation for ReleaseExplain {
         input: ReleaseExplainInput,
     ) -> Result<ReleaseExplainOutput, OperationError> {
         let compiled = self.profiles.compiled(&input.profile_id)?;
-        let languages = (self.languages)();
+        let (languages, place_unchecked) = ((self.languages)(), (self.place_unchecked)());
         let (title, same_named, held) = match &input.title_id {
             Some(_) if named(&input) => {
                 return Err(invalid(
@@ -241,7 +251,7 @@ impl Operation for ReleaseExplain {
             let title = (&title, &same_named[..]);
             let releases = judge(
                 &compiled,
-                &languages,
+                (&languages, place_unchecked),
                 title,
                 input.running,
                 &input.releases,
@@ -376,7 +386,7 @@ pub(crate) fn explained_title(
 /// `release_explain`'s one path, which Compare also judges a Release of theirs by.
 pub fn judge(
     profile: &CompiledProfile,
-    languages: &[Language],
+    (languages, place_unchecked): (&[Language], bool),
     (title, same_named): (&Title, &[Title]),
     running: Option<Span>,
     releases: &[ReleaseInput],
@@ -446,6 +456,7 @@ pub fn judge(
             title,
             same_named,
             languages: &languages,
+            place_unchecked,
         });
         let upgrade = match decided {
             Some(decided) => decided.upgrade.clone(),
@@ -574,9 +585,9 @@ fn rank(releases: &mut [ExplainedRelease], takes_largest: &dyn Fn(usize) -> bool
         let refusal = (release.upgrade.as_ref())
             .filter(|upgrade| !upgrade.better)
             .map(words::comparison_line);
-        // Decide reads another Title, extras, or a name more than one Title fits, before
-        // the Level.
-        let title_first = release.decision.rejects_whole() || release.decision.rejects(SAME_NAMED);
+        // Decide reads these before the Level.
+        let title_first =
+            release.decision.rejects_whole() || release.decision.rejects_at_any_size();
         release.why = if let (Some(lacked), false) = (&release.lacked, title_first) {
             format!("meets no Level: {}, {lacked}", release.quality)
         } else if release.decision.verdict == Verdict::Reject {
@@ -619,7 +630,7 @@ mod tests {
         let held = on_disk(input);
         judge(
             profile,
-            languages,
+            (languages, false),
             (&title, &[]),
             input.running,
             &input.releases,

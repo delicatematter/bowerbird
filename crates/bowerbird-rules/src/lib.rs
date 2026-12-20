@@ -25,11 +25,11 @@ pub use profile_summary::{LevelSummary, ProfileSummary, TwoHours};
 pub use profiles::{MinIncreaseOf, PointsOf, Profiles};
 pub use rank::{Listed, Rank, Scored, TrackerOrder, capture};
 pub use release_explain::{
-    DecideOf, Decided, ExplainedRelease, HeldFiles, LanguagesOf, OnDisk, ReleaseExplain,
-    ReleaseExplainInput, ReleaseExplainOutput, ReleaseInput, TitleOf, judge,
+    DecideOf, Decided, ExplainedRelease, HeldFiles, LanguagesOf, OnDisk, PlaceUncheckedOf,
+    ReleaseExplain, ReleaseExplainInput, ReleaseExplainOutput, ReleaseInput, TitleOf, judge,
 };
 pub use rule_chain::{
-    ChainDecision, LANGUAGES, MIN_SEEDERS, NAME_RULES, REJECT_3D, REJECT_EXTRAS,
+    ChainDecision, LANGUAGES, MIN_SEEDERS, NAME_RULES, REJECT_3D, REJECT_DISC, REJECT_EXTRAS,
     REJECT_HARDCODED_SUBS, RULE_CHAIN, RuleDecision, SAME_NAMED, TITLE_MATCH,
 };
 pub use running::{Measured, Running};

@@ -186,6 +186,7 @@ fn rule_words(rule: Option<&str>) -> RuleWords {
         Some("reject_hardcoded_subs") => ("Hardcoded subs", "with hardcoded subtitles"),
         Some("reject_3d") => ("3D", "in 3D"),
         Some("reject_extras") => ("Extras", "of extras"),
+        Some("reject_disc") => ("Disc image", "disc images"),
         _ => ("Ruled out", "turned down by a Rule"),
     };
     RuleWords { short, after_count }

@@ -14,8 +14,8 @@ use bowerbird_core::{
 };
 use bowerbird_core::{Comparison, ComparisonReason, DecidedBy, Fact, Score, words};
 use bowerbird_rules::{
-    ChainDecision, CompiledProfile, Fit, Measured, OnDisk, Provenance, Rank, Running, SAME_NAMED,
-    Scored, TrackerOrder, Unmet, WhenDone,
+    ChainDecision, CompiledProfile, Fit, Measured, OnDisk, Provenance, Rank, Running, Scored,
+    TrackerOrder, Unmet, WhenDone,
 };
 use bowerbird_wants::want::TrackerOrderOf;
 
@@ -164,6 +164,8 @@ impl Offered<'_> {
 pub(crate) struct Wanted<'a> {
     pub title: &'a Title,
     pub languages: &'a Languages,
+    /// `engine.place_unchecked`, which placement also reads.
+    pub place_unchecked: bool,
     pub job_parts: &'a [PartId],
     /// A pick's Parts a season pack is read for (`pack_parts`, 4.47). `None` for a Job: its
     /// season is the one holding a Part of `job_parts`, read for every Part the Want covers.
@@ -621,6 +623,7 @@ pub(crate) fn judge_offered(
         title: wanted.title,
         same_named: wanted.same_named,
         languages: wanted.languages,
+        place_unchecked: wanted.place_unchecked,
     });
     // Another title or extras first: its episodes, a Refusal and its Level are not this
     // Title's to read.
@@ -728,9 +731,9 @@ pub(crate) fn judge_offered(
         score: score.clone(),
     };
     // Only a fitting Release is accepted: `decide` and `collect` skip a Judged without a fit.
-    // A name more than one Title fits reads so at every size.
+    // A name more than one Title fits, or a disc image, reads so at every size.
     let fit = match fit {
-        Err(unmet) if !decision.rejects(SAME_NAMED) => {
+        Err(unmet) if !decision.rejects_at_any_size() => {
             let reason = format!(
                 "meets no Level of {}: {quality}, {}",
                 profile.id(),
@@ -1572,6 +1575,7 @@ mod tests {
         let wanted = Wanted {
             title: &title(),
             languages: &Languages::default(),
+            place_unchecked: false,
             job_parts: std::slice::from_ref(&film.id),
             pack_for: None,
             parts: std::slice::from_ref(&film),
@@ -1638,6 +1642,7 @@ mod tests {
         let wanted = Wanted {
             title: &show,
             languages: &Languages::default(),
+            place_unchecked: false,
             job_parts: &part_ids,
             pack_for: None,
             parts: &parts,
@@ -1692,6 +1697,7 @@ mod tests {
             let wanted = Wanted {
                 title: &show,
                 languages: &Languages::default(),
+                place_unchecked: false,
                 job_parts: &[part_id(9)],
                 pack_for: None,
                 parts: &parts,
@@ -1902,6 +1908,7 @@ mod tests {
             let wanted = Wanted {
                 title: &show,
                 languages: &Languages::default(),
+                place_unchecked: false,
                 job_parts: &[part_id(9), part_id(10)],
                 pack_for: None,
                 parts: &parts,
@@ -2003,6 +2010,7 @@ mod tests {
         let wanted = Wanted {
             title: &show,
             languages: &Languages::default(),
+            place_unchecked: false,
             job_parts: &job,
             pack_for: None,
             parts: &parts,
@@ -2179,6 +2187,7 @@ mod tests {
         let wanted = Wanted {
             title: &show,
             languages: &Languages::default(),
+            place_unchecked: false,
             job_parts: &job_parts,
             pack_for: None,
             parts: &parts,

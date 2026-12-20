@@ -3,8 +3,8 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::builtin::{
-    languages, min_seeders, reject_3d, reject_extras, reject_hardcoded_subs, same_named,
-    title_match,
+    languages, min_seeders, reject_3d, reject_disc, reject_extras, reject_hardcoded_subs,
+    same_named, title_match,
 };
 
 type Rule = fn(&Candidate<'_>) -> Decision;
@@ -17,13 +17,21 @@ pub const LANGUAGES: &str = "languages";
 pub const REJECT_HARDCODED_SUBS: &str = "reject_hardcoded_subs";
 pub const REJECT_3D: &str = "reject_3d";
 pub const REJECT_EXTRAS: &str = "reject_extras";
+/// A pick never overrules it either: placement would refuse the disc.
+pub const REJECT_DISC: &str = "reject_disc";
 
 /// The Rules that read the name alone, in chain order. The rest need the film or show, or
 /// seeders.
-pub const NAME_RULES: [&str; 4] = [LANGUAGES, REJECT_HARDCODED_SUBS, REJECT_3D, REJECT_EXTRAS];
+pub const NAME_RULES: [&str; 5] = [
+    LANGUAGES,
+    REJECT_HARDCODED_SUBS,
+    REJECT_3D,
+    REJECT_EXTRAS,
+    REJECT_DISC,
+];
 
 /// The Rules every Release passes, whatever its Profile, in order.
-pub const RULE_CHAIN: [(&str, Rule); 7] = [
+pub const RULE_CHAIN: [(&str, Rule); 8] = [
     (TITLE_MATCH, title_match),
     (SAME_NAMED, same_named),
     (MIN_SEEDERS, min_seeders),
@@ -31,6 +39,7 @@ pub const RULE_CHAIN: [(&str, Rule); 7] = [
     (REJECT_HARDCODED_SUBS, reject_hardcoded_subs),
     (REJECT_3D, reject_3d),
     (REJECT_EXTRAS, reject_extras),
+    (REJECT_DISC, reject_disc),
 ];
 
 /// What the whole chain says about one Release.
@@ -80,6 +89,11 @@ impl ChainDecision {
     /// Decide reads this before anything else.
     pub fn rejects_whole(&self) -> bool {
         self.rejects(TITLE_MATCH) || self.rejects(REJECT_EXTRAS)
+    }
+
+    /// Its name rules it out whatever its size, so this reason comes before a Level's.
+    pub fn rejects_at_any_size(&self) -> bool {
+        self.rejects(SAME_NAMED) || self.rejects(REJECT_DISC)
     }
 }
 
@@ -134,6 +148,7 @@ mod tests {
             title: &title,
             same_named: &[],
             languages: &Languages::new(&[Language::Original], &title),
+            place_unchecked: false,
         })
     }
 

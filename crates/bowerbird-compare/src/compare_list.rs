@@ -585,9 +585,12 @@ impl Operation for CompareList {
             .await?;
         // Parses and judges every Not seen row, for the counts: CPU work, off the store.
         let profiles = profiles.clone();
-        let found = tokio::task::spawn_blocking(move || judge_unseen(&profiles, &languages, found))
-            .await
-            .map_err(|error| OperationError::new(ErrorKind::Internal, error.to_string()))?;
+        let place_unchecked = self.explain.place_unchecked();
+        let found = tokio::task::spawn_blocking(move || {
+            judge_unseen(&profiles, (&languages, place_unchecked), found)
+        })
+        .await
+        .map_err(|error| OperationError::new(ErrorKind::Internal, error.to_string()))?;
         let mut counts = CompareCounts::default();
         for (row, _) in &found {
             counts.count(row);
@@ -1848,7 +1851,7 @@ fn listed_after(title: &Title, part_id: &PartId, at: i64) -> bool {
 /// Fills each Not seen row's verdict: one compile of each Profile.
 fn judge_unseen(
     profiles: &Profiles,
-    languages: &[Language],
+    chain: (&[Language], bool),
     rows: Vec<(CompareRow, Pending)>,
 ) -> Vec<(CompareRow, Pending)> {
     let mut compiled: HashMap<ProfileId, Option<CompiledProfile>> = HashMap::new();
@@ -1863,7 +1866,7 @@ fn judge_unseen(
                     .or_insert_with(|| profiles.compiled(id).ok())
                     .as_ref()
             });
-            let verdict = profile.and_then(|profile| verdict(profile, languages, &judging));
+            let verdict = profile.and_then(|profile| verdict(profile, chain, &judging));
             row.bowerbird.nothing = Some(BowerbirdNothing::NotSeen {
                 verdict: verdict.map(Box::new),
             });
@@ -1873,11 +1876,11 @@ fn judge_unseen(
 }
 
 /// The first that holds: their name numbers another episode, it reads to another Title,
-/// it meets no Level for other than its size, a Rule turns it down, its size is unknown, it
-/// is not better than the file held, else taken.
+/// it meets no Level for other than its size and its name is not ruled out at any size, a
+/// Rule turns it down, its size is unknown, it is not better than the file held, else taken.
 fn verdict(
     profile: &CompiledProfile,
-    languages: &[Language],
+    chain: (&[Language], bool),
     judging: &Judging,
 ) -> Option<CompareVerdict> {
     if let Some(named) = &judging.other_part {
@@ -1887,7 +1890,7 @@ fn verdict(
     }
     let judged = bowerbird_rules::judge(
         profile,
-        languages,
+        chain,
         (&judging.title, &judging.same_named),
         judging.running,
         std::slice::from_ref(&judging.release),
@@ -1901,7 +1904,9 @@ fn verdict(
         });
     }
     let unmet = release.unmet();
-    let by = if unmet.is_some_and(|unmet| !matches!(unmet, Unmet::Unsized { .. })) {
+    let by = if unmet.is_some_and(|unmet| !matches!(unmet, Unmet::Unsized { .. }))
+        && !release.decision.rejects_at_any_size()
+    {
         LEVEL
     } else if let Some(rejected) = rejections.first() {
         &rejected.rule

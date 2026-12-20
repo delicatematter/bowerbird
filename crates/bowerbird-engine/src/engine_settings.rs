@@ -3,7 +3,7 @@ use std::sync::Arc;
 use bowerbird_core::{
     Frequency, Language, MinIncrease, Points, Span, ValidationError, language_words,
 };
-use bowerbird_rules::{LanguagesOf, MinIncreaseOf, PointsOf, WhenDone};
+use bowerbird_rules::{LanguagesOf, MinIncreaseOf, PlaceUncheckedOf, PointsOf, WhenDone};
 use bowerbird_settings::{Live, SettingsSection};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -138,6 +138,11 @@ fn backoff(first_minutes: u64, max_minutes: u64) -> Backoff {
 /// `languages` as saved now, for the areas that rank Releases outside the engine.
 pub fn languages_of(settings: Live<EngineSettings>) -> LanguagesOf {
     Arc::new(move || settings.get().languages.clone())
+}
+
+/// `place_unchecked` as saved now, for the Rule chain to read as placement does.
+pub fn place_unchecked_of(settings: Live<EngineSettings>) -> PlaceUncheckedOf {
+    Arc::new(move || settings.get().place_unchecked)
 }
 
 /// `points` as saved now, for `Profiles` to score by.

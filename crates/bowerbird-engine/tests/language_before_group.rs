@@ -30,7 +30,7 @@ async fn a_hungarian_code_before_the_group_is_turned_down_for_an_english_film() 
     bowerbird_rules::register(
         &mut registry,
         &profiles,
-        languages,
+        (languages, engine.place_unchecked_of()),
         title_of,
         engine.decide_of(),
     )

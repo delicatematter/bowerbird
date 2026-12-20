@@ -14,7 +14,7 @@ use bowerbird_core::fake::{FakeFeed, FakeMetadataSource};
 use bowerbird_core::id::UserId;
 use bowerbird_core::plugin::{IndexerProtocol, MetadataSource};
 use bowerbird_core::{CallContext, Caller, Language, PartState, Release, RuledOut, Tag, TagOrigin};
-use bowerbird_engine::Plugins;
+use bowerbird_engine::{EngineSettings, Plugins};
 use bowerbird_rules::{LANGUAGES, NAME_RULES};
 use bowerbird_wants::{tag, want};
 use common::{Uncached, World};
@@ -22,7 +22,7 @@ use serde_json::{Value, json};
 
 /// Name, its Tracker category's language, and whether a language is named at all. `MULTi`
 /// or Dual Audio alone names none (#2135).
-const NAMES: [(&str, Option<Language>, bool); 13] = [
+const NAMES: [(&str, Option<Language>, bool); 14] = [
     ("Glass.Orchard.2019.1080p.WEB-DL-GRP", None, false),
     ("Glass.Orchard.2019.1080p.WEB-DL.ENG-GRP", None, true),
     ("Glass.Orchard.2019.1080p.WEB-DL.ITA-GRP", None, true),
@@ -52,6 +52,8 @@ const NAMES: [(&str, Option<Language>, bool); 13] = [
     ("Glass.Orchard.2019.3D.1080p.BluRay-GRP", None, false),
     ("Glass.Orchard.2019.1080p.WEB-DL.HC-GRP", None, false),
     ("Glass.Orchard.2019.EXTRAS.1080p.BluRay-GRP", None, false),
+    // #2887: as "Obsession 2025 COMPLETE UHD BLURAY-SURCODE", at 1080p to meet the Level.
+    ("Glass.Orchard.2019.1080p.COMPLETE.BLURAY-GRP", None, false),
 ];
 
 const BYTES: u64 = 4_000_000_000;
@@ -106,7 +108,8 @@ fn same_pill(pill: Option<&str>, verdict: &Verdict) -> bool {
 /// fails on the plain name. The pick list's pill not naming the language, or without
 /// `audio`, fails on `ITA`. Its `reason` left null fails on `ITA`. The pill naming only the
 /// first language held fails on `ITA.GER`. The Check judging untold only an empty
-/// `languages` fails on `MULTi`.
+/// `languages` fails on `MULTi`. `release_explain` reading `engine.place_unchecked` the other way
+/// fails on the disc name.
 #[tokio::test]
 async fn every_reader_gives_one_verdict_and_reason() {
     let world = World::new();
@@ -122,7 +125,12 @@ async fn every_reader_gives_one_verdict_and_reason() {
         metadata_source: metadata.clone(),
         ..world.plugins()
     };
-    let engine = world.engine(world.settings(), plugins);
+    // A disc image is ruled out only while this is off.
+    let settings = EngineSettings {
+        place_unchecked: false,
+        ..world.settings()
+    };
+    let engine = world.engine(settings, plugins);
     let (want, part_id) = world
         .matched_film("Glass Orchard", 2019, "hd", PartState::Missing, Some(120))
         .await;
@@ -145,7 +153,10 @@ async fn every_reader_gives_one_verdict_and_reason() {
     bowerbird_rules::register(
         &mut registry,
         &profiles,
-        bowerbird_wants::testing::default_languages(),
+        (
+            bowerbird_wants::testing::default_languages(),
+            engine.place_unchecked_of(),
+        ),
         want::title_of(world.store.clone()),
         engine.decide_of(),
     )
@@ -466,7 +477,10 @@ async fn every_reader_gives_one_verdict_and_reason_for_the_band() {
     bowerbird_rules::register(
         &mut registry,
         &profiles,
-        bowerbird_wants::testing::default_languages(),
+        (
+            bowerbird_wants::testing::default_languages(),
+            engine.place_unchecked_of(),
+        ),
         want::title_of(world.store.clone()),
         engine.decide_of(),
     )
@@ -683,7 +697,10 @@ async fn release_explain_takes_a_release_by_an_alternative_title_as_decide_does(
     bowerbird_rules::register(
         &mut registry,
         &profiles,
-        bowerbird_wants::testing::default_languages(),
+        (
+            bowerbird_wants::testing::default_languages(),
+            engine.place_unchecked_of(),
+        ),
         want::title_of(world.store.clone()),
         engine.decide_of(),
     )
@@ -773,7 +790,10 @@ async fn profile_check_given_a_title_judges_its_language_as_pick_release_does() 
     bowerbird_rules::register(
         &mut registry,
         &profiles,
-        bowerbird_wants::testing::default_languages(),
+        (
+            bowerbird_wants::testing::default_languages(),
+            engine.place_unchecked_of(),
+        ),
         want::title_of(world.store.clone()),
         engine.decide_of(),
     )
@@ -876,7 +896,10 @@ async fn release_explain_given_a_trackers_id_matches_a_foreign_title_as_the_sear
     bowerbird_rules::register(
         &mut registry,
         &profiles,
-        bowerbird_wants::testing::default_languages(),
+        (
+            bowerbird_wants::testing::default_languages(),
+            engine.place_unchecked_of(),
+        ),
         want::title_of(world.store.clone()),
         engine.decide_of(),
     )

@@ -284,7 +284,10 @@ fn app(
     bowerbird_rules::register(
         &mut registry,
         &profiles,
-        languages_of.clone(),
+        (
+            languages_of.clone(),
+            bowerbird_engine::place_unchecked_of(engine_settings.clone()),
+        ),
         bowerbird_wants::want::title_of(store.clone()),
         decide_of.clone(),
     )?;

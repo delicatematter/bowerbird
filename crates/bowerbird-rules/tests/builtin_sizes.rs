@@ -23,7 +23,7 @@ fn registry(stored: Value) -> Registry {
     bowerbird_rules::register(
         &mut registry,
         &profiles,
-        Arc::new(|| vec![Language::Original]),
+        (Arc::new(|| vec![Language::Original]), Arc::new(|| false)),
         // These tests give no `title_id`, so neither store read is called.
         Arc::new(|_| Box::pin(async { Err(OperationError::new(ErrorKind::NotFound, "no store")) })),
         Arc::new(|_, _, _| {

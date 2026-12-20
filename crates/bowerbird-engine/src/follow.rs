@@ -637,11 +637,13 @@ impl Engine {
         let used = decide::used(self.inner.plugins.indexers.as_ref(), &target.title);
         let languages = self.languages(&title);
         let when_done = self.when_done();
+        let place_unchecked = self.place_unchecked();
         // Decide parses and judges every Release: CPU work.
         let decided = tokio::task::spawn_blocking(move || {
             let wanted = Wanted {
                 title: &title,
                 languages: &languages,
+                place_unchecked,
                 job_parts: &wanted,
                 pack_for: None,
                 parts: &parts,
