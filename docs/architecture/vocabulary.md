@@ -11,7 +11,7 @@ Text a person reads is sentence case, and a product noun keeps its capital where
 | Case | Words |
 |---|---|
 | Product noun | Adapter, Event, Feed, Job, Level, Library, Media path, Profile, Refusal, Release, Schedule, Secret, Shadow, Tag, Task, Title, Token, Tracker, User, Want, Warning |
-| Plain word | client secret, download, download client, episode, file, film, folder, key, log level, metadata source, palette, rule, scan, season, setting, show, state, user name |
+| Plain word | client secret, download, download client, episode, file, film, folder, key, log level, metadata source, rule, scan, season, setting, show, state, theme, user name |
 
 ## Model
 
@@ -644,7 +644,7 @@ Compare: in Shadow, Bowerbird's Shadow choices set against what Sonarr and Radar
 | Term | Rust | snake_case | Meaning |
 |---|---|---|---|
 | Event | `Event`, `EventId` | `event`, `event_id`, `name` | Something that happened, on the bus and in the event log. |
-| Palette | `pages::Palette`; UI `palettes.json` | `palette`, `pages.palette` | The set of colors every page is drawn in, one of a fixed list. |
+| Theme | `appearance::Theme`; UI `themes.json` | `theme`, `appearance.theme` | The set of colors every page is drawn in, one of a fixed list. |
 | Release chosen, grabbed, placed | `Event::ReleaseChosen`, `ReleaseGrabbed`, `ReleasePlaced` | `release_chosen`, `release_grabbed`, `release_placed` | One Event per Job step from Decide to Place. |
 | Tracker failing | `FailingCause`, `WarningKind::IndexerFailing` | `indexer_failing`, `failing`, `failing_cause` | A Tracker that needs a person: refused, or its Adapter out of step with its site or failing on its own. Not a Refusal. |
 | Tracker unanswered | `WarningKind::TrackerUnavailable`, `UNANSWERED_FOR`, `OperationError::unanswered`, `engine::unanswered` | `tracker_unavailable`, `unanswered_since` | A Tracker whose Feed polls and searches failed `unavailable` with no failing cause and no Rate limit wait since its last answer. Its row reads Not answering at once; an hour of it raises `tracker_unavailable`. A refused key, a failing cause or any 4xx but 408 and 429 is an answer. |

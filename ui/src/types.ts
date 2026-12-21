@@ -2767,9 +2767,6 @@ export type OrderedEpisode = {
   tvdb_id: number;
 };
 
-/** One per entry of `ui/src/palettes.json`, in its order. */
-export type Palette = "screening_room" | "classic" | "art_deco_palace" | "amber_terminal" | "reel_cans";
-
 /** What the Parser reads from a Release name. */
 export type ParsedRelease = {
   /** A Part's place counting across all seasons, as anime names it. */
@@ -4154,6 +4151,9 @@ export type TheirLine = {
  * what Compare knows of their file.
  */
 export type TheirNothing = "met" | "not_met" | "no_file" | "not_read" | "not_connected";
+
+/** One per entry of `ui/src/themes.json`, in its order. */
+export type Theme = "screening_room" | "classic" | "art_deco_palace" | "amber_terminal" | "reel_cans";
 
 export type Title = {
   /**
@@ -7206,9 +7206,9 @@ export type TvdbSettings = {
   pin: SecretName | null;
 };
 
-export type PagesSettings = {
+export type AppearanceSettings = {
   /** The colors every page is drawn in. */
-  palette: Palette;
+  theme: Theme;
 };
 
 /** The operations that only read. */

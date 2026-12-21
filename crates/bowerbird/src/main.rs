@@ -1,6 +1,7 @@
 mod adapter_save;
 #[cfg(test)]
 mod adding_an_adapter;
+mod appearance;
 #[cfg(test)]
 mod asking;
 #[cfg(test)]
@@ -30,7 +31,6 @@ mod metadata_live;
 mod new_want_profile;
 #[cfg(test)]
 mod onboarding_steps;
-mod pages;
 mod password_sign_in;
 #[cfg(test)]
 mod query_plans;
@@ -472,7 +472,7 @@ fn app(
         lets_encrypt.clone(),
     )?;
     // Only the pages read it.
-    settings.section::<pages::PagesSettings>()?;
+    settings.section::<appearance::AppearanceSettings>()?;
     // Last: it rejects any section no crate claimed above.
     let saved = Arc::new(bowerbird_settings::SavedSettings::new(settings.finish()?));
     bowerbird_settings::register(&mut registry, &saved)?;

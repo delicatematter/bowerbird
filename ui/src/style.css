@@ -25,7 +25,7 @@
 
 :root {
   /* The theme: every color, radius, layer, size and space on a page is one of these (docs/design-language.md, Tokens). */
-  /* Colors come from the palette `pages.palette` names, in ui/src/palettes.json; palette.ts sets them here. */
+  /* Colors come from the theme `appearance.theme` names, in ui/src/themes.json; theme.ts sets them here. */
   /* How far each plate behind a show's poster sits up and to the right. */
   --stack-step: 7px;
 

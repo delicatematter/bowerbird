@@ -26,7 +26,7 @@ import { MoveArrows } from "../move-arrows";
 import { RangeTrack, SizeFor } from "../range-track";
 import { GB as GB_UNIT, HOURS } from "../units";
 import { choiceWords, sizeLabel } from "../words";
-import { PALETTE_NAMES, lastPainted, paint } from "../palette";
+import { THEME_NAMES, lastPainted, paint } from "../theme";
 import { Part, Section } from "./part";
 import { SettingsSamples } from "./Settings";
 import sample from "./sample.json";
@@ -117,22 +117,22 @@ export function Components() {
   const [name, setName] = useState("");
   const [sort, setSort] = useState("added");
   const [going, setGoing] = useState(false);
-  const [palette, setPalette] = useState(lastPainted);
+  const [theme, setTheme] = useState(lastPainted);
   const cards = sample.cards as unknown as TitleSummary[];
   return (
     <section className="components-page">
       <PageHead title="Components" />
 
-      <Section title="Palette">
-        <Part name="pages.palette" from="palettes.json">
-          <Segmented label="Palette" radio>
-            {PALETTE_NAMES.map((name) => (
+      <Section title="Theme">
+        <Part name="appearance.theme" from="themes.json">
+          <Segmented label="Theme" radio>
+            {THEME_NAMES.map((name) => (
               <Segment
                 key={name}
-                on={name === palette}
+                on={name === theme}
                 onClick={() => {
                   paint(name);
-                  setPalette(name);
+                  setTheme(name);
                 }}
               >
                 {choiceWords(name)}

@@ -116,7 +116,7 @@ Every page follows these rules. Each names what implements it. `design-check` (`
 
 ## Tokens
 
-Read this before touching ui/. Colors come from the palette the setting `pages.palette` names: each palette in ui/src/palettes.json sets every color token, and ui/src/palette.ts paints it onto `:root`. The values below are Screening room's, the default. A new color token goes into every palette. Every other value is in the theme block (`:root`) of ui/src/style.css.
+Read this before touching ui/. Colors come from the theme the setting `appearance.theme` names: each theme in ui/src/themes.json sets every color token, and ui/src/theme.ts paints it onto `:root`. The values below are Screening room's, the default. A new color token goes into every theme. Every other value is in the theme block (`:root`) of ui/src/style.css.
 
 | Role | Token | Value |
 |---|---|---|

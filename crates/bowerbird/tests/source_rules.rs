@@ -301,8 +301,8 @@ fn the_mode_is_asked_only_where_listed() {
         }
     }
     for (relative, text) in ui_sources() {
-        // Generated from the served types: it names the words, it asks nothing.
-        if relative == "ui/src/types.ts" {
+        // Generated types name the words, and component library samples hold them; neither asks.
+        if relative == "ui/src/types.ts" || relative.starts_with("ui/src/library/") {
             continue;
         }
         let asks = mode_asks(&relative, &text);

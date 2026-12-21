@@ -1,6 +1,6 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import { paintLast } from "./palette";
+import { paintLast } from "./theme";
 import { App } from "./App";
 import "./style.css";
 import "./drawings.css";
