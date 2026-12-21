@@ -2825,7 +2825,10 @@ async fn a_miss_says_how_many_releases_why_and_what_the_best_lacked() {
     );
     assert_eq!(missed["best"]["release_name"], found[1], "{missed}");
     assert_eq!(missed["best"]["lacked"], "no Level for 1080p", "{missed}");
-    assert_eq!(missed["lead"], "2 outside the Profile", "{missed}");
+    assert_eq!(
+        missed["lead"], "2 meeting no Level of the Profile",
+        "{missed}"
+    );
 }
 
 /// #861: with no Indexer, `want_search` starts no Job and says why, and `want_add`,

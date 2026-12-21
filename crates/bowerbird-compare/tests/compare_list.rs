@@ -2769,14 +2769,14 @@ async fn a_feed_reject_under_a_foreign_title_is_judged_by_its_tracker_ids() {
     );
 }
 
-/// A Job's `rule chain` step that ruled `release` out as no better than the file held.
+/// A Job's `rule chain` step that ruled `release` out as no better than the existing file.
 async fn not_better(world: &World, part: &Part, release: &str) -> JobId {
     let job = world.judged(part, release, "rejected", Judged::ENDED).await;
     world
         .step(
             &job,
             json!({"stage": "decide", "step": "rule chain", "outcome": "rejected",
-                "reason": "no better than the file held", "release_name": release,
+                "reason": "no better than the existing file", "release_name": release,
                 "detail": {"name": "judged", "ruled_out": "not_upgrade"},
                 "happened_at": "2026-12-10T09:00:00Z"}),
         )

@@ -109,7 +109,7 @@ function Cell({ fact, side, tracker }: { fact: Fact; side: Facts; tracker: (id: 
   return (
     <td className="side">
       {factCell(fact, side, tracker)}
-      {fact === "score" && side.score && side.score.parts.length > 0 && <div className="muted">{scoreParts(side.score)}</div>}
+      {fact === "score" && side.score && side.score.parts.length > 0 && <div className="muted">{scoreParts(side.score, side.level)}</div>}
       {fact === "size" && side.target && <div className="muted comparison-target">{targetLabel(side.target)}</div>}
     </td>
   );

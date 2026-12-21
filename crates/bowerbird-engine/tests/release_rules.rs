@@ -546,7 +546,7 @@ async fn a_film_naming_another_year_is_refused_and_one_naming_none_passes() {
     );
     assert_eq!(
         decided.judged(remake)["ruled_out_words"],
-        "for another Title"
+        "for another show or film"
     );
     assert_eq!(
         decided.rule(yearless, "title_match"),
@@ -642,7 +642,7 @@ async fn a_title_reject_reads_before_no_level() {
     assert!(decided.taken.is_empty(), "{:?}", decided.taken);
     assert_eq!(
         decided.judged(other)["ruled_out_words"],
-        "for another Title"
+        "for another show or film"
     );
     assert_eq!(
         decided.judged(shared)["ruled_out_words"],

@@ -16,7 +16,7 @@ export function ChoosingTable({ choosing, profileId }: { choosing: Choosing; pro
           <th>Release</th>
           <th>Quality</th>
           <th>Size</th>
-          <Th tip="column.per_hour">Per hour</Th>
+          <Th tip="column.per_hour">Size per hour</Th>
           <th>Published</th>
           <th>Tracker</th>
         </tr>
@@ -29,7 +29,7 @@ export function ChoosingTable({ choosing, profileId }: { choosing: Choosing; pro
             </td>
             <td data-label="Quality">{seen.quality ? qualityLead(seen.quality) : ""}</td>
             <td data-label="Size">{seen.quality?.size != null ? sizeLabel(seen.quality.size) : ""}</td>
-            <td data-label="Per hour">
+            <td data-label="Size per hour">
               {rateWithin(seen.rate, profile?.levels[seen.level - 1])}
             </td>
             <td data-label="Published"><When at={seen.published_at} /></td>

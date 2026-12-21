@@ -756,8 +756,8 @@ test("every comparison reason the server sends has its one fixed line", () => {
   for (const reason of reasons) assert.ok((COMPARISON_REASON_LINE as Record<string, string>)[reason], `${reason} has no line`);
 });
 
-// #2657, mutation: `scoreParts` leaving out the key: the line reads numbers alone.
-test("#2657: a score's parts read by key, signed", () => {
+// #2657, mutation: `scoreParts` leaving out the point's words: the line reads numbers alone.
+test("#2657: a score's parts read in words, signed", () => {
   const score = {
     total: 1150,
     parts: [
@@ -767,7 +767,8 @@ test("#2657: a score's parts read by key, signed", () => {
       { point: "dolby_vision_alone", points: -100 },
     ],
   } as const;
-  assert.equal(scoreParts({ ...score, parts: [...score.parts] }), "on_target 1000 · hdr 200 · dolby_vision 50 · dolby_vision_alone -100");
+  assert.equal(scoreParts({ ...score, parts: [...score.parts] }), "Size on target +1000 · HDR +200 · Dolby Vision +50 · Dolby Vision, no HDR10 base -100");
+  assert.equal(scoreParts({ total: 10900, parts: [{ point: "level", points: 10000 }, { point: "on_target", points: 900 }] }, 1), "Level 1 +10000 · Size on target +900");
 });
 
 test("#2565: one dense line per track, languages by name, unknown facts left out", () => {
@@ -862,21 +863,24 @@ test("the Trackers count is what the switches show, then what stops a switched-o
   assert.equal(trackersOnWords(["ready", "down"]), "2 on");
 });
 
-test("a stored transport chain reads as its one word and the host", () => {
+test("a stored transport chain reads as its one word, plain words and the host", () => {
   const stored =
     "tracker.example through proxy 127.0.0.1:3128: error sending request: client error (SendRequest): connection error: peer closed connection without sending TLS close_notify";
-  assert.equal(shownError(stored), "connection_closed · tracker-two.example");
+  assert.equal(shownError(stored), "connection_closed · connection dropped by tracker.example");
   const body =
     "tracker-two.example: error decoding response body: request or response body error: error reading a body from connection: peer closed connection without sending TLS close_notify: https://docs.rs/rustls/latest/rustls/manual/_03_howto/index.html#unexpected-eof";
-  assert.equal(shownError(body), "connection_closed · tracker-two.example");
-  assert.equal(shownError("connection_closed · tracker-two.example"), "connection_closed · tracker-two.example");
+  assert.equal(shownError(body), "connection_closed · connection dropped by tracker.example");
+  assert.equal(shownError("connection_closed · tracker-two.example"), "connection_closed · connection dropped by tracker.example");
+  assert.equal(shownError("timed_out · api.example.org"), "timed_out · no answer in time from api.example.org");
+  // Not a transport word: the text as written.
+  assert.equal(shownError("Ruled out · Level"), "Ruled out · Level");
   assert.equal(shownError("signed out: the site set no pass cookie"), "signed out: the site set no pass cookie");
 });
 
 test("a Job's stored search failure reads as its one word and the host", () => {
   const stored =
     "tracker-two.example: error decoding response body: request or response body error: error reading a body from connection: peer closed connection without sending TLS close_notify: https://docs.rs/rustls/latest/rustls/manual/_03_howto/index.html#unexpected-eof";
-  assert.equal(shownError(stored), "connection_closed · tracker-two.example");
-  assert.equal(shownError("127.0.0.1:8080: error trying to connect: tcp connect error: Connection refused (os error 61)"), "refused · 127.0.0.1:8080");
+  assert.equal(shownError(stored), "connection_closed · connection dropped by tracker.example");
+  assert.equal(shownError("127.0.0.1:8080: error trying to connect: tcp connect error: Connection refused (os error 61)"), "refused · connection refused by 127.0.0.1:8080");
   assert.equal(shownError(null), undefined);
 });

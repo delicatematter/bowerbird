@@ -1,5 +1,6 @@
 // Settings > Tuner (#2658): what is tried, held in memory until Apply. The engine ranks; nothing here scores or orders.
 import { same } from "./draft.ts";
+import { POINT_WORDS } from "./words.ts";
 import type { Change, Item, Point, Profile, ProfileListOutput, ReleaseRankInput, SaveFieldError, TrackerPoints } from "./types";
 
 export const TUNER_PATH = "/settings/tuner";
@@ -7,17 +8,8 @@ export const TUNER_PATH = "/settings/tuner";
 type Numbered = Exclude<Point, "tracker">;
 
 /** The rows of `engine.points`, in the page's order. */
-export const POINTS: [Numbered, string][] = [
-  ["full_season", "Full season"],
-  ["upscaled", "Upscaled"],
-  ["multilanguage", "Multilanguage"],
-  ["recorded_from_tv", "Recorded from TV"],
-  ["hdr", "HDR"],
-  ["dolby_vision", "Dolby Vision"],
-  ["hdr10_plus", "HDR10+"],
-  ["dolby_vision_alone", "Dolby Vision, no HDR10 base"],
-  ["on_target", "On target"],
-];
+const POINT_ROWS: Numbered[] = ["full_season", "upscaled", "multilanguage", "recorded_from_tv", "hdr", "dolby_vision", "hdr10_plus", "dolby_vision_alone", "on_target"];
+export const POINTS: [Numbered, string][] = POINT_ROWS.map((point) => [point, POINT_WORDS[point]]);
 
 export type Engine = { points: Record<string, number>; min_increase: Record<string, number>; languages: unknown; upgrade_language_when_done: unknown };
 

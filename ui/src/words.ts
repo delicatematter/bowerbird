@@ -14,6 +14,7 @@ import type {
   ComparisonReason,
   Fact,
   Facts,
+  Point,
   Score,
   Target,
   Hdr,
@@ -658,29 +659,58 @@ export function factCell(fact: Fact, side: Facts, tracker: (id: string) => strin
 
 /** Each comparison reason's one fixed line (#2999): the line reads the constant, the table the values. */
 export const COMPARISON_REASON_LINE: Record<ComparisonReason, string> = {
-  held_pre_release: "Held file pre-release",
-  held_no_level: "Held file meets no Level",
-  held_incomplete: "Held file incomplete",
-  level_up: "Higher Level",
-  level_down: "Lower Level",
+  held_pre_release: "Existing file pre-release",
+  held_no_level: "Existing file meets no Level of the Profile",
+  held_incomplete: "Existing file incomplete",
+  level_up: "Higher Profile Level than the existing file",
+  level_down: "Lower Profile Level than the existing file",
   language_unlisted: "Release language not listed",
   language_up: "Release language ranks higher",
   language_down: "Release language ranks lower",
-  score_up: "Score up by at least the minimum increase",
-  score_short: "Score not up by the minimum increase",
+  score_up: "Score beats the existing file's by the minimum increase",
+  score_short: "Score not above the existing file's by the minimum increase",
   done: "Want done",
-  file_shared: "Held file also holds another Part",
-  picked: "Held file picked",
+  file_shared: "Existing file also holds another Part",
+  picked: "Existing file picked",
   locked: "Title Locked",
 };
 
-/** A comparison's line: "held_incomplete · Held file incomplete", and its Parts when it has them. */
+/** A comparison's line: "held_incomplete · Existing file incomplete", and its Parts when it has them. */
 // A retired reason from a stored record has no line and reads alone.
 export const reasonLine = (comparison: Comparison): string =>
   dotJoined([comparison.reason, COMPARISON_REASON_LINE[comparison.reason], comparison.parts]);
 
-/** "on_target 915 · hdr 200 · dolby_vision 50": a score's parts by key, signed where negative. */
-export const scoreParts = (score: Score) => dotJoined(score.parts.map((part) => `${part.point} ${part.points}`));
+/** Each score point in words, as the Tuner names it. */
+export const POINT_WORDS: Record<Point, string> = {
+  full_season: "Full season",
+  upscaled: "Upscaled",
+  multilanguage: "Multilanguage",
+  recorded_from_tv: "Recorded from TV",
+  hdr: "HDR",
+  dolby_vision: "Dolby Vision",
+  hdr10_plus: "HDR10+",
+  dolby_vision_alone: "Dolby Vision, no HDR10 base",
+  on_target: "Size on target",
+  level: "Level",
+  tracker: "Tracker",
+  capped: "Points cap",
+};
+
+/**
+ * "Level 1 +10000 · Size on target +915 · HDR +200": a score's parts in words, signed, the Level's number when known.
+ * A point an older build stored reads by its key.
+ */
+export const scoreParts = (score: Score, level?: number | null) =>
+  dotJoined(
+    score.parts.map((part) => {
+      const words = POINT_WORDS[part.point] ?? part.point;
+      const named = part.point === "level" && level != null ? `${words} ${level}` : words;
+      return `${named} ${part.points > 0 ? "+" : ""}${part.points}`;
+    }),
+  );
+
+/** "1250 points". */
+export const pointsLabel = (points: number) => `${points} ${points === 1 || points === -1 ? "point" : "points"}`;
 
 /** "target 9GB/h ±20%": a side's own Level's target, under its size. */
 export const targetLabel = (target: Target) => `target ${target.rate} ±${target.tolerance}`;
@@ -1657,15 +1687,33 @@ const CHAIN_WORDS: [RegExp, string][] = [
   [/certificate|tls|ssl|handshake/i, "tls_failed"],
 ];
 
-/** A stored error as a person reads it: an old transport chain becomes its one word and the host, as new ones are written. */
+/** Each transport word `NoAnswer::as_str` writes, in plain words before the host. */
+const NO_ANSWER_WORDS: Record<string, string> = {
+  timed_out: "no answer in time from",
+  dns_failed: "no address found for",
+  refused: "connection refused by",
+  connection_closed: "connection dropped by",
+  tls_failed: "secure connection failed with",
+  failed: "no answer from",
+};
+
+/** As the server writes a call with no answer: `connection_closed · tracker-two.example`. */
+const NO_ANSWER = /^([a-z_]+) · (\S+)$/;
+
+/**
+ * A stored error as a person reads it: a transport failure is its word, then plain words and the host
+ * (`connection_closed · connection dropped by tracker.example`); an old transport chain reads the same.
+ */
 export function shownError(text: string): string;
 export function shownError(text: string | null | undefined): string | undefined;
 export function shownError(text: string | null | undefined): string | undefined {
   if (text == null) return undefined;
   const chain = STORED_CHAIN.exec(text);
-  if (!chain) return text;
-  const word = CHAIN_WORDS.find(([pattern]) => pattern.test(chain[2]))?.[1] ?? "failed";
-  return `${word} · ${chain[1]}`;
+  const [word, host] = chain
+    ? [CHAIN_WORDS.find(([pattern]) => pattern.test(chain[2]))?.[1] ?? "failed", chain[1]]
+    : (NO_ANSWER.exec(text)?.slice(1) ?? []);
+  const plain = word && NO_ANSWER_WORDS[word];
+  return plain ? `${word} · ${plain} ${host}` : text;
 }
 
 export const HOLD_WHY_WORDS: Record<HoldWhy, string> = {

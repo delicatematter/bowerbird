@@ -2673,7 +2673,7 @@ export type Missed = {
   /** Why none was taken, the cause of most Releases first. */
   causes: MissCause[];
   job_id: JobId;
-  /** Why none was taken, in a few words: `3 outside the Profile, 1 too few seeders`. */
+  /** Why none was taken, in a few words: `3 meeting no Level of the Profile, 1 too few seeders`. */
   lead: string;
   /** What the search came to: `failed` when no Tracker answered. */
   outcome: JobOutcome | null;

@@ -65,7 +65,7 @@ bowerbird_core::text_enum! {
     /// How the two sides' choices compare.
     pub enum CompareOutcome ("outcome") {
         /// Their latest choices have the same name, case aside. Or Bowerbird judged their
-        /// Release no better than the file held.
+        /// Release no better than the existing file.
         Matched = "matched",
         /// Their latest choices differ, or one side chose nothing.
         Differed = "differed",
@@ -130,7 +130,7 @@ pub enum BowerbirdNothing {
     },
     /// A Job judged their Release and is still choosing.
     Choosing { job_id: JobId },
-    /// A Job judged their Release and found it no better than the file held, as Bowerbird
+    /// A Job judged their Release and found it no better than the existing file, as Bowerbird
     /// would have kept that file too. The row reads Matched.
     SameAsTheirFile { job_id: JobId },
     /// No Release Bowerbird stores has their name.

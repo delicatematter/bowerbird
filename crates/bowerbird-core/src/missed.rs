@@ -69,7 +69,7 @@ pub struct Missed {
     /// The Parts every Release that held them held only as Unsure: their page says Unsure.
     #[serde(default)]
     pub unsure: Vec<PartId>,
-    /// Why none was taken, in a few words: `3 outside the Profile, 1 too few seeders`.
+    /// Why none was taken, in a few words: `3 meeting no Level of the Profile, 1 too few seeders`.
     // Rewritten on every read, so older steps get it.
     #[serde(default, skip_deserializing)]
     pub lead: String,
@@ -159,15 +159,15 @@ impl RuledOut {
         }
     }
 
-    /// Why Releases were ruled out, after their count: `3 outside the Profile`. `rule` is the
+    /// Why Releases were ruled out, after their count: `3 meeting no Level of the Profile`. `rule` is the
     /// Rule that turned them down, when `self` is `Rules`.
     pub fn words(self, rule: Option<&str>) -> &'static str {
         match self {
             Self::Parts => "for other episodes",
             Self::LeftOut => "season packs hold episodes left out",
             Self::Refused => "already refused",
-            Self::NoLevel => "outside the Profile",
-            Self::NotUpgrade => "no better than the file held",
+            Self::NoLevel => "meeting no Level of the Profile",
+            Self::NotUpgrade => "no better than the existing file",
             Self::OneMissing => "season packs, 1 episode missing",
             Self::Narrower => "packs of several seasons, a narrower one first",
             Self::Unsure => "with unclear episode numbers",
@@ -184,7 +184,7 @@ struct RuleWords {
 
 fn rule_words(rule: Option<&str>) -> RuleWords {
     let (short, after_count) = match rule {
-        Some("title_match") => ("Other Title", "for another Title"),
+        Some("title_match") => ("Other Title", "for another show or film"),
         Some("same_named") => ("Same name", "fit more than one Title"),
         Some("min_seeders") => ("Few seeders", "too few seeders"),
         Some("languages") => ("Other language", "in other languages"),
@@ -283,12 +283,15 @@ mod tests {
         some.write_words();
         assert_eq!(
             some.lead,
-            "12 outside the Profile, 4 in other languages, 1 already refused"
+            "12 meeting no Level of the Profile, 4 in other languages, 1 already refused"
         );
 
         let mut one = missed(3, vec![cause(RuledOut::NoLevel, None, 3)]);
         one.write_words();
-        assert_eq!(one.lead, "3 outside the Profile", "no Profile id");
+        assert_eq!(
+            one.lead, "3 meeting no Level of the Profile",
+            "no Profile id"
+        );
 
         for (ruled_out, rule, words, short) in [
             (
@@ -301,13 +304,13 @@ mod tests {
             (
                 RuledOut::NoLevel,
                 None,
-                "outside the Profile",
+                "meeting no Level of the Profile",
                 "Outside the Profile",
             ),
             (
                 RuledOut::NotUpgrade,
                 None,
-                "no better than the file held",
+                "no better than the existing file",
                 "Not better",
             ),
             (
@@ -325,7 +328,7 @@ mod tests {
             (
                 RuledOut::Rules,
                 Some("title_match"),
-                "for another Title",
+                "for another show or film",
                 "Other Title",
             ),
             (
@@ -360,10 +363,13 @@ mod tests {
     #[test]
     fn one_pack_missing_an_episode_beside_another_cause_reads_singular() {
         for (packs, lead) in [
-            (1, "3 outside the Profile, 1 season pack, 1 episode missing"),
+            (
+                1,
+                "3 meeting no Level of the Profile, 1 season pack, 1 episode missing",
+            ),
             (
                 2,
-                "3 outside the Profile, 2 season packs, 1 episode missing",
+                "3 meeting no Level of the Profile, 2 season packs, 1 episode missing",
             ),
         ] {
             let mut missed = missed(

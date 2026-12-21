@@ -122,7 +122,7 @@ async fn another_shows_releases_are_never_the_closest() {
         "{missed:#}"
     );
     assert_eq!(missed["best"], Value::Null, "{missed:#}");
-    assert_eq!(missed["lead"], "2 for another Title", "{missed:#}");
+    assert_eq!(missed["lead"], "2 for another show or film", "{missed:#}");
     assert_eq!(got["want"]["best_seen"], json!([]), "{got:#}");
 }
 

@@ -14,6 +14,7 @@ import {
   WANT_STATE_LABEL,
   countOf,
   listWords,
+  pointsLabel,
   scoreParts,
   sizeLabel,
   stepWords,
@@ -35,7 +36,7 @@ type Offered = { name: string; trackers: string[]; step: StepResult; judged: Jud
 /** A Search, its Decide, and what followed, up to the next Search after a give-up. */
 type Attempt = { steps: StepResult[] };
 
-/** Past this many rows, Seen starts folded. */
+/** Past this many rows, Found starts folded. */
 const SEEN_OPEN = 12;
 
 /** `held`: the Releases its Parts' files on disk came from. */
@@ -133,10 +134,10 @@ function AttemptStory({ steps, choosing, held }: { steps: StepResult[]; choosing
                 <tr>
                   <th>Release</th>
                   <th className="num">Size</th>
-                  <Th tip="column.per_hour" className="num">Per hour</Th>
+                  <Th tip="column.per_hour" className="num">Size per hour</Th>
                   <Th tip="column.score" className="num">Score</Th>
                   <th className="num">Seeders</th>
-                  <Th tip="column.won_on">Won on</Th>
+                  <Th tip="column.won_on">Why chosen</Th>
                 </tr>
               </thead>
               <tbody>
@@ -145,13 +146,13 @@ function AttemptStory({ steps, choosing, held }: { steps: StepResult[]; choosing
                     <ReleaseName name={chosenStep.release_name} />
                   </td>
                   <td data-label="Size" className="num">{picked ? sizeWords(picked.judged) : "–"}</td>
-                  <td data-label="Per hour" className="num">{picked ? perHourWords(picked.judged) : "–"}</td>
+                  <td data-label="Size per hour" className="num">{picked ? perHourWords(picked.judged) : "–"}</td>
                   <td data-label="Score" className="num">
-                    {chosen.score ? chosen.score.total : "–"}
-                    {chosen.score && chosen.score.parts.length > 0 && <div className="muted">{scoreParts(chosen.score)}</div>}
+                    {chosen.score ? pointsLabel(chosen.score.total) : "–"}
+                    {chosen.score && chosen.score.parts.length > 0 && <div className="muted">{scoreParts(chosen.score, chosen.level)}</div>}
                   </td>
                   <td data-label="Seeders" className="num">{picked?.judged.seeders ?? "–"}</td>
-                  <td data-label="Won on">{wonWords(chosen)}</td>
+                  <td data-label="Why chosen">{wonWords(chosen)}</td>
                 </tr>
               </tbody>
             </table>
@@ -164,11 +165,11 @@ function AttemptStory({ steps, choosing, held }: { steps: StepResult[]; choosing
   );
 }
 
-/** "only acceptable", or "higher score of 4 releases". A retired word an older build stored (#2682) draws raw. */
+/** "the only Release that passed", or "higher score, best of 4 that passed". A retired word an older build stored (#2682) draws raw. */
 function wonWords(chosen: Chosen): ReactNode {
-  if (chosen.decided_by === "only") return "only acceptable";
+  if (chosen.decided_by === "only") return "the only Release that passed";
   const largest = chosen.largest && chosen.decided_by === "size";
-  const of = ` of ${countOf(chosen.acceptable, "Release")}`;
+  const of = `, best of ${chosen.acceptable} that passed`;
   if (largest) return `largest${of}`;
   const word: string | undefined = DECIDED_BY_WORDS[chosen.decided_by];
   return word ? `${word}${of}` : <><code>{chosen.decided_by}</code>{of}</>;
@@ -219,7 +220,7 @@ function Seen(props: { steps: StepResult[]; offered: Offered[]; picked?: Offered
   return (
     <>
       <h4>
-        Seen <span className="muted">{countOf(total, "Release")}{feed && " · Feed"}</span>
+        Found <span className="muted">{countOf(total, "Release")}{feed && " · Feed"}</span>
       </h4>
       {failed.map(({ step, detail }) => (
         <p key={detail.indexer_ids.join()} className="trouble">

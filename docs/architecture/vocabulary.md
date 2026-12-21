@@ -263,19 +263,19 @@ A Release a Job gave up on reads Refused on every page, never "given up" or "fai
 
 A Stuck Download's word reads with its span: "Stalled for 3 d". A stale figure's age reads "reported 26 s ago".
 
-**Miss reasons** (`RuledOut::words`, `RuledOut::short`, `Unmet::short`, `Missed::lead`): why a search took nothing, the same words on every page and in `want_get`. A count leads each group: "12 outside the Profile, 4 in other languages". The pill in Pick Release and Best seen, and Compare's Turned down count, is the short form. A Tracker reads by its name (`missedLead`, `MissedWords`). The closest Release follows: "closest: WEB-DL 2160p, no Level for 2160p". No reason line ends on " · " (`dotJoined`).
+**Miss reasons** (`RuledOut::words`, `RuledOut::short`, `Unmet::short`, `Missed::lead`): why a search took nothing, the same words on every page and in `want_get`. A count leads each group: "12 meeting no Level of the Profile, 4 in other languages". The pill in Pick Release and Best seen, and Compare's Turned down count, is the short form. A Tracker reads by its name (`missedLead`, `MissedWords`). The closest Release follows: "closest: WEB-DL 2160p, no Level for 2160p". No reason line ends on " · " (`dotJoined`).
 
 | Reason | After a count | Pill |
 |---|---|---|
 | `parts` | for other episodes | Other episodes |
 | `left_out` | season packs hold episodes left out ("1 season pack holds …") | Left out |
 | `refused` | already refused | Refused |
-| `no_level` | outside the Profile | Outside the Profile; a size miss: Too big for its Level, Too small for its Level |
-| `not_upgrade` | no better than the file held | Not better |
+| `no_level` | meeting no Level of the Profile | Outside the Profile; a size miss: Too big for its Level, Too small for its Level |
+| `not_upgrade` | no better than the existing file | Not better |
 | `one_missing` | season packs, 1 episode missing | 1 episode missing |
 | `narrower` | packs of several seasons, a narrower one first | Narrower one |
 | `unsure` | with unclear episode numbers | Unsure |
-| `rules`, `title_match` | for another Title | Other Title |
+| `rules`, `title_match` | for another show or film | Other Title |
 | `rules`, `languages` | in other languages | Other language |
 
 A last search's word (`AttemptOutcome`): Taken, Shadowed (a Shadow choice waits at Fetch), None fits (a search that took nothing), Failed. A last match's: No match (the metadata source answered and nothing fits), Several matches, No answer. No match is never Not found, a media file a scan could not find. In Change match, the Title's own entry reads Current match (`CURRENT_MATCH_LABEL`). A film entry listed more than a tenth off the held file's running time reads Shorter or Longer (`LENGTH_LABEL`).
@@ -577,7 +577,7 @@ Compare: in Shadow, Bowerbird's Shadow choices set against what Sonarr and Radar
 | Refused | `refused` | A Refusal names their Release. |
 | Ruled out | `ruled_out` | A Job judged their Release and took another or none for a cause other than `not_upgrade`, or a Feed showed it and Decide turned it down or passed it over, or a Compare search listed it and would take another or none. |
 | Choosing | `choosing` | A Job judged their Release and is still choosing. |
-| Same file | `same_as_their_file` | A Job judged their Release and ruled it out as `not_upgrade`: no better than the file held. Both sides kept one file, so the row reads Matched. |
+| Same file | `same_as_their_file` | A Job judged their Release and ruled it out as `not_upgrade`: no better than the existing file. Both sides kept one file, so the row reads Matched. |
 | Not seen | `not_seen` | No Refusal, Job judgment or Feed reject names their Release, or a Compare search that every Tracker answered did not list it. It carries a Compare verdict. |
 
 ## Operations and surfaces
