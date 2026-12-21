@@ -373,13 +373,13 @@ export function Components() {
         <Part name="SettingsGroup" from="page-head.tsx">
           <SettingsGroup title="Account">
             <div className="field">
-              <FieldKey name="Username" htmlFor="sample-username" />
+              <FieldKey plain name="Username" htmlFor="sample-username" />
               <div className="field-value">
                 <input id="sample-username" defaultValue="keeper" />
               </div>
             </div>
             <div className="field">
-              <FieldKey name="Sign-in" />
+              <FieldKey plain name="Sign-in" />
               <div className="field-value">
                 <Switch on={on} label="Sign-in" onChange={setOn} />
               </div>

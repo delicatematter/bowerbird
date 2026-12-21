@@ -47,7 +47,7 @@ function OwnRow(props: { id: string; name: string; changed: boolean; refusal?: s
   const refusal = (shown ? props.refusal : undefined) ?? draft.ownErrors[props.id];
   return (
     <div className={`field${props.changed ? " changed" : ""}${refusal ? " invalid" : ""}`} data-own={props.id} onBlur={leave}>
-      <FieldKey name={props.name} htmlFor={props.id}>
+      <FieldKey plain name={props.name} htmlFor={props.id}>
         {props.changed && <span className="visually-hidden"> changed</span>}
       </FieldKey>
       <div className="field-value">

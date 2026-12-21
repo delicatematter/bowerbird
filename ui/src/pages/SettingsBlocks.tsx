@@ -258,7 +258,7 @@ function RedirectUrl({ publicUrl }: { publicUrl: unknown }) {
   const address = typeof publicUrl === "string" && publicUrl !== "" ? `${publicUrl.replace(/\/+$/, "")}/sign-in` : undefined;
   return (
     <div className="field">
-      <FieldKey name="Redirect URL" />
+      <FieldKey plain name="Redirect URL" />
       <div className="field-value">{address ? <PinnedText name="Redirect URL" text={address} copy /> : <span className="muted">Unset</span>}</div>
     </div>
   );
@@ -434,7 +434,7 @@ export function MetadataSources() {
     <SettingsGroup title="Sources">
       <div className={`field${changed ? " changed" : ""}`} data-key="metadata.films">
         {/* One switch over two keys: a plain name says what it picks: two stacked keys read as two settings. */}
-        <FieldKey name="Relay">
+        <FieldKey plain name="Relay">
           <Help tip="metadata.relay" about="Relay" />
           {changed && <span className="visually-hidden"> changed</span>}
         </FieldKey>
@@ -826,7 +826,7 @@ function ItemForm(props: Parameters<typeof ConfigItemForm>[0]) {
     <>
       {adding && (
         <div className={`field${problem ? " invalid" : ""}`} data-key="id" onBlur={leave}>
-          <FieldKey name="Name" htmlFor={`${kind}-new-name`}>
+          <FieldKey plain name="Name" htmlFor={`${kind}-new-name`}>
             <RequiredMark when />
           </FieldKey>
           <div className="field-value">

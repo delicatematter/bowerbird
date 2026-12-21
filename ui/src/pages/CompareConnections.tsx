@@ -243,7 +243,7 @@ function ConnectionDialog(props: { stored?: Stored; choices: Source[]; fields: F
       ))}
       {adding && props.choices.length > 1 && (
         <div className="field" data-key="app">
-          <FieldKey name="App" htmlFor="compare-connection-app" />
+          <FieldKey plain name="App" htmlFor="compare-connection-app" />
           <div className="field-value">
             <select id="compare-connection-app" value={source} onChange={(event) => setSource(event.target.value as Source)}>
               {props.choices.map((choice) => (
@@ -257,7 +257,7 @@ function ConnectionDialog(props: { stored?: Stored; choices: Source[]; fields: F
       )}
       {adding && props.choices.length === 1 && (
         <div className="field" data-key="app">
-          <FieldKey name="App" />
+          <FieldKey plain name="App" />
           <div className="field-value">{name}</div>
         </div>
       )}
