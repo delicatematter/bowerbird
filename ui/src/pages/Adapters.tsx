@@ -2,6 +2,7 @@
 import { CONNECTION_COLUMNS, ColumnTable, Th } from "../columns";
 import { useEffect, useRef } from "react";
 import { Help } from "../help";
+import { BinButton } from "../bin";
 import { ListHead } from "../page-head";
 import { ErrorBox, ItemTrouble, Loading } from "../common";
 import { Named, TrackerNames, namesOf, useAdapterList, useTrackerList } from "../tracker-names";
@@ -137,7 +138,8 @@ function AdapterRow({ adapter, name, columns }: { adapter: ListedAdapter; name: 
         <Link to={duplicatePage(adapter.id)} className="button">
           Duplicate
         </Link>
-        {removable && <RemoveItem kind="adapter" id={adapter.id} name={name} />}
+        {/* Drawn disabled when it cannot act (rule 36), so Duplicate keeps its place on every row. */}
+        {removable ? <RemoveItem kind="adapter" id={adapter.id} name={name} /> : <BinButton label={`Remove ${name}`} disabled />}
       </td>
     </tr>
   );

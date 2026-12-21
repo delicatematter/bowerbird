@@ -9,7 +9,7 @@ import { ActionList } from "../action-list";
 import { ColumnTable } from "../columns";
 import { Comparisons } from "../comparison";
 import { Bar, Empty, ErrorBox, KindTag, Loading, Spinner, StatePill, Tags } from "../common";
-import { FieldError, FieldKey, UnitInput } from "../fields";
+import { FieldError, FieldKey, PlainRow, UnitInput } from "../fields";
 import { FileCopies, atOf } from "../file-copies";
 import { GoActiveDialog } from "../go-active";
 import { Help } from "../help";
@@ -405,6 +405,11 @@ export function Components() {
                 <Switch on={on} label="Sign-in" onChange={setOn} />
               </div>
             </div>
+          </SettingsGroup>
+        </Part>
+        <Part name="PlainRow" from="fields.tsx">
+          <SettingsGroup title="Build">
+            <PlainRow name="Version">0.3.0</PlainRow>
           </SettingsGroup>
         </Part>
       </Section>

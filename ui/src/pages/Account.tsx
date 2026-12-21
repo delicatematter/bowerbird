@@ -5,11 +5,11 @@ import { Empty, ErrorBox, Loading, When, useAction, useLoad } from "../common";
 import { BinButton } from "../bin";
 import { Confirm, useConfirm } from "../confirm";
 import { session, signIn } from "../auth";
-import { FieldError, FieldKey, PinnedText, RequiredMark, useDraft, useShown } from "../fields";
+import { FieldError, FieldKey, PinnedText, PlainRow, RequiredMark, useDraft, useShown } from "../fields";
 import { ButtonPrimary } from "../button";
 import { Dialog } from "../form";
 import { followSession, type LiveMessage } from "../live";
-import type { SessionState, Token, TokenListOutput, User, UserListOutput } from "../types";
+import type { Token, TokenListOutput, User, UserListOutput } from "../types";
 import { displayNameProblem, emailProblem, passwordMismatch, passwordProblem, REQUIRED } from "../words";
 import { Help } from "../help";
 import { SecretBox } from "../secret-box";
@@ -197,12 +197,6 @@ function Users({ user }: { user: User }) {
           </>
         }
         add={<ButtonPrimary label="Add User" onClick={() => setAdding(true)}>Add</ButtonPrimary>} />
-      {methods.status === "ready" && (
-        <dl className="fields">
-          <dt>Methods</dt>
-          <dd>{methodWords(methods.value)}</dd>
-        </dl>
-      )}
       {remove.error && <ErrorBox error={remove.error} />}
       {people.status === "loading" && <Loading />}
       {people.status === "failed" && <ErrorBox error={people.error} />}
@@ -253,10 +247,6 @@ function Users({ user }: { user: User }) {
       )}
     </>
   );
-}
-
-function methodWords({ oidc, password_sign_in }: SessionState): string {
-  return [password_sign_in && "password", oidc].filter(Boolean).join(", ");
 }
 
 function AddUserDialog({ passwordNeeded, passwords, onClose }: { passwordNeeded: boolean; passwords: boolean; onClose: () => void }) {
@@ -325,12 +315,14 @@ function Tokens() {
             Tokens <Help tip="tokens" about="Tokens" />
           </>
         }
+        after={
+          loaded.status === "ready" && (
+            <PlainRow name="MCP">
+              <McpAddress address={loaded.value.mcp_url} />
+            </PlainRow>
+          )
+        }
       />
-      {loaded.status === "ready" && (
-        <dl className="fields">
-          <McpAddress address={loaded.value.mcp_url} />
-        </dl>
-      )}
       {revoked && <p className="notice">Revoked {revoked.name}</p>}
       {action.error && <ErrorBox error={action.error} />}
       {loaded.status === "loading" && <Loading />}
@@ -378,20 +370,9 @@ function Tokens() {
   );
 }
 
-/** The MCP row of a `dl.fields`: the DNS name and `/mcp`, read-only with Copy, as the Redirect URL row is. */
+/** The MCP address: the DNS name and `/mcp`, read-only with Copy, as the Redirect URL is; Off without the DNS name. */
 export function McpAddress({ address }: { address: string | null }) {
-  return (
-    <>
-      <dt>MCP</dt>
-      {address ? (
-        <dd className="copyable">
-          <PinnedText name="MCP" text={address} copy />
-        </dd>
-      ) : (
-        <dd className="muted">Off</dd>
-      )}
-    </>
-  );
+  return address ? <PinnedText name="MCP" text={address} copy /> : <span className="muted">Off</span>;
 }
 
 /** `about` names the row in the opener's accessible name. */

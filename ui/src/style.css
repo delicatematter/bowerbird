@@ -186,6 +186,11 @@ a.skip-link:focus-visible {
   white-space: nowrap;
 }
 
+/* `KeyRuler`: out of sight, as wide as its key on one line. */
+.key-ruler {
+  width: max-content;
+}
+
 /* ---- Styles: every text look is one type style and one tone (docs/design-language.md, Styles; drawn by `pnpm library`). */
 
 .type-display,
@@ -2910,11 +2915,6 @@ table.config-rows td {
   overflow-wrap: normal;
 }
 
-/* Advanced > Matching: an explainer and its example, one paragraph each. */
-table.matching td p {
-  margin: 0;
-}
-
 
 .num {
   font-variant-numeric: tabular-nums;
@@ -3514,6 +3514,13 @@ span.nowrap {
     inset 0 2px 0 var(--line-bright);
 }
 
+/* A refused Default: the error's own line, as a refused field's. */
+.media-default.invalid {
+  box-shadow:
+    0 0 0 1px var(--red),
+    inset 0 2px 0 var(--line-bright);
+}
+
 .media-card > .move {
   grid-row: span 2;
 }
@@ -4033,9 +4040,9 @@ td .download {
   display: none;
 }
 
-/* The top Save bar sits over the head's right end: an Add there moves left of it. */
+/* The top Save bar sits over the head's right end: an Add there moves left of it, clear of a count of changes. */
 .settings-page:has(.save-bar.top) .page-head:has(.head-actions) {
-  padding-right: 16rem;
+  padding-right: 19rem;
 }
 
 .save-bar.bottom {
@@ -4081,10 +4088,6 @@ td .download {
 .settings-form:has(> .field, > .field-group),
 .config-item:has(> .field, > .field-group) {
   padding-bottom: var(--space-4);
-}
-
-.config-item.changed {
-  box-shadow: 0 0 0 1px var(--pending);
 }
 
 .settings-form > .panel-head,

@@ -232,9 +232,13 @@ function runs(values: (number | null)[], at: number[], counter: boolean): [numbe
 
 type Drawn = { one: Series; lines: [number, number][][] }[];
 
-/** Every graph keeps its place; one with no line yet shows `empty` where the line goes. */
+/**
+ * Every graph keeps its place. Before two polls, `empty` shows where the line goes; after them, a graph with nothing to
+ * count draws its axes at zero with `empty` as its legend, as a graph of nothing.
+ */
 function GraphView({ graph, drawn, empty, at, names }: { graph: Graph; drawn: Drawn | undefined; empty: string; at: number[]; names: Names }) {
-  if (!drawn) {
+  const none = !drawn && empty === STATS_NONE;
+  if (!drawn && !none) {
     return (
       <figure className="stats-graph" data-metric={graph.metric}>
         <figcaption>
@@ -249,7 +253,8 @@ function GraphView({ graph, drawn, empty, at, names }: { graph: Graph; drawn: Dr
       </figure>
     );
   }
-  const peak = Math.max(0, ...drawn.flatMap(({ one }) => one.values.map((v) => v ?? 0)));
+  const lines = drawn ?? [];
+  const peak = Math.max(0, ...lines.flatMap(({ one }) => one.values.map((v) => v ?? 0)));
   const top = scaleTop(graph, peak);
   const start = at[0] as number;
   const end = at[at.length - 1] as number;
@@ -269,7 +274,7 @@ function GraphView({ graph, drawn, empty, at, names }: { graph: Graph; drawn: Dr
         </div>
         <svg className="stats-plot" viewBox={`0 0 ${WIDTH} ${HEIGHT}`} preserveAspectRatio="none" aria-hidden="true">
           <line className="stats-base" x1="0" x2={WIDTH} y1={HEIGHT} y2={HEIGHT} />
-          {drawn.map(({ one, lines }, i) =>
+          {lines.map(({ one, lines }, i) =>
             lines.map((run) => (
               <polyline
                 key={`${one.key}-${run[0]?.[0]}`}
@@ -283,11 +288,12 @@ function GraphView({ graph, drawn, empty, at, names }: { graph: Graph; drawn: Dr
         </svg>
         <div className="stats-time">
           <span data-time="start">{moment(start)}</span>
-          <span data-time="end">{moment(end)}</span>
+          <span data-time="end">{momentLabel(new Date(end * 1000).toISOString(), end * 1000, true)}</span>
         </div>
       </div>
       <ul className="stats-legend">
-        {drawn.map(({ one }, i) => {
+        {none && <li className="muted">{empty}</li>}
+        {lines.map(({ one }, i) => {
           const value = latest(one);
           return (
             <li key={one.key} data-series={one.key}>

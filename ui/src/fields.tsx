@@ -23,6 +23,7 @@ import {
   chosen,
   defaults,
   draftItem,
+  itemChanges,
   draftSchedule,
   draftSetting,
   lastKey,
@@ -186,7 +187,7 @@ export function DraftProvider({ children, onSaved }: { children: ReactNode; onSa
   const [failed, setFailed] = useState<OperationError>();
   const [done, setDone] = useState(0);
   const [written, setWritten] = useState<Written[]>([]);
-  const settingsChanges = Object.keys(settings).length + Object.keys(items).length + Object.keys(secrets).length;
+  const settingsChanges = Object.keys(settings).length + Object.values(items).reduce((n, entry) => n + itemChanges(entry), 0) + Object.keys(secrets).length;
   const changes = settingsChanges + Object.keys(schedules).length + Object.keys(own).length;
 
   const leaving = useLeaveGuard(changes > 0);
@@ -424,7 +425,7 @@ export type Access = {
   pinned?: (key: string) => boolean;
   errorOf: (key: string) => string | undefined;
   /** Every refusal strictly under `key`, for an input that cannot draw each beside its own place. */
-  errorsUnder: (key: string) => SaveFieldError[];
+  errorsUnder: (key: string) => Pick<SaveFieldError, "field" | "message">[];
   /** settings_get's Origin of a key, null for the default; a Config item has none. */
   origin?: (key: string) => string | null;
   /** Whether to draw a Field: a page draws only the keys it holds. */
@@ -456,7 +457,7 @@ export type InputProps = {
 };
 
 /** A save's errors, looked up by the key each names in an Access's keys. */
-export function errorLookup(errors: SaveFieldError[]): ErrorLookup {
+export function errorLookup(errors: Pick<SaveFieldError, "field" | "message">[]): ErrorLookup {
   return {
     errorOf: (key) => errors.find((error) => error.field === key)?.message,
     errorsUnder: (key) => errors.filter((error) => error.field.startsWith(`${key}.`)),
@@ -632,6 +633,16 @@ export function FieldKey(props: { name: string; plain?: boolean; htmlFor?: strin
       </span>
       {props.origin && <> {props.origin}</>}
     </Box>
+  );
+}
+
+/** A row for something that is no setting: its plain name and its value, read-only (rule 5). */
+export function PlainRow({ name, children, ...data }: { name: string; children: ReactNode } & { [data: `data-${string}`]: string | undefined }) {
+  return (
+    <div className="field" {...data}>
+      <FieldKey plain name={name} />
+      <div className="field-value">{children}</div>
+    </div>
   );
 }
 
@@ -1192,6 +1203,16 @@ function MapInput(props: {
         inputClass="map-key"
         disabled={props.disabled}
       />
+      {/* A refused key with no entry, as a Secret the item needs and has not got, shows under the Add box. */}
+      {props.errors
+        ?.errorsUnder(props.label)
+        .map((error) => ({ ...error, key: error.field.slice(props.label.length + 1) }))
+        .filter(({ key }) => !(key.split(".")[0] in map))
+        .map(({ key, message }) => (
+          <FieldError key={key} field={key}>
+            {message}
+          </FieldError>
+        ))}
     </div>
   );
 }

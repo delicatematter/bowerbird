@@ -90,7 +90,8 @@ export const rowSet = (rows: unknown[], index: number, next: unknown) => rows.ma
 export const rowRemoved = (rows: unknown[], index: number) => rows.filter((_, i) => i !== index);
 export const rowAdded = (rows: unknown[], item: Field) => [...rows, defaults(item)];
 
-export type ItemDraft = { kind: string; id: string; item: unknown };
+/** `original`: the item as saved, undefined for a new one; the save sends only `item`. */
+export type ItemDraft = { kind: string; id: string; item: unknown; original?: unknown };
 
 /** Settings by dotted key; a key's draft covers every key under it. Undefined resets it. */
 export type SettingsDraft = Record<string, unknown>;
@@ -117,8 +118,16 @@ export function draftItem(items: ItemsDraft, kind: string, id: string, item: unk
   const next = { ...items };
   const name = `${kind}/${id}`;
   if (original !== undefined && same(item, original)) delete next[name];
-  else next[name] = { kind, id, item };
+  else next[name] = { kind, id, item, original };
   return next;
+}
+
+/** How many rows an item's edit marks: one per top-level key that differs, one for an added or removed item. */
+export function itemChanges({ item, original }: ItemDraft): number {
+  const keyed = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === "object" && !Array.isArray(value);
+  if (!keyed(item) || !keyed(original)) return 1;
+  const keys = new Set([...Object.keys(item), ...Object.keys(original)]);
+  return Math.max(1, [...keys].filter((key) => !same(item[key], original[key])).length);
 }
 
 /** A Schedule's row as edited: `when` as typed. */

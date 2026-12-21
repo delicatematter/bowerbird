@@ -1,9 +1,10 @@
 import { useRef, useState, type ReactNode } from "react";
 import { call } from "../api";
-import { PageHead } from "../page-head";
+import { PageHead, SettingsGroup } from "../page-head";
+import { ButtonSecondary } from "../button";
 import { MetadataNotice } from "../attribution";
 import { ErrorBox, Loading, useAction, useLoad } from "../common";
-import { DraftProvider } from "../fields";
+import { DraftProvider, PlainRow } from "../fields";
 import { Link } from "../router";
 import { useKeyColumn } from "../key-column";
 import type { InstallRotateOutput, SystemInfoOutput, User } from "../types";
@@ -11,7 +12,7 @@ import { Account } from "./Account";
 import { ClientHead } from "./Downloads";
 import { TrackersAndAdapters } from "./Adapters";
 import { Tuner } from "./Tuner";
-import { ConfigItems, DnsName, Matching, MediaPaths, MetadataSources, SettingValues, type SettingsPage } from "./SettingsBlocks";
+import { ConfigItems, DnsName, KeyRuler, Matching, MediaPaths, MetadataSources, SettingValues, type SettingsPage } from "./SettingsBlocks";
 import { Schedules } from "./Schedules";
 import { Stats } from "./Stats";
 import { Secrets } from "./Secrets";
@@ -64,6 +65,7 @@ export function SettingsLayout({ path, children }: { path: string; children: Rea
         </ul>
       </nav>
       <div className="settings-page" ref={page}>
+        <KeyRuler />
         {children}
       </div>
     </div>
@@ -77,18 +79,10 @@ function Build() {
   if (info.status === "failed") return <ErrorBox error={info.error} />;
   const { version, commit } = info.value;
   return (
-    <dl className="fields">
-      <dt>Version</dt>
-      <dd>{version}</dd>
-      <dt>Commit</dt>
-      <dd>
-        {commit === "unknown" ? (
-          <span className="muted">unknown</span>
-        ) : (
-          <code title={commit}>{commit.slice(0, 8)}</code>
-        )}
-      </dd>
-    </dl>
+    <SettingsGroup title="Build">
+      <PlainRow name="Version">{version}</PlainRow>
+      <PlainRow name="Commit">{commit === "unknown" ? <span className="muted">unknown</span> : <code title={commit}>{commit.slice(0, 8)}</code>}</PlainRow>
+    </SettingsGroup>
   );
 }
 
@@ -100,16 +94,13 @@ function InstallId() {
   if (info.status === "loading") return <Loading />;
   if (info.status === "failed") return <ErrorBox error={info.error} />;
   return (
-    <dl className="fields">
-      <dt>Install ID</dt>
-      <dd>
-        <code>{rotated ?? info.value.install_id}</code>{" "}
-        <button type="button" disabled={rotate.pending} onClick={() => void rotate.run(() => call<InstallRotateOutput>("install_rotate", {}), (out) => setRotated(out.install_id))}>
-          Rotate
-        </button>
-        {rotate.error && <ErrorBox error={rotate.error} />}
-      </dd>
-    </dl>
+    <PlainRow name="Install ID">
+      <code>{rotated ?? info.value.install_id}</code>
+      <ButtonSecondary disabled={rotate.pending} onClick={() => void rotate.run(() => call<InstallRotateOutput>("install_rotate", {}), (out) => setRotated(out.install_id))}>
+        Rotate
+      </ButtonSecondary>
+      {rotate.error && <ErrorBox error={rotate.error} />}
+    </PlainRow>
   );
 }
 
@@ -126,8 +117,8 @@ function Subpage(props: { page: SettingsPage; head: ReactNode; children?: ReactN
 
 /** One subpage: its own blocks, its Config items, then its settings, all saved by one Save. */
 export function SettingsSubpage(props: { page: SettingsPage; user: User; onChanged: () => void }) {
-  // No setting lives on Warnings: no Save beside Dismiss all.
-  if (props.page === "warnings") return <Blocks {...props} />;
+  // No setting lives on Warnings: no Save beside Dismiss all. The Tuner saves by its own Apply (rule 38).
+  if (props.page === "warnings" || props.page === "tuner") return <Blocks {...props} />;
   return (
     <DraftProvider key={props.page}>
       <Blocks {...props} />
@@ -139,8 +130,8 @@ function Blocks({ page, user, onChanged }: { page: SettingsPage; user: User; onC
   switch (page) {
     case "storage":
       return (
-        <Subpage page={page} head={<PageHead title="Storage" />}>
-          <MediaPaths />
+        <Subpage page={page} head={null}>
+          <MediaPaths page="Storage" />
         </Subpage>
       );
     case "tuner":
@@ -154,8 +145,9 @@ function Blocks({ page, user, onChanged }: { page: SettingsPage; user: User; onC
         <section>
           <PageHead title="Metadata" />
           <MetadataNotice />
-          <InstallId />
-          <MetadataSources />
+          <MetadataSources>
+            <InstallId />
+          </MetadataSources>
         </section>
       );
     case "account":

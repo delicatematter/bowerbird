@@ -3,7 +3,7 @@
 // settings_save. Keys are real ones; the server side is `an_agent_changes_each_config_kind_over_mcp_and_a_mistake_names_its_field`.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { chosen, draftItem, draftSetting, fromText, rowAdded, rowRemoved, rowSet, saveInput, type ItemsDraft, type SettingsDraft } from "../src/draft.ts";
+import { chosen, draftItem, itemChanges, draftSetting, fromText, rowAdded, rowRemoved, rowSet, saveInput, type ItemsDraft, type SettingsDraft } from "../src/draft.ts";
 import { withAt } from "../src/tree.ts";
 import type { Field } from "../src/types.ts";
 
@@ -18,6 +18,13 @@ test("an item edit drafts its item whole, and editing it back drafts nothing", (
   const off = draftItem({}, "tracker", "made-up", withAt(tracker, "feed", false), tracker);
   assert.deepEqual(items(off).config, [{ kind: "tracker", id: "made-up", item: { ...tracker, feed: false } }]);
   assert.deepEqual(items(draftItem(off, "tracker", "made-up", tracker, tracker)).config, []);
+});
+
+test("an item edit counts one change per row it marks; a new item counts one", () => {
+  const library = { add_files_found_on_disk: true, ask_before_dropping_more_than: 10, media_paths: [] };
+  const two = draftItem({}, "library", "library", { ...library, add_files_found_on_disk: false, ask_before_dropping_more_than: 15 }, library);
+  assert.equal(itemChanges(two["library/library"]), 2);
+  assert.equal(itemChanges(draftItem({}, "tracker", "new", { adapter: "made-up" }, undefined)["tracker/new"]), 1);
 });
 
 test("a choice drafts the option picked, and the empty option unsets it", () => {

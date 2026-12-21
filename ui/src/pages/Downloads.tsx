@@ -5,13 +5,14 @@ import { PageHead } from "../page-head";
 import { useCancelDownload } from "../cancel-download";
 import { ClientWord, DownloadBar, Empty, ErrorBox, Loading, ReleaseName, SeedingWords, sameRelease, When, toOperationError } from "../common";
 import { useDraft } from "../fields";
+import { say } from "../notice";
 import { Help } from "../help";
 import { liveSummary, rereadsDownloadList, useNow } from "../live";
 import { MoreOnScroll, usePagedList } from "../paged-list";
 import { Link } from "../router";
 import { ButtonSecondary } from "../button";
 import type { DownloadListOutput, DownloadSummary } from "../types";
-import { CLIENT_SET_UP, CLIENT_STATE_WORDS, DOWNLOAD_CLIENT_NAME, DOWNLOAD_WORDS, PART_STATE_LABEL, REMOVED_LABEL, TEST_FAILED, clientTone, downloadTone, downloadWord, nameAndYear, pillClass, shownError } from "../words";
+import { CLIENT_SET_UP, CLIENT_STATE_WORDS, capitalized, DOWNLOAD_CLIENT_NAME, DOWNLOAD_WORDS, PART_STATE_LABEL, REMOVED_LABEL, TEST_FAILED, clientTone, downloadTone, downloadWord, nameAndYear, pillClass, shownError } from "../words";
 
 const PAGE = 100;
 
@@ -29,14 +30,15 @@ export const DOWNLOADS_PATH = "/downloads";
 const CLIENT_SETTINGS = "/settings/downloads";
 
 /** The client's name beside its state, its reason behind a mark; `linked` makes the name a link to the client's settings. */
-export function ClientPill({ client, linked }: { client?: Pick<DownloadListOutput, "client" | "error">; linked?: boolean }) {
+/** `told`: the error shows in full beside it, so no `?` holds it. */
+export function ClientPill({ client, linked, told }: { client?: Pick<DownloadListOutput, "client" | "error">; linked?: boolean; told?: boolean }) {
   if (!client) return null;
   const word = CLIENT_STATE_WORDS[client.client];
   return (
     <span className="client-state">
       {linked ? <Link to={CLIENT_SETTINGS}>{DOWNLOAD_CLIENT_NAME}</Link> : DOWNLOAD_CLIENT_NAME}{" "}
       <span className={pillClass(clientTone(client.client))}>{word}</span>
-      <Help text={shownError(client.error)} about={word} />
+      {!told && <Help text={shownError(client.error)} about={word} />}
     </span>
   );
 }
@@ -79,6 +81,8 @@ export function ClientHeadOf({ title, savesFirst, shown }: ClientHeadProps & { s
     return call<DownloadListOutput>("download_list", { limit: 1 }).then(
       (answer) => {
         if (run === latest.current) setTested(answer);
+        // The word may be the one already shown: the Notice says the Test answered.
+        say({ word: DOWNLOAD_CLIENT_NAME, answer: CLIENT_STATE_WORDS[answer.client] });
         return CLIENT_STATE_WORDS[answer.client];
       },
       (error: unknown) => {
@@ -87,10 +91,16 @@ export function ClientHeadOf({ title, savesFirst, shown }: ClientHeadProps & { s
       },
     );
   };
+  const client = tested ?? shown;
   return (
     <>
-      <PageHead title={title} summary={<ClientPill client={tested ?? shown} />} actions={<ButtonSecondary disabled={edited && !savesFirst} ask={test}>Test</ButtonSecondary>} />
+      <PageHead title={title} summary={<ClientPill client={client} told />} actions={<ButtonSecondary disabled={edited && !savesFirst} ask={test}>Test</ButtonSecondary>} />
       {failed && <ErrorBox error={failed} />}
+      {client?.error && (
+        <ErrorBox>
+          <p className="error-message">{capitalized(shownError(client.error))}</p>
+        </ErrorBox>
+      )}
     </>
   );
 }

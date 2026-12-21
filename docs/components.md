@@ -33,6 +33,7 @@ Paths are under `ui/src/`.
 | Unit after input | A number with its unit after the box | `UnitInput` from `fields.tsx`; units from `units.ts` | `--mono` `--faint` `--type-s` |
 | Duration field | A length of time; the unit is a menu | `UnitInput` with a time unit (`unitOf`, `units.ts`) | as above, plus `--chevron` |
 | Add and Remove rows | A list value edited in its row | `ButtonSecondary` from `button.tsx`; `BinButton` with `remove` from `bin.tsx` | `--dim` `--error` `--raised` |
+| Plain row | A read-only fact in a group that is no setting (Version, Install ID, MCP) | `PlainRow` from `fields.tsx` | `--key-col` |
 | Error under a field | A refusal tied to one key | `FieldError` from `fields.tsx` | `--error` |
 | Required mark | A key that must be given | `RequiredMark` from `fields.tsx` | `--ink` |
 

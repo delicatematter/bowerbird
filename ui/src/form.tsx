@@ -168,7 +168,7 @@ export function Refusals() {
 type DraftForm = Omit<FormProps, "busy" | "actions" | "onSubmit"> & { /** What the Notice names once saved. */ name: string };
 
 /** A Dialog over a form `DraftProvider`: Save sends its Draft. */
-export function DraftDialog(props: DraftForm & { label: string; dirty?: boolean; loading?: boolean; onClose: () => void }) {
+export function DraftDialog(props: DraftForm & { label: string; head?: ReactNode; dirty?: boolean; loading?: boolean; onClose: () => void }) {
   const draft = useDraft();
   return (
     <Dialog

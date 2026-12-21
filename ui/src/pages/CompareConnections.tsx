@@ -53,7 +53,7 @@ export function CompareConnections() {
             Compare connections <Help tip="connections.compare" about="Compare connections" />
           </>
         }
-        add={!loaded && missing.length > 0 && (stored.length === 0 ? <ButtonSecondary label="Add Compare connection" onClick={() => setOpen({})}>Add</ButtonSecondary> : <ButtonPrimary label="Add Compare connection" onClick={() => setOpen({})}>Add</ButtonPrimary>)}
+        add={!loaded && missing.length > 0 && <ButtonPrimary label="Add Compare connection" onClick={() => setOpen({})}>Add</ButtonPrimary>}
       />
       {loaded?.status === "failed" ? (
         <ErrorBox error={loaded.error} />

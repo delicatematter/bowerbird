@@ -185,7 +185,7 @@ export const PROBE_LABEL = {
 } as const;
 
 /** Explain on Settings > Storage (#2946): its button, open and shut, and its columns. */
-export const EXPLAIN_LABEL = { open: "Explain", shut: "Hide" } as const;
+export const EXPLAIN_LABEL = "Explain";
 export const EXPLAIN_COLUMNS = { title: "Title", rule: "Rule", media_path: "Media path" } as const;
 
 /** Every confirm's safe choice (#1870). */
@@ -207,7 +207,6 @@ export const RUN_CAUSE_LABEL: Record<RunCause, string> = {
 
 /** Settings > Advanced > Matching's first row: what always decides, with no switch (#2917). */
 export const PRIMARY_MATCHING = "Primary matching";
-export const PRIMARY_MATCHING_WORDS = "The Tracker's id, the full name and the year";
 
 /** Let's Encrypt's state at its switch. */
 export const CERTIFICATE_WORDS: Record<CertificateWord, string> = {

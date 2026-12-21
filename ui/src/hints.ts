@@ -32,6 +32,8 @@ export const HINTS: Record<string, string> = {
   "engine.points.recorded_from_tv": "Points for a TV recording, like HDTV.",
   "engine.points.upscaled": "Points for a Release marked as upscaled.",
   "engine.upgrade_language_when_done": "Upgrades a finished film or show to a better language.",
+  "storage.scan_reads_only": "A scan only reads; files change on your ask or an upgrade.",
+  "matching.primary": "Matches by the Tracker's id, full name and year.",
   "matching.refuse_extras": "Refuses a Release of extras, like bonus features.",
   "matching.refuse_file_of_another_episode": "Refuses a file named for a different episode or show.",
   "matching.refuse_film_under_half_length": "Refuses a film less than half as long as it should be.",

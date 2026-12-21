@@ -6,16 +6,16 @@ import { ResetIconButton } from "../icons";
 import { ApiError, call, type OperationError } from "../api";
 import { BinButton } from "../bin";
 import { Confirm, useConfirm } from "../confirm";
-import { Empty, ErrorBox, ItemTrouble, Loading, Spinner, NotFound, PathName, announceChange, toOperationError, useAction, useLibraryConfig, useLoad, useMediaPaths, refusalWords, When, withCode } from "../common";
+import { Empty, ErrorBox, ItemTrouble, Loading, Spinner, NotFound, PathName, announceChange, toOperationError, useAction, useLibraryConfig, useLoad, useMediaPaths, refusalWords, When } from "../common";
 import { FolderState, folderOf, overlapOf, useFolderCheck } from "../folder-check";
 import { RULE_KINDS, defaultKey, kindsWord, movedPast, put, tagSuggestions, tagsOf, type RuleKind } from "../placement-rules";
 import { useLocation } from "../router";
 import { refusalWords as scanRefusalWords } from "../scan";
 import { AddressCell } from "../address-cell";
-import { DraftProvider, FieldEditor, Input, NotSetUp, PinnedText, useSecretList, FieldError, FieldKey, HelpMark, type InForce, RequiredMark, SecretNamesUnder, errorLookup, useDraft, useShown, type Access } from "../fields";
+import { DraftProvider, FieldEditor, Input, PlainRow, NotSetUp, PinnedText, useSecretList, FieldError, FieldKey, HelpMark, type InForce, RequiredMark, SecretNamesUnder, errorLookup, useDraft, useShown, type Access } from "../fields";
 import { defaults, same } from "../draft";
 import { DraftDialog, DraftPage } from "../form";
-import { ListHead, SettingsGroup } from "../page-head";
+import { ListHead, PageHead, SettingsGroup } from "../page-head";
 import { ExplainPanel } from "../explain-placement";
 import { useFocusBack } from "../panel";
 import { Switch } from "../switch";
@@ -57,7 +57,6 @@ import {
   PASSWORD_ENABLED,
   PLACEMENT_METHOD_LABEL,
   PRIMARY_MATCHING,
-  PRIMARY_MATCHING_WORDS,
   WARNING_KIND_LABEL,
   ordinal,
   configItemWords,
@@ -119,9 +118,10 @@ export function fieldAt(fields: Field[], key: string): Field | undefined {
 const APART = ["auth.public_url", "auth.lets_encrypt", "matching"];
 
 /** Every setting homed on `page`, by section, as fields; with `only`, just those keys in that order, in one panel under `title`. */
-export function SettingValues({ page, only, title }: { page: SettingsPage; only?: string[]; title?: ReactNode }) {
+/** `after`: rows that are no setting, drawn after `only`'s in its group. */
+export function SettingValues({ page, only, title, after }: { page: SettingsPage; only?: string[]; title?: ReactNode; after?: ReactNode }) {
   if (HOMES[page].settings.length === 0) return null;
-  return <Values page={page} only={only} title={title} />;
+  return <Values page={page} only={only} title={title} after={after} />;
 }
 
 /** `?key=serve.mode` lands on that field once the page is `ready`, as Compare's Go Active does. */
@@ -135,7 +135,7 @@ function useLanding(ready: boolean) {
   }, [ready, landing]);
 }
 
-function Values({ page, only, title }: { page: SettingsPage; only?: string[]; title?: ReactNode }) {
+function Values({ page, only, title, after }: { page: SettingsPage; only?: string[]; title?: ReactNode; after?: ReactNode }) {
   const loaded = useSettings();
   const draft = useDraft();
   useLanding(loaded.status === "ready" && !only);
@@ -150,6 +150,7 @@ function Values({ page, only, title }: { page: SettingsPage; only?: string[]; ti
           const field = fieldAt(fields, key);
           return field ? [<FieldEditor key={key} field={field} access={access} />] : [];
         })}
+        {after}
       </SettingsGroup>
     );
   }
@@ -304,7 +305,7 @@ function DnsNameRow() {
   );
 }
 
-/** Advanced's Matching: primary matching, always on, then each `matching` safety net with its switch and explainer (#2917). */
+/** Advanced's Matching: primary matching, always on, then each `matching` safety net as a setting row (#2917). */
 export function Matching() {
   const loaded = useSettings();
   const draft = useDraft();
@@ -314,44 +315,19 @@ export function Matching() {
   if (!section) return null;
   const access = settingsAccess(loaded.value, draft, "advanced");
   return (
-    <>
-      <h2 className="section-title">Matching</h2>
-      <div className="panel">
-        <table className="matching" data-section="matching">
-          <tbody>
-            <tr>
-              <td>
-                <Switch on disabled label={PRIMARY_MATCHING} onChange={() => {}} />
-              </td>
-              <td>{PRIMARY_MATCHING}</td>
-              <td>{PRIMARY_MATCHING_WORDS}</td>
-            </tr>
-            {section.fields.map((field) => {
-              const { value, original } = access.read(field.key);
-              const on = (value ?? field.default) !== false;
-              const changed = on !== ((original ?? field.default) !== false);
-              return (
-                <tr key={field.key} data-key={field.key} className={changed ? "changed" : undefined}>
-                  <td>
-                    <Switch on={on} label={field.key} disabled={field.pinned != null} onChange={(next) => access.write(field.key, next)} />
-                  </td>
-                  <td>
-                    <code>{field.key}</code>
-                  </td>
-                  <td>
-                    {field.description?.split("\n\n").map((paragraph, index) => (
-                      <p key={index} className={index > 0 ? "muted" : undefined}>
-                        {withCode(paragraph)}
-                      </p>
-                    ))}
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
+    <SettingsGroup title="Matching" data-section="matching">
+      <div className="field">
+        <FieldKey plain name={PRIMARY_MATCHING}>
+          <Help tip="matching.primary" about={PRIMARY_MATCHING} />
+        </FieldKey>
+        <div className="field-value">
+          <Switch on disabled label={PRIMARY_MATCHING} onChange={() => {}} />
+        </div>
       </div>
-    </>
+      {section.fields.map((field) => (
+        <FieldEditor key={field.key} field={field} access={access} />
+      ))}
+    </SettingsGroup>
   );
 }
 
@@ -389,19 +365,11 @@ function LetsEncrypt() {
           },
         }}
       />
-      <dl className="fields" data-key="certificate">
-        <dt>Certificate</dt>
-        <dd>
-          <span className={state === "failed" ? "pill pill-trouble" : state === "off" ? "pill pill-off" : "pill"}>{CERTIFICATE_WORDS[state]}</span>
-          {expires_at && <> <When at={expires_at} /></>}
-        </dd>
-        {reason && (
-          <>
-            <dt>Reason</dt>
-            <dd>{reason}</dd>
-          </>
-        )}
-      </dl>
+      <PlainRow name="Certificate" data-key="certificate">
+        <span className={state === "failed" ? "pill pill-trouble" : state === "off" ? "pill pill-off" : "pill"}>{CERTIFICATE_WORDS[state]}</span>
+        {expires_at && <When at={expires_at} />}
+      </PlainRow>
+      {reason && <PlainRow name="Reason">{reason}</PlainRow>}
     </>
   );
 }
@@ -410,7 +378,7 @@ function LetsEncrypt() {
  * Where films and shows come from, as one switch over `metadata.films` and `metadata.shows`: on, both through the
  * relay, with its address; off, TMDB for films and TheTVDB for shows, with their keys.
  */
-export function MetadataSources() {
+export function MetadataSources({ children }: { children?: ReactNode }) {
   const loaded = useSettings();
   const secrets = useSecretList();
   const draft = useDraft();
@@ -461,6 +429,7 @@ export function MetadataSources() {
           {show("tvdb.pin")}
         </>
       )}
+      {children}
     </SettingsGroup>
   );
 }
@@ -512,6 +481,27 @@ export async function saveItems(config: { kind: string; id: string; item: unknow
   }
 }
 
+/**
+ * The longest key any Settings page draws, with its `?`, out of sight: `useKeyColumn` measures it with the page's own
+ * keys, so every Settings page starts its controls at one x.
+ */
+export function KeyRuler() {
+  const settings = useSettings();
+  const schema = useLoad("config_schema", () => call<ConfigSchemaOutput>("config_schema", {}), false);
+  if (settings.status !== "ready" || schema.status !== "ready") return null;
+  const keys = (fields: Field[], base = ""): string[] => fields.flatMap((field) => [`${base}${field.key}`, ...keys(field.fields, base)]);
+  const longest = [...keys(settings.value.fields), ...keys(schema.value.fields[LIBRARY] ?? [], `${LIBRARY}.`)].reduce((a, b) => (b.length > a.length ? b : a), "");
+  return (
+    <span className="visually-hidden key-ruler" aria-hidden="true">
+      <FieldKey name={longest}>
+        <button type="button" className="help-mark" tabIndex={-1}>
+          ?
+        </button>
+      </FieldKey>
+    </span>
+  );
+}
+
 /** The one Library item's fields; never removed whole (#1854). */
 function LibraryItem() {
   const kind = LIBRARY;
@@ -523,9 +513,8 @@ function LibraryItem() {
   if (list.status !== "ready" || schema.status !== "ready") return <Loading />;
   const file = list.value.kinds[0]?.items.find((item) => item.id === LIBRARY);
   if (!file && !draft.items[`${kind}/${LIBRARY}`]) return null;
-  const changed = draft.items[`${kind}/${LIBRARY}`] !== undefined;
   return (
-    <SettingsGroup title={groupWords(LIBRARY)} className={`config-item${changed ? " changed" : ""}`} data-item={`${kind}/${LIBRARY}`} data-section={LIBRARY}>
+    <SettingsGroup title={groupWords(LIBRARY)} className="config-item" data-item={`${kind}/${LIBRARY}`} data-section={LIBRARY}>
       {/* #1919: the keys are stored bare; the page shows them under their base, as every other key. */}
       <ItemFields kind={kind} id={LIBRARY} fields={schema.value.fields[kind] ?? []} file={file} base={LIBRARY} />
     </SettingsGroup>
@@ -550,7 +539,8 @@ export function useItemAccess(props: { kind: string; id: string; file?: Item; se
     read: (key) => ({ value: at(item, key), original: at(original === undefined ? item : original, key) }),
     write: (key, value) => replace(withAt(item, key, value)),
     pinned: (key) => at(item, key) !== undefined,
-    ...errorLookup(errors),
+    // A refusal of the file on disk stands at its field until that field is edited.
+    ...errorLookup([...errors, ...(file?.errors ?? []).filter((error) => error.field !== "" && same(at(item, error.field), at(original, error.field)))]),
     // Each Media path is edited in its own dialog, and the Defaults on their cards (`MediaPaths`).
     shows: (field) => !(kind === LIBRARY && (field.key === "media_paths" || DEFAULT_KEYS.includes(field.key))),
     inForce: inForce && ((field) => inForce(item, field)),
@@ -570,11 +560,12 @@ export function MediaPathPromise() {
 }
 
 /** What refused a Config item, on disk or in the last save, that no field of `fields` shows beside it. */
-export function ItemErrors({ file, errors, fields }: { file?: Item; errors: SaveFieldError[]; fields: Field[] }) {
-  const unplaced = errors.filter((error) => !fields.some((field) => error.field === field.key || error.field.startsWith(`${field.key}.`)));
+export function ItemErrors({ file, errors, fields, elsewhere = [] }: { file?: Item; errors: SaveFieldError[]; fields: Field[]; elsewhere?: string[] }) {
+  const placed = (error: { field: string }) =>
+    elsewhere.includes(error.field) || fields.some((field) => error.field === field.key || error.field.startsWith(`${field.key}.`));
   return (
     <>
-      {[...(file?.errors ?? []), ...unplaced].map((error, index) => (
+      {[...(file?.errors ?? []), ...errors].filter((error) => !placed(error)).map((error, index) => (
         <FieldError key={index} field={error.field}>
           {error.message}
         </FieldError>
@@ -589,7 +580,7 @@ function ItemFields(props: { kind: string; id: string; fields: Field[]; file?: I
   const { access, drafted, errors } = useItemAccess(props);
   return (
     <>
-      <ItemErrors file={file} errors={errors} fields={fields.filter((field) => access.shows?.(field) ?? true)} />
+      <ItemErrors file={file} errors={errors} fields={fields.filter((field) => access.shows?.(field) ?? true)} elsewhere={kind === LIBRARY ? DEFAULT_KEYS : []} />
       {(file?.item !== null || drafted) && (
         <SecretNamesUnder value={`${kind}.${id}.`}>
           <HintScope value={`${kind}.`}>
@@ -612,9 +603,8 @@ export function ConfigList({ kind }: { kind: string }) {
   const [saves, setSaves] = useState(0);
   const one = configKindOne(kind) ?? kind;
   const many = configKindMany(kind) ?? kind;
-  const empty = list.status === "ready" && (list.value.kinds[0]?.items ?? []).length === 0;
   const tip = `connections.${kind}`;
-  const head = <ListHead title={tipText(tip) ? <>{many} <Help tip={tip} about={many} /></> : many} add={empty ? <ButtonSecondary label={`Add ${one}`} onClick={() => setOpen({})}>Add</ButtonSecondary> : <ButtonPrimary label={`Add ${one}`} onClick={() => setOpen({})}>Add</ButtonPrimary>} />;
+  const head = <ListHead title={tipText(tip) ? <>{many} <Help tip={tip} about={many} /></> : many} add={<ButtonPrimary label={`Add ${one}`} onClick={() => setOpen({})}>Add</ButtonPrimary>} />;
   if (list.status !== "ready") {
     return (
       <>
@@ -900,7 +890,8 @@ type Moving = { id: string; kind: string; by: -1 | 1; n: number };
  * The Media paths as a board: a column per Kind, each its cards in Config's order and its Default last (#2518), then
  * those that take nothing new. The one form adds and edits one.
  */
-export function MediaPaths(props: { kinds?: readonly string[] }) {
+/** `page`: the page's title, whose head takes Explain and Add, so they share one line with the page's Save (rule 34). */
+export function MediaPaths(props: { kinds?: readonly string[]; page?: string }) {
   const kinds = props.kinds ?? RULE_KINDS;
   const loaded = useMediaPaths();
   const list = useLibraryConfig();
@@ -980,6 +971,8 @@ export function MediaPaths(props: { kinds?: readonly string[] }) {
         .finally(() => queue.current.waiting--);
     };
     const columns = columnsOf(kinds, placed, item);
+    const defaultError = (kind: string) =>
+      [...page.errors.filter((error) => error.kind === LIBRARY), ...(savedItem?.errors ?? [])].find((error) => error.field === defaultKey(kind))?.message;
     const move = (kind: string, cards: Placed[], index: number, by: -1 | 1) => {
       const entries = media_paths ?? [];
       const find = (id: string) => entries.find((entry) => idOf(entry) === id);
@@ -1082,6 +1075,7 @@ export function MediaPaths(props: { kinds?: readonly string[] }) {
                     placed={placed}
                     coveredBy={covered}
                     suffix={fallback ? suffix(fallback.id, `${kind} default`, everyOther(kind)) : ""}
+                    error={defaultError(kind)}
                     onChange={(id) => change(kind, id)}
                     onEdit={() => fallback && setOpen({ id: fallback.id })}
                     removal={fallback && removal(fallback, suffix(fallback.id, `${kind} default`, everyOther(kind)))}
@@ -1137,22 +1131,24 @@ export function MediaPaths(props: { kinds?: readonly string[] }) {
   };
   // An unreadable Library file is fixed on disk, not here.
   const addable = list.status === "ready" && schema.status === "ready" && savedItem?.item !== null;
+  const actions = (
+    <>
+      <button type="button" aria-pressed={explained} onClick={() => setExplained(!explained)}>
+        {EXPLAIN_LABEL}
+      </button>
+      {addable && <ButtonPrimary label="Add Media path" onClick={() => setOpen({})}>Add</ButtonPrimary>}
+    </>
+  );
   return (
     <>
+      {props.page && <PageHead title={props.page} actions={actions} />}
       <ListHead
         title={
           <>
             Media paths <MediaPathOrderHelp />
           </>
         }
-        add={
-          <>
-            <button type="button" aria-pressed={explained} onClick={() => setExplained(!explained)}>
-              {explained ? EXPLAIN_LABEL.shut : EXPLAIN_LABEL.open}
-            </button>
-            {addable && <ButtonPrimary label="Add Media path" onClick={() => setOpen({})}>Add</ButtonPrimary>}
-          </>
-        }
+        add={!props.page && actions}
       />
       {body()}
     </>
@@ -1398,13 +1394,15 @@ function DefaultCard(props: {
   onChange: (id: string) => void;
   onEdit: () => void;
   removal?: Removal;
+  /** What refused this Kind's Default, in the last save or on disk. */
+  error?: string;
 }) {
   const { kind, entry, suffix } = props;
   const [changing, setChanging] = useState(false);
   const remove = useRemove(props.removal ?? { id: "", named: "", others: [], defaultOf: [], onRemove: () => {} });
   const words = everyOther(kind);
   return (
-    <div className="media-default" data-media-path={entry?.id} data-kind={kind}>
+    <div className={props.error ? "media-default invalid" : "media-default"} data-media-path={entry?.id} data-kind={kind}>
       <span className="media-default-head">
         <span>
           {words}
@@ -1451,6 +1449,7 @@ function DefaultCard(props: {
           <PathName path={entry.path} />
         </span>
       )}
+      {props.error && <FieldError>{props.error}</FieldError>}
       {remove.confirm}
     </div>
   );
@@ -1488,7 +1487,7 @@ function DefaultPicks(props: { kind: string; words: string; entry?: Placed; plac
           </span>
         </button>
       ))}
-      <button type="button" className="link" onClick={props.onClose}>
+      <button type="button" onClick={props.onClose}>
         Cancel
       </button>
     </div>
@@ -1695,6 +1694,15 @@ function MediaPathFields(props: Parameters<typeof MediaPathDialog>[0] & { latest
   return (
     <DraftDialog
       label={adding ? "Add Media path" : id}
+      head={
+        adding ? (
+          <div className="dialog-head">
+            <h2>
+              Add Media path <Help tip="storage.scan_reads_only" about="Add Media path" />
+            </h2>
+          </div>
+        ) : undefined
+      }
       name={id}
       dirty={adding ? !same(added, BLANK_MEDIA_PATH) : draft.changes > 0}
       submit={adding ? "Add" : "Save"}
@@ -1749,7 +1757,6 @@ function MediaPathFields(props: Parameters<typeof MediaPathDialog>[0] & { latest
           <FieldEditor key={child.key} field={child} access={library} />
         ))}
       </HintScope>
-      {adding && <MediaPathPromise />}
     </DraftDialog>
   );
 }

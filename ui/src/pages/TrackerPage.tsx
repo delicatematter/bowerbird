@@ -1,5 +1,6 @@
 // A Tracker's own page, `/settings/trackers/<id>`, and the add page at `/settings/trackers/new` (#1217).
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
+import { useKeyColumn } from "../key-column";
 import { call } from "../api";
 import { ErrorBox, Loading, NotFound, When, announceChange, toOperationError, useAction, useLoad, useMediaPaths } from "../common";
 import { Confirm, useConfirm } from "../confirm";
@@ -135,11 +136,12 @@ function TrackerForm({ id: address, picked, setPicked }: { id: string; picked?: 
       submit={adding ? "Add" : "Save"}
       ready={ready}
       top={!adding}
+      bottom={adding}
       after={!adding && <RemoveTracker id={id} name={title} />}
     >
       <ItemErrors file={file} errors={errors} fields={fields} />
       <SecretNamesUnder value={`tracker.${id}.`}>
-        <div className="tracker-sections">
+        <Sections>
           {(COLUMNS as Section[][]).map((column) => (
             <div key={column[0]} className="tracker-column">
               {column.map((section) =>
@@ -171,9 +173,20 @@ function TrackerForm({ id: address, picked, setPicked }: { id: string; picked?: 
               )}
             </div>
           ))}
-        </div>
+        </Sections>
       </SecretNamesUnder>
     </DraftPage>
+  );
+}
+
+/** The two columns of panels, their key column their own widest key: the page-wide one leaves a half-width panel no room. */
+function Sections({ children }: { children: ReactNode }) {
+  const box = useRef<HTMLDivElement>(null);
+  useKeyColumn(box);
+  return (
+    <div className="tracker-sections" ref={box}>
+      {children}
+    </div>
   );
 }
 

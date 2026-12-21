@@ -169,16 +169,11 @@ function Board({ saved, fields, band, removeRefused }: BoardProps) {
       summary={`${differing} of ${countOf(known.length, "Title")} ${known.length === 1 ? "differs" : "differ"}`}
       actions={
         <>
+          {/* The count stands before Apply, as every Settings page's stands before Save, and grows leftward (rule 34). */}
+          {changes > 0 && <span className="changed-count">{dotJoined([`${changes} changed`, searches > 0 && countOf(searches, "search", "searches")])}</span>}
           <button type="button" className="primary" disabled={changes === 0 || busy} aria-busy={busy || undefined} onClick={apply}>
-            {changes > 0 ? (
-              <>
-                Apply · <span className="changed-count">{dotJoined([countOf(changes, "change"), searches > 0 && countOf(searches, "search", "searches")])}</span>
-              </>
-            ) : (
-              "Apply"
-            )}
+            Apply
           </button>
-          {/* After Apply, as Cancel follows Save: Apply's count grows leftward and moves nothing (rule 34). */}
           <ResetIconButton disabled={changes === 0 || busy} onClick={reset} />
         </>
       }
@@ -489,9 +484,9 @@ function ProfilePanel(props: {
               <tr>
                 <th className="num">Level</th>
                 <th>Resolution</th>
-                <Th tip="column.min">Min</Th>
+                <Th tip="column.min">Smallest</Th>
                 <Th tip="column.target">Target</Th>
-                <Th tip="column.max">Max</Th>
+                <Th tip="column.max">Largest</Th>
                 <th>{PREFER_HDR_WORD}</th>
                 <th />
               </tr>
@@ -553,9 +548,9 @@ function LevelRow(props: {
           ))}
         </select>
       </td>
-      {rate("min", "Min")}
+      {rate("min", "Smallest")}
       {rate("target", "Target")}
-      {rate("max", "Max")}
+      {rate("max", "Largest")}
       <td data-label={PREFER_HDR_WORD}>
         <Switch label={`${name} ${PREFER_HDR_WORD}`} on={level.prefer_hdr ?? false} onChange={(on) => set((l) => void (l.prefer_hdr = on || undefined))} />
       </td>

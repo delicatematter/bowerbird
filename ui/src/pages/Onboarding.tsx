@@ -325,7 +325,10 @@ function AgentStep({ pathless, skip }: { pathless: boolean; skip: SkipButton }) 
       {tokens.status === "failed" && <ErrorBox error={tokens.error} />}
       {tokens.status === "ready" && (
         <dl className="fields">
-          <McpAddress address={tokens.value.mcp_url} />
+          <dt>MCP</dt>
+          <dd className="copyable">
+            <McpAddress address={tokens.value.mcp_url} />
+          </dd>
           <dt>
             Tokens <Help tip="tokens" about="Tokens" />
           </dt>
