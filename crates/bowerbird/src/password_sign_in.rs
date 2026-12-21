@@ -339,13 +339,12 @@ mod tests {
         assert_eq!(on["client_id"], json!("c"), "{on}");
     }
 
-    /// #2944: what an older build stored locks nobody out. Its OIDC block, with no `enabled`,
-    /// reads as on; its `auth.password_sign_in: false` is not read, so a password signs in.
+    /// #2944: what an older build stored locks nobody out: its OIDC block, with no `enabled`,
+    /// reads as on, and a password signs in.
     #[tokio::test]
     async fn an_older_store_starts_with_oidc_on_and_password_sign_in_on() {
         let dir = tempfile::tempdir().expect("temp dir");
-        let older = format!("{OIDC}  password_sign_in: false\n");
-        let app = with_settings(dir.path(), &older).expect("starts");
+        let app = with_settings(dir.path(), OIDC).expect("starts");
         assert!(app.auth.oidc_running());
         ada(&app).await;
         assert!(password_signs_in(&app).await);

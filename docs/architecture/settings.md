@@ -1,7 +1,7 @@
 # Settings
 
 ### Each crate claims its own section
-**Chose:** a crate defines `<Area>Settings: SettingsSection` and the binary passes `settings.section()?` to its `register`; `Settings::finish` composes the schema, and rejects a top-level key nobody claimed that the environment sets.
+**Chose:** a crate defines `<Area>Settings: SettingsSection` and the binary passes `settings.section()?` to its `register`; `Settings::finish` composes the schema, and refuses a key no section has.
 **Over:** one `Settings` struct with a field per crate.
 **Because:** the same reasons as [explicit registration](operations.md#explicit-registration-one-line-per-crate). The cost: the fields exist only after the registry is built. A file that fails to load is repaired from its error alone: `settings_get` answers only once Bowerbird runs.
 
@@ -27,14 +27,14 @@
 **Because:** with two files a reset had to save the default over the file's value, and a reset on Downloads once wrote null over `qbittorrent.url` and turned the client off (#747); one file has one answer to "where is this set". The cost: comments in `settings.yaml` are lost at the first save, and a read-only `settings.yaml` (a ConfigMap) makes every save fail; such a deployment sets keys by environment instead.
 **Revisit if:** a deployment needs `settings.yaml` read-only and saves through the page.
 
-### A key no Field names is dropped, and raises a Warning
-**Chose:** a key in `settings.yaml` or a Config item's file that no Field names (the walk `settings_get` and `config_schema` serve) is left out at start, named in one WARN line, and raises one `unknown_key` Warning naming the file and the key (#1805). A start or a save that no longer finds it closes it; the next save of its file writes it out. `settings_save` refuses one by name, and the environment stays strict. A known key of the wrong type still stops the start.
-**Over:** `deny_unknown_fields` refusing the start; keeping it, listing it on the Settings pages and removing it by a reset (#561), which nobody asked for (#746); a log line alone; a migration per rename.
-**Because:** an upgrade that removes or renames a key must not cost a start of an instance whose state is kept, and a person must see what it dropped: a log line reaches no one (the project's ruling on #1805).
+### A key no Field names refuses the start
+**Chose:** a key in `settings.yaml` or a Config item's file that no Field names (the walk `settings_get` and `config_schema` serve) stops the start. So does a `BOWERBIRD_*` name with `__` that sets no key, and a setting's name typed with one `_`. The error lists every one with its file or variable, and the known key it resembles: the nearest by letters changed, at most a third of them. A save over a `settings.yaml` edited by hand to hold one is refused the same way. A Config item edited while Bowerbird runs keeps running without the key, logged, until the next start or save.
+**Over:** leaving the key out with a Warning (#1805): `serve.mode: shadow`, renamed to `server.mode`, read as unset and started Active; a table of old names; refusing every `BOWERBIRD_*` name, since Kubernetes sets `BOWERBIRD_SERVICE_HOST` and `BOWERBIRD_PORT` for a Service named `bowerbird`.
+**Because:** a setting that reads as unset can act on the library, and a Warning is seen only after. The cost: an upgrade that removes or renames a key does not start until the file is edited; its error names each key.
 
 ### Every key is `section.name`
 **Chose:** every key sits under the section the page shows it in: a setting under its `settings.yaml` section, a Tracker's plain under `tracker.` (`tracker.url`, `tracker.search_for`), with only `rate_limit` and `seeding` as groups. The page's headings are not in the keys. A Tracker's sign-in values are plain keys too, named by its Adapter's `access` (`api_key`, `username`), and an Adapter may name none a Tracker already has. `config_schema` serves them as one Field, `*`. A name whose value is a switch, a list or a group is an unknown key. Pages show each key whole, a Tracker's after `tracker.`. Renamed, with no alias: a Tracker's `site.<name>`, `searching.<name>` and `access.<name>` to `<name>`; `result_pages_per_search` to `pages_per_search`; a Rate limit's `burst` to `at_once` and `quota` to `daily`; `seeding.when` to `seeding.remove_when`. An item edited as one form (a Profile, the Library, a Jellyfin server, an Adapter) keeps its keys bare under the item until the project rules (#1919).
-**Over:** bare keys on a page beside prefixed ones; a middle level named after the page's heading; reading the old names as aliases; a start rewrite of old files. An old key raises an `unknown_key` Warning instead, and a person saves the new one: there is no data to keep.
+**Over:** bare keys on a page beside prefixed ones; a middle level named after the page's heading; reading the old names as aliases; a start rewrite of old files. An old key refuses the start, and a person writes the new one: there is no data to keep.
 **Because:** a product decision. A Tracker's `adapter` is one key, as `rate_limit` is (#1810). On `site.access` holding `api_key`: Plain keys are shorter.
 
 ### A length of time is a Span; no key names its unit
@@ -106,7 +106,7 @@ The two file switches left `engine` for their own `storage` section, shown on Se
 | `storage.take_files_it_cannot_check` | `storage.allow_unchecked_files` |
 | Library `ask_before_dropping_more_than` | `ask_when_missing_more_than` |
 
-An older key in `settings.yaml` is left out as unknown, and its Warning names it. An instance with `serve.mode: shadow` there starts Active, so set `server.mode` before the upgrade. Three environment names a deploy sets stay: `BOWERBIRD_SERVE__LISTEN`, `BOWERBIRD_SERVE__MODE` and `BOWERBIRD_AUTH__PUBLIC_URL` set `server.listen`, `server.mode` and `server.public_url` (`KEPT_ENV`). A stored `feed_poll` Schedule reads as `new_releases`. The metrics are `bowerbird_new_releases_failing` and `bowerbird_new_releases_failures_total`, and the Secrets of Let's Encrypt `server.lets_encrypt.*`: a certificate stored under the old name is not read, and a new one is requested.
+An older key in `settings.yaml` refuses the start by name. Three environment names a deploy sets stay: `BOWERBIRD_SERVE__LISTEN`, `BOWERBIRD_SERVE__MODE` and `BOWERBIRD_AUTH__PUBLIC_URL` set `server.listen`, `server.mode` and `server.public_url` (`KEPT_ENV`). A stored `feed_poll` Schedule reads as `new_releases`. The metrics are `bowerbird_new_releases_failing` and `bowerbird_new_releases_failures_total`, and the Secrets of Let's Encrypt `server.lets_encrypt.*`: a certificate stored under the old name is not read, and a new one is requested.
 **Over:** a key named after the area of the code that reads it; new environment names, which a deploy's image and manifest would have to change with the build.
 **Because:** a person looks for a setting by where it is shown and what it does.
 
@@ -156,12 +156,12 @@ A Rate limit's `daily` takes only a day (`1000/d`). `tmdb.rate_limit` in `settin
 **Because:** the stored Rate limit counts a UTC day (`quota_day`), so a quota over another Span would need a new stored window for no tracker that asks for one. Writing the day in the value keeps the one form every count per time has.
 
 ### A cadence is a Span, never a count per time
-**Chose:** how often something runs is the Span between runs: a Schedule's `when`, and `schedules.search_every` (`15m`, #1807). A Frequency is only a limit on calls (`calls`, `daily`). The key it replaced, which held a count per hour, is dropped at start as an unknown key, and the default holds.
+**Chose:** how often something runs is the Span between runs: a Schedule's `when`, and `schedules.search_every` (`15m`, #1807). A Frequency is only a limit on calls (`calls`, `daily`). The key it replaced, which held a count per hour, refuses the start as an unknown key.
 **Over:** a count per hour; rewriting the old key at start.
-**Because:** a product decision. The old key follows the rule above that an old settings key is dropped as unknown; the `per_minute` rewrite carries a hand-set number, and the backlog search's pace was only ever its default. The cost: a pace set by hand goes back to `15m` until set again.
+**Because:** a product decision. The old key follows the rule above for an unknown key; the `per_minute` rewrite carries a hand-set number, and the backlog search's pace was only ever its default. The cost: a pace set by hand is set again.
 
 ### A Secret field holding no name is left out at start
-**Chose:** a start leaves out a Secret field whose value is not a Secret's name under its section and logs its key alone, as an unknown key; the next save writes it out of the file. A required settings one (`auth.oidc.client_secret`) then names its own place, set or not, so the start goes on and its group reads Not set up until the Secret is filled. A Config item file holding one that is neither set nor its own is left out, named in `config_list` by field.
+**Chose:** a start leaves out a Secret field whose value is not a Secret's name under its section and logs its key alone; the next save writes it out of the file. A required settings one (`auth.oidc.client_secret`) then names its own place, set or not, so the start goes on and its group reads Not set up until the Secret is filled. A Config item file holding one that is neither set nor its own is left out, named in `config_list` by field.
 **Over:** stopping the start for every one, as a known key of the wrong type does.
 **Because:** such a value is most likely a secret typed in by hand (invariant 6); the start must not serve, log or echo it, and an instance holding one from before must still start. The cost: that setting runs at its default until the name is fixed.
 

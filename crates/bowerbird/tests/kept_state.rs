@@ -237,8 +237,13 @@ fn shadow_ids(dir: &Path) {
 /// Adapter (#1812, which has no migration): a Tracker's `script:` is `adapter:`, and
 /// `config/tracker_scripts/` is `config/adapters/`. A Tracker still in `config/indexers/`
 /// (#1217 moves it at the start) takes the same edit. So does the move of each `site`,
-/// `site.access` and `searching` entry to a key of the Tracker.
+/// `site.access` and `searching` entry to a key of the Tracker. A key this build does not know
+/// refuses the start, so `feed` and what #1055 removed go too.
 fn hand_edited(dir: &Path) {
+    let settings = dir.join("state/settings.yaml");
+    let yaml = std::fs::read_to_string(&settings).unwrap();
+    let yaml = yaml.replace("downloads:\n  give_up_after_minutes: 90\n", "");
+    std::fs::write(&settings, yaml).unwrap();
     let config = dir.join("state/config");
     for folder in ["indexers", "trackers"] {
         let Ok(entries) = std::fs::read_dir(config.join(folder)) else {
@@ -257,6 +262,7 @@ fn hand_edited(dir: &Path) {
                         Some(id) => Some(format!("adapter:{id}")),
                         None if !sectioned => Some(line.to_owned()),
                         None if line.ends_with(':') => None,
+                        None if line.trim_start().starts_with("feed:") => None,
                         None => Some(line.trim_start().to_owned()),
                     }
                 })
@@ -941,25 +947,9 @@ async fn a_newer_build_reads_every_kept_row() {
 
     let warnings = bowerbird.call("warning_list", json!({})).await;
     let warnings = warnings["items"].as_array().unwrap();
-    // Plus those this start raised: settings.yaml keeps a key #1055 removed (#1805), and
-    // one.yaml a key #3083 renamed.
-    let dropped: Vec<&Value> = (warnings.iter())
-        .filter(|warning| warning["kind"] == "unknown_key")
-        .collect();
-    assert_eq!(
-        dropped
-            .iter()
-            .map(|warning| &warning["reason"])
-            .collect::<Vec<_>>(),
-        [
-            "settings.yaml: downloads.give_up_after_minutes",
-            "trackers/one.yaml: feed"
-        ],
-        "unknown keys"
-    );
     assert_eq!(
         warnings.len(),
-        count(&store, "warning") + dropped.len(),
+        count(&store, "warning"),
         "every Warning: {warnings:?}"
     );
     for warning in warnings {
@@ -1266,7 +1256,7 @@ fn with_old_counts(dir: &Path) {
     };
     append(
         "state/settings.yaml",
-        "indexers:\n  comb_per_hour: 2\ntmdb:\n  rate_limit: {per_minute: 40, burst: 8}\n",
+        "tmdb:\n  rate_limit: {per_minute: 40, burst: 8}\n",
     );
     append(
         "state/config/indexers/example.yaml",
@@ -1370,8 +1360,6 @@ async fn starts_with_trackers(dir: &Path) {
 
     let settings = bowerbird.call("settings_get", json!({})).await;
     let values = &settings["values"];
-    // A key no Field names is dropped, not rewritten (#1807).
-    assert!(values["trackers"]["comb_per_hour"].is_null(), "{settings}");
     assert_eq!(
         values["tmdb"]["rate_limit"],
         json!({"calls": "40/m", "at_once": 8}),
@@ -1471,42 +1459,29 @@ fn config_items(config: &Value, kind: &str) -> Vec<(String, Value)> {
         .collect()
 }
 
-/// #1812: a store with the names before the Adapter rename starts and refuses each Tracker
-/// by its `script`, which no Secret is named after, with a Warning for each other key it no
-/// longer reads.
-#[tokio::test]
-async fn a_store_with_tracker_script_names_refuses_its_trackers_by_key() {
+/// A store with the names before the Adapter rename (#1812) refuses the start, naming every
+/// key it no longer reads and its file.
+#[test]
+fn a_store_with_old_names_refuses_the_start_naming_each_key() {
     let dir = tracker_script_copy();
-    let log = Arc::new(Mutex::new(Vec::new()));
-    let bowerbird = started(dir.path(), &log).await;
-    let config = bowerbird.call("config_list", json!({})).await;
-    assert_eq!(config_items(&config, "adapter"), [], "{config}");
-    let trackers = config_items(&config, "tracker");
-    assert_eq!(trackers.len(), 2, "{config}");
-    for (id, errors) in trackers {
-        let fields: Vec<&Value> = errors
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|e| &e["field"])
-            .collect();
-        assert_eq!(fields, ["script", "url", "adapter"], "{id}: {errors}");
-    }
-    let warnings = bowerbird.call("warning_list", json!({})).await;
-    let mut dropped: Vec<&str> = (warnings["items"].as_array().unwrap().iter())
-        .filter(|warning| warning["kind"] == "unknown_key")
-        .map(|warning| warning["reason"].as_str().unwrap())
-        .collect();
-    dropped.sort_unstable();
-    assert_eq!(
-        dropped,
-        [
-            "settings.yaml: downloads.give_up_after_minutes",
-            "trackers/one.yaml: searching",
-            "trackers/one.yaml: site",
-            "trackers/example.yaml: site",
-        ]
+    let settings = dir.path().join("state/settings.yaml");
+    let stderr = refused_start(dir.path(), &[]);
+    let named = format!(
+        "file {}: unknown key `downloads.give_up_after_minutes`",
+        settings.display()
     );
+    assert!(stderr.contains(&named), "{named} in: {stderr}");
+
+    std::fs::write(&settings, "").unwrap();
+    let stderr = refused_start(dir.path(), &[]);
+    let named = |file: &str, key: &str| {
+        let file = dir.path().join("state/config/trackers").join(file);
+        let named = format!("file {}: unknown key `{key}`", file.display());
+        assert!(stderr.contains(&named), "{named} in: {stderr}");
+    };
+    named("one.yaml", "searching");
+    named("one.yaml", "site");
+    named("example.yaml", "site");
 }
 
 /// The fixture's Site session sealed again, as [`seal_moved_secrets`] seals the Secrets:
@@ -1626,7 +1601,7 @@ async fn the_first_start_moves_the_downloads_seeding_settings_onto_each_tracker(
         let dir = fixture_copy();
         let settings = dir.path().join("state/settings.yaml");
         let mut yaml = std::fs::read_to_string(&settings).unwrap();
-        yaml.push_str(&format!("  {keys}"));
+        yaml.push_str(&format!("downloads:\n  {keys}"));
         std::fs::write(&settings, yaml).unwrap();
         let example = dir.path().join("state/config/indexers/example.yaml");
         let mut item = std::fs::read_to_string(&example).unwrap();

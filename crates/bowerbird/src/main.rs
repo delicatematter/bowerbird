@@ -48,6 +48,7 @@ mod search_by_id;
 mod secret_command;
 #[cfg(test)]
 mod secret_values;
+mod secrets_in_environment;
 mod serve;
 #[cfg(test)]
 mod settings_homes;
@@ -63,7 +64,6 @@ mod tuning_save;
 mod tvdb_source;
 #[cfg(test)]
 mod ui_types;
-mod unknown_keys;
 #[cfg(test)]
 mod writes;
 
@@ -117,7 +117,7 @@ struct App {
     compare: Option<bowerbird_compare::Poller>,
     /// What MCP's tool list says in place of an embedded Config item.
     config_pointers: bowerbird::mcp::ConfigPointers,
-    unknown_keys: unknown_keys::UnknownKeys,
+    secrets_in_environment: secrets_in_environment::SecretsInEnvironment,
     save_path_overlap: save_path_overlap::SavePathOverlap,
     password_sign_in: password_sign_in::PasswordSignIn,
     lets_encrypt: lets_encrypt::LetsEncrypt,
@@ -484,6 +484,7 @@ fn app(
     settings.section::<appearance::AppearanceSettings>()?;
     // Last: it rejects any section no crate claimed above.
     let saved = Arc::new(bowerbird_settings::SavedSettings::new(settings.finish()?));
+    config.refuse_unknown_keys()?;
     bowerbird_settings::register(&mut registry, &saved)?;
     let mut own_secrets = vec![(bowerbird_auth::session_key(), bowerbird_auth::SESSION_USE)];
     own_secrets.extend(lets_encrypt::own_secrets());
@@ -511,9 +512,8 @@ fn app(
         store: store.clone(),
         bus: bus.clone(),
     };
-    let unknown_keys = unknown_keys::UnknownKeys {
+    let secrets_in_environment = secrets_in_environment::SecretsInEnvironment {
         saved: Arc::clone(&saved),
-        config,
         store: store.clone(),
         bus,
     };
@@ -528,7 +528,7 @@ fn app(
         saved,
         compare,
         config_pointers,
-        unknown_keys,
+        secrets_in_environment,
         save_path_overlap,
         password_sign_in,
         lets_encrypt,
@@ -844,7 +844,7 @@ async fn run() -> anyhow::Result<Exit> {
         saved,
         compare,
         config_pointers,
-        unknown_keys,
+        secrets_in_environment,
         save_path_overlap,
         password_sign_in,
         lets_encrypt,
@@ -863,7 +863,7 @@ async fn run() -> anyhow::Result<Exit> {
     })
     .await??;
     warn_left_out(saved.running());
-    unknown_keys.start().await;
+    secrets_in_environment.start().await;
     save_path_overlap.start().await;
     password_sign_in.start().await;
     if let Some(poller) = compare {
@@ -961,8 +961,8 @@ pub(crate) async fn ended(app: &App, started: &serde_json::Value) -> serde_json:
 
 /// Each settings key a start left out, by key alone: a Secret field's may hold a value.
 fn warn_left_out(settings: &bowerbird_settings::Effective) {
-    for (key, origin) in &settings.unknown {
-        tracing::warn!(key, %origin, "unknown key; left out");
+    for (key, origin) in &settings.secrets_in_environment {
+        tracing::warn!(key, %origin, "the environment sets no Secret; left out");
     }
     for (key, origin) in &settings.not_secret_names {
         tracing::warn!(key, %origin, "not a Secret's name; left out");

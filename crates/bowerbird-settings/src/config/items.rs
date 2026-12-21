@@ -6,8 +6,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use crate::{
-    Field, Prepared, SaveError, SavedSettings, drop_secret_values, drop_unknown, fields_of,
-    item_errors, message_without_value, take_own_secrets,
+    Field, Prepared, SaveError, SavedSettings, UnknownKey, drop_secret_values, drop_unknown,
+    fields_of, item_errors, message_without_value, take_own_secrets,
 };
 use bowerbird_core::EventBus;
 use bowerbird_core::config::{ChangedValue, changed_values, foreign_secrets, nests};
@@ -52,6 +52,9 @@ pub enum ConfigError {
     Serialize(String),
     #[error("{} and {} both exist: keep one", old.display(), new.display())]
     Both { old: PathBuf, new: PathBuf },
+    /// Refuses the start.
+    #[error("{}", (.0.iter()).map(|(path, unknown)| format!("file {}: {unknown}", path.display())).collect::<Vec<_>>().join("; "))]
+    UnknownKeys(Vec<(PathBuf, UnknownKey)>),
     #[error(transparent)]
     Store(#[from] StoreError),
     #[error(transparent)]
@@ -80,9 +83,10 @@ impl From<ConfigError> for OperationError {
             ConfigError::Store(error) => error.into(),
             ConfigError::Settings(error) => error.into(),
             ConfigError::Secrets(error) => error.into(),
-            ConfigError::Duplicate(_) | ConfigError::Serialize(_) | ConfigError::Both { .. } => {
-                Self::new(ErrorKind::Internal, error.to_string())
-            }
+            ConfigError::Duplicate(_)
+            | ConfigError::Serialize(_)
+            | ConfigError::Both { .. }
+            | ConfigError::UnknownKeys(_) => Self::new(ErrorKind::Internal, error.to_string()),
         }
     }
 }
@@ -340,9 +344,9 @@ impl Config {
         Ok(ids.filter_map(Result::ok).map(K::Id::from).collect())
     }
 
-    /// Each key in an item on disk that no field of its kind names, as `<folder>/<id>.yaml:
-    /// <key>`: what a load leaves out. Blocks on file I/O.
-    pub fn unknown_keys(&self) -> Result<Vec<String>, ConfigError> {
+    /// Fails on every key in an item on disk that no field of its kind names. Call once
+    /// every kind is claimed, at start. Blocks on file I/O.
+    pub fn refuse_unknown_keys(&self) -> Result<(), ConfigError> {
         let mut found = Vec::new();
         for (_, any) in &self.kinds {
             for (id, file) in read_folder(&self.dir.join(any.folder()))? {
@@ -350,11 +354,16 @@ impl Config {
                     continue;
                 };
                 for key in any.drop_unknown(&mut content) {
-                    found.push(format!("{}/{id}.{EXTENSION}: {key}", any.folder()));
+                    let file = format!("{}/{id}.{EXTENSION}", any.folder());
+                    found.push((self.dir.join(file), key));
                 }
             }
         }
-        Ok(found)
+        if found.is_empty() {
+            Ok(())
+        } else {
+            Err(ConfigError::UnknownKeys(found))
+        }
     }
 
     /// Every set Secret named in any item on disk, valid or not. An unset name is left out:
@@ -621,7 +630,7 @@ impl Config {
                 }
                 for unknown in any.drop_unknown(&mut item.clone()) {
                     errors.push(error(
-                        &unknown,
+                        &unknown.key,
                         "no such field; config_schema has the kind's fields".to_owned(),
                     ));
                 }
@@ -996,7 +1005,7 @@ trait AnyKind: Send + Sync {
     /// Why no item of the kind may be deleted; `None` allows it.
     fn refuse_delete(&self) -> Option<String>;
     /// Removes the keys of `item` no field names, which parsing leaves out, and answers them.
-    fn drop_unknown(&self, item: &mut Value) -> Vec<String>;
+    fn drop_unknown(&self, item: &mut Value) -> Vec<UnknownKey>;
     /// The kind's extra check, run on each item its receiver holds against `save_items`. Only
     /// the extra check: those items already passed `K::validate` at load or save.
     fn recheck(&self, save_items: &SaveItems) -> Vec<(ConfigItemId, ValidationError)>;
@@ -1195,7 +1204,7 @@ impl<K: ConfigKind> AnyKind for TypedKind<K> {
         take_own_secrets(&self.fields, "", item, &own, &is_set);
     }
 
-    fn drop_unknown(&self, item: &mut Value) -> Vec<String> {
+    fn drop_unknown(&self, item: &mut Value) -> Vec<UnknownKey> {
         drop_unknown(&self.fields, "", item)
     }
 
@@ -1224,10 +1233,10 @@ impl<K: ConfigKind> AnyKind for TypedKind<K> {
             match parsed {
                 Ok(item) => {
                     if let Ok(content) = &file.content {
-                        for key in self.drop_unknown(&mut content.clone()) {
+                        for unknown in self.drop_unknown(&mut content.clone()) {
                             tracing::warn!(
                                 file = format!("{}/{id}.{EXTENSION}", K::FOLDER),
-                                key,
+                                key = unknown.key,
                                 "unknown key; left out"
                             );
                         }
@@ -2125,11 +2134,28 @@ mod tests {
         assert_eq!(libraries.borrow().len(), 1);
     }
 
-    /// #652, #746: a key no field names, as after an upgrade removed or renamed one, is
-    /// left out at load and gone at the next save; a known key of the wrong type still
-    /// keeps the item out.
+    #[test]
+    fn an_unknown_key_in_an_item_refuses_naming_file_key_and_the_closest() {
+        let dir = TempDir::new().unwrap();
+        write(&dir, "films", "path: /films\n");
+        let (config, _) = config(&dir);
+        config.refuse_unknown_keys().unwrap();
+        write(&dir, "films", "path: /films\npaht: /f\nzzzzzz: 1\n");
+        let refused = config.refuse_unknown_keys().unwrap_err().to_string();
+        let film = file(&dir, "films");
+        let film = film.display();
+        assert_eq!(
+            refused,
+            format!(
+                "file {film}: unknown key `paht`, did you mean `path`?; \
+                 file {film}: unknown key `zzzzzz`"
+            )
+        );
+    }
+
+    /// One edited in while Bowerbird runs keeps the item loaded; the next save drops it.
     #[tokio::test]
-    async fn an_unknown_key_is_left_out_and_a_save_drops_it() {
+    async fn an_unknown_key_edited_in_while_running_is_left_out_and_a_save_drops_it() {
         let dir = TempDir::new().unwrap();
         write(&dir, "films", "path: /films\nold_name: 1\n");
         write(&dir, "shows", "path: [1]\nold_name: 1\n");

@@ -150,13 +150,6 @@ impl SavedSettings {
         &self.running
     }
 
-    /// Each key the next start leaves out as unknown, with where it was set: one
-    /// `settings.yaml` holds that no Field names, or a Secret field the environment sets.
-    pub fn unknown(&self) -> Result<BTreeMap<String, Origin>, SaveError> {
-        let next = self.next.lock().map_err(|_| SaveError::Poisoned)?;
-        Ok(next.unknown.clone())
-    }
-
     pub fn view(&self) -> Result<SettingsView, SaveError> {
         let next = self.next.lock().map_err(|_| SaveError::Poisoned)?.clone();
         Ok(SettingsView {
@@ -220,12 +213,11 @@ impl SavedSettings {
         for key in &keys {
             fill_groups(&all, &base, &mut file, key);
         }
-        // What a start leaves out is written out of the file: a key no Field names, and a
-        // Secret field the file holds no Secret's name in.
+        // What a start leaves out is written out of the file: a Secret field holding no
+        // Secret's name.
         let built = next.with_file(file.clone()).map_err(by_key)?;
         let file_origin = Origin::File(next.path());
-        let left_out: Vec<&String> = (built.unknown.iter())
-            .chain(&built.not_secret_names)
+        let left_out: Vec<&String> = (built.not_secret_names.iter())
             .filter(|(_, origin)| **origin == file_origin)
             .map(|(key, _)| key)
             .collect();
@@ -346,9 +338,15 @@ fn unchanged(next: &Effective, prepared: &Prepared) -> Result<(), SaveError> {
 fn by_key(errors: Vec<SettingsError>) -> Vec<ValidationError> {
     errors
         .into_iter()
-        .map(|error| match error {
-            SettingsError::Invalid { key, message, .. } => ValidationError::new(key, message),
-            other => ValidationError::new("", other.to_string()),
+        .flat_map(|error| match error {
+            SettingsError::Invalid { key, message, .. } => vec![ValidationError::new(key, message)],
+            SettingsError::Unknown(unknown) => (unknown.into_iter())
+                .map(|(unknown, origin)| {
+                    let message = format!("{origin}: {unknown}");
+                    ValidationError::new(unknown.key, message)
+                })
+                .collect(),
+            other => vec![ValidationError::new("", other.to_string())],
         })
         .collect()
 }
@@ -949,34 +947,20 @@ mod tests {
         assert_eq!(view.values["radarr"]["workers"], 2);
     }
 
-    /// What an upgrade that removed or renamed a key leaves behind.
-    const UNKNOWN: &str = "gone_section:\n  key: 1\nradarr:\n  renamed_key: 2\n  url: http://file\n  limit:\n    old: 3\n";
-
+    /// A save over a file edited by hand to hold one writes nothing: the next start would
+    /// refuse that file.
     #[test]
-    fn an_unknown_key_is_left_out_and_a_save_drops_it() {
-        let (dir, saved) = started(UNKNOWN);
-        let keys: Vec<&str> = saved.running().unknown.keys().map(String::as_str).collect();
+    fn an_unknown_key_edited_in_refuses_a_save_by_its_key() {
+        let (dir, saved) = started("");
+        let edited = "gone_section:\n  key: 1\nradarr:\n  limit:\n    dayly: 3\n";
+        write(dir.path(), edited);
+        let errors = save(&saved, json!({"radarr.workers": 5}), &[]).unwrap_err();
         assert_eq!(
-            keys,
-            ["gone_section", "radarr.limit.old", "radarr.renamed_key"]
+            fields_with_errors(errors),
+            ["radarr.limit.dayly", "gone_section.key"]
         );
-        let view = saved.view().unwrap();
-        assert!(!view.origins.contains_key("radarr.renamed_key"));
-        assert_eq!(view.values["radarr"]["url"], "http://file");
-        assert_eq!(view.values["radarr"]["limit"]["per_minute"], 60);
-        assert!(view.values.get("gone_section").is_none());
-        assert_eq!(text(dir.path()), UNKNOWN, "a start writes nothing");
-
-        let errors = save(&saved, json!({"gone_section": 1}), &[]).unwrap_err();
-        assert_eq!(fields_with_errors(errors), ["gone_section"]);
-        save(&saved, json!({"radarr.workers": 5}), &[]).unwrap();
-        let written = text(dir.path());
-        for kept in ["workers: 5", "url: http://file"] {
-            assert!(written.contains(kept), "{kept} in {written}");
-        }
-        for gone in ["gone_section", "renamed_key", "old:"] {
-            assert!(!written.contains(gone), "{gone} in {written}");
-        }
+        assert_eq!(text(dir.path()), edited);
+        assert!(start(dir.path()).is_err());
     }
 
     /// The Settings page saves each changed key alone (#1375).
@@ -1022,7 +1006,7 @@ mod tests {
     #[test]
     fn a_known_key_of_the_wrong_type_still_refuses_to_start() {
         let dir = tempfile::tempdir().unwrap();
-        write(dir.path(), "gone_section: 1\nradarr:\n  workers: many\n");
+        write(dir.path(), "radarr:\n  workers: many\n");
         let Err(error) = start(dir.path()) else {
             panic!("started");
         };
@@ -1060,7 +1044,7 @@ mod tests {
     }
 
     /// #2700: the environment sets no Secret field, one by one or inside a group it sets
-    /// whole. Each is left out as unknown, by its key, the start goes on, a required one names
+    /// whole. Each is left out, by its key, the start goes on, a required one names
     /// its own place though that Secret is unset, and none reads pinned, so a save fills it.
     ///
     /// Mutations: `build` keeping an environment value for a Secret field fails the unknown
@@ -1081,7 +1065,7 @@ mod tests {
         for (environment, group_pinned) in [(&one_by_one[..], false), (&whole[..], true)] {
             let (_dir, saved, live) = sign_in(environment);
             let running = saved.running();
-            let unknown: Vec<(&str, String)> = (running.unknown.iter())
+            let unknown: Vec<(&str, String)> = (running.secrets_in_environment.iter())
                 .map(|(key, origin)| (key.as_str(), origin.to_string()))
                 .collect();
             let expected: Vec<(&str, String)> = (environment.iter())

@@ -110,27 +110,39 @@ async fn one_refused_value_saves_nothing_and_a_good_save_outlasts_a_restart() {
     );
 }
 
-/// #1055 removed `engine.max_failures` and `downloads.give_up_after_minutes`: a file naming
-/// them still starts, each left out as unknown and logged once, the rest kept.
+/// A settings file from before #3173, read as unset, would start Active. Each key a Config
+/// file holds and no field names refuses too.
 #[tokio::test]
-async fn an_old_file_naming_removed_settings_starts() {
-    let dir = tempfile::tempdir().expect("temp dir");
-    let state = dir.path().join("state");
-    std::fs::create_dir_all(&state).expect("state folder");
-    let old = "downloads:\n  give_up_after_minutes: 90\n  replace_stalled_after: 2d\n\
-               engine:\n  max_failures: 5\n";
-    std::fs::write(state.join(bowerbird_settings::SETTINGS_FILE), old).expect("settings.yaml");
-    let app = start(dir.path());
-    let running = app.saved.running();
-    let unknown: Vec<&str> = running.unknown.keys().map(String::as_str).collect();
+async fn an_old_name_refuses_the_start_and_is_not_ignored() {
+    let refused = |file: &str, text: &str| {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let path = dir.path().join("state").join(file);
+        std::fs::create_dir_all(path.parent().expect("a folder")).expect("folder");
+        std::fs::write(&path, text).expect("written");
+        match crate::try_app_in(dir.path(), crate::SourceConstants::default()) {
+            Ok(_) => panic!("{text} started"),
+            Err(error) => {
+                let error = format!("{error:#}");
+                let path = path.display().to_string();
+                assert!(error.contains(&path), "{path} named in: {error}");
+                error.replace(&path, "FILE")
+            }
+        }
+    };
     assert_eq!(
-        unknown,
-        ["downloads.give_up_after_minutes", "engine.max_failures"]
+        refused("settings.yaml", "serve:\n  mode: shadow\n"),
+        "file FILE: unknown key `serve.mode`, did you mean `server.mode`?"
     );
-    let view = call(&app, "settings_get", json!({})).await;
-    let downloads = &view["values"]["downloads"];
-    assert_eq!(downloads["replace_not_started_after"], "1d", "{view}");
-    assert_eq!(downloads["replace_stalled_after"], "2d", "{view}");
+    assert_eq!(
+        refused("settings.yaml", "downloads:\n  give_up_after_minutes: 90\n"),
+        "file FILE: unknown key `downloads.give_up_after_minutes`"
+    );
+    let tracker = "adapter: tracker_three\nurl: https://tracker.example/\nseeding:\n  \
+                   managed: true\n  ration: 2\n";
+    assert_eq!(
+        refused("config/trackers/old.yaml", tracker),
+        "file FILE: unknown key `seeding.ration`, did you mean `seeding.ratio`?"
+    );
 }
 
 /// Reset on a key settings.yaml set once wrote null over it from a second file and turned
@@ -2483,33 +2495,6 @@ async fn no_setting_or_config_key_ends_in_a_unit() {
     assert!(with_unit.is_empty(), "{with_unit:?}");
 }
 
-/// #1212 dropped the unit from every time key: a file naming an old one starts, logs it once
-/// as unknown, and runs with the default.
-#[tokio::test]
-async fn an_old_time_key_is_dropped_and_its_setting_reads_its_default() {
-    let dir = tempfile::tempdir().expect("temp dir");
-    let state = dir.path().join("state");
-    std::fs::create_dir_all(&state).expect("state folder");
-    let old = "downloads:\n  replace_stalled_after_days: 3\nschedules:\n  ask_after_days: 9\n";
-    std::fs::write(state.join(bowerbird_settings::SETTINGS_FILE), old).expect("settings.yaml");
-    let app = start(dir.path());
-    let running = app.saved.running();
-    let unknown: Vec<&str> = running.unknown.keys().map(String::as_str).collect();
-    assert_eq!(
-        unknown,
-        [
-            "downloads.replace_stalled_after_days",
-            "schedules.ask_after_days"
-        ]
-    );
-    let view = call(&app, "settings_get", json!({})).await;
-    assert_eq!(view["values"]["downloads"]["replace_stalled_after"], "7d");
-    assert_eq!(
-        view["values"]["schedules"]["ask_if_still_wanted_after"],
-        "180d"
-    );
-}
-
 /// A Profile an older build wrote with `tolerance_percent` and a Level's
 /// `min_gb_per_hour` loads meaning the same.
 #[tokio::test]
@@ -3294,39 +3279,6 @@ async fn a_user_name_without_a_password_or_the_reverse_is_refused_on_the_empty_f
     )
     .await;
     assert_eq!(field, Value::Null, "{answer}");
-}
-
-/// #2943: a settings file an older build wrote, with the old `login` group under `qbittorrent` in it, starts, and the
-/// download client reads it as having no sign-in.
-#[tokio::test]
-async fn a_stored_qbittorrent_login_is_not_read_and_stops_no_start() {
-    let dir = tempfile::tempdir().expect("temp dir");
-    let (stand_in, url) = stand_in().await;
-    let state = dir.path().join("state");
-    std::fs::create_dir_all(&state).expect("state folder");
-    let file = format!(
-        "qbittorrent:\n  url: {url}\n  login:\n    username: admin\n    password: qbittorrent.old-password\n"
-    );
-    std::fs::write(state.join(bowerbird_settings::SETTINGS_FILE), file).expect("settings.yaml");
-    sealed_before(
-        dir.path(),
-        &[("qbittorrent.old-password", STAND_IN_PASSWORD)],
-    );
-    let app = start(dir.path());
-    let view = call(&app, "settings_get", json!({})).await;
-    assert_eq!(
-        view["values"]["qbittorrent"]["username"],
-        Value::Null,
-        "{view}"
-    );
-    assert_eq!(
-        view["values"]["qbittorrent"]["password"],
-        Value::Null,
-        "{view}"
-    );
-    let list = call(&app, "download_list", json!({})).await;
-    assert_eq!(list["client"], "ready", "{list}");
-    assert_eq!(stand_in.logins.load(Ordering::SeqCst), 0);
 }
 
 /// A Tracker the running process leaves out as Invalid is still switched on by its file.

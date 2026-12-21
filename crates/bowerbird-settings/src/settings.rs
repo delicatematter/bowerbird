@@ -17,7 +17,10 @@ use tokio::sync::watch;
 use bowerbird_secrets::{SecretName, Secrets};
 
 use crate::deserialize_error::message_without_value;
-use crate::field::{Field, Own, drop_secret_values, drop_unknown, fields_of, own_in_group};
+use crate::field::{
+    Field, Own, Shape, UnknownKey, closest, drop_secret_values, drop_unknown, fields_of,
+    own_in_group,
+};
 
 /// In the state folder: the one settings file, read at start and rewritten by `settings_save`.
 pub const SETTINGS_FILE: &str = "settings.yaml";
@@ -39,6 +42,14 @@ fn env_path(name: &str) -> Vec<String> {
             .map(str::to_lowercase)
             .collect(),
     }
+}
+
+/// The variable that sets dotted `key`.
+fn env_name(key: &str) -> String {
+    format!(
+        "{ENV_PREFIX}{}",
+        key.replace('.', ENV_SEPARATOR).to_uppercase()
+    )
 }
 
 /// One crate's part of the settings, under its own top-level key.
@@ -176,6 +187,9 @@ pub enum SettingsError {
         origin: Origin,
         message: String,
     },
+    /// Refuses the start: a misspelled `server.mode` read as unset would start Active.
+    #[error("{}", (.0.iter()).map(|(unknown, origin)| format!("{origin}: {unknown}")).collect::<Vec<_>>().join("; "))]
+    Unknown(Vec<(UnknownKey, Origin)>),
 }
 
 /// An environment variable or a flag, kept raw until its section's schema gives it a type.
@@ -192,7 +206,10 @@ pub struct Settings {
     sources: Sources,
     generator: SchemaGenerator,
     claimed: BTreeMap<&'static str, Claimed>,
-    unknown: BTreeMap<String, Origin>,
+    unknown: Vec<(UnknownKey, Origin)>,
+    /// Every key a claimed section has, dotted, but a list's or a map's inner ones.
+    known: Vec<(String, Shape)>,
+    secrets_in_environment: BTreeMap<String, Origin>,
     not_secret_names: BTreeMap<String, Origin>,
 }
 
@@ -203,6 +220,8 @@ struct Sources {
     /// The state folder: [`SETTINGS_FILE`] is in it, and relative paths start there.
     state: PathBuf,
     overrides: Vec<Override>,
+    /// Variables with the prefix and no `__`: a setting's name with one `_` is refused.
+    unseparated: Vec<String>,
     /// Each section claimed, in claim order.
     claims: Vec<Claim>,
     /// Secrets whose set names fill Secret fields left empty.
@@ -268,12 +287,11 @@ impl Settings {
     ) -> Self {
         let mut environment: Vec<(String, String)> = environment
             .into_iter()
-            .filter(|(name, _)| {
-                name.strip_prefix(ENV_PREFIX)
-                    .is_some_and(|rest| rest.contains(ENV_SEPARATOR))
-            })
+            .filter(|(name, _)| name.starts_with(ENV_PREFIX))
             .collect();
         environment.sort();
+        let (environment, unseparated): (Vec<_>, Vec<_>) = (environment.into_iter())
+            .partition(|(name, _)| name[ENV_PREFIX.len()..].contains(ENV_SEPARATOR));
         let overrides = environment
             .into_iter()
             .map(|(name, raw)| Override {
@@ -286,6 +304,7 @@ impl Settings {
             file,
             state: state.to_owned(),
             overrides,
+            unseparated: unseparated.into_iter().map(|(name, _)| name).collect(),
             claims: Vec::new(),
             secrets: None,
         })
@@ -305,7 +324,9 @@ impl Settings {
             sources,
             generator: SchemaGenerator::default(),
             claimed: BTreeMap::new(),
-            unknown: BTreeMap::new(),
+            unknown: Vec::new(),
+            known: Vec::new(),
+            secrets_in_environment: BTreeMap::new(),
             not_secret_names: BTreeMap::new(),
         }
     }
@@ -353,9 +374,10 @@ impl Settings {
             .cloned()
             .unwrap_or_else(|| json!({}));
         let file = Origin::File(self.sources.path());
-        for key in drop_unknown(&fields, S::KEY, &mut tree) {
-            self.unknown.insert(key, file.clone());
-        }
+        self.known.push((S::KEY.to_owned(), Shape::Group));
+        known_keys(&fields, &mut self.known);
+        let unknown = drop_unknown(&fields, S::KEY, &mut tree);
+        (self.unknown).extend(unknown.into_iter().map(|key| (key, file.clone())));
         // A key set inside a section the file leaves out starts from the default around it,
         // so `limit.burst` alone does not lose `limit.calls`.
         let default = serde_json::to_value(S::default()).unwrap_or(Value::Null);
@@ -377,8 +399,19 @@ impl Settings {
             let value = if matches!(item.origin, Origin::Environment(_)) {
                 let mut lone = json!({});
                 set(&mut lone, path, value);
+                let whole = item.path.join(".");
+                for mut unknown in drop_unknown(&fields, S::KEY, &mut lone) {
+                    // Named by the variable, also when an outer part is what no Field names.
+                    if whole.starts_with(&unknown.key) {
+                        unknown = UnknownKey {
+                            key: whole.clone(),
+                            like: None,
+                        };
+                    }
+                    self.unknown.push((unknown, item.origin.clone()));
+                }
                 for key in drop_secret_values(&fields, S::KEY, &mut lone, &|_| false) {
-                    self.unknown.insert(key, item.origin.clone());
+                    self.secrets_in_environment.insert(key, item.origin.clone());
                 }
                 match get(&lone, path) {
                     Some(value) => value.clone(),
@@ -467,31 +500,12 @@ impl Settings {
         Ok(section)
     }
 
-    /// Fails on any section no crate claimed that the environment sets, then fixes the
-    /// settings. One the file sets is unknown instead.
+    /// Fails on every key no claimed section has, wherever it is set, then fixes the settings.
     pub fn finish(mut self) -> Result<Effective, SettingsError> {
-        for key in self.sources.overrides.iter().map(|o| &o.path[0]) {
-            if !self.claimed.contains_key(key.as_str()) {
-                let known: Vec<&str> = self.claimed.keys().copied().collect();
-                return Err(SettingsError::Invalid {
-                    key: key.clone(),
-                    origin: self.origin_of(key),
-                    message: format!("unknown section; known: {}", known.join(", ")),
-                });
-            }
-        }
-        let file = Origin::File(self.sources.path());
-        let unclaimed: Vec<(String, Origin)> = self
-            .sources
-            .file
-            .keys()
-            .filter(|key| !self.claimed.contains_key(key.as_str()))
-            .map(|key| (key.clone(), file.clone()))
-            .collect();
-        self.unknown.extend(unclaimed);
+        self.refuse_unknown()?;
         let mut origins = self.origins();
         origins.retain(|key, _| {
-            !under_any(key, &self.unknown) && !under_any(key, &self.not_secret_names)
+            !under_any(key, &self.secrets_in_environment) && !under_any(key, &self.not_secret_names)
         });
         let mut configured = Map::new();
         let mut defaults = Map::new();
@@ -535,11 +549,50 @@ impl Settings {
             defaults,
             pinned,
             restarts,
-            unknown: self.unknown,
+            secrets_in_environment: self.secrets_in_environment,
             not_secret_names: self.not_secret_names,
             sections,
             sources: self.sources,
         })
+    }
+
+    fn refuse_unknown(&mut self) -> Result<(), SettingsError> {
+        let mut unknown = std::mem::take(&mut self.unknown);
+        let mut add = |key: String, origin: Origin| {
+            unknown.push((UnknownKey { key, like: None }, origin));
+        };
+        let file = Origin::File(self.sources.path());
+        for (section, value) in &self.sources.file {
+            if !self.claimed.contains_key(section.as_str()) {
+                leaves(section, value, &mut |key| add(key, file.clone()));
+            }
+        }
+        for item in &self.sources.overrides {
+            if !self.claimed.contains_key(item.path[0].as_str()) {
+                add(item.path.join("."), item.origin.clone());
+            }
+        }
+        for name in &self.sources.unseparated {
+            let typed = name[ENV_PREFIX.len()..].to_lowercase();
+            // A Secret's is left alone: no variable sets one.
+            let setting = (self.known.iter())
+                .any(|(key, shape)| *shape != Shape::Secret && key.replace('.', "_") == typed);
+            if setting && !self.claimed.contains_key(typed.as_str()) {
+                add(typed, Origin::Environment(name.clone()));
+            }
+        }
+        for (unknown, origin) in &mut unknown {
+            let environment = matches!(origin, Origin::Environment(_));
+            let known = self.known.iter().map(|(key, _)| key.as_str());
+            let like = unknown.like.take();
+            let like = like.or_else(|| closest(&unknown.key, known).map(str::to_owned));
+            unknown.like = like.map(|key| if environment { env_name(&key) } else { key });
+        }
+        if unknown.is_empty() {
+            Ok(())
+        } else {
+            Err(SettingsError::Unknown(unknown))
+        }
     }
 
     /// Dotted key to where its value came from; keys not listed are defaults.
@@ -577,6 +630,13 @@ impl Settings {
             .iter()
             .find(|(k, _)| k.starts_with(&inside))
             .map_or(Origin::Default, |(_, origin)| origin.clone())
+    }
+}
+
+fn known_keys(fields: &[Field], known: &mut Vec<(String, Shape)>) {
+    for field in fields {
+        known.push((field.key.clone(), field.shape));
+        known_keys(&field.fields, known);
     }
 }
 
@@ -629,9 +689,8 @@ pub struct Effective {
     pub pinned: BTreeMap<String, String>,
     /// Dotted key to why a save that changes it, or anything under it, restarts `serve`.
     pub restarts: BTreeMap<String, String>,
-    /// Keys the file sets that no Field names, as after an upgrade removed or renamed one:
-    /// logged at start and left out; the next save writes the file without them.
-    pub unknown: BTreeMap<String, Origin>,
+    /// Secret fields the environment sets, which no variable may: logged at start and left out.
+    pub secrets_in_environment: BTreeMap<String, Origin>,
     /// Secret fields holding no Secret name under their section: most likely a value typed
     /// in (invariant 6). Logged at start by key alone and left out; the next save writes the
     /// file without them.
@@ -845,15 +904,18 @@ mod tests {
         assert!(effective.schema["properties"]["server"].is_object());
     }
 
-    /// A deploy sets these: an unread `BOWERBIRD_SERVE__MODE` would start Active.
+    /// A deploy sets these: refused, its next start would fail; unread, it would start Active.
     #[test]
     fn the_names_a_deploy_sets_keep_setting_their_moved_keys() {
         for (name, key) in KEPT_ENV {
             assert_eq!(env_path(name).join("."), key);
         }
-        let s = settings("", &[("BOWERBIRD_SERVE__LISTEN", "0.0.0.0:1")]);
+        let mut s = settings("", &[("BOWERBIRD_SERVE__LISTEN", "0.0.0.0:1")]);
+        let server = s.section::<ServerSettings>().unwrap().get();
+        assert_eq!(server.listen, SocketAddr::from(([0, 0, 0, 0], 1)));
+        let effective = s.finish().unwrap();
         assert_eq!(
-            s.origins()["server.listen"],
+            effective.origins["server.listen"],
             Origin::Environment("BOWERBIRD_SERVE__LISTEN".to_owned())
         );
     }
@@ -944,19 +1006,63 @@ mod tests {
         assert!(!format!("{error:?}").contains(VALUE));
     }
 
-    #[test]
-    fn an_unclaimed_section_is_unknown_in_the_file_and_fails_from_the_environment() {
-        let mut s = settings("server: {}\nstore: {}\n", &[]);
+    fn refused(file: &str, env: &[(&str, &str)]) -> String {
+        let mut s = settings(file, env);
         s.section::<ServerSettings>().unwrap();
-        let effective = s.finish().unwrap();
-        assert_eq!(effective.unknown["store"], Origin::File(FILE.into()));
+        s.finish().unwrap_err().to_string()
+    }
 
-        let mut s = settings("", &[("BOWERBIRD_STORE__PATH", "x")]);
+    #[test]
+    fn a_known_file_and_environment_start() {
+        let mut s = settings(
+            "server:\n  name: file\n",
+            &[
+                ("BOWERBIRD_SERVER__WORKERS", "3"),
+                // Not settings: the build's own, and what Kubernetes sets for a Service.
+                ("BOWERBIRD_VERSION", "1"),
+                ("BOWERBIRD_SERVICE_HOST", "192.0.2.1"),
+                ("BOWERBIRD_PORT", "tcp://192.0.2.1:7979"),
+            ],
+        );
         s.section::<ServerSettings>().unwrap();
-        let message = s.finish().unwrap_err().to_string();
-        assert!(
-            message.starts_with("store (from environment BOWERBIRD_STORE__PATH)"),
-            "{message}"
+        assert!(s.finish().is_ok());
+    }
+
+    #[test]
+    fn an_unknown_key_in_the_file_refuses_naming_file_key_and_the_closest() {
+        assert_eq!(
+            refused("server:\n  nmae: x\n  zzzzzz: 1\nstore: {}\n", &[]),
+            format!(
+                "file {FILE}: unknown key `server.nmae`, did you mean `server.name`?; \
+                 file {FILE}: unknown key `server.zzzzzz`; \
+                 file {FILE}: unknown key `store`"
+            )
+        );
+        assert_eq!(
+            refused("serve:\n  listen: 0.0.0.0:1\n", &[]),
+            format!("file {FILE}: unknown key `serve.listen`, did you mean `server.listen`?")
+        );
+    }
+
+    #[test]
+    fn an_unknown_variable_refuses_naming_it_and_the_closest() {
+        for (name, key) in [
+            ("BOWERBIRD_SERV__LISTEN", "serv.listen"),
+            ("BOWERBIRD_SERVER__LISTNE", "server.listne"),
+            ("BOWERBIRD_SERVER__LIST__EN", "server.list.en"),
+            ("BOWERBIRD_SERVER_LISTEN", "server_listen"),
+        ] {
+            assert_eq!(
+                refused("", &[(name, "0.0.0.0:1")]),
+                format!(
+                    "environment {name}: unknown key `{key}`, did you mean \
+                     `BOWERBIRD_SERVER__LISTEN`?"
+                )
+            );
+        }
+        assert_eq!(
+            refused("", &[("BOWERBIRD_STORE__PATH", "x")]),
+            "environment BOWERBIRD_STORE__PATH: unknown key `store.path`"
         );
     }
 

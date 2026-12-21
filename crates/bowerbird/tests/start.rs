@@ -124,28 +124,19 @@ fn a_fresh_start_makes_the_key_once_and_a_restart_loads_it() {
     assert_eq!(std::fs::read(folders.signing_key()).unwrap(), signing);
 }
 
-/// #686
 #[test]
-fn a_config_key_left_out_at_start_is_logged() {
+fn a_config_key_no_field_names_refuses_the_start() {
     let folders = Folders::new();
     let profiles = folders.path("state").join("config").join("profiles");
     std::fs::create_dir_all(&profiles).unwrap();
-    std::fs::write(
-        profiles.join("hd.yaml"),
-        "levels: [{resolution: 1080p}]\nrenamed_key: 1\n",
-    )
-    .unwrap();
+    let file = profiles.join("hd.yaml");
+    std::fs::write(&file, "levels: [{resolution: 1080p}]\nrenamed_key: 1\n").unwrap();
+    let started = folders.start();
+    refused(&started, &[&file]);
+    assert!(started.log.contains("renamed_key"), "{}", started.log);
+    std::fs::write(&file, "levels: [{resolution: 1080p}]\n").unwrap();
     let started = folders.start();
     assert!(started.served, "{}", started.log);
-    let line = started
-        .log
-        .lines()
-        .find(|line| line.contains("unknown key; left out"));
-    assert!(
-        line.is_some_and(|line| line.contains("profiles/hd.yaml") && line.contains("renamed_key")),
-        "{}",
-        started.log
-    );
 }
 
 #[test]

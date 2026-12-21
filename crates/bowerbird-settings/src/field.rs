@@ -1,3 +1,5 @@
+use std::fmt;
+
 use bowerbird_core::config::entry_field;
 use bowerbird_core::{Frequency, Percent, Rate, Span, ValidationError};
 use bowerbird_secrets::SecretName;
@@ -249,10 +251,65 @@ pub fn item_errors(fields: &[Field], item: &Value) -> Vec<ValidationError> {
     out
 }
 
+/// A key no Field names.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct UnknownKey {
+    pub key: String,
+    /// The known key it resembles.
+    pub like: Option<String>,
+}
+
+impl fmt::Display for UnknownKey {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "unknown key `{}`", self.key)?;
+        match &self.like {
+            Some(like) => write!(f, ", did you mean `{like}`?"),
+            None => Ok(()),
+        }
+    }
+}
+
+/// The one of `known` closest to `typed`: at most a third of its letters differ, the groups
+/// both sit in not counted.
+pub(crate) fn closest<'a>(
+    typed: &str,
+    known: impl IntoIterator<Item = &'a str>,
+) -> Option<&'a str> {
+    (known.into_iter())
+        .filter_map(|name| {
+            let (mut own, mut other) = (typed, name);
+            while let (Some((group, inner)), Some((same, rest))) =
+                (own.split_once('.'), other.split_once('.'))
+                && group == same
+            {
+                (own, other) = (inner, rest);
+            }
+            let edits = edits(own, other);
+            (edits <= own.chars().count().div_ceil(3)).then_some((edits, name))
+        })
+        .min_by_key(|(edits, _)| *edits)
+        .map(|(_, name)| name)
+}
+
+/// The Levenshtein distance.
+fn edits(from: &str, to: &str) -> usize {
+    let to: Vec<char> = to.chars().collect();
+    let mut row: Vec<usize> = (0..=to.len()).collect();
+    for (index, letter) in from.chars().enumerate() {
+        let mut diagonal = std::mem::replace(&mut row[0], index + 1);
+        for (at, other) in to.iter().enumerate() {
+            let replaced = diagonal + usize::from(letter != *other);
+            diagonal = row[at + 1];
+            row[at + 1] = replaced.min(diagonal + 1).min(row[at] + 1);
+        }
+    }
+    row[to.len()]
+}
+
 /// Removes from `group` every key `fields` does not name, at any depth, and answers each
 /// by its dotted key. `group` sits at `key`, where `fields`' keys start. A Map's keys and an
 /// `any` value are the person's own.
-pub fn drop_unknown(fields: &[Field], key: &str, group: &mut Value) -> Vec<String> {
+pub fn drop_unknown(fields: &[Field], key: &str, group: &mut Value) -> Vec<UnknownKey> {
     let mut dropped = Vec::new();
     drop_in_group(fields, key, key, group, &mut dropped);
     dropped
@@ -263,14 +320,20 @@ fn drop_in_group(
     own: &str,
     key: &str,
     group: &mut Value,
-    dropped: &mut Vec<String>,
+    dropped: &mut Vec<UnknownKey>,
 ) {
     let Value::Object(map) = group else {
         return;
     };
     map.retain(|name, value| {
         let Some(field) = field_of(fields, own, name, value) else {
-            dropped.push(join(key, name));
+            let known = (fields.iter())
+                .map(|field| field.key.rsplit('.').next().unwrap_or(&field.key))
+                .filter(|known| *known != OTHER);
+            dropped.push(UnknownKey {
+                key: join(key, name),
+                like: closest(name, known).map(|known| join(key, known)),
+            });
             return false;
         };
         let before = dropped.len();
@@ -282,7 +345,7 @@ fn drop_in_group(
 }
 
 impl Field {
-    fn drop_unknown(&self, key: &str, value: &mut Value, dropped: &mut Vec<String>) {
+    fn drop_unknown(&self, key: &str, value: &mut Value, dropped: &mut Vec<UnknownKey>) {
         match (self.shape, value, &self.item) {
             (Shape::Group, value, _) => drop_in_group(&self.fields, &self.key, key, value, dropped),
             (Shape::List, Value::Array(items), Some(item)) => {
@@ -999,6 +1062,7 @@ mod tests {
         });
         let mut dropped = drop_unknown(&fields, "", &mut item);
         dropped.sort();
+        let dropped: Vec<&str> = dropped.iter().map(|unknown| unknown.key.as_str()).collect();
         assert_eq!(
             dropped,
             ["feed", "url"],

@@ -31,10 +31,10 @@
 **Over:** the file's text beside the item; replacing a refused value with a marker.
 **Because:** a hand-edited file can hold a Secret's value where its name goes, in a URL, or under a key no field names, and every answer, page and log line would repeat it (invariant 6). The field and why are what a fix needs. The cost: a real Secret name whose value was deleted is shown as an empty field and must be typed again, and a comment or unknown key in a file is seen only on disk.
 
-### A key no field names is dropped with a warning
-**Chose:** a key in an item's file that no Field of its kind names is named in one WARN line (file and key) at each load and left out; `config_list` serves the item without it, so the next save of the item writes the file without it. `settings_save` refuses one by name. A known key of the wrong type still keeps the item out, the key named.
-**Over:** `deny_unknown_fields` refusing the item, which silently turns off the Library or a Tracker after an upgrade removes or renames a field; keeping the key in the file, listing it in Settings and following it across list moves.
-**Because:** an upgrade must not cost the operator an item, and keeping what this build cannot read is internal machinery nobody asked for (#746). The cost: a misspelled key typed into a file by hand shows only in the log.
+### A key no field names refuses the start
+**Chose:** as for `settings.yaml` ([settings.md](settings.md#a-key-no-field-names-refuses-the-start)). `settings_save` refuses one by name. A known key of the wrong type keeps the item out, the key named, and the start goes on.
+**Over:** using the item without the key, named only in a log line (#746).
+**Because:** a misspelled key in a Tracker or a Profile changes what is downloaded, and nobody reads the log.
 
 ### One write: settings_save
 **Chose:** `settings_save` is the only write for Config: it checks every change and writes nothing while any is refused, then, holding the store's connection, sets the Secrets, writes each file by rename with `config_applied` in one store transaction, and commits the settings. The check under the connection is the last before any write, Secrets included (#817).

@@ -49,7 +49,7 @@ pub enum Subject {
     Library,
     /// A `history_unreadable`'s: its `reason` is `sonarr` or `radarr`.
     History,
-    /// An `unknown_key`'s: its `reason` is the file and the key.
+    /// An `unknown_key`'s: its `reason` is where the key is set, and the key.
     Settings,
 }
 
