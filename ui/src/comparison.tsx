@@ -27,11 +27,15 @@ export function Comparisons({ compared }: { compared: Comparison[] }) {
           </summary>
           <FactTable
             columns={[COMPARISON_COLUMN_LABEL.held, COMPARISON_COLUMN_LABEL.release]}
-            rows={shownFacts(comparison).map((fact) => ({
-              label: FACT_LABEL[fact],
-              cells: [comparison.held, comparison.release].map((side, at) => <Cell key={at} fact={fact} side={side} />),
-              decided: comparison.decided === fact,
-            }))}
+            rows={shownFacts(comparison).map((fact) => {
+              const target = fact === "size" ? sharedTarget(comparison.held, comparison.release) : undefined;
+              return {
+                label: FACT_LABEL[fact],
+                note: target,
+                cells: [comparison.held, comparison.release].map((side, at) => <Cell key={at} fact={fact} side={side} target={!target} />),
+                decided: comparison.decided === fact,
+              };
+            })}
           />
         </details>
       ))}
@@ -69,7 +73,14 @@ export function FileCompared({ compared, line }: { compared: FileComparison; lin
   );
 }
 
-type Row = { label: string; cells: ReactNode[]; decided?: boolean };
+/** One target line for both sides when they share it. */
+function sharedTarget(held: Facts, release: Facts): string | undefined {
+  const [a, b] = [held.target && targetLabel(held.target), release.target && targetLabel(release.target)];
+  return a && a === b ? a : undefined;
+}
+
+/** `note`: a line under the label that holds for every side. */
+type Row = { label: string; note?: string; cells: ReactNode[]; decided?: boolean };
 
 /** The one held-against table (docs/components.md): a row per fact, a column per side, the deciding row lit. */
 function FactTable({ columns, rows }: { columns: string[]; rows: Row[] }) {
@@ -91,7 +102,10 @@ function FactTable({ columns, rows }: { columns: string[]; rows: Row[] }) {
         <tbody>
           {rows.map((row) => (
             <tr key={row.label} className={row.decided ? "decided" : undefined}>
-              <th scope="row">{row.label}</th>
+              <th scope="row">
+                {row.label}
+                {row.note && <div className="muted comparison-target">{row.note}</div>}
+              </th>
               {row.cells}
             </tr>
           ))}
@@ -101,12 +115,12 @@ function FactTable({ columns, rows }: { columns: string[]; rows: Row[] }) {
   );
 }
 
-/** One side's fact; a size with its own Level's target under it (#2889). */
-function Cell({ fact, side }: { fact: Fact; side: Facts }) {
+/** One side's fact; a size with its own Level's target under it (#2889), unless the row says it once. */
+function Cell({ fact, side, target = true }: { fact: Fact; side: Facts; target?: boolean }) {
   return (
     <td className="side">
       {factCell(fact, side)}
-      {fact === "size" && side.target && <div className="muted comparison-target">{targetLabel(side.target)}</div>}
+      {target && fact === "size" && side.target && <div className="muted comparison-target">{targetLabel(side.target)}</div>}
     </td>
   );
 }

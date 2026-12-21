@@ -157,7 +157,6 @@ function AttemptStory({ steps, choosing, held }: { steps: StepResult[]; choosing
               </tbody>
             </table>
           </div>
-          <Comparisons compared={picked?.judged.compared ?? []} />
         </>
       )}
       {rest.length > 0 && <Steps steps={rest} />}
