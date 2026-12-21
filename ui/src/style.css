@@ -2123,12 +2123,13 @@ td .field-error {
 
 .card.card-show .gate::before {
   inset: 0 0 calc(2 * var(--stack-step)) calc(2 * var(--stack-step));
-  background: var(--line-strong);
+  background: var(--plate-back, var(--line-strong));
 }
 
+/* The plates take the poster's main hue once it is read (plate-colors.ts); gray until then. */
 .card.card-show .gate::after {
   inset: var(--stack-step);
-  background: var(--stack-plate);
+  background: var(--plate-middle, var(--stack-plate));
 }
 
 .card .gate .poster {

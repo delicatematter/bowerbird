@@ -1,8 +1,9 @@
 // A Title's card, the one wherever a Title is shown as a poster.
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { Bar, Frames, KindMark, Poster, Year } from "./common";
 import { countedFrames } from "./frames";
 import { liveDownload, useNow } from "./live";
+import { platesFor, type Plates } from "./plate-colors";
 import { Link } from "./router";
 import type { TitleSummary, WantProgress } from "./types";
 import {
@@ -68,10 +69,12 @@ function Card({ summary, to, counted, noMatch, children }: CardProps) {
   const state = noMatch ? { word: NO_MATCH_LABEL, tone: tone("needs_pick") } : titleState(summary, counted === undefined);
   // A Want's card: its Downloads' lines under it say the percent. Held goes unsaid in the Library; it always says its state, In Library too.
   const pill = counted !== undefined || !HELD_WORDS.includes(state.word);
+  const gate = useRef<HTMLDivElement>(null);
+  const plates = usePlates(gate, film ? undefined : title.poster);
   return (
     <li>
       <Link to={to ?? `/titles/${title.id}`} className={`card card-${title.kind}`}>
-        <div className="gate">
+        <div className="gate" ref={gate} style={plates && ({ "--plate-back": plates.back, "--plate-middle": plates.middle } as CSSProperties)}>
           <Poster url={title.poster} />
         </div>
         <div className="card-body">
@@ -117,6 +120,31 @@ function Card({ summary, to, counted, noMatch, children }: CardProps) {
       {children}
     </li>
   );
+}
+
+/** A show's plate colors from its poster, read once the card nears the screen, as the lazy poster loads. */
+function usePlates(gate: RefObject<HTMLDivElement | null>, url?: string | null): Plates | undefined {
+  const [plates, setPlates] = useState<Plates>();
+  useEffect(() => {
+    setPlates(undefined);
+    const element = gate.current;
+    if (!url || !element) return;
+    let live = true;
+    const observer = new IntersectionObserver(
+      (seen) => {
+        if (!seen.some((entry) => entry.isIntersecting)) return;
+        observer.disconnect();
+        void platesFor(url).then((found) => live && setPlates(found));
+      },
+      { rootMargin: "600px" },
+    );
+    observer.observe(element);
+    return () => {
+      live = false;
+      observer.disconnect();
+    };
+  }, [url]);
+  return plates;
 }
 
 /**
