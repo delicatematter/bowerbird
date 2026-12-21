@@ -213,5 +213,45 @@
     "file": "src/hints.ts",
     "text": "In Jellyfin: Dashboard → API Keys.",
     "reason": "Another program's menu label, as it reads there."
+  },
+  {
+    "file": "src/hard-errors.tsx",
+    "text": "The download client is not available, so nothing can be downloaded",
+    "reason": "A Hard error banner: what is wrong and what it stops, as a sentence; \"No Tracker on\" was not understood."
+  },
+  {
+    "file": "src/hard-errors.tsx",
+    "text": "No Media path can be written to, so nothing can be added to the Library",
+    "reason": "A Hard error banner: what is wrong and what it stops, as a sentence; \"No Tracker on\" was not understood."
+  },
+  {
+    "file": "src/hard-errors.tsx",
+    "text": "No Media path is set, so nothing can be added to the Library",
+    "reason": "A Hard error banner: what is wrong and what it stops, as a sentence; \"No Tracker on\" was not understood."
+  },
+  {
+    "file": "src/hard-errors.tsx",
+    "text": "No Tracker is working, so nothing can be searched",
+    "reason": "A Hard error banner: what is wrong and what it stops, as a sentence; \"No Tracker on\" was not understood."
+  },
+  {
+    "file": "src/hard-errors.tsx",
+    "text": "No Tracker is turned on, so nothing can be searched",
+    "reason": "A Hard error banner: what is wrong and what it stops, as a sentence; \"No Tracker on\" was not understood."
+  },
+  {
+    "file": "src/hard-errors.tsx",
+    "text": "No Media path is the default",
+    "reason": "A Hard error banner: what is wrong and what it stops, as a sentence; \"No Tracker on\" was not understood."
+  },
+  {
+    "file": "src/hard-errors.tsx",
+    "text": "The download client is not set up, so nothing can be downloaded",
+    "reason": "A Hard error banner: what is wrong and what it stops, as a sentence; \"No Tracker on\" was not understood."
+  },
+  {
+    "file": "src/hard-errors.tsx",
+    "text": "The download client is not answering, so nothing can be downloaded",
+    "reason": "A Hard error banner: what is wrong and what it stops, as a sentence; \"No Tracker on\" was not understood."
   }
 ]

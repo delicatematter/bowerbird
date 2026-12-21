@@ -3784,6 +3784,15 @@ code.path > span {
   padding: 0 var(--space-7);
 }
 
+/* A settings card is as wide as the columns it fills, so one column leaves no empty card beside it.
+   max-width counts how many fit and auto-fit drops the empty ones. Not min(…, 100%): a percentage
+   track makes Chrome size a fit-content grid to the full width. */
+.settings-form {
+  grid-template-columns: repeat(auto-fit, minmax(0, calc(var(--key-col, 160px) + 420px)));
+  width: fit-content;
+  max-width: 100%;
+}
+
 .settings-form > :not(.field),
 .config-item > :not(.field),
 .field:has(.map-input, .access-rows, .list-input.has-rows, .table-scroll, textarea, .item-editor) {

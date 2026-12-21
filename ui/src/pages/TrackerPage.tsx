@@ -19,7 +19,7 @@ import COLUMNS from "../tracker-sections.json";
 import { at } from "../tree";
 import type { ConfigSchemaOutput, Field, IndexerTestOutput, ListedAdapter, OperationError, PlacementRule, RateLimit, SignInHold } from "../types";
 import {
-  HOLD_WHY_WORDS,
+  holdWords,
   ADAPTER_ORIGIN_WORDS,
   countOf,
   pillClass,
@@ -31,7 +31,7 @@ import {
 } from "../words";
 import { ItemErrors, Rules, saveItems, useItemAccess } from "./SettingsBlocks";
 import { useAdapterList, useTrackerList } from "../tracker-names";
-import { NEW_TRACKER, StateWord, TRACKERS, switchedOn, trackerPage, useConfigList, useFeeds } from "./Trackers";
+import { ClearHold, NEW_TRACKER, StateWord, TRACKERS, switchedOn, trackerPage, useConfigList, useFeeds } from "./Trackers";
 
 type Section = "site" | "rate_limit" | "seeding" | "searching";
 
@@ -413,31 +413,14 @@ export function TrackerTest({ id, name, disabled }: { id: string; name: string; 
 
 /** Clearing a Sign-in hold: the next poll or search signs in once. */
 function Held({ id, name, hold }: { id: string; name: string; hold: SignInHold }) {
-  const confirm = useConfirm();
-  const action = useAction();
   return (
     <div className="field" data-key="sign_in_hold">
       <span className="field-key">Sign-in hold</span>
       <div className="field-value">
         <span>
-          {HOLD_WHY_WORDS[hold.why]} · <When at={hold.since} />
+          {holdWords(hold)} · <When at={hold.since} />
         </span>
-        {confirm.asking ? (
-          <Confirm
-            as="span"
-            action="Clear hold"
-            busy={action.pending}
-            onConfirm={() => action.run(() => call("sign_in_hold_clear", { indexer_id: id }), confirm.done)}
-            onBack={confirm.back}
-          >
-            Clear hold?
-          </Confirm>
-        ) : (
-          <button ref={confirm.opener} type="button" aria-label={`Clear ${name}'s hold`} onClick={() => confirm.ask(true)}>
-            Clear hold…
-          </button>
-        )}
-        {action.error && <ErrorBox error={action.error} />}
+        <ClearHold id={id} name={name} />
       </div>
     </div>
   );

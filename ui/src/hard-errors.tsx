@@ -3,22 +3,40 @@ import { useLoad } from "./common";
 import type { LiveMessage } from "./live";
 import { kindsWord } from "./placement-rules";
 import { Link } from "./router";
-import type { HardError, HardErrorKind, SystemInfoOutput } from "./types";
-import { CLIENT_STATE_WORDS, NO_MEDIA_PATH_LABEL, listWords } from "./words";
+import type { ClientState, HardError, HardErrorKind, SystemInfoOutput } from "./types";
+import { listWords } from "./words";
 
-/** `unset`: the words when nothing is set, so no Warning stands behind it. */
+/** Each banner is a sentence: what is wrong, then what it stops. `unset`: nothing is set, so no Warning stands behind it. */
 const HARD_ERROR: Record<HardErrorKind, { broken: string; unset?: string; to: string; fix: string }> = {
-  download_client: { broken: "Download client unavailable", to: "/settings/downloads", fix: "Downloads" },
-  media_paths: { broken: "No Media path usable", unset: NO_MEDIA_PATH_LABEL, to: "/settings/storage", fix: "Media paths" },
-  trackers: { broken: "No Tracker working", unset: "No Tracker on", to: "/settings/trackers", fix: "Trackers" },
-  media_path_defaults: { broken: "No default", to: "/settings/storage", fix: "Media paths" },
+  download_client: { broken: "The download client is not available, so nothing can be downloaded", to: "/settings/downloads", fix: "Downloads" },
+  media_paths: {
+    broken: "No Media path can be written to, so nothing can be added to the Library",
+    unset: "No Media path is set, so nothing can be added to the Library",
+    to: "/settings/storage",
+    fix: "Media paths",
+  },
+  trackers: {
+    broken: "No Tracker is working, so nothing can be searched",
+    unset: "No Tracker is turned on, so nothing can be searched",
+    to: "/settings/trackers",
+    fix: "Trackers",
+  },
+  media_path_defaults: { broken: "No Media path is the default", to: "/settings/storage", fix: "Media paths" },
+};
+
+/** #2208: the client's own state, as its Settings page says it. */
+const CLIENT_BANNER: Record<ClientState, string> = {
+  off: "The download client is not set up, so nothing can be downloaded",
+  down: "The download client is not answering, so nothing can be downloaded",
+  refused: "The download client refused the sign-in, so nothing can be downloaded",
+  error: "The download client answered with an error, so nothing can be downloaded",
+  ready: HARD_ERROR.download_client.broken,
 };
 
 function hardErrorWords({ kind, warning_ids, missing, client }: HardError): string {
   const { broken, unset } = HARD_ERROR[kind];
-  // #2208
-  if (client) return `Download client ${CLIENT_STATE_WORDS[client].toLowerCase()}`;
-  if (missing.length > 0) return `${broken} for ${listWords(missing.map(kindsWord), "or")}`;
+  if (client) return CLIENT_BANNER[client];
+  if (missing.length > 0) return `${broken} for ${listWords(missing.map(kindsWord), "or")}, so they have nowhere to go`;
   return warning_ids.length === 0 && unset ? unset : broken;
 }
 
@@ -31,7 +49,7 @@ function useHardErrors(): HardError[] {
   return info.status === "ready" ? info.value.hard_errors : [];
 }
 
-/** "Download client not set up" while the client is a Hard error: nothing can be taken (#2999). */
+/** The client's banner sentence while it is a Hard error: nothing can be taken (#2999). */
 export function useClientDown(): string | undefined {
   const down = useHardErrors().find((error) => error.kind === "download_client");
   return down && hardErrorWords(down);

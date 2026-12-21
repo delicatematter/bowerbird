@@ -4,7 +4,8 @@ import { Th } from "../columns";
 import type { ReactNode } from "react";
 import { call } from "../api";
 import { PageHead } from "../page-head";
-import { When, Empty, ErrorBox, ItemTrouble, Loading, SeedingWords, useLoad } from "../common";
+import { When, Empty, ErrorBox, ItemTrouble, Loading, SeedingWords, useAction, useLoad } from "../common";
+import { Confirm, useConfirm } from "../confirm";
 import { useSecretList } from "../fields";
 import { AddButton } from "../add-button";
 import { SecretsCell, itemSecrets } from "../secrets-column";
@@ -16,6 +17,7 @@ import { Named, namesOf, useAdapterList, useTrackerList, type Names } from "../t
 import type { ConfigListOutput, Feed, FeedListOutput, Item, ListedAdapter, ListedTracker } from "../types";
 import {
   ADAPTER_ORIGIN_WORDS,
+  holdWords,
   NOT_READ_LABEL,
   TRACKER_STATE_WORDS,
   pillClass,
@@ -125,7 +127,7 @@ function TrackerRow(props: { file: Item; secrets: string[]; listed?: ListedTrack
       </td>
       <SecretsCell names={props.secrets} />
       <td data-label="State">
-        <StateWord listed={listed} feed={feed} on={switchedOn(file.item)} />
+        <StateWord listed={listed} feed={feed} on={switchedOn(file.item)} held />
         <ItemTrouble file={file} />
       </td>
       <td data-label="Adapter">
@@ -159,14 +161,50 @@ function OnSwitch({ file, name }: { file: Item; name: string }) {
 
 const TONE: Partial<Record<TrackerState, Tone>> = { unset: "off", off: "off", sign_in_held: "trouble", refused: "trouble", failing: "trouble" };
 
-/** The state word, and why behind a question mark. */
-export function StateWord({ listed, feed, on }: { listed: ListedTracker | undefined; feed: Feed | undefined; on: boolean }) {
+/** The state word, and why behind a question mark; with `held`, a Sign-in hold's why and since when as text, and Retry sign-in. */
+export function StateWord({ listed, feed, on, held }: { listed: ListedTracker | undefined; feed: Feed | undefined; on: boolean; held?: boolean }) {
   const state = trackerState(listed, feed, on);
-  const why = state === "sign_in_held" ? listed?.sign_in_hold?.message : state === "failing" ? feed?.failing : state === "down" || state === "refused" ? feed?.error : null;
+  const hold = state === "sign_in_held" ? listed?.sign_in_hold : null;
+  const why = hold ? hold.message : state === "failing" ? feed?.failing : state === "down" || state === "refused" ? feed?.error : null;
   return (
     <>
       <span className={pillClass(TONE[state])}>{TRACKER_STATE_WORDS[state]}</span>
-      <Help text={shownError(why)} about={TRACKER_STATE_WORDS[state]} />
+      {held && hold && listed ? (
+        <>
+          <span className="cell-note">
+            {holdWords(hold)} · <When at={hold.since} />
+          </span>
+          <ClearHold id={listed.id} name={listed.name} />
+        </>
+      ) : (
+        <Help text={shownError(why)} about={TRACKER_STATE_WORDS[state]} />
+      )}
+    </>
+  );
+}
+
+/** Clears a Sign-in hold: the next poll or search signs in once. */
+export function ClearHold({ id, name }: { id: string; name: string }) {
+  const confirm = useConfirm();
+  const action = useAction();
+  return (
+    <>
+      {confirm.asking ? (
+        <Confirm
+          as="span"
+          action="Retry sign-in"
+          busy={action.pending}
+          onConfirm={() => action.run(() => call("sign_in_hold_clear", { indexer_id: id }), confirm.done)}
+          onBack={confirm.back}
+        >
+          Retry sign-in?
+        </Confirm>
+      ) : (
+        <button ref={confirm.opener} type="button" aria-label={`Retry ${name}'s sign-in`} onClick={() => confirm.ask(true)}>
+          Retry sign-in…
+        </button>
+      )}
+      {action.error && <ErrorBox error={action.error} />}
     </>
   );
 }

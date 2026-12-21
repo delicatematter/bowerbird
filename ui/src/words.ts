@@ -44,6 +44,7 @@ import type {
   Feed,
   Field,
   HoldWhy,
+  SignInHold,
   Item,
   JobOutcome,
   JobState,
@@ -1721,6 +1722,12 @@ export const HOLD_WHY_WORDS: Record<HoldWhy, string> = {
   unexpected: "Unexpected",
   unanswered: "No answer",
 };
+
+/** A Sign-in hold's why, then what the site did: the message's last part, past its kind prefixes ("signed out: sign-in refused: …"). */
+export function holdWords(hold: Pick<SignInHold, "why" | "message">): string {
+  const said = shownError(hold.message).split(": ").at(-1)?.trim();
+  return said ? `${HOLD_WHY_WORDS[hold.why]}: ${said}` : HOLD_WHY_WORDS[hold.why];
+}
 
 /** Each Metadata source's one name, the one `MetadataSourceName::label` gives agents. */
 export const METADATA_SOURCE_LABEL: Record<MetadataSourceName, string> = {

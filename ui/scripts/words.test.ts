@@ -5,6 +5,7 @@ import { test } from "node:test";
 import type { Comparison, Fact, Feed, LevelSummary, ListedTracker, Missed, Quality, Title, TitleFile, WantProgress, WantState } from "../src/types.ts";
 import {
   shownError,
+  holdWords,
   trackersOnWords,
   COMPARISON_REASON_LINE,
   factCell,
@@ -883,4 +884,13 @@ test("a Job's stored search failure reads as its one word and the host", () => {
   assert.equal(shownError(stored), "connection_closed · connection dropped by tracker.example");
   assert.equal(shownError("127.0.0.1:8080: error trying to connect: tcp connect error: Connection refused (os error 61)"), "refused · connection refused by 127.0.0.1:8080");
   assert.equal(shownError(null), undefined);
+});
+
+test("a Sign-in hold reads as its why and what the site did, past the message's kind prefixes", () => {
+  assert.equal(
+    holdWords({ why: "refused", message: "signed out: sign-in refused: the site sent the sign-in back to its form" }),
+    "Refused: the site sent the sign-in back to its form",
+  );
+  assert.equal(holdWords({ why: "unexpected", message: "the sign-in answered HTTP 502" }), "Unexpected: the sign-in answered HTTP 502");
+  assert.equal(holdWords({ why: "unanswered", message: "" }), "No answer");
 });
