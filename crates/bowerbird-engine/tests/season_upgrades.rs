@@ -33,6 +33,8 @@ const EPISODES: u32 = 10;
 /// as a site that lists a season pack under the season alone.
 struct PacksOnly {
     feed: Arc<FakeFeed>,
+    /// Whether it has a Feed, so a gap in it can open; an empty one.
+    followed: bool,
 }
 
 impl PacksOnly {
@@ -58,7 +60,7 @@ impl IndexerProtocol for PacksOnly {
     }
 
     fn has_feed(&self) -> bool {
-        false
+        self.followed
     }
 
     fn used_for(&self, _: &Title) -> bool {
@@ -104,6 +106,15 @@ impl Harness {
 
     /// [`Harness::new`] under `profile`: `hd` wants nothing better than 1080p.
     async fn under(pack: &str, profile: &str) -> Self {
+        Self::built(pack, profile, false).await
+    }
+
+    /// [`Harness::new`] with a Tracker that has a Feed.
+    async fn followed(pack: &str) -> Self {
+        Self::built(pack, "uhd", true).await
+    }
+
+    async fn built(pack: &str, profile: &str, followed: bool) -> Self {
         let world = World::with_media_paths(|dir| vec![("shows", dir.join("shows"))]);
         let found = vec![Release {
             bytes: None,
@@ -111,6 +122,7 @@ impl Harness {
         }];
         let tracker = Arc::new(PacksOnly {
             feed: FakeFeed::finding(found),
+            followed,
         });
         let profiles = common::profiles(json!({
             "uhd": {
@@ -273,6 +285,47 @@ async fn a_new_profiles_season_search_leaves_the_rest_to_be_searched_alone() {
     assert_eq!(h.tracker.asked(), asked, "the season, then the two it left");
     assert_eq!(h.taken(), [pack]);
     assert_eq!(h.held_by(pack).await.len(), 8);
+}
+
+/// #3115: while the backlog search hurries after a gap in a Feed, a search every two
+/// minutes, the ten episodes a season search left are still asked one per usual spacing.
+/// The season holds only a 720p pack, which fits no Level.
+///
+/// Mutation: `alone_spacing` always None: they are asked two minutes apart.
+#[tokio::test(start_paused = true)]
+async fn while_hurrying_after_a_gap_the_episodes_a_season_left_keep_the_usual_pace() {
+    let h = Harness::followed("Quiet.Harbor.S01.720p.WEB-DL-X").await;
+    let start = now();
+    h.engine.follow(start).await;
+    let opened = bowerbird_core::date::timestamp(start);
+    (h.world.store)
+        .call(move |c| {
+            c.execute(
+                "UPDATE feed SET body = json_set(body, '$.row.gap_opened_at', ?1)",
+                [&opened],
+            )?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+    let mut asked_at = Vec::new();
+    for minute in 0..160 {
+        let before = h.tracker.asked().len();
+        h.engine.pace_at(start + minute * MINUTE).await;
+        h.engine.tick_at(start + minute * MINUTE).await.unwrap();
+        if h.tracker.asked().len() > before {
+            asked_at.push(minute);
+        }
+    }
+    let alone = (1..=EPISODES).map(|number| (Some(1), Some(number)));
+    let asked: Vec<_> = std::iter::once((Some(1), None)).chain(alone).collect();
+    assert_eq!(
+        h.tracker.asked(),
+        asked,
+        "the season, then each episode alone"
+    );
+    let usual: Vec<i64> = (0..=10).map(|n| n * 15).collect();
+    assert_eq!(asked_at, usual, "the usual 15 minutes apart, not 2");
 }
 
 /// Restarted ten minutes in, between the season search and the first episode it left, the

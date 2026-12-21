@@ -1799,7 +1799,14 @@ impl Engine {
             let (parts, last) = (grouped(&wanted), grouped(&last));
             let min_interval = settings.backlog_min_interval();
             let backlog = self.backlog_state().await?;
-            let backlogged = backlog.starts(now, spacing, min_interval, catch_up, (&parts, &last));
+            let usual = alone_spacing(&settings, catch_up);
+            let backlogged = backlog.starts(
+                now,
+                (spacing, usual),
+                min_interval,
+                catch_up,
+                (&parts, &last),
+            );
             drop(backlog);
             for ((title_id, _, _), at) in backlogged {
                 sooner(title_id, at);
@@ -2292,7 +2299,8 @@ impl Engine {
         }
         let before = backlog.clone();
         let min_interval = settings.backlog_min_interval();
-        let start = (self.backlog_pick(&mut backlog, now, spacing, min_interval, catch_up)).await;
+        let spacings = (spacing, alone_spacing(&settings, catch_up));
+        let start = (self.backlog_pick(&mut backlog, now, spacings, min_interval, catch_up)).await;
         self.keep_backlog(&before, &backlog).await?;
         drop(backlog);
         let Some(start) = start? else {
@@ -2308,7 +2316,7 @@ impl Engine {
         &self,
         backlog: &mut BacklogSearch,
         now: i64,
-        spacing: i64,
+        (spacing, usual): (i64, Option<i64>),
         min_interval: i64,
         catch_up: Option<i64>,
     ) -> Result<Option<(TitleId, Vec<PartId>)>, StoreError> {
@@ -2334,7 +2342,7 @@ impl Engine {
                 .map(|(numbering, _)| *numbering);
             !numbering.is_some_and(|numbering| by_year(numbering, w.part.season))
         };
-        let left = backlog.next_alone(now, min_interval, |id| {
+        let left = backlog.next_alone(now, (min_interval, usual), |id| {
             (wanted
                 .iter()
                 .chain(&last)
@@ -9289,6 +9297,12 @@ pub(crate) fn missing_or_wanting_better(
     let mut wanted = want::missing(connection)?;
     wanted.extend(wanting_better(connection, profiles, order)?);
     Ok(wanted)
+}
+
+/// The usual backlog spacing while catching up after a gap, for the episodes a season search
+/// left (BEHAVIORS.md 3.4, #3115); none otherwise. With the usual search off they wait.
+fn alone_spacing(settings: &TrackerSettings, catch_up: Option<i64>) -> Option<i64> {
+    catch_up.map(|_| settings.backlog_spacing(false).unwrap_or(i64::MAX))
 }
 
 /// What the backlog search works over: [`missing_or_wanting_better`], and, to search last,

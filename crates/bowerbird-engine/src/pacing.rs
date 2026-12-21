@@ -117,6 +117,9 @@ pub(crate) struct BacklogSearch {
     last: Option<i64>,
     /// The Parts each season search asked for, and when.
     after_season: Vec<SeasonLeftover>,
+    /// When it last took a Part of `after_season` alone. Absent in a row an older build stored.
+    #[serde(default, with = "date::stored_option")]
+    last_alone: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -145,18 +148,29 @@ impl BacklogSearch {
     /// The first Part a season search left wanting, which the backlog search takes alone before
     /// its queue. `searched` is None for a Part that no longer wants anything. Forgets
     /// those, and those asked for `min_interval` ago or more: by then the queue asks for
-    /// their season again.
+    /// their season again. `usual` is given only while hurrying after a gap: these searches
+    /// then keep the usual spacing, after their season search and after each other, so the
+    /// hurried turns go to what a feed may have missed (#3115).
     pub fn next_alone(
         &mut self,
         now: i64,
-        min_interval: i64,
+        (min_interval, usual): (i64, Option<i64>),
         searched: impl Fn(&PartId) -> Option<Searched>,
     ) -> Option<PartId> {
         self.after_season.retain(|left| {
             left.at.saturating_add(min_interval) > now && searched(&left.part_id).is_some()
         });
-        let at = (self.after_season.iter())
-            .position(|left| searched(&left.part_id).is_some_and(|s| s != Searched::Running))?;
+        let waited = |since: i64| usual.is_none_or(|usual| now >= since.saturating_add(usual));
+        if !self
+            .last_alone
+            .is_none_or(|last| last > now || waited(last))
+        {
+            return None;
+        }
+        let at = (self.after_season.iter()).position(|left| {
+            waited(left.at) && searched(&left.part_id).is_some_and(|s| s != Searched::Running)
+        })?;
+        self.last_alone = Some(now);
         Some(self.after_season.remove(at).part_id)
     }
 
@@ -178,11 +192,12 @@ impl BacklogSearch {
     /// When the backlog search starts each group's first search from `now`, if nothing else
     /// changes: the Parts [`BacklogSearch::next_alone`] holds first, then [`backlog_queue`]'s order, one search
     /// per `spacing`, a group's Parts due by then in one search. `parts` gives each Part its
-    /// group, as [`search_groups`] would join it; `last` are queued after all of them.
+    /// group, as [`search_groups`] would join it; `last` are queued after all of them. `usual`
+    /// as for [`BacklogSearch::next_alone`].
     pub fn starts<G: Clone + Eq + std::hash::Hash>(
         &self,
         now: i64,
-        spacing: i64,
+        (spacing, usual): (i64, Option<i64>),
         min_interval: i64,
         gap_opened_at: Option<i64>,
         (parts, last): (&[GroupedPart<G>], &[GroupedPart<G>]),
@@ -192,6 +207,10 @@ impl BacklogSearch {
             Some(last) if last <= now => last.saturating_add(spacing).max(now),
             _ => now,
         };
+        let mut alone_slot = match (usual, self.last_alone) {
+            (Some(usual), Some(last)) if last <= now => last.saturating_add(usual).max(slot),
+            _ => slot,
+        };
         for left in &self.after_season {
             let searched = (parts.iter().chain(last)).find(|(_, id, _)| *id == left.part_id);
             let Some((group, _, searched)) = searched else {
@@ -200,8 +219,17 @@ impl BacklogSearch {
             if left.at.saturating_add(min_interval) <= now || *searched == Searched::Running {
                 continue;
             }
-            starts.entry(group.clone()).or_insert(slot);
-            slot = slot.saturating_add(spacing);
+            match usual {
+                Some(usual) => {
+                    let at = alone_slot.max(left.at.saturating_add(usual));
+                    starts.entry(group.clone()).or_insert(at);
+                    alone_slot = at.saturating_add(usual);
+                }
+                None => {
+                    starts.entry(group.clone()).or_insert(slot);
+                    slot = slot.saturating_add(spacing);
+                }
+            }
         }
         let tiers =
             (parts.iter().map(|part| (false, part))).chain(last.iter().map(|part| (true, part)));
@@ -594,7 +622,7 @@ mod tests {
             ("d", part_id(5), Searched::Running),
         ];
         let starts = |backlog: &BacklogSearch, gap| {
-            let starts = backlog.starts(now, spacing, rest, gap, (&parts, &[]));
+            let starts = backlog.starts(now, (spacing, None), rest, gap, (&parts, &[]));
             let mut starts: Vec<(&str, i64)> = starts.into_iter().collect();
             starts.sort_unstable();
             starts
@@ -616,11 +644,35 @@ mod tests {
                 part_id: part_id(4),
                 at: 990,
             }],
+            last_alone: None,
         };
         assert_eq!(
             starts(&busy, None),
             [("a", 1280), ("b", 1180), ("c", 1080)],
             "a Part a season search left goes first, a spacing after the last search"
+        );
+    }
+
+    /// #3115: while hurrying, what a season search left is foreseen at the usual spacing
+    /// after it, while the queue keeps the hurried one.
+    ///
+    /// Mutation: `usual` ignored in `starts`: "a" at 1000, "b" at 1120.
+    #[test]
+    fn while_hurrying_the_backlog_search_foresees_what_a_season_left_at_the_usual_pace() {
+        let mut backlog = BacklogSearch::default();
+        backlog.searched_season(1000, &[part_id(1), part_id(2)]);
+        let parts = [
+            ("a", part_id(1), Searched::At(1000)),
+            ("b", part_id(2), Searched::At(1000)),
+            ("c", part_id(3), Searched::Never),
+        ];
+        let starts = backlog.starts(1000, (120, Some(900)), 86_400, Some(0), (&parts, &[]));
+        assert_eq!(starts.get("a"), Some(&1900));
+        assert_eq!(starts.get("b"), Some(&2800));
+        assert_eq!(
+            starts.get("c"),
+            Some(&1000),
+            "the queue keeps the hurried pace"
         );
     }
 
@@ -632,7 +684,7 @@ mod tests {
     fn the_backlog_search_foresees_the_last_parts_after_every_other() {
         let parts = [("a", part_id(1), Searched::At(0))];
         let last = [("off", part_id(2), Searched::Never)];
-        let starts = BacklogSearch::default().starts(1000, 100, 500, None, (&parts, &last));
+        let starts = BacklogSearch::default().starts(1000, (100, None), 500, None, (&parts, &last));
         assert_eq!(starts.get("a"), Some(&1000));
         assert_eq!(starts.get("off"), Some(&1100));
     }
@@ -733,17 +785,24 @@ mod tests {
             id if *id == part_id(2) => Some(Searched::Running),
             _ => Some(Searched::At(0)),
         };
-        assert_eq!(backlog.next_alone(HOUR, DAY, stands), Some(part_id(3)));
-        assert_eq!(backlog.next_alone(HOUR, DAY, stands), None, "each once");
+        assert_eq!(
+            backlog.next_alone(HOUR, (DAY, None), stands),
+            Some(part_id(3))
+        );
+        assert_eq!(
+            backlog.next_alone(HOUR, (DAY, None), stands),
+            None,
+            "each once"
+        );
         let back = |_: &PartId| Some(Searched::At(HOUR));
         assert_eq!(
-            backlog.next_alone(HOUR, DAY, back),
+            backlog.next_alone(HOUR, (DAY, None), back),
             Some(part_id(2)),
             "its Job let it go"
         );
         backlog.searched_season(0, &[part_id(4), part_id(5)]);
         assert_eq!(
-            backlog.next_alone(DAY, DAY, back),
+            backlog.next_alone(DAY, (DAY, None), back),
             None,
             "by then the queue asks for the season"
         );
