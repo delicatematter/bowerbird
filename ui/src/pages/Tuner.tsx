@@ -10,6 +10,7 @@ import { useKeyColumn } from "../key-column";
 import { GB_PER_HOUR, PERCENT } from "../units";
 import { ButtonSecondary } from "../button";
 import { levelRange, type LevelRange } from "../level-range";
+import { EditableTitle } from "../editable-title";
 import { MoveArrows, type Moved } from "../move-arrows";
 import { RangeTrack, SizeFor } from "../range-track";
 import { BinButton } from "../bin";
@@ -26,10 +27,11 @@ import {
   changeCount,
   changesOf,
   moveLevel,
-  nameOf,
   nameRefusal,
   rankInput,
   refusalKey,
+  renameChanges,
+  renamed,
   savedOf,
   signed,
   type Draft,
@@ -123,7 +125,6 @@ function Board({ saved, fields, band, removeRefused }: BoardProps) {
   // Each Fitting Title's ranking, once it answered: whether its Releases are known and its pick differs.
   const [ranked, setRanked] = useState<Record<string, Ranked>>({});
   const changes = changeCount(draft, saved);
-  const misnamed = Object.keys(draft.names).some((id) => nameRefusal(nameOf(id, draft), draft, id));
   const leaving = useLeaveGuard(changes > 0);
   const searches = usePlannedSearches(draft, saved);
 
@@ -147,7 +148,7 @@ function Board({ saved, fields, band, removeRefused }: BoardProps) {
       setRefusals([]);
       setEdited(null);
       // After the save: it may name a Profile that save made.
-      if (draft.default !== saved.draft.default) await call("new_want_profile_set", { profile_id: nameOf(draft.default, draft) });
+      if (draft.default !== saved.draft.default) await call("new_want_profile_set", { profile_id: draft.default });
       say({ word: DONE_LABEL.Save, answer: ruledOut > 0 ? `${RULED_OUT_LABEL} ${ruledOut}` : undefined });
     } catch (error) {
       setFailed(toOperationError(error));
@@ -155,6 +156,19 @@ function Board({ saved, fields, band, removeRefused }: BoardProps) {
       announceChange();
       setBusy(false);
     }
+  };
+  // At once, not with Apply; the page's unsaved edits stay.
+  const rename = async (from: string, to: string): Promise<string | undefined> => {
+    // One never saved is known to this page alone.
+    if (saved.draft.profiles[from] !== undefined) {
+      const answer = await call<SettingsSaveOutput>("settings_save", { values: {}, reset: [], config: renameChanges(from, to, saved), secrets: {} });
+      if (answer.errors.length > 0) return answer.errors.map((error) => error.message).join("; ");
+      say({ word: DONE_LABEL.Save });
+      announceChange();
+    }
+    setEdited((now) => now && renamed(now, from, to));
+    setRefusals((now) => now.filter((refusal) => refusal.kind !== "profile" || refusal.id !== from));
+    return undefined;
   };
   const reset = () => {
     setEdited(null);
@@ -174,7 +188,7 @@ function Board({ saved, fields, band, removeRefused }: BoardProps) {
         <>
           {/* The count stands before Apply, as every Settings page's stands before Save, and grows leftward (rule 34). */}
           {changes > 0 && <span className="changed-count">{dotJoined([`${changes} changed`, searches > 0 && countOf(searches, "search", "searches")])}</span>}
-          <button type="button" className="primary" disabled={changes === 0 || misnamed || busy} aria-busy={busy || undefined} onClick={apply}>
+          <button type="button" className="primary" disabled={changes === 0 || busy} aria-busy={busy || undefined} onClick={apply}>
             Apply
           </button>
           <ResetIconButton disabled={changes === 0 || busy} onClick={reset} />
@@ -190,7 +204,7 @@ function Board({ saved, fields, band, removeRefused }: BoardProps) {
         <Languages draft={draft} saved={saved} fields={fields} edit={edit} refusalAt={refusalAt} />
       </SideBySide>
       <General draft={draft} saved={saved} fields={fields} edit={edit} refusalAt={refusalAt} />
-      <Profiles draft={draft} saved={saved} band={band} removeRefused={removeRefused} edit={edit} refusalAt={refusalAt} />
+      <Profiles draft={draft} saved={saved} band={band} removeRefused={removeRefused} edit={edit} refusalAt={refusalAt} onRename={rename} />
     </>
   );
   // #2952: known before the sections render, so the top box holds only what no field shows.
@@ -233,7 +247,7 @@ function shownKeys(draft: Draft, fields: Field[]): Set<string> {
     ...Object.keys(draft.trackers).flatMap((id) => [`tracker/${id}/searching.film_points`, `tracker/${id}/searching.show_points`]),
   ];
   for (const [id, profile] of Object.entries(draft.profiles)) {
-    const at = (field: string) => `profile/${nameOf(id, draft)}/${field}`;
+    const at = (field: string) => `profile/${id}/${field}`;
     keys.push(at(""), at("levels"));
     if (!profile) continue;
     keys.push(at("tolerance"), ...profile.levels.flatMap((_, index) => ["min", "target", "max"].map((end) => at(`levels.${index}.${end}`))));
@@ -400,7 +414,7 @@ function General(props: SectionProps & { fields: Field[] }) {
             .sort()
             .map((id) => (
               <option key={id} value={id}>
-                {nameOf(id, draft)}
+                {id}
               </option>
             ))}
         </select>
@@ -422,7 +436,8 @@ function Profiles({
   removeRefused,
   edit,
   refusalAt,
-}: SectionProps & { band: Field | undefined; removeRefused: Record<string, string[]> }) {
+  onRename,
+}: SectionProps & { band: Field | undefined; removeRefused: Record<string, string[]>; onRename: (from: string, to: string) => Promise<string | undefined> }) {
   const [adding, setAdding] = useState(false);
   const profiles = Object.keys(draft.profiles).sort();
   const builtinBand = typeof band?.default === "string" ? band.default : undefined;
@@ -448,14 +463,8 @@ function Profiles({
           <ProfilePanel
             key={id}
             id={id}
-            name={nameOf(id, draft)}
-            misnamed={nameRefusal(nameOf(id, draft), draft, id)}
-            onName={(name) =>
-              edit((d) => {
-                if (name === id) delete d.names[id];
-                else d.names[id] = name;
-              })
-            }
+            nameRefusal={(name) => nameRefusal(name, draft)}
+            onRename={(name) => onRename(id, name)}
             profile={profile}
             was={saved.draft.profiles[id] ?? null}
             isDefault={draft.default === id || saved.draft.default === id}
@@ -467,7 +476,6 @@ function Profiles({
             onRemove={() =>
               edit((d) => {
                 // One never saved has nothing to remove on Apply.
-                delete d.names[id];
                 if (saved.draft.profiles[id] === undefined) delete d.profiles[id];
                 else d.profiles[id] = null;
               })
@@ -486,10 +494,8 @@ const resolutionWord = (resolution: LevelResolution) => (resolution === "sd" ? "
 
 function ProfilePanel(props: {
   id: string;
-  name: string;
-  /** Why the name typed cannot be saved. */
-  misnamed: string | undefined;
-  onName: (name: string) => void;
+  nameRefusal: (name: string) => string | undefined;
+  onRename: (name: string) => Promise<string | undefined>;
   profile: Profile | null;
   was: Profile | null;
   /** The default, as saved or as picked: it is not removed. */
@@ -503,10 +509,10 @@ function ProfilePanel(props: {
   onRemove: () => void;
   edit: (change: (profile: Profile) => void) => void;
 }) {
-  const { id, name, profile, was, origin, refusalAt, edit } = props;
-  const key = (field: string) => `profile/${name}/${field}`;
-  const whole = props.misnamed ?? refusalAt(key("")) ?? refusalAt(key("levels"));
-  const headChanged = (profile === null) !== (was === null) || name !== id || profile?.tolerance !== was?.tolerance;
+  const { id, profile, was, origin, refusalAt, edit } = props;
+  const key = (field: string) => `profile/${id}/${field}`;
+  const whole = refusalAt(key("")) ?? refusalAt(key("levels"));
+  const headChanged = (profile === null) !== (was === null) || profile?.tolerance !== was?.tolerance;
   const bandRefused = refusalAt(key("tolerance"));
   // The Level last moved, so its arrow keeps focus on the row it went to.
   const [moved, setMoved] = useState<Moved & { to: number }>();
@@ -518,7 +524,8 @@ function ProfilePanel(props: {
   return (
     <section className={`tuner-profile${profile ? "" : " tuner-removed"}`} aria-label={id} data-profile={id}>
       <div className={`tuner-profile-head${headChanged ? " changed" : ""}`}>
-        <input className="tuner-name" type="text" aria-label="Profile name" aria-invalid={!!props.misnamed || undefined} value={name} disabled={profile === null} onChange={(event) => props.onName(typedName(event.target.value))} />
+        {/* A built-in's name is Bowerbird's. */}
+        <EditableTitle title={id} label="Profile name" clean={typedName} refusal={props.nameRefusal} onSave={profile && origin !== "builtin" && origin !== "replaces_builtin" ? props.onRename : undefined} />
         {headChanged && <span className="visually-hidden"> changed</span>}
         {profile && (
           <span className="tuner-band">

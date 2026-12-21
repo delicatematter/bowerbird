@@ -9,14 +9,12 @@ export const TUNER_PATH = "/settings/tuner";
 export type Engine = { choose_after: unknown; languages: unknown; upgrade_language_when_done: unknown };
 export type Scoring = Record<string, number>;
 
-/** Everything the page edits. A Profile set to null is removed on Apply; each keeps its saved id as its key while its name is edited. */
+/** Everything the page edits. A Profile set to null is removed on Apply. */
 export type Draft = {
   engine: Engine;
   scoring: Scoring;
   trackers: Record<string, Required<TrackerPoints>>;
   profiles: Record<string, Profile | null>;
-  /** The edited names, by Profile. */
-  names: Record<string, string>;
   /** The Profile a new Want starts with. */
   default: string;
 };
@@ -40,7 +38,6 @@ export function savedOf(engine: Engine, scoring: Scoring, trackers: Item[], prof
       }),
     ),
     profiles: Object.fromEntries(profiles.profiles.map((profile) => [profile.id, profile.item])),
-    names: {},
     default: profiles.new_want_profile_id,
   };
   return {
@@ -51,8 +48,21 @@ export function savedOf(engine: Engine, scoring: Scoring, trackers: Item[], prof
   };
 }
 
-/** A Profile's name as the page shows it. */
-export const nameOf = (id: string, draft: Draft) => draft.names[id] ?? id;
+/** The save that renames a Profile, as it is saved: its unsaved edits stay on the page. The Library names a Profile too. */
+export function renameChanges(from: string, to: string, saved: Saved): Change[] {
+  const changes: Change[] = [{ kind: "profile", id: to, item: saved.draft.profiles[from], renamed_from: from }];
+  const library = saved.library?.item as NamesAProfile | undefined;
+  if (saved.library && library?.profile_for_files_found_on_disk === from) {
+    changes.push({ kind: "library", id: saved.library.id, item: { ...library, profile_for_files_found_on_disk: to } });
+  }
+  return changes;
+}
+
+/** The draft with its unsaved edits of `from` under `to`. */
+export function renamed(draft: Draft, from: string, to: string): Draft {
+  const { [from]: profile, ...rest } = draft.profiles;
+  return { ...draft, profiles: { ...rest, [to]: profile }, default: draft.default === from ? to : draft.default };
+}
 
 export function changesOf(draft: Draft, saved: Saved) {
   const edited = (section: "engine" | "scoring") => {
@@ -75,15 +85,8 @@ export function changesOf(draft: Draft, saved: Saved) {
   }
   for (const [id, profile] of Object.entries(draft.profiles)) {
     const was = saved.draft.profiles[id];
-    const name = nameOf(id, draft);
-    const renamed = profile && was && name !== id;
-    if (!renamed && same(profile, was ?? null)) continue;
-    const item = profile && withoutBuiltinWords(profile, was, saved.origins[id] === "builtin");
-    config.push({ kind: "profile", id: profile ? name : id, item, ...(renamed && { renamed_from: id }) });
-    const library = saved.library?.item as NamesAProfile | undefined;
-    if (renamed && saved.library && library?.profile_for_files_found_on_disk === id) {
-      config.push({ kind: "library", id: saved.library.id, item: { ...library, profile_for_files_found_on_disk: name } });
-    }
+    if (same(profile, was ?? null)) continue;
+    config.push({ kind: "profile", id, item: profile && withoutBuiltinWords(profile, was, saved.origins[id] === "builtin") });
   }
   return { values, config };
 }
@@ -97,8 +100,7 @@ function withoutBuiltinWords(profile: Profile, was: Profile | null | undefined, 
 
 export const changeCount = (draft: Draft, saved: Saved) => {
   const { values, config } = changesOf(draft, saved);
-  // The Library's item follows a rename; nobody edited it here.
-  return Object.keys(values).length + config.filter((change) => change.kind !== "library").length + (draft.default === saved.draft.default ? 0 : 1);
+  return Object.keys(values).length + config.length + (draft.default === saved.draft.default ? 0 : 1);
 };
 
 /** The Level at `index` one place up (-1) or down (1): the first one a Release fits is the one it counts as. */
@@ -120,10 +122,10 @@ export function rankInput(titleId: string, draft: Draft, saved: Saved): ReleaseR
 /** Where a save's refusal shows: a setting's key as is, a Config item's field under its kind and id. */
 export const refusalKey = (error: SaveFieldError) => (error.kind ? `${error.kind}/${error.id}/${error.field}` : error.field);
 
-/** A name, made a valid one as it is typed (`typedName`), is refused when empty or another Profile's, `id` being its own. */
-export function nameRefusal(name: string, draft: Draft, id?: string): string | undefined {
+/** A name, made a valid one as it is typed (`typedName`), is refused when empty or a Profile's already here. */
+export function nameRefusal(name: string, draft: Draft): string | undefined {
   if (name === "") return REQUIRED;
-  return Object.keys(draft.profiles).some((other) => other !== id && (other === name || nameOf(other, draft) === name)) ? "Taken" : undefined;
+  return name in draft.profiles ? "Taken" : undefined;
 }
 
 /** A signed number as the page writes it: +200, -1000, 0. */

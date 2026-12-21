@@ -216,7 +216,9 @@ h1 {
 }
 
 .type-h2,
-.tuner-name,
+.editable-title,
+.editable-title > button:not([type="submit"]),
+.editable-title > input,
 .group-name,
 h2,
 button.remove,
@@ -391,7 +393,9 @@ button.fold,
 .type-h1,
 .type-title,
 .type-h2,
-.tuner-name,
+.editable-title,
+.editable-title > button:not([type="submit"]),
+.editable-title > input,
 .type-name {
   font-weight: 600;
 }
@@ -6623,6 +6627,50 @@ table.file-copies .file-copies-path {
   vertical-align: middle;
 }
 
+/* A title that opens into a field where it stands (editable-title.tsx). */
+.editable-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+  min-height: var(--control-s);
+  margin: 0;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.editable-title > button:not([type="submit"]) {
+  min-height: var(--control-s);
+  /* Its word stands where a plain title's does. */
+  margin-left: calc(-1 * var(--space-4) - 1px);
+  padding: 0 var(--space-4);
+  border-color: transparent;
+  background: none;
+  color: inherit;
+  text-align: left;
+  cursor: text;
+}
+
+.editable-title > button:not([type="submit"]):hover {
+  background: var(--raised);
+}
+
+.editable-title > input {
+  flex: 1 1 0;
+  min-width: 0;
+  max-width: 20rem;
+  min-height: var(--control-s);
+}
+
+.editable-title > button[type="submit"] {
+  min-height: var(--control-s);
+  padding-inline: var(--space-5);
+}
+
+.editable-title > .field-error {
+  flex-basis: 100%;
+}
+
 /* Every Profile in one group: a heading, then its Levels as a table. */
 .tuner-profiles {
   container-type: inline-size;
@@ -6637,7 +6685,8 @@ table.file-copies .file-copies-path {
   position: relative;
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
+  /* A refusal under the name moves nothing beside it. */
+  align-items: flex-start;
   gap: var(--space-2) var(--space-6);
   margin-bottom: var(--space-4);
   /* Its bin stands over the Levels' bins. */
@@ -6653,11 +6702,11 @@ table.file-copies .file-copies-path {
 }
 
 /* As wide as Priority and Resolution, so Band stands over Smallest. */
-.tuner-profile-head .tuner-name {
+.tuner-profile-head .editable-title {
   width: calc(var(--priority) + var(--resolution) - var(--space-6));
 }
 
-.tuner-removed .tuner-name {
+.tuner-removed .editable-title {
   text-decoration: line-through;
 }
 
@@ -6666,6 +6715,7 @@ table.file-copies .file-copies-path {
   display: inline-flex;
   align-items: center;
   gap: var(--space-4);
+  min-height: var(--control-s);
   white-space: nowrap;
 }
 
@@ -6847,7 +6897,7 @@ table.file-copies .file-copies-path {
 
 /* A phone: one cell after another, each with its name. */
 @container (width < 600px) {
-  .tuner-profile-head .tuner-name {
+  .tuner-profile-head .editable-title {
     width: 100%;
   }
 

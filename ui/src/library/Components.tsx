@@ -22,14 +22,20 @@ import { Segment, Segmented } from "../segmented";
 import { Switch } from "../switch";
 import { TitleCard } from "../title-card";
 import type { Comparison, FileAt, FileCopy, LevelSummary, PlannedChoice, ShadowPlanOutput, TitleSummary } from "../types";
+import { EditableTitle } from "../editable-title";
 import { MoveArrows } from "../move-arrows";
 import { RangeTrack, SizeFor } from "../range-track";
 import { GB as GB_UNIT, HOURS } from "../units";
-import { choiceWords, sizeLabel } from "../words";
+import { REQUIRED, choiceWords, sizeLabel } from "../words";
 import { THEME_NAMES, lastPainted, paint } from "../theme";
 import { Part, Section } from "./part";
 import { SettingsSamples } from "./Settings";
 import sample from "./sample.json";
+
+function EditableTitleSample() {
+  const [title, setTitle] = useState("living-room");
+  return <EditableTitle title={title} label="Name" refusal={(typed) => (typed === "" ? REQUIRED : undefined)} onSave={async (typed) => void setTitle(typed)} />;
+}
 
 const TYPES = ["display", "h1", "title", "h2", "name", "body", "control", "small", "tiny", "code", "entry"] as const;
 const TABLE_ROWS: { name: string; look?: string; seeders: number; bytes: number }[] = [
@@ -212,6 +218,9 @@ export function Components() {
             <UnitInput label="Size" stored="8GB" unit={GB_UNIT} digits={4} onChange={() => {}} />
             <UnitInput label="Wait" stored="2d" unit={HOURS} digits={4} onChange={() => {}} />
           </div>
+        </Part>
+        <Part name="EditableTitle" from="editable-title.tsx">
+          <EditableTitleSample />
         </Part>
         <Part name="MoveArrows" from="move-arrows.tsx">
           <MoveArrows place="1st" name="example" down={() => {}} />
