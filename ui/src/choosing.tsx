@@ -10,7 +10,7 @@ export function ChoosingTable({ choosing, profileId }: { choosing: Choosing; pro
   const profile: ProfileSummary | undefined =
     choices.status === "ready" ? choices.value.profiles.find((p) => p.id === profileId) : undefined;
   return (
-    <table className="list releases stack">
+    <table className="releases stack">
       <thead>
         <tr>
           <th>Release</th>

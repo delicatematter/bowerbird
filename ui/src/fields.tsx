@@ -1080,7 +1080,7 @@ function ListInput(props: {
   if (item.shape === "group") {
     return (
       <div className="table-scroll" role="group" aria-label={props.label} aria-describedby={props.describedBy}>
-        <table className="list rows">
+        <table className="rows">
           {/* Column labels over no row read as a broken table (#2007). */}
           {items.length > 0 && (
             <thead>

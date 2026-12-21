@@ -51,7 +51,7 @@ export function Secrets() {
         <Empty title="No Secrets" />
       ) : (
         <div className="table-scroll">
-          <table className="list">
+          <table>
             <thead>
               <tr>
                 <th>Name</th>

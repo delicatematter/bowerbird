@@ -513,7 +513,7 @@ export function Refused(props: { titleId: string; parts: Part[]; want: Want; onC
   return (
     <section className="panel">
       <h2>Refused</h2>
-      <table className="list failed stack">
+      <table className="failed stack">
         <thead>
           <tr>
             {episodes && <th>Episode</th>}

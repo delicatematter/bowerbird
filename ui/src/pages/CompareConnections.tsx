@@ -62,7 +62,7 @@ export function CompareConnections() {
       ) : stored.length === 0 ? (
         <Empty title="No Compare connections" />
       ) : (
-        <ColumnTable columns={CONNECTION_COLUMNS} className="list stack config-rows compare-connections">
+        <ColumnTable columns={CONNECTION_COLUMNS} className="stack config-rows compare-connections">
           <thead>
             <tr>
               <th>Name</th>

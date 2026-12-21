@@ -69,6 +69,8 @@
   --error: #f0505e;
   --red-ground: #1a0a0d;
   --red-dim: #3a1217;
+  /* A bad value: too few seeders, a number that rules a row out. */
+  --bad: var(--error);
   /* Rule 7: every mark of a change not yet applied reads this one red. */
   --pending: var(--error);
   /* Text and marks on the dark page that carry a meaning. Beige is for selected only. */
@@ -120,7 +122,6 @@
   --row-height: 44px;
   /* The Organizer's row; `ROW` in pages/Organizer.tsx is the same number (design-check). */
   --row-height-dense: 40px;
-  --row-height-tight: 26px;
   --control: 40px;
   --control-s: 32px;
   --control-xs: 24px;
@@ -311,7 +312,6 @@ textarea,
 .filter-check,
 .meta,
 .season > summary .count,
-.data,
 .scope details,
 .story,
 .evaluated,
@@ -367,14 +367,12 @@ h3,
 .placement-order,
 .kind-slot label,
 .kind-slot p,
-.profile-levels,
 .compare-read,
 .compare-why,
 .compare-detail,
 .compare-reason,
 .compare-first,
 .comparison > summary,
-.comparison-table,
 .slant-name,
 .organizer-row.organizer-head,
 .organizer-picks button.link,
@@ -487,6 +485,10 @@ button.fold,
 
 .tone-pending {
   color: var(--pending);
+}
+
+.tone-bad {
+  color: var(--bad);
 }
 
 /* ---- Controls */
@@ -976,22 +978,18 @@ button[aria-busy="true"] {
   transform: rotate(180deg);
 }
 
-/* Eight rows of 26 px, then the list scrolls inside itself. */
+/* Eight rows, then the list scrolls inside itself. */
 .task-scroll {
-  max-height: calc(8 * 26px + 8px);
+  max-height: calc(8 * var(--row-height) + 2 * var(--space-3));
   overflow-y: auto;
 }
 
 .task-list {
   width: auto;
   margin: var(--space-3) 0 var(--space-1);
-  border-collapse: collapse;
 }
 
 .task-list td {
-  box-sizing: border-box;
-  height: var(--row-height-tight);
-  padding: var(--space-1) var(--space-7) var(--space-1) 0;
   color: var(--dim);
   white-space: nowrap;
 }
@@ -2751,11 +2749,15 @@ td .field-error {
   line-height: normal;
 }
 
-/* ---- Tables */
+/* ---- Tables: one look for every table (docs/components.md, Table). */
 
 table {
   width: 100%;
-  border-collapse: collapse;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  border-collapse: separate;
+  border-spacing: 0;
+  background: var(--panel);
 }
 
 /* A column head outweighs its rows. */
@@ -2766,7 +2768,9 @@ th {
 }
 
 thead th {
+  padding-block: var(--space-5);
   border-bottom: 1px solid var(--line-strong);
+  background: var(--raised);
 }
 
 th,
@@ -2780,33 +2784,101 @@ td {
 }
 
 thead tr:first-child th,
-table:not(:has(thead)) tbody tr:first-child td {
+thead + tbody > tr:first-child > *,
+table:not(:has(thead)) > tbody > tr:first-child > * {
   border-top: 0;
 }
 
-/* One row look for every table: alternating grays, one hover, and selected over both. */
+/* A row head (a fact's name down the left) is ruled off from its values. */
+tbody th[scope="row"],
+table:has(> tbody > tr > th[scope="row"]) > thead th:first-child {
+  border-right: 1px solid var(--line-strong);
+}
+
+tbody th[scope="row"] {
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+/* Cells paint the row, so the corner cells keep the frame's rounding. */
+thead tr:first-child > :first-child,
+table:not(:has(thead)) > tbody > tr:first-child > :first-child {
+  border-top-left-radius: calc(var(--radius) - 1px);
+}
+
+thead tr:first-child > :last-child,
+table:not(:has(thead)) > tbody > tr:first-child > :last-child {
+  border-top-right-radius: calc(var(--radius) - 1px);
+}
+
+tbody:last-child > tr:last-child > :first-child {
+  border-bottom-left-radius: calc(var(--radius) - 1px);
+}
+
+tbody:last-child > tr:last-child > :last-child {
+  border-bottom-right-radius: calc(var(--radius) - 1px);
+}
+
+/* Alternating grays and one hover; selected, recommended and off over both. */
+table:not(.rows) > tbody > tr > * {
+  background: var(--row-paint);
+}
+
 table:not(.rows) > tbody > tr:nth-child(odd) {
-  background: var(--row);
+  --row-paint: var(--row);
 }
 
 table:not(.rows) > tbody > tr:nth-child(even) {
-  background: var(--row-alt);
+  --row-paint: var(--row-alt);
 }
 
 table:not(.rows) > tbody > tr:hover,
 table:not(.rows) > tbody > tr.highlighted {
-  background: var(--row-hover);
+  --row-paint: var(--row-hover);
 }
 
+/* Selected, current or held. */
 table:not(.rows) > tbody > tr.selected,
 table:not(.rows) > tbody > tr[aria-selected="true"] {
-  background: var(--selected);
+  --row-paint: var(--selected);
   color: var(--selected-ink);
 }
 
-/* On beige every word reads the selected ink; the word itself still tells the state. */
-table:not(.rows) > tbody > tr:is(.selected, [aria-selected="true"]) * {
+table:not(.rows) > tbody > tr.recommended {
+  --row-paint: var(--recommended);
+  color: var(--recommended-ink);
+}
+
+/* On a filled row every word reads the row's ink; the word itself still tells the state. */
+table:not(.rows) > tbody > tr:is(.selected, [aria-selected="true"], .recommended) * {
   color: inherit;
+}
+
+table:not(.rows) > tbody > tr:is(.selected, [aria-selected="true"], .recommended) .tag {
+  border-color: color-mix(in srgb, currentColor 30%, transparent);
+  background: transparent;
+}
+
+/* Ruled out or not in play; a bad value keeps its tone. */
+table:not(.rows) > tbody > tr.off > :not(.tone-bad),
+table:not(.rows) > tbody > tr.off .tag:not(.tone-bad) {
+  color: var(--faint);
+}
+
+/* A row's expanded view, under it. */
+table:not(.rows) > tbody > tr.more,
+table:not(.rows) > tbody > tr.more:hover {
+  --row-paint: var(--panel);
+}
+
+table:not(.rows) > tbody > tr.more > td {
+  height: auto;
+  padding-block: var(--space-6);
+}
+
+.tag.tone-bad {
+  border-color: color-mix(in srgb, var(--bad) 35%, transparent);
+  color: var(--bad);
 }
 
 td button,
@@ -2834,39 +2906,11 @@ table.matching td p {
   margin: 0;
 }
 
-.list {
-  border-radius: var(--radius);
-  background: var(--panel);
-  box-shadow: 0 0 0 1px var(--line-faint);
-}
-
-.list th {
-  padding-block: var(--space-5);
-}
-
-.data th,
-.data td {
-  height: auto;
-  padding: var(--space-4) var(--space-5);
-  vertical-align: top;
-}
-
-.data code {
-  overflow-wrap: anywhere;
-}
 
 .num {
   font-variant-numeric: tabular-nums;
   text-align: right;
   white-space: nowrap;
-}
-
-td.num {
-  font-variant-numeric: tabular-nums;
-}
-
-.data tr.off td {
-  color: var(--faint);
 }
 
 .table-scroll {
@@ -2891,7 +2935,7 @@ td.num {
 }
 
 .name-year,
-.list .added {
+td.added {
   white-space: nowrap;
 }
 
@@ -3663,7 +3707,7 @@ code.path > span {
   text-align: right;
 }
 
-.data .download {
+td .download {
   margin: 0;
 }
 
@@ -4324,32 +4368,30 @@ select {
   border-top: 0;
 }
 
-.list.rows {
+/* A list value's rows inside a form: fields, not a table to read. */
+table.rows {
+  border: 0;
   background: none;
-  box-shadow: none;
 }
 
-.list.rows th,
-.list.rows td {
+table.rows th,
+table.rows td {
   height: auto;
   padding: var(--space-2) var(--space-4) var(--space-2) 0;
   border: 0;
-}
-
-.list.rows tbody tr:hover {
   background: none;
 }
 
-.list.rows td > .field-error {
+table.rows td > .field-error {
   display: block;
   margin-top: var(--space-2);
 }
 
-.list.rows td.row-end {
+table.rows td.row-end {
   white-space: nowrap;
 }
 
-.list.rows td.row-end > .field-error {
+table.rows td.row-end > .field-error {
   display: inline;
   white-space: nowrap;
   margin-left: var(--space-4);
@@ -5805,40 +5847,10 @@ tr:hover > td.row-actions > .confirm {
   color: var(--dim);
 }
 
-/* The held-against table (components.md): a strong header, a rule after the fact column and between the sides. */
+/* The held-against table: the base table, sized to its facts. */
 .comparison-table {
   width: auto;
   margin: var(--space-2) 0;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-s);
-  border-collapse: separate;
-  border-spacing: 0;
-  overflow: hidden;
-}
-
-.comparison-table th,
-.comparison-table td {
-  height: auto;
-  padding: var(--space-3) var(--space-6);
-  vertical-align: top;
-}
-
-.comparison-table thead th {
-  background: var(--raised);
-  color: var(--ink);
-  font-weight: 600;
-  border-bottom: 1px solid var(--line-strong);
-}
-
-.comparison-table th[scope="row"] {
-  color: var(--dim);
-  font-weight: 500;
-  white-space: nowrap;
-}
-
-.comparison-table th[scope="row"],
-.comparison-table thead th:first-child {
-  border-right: 1px solid var(--line-strong);
 }
 
 .comparison-target {
@@ -5847,10 +5859,6 @@ tr:hover > td.row-actions > .confirm {
 
 .comparison-table .side {
   min-width: 11rem;
-}
-
-.comparison-table .side + .side {
-  border-left: 1px solid var(--line-strong);
 }
 
 .comparison-table td {
@@ -6695,17 +6703,7 @@ button.bin-button:active {
   font-weight: 600;
 }
 
-/* Every list of Releases to choose from (#3033): the row's look says held, recommended or ruled out. */
-.release-table td {
-  vertical-align: middle;
-}
-
-.release-table .num {
-  font-variant-numeric: tabular-nums;
-  text-align: right;
-  white-space: nowrap;
-}
-
+/* Every list of Releases to choose from (#3033): the base table's rows say held, recommended or ruled out. */
 .release-table .rel {
   line-height: 1.25;
   overflow-wrap: anywhere;
@@ -6718,48 +6716,6 @@ button.bin-button:active {
 
 .release-table .release-tag {
   margin-right: var(--space-2);
-  background: transparent;
-}
-
-.release-table tr.selected td {
-  border-bottom-color: var(--selected);
-  background: var(--selected);
-  color: var(--selected-ink);
-}
-
-.release-table tr.selected .release-tag {
-  border-color: color-mix(in srgb, var(--selected-ink) 30%, var(--selected));
-  color: var(--selected-ink);
-}
-
-.release-table tr.recommended td,
-.releases tr.recommended td {
-  border-bottom-color: var(--recommended);
-  background: var(--recommended);
-  color: var(--recommended-ink);
-}
-
-.release-table tr.recommended .release-tag {
-  border-color: color-mix(in srgb, var(--recommended-ink) 35%, var(--recommended));
-  color: var(--recommended-ink);
-}
-
-.release-table tr.out td {
-  color: var(--faint);
-}
-
-.release-table tr.out .release-tag {
-  border-color: var(--line);
-  color: var(--faint);
-}
-
-.release-table tr.out .why,
-.release-table tr.out .release-tag.why {
-  color: var(--error);
-}
-
-.release-table tr.out .release-tag.why {
-  border-color: var(--red-dim);
 }
 
 .release-table-name {
@@ -6787,8 +6743,4 @@ button.bin-button:active {
 .release-table-action {
   text-align: right;
   white-space: nowrap;
-}
-
-.release-table .release-table-more td {
-  background: var(--panel);
 }

@@ -10,7 +10,7 @@ Paths are under `ui/src/`.
 |---|---|---|---|
 | Small control | A button or field inside a row, card or tag editor | `.control-small` (the rule lists the places that take it) | `--control-s` `--type-s` |
 | Type style | Face, size and tracking of any text ([Styles](design-language.md#styles)) | `.type-display` `.type-h1` `.type-title` `.type-h2` `.type-name` `.type-body` `.type-control` `.type-small` `.type-tiny` `.type-code` `.type-entry` | `--type-*` `--display` `--text` `--mono` |
-| Tone | Color of any text | `.tone-primary` `.tone-info` `.tone-accent` `.tone-attention` `.tone-error` `.tone-success` `.tone-result` `.tone-pending` | the text tokens |
+| Tone | Color of any text | `.tone-primary` `.tone-info` `.tone-accent` `.tone-attention` `.tone-error` `.tone-success` `.tone-result` `.tone-pending` `.tone-bad` | the text tokens |
 
 ## Page frame
 
@@ -70,14 +70,14 @@ Paths are under `ui/src/`.
 
 | Pattern | Use for | Import | Tokens |
 |---|---|---|---|
-| Fixed-column table | A list of things; columns keep their widths | `ColumnTable`, `Columns` from `columns.tsx` | `--row` `--row-alt` `--row-hover` `--selected` |
-| Table look | Any table | `table.list` (things) or `table.data` (facts); `stack` stacks on narrow screens | `--panel` `--line-faint` `--radius`; rows as above |
+| Table | Every table; a bare `<table>` gets the look. Rows: `selected` (also current, held), `recommended`, `off`, `more` (a row's expanded view, under it). A row head is `th scope="row"`. A bad value is `.tone-bad`. `stack` stacks on narrow screens | the Tables block in `style.css` | `--panel` `--line` `--raised` `--line-strong` `--row` `--row-alt` `--row-hover` `--selected` `--recommended` `--faint` `--bad` |
+| Fixed-column table | A list of things; columns keep their widths | `ColumnTable`, `Columns` from `columns.tsx` | as Table |
 | Connection columns | Name, Address, State; a Secret shows only under Advanced | `ColumnTable` with `CONNECTION_COLUMNS` from `columns.tsx`; `AddressCell` from `address-cell.tsx` | `--row` `--row-alt` |
-| Profile Levels | A Profile's Levels as values under its select | `ProfileLevels` from `profile-levels.tsx` | as `table.data` |
-| Release table | Releases to choose from; held and taken by look | `ReleaseTable` from `release-table.tsx` | `--selected` `--recommended` `--faint` `--error` `--red-dim` |
-| Held against chosen | A decision's reason line over its table, open: only the facts that differ, never the Tracker; a show's episodes averaged to one per season (`bySeason`, `comparison-season.ts`) | `Comparisons`, `FileCompared`, `HeldFacts` from `comparison.tsx` | `.comparison-table`: `--raised` `--ink` header, `--line-strong` rule after the fact column and between the sides, `--dim` cells, the deciding row `--ink` |
+| Profile Levels | A Profile's Levels as values under its select | `ProfileLevels` from `profile-levels.tsx` | as Table |
+| Release table | Releases to choose from; held and taken by look | `ReleaseTable` from `release-table.tsx` | as Table |
+| Held against chosen | A decision's reason line over its table, open: only the facts that differ, never the Tracker; a show's episodes averaged to one per season (`bySeason`, `comparison-season.ts`) | `Comparisons`, `FileCompared`, `HeldFacts` from `comparison.tsx` | as Table; `--dim` cells, the deciding row `--result` |
 | Toolbar | Search box, sort, `Filters` | `FilterBar`, `Choice`, `TextFilter`, `FilterChips`, `usePagedList`, `MoreOnScroll` from `paged-list.tsx` | `--control-s` `--type-s` `--selected` |
-| Open and close list | A list with a chevron, eight rows then scroll | `TaskBar` from `task-bar.tsx` | `--chevron` `--row-height-tight` |
+| Open and close list | A list with a chevron, eight rows then scroll | `TaskBar` from `task-bar.tsx` | `--chevron` `--row-height` |
 
 ## Titles and names
 
@@ -99,4 +99,4 @@ Paths are under `ui/src/`.
 
 ## Duplicates to fold
 
-None left. `pages/Trackers.tsx` and `pages/Account.tsx` draw their lists as bare `table.list`: their columns size to their content, and `ColumnTable` would fix them.
+None left. `pages/Trackers.tsx` and `pages/Account.tsx` draw bare tables: their columns size to their content, and `ColumnTable` would fix them.

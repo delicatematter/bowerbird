@@ -15,7 +15,7 @@ Every page follows these rules. Each names what implements it. `design-check` (`
 6. On or off is the `Switch`, the sliding switch that is red when on ; a number is an input with its unit after it.
    `Switch` (ui/src/switch.tsx), red when on.
 7. An edited row carries the edited mark, and the mark is red: a change that is pending and not applied is marked red on every page, the edited mark of a row or a cell and a count of pending changes alike. An error stays told apart by its word and its box. A page saves the way every other Settings page saves.
-   `FieldEditor` (`.field.changed`); the red is `--pending` (ui/src/style.css), `.tone-pending` as text,, read by `.field.changed`, `tr.changed`, `.changed-count` and the Organizer's marks; `DraftProvider` (fields.tsx) and `SaveCancel` (ui/src/save-cancel.tsx).
+   `FieldEditor` (`.field.changed`); the red is `--pending` (ui/src/style.css), `.tone-pending` as text, read by `.field.changed`, `tr.changed`, `.changed-count` and the Organizer's marks; `DraftProvider` (fields.tsx) and `SaveCancel` (ui/src/save-cancel.tsx).
 8. A hint is one plain sentence behind a `?`, a line has at most one `?`, and a hint never mentions a default or that nothing is saved.
 8a. A hint says what the key does not say; a key that explains itself has no `?`.
    `Help` (ui/src/help.tsx); `HelpMark`, `StateMarks` (fields.tsx).
@@ -37,7 +37,7 @@ Every page follows these rules. Each names what implements it. `design-check` (`
     `ExplainPanel` (ui/src/explain-placement.tsx), drawn from ui/src/placement-example.json.
 17. A page shows names, never ids, in the dark theme only, laid out for a desktop first.
     `TrackerName` (ui/src/tracker-names.tsx), `PathName` (common.tsx); style.css.
-18. The Organizer and the Tuner keep their own table style, and the Tuner names its settings in words; every other rule holds for them.
+18. The Tuner names its settings in words. Every other rule holds for the Organizer and the Tuner, their tables included.
     ui/src/pages/Organizer.tsx, ui/src/pages/Tuner.tsx.
 19. A password, key or token is the one Secret field: empty when nothing is stored, a fixed row of dots when something is. A click into the dots empties the field. Saving the dots untouched keeps what is stored. Beside it stand no `Set` word, no Set, Replace or Remove button, no note about its format and no dialog. A product decision.
     `SecretBox` (ui/src/secret-box.tsx), `SecretInput` (fields.tsx).
@@ -103,8 +103,8 @@ Every page follows these rules. Each names what implements it. `design-check` (`
     `--selected` and `--selected-ink` (ui/src/style.css). Checked: `design-check` fails on a text color that reads `--selected` or `--beam`.
 50. What Bowerbird recommends has one look: `--recommended`.
     `--recommended` and `--recommended-ink` (style.css).
-51. Every table alternates `--row` and `--row-alt`. No page has its own row colors. A product decision.
-    `--row`, `--row-alt`, `--row-hover` (style.css), one rule on every `tbody`; the Organizer's virtual rows read the same tokens.
+51. Every table is one table: a framed panel, a raised head, a rule after a row-head column, rows alternating `--row` and `--row-alt`, and the same selected, recommended, off and expanded rows. No page has its own table look. A product decision.
+    The Tables block in style.css styles bare `table`, so every table gets it; row classes `selected`, `recommended`, `off`, `more`; a bad value `.tone-bad`. The Organizer's virtual rows read the same tokens.
 52. A red fill is `--red`. Error text on the dark page is `--error`, lighter so small words stay readable.
     style.css.
 53. A new look is a new token, defined once, or it is an existing token.
@@ -130,6 +130,7 @@ Read this before touching ui/. Every value is in the theme block (`:root`) of ui
 | Red fill, error text | `--red` `--error` | #9c1723 #f0505e |
 | Red ground, red line | `--red-ground` `--red-dim` | #1a0a0d #3a1217 |
 | Pending, not applied (rule 7) | `--pending` | = `--error` |
+| Bad value | `--bad` | = `--error` |
 | Result: the fact that decided | `--result` | #fff |
 | Accent: links and actions | `--accent` | #6cb6ff |
 | Attention: look here, a difference | `--attention` | #e3b341 |
@@ -141,7 +142,7 @@ Read this before touching ui/. Every value is in the theme block (`:root`) of ui
 | Type | `--type-xs` `--type-s` `--type-m` `--type-base` `--type-l` `--type-xl` `--type-2xl` `--type-3xl` | 12 13 14 15 17 22 32 40 px |
 | Spacing | `--space-1` … `--space-10` | 2 4 6 8 10 12 16 20 24 32 px |
 | Radius | `--radius-s` `--radius` `--radius-round` | 4px 8px 999px |
-| Row height | `--row-height` `--row-height-dense` `--row-height-tight` | 44 40 26 px (dense: the Organizer) |
+| Row height | `--row-height` `--row-height-dense` | 44 40 px (dense: the Organizer) |
 | Control height | `--control` `--control-s` `--control-xs` | 40 32 24 px |
 | Page column | `--max` | 1600px |
 | Layers | `--layer-under` `--layer-raised` `--layer-header` `--layer-popover` `--layer-dialog` `--layer-tooltip` `--layer-skip` | -1 1 2 40 50 60 70 |
@@ -174,4 +175,5 @@ The Styles block of ui/src/style.css. A type style sets face, size and tracking;
 | `.tone-success` | `--success` |
 | `.tone-result` | `--result`: the fact that decided |
 | `.tone-pending` | `--pending`: a change not yet applied (rule 7) |
+| `.tone-bad` | `--bad` (= `--error`): a bad value, too few seeders |
 | on a fill | `--selected-ink` on beige or ink, `--recommended-ink` on green |

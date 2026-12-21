@@ -15,7 +15,7 @@ const sizeOf = (minutes?: number | null) => (bytesPerHour: number | null) => {
 export function ProfileLevels({ levels, minutes }: { levels: LevelSummary[]; minutes?: number | null }) {
   const shown = sizeOf(minutes);
   return (
-    <table className="data profile-levels">
+    <table className="profile-levels">
       <thead>
         <tr>
           <th>Level</th>

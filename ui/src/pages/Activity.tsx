@@ -253,7 +253,7 @@ export function Activity() {
           <Empty title="No Events" />
         )
       ) : (
-        <table className="list events stack">
+        <table className="events stack">
           <tbody>
             {runsOf(collapse(events), runKey, RUN_MIN).map((run) =>
               run.length === 1 && run[0] ? (
@@ -585,7 +585,7 @@ function Refusals({ job }: { job: JobSummary }) {
   if (refused.length === 0) return null;
   return (
     <div className="table-scroll">
-      <table className="data gave-up stack">
+      <table className="gave-up stack">
         <thead>
           <tr>
             <th>Refused</th>
@@ -1022,7 +1022,7 @@ function Feeds() {
   return (
     <>
       <h2 className="section-title">Feeds</h2>
-      <ColumnTable columns={FEED_COLUMNS} className="list feeds stack">
+      <ColumnTable columns={FEED_COLUMNS} className="feeds stack">
         <tbody>
           {feeds.map((feed) => (
             <tr key={feed.indexer_id}>

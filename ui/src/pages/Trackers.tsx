@@ -86,7 +86,7 @@ export function Trackers() {
       {saved.length === 0 ? (
         <Empty title="No Trackers" />
       ) : (
-        <table className="list stack tracker-rows">
+        <table className="stack tracker-rows">
           <thead>
             <tr>
               <th>Name</th>

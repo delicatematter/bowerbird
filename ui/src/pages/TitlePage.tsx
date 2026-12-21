@@ -665,7 +665,7 @@ function Unchecked({ files }: { files: TitleFile[] }) {
   return (
     <section className="panel">
       <h2>Unchecked</h2>
-      <table className="data">
+      <table>
         <tbody>
           {unchecked.map((file) => (
             <tr key={file.id}>
@@ -707,7 +707,7 @@ function ExtraVideos({ files }: { files: TitleFile[] }) {
   return (
     <>
       <h3>Not used</h3>
-      <table className="data">
+      <table>
         <tbody>
           {skipped.map((unmatched) => (
             <tr key={`${unmatched.media_path_id}/${unmatched.path}`}>
@@ -1124,7 +1124,7 @@ function Files({ files, incomplete, longer }: { files: TitleFile[]; incomplete: 
   const short = new Set(incomplete.flatMap((warning) => warning.paths));
   const long = new Set(longer.flatMap((warning) => warning.paths));
   return (
-    <table className="data file-facts stack">
+    <table className="file-facts stack">
       <thead>
         <tr>
           <th>Quality</th>

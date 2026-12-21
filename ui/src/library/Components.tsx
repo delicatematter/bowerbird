@@ -1,11 +1,11 @@
 // The component library: every shared part drawn from fixed sample data, with its name and import. Not in the menu;
 // docs/components.md points here. A part shown here is the one the pages use.
-import { useState, type ReactNode } from "react";
+import { useState, type ReactNode, Fragment } from "react";
 import { Banner } from "../banner";
 import { BinButton } from "../bin";
 import { ButtonDanger, ButtonLink, ButtonPrimary, ButtonSecondary } from "../button";
 import { Check } from "../check";
-import { ColumnTable, Th } from "../columns";
+import { ColumnTable } from "../columns";
 import { Bar, Empty, ErrorBox, KindTag, Loading, Spinner, StatePill, Tags } from "../common";
 import { FieldError, UnitInput } from "../fields";
 import { Help } from "../help";
@@ -24,7 +24,15 @@ import sample from "./sample.json";
 
 
 const TYPES = ["display", "h1", "title", "h2", "name", "body", "control", "small", "tiny", "code", "entry"] as const;
-const TONES = ["primary", "info", "accent", "attention", "error", "success", "result", "pending"] as const;
+const TABLE_ROWS: { name: string; look?: string; seeders: number; bytes: number }[] = [
+  { name: "Ember Road", seeders: 55, bytes: 8e9 },
+  { name: "Quiet Meadow", look: "highlighted", seeders: 41, bytes: 3e9 },
+  { name: "Glass Harbour", look: "selected", seeders: 12, bytes: 11e9 },
+  { name: "Paper Lanterns", look: "recommended", seeders: 30, bytes: 2e9 },
+  { name: "Salt Meridian", look: "off", seeders: 1, bytes: 5e9 },
+];
+
+const TONES = ["primary", "info", "accent", "attention", "error", "success", "result", "pending", "bad"] as const;
 
 function Part({ name, from, children }: { name: string; from: string; children: ReactNode }) {
   return (
@@ -46,13 +54,6 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
     </section>
   );
 }
-
-const ROWS = [
-  { name: "Ember Road", state: "available" as const, bytes: 8_000_000_000 },
-  { name: "Quiet Meadow", state: "searching" as const, bytes: 3_000_000_000 },
-  { name: "Glass Harbour", state: "missing" as const, bytes: 11_000_000_000 },
-  { name: "Paper Lanterns", state: "available" as const, bytes: 2_000_000_000 },
-];
 
 const LEVELS: LevelSummary[] = [
   { resolution: "2160p", prefer_hdr: true, two_hours: { min: "8GB", target: "20GB", max: "90GB", on_target_min: "16GB", on_target_max: "24GB" } },
@@ -222,24 +223,59 @@ export function Components() {
       </Section>
 
       <Section title="Tables">
-        <Part name="ColumnTable" from="columns.tsx">
-          <ColumnTable columns={{ name: "components", widths: [null, "160px", "120px"] }} className="list">
+        <Part name="table" from="style.css">
+          <ColumnTable columns={{ name: "components", widths: [null, "160px", "180px", "100px", "90px"] }} className="components-table">
             <thead>
               <tr>
-                <Th>Name</Th>
-                <Th>State</Th>
+                <th>Name</th>
+                <th>Row</th>
+                <th>Tags</th>
+                <th className="num">Seeders</th>
                 <th className="num">Size</th>
               </tr>
             </thead>
             <tbody>
-              {ROWS.map((row, index) => (
-                <tr key={row.name} className={index === 1 ? "highlighted" : index === 2 ? "selected" : undefined}>
-                  <td>{row.name}</td>
-                  <td>
-                    <StatePill state={row.state} label={row.state === "available" ? "Available" : row.state === "searching" ? "Searching" : "Missing"} />
-                  </td>
-                  <td className="num">{sizeLabel(row.bytes)}</td>
-                </tr>
+              {TABLE_ROWS.map((row) => (
+                <Fragment key={row.name}>
+                  <tr className={row.look}>
+                    <td>{row.name}</td>
+                    <td><code className="type-code">{row.look ? `tr.${row.look}` : "tr"}</code></td>
+                    <td>
+                      <span className="tag">2160p</span> <span className="tag">HDR</span>
+                    </td>
+                    <td className={row.look === "off" ? "num tone-bad" : "num"}>{row.seeders}</td>
+                    <td className="num">{sizeLabel(row.bytes)}</td>
+                  </tr>
+                  {row.look === "selected" && (
+                    <tr className="more">
+                      <td colSpan={5}>
+                        <table className="comparison-table">
+                          <thead>
+                            <tr>
+                              <th />
+                              <th>Held</th>
+                              <th>New</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            <tr>
+                              <th scope="row">Resolution</th>
+                              <td>1080p</td>
+                              <td>
+                                <span className="differs">2160p</span>
+                              </td>
+                            </tr>
+                            <tr className="decided">
+                              <th scope="row">Score</th>
+                              <td>900</td>
+                              <td>950</td>
+                            </tr>
+                          </tbody>
+                        </table>
+                      </td>
+                    </tr>
+                  )}
+                </Fragment>
               ))}
             </tbody>
           </ColumnTable>

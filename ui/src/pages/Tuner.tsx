@@ -325,7 +325,7 @@ function TrackerPriority({ draft, saved, edit, refusalAt }: SectionProps) {
         <Help about="Tracker Priority" tip="tuner.trackers" />
       </h2>
       <div className="panel tuner-table">
-        <table className="data tuner-trackers">
+        <table className="tuner-trackers">
           <thead>
             <tr>
               <th>Tracker</th>
@@ -484,7 +484,7 @@ function ProfilePanel(props: {
               onChange={(stored) => edit((p) => void (p.tolerance = stored))}
             />
           </Row>
-          <table className="data tuner-levels stack">
+          <table className="tuner-levels stack">
             <thead>
               <tr>
                 <th className="num">Level</th>

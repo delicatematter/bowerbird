@@ -102,7 +102,7 @@ function AttemptStory({ steps, choosing, held }: { steps: StepResult[]; choosing
         choosingStep && (
           <>
             <h4>Choosing</h4>
-            <table className="data stack">
+            <table className="stack">
               <thead>
                 <tr>
                   <Th tip="column.best">Best</Th>
@@ -129,7 +129,7 @@ function AttemptStory({ steps, choosing, held }: { steps: StepResult[]; choosing
         <>
           <h4>Chosen</h4>
           <div className="table-scroll">
-            <table className="data stack">
+            <table className="stack">
               <thead>
                 <tr>
                   <th>Release</th>
@@ -243,7 +243,7 @@ function Steps({ steps }: { steps: StepResult[] }) {
     <>
       <h4>Steps</h4>
       <div className="table-scroll">
-        <table className="data story-steps stack">
+        <table className="story-steps stack">
           <tbody>
             {steps.map((step, index) => {
               const words = stepWords(step.step, step.stage);

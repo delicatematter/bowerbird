@@ -349,7 +349,7 @@ export function MoveTo({ title, onDone }: { title: Title; onDone: () => void }) 
               </select>
             </span>
             <div className="table-scroll">
-              <table className="data stack">
+              <table className="stack">
                 <thead>
                   <tr>
                     <th>File</th>

@@ -167,7 +167,7 @@ function TrackerStep({ onNext, skip }: { onNext: () => void; skip: SkipButton })
   return (
     <>
       {saved.length > 0 && (
-        <table className="list tracker-rows">
+        <table className="tracker-rows">
           <thead>
             <tr>
               <th>Name</th>
@@ -544,7 +544,7 @@ function ImportStep({ onNext, skip }: { onNext: () => void; skip: SkipButton }) 
           </ConnectionField>
           {found?.[source] && <Facts rows={foundRows(titles, found[source])} />}
           {found?.[source] && found[source].root_folders.length > 0 && (
-            <table className="list" aria-label="Root folders">
+            <table aria-label="Root folders">
               <tbody>
                 {found[source].root_folders.map((folder) => (
                   <tr key={folder.path}>
@@ -572,7 +572,7 @@ function ImportStep({ onNext, skip }: { onNext: () => void; skip: SkipButton }) 
             </table>
           )}
           {found?.[source] && found[source].profiles.length > 0 && (
-            <table className="list" aria-label="Quality Profiles">
+            <table aria-label="Quality Profiles">
               <tbody>
                 {found[source].profiles.map((mapped) => (
                   <tr key={mapped.name}>

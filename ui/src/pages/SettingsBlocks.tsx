@@ -634,7 +634,7 @@ export function ConfigList({ kind }: { kind: string }) {
       ) : kind in TESTS ? (
         <TestedRows key={saves} kind={kind} items={items} onEdit={(id) => setOpen({ id })} />
       ) : (
-        <table className="list stack config-rows">
+        <table className="stack config-rows">
           <tbody>
             {items.map((file) => (
               <ConfigRow key={file.id} kind={kind} file={file} onEdit={() => setOpen({ id: file.id })} />
@@ -666,7 +666,7 @@ function TestedRows(props: { kind: string; items: Item[]; onEdit: (id: string) =
   const { answer, testing, failed, test } = useReachTest<Tested>(TESTS[kind]);
   return (
     <>
-      <ColumnTable columns={CONNECTION_COLUMNS} className="list stack config-rows">
+      <ColumnTable columns={CONNECTION_COLUMNS} className="stack config-rows">
         <thead>
           <tr>
             <th>Name</th>

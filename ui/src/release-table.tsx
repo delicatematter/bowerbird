@@ -38,7 +38,7 @@ export function ReleaseTable(props: { rows: ReleaseRowView[]; quality: boolean; 
   const { rows, quality, score, action } = props;
   const columns = 4 + Number(quality) + Number(score) + Number(action !== undefined);
   return (
-    <table className="list release-table" aria-label={props.label}>
+    <table className="release-table" aria-label={props.label}>
       <thead>
         <tr>
           <th>Release</th>
@@ -55,12 +55,12 @@ export function ReleaseTable(props: { rows: ReleaseRowView[]; quality: boolean; 
           <Fragment key={row.name}>
             <Row row={row} quality={quality} score={score} action={action !== undefined} />
             {row.extra && (
-              <tr className="release-table-more">
+              <tr className="more">
                 <td colSpan={columns}>{row.extra}</td>
               </tr>
             )}
             {row.open && row.expansion && (
-              <tr className="release-table-more">
+              <tr className="more">
                 <td colSpan={columns}>{row.expansion}</td>
               </tr>
             )}
@@ -72,8 +72,8 @@ export function ReleaseTable(props: { rows: ReleaseRowView[]; quality: boolean; 
 }
 
 function Row({ row, quality, score, action }: { row: ReleaseRowView; quality: boolean; score: boolean; action: boolean }) {
-  const look = row.selected ? "selected" : row.recommended ? "recommended" : row.out ? "out" : undefined;
-  const reason = row.out && row.reason ? <span className="tag release-tag why">{row.reason}</span> : null;
+  const look = row.selected ? "selected" : row.recommended ? "recommended" : row.out ? "off" : undefined;
+  const reason = row.out && row.reason ? <span className="tag release-tag tone-bad">{row.reason}</span> : null;
   return (
     <tr className={look} data-release={row.name} onClick={row.onToggle}>
       <td className="rel" title={row.name}>
@@ -96,7 +96,7 @@ function Row({ row, quality, score, action }: { row: ReleaseRowView; quality: bo
       </td>
       <td>{row.tracker}</td>
       <td className="num">{row.sizeText}</td>
-      <td className={`num${row.out && row.fewSeeders ? " why" : ""}`}>{row.seeders ?? ""}</td>
+      <td className={`num${row.out && row.fewSeeders ? " tone-bad" : ""}`}>{row.seeders ?? ""}</td>
       {quality && (
         <td>
           {row.quality && (

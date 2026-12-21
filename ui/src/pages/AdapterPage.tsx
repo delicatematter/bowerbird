@@ -316,7 +316,7 @@ function Fixtures(props: { adapter: AdapterId; editable: boolean; fixtures: Load
     <div className="panel adapter-section" data-section="fixtures">
       <h2>Fixtures</h2>
       {rows.length > 0 && (
-        <table className="list stack adapter-fixtures">
+        <table className="stack adapter-fixtures">
           <thead>
             <tr>
               <th>Name</th>
@@ -396,7 +396,7 @@ function RecentAnswers(props: { adapter: AdapterId; editable: boolean; trackers:
     <div className="panel adapter-section" data-section="recent">
       <h2>Recent answers</h2>
       {props.trackers.length > 0 && (
-        <table className="list stack adapter-recent">
+        <table className="stack adapter-recent">
           <thead>
             <tr>
               <th>Tracker</th>

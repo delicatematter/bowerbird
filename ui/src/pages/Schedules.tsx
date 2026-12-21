@@ -31,7 +31,7 @@ export function Schedules() {
     <section>
       <PageHead title="Schedules" />
       <div className="table-scroll">
-        <ColumnTable columns={SCHEDULE_COLUMNS} className="list schedules stack">
+        <ColumnTable columns={SCHEDULE_COLUMNS} className="schedules stack">
           <thead>
             <tr>
               <th>Name</th>

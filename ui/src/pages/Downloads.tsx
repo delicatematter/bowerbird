@@ -117,7 +117,7 @@ function DownloadList({ list }: { list: ReturnType<typeof useDownloads> }) {
   return (
     <>
       <div className="table-scroll">
-        <table className="data stack">
+        <table className="stack">
           <thead>
             <tr>
               <th>Title</th>

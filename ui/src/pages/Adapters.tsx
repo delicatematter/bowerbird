@@ -63,7 +63,7 @@ export function Adapters() {
   return (
     <Anchored drawn>
       {head}
-      <ColumnTable columns={CONNECTION_COLUMNS} className="list stack config-rows">
+      <ColumnTable columns={CONNECTION_COLUMNS} className="stack config-rows">
         <thead>
           <tr>
             <th>Name</th>

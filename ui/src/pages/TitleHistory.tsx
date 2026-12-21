@@ -45,7 +45,7 @@ export function History({ title }: { title: Title }) {
         <span className="count">{countOf(jobs.length, "Job")}</span>
       </summary>
       <div className="table-scroll">
-        <table className="data stack">
+        <table className="stack">
           <thead>
             <tr>
               <th>When</th>
