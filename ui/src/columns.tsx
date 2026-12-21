@@ -23,5 +23,5 @@ export function Th({ tip, className, children }: { tip?: string; className?: str
   return <th className={className}>{tip ? <Help tip={tip} about={children} head={children} /> : children}</th>;
 }
 
-/** Name and Address start at the same place in every connection list; the other columns share what is left. */
-export const CONNECTION_COLUMNS: Columns = { name: "connections", widths: ["140px", "280px"] };
+/** Name, Address, State and the actions, whose width holds a Test's mark or a Remove's question; every connection list lines up. */
+export const CONNECTION_COLUMNS: Columns = { name: "connections", widths: ["140px", null, "140px", "300px"] };

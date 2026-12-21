@@ -159,6 +159,10 @@ export const HINTS: Record<string, string> = {
   "connections.jellyfin_sink": "Tells Jellyfin which folders changed, so it rescans only those. With Sync watch data on, also reads when each film and show was last played.",
   "jellyfin_sink.api_key": "In Jellyfin: Dashboard → API Keys.",
   "connections.plex_server": "With Sync watch data on, reads when each film and show was last played.",
+  "reached.down": "It gave no answer, or an error, at this address.",
+  "reached.refused": "It refused the `api_key`.",
+  "reached.wrong_app": "Another app answered at this address.",
+  "reached.off": "No `api_key` is set.",
   "onboarding.profile": "The Profile for imported films and shows whose own Profile has none here.",
 
   // A Want's state

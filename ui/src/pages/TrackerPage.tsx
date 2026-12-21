@@ -9,23 +9,21 @@ import { type Access, DraftProvider, FieldEditor, FieldError, HelpMark, Input, t
 import { RateLimitRows } from "../rate-limit-rows";
 import { same } from "../draft";
 import { DraftPage } from "../form";
-import { Help, HintScope } from "../help";
+import { HintScope } from "../help";
 import { Link, redirect } from "../router";
 import { adapterPage } from "./AdapterPage";
-import { ButtonSecondary } from "../button";
+import { ButtonSecondary, type Asked } from "../button";
 import { CONDITIONS, type Condition, checked, managed, needsCondition, withChecked, withManaged } from "../seeding-rule";
 import { ruleWords } from "../placement-rule-list";
 import { newTracker, offeredAdapters, switchedAdapter } from "../tracker-add";
 import COLUMNS from "../tracker-sections.json";
 import { at } from "../tree";
-import type { ConfigSchemaOutput, Field, IndexerTestOutput, ListedAdapter, OperationError, PlacementRule, SignInHold } from "../types";
+import type { ConfigSchemaOutput, Field, IndexerTestOutput, ListedAdapter, PlacementRule, SignInHold } from "../types";
 import {
   holdWords,
   ADAPTER_ORIGIN_WORDS,
   countOf,
-  pillClass,
   adapterSavedWords,
-  TEST_FAILED,
   trackerOn,
   trackerState,
   shownError,
@@ -395,30 +393,23 @@ function AdapterSaved({ adapter }: { adapter: ListedAdapter }) {
  * it. The state word beside it gives the answer's word once the re-read after it lands.
  */
 export function TrackerTest({ id, name, disabled }: { id: string; name: string; disabled: boolean }) {
-  const [result, setResult] = useState<{ read: number } | { error: OperationError }>();
-  const test = () =>
+  const [read, setRead] = useState<number>();
+  const test = (): Promise<Asked> =>
     call<IndexerTestOutput>("indexer_test", { indexer_id: id, feed: true })
       .then(
-        (answer) => {
-          setResult({ read: answer.releases.length });
-          return countOf(answer.releases.length, "Release");
+        (answer): Asked => {
+          setRead(answer.releases.length);
+          return { ok: true };
         },
-        (error: unknown) => {
-          setResult({ error: toOperationError(error) });
-          return TEST_FAILED;
+        (error: unknown): Asked => {
+          setRead(undefined);
+          return { ok: false, reason: shownError(toOperationError(error).message) };
         },
       )
       .finally(announceChange);
   return (
     <span className="tracker-test">
-      {result && "error" in result ? (
-        <span>
-          <span className={pillClass("trouble")}>{TEST_FAILED}</span>
-          <Help text={shownError(result.error.message)} about={TEST_FAILED} />
-        </span>
-      ) : (
-        result && countOf(result.read, "Release")
-      )}
+      {read !== undefined && countOf(read, "Release")}
       <ButtonSecondary label={`Test ${name}`} disabled={disabled} ask={test}>Test</ButtonSecondary>
     </span>
   );

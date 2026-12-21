@@ -27,7 +27,7 @@ import type {
   SourceFound,
 } from "../types";
 import { Help } from "../help";
-import { CLIENT_STATE_WORDS, DOWNLOAD_CLIENT_NAME, SKIPPED_LABEL, STEP_MARK_WORDS, TEST_FAILED, WARNING_KIND_LABEL, countOf, everyError, trackerOn, trackerState } from "../words";
+import { CLIENT_STATE_WORDS, DOWNLOAD_CLIENT_NAME, SKIPPED_LABEL, STEP_MARK_WORDS, WARNING_KIND_LABEL, countOf, everyError, trackerOn, trackerState } from "../words";
 import { McpAddress, useTokens } from "./Account";
 import { ConnectionField } from "./CompareConnections";
 import { ClientHeadOf, useClientState } from "./Downloads";
@@ -477,6 +477,7 @@ function ImportStep({ onNext, skip }: { onNext: () => void; skip: SkipButton }) 
     setError({ kind: "invalid_input", message: NO_ADDRESS });
     return true;
   };
+  // No mark: what it found, or the error, shows above, and a mark in this line would move Import.
   const check = () => {
     if (nothingGiven()) return Promise.resolve(undefined);
     setBusy("check");
@@ -485,13 +486,11 @@ function ImportStep({ onNext, skip }: { onNext: () => void; skip: SkipButton }) 
       .then(
         (answer) => {
           setFound(answer);
-          return countOf((answer.radarr?.titles ?? 0) + (answer.sonarr?.titles ?? 0), "Title");
+          return undefined;
         },
         (e: unknown) => {
-          const refused = toOperationError(e);
-          setError(refused);
-          // A refused input shows at its field.
-          return refused.kind === "invalid_input" && fieldOf(refused) ? undefined : TEST_FAILED;
+          setError(toOperationError(e));
+          return undefined;
         },
       )
       .finally(() => setBusy(undefined));

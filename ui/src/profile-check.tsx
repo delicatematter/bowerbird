@@ -4,13 +4,9 @@ import { call, type OperationError } from "./api";
 import { ErrorBox, fieldOf, toOperationError } from "./common";
 import { FieldError, namedChoice, UnitInput } from "./fields";
 import { GB, MINUTES } from "./units";
-import { ButtonSecondary } from "./button";
+import { ButtonSecondary, type Asked } from "./button";
 import type { Profile, ProfileCheckOutput, Title, TitleListOutput } from "./types";
-import { A_NUMBER, choiceWords, nameAndYear, qualityLabel, sizeBytes, spanLabel, spanSeconds, NO_SUCH_TITLE, NOT_TAKEN_LABEL, SIZE_IN_GB, TAKEN_LEVEL_LABEL, TEST_FAILED } from "./words";
-
-/** The Check's answer as its result's first words read it. */
-const checkWords = (result: ProfileCheckOutput) =>
-  result.level != null && !result.rule_reason ? `${result.language_judged ? TAKEN_LEVEL_LABEL : "Level"} ${result.level}` : NOT_TAKEN_LABEL;
+import { A_NUMBER, choiceWords, nameAndYear, qualityLabel, sizeBytes, spanLabel, spanSeconds, NO_SUCH_TITLE, NOT_TAKEN_LABEL, SIZE_IN_GB, TAKEN_LEVEL_LABEL } from "./words";
 
 /** A Title as its field and suggestions read it. */
 export const titleWords = (title: Title) => nameAndYear(title.name, title.year);
@@ -61,7 +57,7 @@ export function Check({ profile, draft }: { profile: string; draft?: Profile }) 
   const bytes = size === undefined ? 0 : sizeBytes(size);
   const sizeRefused = bytes === null;
   const runningWrong = running !== undefined && spanSeconds(running) === null;
-  const check = () => {
+  const check = (): Promise<Asked | undefined> => {
     setError(undefined);
     if (sizeRefused || runningWrong) {
       setResult(undefined);
@@ -79,14 +75,14 @@ export function Check({ profile, draft }: { profile: string; draft?: Profile }) 
     return call<ProfileCheckOutput>("profile_check", input).then(
       (answer) => {
         setResult(answer);
-        return checkWords(answer);
+        return { ok: answer.level != null && !answer.rule_reason };
       },
       (e: unknown) => {
         const refused = toOperationError(e);
         setResult(undefined);
         setError(refused);
         // A refused running time shows at its field.
-        return refused.kind === "invalid_input" && fieldOf(refused)?.[0] === "running" ? undefined : TEST_FAILED;
+        return refused.kind === "invalid_input" && fieldOf(refused)?.[0] === "running" ? undefined : { ok: false };
       },
     );
   };

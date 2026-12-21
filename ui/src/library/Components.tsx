@@ -3,7 +3,7 @@
 import { useState, type ReactNode, Fragment } from "react";
 import { Banner } from "../banner";
 import { BinButton } from "../bin";
-import { ButtonDanger, ButtonLink, ButtonPrimary, ButtonSecondary } from "../button";
+import { AskedMark, ButtonDanger, ButtonLink, ButtonPrimary, ButtonSecondary } from "../button";
 import { Check } from "../check";
 import { ActionList } from "../action-list";
 import { ColumnTable } from "../columns";
@@ -12,7 +12,7 @@ import { Bar, Empty, ErrorBox, KindTag, Loading, Spinner, StatePill, Tags } from
 import { FieldError, FieldKey, PlainRow, UnitInput } from "../fields";
 import { FileCopies, atOf } from "../file-copies";
 import { GoActiveDialog } from "../go-active";
-import { Help } from "../help";
+import { Help, tipText } from "../help";
 import { ResetIconButton } from "../icons";
 import { PageHead, SettingsGroup } from "../page-head";
 import { ProfileLevels } from "../profile-levels";
@@ -189,7 +189,9 @@ export function Components() {
           <div className="part-line">
             <ButtonSecondary>Scan</ButtonSecondary>
             <ButtonSecondary disabled>Scan</ButtonSecondary>
-            <ButtonSecondary ask={() => new Promise((done) => setTimeout(done, 1500))}>Test</ButtonSecondary>
+            <ButtonSecondary ask={() => new Promise((done) => setTimeout(done, 1500, { ok: true }))}>Test</ButtonSecondary>
+            <AskedMark asked={{ ok: true }} />
+            <AskedMark asked={{ ok: false, reason: tipText("reached.down") }} />
           </div>
         </Part>
         <Part name="ButtonDanger" from="button.tsx">

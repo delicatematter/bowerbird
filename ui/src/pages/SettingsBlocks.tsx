@@ -19,7 +19,7 @@ import { ListHead, PageHead, SettingsGroup } from "../page-head";
 import { ExplainPanel } from "../explain-placement";
 import { useFocusBack } from "../panel";
 import { Switch } from "../switch";
-import { ReachedState, askRow, useReachTest } from "../reach";
+import { ReachedState, askRow, reachedAsked, useReachTest } from "../reach";
 import { ButtonPrimary, ButtonSecondary } from "../button";
 import { at, withAt } from "../tree";
 import type { LiveMessage } from "../live";
@@ -658,8 +658,8 @@ function TestedRows(props: { kind: string; items: Item[]; onEdit: (id: string) =
               file={file}
               onEdit={() => props.onEdit(file.id)}
               address={addressOf(file)}
-              state={<ReachedState reached={answer && answersOf(answer)[file.id]} testing={testing} />}
-              test={<ButtonSecondary label={`Test ${file.id}`} ask={askRow(test, (tested) => answersOf(tested)[file.id])}>Test</ButtonSecondary>}
+              state={<ReachedState reached={answer && answersOf(answer)[file.id]} testing={testing} failed={failed} />}
+              test={<ButtonSecondary label={`Test ${file.id}`} ask={askRow(test, (tested) => answersOf(tested)[file.id])} latest={reachedAsked(answer && answersOf(answer)[file.id], failed)}>Test</ButtonSecondary>}
             />
           ))}
         </tbody>

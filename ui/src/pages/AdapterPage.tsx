@@ -16,7 +16,7 @@ import { isSet } from "../rate-limit";
 import { RateLimitRows } from "../rate-limit-rows";
 import { at } from "../tree";
 import { Link, redirect, useLocation } from "../router";
-import { ButtonSecondary } from "../button";
+import { ButtonSecondary, type Asked } from "../button";
 import { TrackerNames, useAdapterList } from "../tracker-names";
 import type {
   AdapterCheckOutput,
@@ -29,7 +29,7 @@ import type {
   IndexerResponseOutput,
   OperationError,
 } from "../types";
-import { ADAPTER_CHECK_WORDS, ADAPTER_ORIGIN_WORDS, BUILT_IN_CHANGED, HOSTS_ADDED, adapterCheckWords, fixtureExpectWords, pillClass } from "../words";
+import { ADAPTER_CHECK_WORDS, ADAPTER_ORIGIN_WORDS, BUILT_IN_CHANGED, HOSTS_ADDED, adapterCheckWords, fixtureExpectWords, pillClass, shownError } from "../words";
 import { ItemErrors, RemoveItem, useItemAccess } from "./SettingsBlocks";
 import { ADAPTERS_LIST, trackerPage, useConfigList } from "./Trackers";
 
@@ -143,11 +143,14 @@ function AdapterForm({ id: address, from, saved }: { id: string; from?: string; 
   const access: Access = { ...own.access, disabled: builtIn };
   const sourceText = typeof (item as { source?: unknown } | null)?.source === "string" ? (item as { source: string }).source : "";
   const result: CheckResult = checked && same(checked.of, item) ? checked : { passes: shipped.check.passes, total: shipped.check.total, problems: shipped.problems };
-  const check = (): Promise<string> =>
-    call<AdapterCheckOutput>("adapter_check", builtIn ? { id: source } : { adapter: item, id: source }).then((answer) => {
-      setChecked({ ...answer, of: item });
-      return adapterCheckWords(answer);
-    });
+  const check = (): Promise<Asked> =>
+    call<AdapterCheckOutput>("adapter_check", builtIn ? { id: source } : { adapter: item, id: source }).then(
+      (answer) => {
+        setChecked({ ...answer, of: item });
+        return answer.passes ? { ok: true } : { ok: false, reason: adapterCheckWords(answer) };
+      },
+      (error: unknown) => ({ ok: false, reason: shownError(toOperationError(error).message) }),
+    );
   const typedName = (item as { name?: unknown } | null)?.name;
   const name = adding ? (typeof typedName === "string" && typedName !== "" ? typedName : id) : (adapter.name ?? id);
   const written = draft.written.find((w) => w.kind === KIND && w.id === id);

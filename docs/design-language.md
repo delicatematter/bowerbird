@@ -51,8 +51,8 @@ Every page follows these rules. Each names what implements it. `design-check` (`
     `FieldKey`, `StateMarks` (fields.tsx): a pinned key, one read from a file and one a save restarts for say so in the key's `?`.
 24. A decision (a pick, a refusal, a replacement) shows its reason constant, one short technical line and a table of held against chosen. No generated sentence. A product decision.
     `Comparisons`, `FileCompared` (ui/src/comparison.tsx).
-25. An action on a row sits in the row or in its expansion, never in a new column. While it runs, the row shows a spinner. Its result is one state word in the row; the reason stands behind a `?` only when the row has no room for it (`Failed ?` in a settings row).
-    `ButtonSecondary` with `ask` (ui/src/button.tsx): a spinner over its word; the row's state word answers.
+25. An action on a row sits in the row or in its expansion, never in a new column. While it runs, the row shows a spinner. A finished Test or Check leaves a mark beside its button until the page is left or it runs again: a check in `.tone-success`, or a cross in `.tone-error` with the reason behind a `?`. The row's state word updates with it. A product decision.
+    `ButtonSecondary` with `ask` (ui/src/button.tsx): a spinner over its word, then the mark.
 26. What keeps Bowerbird from working shows in one banner under the menu and above the page, on every page. One row per page it sends to. A row the page itself says is left out there: Downloads heads with the client's state, Warnings lists its Warnings. A row raised while a page is open waits for the next page, so the page never moves down.
     `HardErrors` (ui/src/hard-errors.tsx).
 27. A thing that opens and closes carries a chevron. An open list shows at most eight rows and scrolls inside.

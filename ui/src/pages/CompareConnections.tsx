@@ -12,7 +12,7 @@ import { Help } from "../help";
 import { ListHead } from "../page-head";
 import { SecretBox } from "../secret-box";
 import { AddressCell } from "../address-cell";
-import { ReachedState, askRow, useReachTest } from "../reach";
+import { ReachedState, askRow, reachedAsked, useReachTest } from "../reach";
 import { ButtonPrimary, ButtonSecondary } from "../button";
 import { at } from "../tree";
 import type { CompareTestOutput, Field, SecretListOutput, SettingsGetOutput, SettingsSaveOutput } from "../types";
@@ -78,6 +78,7 @@ export function CompareConnections() {
                 connection={connection}
                 reached={reached?.[connection.source]}
                 testing={testing}
+                failed={failed}
                 onTest={test}
                 onEdit={() => setOpen({ source: connection.source })}
                 onRemoved={changed}
@@ -107,7 +108,8 @@ function ConnectionRow(props: {
   /** Undefined before the first test answers; null when no key is set. */
   reached?: CompareTestOutput[Source];
   testing: boolean;
-  onTest: () => Promise<CompareTestOutput | undefined>;
+  failed?: OperationError;
+  onTest: ReturnType<typeof useReachTest<CompareTestOutput>>["test"];
   onEdit: () => void;
   onRemoved: () => void;
 }) {
@@ -134,33 +136,30 @@ function ConnectionRow(props: {
       setRemoving(false);
     }
   };
-  const ask = askRow(props.onTest, (answer) => answer[source]);
   return (
     <tr data-connection={source}>
       <td className="row-name">{name}</td>
       <AddressCell url={connection.url} />
       <td className="nowrap" data-label="State">
-        <ReachedState reached={reached} testing={props.testing} />
+        <ReachedState reached={reached} testing={props.testing} failed={props.failed} />
       </td>
       <td className="row-actions">
-        {confirm.asking ? (
-          <Confirm as="span" action="Remove" busy={removing} onConfirm={remove} onBack={confirm.back}>
-            Remove {name}?
-          </Confirm>
+        <ButtonSecondary label={`Test ${name}`} ask={askRow(props.onTest, (answer) => answer[source])} latest={reachedAsked(reached, props.failed)}>Test</ButtonSecondary>
+        {connection.pinned ? (
+          <span>
+            Pinned <Help text={connection.pinned} about={`${name} pinned`} />
+          </span>
         ) : (
           <>
-            <ButtonSecondary label={`Test ${name}`} ask={ask}>Test</ButtonSecondary>
-            {connection.pinned ? (
-              <span>
-                Pinned <Help text={connection.pinned} about={`${name} pinned`} />
-              </span>
+            <button type="button" aria-label={`Edit ${name}`} onClick={props.onEdit}>
+              Edit
+            </button>
+            {confirm.asking ? (
+              <Confirm as="span" action="Remove" busy={removing} onConfirm={remove} onBack={confirm.back}>
+                Remove {name}?
+              </Confirm>
             ) : (
-              <>
-                <button type="button" aria-label={`Edit ${name}`} onClick={props.onEdit}>
-                  Edit
-                </button>
-                <BinButton opener={confirm.opener} label={`Remove ${name}`} onClick={() => confirm.ask(true)} />
-              </>
+              <BinButton opener={confirm.opener} label={`Remove ${name}`} onClick={() => confirm.ask(true)} />
             )}
           </>
         )}

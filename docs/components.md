@@ -49,7 +49,7 @@ Paths are under `ui/src/`.
 | Primary button | The one main action of a place | `button.primary` | `--white` `--black` `--raised` `--line-strong` |
 | Link button | A quiet action that reads as a link | `button.link` | `--faint` `--dim` `--raised` |
 | Primary button | The page's one main action, an Add over a list | `ButtonPrimary` from `button.tsx` | `--ink` `--selected-ink` |
-| Secondary button | Any other action; with `ask`, a Test or Check that spins while it runs | `ButtonSecondary` from `button.tsx` | `--raised` `--line` |
+| Secondary button | Any other action; with `ask`, a Test or Check that spins while it runs, then leaves a check or a cross with its reason (`AskedMark`) | `ButtonSecondary` from `button.tsx` | `--raised` `--line` `--success` `--error` |
 | Danger and link buttons | The one red delete; a quiet word | `ButtonDanger`, `ButtonLink` from `button.tsx` | `--red` `--dim` |
 | Delete bin | Deletes a row; gray, red on hover | `BinButton` from `bin.tsx` | `--dim` `--error` |
 | Reset glyph | Puts a value back; the one wordless button | `ResetIconButton` from `icons.tsx` | `--dim` `--ink` |

@@ -5,14 +5,13 @@ import { PageHead } from "../page-head";
 import { useCancelDownload } from "../cancel-download";
 import { ClientWord, DownloadBar, Empty, ErrorBox, Loading, ReleaseName, SeedingWords, sameRelease, When, toOperationError } from "../common";
 import { useDraft } from "../fields";
-import { say } from "../notice";
 import { Help } from "../help";
 import { liveSummary, rereadsDownloadList, useNow } from "../live";
 import { MoreOnScroll, usePagedList } from "../paged-list";
 import { Link } from "../router";
-import { ButtonSecondary } from "../button";
+import { ButtonSecondary, type Asked } from "../button";
 import type { DownloadListOutput, DownloadSummary } from "../types";
-import { CLIENT_SET_UP, CLIENT_STATE_WORDS, capitalized, DOWNLOAD_CLIENT_NAME, DOWNLOAD_WORDS, PART_STATE_LABEL, REMOVED_LABEL, TEST_FAILED, clientTone, downloadTone, downloadWord, nameAndYear, pillClass, shownError } from "../words";
+import { CLIENT_SET_UP, CLIENT_STATE_WORDS, capitalized, DOWNLOAD_CLIENT_NAME, DOWNLOAD_WORDS, PART_STATE_LABEL, REMOVED_LABEL, clientTone, downloadTone, downloadWord, nameAndYear, pillClass, shownError } from "../words";
 
 const PAGE = 100;
 
@@ -51,6 +50,9 @@ export function useClientState(): Pick<DownloadListOutput, "client" | "error"> |
 // Not `draft.changes`: Settings > Downloads' Draft also holds `downloads.*` keys, which the Test does not read.
 const isClientKey = (key: string) => key === "qbittorrent" || key.startsWith("qbittorrent.");
 
+const clientAsked = ({ client, error }: Pick<DownloadListOutput, "client" | "error">): Asked =>
+  client === "ready" ? { ok: true } : { ok: false, reason: shownError(error) ?? CLIENT_STATE_WORDS[client] };
+
 type ClientHeadProps = { title: ReactNode; savesFirst?: boolean };
 
 /** The client's state and a Test that answers for the client settings in view (#2427). Needs a DraftProvider. */
@@ -73,7 +75,7 @@ export function ClientHeadOf({ title, savesFirst, shown }: ClientHeadProps & { s
     setTested(undefined);
     setFailed(undefined);
   }, [shown]);
-  const test = async () => {
+  const test = async (): Promise<Asked | undefined> => {
     // A refused save shows at its field; the Test then says nothing.
     if (edited && !(await draft.save(true))) return undefined;
     const run = ++latest.current;
@@ -81,20 +83,19 @@ export function ClientHeadOf({ title, savesFirst, shown }: ClientHeadProps & { s
     return call<DownloadListOutput>("download_list", { limit: 1 }).then(
       (answer) => {
         if (run === latest.current) setTested(answer);
-        // The word may be the one already shown: the Notice says the Test answered.
-        say({ word: DOWNLOAD_CLIENT_NAME, answer: CLIENT_STATE_WORDS[answer.client] });
-        return CLIENT_STATE_WORDS[answer.client];
+        return clientAsked(answer);
       },
       (error: unknown) => {
-        if (run === latest.current) setFailed(toOperationError(error));
-        return TEST_FAILED;
+        const refused = toOperationError(error);
+        if (run === latest.current) setFailed(refused);
+        return { ok: false, reason: shownError(refused.message) };
       },
     );
   };
   const client = tested ?? shown;
   return (
     <>
-      <PageHead title={title} summary={<ClientPill client={client} told />} actions={<ButtonSecondary disabled={edited && !savesFirst} ask={test}>Test</ButtonSecondary>} />
+      <PageHead title={title} summary={<ClientPill client={client} told />} actions={<ButtonSecondary disabled={edited && !savesFirst} ask={test} latest={failed || !client ? undefined : clientAsked(client)}>Test</ButtonSecondary>} />
       {failed && <ErrorBox error={failed} />}
       {client?.error && (
         <ErrorBox>

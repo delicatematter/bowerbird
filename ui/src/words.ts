@@ -1675,6 +1675,7 @@ export const A_NUMBER = "A number, at least 0";
 
 /** A Test whose call failed. */
 export const TEST_FAILED = "Failed";
+export const TEST_PASSED = "Passed";
 
 /** Bowerbird calls it: unset, ignored, off, sign_in_held and paused it does not. */
 export const trackerOn = (state: TrackerState) => !["unset", "ignored", "off", "sign_in_held", "paused"].includes(state);

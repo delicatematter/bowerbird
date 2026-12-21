@@ -6854,6 +6854,32 @@ button.bin-button:active {
   position: relative;
 }
 
+/* A finished Test's mark, before its button: in a right-aligned row it grows into free room. */
+.asked,
+.asked-mark {
+  display: inline-flex;
+  align-items: center;
+}
+
+/* On the button's baseline, as the buttons beside it, so the mark never makes its row taller. */
+.asked {
+  align-items: baseline;
+  gap: var(--space-4);
+}
+
+.asked-mark {
+  align-self: center;
+}
+
+.asked-mark svg {
+  display: block;
+}
+
+/* The Profile dialog's Check stands alone at the left, so its mark goes after it. */
+.toolbar > .asked {
+  flex-direction: row-reverse;
+}
+
 .asking-button[aria-busy] .asking-word {
   visibility: hidden;
 }

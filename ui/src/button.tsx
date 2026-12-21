@@ -1,6 +1,9 @@
 // Buttons by role (docs/components.md, Buttons). The page's one main action is primary; every other is secondary.
 import { useState, type ReactNode, type Ref } from "react";
 import { Spinner } from "./common";
+import { Help } from "./help";
+import { CheckIcon, CrossIcon } from "./icons";
+import { TEST_FAILED, TEST_PASSED } from "./words";
 
 type Props = {
   children: ReactNode;
@@ -24,12 +27,29 @@ export const ButtonPrimary = button("primary");
 export const ButtonDanger = button("danger");
 export const ButtonLink = button("link");
 
+/** What a Test or Check came to; `reason` is what its `?` says. */
+export type Asked = { ok: true } | { ok: false; reason?: ReactNode };
+
+/** The mark a finished Test or Check leaves beside its button. */
+export function AskedMark({ asked }: { asked: Asked }) {
+  const word = asked.ok ? TEST_PASSED : TEST_FAILED;
+  return (
+    <span className="asked-mark" role="status">
+      <span className={asked.ok ? "tone-success" : "tone-error"} role="img" aria-label={word}>
+        {asked.ok ? <CheckIcon /> : <CrossIcon />}
+      </span>
+      {!asked.ok && <Help text={asked.reason} about={word} />}
+    </span>
+  );
+}
+
 /**
  * Any action but the page's main one. With `ask`, a spinner covers its word while the answer comes, at the button's
- * own size, so nothing beside it moves (rule 34); the answer is the row's state word, which each caller shows.
+ * own size, and a mark stands before it once answered, so in a right-aligned row nothing beside it moves (rule 34).
  */
-export function ButtonSecondary(props: Props & { /** Never rejects. */ ask?: () => Promise<unknown>; /** Marked, not yet applied: drawn pressed in the pending tone. */ pending?: boolean }) {
+export function ButtonSecondary(props: Props & { /** Never rejects; undefined leaves no mark. */ ask?: () => Promise<Asked | undefined>; /** What the page has read since, which the mark follows. */ latest?: Asked; /** Marked, not yet applied: drawn pressed in the pending tone. */ pending?: boolean }) {
   const [asking, setAsking] = useState(false);
+  const [asked, setAsked] = useState<Asked>();
   const { ask } = props;
   const run = ask
     ? () => {
@@ -37,11 +57,14 @@ export function ButtonSecondary(props: Props & { /** Never rejects. */ ask?: () 
         setAsking(true);
         void ask()
           .catch(() => undefined)
-          .finally(() => setAsking(false));
+          .then((answer) => {
+            setAsked(answer);
+            setAsking(false);
+          });
       }
     : props.onClick;
   // Busy, not disabled: a disabled button is drawn faded, which reads as unavailable.
-  return (
+  const drawn = (
     <button
       ref={props.ref}
       type="button"
@@ -55,5 +78,12 @@ export function ButtonSecondary(props: Props & { /** Never rejects. */ ask?: () 
       {ask ? <span className="asking-word">{props.children}</span> : props.children}
       {asking && <Spinner />}
     </button>
+  );
+  if (!ask) return drawn;
+  return (
+    <span className="asked">
+      {asked && !asking && <AskedMark asked={props.latest ?? asked} />}
+      {drawn}
+    </span>
   );
 }

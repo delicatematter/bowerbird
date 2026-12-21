@@ -219,7 +219,7 @@ A list of things (Compare connections, Jellyfin servers, users) is rows with not
 **Revisit if:** fixtures are refused on copy often enough that a half-copied Adapter misleads.
 
 ### A Tracker is tested only on a click
-**Chose:** Test in a Tracker page's head reads the saved Tracker's first Feed page (`indexer_test`, `feed: true`) and shows how many Releases it found, or Failed. The state word beside it gives the answer's word, from the re-read after the call. When Bowerbird does not call the Tracker (Off, Not set up, Paused, Sign-in held), or with unsaved edits, Test is disabled.
+**Chose:** Test in a Tracker page's head reads the saved Tracker's first Feed page (`indexer_test`, `feed: true`) and shows how many Releases it found beside its mark. The state word beside it gives the answer's word, from the re-read after the call. When Bowerbird does not call the Tracker (Off, Not set up, Paused, Sign-in held), or with unsaved edits, Test is disabled.
 **Over:** testing when the page opens, as Compare connections do; a result word of its own beside the state word.
 **Because:** a Test is a real call at a private site: it spends the quota and can sign in. A result word repeated the state word ("Working Working").
 **Revisit if:** `tracker_list` stops reflecting a key's or session's last answer, so the state word no longer carries the result.
@@ -506,11 +506,11 @@ A list of things (Compare connections, Jellyfin servers, users) is rows with not
 **Because:** Remove leaves the page it acts on, so its sign has to outlive that page (#1909). Fixed, its going moves nothing. #1881: Save, Add and Cancel Want gave no sign. With the answer in the type, a new form cannot compile without saying what it saved. Add from search also empties the search field: the list reopened under the notice and re-sorted as it re-read.
 **Revisit if:** a sign needs more than a word and a link, such as Undo.
 
-### A Test or Check spins in its row; the row's state word is its answer
-**Chose:** every Test and Check button is `ButtonSecondary` with `ask` (`ui/src/button.tsx`). While it asks, a spinner covers its word at the button's own size, and it is busy, not disabled. The answer is the state word its row or page already shows (Answering, Not answering, Failed with a `?`); the notice says nothing.
-**Over:** the notice saying "Tested qBittorrent · Not set up" (#2192); the word turning to Testing, which resized the button and moved what stood beside it.
-**Because:** design language rules 25 and 34 (#2978). The spinner is the sign that a click whose answer matches the page still ran. A disabled button is drawn faded and reads as unavailable.
-**Revisit if:** a row has no state word for a Test's answer.
+### A Test or Check spins in its row, then leaves a mark beside its button
+**Chose:** every Test and Check button is `ButtonSecondary` with `ask` (`ui/src/button.tsx`). While it asks, a spinner covers its word at the button's own size, and it is busy, not disabled. Its answer is a check, or a cross with its reason behind a `?`, before the button until the page is left or it runs again. The row's state word updates too, and the mark follows a newer answer the page reads (`latest`), so the two never disagree. Onboarding's Check leaves no mark: what it found shows above.
+**Over:** the state word alone, as #2978 had it; the notice saying "Tested qBittorrent · Not set up" (#2192); the word turning to Testing, which resized the button and moved what stood beside it.
+**Because:** design language rules 25 and 34 (#2978). A Test answers too fast for its spinner to be seen, and an unchanged state word reads as nothing having happened. The mark stands before the button, so in a right-aligned row it grows into free room. A disabled button is drawn faded and reads as unavailable.
+**Revisit if:** a Test's answer needs more than passed or failed.
 
 ### A Test answers for the values in view
 **Chose:** the download client's Test (`ClientHead`) never answers for a saved value while an edit of it waits. On Settings > Downloads an unsaved `qbittorrent` edit disables it, as a Tracker's Test is. On onboarding's client step, where Next is the only Save (BEHAVIORS 8.12), Test saves the step's edit first and stays on the step. The answer stays in the head's state word.

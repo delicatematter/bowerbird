@@ -1,5 +1,5 @@
 // Settings > Trackers, under the Adapters headline: every Adapter, built in and added, in the same rows (#1820); a row opens its page (#1821).
-import { CONNECTION_COLUMNS, ColumnTable, Th } from "../columns";
+import { ColumnTable, Th } from "../columns";
 import { useEffect, useRef } from "react";
 import { Help } from "../help";
 import { BinButton } from "../bin";
@@ -64,7 +64,7 @@ export function Adapters() {
   return (
     <Anchored drawn>
       {head}
-      <ColumnTable columns={CONNECTION_COLUMNS} className="stack config-rows">
+      <ColumnTable columns={ADAPTER_COLUMNS} className="stack config-rows">
         <thead>
           <tr>
             <th>Name</th>
@@ -100,6 +100,8 @@ function Anchored({ drawn, children }: { drawn: boolean; children: React.ReactNo
     </section>
   );
 }
+
+const ADAPTER_COLUMNS = { name: "adapters", widths: ["140px", "280px"] };
 
 type Columns = { usedBy: boolean; saved: boolean };
 
