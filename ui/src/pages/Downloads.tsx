@@ -110,17 +110,18 @@ function DownloadList({ list }: { list: ReturnType<typeof useDownloads> }) {
   useNow();
   if (!list.items || !list.last) return list.error ? <ErrorBox error={list.error} /> : <Loading />;
   const { client, total } = list.last;
-  if (client !== "ready") {
+  // The head says the client's state and links to it; the list says only that it is empty.
+  if (client === "off") {
     return (
-      <Empty title={client === "off" ? "No download client" : `${DOWNLOAD_CLIENT_NAME} ${CLIENT_STATE_WORDS[client]}`}>
+      <Empty title="No downloads">
         <Link className="button" to={CLIENT_SETTINGS}>
-          {client === "off" ? CLIENT_SET_UP : DOWNLOAD_CLIENT_NAME}
+          {CLIENT_SET_UP}
         </Link>
       </Empty>
     );
   }
+  if (client !== "ready" || total === 0) return <Empty title="No downloads" />;
   const downloads = list.items.map(liveSummary);
-  if (total === 0) return <Empty title="No downloads" />;
   const seeding = downloads.some((download) => download.seeding_since);
   return (
     <>

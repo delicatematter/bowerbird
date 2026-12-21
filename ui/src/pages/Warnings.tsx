@@ -252,9 +252,13 @@ function unplacedWords(warning: Warning): string {
 }
 
 /** A Media path's path as Config gives it now. */
-function MediaPathPath({ mediaPathId }: { mediaPathId: string }) {
+function useMediaPathPath(mediaPathId: string): string | undefined {
   const media_paths = useMediaPaths();
-  const path = media_paths.status === "ready" ? media_paths.value.media_paths.find((media_path) => media_path.media_path_id === mediaPathId)?.path : undefined;
+  return media_paths.status === "ready" ? media_paths.value.media_paths.find((media_path) => media_path.media_path_id === mediaPathId)?.path : undefined;
+}
+
+function MediaPathPath({ mediaPathId }: { mediaPathId: string }) {
+  const path = useMediaPathPath(mediaPathId);
   if (!path) return null;
   return (
     <>
@@ -358,11 +362,15 @@ function ReasonValue({ warning }: { warning: Warning }) {
   return <>{warning.kind === "relay_too_old" ? withCode(reason) : shownError(reason)}</>;
 }
 
-/** Warnings of one kind about one Title share a card, in the list's order. */
+/** Warnings of one kind about one Title, or about Media paths, share a card, in the list's order. */
 function grouped(warnings: WarningDetail[]): WarningDetail[][] {
   const groups = new Map<string, WarningDetail[]>();
   for (const warning of warnings) {
-    const key = warning.title ? `${warning.kind}:${warning.title.id}` : warning.id;
+    const key = warning.title
+      ? `${warning.kind}:${warning.title.id}`
+      : warning.media_path_id
+        ? `${warning.kind}:media_paths`
+        : warning.id;
     groups.set(key, [...(groups.get(key) ?? []), warning]);
   }
   return [...groups.values()];
@@ -372,22 +380,30 @@ function grouped(warnings: WarningDetail[]): WarningDetail[][] {
 function WarningGroup({ warnings, control, rowControl }: { warnings: WarningDetail[]; control: ReactNode; rowControl: (warning: WarningDetail) => ReactNode }) {
   const first = warnings[0] as WarningDetail;
   const columns = {
+    mediaPath: !first.title && !!first.media_path_id,
     episodes: warnings.some((one) => one.parts.length > 0),
     paths: warnings.some((one) => one.paths.length > 0),
     reason: warnings.some(hasReason),
   };
-  const span = 2 + Object.values(columns).filter(Boolean).length;
+  // Media path takes two columns: its name and its path.
+  const span = 2 + Object.values(columns).filter(Boolean).length + (columns.mediaPath ? 1 : 0);
   return (
     <li className="panel warning">
       <div className="panel-head">
         <h2>
-          <WarningSubject warning={first} /> <WarningPill warning={first} />
+          {columns.mediaPath ? <Link to="/settings/storage">Media paths</Link> : <WarningSubject warning={first} />} <WarningPill warning={first} />
         </h2>
         {control}
       </div>
       <table className="warning-rows">
         <thead>
           <tr>
+            {columns.mediaPath && (
+              <>
+                <th>Media path</th>
+                <th>Path</th>
+              </>
+            )}
             {columns.episodes && <th>Episodes</th>}
             {columns.paths && <th>{pathsHead(first)}</th>}
             {columns.reason && <th>{first.kind === "no_match" ? "Tried" : "Reason"}</th>}
@@ -405,11 +421,14 @@ function WarningGroup({ warnings, control, rowControl }: { warnings: WarningDeta
   );
 }
 
-function WarningRow({ warning, columns, span, control }: { warning: WarningDetail; columns: { episodes: boolean; paths: boolean; reason: boolean }; span: number; control: ReactNode }) {
+type GroupColumns = { mediaPath: boolean; episodes: boolean; paths: boolean; reason: boolean };
+
+function WarningRow({ warning, columns, span, control }: { warning: WarningDetail; columns: GroupColumns; span: number; control: ReactNode }) {
   const answers = useAnswers(warning);
   return (
     <>
       <tr>
+        {columns.mediaPath && <MediaPathCells warning={warning} />}
         {columns.episodes && <td className="nowrap">{episodesLabel(partNumbers(warning.parts))}</td>}
         {columns.paths && (
           <td className="lines">
@@ -435,6 +454,18 @@ function WarningRow({ warning, columns, span, control }: { warning: WarningDetai
           </td>
         </tr>
       )}
+    </>
+  );
+}
+
+function MediaPathCells({ warning }: { warning: Warning }) {
+  const path = useMediaPathPath(warning.media_path_id ?? "");
+  return (
+    <>
+      <td>
+        <WarningSubject warning={warning} />
+      </td>
+      <td>{path && <code>{path}</code>}</td>
     </>
   );
 }

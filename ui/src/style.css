@@ -1336,7 +1336,7 @@ main {
   color: var(--dim);
 }
 
-/* As tall and as inset as a banner line. */
+/* As inset as a banner line. */
 .error-box {
   display: flex;
   flex-direction: column;
@@ -2237,8 +2237,8 @@ td .field-error {
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2) var(--space-7);
-  min-height: 44px;
-  padding: var(--space-2) var(--space-6) var(--space-2) var(--space-7);
+  min-height: var(--control-s);
+  padding: var(--space-1) var(--space-6) var(--space-1) var(--space-7);
 }
 
 .hard-error + .hard-error {

@@ -3,6 +3,9 @@ import { useLoad } from "./common";
 import type { LiveMessage } from "./live";
 import { kindsWord } from "./placement-rules";
 import { Banner } from "./banner";
+import { DOWNLOADS_PATH } from "./pages/Downloads";
+import { WARNINGS_PATH } from "./pages/Warnings";
+import { useLocation } from "./router";
 import type { ClientState, HardError, HardErrorKind, SystemInfoOutput } from "./types";
 import { CLIENT_SET_UP, DOWNLOAD_CLIENT_NAME, listWords } from "./words";
 
@@ -44,24 +47,32 @@ function hardErrorWords({ kind, warning_ids, missing, client }: HardError): stri
 const changed = (change: LiveMessage) =>
   change.kind === "event" && (change.event.name.startsWith("warning_") || change.event.name === "config_applied");
 
-function useHardErrors(): HardError[] {
+/** Undefined until read. */
+function useHardErrors(): HardError[] | undefined {
   const info = useLoad("system_info", () => call<SystemInfoOutput>("system_info", {}), changed);
-  return info.status === "ready" ? info.value.hard_errors : [];
+  return info.status === "ready" ? info.value.hard_errors : undefined;
 }
 
 /** The client's banner sentence while it is a Hard error: nothing can be taken (#2999). */
 export function useClientDown(): string | undefined {
-  const down = useHardErrors().find((error) => error.kind === "download_client");
+  const down = useHardErrors()?.find((error) => error.kind === "download_client");
   return down && hardErrorWords(down);
+}
+
+/** A page that says it already: Downloads heads with the client's state; Warnings, its shown tab, lists the Warnings. */
+function saidOnPage(error: HardError, path: string, query: URLSearchParams): boolean {
+  if (path === DOWNLOADS_PATH) return error.kind === "download_client";
+  return path === WARNINGS_PATH && !query.has("show") && error.warning_ids.length > 0;
 }
 
 /** Above every page: what keeps Bowerbird from its work, each linked to where it is fixed. */
 export function HardErrors() {
-  const lines = useHardErrors().map((error) => ({
+  const { path, query } = useLocation();
+  const lines = useHardErrors()?.filter((error) => !saidOnPage(error, path, query)).map((error) => ({
     key: error.kind,
     text: hardErrorWords(error),
     to: HARD_ERROR[error.kind].to,
     fix: error.client === "off" ? CLIENT_SET_UP : HARD_ERROR[error.kind].fix,
   }));
-  return <Banner lines={lines} label="Hard errors" />;
+  return <Banner lines={lines} label="Hard errors" page={path} />;
 }
