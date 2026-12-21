@@ -277,10 +277,13 @@ impl Config {
         self.publish(|_| true)
     }
 
-    /// Hands the items of each kind `touched` picks to its receivers in the order claimed, as
-    /// at start: a kind's check reads the receivers of those claimed before it.
+    /// Hands the items of the first kind `touched` picks, and of every kind claimed after it,
+    /// to their receivers in the order claimed, as at start. A later kind's check reads the
+    /// receivers before it, so a Library left out for the Profile it names loads once that
+    /// Profile does.
     fn publish(&self, touched: impl Fn(&str) -> bool) -> Result<(), ConfigError> {
-        for (_, any) in self.kinds.iter().filter(|(key, _)| touched(key)) {
+        let first = self.kinds.iter().position(|(key, _)| touched(key));
+        for (_, any) in self.kinds.iter().skip(first.unwrap_or(self.kinds.len())) {
             any.publish(&read_folder(&self.dir.join(any.folder()))?);
         }
         Ok(())
@@ -1890,6 +1893,51 @@ mod tests {
             vec![change("more", Some(json!({"path": "/pool/more"})))],
         );
         assert_eq!(refused, [("more".to_owned(), "path".to_owned())]);
+    }
+
+    /// A kind claimed after [`Library`] that names one, as the real Library names a Profile.
+    #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+    struct Shelf {
+        library: String,
+    }
+
+    impl ConfigKind for Shelf {
+        const KEY: &'static str = "shelf";
+        const FOLDER: &'static str = "shelves";
+        type Id = bowerbird_core::id::ProfileId;
+    }
+
+    /// Queue #42: an item left out for the item it names, which did not load then, loads
+    /// once a save makes that item load, with no restart.
+    #[tokio::test]
+    async fn an_item_left_out_for_another_loads_once_that_one_does() {
+        let dir = TempDir::new().unwrap();
+        write(&dir, "films", "path: relative\n");
+        let shelf = dir.path().join("config/shelves/main.yaml");
+        fs::create_dir_all(shelf.parent().unwrap()).unwrap();
+        fs::write(&shelf, "library: films\n").unwrap();
+        let (mut config, libraries) = config(&dir);
+        let named = libraries.clone();
+        let shelves = config
+            .kind_validated(move |shelf: &Shelf, _: &SaveItems| {
+                let id = LibraryId::new(&shelf.library);
+                if named.borrow().contains_key(&id) {
+                    Vec::new()
+                } else {
+                    vec![ValidationError::new("library", "a Library that loads")]
+                }
+            })
+            .unwrap();
+        assert!(shelves.borrow().is_empty());
+        save(
+            &config,
+            vec![change("films", Some(json!({"path": "/films"})))],
+        )
+        .await
+        .unwrap();
+        assert!(libraries.borrow().contains_key(&LibraryId::new("films")));
+        let loaded: Vec<String> = shelves.borrow().keys().map(ToString::to_string).collect();
+        assert_eq!(loaded, ["main"]);
     }
 
     /// invariant 1, #309: one Library, under the id Bowerbird reads.
