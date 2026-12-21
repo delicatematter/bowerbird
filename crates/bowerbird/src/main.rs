@@ -162,6 +162,9 @@ fn app(
     http.keep_rate_limits(Arc::new(bowerbird_indexers::StoredRateLimits::new(
         store.clone(),
     )));
+    http.follow_feed_paces(Arc::new(bowerbird_engine::StoredFeedPaces::new(
+        store.clone(),
+    )));
     let install = install_id::kept(&folders.state)?;
     let acme = match sources.acme.take() {
         Some(stand_in) => stand_in,

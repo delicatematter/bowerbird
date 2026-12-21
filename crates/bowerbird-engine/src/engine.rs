@@ -2503,7 +2503,7 @@ impl Engine {
             .await?;
         let mut spent = BTreeMap::new();
         for (id, indexer) in &indexers {
-            if let Some(at) = indexer.quota_resets_at().await {
+            if let Some(at) = indexer.searches_reset_at().await {
                 spent.insert(id, at);
             }
         }
@@ -4277,7 +4277,7 @@ impl Engine {
             }
             Err(error) => {
                 // A call its spent quota kept back is no failed search.
-                if indexer.quota_resets_at().await.is_none() {
+                if indexer.searches_reset_at().await.is_none() {
                     metrics::counter!("bowerbird_indexer_search_failures_total", "indexer" => id.to_string())
                         .increment(1);
                 }

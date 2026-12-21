@@ -3078,10 +3078,12 @@ export type Quality = {
 
 /** A daily quota as it stands today. */
 export type QuotaToday = {
+  /** Those of `left` that only its Feed's polls may still take today; searches wait. */
+  kept_for_feed: number;
   /** The Rate limit's `quota` less `used` and `reserved`. */
   left: number;
   /**
-   * Calls charged ahead at the last write before a restart and not known to be made;
+   * Calls charged ahead at the last write before a crash and not known to be made;
    * they count against today's quota.
    */
   reserved: number;

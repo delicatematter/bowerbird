@@ -138,11 +138,13 @@ pub struct ListedTracker {
 pub struct QuotaToday {
     /// Calls made today.
     pub used: u32,
-    /// Calls charged ahead at the last write before a restart and not known to be made;
+    /// Calls charged ahead at the last write before a crash and not known to be made;
     /// they count against today's quota.
     pub reserved: u32,
     /// The Rate limit's `quota` less `used` and `reserved`.
     pub left: u32,
+    /// Those of `left` that only its Feed's polls may still take today; searches wait.
+    pub kept_for_feed: u32,
     /// The next 00:00 UTC.
     pub resets_at: String,
 }
@@ -154,8 +156,7 @@ pub struct TrackerList {
 impl Operation for TrackerList {
     const NAME: &'static str = "tracker_list";
     const DESCRIPTION: &'static str = "Every Tracker in Config with its name, Rate limit \
-        and daily quota (calls used, reserved and left, reset at 00:00 UTC; a restart never \
-        grants a call), its `standing` and Sign-in hold as Bowerbird holds them without \
+        and daily quota (calls used, lost to a crash, left and kept for its Feed's polls, reset at 00:00 UTC), its `standing` and Sign-in hold as Bowerbird holds them without \
         calling the site, and until when its Rate limit refuses calls. `adapter_list` lists what a new Tracker \
         can use.";
     const READ_ONLY: bool = true;
@@ -167,7 +168,13 @@ impl Operation for TrackerList {
         let mut trackers = Vec::new();
         for (id, item) in self.indexers.items().iter() {
             let key = RateLimitKey::Indexer(id.clone());
+            let kept_for_feed = if item.searching.check_new_releases {
+                http.kept_for_feed(&key).await
+            } else {
+                0
+            };
             let quota = http.quota(&key).await.map(|quota| QuotaToday {
+                kept_for_feed,
                 used: quota.used,
                 reserved: quota.reserved,
                 left: quota.left(),

@@ -22,8 +22,8 @@ pub use download_client::{
     DownloadProgress, DownloadState, RemoveFiles, Stuck, StuckKind,
 };
 pub use indexer_protocol::{
-    DropReason, Dropped, FailingCause, FeedPage, FetchedLink, IndexerProtocol, PageToken,
-    SearchQuery, TorrentFile,
+    DropReason, Dropped, FailingCause, FeedPace, FeedPaces, FeedPage, FetchedLink, IndexerProtocol,
+    PageToken, SearchQuery, TorrentFile,
 };
 pub use metadata_source::{
     EpisodeOrder, EpisodeOrderName, MetadataSource, MetadataSourceName, OrderedEpisode,

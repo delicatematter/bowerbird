@@ -40,7 +40,7 @@ pub use engine_settings::{
     EngineSettings, chain_settings_of, languages_of, min_increase_of, points_of,
 };
 pub use feed::Feed;
-pub use follow::Polls;
+pub use follow::{Polls, StoredFeedPaces};
 pub use job::{
     JUDGED_NOT_TAKEN, Job, JobState, Stage, StepOutcome, StepResult, TABLES, history as job_history,
 };

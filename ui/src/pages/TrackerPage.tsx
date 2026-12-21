@@ -102,7 +102,8 @@ function TrackerForm({ id: address, picked, setPicked }: { id: string; picked?: 
     rate_limit: tracker?.quota && (
       <PlainRow name="Used today" tip="tracker.today" data-key="today">
         {tracker.quota.used}
-        {tracker.quota.reserved > 0 && ` · ${tracker.quota.reserved} lost to restarts`} · {tracker.quota.left} left
+        {tracker.quota.reserved > 0 && ` · ${tracker.quota.reserved} lost to a crash`} · {tracker.quota.left} left
+        {tracker.quota.kept_for_feed > 0 && `, ${tracker.quota.kept_for_feed} of them for the Feed`}
       </PlainRow>
     ),
   };

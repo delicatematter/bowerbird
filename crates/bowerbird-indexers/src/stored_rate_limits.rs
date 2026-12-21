@@ -71,6 +71,23 @@ impl RateLimitStore for StoredRateLimits {
                 .map_err(|error| error.to_string())
         })
     }
+
+    fn replace<'a>(
+        &'a self,
+        indexer: &'a IndexerId,
+        state: RateLimitState,
+    ) -> BoxFuture<'a, Result<(), String>> {
+        let stored = RateLimitRecord {
+            indexer_id: indexer.clone(),
+            state,
+        };
+        Box::pin(async move {
+            self.store
+                .call(move |c| write(c, &stored))
+                .await
+                .map_err(|error| error.to_string())
+        })
+    }
 }
 
 fn read(c: &Connection, indexer: &IndexerId) -> Result<Option<RateLimitState>, StoreError> {

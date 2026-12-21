@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use bowerbird_core::plugin::{FetchedLink, TorrentFile};
+use bowerbird_core::plugin::{FeedPaces, FetchedLink, TorrentFile};
 use bowerbird_core::{Access, DownloadLink, ErrorKind, FilledLink, OperationError, Size};
 use reqwest::header::{HeaderMap, LOCATION, RETRY_AFTER};
 use reqwest::{Certificate, Method, RequestBuilder, Response, StatusCode, redirect};
@@ -468,6 +468,19 @@ impl HttpClient {
         })
     }
 
+    /// [`HttpClient::new`] whose daily quotas count by `clock`.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn at_clock(clock: crate::Clock) -> Result<Self, HttpError> {
+        Ok(Self {
+            rate_limiter: Arc::new(RateLimiter::with_clock(
+                RateLimit::INDEXER,
+                RATE_LIMIT_MAX_WAIT,
+                clock,
+            )),
+            ..Self::new()?
+        })
+    }
+
     /// A direct client under the same Rate limits whose answer fails as a timeout once it
     /// sends nothing for `deadline`.
     pub(crate) fn reading_within(
@@ -517,6 +530,23 @@ impl HttpClient {
     /// Only the first call counts.
     pub fn keep_rate_limits(&self, store: Arc<dyn RateLimitStore>) {
         self.rate_limiter.keep_in(store);
+    }
+
+    /// From now on searches leave each Indexer's Feed the calls `paces` say it needs. Only
+    /// the first call counts.
+    pub fn follow_feed_paces(&self, paces: Arc<dyn FeedPaces>) {
+        self.rate_limiter.follow_feed_paces(paces);
+    }
+
+    /// Stores every Indexer's Rate limit exactly, and gives no turn after: the last thing
+    /// before the process ends.
+    pub async fn settle_rate_limits(&self) {
+        self.rate_limiter.settle().await;
+    }
+
+    /// How many of the calls left today a search leaves to `key`'s Feed.
+    pub async fn kept_for_feed(&self, key: &RateLimitKey) -> u32 {
+        self.rate_limiter.kept_for_feed(key).await
     }
 
     /// Today's count against `key`'s daily quota; `None` without one.
@@ -578,8 +608,21 @@ impl HttpClient {
 
     /// Waits for `key`'s turn under its Rate limit. A refusal here sent nothing.
     pub async fn turn(&self, key: &RateLimitKey) -> Result<Turn, HttpError> {
+        Self::waited(key, self.rate_limiter.wait_turn(key)).await
+    }
+
+    /// [`HttpClient::turn`] for a search: refused too once only its Feed's share of the
+    /// daily quota is left.
+    pub async fn search_turn(&self, key: &RateLimitKey) -> Result<Turn, HttpError> {
+        Self::waited(key, self.rate_limiter.wait_search_turn(key)).await
+    }
+
+    async fn waited(
+        key: &RateLimitKey,
+        turn: impl Future<Output = Result<(), RateLimitError>>,
+    ) -> Result<Turn, HttpError> {
         let started = Instant::now();
-        self.rate_limiter.wait_turn(key).await?;
+        turn.await?;
         let waited = started.elapsed();
         // A turn given at once says nothing.
         if waited >= Duration::from_millis(1) {

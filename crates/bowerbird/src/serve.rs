@@ -114,14 +114,16 @@ pub async fn serve(
         .with_graceful_shutdown({
             let until = until_shutdown(outlets, holder.clone());
             let restart = Arc::clone(&restart);
+            let stopping = Arc::clone(&indexers);
             async move {
                 let restarting = until.await;
-                indexers.stop();
+                stopping.stop();
                 restart.store(restarting, Ordering::Relaxed);
             }
         })
         .await?;
     drop(holder);
+    indexers.http().settle_rate_limits().await;
     Ok(if restart.load(Ordering::Relaxed) {
         crate::Exit::Restart
     } else {

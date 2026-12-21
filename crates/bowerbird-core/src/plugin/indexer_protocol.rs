@@ -5,10 +5,25 @@ use futures::future::BoxFuture;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use crate::Span;
 use crate::access::FilledLink;
+use crate::id::IndexerId;
 use crate::operation::OperationError;
 use crate::release::Release;
 use crate::title::{ExternalIds, Kind, Title};
+
+/// How often a Feed is polled, and the calls one poll makes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FeedPace {
+    pub every: Span,
+    /// The pages the last poll read.
+    pub pages: u32,
+}
+
+/// Each Indexer's [`FeedPace`]; `None` while its Feed is not polled.
+pub trait FeedPaces: Send + Sync {
+    fn of<'a>(&'a self, indexer: &'a IndexerId) -> BoxFuture<'a, Option<FeedPace>>;
+}
 
 /// How an Indexer turns a query into Releases. One value per configured Indexer: it holds
 /// that Indexer's URL and key and stamps its `IndexerId` on every Release.
@@ -35,6 +50,12 @@ pub trait IndexerProtocol: Send + Sync {
     /// While its daily quota is spent, when it resets, Unix seconds. Calls nothing.
     fn quota_resets_at(&self) -> BoxFuture<'_, Option<i64>> {
         Box::pin(async { None })
+    }
+
+    /// While a search may take no more calls today, when that ends, Unix seconds: its daily
+    /// quota is spent, or what is left is kept for its Feed. Calls nothing.
+    fn searches_reset_at(&self) -> BoxFuture<'_, Option<i64>> {
+        self.quota_resets_at()
     }
 
     /// One page of the Feed, newest Release first. `next` is `None` for the newest page,

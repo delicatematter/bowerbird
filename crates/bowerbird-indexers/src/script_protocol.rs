@@ -34,6 +34,15 @@ use crate::tracker::Tracker;
 
 const REPAIR: &str = "the Adapter is out of step with its site: check it with indexer_test";
 
+/// What an Adapter call is for: a search leaves the Feed its share of the daily quota,
+/// sign-in included.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum For {
+    Search,
+    Feed,
+    Link,
+}
+
 /// One configured Indexer, built with its Adapter.
 pub struct AdapterIndexer {
     indexer_id: IndexerId,
@@ -135,7 +144,7 @@ impl AdapterIndexer {
             categories: self.site_categories(),
         };
         let (checked, next) = self
-            .page("feed_request", to_input(&input)?, true)
+            .page("feed_request", to_input(&input)?, For::Feed)
             .await
             .map_err(|e| self.redacted(e))?;
         let mut newer: Option<String> = None;
@@ -172,7 +181,7 @@ impl AdapterIndexer {
         let mut seen = HashSet::new();
         for _ in 0..self.indexer.searching.result_pages_per_search {
             let (checked, page_next) = self
-                .page("search_request", to_input(&input)?, false)
+                .page("search_request", to_input(&input)?, For::Search)
                 .await?;
             add(&mut searched.dropped, checked.dropped);
             searched.listings.extend(checked.listings);
@@ -224,7 +233,7 @@ impl AdapterIndexer {
         &self,
         function: &'static str,
         input: Value,
-        feed: bool,
+        purpose: For,
     ) -> Result<(Checked, Option<Value>), OperationError> {
         let started = std::time::Instant::now();
         let request: SiteRequest = self.call(function, input).await?;
@@ -232,9 +241,9 @@ impl AdapterIndexer {
         // found it ended still gets its page.
         let mut sign_in_again = true;
         let (status, parsed, signed_in, challenge) = loop {
-            let used = self.cookies().await?;
+            let used = self.cookies(purpose).await?;
             let mut jar = used.clone();
-            let response = self.send(&request, jar.as_mut()).await?;
+            let response = self.send(&request, jar.as_mut(), purpose).await?;
             self.renew(used.as_ref(), jar.as_ref()).await;
             self.responses
                 .keep(&self.indexer_id, function, &request, &response);
@@ -295,7 +304,7 @@ impl AdapterIndexer {
             access: &access,
             hosts: &self.hosts,
             plain_params: &self.adapter.plain_params,
-            feed,
+            feed: purpose == For::Feed,
             counted: true,
         };
         let checked = contract.check(page.listings);
@@ -416,8 +425,9 @@ impl AdapterIndexer {
         &self,
         request: &SiteRequest,
         jar: Option<&mut Jar>,
+        purpose: For,
     ) -> Result<SiteResponse, SendFailed> {
-        let response = self.send_raw(request, jar.as_deref()).await?;
+        let response = self.send_raw(request, jar.as_deref(), purpose).await?;
         let status = response.status().as_u16();
         let url = response.url().to_string();
         let headers: Vec<(String, String)> = (response.headers().iter())
@@ -473,12 +483,17 @@ impl AdapterIndexer {
         &self,
         request: &SiteRequest,
         jar: Option<&Jar>,
+        purpose: For,
     ) -> Result<reqwest::Response, SendFailed> {
         let builder = self
             .site_request(request, jar)
             .map_err(SendFailed::unsent)?;
-        let turn = (self.http.turn(&self.rate_limit_key).await)
-            .map_err(|error| SendFailed::unsent(error.into()))?;
+        let turn = if purpose == For::Search && self.has_feed() {
+            self.http.search_turn(&self.rate_limit_key).await
+        } else {
+            self.http.turn(&self.rate_limit_key).await
+        };
+        let turn = turn.map_err(|error| SendFailed::unsent(error.into()))?;
         (self
             .http
             .send_in_turn(turn, &self.rate_limit_key, builder)
@@ -560,14 +575,14 @@ impl AdapterIndexer {
     }
 
     /// The Site session a Site request carries, signed in first when there is none.
-    async fn cookies(&self) -> Result<Option<Jar>, OperationError> {
+    async fn cookies(&self, purpose: For) -> Result<Option<Jar>, OperationError> {
         if !self.signs_in {
             return Ok(None);
         }
-        self.session().await.map(Some)
+        self.session(purpose).await.map(Some)
     }
 
-    async fn session(&self) -> Result<Jar, OperationError> {
+    async fn session(&self, purpose: For) -> Result<Jar, OperationError> {
         let session = self.sessions.of(&self.indexer_id);
         let mut session = session.lock().await;
         (self.sessions)
@@ -601,7 +616,7 @@ impl AdapterIndexer {
                 "sign in to the site in a browser to check the account; Bowerbird signs in again at 00:00 UTC, or once the Tracker's access changes",
             ));
         };
-        let signed_in = self.sign_in().await;
+        let signed_in = self.sign_in(purpose).await;
         tracing::debug!(
             indexer_id = %self.indexer_id,
             signed_in = signed_in.is_ok(),
@@ -670,7 +685,7 @@ impl AdapterIndexer {
 
     /// The Adapter's `login` run to its end: each request it returns is sent, under the
     /// Rate limit and to the Hosts alone, and the cookies set are kept.
-    async fn sign_in(&self) -> Result<Jar, SignInFailed> {
+    async fn sign_in(&self, purpose: For) -> Result<Jar, SignInFailed> {
         let mut jar = Jar::default();
         let mut response = None;
         let mut status = None;
@@ -720,7 +735,7 @@ impl AdapterIndexer {
                 }
                 return Ok(jar);
             };
-            let sent = (self.send(&request, Some(&mut jar))).await;
+            let sent = (self.send(&request, Some(&mut jar), purpose)).await;
             let left = !matches!(sent, Err(SendFailed { left: false, .. }));
             access_sent |= left && self.carries_access(&request);
             let sent = sent.map_err(|failed| SignInFailed {
@@ -1125,6 +1140,19 @@ impl IndexerProtocol for AdapterIndexer {
         .boxed()
     }
 
+    fn searches_reset_at(&self) -> BoxFuture<'_, Option<i64>> {
+        async move {
+            let quota = self.http.quota(&self.rate_limit_key).await?;
+            let kept = if self.has_feed() {
+                self.http.kept_for_feed(&self.rate_limit_key).await
+            } else {
+                0
+            };
+            (quota.left() <= kept).then_some(quota.resets_at)
+        }
+        .boxed()
+    }
+
     fn feed_page<'a>(
         &'a self,
         next: Option<&'a PageToken>,
@@ -1149,7 +1177,10 @@ impl IndexerProtocol for AdapterIndexer {
             self.link_access_known(release.link.as_str(), &access)?;
             let within = |url: &Url| self.hosts.allow(url);
             let mut headers = HeaderMap::new();
-            let signed = self.cookies().await.map_err(|e| self.redacted(e))?;
+            let signed = self
+                .cookies(For::Link)
+                .await
+                .map_err(|e| self.redacted(e))?;
             if let Some(cookie) = signed.as_ref().and_then(Jar::header)
                 && let Ok(mut value) = HeaderValue::from_str(&cookie)
             {

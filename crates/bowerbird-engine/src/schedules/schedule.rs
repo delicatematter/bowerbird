@@ -872,6 +872,17 @@ fn read_schedule_named(
     .transpose()
 }
 
+/// How often `feed_poll` runs; `None` while it is off.
+pub(crate) fn feed_poll_every(c: &Connection) -> Result<Option<Span>, StoreError> {
+    let (on, when) = match read_schedule_named(c, ScheduleName::FeedPoll)? {
+        Some(schedule) => (schedule.on, schedule.when),
+        None => (BUILT_IN.iter())
+            .find(|built_in| built_in.name == ScheduleName::FeedPoll)
+            .map_or((false, Span::ZERO), |built_in| (built_in.on, built_in.when)),
+    };
+    Ok(on.then_some(when))
+}
+
 fn write_run(c: &Connection, run: &ScheduleRun) -> Result<(), StoreError> {
     c.execute(
         "INSERT INTO schedule_run (id, schedule_id, body) VALUES (?1, ?2, ?3)

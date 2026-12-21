@@ -35,6 +35,9 @@ pub(crate) struct FeedRow {
     /// While the last poll was refused for a spent daily quota, when that resets (#3145).
     #[serde(default, with = "date::stored_option")]
     pub quota_resets_at: Option<i64>,
+    /// The pages the last poll read; 0 before one did.
+    #[serde(default)]
+    pub pages: u32,
 }
 
 impl FeedRow {

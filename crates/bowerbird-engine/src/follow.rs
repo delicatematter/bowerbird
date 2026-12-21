@@ -6,10 +6,10 @@ use std::sync::Arc;
 
 use bowerbird_core::date;
 use bowerbird_core::id::{IndexerId, PartId, ProfileId, ReleaseId, TitleId};
-use bowerbird_core::plugin::{Dropped, IndexerProtocol};
+use bowerbird_core::plugin::{Dropped, FeedPace, FeedPaces, IndexerProtocol};
 use bowerbird_core::reading::Orders;
 use bowerbird_core::store::feed_reject::{self, FeedReject};
-use bowerbird_core::store::{StoreError, event_log};
+use bowerbird_core::store::{Store, StoreError, event_log};
 use bowerbird_core::title::comparable;
 use bowerbird_core::{
     Announced, ErrorKind, Event, Kind, Nudge, OperationError, ParsedRelease, Part, Release, Scope,
@@ -17,12 +17,14 @@ use bowerbird_core::{
 };
 use bowerbird_rules::{CompiledProfile, Rank, TrackerOrder};
 use bowerbird_wants::want;
+use futures::future::BoxFuture;
 
 use crate::decide::{self, Judged, Wanted};
 use crate::engine::{Engine, decide_inputs, feed_replaceable};
 use crate::engine::{failing_cause, unanswered};
 use crate::feed::{self, Cursor, Feed, Read, Worked};
 use crate::job::{self, JobRow, Ranking, StepOutcome};
+use crate::schedules;
 
 /// A Title with something a Release could bring: missing Parts, or files its Profile wants
 /// better than.
@@ -128,6 +130,38 @@ struct Polled {
     seen: Vec<ReleaseId>,
     gap: bool,
     pages: u32,
+}
+
+/// Each Feed's pace from the Store: the `feed_poll` Schedule and the last poll's pages.
+pub struct StoredFeedPaces {
+    store: Store,
+}
+
+impl StoredFeedPaces {
+    pub fn new(store: Store) -> Self {
+        Self { store }
+    }
+}
+
+impl FeedPaces for StoredFeedPaces {
+    fn of<'a>(&'a self, indexer: &'a IndexerId) -> BoxFuture<'a, Option<FeedPace>> {
+        let id = indexer.clone();
+        Box::pin(async move {
+            let pace = (self.store)
+                .call(move |c| {
+                    let Some(every) = schedules::feed_poll_every(c)? else {
+                        return Ok(None);
+                    };
+                    let pages = feed::get(c, &id)?.row.pages.max(1);
+                    Ok(Some(FeedPace { every, pages }))
+                })
+                .await;
+            pace.unwrap_or_else(|error| {
+                tracing::error!(indexer_id = %indexer, %error, "reading a Feed's pace");
+                None
+            })
+        })
+    }
 }
 
 impl Engine {
@@ -322,6 +356,7 @@ impl Engine {
             pages,
             ..
         } = polled;
+        row.pages = pages;
         row.seen = u32::try_from(seen.len()).unwrap_or(u32::MAX);
         let matched = seen.iter().filter(|id| matched.contains(*id)).count();
         row.matched = u32::try_from(matched).unwrap_or(u32::MAX);
