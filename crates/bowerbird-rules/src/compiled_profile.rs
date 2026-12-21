@@ -3,7 +3,7 @@ use bowerbird_core::words;
 use bowerbird_core::{
     Comparison, ComparisonReason, Facts, Hdr, HdrSeen, Kind, LEVEL_POINTS, Level, LevelResolution,
     MinIncrease, OTHER_POINTS_CAP, Percent, Point, Points, Profile, Quality, Rate, Resolution,
-    RuledOut, Score, Size, Source, Span, Spoken, Target, ValidationError,
+    RuledOut, Score, Size, Source, Spoken, Target, ValidationError,
 };
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -19,7 +19,6 @@ pub struct CompiledProfile {
     id: ProfileId,
     levels: Vec<Level>,
     tolerance_percent: f64,
-    choose_after: Span,
     points: Points,
     min_increase: MinIncrease,
 }
@@ -139,7 +138,6 @@ impl CompiledProfile {
             id: id.clone(),
             levels: profile.levels.clone(),
             tolerance_percent: profile.tolerance().value(),
-            choose_after: profile.choose_after(),
             points: Points::default(),
             min_increase: MinIncrease::default(),
         })
@@ -273,11 +271,6 @@ impl CompiledProfile {
         let ends =
             (level.and_then(|index| self.levels.get(index))).map_or((None, None), Level::ends);
         words::per_hour(bytes_per_hour, ends).to_string()
-    }
-
-    /// Seconds after a better release's publish time at which to choose.
-    pub fn choose_after_seconds(&self) -> i64 {
-        self.choose_after.as_i64()
     }
 
     /// The first Level the release or file meets, or why it meets none.

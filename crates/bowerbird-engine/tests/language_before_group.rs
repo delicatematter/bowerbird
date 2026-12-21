@@ -21,7 +21,6 @@ async fn a_hungarian_code_before_the_group_is_turned_down_for_an_english_film() 
     let world = World::new();
     let profiles = common::profiles(json!({"hd": {
         "levels": [{ "resolution": "1080p" }],
-        "choose_after": "0s",
     }}));
     let engine = world.engine(world.settings(), world.plugins());
     let registry = world.registry_with(&profiles, &engine);

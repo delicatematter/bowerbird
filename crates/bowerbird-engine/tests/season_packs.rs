@@ -19,9 +19,10 @@ use bowerbird_core::plugin::{
     ClientDownloadId, DownloadFile, PartMetadata, ReleaseDates, ShowStatus, TitleMetadata,
 };
 use bowerbird_core::{
-    ExternalIds, Kind, PartNumber, PartState, Release, Scope, Selection, WantDetail, WantState,
+    ExternalIds, Kind, PartNumber, PartState, Release, Scope, Selection, Span, WantDetail,
+    WantState,
 };
-use bowerbird_engine::{Engine, Plugins};
+use bowerbird_engine::{Engine, EngineSettings, Plugins};
 use bowerbird_rules::Profiles;
 use bowerbird_wants::want::{self, NewWant};
 use common::World;
@@ -71,8 +72,8 @@ struct Script {
     steps: &'static [Step],
     /// What is downloaded, in order.
     taken: &'static [&'static str],
-    /// The Profile's `choose_after`; empty is `0s`.
-    choose_after: &'static str,
+    /// Hours of `engine.choose_after`.
+    choose_after: u32,
     /// The Scope takes no episode announced later, so the Want is done once all are held.
     closed: bool,
 }
@@ -639,7 +640,7 @@ async fn a_season_job_beside_upgrades_takes_the_pack_once() {
 async fn a_season_dropped_at_once_takes_the_pack_once() {
     let mut run = Script {
         episodes: 5,
-        choose_after: "1h",
+        choose_after: 1,
         ..Script::default()
     }
     .start()
@@ -667,7 +668,7 @@ async fn a_season_arriving_one_by_one_takes_the_pack_once() {
     for restart in [false, true] {
         let mut run = Script {
             episodes: 3,
-            choose_after: "1h",
+            choose_after: 1,
             ..Script::default()
         }
         .start()
@@ -695,7 +696,7 @@ async fn a_season_arriving_one_by_one_takes_the_pack_once() {
 async fn a_pack_taking_an_episode_keeps_the_feeds_release_for_it() {
     let mut run = Script {
         episodes: 3,
-        choose_after: "1h",
+        choose_after: 1,
         ..Script::default()
     }
     .start()
@@ -725,7 +726,7 @@ async fn a_pack_taking_an_episode_keeps_the_feeds_release_for_it() {
 async fn a_pack_with_full_alternatives_keeps_the_feeds_release_it_takes() {
     let mut run = Script {
         episodes: 3,
-        choose_after: "1h",
+        choose_after: 1,
         ..Script::default()
     }
     .start()
@@ -776,7 +777,7 @@ struct Run {
     /// Downloads before the script: the held episodes.
     before: usize,
     steps: Vec<Step>,
-    choose_after: &'static str,
+    choose_after: u32,
 }
 
 impl std::ops::Deref for Run {
@@ -907,34 +908,27 @@ fn engine(
     world: &World,
     indexer: &Arc<FakeFeed>,
     metadata: &TitleMetadata,
-    choose_after: &str,
+    choose_after: u32,
 ) -> Engine {
     let plugins = Plugins {
         metadata_source: Arc::new(FakeMetadataSource {
             titles: vec![metadata.clone()],
         }),
         indexers: common::indexers(vec![("tracker", indexer.clone())]),
-        profiles: profiles(choose_after),
+        profiles: profiles(),
         ..world.plugins()
     };
-    world.engine(world.settings(), plugins)
+    let settings = EngineSettings {
+        choose_after: Span::hours(choose_after),
+        ..world.settings()
+    };
+    world.engine(settings, plugins)
 }
 
-fn profiles(choose_after: &str) -> Profiles {
-    let choose_after = if choose_after.is_empty() {
-        "0s"
-    } else {
-        choose_after
-    };
+fn profiles() -> Profiles {
     common::profiles(json!({
-        "hd": {
-            "levels": [{ "resolution": "1080p" }, { "resolution": "720p" }],
-            "choose_after": choose_after,
-        },
-        "uhd": {
-            "levels": [{ "resolution": "2160p" }, { "resolution": "1080p" }],
-            "choose_after": choose_after,
-        },
+        "hd": { "levels": [{ "resolution": "1080p" }, { "resolution": "720p" }] },
+        "uhd": { "levels": [{ "resolution": "2160p" }, { "resolution": "1080p" }] },
     }))
 }
 
@@ -1026,9 +1020,7 @@ impl Run {
     }
 
     async fn call(&self, operation: &str, input: Value) -> Value {
-        let registry = self
-            .world
-            .registry_with(&profiles(self.choose_after), &self.engine);
+        let registry = self.world.registry_with(&profiles(), &self.engine);
         let context = bowerbird_core::CallContext {
             caller: bowerbird_core::Caller::User(bowerbird_core::id::UserId::generate()),
         };

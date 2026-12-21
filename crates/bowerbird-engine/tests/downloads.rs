@@ -41,7 +41,6 @@ fn release(n: usize) -> Release {
 fn up() -> Profiles {
     common::profiles(serde_json::json!({"up": {
         "levels": [{ "resolution": "1080p" }],
-        "choose_after": "0s",
     }}))
 }
 

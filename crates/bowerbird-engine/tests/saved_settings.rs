@@ -28,7 +28,6 @@ fn plugins(world: &World, found: Arc<dyn IndexerProtocol>) -> Plugins {
         indexers: common::indexers(vec![("fake", found)]),
         profiles: common::profiles(json!({"hd": {
             "levels": [{ "resolution": "any" }],
-            "choose_after": "0s",
         }})),
         ..world.plugins()
     }

@@ -46,7 +46,6 @@ const DAY: i64 = 24 * 60 * 60;
 fn profiles() -> Profiles {
     common::profiles(json!({"up": {
         "levels": [{ "resolution": "1080p" }, { "resolution": "720p" }],
-        "choose_after": "0s",
     }}))
 }
 

@@ -77,7 +77,6 @@ impl Library {
         let mut world = World::new();
         let profiles = common::profiles(json!({"hd": {
             "levels": [{ "resolution": "1080p" }],
-            "choose_after": "0s",
         }}));
         let plugins = Plugins {
             indexers: common::indexers(vec![("tracker", FakeFeed::finding(releases))]),

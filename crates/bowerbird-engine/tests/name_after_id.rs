@@ -32,7 +32,6 @@ fn tracker(by_id: Vec<Release>) -> Arc<FakeFeed> {
 fn profiles() -> Profiles {
     common::profiles(json!({"p": {
         "levels": [{"resolution": "1080p"}],
-        "choose_after": "0s",
     }}))
 }
 

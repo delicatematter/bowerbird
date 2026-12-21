@@ -210,7 +210,6 @@ impl Show {
             indexers: common::indexers(vec![("tracker", indexer.clone())]),
             profiles: common::profiles(json!({"hd": {
                 "levels": [{ "resolution": "1080p" }, { "resolution": "720p" }],
-                "choose_after": "0s",
             }})),
             container_reader: Arc::new(bowerbird_files::process::HeaderReader),
             placer: placer.clone(),

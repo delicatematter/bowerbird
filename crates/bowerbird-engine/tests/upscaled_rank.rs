@@ -36,7 +36,6 @@ fn profiles() -> Profiles {
               "prefer_hdr": true },
             { "resolution": "1080p", "min": "1GB/h", "max": "10GB/h", "target": "3GB/h" },
         ],
-        "choose_after": "0s",
     }}))
 }
 

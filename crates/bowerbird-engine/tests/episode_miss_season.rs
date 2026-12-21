@@ -39,7 +39,6 @@ const E2: &str = "Amber.Station.S01E02.2160p.AMZN.WEB-DL.DDP5.1.H.264-GRP";
 fn profiles() -> Profiles {
     common::profiles(json!({"uhd": {
         "levels": [{ "resolution": "2160p" }, { "resolution": "1080p" }],
-        "choose_after": "0s",
     }}))
 }
 

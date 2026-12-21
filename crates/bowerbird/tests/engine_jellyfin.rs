@@ -74,7 +74,6 @@ async fn told(url: &str) -> Told {
         )]),
         profiles: common::profiles(json!({"up": {
             "levels": [{ "resolution": "1080p" }],
-            "choose_after": "0s",
         }})),
         placer: Arc::new(FilePlacer),
         ..world.plugins()

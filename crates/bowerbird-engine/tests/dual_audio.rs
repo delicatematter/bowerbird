@@ -36,7 +36,6 @@ fn listed(name: &str, seeders: u32) -> Release {
 fn profiles() -> bowerbird_rules::Profiles {
     common::profiles(json!({"hd": {
         "levels": [{ "resolution": "1080p" }],
-        "choose_after": "0s",
     }}))
 }
 

@@ -2952,17 +2952,10 @@ export type PlannedChoice = {
 export type Point = "full_season" | "upscaled" | "multilanguage" | "recorded_from_tv" | "hdr" | "dolby_vision" | "hdr10_plus" | "dolby_vision_alone" | "on_target" | "level" | "less_preferred_language" | "tracker" | "capped";
 
 /**
- * What we look for: Levels best first, and how long to collect releases before choosing.
+ * What we look for: Levels, best first.
  * No id field: as a Config item its id is the file name.
  */
 export type Profile = {
-  /**
-   * How long a Feed's Release waits for better before choosing.
-   * 
-   * Counted from the first better release's publish time. A search never waits: it chooses
-   * at once. 0s takes the first release that meets a Level.
-   */
-  choose_after?: Span | null;
   /**
    * A note for people, shown but never acted on.
    * 
@@ -2989,17 +2982,10 @@ export type Profile = {
 export type ProfileId = string;
 
 /**
- * What we look for: Levels best first, and how long to collect releases before choosing.
+ * What we look for: Levels, best first.
  * No id field: as a Config item its id is the file name.
  */
 export type ProfileInput = {
-  /**
-   * How long a Feed's Release waits for better before choosing.
-   * 
-   * Counted from the first better release's publish time. A search never waits: it chooses
-   * at once. 0s takes the first release that meets a Level.
-   */
-  choose_after?: Span | null;
   /**
    * A note for people, shown but never acted on.
    * 
@@ -3037,8 +3023,6 @@ export type ProfileMapped = {
 };
 
 export type ProfileSummary = {
-  /** With the default filled in. */
-  choose_after: Span;
   /** In words: what it takes first and when it stops replacing. */
   description: string | null;
   id: ProfileId;

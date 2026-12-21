@@ -698,7 +698,7 @@ impl Engine {
                 return Ok(None);
             }
         };
-        let choose_after = profile.choose_after_seconds();
+        let choose_after = self.choose_after();
         let parts = target.parts.clone();
         let inputs = self
             .inner

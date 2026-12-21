@@ -11,7 +11,7 @@ type Numbered = Exclude<Point, "tracker">;
 const POINT_ROWS: Numbered[] = ["full_season", "upscaled", "less_preferred_language", "multilanguage", "recorded_from_tv", "hdr", "dolby_vision", "hdr10_plus", "dolby_vision_alone", "on_target"];
 export const POINTS: [Numbered, string][] = POINT_ROWS.map((point) => [point, POINT_WORDS[point]]);
 
-export type Engine = { points: Record<string, number>; min_increase: Record<string, number>; languages: unknown; upgrade_language_when_done: unknown };
+export type Engine = { points: Record<string, number>; min_increase: Record<string, number>; choose_after: unknown; languages: unknown; upgrade_language_when_done: unknown };
 
 /** A Kind as a column head: `film` reads Films. */
 export const kindsWord = (kind: string) => `${kind.charAt(0).toUpperCase()}${kind.slice(1)}s`;

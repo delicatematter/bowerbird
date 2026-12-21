@@ -80,7 +80,6 @@ export const PROFILES: ProfileListOutput = {
       description: null,
       origin: "builtin",
       tolerance: "20%",
-      choose_after: "1h",
       levels: [{ ...LEVEL, two_hours: { min: "2GB", target: "6GB", max: "20GB", on_target_min: "4.8GB", on_target_max: "7.2GB" } }],
     } as ProfileSummary,
   ],

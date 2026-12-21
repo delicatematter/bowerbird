@@ -92,7 +92,6 @@ async fn run(
         indexers: common::indexers(vec![("tracker", FakeFeed::finding(releases))]),
         profiles: common::profiles(json!({"hd": {
             "levels": [{ "resolution": "1080p" }],
-            "choose_after": "0s",
         }})),
         container_reader: Arc::new(bowerbird_files::process::HeaderReader),
         processor,
@@ -367,7 +366,6 @@ async fn a_short_file_in_the_library_is_wanted_again_and_replaced_once_placed() 
         indexers: common::indexers(vec![("tracker", indexer)]),
         profiles: common::profiles(json!({"hd": {
             "levels": [{ "resolution": "1080p" }],
-            "choose_after": "0s",
         }})),
         container_reader: Arc::new(bowerbird_files::process::HeaderReader),
         placer: Arc::new(FilePlacer),
@@ -626,7 +624,6 @@ async fn a_held_file_that_will_not_open_warns_and_starts_no_search() {
         )]),
         profiles: common::profiles(json!({"hd": {
             "levels": [{ "resolution": "1080p" }],
-            "choose_after": "0s",
         }})),
         container_reader: Arc::new(Unopened),
         ..world.plugins()
@@ -671,7 +668,6 @@ async fn a_want_whose_held_file_is_incomplete_reads_missing_once_its_search_took
     let indexer = FakeFeed::finding(vec![release("Arrow.Lake.2019.2160p.WEB-DL-GROUP")]);
     let profiles = common::profiles(json!({"hd": {
         "levels": [{ "resolution": "2160p" }, { "resolution": "1080p" }],
-        "choose_after": "0s",
     }}));
     let plugins = Plugins {
         indexers: common::indexers(vec![("tracker", indexer)]),
@@ -761,7 +757,6 @@ async fn a_want_whose_held_file_is_incomplete_reads_its_running_upgrades_downloa
     let indexer = FakeFeed::finding(vec![release("Arrow.Lake.2019.2160p.WEB-DL-GROUP")]);
     let profiles = common::profiles(json!({"hd": {
         "levels": [{ "resolution": "2160p" }, { "resolution": "1080p" }],
-        "choose_after": "0s",
     }}));
     let plugins = Plugins {
         indexers: common::indexers(vec![("tracker", indexer)]),
@@ -887,7 +882,6 @@ async fn an_incomplete_held_file_is_compared_as_incomplete_and_still_filled() {
     let indexer = FakeFeed::finding(vec![release(chosen)]);
     let profiles = common::profiles(json!({"hd": {
         "levels": [{ "resolution": "2160p" }, { "resolution": "1080p" }],
-        "choose_after": "0s",
     }}));
     let plugins = Plugins {
         indexers: common::indexers(vec![("tracker", indexer)]),

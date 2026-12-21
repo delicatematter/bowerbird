@@ -32,7 +32,6 @@ const LOW: &str = "Larkspur.2020.720p.WEB-DL-GROUP";
 fn profiles() -> Profiles {
     common::profiles(json!({"hd": {
         "levels": [{ "resolution": "1080p" }],
-        "choose_after": "0s",
     }}))
 }
 

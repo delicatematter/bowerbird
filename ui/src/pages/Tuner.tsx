@@ -75,7 +75,7 @@ export function Tuner() {
   if (settings.status !== "ready" || trackers.status !== "ready" || library.status !== "ready" || profiles.status !== "ready" || schema.status !== "ready") return <Loading />;
   const engine = settings.value.values.engine as Engine;
   const saved = savedOf(
-    { points: engine.points, min_increase: engine.min_increase, languages: engine.languages, upgrade_language_when_done: engine.upgrade_language_when_done },
+    { points: engine.points, min_increase: engine.min_increase, choose_after: engine.choose_after, languages: engine.languages, upgrade_language_when_done: engine.upgrade_language_when_done },
     trackers.value.kinds[0]?.items ?? [],
     profiles.value,
     library.value.kinds[0]?.items[0],
@@ -189,7 +189,7 @@ function Board({ saved, fields, band, removeRefused }: BoardProps) {
         <TrackerPriority draft={draft} saved={saved} edit={edit} refusalAt={refusalAt} />
         <Languages draft={draft} saved={saved} fields={fields} edit={edit} refusalAt={refusalAt} />
       </SideBySide>
-      <General draft={draft} saved={saved} edit={edit} />
+      <General draft={draft} saved={saved} fields={fields} edit={edit} refusalAt={refusalAt} />
       <Profiles draft={draft} saved={saved} band={band} removeRefused={removeRefused} edit={edit} refusalAt={refusalAt} />
     </>
   );
@@ -229,6 +229,7 @@ function shownKeys(draft: Draft, fields: Field[]): Set<string> {
   const keys = [
     ...POINTS.map(([key]) => `engine.points.${key}`),
     ...Object.keys(draft.engine.min_increase).map((kind) => `engine.min_increase.${kind}`),
+    "engine.choose_after",
     ...LANGUAGE_SETTINGS.filter((key) => fieldAt(fields, `engine.${key}`)).map((key) => `engine.${key}`),
     ...Object.keys(draft.trackers).flatMap((id) => [`tracker/${id}/searching.film_points`, `tracker/${id}/searching.show_points`]),
   ];
@@ -371,30 +372,36 @@ function TrackerPriority({ draft, saved, edit, refusalAt }: SectionProps) {
   );
 }
 
-function Languages({ draft, saved, fields, edit, refusalAt }: SectionProps & { fields: Field[] }) {
-  const setting = (key: (typeof LANGUAGE_SETTINGS)[number]) => {
-    const field = fieldAt(fields, `engine.${key}`);
-    if (!field) return null;
-    const name = `engine.${key}`;
-    return (
-      <Row key={key} name={name} tip={`engine.${key}`} changed={!same(draft.engine[key], saved.draft.engine[key])} refused={refusalAt(`engine.${key}`)}>
-        <Input field={field} label={name} value={draft.engine[key]} disabled={false} onChange={(value) => edit((d) => void (d.engine[key] = value))} />
-      </Row>
-    );
-  };
+/** An `engine` setting's row, under its key. */
+function EngineSetting({ name, draft, saved, fields, edit, refusalAt }: SectionProps & { name: "choose_after" | (typeof LANGUAGE_SETTINGS)[number]; fields: Field[] }) {
+  const key = `engine.${name}`;
+  const field = fieldAt(fields, key);
+  if (!field) return null;
+  return (
+    <Row name={key} tip={key} changed={!same(draft.engine[name], saved.draft.engine[name])} refused={refusalAt(key)}>
+      <Input field={field} label={key} value={draft.engine[name]} disabled={false} onChange={(value) => edit((d) => void (d.engine[name] = value))} />
+    </Row>
+  );
+}
+
+function Languages(props: SectionProps & { fields: Field[] }) {
   return (
     <div className="tuner-group">
       <SettingsGroup title="Languages" className="one-column">
-        {LANGUAGE_SETTINGS.map(setting)}
+        {LANGUAGE_SETTINGS.map((name) => (
+          <EngineSetting key={name} name={name} {...props} />
+        ))}
       </SettingsGroup>
     </div>
   );
 }
 
 /** What holds for every Profile. */
-function General({ draft, saved, edit }: Pick<SectionProps, "draft" | "saved" | "edit">) {
+function General(props: SectionProps & { fields: Field[] }) {
+  const { draft, saved, edit } = props;
   return (
     <SettingsGroup title="General">
+      <EngineSetting name="choose_after" {...props} />
       <Row name="new_want_profile_id" tip="new_want_profile_id" changed={draft.default !== saved.draft.default}>
         <select aria-label="new_want_profile_id" value={draft.default} onChange={(event) => edit((d) => void (d.default = event.target.value))}>
           {Object.keys(draft.profiles)

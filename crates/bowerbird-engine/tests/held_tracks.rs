@@ -26,7 +26,7 @@ use serde_json::{Value, json};
 const GB: u64 = 1_000_000_000;
 
 fn uhd() -> Value {
-    json!({"uhd": { "levels": [{ "resolution": "2160p" }], "choose_after": "0s" }})
+    json!({"uhd": { "levels": [{ "resolution": "2160p" }] }})
 }
 
 /// A two-hour 4K film at 23.976 frames a second with English 5.1 and a forced subtitle.

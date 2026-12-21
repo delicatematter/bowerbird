@@ -173,7 +173,6 @@ async fn a_canceled_wants_download_leaves_the_client_at_once() {
     let world = World::new();
     let up = common::profiles(json!({"up": {
         "levels": [{"resolution": "1080p"}],
-        "choose_after": "0s",
     }}));
     let release = common::release_from("fake", "Heron.2020.1080p.WEB-DL-GROUP");
     let plugins = Plugins {

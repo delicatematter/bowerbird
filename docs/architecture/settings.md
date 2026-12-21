@@ -48,10 +48,9 @@
 | `wants.ask_after_days` | `wants.ask_after` | `180d` |
 | `retention.events_days` | `retention.events` | `365d` |
 | `retention.jobs_days` | `retention.jobs` | `90d` |
-| Profile `choose_after_hours` | Profile `choose_after` | `1h` |
 | Schedule `when: {every, unit}` | Schedule `when` | as before |
 
-An old settings key is dropped as unknown and its setting reads its default. A Profile file with `choose_after_hours` is rewritten at start (`2.5` to `2h30m`); a stored Schedule or `schedule_changed` Event with `{every, unit}` reads as its Span. The first start moves `downloads.after_placing`, `remove_at_ratio` and `remove_after_days` onto each Tracker's `seeding` (`remove_after_days: 1.5` to `seed_time: 1d12h`).
+An old settings key is dropped as unknown and its setting reads its default. A stored Schedule or `schedule_changed` Event with `{every, unit}` reads as its Span. The first start moves `downloads.after_placing`, `remove_at_ratio` and `remove_after_days` onto each Tracker's `seeding` (`remove_after_days: 1.5` to `seed_time: 1d12h`).
 **Over:** a canonical form (`7d` shown as `1w`, `90d` as `12w6d`); the unit in the key; seconds as a bare number.
 **Because:** the project's ruling: one time format everywhere, Go's duration extended with days and weeks. Keeping the parts is what lets both `7d` and `1w2d` read back as written.
 
@@ -137,7 +136,7 @@ A Rate limit's `quota` takes only a day (`1000/d`). `tmdb.rate_limit` in `settin
 ### A cadence is a Span, never a count per time
 **Chose:** how often something runs is the Span between runs: a Schedule's `when`, and `trackers.backlog_search` (`15m`, #1807). A Frequency is only a limit on calls (`calls`, `quota`). The key it replaced, which held a count per hour, is dropped at start as an unknown key, and the default holds.
 **Over:** a count per hour; rewriting the old key at start.
-**Because:** a product decision. The old key follows the rule above that an old settings key is dropped as unknown; the `per_minute` and `choose_after_hours` rewrites carry a hand-set number, and the backlog search's pace was only ever its default. The cost: a pace set by hand goes back to `15m` until set again.
+**Because:** a product decision. The old key follows the rule above that an old settings key is dropped as unknown; the `per_minute` rewrite carries a hand-set number, and the backlog search's pace was only ever its default. The cost: a pace set by hand goes back to `15m` until set again.
 
 ### A Secret field holding no name is left out at start
 **Chose:** a start leaves out a Secret field whose value is not a Secret's name under its section and logs its key alone, as an unknown key; the next save writes it out of the file. A required settings one (`auth.oidc.client_secret`) then names its own place, set or not, so the start goes on and its group reads Not set up until the Secret is filled. A Config item file holding one that is neither set nor its own is left out, named in `config_list` by field.

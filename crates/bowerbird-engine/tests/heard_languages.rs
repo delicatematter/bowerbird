@@ -33,7 +33,7 @@ const DUB: &str = "Paper.Lantern.2011.2160p.WEB-DL.H.265-DUB";
 const GROUP: &str = "Paper.Lantern.2011.2160p.WEB-DL.H.265-GROUP";
 
 fn uhd() -> Value {
-    json!({"uhd": { "levels": [{ "resolution": "2160p" }], "choose_after": "0s" }})
+    json!({"uhd": { "levels": [{ "resolution": "2160p" }] }})
 }
 
 fn audio(language: &'static str) -> Track {

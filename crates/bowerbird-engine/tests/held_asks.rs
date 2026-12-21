@@ -37,9 +37,8 @@ fn profiles() -> Profiles {
     common::profiles(json!({
         "two": {
             "levels": [{ "resolution": "2160p" }, { "resolution": "1080p" }],
-            "choose_after": "0s",
         },
-        "one": { "levels": [{ "resolution": "1080p" }], "choose_after": "0s" },
+        "one": { "levels": [{ "resolution": "1080p" }] },
     }))
 }
 

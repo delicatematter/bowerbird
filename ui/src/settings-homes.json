@@ -4,7 +4,7 @@
     "config": ["library"]
   },
   "tuner": {
-    "settings": ["engine.languages", "engine.upgrade_language_when_done", "engine.points", "engine.min_increase"],
+    "settings": ["engine.languages", "engine.upgrade_language_when_done", "engine.points", "engine.min_increase", "engine.choose_after"],
     "config": ["profile"]
   },
   "trackers": { "settings": [], "config": ["tracker", "adapter"] },

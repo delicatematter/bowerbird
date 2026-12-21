@@ -40,7 +40,6 @@ use serde_json::{Value, json};
 fn profiles() -> Profiles {
     common::profiles(json!({"hd": {
         "levels": [{ "resolution": "720p" }],
-        "choose_after": "0s",
     }}))
 }
 

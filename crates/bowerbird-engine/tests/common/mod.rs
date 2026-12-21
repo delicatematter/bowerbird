@@ -26,7 +26,7 @@ use bowerbird_core::plugin::{
 use bowerbird_core::store::{Store, StoreError};
 use bowerbird_core::{
     Caller, DownloadLink, EventBus, ExternalIds, Kind, Library, MediaPath, Mode, OperationError,
-    PartState, PlacementRule, Profile, Registry, Release, Scope, Storage, Want, Warning,
+    PartState, PlacementRule, Profile, Registry, Release, Scope, Span, Storage, Want, Warning,
     WarningKind,
 };
 use bowerbird_engine::{
@@ -135,6 +135,8 @@ impl World {
     pub fn settings(&self) -> EngineSettings {
         EngineSettings {
             start_spacing_seconds: 1,
+            // A Feed's Release is chosen on the poll that brings it.
+            choose_after: Span::from_seconds(0),
             ..EngineSettings::default()
         }
     }

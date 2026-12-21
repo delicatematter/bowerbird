@@ -32,7 +32,6 @@ const S03: &str = "Quay.Street.S03.1080p.WEB-DL.DDP5.1.H.264-GRP";
 fn profiles() -> Profiles {
     common::profiles(json!({"hd": {
         "levels": [{ "resolution": "1080p" }],
-        "choose_after": "0s",
     }}))
 }
 

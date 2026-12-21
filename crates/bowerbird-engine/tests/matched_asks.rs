@@ -29,7 +29,7 @@ const TMDB: u64 = 9_202;
 
 fn profiles() -> Profiles {
     common::profiles(json!({
-        "hd": { "levels": [{ "resolution": "1080p" }], "choose_after": "0s" },
+        "hd": { "levels": [{ "resolution": "1080p" }] },
     }))
 }
 

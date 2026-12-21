@@ -139,7 +139,6 @@ impl Lib {
         let plugins = Plugins {
             profiles: common::profiles(json!({"hd": {
                 "levels": [{"resolution": "any"}],
-                "choose_after": "0s",
             }})),
             indexers: common::indexers(vec![
                 ("paced", paced.clone()),

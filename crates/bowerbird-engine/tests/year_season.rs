@@ -36,7 +36,7 @@ impl Harness {
             .collect();
         let tracker = FakeFeed::finding(found);
         let profiles = common::profiles(json!({
-            "hd": { "levels": [{ "resolution": "1080p" }], "choose_after": "0s" },
+            "hd": { "levels": [{ "resolution": "1080p" }] },
         }));
         let plugins = Plugins {
             indexers: common::indexers(vec![("tracker", tracker.clone())]),

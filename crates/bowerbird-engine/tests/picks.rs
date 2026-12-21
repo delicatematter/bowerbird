@@ -37,10 +37,9 @@ const OTHER: &str = "Brightwater.2020.1080p.WEB-DL-GROUP";
 /// `hd` takes 1080p only, at once; `any` takes 720p too.
 fn profiles() -> Profiles {
     common::profiles(json!({
-        "hd": { "levels": [{ "resolution": "1080p" }], "choose_after": "0s" },
+        "hd": { "levels": [{ "resolution": "1080p" }] },
         "any": {
             "levels": [{ "resolution": "1080p" }, { "resolution": "720p" }],
-            "choose_after": "0s",
         },
     }))
 }
@@ -924,7 +923,7 @@ async fn a_profile_change_keeps_a_running_pick() {
 async fn a_profile_edit_keeps_a_running_pick() {
     let (save, read) = tokio::sync::watch::channel(Arc::new(
         serde_json::from_value(json!({
-            "hd": { "levels": [{ "resolution": "1080p" }], "choose_after": "0s" },
+            "hd": { "levels": [{ "resolution": "1080p" }] },
         }))
         .unwrap(),
     ));
@@ -942,7 +941,7 @@ async fn a_profile_edit_keeps_a_running_pick() {
     assert_eq!(h.added(), [LOW]);
 
     let edited = json!({
-        "hd": { "levels": [{ "resolution": "1080p", "prefer_hdr": true }], "choose_after": "0s" },
+        "hd": { "levels": [{ "resolution": "1080p", "prefer_hdr": true }] },
     });
     save.send(Arc::new(serde_json::from_value(edited).unwrap()))
         .unwrap();
@@ -988,7 +987,6 @@ fn bluray() -> Profiles {
              "prefer_hdr": true},
             {"resolution": "1080p", "min": "1GB/h", "max": "11GB/h", "target": "8GB/h"},
         ],
-        "choose_after": "0s",
     }}))
 }
 

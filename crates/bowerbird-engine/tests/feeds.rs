@@ -99,7 +99,6 @@ fn plugins(world: &World, indexers: Arc<Indexers>) -> Plugins {
 fn profiles() -> Profiles {
     common::profiles(json!({"hd": {
         "levels": [{ "resolution": "any" }],
-        "choose_after": "0s",
     }}))
 }
 

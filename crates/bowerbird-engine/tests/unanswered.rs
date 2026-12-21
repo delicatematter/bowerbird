@@ -39,7 +39,6 @@ impl Harness {
             indexers: common::indexers(vec![("tracker", tracker.clone())]),
             profiles: common::profiles(json!({"hd": {
                 "levels": [{ "resolution": "any" }],
-                "choose_after": "0s",
             }})),
             ..world.plugins()
         };

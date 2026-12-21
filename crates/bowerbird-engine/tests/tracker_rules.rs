@@ -64,7 +64,6 @@ fn offer(indexer: &str, name: &str, gb: u64, seeders: u32) -> Release {
 fn profiles() -> bowerbird_rules::Profiles {
     common::profiles(serde_json::json!({"p": {
         "levels": [{"resolution": "2160p"}, {"resolution": "1080p"}],
-        "choose_after": "0s",
     }}))
 }
 
@@ -387,7 +386,6 @@ async fn replacing(
         indexers: common::indexers(indexers),
         profiles: common::profiles(json!({"t": {
             "levels": [{ "resolution": "1080p", "target": "4GB/h" }],
-            "choose_after": "0s",
         }})),
         ..world.plugins()
     };

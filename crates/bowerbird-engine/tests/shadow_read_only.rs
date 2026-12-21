@@ -85,7 +85,6 @@ fn snapshot(root: &Path) -> BTreeMap<PathBuf, (Option<Vec<u8>>, SystemTime)> {
 fn hd() -> bowerbird_rules::Profiles {
     common::profiles(json!({"hd": {
         "levels": [{"resolution": "1080p"}],
-        "choose_after": "0s",
     }}))
 }
 

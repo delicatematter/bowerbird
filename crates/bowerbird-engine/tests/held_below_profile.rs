@@ -30,9 +30,8 @@ const PATH: &str = "Mirror Hall Live (2007)/Mirror Hall Live (2007).mkv";
 /// `wide` wants 2160p or 1080p, `full` 1080p alone: a 480p file meets neither.
 fn profiles() -> Profiles {
     common::profiles(json!({
-        "wide": { "levels": [{ "resolution": "2160p" }, { "resolution": "1080p" }],
-                  "choose_after": "0s" },
-        "full": { "levels": [{ "resolution": "1080p" }], "choose_after": "0s" },
+        "wide": { "levels": [{ "resolution": "2160p" }, { "resolution": "1080p" }] },
+        "full": { "levels": [{ "resolution": "1080p" }] },
     }))
 }
 

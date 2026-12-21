@@ -45,7 +45,6 @@ async fn harness() -> Harness {
         indexers: common::indexers(vec![("tracker", feed.clone())]),
         profiles: common::profiles(json!({"hd": {
             "levels": [{ "resolution": "any" }],
-            "choose_after": "0s",
         }})),
         ..world.plugins()
     };

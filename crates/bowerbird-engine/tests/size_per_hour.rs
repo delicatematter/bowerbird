@@ -46,7 +46,6 @@ async fn judged(releases: Vec<Release>) -> Vec<(String, Value)> {
         indexers: common::indexers(vec![("fake", FakeFeed::finding(releases))]),
         profiles: common::profiles(json!({"hd": {
             "levels": [{ "resolution": "720p" }],
-            "choose_after": "0s",
         }})),
         ..world.plugins()
     };
@@ -139,7 +138,6 @@ impl Placed {
         let feed = FakeFeed::finding(vec![release(PACK, 40 * GB)]);
         let profiles = common::profiles(json!({"hd": {
             "levels": [{ "resolution": "1080p", "min": "1GB/h", "max": max, "target": "4GB/h" }],
-            "choose_after": "0s",
         }}));
         let plugins = Plugins {
             indexers: common::indexers(vec![("fake", feed.clone())]),

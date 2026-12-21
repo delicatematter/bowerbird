@@ -126,7 +126,6 @@ async fn a_held_file_named_without_quality_is_compared_at_its_stored_level_by_ev
     let tracker = FakeFeed::finding(vec![offered.clone()]);
     let profiles = common::profiles(json!({"hd": {
         "levels": [{ "resolution": "2160p" }, { "resolution": "1080p" }],
-        "choose_after": "0s",
     }}));
     let plugins = Plugins {
         indexers: common::indexers(vec![("fake", tracker)]),
@@ -188,7 +187,6 @@ async fn a_held_episode_proven_sdr_by_its_headers_loses_to_hdr_in_every_reader()
     let profiles = common::profiles(json!({"uhd": {
         "levels": [{ "resolution": "2160p", "min": "4GB/h", "max": "45GB/h", "target": "9GB/h",
                      "prefer_hdr": true }],
-        "choose_after": "0s",
     }}));
     let plugins = Plugins {
         indexers: common::indexers(vec![("fake", tracker)]),
@@ -245,7 +243,6 @@ async fn a_held_film_whose_audio_tracks_state_a_dub_is_judged_by_them_in_every_r
     let tracker = FakeFeed::finding(vec![offered.clone()]);
     let profiles = common::profiles(json!({"hd": {
         "levels": [{ "resolution": "2160p" }, { "resolution": "1080p" }],
-        "choose_after": "0s",
     }}));
     let plugins = Plugins {
         indexers: common::indexers(vec![("fake", tracker)]),
@@ -318,7 +315,6 @@ async fn a_held_dolby_vision_file_is_no_hdr_loss_against_a_2160p_disc_silent_on_
     let profiles = common::profiles(json!({"uhd": {
         "levels": [{ "resolution": "2160p", "min": "4GB/h", "max": "45GB/h", "target": "9GB/h",
                      "prefer_hdr": true }],
-        "choose_after": "0s",
     }}));
     let plugins = Plugins {
         indexers: common::indexers(vec![("fake", tracker)]),
@@ -414,7 +410,7 @@ async fn placed_against(
 ) -> (Served, Vec<String>) {
     let world = World::new();
     let tracker = FakeFeed::finding(vec![offered.clone()]);
-    let profiles = common::profiles(json!({"uhd": { "levels": levels, "choose_after": "0s" }}));
+    let profiles = common::profiles(json!({"uhd": { "levels": levels }}));
     let plugins = Plugins {
         indexers: common::indexers(vec![("fake", tracker)]),
         profiles: profiles.clone(),

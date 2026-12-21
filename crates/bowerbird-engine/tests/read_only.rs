@@ -51,7 +51,6 @@ async fn probed(world: &World, media_path: &str, read_only: bool) -> Vec<Event> 
 fn hd() -> bowerbird_rules::Profiles {
     common::profiles(json!({"hd": {
         "levels": [{"resolution": "1080p"}],
-        "choose_after": "0s",
     }}))
 }
 

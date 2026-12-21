@@ -125,13 +125,11 @@ async fn offered_with(of: Of, world: World, found: Vec<Release>) -> Offered {
         serde_json::from_value(serde_json::json!({
             "up": {
                 "levels": [{ "resolution": "1080p" }, { "resolution": "720p" }],
-                "choose_after": "0s",
             },
-            "low": { "levels": [{ "resolution": "720p" }], "choose_after": "0s" },
-            "high": { "levels": [{ "resolution": "1080p" }], "choose_after": "0s" },
+            "low": { "levels": [{ "resolution": "720p" }] },
+            "high": { "levels": [{ "resolution": "1080p" }] },
             "also-up": {
                 "levels": [{ "resolution": "1080p" }, { "resolution": "720p" }],
-                "choose_after": "0s",
             },
         }))
         .unwrap(),

@@ -83,7 +83,6 @@ impl IndexerProtocol for SpellingTracker {
 fn profiles() -> Profiles {
     common::profiles(json!({"p": {
         "levels": [{"resolution": "1080p"}],
-        "choose_after": "0s",
     }}))
 }
 

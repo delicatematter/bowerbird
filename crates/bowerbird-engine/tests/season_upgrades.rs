@@ -127,9 +127,8 @@ impl Harness {
         let profiles = common::profiles(json!({
             "uhd": {
                 "levels": [{ "resolution": "2160p" }, { "resolution": "1080p" }],
-                "choose_after": "0s",
             },
-            "hd": { "levels": [{ "resolution": "1080p" }], "choose_after": "0s" },
+            "hd": { "levels": [{ "resolution": "1080p" }] },
         }));
         let plugins = Plugins {
             indexers: common::indexers(vec![("tracker", tracker.clone())]),

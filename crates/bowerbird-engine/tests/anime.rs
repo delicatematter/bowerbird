@@ -95,7 +95,6 @@ async fn anime_wanted(
         indexers: common::indexers(vec![("tracker", indexer)]),
         profiles: common::profiles(json!({"hd": {
             "levels": [{ "resolution": "1080p" }],
-            "choose_after": "0s",
         }})),
         ..world.plugins()
     };
@@ -413,7 +412,6 @@ async fn want_add_tagged_anime_finds_several_missing_episodes_of_a_season() {
     let indexer = FakeFeed::finding(offered.iter().map(|name| release(name)).collect());
     let profiles = common::profiles(json!({"hd": {
         "levels": [{ "resolution": "1080p" }],
-        "choose_after": "0s",
     }}));
     let plugins = Plugins {
         metadata_source: Arc::new(FakeMetadataSource {

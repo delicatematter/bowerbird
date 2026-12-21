@@ -89,7 +89,7 @@ async fn run(
             titles: vec![metadata],
         }),
         indexers: common::indexers(vec![("tracker", indexer)]),
-        profiles: common::profiles(json!({"hd": {"levels": levels, "choose_after": "0s"}})),
+        profiles: common::profiles(json!({"hd": {"levels": levels}})),
         container_reader: Arc::new(bowerbird_files::process::HeaderReader),
         ..world.plugins()
     };

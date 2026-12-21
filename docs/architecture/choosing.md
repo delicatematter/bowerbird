@@ -1,12 +1,11 @@
 # Choosing among releases
 
-A Profile is a short list of levels, best first, each a resolution with a size range and a target size in GB per hour of running time, plus how long to collect releases before choosing. Bowerbird takes only a release that meets a level, and once a Feed brings something better than what is held, it waits `choose_after` from that release's publish time and takes the highest level on offer, on target first, then closest to target. A search chooses at once.
+A Profile is a short list of levels, best first, each a resolution with a size range and a target size in GB per hour of running time. Bowerbird takes only a release that meets a level, and once a Feed brings something better than what is held, it waits `engine.choose_after` from that release's publish time and takes the highest level on offer, on target first, then closest to target. A search chooses at once.
 
 **Status:** decided ([#329](https://github.com/delicatematter/bowerbird/issues/329)); built in [#335](https://github.com/delicatematter/bowerbird/issues/335).
 
 ```yaml
 4k:
-  choose_after: 1h
   tolerance: 20%
   levels:                             # first is best
     - {resolution: 2160p, min: 10GB/h, max: 30GB/h, target: 20GB/h}
@@ -83,7 +82,7 @@ Two levels may share a resolution. Wanting the disc copy but taking the web copy
 | `target` | level | the sweet spot | the largest in range wins; the score alone decides a replacement, by the minimum increase |
 | `prefer_hdr` | level | HDR first, among releases in range; not required | off; on for the built-in 4K levels |
 | `levels` | Profile | the levels, first is best | |
-| `choose_after` | Profile | how long to collect before choosing; `0s` takes the first release that meets a level | `1h` |
+| `engine.choose_after` | setting | how long to collect before choosing; `0s` takes the first release that meets a level | `1h` |
 | `tolerance` | Profile | how far from `target` still counts as on target | `20%` |
 
 Plain YAML; a size per hour is a Rate (`1.8GB/h`), a share a Percent and a length of time a Span (settings.md). A season pack is measured against the running time of the episodes it holds. The UI shows the per-hour numbers and what they come to for the title in hand.
@@ -129,7 +128,7 @@ Earlier versions: [the long first brainstorm](https://github.com/delicatematter/
 
 | Settled | Why |
 |---|---|
-| `choose_after` defaults to `1h` for films and episodes alike | the evidence above; one number to read |
+| `engine.choose_after` is one setting, `1h` for films and episodes alike | the evidence above; how long better copies take to appear is a fact of the Trackers, not of a Profile; one number to read |
 | A Want added after release chooses at once | the clock runs from the publish time, which is long past |
 | After the score and size: a proper or repack, then seeders by magnitude, then the Release id | a proper fixes a broken release; seeders in magnitudes (10 against 12 is no difference) decide speed; the id makes the order the same every run. A proper is never a reason to download again: it changes no level and no target |
 | A running time comes from the metadata source, a film's and each episode's; a season pack's is the sum of its episodes. Unknown, a film is taken as 120 minutes and an episode as 45, and the reason says it was assumed. A release ruled out for its episodes is measured over the episodes it names, with no assumed running time ([#1423](https://github.com/delicatematter/bowerbird/issues/1423)) | sizes are per hour, so a guess is needed; a typical length errs least, and saying so lets a person check. A release already ruled out needs no guess, and a guessed rate there reads as a measurement |

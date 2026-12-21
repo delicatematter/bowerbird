@@ -2357,7 +2357,7 @@ async fn no_setting_or_config_key_ends_in_a_unit() {
     }
     assert!(all.iter().any(|key| key == "wants.ask_after"), "{all:?}");
     assert!(
-        all.iter().any(|key| key == "profile: choose_after"),
+        all.iter().any(|key| key == "engine.choose_after"),
         "{all:?}"
     );
     assert!(all.iter().any(|key| key == "profile: max"), "{all:?}");
@@ -2407,7 +2407,7 @@ async fn an_old_time_key_is_dropped_and_its_setting_reads_its_default() {
     assert_eq!(view["values"]["wants"]["ask_after"], "180d");
 }
 
-/// A Profile an older build wrote with `choose_after_hours`, `tolerance_percent` and a Level's
+/// A Profile an older build wrote with `tolerance_percent` and a Level's
 /// `min_gb_per_hour` loads meaning the same.
 #[tokio::test]
 async fn an_old_profile_loads_meaning_the_same() {
@@ -2417,13 +2417,12 @@ async fn an_old_profile_loads_meaning_the_same() {
         "profiles",
         "old",
         "levels:\n- resolution: 1080p\n  min_gb_per_hour: 0.7\n  target_gb_per_hour: 4\n\
-         choose_after_hours: 2.5\ntolerance_percent: 15\n",
+         tolerance_percent: 15\n",
     );
     let app = start(dir.path());
     let listed = call(&app, "config_list", json!({"kind": "profile"})).await;
     let item = &listed["kinds"][0]["items"][0];
     assert_eq!(item["errors"], json!([]), "{listed}");
-    assert_eq!(item["item"]["choose_after"], "2h30m", "{listed}");
     assert_eq!(item["item"]["tolerance"], "15%", "{listed}");
     assert_eq!(
         item["item"]["levels"],
@@ -2784,6 +2783,7 @@ async fn a_live_key_saved_restarts_nothing() {
         ("engine.points.upscaled", json!(-900)),
         ("engine.min_increase.film", json!(250)),
         ("engine.min_increase.show", json!(50)),
+        ("engine.choose_after", json!("2h")),
         ("engine.upgrade_language_when_done", json!(false)),
         ("matching.skip_names_in_other_languages", json!(false)),
         ("matching.refuse_unrelated_name", json!(false)),

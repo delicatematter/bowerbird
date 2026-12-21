@@ -90,7 +90,6 @@ fn films() -> Films {
         indexers: Arc::new(move || indexers.clone()),
         profiles: common::profiles(serde_json::json!({"hd": {
             "levels": [{ "resolution": "any" }],
-            "choose_after": "0s",
         }})),
         processor: Some(Arc::new(SlowUnpack)),
         container_reader: Arc::new(HeaderReader),

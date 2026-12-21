@@ -3350,6 +3350,11 @@ impl Engine {
         self.inner.settings.get().when_done()
     }
 
+    /// `engine.choose_after`, in seconds.
+    pub(crate) fn choose_after(&self) -> i64 {
+        self.inner.settings.get().choose_after.as_i64()
+    }
+
     /// [`Engine::set_profile`], or with no Profile [`Engine::search_title`], for a repeated
     /// want_add, which the store area registers.
     pub fn ask_again_of(&self) -> want::AskAgainOf {
@@ -3862,7 +3867,7 @@ impl Engine {
                 format!("now {profile_id}"),
             ));
         }
-        let choose_after = profile.choose_after_seconds();
+        let choose_after = self.choose_after();
         let read = self
             .inner
             .store

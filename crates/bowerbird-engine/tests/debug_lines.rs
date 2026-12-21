@@ -69,7 +69,7 @@ async fn one_want_from_ask_to_placed_writes_tens_of_debug_lines() {
         metadata_source: dune(),
         indexers: common::indexers(vec![("fake", FakeFeed::finding(found))]),
         profiles: common::profiles(serde_json::json!({
-            "hd": {"levels": [{"resolution": "any"}], "choose_after": "0s"},
+            "hd": {"levels": [{"resolution": "any"}]},
         })),
         ..world.plugins()
     };

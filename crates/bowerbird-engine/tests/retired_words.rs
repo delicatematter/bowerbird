@@ -77,7 +77,6 @@ async fn a_new_decision_is_written_and_read_on_a_store_with_retired_words() {
     };
     let profiles = common::profiles(json!({"hd": {
         "levels": [{ "resolution": "2160p" }, { "resolution": "1080p" }],
-        "choose_after": "0s",
     }}));
     let plugins = Plugins {
         indexers: common::indexers(vec![("fake", FakeFeed::finding(vec![offered.clone()]))]),

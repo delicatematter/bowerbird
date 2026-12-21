@@ -24,7 +24,6 @@ const S2: &str = "Fernhollow.S02.1080p.WEB-DL-GROUP";
 fn profiles() -> Profiles {
     common::profiles(json!({"hd": {
         "levels": [{ "resolution": "1080p" }],
-        "choose_after": "0s",
     }}))
 }
 

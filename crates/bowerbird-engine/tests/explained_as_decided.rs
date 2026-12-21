@@ -39,7 +39,6 @@ impl Case {
         let tracker = FakeFeed::finding(vec![offered.clone()]);
         let profiles = common::profiles(json!({"hd": {
             "levels": [{ "resolution": "2160p" }, { "resolution": "1080p" }],
-            "choose_after": "0s",
         }}));
         let plugins = Plugins {
             indexers: common::indexers(vec![("fake", tracker)]),

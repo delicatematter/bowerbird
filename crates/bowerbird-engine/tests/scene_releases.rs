@@ -149,7 +149,6 @@ fn plugins(world: &World, release: &str, bytes: u64) -> Plugins {
         indexers: common::indexers(vec![("tracker", FakeFeed::finding(vec![release]))]),
         profiles: common::profiles(json!({"hd": {
             "levels": [{ "resolution": "1080p" }, { "resolution": "720p" }],
-            "choose_after": "0s",
         }})),
         container_reader: Arc::new(HeaderReader),
         processor: Some(Arc::new(Unpack)),

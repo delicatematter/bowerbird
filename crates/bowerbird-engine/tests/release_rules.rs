@@ -64,7 +64,6 @@ impl Decided {
             indexers: common::indexers(vec![("fake", FakeFeed::finding(releases))]),
             profiles: common::profiles(json!({"hd": {
                 "levels": [{ "resolution": "2160p" }, { "resolution": "1080p" }],
-                "choose_after": "0s",
             }})),
             ..world.plugins()
         };
@@ -351,7 +350,6 @@ async fn a_judged_release_keeps_its_tracker_category_and_an_older_step_reads_wit
         )]),
         profiles: common::profiles(json!({"hd": {
             "levels": [{ "resolution": "1080p" }],
-            "choose_after": "0s",
         }})),
         ..world.plugins()
     };
@@ -430,7 +428,6 @@ async fn in_own_language(code: &str, releases: Vec<Release>) -> (Vec<String>, Va
         indexers: common::indexers(vec![("fake", FakeFeed::finding(releases))]),
         profiles: common::profiles(json!({"hd": {
             "levels": [{ "resolution": "1080p" }],
-            "choose_after": "0s",
         }})),
         ..world.plugins()
     };

@@ -30,7 +30,7 @@ async fn closest(from: Option<&str>) -> Value {
     let world = World::new();
     let tracker = FakeFeed::finding(vec![common::release_from("tracker", CLOSEST)]);
     let profiles = common::profiles(json!({
-        "full": { "levels": [{ "resolution": "1080p" }], "choose_after": "0s" },
+        "full": { "levels": [{ "resolution": "1080p" }] },
     }));
     let plugins = Plugins {
         indexers: common::indexers(vec![("tracker", tracker.clone())]),

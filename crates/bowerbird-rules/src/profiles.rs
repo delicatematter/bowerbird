@@ -143,7 +143,7 @@ impl Profiles {
 
 #[cfg(test)]
 mod tests {
-    use bowerbird_core::Span;
+    use bowerbird_core::Percent;
 
     use super::*;
 
@@ -151,7 +151,7 @@ mod tests {
     fn a_config_profile_replaces_the_builtin_one_of_its_id() {
         let id = ProfileId::new("1080p");
         let mut profile = builtin_profiles()[&id].clone();
-        profile.choose_after = Some(Span::hours(6));
+        profile.tolerance = Some(Percent::whole(35));
         let added = ProfileId::new("made-up");
         let (_, config) = tokio::sync::watch::channel(Arc::new(BTreeMap::from([
             (id.clone(), profile.clone()),
@@ -164,7 +164,7 @@ mod tests {
         assert_eq!(matching.len(), 1);
         let (_, profile, origin) = matching[0];
         assert_eq!(*origin, ItemOrigin::ReplacesBuiltin);
-        assert_eq!(profile.choose_after, Some(Span::hours(6)));
+        assert_eq!(profile.tolerance, Some(Percent::whole(35)));
         assert!(listed.len() > 2, "the other built-in Profiles stay");
         let origin_of = |id: &ProfileId| listed.iter().find(|(each, ..)| each == id).map(|e| e.2);
         assert_eq!(origin_of(&added), Some(ItemOrigin::Added));

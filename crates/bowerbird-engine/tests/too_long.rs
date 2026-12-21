@@ -83,7 +83,6 @@ impl Library {
         let reader = Arc::new(Counted::default());
         let profiles = common::profiles(json!({"hd": {
             "levels": [{ "resolution": "1080p" }],
-            "choose_after": "0s",
         }}));
         let plugins = Plugins {
             indexers: common::indexers(vec![(
@@ -296,7 +295,6 @@ async fn a_film_bowerbird_places_59_percent_over_warns_at_placement() {
         )]),
         profiles: common::profiles(json!({"hd": {
             "levels": [{ "resolution": "1080p" }],
-            "choose_after": "0s",
         }})),
         container_reader: Arc::new(bowerbird_files::process::HeaderReader),
         placer: Arc::new(FilePlacer),

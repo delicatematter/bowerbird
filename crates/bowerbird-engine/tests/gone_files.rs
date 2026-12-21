@@ -42,7 +42,6 @@ const HIGHER: &str = "Arrow.Lake.2019.2160p.WEB-DL-GROUP";
 fn profiles() -> Profiles {
     common::profiles(json!({"two": {
         "levels": [{ "resolution": "2160p" }, { "resolution": "1080p" }],
-        "choose_after": "0s",
     }}))
 }
 

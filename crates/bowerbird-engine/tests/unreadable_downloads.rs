@@ -48,7 +48,6 @@ fn hunt(found: Vec<Release>) -> Hunt {
         indexers,
         profiles: common::profiles(serde_json::json!({"hd": {
             "levels": [{ "resolution": "1080p" }],
-            "choose_after": "0s",
         }})),
         processor: Some(Arc::new(bowerbird_files::process::Unpack)),
         container_reader: Arc::new(bowerbird_files::process::HeaderReader),

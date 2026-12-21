@@ -11,8 +11,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::id::{IndexerId, ReleaseId, UserId};
 use bowerbird_core::plugin::{ClientDownloadId, DownloadFigures, DownloadState, IndexerProtocol};
-use bowerbird_core::{CallContext, Caller, ErrorKind, OperationError, PartState, Release};
-use bowerbird_engine::{Indexers, Plugins};
+use bowerbird_core::{CallContext, Caller, ErrorKind, OperationError, PartState, Release, Span};
+use bowerbird_engine::{EngineSettings, Indexers, Plugins};
 use common::{World, now};
 use serde_json::json;
 
@@ -43,6 +43,14 @@ fn switchable(tracker: &Arc<FakeFeed>, off: &Arc<AtomicBool>) -> Arc<Indexers> {
     })
 }
 
+/// A Feed's Release waits an hour for better.
+fn waiting(world: &World) -> EngineSettings {
+    EngineSettings {
+        choose_after: Span::hours(1),
+        ..world.settings()
+    }
+}
+
 /// A Feed's Release collected while its Tracker is on, then the Tracker switched off before
 /// the Job chooses: switched on again, the same Release is still taken.
 #[tokio::test]
@@ -57,11 +65,10 @@ async fn a_release_chosen_while_its_tracker_is_off_is_still_taken_once_it_is_on(
         indexers: switchable(&tracker, &off),
         profiles: common::profiles(json!({"p": {
             "levels": [{"resolution": "2160p"}],
-            "choose_after": "1h",
         }})),
         ..world.plugins()
     };
-    let engine = world.engine(world.settings(), plugins);
+    let engine = world.engine(waiting(&world), plugins);
     let start = now();
     engine.follow(start).await;
     let (want, _) = world
@@ -130,11 +137,10 @@ async fn a_release_collected_before_used_for_narrowed_is_left_out() {
         indexers: narrowing(&all, &shows, &narrowed),
         profiles: common::profiles(json!({"p": {
             "levels": [{"resolution": "2160p"}],
-            "choose_after": "1h",
         }})),
         ..world.plugins()
     };
-    let engine = world.engine(world.settings(), plugins);
+    let engine = world.engine(waiting(&world), plugins);
     let start = now();
     engine.follow(start).await;
     world
@@ -164,7 +170,6 @@ const NEXT: &str = "Glass.Orchard.2019.1080p.WEB-DL.x265-B";
 fn at_once() -> bowerbird_rules::Profiles {
     common::profiles(json!({"p": {
         "levels": [{"resolution": "2160p"}, {"resolution": "1080p"}],
-        "choose_after": "0s",
     }}))
 }
 

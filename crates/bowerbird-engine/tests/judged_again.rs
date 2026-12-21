@@ -171,8 +171,7 @@ const UHD: &str = "Lark.Meadow.2021.2160p.WEB-DL-GRP";
 
 /// 2160p, else 1080p; `first` names which comes first.
 fn uhd(first: &str, second: &str) -> Value {
-    json!({"uhd": {"levels": [{"resolution": first}, {"resolution": second}],
-                   "choose_after": "0s"}})
+    json!({"uhd": {"levels": [{"resolution": first}, {"resolution": second}]}})
 }
 
 /// A 2160p upgrade of a held 1080p film waits; the Profile is saved with 1080p first. Judged
@@ -217,8 +216,7 @@ async fn a_saved_profile_that_rates_the_held_file_higher_ends_the_shadow_choice(
 /// 4K of 4 to 45 GB/h near 9, HDR preferred: a two-hour film is on target at 16.2 to 19.8 GB.
 fn hdr() -> Value {
     json!({"hdr": {"levels": [{"resolution": "2160p", "min": "4GB/h", "max": "45GB/h",
-                               "target": "9GB/h", "prefer_hdr": true}],
-                   "choose_after": "0s"}})
+                               "target": "9GB/h", "prefer_hdr": true}]}})
 }
 
 const HDR: &str = "Lark.Meadow.2021.2160p.WEB-DL.HDR10.x265-GRP";

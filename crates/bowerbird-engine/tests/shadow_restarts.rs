@@ -15,8 +15,9 @@ use bowerbird_core::id::WantId;
 use bowerbird_core::plugin::{ClientDownloadId, DownloadFile};
 use bowerbird_core::{
     CallContext, Caller, ErrorKind, EventBus, Mode, OperationError, PartState, Registry, Release,
+    Span,
 };
-use bowerbird_engine::{Engine, Plugins};
+use bowerbird_engine::{Engine, EngineSettings, Plugins};
 use common::{World, now};
 use serde_json::{Value, json};
 use tokio::sync::broadcast::error::TryRecvError;
@@ -28,6 +29,7 @@ const DAY: i64 = 24 * HOUR;
 struct Harness {
     world: World,
     tracker: Arc<FakeFeed>,
+    choose_after: Span,
     engine: Engine,
 }
 
@@ -39,12 +41,11 @@ impl std::ops::Deref for Harness {
     }
 }
 
-/// `hd` takes any resolution after an hour of choosing; `uhd` wants 2160p, else 1080p.
+/// `hd` takes any resolution; `uhd` wants 2160p, else 1080p.
 fn profiles() -> Value {
     json!({
-        "hd": {"levels": [{"resolution": "any"}], "choose_after": "1h"},
-        "uhd": {"levels": [{"resolution": "2160p"}, {"resolution": "1080p"}],
-                "choose_after": "0s"},
+        "hd": {"levels": [{"resolution": "any"}]},
+        "uhd": {"levels": [{"resolution": "2160p"}, {"resolution": "1080p"}]},
     })
 }
 
@@ -52,23 +53,29 @@ impl Harness {
     fn started(mode: Mode) -> Self {
         let world = World::new();
         let tracker = FakeFeed::new(true);
-        let engine = Self::engine(&world, &tracker, mode);
+        let choose_after = Span::from_seconds(0);
+        let engine = Self::engine(&world, &tracker, mode, choose_after);
         Self {
             world,
             tracker,
+            choose_after,
             engine,
         }
     }
 
     /// Always with a download client: Shadow never asks it to add anything.
-    fn engine(world: &World, tracker: &Arc<FakeFeed>, mode: Mode) -> Engine {
+    fn engine(world: &World, tracker: &Arc<FakeFeed>, mode: Mode, choose_after: Span) -> Engine {
         let plugins = Plugins {
             indexers: common::indexers(vec![("tracker", tracker.clone())]),
             profiles: common::profiles(profiles()),
             ..world.plugins()
         };
         let library = world.library_config.clone();
-        world.engine_as(mode, world.settings(), plugins, library)
+        let settings = EngineSettings {
+            choose_after,
+            ..world.settings()
+        };
+        world.engine_as(mode, settings, plugins, library)
     }
 
     /// The app stops and starts again in `mode` on the same folder: a new store, bus and
@@ -78,7 +85,7 @@ impl Harness {
         self.world.store.call(|_| Ok(())).await.unwrap();
         self.world.store = bowerbird_wants::testing::store(self.world.dir.path());
         self.world.bus = EventBus::default();
-        self.engine = Self::engine(&self.world, &self.tracker, mode);
+        self.engine = Self::engine(&self.world, &self.tracker, mode, self.choose_after);
     }
 
     fn publish(&self, names: &[&str]) {
@@ -348,6 +355,9 @@ async fn shadow_then_active_then_shadow_leaves_what_the_switch_table_says() {
     h.run(active + 5 * HOUR + 15 * MINUTE).await;
     h.run(active + 5 * HOUR + 16 * MINUTE).await;
     let collecting = active + 6 * HOUR;
+    // Tenet waits for better.
+    h.choose_after = Span::hours(1);
+    h.restart(Mode::Active).await;
     let tenet = h.wanted("Tenet", 2020, "hd", collecting).await;
     h.publish(&[TENET_HD]);
     h.run(collecting + 15 * MINUTE).await;

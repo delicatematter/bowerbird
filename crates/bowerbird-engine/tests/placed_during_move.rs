@@ -49,7 +49,6 @@ async fn a_download_finished_while_a_move_is_queued_is_placed_where_the_title_mo
     let indexers = BTreeMap::from([(IndexerId::new("tracker"), indexer)]);
     let profiles = common::profiles(json!({"hd": {
         "levels": [{ "resolution": "any" }],
-        "choose_after": "0s",
     }}));
     let plugins = Plugins {
         indexers: Arc::new(move || indexers.clone()),
@@ -201,7 +200,6 @@ async fn gap() -> Gap {
     let indexers = BTreeMap::from([(IndexerId::new("tracker"), indexer)]);
     let profiles = common::profiles(json!({"hd": {
         "levels": [{ "resolution": "any" }],
-        "choose_after": "0s",
     }}));
     let placer = Arc::new(InThePlan::default());
     let plugins = Plugins {

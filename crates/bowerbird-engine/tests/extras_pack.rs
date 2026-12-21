@@ -25,7 +25,6 @@ const GB: u64 = 1_000_000_000;
 fn profiles() -> Profiles {
     common::profiles(json!({"hd": {
         "levels": [{ "resolution": "1080p" }],
-        "choose_after": "0s",
     }}))
 }
 

@@ -42,7 +42,6 @@ fn releases(names: &[&str]) -> Vec<Release> {
 fn profiles() -> Value {
     json!({"up": {
         "levels": [{ "resolution": "1080p" }, { "resolution": "720p" }],
-        "choose_after": "0s",
     }})
 }
 

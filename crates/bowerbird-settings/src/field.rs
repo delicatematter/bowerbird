@@ -962,10 +962,6 @@ mod tests {
                 .map(|e| (e.field, e.message))
                 .collect()
         };
-        let refused = vec![("choose_after".to_owned(), Span::EXPECTS.to_owned())];
-        assert_eq!(errors(json!({"choose_after": 2})), refused);
-        assert_eq!(errors(json!({"choose_after": "2 hours"})), refused);
-        assert_eq!(errors(json!({"choose_after": "2h"})), []);
         assert_eq!(
             errors(json!({"tolerance": 10, "levels": [{"resolution": "any", "min": "2GB"}]})),
             [

@@ -113,7 +113,6 @@ fn start(world: &World, url: &str, check_new_releases: bool) -> Started {
         }),
         profiles: common::profiles(json!({"hd": {
             "levels": [{ "resolution": "any" }],
-            "choose_after": "0s",
         }})),
         ..world.plugins()
     };

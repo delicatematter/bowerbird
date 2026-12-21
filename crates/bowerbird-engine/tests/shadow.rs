@@ -16,8 +16,8 @@ use std::sync::Arc;
 
 use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::id::{TitleId, WantId};
-use bowerbird_core::{CallContext, Caller, Mode, PartState, Registry, Release};
-use bowerbird_engine::{Engine, Plugins};
+use bowerbird_core::{CallContext, Caller, Mode, PartState, Registry, Release, Span};
+use bowerbird_engine::{Engine, EngineSettings, Plugins};
 use bowerbird_wants::warning;
 use common::{World, now};
 use serde_json::{Value, json};
@@ -30,6 +30,7 @@ struct Harness {
     world: World,
     tracker: Arc<FakeFeed>,
     profiles: Value,
+    choose_after: Span,
     engine: Engine,
 }
 
@@ -41,18 +42,22 @@ impl std::ops::Deref for Harness {
     }
 }
 
-/// `hd` takes any resolution after an hour of choosing; `uhd` wants 2160p, else 1080p.
+/// `hd` takes any resolution; `uhd` wants 2160p, else 1080p.
 fn profiles() -> Value {
     json!({
-        "hd": {"levels": [{"resolution": "any"}], "choose_after": "1h"},
-        "uhd": {"levels": [{"resolution": "2160p"}, {"resolution": "1080p"}],
-                "choose_after": "0s"},
+        "hd": {"levels": [{"resolution": "any"}]},
+        "uhd": {"levels": [{"resolution": "2160p"}, {"resolution": "1080p"}]},
     })
 }
 
 impl Harness {
-    /// Shadow, with a download client only when `client`.
+    /// Shadow, with a download client only when `client`. Chooses at once.
     fn shadow(client: bool) -> Self {
+        Self::shadow_after(client, Span::from_seconds(0))
+    }
+
+    /// [`Harness::shadow`] with `engine.choose_after` set.
+    fn shadow_after(client: bool, choose_after: Span) -> Self {
         let world = World::new();
         let tracker = FakeFeed::new(true);
         let profiles = profiles();
@@ -61,6 +66,7 @@ impl Harness {
             world,
             tracker,
             profiles,
+            choose_after,
         };
         h.restart(Mode::Shadow, client);
         h
@@ -79,9 +85,11 @@ impl Harness {
             ..self.world.plugins()
         };
         let library = self.world.library_config.clone();
-        self.engine = self
-            .world
-            .engine_as(mode, self.world.settings(), plugins, library);
+        let settings = EngineSettings {
+            choose_after: self.choose_after,
+            ..self.world.settings()
+        };
+        self.engine = self.world.engine_as(mode, settings, plugins, library);
     }
 
     fn publish(&self, names: &[&str]) {
@@ -166,7 +174,7 @@ const CHOSEN: &str = "Dune.2021.2160p.WEB-DL-GROUP";
 #[tokio::test(start_paused = true)]
 async fn a_feed_choice_is_recorded_once_and_nothing_is_fetched_or_added() {
     for client in [false, true] {
-        let h = Harness::shadow(client);
+        let h = Harness::shadow_after(client, Span::hours(1));
         let start = now();
         let (want_id, _) = wanted(&h, start).await;
         h.publish(&[CHOSEN, "Dune.2021.1080p.WEB-DL-OTHER"]);
@@ -266,7 +274,7 @@ async fn an_upgrade_choice_is_recorded_and_the_held_file_stays() {
 /// A Shadow choice is found: no `still_wanted` asks about it, however long it waits.
 #[tokio::test(start_paused = true)]
 async fn a_shadow_choice_is_not_asked_about_as_still_wanted() {
-    let h = Harness::shadow(false);
+    let h = Harness::shadow_after(false, Span::hours(1));
     let start = now();
     wanted(&h, start).await;
     h.publish(&[CHOSEN]);
@@ -292,7 +300,7 @@ async fn a_shadow_choice_is_not_asked_about_as_still_wanted() {
 /// the next rounds add a download.
 #[tokio::test(start_paused = true)]
 async fn a_restart_in_active_decides_afresh_and_adds() {
-    let mut h = Harness::shadow(false);
+    let mut h = Harness::shadow_after(false, Span::hours(1));
     let start = now();
     wanted(&h, start).await;
     h.publish(&[CHOSEN]);
@@ -510,7 +518,7 @@ async fn a_season_choice_waits_for_the_episodes_still_without_a_file() {
 /// so it ends the wait. A new Profile decides outside the worker's round.
 #[tokio::test(start_paused = true)]
 async fn a_file_adopted_between_decide_and_the_shadow_round_ends_the_wait() {
-    let h = Harness::shadow(false);
+    let h = Harness::shadow_after(false, Span::hours(1));
     let (_, title_id) = wanted(&h, now()).await;
     let start = now();
     h.feed(&[HD], start).await;
@@ -536,7 +544,7 @@ async fn a_file_adopted_between_decide_and_the_shadow_round_ends_the_wait() {
 /// so held and missing add up to the episodes out.
 #[tokio::test(start_paused = true)]
 async fn an_episode_held_by_a_shadow_choice_counts_missing_on_its_season_and_title() {
-    let h = Harness::shadow(false);
+    let h = Harness::shadow_after(false, Span::hours(1));
     let mut episodes: Vec<(u32, u32)> = (1..=9).map(|number| (1, number)).collect();
     episodes.push((2, 1));
     let want = h

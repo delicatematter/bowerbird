@@ -35,7 +35,6 @@ fn profiles() -> Profiles {
             { "resolution": "2160p" },
             { "resolution": "1080p", "target": "4GB/h" },
         ],
-        "choose_after": "0s",
     }}))
 }
 

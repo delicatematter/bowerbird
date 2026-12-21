@@ -16,7 +16,7 @@ use crate::storage_settings::StorageSettings;
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
-#[schemars(extend("x-order" = ["languages", "upgrade_language_when_done", "points", "min_increase"]))]
+#[schemars(extend("x-order" = ["languages", "upgrade_language_when_done", "points", "min_increase", "choose_after"]))]
 pub struct EngineSettings {
     /// Constant: how often the worker looks at unfinished Jobs when nothing wakes it.
     #[serde(skip)]
@@ -57,6 +57,11 @@ pub struct EngineSettings {
     ///
     /// One number per kind. A higher Level always replaces.
     pub min_increase: MinIncrease,
+    /// How long a Feed's Release waits for better before choosing.
+    ///
+    /// Counted from the first better release's publish time. A search never waits: it chooses
+    /// at once. 0s takes the first release that meets a Level.
+    pub choose_after: Span,
 }
 
 /// Every Language but `not_english`: only a Tracker Category says it (#1795), and a person
@@ -84,6 +89,7 @@ impl Default for EngineSettings {
             upgrade_language_when_done: true,
             points: Points::default(),
             min_increase: MinIncrease::default(),
+            choose_after: Span::hours(1),
         }
     }
 }

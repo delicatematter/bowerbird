@@ -101,7 +101,6 @@ async fn fetching(world: &World, setup: Setup) -> (Engine, WantId) {
         )]),
         profiles: common::profiles(json!({"up": {
             "levels": [{ "resolution": setup.resolution }],
-            "choose_after": "0s",
         }})),
         container_reader: setup.reader.unwrap_or(default.container_reader.clone()),
         processor: setup.processor,
@@ -824,7 +823,6 @@ async fn picked(world: &World) -> (Engine, WantId, i64) {
         indexers: common::indexers(vec![("fake", FakeFeed::finding(vec![picked.clone()]))]),
         profiles: common::profiles(json!({"up": {
             "levels": [{ "resolution": "1080p" }],
-            "choose_after": "0s",
         }})),
         seeding_rules: at_once(),
         ..world.plugins()

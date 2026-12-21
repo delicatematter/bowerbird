@@ -66,7 +66,6 @@ fn release(name: &str) -> Release {
 fn profiles() -> Profiles {
     common::profiles(json!({"hd": {
         "levels": [{ "resolution": "2160p" }, { "resolution": "1080p" }],
-        "choose_after": "0s",
     }}))
 }
 

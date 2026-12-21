@@ -24,7 +24,6 @@ const OTHER_UHD: &str = "Lantern.Hill.S01E01.2160p.WEB-DL-GROUP";
 fn profiles() -> Profiles {
     common::profiles(json!({"hd": {
         "levels": [{ "resolution": "1080p" }],
-        "choose_after": "0s",
     }}))
 }
 

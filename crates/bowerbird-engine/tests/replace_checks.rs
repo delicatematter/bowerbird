@@ -54,7 +54,7 @@ const WRONG: &str = "Nora.Quill.Paper.Harbor.2018.2160p.WEB-DL.H.265-WRONG";
 const RIGHT: &str = "Nora.Quill.Paper.Harbor.2018.2160p.WEB-DL.H.265-RIGHT";
 
 fn uhd() -> Value {
-    json!({"uhd": { "levels": [{ "resolution": "2160p" }], "choose_after": "0s" }})
+    json!({"uhd": { "levels": [{ "resolution": "2160p" }] }})
 }
 
 fn sound() -> Track {

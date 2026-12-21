@@ -23,7 +23,6 @@ const E2_UHD: &str = "Fernhollow.S01E02.2160p.WEB-DL-GROUP";
 fn profiles() -> Profiles {
     common::profiles(json!({"uhd": {
         "levels": [{ "resolution": "2160p" }, { "resolution": "1080p" }],
-        "choose_after": "0s",
     }}))
 }
 

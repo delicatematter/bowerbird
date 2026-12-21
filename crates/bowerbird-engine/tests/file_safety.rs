@@ -100,7 +100,6 @@ fn lib_reading(
         indexers,
         profiles: common::profiles(serde_json::json!({"up": {
             "levels": [{ "resolution": "1080p" }, { "resolution": "720p" }],
-            "choose_after": "0s",
         }})),
         placer: placer(world.dir.path()),
         processor: Some(Arc::new(Unpack)),
@@ -311,7 +310,6 @@ async fn a_file_put_back_where_an_upgrade_deleted_one_is_new() {
                 indexers: common::indexers(vec![("fake", feed)]),
                 profiles: common::profiles(serde_json::json!({"up": {
                     "levels": [{ "resolution": "2160p" }, { "resolution": "1080p" }],
-                    "choose_after": "0s",
                 }})),
                 ..lib.plugins()
             };

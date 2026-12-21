@@ -1,6 +1,6 @@
 use bowerbird_core::config::ItemOrigin;
 use bowerbird_core::id::ProfileId;
-use bowerbird_core::{Level, Percent, Profile, Rate, Size, Span};
+use bowerbird_core::{Level, Percent, Profile, Rate, Size};
 use schemars::JsonSchema;
 use serde::Serialize;
 
@@ -14,8 +14,6 @@ pub struct ProfileSummary {
     pub description: Option<String>,
     /// Best first, as written, each with what it comes to for a two-hour film.
     pub levels: Vec<LevelSummary>,
-    /// With the default filled in.
-    pub choose_after: Span,
     /// With the default filled in.
     pub tolerance: Percent,
     /// As its Config item holds it.
@@ -78,7 +76,6 @@ impl ProfileSummary {
                 Self {
                     id,
                     origin,
-                    choose_after: profile.choose_after(),
                     tolerance,
                     levels: (profile.levels.iter())
                         .map(|level| LevelSummary {

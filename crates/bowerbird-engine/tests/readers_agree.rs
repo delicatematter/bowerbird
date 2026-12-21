@@ -117,7 +117,6 @@ async fn every_reader_gives_one_verdict_and_reason() {
     let metadata = Arc::new(Uncached::new(Arc::new(FakeMetadataSource::default())));
     let profiles = common::profiles(json!({"hd": {
         "levels": [{ "resolution": "1080p" }],
-        "choose_after": "0s",
     }}));
     let plugins = Plugins {
         indexers: common::indexers(vec![("fake", tracker.clone())]),
@@ -260,7 +259,6 @@ async fn search_outcomes(trackers: Vec<(&str, Arc<dyn IndexerProtocol>)>) -> [Va
     let world = World::new();
     let profiles = common::profiles(json!({"uhd": {
         "levels": [{ "resolution": "2160p" }],
-        "choose_after": "0s",
     }}));
     let plugins = Plugins {
         indexers: common::indexers(trackers),
@@ -347,7 +345,6 @@ async fn every_reader_gives_a_canceled_download_s_job_one_outcome() {
     let world = World::new();
     let profiles = common::profiles(json!({"hd": {
         "levels": [{ "resolution": "1080p" }],
-        "choose_after": "0s",
     }}));
     let found = Release {
         bytes: Some(BYTES),
@@ -434,7 +431,6 @@ async fn every_reader_gives_one_verdict_and_reason_for_the_band() {
         "levels": [{ "resolution": "1080p", "min": "1.8GB/h", "max": "10GB/h",
                      "target": "5GB/h" }],
         "tolerance": "10%",
-        "choose_after": "0s",
     }}));
     let plugins = Plugins {
         indexers: common::indexers(vec![("fake", tracker.clone())]),
@@ -566,7 +562,6 @@ async fn every_reader_counts_a_done_wants_files_that_want_better_alike() {
             { "resolution": "1080p" },
         ],
         "tolerance": "10%",
-        "choose_after": "0s",
     }}));
     let plugins = Plugins {
         indexers: common::indexers(vec![("fake", FakeFeed::finding(Vec::new()))]),
@@ -637,7 +632,6 @@ async fn release_explain_takes_a_release_by_an_alternative_title_as_decide_does(
     }]);
     let profiles = common::profiles(json!({"hd": {
         "levels": [{ "resolution": "1080p" }],
-        "choose_after": "0s",
     }}));
     let plugins = Plugins {
         indexers: common::indexers(vec![("fake", tracker)]),
@@ -729,7 +723,6 @@ async fn profile_check_given_a_title_judges_its_language_as_pick_release_does() 
     );
     let profiles = common::profiles(json!({"hd": {
         "levels": [{ "resolution": "1080p" }],
-        "choose_after": "0s",
     }}));
     let plugins = Plugins {
         indexers: common::indexers(vec![("fake", tracker)]),
@@ -821,7 +814,6 @@ async fn release_explain_given_a_trackers_id_matches_a_foreign_title_as_the_sear
     }]);
     let profiles = common::profiles(json!({"hd": {
         "levels": [{ "resolution": "1080p" }],
-        "choose_after": "0s",
     }}));
     let plugins = Plugins {
         indexers: common::indexers(vec![("fake", tracker)]),

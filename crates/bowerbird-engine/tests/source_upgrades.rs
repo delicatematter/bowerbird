@@ -169,7 +169,6 @@ impl Harness {
         let profiles = common::profiles(json!({
             "uhd": {
                 "levels": [{ "resolution": "2160p" }, { "resolution": "1080p" }],
-                "choose_after": "0s",
             },
         }));
         let plugins = Plugins {

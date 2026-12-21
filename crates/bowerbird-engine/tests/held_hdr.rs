@@ -30,7 +30,7 @@ use serde_json::{Value, json};
 const GB: u64 = 1_000_000_000;
 
 fn uhd() -> serde_json::Value {
-    json!({"uhd": { "levels": [{ "resolution": "2160p" }], "choose_after": "0s" }})
+    json!({"uhd": { "levels": [{ "resolution": "2160p" }] }})
 }
 
 /// Each held file of `title` as `title_get` serves it: its path and HDR.

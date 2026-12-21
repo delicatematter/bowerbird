@@ -27,7 +27,6 @@ async fn call(
 fn uhd() -> bowerbird_rules::Profiles {
     common::profiles(serde_json::json!({ "uhd": {
         "levels": [{ "resolution": "2160p" }],
-        "choose_after": "0s",
     }}))
 }
 

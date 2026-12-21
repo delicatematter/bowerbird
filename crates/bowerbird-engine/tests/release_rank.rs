@@ -37,8 +37,7 @@ const WEB: &str = "Glass.Orchard.2019.1080p.WEB-DL.x264-B";
 
 fn hd(target: &str) -> Value {
     json!({ "levels": [{ "resolution": "1080p", "min": "1GB/h", "max": "10GB/h",
-                         "target": target }],
-            "choose_after": "0s" })
+                         "target": target }] })
 }
 
 fn saved(profile: Value) -> Arc<BTreeMap<ProfileId, Profile>> {

@@ -129,7 +129,6 @@ mod tests {
         (
             "own",
             "tolerance_percent: 12.5
-choose_after_hours: 2.5
 levels:
   - {resolution: 2160p, min_gb_per_hour: 13.333, max_gb_per_hour: 45.5, target_gb_per_hour: 22.22}
   - {resolution: 1080p, max_gb_per_hour: 2.123456789}

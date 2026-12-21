@@ -328,8 +328,7 @@ fn reed_hollow(alternate: bool) -> TitleMetadata {
 fn profile(prefer_hdr: bool) -> Saved {
     let profiles = json!({"hdr": {
         "levels": [{"resolution": "2160p", "min": "4GB/h", "max": "45GB/h",
-                    "target": "9GB/h", "prefer_hdr": prefer_hdr}],
-        "choose_after": "0s"}});
+                    "target": "9GB/h", "prefer_hdr": prefer_hdr}]}});
     Arc::new(serde_json::from_value(profiles).unwrap())
 }
 

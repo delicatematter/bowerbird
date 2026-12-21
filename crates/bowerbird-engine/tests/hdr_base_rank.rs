@@ -39,7 +39,6 @@ fn profiles() -> Profiles {
         json!({
             "levels": [{ "resolution": "2160p", "min": "4GB/h", "max": "45GB/h",
                          "target": "9GB/h", "prefer_hdr": prefer_hdr }],
-            "choose_after": "0s",
         })
     };
     common::profiles(json!({ "uhd": level(true), "uhd_plain": level(false) }))

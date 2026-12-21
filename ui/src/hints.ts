@@ -19,6 +19,7 @@ export const HINTS: Record<string, string> = {
   "downloads.replace_not_started_after": "Tries another Release if a download gets no data this long.",
   "downloads.replace_stalled_after": "Tries another Release when a download stalls this long.",
   "storage.delete_files_of_removed_titles": "Subtitles, artwork and folders stay.",
+  "engine.choose_after": "How long a Feed's Release waits for better before choosing.",
   "engine.languages": "Audio languages you prefer, best first.",
   "engine.min_increase": "How much higher a Release must score to replace your file.",
   "storage.take_files_it_cannot_check": "Disc images, WMV and FLV, judged by size alone.",

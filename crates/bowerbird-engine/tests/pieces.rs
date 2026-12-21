@@ -56,7 +56,6 @@ fn hunt_placing(release: &'static str, placer: impl FnOnce(&World) -> Arc<dyn Pl
         indexers,
         profiles: common::profiles(serde_json::json!({"hd": {
             "levels": [{ "resolution": "1080p" }, { "resolution": "720p" }],
-            "choose_after": "0s",
         }})),
         processor: Some(Arc::new(bowerbird_files::process::Unpack)),
         container_reader: Arc::new(bowerbird_files::process::HeaderReader),

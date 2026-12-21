@@ -5,15 +5,14 @@ use crate::config::{ConfigKind, ValidationError};
 use crate::id::ProfileId;
 use crate::parsed_release::{Resolution, Source};
 use crate::size::{Percent, Rate, Size};
-use crate::span::Span;
 use crate::text_enum;
 
-/// What we look for: Levels best first, and how long to collect releases before choosing.
+/// What we look for: Levels, best first.
 /// No id field: as a Config item its id is the file name.
 // #1919: its keys are bare under the item until the project rules on a prefix.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-#[schemars(extend("x-order" = ["description", "levels", "choose_after", "tolerance"]))]
+#[schemars(extend("x-order" = ["description", "levels", "tolerance"]))]
 pub struct Profile {
     /// A note for people, shown but never acted on.
     ///
@@ -27,19 +26,12 @@ pub struct Profile {
     /// One that fits none is never taken.
     #[serde(default)]
     pub levels: Vec<Level>,
-    /// How long a Feed's Release waits for better before choosing.
-    ///
-    /// Counted from the first better release's publish time. A search never waits: it chooses
-    /// at once. 0s takes the first release that meets a Level.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    // Served, so a form shows the value in force and marks it default (#2008).
-    #[schemars(extend("default" = "1h"))]
-    pub choose_after: Option<Span>,
     /// How far off target a file may be.
     ///
     /// Measured from a Level's `target`. A file on target is never replaced by another of the
     /// same Level.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    // Served, so a form shows the value in force and marks it default (#2008).
     #[schemars(extend("default" = "20%"))]
     pub tolerance: Option<Percent>,
 }
@@ -147,41 +139,21 @@ impl Level {
 }
 
 impl Profile {
-    pub const DEFAULT_CHOOSE_AFTER: Span = Span::hours(1);
     pub const DEFAULT_TOLERANCE: Percent = Percent::whole(20);
-
-    pub fn choose_after(&self) -> Span {
-        self.choose_after.unwrap_or(Self::DEFAULT_CHOOSE_AFTER)
-    }
 
     pub fn tolerance(&self) -> Percent {
         self.tolerance.unwrap_or(Self::DEFAULT_TOLERANCE)
     }
 }
 
-/// A Profile item as older builds wrote it, in the shape this one reads: #1212's
-/// `choose_after_hours: 2.5` as `choose_after: 2h30m`, #1213's `tolerance_percent: 10` as
-/// `tolerance: 10%` and a Level's `min_gb_per_hour: 1.8` (and `max_`, `target_`) as
+/// A Profile item as older builds wrote it, in the shape this one reads: #1213's
+/// `tolerance_percent: 10` as `tolerance: 10%` and a Level's `min_gb_per_hour: 1.8` (and `max_`, `target_`) as
 /// `min: 1.8GB/h`, to the byte, so it judges as it did. `None` when it has no old key, or one
 /// whose value is not a number 0 or more, which Config then refuses by its key.
 pub fn rewrite_older(item: &serde_json::Value) -> Option<serde_json::Value> {
     let mut item = item.clone();
     let map = item.as_object_mut()?;
     let mut rewrote = false;
-    if let Some(hours) = map.remove("choose_after_hours") {
-        let hours = hours.as_f64().filter(|h| h.is_finite() && *h >= 0.0)?;
-        #[allow(
-            clippy::cast_possible_truncation,
-            clippy::cast_sign_loss,
-            reason = "finite and 0 or more; `as` saturates"
-        )]
-        let seconds = (hours * 3600.0).round() as u64;
-        map.insert(
-            "choose_after".to_owned(),
-            Span::from_seconds(seconds).to_string().into(),
-        );
-        rewrote = true;
-    }
     if let Some(percent) = map.remove("tolerance_percent") {
         let percent = percent.as_f64().and_then(Percent::new)?;
         map.insert("tolerance".to_owned(), percent.to_string().into());
@@ -258,10 +230,6 @@ mod tests {
         let schema = schemars::schema_for!(Profile);
         let default = |key: &str| schema.as_value()["properties"][key]["default"].clone();
         assert_eq!(
-            default("choose_after"),
-            json!(Profile::DEFAULT_CHOOSE_AFTER.to_string())
-        );
-        assert_eq!(
             default("tolerance"),
             json!(Profile::DEFAULT_TOLERANCE.to_string())
         );
@@ -285,14 +253,6 @@ mod tests {
     fn an_older_profile_reads_in_this_shape() {
         let rewrite = |item| rewrite_older(&item);
         assert_eq!(
-            rewrite(json!({"levels": [], "choose_after_hours": 2.5})),
-            Some(json!({"levels": [], "choose_after": "2h30m"}))
-        );
-        assert_eq!(
-            rewrite(json!({"choose_after_hours": 0})),
-            Some(json!({"choose_after": "0s"}))
-        );
-        assert_eq!(
             rewrite(json!({"tolerance_percent": 12.5, "levels": [
                 {"resolution": "1080p", "min_gb_per_hour": 0.7, "max_gb_per_hour": 10,
                  "target_gb_per_hour": 2.22},
@@ -303,9 +263,7 @@ mod tests {
                 {"resolution": "any"},
             ]}))
         );
-        assert_eq!(rewrite(json!({"choose_after": "1h"})), None);
-        assert_eq!(rewrite(json!({"choose_after_hours": -1})), None);
-        assert_eq!(rewrite(json!({"choose_after_hours": "soon"})), None);
+        assert_eq!(rewrite(json!({"tolerance": "10%"})), None);
         assert_eq!(rewrite(json!({"tolerance_percent": -2})), None);
         assert_eq!(
             rewrite(json!({"levels": [{"resolution": "any", "min_gb_per_hour": -1}]})),

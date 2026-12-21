@@ -35,14 +35,12 @@ fn profiles() -> Profiles {
     common::profiles(serde_json::json!({
         "hd": {
             "levels": [{ "resolution": "any" }],
-            "choose_after": "0s",
         },
         "up": {
             "levels": [
                 { "resolution": "1080p", "target": "4GB/h" },
                 { "resolution": "720p" },
             ],
-            "choose_after": "0s",
         },
     }))
 }
@@ -2777,7 +2775,6 @@ async fn a_miss_says_how_many_releases_why_and_what_the_best_lacked() {
     let feed = FakeFeed::finding(found.iter().map(|name| release(name)).collect());
     let profiles = common::profiles(serde_json::json!({ "uhd": {
         "levels": [{ "resolution": "2160p" }],
-        "choose_after": "0s",
     }}));
     let plugins = Plugins {
         indexers: common::indexers(vec![("fake", feed)]),
