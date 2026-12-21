@@ -985,6 +985,20 @@ main {
   color: inherit;
 }
 
+/* The mark is painted from `--kind`, not the text color. */
+.search-row.on .kind-mark {
+  --kind: currentColor;
+}
+
+/* The word sits on the name's baseline; an inline-flex box would put the mark's bottom there. */
+.search-row .kind {
+  align-items: baseline;
+}
+
+.search-row .kind-mark {
+  align-self: center;
+}
+
 .search-line {
   display: flex;
   align-items: center;
@@ -1004,7 +1018,8 @@ main {
   gap: var(--space-6);
 }
 
-.search-main,
+/* `.search-row` outranks `.site-header button`, which took the vertical padding. */
+.search-row .search-main,
 .result {
   flex: 1;
   min-width: 0;
