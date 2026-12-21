@@ -13,10 +13,10 @@ use bowerbird_auth::AuthSettings;
 use bowerbird_core::certificate::{self, Validity};
 use bowerbird_core::date;
 use bowerbird_core::schedule::{RunCause, ScheduleName};
+use bowerbird_core::store::{Store, StoreError, record};
 use bowerbird_engine::schedules::{Outcome, Run, Schedules, Work, work};
 use bowerbird_secrets::{Plaintext, SecretName, SecretUse, Secrets};
 use bowerbird_settings::Live;
-use bowerbird_store::{Store, StoreError, record};
 use bytes::Bytes;
 use http_body_util::BodyExt as _;
 use instant_acme::{

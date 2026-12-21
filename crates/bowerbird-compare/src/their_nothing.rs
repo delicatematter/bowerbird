@@ -2,8 +2,8 @@
 //! their Sonarr or Radarr holds, as the hourly Import read it.
 
 use crate::import::{FileCutoff, ImportSource};
+use bowerbird_core::store::StoreError;
 use bowerbird_core::{Kind, date};
-use bowerbird_store::StoreError;
 use rusqlite::{Connection, OptionalExtension as _};
 
 use crate::ComparedPart;

@@ -23,6 +23,8 @@ url.workspace = true
 bowerbird-upstream = { workspace = true, features = ["schemars"] }
 
 [dev-dependencies]
+# The store and its tests need `sqlite`.
+bowerbird-core = { path = ".", features = ["sqlite"] }
 tempfile.workspace = true
 
 [lints]
@@ -31,5 +33,5 @@ workspace = true
 [features]
 # In-memory plugins for other crates' tests.
 fake = []
-# `ToSql`/`FromSql` for entity ids, for the crates that own tables.
+# The store, and `ToSql`/`FromSql` for entity ids, for the crates that own tables.
 sqlite = ["dep:rusqlite"]

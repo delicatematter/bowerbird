@@ -1,6 +1,6 @@
 //! Titles, Parts, Wants and Warnings: their tables, reads, writes and operations.
 
-use bowerbird_store::{StoreError, Tables};
+use bowerbird_core::store::{StoreError, Tables};
 use rusqlite::Connection;
 
 mod first_start;

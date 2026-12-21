@@ -5,9 +5,9 @@ use std::collections::HashMap;
 
 use bowerbird_core::id::{MediaPathId, TitleId, WantId};
 use bowerbird_core::plugin::TitleMetadata;
+use bowerbird_core::store::{StoreError, record};
 use bowerbird_core::{Kind, LibraryPath};
 use bowerbird_metadata::MatchAttemptRecord;
-use bowerbird_store::{StoreError, record};
 use bowerbird_wants::want;
 use rusqlite::Connection;
 use schemars::JsonSchema;

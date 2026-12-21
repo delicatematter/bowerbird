@@ -599,8 +599,8 @@ mod tests {
     use bowerbird_core::Registry;
     use bowerbird_core::date::now_seconds;
     use bowerbird_core::id::{SessionId, UserId};
+    use bowerbird_core::store::{Store, event_log};
     use bowerbird_core::{Caller, EventBus};
-    use bowerbird_store::{Store, event_log};
     use serde_json::{Value, json};
     use sha2::{Digest as _, Sha256};
     use tower::ServiceExt as _;

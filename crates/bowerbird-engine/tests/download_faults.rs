@@ -1098,7 +1098,7 @@ fn stopped_as_before(
     c: &mut rusqlite::Connection,
     title_id: &TitleId,
     newest: &str,
-) -> Result<(), bowerbird_store::StoreError> {
+) -> Result<(), bowerbird_core::store::StoreError> {
     c.execute(
         "UPDATE part SET body = json_set(body, '$.state', 'needs_help') WHERE title_id = ?1",
         [title_id.as_str()],

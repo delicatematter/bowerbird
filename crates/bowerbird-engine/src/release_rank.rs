@@ -8,11 +8,11 @@ use std::collections::{BTreeMap, HashSet};
 use std::sync::PoisonError;
 
 use bowerbird_core::id::{IndexerId, PartId, ProfileId, ReleaseId, TitleId};
+use bowerbird_core::store::StoreError;
 use bowerbird_core::{
     Access, Caller, DownloadLink, ErrorKind, Languages, Nudge, OperationError, Profile, Quality,
     Release, RuledOut, Score, date,
 };
-use bowerbird_store::StoreError;
 use rusqlite::{Connection, OptionalExtension};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};

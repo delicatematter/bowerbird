@@ -5,8 +5,8 @@
 use std::collections::HashSet;
 
 use bowerbird_core::id::{MediaPathId, PartId, TitleId};
+use bowerbird_core::store::StoreError;
 use bowerbird_core::{LoggedEvent, WarningKind};
-use bowerbird_store::StoreError;
 use bowerbird_wants::want;
 use bowerbird_wants::warning::{self, NewWarning, Subject};
 use rusqlite::Connection;

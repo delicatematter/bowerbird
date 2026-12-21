@@ -1,6 +1,6 @@
 //! How far each Sink is behind the event log, as `/metrics` shows it. Read on a scrape.
 
-use bowerbird_store::StoreError;
+use bowerbird_core::store::StoreError;
 use rusqlite::Connection;
 
 /// `now` is Unix seconds. Behind is the age of the oldest Event a Sink is not done with;

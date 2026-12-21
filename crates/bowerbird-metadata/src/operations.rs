@@ -5,6 +5,7 @@ use bowerbird_core::part::{is_out, out_day};
 use bowerbird_core::plugin::{
     MetadataSource, ReleaseDates, TitleMetadata, TitleQuery, past_the_cache,
 };
+use bowerbird_core::store::{Store, StoreError};
 use bowerbird_core::tag::{classify, suggested};
 use bowerbird_core::{
     CallContext, ErrorKind, EventBus, ExternalIds, Kind, Mode, Nudge, Operation, OperationError,
@@ -14,7 +15,6 @@ use bowerbird_http::cache::{CacheError, Caches};
 use bowerbird_library::media_file;
 use bowerbird_library::media_path_storage::{self, MediaPathOffer};
 use bowerbird_library::{LibraryConfig, MediaPathChoice, TitleMediaPaths, media_path_choice};
-use bowerbird_store::{Store, StoreError};
 use bowerbird_wants::want;
 use bowerbird_wants::want::Served;
 use futures::future;

@@ -5,9 +5,9 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use bowerbird_core::id::{AdapterId, IndexerId};
+use bowerbird_core::store::{Store, event_log};
 use bowerbird_core::{Access, Caller, ErrorKind, Event, LoggedEvent, OperationError};
 use bowerbird_secrets::Secrets;
-use bowerbird_store::{Store, event_log};
 use reqwest::header::{HeaderMap, SET_COOKIE};
 use serde::{Deserialize, Serialize};
 

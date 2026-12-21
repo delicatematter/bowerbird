@@ -9,12 +9,12 @@ use std::time::Duration;
 
 use bowerbird_core::id::{EventId, JellyfinSinkId};
 use bowerbird_core::path_mapping;
+use bowerbird_core::store::{Store, event_log};
 use bowerbird_core::{
     ConfigKind, Event, EventBus, LoggedEvent, MediaPath, Reached, ValidationError, url_field,
 };
 use bowerbird_http::{HttpClient, MAX_BODY_BYTES, read_body, refuses_the_key};
 use bowerbird_secrets::{SecretName, Secrets};
-use bowerbird_store::{Store, event_log};
 use reqwest::Method;
 use reqwest::header::AUTHORIZATION;
 use schemars::JsonSchema;

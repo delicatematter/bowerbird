@@ -13,12 +13,12 @@ use bowerbird_core::EventBus;
 use bowerbird_core::config::{ChangedValue, changed_values, foreign_secrets, nests};
 use bowerbird_core::confined;
 use bowerbird_core::id::ConfigItemId;
+use bowerbird_core::store::{Store, StoreError, event_log};
 use bowerbird_core::{
     Caller, ConfigAction, ConfigChange, ConfigKind, ErrorKind, Event, InSave, OperationError,
     SaveItems, ValidationError,
 };
 use bowerbird_secrets::{Plaintext, SecretName, Secrets, SecretsError};
-use bowerbird_store::{Store, StoreError, event_log};
 use rusqlite::Connection;
 use schemars::JsonSchema;
 use schemars::generate::SchemaSettings;

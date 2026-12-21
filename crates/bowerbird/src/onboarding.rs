@@ -5,13 +5,13 @@
 use std::sync::Arc;
 
 use bowerbird_core::plugin::MetadataSource;
+use bowerbird_core::store::{Store, StoreError, Tables, event_log};
 use bowerbird_core::{
     CallContext, ConfigKind, ErrorKind, Event, EventBus, Library, NoInput, Operation,
     OperationError, Registry, RegistryError,
 };
 use bowerbird_library::onboarding;
 use bowerbird_settings::config::{Config, ConfigError};
-use bowerbird_store::{Store, StoreError, Tables, event_log};
 use schemars::JsonSchema;
 use serde::Serialize;
 use serde_json::Value;

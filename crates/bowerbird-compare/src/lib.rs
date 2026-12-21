@@ -24,7 +24,7 @@ pub use operations::{CompareTestOutput, register};
 pub use poller::{IMPORT_EVERY, POLL_EVERY, Poller};
 pub use their_nothing::TheirNothing;
 
-pub const TABLES: bowerbird_store::Tables = bowerbird_store::Tables {
+pub const TABLES: bowerbird_core::store::Tables = bowerbird_core::store::Tables {
     area: "compare",
     sql: include_str!("../tables.sql"),
     at_open: None,

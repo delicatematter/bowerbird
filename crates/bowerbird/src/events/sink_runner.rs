@@ -5,14 +5,14 @@
 use std::time::Duration;
 
 use bowerbird_core::id::EventId;
+use bowerbird_core::store::{Store, StoreError, event_log, record};
 use bowerbird_core::{Event, EventBus, Nudge, date};
-use bowerbird_store::{Store, StoreError, event_log, record};
 use rusqlite::{Connection, OptionalExtension};
 
 use crate::events::operations::SinkStatus;
 use crate::events::sink::SinkName;
 
-pub const TABLES: bowerbird_store::Tables = bowerbird_store::Tables {
+pub const TABLES: bowerbird_core::store::Tables = bowerbird_core::store::Tables {
     area: "events",
     sql: include_str!("tables.sql"),
     at_open: None,

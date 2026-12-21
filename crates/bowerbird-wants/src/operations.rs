@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::want::PartCounts;
 use crate::{want, warning};
-use bowerbird_store::{Store, StoreError};
+use bowerbird_core::store::{Store, StoreError};
 
 #[allow(
     clippy::too_many_arguments,

@@ -111,7 +111,7 @@ impl Case {
 
     async fn store<T: Send + 'static>(
         &self,
-        call: impl FnOnce(&mut rusqlite::Connection) -> Result<T, bowerbird_store::StoreError>
+        call: impl FnOnce(&mut rusqlite::Connection) -> Result<T, bowerbird_core::store::StoreError>
         + Send
         + 'static,
     ) -> T {

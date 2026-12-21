@@ -9,10 +9,10 @@ use axum::http::StatusCode;
 use axum::response::IntoResponse as _;
 use bowerbird::events::{Outlets, PlexServer};
 use bowerbird_core::id::{PlexServerId, UserId};
+use bowerbird_core::store::Store;
 use bowerbird_core::{CallContext, Caller, EventBus, Registry};
 use bowerbird_http::HttpClient;
 use bowerbird_http::testing::{Answer, Call, REFUSING, replay};
-use bowerbird_store::Store;
 use serde_json::json;
 use tokio::sync::watch;
 

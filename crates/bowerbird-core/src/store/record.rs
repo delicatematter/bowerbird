@@ -5,7 +5,7 @@
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
-use crate::StoreError;
+use crate::store::StoreError;
 
 pub fn encode<T: Serialize>(record: &T) -> Result<String, StoreError> {
     Ok(serde_json::to_string(record)?)

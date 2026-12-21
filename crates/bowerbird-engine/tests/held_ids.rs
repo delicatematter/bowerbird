@@ -604,7 +604,7 @@ async fn an_adopted_title_a_person_chose_for_stays_apart() {
 async fn match_scanned(
     world: &World,
     scanned: &TitleId,
-) -> Result<(), bowerbird_store::StoreError> {
+) -> Result<(), bowerbird_core::store::StoreError> {
     let (bus, id) = (world.bus.clone(), scanned.clone());
     world
         .store

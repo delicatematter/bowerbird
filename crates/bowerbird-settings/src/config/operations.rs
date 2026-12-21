@@ -518,9 +518,9 @@ mod tests {
 
     use crate::{Settings, SettingsSection};
     use bowerbird_core::id::{TokenId, UserId};
+    use bowerbird_core::store::Store;
     use bowerbird_core::{Caller, ConfigKind, EventBus};
     use bowerbird_secrets::Secrets;
-    use bowerbird_store::Store;
     use serde_json::json;
     use tempfile::TempDir;
 

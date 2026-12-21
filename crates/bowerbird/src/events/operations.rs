@@ -3,6 +3,7 @@ use std::sync::Arc;
 
 use bowerbird_auth::{CallerName, caller_names};
 use bowerbird_core::id::{ConfigItemId, EventId, JellyfinSinkId, PlexServerId, TitleId};
+use bowerbird_core::store::{Store, event_log};
 use bowerbird_core::{
     CallContext, Limit, LoggedEvent, NoInput, Offset, Operation, OperationError, Page, Reached,
     Registry, RegistryError, date,
@@ -10,7 +11,6 @@ use bowerbird_core::{
 use bowerbird_http::HttpClient;
 use bowerbird_secrets::Secrets;
 use bowerbird_settings::config::KindReceiver;
-use bowerbird_store::{Store, event_log};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 

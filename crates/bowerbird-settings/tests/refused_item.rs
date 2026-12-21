@@ -8,10 +8,10 @@ use std::io;
 use std::sync::{Arc, Mutex};
 
 use bowerbird_core::id::ConfigItemId;
+use bowerbird_core::store::{Store, event_log};
 use bowerbird_core::{ConfigKind, EventBus, SaveItems, ValidationError};
 use bowerbird_secrets::{Plaintext, SecretName, Secrets};
 use bowerbird_settings::config::{Config, Item};
-use bowerbird_store::{Store, event_log};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::json;

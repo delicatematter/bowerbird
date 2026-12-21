@@ -3,13 +3,13 @@
 use std::sync::{Arc, Mutex};
 
 use bowerbird_core::plugin::{MetadataSource, MetadataSourceName, TitleQuery};
+use bowerbird_core::store::Store;
 use bowerbird_core::{EventBus, Kind};
 use bowerbird_http::testing::{Answer, replay};
 use bowerbird_http::{HttpClient, RateLimitKey};
 use bowerbird_secrets::{Plaintext, SecretName, Secrets};
 use bowerbird_settings::testing::save;
 use bowerbird_settings::{SavedSettings, Settings};
-use bowerbird_store::Store;
 use serde_json::json;
 
 use crate::folders::Folders;

@@ -2,8 +2,8 @@
 //! name.
 
 use bowerbird_core::id::{TokenId, UserId};
+use bowerbird_core::store::{StoreError, event_log};
 use bowerbird_core::{Caller, Event, LoggedEvent, date};
-use bowerbird_store::{StoreError, event_log};
 use rusqlite::{Connection, OptionalExtension, Row};
 use schemars::JsonSchema;
 use serde::Serialize;

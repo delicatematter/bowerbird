@@ -9,8 +9,8 @@ use rusqlite::Connection;
 
 use crate::retention_settings::RetentionSettings;
 use crate::want::{self, open_want};
-use bowerbird_store::{Store, StoreError};
-use bowerbird_store::{event_log, feed_reject};
+use bowerbird_core::store::{Store, StoreError};
+use bowerbird_core::store::{event_log, feed_reject};
 
 /// Rows one batch deletes at most.
 pub const BATCH: u32 = 500;

@@ -9,6 +9,7 @@ use bowerbird_core::id::{
     IndexerId, JobId, MediaFileId, PartId, ProfileId, ReleaseId, StepResultId, TitleId, WantId,
 };
 use bowerbird_core::plugin::{ClientDownloadId, DownloadProgress, Verdict};
+use bowerbird_core::store::{StoreError, Tables, event_log, record};
 use bowerbird_core::{
     Comparison, ErrorKind, Event, ExternalIds, Kind, Language, Languages, Level, LoggedEvent,
     Missed, OperationError, PartState, Quality, Release, ReplacedFile, Score, Word, date,
@@ -20,7 +21,6 @@ use bowerbird_library::NewMediaFile;
 use bowerbird_library::guard::{self, Clearance, Cleared, Guard};
 use bowerbird_library::{file_longer, in_flight, media_file};
 use bowerbird_rules::{CompiledProfile, Fit, Rank, RuleDecision, TrackerOrder};
-use bowerbird_store::{StoreError, Tables, event_log, record};
 use bowerbird_wants::want;
 use bowerbird_wants::warning::{self, NewWarning};
 use rusqlite::types::Type;

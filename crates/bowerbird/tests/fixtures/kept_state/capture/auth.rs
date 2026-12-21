@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use bowerbird_core::Caller;
 use bowerbird_core::id::{TokenId, UserId};
-use bowerbird_store::Store;
+use bowerbird_core::store::Store;
 
 use super::{add, revoke};
 

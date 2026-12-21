@@ -1,7 +1,7 @@
 //! Each Schedule's last success and whether its last run failed, as `/metrics` shows them.
 //! Read on a scrape.
 
-use bowerbird_store::StoreError;
+use bowerbird_core::store::StoreError;
 use rusqlite::Connection;
 
 /// `now` is Unix seconds. A Schedule that never succeeded has no age.

@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use bowerbird_core::id::{TokenId, UserId};
-use bowerbird_store::StoreError;
+use bowerbird_core::store::StoreError;
 use rusqlite::{Connection, OptionalExtension};
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -92,7 +92,7 @@ fn logged(
 
 #[cfg(test)]
 mod tests {
-    use bowerbird_store::Store;
+    use bowerbird_core::store::Store;
 
     use bowerbird_core::Caller;
 

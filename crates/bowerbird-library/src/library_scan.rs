@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 
 use bowerbird_core::id::{MediaPathId, PartId, ProfileId, TitleId};
 use bowerbird_core::plugin::{Container, ContainerReader, Parser, ReadFailure};
+use bowerbird_core::store::{Store, StoreError, event_log, record};
 use bowerbird_core::{
     Announced, CallContext, ConfigKind, ErrorKind, Event, EventBus, ExternalIds, Library,
     LibraryPath, Limit, LoggedEvent, MediaPath, Nudge, Numbering, Offset, Operation,
@@ -15,7 +16,6 @@ use bowerbird_core::{
     WantState, WarningKind,
 };
 use bowerbird_rules::parser::ShowParser;
-use bowerbird_store::{Store, StoreError, event_log, record};
 use bowerbird_wants::want;
 use bowerbird_wants::warning::{self, NewWarning, Subject};
 use regex::Regex;

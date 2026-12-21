@@ -489,7 +489,7 @@ async fn writes(world: &World) -> (u64, Option<String>) {
     world
         .store
         .call(|c| {
-            let last = bowerbird_store::event_log::last_id(c)?;
+            let last = bowerbird_core::store::event_log::last_id(c)?;
             Ok((c.total_changes(), last.map(|id| id.as_str().to_owned())))
         })
         .await

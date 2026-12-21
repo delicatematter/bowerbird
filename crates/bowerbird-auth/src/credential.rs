@@ -2,7 +2,7 @@
 //! still valid.
 
 use bowerbird_core::id::{SessionId, TokenId, UserId};
-use bowerbird_store::StoreError;
+use bowerbird_core::store::StoreError;
 use rusqlite::{Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 

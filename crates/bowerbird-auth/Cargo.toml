@@ -13,7 +13,6 @@ bowerbird-core = { workspace = true, features = ["sqlite"] }
 bowerbird-http.workspace = true
 bowerbird-secrets.workspace = true
 bowerbird-settings.workspace = true
-bowerbird-store.workspace = true
 getrandom.workspace = true
 hmac.workspace = true
 reqwest = { workspace = true, features = ["http2", "json", "gzip"] }

@@ -2,7 +2,7 @@
 // tables it was not given.
 macro_rules! area {
     ($area:literal, $folder:literal) => {
-        bowerbird_store::Tables {
+        bowerbird_core::store::Tables {
             area: $area,
             sql: include_str!(concat!("../../", $folder, "/tables.sql")),
             at_open: None,
@@ -10,7 +10,7 @@ macro_rules! area {
     };
 }
 
-const AREAS: &[bowerbird_store::Tables] = &[
+const AREAS: &[bowerbird_core::store::Tables] = &[
     area!("events", "bowerbird/src/events"),
     area!("wants", "bowerbird-wants"),
     area!("auth", "bowerbird-auth"),

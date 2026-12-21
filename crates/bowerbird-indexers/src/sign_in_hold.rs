@@ -3,9 +3,9 @@
 
 use bowerbird_core::id::IndexerId;
 use bowerbird_core::plugin::FailingCause;
+use bowerbird_core::store::{StoreError, record};
 use bowerbird_core::{Access, ErrorKind, OperationError, date};
 use bowerbird_secrets::hashed;
-use bowerbird_store::{StoreError, record};
 use rusqlite::{Connection, OptionalExtension, params};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};

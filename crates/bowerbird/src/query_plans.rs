@@ -8,11 +8,11 @@
 use std::sync::{Arc, Mutex};
 
 use bowerbird_core::id::{JobId, MediaPathId, ProfileId, TitleId, TokenId, UserId};
+use bowerbird_core::store::StoreError;
 use bowerbird_core::{
     CallContext, Caller, Event, EventBus, ExternalIds, Kind, LibraryPath, Quality, Revision, Scope,
 };
 use bowerbird_library::media_file;
-use bowerbird_store::StoreError;
 use bowerbird_wants::want::{self, NewWant};
 use rusqlite::Connection;
 use rusqlite::trace::{TraceEvent, TraceEventCodes};
@@ -483,7 +483,7 @@ async fn every_page_finds_its_rows_through_an_index() {
             let title_id = want::add(connection, &EventBus::default(), dune, ada.as_str())?
                 .title
                 .id;
-            bowerbird_store::event_log::append(
+            bowerbird_core::store::event_log::append(
                 connection,
                 &Event::TokenRevoked {
                     by: TokenId::generate().to_string(),
@@ -528,8 +528,8 @@ async fn every_page_finds_its_rows_through_an_index() {
                     )?;
                 }
             }
-            let event_id =
-                bowerbird_store::event_log::last_id(connection)?.expect("want_added is logged");
+            let event_id = bowerbird_core::store::event_log::last_id(connection)?
+                .expect("want_added is logged");
             Ok((title_id, event_id))
         })
         .await

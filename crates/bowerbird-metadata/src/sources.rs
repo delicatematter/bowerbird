@@ -5,10 +5,10 @@ use std::time::Duration;
 
 use bowerbird_core::plugin::{MetadataSource, MetadataSourceName, TitleMetadata, TitleQuery};
 use bowerbird_core::start::{self, START_WAITS};
+use bowerbird_core::store::{Store, StoreError};
 use bowerbird_core::{ErrorKind, EventBus, ExternalIds, Frequency, Kind, OperationError};
 use bowerbird_http::TOO_OLD_HINT;
 use bowerbird_settings::Live;
-use bowerbird_store::{Store, StoreError};
 use bowerbird_wants::warning;
 use futures::FutureExt as _;
 use futures::future::BoxFuture;

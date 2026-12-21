@@ -1,7 +1,7 @@
 //! Whether Onboarding is unfinished. Here, not in `bowerbird::onboarding`, so the engine reads
 //! it without the binary's dependencies.
 
-use bowerbird_store::StoreError;
+use bowerbird_core::store::StoreError;
 use rusqlite::{Connection, OptionalExtension};
 
 /// Onboarding is unfinished while the Library has no Media path and nobody skipped it. While

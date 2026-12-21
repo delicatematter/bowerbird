@@ -13,12 +13,12 @@ use axum::http::StatusCode;
 use axum::routing::get;
 use bowerbird_core::id::{AdapterId, IndexerId, UserId};
 use bowerbird_core::plugin::{DropReason, FetchedLink, IndexerProtocol};
+use bowerbird_core::store::Store;
 use bowerbird_core::{CallContext, Caller, EventBus, Registry};
 use bowerbird_http::HttpClient;
 use bowerbird_indexers::script::{ScriptHost, ScriptLimits};
 use bowerbird_indexers::{Adapter, Adapters, Indexers, TABLES, Tracker};
 use bowerbird_secrets::{Plaintext, SecretName};
-use bowerbird_store::Store;
 use serde_json::{Value, json};
 use tokio::sync::watch;
 

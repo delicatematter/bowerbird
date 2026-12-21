@@ -1,8 +1,8 @@
 //! A stored Title of the removed Kind `daily_show` or `anime` becomes `show` with the Tag at
-//! open. Logged Events read the same way through `bowerbird_store::old_kinds`.
+//! open. Logged Events read the same way through `bowerbird_core::store::old_kinds`.
 //! Why: [wants.md](../../../docs/architecture/wants.md).
 
-use bowerbird_store::StoreError;
+use bowerbird_core::store::StoreError;
 use rusqlite::Connection;
 
 /// Rows rewritten by one open; all zero on a store already rewritten.
@@ -66,8 +66,8 @@ mod tests {
     use std::collections::BTreeMap;
 
     use bowerbird_core::id::TitleId;
+    use bowerbird_core::store::{Store, Tables, record};
     use bowerbird_core::{ExternalIds, Kind, Numbering, Tag, TagOrigin};
-    use bowerbird_store::{Store, Tables, record};
     use tempfile::TempDir;
 
     use super::*;

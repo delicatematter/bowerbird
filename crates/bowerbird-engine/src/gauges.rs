@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use bowerbird_core::id::IndexerId;
 use bowerbird_core::plugin::DownloadState;
-use bowerbird_store::StoreError;
+use bowerbird_core::store::StoreError;
 use rusqlite::Connection;
 
 use crate::engine::Engine;

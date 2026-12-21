@@ -6,13 +6,13 @@ use std::sync::Arc;
 use bowerbird_core::id::{IndexerId, MediaPathId, WarningId};
 use bowerbird_core::plugin::ClientState;
 use bowerbird_core::plugin::MetadataSourceName;
+use bowerbird_core::store::Store;
 use bowerbird_core::{
     CallContext, ErrorKind, Kind, Library, Mode, NoInput, Operation, OperationError, Registry,
     RegistryError, Warning, WarningKind, build,
 };
 use bowerbird_engine::Indexers;
 use bowerbird_library::{LibraryConfig, onboarding};
-use bowerbird_store::Store;
 use schemars::JsonSchema;
 use serde::Serialize;
 

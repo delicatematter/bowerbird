@@ -9,9 +9,9 @@
 mod common;
 
 use bowerbird_core::fake::FakeFeed;
+use bowerbird_core::store::event_log;
 use bowerbird_core::{Kind, Language, PartState, Release};
 use bowerbird_engine::{EngineSettings, Plugins};
-use bowerbird_store::event_log;
 use common::World;
 use serde_json::{Value, json};
 

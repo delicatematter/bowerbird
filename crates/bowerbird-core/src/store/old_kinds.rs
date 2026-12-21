@@ -2,7 +2,7 @@
 //! Stored rows are rewritten at open (`bowerbird_wants::old_kinds`).
 //! Why: [wants.md](../../../docs/architecture/wants.md).
 
-use bowerbird_core::Event;
+use crate::Event;
 use serde_json::Value;
 
 /// A logged Event as written. The log keeps removed Kinds, so a Title in it of one
@@ -38,7 +38,7 @@ pub fn event(payload: &str) -> serde_json::Result<Event> {
 
 #[cfg(test)]
 mod tests {
-    use bowerbird_core::{Kind, Numbering, Tag};
+    use crate::{Kind, Numbering, Tag};
 
     use super::*;
 

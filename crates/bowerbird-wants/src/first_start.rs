@@ -11,8 +11,8 @@ use crate::want::{
     Moves, WantRecord, apply_scope, fulfill, get, has_file, held_by, held_scope, let_go, parts,
     read_title, read_want, reads_done, write_want,
 };
-use bowerbird_store::StoreError;
-use bowerbird_store::event_log;
+use bowerbird_core::store::StoreError;
+use bowerbird_core::store::event_log;
 
 /// What one start did; all zero on a store already handled. `pub` for the engine's flow test.
 #[derive(Debug, Default, PartialEq, Eq)]

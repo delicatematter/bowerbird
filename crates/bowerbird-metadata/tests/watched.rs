@@ -7,10 +7,10 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
 
 use bowerbird_core::plugin::{MetadataSource, MetadataSourceName, TitleMetadata, TitleQuery};
+use bowerbird_core::store::Store;
 use bowerbird_core::{ErrorKind, EventBus, ExternalIds, Kind, OperationError, WarningKind};
 use bowerbird_metadata::{MetadataSettings, Routing, ShowSource, Watched};
 use bowerbird_settings::Live;
-use bowerbird_store::Store;
 use bowerbird_wants::warning;
 use futures::FutureExt as _;
 use futures::future::{self, BoxFuture};

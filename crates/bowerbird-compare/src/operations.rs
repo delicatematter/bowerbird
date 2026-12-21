@@ -12,7 +12,7 @@ use bowerbird_wants::want::TrackerOrderOf;
 use schemars::JsonSchema;
 use serde::Serialize;
 
-use bowerbird_store::Store;
+use bowerbird_core::store::Store;
 
 use crate::CompareSettings;
 use crate::compare_list::CompareList;

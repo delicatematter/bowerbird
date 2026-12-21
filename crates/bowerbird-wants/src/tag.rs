@@ -12,7 +12,7 @@ use schemars::JsonSchema;
 use serde::Serialize;
 
 use crate::want::{self, TitleRecord};
-use bowerbird_store::StoreError;
+use bowerbird_core::store::StoreError;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct TitleTag {

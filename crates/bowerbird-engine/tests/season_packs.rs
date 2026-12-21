@@ -1102,7 +1102,7 @@ impl Run {
             .call(move |c| {
                 let state = match want::get(c, &id) {
                     Ok(want) => Some(want.state),
-                    Err(bowerbird_store::StoreError::NotFound(_)) => None,
+                    Err(bowerbird_core::store::StoreError::NotFound(_)) => None,
                     Err(error) => return Err(error),
                 };
                 let available: i64 = c.query_row(

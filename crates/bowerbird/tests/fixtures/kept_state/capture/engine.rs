@@ -18,7 +18,7 @@ use bowerbird_core::{
 };
 use bowerbird_core::DecidedBy;
 use bowerbird_rules::RuleDecision;
-use bowerbird_store::{Store, StoreError, event_log};
+use bowerbird_core::store::{Store, StoreError, event_log};
 use bowerbird_wants::{want, warning};
 use rusqlite::Connection;
 

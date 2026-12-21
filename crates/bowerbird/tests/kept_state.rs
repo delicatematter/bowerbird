@@ -147,7 +147,7 @@ fn every_kept_compare_search_decodes() {
 fn every_kept_feed_reject_decodes() {
     let store = fixture_store();
     let title: bowerbird_core::id::TitleId = "title_0VdiXxYJJoSKKTmfK".parse().unwrap();
-    let kept = bowerbird_store::feed_reject::for_title(&store, &title).unwrap();
+    let kept = bowerbird_core::store::feed_reject::for_title(&store, &title).unwrap();
     let names: Vec<&str> = kept.iter().map(|reject| reject.name.as_str()).collect();
     assert_eq!(names, ["Salt.Meridian.2021.720p.HDTV.x264-GRP"]);
 }

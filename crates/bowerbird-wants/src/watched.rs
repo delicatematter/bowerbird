@@ -5,8 +5,8 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use bowerbird_core::id::TitleId;
+use bowerbird_core::store::{StoreError, record};
 use bowerbird_core::{ExternalIds, Kind, Title, WatchHistory, WatchedEpisode, date};
-use bowerbird_store::{StoreError, record};
 use rusqlite::Connection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};

@@ -4,7 +4,7 @@
 use std::path::{Path, PathBuf};
 
 use bowerbird_core::id::MediaPathId;
-use bowerbird_store::Store;
+use bowerbird_core::store::Store;
 
 use super::{ScanRefusal, ScanRefusalCause, refused};
 

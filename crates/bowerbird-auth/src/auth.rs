@@ -1,10 +1,10 @@
 use std::sync::Arc;
 
 use bowerbird_core::id::{SessionId, TokenId, UserId};
+use bowerbird_core::store::{Store, StoreError};
 use bowerbird_core::{Caller, ErrorKind, EventBus, OperationError};
 use bowerbird_secrets::Secrets;
 use bowerbird_settings::Live;
-use bowerbird_store::{Store, StoreError};
 use tokio::sync::Semaphore;
 use url::Url;
 
@@ -84,7 +84,7 @@ struct Inner {
 }
 
 /// Users, and their Sessions and Tokens.
-pub const TABLES: bowerbird_store::Tables = bowerbird_store::Tables {
+pub const TABLES: bowerbird_core::store::Tables = bowerbird_core::store::Tables {
     area: "auth",
     sql: include_str!("../tables.sql"),
     at_open: None,

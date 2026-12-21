@@ -6,8 +6,8 @@ use std::mem::discriminant;
 use std::path::{Path, PathBuf};
 
 use bowerbird_core::id::MediaPathId;
+use bowerbird_core::store::{StoreError, record};
 use bowerbird_core::{ErrorKind, Library, LoggedEvent, OperationError, Percent, WarningKind};
-use bowerbird_store::{StoreError, record};
 use bowerbird_wants::warning::{self, NewWarning, Subject};
 use rusqlite::{Connection, OptionalExtension};
 use schemars::JsonSchema;

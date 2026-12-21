@@ -8,9 +8,9 @@ use std::sync::{Arc, LazyLock};
 
 use bowerbird_auth::{CallerName, caller_names};
 use bowerbird_core::id::{AdapterId, IndexerId};
+use bowerbird_core::store::{StoreError, record};
 use bowerbird_core::{CallContext, ErrorKind, Operation, OperationError, date};
 use bowerbird_http::key_runs;
-use bowerbird_store::{StoreError, record};
 use rusqlite::{Connection, OptionalExtension, params};
 use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::{Deserialize, Deserializer, Serialize};

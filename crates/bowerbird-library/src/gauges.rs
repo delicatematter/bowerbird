@@ -7,8 +7,8 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use bowerbird_core::id::MediaPathId;
+use bowerbird_core::store::{StoreError, record};
 use bowerbird_core::{Library, date};
-use bowerbird_store::{StoreError, record};
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 

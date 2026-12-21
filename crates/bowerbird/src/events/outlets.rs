@@ -5,11 +5,11 @@ use std::sync::Arc;
 use axum::Router;
 use bowerbird_auth::Auth;
 use bowerbird_core::id::{ConfigItemId, EventId};
+use bowerbird_core::store::{Store, StoreError};
 use bowerbird_core::{ConfigKind, EventBus, Nudge, WatchHistory};
 use bowerbird_http::HttpClient;
 use bowerbird_secrets::Secrets;
 use bowerbird_settings::config::KindReceiver;
-use bowerbird_store::{Store, StoreError};
 use tokio::task::AbortHandle;
 
 use crate::events::jellyfin_sink::{self, Jellyfin, JellyfinPace, JellyfinSink};

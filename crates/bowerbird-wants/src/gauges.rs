@@ -8,7 +8,7 @@ use bowerbird_core::{Kind, PartState, WarningKind};
 use rusqlite::Connection;
 
 use crate::want::{matched_want, open_want};
-use bowerbird_store::StoreError;
+use bowerbird_core::store::StoreError;
 
 /// Sets every gauge of this area; `now` is Unix seconds. Every state, kind and Kind gets
 /// a value, 0 included, so a series drops to 0 rather than going stale.

@@ -13,11 +13,11 @@ use axum::http::{StatusCode, header};
 use axum::response::IntoResponse as _;
 use bowerbird_compare::import::{ImportInput, ImportState, Importer};
 use bowerbird_core::id::{LibraryId, MediaPathId};
+use bowerbird_core::store::Store;
 use bowerbird_core::{EventBus, ExternalIds, Kind, Library, Scope, Selection, WarningKind};
 use bowerbird_http::HttpClient;
 use bowerbird_http::testing::{Answer, Call, replay};
 use bowerbird_library::LibraryConfig;
-use bowerbird_store::Store;
 use bowerbird_wants::{want, warning};
 
 const KEY: &str = "hand-written";

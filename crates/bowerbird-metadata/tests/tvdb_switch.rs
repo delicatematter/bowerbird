@@ -6,6 +6,7 @@
 use bowerbird_core::fake::FakeMetadataSource;
 use bowerbird_core::id::{MediaFileId, PartId, ProfileId, TitleId};
 use bowerbird_core::plugin::{MetadataSource, TitleMetadata};
+use bowerbird_core::store::Store;
 use bowerbird_core::{
     EventBus, ExternalIds, Kind, Part, Scope, Selection, WarningAnswer, WarningKind,
 };
@@ -13,7 +14,6 @@ use bowerbird_http::HttpClient;
 use bowerbird_http::cache::Caches;
 use bowerbird_metadata::tvdb::testing::{self, KEY};
 use bowerbird_metadata::tvdb::{Tvdb, TvdbSettings};
-use bowerbird_store::Store;
 use bowerbird_wants::want::{self, NewWant};
 use bowerbird_wants::warning;
 

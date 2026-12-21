@@ -3,7 +3,7 @@
 
 use rusqlite::Connection;
 
-use crate::store::{StoreError, TABLES};
+use crate::store::database::{StoreError, TABLES};
 
 /// Only the `want_*` kinds carry a Want snapshot.
 const OLD_STATE: &str = "name LIKE 'want\\_%' ESCAPE '\\'

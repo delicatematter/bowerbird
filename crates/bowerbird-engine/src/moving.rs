@@ -10,12 +10,12 @@ use std::time::Duration;
 
 use bowerbird_core::id::{JobId, MediaPathId, TaskId, TitleId};
 use bowerbird_core::plugin::{DestinationPath, PlacementMethod, SourcePath};
+use bowerbird_core::store::StoreError;
 use bowerbird_core::{
     ErrorKind, Event, LibraryPath, LoggedEvent, OperationError, Size, Title, confined, date,
 };
 use bowerbird_library::guard::{self, Clearance, Guard, Identity};
 use bowerbird_library::{in_flight, media_file, media_path_choice, media_path_storage};
-use bowerbird_store::StoreError;
 use bowerbird_wants::want::{self, Commit, TitleMediaPaths};
 use rusqlite::{Connection, OptionalExtension, params};
 use schemars::JsonSchema;
@@ -803,7 +803,10 @@ fn record(connection: &mut Connection, moved: &Moved) -> Result<Option<LoggedEve
             files: u32::try_from(files).unwrap_or(u32::MAX),
             copied: moved.copied,
         };
-        logged = Some(bowerbird_store::event_log::append(&transaction, &event)?);
+        logged = Some(bowerbird_core::store::event_log::append(
+            &transaction,
+            &event,
+        )?);
     }
     transaction.commit()?;
     Ok(logged)
@@ -1198,13 +1201,13 @@ pub(crate) mod testing {
     };
     use bowerbird_core::id::{LibraryId, ProfileId};
     use bowerbird_core::plugin::DownloadClient;
+    use bowerbird_core::store::Store;
     use bowerbird_core::{
         EventBus, ExternalIds, Kind, Library, MediaPath, Mode, PartState, Revision, Scope, Storage,
     };
     use bowerbird_library::{LibraryConfig, NewMediaFile};
     use bowerbird_rules::Profiles;
     use bowerbird_settings::Live;
-    use bowerbird_store::Store;
     use bowerbird_wants::want::NewWant;
 
     use super::*;
@@ -1327,8 +1330,8 @@ pub(crate) mod testing {
     reason = "a test renames and copies as the move did before the crash"
 )]
 mod tests {
+    use bowerbird_core::store::Store;
     use bowerbird_core::{Limit, Offset};
-    use bowerbird_store::Store;
 
     use super::testing::{FILM, FOLDER, Held, held};
     use super::*;

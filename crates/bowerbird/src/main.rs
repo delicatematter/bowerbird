@@ -73,6 +73,7 @@ use bowerbird::events::Outlets;
 use bowerbird::observability::{Observability, ObservabilitySettings};
 use bowerbird_auth::Auth;
 use bowerbird_core::plugin::{MetadataSource, MetadataSourceName};
+use bowerbird_core::store::{Store, Tables};
 use bowerbird_core::{EventBus, Mode, Registry};
 use bowerbird_engine::schedules::Schedules;
 use bowerbird_engine::{DownloadClientNow, Engine, Indexers, Plugins, SeedingRules};
@@ -81,7 +82,6 @@ use bowerbird_indexers::script::ScriptHost;
 use bowerbird_rules::Profiles;
 use bowerbird_secrets::Secrets;
 use bowerbird_settings::{Live, Settings, SettingsError, SettingsSection};
-use bowerbird_store::{Store, Tables};
 use bowerbird_wants::Retention;
 use clap::{Arg, Command, value_parser};
 

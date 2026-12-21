@@ -19,7 +19,6 @@ bowerbird-metadata.workspace = true
 bowerbird-rules.workspace = true
 bowerbird-secrets.workspace = true
 bowerbird-settings.workspace = true
-bowerbird-store.workspace = true
 bowerbird-wants.workspace = true
 bowerbird-ui.workspace = true
 bytes.workspace = true

@@ -6,7 +6,7 @@ use std::collections::HashSet;
 
 use bowerbird_core::LibraryPath;
 use bowerbird_core::id::MediaPathId;
-use bowerbird_store::StoreError;
+use bowerbird_core::store::StoreError;
 use rusqlite::{Connection, OptionalExtension};
 
 /// Before anything is placed at `path`. `owner` is the Job's or Task's id.

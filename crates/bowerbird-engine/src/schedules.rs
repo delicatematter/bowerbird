@@ -6,7 +6,7 @@ pub mod gauges;
 mod operations;
 mod schedule;
 
-use bowerbird_store::Tables;
+use bowerbird_core::store::Tables;
 
 pub use built_in::{BUILT_IN, BuiltIn};
 pub use operations::{ScheduleIdInput, ScheduleListOutput, ScheduleSetInput, register};

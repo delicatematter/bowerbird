@@ -5,9 +5,9 @@ mod common;
 use std::time::Duration;
 
 use bowerbird_core::id::MediaPathId;
+use bowerbird_core::store::event_log;
 use bowerbird_core::{Event, Mode, Nudge};
 use bowerbird_library::LibraryConfig;
-use bowerbird_store::event_log;
 use common::{World, library};
 use tokio::sync::watch;
 

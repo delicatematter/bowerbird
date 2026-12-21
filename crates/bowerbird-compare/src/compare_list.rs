@@ -9,6 +9,8 @@ use crate::import::ImportSource;
 use bowerbird_core::comparison::episode_span;
 use bowerbird_core::id::{IndexerId, JobId, PartId, ProfileId, TitleId};
 use bowerbird_core::plugin::Verdict;
+use bowerbird_core::store::feed_reject::{self, FeedReject};
+use bowerbird_core::store::{Store, StoreError, record};
 use bowerbird_core::want::{Announced, Scope};
 use bowerbird_core::{
     CallContext, Comparison, ComparisonReason, ErrorKind, Event, Facts, Hdr, Kind, Language, Limit,
@@ -21,8 +23,6 @@ use bowerbird_rules::{
     ReleaseExplainInput, ReleaseInput, TITLE_MATCH, Unmet, WhenDone,
 };
 use bowerbird_settings::Live;
-use bowerbird_store::feed_reject::{self, FeedReject};
-use bowerbird_store::{Store, StoreError, record};
 use bowerbird_wants::want::{self, TrackerOrderOf};
 use rusqlite::Connection;
 use schemars::JsonSchema;

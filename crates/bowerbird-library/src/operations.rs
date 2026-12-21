@@ -1,11 +1,11 @@
 //! Registers the library operations; the Tag operations and `placement_explain` live here.
 
 use bowerbird_core::id::{MediaPathId, TitleId};
+use bowerbird_core::store::{Store, event_log};
 use bowerbird_core::{
     CallContext, Event, EventBus, Operation, OperationError, Registry, RegistryError, Tag,
     TagOrigin, Title,
 };
-use bowerbird_store::{Store, event_log};
 use bowerbird_wants::tag::{self, TitleTag};
 use bowerbird_wants::want;
 use schemars::JsonSchema;

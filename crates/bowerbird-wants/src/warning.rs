@@ -28,9 +28,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::want;
 use crate::want::{matched_want, open_want};
-use bowerbird_store::StoreError;
-use bowerbird_store::event_log;
-use bowerbird_store::record;
+use bowerbird_core::store::StoreError;
+use bowerbird_core::store::event_log;
+use bowerbird_core::store::record;
 
 /// What a Warning is about: one of these, by kind.
 #[derive(Debug, Clone)]

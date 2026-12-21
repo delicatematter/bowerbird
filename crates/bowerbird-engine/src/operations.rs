@@ -10,6 +10,7 @@ use bowerbird_core::id::{
 use bowerbird_core::plugin::{
     ClientDownload, ClientDownloadId, ClientState, EpisodeOrder, Rating, ReleaseDates, Stuck,
 };
+use bowerbird_core::store::{Store, StoreError};
 use bowerbird_core::{
     CallContext, ErrorKind, EventBus, HdrSeen, JobOutcome, Kind, Language, LibraryPath, Limit,
     NoInput, NotSearched, Offset, Operation, OperationError, Page, Part, PartNumber, PartState,
@@ -23,7 +24,6 @@ use bowerbird_library::media_path_choice;
 use bowerbird_library::media_path_storage::{self, unplaceable_of};
 use bowerbird_rules::{Profiles, WhenDone};
 use bowerbird_settings::Live;
-use bowerbird_store::{Store, StoreError};
 use bowerbird_wants::want::{PartCounts, Served, TitleFilter, TitleSort, TitleSummary, WantedPart};
 use bowerbird_wants::{DatedPart, PartGroup, by_season, want, warning};
 use rusqlite::Connection;

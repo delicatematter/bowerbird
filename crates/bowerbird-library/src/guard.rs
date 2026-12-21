@@ -13,8 +13,8 @@ use std::os::unix::fs::MetadataExt;
 use std::path::{Component, Path, PathBuf};
 
 use bowerbird_core::id::{MediaFileId, MediaPathId, PartId, TitleId};
+use bowerbird_core::store::{StoreError, record};
 use bowerbird_core::{Library, LibraryPath};
-use bowerbird_store::{StoreError, record};
 use rusqlite::{Connection, OptionalExtension};
 
 use crate::media_file::{self, MediaFile};

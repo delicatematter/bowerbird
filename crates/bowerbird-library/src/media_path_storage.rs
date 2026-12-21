@@ -7,12 +7,12 @@ use std::sync::Arc;
 
 use bowerbird_core::id::{MediaPathId, TitleId};
 use bowerbird_core::plugin::{PlacementMethod, StorageProbe};
+use bowerbird_core::store::record::{decode, encode};
+use bowerbird_core::store::{Store, StoreError};
 use bowerbird_core::{
     CallContext, ErrorKind, Kind, Library, LoggedEvent, Mode, NoInput, Operation, OperationError,
     PlacementRule, Size, Storage, Tag, Title, WarningKind, date,
 };
-use bowerbird_store::record::{decode, encode};
-use bowerbird_store::{Store, StoreError};
 use bowerbird_wants::tag;
 use bowerbird_wants::want::{self, NoMediaPath, ReadOnlyMediaPath, Unplaceable, UnplaceableOf};
 use bowerbird_wants::warning::{self, KeepReadOnly, NewWarning, Subject};

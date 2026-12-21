@@ -5,15 +5,15 @@
 
 use std::collections::BTreeMap;
 
-use bowerbird_core::id::{EventId, TitleId};
-use bowerbird_core::page::{Offset, Page};
-use bowerbird_core::title::DESCRIBED;
-use bowerbird_core::{ConfigAction, Event, LoggedEvent};
+use crate::id::{EventId, TitleId};
+use crate::page::{Offset, Page};
+use crate::title::DESCRIBED;
+use crate::{ConfigAction, Event, LoggedEvent};
 use rusqlite::types::Type;
 use rusqlite::{Connection, OptionalExtension, Row, params_from_iter};
 use serde_json::Value;
 
-use crate::store::StoreError;
+use crate::store::database::StoreError;
 
 /// Logs `event` without its Titles' [`DESCRIBED`] fields (#2150), and answers it as logged.
 pub fn append(connection: &Connection, event: &Event) -> Result<LoggedEvent, StoreError> {
@@ -329,7 +329,7 @@ struct Read {
 fn read(row: &Row<'_>) -> rusqlite::Result<Read> {
     let id: EventId = row.get(0)?;
     let payload: String = row.get(2)?;
-    let event = match crate::old_kinds::event(&payload) {
+    let event = match crate::store::old_kinds::event(&payload) {
         Ok(event) => event,
         Err(error) => {
             let name: String = row.get(3)?;
@@ -350,8 +350,8 @@ fn read(row: &Row<'_>) -> rusqlite::Result<Read> {
 
 #[cfg(test)]
 mod tests {
-    use bowerbird_core::id::{WantId, WarningId};
-    use bowerbird_core::{Kind, Scope, Title, Want, WantProgress, WantState, Warning, WarningKind};
+    use crate::id::{WantId, WarningId};
+    use crate::{Kind, Scope, Title, Want, WantProgress, WantState, Warning, WarningKind};
 
     use super::*;
 
@@ -373,7 +373,7 @@ mod tests {
     fn a_row_that_does_not_decode_is_skipped_and_the_rest_read() {
         let connection = Connection::open_in_memory().unwrap();
         connection
-            .execute_batch(include_str!("../tables.sql"))
+            .execute_batch(include_str!("tables.sql"))
             .unwrap();
         let before = append(&connection, &skipped("user_a")).unwrap();
         undecodable(&connection);
@@ -419,7 +419,7 @@ mod tests {
     fn names_read_the_events_of_each_name_given() {
         let connection = Connection::open_in_memory().unwrap();
         connection
-            .execute_batch(include_str!("../tables.sql"))
+            .execute_batch(include_str!("tables.sql"))
             .unwrap();
         let skip = append(&connection, &skipped("user_a")).unwrap();
         let pruned = Event::HistoryPruned { events: 1, jobs: 0 };
@@ -496,7 +496,7 @@ mod tests {
 
     /// `title` as a source describes it: every [`DESCRIBED`] field set.
     fn described(title: &Title) -> Title {
-        use bowerbird_core::plugin::{Rating, ShowStatus, ShowType};
+        use crate::plugin::{Rating, ShowStatus, ShowType};
         Title {
             year: Some(2021),
             poster: Some("https://image.example/p.jpg".into()),
@@ -533,7 +533,7 @@ mod tests {
     fn an_event_keeps_a_titles_name_and_year_and_not_how_its_source_describes_it() {
         let connection = Connection::open_in_memory().unwrap();
         connection
-            .execute_batch(include_str!("../tables.sql"))
+            .execute_batch(include_str!("tables.sql"))
             .unwrap();
         let dune = title("Dune");
         let mut events = about(&described(&dune)).to_vec();
@@ -567,7 +567,7 @@ mod tests {
     fn a_title_before_and_after_pick_their_events() {
         let connection = Connection::open_in_memory().unwrap();
         connection
-            .execute_batch(include_str!("../tables.sql"))
+            .execute_batch(include_str!("tables.sql"))
             .unwrap();
         let dune = title("Dune");
         let alien = title("Alien");
@@ -622,13 +622,13 @@ mod tests {
     fn config_saved_leaves_out_an_item_last_deleted_or_reset() {
         let connection = Connection::open_in_memory().unwrap();
         connection
-            .execute_batch(include_str!("../tables.sql"))
+            .execute_batch(include_str!("tables.sql"))
             .unwrap();
         let applied = |id: &str, action: ConfigAction| Event::ConfigApplied {
             by: "user_a".into(),
-            changes: vec![bowerbird_core::ConfigChange {
+            changes: vec![crate::ConfigChange {
                 kind: "profile".into(),
-                id: bowerbird_core::id::ConfigItemId::try_new(id).unwrap(),
+                id: crate::id::ConfigItemId::try_new(id).unwrap(),
                 action,
                 item: None,
                 changed: None,

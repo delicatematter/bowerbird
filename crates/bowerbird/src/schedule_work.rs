@@ -4,12 +4,12 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use bowerbird::events::Outlets;
 use bowerbird_core::schedule::{RunCause, ScheduleName};
+use bowerbird_core::store::Store;
 use bowerbird_core::{ConfigKind, ErrorKind, date};
 use bowerbird_engine::schedules::{Outcome, Run, Schedules, Work, work};
 use bowerbird_engine::{Engine, MissingSearch, OWN, Polls};
 use bowerbird_library::LibraryScanInput;
 use bowerbird_settings::config::KindReceiver;
-use bowerbird_store::Store;
 use bowerbird_wants::Retention;
 
 pub fn works(

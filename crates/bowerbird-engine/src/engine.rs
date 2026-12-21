@@ -18,6 +18,7 @@ use bowerbird_core::plugin::{
 };
 use bowerbird_core::reading::{Evidence, Orders, PackRead, Read};
 use bowerbird_core::start::{self, START_WAITS};
+use bowerbird_core::store::{Store, StoreError, event_log};
 use bowerbird_core::{
     ChosenWhy, ErrorKind, Event, EventBus, ExternalIds, FileComparison, FileFact, FileFacts,
     Frequency, Incomplete, Kind, Language, Languages, Level, Library, LibraryPath, Mode,
@@ -37,7 +38,6 @@ use bowerbird_rules::{
     CompiledProfile, Measured, OnDisk, Profiles, Provenance, Running, TrackerOrder, WhenDone,
 };
 use bowerbird_settings::Live;
-use bowerbird_store::{Store, StoreError, event_log};
 use bowerbird_wants::WantSettings;
 use bowerbird_wants::want::{self, TitleChange, WantedPart};
 use bowerbird_wants::warning::{self, NewWarning, Subject};
@@ -7728,7 +7728,10 @@ impl Engine {
                     files: deleted,
                     kept: kept.clone(),
                 };
-                logged.push(bowerbird_store::event_log::append(&transaction, &event)?);
+                logged.push(bowerbird_core::store::event_log::append(
+                    &transaction,
+                    &event,
+                )?);
                 transaction.commit()?;
                 for file in &cleared {
                     delete_cleared(file);

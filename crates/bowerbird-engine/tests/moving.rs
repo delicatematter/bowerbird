@@ -421,7 +421,10 @@ async fn a_copy_cut_short_by_a_restart_deletes_nothing_and_the_title_stays() {
 #[tokio::test]
 async fn a_plan_changes_nothing() {
     let lib = lib(Arc::new(Across::default())).await;
-    let last = || lib.store.call(|c| bowerbird_store::event_log::last_id(c));
+    let last = || {
+        lib.store
+            .call(|c| bowerbird_core::store::event_log::last_id(c))
+    };
     let events = last().await.unwrap();
     let plan = lib
         .call("title_move", json!({"title_id": lib.title, "plan": true}))

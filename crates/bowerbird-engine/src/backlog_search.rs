@@ -1,7 +1,7 @@
 //! The backlog search's one stored row, read at its first use after a start. Its table keeps
 //! the name it was stored under, `comb`.
 
-use bowerbird_store::{StoreError, record};
+use bowerbird_core::store::{StoreError, record};
 use rusqlite::{Connection, OptionalExtension};
 
 use crate::pacing::BacklogSearch;

@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::SystemTime;
 
-use bowerbird_store::{Store, Tables};
+use bowerbird_core::store::{Store, Tables};
 
 const CHILD: &str = "BOWERBIRD_TEMP_FILES_STATE";
 

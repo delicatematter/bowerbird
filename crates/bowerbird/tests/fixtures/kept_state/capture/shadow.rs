@@ -44,7 +44,7 @@ async fn capture() {
     let db = PathBuf::from(std::env::var("KEPT_STATE_DB").unwrap());
     let world = World {
         dir: tempfile::tempdir().unwrap(),
-        store: bowerbird_store::Store::open(db,bowerbird_wants::testing::AREAS).unwrap(),
+        store: bowerbird_core::store::Store::open(db,bowerbird_wants::testing::AREAS).unwrap(),
         bus: EventBus::default(),
         client: Arc::new(FakeDownloadClient::default()),
         placer: Arc::new(FakePlacer::default()),

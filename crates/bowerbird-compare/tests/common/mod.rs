@@ -17,6 +17,7 @@ use bowerbird_core::id::{
     EventId, IndexerId, JobId, LibraryId, MediaPathId, ProfileId, ReleaseId, UserId,
 };
 use bowerbird_core::plugin::IndexerProtocol;
+use bowerbird_core::store::Store;
 use bowerbird_core::{
     CallContext, Caller, Event, EventBus, ExternalIds, Kind, Library, MediaPath, Mode,
     PlacementRule, Quality, Registry, Scope, Storage, date,
@@ -29,7 +30,6 @@ use bowerbird_rules::Profiles;
 use bowerbird_secrets::{SecretName, Secrets};
 use bowerbird_settings::Live;
 use bowerbird_settings::SavedSettings;
-use bowerbird_store::Store;
 use serde_json::Value;
 use tokio::time::Instant;
 

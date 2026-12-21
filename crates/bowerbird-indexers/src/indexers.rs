@@ -6,10 +6,10 @@ use bowerbird_core::KindReceiver;
 use bowerbird_core::config::{foreign_secrets, nests};
 use bowerbird_core::id::{AdapterId, ConfigItemId, IndexerId};
 use bowerbird_core::plugin::IndexerProtocol;
+use bowerbird_core::store::Store;
 use bowerbird_core::{ConfigKind, ErrorKind, OperationError, ValidationError};
 use bowerbird_http::{HttpClient, RateLimitKey};
 use bowerbird_secrets::{Plaintext, SecretName, SecretUse, Secrets};
-use bowerbird_store::Store;
 
 use crate::adapter::{Adapter, Adapters, check_source};
 use crate::recent_responses::RecentResponses;

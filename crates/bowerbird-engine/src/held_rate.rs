@@ -4,9 +4,9 @@
 use std::collections::HashMap;
 
 use bowerbird_core::id::TitleId;
+use bowerbird_core::store::StoreError;
 use bowerbird_core::{HdrSeen, Title};
 use bowerbird_rules::Profiles;
-use bowerbird_store::StoreError;
 use bowerbird_wants::want::PageParts;
 
 use crate::engine::{PageFiles, TitleFiles};

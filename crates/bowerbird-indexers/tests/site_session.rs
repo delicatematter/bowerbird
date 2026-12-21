@@ -16,12 +16,12 @@ use axum::routing::{get, post};
 use base64::Engine as _;
 use bowerbird_core::id::{AdapterId, IndexerId, UserId};
 use bowerbird_core::plugin::FeedPage;
+use bowerbird_core::store::Store;
 use bowerbird_core::{Access, CallContext, Caller, EventBus, OperationError, Registry};
 use bowerbird_http::HttpClient;
 use bowerbird_indexers::script::{ScriptHost, ScriptLimits};
 use bowerbird_indexers::{Adapter, Adapters, Indexers, SIGN_INS_PER_DAY, TABLES, Tracker};
 use bowerbird_secrets::{Plaintext, SecretName, Secrets};
-use bowerbird_store::Store;
 use serde_json::{Value, json};
 use tokio::sync::watch;
 

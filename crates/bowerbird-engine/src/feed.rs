@@ -6,7 +6,7 @@ use bowerbird_core::Release;
 use bowerbird_core::date;
 use bowerbird_core::id::{IndexerId, ReleaseId};
 use bowerbird_core::plugin::{Dropped, FailingCause};
-use bowerbird_store::{StoreError, record};
+use bowerbird_core::store::{StoreError, record};
 use rusqlite::{Connection, OptionalExtension};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};

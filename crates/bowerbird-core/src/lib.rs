@@ -36,6 +36,8 @@ pub mod size;
 pub mod span;
 pub mod start;
 pub mod storage;
+#[cfg(feature = "sqlite")]
+pub mod store;
 pub mod tag;
 pub mod title;
 mod torrent_hashes;

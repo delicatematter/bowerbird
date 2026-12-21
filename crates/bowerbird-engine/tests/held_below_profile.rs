@@ -119,7 +119,10 @@ impl Harness {
 }
 
 /// A 480p file's record, as a placement leaves it.
-fn hold(c: &rusqlite::Connection, part_id: &PartId) -> Result<(), bowerbird_store::StoreError> {
+fn hold(
+    c: &rusqlite::Connection,
+    part_id: &PartId,
+) -> Result<(), bowerbird_core::store::StoreError> {
     let quality = r#"{"source": "web_dl", "resolution": "480p"}"#;
     common::hold(c, part_id, "films", PATH, 2 * GB, quality)?;
     want::set_part_state(c, part_id, PartState::Available)?;

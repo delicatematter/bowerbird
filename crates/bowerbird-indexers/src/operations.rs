@@ -3,13 +3,13 @@ use std::sync::Arc;
 use bowerbird_auth::{CallerName, caller_names};
 use bowerbird_core::id::{AdapterId, IndexerId};
 use bowerbird_core::plugin::{Dropped, SearchQuery};
+use bowerbird_core::store::event_log;
 use bowerbird_core::{
     CallContext, ErrorKind, EventBus, Kind, NoInput, Operation, OperationError, Registry,
     RegistryError, Release, ValidationError, date,
 };
 use bowerbird_core::{ConfigKind, SeedingRule};
 use bowerbird_http::{RateLimit, RateLimitKey};
-use bowerbird_store::event_log;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 

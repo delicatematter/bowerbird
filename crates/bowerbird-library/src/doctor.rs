@@ -5,8 +5,8 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use bowerbird_core::id::{MediaFileId, MediaPathId, PartId, TitleId};
+use bowerbird_core::store::StoreError;
 use bowerbird_core::{Incomplete, LibraryPath, text_enum};
-use bowerbird_store::StoreError;
 use bowerbird_wants::{want, warning};
 use rusqlite::Connection;
 use schemars::JsonSchema;

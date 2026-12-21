@@ -10,6 +10,8 @@ use bowerbird_core::id::{IndexerId, PartId, ProfileId, TitleId, WantId};
 use bowerbird_core::part;
 use bowerbird_core::plugin::{EpisodeOrder, NameChecks, PartMetadata, ReleaseDates};
 use bowerbird_core::reading::{Named, Orders, Reading};
+use bowerbird_core::store::Store;
+use bowerbird_core::store::StoreError;
 use bowerbird_core::{
     Caller, Comparison, ErrorKind, ExternalIds, Kind, Languages, OperationError, Part, PartNumber,
     PartState, Quality, Release, SearchTerms, Size, Tag, Title, date, languages_words,
@@ -20,8 +22,6 @@ use bowerbird_rules::{
     WhenDone,
 };
 use bowerbird_settings::Live;
-use bowerbird_store::Store;
-use bowerbird_store::StoreError;
 use bowerbird_wants::want;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};

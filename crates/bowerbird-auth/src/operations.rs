@@ -1,9 +1,9 @@
 use bowerbird_core::id::{TokenId, UserId};
+use bowerbird_core::store::{StoreError, event_log};
 use bowerbird_core::{
     CallContext, Caller, ErrorKind, Event, NoInput, Operation, OperationError, Registry,
     RegistryError,
 };
-use bowerbird_store::{StoreError, event_log};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 

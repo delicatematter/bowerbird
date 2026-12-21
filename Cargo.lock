@@ -294,7 +294,6 @@ dependencies = [
  "bowerbird-rules",
  "bowerbird-secrets",
  "bowerbird-settings",
- "bowerbird-store",
  "bowerbird-ui",
  "bowerbird-upstream",
  "bowerbird-wants",
@@ -339,7 +338,6 @@ dependencies = [
  "bowerbird-http",
  "bowerbird-secrets",
  "bowerbird-settings",
- "bowerbird-store",
  "getrandom 0.4.4",
  "hmac",
  "reqwest",
@@ -370,7 +368,6 @@ dependencies = [
  "bowerbird-rules",
  "bowerbird-secrets",
  "bowerbird-settings",
- "bowerbird-store",
  "bowerbird-wants",
  "futures",
  "reqwest",
@@ -388,6 +385,7 @@ dependencies = [
 name = "bowerbird-core"
 version = "0.3.0"
 dependencies = [
+ "bowerbird-core",
  "bowerbird-upstream",
  "futures",
  "getrandom 0.4.4",
@@ -423,7 +421,6 @@ dependencies = [
  "bowerbird-rules",
  "bowerbird-secrets",
  "bowerbird-settings",
- "bowerbird-store",
  "bowerbird-wants",
  "futures",
  "metrics",
@@ -492,7 +489,6 @@ dependencies = [
  "bowerbird-http",
  "bowerbird-secrets",
  "bowerbird-settings",
- "bowerbird-store",
  "flate2",
  "futures",
  "html5ever",
@@ -525,7 +521,6 @@ version = "0.3.0"
 dependencies = [
  "bowerbird-core",
  "bowerbird-rules",
- "bowerbird-store",
  "bowerbird-wants",
  "metrics",
  "metrics-exporter-prometheus",
@@ -554,7 +549,6 @@ dependencies = [
  "bowerbird-rules",
  "bowerbird-secrets",
  "bowerbird-settings",
- "bowerbird-store",
  "bowerbird-upstream",
  "bowerbird-wants",
  "futures",
@@ -629,7 +623,6 @@ version = "0.3.0"
 dependencies = [
  "bowerbird-core",
  "bowerbird-secrets",
- "bowerbird-store",
  "rusqlite",
  "schemars",
  "serde",
@@ -641,20 +634,6 @@ dependencies = [
  "tokio",
  "tracing",
  "tracing-subscriber",
-]
-
-[[package]]
-name = "bowerbird-store"
-version = "0.3.0"
-dependencies = [
- "bowerbird-core",
- "rusqlite",
- "serde",
- "serde_json",
- "tempfile",
- "thiserror",
- "tokio",
- "tracing",
 ]
 
 [[package]]
@@ -684,7 +663,6 @@ dependencies = [
  "bowerbird-core",
  "bowerbird-rules",
  "bowerbird-settings",
- "bowerbird-store",
  "futures",
  "metrics",
  "metrics-exporter-prometheus",

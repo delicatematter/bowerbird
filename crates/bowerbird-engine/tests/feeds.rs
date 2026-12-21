@@ -268,7 +268,7 @@ async fn a_feed_release_turned_down_for_a_wanted_title_is_kept() {
         .unwrap();
     let kept = h
         .store
-        .call(move |c| bowerbird_store::feed_reject::for_title(c, &title_id))
+        .call(move |c| bowerbird_core::store::feed_reject::for_title(c, &title_id))
         .await
         .unwrap();
     let names: Vec<&str> = kept.iter().map(|reject| reject.name.as_str()).collect();

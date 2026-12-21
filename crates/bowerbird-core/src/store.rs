@@ -1,11 +1,11 @@
 //! The SQLite store: state and the event log, never cache. Other crates bring their
 //! tables as [`Tables`] and run SQL through [`Store::call`].
 
+mod database;
 pub mod event_log;
 pub mod feed_reject;
 pub mod old_kinds;
 mod old_spelling;
 pub mod record;
-mod store;
 
-pub use store::{OpenError, Store, StoreError, TABLES, Tables};
+pub use database::{OpenError, Store, StoreError, TABLES, Tables};

@@ -211,7 +211,7 @@ async fn want_get_serves_the_parts_in_its_scope() {
 
 /// The store's and the metadata area's operations over a TMDB at `url`.
 fn registry(
-    store: &bowerbird_store::Store,
+    store: &bowerbird_core::store::Store,
     settings: TmdbSettings,
     url: &str,
     caches: &Caches,

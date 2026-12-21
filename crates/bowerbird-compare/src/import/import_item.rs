@@ -6,14 +6,14 @@ use std::convert::Infallible;
 use std::path::{Component, Path, PathBuf};
 
 use bowerbird_core::id::{MediaPathId, ProfileId, TitleId};
+use bowerbird_core::store::StoreError;
+use bowerbird_core::store::event_log;
 use bowerbird_core::title::name_and_year;
 use bowerbird_core::{
     Event, ExternalIds, FileNumbering, Kind, Library, LibraryPath, LoggedEvent, PartNumber,
     PartState, Scope, Tag, TagOrigin, Title, WantState, date,
 };
 use bowerbird_library::{adopt_known, media_file};
-use bowerbird_store::StoreError;
-use bowerbird_store::event_log;
 use bowerbird_wants::{tag, want};
 use rusqlite::Connection;
 use schemars::JsonSchema;

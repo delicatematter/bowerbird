@@ -3,8 +3,8 @@
 
 use bowerbird_core::id::TitleId;
 use bowerbird_core::plugin::TitleMetadata;
+use bowerbird_core::store::{StoreError, record};
 use bowerbird_core::{EventBus, date};
-use bowerbird_store::{StoreError, record};
 use bowerbird_wants::want;
 use rusqlite::{Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};

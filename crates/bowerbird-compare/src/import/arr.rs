@@ -541,8 +541,8 @@ mod tests {
     use std::path::Path;
 
     use bowerbird_core::plugin::TitleMetadata;
+    use bowerbird_core::store::StoreError;
     use bowerbird_core::{EventBus, Library, Scope, Selection};
-    use bowerbird_store::StoreError;
     use bowerbird_wants::want;
 
     use bowerbird_core::id::{MediaPathId, ProfileId};

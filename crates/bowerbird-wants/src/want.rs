@@ -34,9 +34,9 @@ use serde::{Deserialize, Serialize};
 use crate::tag;
 use crate::warning;
 use crate::watched::WatchData;
-use bowerbird_store::StoreError;
-use bowerbird_store::event_log;
-use bowerbird_store::record;
+use bowerbird_core::store::StoreError;
+use bowerbird_core::store::event_log;
+use bowerbird_core::store::record;
 
 /// A Want to add, with the Title as the user named it.
 #[derive(Debug, Clone)]
@@ -3777,7 +3777,7 @@ pub fn last_logged(connection: &Connection, id: &WantId) -> Result<Want, StoreEr
         )
         .optional()?
         .ok_or_else(not_found)?;
-    match bowerbird_store::old_kinds::event(&payload)? {
+    match bowerbird_core::store::old_kinds::event(&payload)? {
         Event::WantFulfilled { want, .. } | Event::WantCanceled { want, .. } => Ok(want),
         _ => Err(not_found()),
     }
@@ -4192,7 +4192,7 @@ pub fn same_named(connection: &Connection, title: &Title) -> Result<Vec<Title>, 
 }
 
 /// The Title and its [`same_named`] Titles, as Decide reads them, for `release_explain`.
-pub fn title_of(store: bowerbird_store::Store) -> bowerbird_rules::TitleOf {
+pub fn title_of(store: bowerbird_core::store::Store) -> bowerbird_rules::TitleOf {
     Arc::new(move |id| {
         let store = store.clone();
         Box::pin(async move {

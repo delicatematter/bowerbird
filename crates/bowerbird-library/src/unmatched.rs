@@ -5,11 +5,11 @@ use std::collections::HashSet;
 use std::path::{Component, Path};
 
 use bowerbird_core::id::{MediaFileId, MediaPathId, PartId};
+use bowerbird_core::store::{Store, StoreError, event_log};
 use bowerbird_core::{
     CallContext, ErrorKind, Event, EventBus, ExternalIds, FileNumbering, Kind, LibraryPath,
     Operation, OperationError, PartNumber, PartState, Title,
 };
-use bowerbird_store::{Store, StoreError, event_log};
 use bowerbird_wants::want;
 use rusqlite::Connection;
 use schemars::JsonSchema;

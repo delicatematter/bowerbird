@@ -4,8 +4,8 @@ use std::fmt;
 use std::str::FromStr;
 
 use bowerbird_core::id::{ProfileId, UserId};
+use bowerbird_core::store::{StoreError, event_log, record};
 use bowerbird_core::{Caller, Event, LoggedEvent, date};
-use bowerbird_store::{StoreError, event_log, record};
 use rusqlite::{Connection, OptionalExtension, Row};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -379,7 +379,8 @@ mod tests {
     async fn the_database_refuses_a_second_user_with_the_same_email() {
         let dir = tempfile::tempdir().unwrap();
         let store =
-            bowerbird_store::Store::open(dir.path().join("test.db"), &[crate::TABLES]).unwrap();
+            bowerbird_core::store::Store::open(dir.path().join("test.db"), &[crate::TABLES])
+                .unwrap();
         store
             .call(|connection| {
                 let ada = || NewUser {

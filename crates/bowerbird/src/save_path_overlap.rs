@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use bowerbird_core::id::MediaPathId;
+use bowerbird_core::store::Store;
 use bowerbird_core::{
     ConfigKind, ErrorKind, Event, EventBus, Library, LoggedEvent, OperationError,
 };
@@ -14,7 +15,6 @@ use bowerbird_indexers::qbittorrent::QbittorrentSettings;
 use bowerbird_library::{LibraryConfig, Overlap};
 use bowerbird_settings::config::{Change, Joint, JointCheck, JointSave, SaveFieldError};
 use bowerbird_settings::{Live, SettingsSection};
-use bowerbird_store::Store;
 use serde_json::{Map, Value};
 use tokio::sync::broadcast::{Receiver, error::RecvError};
 

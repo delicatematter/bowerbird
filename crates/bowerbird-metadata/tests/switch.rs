@@ -4,8 +4,8 @@
 use bowerbird_core::fake::FakeMetadataSource;
 use bowerbird_core::id::{MediaFileId, PartId, ProfileId, TitleId};
 use bowerbird_core::plugin::TitleMetadata;
+use bowerbird_core::store::Store;
 use bowerbird_core::{EventBus, ExternalIds, Kind, Part, Scope};
-use bowerbird_store::Store;
 use bowerbird_wants::want::{self, NewWant};
 
 struct World {

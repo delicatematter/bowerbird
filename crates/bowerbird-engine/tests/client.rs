@@ -10,11 +10,11 @@ use std::time::Duration;
 use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::id::{EventId, IndexerId, UserId};
 use bowerbird_core::plugin::{ClientState, IndexerProtocol};
+use bowerbird_core::store::event_log;
 use bowerbird_core::{
     CallContext, Caller, ErrorKind, Event, OperationError, PartState, Release, WarningKind,
 };
 use bowerbird_engine::{Engine, Plugins};
-use bowerbird_store::event_log;
 use bowerbird_wants::warning;
 use common::World;
 use serde_json::json;

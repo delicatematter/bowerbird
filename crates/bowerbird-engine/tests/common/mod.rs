@@ -23,6 +23,7 @@ use bowerbird_core::plugin::{
     PlacementMethod, Placer, ReleaseDates, Retire, ShowStatus, SourcePath, StorageProbe,
     TitleFacts, TitleMetadata, TitleQuery,
 };
+use bowerbird_core::store::{Store, StoreError};
 use bowerbird_core::{
     Caller, DownloadLink, EventBus, ExternalIds, Kind, Library, MediaPath, Mode, OperationError,
     PartState, PlacementRule, Profile, Registry, Release, Scope, Storage, Want, Warning,
@@ -37,7 +38,6 @@ use bowerbird_library::media_file::{self, NewMediaFile};
 use bowerbird_library::{LibraryConfig, media_path_storage};
 use bowerbird_rules::Profiles;
 use bowerbird_settings::{Live, SavedSettings, Settings};
-use bowerbird_store::{Store, StoreError};
 use bowerbird_wants::want::{self, NewWant};
 use bowerbird_wants::{WantSettings, warning};
 use futures::FutureExt as _;

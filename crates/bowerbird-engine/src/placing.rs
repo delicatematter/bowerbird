@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use bowerbird_core::confined;
 use bowerbird_core::id::JobId;
 use bowerbird_core::plugin::is_placing_name;
-use bowerbird_store::StoreError;
+use bowerbird_core::store::StoreError;
 use rusqlite::Connection;
 
 /// Removes `temp` if its name is `job`'s placing file. Missing is done; a folder, or a

@@ -11,11 +11,11 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use bowerbird_core::id::ConfigItemId;
+use bowerbird_core::store::{Store, event_log};
 use bowerbird_core::{Caller, EventBus};
 use bowerbird_indexers::script::{ScriptHost, ScriptLimits};
 use bowerbird_secrets::Secrets;
 use bowerbird_settings::config::{Change, Config};
-use bowerbird_store::{Store, event_log};
 use serde_json::Value;
 use tempfile::TempDir;
 

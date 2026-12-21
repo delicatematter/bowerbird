@@ -4,7 +4,7 @@
 
 use bowerbird_core::Library;
 use bowerbird_core::id::MediaPathId;
-use bowerbird_store::StoreError;
+use bowerbird_core::store::StoreError;
 use bowerbird_wants::want;
 use rusqlite::Connection;
 

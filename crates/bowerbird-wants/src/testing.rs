@@ -13,7 +13,7 @@ use rusqlite::Connection;
 use std::sync::Arc;
 
 use crate::warning::KeepReadOnly;
-use bowerbird_store::{Store, Tables};
+use bowerbird_core::store::{Store, Tables};
 
 /// Stores no `keep`: for a test that answers no `read_only` Warning.
 pub fn keep_nowhere() -> KeepReadOnly {

@@ -1,6 +1,6 @@
 use bowerbird_core::id::IndexerId;
+use bowerbird_core::store::{Store, StoreError, Tables, record};
 use bowerbird_http::{RateLimitState, RateLimitStore};
-use bowerbird_store::{Store, StoreError, Tables, record};
 use futures::future::BoxFuture;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};

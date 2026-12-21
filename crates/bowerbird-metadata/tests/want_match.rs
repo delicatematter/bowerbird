@@ -10,12 +10,12 @@ use axum::Router;
 use axum::extract::RawQuery;
 use axum::routing::get;
 use bowerbird_core::plugin::MetadataSource;
+use bowerbird_core::store::Store;
 use bowerbird_core::{CallContext, Caller, ErrorKind, EventBus, Registry};
 use bowerbird_http::HttpClient;
 use bowerbird_http::cache::Caches;
 use bowerbird_metadata::tmdb::{Tmdb, TmdbSettings};
 use bowerbird_settings::Live;
-use bowerbird_store::Store;
 use serde_json::{Value, json};
 
 fn fixture(name: &str) -> String {

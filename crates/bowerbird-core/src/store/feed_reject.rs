@@ -2,12 +2,12 @@
 //! them, a Release Sonarr or Radarr took that a Feed showed and Bowerbird passed on reads as
 //! never seen.
 
-use bowerbird_core::id::{IndexerId, ReleaseId, TitleId};
-use bowerbird_core::{DownloadLink, ExternalIds, Language, Release, date};
+use crate::id::{IndexerId, ReleaseId, TitleId};
+use crate::{DownloadLink, ExternalIds, Language, Release, date};
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 
-use crate::{StoreError, record};
+use crate::store::{StoreError, record};
 
 /// Seconds a Feed reject is kept: as long as a Feed's Release ids (`feed::SEEN_FOR`).
 pub const KEPT_FOR: i64 = 14 * 86_400;
@@ -142,14 +142,14 @@ pub fn prune(connection: &mut Connection, before: i64, limit: u32) -> Result<u64
 
 #[cfg(test)]
 mod tests {
-    use bowerbird_core::{Access, ExternalIds};
+    use crate::{Access, ExternalIds};
 
     use super::*;
 
     fn store() -> Connection {
         let connection = Connection::open_in_memory().unwrap();
         connection
-            .execute_batch(include_str!("../tables.sql"))
+            .execute_batch(include_str!("tables.sql"))
             .unwrap();
         connection
     }

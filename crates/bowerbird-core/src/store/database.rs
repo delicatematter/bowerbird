@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, TryLockError};
 use std::time::{Duration, Instant};
 
-use bowerbird_core::{ErrorKind, OperationError};
+use crate::{ErrorKind, OperationError};
 use rusqlite::functions::FunctionFlags;
 use rusqlite::trace::{TraceEvent, TraceEventCodes};
 use rusqlite::{Connection, OpenFlags};
@@ -28,8 +28,8 @@ pub type AtOpen = fn(&Connection) -> Result<(), StoreError>;
 /// The event log. Run before every other area's.
 pub const TABLES: Tables = Tables {
     area: "store",
-    sql: include_str!("../tables.sql"),
-    at_open: Some(crate::old_spelling::rewrite),
+    sql: include_str!("tables.sql"),
+    at_open: Some(crate::store::old_spelling::rewrite),
 };
 
 #[derive(Debug, thiserror::Error)]
@@ -253,7 +253,7 @@ fn time_statements(connection: &mut Connection) -> Result<(), StoreError> {
     Ok(())
 }
 
-/// SQL `comparable(text)`: [`bowerbird_core::title::comparable`], so a name filter in SQL
+/// SQL `comparable(text)`: [`crate::title::comparable`], so a name filter in SQL
 /// reads names as every other name comparison does. NULL stays NULL.
 fn add_comparable(connection: &Connection) -> Result<(), StoreError> {
     connection.create_scalar_function(
@@ -262,7 +262,7 @@ fn add_comparable(connection: &Connection) -> Result<(), StoreError> {
         FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC,
         |context| {
             let name: Option<String> = context.get(0)?;
-            Ok(name.map(|name| bowerbird_core::title::comparable(&name)))
+            Ok(name.map(|name| crate::title::comparable(&name)))
         },
     )?;
     Ok(())

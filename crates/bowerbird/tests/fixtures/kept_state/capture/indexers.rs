@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use bowerbird_core::id::IndexerId;
 use bowerbird_core::{Access, ErrorKind, OperationError};
-use bowerbird_store::Store;
+use bowerbird_core::store::Store;
 
 use super::{Hold, HoldWhy, SignInHoldRecord, write};
 

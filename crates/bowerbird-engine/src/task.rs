@@ -11,12 +11,12 @@ use std::sync::PoisonError;
 use std::time::Duration;
 
 use bowerbird_core::id::{MediaPathId, TaskId, TitleId};
+use bowerbird_core::store::{StoreError, record};
 use bowerbird_core::{
     CallContext, ErrorKind, LibraryPath, Limit, Nudge, Offset, Operation, OperationError, Page,
     date, text_enum,
 };
 use bowerbird_library::guard::Identity;
-use bowerbird_store::{StoreError, record};
 use bowerbird_wants::want;
 use rusqlite::{Connection, OptionalExtension, params};
 use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};

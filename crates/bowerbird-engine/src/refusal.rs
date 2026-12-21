@@ -4,8 +4,8 @@ use std::collections::HashMap;
 
 use bowerbird_core::id::{JobId, PartId, RefusalId, ReleaseId};
 use bowerbird_core::plugin::ClientDownloadId;
+use bowerbird_core::store::{StoreError, event_log, record};
 use bowerbird_core::{Event, FileComparison, LoggedEvent, Part, PartState, date};
-use bowerbird_store::{StoreError, event_log, record};
 use bowerbird_wants::want;
 use rusqlite::{Connection, params};
 use schemars::JsonSchema;

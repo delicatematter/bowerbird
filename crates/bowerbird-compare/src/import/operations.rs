@@ -4,6 +4,7 @@ use std::pin::pin;
 use std::sync::Arc;
 
 use bowerbird_core::id::{MediaPathId, ProfileId};
+use bowerbird_core::store::{Store, event_log};
 use bowerbird_core::{
     CallContext, ErrorKind, Event, EventBus, NoInput, Nudge, Operation, OperationError, Registry,
     RegistryError, date,
@@ -11,7 +12,6 @@ use bowerbird_core::{
 use bowerbird_http::{HttpClient, RateLimit, RateLimitKey};
 use bowerbird_library::{LibraryConfig, media_file, media_path_storage};
 use bowerbird_rules::Profiles;
-use bowerbird_store::{Store, event_log};
 use futures::StreamExt;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};

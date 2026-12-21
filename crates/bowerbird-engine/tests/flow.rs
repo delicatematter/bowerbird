@@ -16,6 +16,7 @@ use bowerbird_core::plugin::{
     ClientDownloadId, ContainerReader, DownloadFile, IndexerProtocol, MetadataSource, PartMetadata,
     Processor, ReleaseDates, ShowStatus, TitleMetadata,
 };
+use bowerbird_core::store::StoreError;
 use bowerbird_core::{
     ErrorKind, Event, ExternalIds, Kind, OperationError, PartState, Release, Scope, TagOrigin,
     Want, WantState,
@@ -24,7 +25,6 @@ use bowerbird_engine::{
     Engine, EngineSettings, Indexers, Job, JobState, Plugins, Stage, StepOutcome, StepResult,
 };
 use bowerbird_rules::Profiles;
-use bowerbird_store::StoreError;
 use bowerbird_wants::want::{self, NewWant};
 use common::{Uncached, WEEK, World};
 use rusqlite::OptionalExtension;

@@ -12,11 +12,11 @@ use std::time::Duration;
 use bowerbird_core::Span;
 use bowerbird_core::id::ScheduleId;
 use bowerbird_core::schedule::ScheduleName;
+use bowerbird_core::store::Store;
 use bowerbird_core::{ErrorKind, EventBus, date};
 use bowerbird_engine::schedules::{
     BUILT_IN, Outcome, Run, Schedule, ScheduleRef, ScheduleRun, Schedules, work,
 };
-use bowerbird_store::Store;
 use tempfile::TempDir;
 use tokio::sync::{Notify, Semaphore};
 
@@ -386,7 +386,7 @@ async fn a_run_unfinished_at_start_ends_interrupted() {
                 (
                     run.id.as_str(),
                     id.as_str(),
-                    bowerbird_store::record::encode(&run)?,
+                    bowerbird_core::store::record::encode(&run)?,
                 ),
             )?;
             Ok(())

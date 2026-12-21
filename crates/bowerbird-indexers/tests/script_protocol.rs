@@ -15,6 +15,7 @@ use axum::routing::get;
 use bowerbird_core::id::UserId;
 use bowerbird_core::id::{AdapterId, IndexerId, ReleaseId};
 use bowerbird_core::plugin::{DropReason, FailingCause, FetchedLink, IndexerProtocol, SearchQuery};
+use bowerbird_core::store::Store;
 use bowerbird_core::{
     Access, CallContext, Caller, ErrorKind, EventBus, ExternalIds, Kind, OperationError, Registry,
 };
@@ -24,7 +25,6 @@ use bowerbird_indexers::{
     Adapter, Adapters, Contract, Hosts, Indexers, Listing, SiteText, TABLES, Tracker,
 };
 use bowerbird_secrets::{Plaintext, SecretName};
-use bowerbird_store::Store;
 use serde_json::{Value, json};
 use tempfile::TempDir;
 use tokio::sync::watch;
