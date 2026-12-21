@@ -1349,6 +1349,7 @@ fn a_renamed_torrent_and_a_re_upload_get_new_ids() {
         access: &Access::default(),
         hosts: &Hosts::default(),
         plain_params: &[],
+        added_dub: None,
         feed: false,
         counted: false,
     };
@@ -1381,6 +1382,7 @@ fn a_link_off_the_hosts_is_dropped() {
         access: &Access::default(),
         hosts: &hosts,
         plain_params: &[],
+        added_dub: None,
         feed: false,
         counted: false,
     };
@@ -1412,6 +1414,7 @@ fn a_link_with_an_unlisted_key_is_dropped_naming_it() {
         access: &Access::default().with("api_key", "made-up-api-key"),
         hosts: &hosts,
         plain_params: &plain,
+        added_dub: None,
         feed: false,
         counted: false,
     };
@@ -1451,6 +1454,7 @@ fn a_magnet_sending_a_marker_off_the_hosts_is_dropped() {
         access: &access,
         hosts: &hosts,
         plain_params: &[],
+        added_dub: None,
         feed: false,
         counted: false,
     };

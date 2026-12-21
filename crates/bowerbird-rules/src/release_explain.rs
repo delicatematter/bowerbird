@@ -76,6 +76,9 @@ pub struct ReleaseInput {
     /// The audio language its Tracker's Category states, held beside those the name states.
     #[serde(default)]
     pub category_language: Option<Language>,
+    /// Its Adapter's `added_dub`.
+    #[serde(default)]
+    pub added_dub: Option<Language>,
     /// Its Tracker category, as a `judged` step names it.
     #[serde(default)]
     pub category: Option<String>,
@@ -321,6 +324,7 @@ fn release_of(given: &ReleaseInput) -> Release {
         info_url: None,
         info_hash: None,
         category_language: given.category_language,
+        added_dub: given.added_dub,
         category: given.category.clone(),
     }
 }
@@ -342,7 +346,9 @@ fn on_disk(input: &ReleaseExplainInput) -> HeldFiles {
     let kind = input.kind.unwrap_or(Kind::Film);
     let bytes = input.on_disk.map(Size::bytes);
     let on_disk = input.on_disk_name.as_ref().map(|name| {
-        let parsed = crate::parser::for_kind(kind).parse_file(name);
+        let parsed = crate::parser::for_kind(kind)
+            .parse_file(name)
+            .listed_as(None, None);
         OnDisk {
             stated: parsed.languages.clone(),
             several_tracks: parsed.several_tracks,
@@ -419,6 +425,7 @@ pub fn judge(
         let held_languages = ReleaseLanguage::of(
             &parser.parse(&release.name).languages,
             release.category_language,
+            release.added_dub,
         );
         let (decided, files) = match held {
             HeldFiles::Decided(decided) => (decided.get(index), &[][..]),
@@ -669,6 +676,7 @@ mod tests {
                     seeders: Some(*seeders),
                     part_count: None,
                     category_language: None,
+                    added_dub: None,
                     published_at: None,
                     ids: Default::default(),
                     category: None,
@@ -765,6 +773,7 @@ mod tests {
             seeders: Some(seeders),
             part_count: None,
             category_language: None,
+            added_dub: None,
             published_at: None,
             ids: Default::default(),
             category: None,
@@ -849,6 +858,7 @@ mod tests {
                     seeders: Some(50),
                     part_count: None,
                     category_language: None,
+                    added_dub: None,
                     published_at: None,
                     ids: Default::default(),
                     category: None,
@@ -888,6 +898,7 @@ mod tests {
             seeders: Some(50),
             part_count: Some(10),
             category_language: None,
+            added_dub: None,
             published_at: None,
             ids: Default::default(),
             category: None,

@@ -9249,7 +9249,7 @@ fn held_file(
                 .unwrap_or_else(|| file.path.as_str().rsplit('/').next().unwrap_or_default());
             let parsed = bowerbird_rules::parser::for_kind(kind)
                 .parse(name)
-                .in_category(file.category_language);
+                .listed_as(file.category_language, file.added_dub);
             (parsed.languages, parsed.several_tracks)
         }
     };
@@ -10071,6 +10071,7 @@ pub(crate) fn judged_step(judged: &Judged, profile: &CompiledProfile) -> NewStep
         bytes: judged.release.bytes,
         published_at: judged.release.published_at.clone(),
         category_language: judged.release.category_language,
+        added_dub: judged.release.added_dub,
         category: judged.release.category.clone(),
         ids: (judged.release.ids != ExternalIds::default()).then(|| judged.release.ids.clone()),
         ruled_out_words: None,

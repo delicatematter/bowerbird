@@ -361,6 +361,12 @@
 **Because:** the name is the Release's id and what a person and the Download client see, so it stays the site's. A category means nothing outside its site; only the Adapter knows which ones state a language.
 **Revisit if:** a site's category states more than one audio track.
 
+### An Adapter names the dub its site adds to the original
+**Chose:** a header's `added_dub`, `hungarian` on Tracker Three. The Release keeps it, and so does all that is stored from it. `ReleaseLanguage::of` adds the original to a Release stating that language alone.
+**Over:** taking an unsure language only when nothing else is found; the Adapter writing `original` per Listing.
+**Because:** on some sites files named `HUN` alone hold English too, and the name does not say so. The file's audio tracks decide after the download. Only the parser reads the name's languages, so the Adapter cannot tell per Listing.
+**Revisit if:** many such downloads are refused as `wrong_language`.
+
 ### A Release keeps its category as the site writes it ([#2814](https://github.com/delicatematter/bowerbird/issues/2814))
 **Chose:** a Listing's optional `category` is the site's own text for it: Tracker Three's `hd_dub`, Tracker Two's `22`, Tracker One's `Season`. The Release and its `judged` step keep it; `release_explain` shows it.
 **Over:** a readable name per category in each Adapter's header.

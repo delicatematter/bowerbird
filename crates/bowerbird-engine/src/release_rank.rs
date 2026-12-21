@@ -132,6 +132,7 @@ fn found(step: StepResult) -> Option<Release> {
         bytes,
         published_at,
         category_language,
+        added_dub,
         category,
         ids,
         ..
@@ -154,6 +155,7 @@ fn found(step: StepResult) -> Option<Release> {
         info_url: None,
         info_hash: None,
         category_language,
+        added_dub,
         category,
     })
 }

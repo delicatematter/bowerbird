@@ -41,12 +41,13 @@ impl Languages {
             .collect()
     }
 
-    /// Every audio language a name `stated` holds: `HUN.ENG` holds both. The Title's own is
-    /// `original`, and so is a name stating none. `not_english` is a dub only of a Title whose
-    /// own languages are all English, the original of any other, an untagged Title included.
+    /// Every audio language of `stated`, those a Release holds (`ReleaseLanguage::of`):
+    /// `HUN.ENG` holds both. The Title's own is `original`, and so is a name stating none.
+    /// `not_english` is a dub only of a Title whose own languages are all English, the
+    /// original of any other, an untagged Title included.
     pub fn audio(&self, stated: &[Language]) -> Vec<Language> {
         let mut audio: Vec<Language> = Vec::new();
-        for language in named(stated) {
+        for language in stated.iter().copied() {
             let language = match language {
                 Language::NotEnglish if !self.only_english() => Language::Original,
                 language if self.own.contains(&base(language)) => Language::Original,
@@ -72,7 +73,7 @@ impl Languages {
 
     /// Whether `stated` names a language.
     pub fn names_one(stated: &[Language]) -> bool {
-        named(stated).next().is_some()
+        stated.iter().any(|l| *l != Language::Original)
     }
 
     fn only_english(&self) -> bool {
@@ -167,13 +168,6 @@ pub struct Spoken {
     /// Its name states no other language. Below the place, it betters one held beside
     /// another (#2103).
     pub alone: bool,
-}
-
-/// The languages a name `stated` by name. Every `original` is left out, the one `MULTi` or
-/// `DUAL` adds and an `ORIGINAL` word alike: a second track is never guessed, so `MULTi.VFF`
-/// is French (#1137).
-fn named(stated: &[Language]) -> impl Iterator<Item = Language> + '_ {
-    (stated.iter().copied()).filter(|language| *language != Language::Original)
 }
 
 /// The languages a file's audio tracks state, each once in track order: what a held file is
@@ -297,7 +291,7 @@ mod tests {
     }
 
     /// #2049: of every language a name states, the earliest on the list; none on it, the
-    /// first. A `MULTi` beside a named language adds no original.
+    /// first.
     #[test]
     fn a_release_is_in_the_earliest_listed_language_it_names() {
         use Language::{English, German, Hungarian, Italian, Korean, Original};
@@ -306,7 +300,7 @@ mod tests {
             (&[Original], vec![Hungarian, English], Hungarian),
             (&[Original], vec![Hungarian, Korean], Original),
             (&[Original], vec![Korean], Original),
-            (&[Original], vec![German, Original], German),
+            (&[Original], vec![German, Original], Original),
             (&[Original, Italian], vec![German, Italian], Italian),
             (&[Italian, Original], vec![Korean, Italian], Italian),
             (&[Original, Italian], vec![Italian, Korean], Original),

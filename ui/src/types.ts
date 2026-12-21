@@ -13,6 +13,12 @@ export type Adapter = {
    * Those for `sign_in` are not listed here. Each Tracker that uses this Adapter fills them in.
    */
   access: string[];
+  /**
+   * A language the site dubs beside the original audio.
+   * 
+   * A Release whose name and category state only this language holds the original too.
+   */
+  added_dub?: Language | null;
   /** The built-in this is a copy of. */
   based_on?: BasedOn | null;
   /** The site's own categories, each for films or shows. */
@@ -182,6 +188,12 @@ export type AdapterInput = {
    * Those for `sign_in` are not listed here. Each Tracker that uses this Adapter fills them in.
    */
   access?: string[];
+  /**
+   * A language the site dubs beside the original audio.
+   * 
+   * A Release whose name and category state only this language holds the original too.
+   */
+  added_dub?: Language | null;
   /** The built-in this is a copy of. */
   based_on?: BasedOn | null;
   /** The site's own categories, each for films or shows. */
@@ -1616,7 +1628,7 @@ export type LandsBy = "tag" | "kind" | "default";
 export type Language = "afrikaans" | "albanian" | "arabic" | "bengali" | "bulgarian" | "catalan" | "chinese" | "croatian" | "czech" | "danish" | "dutch" | "english" | "estonian" | "finnish" | "flemish" | "french" | "georgian" | "german" | "greek" | "hebrew" | "hindi" | "hungarian" | "icelandic" | "indonesian" | "irish" | "italian" | "japanese" | "kannada" | "korean" | "latvian" | "lithuanian" | "malayalam" | "marathi" | "mongolian" | "norwegian" | "persian" | "polish" | "portuguese" | "portuguese_br" | "romanian" | "romansh" | "russian" | "serbian" | "slovak" | "spanish" | "spanish_latino" | "swedish" | "tagalog" | "tamil" | "telugu" | "thai" | "turkish" | "ukrainian" | "urdu" | "vietnamese" | "original" | "not_english";
 
 /** Where a Release's audio language comes from. */
-export type LanguageFrom = "name" | "category";
+export type LanguageFrom = "name" | "category" | "tracker";
 
 /**
  * A name a source tags with a language or a country: an alternative title, a translation or
@@ -3208,6 +3220,11 @@ export type RefusalId = string;
 
 /** One offering as an Indexer found it. */
 export type Release = {
+  /**
+   * The language its Tracker marks only as a dub added to the original, as Tracker Three marks
+   * Hungarian: a Release stating that one alone holds the original too.
+   */
+  added_dub?: Language | null;
   bytes: number | null;
   /** The Tracker category it was listed under, as the Tracker names it: Tracker Three's `hd_dub`. */
   category?: string | null;
@@ -3248,6 +3265,8 @@ export type ReleaseId = string;
 
 /** What an Indexer would report; size and seeders are optional so a bare name can be tried. */
 export type ReleaseInput = {
+  /** Its Adapter's `added_dub`. */
+  added_dub?: Language | null;
   bytes?: number | null;
   /** Its Tracker category, as a `judged` step names it. */
   category?: string | null;
@@ -3816,6 +3835,7 @@ export type StepDetail = {
   /** The Search terms the search sent. */
   terms?: string | null;
 } | {
+  added_dub?: Language | null;
   bytes?: number | null;
   /**
    * The Tracker category it was listed under, as the Tracker names it; absent when it

@@ -18,7 +18,7 @@ use std::sync::Arc;
 use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::id::{TitleId, UserId};
 use bowerbird_core::plugin::{ClientDownloadId, DownloadFile, TitleFacts};
-use bowerbird_core::{CallContext, Caller, PartState, Release, Tag, TagOrigin};
+use bowerbird_core::{CallContext, Caller, Language, PartState, Release, Tag, TagOrigin};
 use bowerbird_engine::{Engine, Plugins};
 use bowerbird_files::process::testing::{self, Track, Video};
 use bowerbird_wants::tag;
@@ -369,4 +369,69 @@ async fn a_pack_with_one_episode_heard_in_an_unwanted_language_is_refused_whole(
             "Quiet Hollow (2021)/Season 01/Quiet Hollow - S01E02 [WEBDL-2160p].mkv",
         ]
     );
+}
+
+const HUN: &str = "Paper.Lantern.2011.2160p.WEB-DL.H.265.HUN-DUB";
+const HUN_NEXT: &str = "Paper.Lantern.2011.2160p.WEB-DL.H.265.HUN-NEXT";
+
+/// [`HUN`] as Tracker Three's Adapter lists it: there `HUN` marks a dub added to the original.
+fn added_dub(seeders: u32) -> Release {
+    Release {
+        added_dub: Some(Language::Hungarian),
+        ..listed(HUN, seeders, 20 * GB)
+    }
+}
+
+async fn searched(releases: Vec<Release>, downloads: Vec<Vec<(&str, Vec<u8>)>>) -> Ran {
+    let library = english_film(releases).await;
+    search(&library).await;
+    library.deliver(downloads).await
+}
+
+/// BEHAVIORS.md 4.12: an Tracker Three name stating only Hungarian holds the original too, so
+/// `[original]` takes it, and its English track keeps it.
+///
+/// Mutation: `ReleaseLanguage::of` ignoring `added_dub`: nothing is taken.
+#[tokio::test(start_paused = true)]
+async fn a_name_stating_only_the_trackers_added_dub_is_taken_as_the_original() {
+    let file = format!("{HUN}.mkv");
+    let both = film(&[audio("hun"), audio("eng")]);
+    let ran = searched(vec![added_dub(50)], vec![vec![(&*file, both)]]).await;
+    assert_eq!(ran.added, [HUN]);
+    assert_eq!(ran.refused, []);
+    assert_eq!(ran.placed, [PLACED]);
+}
+
+/// BEHAVIORS.md 4.12: on a Tracker whose Adapter marks no added dub, the same name is
+/// Hungarian alone.
+#[tokio::test(start_paused = true)]
+async fn the_same_name_on_another_tracker_is_refused() {
+    let ran = searched(vec![listed(HUN, 50, 20 * GB)], vec![]).await;
+    assert_eq!(ran.added, [] as [&str; 0]);
+}
+
+/// BEHAVIORS.md 4.12, 5.40: the original an added dub stands for is proven by the file. Heard
+/// only in Hungarian, it is refused and the next Release taken.
+#[tokio::test(start_paused = true)]
+async fn an_added_dub_heard_without_the_original_is_refused_and_another_taken() {
+    let (dub, next) = (format!("{HUN}.mkv"), format!("{HUN_NEXT}.mkv"));
+    let ran = searched(
+        vec![
+            added_dub(500),
+            Release {
+                name: HUN_NEXT.to_owned(),
+                id: common::release_from("tracker", HUN_NEXT).id,
+                ..added_dub(10)
+            },
+        ],
+        vec![
+            vec![(&*dub, film(&[audio("hun")]))],
+            vec![(&*next, film(&[audio("hun"), audio("eng")]))],
+        ],
+    )
+    .await;
+    let reason = format!("{HUN}.mkv: wrong_language · Hungarian audio · takes English");
+    assert_eq!(ran.refused, [("wrong_language".to_owned(), reason)]);
+    assert_eq!(ran.added, [HUN, HUN_NEXT]);
+    assert_eq!(ran.placed, [PLACED]);
 }

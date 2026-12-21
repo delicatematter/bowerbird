@@ -1,5 +1,6 @@
 {
   "adapter: access": "Other keys or passwords the Adapter needs, by name.",
+  "adapter: added_dub": "A language the site dubs beside the original audio.",
   "adapter: based_on": "The built-in this is a copy of.",
   "adapter: based_on.hash": "The SHA-256 hash of that built-in's YAML, in hex.",
   "adapter: based_on.id": "The built-in it was copied from.",

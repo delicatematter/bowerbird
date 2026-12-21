@@ -371,6 +371,7 @@ mod tests {
             info_url: None,
             info_hash: None,
             category_language: None,
+            added_dub: None,
             category: None,
         }
     }

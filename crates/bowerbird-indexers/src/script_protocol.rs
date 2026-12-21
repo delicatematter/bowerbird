@@ -304,6 +304,7 @@ impl AdapterIndexer {
             access: &access,
             hosts: &self.hosts,
             plain_params: &self.adapter.plain_params,
+            added_dub: self.adapter.added_dub,
             feed: purpose == For::Feed,
             counted: true,
         };

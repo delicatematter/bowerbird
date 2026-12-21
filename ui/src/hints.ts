@@ -101,6 +101,7 @@ export const HINTS: Record<string, string> = {
 
   // An Adapter
   "adapter.access": "The names of the keys or passwords the site needs.",
+  "adapter.added_dub": "A dub the site adds beside the original audio.",
   "adapter.based_on": "The built-in this is a copy of.",
   "adapter.based_on.hash": "A fingerprint of that built-in, to spot when it changes.",
   "adapter.categories": "The site's own categories, each for films or shows.",

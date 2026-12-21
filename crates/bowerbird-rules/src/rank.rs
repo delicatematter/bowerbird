@@ -74,7 +74,7 @@ impl Rank {
         }
     }
 
-    /// A Release a choosing Job kept, named `name`, with its category's language.
+    /// A Release a choosing Job kept, named `name`, with what its Tracker says of its languages.
     #[allow(
         clippy::too_many_arguments,
         reason = "a stored row's columns and the Title's two orders"
@@ -85,6 +85,7 @@ impl Rank {
         languages: &Languages,
         name: &str,
         category_language: Option<Language>,
+        added_dub: Option<Language>,
         fit: Fit,
         seeders: Option<u32>,
         indexer_id: &IndexerId,
@@ -93,7 +94,7 @@ impl Rank {
     ) -> Rank {
         let parsed = crate::parser::for_kind(kind)
             .parse(name)
-            .in_category(category_language);
+            .listed_as(category_language, added_dub);
         let scored = Scored {
             quality: &parsed.quality,
             fit: &fit,
@@ -340,6 +341,7 @@ mod tests {
                 &languages,
                 name,
                 None,
+                None,
                 fit,
                 Some(50),
                 &indexer,
@@ -393,6 +395,7 @@ mod tests {
             Kind::Film,
             &languages,
             name,
+            None,
             None,
             fit,
             Some(50),

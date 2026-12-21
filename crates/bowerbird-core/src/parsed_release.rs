@@ -51,11 +51,15 @@ impl ParsedRelease {
         self.titles.first().map(String::as_str)
     }
 
-    /// A Release holds every language its name states and the one its Tracker's Category
-    /// states (`ReleaseLanguage::of`).
+    /// With the languages a Release holds in place of those its name states
+    /// ([`ReleaseLanguage::of`]).
     #[must_use]
-    pub fn in_category(mut self, category_language: Option<Language>) -> Self {
-        self.languages = ReleaseLanguage::of(&self.languages, category_language)
+    pub fn listed_as(
+        mut self,
+        category_language: Option<Language>,
+        added_dub: Option<Language>,
+    ) -> Self {
+        self.languages = ReleaseLanguage::of(&self.languages, category_language, added_dub)
             .into_iter()
             .map(|held| held.language)
             .collect();
@@ -288,6 +292,8 @@ text_enum! {
     pub enum LanguageFrom ("language_from") {
         Name = "name",
         Category = "category",
+        /// The original, beside the added dub its Tracker marks (`Release::added_dub`).
+        Tracker = "tracker",
     }
 }
 
@@ -299,10 +305,19 @@ pub struct ReleaseLanguage {
 }
 
 impl ReleaseLanguage {
-    /// The languages a Release named with `named` holds in a Category stating `category`.
-    /// Empty when neither states one.
-    pub fn of(named: &[Language], category: Option<Language>) -> Vec<ReleaseLanguage> {
+    /// The languages a Release named with `named` holds in a Category stating `category`, on a
+    /// Tracker that marks `added_dub`. Empty when nothing states one.
+    ///
+    /// A name's `original` counts only alone: `MULTi` or `DUAL` beside a named language proves
+    /// no original, so `MULTi.VFF` is French (#1137).
+    pub fn of(
+        named: &[Language],
+        category: Option<Language>,
+        added_dub: Option<Language>,
+    ) -> Vec<ReleaseLanguage> {
+        let alone = (named.iter().chain(&category)).all(|l| *l == Language::Original);
         let mut held: Vec<ReleaseLanguage> = (named.iter())
+            .filter(|language| alone || **language != Language::Original)
             .map(|&language| ReleaseLanguage {
                 language,
                 from: LanguageFrom::Name,
@@ -314,6 +329,14 @@ impl ReleaseLanguage {
             held.push(ReleaseLanguage {
                 language,
                 from: LanguageFrom::Category,
+            });
+        }
+        if let [only] = held[..]
+            && Some(only.language) == added_dub
+        {
+            held.push(ReleaseLanguage {
+                language: Language::Original,
+                from: LanguageFrom::Tracker,
             });
         }
         held

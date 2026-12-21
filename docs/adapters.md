@@ -85,6 +85,7 @@ What is easy to miss:
 - A Feed page lists the newest first, and each Listing has a `published_at`. A poll stops at the newest Release it saw last time.
 - A link's query values are markers, or are named in `plain_params`. Any other value drops the Listing, so a key can never be stored.
 - A Category that states the audio language, such as a dubbed one, sets the Listing's `language`. A Release holds it beside the languages its name states.
+- Where the site marks a dub but does not say the original is there too, the header's `added_dub` names that language. A Release stating it alone, by name or Category, holds the original too.
 - Throw a failure when the page is not a list of torrents. Bowerbird reads each one differently: the contract says how.
 
 ## 3. Check on a recorded answer

@@ -209,3 +209,64 @@ async fn a_name_that_states_nothing_is_judged_as_the_original() {
         );
     }
 }
+
+/// On a Tracker that marks Hungarian as an added dub, a Release stating Hungarian alone, by
+/// name or Category, holds the original too. One stating another language, or none, reads as
+/// on any Tracker, and so does a dub in another language.
+#[tokio::test]
+async fn an_added_dub_stated_alone_holds_the_original_too() {
+    let hungarian = |from: &str| json!({ "language": "hungarian", "from": from });
+    let english = json!({ "language": "english", "from": "name" });
+    let original = json!({ "language": "original", "from": "tracker" });
+    for (tags, category, holds, taken) in [
+        ("HUN", None, json!([hungarian("name"), original]), true),
+        (
+            "HUN",
+            Some("hungarian"),
+            json!([hungarian("name"), original]),
+            true,
+        ),
+        (
+            "MULTi.HUN",
+            None,
+            json!([hungarian("name"), original]),
+            true,
+        ),
+        (
+            "H.264",
+            Some("hungarian"),
+            json!([hungarian("category"), original]),
+            true,
+        ),
+        (
+            "HUN.ENG",
+            Some("hungarian"),
+            json!([hungarian("name"), english]),
+            true,
+        ),
+        (
+            "ENG",
+            Some("hungarian"),
+            json!([english, hungarian("category")]),
+            true,
+        ),
+        ("H.264", None, json!([]), true),
+        (
+            "GERMAN",
+            None,
+            json!([{ "language": "german", "from": "name" }]),
+            false,
+        ),
+    ] {
+        let name = format!("Quiet.Meadow.2021.1080p.WEB-DL.{tags}-GRP");
+        let release = json!({
+            "name": name, "bytes": 4 * GB,
+            "category_language": category, "added_dub": "hungarian",
+        });
+        let explained = explain("film", &["english"], json!([release])).await;
+        let release = by_name(&explained, &name);
+        assert_eq!(release["languages"], holds, "{tags} {category:?}");
+        let verdict = verdict(release, "languages") == "accept";
+        assert_eq!(verdict, taken, "{tags} {category:?}");
+    }
+}

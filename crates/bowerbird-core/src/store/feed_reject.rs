@@ -30,6 +30,8 @@ pub struct FeedReject {
     pub info_url: Option<String>,
     #[serde(default)]
     pub category_language: Option<Language>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub added_dub: Option<Language>,
     /// The ids its Tracker gave: a Release in another language matches the Title by them.
     #[serde(default, skip_serializing_if = "ExternalIds::is_empty")]
     pub ids: ExternalIds,
@@ -56,6 +58,7 @@ impl FeedReject {
             link: release.link.clone(),
             info_url: release.info_url.clone(),
             category_language: release.category_language,
+            added_dub: release.added_dub,
             ids: release.ids.clone(),
             seen_at,
             passed_over: false,
@@ -169,6 +172,7 @@ mod tests {
             info_url: Some("https://tracker.example/t/1".into()),
             info_hash: None,
             category_language: None,
+            added_dub: None,
             category: None,
         };
         FeedReject::of(title, &release, seen_at)

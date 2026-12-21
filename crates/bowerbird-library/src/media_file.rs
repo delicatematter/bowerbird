@@ -735,6 +735,7 @@ pub fn replace_in_place(
             info_url: None,
             grabbed_at: None,
             category_language: None,
+            added_dub: None,
             ..old.clone()
         };
         want::keep_first_file(connection, &old.part_id)?;
@@ -1781,6 +1782,10 @@ pub struct MediaFile {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(skip)]
     pub category_language: Option<Language>,
+    /// That Release's `added_dub`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(skip)]
+    pub added_dub: Option<Language>,
 }
 
 impl MediaFile {
@@ -1902,6 +1907,7 @@ fn record_with(
         info_url: placed_from.and_then(|release| release.info_url.clone()),
         grabbed_at: origin.and_then(|origin| origin.grabbed_at.map(str::to_owned)),
         category_language: placed_from.and_then(|release| release.category_language),
+        added_dub: placed_from.and_then(|release| release.added_dub),
     };
     write(connection, &recorded)?;
     Ok(recorded.id)
@@ -1937,6 +1943,7 @@ pub fn unrecorded(file: &NewMediaFile, read: &Result<Option<Container>, ReadFail
         info_url: None,
         grabbed_at: None,
         category_language: None,
+        added_dub: None,
     };
     take_read(&mut unrecorded, read, None);
     unrecorded

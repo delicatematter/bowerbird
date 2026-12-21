@@ -119,6 +119,8 @@ pub struct Contract<'a> {
     pub hosts: &'a Hosts,
     /// The Adapter's `plain_params`: query parameters its links may carry as they came.
     pub plain_params: &'a [String],
+    /// The Adapter's `added_dub`.
+    pub added_dub: Option<Language>,
     /// A Feed page, whose Listings must carry `published_at`.
     pub feed: bool,
     /// Drops count in `bowerbird_indexer_listings_dropped_total`; a test on recorded
@@ -393,6 +395,7 @@ impl Contract<'_> {
             info_url,
             info_hash,
             category_language: listing.language,
+            added_dub: self.added_dub,
             category: listing.category,
         })
     }

@@ -4,7 +4,9 @@ use std::sync::Arc;
 use crate::script::{ScriptFunction, ScriptHost};
 use crate::tracker::OWN_KEYS;
 use bowerbird_core::id::{AdapterId, ConfigItemId};
-use bowerbird_core::{ConfigKind, Kind, KindReceiver, SaveItems, ValidationError, url_field};
+use bowerbird_core::{
+    ConfigKind, Kind, KindReceiver, Language, SaveItems, ValidationError, url_field,
+};
 use bowerbird_http::RateLimit;
 use schemars::JsonSchema;
 use schemars::generate::SchemaSettings;
@@ -51,7 +53,7 @@ impl SignIn {
 // #1919: its keys are bare under the item until the project rules on a prefix.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-#[schemars(extend("x-order" = ["name", "url", "rate_limit", "hosts", "access", "link_access", "plain_params", "search", "sign_in", "session_cookie", "categories", "based_on", "source"]))]
+#[schemars(extend("x-order" = ["name", "url", "rate_limit", "hosts", "access", "link_access", "plain_params", "search", "sign_in", "session_cookie", "categories", "added_dub", "based_on", "source"]))]
 pub struct Adapter {
     /// The site's name as pages show it, like `Tracker One`.
     ///
@@ -102,6 +104,11 @@ pub struct Adapter {
     /// The site's own categories, each for films or shows.
     #[serde(default)]
     pub categories: BTreeMap<String, Kind>,
+    /// A language the site dubs beside the original audio.
+    ///
+    /// A Release whose name and category state only this language holds the original too.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub added_dub: Option<Language>,
     /// The built-in this is a copy of.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub based_on: Option<BasedOn>,
@@ -230,6 +237,15 @@ impl ConfigKind for Adapter {
                     "a query parameter's name, e.g. id",
                 ));
             }
+        }
+        if matches!(
+            self.added_dub,
+            Some(Language::Original | Language::NotEnglish)
+        ) {
+            errors.push(ValidationError::new(
+                "added_dub",
+                "a dub's language, e.g. hungarian",
+            ));
         }
         if let Some(based_on) = &self.based_on
             && built_in_yaml(&based_on.id).is_none()
@@ -522,6 +538,7 @@ mod tests {
             sign_in: vec![SignIn::Form],
             session_cookie: Some("a=b".to_owned()),
             categories: BTreeMap::new(),
+            added_dub: Some(Language::Original),
             based_on: None,
             source: "fn parse(response) { #{ listings: [] } }\nfn feed_request(a, b) { () }"
                 .to_owned(),
@@ -539,6 +556,7 @@ mod tests {
                 "access.0: lowercase letters, digits and _, e.g. api_key",
                 "access.1: a Tracker has its own `rate_limit`: use another name",
                 "session_cookie: a cookie's name, e.g. session",
+                "added_dub: a dub's language, e.g. hungarian",
                 "source: feed_request takes exactly one parameter",
                 "source: define fn search_request(input): the header calls for it",
                 "source: define fn login(input): the header calls for it",

@@ -500,6 +500,8 @@ pub enum StepDetail {
         published_at: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         category_language: Option<Language>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        added_dub: Option<Language>,
         /// The Tracker category it was listed under, as the Tracker names it; absent when it
         /// gave none, and on a step stored before categories were kept.
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -708,6 +710,7 @@ impl Ranking {
             &self.languages,
             &release.name,
             release.category_language,
+            release.added_dub,
             fit,
             release.seeders,
             &release.indexer_id,
@@ -2886,6 +2889,7 @@ mod tests {
             info_url: None,
             info_hash: Some("0123456789abcdef0123456789abcdef01234567".parse().unwrap()),
             category_language: None,
+            added_dub: None,
             category: None,
         }
     }

@@ -304,6 +304,7 @@ impl World {
             info_url: Some(info_url.to_owned()),
             info_hash: None,
             category_language,
+            added_dub: None,
             category: None,
         };
         let reject = kept(&title.id, &found, self.ago(hours));

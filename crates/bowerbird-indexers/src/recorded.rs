@@ -145,6 +145,7 @@ pub fn run_recorded(
         access: &access,
         hosts: &hosts,
         plain_params: &adapter.plain_params,
+        added_dub: adapter.added_dub,
         feed: recorded.function == RequestFunction::FeedRequest,
         counted: false,
     };

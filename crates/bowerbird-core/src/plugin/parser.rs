@@ -10,10 +10,10 @@ pub trait Parser: Send + Sync {
     /// A Release's name.
     fn parse(&self, name: &str) -> ParsedRelease;
 
-    /// Judge a Release through here, so its Category's language counts.
+    /// Judge a Release through here, so what its Tracker says of its languages counts.
     fn parse_release(&self, release: &Release) -> ParsedRelease {
         self.parse(&release.name)
-            .in_category(release.category_language)
+            .listed_as(release.category_language, release.added_dub)
     }
 
     /// A file's name, or its path in the Library: it proves only the HDR it states.

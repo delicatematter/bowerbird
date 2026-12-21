@@ -128,6 +128,7 @@ impl ProfileCheck {
             seeders: None,
             part_count: input.part_count,
             category_language: input.category_language,
+            added_dub: None,
             published_at: None,
             ids: Default::default(),
             category: None,

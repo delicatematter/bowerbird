@@ -1118,6 +1118,7 @@ impl Group {
                             part_count: Some(part_count),
                             // Their history names no Category of ours.
                             category_language: None,
+                            added_dub: None,
                             published_at: None,
                             ids: Default::default(),
                             category: None,
@@ -1164,6 +1165,7 @@ impl Group {
                             seeders: reject.seeders,
                             part_count: None,
                             category_language: reject.category_language,
+                            added_dub: reject.added_dub,
                             published_at: None,
                             ids: reject.ids.clone(),
                             category: None,
