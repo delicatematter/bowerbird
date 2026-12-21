@@ -1,8 +1,8 @@
 // pnpm check
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { changeCount, changesOf, moveLevel, nameRefusal, renameChanges, renamed, type Draft, type Saved } from "../src/tuner.ts";
-import type { Profile } from "../src/types.ts";
+import { changeCount, changesOf, moveLevel, nameRefusal, renameChanges, renamed, topReleases, type Draft, type Saved } from "../src/tuner.ts";
+import type { Profile, RankedRelease } from "../src/types.ts";
 
 const profile = (...resolutions: Profile["levels"][number]["resolution"][]): Profile => ({ levels: resolutions.map((resolution) => ({ resolution })) });
 const draft: Draft = { engine: {} as Draft["engine"], scoring: {}, trackers: {}, profiles: { mine: profile("720p", "2160p", "1080p"), other: profile("1080p") }, default: "mine" };
@@ -39,4 +39,18 @@ test("a name is refused when empty or a Profile's already here", () => {
   assert.equal(nameRefusal("", draft), "Required");
   assert.equal(nameRefusal("other", draft), "Taken");
   assert.equal(nameRefusal("fresh", draft), undefined);
+});
+
+const ranked = (name: string, total: number, marks: Partial<RankedRelease> = {}) => ({ name, held: false, best: false, score: { total, parts: [] }, ...marks }) as RankedRelease;
+const names = (releases: RankedRelease[]) => topReleases(releases).map((one) => one.name);
+
+test("a Title lists its ten best scores, highest first, a tie in the engine's order", () => {
+  const twelve = Array.from({ length: 12 }, (_, n) => ranked(`r${n}`, n * 10));
+  assert.deepEqual(names(twelve), ["r11", "r10", "r9", "r8", "r7", "r6", "r5", "r4", "r3", "r2"]);
+  assert.deepEqual(names([ranked("a", 5), ranked("out", 9, { cause: "rules" }), ranked("b", 5)]), ["out", "a", "b"]);
+});
+
+test("the held and the recommended Release keep a row among the ten", () => {
+  const twelve = Array.from({ length: 12 }, (_, n) => ranked(`r${n}`, 100 - n, { best: n === 9, held: n === 11 }));
+  assert.deepEqual(names(twelve), ["r0", "r1", "r2", "r3", "r4", "r5", "r6", "r7", "r9", "r11"]);
 });

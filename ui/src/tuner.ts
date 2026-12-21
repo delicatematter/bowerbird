@@ -1,7 +1,7 @@
 // Settings > Tuner (#2658): what is tried, held in memory until Apply. The engine ranks; nothing here scores or orders.
 import { same } from "./draft.ts";
 import { REQUIRED } from "./words.ts";
-import type { Change, Item, ItemOrigin, Level, Profile, ProfileListOutput, ReleaseRankInput, SaveFieldError, TrackerPoints } from "./types";
+import type { Change, Item, ItemOrigin, Level, Profile, ProfileListOutput, RankedRelease, ReleaseRankInput, SaveFieldError, TrackerPoints } from "./types";
 
 export const TUNER_PATH = "/settings/tuner";
 
@@ -116,6 +116,17 @@ export function rankInput(titleId: string, draft: Draft, saved: Saved): ReleaseR
     Object.entries(draft.profiles).filter(([id, profile]) => profile && !same(profile, saved.draft.profiles[id])),
   );
   return { title_id: titleId, engine: draft.engine, scoring: draft.scoring, trackers: draft.trackers, profiles };
+}
+
+/** How many Releases an open Title lists. */
+export const TOP = 10;
+
+/** The best-scored Releases, highest first, by the engine's scores. The held and the recommended ones always have a row. */
+export function topReleases(releases: RankedRelease[]): RankedRelease[] {
+  const marked = (one: RankedRelease) => one.held || one.best;
+  let room = TOP - releases.filter(marked).length;
+  // Stable: a tie keeps the engine's order.
+  return [...releases].sort((a, b) => b.score.total - a.score.total).filter((one) => marked(one) || room-- > 0);
 }
 
 /** Where a save's refusal shows: a setting's key as is, a Config item's field under its kind and id. */

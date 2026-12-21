@@ -413,7 +413,7 @@ export function DraftProvider({ children, onSaved, inHead }: { children: ReactNo
 }
 
 /** A page's count of changes, Save and Cancel: beside its head and again under its rows, or on a group's heading line. */
-export function SaveBar(props: { where: "top" | "bottom" | "head"; changes: number; saving: boolean; onSave: Parameters<typeof SaveCancel>[0]["onSave"]; onCancel: () => void }) {
+export function SaveBar(props: { where: "top" | "bottom" | "head"; submit?: Parameters<typeof SaveCancel>[0]["submit"]; changes: number; saving: boolean; onSave: Parameters<typeof SaveCancel>[0]["onSave"]; onCancel: () => void }) {
   const { where, changes } = props;
   // The other bars stay, drawn disabled with nothing changed, so an edit moves nothing (rule 34).
   if (changes === 0 && where === "bottom") return null;
@@ -421,7 +421,7 @@ export function SaveBar(props: { where: "top" | "bottom" | "head"; changes: numb
     <div className={`save-bar ${where}${changes > 0 ? "" : " idle"}`}>
       {/* The top bar keeps the count's room while it is empty, so the head beside it never runs under it. */}
       <span className="changed-count">{changes > 0 && `${changes} changed`}</span>
-      <SaveCancel disabled={props.saving} idle={changes === 0} onSave={props.onSave} onCancel={props.onCancel} />
+      <SaveCancel submit={props.submit} disabled={props.saving} idle={changes === 0} onSave={props.onSave} onCancel={props.onCancel} />
     </div>
   );
 }

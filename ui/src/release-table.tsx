@@ -1,7 +1,6 @@
 // Every list of Releases to choose from (#3033): held, recommended and ruled out read by the row's look, no column.
 import { Fragment, type ReactNode } from "react";
 import { ReleaseName } from "./common";
-import { signed } from "./tuner";
 import type { Quality } from "./types";
 import { qualityTags } from "./words";
 
@@ -14,6 +13,10 @@ export type ReleaseRowView = {
   /** Null where the list serves none: the list then has no Quality column. */
   quality?: Quality | null;
   score?: number;
+  /** The saved settings' score, while others are tried. */
+  scoreWas?: number;
+  /** What the row is, in a word, before its name. */
+  state?: string;
   /** Held, or picked in this list. */
   selected: boolean;
   recommended: boolean;
@@ -31,7 +34,7 @@ export type ReleaseRowView = {
   expansion?: ReactNode;
 };
 
-/** In the engine's served order, the ruled out after: Level and the language check rank before the score number. */
+/** A list without scores: the engine's served order, the ruled out after. One with scores comes sorted by them. */
 const ordered = (rows: ReleaseRowView[]) => [...rows.filter((row) => !row.out), ...rows.filter((row) => row.out)];
 
 export function ReleaseTable(props: { rows: ReleaseRowView[]; quality: boolean; score: boolean; action?: string; label?: string }) {
@@ -51,7 +54,7 @@ export function ReleaseTable(props: { rows: ReleaseRowView[]; quality: boolean; 
         </tr>
       </thead>
       <tbody>
-        {ordered(rows).map((row) => (
+        {(score ? rows : ordered(rows)).map((row) => (
           <Fragment key={row.name}>
             <Row row={row} quality={quality} score={score} action={action !== undefined} />
             {row.extra && (
@@ -77,6 +80,7 @@ function Row({ row, quality, score, action }: { row: ReleaseRowView; quality: bo
   return (
     <tr className={look} data-release={row.name} onClick={row.onToggle}>
       <td className="rel" title={row.name}>
+        {row.state && <strong className="release-state">{row.state}</strong>}
         {row.onToggle ? (
           <button
             type="button"
@@ -111,7 +115,12 @@ function Row({ row, quality, score, action }: { row: ReleaseRowView; quality: bo
           {reason}
         </td>
       )}
-      {score && <td className="num">{row.score === undefined ? "" : signed(row.score)}</td>}
+      {score && (
+        <td className="num release-score">
+          {row.scoreWas !== undefined && row.scoreWas !== row.score && <span className="muted">{row.scoreWas} → </span>}
+          {row.score}
+        </td>
+      )}
       {action && <td className="release-table-action">{row.action}</td>}
     </tr>
   );

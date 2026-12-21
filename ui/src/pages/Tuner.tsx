@@ -5,7 +5,7 @@ import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "
 import { call } from "../api";
 import { ErrorBox, ErrorWords, Loading, Spinner, announceChange, refusalWords, toOperationError, useChoices, useLoad } from "../common";
 import { same } from "../draft";
-import { FieldError, FieldKey, Input, UnitInput, useLeaveGuard } from "../fields";
+import { FieldError, FieldKey, Input, SaveBar, UnitInput, useLeaveGuard } from "../fields";
 import { useKeyColumn } from "../key-column";
 import { GB_PER_HOUR, PERCENT } from "../units";
 import { ButtonSecondary } from "../button";
@@ -34,6 +34,8 @@ import {
   renamed,
   savedOf,
   signed,
+  TOP,
+  topReleases,
   type Draft,
   type Engine,
   type Saved,
@@ -55,7 +57,7 @@ import type {
   Title,
   TitleListOutput,
 } from "../types";
-import { DONE_LABEL, countOf, dotJoined, pointKey, PREFER_HDR_WORD, RULED_OUT_LABEL, rateBytes, rateLabel, sizeLabel, typedName, percentValue } from "../words";
+import { DONE_LABEL, countOf, dotJoined, pointKey, PREFER_HDR_WORD, RELEASE_ROW_LABEL, RULED_OUT_LABEL, rateBytes, rateLabel, sizeLabel, typedName, percentValue } from "../words";
 import { fieldAt, useSettings } from "./SettingsBlocks";
 import { ResetIconButton } from "../icons";
 
@@ -86,7 +88,8 @@ export function Tuner() {
   return <Board saved={saved} fields={settings.value.fields} band={band} removeRefused={profiles.value.remove_refused} />;
 }
 
-const PLAN_WAIT_MS = 400;
+/** An edit is ranked and planned once typing stops this long. */
+const EDIT_WAIT_MS = 400;
 
 /** The searches Apply would queue (#2792), as `settings_save`'s plan of the draft counts them; 0 until it answers. */
 function usePlannedSearches(draft: Draft, saved: Saved): number {
@@ -105,7 +108,7 @@ function usePlannedSearches(draft: Draft, saved: Saved): number {
         (answer) => current && setSearches(answer.searches ?? 0),
         () => undefined,
       );
-    }, PLAN_WAIT_MS);
+    }, EDIT_WAIT_MS);
     return () => {
       current = false;
       clearTimeout(timer);
@@ -220,6 +223,22 @@ function Board({ saved, fields, band, removeRefused }: BoardProps) {
       <Fitting
         draft={draft}
         saved={saved}
+        // Its numbers are the pending ones: say so where they are read, with the page's Apply (nothing at rest).
+        bar={
+          changes > 0 && (
+            <SaveBar
+              where="head"
+              submit="Apply"
+              changes={changes}
+              saving={busy}
+              onSave={async () => {
+                await apply(); // It says Saved itself.
+                return false;
+              }}
+              onCancel={reset}
+            />
+          )
+        }
         onRanked={(id, one) =>
           setRanked((now) => {
             if (same(now[id], one)) return now;
@@ -735,7 +754,7 @@ function AddProfile({ draft, from: start, onClose, onAdd }: { draft: Draft; from
 type Offered = { title: Title; added: boolean };
 
 /** The Titles whose files arrived last; each ranks its stored search, and searches only once clicked. */
-function Fitting({ draft, saved, onRanked }: { draft: Draft; saved: Saved; onRanked: (id: string, ranked: Ranked | undefined) => void }) {
+function Fitting({ draft, saved, bar, onRanked }: { draft: Draft; saved: Saved; bar: ReactNode; onRanked: (id: string, ranked: Ranked | undefined) => void }) {
   const [offered, setOffered] = useState<Offered[]>();
   const [failed, setFailed] = useState<OperationError>();
   const [open, setOpen] = useState<string>();
@@ -755,7 +774,7 @@ function Fitting({ draft, saved, onRanked }: { draft: Draft; saved: Saved; onRan
   };
   return (
     <>
-      <ListHead title="Fitting" />
+      <ListHead title="Fitting" add={bar} />
       <div className="toolbar add-item">
         <TitleSearch onPick={add} />
       </div>
@@ -834,8 +853,18 @@ function TitleSearch({ onPick }: { onPick: (title: Title) => void }) {
   );
 }
 
+/** `value`, once it has stood still for EDIT_WAIT_MS. */
+function useSettled(value: string): string {
+  const [settled, setSettled] = useState(value);
+  useEffect(() => {
+    const timer = setTimeout(() => setSettled(value), EDIT_WAIT_MS);
+    return () => clearTimeout(timer);
+  }, [value]);
+  return settled;
+}
+
 /**
- * One Title: its stored search ranked under what the page tries, on every edit. Opened, it searches once (the
+ * One Title: its stored search ranked under what the page tries, once an edit settles. Opened, it searches once (the
  * engine skips a Title with a search younger than 12 hours) and lists its Releases.
  */
 function TitleRow(props: {
@@ -849,7 +878,10 @@ function TitleRow(props: {
 }) {
   const { title, draft, saved, open } = props;
   const input = useMemo(() => rankInput(title.id, draft, saved), [title.id, draft, saved]);
-  const asked = JSON.stringify(input);
+  const asked = useSettled(JSON.stringify(input));
+  const atRest = useMemo(() => JSON.stringify(rankInput(title.id, saved.draft, saved)), [title.id, saved]);
+  // The last ranking under the saved settings: what a pending score moved from.
+  const [savedRank, setSavedRank] = useState<ReleaseRankOutput>();
   const [rank, setRank] = useState<ReleaseRankOutput>();
   const [rankFailed, setRankFailed] = useState<OperationError>();
   const [asking, setAsking] = useState(false);
@@ -868,6 +900,7 @@ function TitleRow(props: {
       (answer) => {
         if (!current) return;
         setRank(answer);
+        if (asked === atRest) setSavedRank(answer);
         setRankFailed(undefined);
         latest.current.onRanked({ known: answer.searched_at !== null, differs: answer.differs });
       },
@@ -881,7 +914,8 @@ function TitleRow(props: {
     return () => {
       current = false;
     };
-  }, [asked, tick, asking]);
+    // An Apply moves what is saved, not what is tried: `differs` and the old scores follow it.
+  }, [asked, atRest, tick, asking]);
   // Opened the first time: one search ask (#2839), answered at once while the engine searches on (#2845).
   useEffect(() => {
     if (!open || searched) return;
@@ -914,6 +948,7 @@ function TitleRow(props: {
     <article className={`tuner-title${open ? " open" : ""}`} aria-label={title.name} aria-busy={searching || undefined} data-title={title.id}>
       <div className="tuner-title-head">
         <button type="button" className="tuner-title-name" aria-expanded={open} onClick={props.onToggle}>
+          <span className="tuner-chevron" aria-hidden="true" />
           <span className="tuner-title-words">{title.name}</span>
           {title.year != null && <span className="muted">{title.year}</span>}
         </button>
@@ -921,7 +956,12 @@ function TitleRow(props: {
           {title.profile_id ?? "None"}
           {rank && rank.profile_id !== title.profile_id && ` · ${rank.profile_id}`}
         </span>
-        {rank && rank.searched_at !== null && <span className="muted num">{countOf(rank.releases.length, "Release")}</span>}
+        {rank && rank.searched_at !== null && (
+          <span className="muted num">
+            {rank.releases.length > TOP && `Top ${TOP} of `}
+            {countOf(rank.releases.length, "Release")}
+          </span>
+        )}
         {/* A Locked Title takes nothing, so its list marks no row to take. */}
         {title.locked && <span className="muted">Locked</span>}
         {differs && (
@@ -944,12 +984,12 @@ function TitleRow(props: {
           )}
         </p>
       )}
-      {open && rank !== undefined && (rank.releases.length === 0 ? !searching && !failed && <p className="muted tuner-empty">Nothing</p> : <Releases releases={rank.releases} levels={profile?.levels ?? []} />)}
+      {open && rank !== undefined && (rank.releases.length === 0 ? !searching && !failed && <p className="muted tuner-empty">Nothing</p> : <Releases releases={rank.releases} was={savedRank?.releases ?? []} levels={profile?.levels ?? []} />)}
     </article>
   );
 }
 
-function Releases({ releases, levels }: { releases: RankedRelease[]; levels: Level[] }) {
+function Releases({ releases, was, levels }: { releases: RankedRelease[]; was: RankedRelease[]; levels: Level[] }) {
   const [shown, setShown] = useState<string>();
   const names = useNames();
   return (
@@ -957,13 +997,15 @@ function Releases({ releases, levels }: { releases: RankedRelease[]; levels: Lev
       <ReleaseTable
         quality
         score
-        rows={releases.map((release) => ({
+        rows={topReleases(releases).map((release) => ({
           name: release.name,
           tracker: release.indexer_id === null ? "" : names.tracker(release.indexer_id),
           sizeText: release.bytes != null && sizeLabel(release.bytes),
           seeders: release.seeders,
           quality: release.quality,
           score: release.score.total,
+          scoreWas: was.find((one) => one.name === release.name)?.score.total,
+          state: release.held ? RELEASE_ROW_LABEL.held : release.best ? RELEASE_ROW_LABEL.best : undefined,
           selected: release.held,
           recommended: release.best,
           out: refused(release),
@@ -1009,7 +1051,7 @@ function Why({ release, target }: { release: RankedRelease; target?: string | nu
         <code>total</code>
       </dt>
       <dd className="num tuner-total" data-total={release.score.total}>
-        {signed(release.score.total)}
+        {release.score.total}
       </dd>
       <dd />
     </dl>

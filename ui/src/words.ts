@@ -156,7 +156,7 @@ export const LENGTH_LABEL = { shorter: "Shorter", longer: "Longer" } as const;
 export const REMOVED_LABEL = "Removed";
 
 /** What a Save or Add button says once its save worked. */
-export const DONE_LABEL = { Save: "Saved", Add: "Added", "Switch to Active": "Switched" } as const;
+export const DONE_LABEL = { Save: "Saved", Apply: "Saved", Add: "Added", "Switch to Active": "Switched" } as const;
 
 /** An onboarding step passed over with Skip. */
 export const SKIPPED_LABEL = "Skipped";
@@ -652,6 +652,9 @@ export const FACT_LABEL: Record<Fact, string> = {
 
 /** A comparison's columns: the held file against a Release, or against a downloaded video (#2923). */
 export const COMPARISON_COLUMN_LABEL = { held: "Existing", release: "Release", new: "Downloaded", difference: "Difference" } as const;
+
+/** What a row of a Release list is, where the list says it in a word too: the held file, and the one Decide takes. */
+export const RELEASE_ROW_LABEL = { held: COMPARISON_COLUMN_LABEL.held, best: "Recommended" } as const;
 
 const UNKNOWN_FACT = "unknown";
 export const INCOMPLETE_WORD = "Incomplete";

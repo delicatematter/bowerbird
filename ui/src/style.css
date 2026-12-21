@@ -274,6 +274,7 @@ textarea,
 }
 
 .type-small,
+.release-state,
 .control-small,
 .tuner-levels th button,
 td button,
@@ -6995,7 +6996,7 @@ table.file-copies .file-copies-path {
   background: var(--ink);
 }
 
-/* Fitting: a row per Title; an open one lists its Releases in a box that scrolls by itself. */
+/* Fitting: a row per Title; an open one lists its top Releases. */
 .tuner-fitting {
   padding: 0;
 }
@@ -7005,6 +7006,7 @@ table.file-copies .file-copies-path {
 }
 
 .tuner-title-head {
+  position: relative;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -7029,9 +7031,47 @@ table.file-copies .file-copies-path {
   line-height: normal;
 }
 
-.tuner-title-name:hover {
+/* The name's button covers the whole row; the bin stands over it. */
+.tuner-title-name::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+
+.tuner-title-head .bin-button {
+  position: relative;
+}
+
+.tuner-title-head:hover {
+  background: var(--row-hover);
+}
+
+/* No press nudge: a transform would shrink the cover to the name between press and release, losing the click. */
+.tuner-title-name:is(:hover, :active) {
   background: none;
-  text-decoration: underline;
+  transform: none;
+}
+
+.tuner-title-name:focus-visible {
+  outline: none;
+}
+
+.tuner-title-name:focus-visible::after {
+  outline: 2px solid var(--beam);
+  outline-offset: -2px;
+}
+
+.tuner-chevron {
+  flex: none;
+  align-self: center;
+  width: 10px;
+  height: 6px;
+  background: var(--chevron) center / 10px 6px no-repeat;
+  transform: rotate(-90deg);
+}
+
+.tuner-title.open .tuner-chevron {
+  transform: none;
 }
 
 .tuner-spring {
@@ -7123,7 +7163,6 @@ button.bin-button:active {
 }
 
 .tuner-list {
-  max-height: 480px;
   overflow: auto;
   border-top: 1px solid var(--line-faint);
 }
@@ -7158,6 +7197,18 @@ button.bin-button:active {
 
 .release-table .release-tag {
   margin-right: var(--space-2);
+}
+
+.release-state {
+  margin-right: var(--space-5);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* Room for `old → new`, so an edit moves no column. */
+.release-score {
+  min-width: 8rem;
+  white-space: nowrap;
 }
 
 .release-table-name {
