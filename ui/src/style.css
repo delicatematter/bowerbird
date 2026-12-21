@@ -2573,6 +2573,11 @@ table.columns td {
   overflow-wrap: anywhere;
 }
 
+/* A connection name stays one word: Tracker One runs into its cell's padding rather than break. */
+table.config-rows td {
+  overflow-wrap: normal;
+}
+
 /* Advanced > Matching: an explainer and its example, one paragraph each. */
 table.matching td p {
   margin: 0;
@@ -5306,16 +5311,10 @@ tr:hover > td.row-actions > .confirm {
   margin-bottom: var(--space-6);
 }
 
-/* Name and Secrets start at the same place in every list on a page. */
+/* A list with no Secrets column keeps fixed columns too; the others are `ColumnTable`s. */
 @media (min-width: 720px) {
   .config-rows {
     table-layout: fixed;
-  }
-  .config-rows th:nth-child(1) {
-    width: 140px;
-  }
-  .config-rows th:nth-child(2) {
-    width: 280px;
   }
 }
 
@@ -6706,17 +6705,13 @@ button.bin-button:active {
   color: var(--red-text);
 }
 
-.tuner-spinner,
 .spinner {
+  display: inline-block;
   width: 12px;
   height: 12px;
   border: 2px solid var(--line);
   border-top-color: var(--beam);
-  animation: tuner-spin 0.8s linear infinite;
-}
-
-.spinner {
-  display: inline-block;
+  animation: spin 0.8s linear infinite;
 }
 
 /* A Test or Check running (#2978): the spinner sits over the word, which keeps the button's width. */
@@ -6737,7 +6732,7 @@ button.bin-button:active {
   border-radius: var(--radius-round);
 }
 
-@keyframes tuner-spin {
+@keyframes spin {
   to {
     transform: rotate(360deg);
   }

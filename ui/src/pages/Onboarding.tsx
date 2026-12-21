@@ -339,11 +339,11 @@ function AgentStep({ pathless, skip }: { pathless: boolean; skip: SkipButton }) 
         </dl>
       )}
       {refused && pathless && (
-        <div className="error-box" role="alert">
+        <ErrorBox>
           <p className="error-message">
             <Link to={stepPath("paths")}>{WARNING_KIND_LABEL.no_media_path}</Link>
           </p>
-        </div>
+        </ErrorBox>
       )}
       <p className="actions">
         <button type="button" className="primary" onClick={() => (pathless ? setRefused(true) : navigate("/"))}>
@@ -604,13 +604,13 @@ function ImportStep({ onNext, skip }: { onNext: () => void; skip: SkipButton }) 
         {mode && <HelpMark field={mode} name="Start in Shadow" />}
       </label>
       {refused.length > 0 && (
-        <div className="error-box" role="alert">
+        <ErrorBox>
           {refused.map((e) => (
             <p key={e.field + e.message} className="error-message">
               <code>{e.field}</code> {withCode(e.message)}
             </p>
           ))}
-        </div>
+        </ErrorBox>
       )}
       {save.error && <ErrorBox error={save.error} />}
       <p className="actions">

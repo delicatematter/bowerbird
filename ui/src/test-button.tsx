@@ -1,6 +1,7 @@
 // Every Test and Check button (#2978): a spinner over its word while it runs, at the button's own size, so nothing
 // beside it moves (rule 34). The answer is the row's state word, which each caller shows.
 import { useState, type Ref } from "react";
+import { Spinner } from "./common";
 
 export function TestButton(props: {
   verb?: "Test" | "Check";
@@ -25,7 +26,7 @@ export function TestButton(props: {
   return (
     <button ref={props.ref} type="button" className="test-button" aria-label={props.label} aria-busy={asking || undefined} disabled={props.disabled} onClick={run}>
       <span className="test-word">{verb}</span>
-      {asking && <span className="spinner" aria-hidden="true" />}
+      {asking && <Spinner />}
     </button>
   );
 }

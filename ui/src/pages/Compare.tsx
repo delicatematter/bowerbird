@@ -1,4 +1,5 @@
 // Shadow's Compare: a row per film or episode, what Sonarr or Radarr did beside what Bowerbird did, and why.
+import { Segment, Segmented } from "../segmented";
 import { Fragment, useState, type CSSProperties, type ReactNode } from "react";
 import { call } from "../api";
 import { PageHead } from "../page-head";
@@ -145,43 +146,28 @@ function Listed(props: {
         ))}
       </div>
       <div className="compare-counts">
-        <div className="segmented" role="group" aria-label="Outcome">
-          {outcomes.map(({ outcome, label, count }) => {
-            const on = filter.outcome === outcome && filter.differs == null;
-            return (
-              <button
-                key={label}
-                className={on ? "on" : undefined}
-                aria-pressed={on}
-                onClick={() => onFilter({ outcome, differs: null })}
-              >
-                {label}
-                <span className="figure tab-count">{count}</span>
-              </button>
-            );
-          })}
-        </div>
+        <Segmented label="Outcome">
+          {outcomes.map(({ outcome, label, count }) => (
+            <Segment key={label} on={filter.outcome === outcome && filter.differs == null} count={count} onClick={() => onFilter({ outcome, differs: null })}>
+              {label}
+            </Segment>
+          ))}
+        </Segmented>
         <Link to="/settings/warnings" className="compare-warnings">
           Warnings <span className="figure">{list.warnings}</span>
         </Link>
       </div>
       {counts.differed > 0 && (
-        <div className="segmented compare-diffs" role="group" aria-label="Differs">
+        <Segmented label="Differs" className="compare-diffs">
           {diffCounts(counts).map(({ differs, label, count }) => {
             const on = filter.differs === differs;
             return (
-              <button
-                key={differs}
-                className={on ? "on" : undefined}
-                aria-pressed={on}
-                onClick={() => onFilter({ outcome: null, differs: on ? null : differs })}
-              >
+              <Segment key={differs} on={on} count={count} onClick={() => onFilter({ outcome: null, differs: on ? null : differs })}>
                 {label}
-                <span className="figure tab-count">{count}</span>
-              </button>
+              </Segment>
             );
           })}
-        </div>
+        </Segmented>
       )}
       {counts.differed_by.their_nothing > 0 && (
         <div className="compare-why" aria-label={COMPARE_DIFF_WORDS.their_nothing}>

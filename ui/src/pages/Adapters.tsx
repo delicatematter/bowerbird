@@ -1,5 +1,5 @@
 // Settings > Trackers, under the Adapters headline: every Adapter, built in and added, in the same rows (#1820); a row opens its page (#1821).
-import { Th } from "../columns";
+import { CONNECTION_COLUMNS, ColumnTable, Th } from "../columns";
 import { useEffect, useRef } from "react";
 import { Help } from "../help";
 import { ListHead } from "../page-head";
@@ -63,7 +63,7 @@ export function Adapters() {
   return (
     <Anchored drawn>
       {head}
-      <table className="list stack config-rows">
+      <ColumnTable columns={CONNECTION_COLUMNS} className="list stack config-rows">
         <thead>
           <tr>
             <th>Name</th>
@@ -82,7 +82,7 @@ export function Adapters() {
             <RefusedRow key={`file/${file.id}`} file={file} columns={columns} />
           ))}
         </tbody>
-      </table>
+      </ColumnTable>
     </Anchored>
   );
 }

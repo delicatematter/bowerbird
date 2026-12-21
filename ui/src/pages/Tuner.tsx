@@ -4,7 +4,7 @@
 import { Th } from "../columns";
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { call } from "../api";
-import { ErrorBox, ErrorWords, Loading, announceChange, refusalWords, toOperationError, useChoices, useLoad } from "../common";
+import { ErrorBox, ErrorWords, Loading, Spinner, announceChange, refusalWords, toOperationError, useChoices, useLoad } from "../common";
 import { same } from "../draft";
 import { FieldError, FieldKey, Input, UnitInput, useLeaveGuard } from "../fields";
 import { GB_PER_HOUR, HOURS, PERCENT } from "../units";
@@ -900,7 +900,7 @@ function TitleRow(props: {
             ≠
           </span>
         )}
-        {searching && <span className="tuner-spinner" aria-label="Searching" />}
+        {searching && <Spinner label="Searching" />}
         <span className="tuner-spring" />
         {props.onRemove && <BinButton label={`Remove ${title.name}`} onClick={props.onRemove} />}
       </div>

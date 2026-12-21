@@ -1,3 +1,4 @@
+import { Segment, Segmented } from "../segmented";
 import { Fragment } from "react";
 import { call } from "../api";
 import { AttemptFacts, DownloadBar, Empty, ErrorBox, Joined, Loading, NoMatches, WantLine, When, mediaPathPage, remember, remembered } from "../common";
@@ -167,17 +168,13 @@ function headCount(listed: number, named: boolean, tab: Tab): string {
 function StateCounts({ counts, shown, onShow }: { counts: Counts; shown: Shown; onShow: (shown: Shown) => void }) {
   const buttons = tabsOf(counts);
   return (
-    <div className="segmented want-counts" role="group" aria-label="State">
-      {buttons.map((button) => {
-        const on = button.value === shown;
-        return (
-          <button key={button.value} className={on ? "on" : undefined} aria-pressed={on} onClick={() => onShow(button.value)}>
-            <span className={button.trouble ? "trouble" : undefined}>{button.label}</span>
-            <span className="figure tab-count">{button.wants}</span>
-          </button>
-        );
-      })}
-    </div>
+    <Segmented label="State" className="want-counts">
+      {buttons.map((button) => (
+        <Segment key={button.value} on={button.value === shown} count={button.wants} onClick={() => onShow(button.value)}>
+          <span className={button.trouble ? "trouble" : undefined}>{button.label}</span>
+        </Segment>
+      ))}
+    </Segmented>
   );
 }
 

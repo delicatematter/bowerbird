@@ -1,3 +1,4 @@
+import { Segment, Segmented } from "../segmented";
 import { type ReactNode, useEffect, useState } from "react";
 import { type OperationError, call } from "../api";
 import { PageHead } from "../page-head";
@@ -141,14 +142,13 @@ export function Warnings() {
           )
         }
         tabs={
-          <div className="segmented" role="group" aria-label="Show">
+          <Segmented label="Show">
             {filters.map(({ on, label, count, to }) => (
-              <button key={label} type="button" className={on ? "on" : undefined} aria-pressed={on} onClick={() => navigate(to)}>
+              <Segment key={label} on={on} count={count} onClick={() => navigate(to)}>
                 {label}
-                <span className="figure tab-count">{count}</span>
-              </button>
+              </Segment>
             ))}
-          </div>
+          </Segmented>
         }
       />
       {failed && <ErrorBox error={failed} />}

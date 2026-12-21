@@ -1,9 +1,9 @@
 // Search results to pick from, shared by adding and by matching a Want whose name was ambiguous.
-import { Joined, KindTag, Poster, Year } from "./common";
+import { Joined, TitleResult } from "./common";
 import { lengthAgainst } from "./rematch";
 import { Link } from "./router";
 import type { Found, TitleMetadata } from "./types";
-import { CURRENT_MATCH_LABEL, LENGTH_LABEL, REMOVED_LABEL, durationLabel, withoutYear } from "./words";
+import { CURRENT_MATCH_LABEL, LENGTH_LABEL, REMOVED_LABEL, durationLabel } from "./words";
 
 /**
  * `ownTitleId`: the unmatched Title being matched, whose own entry gets no mark. `matchedTitleId`: a matched
@@ -26,14 +26,7 @@ export function Candidates(props: {
         return (
           <li key={`${title.kind}:${title.ids.tmdb_id ?? title.name}`} className="candidate">
             <button type="button" className="result" disabled={current} onClick={() => onPick(title)}>
-              <Poster url={title.poster} small />
-              <span className="result-words">
-                <span>
-                  <span className="card-name">{withoutYear(title.name, title.year)}</span>
-                  {title.year != null && <span className="muted"> (<Year year={title.year} />)</span>} <KindTag kind={title.kind} />
-                </span>
-                {heldSeconds && listed ? <Lengths held={heldSeconds} listed={listed} /> : null}
-              </span>
+              <TitleResult title={title}>{heldSeconds && listed ? <Lengths held={heldSeconds} listed={listed} /> : null}</TitleResult>
             </button>
             {current ? (
               <span className="known">{CURRENT_MATCH_LABEL}</span>

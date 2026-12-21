@@ -1,4 +1,5 @@
 // The Scope picker, shared by adding a Want and changing one on the show page.
+import { Segment, Segmented } from "./segmented";
 import { chosenStart, cleared, episodeToggled, inScope, seasonOn, seasonToggled } from "./scope-adding";
 import { Switch } from "./switch";
 import type { Part, PartNumber, Scope, ShowStatus } from "./types";
@@ -152,19 +153,14 @@ export function ScopePicker(props: {
     <div className="scope">
       {seasons.length > 0 && (
         <div className="scope-head">
-          <div className="segmented" role="group" aria-label="Which episodes">
-            <button
-              type="button"
-              className={chosen ? undefined : "on"}
-              aria-pressed={chosen === undefined}
-              onClick={() => onChange({ ...scope, selection: "all" })}
-            >
+          <Segmented label="Which episodes">
+            <Segment on={chosen === undefined} onClick={() => onChange({ ...scope, selection: "all" })}>
               Every episode
-            </button>
-            <button type="button" className={chosen ? "on" : undefined} aria-pressed={chosen !== undefined} onClick={() => chosen || onChange(chosenStart(scope, episodes))}>
+            </Segment>
+            <Segment on={chosen !== undefined} onClick={() => chosen || onChange(chosenStart(scope, episodes))}>
               Choose seasons or episodes
-            </button>
-          </div>
+            </Segment>
+          </Segmented>
           {chosen && (
             <button type="button" disabled={empty} onClick={() => onChange(cleared(scope))}>
               Clear episodes

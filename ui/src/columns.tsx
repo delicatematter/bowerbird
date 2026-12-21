@@ -22,3 +22,6 @@ export function ColumnTable({ columns, className, children }: { columns: Columns
 export function Th({ tip, className, children }: { tip?: string; className?: string; children: string }) {
   return <th className={className}>{tip ? <Help tip={tip} about={children} head={children} /> : children}</th>;
 }
+
+/** Name and Secrets start at the same place in every connection list; the other columns share what is left. */
+export const CONNECTION_COLUMNS: Columns = { name: "connections", widths: ["140px", "280px"] };

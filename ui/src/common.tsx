@@ -42,6 +42,7 @@ import {
   pillClass,
   tone,
   shownError,
+  withoutYear,
 } from "./words";
 import { Help, tipText } from "./help";
 
@@ -420,11 +421,14 @@ export function NotFound({ back = { to: "/", label: "Library" } }: { back?: { to
   );
 }
 
-/** An operation's refusal, its whole message as text: a `?` is for a place with no room (design language rule 30). Its `hint` is for agents. */
-export function ErrorBox({ error }: { error: OperationError }) {
+/**
+ * An operation's refusal, its whole message as text: a `?` is for a place with no room (design language rule 30). Its `hint`
+ * is for agents. `children`: lines of `.error-message`, where the refusal is not one OperationError.
+ */
+export function ErrorBox(props: { error: OperationError } | { children: ReactNode }) {
   return (
     <div className="error-box" role="alert">
-      <p className="error-message">{withCode(capitalized(shownError(error.message)))}</p>
+      {"error" in props ? <p className="error-message">{withCode(capitalized(shownError(props.error.message)))}</p> : props.children}
     </div>
   );
 }
@@ -485,6 +489,11 @@ export function NoMatches({ clear }: { clear: () => void }) {
 
 export function Loading() {
   return <p className="loading">Loading…</p>;
+}
+
+/** A turning ring. `label` names what runs, where no word beside it does. */
+export function Spinner({ label }: { label?: string }) {
+  return label ? <span className="spinner" role="status" aria-label={label} /> : <span className="spinner" aria-hidden="true" />;
 }
 
 export function StatePill({ state, label, to }: { state: PartState | WantState; label: string; to?: string }) {
@@ -618,6 +627,24 @@ export function KindTag({ kind }: { kind: Kind }) {
 /** A Title's year, in the one style every page draws a year in. */
 export function Year({ year }: { year?: number | null }) {
   return year != null ? <span className="figure">{year}</span> : <>Year unknown</>;
+}
+
+/** A found Title in a list to pick from: poster, name, year and kind, then `fact`; `children` on a line below. */
+export function TitleResult(props: { title: { name: string; year?: number | null; kind: Kind; poster?: string | null }; fact?: string; children?: ReactNode }) {
+  const { title } = props;
+  return (
+    <>
+      <Poster url={title.poster} small />
+      <span className="result-words">
+        <span>
+          <span className="card-name">{withoutYear(title.name, title.year)}</span>
+          {title.year != null && <span className="muted"> (<Year year={title.year} />)</span>} <KindTag kind={title.kind} />
+          {props.fact && <span className="muted figure"> {props.fact}</span>}
+        </span>
+        {props.children}
+      </span>
+    </>
+  );
 }
 
 /** A Title's Tags; `onRemove` adds a button to each, `pending` grays the ones being saved. */

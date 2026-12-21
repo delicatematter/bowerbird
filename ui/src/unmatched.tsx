@@ -1,3 +1,4 @@
+import { Segment, Segmented } from "./segmented";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { call, type OperationError } from "./api";
 import { Empty, ErrorBox, Loading, announceChange, toOperationError, useAction, useLoad } from "./common";
@@ -528,13 +529,13 @@ export function TitleSearch(props: {
     <div ref={panel} className="identify">
       <form className="toolbar" onSubmit={search}>
         {kinds.length > 1 && (
-          <div className="segmented" role="group" aria-label="Kind">
+          <Segmented label="Kind">
             {kinds.map((k) => (
-              <button key={k} type="button" className={kind === k ? "on" : undefined} aria-pressed={kind === k} onClick={() => setKind(k)}>
+              <Segment key={k} on={kind === k} onClick={() => setKind(k)}>
                 {kindWord(k)}
-              </button>
+              </Segment>
             ))}
-          </div>
+          </Segmented>
         )}
         <input
           type="search"

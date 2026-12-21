@@ -9,9 +9,18 @@ export function Bin() {
   );
 }
 
-export function BinButton(props: { label: string; onClick?: () => void; opener?: Ref<HTMLButtonElement>; disabled?: boolean }) {
+// `remove`: the wider bin of a value's list rows in Settings.
+export function BinButton(props: { label: string; onClick?: () => void; opener?: Ref<HTMLButtonElement>; disabled?: boolean; remove?: boolean }) {
   return (
-    <button ref={props.opener} type="button" className="bin-button" aria-label={props.label} disabled={props.disabled} onClick={props.onClick}>
+    <button
+      ref={props.opener}
+      type="button"
+      className={props.remove ? "remove bin-button" : "bin-button"}
+      title={props.remove ? "Remove" : undefined}
+      aria-label={props.label}
+      disabled={props.disabled}
+      onClick={props.onClick}
+    >
       <Bin />
     </button>
   );

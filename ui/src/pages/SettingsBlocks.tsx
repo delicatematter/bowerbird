@@ -1,11 +1,12 @@
 // What a Settings subpage edits of Config and the settings: only the keys and Config kinds
 // `settings-homes.json` gives it, each drawn from its Field.
+import { CONNECTION_COLUMNS, ColumnTable } from "../columns";
 import { Fragment, useEffect, useRef, useState, type CSSProperties, type DragEvent, type ReactNode } from "react";
 import { ResetIconButton } from "../icons";
 import { ApiError, call, type OperationError } from "../api";
 import { BinButton } from "../bin";
 import { Confirm, useConfirm } from "../confirm";
-import { Empty, ErrorBox, ItemTrouble, Loading, NotFound, PathName, announceChange, toOperationError, useAction, useLibraryConfig, useLoad, useMediaPaths, refusalWords, When, withCode } from "../common";
+import { Empty, ErrorBox, ItemTrouble, Loading, Spinner, NotFound, PathName, announceChange, toOperationError, useAction, useLibraryConfig, useLoad, useMediaPaths, refusalWords, When, withCode } from "../common";
 import { FolderState, folderOf, overlapOf, useFolderCheck } from "../folder-check";
 import { RULE_KINDS, defaultKey, kindsWord, movedPast, put, tagSuggestions, tagsOf, type RuleKind } from "../placement-rules";
 import { useLocation } from "../router";
@@ -13,7 +14,8 @@ import { refusalWords as scanRefusalWords } from "../scan";
 import { AddressCell, SecretsCell, itemSecrets } from "../secrets-column";
 import { DraftProvider, FieldEditor, Input, NotSetUp, PinnedText, useSecretList, FieldError, FieldKey, HelpMark, type InForce, RequiredMark, SecretNamesUnder, errorLookup, useDraft, useShown, type Access } from "../fields";
 import { defaults, same } from "../draft";
-import { AddButton, DraftDialog, DraftPage } from "../form";
+import { AddButton } from "../add-button";
+import { DraftDialog, DraftPage } from "../form";
 import { ListHead } from "../page-head";
 import { ExplainPanel } from "../explain-placement";
 import { useFocusBack } from "../panel";
@@ -675,7 +677,7 @@ function TestedRows(props: { kind: string; items: Item[]; onEdit: (id: string) =
   const secrets = useSecretList();
   return (
     <>
-      <table className="list stack config-rows">
+      <ColumnTable columns={CONNECTION_COLUMNS} className="list stack config-rows">
         <thead>
           <tr>
             <th>Name</th>
@@ -699,7 +701,7 @@ function TestedRows(props: { kind: string; items: Item[]; onEdit: (id: string) =
             />
           ))}
         </tbody>
-      </table>
+      </ColumnTable>
       {failed && <ErrorBox error={failed} />}
     </>
   );
@@ -1562,7 +1564,7 @@ function ProbeMark({ probed }: { probed?: Probed }) {
     case undefined:
       return null;
     case "running":
-      return <span className="spinner" role="status" aria-label={PROBE_LABEL.running} />;
+      return <Spinner label={PROBE_LABEL.running} />;
     case "found":
       return (
         <span className="probe-found" role="img" aria-label={PROBE_LABEL.found}>

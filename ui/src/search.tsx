@@ -3,6 +3,7 @@
 // once typing pauses, in one list with each title once. A result Bowerbird holds or wants
 // shows its state and opens it; any other opens the add dialog. Every step is an operation
 // an agent calls the same way.
+import { Segment, Segmented } from "./segmented";
 import { Fragment, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { AskAgain } from "./cancel-want";
 import { Dialog } from "./form";
@@ -21,6 +22,7 @@ import {
   useChoices,
   useLoad,
   useMediaPaths,
+  TitleResult,
   Year,
 } from "./common";
 import { searchDrawn, searchGone, typingIn } from "./search-early";
@@ -413,14 +415,7 @@ function ResultRow(props: {
     >
       <div className="search-line">
         <button type="button" className="search-main" disabled={added?.status === "adding"} onClick={props.onChoose}>
-          <Poster url={title.poster} small />
-          <span className="result-words">
-            <span>
-              <span className="card-name">{withoutYear(title.name, title.year)}</span>
-              {title.year != null && <span className="muted"> (<Year year={title.year} />)</span>} <KindTag kind={title.kind} />
-              {props.fact && <span className="muted figure"> {props.fact}</span>}
-            </span>
-          </span>
+          <TitleResult title={title} fact={props.fact} />
           {state}
         </button>
         {wanted && known?.want_id && known.ask_again && offers(wanted, "ask_again") && (
@@ -654,21 +649,13 @@ export function AddDialog(props: {
         )}
         <dt>Release</dt>
         <dd>
-          <div className="segmented" role="radiogroup" aria-label="Release">
+          <Segmented label="Release" radio>
             {(["best", "pick"] as const).map((one) => (
-              <button
-                key={one}
-                type="button"
-                role="radio"
-                aria-checked={asked === one}
-                className={asked === one ? "on" : undefined}
-                disabled={one === "pick" && asked !== "pick" && !pickAt}
-                onClick={() => setRelease(one)}
-              >
+              <Segment key={one} on={asked === one} disabled={one === "pick" && asked !== "pick" && !pickAt} onClick={() => setRelease(one)}>
                 {RELEASE_CHOICE_LABEL[one]}
-              </button>
+              </Segment>
             ))}
-          </div>
+          </Segmented>
           {show && !pickAt && <Help tip="search.pick_release" about={RELEASE_CHOICE_LABEL.pick} />}
           {nothing && <span className="muted"> {nothing}</span>}
         </dd>

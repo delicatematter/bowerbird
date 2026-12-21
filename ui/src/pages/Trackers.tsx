@@ -6,7 +6,7 @@ import { call } from "../api";
 import { PageHead } from "../page-head";
 import { When, Empty, ErrorBox, ItemTrouble, Loading, SeedingWords, useLoad } from "../common";
 import { useSecretList } from "../fields";
-import { AddButton } from "../form";
+import { AddButton } from "../add-button";
 import { SecretsCell, itemSecrets } from "../secrets-column";
 import { Help } from "../help";
 import type { LiveMessage } from "../live";

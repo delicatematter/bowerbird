@@ -1,3 +1,4 @@
+import { Segment, Segmented } from "../segmented";
 import { type ReactNode, useEffect, useId, useMemo, useState } from "react";
 import { MAX_PAGE, call } from "../api";
 import { Empty, ErrorBox, Loading, NoMatches, type Loaded, useChoices, useLoad, useWatchSync } from "../common";
@@ -113,37 +114,23 @@ export function Library() {
     if (onUnmatched && unmatched.shown === false) redirect("/");
   }, [onUnmatched, unmatched.shown]);
   const tabRow = (
-    <div className="segmented" role="group" aria-label="Media path">
+    <Segmented label="Media path">
       {[
         { id: "", label: "Everything", titles: whole && view?.all },
         ...(listed.status === "ready" ? listed.value.mediaPaths : []).map((id) => ({ id, label: id, titles: view?.tabs.get(id) ?? 0 })),
-      ].map((tab) => {
-        const on = !onUnmatched && tab.id === filters.mediaPath;
-        return (
-          <button
-            key={tab.id}
-            className={on ? "on" : undefined}
-            aria-pressed={on}
-            onClick={() => setFilters({ mediaPath: tab.id })}
-          >
-            <span className="tab-name" title={tab.id || undefined}>
-              {tab.label}
-            </span>
-            {tab.titles !== undefined && <span className="figure tab-count">{tab.titles}</span>}
-          </button>
-        );
-      })}
+      ].map((tab) => (
+        <Segment key={tab.id} on={!onUnmatched && tab.id === filters.mediaPath} count={tab.titles} onClick={() => setFilters({ mediaPath: tab.id })}>
+          <span className="tab-name" title={tab.id || undefined}>
+            {tab.label}
+          </span>
+        </Segment>
+      ))}
       {unmatched.shown && (
-        <button
-          className={onUnmatched ? "on" : undefined}
-          aria-pressed={onUnmatched}
-          onClick={() => redirect("/?unmatched")}
-        >
+        <Segment on={onUnmatched} count={unmatched.total} onClick={() => redirect("/?unmatched")}>
           Unmatched
-          <span className="figure tab-count">{unmatched.total}</span>
-        </button>
+        </Segment>
       )}
-    </div>
+    </Segmented>
   );
 
   if (onUnmatched) {

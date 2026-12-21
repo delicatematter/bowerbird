@@ -2,7 +2,8 @@
 // edits wait in one Draft until its Save sends them all in one settings_save.
 import { createContext, Fragment, useContext, useEffect, useId, useState, type KeyboardEvent, type ReactNode } from "react";
 import { call, type OperationError } from "./api";
-import { Bin } from "./bin";
+import { AddButton } from "./add-button";
+import { BinButton } from "./bin";
 import { ErrorBox, announceChange, toOperationError, useCopy, useLoad, withCode } from "./common";
 import { ProfileSelect } from "./profile-select";
 import { SecretBox } from "./secret-box";
@@ -1074,7 +1075,7 @@ function ListInput(props: {
         disabled={props.disabled}
       />
     ) : (
-      <AddEntryButton label={props.label} disabled={props.disabled} onAdd={() => props.onChange(rowAdded(items, item))} />
+      <AddButton quiet thing={`to ${props.label}`} disabled={props.disabled} onClick={() => props.onChange(rowAdded(items, item))} />
     );
   if (item.shape === "group") {
     return (
@@ -1111,7 +1112,7 @@ function ListInput(props: {
                   </td>
                 ))}
                 <td className="row-end">
-                  <RemoveButton label={`${props.label} ${index + 1}`} disabled={props.disabled} onRemove={() => remove(index)} />
+                  <BinButton remove label={`Remove ${props.label} ${index + 1}`} disabled={props.disabled} onClick={() => remove(index)} />
                   {errorAt(index) && <FieldError>{errorAt(index)}</FieldError>}
                 </td>
               </tr>
@@ -1127,7 +1128,7 @@ function ListInput(props: {
       {items.map((entry, index) => (
         <span key={index} className="list-row">
           <Input field={item} value={entry} disabled={props.disabled} label={`${props.label} ${index + 1}`} onChange={(v) => set(index, v)} />
-          <RemoveButton label={`${props.label} ${index + 1}`} disabled={props.disabled} onRemove={() => remove(index)} />
+          <BinButton remove label={`Remove ${props.label} ${index + 1}`} disabled={props.disabled} onClick={() => remove(index)} />
           {errorAt(index) && <FieldError>{errorAt(index)}</FieldError>}
         </span>
       ))}
@@ -1160,10 +1161,11 @@ function MapInput(props: {
           <div key={index} className="map-row">
             <input type="text" className="map-key" aria-label={`${props.label} key ${index + 1}`} value={key} disabled={props.disabled} onChange={(e) => rename(key, e.target.value)} />
             <Input field={item} value={value} disabled={props.disabled} label={`${props.label}.${key}`} errors={props.errors} onChange={(v) => props.onChange({ ...map, [key]: v })} />
-            <RemoveButton
-              label={`${props.label}.${key}`}
+            <BinButton
+              remove
+              label={`Remove ${props.label}.${key}`}
               disabled={props.disabled}
-              onRemove={() => props.onChange(Object.fromEntries(entries.filter(([k]) => k !== key)))}
+              onClick={() => props.onChange(Object.fromEntries(entries.filter(([k]) => k !== key)))}
             />
             {error && <FieldError>{error}</FieldError>}
           </div>
@@ -1315,25 +1317,7 @@ function AddBox(props: {
           ))}
         </datalist>
       )}
-      <button type="button" disabled={!ok} onClick={add}>
-        {props.what ? `Add ${props.what}` : "Add"}
-      </button>
+      <AddButton quiet thing={props.what} label={props.what ? `Add ${props.what}` : undefined} disabled={!ok} onClick={add} />
     </div>
-  );
-}
-
-export function AddEntryButton(props: { label: string; disabled: boolean; onAdd: () => void }) {
-  return (
-    <button type="button" aria-label={`Add to ${props.label}`} disabled={props.disabled} onClick={props.onAdd}>
-      Add
-    </button>
-  );
-}
-
-export function RemoveButton(props: { label: string; disabled: boolean; onRemove: () => void }) {
-  return (
-    <button type="button" className="remove bin-button" title="Remove" aria-label={`Remove ${props.label}`} disabled={props.disabled} onClick={props.onRemove}>
-      <Bin />
-    </button>
   );
 }

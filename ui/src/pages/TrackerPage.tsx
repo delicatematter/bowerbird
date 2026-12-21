@@ -3,7 +3,8 @@ import { useState, type ReactNode } from "react";
 import { call } from "../api";
 import { ErrorBox, Loading, NotFound, When, announceChange, toOperationError, useAction, useLoad, useMediaPaths } from "../common";
 import { Confirm, useConfirm } from "../confirm";
-import { type Access, DraftProvider, FieldEditor, FieldError, HelpMark, Input, type InputProps, RemoveButton, SecretNamesUnder, useDraft } from "../fields";
+import { BinButton } from "../bin";
+import { type Access, DraftProvider, FieldEditor, FieldError, HelpMark, Input, type InputProps, SecretNamesUnder, useDraft } from "../fields";
 import { frequencyUnit, unitWords } from "../units";
 import { same } from "../draft";
 import { DraftPage } from "../form";
@@ -254,7 +255,7 @@ function AccessRows({ field, item, names, value, disabled, errors, onChange }: I
             <span className="access-value">
               <Input field={item} value={map[name]} disabled={disabled} label={key} errors={errors} onChange={(v) => onChange({ ...map, [name]: v })} />
               {!names.includes(name) && (
-                <RemoveButton label={key} disabled={disabled} onRemove={() => onChange(Object.fromEntries(Object.entries(map).filter(([k]) => k !== name)))} />
+                <BinButton remove label={`Remove ${key}`} disabled={disabled} onClick={() => onChange(Object.fromEntries(Object.entries(map).filter(([k]) => k !== name)))} />
               )}
               {error && <FieldError>{error}</FieldError>}
             </span>

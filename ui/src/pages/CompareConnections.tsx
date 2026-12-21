@@ -1,4 +1,5 @@
 // Settings > Connections: the Sonarr and Radarr Compare reads, one row each (#1806).
+import { CONNECTION_COLUMNS, ColumnTable } from "../columns";
 import { useState, type ReactNode } from "react";
 import { ApiError, call, type OperationError } from "../api";
 import { Empty, ErrorBox, Loading, announceChange, toOperationError } from "../common";
@@ -6,7 +7,8 @@ import { ADDRESS_PLACEHOLDER, SOURCES, connectionSave, type Source } from "../co
 import { BinButton } from "../bin";
 import { Confirm, useConfirm } from "../confirm";
 import { FieldError, FieldKey, HelpMark, useSecretList } from "../fields";
-import { AddButton, Dialog } from "../form";
+import { AddButton } from "../add-button";
+import { Dialog } from "../form";
 import { Help } from "../help";
 import { ListHead } from "../page-head";
 import { SecretBox } from "../secret-box";
@@ -62,7 +64,7 @@ export function CompareConnections() {
       ) : stored.length === 0 ? (
         <Empty title="No Compare connections" />
       ) : (
-        <table className="list stack config-rows compare-connections">
+        <ColumnTable columns={CONNECTION_COLUMNS} className="list stack config-rows compare-connections">
           <thead>
             <tr>
               <th>Name</th>
@@ -85,7 +87,7 @@ export function CompareConnections() {
               />
             ))}
           </tbody>
-        </table>
+        </ColumnTable>
       )}
       {failed && <ErrorBox error={failed} />}
       {open && settings.status === "ready" && (
