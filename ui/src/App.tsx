@@ -81,14 +81,15 @@ function Shell({ user, onChanged }: { user: User; onChanged: () => void }) {
   }, [opens]);
   useEffect(() => {
     if (path === "/settings") redirect(FIRST_SETTINGS + location.search);
+    // Warnings lived at /warnings before they moved under Settings.
+    const old = /^\/warnings(\/.*)?$/.exec(path);
+    if (old) redirect(WARNINGS_PATH + (old[1] ?? "") + location.search);
   }, [path]);
   const mode = useMode();
   const [titleTab, setTitleTab] = useState<LitTab>();
   const tab = titleTab !== undefined && path === `/titles/${titleTab.titleId}` ? titleTab.tab : undefined;
   const on = (prefix: string) => path === prefix || path.startsWith(`${prefix}/`);
   const warnings = useOpenWarnings();
-  // With no Warnings entry, its page lights Settings, where its side list entry is. /start is on no entry.
-  const onWarnings = warnings > 0 && on(WARNINGS_PATH);
   return (
     <>
       <SkipLink />
@@ -117,10 +118,7 @@ function Shell({ user, onChanged }: { user: User; onChanged: () => void }) {
                 <span className="nav-word">Activity</span>
               </Link>
             ))}
-          {warnings > 0 && <WarningsLink open={warnings} current={onWarnings} />}
-          <Link to="/settings" current={!onWarnings && on("/settings")}>
-            <span className="nav-word">Settings</span>
-          </Link>
+          <SettingsLink open={warnings} current={on("/settings")} />
         </nav>
         <SearchBar />
         <span className="account">
@@ -190,15 +188,17 @@ function SignOut({ onDone }: { onDone: () => void }) {
   );
 }
 
-/** Shown while a Warning is open and not dismissed, with how many. */
-function WarningsLink({ open, current }: { open: number; current: boolean }) {
+/** Opens Warnings while one is open and not dismissed, else the first Settings page; the badge counts them. */
+function SettingsLink({ open, current }: { open: number; current: boolean }) {
   const words = countOf(open, "open Warning");
   return (
-    <Link to={WARNINGS_PATH} current={current}>
-      <span className="nav-word">Warnings</span>
-      <span className="nav-count alert" title={words} aria-label={words}>
-        {open}
-      </span>
+    <Link to={open > 0 ? WARNINGS_PATH : FIRST_SETTINGS} current={current}>
+      <span className="nav-word">Settings</span>
+      {open > 0 && (
+        <span className="nav-count alert" title={words} aria-label={words}>
+          {open}
+        </span>
+      )}
     </Link>
   );
 }
