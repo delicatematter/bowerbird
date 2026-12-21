@@ -11,6 +11,9 @@ const sizeOf = (minutes?: number | null) => (bytesPerHour: number | null) => {
   return minutes ? sizeLabel((bytesPerHour * minutes) / 60) : rateLabel(bytesPerHour);
 };
 
+/** A Level's name: its resolution, and "prefer HDR" after it. */
+export const levelLabel = (level: LevelSummary) => `${choiceWords(level.resolution)}${level.prefer_hdr ? `, ${PREFER_HDR}` : ""}`;
+
 /** A Profile's Levels, best first, in force: `two_hours` has the defaults filled in. */
 export function ProfileLevels({ levels, minutes }: { levels: LevelSummary[]; minutes?: number | null }) {
   const shown = sizeOf(minutes);
@@ -27,10 +30,7 @@ export function ProfileLevels({ levels, minutes }: { levels: LevelSummary[]; min
       <tbody>
         {levels.map((level, index) => (
           <tr key={index}>
-            <td>
-              {choiceWords(level.resolution)}
-              {level.prefer_hdr && `, ${PREFER_HDR}`}
-            </td>
+            <td>{levelLabel(level)}</td>
             <td className="num">{shown(perHour(level.two_hours.min))}</td>
             <td className="num">{shown(perHour(level.two_hours.target))}</td>
             <td className="num">{shown(perHour(level.two_hours.max))}</td>

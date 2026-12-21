@@ -12,6 +12,7 @@ import {
   WantLine,
   WantPill,
   useAction,
+  useChoices,
   useLoad,
   type Loaded,
   ReleaseName,
@@ -108,6 +109,7 @@ import {
 } from "../words";
 import type { PickAt } from "../release-pick";
 import { TitlePick, partsOf, useSeasonRead } from "../title-pick";
+import { levelLabel } from "../profile-levels";
 import { ProfileSetting } from "../profile-select";
 import { SavedSwitch } from "../saved-switch";
 import { type Frame, framesOf, LABELED_FRAMES } from "../frames";
@@ -122,7 +124,7 @@ import { TrackerName, useNames, type Names } from "../tracker-names";
 import { Switch } from "../switch";
 import { ColumnTable, type Columns } from "../columns";
 import { useConfirm } from "../confirm";
-import { HeadActions, SearchFacts, MediaPathValue, MoveTo, Rematch, TitleHead, useAttempt, useWantDetail, type HeadPanel } from "../title-head";
+import { HeadActions, HeadPanels, SearchFacts, MediaPathValue, TitleHead, useAttempt, useWantDetail, type HeadPanel } from "../title-head";
 
 /** The header tab a Title's page lights. */
 type TitleTab = "library" | "wants";
@@ -283,6 +285,7 @@ export function TitlePage(props: { titleId: string; onTab: (lit: LitTab) => void
         actions={
           <HeadActions title={title} want={want} wantState={loaded.value.want_state} parts={parts} downloads={downloads} panel={panel} onPanel={setPanel} />
         }
+        panel={<HeadPanels title={title} want={want} files={files} panel={panel} onPanel={setPanel} />}
         facts={
           <Facts
             summary={loaded.value}
@@ -299,8 +302,6 @@ export function TitlePage(props: { titleId: string; onTab: (lit: LitTab) => void
       />
 
       {(!want || !want.matched) && <Identify title={title} />}
-      {panel && "rematch" in panel && <Rematch title={title} files={files} onDone={() => setPanel(undefined)} />}
-      {panel && "move" in panel && <MoveTo title={title} onDone={() => setPanel(undefined)} />}
       {picking && (!show || picking.season == null) && pickPanel}
 
       {addDialog}
@@ -525,124 +526,148 @@ function Facts(props: {
   const held = show ? undefined : files[0];
   // Keyed as HeadActions keys it, so the page reads the Want once.
   const detail = useWantDetail(props.want, summary.want_state);
+  // One season's head says its count already.
+  const seasons = new Set(parts.map((each) => each.season)).size;
+  const judged = held && upgradeWord(held, !title.locked && title.profile_id != null);
+  const choices = useChoices();
+  const profile = choices.status === "ready" ? choices.value.profiles.find((one) => one.id === title.profile_id) : undefined;
+  const level = held?.level != null ? profile?.levels[held.level - 1] : undefined;
   return (
-    <dl className="facts">
-      {headWant ? (
-        <>
-          <dt>State</dt>
-          <dd className="film-state">
-            <WantWord want={headWant} state={summary.want_state} kind={title.kind} />
-            {/* Not out yet, a Want's line that names the out date stands for it. */}
-            {part && (part.out || !linesOutDate(headWant)) && <ReleaseDate part={part} />}
-            <FilmWantAgain part={part} again={again} />
-            {part?.state === "skipped" && onWant && (
-              <button type="button" onClick={onWant}>
-                {wantLabel(true)}
-              </button>
-            )}
-          </dd>
-        </>
-      ) : show ? (
-        <>
-          <dt>State</dt>
-          <dd>
-            <ShowState summary={summary} />
-          </dd>
-        </>
-      ) : (
-        part && (
+    <div className="title-facts">
+      <dl className="facts">
+        {headWant ? (
           <>
             <dt>State</dt>
             <dd className="film-state">
-              <PartWord
-                part={part}
-                download={downloads.find((d) => d.part_ids.includes(part.id))}
-                gone={gone}
-                upgrade={upgrades.get(part.id)}
-                broken={notWhole(summary)}
-              />
-              <ReleaseDate part={part} />
-              <UpgradeRelease upgrade={upgrades.get(part.id)} />
+              <WantWord want={headWant} state={summary.want_state} kind={title.kind} />
+              {/* Not out yet, a Want's line that names the out date stands for it. */}
+              {part && (part.out || !linesOutDate(headWant)) && <ReleaseDate part={part} />}
               <FilmWantAgain part={part} again={again} />
-              {part.state === "skipped" && onWant && (
+              {part?.state === "skipped" && onWant && (
                 <button type="button" onClick={onWant}>
                   {wantLabel(true)}
                 </button>
               )}
             </dd>
           </>
-        )
-      )}
-      <FilesNotFound summary={summary} />
-      {show && parts.length > 0 && (
-        <>
-          <dt>Episodes</dt>
-          <dd>
-            {/* "episodes", as on a season's head (#1863). */}
-            {countsWords(
-              {
-                ...(headWant?.matched ? headWant.progress : restOf(summary)),
-                available: summary.parts_available,
-                parts: summary.parts_out_all,
-              },
-              "episode",
-              headWant ? WANT_STATE_LABEL[headWant.state] : titleState(summary).word,
-            )}
-          </dd>
-        </>
-      )}
-      {headWant && detail && <SearchFacts want={detail} parts={parts} />}
-      {show && summary.bytes > 0 && (
-        <>
-          <dt>Size</dt>
-          <dd>{sizeLabel(summary.bytes)}</dd>
-        </>
-      )}
-      {released.length > 0 && (
-        <>
-          <dt>Released</dt>
-          <dd>
-            {released.join(" · ")}
-          </dd>
-        </>
-      )}
-      <dt>Media path</dt>
-      <dd>
-        <MediaPathValue title={title} />
-      </dd>
-      <dt>Profile</dt>
-      <dd>
-        <ProfileSetting
-          title={title}
-          current={title.profile_id}
-          // None puts a held Title back with no Profile and its Want canceled (BEHAVIORS 2.17).
-          onChoose={(profile_id) => call<TitleSetOutput>("title_set", { title_id: title.id, profile_id: profile_id || null })}
-          none={summary.parts_available > 0}
-          minutes={spanMinutes(part?.running)}
-          beside={held && <UpgradePill file={held} profiled={!title.locked && title.profile_id != null} />}
-        />
-      </dd>
-      <dt>
-        Locked <Help about="Locked" tip="title.locked" />
-      </dt>
-      <dd>
-        <SavedSwitch
-          label="Locked"
-          on={title.locked}
-          onSet={(locked) =>
-            call<TitleSetOutput>("title_set", { title_id: title.id, locked }).then((changed) => sayChanged(title, changed))
-          }
-        />
-      </dd>
-      {show && offersNewEpisodes(title.status) && (
-        <>
-          <dt>New episodes</dt>
-          <dd>
-            <NewEpisodes title={title} want={props.want} downloads={downloads} onAsk={onAsk} />
-          </dd>
-        </>
-      )}
-    </dl>
+        ) : show ? (
+          <>
+            <dt>State</dt>
+            <dd>
+              <ShowState summary={summary} />
+            </dd>
+          </>
+        ) : (
+          part && (
+            <>
+              <dt>State</dt>
+              <dd className="film-state">
+                <PartWord
+                  part={part}
+                  download={downloads.find((d) => d.part_ids.includes(part.id))}
+                  gone={gone}
+                  upgrade={upgrades.get(part.id)}
+                  broken={notWhole(summary)}
+                />
+                <ReleaseDate part={part} />
+                <UpgradeRelease upgrade={upgrades.get(part.id)} />
+                <FilmWantAgain part={part} again={again} />
+                {part.state === "skipped" && onWant && (
+                  <button type="button" onClick={onWant}>
+                    {wantLabel(true)}
+                  </button>
+                )}
+              </dd>
+            </>
+          )
+        )}
+        <FilesNotFound summary={summary} />
+        {show && seasons > 1 && (
+          <>
+            <dt>Episodes</dt>
+            <dd>
+              {/* "episodes", as on a season's head (#1863). */}
+              {countsWords(
+                {
+                  ...(headWant?.matched ? headWant.progress : restOf(summary)),
+                  available: summary.parts_available,
+                  parts: summary.parts_out_all,
+                },
+                "episode",
+                headWant ? WANT_STATE_LABEL[headWant.state] : titleState(summary).word,
+              )}
+            </dd>
+          </>
+        )}
+        {headWant && detail && <SearchFacts want={detail} parts={parts} />}
+        {show && summary.bytes > 0 && (
+          <>
+            <dt>Size</dt>
+            <dd>{sizeLabel(summary.bytes)}</dd>
+          </>
+        )}
+        {released.length > 0 && (
+          <>
+            <dt>Released</dt>
+            <dd>
+              {released.join(" · ")}
+            </dd>
+          </>
+        )}
+        <dt>Media path</dt>
+        <dd>
+          <MediaPathValue title={title} />
+        </dd>
+        <dt>
+          Locked <Help about="Locked" tip="title.locked" />
+        </dt>
+        <dd>
+          <SavedSwitch
+            label="Locked"
+            on={title.locked}
+            onSet={(locked) =>
+              call<TitleSetOutput>("title_set", { title_id: title.id, locked }).then((changed) => sayChanged(title, changed))
+            }
+          />
+        </dd>
+        {show && offersNewEpisodes(title.status) && (
+          <>
+            <dt>
+              New episodes <Help about="New episodes" tip="title.new_episodes" />
+            </dt>
+            <dd>
+              <NewEpisodes title={title} want={props.want} downloads={downloads} onAsk={onAsk} />
+            </dd>
+          </>
+        )}
+      </dl>
+      {/* Its own column, so its Levels fill the room beside the facts. */}
+      <dl className="facts">
+        <dt>Profile</dt>
+        <dd>
+          <ProfileSetting
+            title={title}
+            current={title.profile_id}
+            // None puts a held Title back with no Profile and its Want canceled (BEHAVIORS 2.17).
+            onChoose={(profile_id) => call<TitleSetOutput>("title_set", { title_id: title.id, profile_id: profile_id || null })}
+            none={summary.parts_available > 0}
+            minutes={spanMinutes(part?.running)}
+          />
+        </dd>
+        {judged && (
+          <>
+            {/* The Level the held file meets, and whether a better one is looked for. */}
+            <dt>Level</dt>
+            <dd>
+              {level ? levelLabel(level) : "None"}
+              {!level && <Help text={judged.help} about="Level" />}
+              {" · "}
+              <span className="pill">{judged.word}</span>
+            </dd>
+          </>
+        )}
+      </dl>
+    </div>
   );
 }
 
@@ -721,7 +746,7 @@ function Film(props: { titleId: string; parts: Part[]; files: TitleFile[]; incom
   const download = part && downloads.find((d) => d.part_ids.includes(part.id));
   if (!download && files.length === 0) return null;
   return (
-    <section className="panel">
+    <section className="panel file-panel">
       <h2>{files.length === 0 ? "Download" : files.length > 1 ? "Files" : "File"}</h2>
       {download && <RunningDownload titleId={titleId} jobs={jobs} download={download} />}
       {files.length > 0 && <Files files={files} incomplete={incomplete} longer={longer} />}
@@ -1312,17 +1337,6 @@ function fileHover(file: TitleFile, names: Names): string {
   const grabbed = file.grabbed_at && `Grabbed ${momentLabel(file.grabbed_at, Date.now())}`;
   const origin = file.release_name && [file.release_name, file.indexer_id && names.tracker(file.indexer_id), grabbed, file.info_hash && `Info hash ${file.info_hash}`].filter(Boolean).join(" · ");
   return [facts, origin, ...trackLines(file.tracks).map(({ kind, line }) => `${kind} ${line}`)].filter(Boolean).join("\n");
-}
-
-/** How the Title's Profile judges a held film; its Level, or why it meets none, behind a question mark. */
-function UpgradePill({ file, profiled }: { file: TitleFile; profiled: boolean }) {
-  const judged = upgradeWord(file, profiled);
-  if (!judged) return null;
-  return (
-    <span className="key-end">
-      <span className="pill">{judged.word}</span> <Help text={judged.help} about={judged.word} />
-    </span>
-  );
 }
 
 const RELEASES: [keyof DatedPart["release_dates"], string][] = [

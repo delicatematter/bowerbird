@@ -4,7 +4,9 @@ import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } fr
 import { call } from "./api";
 import { AskAgain, CancelWant } from "./cancel-want";
 import { AttemptFacts, ErrorBox, KindTag, Loading, Poster, ReleaseName, Tags, mediaPathPage, useAction, useLoad, useMediaPaths, Year } from "./common";
-import { Confirm, useConfirm } from "./confirm";
+import { ButtonPrimary, ButtonSecondary } from "./button";
+import { Confirm } from "./confirm";
+import { Help } from "./help";
 import { FieldError } from "./fields";
 import { named } from "./live";
 import { MissedWords, missedMore } from "./missed-words";
@@ -19,6 +21,7 @@ import type {
   DownloadProgress,
   MatchAttemptListOutput,
   Missed,
+  OperationError,
   Part,
   PlacementExplainOutput,
   TagListOutput,
@@ -70,9 +73,11 @@ export function TitleHead(props: {
   /** What the page shows of the Title, when it is not the Title itself: the browser title says it (`page-name.ts`). */
   page?: string;
   actions: ReactNode;
+  /** The panel a head button opened, under the buttons (`HeadPanels`). */
+  panel?: ReactNode;
   facts: ReactNode;
 }) {
-  const { title, minutes, posterTo, lead, actions, facts, page } = props;
+  const { title, minutes, posterTo, lead, actions, panel, facts, page } = props;
   const show = isShow(title.kind);
   return (
     <header className="title-head">
@@ -112,6 +117,7 @@ export function TitleHead(props: {
         </p>
         {lead}
         <div className="actions head-actions">{actions}</div>
+        {panel}
         <TagEditor title={title} />
       </div>
       {facts}
@@ -119,8 +125,8 @@ export function TitleHead(props: {
   );
 }
 
-/** The panel a head button has open: Pick Release at a film, season or episode, Change match, or Move to. */
-export type HeadPanel = { pick: PickAt } | { rematch: true } | { move: true } | undefined;
+/** The panel a head button has open: Pick Release at a film, season or episode, Change match, Move to or Remove. */
+export type HeadPanel = { pick: PickAt } | { rematch: true } | { move: true } | { remove: true } | undefined;
 
 /**
  * Ask again, Search now, Pick Release, Change match…, Cancel Want…, Move to… and Remove…, each where its rule offers it.
@@ -147,6 +153,7 @@ export function HeadActions(props: {
   const picking = panel !== undefined && "pick" in panel;
   const rematching = panel !== undefined && "rematch" in panel;
   const moving = panel !== undefined && "move" in panel;
+  const removing = panel !== undefined && "remove" in panel;
   return (
     <>
       {want && detail?.ask_again && offers(want.state, "ask_again") && <AskAgain want={want} scope={detail.ask_again} />}
@@ -164,9 +171,23 @@ export function HeadActions(props: {
           Move to…
         </button>
       )}
-      <Remove title={title} wanted={!asks(want)} />
+      {/* At the row's far end, apart from the routine actions. */}
+      <button type="button" className="head-remove" aria-pressed={removing} onClick={() => onPanel(removing ? undefined : { remove: true })}>
+        Remove…
+      </button>
     </>
   );
+}
+
+/** Change match, Move to and Remove open here, under the head's buttons; Pick Release opens where it was asked. */
+export function HeadPanels(props: { title: Title; want: Want | WantDetail | null; files: TitleFile[]; panel: HeadPanel; onPanel: (panel: HeadPanel) => void }) {
+  const { title, want, files, panel, onPanel } = props;
+  const close = () => onPanel(undefined);
+  if (panel === undefined) return null;
+  if ("rematch" in panel) return <Rematch title={title} files={files} onDone={close} />;
+  if ("move" in panel) return <MoveTo title={title} onDone={close} />;
+  if ("remove" in panel) return <Remove title={title} wanted={!asks(want)} onDone={close} />;
+  return null;
 }
 
 /** The Want's full read, as `want_get` serves it; the Want itself when it already is one. */
@@ -258,7 +279,7 @@ function ChangeMatch({ title, open, onToggle }: { title: Title; open: boolean; o
 }
 
 /** Pick another entry for a matched Title; its files and Want stay. Opens on its name field; Escape gives focus back to Change match. */
-export function Rematch({ title, files, onDone }: { title: Title; files: TitleFile[]; onDone: () => void }) {
+function Rematch({ title, files, onDone }: { title: Title; files: TitleFile[]; onDone: () => void }) {
   const pick = useAction();
   const panel = useFocusBack<HTMLElement>(onDone);
   useEffect(() => panel.current?.querySelector("input")?.focus(), []);
@@ -283,7 +304,7 @@ export function Rematch({ title, files, onDone }: { title: Title; files: TitleFi
 /**
  * Move to (#2128): `title_move`'s plan for the Media path picked, then the move it showed. Nothing is picked until the person picks (#2194): until then only what holds for every pick shows.
  */
-export function MoveTo({ title, onDone }: { title: Title; onDone: () => void }) {
+function MoveTo({ title, onDone }: { title: Title; onDone: () => void }) {
   const [plan, setPlan] = useState<TitleMoveOutput>();
   const [chosen, setChosen] = useState<string>();
   const planning = useAction();
@@ -316,38 +337,32 @@ export function MoveTo({ title, onDone }: { title: Title; onDone: () => void }) 
       <h2>Move to</h2>
       {!plan && planning.pending && <Loading />}
       {plan && (
-        <Confirm
-          as="div"
-          action={moving.pending ? "Moving…" : "Move"}
-          busy={busy}
-          refused={!shown || shown.refused.length > 0}
-          onConfirm={() => shown && apply(shown)}
-          onBack={onDone}
-        >
-          <div className="move-to">
-            <span>
-              <label htmlFor={select}>Media path</label>{" "}
-              <select
-                id={select}
-                value={chosen ?? ""}
-                disabled={busy}
-                onChange={(e) => {
-                  setChosen(e.target.value);
-                  void preview(e.target.value);
-                }}
-              >
-                {chosen === undefined && (
-                  <option value="" disabled>
-                    None
-                  </option>
-                )}
-                {plan.offered.map((id) => (
-                  <option key={id} value={id}>
-                    {id === plan.by_rules ? `${id} · ${BY_RULES_LABEL}` : id}
-                  </option>
-                ))}
-              </select>
-            </span>
+        <div className="move-to">
+          <span>
+            <label htmlFor={select}>Media path</label>{" "}
+            <select
+              id={select}
+              autoFocus
+              value={chosen ?? ""}
+              disabled={busy}
+              onChange={(e) => {
+                setChosen(e.target.value);
+                void preview(e.target.value);
+              }}
+            >
+              {chosen === undefined && (
+                <option value="" disabled>
+                  None
+                </option>
+              )}
+              {plan.offered.map((id) => (
+                <option key={id} value={id}>
+                  {id === plan.by_rules ? `${id} · ${BY_RULES_LABEL}` : id}
+                </option>
+              ))}
+            </select>
+          </span>
+          {plan.files.length > 0 && (
             <div className="table-scroll">
               <table className="stack">
                 <thead>
@@ -378,33 +393,41 @@ export function MoveTo({ title, onDone }: { title: Title; onDone: () => void }) 
                 </tbody>
               </table>
             </div>
-            {shown?.copies && (
-              <dl className="facts">
-                <dt>Needs</dt>
-                <dd className="figure">{sizeLabel(shown.needs_bytes)}</dd>
-                <dt>Free</dt>
-                <dd className="figure">{shown.free_bytes == null ? "Unknown" : sizeLabel(shown.free_bytes)}</dd>
-                {shown.deletes_folder && (
-                  <>
-                    <dt>Deletes</dt>
-                    <dd>
-                      <code>{shown.deletes_folder}</code>
-                    </dd>
-                  </>
-                )}
-              </dl>
-            )}
-            {shown && shown.refused.length > 0 && (
-              <ul>
-                {shown.refused.map((refusal) => (
-                  <li key={`${refusal.cause}:${refusal.reason}`}>
-                    <span className="pill pill-trouble">{MOVE_REFUSED_LABEL[refusal.cause]}</span> {refusal.reason}
-                  </li>
-                ))}
-              </ul>
-            )}
+          )}
+          {shown?.copies && (
+            <dl className="facts">
+              <dt>Needs</dt>
+              <dd className="figure">{sizeLabel(shown.needs_bytes)}</dd>
+              <dt>Free</dt>
+              <dd className="figure">{shown.free_bytes == null ? "Unknown" : sizeLabel(shown.free_bytes)}</dd>
+              {shown.deletes_folder && (
+                <>
+                  <dt>Deletes</dt>
+                  <dd>
+                    <code>{shown.deletes_folder}</code>
+                  </dd>
+                </>
+              )}
+            </dl>
+          )}
+          {shown && shown.refused.length > 0 && (
+            <ul>
+              {shown.refused.map((refusal) => (
+                <li key={`${refusal.cause}:${refusal.reason}`}>
+                  <span className="pill pill-trouble">{MOVE_REFUSED_LABEL[refusal.cause]}</span> {refusal.reason}
+                </li>
+              ))}
+            </ul>
+          )}
+          <div className="actions">
+            <ButtonPrimary disabled={busy || !shown || shown.refused.length > 0} onClick={() => shown && apply(shown)}>
+              {moving.pending ? "Moving…" : "Move"}
+            </ButtonPrimary>
+            <ButtonSecondary disabled={busy} onClick={onDone}>
+              Cancel
+            </ButtonSecondary>
           </div>
-        </Confirm>
+        </div>
       )}
       {planning.error && <ErrorBox error={planning.error} />}
       {moving.error && <ErrorBox error={moving.error} />}
@@ -412,38 +435,58 @@ export function MoveTo({ title, onDone }: { title: Title; onDone: () => void }) 
   );
 }
 
-/** Says what removing does to the files and its Want, from `title_remove`'s plan, before it happens. */
-function Remove({ title, wanted }: { title: Title; wanted: boolean }) {
-  const confirm = useConfirm<TitleRemoveOutput>();
-  const plan = confirm.asking;
-  const action = useAction();
-  const busy = action.pending;
-  const ask = () => action.run(() => call<TitleRemoveOutput>("title_remove", { title_id: title.id, plan: true }), confirm.ask);
-  // A refused apply closes the confirm, so "Remove…" plans again.
+/**
+ * Says what removing does to the files and its Want, from `title_remove`'s plan, before it happens. A plan refused
+ * (Shadow while removing deletes files) leaves Remove off, its reason behind the `?`.
+ */
+function Remove({ title, wanted, onDone }: { title: Title; wanted: boolean; onDone: () => void }) {
+  const [plan, setPlan] = useState<TitleRemoveOutput>();
+  const planning = useAction();
+  const removing = useAction();
+  const busy = planning.pending || removing.pending;
+  const panel = useFocusBack<HTMLElement>(onDone);
+  const ask = () => planning.run(() => call<TitleRemoveOutput>("title_remove", { title_id: title.id, plan: true }), setPlan);
+  useEffect(() => {
+    void ask();
+  }, []);
+  // A refused apply plans again, so Remove applies only what is shown.
   const apply = (shown: TitleRemoveOutput) =>
-    action.run(
-      () =>
-        call<TitleRemoveOutput>("title_remove", { title_id: title.id, deletes_files: shown.deletes_files }).catch((e: unknown) => {
-          confirm.done();
-          throw e;
-        }),
-      () => {
-        say({ word: REMOVED_LABEL, ...titleNamed(title) });
-        navigate("/");
-      },
-    );
+    removing
+      .run(
+        () => call<TitleRemoveOutput>("title_remove", { title_id: title.id, deletes_files: shown.deletes_files }),
+        () => {
+          say({ word: REMOVED_LABEL, ...titleNamed(title) });
+          navigate("/");
+        },
+      )
+      .then((removed) => {
+        if (!removed) {
+          setPlan(undefined);
+          void ask();
+        }
+      });
+  const refusal = planning.error && !TRANSIENT.includes(planning.error.kind) ? planning.error : undefined;
   return (
-    <>
-      {plan ? (
+    <section ref={panel} className="panel">
+      <h2>Remove</h2>
+      {!plan && !refusal && planning.pending && <Loading />}
+      {(plan || refusal) && (
         <Confirm
           as="div"
-          action={busy ? "Removing…" : plan.deletes_files && plan.files > 0 ? "Remove and delete files" : "Remove"}
+          action={removing.pending ? "Removing…" : plan?.deletes_files && plan.files > 0 ? "Remove and delete files" : "Remove"}
           busy={busy}
-          onConfirm={() => apply(plan)}
-          onBack={confirm.back}
+          refused={!plan}
+          onConfirm={() => plan && apply(plan)}
+          onBack={onDone}
         >
           {removeTitleQuestion(title, plan, wanted)}
-          {plan.kept.length > 0 && (
+          {refusal && (
+            <>
+              {" "}
+              <Help text={refusal.message} about="Remove" />
+            </>
+          )}
+          {plan && plan.kept.length > 0 && (
             <>
               {" "}Kept, shared with others:
               <ul>
@@ -454,15 +497,15 @@ function Remove({ title, wanted }: { title: Title; wanted: boolean }) {
             </>
           )}
         </Confirm>
-      ) : (
-        <button ref={confirm.opener} type="button" disabled={busy} onClick={ask}>
-          Remove…
-        </button>
       )}
-      {action.error && <ErrorBox error={action.error} />}
-    </>
+      {planning.error && !refusal && <ErrorBox error={planning.error} />}
+      {removing.error && <ErrorBox error={removing.error} />}
+    </section>
   );
 }
+
+/** A plan that failed for these may work on a retry: its error shows in full, not as a refusal. */
+const TRANSIENT: OperationError["kind"][] = ["unavailable", "internal"];
 
 /**
  * A Want's last and next search, each last search that took nothing on a line under it: why its missing Parts are not on

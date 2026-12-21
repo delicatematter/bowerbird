@@ -1,4 +1,5 @@
 // The Scope picker, shared by adding a Want and changing one on the show page.
+import { Help } from "./help";
 import { Segment, Segmented } from "./segmented";
 import { chosenStart, cleared, episodeToggled, inScope, seasonOn, seasonToggled } from "./scope-adding";
 import { Switch } from "./switch";
@@ -95,12 +96,18 @@ export function ScopePicker(props: {
             {seasonLabel(season.season)}{" "}
             <span className="muted">
               {whole
-                ? `all ${season.episodes.length} episodes, and any added later`
+                ? `all ${season.episodes.length} episodes`
                 : picked(season)
                   ? `${picked(season)} of ${countOf(open.length, "episode")}`
                   : countOf(open.length, "episode")}
               {!whole && held > 0 && ` · ${held} ${PART_STATE_LABEL.available.toLowerCase()}`}
             </span>
+            {whole && (
+              <>
+                {" "}
+                <Help tip="search.whole_season" about={seasonLabel(season.season)} />
+              </>
+            )}
           </span>
         </label>
         {open.length > 0 && (

@@ -1200,6 +1200,7 @@ main {
 .search-line {
   display: flex;
   align-items: center;
+  gap: var(--space-4);
 }
 
 .results {
@@ -1260,12 +1261,6 @@ main {
   display: inline-flex;
   align-items: center;
   gap: var(--space-4);
-}
-
-.search-add {
-  color: var(--ink);
-  font-weight: 600;
-  white-space: nowrap;
 }
 
 .search-failed p {
@@ -2320,9 +2315,37 @@ td .field-error {
 
 .title-head .facts {
   grid-column: 2;
-  grid-template-columns: max-content minmax(0, 1fr);
+  /* At least "New episodes ?" wide, so a film's and a show's values start at one edge. */
+  grid-template-columns: minmax(7.5rem, max-content) minmax(0, 1fr);
   min-width: 15rem;
   margin: var(--space-3) 0 0;
+}
+
+/* The facts, and the Profile with its Levels as a column beside them; they stack when the row runs out. */
+.title-head .title-facts {
+  grid-column: 2;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: start;
+  gap: 0 var(--space-10);
+}
+
+.title-facts > .facts:first-child {
+  flex: 1 1 22rem;
+}
+
+.title-facts > .facts + .facts {
+  flex: 0 1 auto;
+}
+
+/* Remove stands apart from the routine actions, at the row's far end. */
+.head-actions > .head-remove {
+  margin-left: auto;
+}
+
+/* Change match, Move to and Remove open under the head's buttons. */
+.title-head > div > .panel {
+  margin: var(--space-6) 0 0;
 }
 
 /* A head label never wraps (#2005). */
@@ -2423,6 +2446,13 @@ td .field-error {
   color: var(--ink);
 }
 
+/* A Tag that cannot be removed is plain text: no border, as nothing in it can be clicked (rule 12). */
+.tag.fixed {
+  border-color: transparent;
+  background: none;
+  padding-inline: 0;
+}
+
 /* Sent, and waiting for the server to agree. */
 .tag.pending {
   opacity: 0.55;
@@ -2447,11 +2477,14 @@ td .field-error {
   margin: 0;
 }
 
-/* Move to's plan takes the row; Move and Keep it sit under it. */
-.confirm > .move-to {
-  flex-basis: 100%;
+/* Move to's pick, its plan, then Move and Cancel. */
+.move-to {
   display: grid;
   gap: var(--space-4);
+}
+
+.move-to > .actions {
+  margin-top: 0;
 }
 
 /* Collapsible items: a season, an Activity Job. */
@@ -2486,6 +2519,7 @@ td .field-error {
 
 .season > summary::before,
 .action-group > summary::before,
+.scope summary::before,
 .placement .caret,
 .fold .caret {
   content: "";
@@ -2500,6 +2534,7 @@ td .field-error {
 
 .season[open] > summary::before,
 .action-group[open] > summary::before,
+.scope details[open] > summary::before,
 .placement[aria-expanded="true"] .caret,
 .fold[aria-expanded="true"] .caret {
   transform: rotate(90deg);
@@ -2820,15 +2855,32 @@ table:not(.rows) > tbody > tr.more > td {
   padding-block: var(--space-6);
 }
 
+/* The File panel sits as History does: its head a season's height, its table flush with the frame. */
+.file-panel {
+  padding: 0;
+}
+
+.file-panel > h2:first-child {
+  display: flex;
+  align-items: center;
+  min-height: 60px;
+  margin: 0;
+  padding: var(--space-5) var(--space-7);
+}
+
+.file-panel > :not(h2, table) {
+  margin: 0 var(--space-7) var(--space-6);
+}
+
 /* A table that is a framed panel's body shares the panel's frame, so no frame stands inside a frame. */
-:is(.season > table, .season > .table-scroll > table) {
+:is(.season > table, .season > .table-scroll > table, .file-panel > table) {
   border: 0;
   border-top: 1px solid var(--line-faint);
   border-radius: 0 0 var(--radius) var(--radius);
   background: none;
 }
 
-.season table > :is(thead, tbody) > tr:first-child > * {
+:is(.season, .file-panel) table > :is(thead, tbody) > tr:first-child > * {
   border-top-left-radius: 0;
   border-top-right-radius: 0;
 }
@@ -3023,8 +3075,16 @@ tr.arrived {
 }
 
 .scope summary {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  list-style: none;
   color: var(--dim);
   cursor: pointer;
+}
+
+.scope summary::-webkit-details-marker {
+  display: none;
 }
 
 /* Older seasons in one row: it reads as a season row, not an episode list. */

@@ -36,7 +36,7 @@ function blank(text: ReactNode): boolean {
 /**
  * A question mark after the thing it explains, named "About `about`"; its tip shows above or below
  * that thing's row. `tip` names the hint in hints.ts; `text` is a fact the page holds instead (an error, a reason the
- * server gave, a file's headers), never a hint written here (hints.test.ts). With `details` it is an "i" named
+ * server gave, a file's headers), never a hint written here (hints.test.ts). With `details` it is named
  * "Details of `about`", for facts the row has no room for (#1890). With `head`, that word is the mark, as a column
  * head (rule 29). With `id`, a field's input names the tip in `aria-describedby` too. Nothing to show, no mark.
  * The tip takes no pointer (style.css), so a control under it stays in reach, and it closes as the pointer leaves the mark.
@@ -66,7 +66,13 @@ export function Help(props: { tip?: string; fill?: Record<string, string>; text?
       const above = row.top - GAP - height;
       const below = row.bottom + GAP;
       const top = above >= MARGIN || below + height > window.innerHeight - MARGIN ? Math.max(MARGIN, above) : below;
-      const left = Math.min(Math.max(MARGIN, spot.left - MARGIN), window.innerWidth - MARGIN - width);
+      // Inside the page column, as every box is (rule 55); the window's edge where there is no column.
+      const main = document.querySelector("main");
+      const frame = main?.getBoundingClientRect();
+      const pad = main ? getComputedStyle(main) : undefined;
+      const start = Math.max(MARGIN, frame && pad ? frame.left + parseFloat(pad.paddingLeft) : 0);
+      const end = Math.min(window.innerWidth - MARGIN, frame && pad ? frame.right - parseFloat(pad.paddingRight) : Infinity);
+      const left = Math.min(Math.max(start, spot.left - MARGIN), end - width);
       setStyle({ top, left: Math.max(MARGIN, left) });
     };
     place();
@@ -114,7 +120,7 @@ export function Help(props: { tip?: string; fill?: Record<string, string>; text?
         // Safari does not focus a tapped button, so the tap itself opens it.
         onClick={show}
       >
-        {props.head ?? (props.details ? "i" : "?")}
+        {props.head ?? "?"}
       </button>
       {createPortal(
         <span ref={tip} id={tipId} role="tooltip" className="tooltip" hidden={!open} style={style}>

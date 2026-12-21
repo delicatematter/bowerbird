@@ -64,7 +64,7 @@ import {
   WARNING_KIND_LABEL,
 } from "../words";
 import { offers } from "../want-actions";
-import { HeadActions, MediaPathValue, MoveTo, Rematch, SearchFacts, TitleHead, searchedNotice, type HeadPanel } from "../title-head";
+import { HeadActions, HeadPanels, MediaPathValue, SearchFacts, TitleHead, searchedNotice, type HeadPanel } from "../title-head";
 import { WarningItem } from "./Warnings";
 
 /**
@@ -135,6 +135,7 @@ export function WantPage({ wantId }: { wantId: string }) {
             onCanceled={() => navigate("/wants")}
           />
         }
+        panel={<HeadPanels title={title} want={want} files={got.media_files} panel={panel} onPanel={setPanel} />}
         facts={
           <Facts want={want} parts={parts} files={got.media_files.length} minutes={minutes}>
             {show && want.matched && (
@@ -185,8 +186,6 @@ export function WantPage({ wantId }: { wantId: string }) {
         />
       )}
 
-      {panel && "rematch" in panel && <Rematch title={title} files={got.media_files} onDone={() => setPanel(undefined)} />}
-      {panel && "move" in panel && <MoveTo title={title} onDone={() => setPanel(undefined)} />}
       {panel && "pick" in panel && (
         <TitlePick key={JSON.stringify(panel.pick)} title={title} parts={parts} at={panel.pick} onClose={() => setPanel(undefined)} />
       )}

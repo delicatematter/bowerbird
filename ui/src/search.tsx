@@ -399,6 +399,8 @@ function ResultRow(props: {
   const { row, active, added } = props;
   const { title, known } = row.result;
   let state: ReactNode;
+  // Nothing known of it yet: Add, a button of its own beside the row's.
+  let addable = false;
   // Inside the row's button, which a question mark cannot be.
   const wanted = added?.status === "added" ? added.want.state : known?.want_state;
   // As its Library card reads it (BEHAVIORS 8.37).
@@ -413,14 +415,15 @@ function ResultRow(props: {
     );
   else if (wanted) state = <StatePill state={wanted} label={WANT_STATE_LABEL[wanted]} />;
   else if (known?.held) state = <StatePill state="available" label={PART_STATE_LABEL.available} />;
-  else
-    state = (
+  else {
+    addable = true;
+    state = (known?.gone || known?.removed) && (
       <span className="search-state">
         {known?.gone && <span className="pill pill-trouble">{GONE_LABEL}</span>}
         {known?.removed && <span className="pill pill-off">{REMOVED_LABEL}</span>}
-        <span className="search-add">Add</span>
       </span>
     );
+  }
   return (
     <li
       id={props.id}
@@ -435,6 +438,18 @@ function ResultRow(props: {
           <TitleResult title={title} fact={props.fact} />
           {state}
         </button>
+        {addable && (
+          <button
+            type="button"
+            className="control-small"
+            tabIndex={-1}
+            aria-label={`Add ${title.name}`}
+            disabled={added?.status === "adding"}
+            onClick={props.onChoose}
+          >
+            Add
+          </button>
+        )}
         {wanted && known?.want_id && known.ask_again && offers(wanted, "ask_again") && (
           <AskAgain want={{ id: known.want_id }} scope={known.ask_again} onAsked={() => props.onAsked(`/wants/${known.want_id}`)} />
         )}
@@ -673,7 +688,7 @@ export function AddDialog(props: {
               </Segment>
             ))}
           </Segmented>
-          {show && !pickAt && <Help tip="search.pick_release" about={RELEASE_CHOICE_LABEL.pick} />}
+          {show && <Help tip="search.pick_release" about={RELEASE_CHOICE_LABEL.pick} />}
           {nothing && <span className="muted"> {nothing}</span>}
         </dd>
         {show &&

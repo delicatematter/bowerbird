@@ -666,7 +666,7 @@ export function Tags(props: {
   return (
     <ul className="tags">
       {tags.map((tag) => (
-        <li key={tag} className={pending.includes(tag) ? "tag pending" : "tag"}>
+        <li key={tag} className={["tag", pending.includes(tag) && "pending", onRemove && fixed.includes(tag) && "fixed"].filter(Boolean).join(" ")}>
           {tag}
           {tipped && <Help tip={`tag.${tag}`} about={tag} />}
           {onRemove && !fixed.includes(tag) && (
