@@ -360,6 +360,8 @@ function Board(props: {
     } else {
       const only = picked.size === 1 && picked.has(row.title.id);
       setPicked(only ? new Set() : new Set([row.title.id]));
+      // The one row a plain click picks shows its files, so a finding's Replace and Ignore are a click away.
+      setOpened(!only && row.findings.length > 0 ? row.title.id : undefined);
       anchor.current = index;
     }
     setFocus(index);
