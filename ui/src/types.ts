@@ -6523,6 +6523,8 @@ export type PlacementExplainInput = {
 export type PlexTestInput = Record<string, never>;
 
 export type ProfileCheckInput = {
+  /** Its Adapter's `added_dub`. */
+  added_dub?: Language | null;
   /** The release's whole size. */
   bytes?: number | null;
   /** The audio language its Tracker's Category states, held beside those the name states. */
@@ -6532,8 +6534,8 @@ export type ProfileCheckInput = {
   /** How to read `release_name`; `film` when absent. */
   kind?: Kind | null;
   /**
-   * The film's or show's own languages, as for `release_explain`. Without them or
-   * `title_id`, a name that names a language is not judged by it.
+   * The film's or show's own languages. Without them or `title_id`, a name that names a
+   * language is not judged by it.
    */
   own_languages?: Language[] | null;
   /** How many films or episodes the release holds; 1 when absent. */

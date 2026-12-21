@@ -50,13 +50,16 @@ pub struct ProfileCheckInput {
     /// How to read `release_name`; `film` when absent.
     #[serde(default)]
     pub kind: Option<Kind>,
-    /// The film's or show's own languages, as for `release_explain`. Without them or
-    /// `title_id`, a name that names a language is not judged by it.
+    /// The film's or show's own languages. Without them or `title_id`, a name that names a
+    /// language is not judged by it.
     #[serde(default)]
     pub own_languages: Option<Vec<Language>>,
     /// The audio language its Tracker's Category states, held beside those the name states.
     #[serde(default)]
     pub category_language: Option<Language>,
+    /// Its Adapter's `added_dub`.
+    #[serde(default)]
+    pub added_dub: Option<Language>,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -128,7 +131,7 @@ impl ProfileCheck {
             seeders: None,
             part_count: input.part_count,
             category_language: input.category_language,
-            added_dub: None,
+            added_dub: input.added_dub,
             published_at: None,
             ids: Default::default(),
             category: None,
@@ -165,9 +168,8 @@ impl Operation for ProfileCheck {
     const DESCRIPTION: &'static str = "Judge a release name, or a quality, and its size against \
         a Profile, stored or a draft: the Level it meets and whether it is on target, or what it \
         lacked, with every Level's answer in GB per hour and what that comes to for the running \
-        time given (120 minutes a film, 45 an episode, when not given). A name is judged by \
-        the Rules that read it alone, as a search judges it: its language only when a Title or \
-        its own languages are given, or it names none.";
+        time. A name is judged by the Rules that read it alone, as a search judges it: its \
+        language only when a Title or its own languages are given, or it names none.";
     const READ_ONLY: bool = true;
     type Input = ProfileCheckInput;
     type Output = ProfileCheckOutput;
@@ -281,6 +283,7 @@ mod tests {
             kind: Some(Kind::Show),
             own_languages: None,
             category_language: None,
+            added_dub: None,
         };
         let check = ProfileCheck::new(Profiles::builtin(), defaults(), no_title());
         check.call(context, input).await.unwrap().level

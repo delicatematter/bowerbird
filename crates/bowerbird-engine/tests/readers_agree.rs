@@ -791,6 +791,70 @@ async fn profile_check_given_a_title_judges_its_language_as_pick_release_does() 
     assert_eq!(hun["ruled_out"], "Hungarian audio", "{hun}");
 }
 
+/// A Tracker that marks Hungarian as an added dub lists an English film's Release stating
+/// only Hungarian. The search takes it, and the Check given that `added_dub` agrees; without
+/// it, as on another Tracker, the Check turns the name down.
+///
+/// Mutation: `profile_check` passing no `added_dub` to `judge` fails on the first Check.
+#[tokio::test]
+async fn profile_check_given_an_added_dub_judges_its_language_as_pick_release_does() {
+    const NAME: &str = "Glass.Orchard.2019.1080p.BluRay.x264.HUN-GRP";
+    let world = World::new();
+    let tracker = FakeFeed::finding(vec![Release {
+        bytes: Some(BYTES),
+        added_dub: Some(Language::Hungarian),
+        ..common::release_from("fake", NAME)
+    }]);
+    let profiles = common::profiles(json!({"hd": {
+        "levels": [{ "resolution": "1080p" }],
+    }}));
+    let plugins = Plugins {
+        indexers: common::indexers(vec![("fake", tracker)]),
+        profiles: profiles.clone(),
+        ..world.plugins()
+    };
+    let engine = world.engine(world.settings(), plugins);
+    let (want, _) = world
+        .matched_film("Glass Orchard", 2019, "hd", PartState::Missing, Some(120))
+        .await;
+    let title_id = want.title.id.clone();
+    let id = title_id.clone();
+    world
+        .store
+        .call(move |c| {
+            tag::set(c, &id, &Tag::new("english").unwrap(), TagOrigin::Added)?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+    let registry = world.registry_with(&profiles, &engine);
+    let call = async |operation: &str, input: Value| {
+        (registry.call(context(), operation, input).await)
+            .unwrap_or_else(|error| panic!("{operation}: {}", error.message))
+    };
+
+    let list = call("release_list", json!({ "title_id": title_id })).await;
+    let row = &list["releases"][0];
+    assert_eq!(row["name"], NAME, "{list:#}");
+    assert_eq!(row["ruled_out"], Value::Null, "{row:#}");
+
+    for (added_dub, reason) in [
+        (json!("hungarian"), Value::Null),
+        (Value::Null, json!("Hungarian audio, not in languages")),
+    ] {
+        let check = call(
+            "profile_check",
+            json!({
+                "profile_id": "hd", "title_id": title_id,
+                "release_name": NAME, "bytes": BYTES, "added_dub": added_dub,
+            }),
+        )
+        .await;
+        assert_eq!(check["language_judged"], true, "{added_dub}");
+        assert_eq!(check["rule_reason"], reason, "{added_dub}");
+    }
+}
+
 /// #2760: a Release under a foreign title whose Tracker id is the Title's is taken by the
 /// search, and `release_explain` given that id gives the same Title match. Without the id,
 /// or with another film's, it is another Title. The foreign title holds the Title's name,
