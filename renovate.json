@@ -3,6 +3,7 @@
   "extends": ["config:recommended"],
   "automerge": true,
   "platformAutomerge": false,
+  "rebaseWhen": "conflicted",
   "automergeStrategy": "squash",
   "prHourlyLimit": 0,
   "lockFileMaintenance": {
