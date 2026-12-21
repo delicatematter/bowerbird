@@ -884,9 +884,19 @@ button[aria-busy="true"] {
 }
 
 .task-bar {
-  padding: var(--space-2) max(var(--gutter), calc((100% - var(--max)) / 2 + var(--gutter)));
+  display: flex;
+  justify-content: flex-end;
+  padding-inline: max(var(--gutter), calc((100% - var(--max)) / 2 + var(--gutter)));
+}
+
+/* As wide as the list that hangs from it. */
+.task-box {
+  position: relative;
+  width: max(50%, min(100%, 32rem));
   background: var(--panel);
-  border-bottom: 1px solid var(--line-faint);
+  border: 1px solid var(--line-faint);
+  border-top: 0;
+  border-radius: 0 0 var(--radius) var(--radius);
 }
 
 .task-progress,
@@ -896,8 +906,8 @@ button[aria-busy="true"] {
   align-items: center;
   gap: var(--space-6);
   width: 100%;
-  min-height: var(--control-xs);
-  padding: 0;
+  min-height: var(--control-s);
+  padding: 0 var(--space-6);
   border: 0;
   background: none;
   color: var(--dim);
@@ -906,7 +916,7 @@ button[aria-busy="true"] {
 }
 
 .task-progress .bar {
-  flex: 0 1 240px;
+  flex: 0 1 120px;
 }
 
 .task-count {
@@ -914,7 +924,8 @@ button[aria-busy="true"] {
   font-variant-numeric: tabular-nums;
 }
 
-.task-name {
+.task-names {
+  flex: 1;
   min-width: 0;
   overflow: hidden;
   color: var(--ink);
@@ -922,11 +933,14 @@ button[aria-busy="true"] {
   white-space: nowrap;
 }
 
+.task-names > span + span {
+  margin-left: var(--space-6);
+}
+
 .task-chevron {
   flex: none;
   width: 10px;
   height: 6px;
-  margin-left: auto;
   background: var(--chevron) center / 10px 6px no-repeat;
 }
 
@@ -934,24 +948,46 @@ button[aria-busy="true"] {
   transform: rotate(180deg);
 }
 
-/* Eight rows, then the list scrolls inside itself. */
+/* Over the page. Eight rows, then the list scrolls inside itself. */
 .task-scroll {
-  max-height: calc(8 * var(--row-height) + 2 * var(--space-3));
+  position: absolute;
+  z-index: var(--layer-popover);
+  top: calc(100% + var(--space-2));
+  right: 0;
+  left: 0;
+  max-height: min(calc(8 * var(--row-height)), calc(100vh - 11rem));
   overflow-y: auto;
+  overscroll-behavior: contain;
+  background: var(--panel);
+  border-radius: var(--radius);
+  box-shadow:
+    0 0 0 1px var(--line-strong),
+    var(--shadow-dialog);
 }
 
+/* Fixed, so no column moves as rows change. */
 .task-list {
-  width: auto;
-  margin: var(--space-3) 0 var(--space-1);
+  table-layout: fixed;
+  margin: 0;
 }
 
 .task-list td {
+  overflow: hidden;
   color: var(--dim);
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
+.task-list td:nth-child(2) {
+  width: 20%;
+}
+
+.task-list td:nth-child(3) {
+  width: 12rem;
+}
+
 .task-list .task-running td,
-.task-list .task-failed td:nth-child(4) {
+.task-list .task-failed td:nth-child(3) {
   color: var(--ink);
 }
 
@@ -959,8 +995,14 @@ button[aria-busy="true"] {
   color: var(--dim);
 }
 
-.task-list button {
+.task-end {
+  display: flex;
+  align-items: center;
+}
+
+.task-cancel {
   min-height: var(--control-xs);
+  margin-left: auto;
   padding: 0 var(--space-4);
 }
 
