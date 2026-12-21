@@ -41,6 +41,7 @@ import {
   itemTroubleWord,
   pillClass,
   tone,
+  shownError,
 } from "./words";
 import { Help, tipText } from "./help";
 
@@ -423,7 +424,7 @@ export function NotFound({ back = { to: "/", label: "Library" } }: { back?: { to
 export function ErrorBox({ error }: { error: OperationError }) {
   return (
     <div className="error-box" role="alert">
-      <p className="error-message">{withCode(capitalized(error.message))}</p>
+      <p className="error-message">{withCode(capitalized(shownError(error.message)))}</p>
     </div>
   );
 }
@@ -437,10 +438,11 @@ export function fieldOf(error: OperationError | undefined): [string, string] | u
 /** A refusal's words, and its message behind Help when the words are not it. */
 export function ErrorWords({ error }: { error: OperationError }) {
   const words = errorWords(error);
+  const message = shownError(error.message);
   return (
     <>
       {withCode(words)}
-      <Help text={words.toLowerCase() === error.message.toLowerCase() ? undefined : withCode(error.message)} about={words} />
+      <Help text={words.toLowerCase() === message.toLowerCase() ? undefined : withCode(message)} about={words} />
     </>
   );
 }

@@ -99,6 +99,7 @@ import {
   nameAndYear,
   RELEASE_CHOICE_LABEL,
   linesOutDate,
+  shownError,
 } from "../words";
 import type { PickAt } from "../release-pick";
 import { TitlePick, partsOf, useSeasonRead } from "../title-pick";
@@ -401,7 +402,7 @@ function LookupFailed({ attempt }: { attempt: MatchAttempt }) {
   return (
     <p className="want-line">
       <span className="pill pill-trouble">Lookup failed</span>
-      <Help text={action.error?.message ?? attempt.reason} about="Lookup failed" />
+      <Help text={shownError(action.error?.message ?? attempt.reason)} about="Lookup failed" />
       <button
         type="button"
         disabled={action.pending}

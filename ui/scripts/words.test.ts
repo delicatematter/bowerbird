@@ -872,3 +872,11 @@ test("a stored transport chain reads as its one word and the host", () => {
   assert.equal(shownError("connection_closed · tracker-two.example"), "connection_closed · tracker-two.example");
   assert.equal(shownError("signed out: the site set no pass cookie"), "signed out: the site set no pass cookie");
 });
+
+test("a Job's stored search failure reads as its one word and the host", () => {
+  const stored =
+    "tracker-two.example: error decoding response body: request or response body error: error reading a body from connection: peer closed connection without sending TLS close_notify: https://docs.rs/rustls/latest/rustls/manual/_03_howto/index.html#unexpected-eof";
+  assert.equal(shownError(stored), "connection_closed · tracker-two.example");
+  assert.equal(shownError("127.0.0.1:8080: error trying to connect: tcp connect error: Connection refused (os error 61)"), "refused · 127.0.0.1:8080");
+  assert.equal(shownError(null), undefined);
+});

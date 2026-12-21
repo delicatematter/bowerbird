@@ -17,6 +17,7 @@ import {
   scoreParts,
   sizeLabel,
   stepWords,
+  shownError,
 } from "./words";
 
 type Judged = Extract<StepDetail, { name: "judged" }>;
@@ -222,7 +223,7 @@ function Seen(props: { steps: StepResult[]; offered: Offered[]; picked?: Offered
       </h4>
       {failed.map(({ step, detail }) => (
         <p key={detail.indexer_ids.join()} className="trouble">
-          Search failed on {listWords(detail.indexer_ids.map(names.tracker))}: {step.reason}
+          Search failed on {listWords(detail.indexer_ids.map(names.tracker))} · {shownError(step.reason)}
         </p>
       ))}
       {offered.length > SEEN_OPEN ? (
@@ -287,11 +288,11 @@ function Outcome({ step }: { step: StepResult }) {
     const compared = step.detail?.name === "file_compared" ? step.detail.compared : undefined;
     return (
       <>
-        {step.release_name && <ReleaseName name={step.release_name} />} {compared ? <FileCompared compared={compared} line={step.reason} /> : step.reason}
+        {step.release_name && <ReleaseName name={step.release_name} />} {compared ? <FileCompared compared={compared} line={step.reason} /> : shownError(step.reason)}
       </>
     );
   }
-  return <>{step.reason}</>;
+  return <>{shownError(step.reason)}</>;
 }
 
 /** A Step that refused the Release says why; the give-up after it says it once. */

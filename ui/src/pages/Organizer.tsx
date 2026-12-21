@@ -32,7 +32,7 @@ import {
 } from "../organizer";
 import { liveFindings } from "../library-filter";
 import type { AddedChange, LibraryScanOutput, ListedTitle, MediaFileId, OperationError, Task, TaskAdded, TaskAddOutput, TaskListOutput, TitleId, TitleTasks } from "../types";
-import { HDR_SHORT, RUNNING_LABEL, TASK_WORDS, countOf, dotJoined, errorWords, findingWords, removalFilesWords, rateLabel, sizeLabel, watchedLabel, nameAndYear, withoutYear } from "../words";
+import { HDR_SHORT, RUNNING_LABEL, TASK_WORDS, countOf, dotJoined, errorWords, findingWords, removalFilesWords, rateLabel, sizeLabel, watchedLabel, nameAndYear, withoutYear, shownError } from "../words";
 
 const KEYS = [
   ["↑ ↓", "Move"],
@@ -196,7 +196,7 @@ type RowWord = { word: string; why: string | null };
 
 /** A Title's Tasks of the run as its row says them: Failed when any failed, else done of all, one Task by its state; none once all are done. */
 function taskSaid(counts: TitleTasks, running: Task[]): RowWord | undefined {
-  if (counts.failed > 0) return { word: TASK_WORDS.failed, why: counts.reason };
+  if (counts.failed > 0) return { word: TASK_WORDS.failed, why: shownError(counts.reason) ?? null };
   if (counts.done >= counts.tasks) return undefined;
   if (counts.tasks > 1) return { word: `${counts.done} / ${counts.tasks}`, why: null };
   const runs = running.some((task) => "title_id" in task.change && task.change.title_id === counts.title_id);

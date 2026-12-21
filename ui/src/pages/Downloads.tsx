@@ -11,7 +11,7 @@ import { MoreOnScroll, usePagedList } from "../paged-list";
 import { Link } from "../router";
 import { TestButton } from "../test-button";
 import type { DownloadListOutput, DownloadSummary } from "../types";
-import { CLIENT_STATE_WORDS, DOWNLOAD_CLIENT_NAME, DOWNLOAD_WORDS, PART_STATE_LABEL, REMOVED_LABEL, TEST_FAILED, clientTone, downloadTone, downloadWord, nameAndYear, pillClass } from "../words";
+import { CLIENT_STATE_WORDS, DOWNLOAD_CLIENT_NAME, DOWNLOAD_WORDS, PART_STATE_LABEL, REMOVED_LABEL, TEST_FAILED, clientTone, downloadTone, downloadWord, nameAndYear, pillClass, shownError } from "../words";
 
 const PAGE = 100;
 
@@ -36,7 +36,7 @@ export function ClientPill({ client, linked }: { client?: Pick<DownloadListOutpu
     <span className="client-state">
       {linked ? <Link to={CLIENT_SETTINGS}>{DOWNLOAD_CLIENT_NAME}</Link> : DOWNLOAD_CLIENT_NAME}{" "}
       <span className={pillClass(clientTone(client.client))}>{word}</span>
-      <Help text={client.error ?? undefined} about={word} />
+      <Help text={shownError(client.error)} about={word} />
     </span>
   );
 }

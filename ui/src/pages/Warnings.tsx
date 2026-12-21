@@ -45,6 +45,7 @@ import {
   partNumbers,
   warningAnswerLabel,
   warningWord,
+  shownError,
 } from "../words";
 
 const warningsChanged = (change: LiveMessage) =>
@@ -330,7 +331,7 @@ export function WarningItem({ warning, compact, control }: { warning: WarningDet
               ) : warning.kind === "relay_too_old" ? (
                 withCode(warning.reason)
               ) : (
-                warning.reason
+                shownError(warning.reason)
               )}
             </dd>
           </>

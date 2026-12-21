@@ -6,7 +6,7 @@ import { Help } from "./help";
 import { MoreOnScroll, usePagedList } from "./paged-list";
 import type { LiveMessage } from "./live";
 import type { Task, TaskChange, TaskListOutput } from "./types";
-import { SEARCHING, TASK_WORDS } from "./words";
+import { SEARCHING, TASK_WORDS, shownError } from "./words";
 
 const tasksChanged = (change: LiveMessage) => change.kind === "nudge" && change.nudge.name === "task";
 
@@ -115,7 +115,7 @@ function TaskRow({ task }: { task: Task }) {
       () => setRefused(undefined),
       (error: unknown) => setRefused(toOperationError(error).message),
     );
-  const why = task.reason ?? refused;
+  const why = shownError(task.reason) ?? refused;
   return (
     <tr className={`task-${task.state}`}>
       <td>{task.name}</td>
