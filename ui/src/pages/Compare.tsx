@@ -1,6 +1,6 @@
 // Shadow's Compare: a row per film or episode, what Sonarr or Radarr did beside what Bowerbird did, and why.
 import { Segment, Segmented } from "../segmented";
-import { Fragment, useState, type CSSProperties, type ReactNode } from "react";
+import { Fragment, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { call } from "../api";
 import { PageHead } from "../page-head";
 import { useNow } from "../live";
@@ -57,6 +57,8 @@ import {
   compareVerdictWords,
   pillClass,
   momentLabel,
+  dateLabel,
+  levelName,
   sizeLabel,
   withoutYear,
 } from "../words";
@@ -89,14 +91,7 @@ export function Compare() {
         title="Compare"
         actions={
           <>
-            <label className="compare-since">
-              Since
-              <input
-                type="date"
-                value={sinceDay(filter, Date.now())}
-                onChange={(event) => set({ since: event.target.value || null })}
-              />
-            </label>
+            <SinceField day={sinceDay(filter, Date.now())} onDay={(since) => set({ since })} />
             <button type="button" className="primary" onClick={() => setGoing(true)}>
               {GO_ACTIVE_WORDS.title}…
             </button>
@@ -110,6 +105,31 @@ export function Compare() {
         <Listed list={list.last} rows={list.items} scroll={list.scroll} filter={filter} onFilter={set} />
       )}
     </section>
+  );
+}
+
+/**
+ * Since, read as the page writes a date (`14 Dec 2026`, #3108): the native date field draws the browser's locale
+ * format, so it stays hidden and its picker opens from the button.
+ */
+function SinceField({ day, onDay }: { day: string; onDay: (since: string | null) => void }) {
+  const input = useRef<HTMLInputElement>(null);
+  return (
+    <span className="compare-since">
+      Since
+      <button type="button" aria-label={`Since ${dateLabel(day)}`} onClick={() => input.current?.showPicker()}>
+        {dateLabel(day)}
+      </button>
+      <input
+        ref={input}
+        type="date"
+        className="visually-hidden"
+        tabIndex={-1}
+        aria-hidden="true"
+        value={day}
+        onChange={(event) => onDay(event.target.value || null)}
+      />
+    </span>
   );
 }
 
@@ -325,7 +345,7 @@ function Bowerbirds({ line, differs, now }: { line: BowerbirdLine; differs: Set<
       <span className="muted compare-detail">
         <Dots
           items={[
-            line.level,
+            line.level && levelName(line.level),
             <Part on={differs.has("quality")}>{line.quality}</Part>,
             hdrPart(line.hdr, differs),
             line.indexer_id && (
@@ -370,11 +390,11 @@ function BowerbirdsNothing({ nothing, held, on }: { nothing: BowerbirdNothing; h
               items={[
                 nothing.beaten_by && (
                   <>
-                    took <code>{nothing.beaten_by}</code>
+                    Took <code>{nothing.beaten_by}</code>
                   </>
                 ),
                 <span>
-                  judged <When at={nothing.judged_at} />
+                  Judged <When at={nothing.judged_at} />
                 </span>,
               ]}
             />

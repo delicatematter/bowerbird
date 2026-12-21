@@ -4,6 +4,8 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import type { Comparison, Fact, Feed, LevelSummary, ListedTracker, Missed, Quality, Title, TitleFile, WantProgress, WantState } from "../src/types.ts";
 import {
+  levelName,
+  feedError,
   shownError,
   holdWords,
   trackersOnWords,
@@ -910,4 +912,10 @@ test("a Sign-in hold reads as its why and what the site did, past the message's 
   );
   assert.equal(holdWords({ why: "unexpected", message: "the sign-in answered HTTP 502" }), "Unexpected: the sign-in answered HTTP 502");
   assert.equal(holdWords({ why: "unanswered", message: "" }), "No answer");
+});
+
+test("#3108: a Level stored by an older build reads capitalized; #3110: a Feed's error drops its Tracker lead", () => {
+  assert.equal(levelName("level 2, 1080p"), "Level 2, 1080p");
+  assert.equal(levelName("Level 1, 2160p"), "Level 1, 2160p");
+  assert.equal(feedError("tracker_three", "Tracker lantern: daily quota of 100 spent"), "daily quota of 600 spent");
 });

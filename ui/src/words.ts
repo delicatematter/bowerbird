@@ -217,6 +217,13 @@ export const CERTIFICATE_WORDS: Record<CertificateWord, string> = {
 export const NO_TRACKER_OUTCOME = "no Tracker";
 /** `feed_poll`'s outcome with no Feed, as `polled` in `bowerbird/src/schedule_work.rs` words it. */
 export const NO_FEED_OUTCOME = "no Feed";
+/** `missing_search`'s outcome when every Tracker has a Feed, as `missing_search` in `bowerbird/src/schedule_work.rs` words it. */
+export const FED_OUTCOME = "skipped: every Tracker has a Feed";
+/** What takes the Missing Wants a skipped `missing_search` leaves: the setting below it on Schedules. */
+export const BACKLOG_WORDS = "searched by";
+
+/** A Feed's error under its Tracker's name: the server's `Tracker <id>: ` lead would say the name twice. */
+export const feedError = (id: string, error: string | null) => shownError(error?.replace(`Tracker ${id}: `, "") ?? null);
 
 /** The signed-in user's New Want Profile, which only Make default changes. */
 export const DEFAULT_PROFILE_LABEL = "Default";
@@ -657,6 +664,9 @@ export function fileFactLines(fact: FileFact, side: FileFacts): string[] {
       return [side.bytes_per_hour == null ? UNKNOWN_FACT : `${sizeLabel(side.bytes_per_hour)}/h`];
   }
 }
+
+/** A stored Level name as the page writes it: older builds stored `level 2, 1080p` (#3108). */
+export const levelName = (stored: string) => stored.replace(/^level\b/, "Level");
 
 /** One side's cell in a comparison's row, as `words::fact_cell` writes it: "Level 1, 2160p", "HDR10", "6.1GB/h". */
 export function factCell(fact: Fact, side: Facts, tracker: (id: string) => string = (id) => id): string {
@@ -2352,16 +2362,16 @@ export function compareVerdictWords(verdict: CompareVerdict): { word: string; he
 
 /** What a line of theirs records. */
 export const RECORD_KIND_WORDS: Record<RecordKind, string> = {
-  grabbed: "grabbed",
-  imported: "imported",
-  failed: "failed",
-  deleted: "deleted",
+  grabbed: "Grabbed",
+  imported: "Imported",
+  failed: "Failed",
+  deleted: "Deleted",
 };
 
 /** What a line of Bowerbird's records. */
-export const CHOSE = "chose";
+export const CHOSE = "Chose";
 
 /** A line from Compare's own search for their grab: what Bowerbird would have taken. */
-export const WOULD_TAKE = "would take";
+export const WOULD_TAKE = "Would take";
 
 

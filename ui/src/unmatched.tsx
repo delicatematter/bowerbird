@@ -375,15 +375,19 @@ function useHeldSeconds(attempt: MatchAttempt): number | undefined {
 
 /**
  * Pick the match of a Title taken in from disk: from the attempt's candidates, or a search.
- * Picking calls `title_refresh`, whose `title_changed` takes the Title off every list.
+ * Picking calls `want_match` for a pending Want, else `title_refresh`; either takes the Title off every list.
  */
-export function AttemptPick({ attempt, head }: { attempt: MatchAttempt; head: ReactNode }) {
+export function AttemptPick({ attempt, head, lead }: { attempt: MatchAttempt; head: ReactNode; lead?: ReactNode }) {
   const [searching, setSearching] = useState(false);
   const pick = useAction();
   const [picked, setPicked] = useState<TitleMetadata>();
   const choose = (title: TitleMetadata) => {
     setPicked(title);
-    pick.run(() => call("title_refresh", { title_id: attempt.title_id, ...title.ids }));
+    pick.run(() =>
+      attempt.want_id
+        ? call("want_match", { want_id: attempt.want_id, ...title.ids })
+        : call("title_refresh", { title_id: attempt.title_id, ...title.ids }),
+    );
   };
   const filling = pick.pending || (picked !== undefined && !pick.error);
   const some = attempt.candidates.length > 0;
@@ -404,6 +408,7 @@ export function AttemptPick({ attempt, head }: { attempt: MatchAttempt; head: Re
           </button>
         </span>
       </div>
+      {lead}
       {filling && !searching && (
         <p className="muted" role="status">
           Filling in {picked && nameAndYear(picked.name, picked.year)}…

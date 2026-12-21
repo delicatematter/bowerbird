@@ -150,7 +150,7 @@ export function theirSides(row: CompareRow): string {
 
 /** "named S03E01": a line's name gives another episode than the row's. */
 export const namedWords = (line: TheirLine) =>
-  line.named_differs && line.named ? `named ${line.named}` : undefined;
+  line.named_differs && line.named ? `Named ${line.named}` : undefined;
 
 /** A line's HDR word, and SDR for a line with none where the row differs by HDR. */
 export const hdrWords = (hdr: Hdr | null, differs: boolean) =>
@@ -188,7 +188,7 @@ export const firstWords = (first: CompareFirst) => `${COMPARE_SIDE_WORDS[first.s
 export function theirWhy(line: TheirLine): string[] {
   return [
     line.grabbed_from ? GRABBED_FROM_WORDS[line.grabbed_from] : undefined,
-    line.score ? `score ${line.score}` : undefined,
+    line.score ? `Score ${line.score}` : undefined,
   ].filter((word): word is string => word != null);
 }
 

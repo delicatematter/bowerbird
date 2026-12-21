@@ -1203,10 +1203,18 @@ pub fn with_last_attempt(
                         "failed" => Some(ended_outcome(connection, &id)?),
                         _ => None,
                     };
-                    Some(Attempt {
-                        at: searched.unwrap_or(updated),
-                        outcome: job_outcome(&state, &stage, choosing, shadowed, ended),
-                    })
+                    let outcome = job_outcome(&state, &stage, choosing, shadowed, ended);
+                    // A search still running is dated no earlier than its Job, so Searching
+                    // never stands beside an older search's time (#3110).
+                    let at = match searched {
+                        Some(searched)
+                            if outcome != AttemptOutcome::Searching || searched >= updated =>
+                        {
+                            searched
+                        }
+                        _ => updated,
+                    };
+                    Some(Attempt { at, outcome })
                 }
                 None => None,
             }
@@ -9226,6 +9234,13 @@ mod tests {
             assert_eq!(
                 attempt(connection)?,
                 at("2026-12-10T10:00:00Z", AttemptOutcome::Searching),
+            );
+            // #3110: a new search Job after that search reads its own time, not the older search's.
+            job(connection, ("running", "search"), "2026-12-10T11:00:00Z")?;
+            assert_eq!(
+                attempt(connection)?,
+                at("2026-12-10T11:00:00Z", AttemptOutcome::Searching),
+                "a search running since after the last one"
             );
             job(connection, ("succeeded", "place"), "2026-12-11T10:00:00Z")?;
             let taken = at("2026-12-10T10:00:00Z", AttemptOutcome::Taken);

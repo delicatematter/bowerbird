@@ -6,17 +6,33 @@ import { ErrorBox, Joined, Loading, useAction, useLoad, useMediaPaths, When } fr
 import { FieldError, UnitInput, useDraft, useShown } from "../fields";
 import { spanUnit, type Unit } from "../units";
 import type { LiveMessage } from "../live";
-import type { Schedule, ScheduleListOutput, ScheduleName, ScheduleRun } from "../types";
-import { NOT_READ_LABEL, NO_FEED_OUTCOME, NO_TRACKER_OUTCOME, RUN_CAUSE_LABEL, RUNNING_LABEL, everyError } from "../words";
+import type { Schedule, ScheduleListOutput, ScheduleName, ScheduleRun, WantListOutput } from "../types";
+import {
+  BACKLOG_WORDS,
+  FED_OUTCOME,
+  NOT_READ_LABEL,
+  NO_FEED_OUTCOME,
+  NO_TRACKER_OUTCOME,
+  RUN_CAUSE_LABEL,
+  RUNNING_LABEL,
+  countOf,
+  everyError,
+  feedError,
+} from "../words";
+import { Link } from "../router";
+import { trackerPage, useFeeds } from "./Trackers";
+import { addressOf } from "../wants-filter";
 import { Help } from "../help";
 import { Switch } from "../switch";
-import { useTrackerList } from "../tracker-names";
+import { TrackerName, useTrackerList } from "../tracker-names";
 
 export const schedulesChanged = (change: LiveMessage) =>
   (change.kind === "event" && ["schedule_ran", "schedule_changed"].includes(change.event.name)) ||
   (change.kind === "nudge" && change.nudge.name === "schedule");
 
 export const loadSchedules = () => call<ScheduleListOutput>("schedule_list");
+
+const MISSING_WANTS = addressOf({ name: "", shown: "missing", sort: "state" });
 
 /** Each row edits in place; the page's Save, or Enter, sends what changed. */
 /** Fixed, so a Run now's new times move no column (rule 34). */
@@ -140,17 +156,50 @@ function LastRun({ last, outcome }: { last: ScheduleRun | undefined; outcome?: s
   return <Joined parts={[<When at={last.started_at} />, ...(last.cause ? [RUN_CAUSE_LABEL[last.cause]] : []), ...(said ? [said] : [])]} />;
 }
 
-/** The first Tracker runs `missing_search` (#2216), but not while it is off. A "no Tracker" from before the first Tracker says nothing now. */
+/**
+ * The first Tracker runs `missing_search` (#2216), but not while it is off. A "no Tracker" from before the first Tracker says nothing now.
+ * Skipped as every Tracker has a Feed, it names the Missing Wants the backlog search takes instead (BEHAVIORS.md 3.1, #3110).
+ */
 function LastSearch({ last }: { last: ScheduleRun | undefined }) {
   const trackers = useTrackerList();
   const listed = trackers.status === "ready" && trackers.value.trackers.length > 0;
   const before = listed && !last?.failed && last?.outcome === NO_TRACKER_OUTCOME;
-  return <LastRun last={last} outcome={before ? "" : undefined} />;
+  const fed = !last?.failed && last?.outcome === FED_OUTCOME;
+  const missing = useLoad(
+    `want_list:missing:count:${fed}`,
+    () => (fed ? call<WantListOutput>("want_list", { states: ["missing"], limit: 1 }) : Promise.resolve(undefined)),
+    false,
+  );
+  const count = fed && missing.status === "ready" ? missing.value?.total : undefined;
+  return (
+    <>
+      <LastRun last={last} outcome={before ? "" : undefined} />
+      {!!count && (
+        <span className="cell-note">
+          <Link to={MISSING_WANTS}>{countOf(count, "Missing Want")}</Link> {BACKLOG_WORDS} <code>trackers.backlog_search</code>
+        </span>
+      )}
+    </>
+  );
 }
 
-/** A `feed_poll` with no Feed to read says what the Feed's own pages say. */
+/** A `feed_poll` with no Feed to read says what the Feed's own pages say. Each failing Feed is named under it, linked, with its error (#3110). */
 function LastPoll({ last }: { last: ScheduleRun | undefined }) {
-  return <LastRun last={last} outcome={!last?.failed && last?.outcome === NO_FEED_OUTCOME ? NOT_READ_LABEL : undefined} />;
+  const feeds = useFeeds();
+  const failing = feeds.status === "ready" ? feeds.value.feeds.filter((feed) => feed.error) : [];
+  return (
+    <>
+      <LastRun last={last} outcome={!last?.failed && last?.outcome === NO_FEED_OUTCOME ? NOT_READ_LABEL : undefined} />
+      {failing.map((feed) => (
+        <span key={feed.indexer_id} className="cell-note">
+          <Link to={trackerPage(feed.indexer_id)}>
+            <TrackerName id={feed.indexer_id} />
+          </Link>{" "}
+          · {feedError(feed.indexer_id, feed.error)}
+        </span>
+      ))}
+    </>
+  );
 }
 
 /** A scan newer than the Schedule's last run, the Library's Scan or any other, shows in its place (#1910). */

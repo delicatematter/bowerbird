@@ -19,15 +19,20 @@ import {
 } from "../common";
 import { RunningDownload } from "../cancel-download";
 import { CancelWantConfirm } from "../cancel-want";
-import { liveDownload, touchesTitle, useNow } from "../live";
+import { liveDownload, named, touchesTitle, useNow, type LiveMessage } from "../live";
 import { Link } from "../router";
 import { sayChanged, wantNamed, type Saved } from "../notice";
 import { AddDialog, SearchButton, addWant, type Pick } from "../search";
 import { episodesOf, offersNewEpisodes } from "../scope";
 import { asked, asks, scopeIsEmpty, seasonInScope, seasonToggled, showClick } from "../scope-adding";
 import type {
+  FileAt,
+  FileCopy,
   MatchAttempt,
+  TaskAddOutput,
+  TitleListOutput,
   TitleRefreshOutput,
+  WarningListOutput,
   DatedPart,
   DownloadProgress,
   LibraryUnmatchedOutput,
@@ -106,7 +111,9 @@ import { TitlePick, partsOf, useSeasonRead } from "../title-pick";
 import { ProfileSetting } from "../profile-select";
 import { SavedSwitch } from "../saved-switch";
 import { type Frame, framesOf, LABELED_FRAMES } from "../frames";
-import { AttemptPick } from "../unmatched";
+import { AttemptPick, picksChanged } from "../unmatched";
+import { FileCopies, keepChange } from "../file-copies";
+import { duplicateOf } from "../organizer";
 import { isWantable } from "../rematch";
 import { History } from "./TitleHistory";
 import { WantFileAgain, wantableAgain } from "./Warnings";
@@ -291,7 +298,7 @@ export function TitlePage(props: { titleId: string; onTab: (lit: LitTab) => void
         }
       />
 
-      {!want && <Identify title={title} />}
+      {(!want || !want.matched) && <Identify title={title} />}
       {panel && "rematch" in panel && <Rematch title={title} files={files} onDone={() => setPanel(undefined)} />}
       {panel && "move" in panel && <MoveTo title={title} onDone={() => setPanel(undefined)} />}
       {picking && (!show || picking.season == null) && pickPanel}
@@ -416,15 +423,79 @@ function LookupFailed({ attempt }: { attempt: MatchAttempt }) {
   );
 }
 
-/** Search and pick the match of a Title taken in from disk that has none. */
+/** Search and pick the match of a Title that has none; a refused match names the Title it is kept apart from (#3107). */
 function Identify({ title }: { title: Title }) {
   const loaded = useAttempt(title);
   const attempt = loaded.status === "ready" ? loaded.value.items[0] : undefined;
   if (!attempt) return null;
   return (
     <section className="panel">
-      <AttemptPick attempt={attempt} head={<h2>Match</h2>} />
+      <AttemptPick attempt={attempt} head={<h2>Match</h2>} lead={<KeptApart title={title} attempt={attempt} />} />
     </section>
+  );
+}
+
+const keptApartChanged = (titleId: string) => (change: LiveMessage) =>
+  picksChanged(change) || (change.kind === "event" && named(change.event).titles.includes(titleId));
+
+/**
+ * Same as, for each open `not_merged` naming this Title, with its reason; else a pending Want's refusal. Then the
+ * pair's files from Library Doctor's `duplicate`: Keep this removes the other Title and closes the Warning (8.48).
+ */
+function KeptApart({ title, attempt }: { title: Title; attempt: MatchAttempt }) {
+  const warnings = useLoad(
+    `warning_list:not_merged:${title.id}`,
+    () => call<WarningListOutput>("warning_list", attempt.want_id ? { want_id: attempt.want_id } : { limit: 500 }),
+    keptApartChanged(title.id),
+  );
+  const listed = useLoad(
+    `title_list:findings:${title.id}`,
+    () => call<TitleListOutput>("title_list", { name: title.name, held: true, limit: 20 }),
+    keptApartChanged(title.id),
+  );
+  const pairs = (warnings.status === "ready" ? warnings.value.items : []).filter(
+    (warning) => warning.kind === "not_merged" && (warning.title?.id === title.id || (warning.titles ?? []).some((other) => other.id === title.id)),
+  );
+  const row = listed.status === "ready" ? listed.value.items.find((item) => item.title.id === title.id) : undefined;
+  const duplicate = row && duplicateOf(row.findings);
+  // Without a Want the head's Lookup failed already shows the reason.
+  const refused = attempt.want_id && !attempt.not_found && attempt.candidates.length === 0 && attempt.reason;
+  return (
+    <>
+      {pairs.map((warning) => {
+        const other = warning.title?.id === title.id ? warning.titles?.[0] : warning.title;
+        if (!other) return null;
+        return (
+          <p key={warning.id}>
+            Same as <Link to={`/titles/${other.id}`}>{nameAndYear(other.name, other.year)}</Link>
+            {warning.reason && <span className="muted"> · {warning.reason}</span>}
+          </p>
+        );
+      })}
+      {pairs.length === 0 && refused && <p className="muted">{shownError(refused)}</p>}
+      {duplicate?.files && <KeepOne files={duplicate.files} />}
+    </>
+  );
+}
+
+/** The pair's files, Keep this queuing `file.keep` at once, as the Unmatched tab does. */
+function KeepOne({ files }: { files: FileCopy[] }) {
+  const [kept, setKept] = useState<FileAt>();
+  const keep = useAction();
+  const choose = (file: FileCopy) => {
+    const at = { media_path_id: file.media_path_id, path: file.path };
+    setKept(at);
+    keep.run(async () => {
+      const answer = await call<TaskAddOutput>("task_add", { changes: [keepChange(files, at)] });
+      const refused = answer.items[0]?.refused;
+      if (refused) throw new Error(refused);
+    });
+  };
+  return (
+    <>
+      <FileCopies files={files} kept={kept} onKeep={choose} disabled={keep.pending} />
+      {keep.error && <ErrorBox error={keep.error} />}
+    </>
   );
 }
 

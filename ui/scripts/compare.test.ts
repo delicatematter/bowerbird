@@ -157,7 +157,7 @@ test("a pick and a grab within an hour share a line; later lines stand alone", (
 
 test("a line whose name gives another episode says which; an agreeing name says nothing", () => {
   const line = theirs("2026-12-10T08:00:00Z");
-  assert.equal(namedWords({ ...line, named: "S03E01", named_differs: true }), "named S03E01");
+  assert.equal(namedWords({ ...line, named: "S03E01", named_differs: true }), "Named S03E01");
   assert.equal(namedWords({ ...line, named: "S02E13" }), undefined);
   assert.equal(namedWords(line), undefined);
 });
@@ -259,7 +259,7 @@ test("#1778: only the compared lines carry what differs", () => {
 
 test("#1778: their why is what found the grab, and a score when not 0", () => {
   const line = theirs("2026-12-10T08:00:00Z");
-  assert.deepEqual(theirWhy({ ...line, grabbed_from: "pick", score: 35 }), ["Pick", "score 35"]);
+  assert.deepEqual(theirWhy({ ...line, grabbed_from: "pick", score: 35 }), ["Pick", "Score 35"]);
   assert.deepEqual(theirWhy({ ...line, grabbed_from: "feed", score: 0 }), ["Feed"]);
   assert.deepEqual(theirWhy(line), []);
 });
