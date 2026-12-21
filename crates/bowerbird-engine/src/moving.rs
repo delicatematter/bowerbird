@@ -1211,7 +1211,7 @@ pub(crate) mod testing {
     use bowerbird_wants::want::NewWant;
 
     use super::*;
-    use crate::{DownloadSettings, EngineSettings, Plugins, TrackerSettings};
+    use crate::{DownloadSettings, EngineSettings, Plugins, ScheduleSettings};
 
     pub(crate) const FILM: &str = "Salt Meridian (2015)/Salt Meridian (2015).mkv";
     pub(crate) const FOLDER: &str = "Salt Meridian (2015)";
@@ -1246,7 +1246,7 @@ pub(crate) mod testing {
                     placement: Vec::new(),
                 })
                 .collect(),
-            ask_before_dropping_more_than: bowerbird_core::Percent::whole(10),
+            ask_when_missing_more_than: bowerbird_core::Percent::whole(10),
             add_files_found_on_disk: true,
             profile_for_files_found_on_disk: None,
             get_new_episodes_of_shows_found_on_disk: false,
@@ -1271,9 +1271,9 @@ pub(crate) mod testing {
             Live::fixed(EngineSettings::default()),
             Live::fixed(Default::default()),
             Live::fixed(Default::default()),
+            Live::fixed(Default::default()),
             Live::fixed(DownloadSettings::default()),
-            Live::fixed(bowerbird_wants::WantSettings::default()),
-            Live::fixed(TrackerSettings::default()),
+            Live::fixed(ScheduleSettings::default()),
             store.clone(),
             bus.clone(),
             plugins,

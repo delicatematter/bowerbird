@@ -231,11 +231,11 @@ A save that adds a host answers `hosts_added`. A Tracker's key can be sent to th
 
 ## 7. Watch the first Feed poll
 
-The `feed_poll` Schedule polls every Feed, and a saved Tracker's Feed at once. To poll again now:
+The `new_releases` Schedule polls every Feed, and a saved Tracker's Feed at once. To poll again now:
 
 <!-- example: schedule_run -->
 ```json
-{"schedule_id": "feed_poll"}
+{"schedule_id": "new_releases"}
 ```
 
 It answers as the poll starts. Once `schedule_list` shows the run ended, `feed_list` shows how it went. A first poll reads one page.

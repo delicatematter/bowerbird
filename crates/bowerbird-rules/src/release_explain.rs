@@ -147,7 +147,7 @@ pub type LanguagesOf = Arc<dyn Fn() -> Vec<LanguagePoints> + Send + Sync>;
 pub struct ChainSettings {
     pub languages: Vec<LanguagePoints>,
     /// Placement reads it too.
-    pub take_files_it_cannot_check: bool,
+    pub allow_unchecked_files: bool,
     pub names: NameChecks,
 }
 
@@ -156,7 +156,7 @@ impl Default for ChainSettings {
     fn default() -> Self {
         Self {
             languages: vec![Language::Original.into()],
-            take_files_it_cannot_check: false,
+            allow_unchecked_files: false,
             names: NameChecks::default(),
         }
     }
@@ -473,7 +473,7 @@ pub fn judge(
             title,
             same_named,
             languages: &languages,
-            take_files_it_cannot_check: settings.take_files_it_cannot_check,
+            allow_unchecked_files: settings.allow_unchecked_files,
             names: settings.names,
         });
         let upgrade = match decided {
@@ -645,7 +645,7 @@ mod tests {
             profile,
             &ChainSettings {
                 languages: languages.iter().copied().map(Into::into).collect(),
-                take_files_it_cannot_check: false,
+                allow_unchecked_files: false,
                 names: NameChecks::default(),
             },
             (&title, &[]),

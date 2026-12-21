@@ -31,7 +31,7 @@ use bowerbird_core::{
 };
 use bowerbird_engine::{
     DownloadClientNow, DownloadSettings, Engine, EngineSettings, Indexers, Job, MatchingSettings,
-    Plugins, ScoringSettings, StepResult, StorageSettings, TrackerSettings,
+    Plugins, ScheduleSettings, ScoringSettings, StepResult, StorageSettings,
 };
 use bowerbird_files::placer::FilePlacer;
 use bowerbird_library::media_file::{self, NewMediaFile};
@@ -39,7 +39,7 @@ use bowerbird_library::{LibraryConfig, media_path_storage};
 use bowerbird_rules::Profiles;
 use bowerbird_settings::{Live, SavedSettings, Settings};
 use bowerbird_wants::want::{self, NewWant};
-use bowerbird_wants::{WantSettings, warning};
+use bowerbird_wants::warning;
 use futures::FutureExt as _;
 use futures::future::BoxFuture;
 use tempfile::TempDir;
@@ -52,11 +52,19 @@ pub struct World {
     pub client: Arc<FakeDownloadClient>,
     pub placer: Arc<FakePlacer>,
     pub library_config: LibraryConfig,
-    pub indexer_settings: TrackerSettings,
+    pub schedule_settings: ScheduleSettings,
     /// Unchecked videos placed.
     pub storage: StorageSettings,
     /// What every Engine and registry of this World runs in.
     pub mode: Mode,
+}
+
+/// `scoring` with no wait: a Feed's Release is chosen on the poll that brings it.
+pub fn choosing_at_once() -> Live<ScoringSettings> {
+    Live::fixed(ScoringSettings {
+        wait_for_better: Span::from_seconds(0),
+        ..ScoringSettings::default()
+    })
 }
 
 impl World {
@@ -87,9 +95,9 @@ impl World {
             client: Arc::new(FakeDownloadClient::default()),
             placer: Arc::new(FakePlacer::default()),
             library_config,
-            indexer_settings: TrackerSettings::default(),
+            schedule_settings: ScheduleSettings::default(),
             storage: StorageSettings {
-                take_files_it_cannot_check: true,
+                allow_unchecked_files: true,
                 ..StorageSettings::default()
             },
             mode: Mode::default(),
@@ -135,8 +143,6 @@ impl World {
     pub fn settings(&self) -> EngineSettings {
         EngineSettings {
             start_spacing_seconds: 1,
-            // A Feed's Release is chosen on the poll that brings it.
-            choose_after: Span::from_seconds(0),
             ..EngineSettings::default()
         }
     }
@@ -179,13 +185,40 @@ impl World {
         plugins: Plugins,
         library_config: LibraryConfig,
     ) -> Engine {
+        self.engine_scored(choosing_at_once(), mode, settings, plugins, library_config)
+    }
+
+    /// [`World::engine_as`] with `scoring.wait_for_better` set.
+    pub fn engine_waiting(
+        &self,
+        wait_for_better: Span,
+        mode: Mode,
+        settings: EngineSettings,
+        plugins: Plugins,
+        library_config: LibraryConfig,
+    ) -> Engine {
+        let scoring = Live::fixed(ScoringSettings {
+            wait_for_better,
+            ..ScoringSettings::default()
+        });
+        self.engine_scored(scoring, mode, settings, plugins, library_config)
+    }
+
+    fn engine_scored(
+        &self,
+        scoring: Live<ScoringSettings>,
+        mode: Mode,
+        settings: EngineSettings,
+        plugins: Plugins,
+        library_config: LibraryConfig,
+    ) -> Engine {
         Engine::new(
             Live::fixed(settings),
+            scoring,
             Live::fixed(MatchingSettings::default()),
             Live::fixed(self.storage.clone()),
             Live::fixed(DownloadSettings::default()),
-            Live::fixed(WantSettings::default()),
-            Live::fixed(self.indexer_settings.clone()),
+            Live::fixed(self.schedule_settings.clone()),
             self.store.clone(),
             self.bus.clone(),
             plugins,
@@ -201,7 +234,7 @@ impl World {
         self.saving_engine_with(|_| plugins)
     }
 
-    /// [`World::saving_engine`], its Plugins made with the `engine` section it reads.
+    /// [`World::saving_engine`], its Plugins made with the `scoring` section it reads.
     pub fn saving_engine_with(
         &self,
         plugins: impl FnOnce(&Live<ScoringSettings>) -> Plugins,
@@ -210,10 +243,11 @@ impl World {
         std::fs::create_dir_all(&state).unwrap();
         let mut settings = Settings::load(&state).unwrap();
         let engine_settings: Live<EngineSettings> = settings.section().unwrap();
-        let plugins = plugins(&settings.section().unwrap());
+        let scoring: Live<ScoringSettings> = settings.section().unwrap();
+        let plugins = plugins(&scoring);
         let engine = Engine::new(
             engine_settings,
-            settings.section().unwrap(),
+            scoring,
             settings.section().unwrap(),
             settings.section().unwrap(),
             settings.section().unwrap(),
@@ -516,7 +550,7 @@ pub fn library(media_paths: &[(&str, PathBuf)]) -> Arc<BTreeMap<LibraryId, Libra
                 },
             })
             .collect(),
-        ask_before_dropping_more_than: bowerbird_core::Percent::whole(10),
+        ask_when_missing_more_than: bowerbird_core::Percent::whole(10),
         add_files_found_on_disk: true,
         profile_for_files_found_on_disk: None,
         get_new_episodes_of_shows_found_on_disk: false,

@@ -8,7 +8,7 @@ mod schedule;
 
 use bowerbird_core::store::Tables;
 
-pub(crate) use schedule::feed_poll_every;
+pub(crate) use schedule::new_releases_every;
 
 pub use built_in::{BUILT_IN, BuiltIn};
 pub use operations::{ScheduleIdInput, ScheduleListOutput, ScheduleSetInput, register};

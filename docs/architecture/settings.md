@@ -45,9 +45,9 @@
 | `downloads.replace_not_started_after_days` | `downloads.replace_not_started_after` | `1d` |
 | `downloads.replace_stalled_after_days` | `downloads.replace_stalled_after` | `7d` |
 | `auth.token_days` | `auth.token_lifetime` | `90d` |
-| `wants.ask_after_days` | `wants.ask_after` | `180d` |
-| `retention.events_days` | `retention.events` | `365d` |
-| `retention.jobs_days` | `retention.jobs` | `90d` |
+| `wants.ask_after_days` | `schedules.ask_if_still_wanted_after` | `180d` |
+| `retention.events_days` | `pruning.keep_activity` | `365d` |
+| `retention.jobs_days` | `pruning.keep_jobs` | `90d` |
 | Schedule `when: {every, unit}` | Schedule `when` | as before |
 
 An old settings key is dropped as unknown and its setting reads its default. A stored Schedule or `schedule_changed` Event with `{every, unit}` reads as its Span. The first start moves `downloads.after_placing`, `remove_at_ratio` and `remove_after_days` onto each Tracker's `seeding` (`remove_after_days: 1.5` to `seed_time: 1d12h`).
@@ -63,9 +63,9 @@ An old settings key is dropped as unknown and its setting reads its default. A s
 | Profile Level `max_gb_per_hour` | `max` | double `target`, else no limit |
 | Profile Level `target_gb_per_hour` | `target` | none |
 | Profile `tolerance_percent` | `tolerance` | `20%` |
-| Library `max_gone_percent` | Library `max_gone`, now `ask_before_dropping_more_than` (#3081) | `10%` |
+| Library `max_gone_percent` | Library `max_gone`, now `ask_when_missing_more_than` (#3081) | `10%` |
 
-No settings key held a size or a share. A Profile written with an old key is rewritten at start: each number becomes the Rate nearest it to the byte (`0.9` to `900MB/h`), which reads back as the very same number, so a saved Profile judges every file as before. One that states no tolerance reads the default, `20%` since #2378. One that is not a number 0 or more is left as written and refused by its key. `ask_before_dropping_more_than` stays a whole percentage, at most `100%`. A scan refusal stores and serves it as `max_gone`; one kept with `max_gone_percent` reads through the same rewrite and stays as stored until the Media path's next scan overwrites or drops it (#1290).
+No settings key held a size or a share. A Profile written with an old key is rewritten at start: each number becomes the Rate nearest it to the byte (`0.9` to `900MB/h`), which reads back as the very same number, so a saved Profile judges every file as before. One that states no tolerance reads the default, `20%` since #2378. One that is not a number 0 or more is left as written and refused by its key. `ask_when_missing_more_than` stays a whole percentage, at most `100%`. A scan refusal stores and serves it as `max_gone`; one kept with `max_gone_percent` reads through the same rewrite and stays as stored until the Media path's next scan overwrites or drops it (#1290).
 **Over:** keeping the parts as written, as a Span does; binary units; a number of bytes; rewriting kept refusals in SQL at open, as removed Kinds are.
 **Because:** a product decision. No SQL reads a refusal's limit, so rewriting it as it is read is enough. Bytes, not a float of GB, keep a Rate exact; writing it in the largest unit means no second form of the same value to keep.
 
@@ -77,9 +77,9 @@ No settings key held a size or a share. A Profile written with an old key is rew
 | Library `auto_adopt` | `add_files_found_on_disk` |
 | Library `adopted_profile` | `profile_for_files_found_on_disk` |
 | Library `adopted_follow` | `get_new_episodes_of_shows_found_on_disk` |
-| Library `max_gone` | `ask_before_dropping_more_than` |
+| Library `max_gone` | `ask_when_missing_more_than` |
 | `engine.delete_removed_files` | `storage.delete_files_of_removed_titles` |
-| `engine.place_unchecked` | `storage.take_files_it_cannot_check` |
+| `engine.place_unchecked` | `storage.allow_unchecked_files` |
 | Tracker `searching.feed` | `check_new_releases` |
 | Tracker `searching.max_pages` | `pages_per_search` |
 | Tracker `searching.used_for` | `search_for` |
@@ -88,6 +88,27 @@ No settings key held a size or a share. A Profile written with an old key is rew
 The two file switches left `engine` for their own `storage` section, shown on Settings > Storage. An older key on disk is left out as unknown, and its Warning names it; its value is set again by hand. Activity's change lines keep the key they recorded. A scan refusal keeps `max_gone`, its stored name.
 **Over:** a rename at start, as #1217 did.
 **Because:** setting them again once costs less than a rewrite step kept forever.
+
+### A key's first word is a page or a group a person knows
+**Chose:** renamed, with no alias and no rewrite at start:
+
+| Was | Is |
+|---|---|
+| `engine.choose_after` | `scoring.wait_for_better` |
+| `trackers.backlog_search` | `schedules.search_every` |
+| `wants.ask_after` | `schedules.ask_if_still_wanted_after` |
+| Schedule `feed_poll` | `new_releases` |
+| `serve.mode`, `serve.listen` | `server.mode`, `server.listen` |
+| `auth.public_url`, `auth.lets_encrypt` | `server.public_url`, `server.lets_encrypt_email` |
+| `observability.log_level`, `observability.metrics` | `server.log_level`, `server.metrics` |
+| `retention.events`, `retention.jobs` | `pruning.keep_activity`, `pruning.keep_jobs` |
+| `relay.address` | `metadata.relay_url` |
+| `storage.take_files_it_cannot_check` | `storage.allow_unchecked_files` |
+| Library `ask_before_dropping_more_than` | `ask_when_missing_more_than` |
+
+An older key in `settings.yaml` is left out as unknown, and its Warning names it. An instance with `serve.mode: shadow` there starts Active, so set `server.mode` before the upgrade. Three environment names a deploy sets stay: `BOWERBIRD_SERVE__LISTEN`, `BOWERBIRD_SERVE__MODE` and `BOWERBIRD_AUTH__PUBLIC_URL` set `server.listen`, `server.mode` and `server.public_url` (`KEPT_ENV`). A stored `feed_poll` Schedule reads as `new_releases`. The metrics keep `feed_poll` in their names, and the Secrets of Let's Encrypt keep `auth.lets_encrypt.*`.
+**Over:** a key named after the area of the code that reads it; new environment names, which a deploy's image and manifest would have to change with the build.
+**Because:** a person looks for a setting by where it is shown and what it does.
 
 ### A reason writes a Rate as the Rate writes itself
 **Chose:** a reason or a Job step writes a Level's end and a measured size per hour as a `Rate`: `818MB/h, min 1.5GB/h` (#1322).
@@ -135,7 +156,7 @@ A Rate limit's `daily` takes only a day (`1000/d`). `tmdb.rate_limit` in `settin
 **Because:** the stored Rate limit counts a UTC day (`quota_day`), so a quota over another Span would need a new stored window for no tracker that asks for one. Writing the day in the value keeps the one form every count per time has.
 
 ### A cadence is a Span, never a count per time
-**Chose:** how often something runs is the Span between runs: a Schedule's `when`, and `trackers.backlog_search` (`15m`, #1807). A Frequency is only a limit on calls (`calls`, `daily`). The key it replaced, which held a count per hour, is dropped at start as an unknown key, and the default holds.
+**Chose:** how often something runs is the Span between runs: a Schedule's `when`, and `schedules.search_every` (`15m`, #1807). A Frequency is only a limit on calls (`calls`, `daily`). The key it replaced, which held a count per hour, is dropped at start as an unknown key, and the default holds.
 **Over:** a count per hour; rewriting the old key at start.
 **Because:** a product decision. The old key follows the rule above that an old settings key is dropped as unknown; the `per_minute` rewrite carries a hand-set number, and the backlog search's pace was only ever its default. The cost: a pace set by hand goes back to `15m` until set again.
 
@@ -165,10 +186,10 @@ Every key below needs a restart or is pinned; every other key applies live. A ke
 
 | Key | Applies | Why |
 |---|---|---|
-| `serve.mode` | restart | Shadow is read once at start |
-| `serve.listen` | next start; pinned | could leave no way in |
+| `server.mode` | restart | Shadow is read once at start |
+| `server.listen` | next start; pinned | could leave no way in |
 | `auth.oidc` | restart | Built once at start |
-| `auth.public_url` | restart | Built once at start |
+| `server.public_url` | restart | Built once at start |
 
 ### A restart waits 3 seconds and the server counts it
 **Chose:** `serve` holds a restart for `RESTART_HOLD`, a constant, from the first save that needs it, and sends a `restarting` Nudge each second; a later save does not move it. `settings_save` answers `restart_in`; `system_info.started_at` tells the new process from the old.

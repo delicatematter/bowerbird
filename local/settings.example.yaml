@@ -4,5 +4,5 @@ qbittorrent:
   url: http://qbittorrent:8080
   save_path: /library/downloads
 # MCP login needs it: an agent connects to <public_url>/mcp. Match BOWERBIRD_PORT.
-auth:
+server:
   public_url: http://127.0.0.1:7979

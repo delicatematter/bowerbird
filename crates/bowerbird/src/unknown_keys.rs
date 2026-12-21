@@ -119,7 +119,7 @@ mod tests {
         std::fs::create_dir_all(&trackers).expect("trackers folder");
         std::fs::write(
             state.join("settings.yaml"),
-            "retention:\n  events_days: 30\n  jobs: 9d\n",
+            "pruning:\n  events_days: 30\n  keep_jobs: 9d\n",
         )
         .expect("settings.yaml");
         let old = "adapter: tracker_three\nfeed: false\nsite:\n  access:\n    username: old\n\
@@ -127,7 +127,7 @@ mod tests {
                    seeding:\n  managed: true\n  ratio: 2\n  when: all\n";
         std::fs::write(trackers.join("old.yaml"), old).expect("a Tracker");
         let expected = [
-            "settings.yaml: retention.events_days",
+            "settings.yaml: pruning.events_days",
             "trackers/old.yaml: feed",
             "trackers/old.yaml: searching",
             "trackers/old.yaml: seeding.when",
@@ -152,7 +152,7 @@ mod tests {
             "seeding": {"managed": true, "ratio": 2, "remove_when": "all"},
         }});
         let secrets = json!({"tracker.old.username": "x", "tracker.old.password": "x"});
-        let values = json!({"retention.events": "30d"});
+        let values = json!({"pruning.keep_activity": "30d"});
         let input = json!({"config": [tracker], "values": values, "secrets": secrets});
         let answer = save(&app, input).await;
         assert_eq!(answer["errors"], json!([]), "{answer}");

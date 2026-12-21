@@ -377,7 +377,7 @@ impl Operation for UserRemove {
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct TokenListOutput {
     pub tokens: Vec<Token>,
-    /// The MCP address an agent connects to; none without `auth.public_url`.
+    /// The MCP address an agent connects to; none without `server.public_url`.
     pub mcp_url: Option<String>,
 }
 

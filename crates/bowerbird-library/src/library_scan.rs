@@ -47,7 +47,7 @@ pub struct LibraryScanInput {
     /// Scan only this Media path. Default: every Media path.
     #[serde(default)]
     pub media_path_id: Option<MediaPathId>,
-    /// Mark files gone even when more are missing than `ask_before_dropping_more_than`, or a Media path is
+    /// Mark files gone even when more are missing than `ask_when_missing_more_than`, or a Media path is
     /// empty. Check the Media paths are mounted first.
     #[serde(default)]
     pub confirm_gone: bool,
@@ -337,7 +337,7 @@ impl LibraryScan {
             let (media_path_id, path) = (media_path.id.clone(), media_path.path.clone());
             let options = ScanOptions {
                 shows_only: library.takes_only(media_path, true),
-                ask_before_dropping_more_than: library.ask_before_dropping_more_than,
+                ask_when_missing_more_than: library.ask_when_missing_more_than,
                 confirm_gone,
                 add_files_found_on_disk,
                 profile_for_files_found_on_disk: library.profile_for_files_found_on_disk.clone(),
@@ -454,7 +454,7 @@ impl From<StoreError> for Stopped {
     }
 }
 
-fn absent_refusal(absent: &Absent, ask_before_dropping_more_than: Percent) -> ScanRefusal {
+fn absent_refusal(absent: &Absent, ask_when_missing_more_than: Percent) -> ScanRefusal {
     let reason = absent.to_string();
     let hint = "check the Media path's path exists and Bowerbird may read it";
     let cause = match absent {
@@ -464,7 +464,7 @@ fn absent_refusal(absent: &Absent, ask_before_dropping_more_than: Percent) -> Sc
             let cause = ScanRefusalCause::Empty(GoneCounts {
                 gone: count(recorded),
                 recorded: count(recorded),
-                max_gone: ask_before_dropping_more_than,
+                max_gone: ask_when_missing_more_than,
             });
             let hint = format!("{CHECK_MOUNTED}, then rerun with confirm_gone: true");
             return ScanRefusal::new(cause, reason, &hint);
@@ -480,9 +480,9 @@ pub fn refuse_absent(
     media_path_id: &MediaPathId,
     path: &Path,
     absent: &Absent,
-    ask_before_dropping_more_than: Percent,
+    ask_when_missing_more_than: Percent,
 ) -> Result<Vec<bowerbird_core::LoggedEvent>, StoreError> {
-    let refusal = absent_refusal(absent, ask_before_dropping_more_than);
+    let refusal = absent_refusal(absent, ask_when_missing_more_than);
     scan_refusal::refused(connection, media_path_id, path, &refusal)
 }
 
@@ -529,7 +529,7 @@ impl Drop for InScan<'_> {
 
 #[derive(Debug, Clone, Default)]
 struct ScanOptions {
-    ask_before_dropping_more_than: Percent,
+    ask_when_missing_more_than: Percent,
     confirm_gone: bool,
     add_files_found_on_disk: bool,
     profile_for_files_found_on_disk: Option<ProfileId>,
@@ -583,7 +583,7 @@ impl LibraryScan {
                 if matches!(absent, Absent::Missing { .. } | Absent::Empty { .. }) {
                     self.mark_all_not_found(media_path_id).await;
                 }
-                let refusal = absent_refusal(&absent, options.ask_before_dropping_more_than);
+                let refusal = absent_refusal(&absent, options.ask_when_missing_more_than);
                 return Err(Stopped::Refused(refusal));
             }
         };
@@ -946,31 +946,31 @@ fn on_disk(media_path: &Path, recorded: Vec<LibraryPath>) -> OnDisk {
 }
 
 /// An unmounted Media path looks like one whose files were all deleted, so marking files gone
-/// stops at more than `ask_before_dropping_more_than` of the recorded files unless the caller confirms. An empty
+/// stops at more than `ask_when_missing_more_than` of the recorded files unless the caller confirms. An empty
 /// one is refused before the walk, as [`Absent`].
 fn check_gone(
     gone: usize,
     recorded: usize,
-    ask_before_dropping_more_than: Percent,
+    ask_when_missing_more_than: Percent,
 ) -> Result<(), ScanRefusal> {
     #[allow(
         clippy::cast_precision_loss,
         reason = "file counts stay far below 2^52"
     )]
-    let within = (gone * 100) as f64 <= recorded as f64 * ask_before_dropping_more_than.value();
+    let within = (gone * 100) as f64 <= recorded as f64 * ask_when_missing_more_than.value();
     if gone == 0 || within {
         return Ok(());
     }
     let cause = ScanRefusalCause::TooManyGone(GoneCounts {
         gone: count(gone),
         recorded: count(recorded),
-        max_gone: ask_before_dropping_more_than,
+        max_gone: ask_when_missing_more_than,
     });
     Err(ScanRefusal::new(
         cause,
         format!(
             "{gone} of {recorded} media files are missing from disk with no new file for \
-             their Part, more than ask_before_dropping_more_than ({ask_before_dropping_more_than})"
+             their Part, more than ask_when_missing_more_than ({ask_when_missing_more_than})"
         ),
         &format!("{CHECK_MOUNTED}, then rerun with confirm_gone: true"),
     ))
@@ -1340,7 +1340,7 @@ fn counted_gone(
 /// Adopts what the walk found, marks `gone` files gone and raises their Warnings, closes
 /// the Warnings of files that are back, replaces the Media path's unmatched list and appends
 /// `library_scanned` if any of that changed something, in one transaction. Without
-/// `confirm_gone`, more [`counted_gone`] files than `ask_before_dropping_more_than` of the `recorded` roll it all
+/// `confirm_gone`, more [`counted_gone`] files than `ask_when_missing_more_than` of the `recorded` roll it all
 /// back: only after adopting is it known which gone files got a new file.
 #[allow(clippy::too_many_arguments, reason = "one scan's parts, passed once")]
 fn record_scan(
@@ -1419,7 +1419,7 @@ fn record_scan(
     let lost = media_file::mark_gone(&transaction, media_path_id, gone)?;
     if !options.confirm_gone {
         let counted = counted_gone(&transaction, media_path_id, gone, &lost)?;
-        if let Err(refusal) = check_gone(counted, recorded, options.ask_before_dropping_more_than) {
+        if let Err(refusal) = check_gone(counted, recorded, options.ask_when_missing_more_than) {
             transaction.rollback()?;
             return Ok(Err(refusal));
         }
@@ -2879,7 +2879,7 @@ mod tests {
         let missing = missing_from_disk(&media_path, recorded);
         let mut events = bus.subscribe();
         let options = ScanOptions {
-            ask_before_dropping_more_than: Percent::whole(10),
+            ask_when_missing_more_than: Percent::whole(10),
             add_files_found_on_disk: true,
             ..ScanOptions::default()
         };
@@ -4021,7 +4021,7 @@ mod tests {
                     placement: placement.clone(),
                 })
                 .collect(),
-            ask_before_dropping_more_than: bowerbird_core::Percent::whole(10),
+            ask_when_missing_more_than: bowerbird_core::Percent::whole(10),
             add_files_found_on_disk: true,
             profile_for_files_found_on_disk: None,
             get_new_episodes_of_shows_found_on_disk: false,
@@ -4187,7 +4187,7 @@ mod tests {
                     tags: Vec::new(),
                 }],
             }],
-            ask_before_dropping_more_than: bowerbird_core::Percent::whole(10),
+            ask_when_missing_more_than: bowerbird_core::Percent::whole(10),
             add_files_found_on_disk: true,
             profile_for_files_found_on_disk: None,
             get_new_episodes_of_shows_found_on_disk: false,
@@ -5761,7 +5761,7 @@ mod tests {
         let media = MediaPathId::new("media");
         let library = Library {
             media_paths,
-            ask_before_dropping_more_than: bowerbird_core::Percent::whole(10),
+            ask_when_missing_more_than: bowerbird_core::Percent::whole(10),
             add_files_found_on_disk: true,
             profile_for_files_found_on_disk: None,
             get_new_episodes_of_shows_found_on_disk: false,

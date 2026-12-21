@@ -287,7 +287,7 @@ impl Subject {
         Wanted {
             title: &self.title,
             languages: &read.languages,
-            take_files_it_cannot_check: read.take_files_it_cannot_check,
+            allow_unchecked_files: read.allow_unchecked_files,
             names: read.names,
             job_parts,
             pack_for: Some(asked),
@@ -576,7 +576,7 @@ pub(crate) fn ruled_out_words(judged: &Judged, subject: &Subject) -> Option<Stri
 pub(crate) struct DecideSettings {
     pub(crate) languages: Languages,
     pub(crate) when_done: WhenDone,
-    pub(crate) take_files_it_cannot_check: bool,
+    pub(crate) allow_unchecked_files: bool,
     pub(crate) names: NameChecks,
 }
 
@@ -824,7 +824,7 @@ pub fn decide_of(
 ) -> DecideOf {
     Arc::new(move |title_id, profile_id, offered| {
         let (store, settings) = (store.clone(), settings.get());
-        let take_files_it_cannot_check = storage.get().take_files_it_cannot_check;
+        let allow_unchecked_files = storage.get().allow_unchecked_files;
         let names = matching.get().names();
         let (indexers, profiles) = (Arc::clone(&indexers), profiles.clone());
         Box::pin(async move {
@@ -834,7 +834,7 @@ pub fn decide_of(
             let at = DecideSettings {
                 languages: Languages::new(&settings.languages, &subject.title),
                 when_done: settings.when_done(),
-                take_files_it_cannot_check,
+                allow_unchecked_files,
                 names,
             };
             // Parses and judges every Release: CPU work.
@@ -885,7 +885,7 @@ impl Engine {
             read: DecideSettings {
                 languages: self.languages(title),
                 when_done: self.when_done(),
-                take_files_it_cannot_check: self.take_files_it_cannot_check(),
+                allow_unchecked_files: self.allow_unchecked_files(),
                 names: self.name_checks(),
             },
             used: decide::used(indexers, title),

@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 use tower::ServiceExt as _;
 
 /// The address MCP login names; the settings of a test that logs in must set it.
-pub(crate) const PUBLIC_URL_SETTING: &str = "auth: {public_url: 'http://bowerbird.test'}\n";
+pub(crate) const PUBLIC_URL_SETTING: &str = "server: {public_url: 'http://bowerbird.test'}\n";
 
 /// `app`'s router, as `serve` builds it. `/metrics` is left out: the observability module's
 /// one route, which needs the global recorder.

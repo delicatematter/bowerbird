@@ -54,7 +54,7 @@ fn hunt(found: Vec<Release>) -> Hunt {
         placer: Arc::new(FilePlacer),
         ..world.plugins()
     };
-    world.storage.take_files_it_cannot_check = false;
+    world.storage.allow_unchecked_files = false;
     let engine = world.engine(world.settings(), plugins);
     Hunt { world, engine }
 }

@@ -5,7 +5,7 @@ import { changeCount, changesOf, moveLevel, nameRefusal, renameChanges, renamed,
 import type { Profile, RankedRelease } from "../src/types.ts";
 
 const profile = (...resolutions: Profile["levels"][number]["resolution"][]): Profile => ({ levels: resolutions.map((resolution) => ({ resolution })) });
-const draft: Draft = { engine: {} as Draft["engine"], scoring: {}, trackers: {}, profiles: { mine: profile("720p", "2160p", "1080p"), other: profile("1080p") }, default: "mine" };
+const draft: Draft = { engine: {} as Draft["engine"], scoring: {}, wait: "1h", trackers: {}, profiles: { mine: profile("720p", "2160p", "1080p"), other: profile("1080p") }, default: "mine" };
 const saved: Saved = { draft, trackerItems: {}, origins: { mine: "added", other: "added" }, library: { id: "library", item: { profile_for_files_found_on_disk: "mine", paths: [] } } as unknown as Saved["library"] };
 
 test("a Level moves one place, in any order of resolutions, and is a change like any other", () => {

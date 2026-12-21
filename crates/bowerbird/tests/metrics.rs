@@ -308,7 +308,7 @@ async fn every_label_is_a_fixed_word_or_a_config_name() {
         .await
         .unwrap();
     let (_, settings) = client.call("settings_get", json!({})).await;
-    let relay = settings["values"]["relay"]["address"]
+    let relay = settings["values"]["metadata"]["relay_url"]
         .as_str()
         .unwrap()
         .to_owned();

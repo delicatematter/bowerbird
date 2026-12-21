@@ -127,7 +127,7 @@ function Row({ schedule }: { schedule: Schedule }) {
           <LastScan last={last} />
         ) : name === "missing_search" ? (
           <LastSearch last={last} />
-        ) : name === "feed_poll" ? (
+        ) : name === "new_releases" ? (
           <LastPoll last={last} />
         ) : (
           <LastRun last={last} />
@@ -184,14 +184,14 @@ function LastSearch({ last }: { last: ScheduleRun | undefined }) {
       <LastRun last={last} outcome={before ? "" : undefined} />
       {!!count && (
         <span className="cell-note">
-          <Link to={MISSING_WANTS}>{countOf(count, "Missing Want")}</Link> {BACKLOG_WORDS} <code>trackers.backlog_search</code>
+          <Link to={MISSING_WANTS}>{countOf(count, "Missing Want")}</Link> {BACKLOG_WORDS} <code>schedules.search_every</code>
         </span>
       )}
     </>
   );
 }
 
-/** A `feed_poll` with no Feed to read says what the Feed's own pages say. Each failing or waiting Feed is named under it, linked, with its error (#3110) or its quota's reset (#3145). */
+/** A `new_releases` with no Feed to read says what the Feed's own pages say. Each failing or waiting Feed is named under it, linked, with its error (#3110) or its quota's reset (#3145). */
 function LastPoll({ last }: { last: ScheduleRun | undefined }) {
   const feeds = useFeeds();
   const unread = feeds.status === "ready" ? feeds.value.feeds.filter((feed) => feed.error || feed.quota_resets_at) : [];
@@ -228,7 +228,7 @@ function LastScan({ last }: { last: ScheduleRun | undefined }) {
 
 /** Each built-in Schedule's unit: the unit of its built-in `when` (bowerbird_engine::schedules `BUILT_IN`). */
 const EVERY_UNIT: Record<ScheduleName, Unit> = {
-  feed_poll: spanUnit("m"),
+  new_releases: spanUnit("m"),
   missing_search: spanUnit("d"),
   library_scan: spanUnit("h"),
   title_refresh: spanUnit("d"),

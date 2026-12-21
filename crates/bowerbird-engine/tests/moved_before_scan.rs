@@ -80,8 +80,7 @@ impl Lib {
         let mut world = World::with_media_paths(|dir| vec![("media", dir.join("media"))]);
         let mut libraries = (*common::library(&[("media", world.path("media"))])).clone();
         for library in libraries.values_mut() {
-            library.ask_before_dropping_more_than =
-                bowerbird_core::Percent::whole(max_gone_percent);
+            library.ask_when_missing_more_than = bowerbird_core::Percent::whole(max_gone_percent);
         }
         let own_folders = OwnFolders::state(world.dir.path())
             .with("engine.workspace_dir", world.path("workspaces"));
@@ -353,7 +352,7 @@ async fn a_deleted_file_is_upgraded_as_none_and_a_removal_names_it_files_not_fou
 }
 
 /// The adopted film's folder moved out of the Media path: one file of four gone is past
-/// `ask_before_dropping_more_than`, so the Job's scan is refused. The upgrade goes on as for a gone file:
+/// `ask_when_missing_more_than`, so the Job's scan is refused. The upgrade goes on as for a gone file:
 /// placed under Bowerbird's name, its old folder not made again.
 #[tokio::test(start_paused = true)]
 async fn an_upgrade_whose_scan_is_refused_goes_on_as_for_a_gone_file() {
@@ -366,7 +365,7 @@ async fn an_upgrade_whose_scan_is_refused_goes_on_as_for_a_gone_file() {
     // Refused, a scan changes nothing: the Job's own is refused the same way.
     let refused = lib.engine.scan_library().await.unwrap_err();
     assert!(
-        refused.message.contains("ask_before_dropping_more_than ("),
+        refused.message.contains("ask_when_missing_more_than ("),
         "{refused:?}"
     );
     lib.upgrade(&[2]).await;

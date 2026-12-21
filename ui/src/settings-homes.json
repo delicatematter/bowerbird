@@ -1,10 +1,10 @@
 {
   "storage": {
-    "settings": ["storage.delete_files_of_removed_titles", "storage.take_files_it_cannot_check"],
+    "settings": ["storage.delete_files_of_removed_titles", "storage.allow_unchecked_files"],
     "config": ["library"]
   },
   "tuner": {
-    "settings": ["engine.languages", "engine.upgrade_language_when_done", "engine.choose_after", "scoring"],
+    "settings": ["engine", "scoring"],
     "config": ["profile"]
   },
   "trackers": { "settings": [], "config": ["tracker", "adapter"] },
@@ -13,15 +13,15 @@
     "config": []
   },
   "metadata": {
-    "settings": ["metadata", "relay", "tmdb", "tvdb"],
+    "settings": ["metadata", "tmdb", "tvdb"],
     "config": []
   },
-  "schedules": { "settings": ["trackers.backlog_search", "wants.ask_after"], "config": [] },
+  "schedules": { "settings": ["schedules"], "config": [] },
   "account": { "settings": ["auth"], "config": [] },
   "connections": { "settings": ["compare"], "config": ["jellyfin_sink", "plex_server"] },
   "warnings": { "settings": [], "config": [] },
   "advanced": {
-    "settings": ["auth.lets_encrypt", "auth.public_url", "appearance", "matching", "observability", "retention", "serve"],
+    "settings": ["appearance", "matching", "pruning", "server"],
     "config": []
   }
 }

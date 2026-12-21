@@ -204,7 +204,7 @@ export function unitOf(field: Field): Unit | undefined {
     case "rate":
       return sizeUnit(SIZE_UNITS.find((size) => given?.endsWith(`${size}/h`)) ?? "GB", true);
     case "percent":
-      return field.key === "ask_before_dropping_more_than" ? { ...PERCENT, word: "% of files" } : PERCENT;
+      return field.key === "ask_when_missing_more_than" ? { ...PERCENT, word: "% of files" } : PERCENT;
     case "frequency":
       // The server takes a quota per day alone.
       if (field.key.endsWith(".daily")) return { ...frequencyUnit("d"), menu: undefined };

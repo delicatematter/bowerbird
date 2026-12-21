@@ -669,7 +669,7 @@ impl Walker<'_> {
                 return field;
             }
         }
-        // A key's own bounds sit beside its type's `$ref`: `ask_before_dropping_more_than`'s at most 100%.
+        // A key's own bounds sit beside its type's `$ref`: `ask_when_missing_more_than`'s at most 100%.
         let bounds = schema;
         let (schema, name) = self.resolve(schema);
         if name == Some("SecretName") {

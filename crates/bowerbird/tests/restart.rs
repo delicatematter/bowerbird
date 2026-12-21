@@ -78,7 +78,7 @@ impl Bowerbird {
     }
 
     async fn save_shadow(&self, session: &str) {
-        let input = json!({"values": {"serve.mode": "shadow"}});
+        let input = json!({"values": {"server.mode": "shadow"}});
         let (status, body) = self.post(SAVE, Some(session), input).await;
         assert_eq!(status, StatusCode::OK, "{body}");
         assert_eq!(body["errors"], json!([]), "{body}");

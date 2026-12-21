@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use axum::Router;
 use axum::routing::get;
-use bowerbird_auth::AuthSettings;
+use bowerbird::server_settings::ServerSettings;
 use bowerbird_core::certificate::{self, Validity};
 use bowerbird_core::store::{Store, Tables};
 use bowerbird_secrets::{SecretName, Secrets};
@@ -24,11 +24,11 @@ const START: i64 = 1_798_761_600;
 /// Let's Encrypt's classic lifetime.
 const LIFETIME: i64 = 90 * DAY;
 
-fn settings(on: bool) -> AuthSettings {
-    AuthSettings {
+fn settings(on: bool) -> ServerSettings {
+    ServerSettings {
         public_url: Some(format!("https://{NAME}")),
-        lets_encrypt: on.then(|| "you@example.com".to_owned()),
-        ..AuthSettings::default()
+        lets_encrypt_email: on.then(|| "you@example.com".to_owned()),
+        ..ServerSettings::default()
     }
 }
 
@@ -273,8 +273,8 @@ async fn an_account_the_server_no_longer_knows_is_made_again() {
 
     // A changed email moves the contact first, which meets the lost account too.
     s.ca.set(|ca| ca.forgot_account = true);
-    let moved = AuthSettings {
-        lets_encrypt: Some("moved@example.com".to_owned()),
+    let moved = ServerSettings {
+        lets_encrypt_email: Some("moved@example.com".to_owned()),
         ..settings(true)
     };
     let live = Live::fixed(moved);
@@ -316,11 +316,14 @@ async fn the_certificate_is_asked_at_start_and_when_the_switch_turns_on() {
 
     bowerbird_settings::testing::save(
         &saved,
-        serde_json::json!({"auth.lets_encrypt": "you@example.com"}),
+        serde_json::json!({"server.lets_encrypt_email": "you@example.com"}),
     );
 
     arrives(&mut asked).await;
-    bowerbird_settings::testing::save(&saved, serde_json::json!({"auth.lets_encrypt": null}));
+    bowerbird_settings::testing::save(
+        &saved,
+        serde_json::json!({"server.lets_encrypt_email": null}),
+    );
     let (_dir, _saved, on) = bowerbird_settings::testing::started(&settings(true));
     let (sender, mut at_start) = tokio::sync::mpsc::unbounded_channel();
     tokio::spawn(run_when_on(on, move || {

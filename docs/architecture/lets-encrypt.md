@@ -2,10 +2,10 @@
 
 
 ### TLS-ALPN-01 on Bowerbird's own port
-**Chose:** TLS-ALPN-01, answered by the listener on `serve.listen`. The listener reads each connection's first byte: a TLS hello is served TLS, anything else plain HTTP as before. A hello offering `acme-tls/1` gets the challenge certificate and is then closed.
+**Chose:** TLS-ALPN-01, answered by the listener on `server.listen`. The listener reads each connection's first byte: a TLS hello is served TLS, anything else plain HTTP as before. A hello offering `acme-tls/1` gets the challenge certificate and is then closed.
 **Over:** HTTP-01, which needs port 80 as well as the HTTPS port; DNS-01, which needs a DNS provider's API and its credentials.
 **Because:** one port, no second listener and no provider. Plain HTTP keeps working on the same port, so turning it on locks nobody out.
-**Revisit if:** someone cannot forward 443 to `serve.listen`, or wants a wildcard name. Either needs DNS-01.
+**Revisit if:** someone cannot forward 443 to `server.listen`, or wants a wildcard name. Either needs DNS-01.
 
 ### `instant-acme`, through our `reqwest`
 **Chose:** `instant-acme` with `default-features = false` and its `aws-lc-rs` feature. Requests go through an `HttpClient` that wraps `bowerbird_http`'s `reqwest`.

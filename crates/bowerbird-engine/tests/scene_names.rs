@@ -58,7 +58,7 @@ fn scene(found: Vec<Release>) -> Scene {
         placer: Arc::new(FilePlacer),
         ..world.plugins()
     };
-    world.storage.take_files_it_cannot_check = false;
+    world.storage.allow_unchecked_files = false;
     let settings = world.settings();
     let library_config = world.library_config.clone();
     let engine = world.engine_as(world.mode, settings, plugins, library_config);

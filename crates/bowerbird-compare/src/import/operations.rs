@@ -524,7 +524,7 @@ impl Shared {
         let Some(library) = self.library_config.library() else {
             return;
         };
-        let ask_before_dropping_more_than = library.ask_before_dropping_more_than;
+        let ask_when_missing_more_than = library.ask_when_missing_more_than;
         for (media_path_id, held) in held_absent {
             let Some(path) = library.media_path(&media_path_id).map(|m| m.path.clone()) else {
                 continue;
@@ -543,7 +543,7 @@ impl Shared {
                         &id,
                         &path,
                         &absent,
-                        ask_before_dropping_more_than,
+                        ask_when_missing_more_than,
                     )
                 })
                 .await;

@@ -109,7 +109,7 @@ fn backlog_due(
 }
 
 /// The backlog search's clock: when it last searched. The spacing is read at each check, so a gap's
-/// faster rate and a saved `trackers.backlog_search` both count from that search. Idle time
+/// faster rate and a saved `schedules.search_every` both count from that search. Idle time
 /// is not saved up. Stored whole (`backlog_search::write`), so a restart repeats no search (#1784).
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct BacklogSearch {

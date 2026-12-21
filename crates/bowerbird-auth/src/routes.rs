@@ -221,7 +221,7 @@ pub async fn authenticate_agent(
                 "get a Token through MCP login: OAuth from WWW-Authenticate's \
                 resource_metadata, which a signed-in person allows in a browser. {rest}"
             ),
-            (_, None) => format!("MCP login is off without auth.public_url. {rest}"),
+            (_, None) => format!("MCP login is off without server.public_url. {rest}"),
         };
         return refuse("MCP needs a Token", &hint, challenge);
     };
@@ -501,7 +501,7 @@ async fn consenting<'a>(
 ) -> Result<(&'a McpLogin, bowerbird_core::id::UserId), ApiError> {
     let login = auth.mcp_login().ok_or_else(|| {
         OperationError::new(ErrorKind::NotFound, "MCP login is off")
-            .with_hint("set auth.public_url")
+            .with_hint("set server.public_url")
     })?;
     let claims = match bearer(headers) {
         Some(value) => auth.session(&value).await.map_err(fail)?,
@@ -631,9 +631,20 @@ mod tests {
         Secrets::open(&key, &folder).unwrap()
     }
 
+    const OIDC_PUBLIC_URL: &str = "http://127.0.0.1:7979";
+
     async fn started(settings: AuthSettings, dir: &tempfile::TempDir) -> Auth {
         let (_settings, _saved, live) = bowerbird_settings::testing::started(&settings);
-        Auth::new(live, store(dir), EventBus::default(), secrets(dir)).unwrap()
+        // OIDC does not start without one.
+        let public_url = settings.oidc.as_ref().map(|_| OIDC_PUBLIC_URL);
+        Auth::new(
+            live,
+            public_url,
+            store(dir),
+            EventBus::default(),
+            secrets(dir),
+        )
+        .unwrap()
     }
 
     /// The sign-in routes beside one protected route, as `serve` mounts them.
@@ -878,7 +889,7 @@ mod tests {
         secrets.set(session_key(), short).await.unwrap();
         let (_settings, _saved, live) =
             bowerbird_settings::testing::started(&AuthSettings::default());
-        let error = Auth::new(live, store(&dir), EventBus::default(), secrets)
+        let error = Auth::new(live, None, store(&dir), EventBus::default(), secrets)
             .unwrap_err()
             .to_string();
         assert!(
@@ -1095,7 +1106,6 @@ mod tests {
 
     fn oidc_settings(issuer: &str) -> AuthSettings {
         AuthSettings {
-            public_url: Some("http://127.0.0.1:7979".into()),
             oidc: Some(OidcSettings {
                 enabled: true,
                 issuer: issuer.to_owned(),
@@ -1192,7 +1202,14 @@ mod tests {
             ..oidc_settings(&url)
         };
         let (_settings, saved, live) = bowerbird_settings::testing::started(&settings);
-        let auth = Auth::new(live, store(&dir), EventBus::default(), secrets(&dir)).unwrap();
+        let auth = Auth::new(
+            live,
+            Some(OIDC_PUBLIC_URL),
+            store(&dir),
+            EventBus::default(),
+            secrets(&dir),
+        )
+        .unwrap();
         let app = app(&auth);
 
         let refused = send(&app, "POST", SIGN_IN_PATH, None, Some(input.clone())).await;
@@ -1281,13 +1298,11 @@ mod tests {
     async fn login(dir: &tempfile::TempDir) -> Login {
         let clock = Arc::new(AtomicI64::new(now_seconds()));
         let ticks = Arc::clone(&clock);
-        let settings = AuthSettings {
-            public_url: Some(PUBLIC_URL.into()),
-            ..AuthSettings::default()
-        };
-        let (settings_dir, saved, live) = bowerbird_settings::testing::started(&settings);
+        let (settings_dir, saved, live) =
+            bowerbird_settings::testing::started(&AuthSettings::default());
         let auth = Auth::with_clock(
             live,
+            Some(PUBLIC_URL),
             store(dir),
             EventBus::default(),
             secrets(dir),
@@ -2055,7 +2070,7 @@ mod tests {
         assert_eq!(sent, format!("Basic {basic}"));
     }
 
-    /// #2700: every address MCP login states starts with `auth.public_url`, whatever host
+    /// #2700: every address MCP login states starts with `server.public_url`, whatever host
     /// the request came in under.
     ///
     /// Mutation: `McpLogin::new` taking `http://127.0.0.1:7979` for its issuer fails it.
@@ -2114,7 +2129,7 @@ mod tests {
         }
     }
 
-    /// #2700: without `auth.public_url` MCP login is off, as before: no metadata and no MCP
+    /// #2700: without `server.public_url` MCP login is off, as before: no metadata and no MCP
     /// address.
     #[tokio::test]
     async fn without_a_dns_name_mcp_login_states_no_address() {

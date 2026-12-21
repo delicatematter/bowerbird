@@ -22,7 +22,7 @@ use bowerbird_core::{
     ExternalIds, Kind, PartNumber, PartState, Release, Scope, Selection, Span, WantDetail,
     WantState,
 };
-use bowerbird_engine::{Engine, EngineSettings, Plugins};
+use bowerbird_engine::{Engine, Plugins};
 use bowerbird_rules::Profiles;
 use bowerbird_wants::want::{self, NewWant};
 use common::World;
@@ -72,8 +72,8 @@ struct Script {
     steps: &'static [Step],
     /// What is downloaded, in order.
     taken: &'static [&'static str],
-    /// Hours of `engine.choose_after`.
-    choose_after: u32,
+    /// Hours of `scoring.wait_for_better`.
+    wait_for_better: u32,
     /// The Scope takes no episode announced later, so the Want is done once all are held.
     closed: bool,
 }
@@ -640,7 +640,7 @@ async fn a_season_job_beside_upgrades_takes_the_pack_once() {
 async fn a_season_dropped_at_once_takes_the_pack_once() {
     let mut run = Script {
         episodes: 5,
-        choose_after: 1,
+        wait_for_better: 1,
         ..Script::default()
     }
     .start()
@@ -668,7 +668,7 @@ async fn a_season_arriving_one_by_one_takes_the_pack_once() {
     for restart in [false, true] {
         let mut run = Script {
             episodes: 3,
-            choose_after: 1,
+            wait_for_better: 1,
             ..Script::default()
         }
         .start()
@@ -696,7 +696,7 @@ async fn a_season_arriving_one_by_one_takes_the_pack_once() {
 async fn a_pack_taking_an_episode_keeps_the_feeds_release_for_it() {
     let mut run = Script {
         episodes: 3,
-        choose_after: 1,
+        wait_for_better: 1,
         ..Script::default()
     }
     .start()
@@ -726,7 +726,7 @@ async fn a_pack_taking_an_episode_keeps_the_feeds_release_for_it() {
 async fn a_pack_with_full_alternatives_keeps_the_feeds_release_it_takes() {
     let mut run = Script {
         episodes: 3,
-        choose_after: 1,
+        wait_for_better: 1,
         ..Script::default()
     }
     .start()
@@ -777,7 +777,7 @@ struct Run {
     /// Downloads before the script: the held episodes.
     before: usize,
     steps: Vec<Step>,
-    choose_after: u32,
+    wait_for_better: u32,
 }
 
 impl std::ops::Deref for Run {
@@ -851,7 +851,7 @@ impl Script {
         };
         let world = World::with_media_paths(|dir| vec![("shows", dir.join("shows"))]);
         let indexer = FakeFeed::new(true);
-        let engine = engine(&world, &indexer, &metadata, self.choose_after);
+        let engine = engine(&world, &indexer, &metadata, self.wait_for_better);
         let input = NewWant {
             kind: Kind::Show,
             name: "Severance".into(),
@@ -889,7 +889,7 @@ impl Script {
             finished: 0,
             before: 0,
             steps: self.steps.to_vec(),
-            choose_after: self.choose_after,
+            wait_for_better: self.wait_for_better,
         };
         // Matched, and searched once as a new Want: nothing is out yet.
         run.engine.pace_at(run.now).await;
@@ -903,12 +903,12 @@ impl Script {
     }
 }
 
-/// Chosen at once unless `choose_after` says otherwise, so each tick here is one decision.
+/// Chosen at once unless `wait_for_better` says otherwise, so each tick here is one decision.
 fn engine(
     world: &World,
     indexer: &Arc<FakeFeed>,
     metadata: &TitleMetadata,
-    choose_after: u32,
+    wait_for_better: u32,
 ) -> Engine {
     let plugins = Plugins {
         metadata_source: Arc::new(FakeMetadataSource {
@@ -918,11 +918,14 @@ fn engine(
         profiles: profiles(),
         ..world.plugins()
     };
-    let settings = EngineSettings {
-        choose_after: Span::hours(choose_after),
-        ..world.settings()
-    };
-    world.engine(settings, plugins)
+    let library = world.library_config.clone();
+    world.engine_waiting(
+        Span::hours(wait_for_better),
+        world.mode,
+        world.settings(),
+        plugins,
+        library,
+    )
 }
 
 fn profiles() -> Profiles {
@@ -938,7 +941,7 @@ impl Run {
             &self.world,
             &self.indexer,
             &self.metadata,
-            self.choose_after,
+            self.wait_for_better,
         )
     }
 

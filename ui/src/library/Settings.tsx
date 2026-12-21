@@ -3,13 +3,13 @@ import { useState, type MouseEvent, type ReactNode } from "react";
 import { Page } from "../App";
 import { DraftProvider, FieldEditor, PlainRow, SaveBar, errorLookup, type Access } from "../fields";
 import { PageHead, SettingsGroup } from "../page-head";
-import { ConfigList, DnsName, MediaPaths, MetadataSources, fieldAt } from "../pages/SettingsBlocks";
+import { ConfigList, Server, MediaPaths, MetadataSources, fieldAt } from "../pages/SettingsBlocks";
 import { SettingsLayout, SettingsPane } from "../pages/Settings";
 import { Schedules } from "../pages/Schedules";
 import { Scoring } from "../pages/Tuner";
 import { WarningItem } from "../pages/Warnings";
 import { at } from "../tree";
-import { savedOf, type Engine, type Scoring as Numbers } from "../tuner";
+import { savedOf, type Engine, type SavedScoring } from "../tuner";
 import type { Field } from "../types";
 import { PROFILES, SETTINGS, USER, VALUES, WARNINGS } from "./answers";
 import { Part, Section } from "./part";
@@ -26,15 +26,15 @@ const CONTROLS = [
   "tmdb.rate_limit.calls",
   "downloads.replace_stalled_after",
   "storage.delete_files_of_removed_titles",
-  "observability.log_level",
+  "server.log_level",
   "engine.languages",
   "qbittorrent.path_mappings",
 ];
 
 /** The keys drawn in a state, by what puts them there. */
-const EDITED = { "downloads.replace_stalled_after": "3d", "storage.take_files_it_cannot_check": true };
+const EDITED = { "downloads.replace_stalled_after": "3d", "storage.allow_unchecked_files": true };
 const REFUSED = [{ field: "qbittorrent.url", message: "not an http or https address" }];
-const STATES = [...Object.keys(EDITED), "qbittorrent.url", "serve.listen"];
+const STATES = [...Object.keys(EDITED), "qbittorrent.url", "server.listen"];
 
 function Rows({ title, keys, edits = {}, refused = [] }: { title: string; keys: string[]; edits?: Record<string, unknown>; refused?: typeof REFUSED }) {
   const [edited, setEdited] = useState(edits);
@@ -54,7 +54,7 @@ function Rows({ title, keys, edits = {}, refused = [] }: { title: string; keys: 
 }
 
 function ScoringSample() {
-  const saved = savedOf(VALUES.engine as Engine, VALUES.scoring as Numbers, [], PROFILES, undefined);
+  const saved = savedOf(VALUES.engine as Engine, VALUES.scoring as SavedScoring, [], PROFILES, undefined);
   const [draft, setDraft] = useState(saved.draft);
   const edit = (change: (next: typeof draft) => void) => {
     const next = structuredClone(draft);
@@ -128,9 +128,9 @@ export function SettingsSamples() {
             <MediaPaths />
           </DraftProvider>
         </View>
-        <View name="DnsName" from="pages/SettingsBlocks.tsx">
+        <View name="Server" from="pages/SettingsBlocks.tsx">
           <DraftProvider onSaved={nothing}>
-            <DnsName />
+            <Server />
           </DraftProvider>
         </View>
         <View name="MetadataSources" from="pages/SettingsBlocks.tsx">

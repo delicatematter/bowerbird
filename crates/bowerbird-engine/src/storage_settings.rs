@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 /// What happens to files on disk, beside the Library's Media paths.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
-#[schemars(extend("x-order" = ["delete_files_of_removed_titles", "take_files_it_cannot_check"]))]
+#[schemars(extend("x-order" = ["delete_files_of_removed_titles", "allow_unchecked_files"]))]
 pub struct StorageSettings {
     /// Delete the video files when removing a film or show.
     ///
@@ -15,14 +15,14 @@ pub struct StorageSettings {
     ///
     /// Disc images (ISO, `VIDEO_TS`, `BDMV`), WMV or FLV, judged by size alone. When off, such
     /// releases are refused.
-    pub take_files_it_cannot_check: bool,
+    pub allow_unchecked_files: bool,
 }
 
 impl Default for StorageSettings {
     fn default() -> Self {
         Self {
             delete_files_of_removed_titles: true,
-            take_files_it_cannot_check: false,
+            allow_unchecked_files: false,
         }
     }
 }

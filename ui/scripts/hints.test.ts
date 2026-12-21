@@ -107,7 +107,7 @@ function readAll() {
   return { uses, stray };
 }
 
-/** Every Settings, Config and Schedule key the schema has, as "kind: key" (`settings: serve.mode`). */
+/** Every Settings, Config and Schedule key the schema has, as "kind: key" (`settings: server.mode`). */
 const KEYS = new Set(Object.keys(JSON.parse(readFileSync(join(scripts, "tooltips.json"), "utf8")) as Record<string, string>));
 
 /** Whether a component can reach hint `id`. */
@@ -144,7 +144,7 @@ test("a hint no component reaches is caught", () => {
   const uses = fresh();
   uses.scopes.add("tracker.");
   uses.starts.add("want.");
-  assert.ok(reached("serve.mode", uses), "a setting");
+  assert.ok(reached("server.mode", uses), "a setting");
   assert.ok(reached("tracker.proxy", uses), "a Tracker's key under its scope");
   assert.ok(reached("want.paused", uses), "under an id's start");
   assert.ok(!reached("tracker.no_such_key", uses), "no such Tracker key");

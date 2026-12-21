@@ -200,7 +200,7 @@ async fn a_tracker_switched_off_is_never_called_and_on_again_is() {
 }
 
 /// #2636: a Tracker added to a running instance has its Feed read at once, not at the next
-/// `feed_poll`; a start reads it again.
+/// `new_releases`; a start reads it again.
 #[tokio::test]
 async fn a_new_trackers_feed_is_read_at_once() {
     let dir = tempfile::tempdir().expect("temp dir");

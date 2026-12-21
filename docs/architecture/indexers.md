@@ -109,7 +109,7 @@
 **Revisit if:** switching a Tracker off and on again often refuses Releases someone wanted from it.
 
 ### Every Adapter has a Feed; the Tracker turns it off ([#748](https://github.com/delicatematter/bowerbird/issues/748))
-**Chose:** `feed_request` is required of every Adapter; a Tracker's `check_new_releases: false` turns its Feed off. The `feed_poll` Schedule and the Tracker's Rate limit pace polls, with no interval per Tracker.
+**Chose:** `feed_request` is required of every Adapter; a Tracker's `check_new_releases: false` turns its Feed off. The `new_releases` Schedule and the Tracker's Rate limit pace polls, with no interval per Tracker.
 **Over:** a header `feed` that excused an Adapter from `feed_request`; a Tracker's `feed_interval_minutes`.
 **Because:** all three built-in sites list newest first, and two switches for one Feed, and a second pace beside the Rate limit, were more to keep than they bought.
 **Revisit if:** a site has no list of its newest Releases, or one tracker needs polling much less often than the rest.
@@ -272,7 +272,7 @@
 **Revisit if:** several Bowerbird processes share one Tracker account (the row is read once per process), or crashes are frequent enough that 5 calls each matter to a small `daily`.
 
 ### A daily quota resets at 00:00 UTC and refuses at once
-**Chose:** `rate_limit.daily` (`100/d`) counts a Tracker's calls of every kind (Feed, search, sign-in, each link hop) from 00:00 UTC on Bowerbird's clock. Once it is spent, a call fails at once: `Tracker x: daily quota of 100 spent, resets in 5 hrs 3 mins`. A Feed that meets it waits: `quota_resets_at` in `feed_list` and on the `feed_poll` run, no `error` (#3145). `tracker_list` shows `used` (calls made), `reserved`, `left`, `kept_for_feed` and `resets_at`; the Tracker's page the same.
+**Chose:** `rate_limit.daily` (`100/d`) counts a Tracker's calls of every kind (Feed, search, sign-in, each link hop) from 00:00 UTC on Bowerbird's clock. Once it is spent, a call fails at once: `Tracker x: daily quota of 100 spent, resets in 5 hrs 3 mins`. A Feed that meets it waits: `quota_resets_at` in `feed_list` and on the `new_releases` run, no `error` (#3145). `tracker_list` shows `used` (calls made), `reserved`, `left`, `kept_for_feed` and `resets_at`; the Tracker's page the same.
 **Over:** a rolling 24 hours; queueing the call until the reset.
 **Because:** a fixed instant needs one count and one day number per Tracker. A rolling window would need a time for every call. A wait of hours would hold a Feed poll or a tick that has other work to do, and the poll and search loops already try again on their own schedule.
 **Revisit if:** a tracker counts a rolling day and Bowerbird runs close to its quota (set `daily` one `at_once` below the tracker's number).
@@ -296,7 +296,7 @@
 **Revisit if:** someone needs the exact count across a crash mid-burst.
 
 ### Searches leave a Feed its share of the daily quota ([#3151](https://github.com/delicatematter/bowerbird/issues/3151))
-**Chose:** a search's calls, its sign-in included, go through `HttpClient::search_turn`. It refuses once the calls left are the Feed's share: the polls to go before 00:00 UTC at `feed_poll`'s interval, times the pages the last poll read. The limiter counts the share as it gives the turn, so searches at once cannot take from it. Feed polls and link fetches take any call left. The share is 0 with `feed_poll` or `check_new_releases` off, and when a whole day's polls need the whole quota.
+**Chose:** a search's calls, its sign-in included, go through `HttpClient::search_turn`. It refuses once the calls left are the Feed's share: the polls to go before 00:00 UTC at `new_releases`'s interval, times the pages the last poll read. The limiter counts the share as it gives the turn, so searches at once cannot take from it. Feed polls and link fetches take any call left. The share is 0 with `new_releases` or `check_new_releases` off, and when a whole day's polls need the whole quota.
 **Over:** the most pages a poll may read (10): 960 calls a day, so a 600/d quota would never search; a setting for the share; two quotas.
 **Because:** a missed poll loses new Releases for the rest of the day, while a search can wait. The pages a poll read last is what the next one most likely reads. A quota that cannot fit a day's polls would otherwise stop every search, every day.
 **Revisit if:** polls often read more pages than the one before, so the last polls of a day still wait.

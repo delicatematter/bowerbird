@@ -10,7 +10,7 @@ text_enum! {
     /// One of the built-in Schedules.
     #[derive(PartialOrd, Ord)]
     pub enum ScheduleName ("schedule") {
-        FeedPoll = "feed_poll",
+        NewReleases = "new_releases" (was "feed_poll"),
         MissingSearch = "missing_search",
         LibraryScan = "library_scan",
         TitleRefresh = "title_refresh",
@@ -29,7 +29,7 @@ text_enum! {
         WatchSyncOn = "watch_sync_on",
         /// A player's `sync_watch_data` turned off: `watch_sync` runs at once and drops its plays.
         WatchSyncOff = "watch_sync_off",
-        /// `auth.lets_encrypt` set: `certificate` runs at once.
+        /// `server.lets_encrypt_email` set: `certificate` runs at once.
         LetsEncryptOn = "lets_encrypt_on",
     }
 }

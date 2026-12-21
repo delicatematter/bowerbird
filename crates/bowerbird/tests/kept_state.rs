@@ -969,6 +969,15 @@ async fn a_newer_build_reads_every_kept_row() {
     }
 
     let schedules = bowerbird.call("schedule_list", json!({})).await;
+    let feeds: Vec<&Value> = (schedules["schedules"].as_array().unwrap().iter())
+        .filter(|schedule| schedule["name"] == "new_releases")
+        .map(|schedule| &schedule["id"])
+        .collect();
+    assert_eq!(
+        feeds,
+        ["schedule_0VdiXwsR4M03zYMwF"],
+        "a Schedule stored as new_releases"
+    );
     let scan = schedules["schedules"]
         .as_array()
         .unwrap()
@@ -1042,7 +1051,7 @@ async fn a_newer_build_reads_every_kept_row() {
     assert_eq!(downloads["replace_not_started_after"], "1d");
     assert_eq!(downloads["replace_stalled_after"], "7d");
     // Invariant 7: a store from before the mode runs Active.
-    assert_eq!(settings["values"]["serve"]["mode"], "active", "{settings}");
+    assert_eq!(settings["values"]["server"]["mode"], "active", "{settings}");
     let info = bowerbird.call("system_info", json!({})).await;
     assert_eq!(info["mode"], "active", "{info}");
 

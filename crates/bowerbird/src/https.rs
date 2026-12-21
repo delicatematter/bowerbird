@@ -1,4 +1,4 @@
-//! `serve.listen`'s connections. With Let's Encrypt on, one that opens with a TLS hello is
+//! `server.listen`'s connections. With Let's Encrypt on, one that opens with a TLS hello is
 //! TLS and any other plain HTTP, so one port serves both and answers TLS-ALPN-01. Off, every
 //! connection goes straight to HTTP.
 

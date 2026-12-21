@@ -816,7 +816,7 @@ async fn a_moved_episode_whose_file_a_person_let_go_stays_skipped() {
     let mut world = World::new();
     let mut libraries = (*common::library(&[("films", world.path("films"))])).clone();
     for library in libraries.values_mut() {
-        library.ask_before_dropping_more_than = Percent::whole(100);
+        library.ask_when_missing_more_than = Percent::whole(100);
     }
     world.library_config = LibraryConfig::new(tokio::sync::watch::channel(Arc::new(libraries)).1);
     let gone = format!("{FOLDER}/Season 01/Tin Orchard - S01E04.mkv");

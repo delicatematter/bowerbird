@@ -20,7 +20,6 @@ use bowerbird_core::{
 };
 use bowerbird_engine::{DownloadSettings, Engine, Plugins, SeedingRules, StorageSettings};
 use bowerbird_settings::Live;
-use bowerbird_wants::WantSettings;
 use bowerbird_wants::want;
 use common::{Saved, World, fixed};
 use rusqlite::OptionalExtension;
@@ -69,7 +68,7 @@ struct Setup {
     /// Found with it, but ranked below.
     others: Vec<Release>,
     resolution: &'static str,
-    take_files_it_cannot_check: bool,
+    allow_unchecked_files: bool,
     reader: Option<Arc<dyn ContainerReader>>,
     processor: Option<Arc<dyn Processor>>,
     downloads: DownloadSettings,
@@ -82,7 +81,7 @@ impl Setup {
             release: release("Heron.2020.1080p.WEB-DL-GROUP", bytes),
             others: Vec::new(),
             resolution: "1080p",
-            take_files_it_cannot_check: true,
+            allow_unchecked_files: true,
             reader: None,
             processor: None,
             downloads: DownloadSettings::default(),
@@ -108,16 +107,16 @@ async fn fetching(world: &World, setup: Setup) -> (Engine, WantId) {
         ..default
     };
     let storage = StorageSettings {
-        take_files_it_cannot_check: setup.take_files_it_cannot_check,
+        allow_unchecked_files: setup.allow_unchecked_files,
         ..world.storage.clone()
     };
     let engine = Engine::new(
         Live::fixed(world.settings()),
+        common::choosing_at_once(),
         Live::fixed(Default::default()),
         Live::fixed(storage),
         Live::fixed(setup.downloads),
-        Live::fixed(WantSettings::default()),
-        Live::fixed(world.indexer_settings.clone()),
+        Live::fixed(world.schedule_settings.clone()),
         world.store.clone(),
         world.bus.clone(),
         plugins,
@@ -225,7 +224,7 @@ async fn a_disc_image_not_placed_seeds_out_its_tracker_s_seed_time() {
     let world = World::new();
     let files = vec![not_on_disk("/downloads/Heron/heron.iso", 1)];
     let setup = Setup {
-        take_files_it_cannot_check: false,
+        allow_unchecked_files: false,
         ..Setup::new(1, hours_72())
     };
     seeds_out_after(world, setup, files, "unchecked").await;
@@ -237,7 +236,7 @@ async fn a_sample_verify_reads_seeds_out_its_tracker_s_seed_time() {
     let sample = include_bytes!("fixtures/recorded/sample-1m00s-1280x720.mkv");
     let files = vec![on_disk(&world, "heron.mkv", sample)];
     let setup = Setup {
-        take_files_it_cannot_check: false,
+        allow_unchecked_files: false,
         reader: Some(Arc::new(bowerbird_files::process::HeaderReader)),
         ..Setup::new(sample.len() as u64, hours_72())
     };
@@ -252,7 +251,7 @@ async fn the_wrong_resolution_seeds_out_its_tracker_s_seed_time() {
     let setup = Setup {
         release: release("Heron.2020.2160p.WEB-DL-GROUP", film.len() as u64),
         resolution: "2160p",
-        take_files_it_cannot_check: false,
+        allow_unchecked_files: false,
         reader: Some(Arc::new(bowerbird_files::process::HeaderReader)),
         ..Setup::new(1, hours_72())
     };
@@ -834,11 +833,11 @@ async fn picked(world: &World) -> (Engine, WantId, i64) {
     };
     let engine = Engine::new(
         Live::fixed(world.settings()),
+        common::choosing_at_once(),
         Live::fixed(Default::default()),
         Live::fixed(world.storage.clone()),
         Live::fixed(downloads),
-        Live::fixed(WantSettings::default()),
-        Live::fixed(world.indexer_settings.clone()),
+        Live::fixed(world.schedule_settings.clone()),
         world.store.clone(),
         world.bus.clone(),
         plugins,

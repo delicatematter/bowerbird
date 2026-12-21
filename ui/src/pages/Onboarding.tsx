@@ -437,7 +437,7 @@ function ImportStep({ onNext, skip }: { onNext: () => void; skip: SkipButton }) 
   const save = useAction();
   const settings = useSettings();
   const fields = settings.status === "ready" ? settings.value.fields : [];
-  const mode = fieldAt(fields, "serve.mode");
+  const mode = fieldAt(fields, "server.mode");
   if (choices.status === "loading" || run.status === "loading" || media_paths.status === "loading") return <Loading />;
   if (choices.status === "failed") return <ErrorBox error={choices.error} />;
   if (run.status === "failed") return <ErrorBox error={run.error} />;

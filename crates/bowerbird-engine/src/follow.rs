@@ -43,7 +43,7 @@ struct Target {
 /// What a Target's Profile accepted from a Feed.
 struct Accepted {
     judged: Vec<Judged>,
-    choose_after: i64,
+    wait_for_better: i64,
     /// Read once per pass, so a Config change cannot split it.
     order: TrackerOrder,
     profile: CompiledProfile,
@@ -132,7 +132,7 @@ struct Polled {
     pages: u32,
 }
 
-/// Each Feed's pace from the Store: the `feed_poll` Schedule and the last poll's pages.
+/// Each Feed's pace from the Store: the `new_releases` Schedule and the last poll's pages.
 pub struct StoredFeedPaces {
     store: Store,
 }
@@ -149,7 +149,7 @@ impl FeedPaces for StoredFeedPaces {
         Box::pin(async move {
             let pace = (self.store)
                 .call(move |c| {
-                    let Some(every) = schedules::feed_poll_every(c)? else {
+                    let Some(every) = schedules::new_releases_every(c)? else {
                         return Ok(None);
                     };
                     let pages = feed::get(c, &id)?.row.pages.max(1);
@@ -165,7 +165,7 @@ impl FeedPaces for StoredFeedPaces {
 }
 
 impl Engine {
-    /// Polls every Feed at `now`, Unix seconds: the `feed_poll` Schedule's run. Errors are
+    /// Polls every Feed at `now`, Unix seconds: the `new_releases` Schedule's run. Errors are
     /// logged; the next run retries. Every Feed's new Releases are judged together (#726).
     pub async fn follow(&self, now: i64) -> Polls {
         let indexers = (self.inner.plugins.indexers)();
@@ -223,7 +223,7 @@ impl Engine {
         indexer: Arc<dyn IndexerProtocol>,
         now: i64,
     ) -> Result<Poll, StoreError> {
-        let settings = self.inner.indexer_settings.get();
+        let settings = self.inner.schedule_settings.get();
         let read_id = id.clone();
         let stored = self
             .inner
@@ -574,7 +574,7 @@ impl Engine {
         loop {
             let Some(Accepted {
                 judged,
-                choose_after,
+                wait_for_better,
                 order,
                 profile,
             }) = self
@@ -626,7 +626,7 @@ impl Engine {
                     languages: self.languages(&target.title),
                     order,
                 };
-                decide::collect(&judged, published, choose_after, now, ranking)
+                decide::collect(&judged, published, wait_for_better, now, ranking)
             });
             let offered: Vec<Release> = judged.into_iter().map(|judged| judged.release).collect();
             let (parts, profile_id) = (target.wanted.clone(), target.profile_id.clone());
@@ -698,7 +698,7 @@ impl Engine {
                 return Ok(None);
             }
         };
-        let choose_after = self.choose_after();
+        let wait_for_better = self.wait_for_better();
         let parts = target.parts.clone();
         let inputs = self
             .inner
@@ -712,14 +712,14 @@ impl Engine {
         let used = decide::used(self.inner.plugins.indexers.as_ref(), &target.title);
         let languages = self.languages(&title);
         let when_done = self.when_done();
-        let take_files_it_cannot_check = self.take_files_it_cannot_check();
+        let allow_unchecked_files = self.allow_unchecked_files();
         let names = self.name_checks();
         // Decide parses and judges every Release: CPU work.
         let decided = tokio::task::spawn_blocking(move || {
             let wanted = Wanted {
                 title: &title,
                 languages: &languages,
-                take_files_it_cannot_check,
+                allow_unchecked_files,
                 names,
                 job_parts: &wanted,
                 pack_for: None,
@@ -762,7 +762,7 @@ impl Engine {
             .collect();
         Ok(Some(Accepted {
             judged,
-            choose_after,
+            wait_for_better,
             order,
             profile,
         }))
@@ -854,7 +854,7 @@ impl Engine {
         let indexers = (self.inner.plugins.indexers)();
         let rows = self.inner.store.call(|c| feed::all(c)).await?;
         let now = bowerbird_core::date::now_seconds();
-        let window = self.inner.indexer_settings.get().catch_up();
+        let window = self.inner.schedule_settings.get().catch_up();
         let mut feeds = Vec::new();
         for (id, indexer) in indexers {
             let stored = rows.iter().find(|stored| stored.indexer_id == id);

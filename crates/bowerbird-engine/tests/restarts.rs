@@ -276,7 +276,7 @@ fn show() -> Show {
         }),
         seeding_rules: Arc::new(|_| bowerbird_core::SeedingRule::UNMANAGED),
     };
-    world.storage.take_files_it_cannot_check = false;
+    world.storage.allow_unchecked_files = false;
     let settings = world.settings();
     Show {
         world,

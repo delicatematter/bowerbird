@@ -193,7 +193,7 @@ struct FirstTracker {
     due: bool,
 }
 
-/// `feed_poll` runs at once when a Feed is on that was not at the last look (#2636).
+/// `new_releases` runs at once when a Feed is on that was not at the last look (#2636).
 /// `seen` starts empty, so a start reads every Feed.
 #[derive(Default)]
 struct NewFeeds {
@@ -291,7 +291,7 @@ impl Schedules {
         for (record, (_, work)) in rows {
             let cause = (first_tracker && record.name == ScheduleName::MissingSearch)
                 .then_some(RunCause::FirstTracker);
-            let feed = new_feed && record.name == ScheduleName::FeedPoll;
+            let feed = new_feed && record.name == ScheduleName::NewReleases;
             let Some(at) = record.next_run_at.filter(|_| record.on) else {
                 self.at_once_ran(cause, feed);
                 continue;
@@ -330,7 +330,7 @@ impl Schedules {
         first.due
     }
 
-    /// Whether `feed_poll` is owed a run for a Feed on since the last look. Every Feed gone
+    /// Whether `new_releases` is owed a run for a Feed on since the last look. Every Feed gone
     /// again before it starts owes none.
     fn new_feed_due(&self, trackers: &BTreeMap<IndexerId, bool>) -> bool {
         let feeds: BTreeSet<IndexerId> = (trackers.iter())
@@ -345,7 +345,7 @@ impl Schedules {
         new.due
     }
 
-    /// The first Tracker's `missing_search` run (`cause`) or a new Feed's `feed_poll` run
+    /// The first Tracker's `missing_search` run (`cause`) or a new Feed's `new_releases` run
     /// (`feed`) started, or is owed no more: that Schedule is off.
     fn at_once_ran(&self, cause: Option<RunCause>, feed: bool) {
         if cause.is_some()
@@ -858,26 +858,28 @@ fn read_schedule(c: &Connection, id: &ScheduleId) -> Result<Option<ScheduleRecor
     .transpose()
 }
 
+/// By the parsed name: a Store keeps the word an older build stored.
 fn read_schedule_named(
     c: &Connection,
     name: ScheduleName,
 ) -> Result<Option<ScheduleRecord>, StoreError> {
-    c.query_row(
-        "SELECT id, body FROM schedule WHERE name = ?1",
-        [name.as_str()],
-        |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
-    )
-    .optional()?
-    .map(|(id, body)| record::decode("schedule", &id, &body))
-    .transpose()
+    let mut rows = c.prepare("SELECT id, name, body FROM schedule")?;
+    let mut rows = rows.query([])?;
+    while let Some(row) = rows.next()? {
+        if row.get::<_, String>(1)?.parse() == Ok(name) {
+            let (id, body): (String, String) = (row.get(0)?, row.get(2)?);
+            return record::decode("schedule", &id, &body).map(Some);
+        }
+    }
+    Ok(None)
 }
 
-/// How often `feed_poll` runs; `None` while it is off.
-pub(crate) fn feed_poll_every(c: &Connection) -> Result<Option<Span>, StoreError> {
-    let (on, when) = match read_schedule_named(c, ScheduleName::FeedPoll)? {
+/// How often `new_releases` runs; `None` while it is off.
+pub(crate) fn new_releases_every(c: &Connection) -> Result<Option<Span>, StoreError> {
+    let (on, when) = match read_schedule_named(c, ScheduleName::NewReleases)? {
         Some(schedule) => (schedule.on, schedule.when),
         None => (BUILT_IN.iter())
-            .find(|built_in| built_in.name == ScheduleName::FeedPoll)
+            .find(|built_in| built_in.name == ScheduleName::NewReleases)
             .map_or((false, Span::ZERO), |built_in| (built_in.on, built_in.when)),
     };
     Ok(on.then_some(when))

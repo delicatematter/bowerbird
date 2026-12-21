@@ -4,3 +4,4 @@ pub mod events;
 pub mod mcp;
 pub mod observability;
 pub mod onboarding;
+pub mod server_settings;

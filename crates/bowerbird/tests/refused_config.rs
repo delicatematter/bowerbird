@@ -148,7 +148,7 @@ fn cases(dir: &Path) -> Vec<(&'static str, &'static str, String)> {
             "library",
             "library",
             format!(
-                "{}ask_before_dropping_more_than: {TYPED}\n",
+                "{}ask_when_missing_more_than: {TYPED}\n",
                 library("[{id: a, path: /m}]")
             ),
         ),

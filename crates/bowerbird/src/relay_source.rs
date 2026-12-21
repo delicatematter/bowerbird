@@ -513,7 +513,7 @@ async fn a_film_and_a_show_through_the_relay_read_as_direct_and_no_key_reaches_i
     let direct_show = ok(&app, "title_lookup", SHOW()).await;
     assert!(relay.seen().is_empty(), "{:?}", relay.seen());
     let relayed = json!({"values": {"metadata.films": "relay", "metadata.shows": "relay",
-        "relay.address": relay.url}});
+        "metadata.relay_url": relay.url}});
     save(&app, relayed).await;
     let film = ok(&app, "title_lookup", FILM()).await;
     let show = ok(&app, "title_lookup", SHOW()).await;
@@ -563,15 +563,15 @@ async fn a_refusing_relay_waits_its_retry_after_then_the_own_key() {
 
     save(
         &app,
-        json!({"values": {"metadata.films": "relay", "relay.address": ""}}),
+        json!({"values": {"metadata.films": "relay", "metadata.relay_url": ""}}),
     )
     .await;
     let unset = call(&app, "title_lookup", FILM())
         .await
         .expect_err("no address");
-    assert!(unset.contains("relay.address"), "{unset}");
+    assert!(unset.contains("metadata.relay_url"), "{unset}");
 
-    save(&app, json!({"values": {"relay.address": serving.url}})).await;
+    save(&app, json!({"values": {"metadata.relay_url": serving.url}})).await;
     let looked = ok(&app, "title_lookup", FILM()).await;
     let added = ok(
         &app,
@@ -584,7 +584,11 @@ async fn a_refusing_relay_waits_its_retry_after_then_the_own_key() {
     let matched = ok(&app, "want_match", matched).await;
     assert_eq!(matched["want"]["matched"], true, "{matched}");
 
-    save(&app, json!({"values": {"relay.address": refusing.url}})).await;
+    save(
+        &app,
+        json!({"values": {"metadata.relay_url": refusing.url}}),
+    )
+    .await;
     let title_id = matched["want"]["title"]["id"].clone();
     let name = matched["want"]["title"]["name"].clone();
     for _ in 0..2 {
@@ -687,7 +691,7 @@ async fn each_refusal_of_the_relays_own_goes_on_to_the_own_key() {
         let refusing = refusing(&tmdb, &tvdb, how).await;
         let app = app(dir.path(), &tmdb, &tvdb).await;
         let relayed = json!({"values": {"metadata.films": "relay",
-            "relay.address": refusing.url, "tmdb.api_key": "tmdb.api_key"},
+            "metadata.relay_url": refusing.url, "tmdb.api_key": "tmdb.api_key"},
             "secrets": {"tmdb.api_key": OWN_TMDB_KEY}});
         save(&app, relayed).await;
         let film = call(&app, "title_lookup", FILM())
@@ -713,7 +717,7 @@ async fn a_refused_relay_falls_back_to_the_own_key_not_to_another_address() {
     let own = refusing(&tmdb, &tvdb, Refusing::HardCap).await;
     let app = app_with_project_relay(dir.path(), &tmdb, &tvdb, &project.url).await;
     let relayed = json!({"values": {"metadata.films": "relay",
-        "relay.address": own.url, "tmdb.api_key": "tmdb.api_key"},
+        "metadata.relay_url": own.url, "tmdb.api_key": "tmdb.api_key"},
         "secrets": {"tmdb.api_key": OWN_TMDB_KEY}});
     save(&app, relayed).await;
 
@@ -741,7 +745,7 @@ async fn a_fresh_instance_uses_the_project_relay_address() {
     assert_eq!(film["title"]["ids"]["tmdb_id"], 438631);
     assert_eq!(project.seen().len(), 1, "{:?}", project.seen());
     let settings = ok(&app, "settings_get", json!({})).await;
-    let address = &settings["values"]["relay"]["address"];
+    let address = &settings["values"]["metadata"]["relay_url"];
     assert_eq!(address, bowerbird_metadata::PROJECT_RELAY, "{settings}");
 }
 
@@ -788,7 +792,7 @@ async fn an_own_relay_address_is_asked_like_the_project_one() {
     let own = relay(&tmdb, &tvdb).await;
     let app = app(dir.path(), &tmdb, &tvdb).await;
     let relayed = json!({"values": {"metadata.films": "relay", "metadata.shows": "relay",
-        "relay.address": own.url}});
+        "metadata.relay_url": own.url}});
     save(&app, relayed).await;
 
     ok(&app, "title_lookup", FILM()).await;
@@ -810,7 +814,7 @@ async fn the_install_id_is_the_same_on_every_relay_call_and_survives_a_restart()
     let tvdb = bowerbird_metadata::tvdb::testing::serve().await;
     let relay = relay(&tmdb, &tvdb).await;
     let relayed = json!({"values": {"metadata.films": "relay", "metadata.shows": "relay",
-        "relay.address": relay.url}});
+        "metadata.relay_url": relay.url}});
     let first = app(dir.path(), &tmdb, &tvdb).await;
     save(&first, relayed).await;
     ok(&first, "title_lookup", FILM()).await;
@@ -845,7 +849,7 @@ async fn rotate_gives_the_next_relay_call_a_new_install_id_and_a_restart_keeps_i
     let tvdb = bowerbird_metadata::tvdb::testing::serve().await;
     let relay = relay(&tmdb, &tvdb).await;
     let relayed = json!({"values": {"metadata.films": "relay", "metadata.shows": "relay",
-        "relay.address": relay.url}});
+        "metadata.relay_url": relay.url}});
     let first = app(dir.path(), &tmdb, &tvdb).await;
     save(&first, relayed).await;
     ok(&first, "title_lookup", FILM()).await;
@@ -889,7 +893,7 @@ async fn a_relay_that_does_not_serve_tmdb_is_unavailable_never_not_found() {
     let serving = relay(&tmdb, &tvdb).await;
     let app = app(dir.path(), &tmdb, &tvdb).await;
     let relayed = json!({"values": {"metadata.films": "relay",
-        "relay.address": refusing.url}});
+        "metadata.relay_url": refusing.url}});
     save(&app, relayed).await;
 
     let search = json!({"kind": "film", "name": "Made Up Film", "year": 2001});
@@ -923,7 +927,7 @@ async fn a_relay_that_does_not_serve_tmdb_is_unavailable_never_not_found() {
     let warnings = metadata_unavailable(&ok(&app, "warning_list", json!({})).await);
     assert!(warnings.is_empty(), "an answer closes it: {warnings:?}");
 
-    save(&app, json!({"values": {"relay.address": serving.url}})).await;
+    save(&app, json!({"values": {"metadata.relay_url": serving.url}})).await;
     ok(&app, "title_lookup", FILM()).await;
     assert_eq!(
         last_key().as_deref(),
@@ -953,7 +957,7 @@ async fn films_through(
     own_key: bool,
 ) -> crate::App {
     let app = app_at(dir, tmdb, tvdb, clock).await;
-    let mut values = json!({"metadata.films": "relay", "relay.address": relay.url});
+    let mut values = json!({"metadata.films": "relay", "metadata.relay_url": relay.url});
     let mut input = json!({});
     if own_key {
         values["tmdb.api_key"] = json!("tmdb.api_key");
@@ -1247,7 +1251,7 @@ async fn a_refused_own_key_raises_its_own_warning_beside_too_old() {
     let relay = relay_with(&tmdb, &tvdb, |config| min_version(config, "999.0.0")).await;
     let app = app_at(dir.path(), &tmdb, &tvdb, &clock()).await;
     let input = json!({
-        "values": {"metadata.films": "relay", "relay.address": relay.url,
+        "values": {"metadata.films": "relay", "metadata.relay_url": relay.url,
             "tmdb.api_key": "tmdb.api_key"},
         "secrets": {"tmdb.api_key": REFUSED_TMDB_KEY},
     });
@@ -1275,7 +1279,7 @@ async fn a_503_with_retry_after_pauses_lookups_and_says_when_to_ask_again() {
     busy.spend(SPENT).await;
     let app = app_at(dir.path(), &tmdb, &tvdb, &clock()).await;
     let relayed = json!({"values": {"metadata.films": "relay",
-        "relay.address": busy.url}});
+        "metadata.relay_url": busy.url}});
     save(&app, relayed).await;
 
     let context = CallContext {
@@ -1452,16 +1456,16 @@ async fn reset_sets_the_relay_address_back_to_the_project_one() {
     let app = crate::app_in(dir.path());
     let address = async |app: &crate::App| {
         let settings = ok(app, "settings_get", json!({})).await;
-        settings["values"]["relay"]["address"].clone()
+        settings["values"]["metadata"]["relay_url"].clone()
     };
     save(
         &app,
-        json!({"values": {"relay.address": "https://relay.example.org"}}),
+        json!({"values": {"metadata.relay_url": "https://relay.example.org"}}),
     )
     .await;
     assert_eq!(address(&app).await, "https://relay.example.org");
 
-    save(&app, json!({"reset": ["relay.address"]})).await;
+    save(&app, json!({"reset": ["metadata.relay_url"]})).await;
 
     assert_eq!(address(&app).await, bowerbird_metadata::PROJECT_RELAY);
 }
@@ -1476,7 +1480,7 @@ async fn an_empty_relay_address_asks_no_relay() {
     let app = app_with_project_relay(dir.path(), &tmdb, &tvdb, &project.url).await;
     save(
         &app,
-        json!({"values": {"metadata.films": "relay", "relay.address": ""}}),
+        json!({"values": {"metadata.films": "relay", "metadata.relay_url": ""}}),
     )
     .await;
 

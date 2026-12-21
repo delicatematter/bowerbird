@@ -117,16 +117,16 @@ export function fieldAt(fields: Field[], key: string): Field | undefined {
 }
 
 /** Keys and sections a page draws with a block of its own, so the sections leave them out. */
-const APART = ["auth.public_url", "auth.lets_encrypt", "matching"];
+const APART = ["server", "matching"];
 
-/** Every setting homed on `page`, by section, as fields; with `only`, just those keys in that order, in one panel under `title`. */
+/** Every setting homed on `page`, by section, as fields; with `only`, just those keys in that order, in one panel. `title` stands in for a group's own. */
 /** `after`: rows that are no setting, drawn after `only`'s in its group. */
 export function SettingValues({ page, only, title, after }: { page: SettingsPage; only?: string[]; title?: ReactNode; after?: ReactNode }) {
   if (HOMES[page].settings.length === 0) return null;
   return <Values page={page} only={only} title={title} after={after} />;
 }
 
-/** `?key=serve.mode` lands on that field once the page is `ready`, as Compare's Go Active does. */
+/** `?key=server.mode` lands on that field once the page is `ready`, as Compare's Go Active does. */
 function useLanding(ready: boolean) {
   const landing = useLocation().query.get("key");
   useEffect(() => {
@@ -165,7 +165,7 @@ function Values({ page, only, title, after }: { page: SettingsPage; only?: strin
   return (
     <>
       {sections.map((section, index) => (
-        <SettingsGroup key={section.key} title={groupWords(section.key)} add={first && index === 0 && draft.bar} data-section={section.key}>
+        <SettingsGroup key={section.key} title={title ?? groupWords(section.key)} add={first && index === 0 && draft.bar} data-section={section.key}>
           {first && index === 0 && draft.failed && <ErrorBox error={draft.failed} />}
           {section.fields.map((field) => (APART.includes(field.key) ? null : <FieldEditor key={field.key} field={field} access={access} />))}
         </SettingsGroup>
@@ -218,7 +218,7 @@ export function SignInMethods({ signIn, account, password }: { signIn: SessionSt
   const on = oidc.value != null && access.read(OIDC_ENABLED).value !== false;
   const wasOn = oidcOn(oidc.original);
   const passwordOn = access.read(PASSWORD_ENABLED).value !== false;
-  const named = access.read("auth.public_url").value != null;
+  const named = access.read("server.public_url").value != null;
   const passwordLock = !passwordOn ? undefined : !on ? tipText("auth.password_needs_oidc") : signIn.by_oidc ? undefined : tipText("auth.password_off", { provider: signIn.oidc ?? OIDC_WORD });
   const oidcLock = on ? (signIn.by_oidc ? tipText("auth.oidc_off") : undefined) : named ? undefined : tipText("auth.oidc_needs_name");
   const turn = (next: boolean) => {
@@ -249,7 +249,7 @@ export function SignInMethods({ signIn, account, password }: { signIn: SessionSt
           group.fields
             .filter((field) => field.key !== OIDC_ENABLED)
             .map((field) => <FieldEditor key={field.key} field={field} access={access} above={group} />)}
-        {on && <RedirectUrl publicUrl={access.read("auth.public_url").value} />}
+        {on && <RedirectUrl publicUrl={access.read("server.public_url").value} />}
       </SettingsGroup>
     </>
   );
@@ -272,23 +272,20 @@ function RedirectUrl({ publicUrl }: { publicUrl: unknown }) {
   );
 }
 
-/** The DNS name section: `auth.public_url`, then `auth.lets_encrypt` that needs it. */
-export function DnsName() {
-  return (
-    <SettingsGroup title="DNS name">
-      <DnsNameRow />
-      <LetsEncrypt />
-    </SettingsGroup>
-  );
-}
-
-function DnsNameRow() {
+/** Advanced's Server: `server.public_url`, then `server.lets_encrypt_email` that needs it, then the rest of `server`. */
+export function Server() {
   const loaded = useSettings();
   const draft = useDraft();
   if (loaded.status === "loading") return <Loading />;
   if (loaded.status === "failed") return <ErrorBox error={loaded.error} />;
-  const field = fieldAt(loaded.value.fields, "auth.public_url");
-  return field ? <FieldEditor field={field} access={settingsAccess(loaded.value, draft, "advanced")} /> : null;
+  const section = fieldAt(loaded.value.fields, "server");
+  if (!section) return null;
+  const access = settingsAccess(loaded.value, draft, "advanced");
+  return (
+    <SettingsGroup title="Server" data-section="server">
+      {section.fields.map((field) => (field.key === LETS_ENCRYPT ? <LetsEncrypt key={field.key} /> : <FieldEditor key={field.key} field={field} access={access} />))}
+    </SettingsGroup>
+  );
 }
 
 /** Advanced's Matching: the checks that are always on, then each `matching` safety net as a setting row (#2917). */
@@ -314,11 +311,13 @@ export function Matching() {
   );
 }
 
+const LETS_ENCRYPT = "server.lets_encrypt_email";
+
 /** What refreshes Let's Encrypt's state: a save, or a `certificate` run ending. */
 const certificateChanged = (change: LiveMessage) =>
   change.kind === "event" && (change.event.name === "settings_saved" || change.event.name === "schedule_ran");
 
-/** `auth.lets_encrypt`, the account email, behind a switch that needs the DNS name; then its state, expiry and failure. */
+/** `server.lets_encrypt_email`, the account email, behind a switch that needs the DNS name; then its state, expiry and failure. */
 function LetsEncrypt() {
   const loaded = useSettings();
   const info = useLoad("system_info", () => call<SystemInfoOutput>("system_info", {}), certificateChanged);
@@ -327,11 +326,11 @@ function LetsEncrypt() {
   if (loaded.status === "loading" || info.status === "loading") return <Loading />;
   if (loaded.status === "failed") return <ErrorBox error={loaded.error} />;
   if (info.status === "failed") return <ErrorBox error={info.error} />;
-  const field = fieldAt(loaded.value.fields, "auth.lets_encrypt");
+  const field = fieldAt(loaded.value.fields, LETS_ENCRYPT);
   if (!field) return null;
   const access = settingsAccess(loaded.value, draft, "advanced");
   const value = access.read(field.key).value;
-  const named = !!access.read("auth.public_url").value;
+  const named = !!access.read("server.public_url").value;
   const on = (asked && named) || (typeof value === "string" && value !== "");
   const locked = !on && !named;
   const { state, expires_at, reason } = info.value.certificate;
@@ -340,7 +339,7 @@ function LetsEncrypt() {
       <FieldEditor
         field={field}
         access={access}
-        reason={locked ? tipText("auth.lets_encrypt_needs_name") : undefined}
+        reason={locked ? tipText("server.lets_encrypt_needs_name") : undefined}
         check={{
           on,
           disabled: locked,
@@ -404,7 +403,7 @@ export function MetadataSources({ children }: { children?: ReactNode }) {
             />
           </div>
         </div>
-        {on && show("relay.address")}
+        {on && show("metadata.relay_url")}
         {on && children}
       </SettingsGroup>
       {!on && (

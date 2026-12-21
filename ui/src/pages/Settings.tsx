@@ -12,7 +12,7 @@ import { Account } from "./Account";
 import { ClientHead } from "./Downloads";
 import { TrackersAndAdapters } from "./Adapters";
 import { Tuner } from "./Tuner";
-import { ConfigItems, DnsName, KeyRuler, Matching, MediaPaths, MetadataSources, SettingValues, type SettingsPage } from "./SettingsBlocks";
+import { ConfigItems, KeyRuler, Matching, MediaPaths, MetadataSources, Server, SettingValues, type SettingsPage } from "./SettingsBlocks";
 import { Schedules } from "./Schedules";
 import { Secrets } from "./Secrets";
 import { Warnings } from "./Warnings";
@@ -171,14 +171,14 @@ function Blocks({ page, user, onChanged }: { page: SettingsPage; user: User; onC
       return (
         <>
           <Schedules />
-          <SettingValues page={page} />
+          <SettingValues page={page} title="General" />
         </>
       );
     case "advanced":
       return (
         <Subpage page={page} head={<PageHead title="Advanced" />}>
           <Build />
-          <DnsName />
+          <Server />
           <Matching />
           <Secrets />
         </Subpage>

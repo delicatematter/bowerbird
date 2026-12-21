@@ -17,7 +17,7 @@ const roundTrip = (one: Field, stored: string) => {
 
 // Mutation: the unit taken from the stored value instead of the built-in one, or `stored` writing the number bare.
 test("a duration, a size and a rate show in the key's unit and store a value the server reads as before", () => {
-  const span = roundTrip(field("wants.ask_after", "span", { default: "12h" }), "90m");
+  const span = roundTrip(field("schedules.ask_if_still_wanted_after", "span", { default: "12h" }), "90m");
   assert.deepEqual([span.word, span.shown], ["hrs", "1.5"]);
   assert.equal(spanSeconds(span.again ?? ""), 5_400);
 
@@ -29,7 +29,7 @@ test("a duration, a size and a rate show in the key's unit and store a value the
   assert.equal(shownNumber("700MB", GB), "0.7");
   assert.equal(sizeBytes(storedOf("0.7", GB) ?? ""), 700e6);
 
-  const days = roundTrip(field("retention.events", "span", { default: "30d" }), "30d");
+  const days = roundTrip(field("pruning.keep_activity", "span", { default: "30d" }), "30d");
   assert.deepEqual([days.word, days.shown, days.again], ["days", "30", "30d"]);
 
   const calls = roundTrip(field("rate_limit.calls", "frequency", { default: "10/m" }), "40/10s");
@@ -41,7 +41,7 @@ test("a duration, a size and a rate show in the key's unit and store a value the
 });
 
 test("text that is not a number stays as typed, so the field refuses it; empty stores nothing", () => {
-  const unit = unitOf(field("wants.ask_after", "span", { default: "12h" }));
+  const unit = unitOf(field("schedules.ask_if_still_wanted_after", "span", { default: "12h" }));
   assert.ok(unit);
   for (const typed of ["abc", "-1", "1e3"]) assert.equal(spanSeconds(storedOf(typed, unit) ?? ""), null, typed);
   assert.equal(storedOf(" ", unit), undefined);
@@ -49,7 +49,7 @@ test("text that is not a number stays as typed, so the field refuses it; empty s
 
 // Mutation: `digitsOf` returning one width for every field.
 test("a field is as wide as its expected value, in a few steps", () => {
-  assert.equal(digitsOf(field("retention.events", "span", { default: "30d" }), unitOf(field("retention.events", "span", { default: "30d" }))), 4);
+  assert.equal(digitsOf(field("pruning.keep_activity", "span", { default: "30d" }), unitOf(field("pruning.keep_activity", "span", { default: "30d" }))), 4);
   assert.equal(digitsOf(field("serve.port", "integer", { default: 9090, maximum: 65535 }), undefined), 6);
   assert.equal(digitsOf(field("max_bytes", "integer", { maximum: 18446744073709552000 }), undefined), 10);
 });

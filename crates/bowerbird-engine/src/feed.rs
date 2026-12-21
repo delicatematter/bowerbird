@@ -101,7 +101,7 @@ impl Worked {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Feed {
     pub indexer_id: IndexerId,
-    /// Whether the `feed_poll` Schedule follows it; an Indexer without one is searched by
+    /// Whether the `new_releases` Schedule follows it; an Indexer without one is searched by
     /// the `missing_search` Schedule.
     pub has_feed: bool,
     /// RFC 3339, UTC.

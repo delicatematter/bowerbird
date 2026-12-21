@@ -95,7 +95,7 @@ mod tests {
         );
         let scoring = settings.section::<ScoringSettings>().unwrap().get();
         assert_eq!(
-            scoring.0,
+            scoring.points,
             Scoring {
                 hdr: 5,
                 films_upgrade_threshold: 250,

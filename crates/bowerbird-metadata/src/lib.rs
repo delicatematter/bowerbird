@@ -18,9 +18,7 @@ pub mod tvdb;
 
 pub use adopted::find_for_adopted;
 pub use attempt::{MatchAttemptRecord, clear_attempt, leave_adopted_unmatched, record_attempt};
-pub use metadata_settings::{
-    FilmSource, MetadataSettings, PROJECT_RELAY, RelaySettings, ShowSource,
-};
+pub use metadata_settings::{FilmSource, MetadataSettings, PROJECT_RELAY, ShowSource};
 pub use operations::{
     Found, Known, RefreshedTitle, RegisterError, TitleLookup, TitleLookupInput, TitleLookupOutput,
     TitleRefresh, TitleRefreshInput, TitleRefreshOutput, TitleSearch, TitleSearchInput,

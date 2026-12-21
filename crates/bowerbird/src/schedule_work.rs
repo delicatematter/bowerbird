@@ -20,7 +20,7 @@ pub fn works(
     certificate: Work,
 ) -> impl Fn(ScheduleName) -> Work {
     move |name| match name {
-        ScheduleName::FeedPoll => feed_poll(engine.clone()),
+        ScheduleName::NewReleases => new_releases(engine.clone()),
         ScheduleName::MissingSearch => missing_search(engine.clone()),
         ScheduleName::LibraryScan => library_scan(engine.clone()),
         ScheduleName::TitleRefresh => title_refresh(engine.clone()),
@@ -32,7 +32,7 @@ pub fn works(
 
 /// Whether the feature `certificate` and `watch_sync` follow is set up, read at each look.
 pub fn follows(
-    lets_encrypt: bowerbird_settings::Live<bowerbird_auth::AuthSettings>,
+    lets_encrypt: bowerbird_settings::Live<bowerbird::server_settings::ServerSettings>,
     jellyfin: KindReceiver<bowerbird::events::JellyfinSink>,
     plex: KindReceiver<bowerbird::events::PlexServer>,
 ) -> bowerbird_engine::schedules::Follows {
@@ -105,7 +105,7 @@ pub async fn watch_sync_switched<K: ConfigKind>(
 /// `watch_sync`'s outcome while no Jellyfin or Plex syncs watch data.
 pub const NO_WATCH_SYNC: &str = "no Jellyfin or Plex syncs watch data";
 
-fn feed_poll(e: Engine) -> Work {
+fn new_releases(e: Engine) -> Work {
     work(move |run: Run| {
         let engine = e.clone();
         async move { polled(engine.follow(run.started_at).await) }
@@ -358,7 +358,7 @@ mod tests {
                 .map(|(_, o)| o.clone())
                 .unwrap()
         };
-        assert_eq!(outcome("feed_poll"), "no Feed");
+        assert_eq!(outcome("new_releases"), "no Feed");
         assert_eq!(outcome("missing_search"), "no Tracker");
         assert_eq!(outcome("library_scan"), "1 Media path queued");
         assert_eq!(outcome("title_refresh"), "0 Titles due");

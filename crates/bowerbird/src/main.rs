@@ -72,22 +72,21 @@ use std::sync::Arc;
 
 use anyhow::Context as _;
 use bowerbird::events::Outlets;
-use bowerbird::observability::{Observability, ObservabilitySettings};
+use bowerbird::observability::Observability;
+use bowerbird::server_settings::ServerSettings;
 use bowerbird_auth::Auth;
 use bowerbird_core::plugin::{MetadataSource, MetadataSourceName};
 use bowerbird_core::store::{Store, Tables};
-use bowerbird_core::{EventBus, Mode, Registry};
+use bowerbird_core::{EventBus, Registry};
 use bowerbird_engine::schedules::Schedules;
 use bowerbird_engine::{DownloadClientNow, Engine, Indexers, Plugins, SeedingRules};
 use bowerbird_http::HttpClient;
 use bowerbird_indexers::script::ScriptHost;
 use bowerbird_rules::Profiles;
 use bowerbird_secrets::Secrets;
-use bowerbird_settings::{Live, Settings, SettingsError, SettingsSection};
+use bowerbird_settings::{Live, Settings};
 use bowerbird_wants::Retention;
 use clap::{Arg, Command, value_parser};
-
-use crate::serve::ServeSettings;
 
 pub(crate) use crate::folders::Folders;
 
@@ -130,9 +129,11 @@ fn app(
     folders: &Folders,
     secrets: Secrets,
     mut sources: SourceConstants,
-    mode: Mode,
+    server: &Live<ServerSettings>,
     started_at: i64,
 ) -> anyhow::Result<App> {
+    // Restarts on a change: read once.
+    let mode = server.get().mode;
     let mut registry = Registry::default();
     bowerbird_rules::parser::register(&mut registry)?;
     let mut script_host = ScriptHost::new(bowerbird_indexers::script::ScriptLimits::default());
@@ -184,9 +185,14 @@ fn app(
     registry.register(bowerbird_metadata::RelayAbout { relay })?;
     let auth_settings: Live<bowerbird_auth::AuthSettings> = settings.section()?;
     let lets_encrypt =
-        lets_encrypt::LetsEncrypt::new(auth_settings.clone(), secrets.clone(), store.clone(), acme);
-    let lets_encrypt_on = auth_settings.clone();
-    let auth = Auth::new(auth_settings, store.clone(), bus.clone(), secrets.clone())?;
+        lets_encrypt::LetsEncrypt::new(server.clone(), secrets.clone(), store.clone(), acme);
+    let auth = Auth::new(
+        auth_settings,
+        server.get().public_url.as_deref(),
+        store.clone(),
+        bus.clone(),
+        secrets.clone(),
+    )?;
     bowerbird_auth::register(&mut registry, &auth)?;
     let retention = Retention::new(store.clone(), bus.clone(), settings.section()?);
     let engine_settings = settings.section::<bowerbird_engine::EngineSettings>()?;
@@ -216,8 +222,8 @@ fn app(
         secrets.clone(),
     );
     // Before the Library, whose `profile_for_files_found_on_disk` names one.
-    let profiles =
-        Profiles::new(config.kind()?).with_scoring(bowerbird_engine::scoring_of(scoring_settings));
+    let profiles = Profiles::new(config.kind()?)
+        .with_scoring(bowerbird_engine::scoring_of(scoring_settings.clone()));
     config.builtins::<bowerbird_core::Profile>(bowerbird_rules::builtin_profiles().into_keys());
     let libraries = config.kind_checked(
         bowerbird_library::validate_library(&own_folders, profiles.clone()),
@@ -238,9 +244,8 @@ fn app(
         bowerbird_engine::rename_judged_under(connection, &from, &to)?;
         bowerbird_auth::new_want_profile::rename(connection, &from, &to)
     });
-    let wants = settings.section::<bowerbird_wants::WantSettings>()?;
     let languages_of = bowerbird_engine::languages_of(engine_settings.clone());
-    let indexer_settings = settings.section::<bowerbird_engine::TrackerSettings>()?;
+    let schedule_settings = settings.section::<bowerbird_engine::ScheduleSettings>()?;
     let importer =
         bowerbird_compare::import::Importer::new(&http, &store, &bus, &profiles, &library_config);
     bowerbird_compare::import::register(&mut registry, &importer)?;
@@ -278,7 +283,7 @@ fn app(
         &mut registry,
         &built,
         &bus,
-        indexer_settings.get().feed_max_pages,
+        schedule_settings.get().feed_max_pages,
     )?;
     let saving = Arc::clone(&built);
     let gauged = Arc::clone(&built);
@@ -330,11 +335,11 @@ fn app(
     // Before the store area's operations: a repeated want_add changes a Profile through it.
     let engine = Engine::new(
         engine_settings,
+        scoring_settings.clone(),
         matching.clone(),
         storage_settings,
         download_settings,
-        wants,
-        indexer_settings,
+        schedule_settings,
         store.clone(),
         bus.clone(),
         plugins(
@@ -405,11 +410,8 @@ fn app(
     bowerbird_settings::config::register(&mut registry, &config)?;
     bowerbird_engine::register(&mut registry, &engine, &store)?;
     let syncing = (jellyfin_sinks.clone(), plex_servers.clone());
-    let follows = schedule_work::follows(
-        lets_encrypt_on,
-        jellyfin_sinks.clone(),
-        plex_servers.clone(),
-    );
+    let follows =
+        schedule_work::follows(server.clone(), jellyfin_sinks.clone(), plex_servers.clone());
     let outlets = Outlets::new(
         jellyfin_sinks,
         plex_servers,
@@ -612,7 +614,8 @@ fn metadata_source(
         secrets.clone(),
     )?);
     let tvdb_settings: Live<bowerbird_metadata::tvdb::TvdbSettings> = settings.section()?;
-    let routing = Routing::new(settings.section()?);
+    let metadata_settings: Live<bowerbird_metadata::MetadataSettings> = settings.section()?;
+    let routing = Routing::new(metadata_settings.clone());
     // `app` also runs in plain tests, outside any runtime.
     if let Ok(runtime) = tokio::runtime::Handle::try_current() {
         runtime.spawn(routing.clone().follow(store.clone(), bus.clone()));
@@ -671,7 +674,7 @@ fn metadata_source(
         })
     };
     let relay = Arc::new(Relay::new(
-        settings.section()?,
+        metadata_settings,
         connect,
         tmdb.clone(),
         tvdb.clone(),
@@ -741,7 +744,7 @@ fn command() -> Command {
             Arg::new(LOG_LEVEL)
                 .long(LOG_LEVEL)
                 .value_name("LEVEL")
-                .help("debug, info, warn, error or fatal; wins over BOWERBIRD_OBSERVABILITY__LOG_LEVEL and settings.yaml"),
+                .help("debug, info, warn, error or fatal; wins over BOWERBIRD_SERVER__LOG_LEVEL and settings.yaml"),
         );
     for (flag, default, help) in folders::FLAGS {
         command = command.arg(
@@ -757,23 +760,16 @@ fn command() -> Command {
     command
 }
 
-/// Claims section `S` and copies its value at start, for a component that keeps the copy.
-fn at_start<S: SettingsSection + Clone>(settings: &mut Settings) -> Result<S, SettingsError> {
-    Ok(S::clone(&settings.section::<S>()?.get()))
-}
-
-/// Claims the start's own sections; `settings` keeps the rest for `app`.
+/// Claims the start's own section; `settings` keeps the rest for `app`.
 pub(crate) struct Loaded {
-    observability: Live<ObservabilitySettings>,
-    serve: ServeSettings,
+    server: Live<ServerSettings>,
     pub(crate) settings: Settings,
 }
 
 impl Loaded {
     pub(crate) fn new(mut settings: Settings) -> anyhow::Result<Self> {
         Ok(Self {
-            observability: settings.section()?,
-            serve: at_start(&mut settings)?,
+            server: settings.section()?,
             settings,
         })
     }
@@ -816,20 +812,16 @@ async fn run() -> anyhow::Result<Exit> {
     let state = folders.state.clone();
     let log_level = args.get_one::<String>(LOG_LEVEL).cloned();
     let reading = secrets.clone();
-    let Loaded {
-        observability,
-        serve,
-        settings,
-    } = tokio::task::spawn_blocking(move || {
+    let Loaded { server, settings } = tokio::task::spawn_blocking(move || {
         let mut settings = Settings::load(&state)?.with_secrets(reading);
         if let Some(level) = log_level {
             let flag = format!("--{LOG_LEVEL}");
-            settings.set_by_flag(&flag, "observability.log_level", level);
+            settings.set_by_flag(&flag, "server.log_level", level);
         }
         Loaded::new(settings)
     })
     .await??;
-    let observability = Observability::init(observability, bowerbird_core::build::commit())?;
+    let observability = Observability::init(server.clone(), bowerbird_core::build::commit())?;
     secrets.log_opened();
     renamed.log();
     rewritten.log();
@@ -851,14 +843,14 @@ async fn run() -> anyhow::Result<Exit> {
         password_sign_in,
         lets_encrypt,
     } = tokio::task::spawn_blocking({
-        let mode = serve.mode;
+        let server = server.clone();
         move || {
             app(
                 settings,
                 &folders,
                 with,
                 SourceConstants::default(),
-                mode,
+                &server,
                 started_at,
             )
         }
@@ -883,7 +875,7 @@ async fn run() -> anyhow::Result<Exit> {
             schedules,
             lets_encrypt,
         },
-        serve,
+        server.get().listen,
         &saved,
         &observability,
     )
@@ -943,7 +935,7 @@ pub(crate) fn try_app_in(
         &folders,
         secrets,
         sources,
-        loaded.serve.mode,
+        &loaded.server,
         bowerbird_core::date::now_seconds(),
     )?;
     warn_left_out(app.saved.running());
@@ -1022,7 +1014,7 @@ mod tests {
             std::fs::create_dir_all(&state).expect("state folder");
             let compare = "compare:\n  sonarr:\n    url: http://127.0.0.1:1\n    \
                            api_key: compare.sonarr.api_key\n";
-            let settings = format!("serve:\n  mode: {mode}\n{compare}");
+            let settings = format!("server:\n  mode: {mode}\n{compare}");
             std::fs::write(state.join("settings.yaml"), settings).expect("settings.yaml");
             app_in(dir.path()).compare.is_some()
         };

@@ -2391,7 +2391,7 @@ async fn an_extra_is_taken_in_once_the_films_file_is_gone() {
         lib.library_config.clone(),
         reader,
     );
-    // The one file of the Media path is gone: more than `ask_before_dropping_more_than` allows unconfirmed.
+    // The one file of the Media path is gone: more than `ask_when_missing_more_than` allows unconfirmed.
     let input = bowerbird_library::LibraryScanInput {
         confirm_gone: true,
         ..Default::default()

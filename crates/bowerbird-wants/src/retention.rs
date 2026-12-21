@@ -7,7 +7,7 @@ use bowerbird_core::{Event, EventBus, Span};
 use bowerbird_settings::Live;
 use rusqlite::Connection;
 
-use crate::retention_settings::RetentionSettings;
+use crate::pruning_settings::PruningSettings;
 use crate::want::{self, open_want};
 use bowerbird_core::store::{Store, StoreError};
 use bowerbird_core::store::{event_log, feed_reject};
@@ -179,7 +179,7 @@ pub fn forget_credentials(
 pub struct Retention {
     store: Store,
     bus: EventBus,
-    settings: Live<RetentionSettings>,
+    settings: Live<PruningSettings>,
 }
 
 /// What a `pruning` run deleted.
@@ -189,12 +189,12 @@ pub struct Pruned {
     pub jobs: u64,
     /// Jobs kept as a Part's latest that lost their judged-Release steps.
     pub trimmed: u64,
-    /// Sinks, as `kind/id`, holding Events past `retention.events`.
+    /// Sinks, as `kind/id`, holding Events past `pruning.keep_activity`.
     pub held_by: Vec<String>,
 }
 
 impl Retention {
-    pub fn new(store: Store, bus: EventBus, settings: Live<RetentionSettings>) -> Self {
+    pub fn new(store: Store, bus: EventBus, settings: Live<PruningSettings>) -> Self {
         Self {
             store,
             bus,
@@ -202,7 +202,7 @@ impl Retention {
         }
     }
 
-    /// Deletes what `retention.events` and `retention.jobs` let go and Feed rejects past
+    /// Deletes what `pruning.keep_activity` and `pruning.keep_jobs` let go and Feed rejects past
     /// [`feed_reject::KEPT_FOR`], drops Described text past [`METADATA_REFRESH_AGE`], and
     /// logs `history_pruned` when an Event or a Job went.
     pub async fn prune(&self, now: i64) -> Result<Pruned, StoreError> {
@@ -224,14 +224,14 @@ impl Retention {
     async fn prune_batches(&self, now: i64) -> Result<Pruned, StoreError> {
         let mut pruned = Pruned::default();
         let settings = self.settings.get();
-        let events_before = cutoff(now, settings.events);
+        let events_before = cutoff(now, settings.keep_activity);
         self.store
             .call(move |c| forget_credentials(c, now, events_before))
             .await?;
         let rejects_before = now.saturating_sub(feed_reject::KEPT_FOR);
         self.batches(move |c| feed_reject::prune(c, rejects_before, BATCH))
             .await?;
-        if let Some(before) = cutoff(now, settings.jobs) {
+        if let Some(before) = cutoff(now, settings.keep_jobs) {
             pruned.jobs = self.batches(move |c| prune_jobs(c, before, BATCH)).await?;
             pruned.trimmed = self.batches(move |c| trim_jobs(c, before, BATCH)).await?;
         }
@@ -247,7 +247,7 @@ impl Retention {
         Ok(pruned)
     }
 
-    /// TMDB's terms cap how long its text is kept, whatever `retention.events` says. A
+    /// TMDB's terms cap how long its text is kept, whatever `pruning.keep_activity` says. A
     /// Title not removed is refreshed by age instead (#2140).
     async fn forget_described(&self, before: i64) -> Result<(), StoreError> {
         let titles = self
@@ -645,7 +645,7 @@ mod tests {
     #[tokio::test]
     async fn retention_logs_what_it_pruned_and_a_day_with_nothing_to_prune_adds_nothing() {
         let dir = tempfile::tempdir().unwrap();
-        let (_settings, _saved, live) = started(&RetentionSettings::default());
+        let (_settings, _saved, live) = started(&PruningSettings::default());
         let retention = Retention::new(store(&dir), EventBus::default(), live);
         let now = date::now_seconds();
         retention
@@ -682,9 +682,9 @@ mod tests {
     #[tokio::test]
     async fn feed_rejects_go_after_14_days_even_when_history_is_kept_forever() {
         let dir = tempfile::tempdir().unwrap();
-        let forever = RetentionSettings {
-            events: Span::ZERO,
-            jobs: Span::ZERO,
+        let forever = PruningSettings {
+            keep_activity: Span::ZERO,
+            keep_jobs: Span::ZERO,
         };
         let (_settings, _saved, live) = started(&forever);
         let retention = Retention::new(store(&dir), EventBus::default(), live);
@@ -747,13 +747,13 @@ mod tests {
     }
 
     /// #2150. Mutations: `forget_described` not run: the old Event keeps its poster; run only
-    /// when `retention.events` is set: the same.
+    /// when `pruning.keep_activity` is set: the same.
     #[tokio::test]
     async fn an_event_older_than_five_months_loses_its_titles_source_text_and_keeps_its_place() {
         let dir = tempfile::tempdir().unwrap();
-        let forever = RetentionSettings {
-            events: Span::ZERO,
-            jobs: Span::ZERO,
+        let forever = PruningSettings {
+            keep_activity: Span::ZERO,
+            keep_jobs: Span::ZERO,
         };
         let (_settings, _saved, live) = started(&forever);
         let retention = Retention::new(store(&dir), EventBus::default(), live);
@@ -816,7 +816,7 @@ mod tests {
         use bowerbird_core::{ExternalIds, Kind, Scope};
 
         let dir = tempfile::tempdir().unwrap();
-        let (_settings, _saved, live) = started(&RetentionSettings::default());
+        let (_settings, _saved, live) = started(&PruningSettings::default());
         let retention = Retention::new(store(&dir), EventBus::default(), live);
         let now = date::now_seconds();
         let input = NewWant {
@@ -907,7 +907,7 @@ mod tests {
     #[tokio::test]
     async fn a_saved_jobs_length_applies_at_the_next_run() {
         let dir = tempfile::tempdir().unwrap();
-        let (_settings, saved, live) = started(&RetentionSettings::default());
+        let (_settings, saved, live) = started(&PruningSettings::default());
         let retention = Retention::new(store(&dir), EventBus::default(), live);
         let now = date::now_seconds();
         retention
@@ -921,7 +921,7 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(retention.prune(now).await.unwrap().jobs, 0, "90d keeps it");
-        save(&saved, json!({"retention.jobs": "5d"}));
+        save(&saved, json!({"pruning.keep_jobs": "5d"}));
         assert_eq!(retention.prune(now).await.unwrap().jobs, 1);
     }
 }

@@ -24,6 +24,23 @@ pub const SETTINGS_FILE: &str = "settings.yaml";
 const ENV_PREFIX: &str = "BOWERBIRD_";
 const ENV_SEPARATOR: &str = "__";
 
+/// Names a deploy already sets, kept when their setting moved to another section.
+const KEPT_ENV: [(&str, &str); 3] = [
+    ("BOWERBIRD_SERVE__LISTEN", "server.listen"),
+    ("BOWERBIRD_SERVE__MODE", "server.mode"),
+    ("BOWERBIRD_AUTH__PUBLIC_URL", "server.public_url"),
+];
+
+/// The dotted key's parts that `name` sets.
+fn env_path(name: &str) -> Vec<String> {
+    match KEPT_ENV.iter().find(|(kept, _)| *kept == name) {
+        Some((_, key)) => key.split('.').map(str::to_owned).collect(),
+        None => (name[ENV_PREFIX.len()..].split(ENV_SEPARATOR))
+            .map(str::to_lowercase)
+            .collect(),
+    }
+}
+
 /// One crate's part of the settings, under its own top-level key.
 ///
 /// Derive `Deserialize` with `#[serde(default, deny_unknown_fields)]` so a partial section
@@ -33,7 +50,7 @@ const ENV_SEPARATOR: &str = "__";
 pub trait SettingsSection:
     Serialize + DeserializeOwned + JsonSchema + Default + Send + Sync + 'static
 {
-    /// snake_case; the environment form is its upper case, e.g. `BOWERBIRD_SERVE__LISTEN`.
+    /// snake_case; the environment form is its upper case, e.g. `BOWERBIRD_SERVER__METRICS`.
     const KEY: &'static str;
 
     /// Keys under this section that no operation may change, each with why: the file and
@@ -260,10 +277,7 @@ impl Settings {
         let overrides = environment
             .into_iter()
             .map(|(name, raw)| Override {
-                path: name[ENV_PREFIX.len()..]
-                    .split(ENV_SEPARATOR)
-                    .map(str::to_lowercase)
-                    .collect(),
+                path: env_path(&name),
                 raw,
                 origin: Origin::Environment(name),
             })
@@ -772,13 +786,13 @@ mod tests {
 
     #[derive(Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
     #[serde(default, deny_unknown_fields)]
-    struct ServeSettings {
+    struct ServerSettings {
         listen: SocketAddr,
         name: String,
         workers: u32,
     }
 
-    impl Default for ServeSettings {
+    impl Default for ServerSettings {
         fn default() -> Self {
             Self {
                 listen: SocketAddr::from(([127, 0, 0, 1], 7979)),
@@ -788,8 +802,8 @@ mod tests {
         }
     }
 
-    impl SettingsSection for ServeSettings {
-        const KEY: &'static str = "serve";
+    impl SettingsSection for ServerSettings {
+        const KEY: &'static str = "server";
     }
 
     const FILE: &str = "/state/settings.yaml";
@@ -802,60 +816,76 @@ mod tests {
     #[test]
     fn the_environment_wins_over_the_file_and_pins_its_key() {
         let mut s = settings(
-            "serve:\n  listen: 0.0.0.0:1\n  name: file\n  workers: 2\n",
+            "server:\n  listen: 0.0.0.0:1\n  name: file\n  workers: 2\n",
             &[
-                ("BOWERBIRD_SERVE__NAME", "123"),
-                ("BOWERBIRD_SERVE__WORKERS", "3"),
+                ("BOWERBIRD_SERVER__NAME", "123"),
+                ("BOWERBIRD_SERVER__WORKERS", "3"),
                 ("BOWERBIRD_SETTINGS", "not a setting"),
             ],
         );
-        let serve = s.section::<ServeSettings>().unwrap().get();
-        assert_eq!(serve.listen, SocketAddr::from(([0, 0, 0, 0], 1)));
-        assert_eq!(serve.name, "123", "string fields stay strings");
-        assert_eq!(serve.workers, 3);
+        let server = s.section::<ServerSettings>().unwrap().get();
+        assert_eq!(server.listen, SocketAddr::from(([0, 0, 0, 0], 1)));
+        assert_eq!(server.name, "123", "string fields stay strings");
+        assert_eq!(server.workers, 3);
         let effective = s.finish().unwrap();
         assert_eq!(
-            effective.origins["serve.name"],
-            Origin::Environment("BOWERBIRD_SERVE__NAME".to_owned())
+            effective.origins["server.name"],
+            Origin::Environment("BOWERBIRD_SERVER__NAME".to_owned())
         );
-        assert_eq!(effective.origins["serve.listen"], Origin::File(FILE.into()));
         assert_eq!(
-            effective.pinned["serve.workers"],
-            "set by environment BOWERBIRD_SERVE__WORKERS"
+            effective.origins["server.listen"],
+            Origin::File(FILE.into())
         );
-        assert!(!effective.pinned.contains_key("serve.listen"));
-        assert_eq!(effective.configured["serve"]["workers"], json!(3));
-        assert!(effective.schema["properties"]["serve"].is_object());
+        assert_eq!(
+            effective.pinned["server.workers"],
+            "set by environment BOWERBIRD_SERVER__WORKERS"
+        );
+        assert!(!effective.pinned.contains_key("server.listen"));
+        assert_eq!(effective.configured["server"]["workers"], json!(3));
+        assert!(effective.schema["properties"]["server"].is_object());
+    }
+
+    /// A deploy sets these: an unread `BOWERBIRD_SERVE__MODE` would start Active.
+    #[test]
+    fn the_names_a_deploy_sets_keep_setting_their_moved_keys() {
+        for (name, key) in KEPT_ENV {
+            assert_eq!(env_path(name).join("."), key);
+        }
+        let s = settings("", &[("BOWERBIRD_SERVE__LISTEN", "0.0.0.0:1")]);
+        assert_eq!(
+            s.origins()["server.listen"],
+            Origin::Environment("BOWERBIRD_SERVE__LISTEN".to_owned())
+        );
     }
 
     #[test]
     fn a_flag_wins_over_the_environment_and_pins_its_key() {
         let mut s = settings(
-            "serve:\n  name: file\n",
-            &[("BOWERBIRD_SERVE__NAME", "environment")],
+            "server:\n  name: file\n",
+            &[("BOWERBIRD_SERVER__NAME", "environment")],
         );
-        s.set_by_flag("--name", "serve.name", "flag".to_owned());
-        assert_eq!(s.section::<ServeSettings>().unwrap().get().name, "flag");
+        s.set_by_flag("--name", "server.name", "flag".to_owned());
+        assert_eq!(s.section::<ServerSettings>().unwrap().get().name, "flag");
         let effective = s.finish().unwrap();
-        assert_eq!(effective.pinned["serve.name"], "set by flag --name");
+        assert_eq!(effective.pinned["server.name"], "set by flag --name");
     }
 
     #[test]
     fn errors_name_key_and_origin() {
         let error = |file: &str, env: &[(&str, &str)]| {
             settings(file, env)
-                .section::<ServeSettings>()
+                .section::<ServerSettings>()
                 .unwrap_err()
                 .to_string()
         };
-        let message = error("serve:\n  workers: x\n", &[]);
+        let message = error("server:\n  workers: x\n", &[]);
         assert!(
-            message.starts_with(&format!("serve.workers (from file {FILE})")),
+            message.starts_with(&format!("server.workers (from file {FILE})")),
             "{message}"
         );
         let message = error("", &[("BOWERBIRD_SERVE__LISTEN", "nope")]);
         assert!(
-            message.starts_with("serve.listen (from environment BOWERBIRD_SERVE__LISTEN)"),
+            message.starts_with("server.listen (from environment BOWERBIRD_SERVE__LISTEN)"),
             "{message}"
         );
     }
@@ -916,13 +946,13 @@ mod tests {
 
     #[test]
     fn an_unclaimed_section_is_unknown_in_the_file_and_fails_from_the_environment() {
-        let mut s = settings("serve: {}\nstore: {}\n", &[]);
-        s.section::<ServeSettings>().unwrap();
+        let mut s = settings("server: {}\nstore: {}\n", &[]);
+        s.section::<ServerSettings>().unwrap();
         let effective = s.finish().unwrap();
         assert_eq!(effective.unknown["store"], Origin::File(FILE.into()));
 
         let mut s = settings("", &[("BOWERBIRD_STORE__PATH", "x")]);
-        s.section::<ServeSettings>().unwrap();
+        s.section::<ServerSettings>().unwrap();
         let message = s.finish().unwrap_err().to_string();
         assert!(
             message.starts_with("store (from environment BOWERBIRD_STORE__PATH)"),

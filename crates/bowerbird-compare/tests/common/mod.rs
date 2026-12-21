@@ -22,7 +22,7 @@ use bowerbird_core::{
     CallContext, Caller, Event, EventBus, ExternalIds, Kind, Library, MediaPath, Mode,
     PlacementRule, Quality, Registry, Scope, Storage, date,
 };
-use bowerbird_engine::{DownloadSettings, Engine, EngineSettings, Plugins, TrackerSettings};
+use bowerbird_engine::{DownloadSettings, Engine, EngineSettings, Plugins, ScheduleSettings};
 use bowerbird_http::HttpClient;
 use bowerbird_http::testing::{Answer, Call, replay};
 use bowerbird_library::LibraryConfig;
@@ -191,9 +191,9 @@ impl World {
             Live::fixed(EngineSettings::default()),
             Live::fixed(Default::default()),
             Live::fixed(Default::default()),
+            Live::fixed(Default::default()),
             Live::fixed(DownloadSettings::default()),
-            Live::fixed(bowerbird_wants::WantSettings::default()),
-            Live::fixed(TrackerSettings::default()),
+            Live::fixed(ScheduleSettings::default()),
             store.clone(),
             bus.clone(),
             plugins,
@@ -422,7 +422,7 @@ fn library(media_path: Option<PathBuf>) -> Arc<BTreeMap<LibraryId, Library>> {
             storage: Storage::default(),
             placement: vec![every(Kind::Film), every(Kind::Show)],
         }],
-        ask_before_dropping_more_than: bowerbird_core::Percent::whole(10),
+        ask_when_missing_more_than: bowerbird_core::Percent::whole(10),
         add_files_found_on_disk: true,
         profile_for_files_found_on_disk: None,
         get_new_episodes_of_shows_found_on_disk: false,

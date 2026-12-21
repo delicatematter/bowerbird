@@ -144,7 +144,7 @@ const schedule = (name: ScheduleName, when: string, last: ScheduleRun | undefine
 });
 
 const SCHEDULES: Schedule[] = [
-  schedule("feed_poll", "15m", run("2 new")),
+  schedule("new_releases", "15m", run("2 new")),
   schedule("missing_search", "1d", run("the site answered 503", { failed: true })),
   schedule("library_scan", "6h", run("0 new"), { running_since: AGO }),
   schedule("title_refresh", "1d", undefined, { on: false, next_run_at: null }),

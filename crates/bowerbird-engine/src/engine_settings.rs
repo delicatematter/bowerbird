@@ -12,7 +12,7 @@ use crate::storage_settings::StorageSettings;
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
-#[schemars(extend("x-order" = ["languages", "upgrade_language_when_done", "choose_after"]))]
+#[schemars(extend("x-order" = ["languages", "upgrade_language_when_done"]))]
 pub struct EngineSettings {
     /// Constant: how often the worker looks at unfinished Jobs when nothing wakes it.
     #[serde(skip)]
@@ -42,11 +42,6 @@ pub struct EngineSettings {
     /// The copy's score must still be `scoring`'s upgrade threshold above the file's. When off, a done Want
     /// takes none for its language. An open Want is the same either way.
     pub upgrade_language_when_done: bool,
-    /// How long a Feed's Release waits for better before choosing.
-    ///
-    /// Counted from the first better release's publish time. A search never waits: it chooses
-    /// at once. 0s takes the first release that meets a Level.
-    pub choose_after: Span,
 }
 
 impl Default for EngineSettings {
@@ -59,7 +54,6 @@ impl Default for EngineSettings {
             adopted_calls: Frequency::new(100, Span::minutes(1)),
             languages: vec![Language::Original.into()],
             upgrade_language_when_done: true,
-            choose_after: Span::hours(1),
         }
     }
 }
@@ -111,7 +105,7 @@ pub fn languages_of(settings: Live<EngineSettings>) -> LanguagesOf {
 }
 
 /// What the Rule chain reads of `engine`, `storage` and `matching` as saved now,
-/// `take_files_it_cannot_check` as placement does.
+/// `allow_unchecked_files` as placement does.
 pub fn chain_settings_of(
     settings: Live<EngineSettings>,
     storage: Live<StorageSettings>,
@@ -121,7 +115,7 @@ pub fn chain_settings_of(
         let saved = settings.get();
         ChainSettings {
             languages: saved.languages.clone(),
-            take_files_it_cannot_check: storage.get().take_files_it_cannot_check,
+            allow_unchecked_files: storage.get().allow_unchecked_files,
             names: matching.get().names(),
         }
     })

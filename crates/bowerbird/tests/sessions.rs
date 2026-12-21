@@ -42,7 +42,7 @@ impl Drop for Bowerbird {
 
 impl Bowerbird {
     async fn start(dir: &Path) -> Self {
-        write_settings(dir, &format!("auth: {{public_url: '{PUBLIC_URL}'}}\n"));
+        write_settings(dir, &format!(", public_url: '{PUBLIC_URL}'"));
         let log: Arc<Mutex<Vec<String>>> = Arc::default();
         let (child, url, serving) =
             serve(Command::new(env!("CARGO_BIN_EXE_bowerbird")), dir, &log).await;
@@ -460,7 +460,7 @@ async fn a_saved_setting_restarts_the_binary_in_place() {
     assert_eq!(status, StatusCode::OK, "{body}");
     let before: Value = serde_json::from_str(&body).unwrap();
 
-    let set = json!({"values": {"serve.mode": "shadow"}});
+    let set = json!({"values": {"server.mode": "shadow"}});
     let (status, body) = bowerbird
         .post("/api/v1/operations/settings_save", Some(&session), set)
         .await;
@@ -490,10 +490,7 @@ async fn a_saved_setting_restarts_the_binary_in_place() {
 async fn the_environment_sets_no_secret_and_one_sealed_before_keeps_working() {
     const TYPED: &str = "typed-into-the-environment-c0ffee";
     let dir = tempfile::tempdir().unwrap();
-    write_settings(
-        dir.path(),
-        &format!("auth: {{public_url: '{PUBLIC_URL}'}}\n"),
-    );
+    write_settings(dir.path(), &format!(", public_url: '{PUBLIC_URL}'"));
     let secrets =
         bowerbird_secrets::Secrets::open(&dir.path().join("key"), &dir.path().join("secrets"))
             .unwrap();

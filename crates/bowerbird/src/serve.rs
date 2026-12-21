@@ -15,44 +15,15 @@ use bowerbird::mcp::{ConfigPointers, McpServer};
 use bowerbird::observability::{Observability, ScrapeRecorder, SetGauges, track_requests};
 use bowerbird_auth::Auth;
 use bowerbird_core::store::Store;
-use bowerbird_core::{Mode, Nudge, Registry};
+use bowerbird_core::{Nudge, Registry};
 use bowerbird_engine::Engine;
 use bowerbird_engine::schedules::Schedules;
 use bowerbird_indexers::Indexers;
-use bowerbird_settings::{SavedSettings, SettingsSection};
-use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
+use bowerbird_settings::SavedSettings;
 use tokio::net::TcpListener;
 use tokio::signal::{self, unix::SignalKind};
 use tokio::sync::watch;
 use tokio::time::Instant;
-
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
-#[serde(default, deny_unknown_fields)]
-#[schemars(extend("x-order" = ["listen", "mode"]))]
-pub struct ServeSettings {
-    /// The address and port to serve pages, REST and MCP on.
-    #[schemars(example = "127.0.0.1:7979")]
-    pub listen: SocketAddr,
-    /// In Shadow, Bowerbird chooses Releases but fetches nothing.
-    pub mode: Mode,
-}
-
-impl Default for ServeSettings {
-    fn default() -> Self {
-        Self {
-            listen: SocketAddr::from(([127, 0, 0, 1], 7979)),
-            mode: Mode::default(),
-        }
-    }
-}
-
-impl SettingsSection for ServeSettings {
-    const KEY: &'static str = "serve";
-    const RESTART: &'static [(&'static str, &'static str)] =
-        &[("mode", "Shadow is read once at start")];
-    const PINNED: &'static [(&'static str, &'static str)] = &[("listen", "could leave no way in")];
-}
 
 /// What runs in the background while `serve` does.
 pub struct Workers {
@@ -83,11 +54,10 @@ pub async fn serve(
     outlets: &Outlets,
     indexers: Arc<Indexers>,
     workers: &Workers,
-    settings: ServeSettings,
+    listen: SocketAddr,
     saved: &SavedSettings,
     observability: &Observability,
 ) -> anyhow::Result<crate::Exit> {
-    let listen = settings.listen;
     if !listen.ip().is_loopback() && auth.setup_needed().await.context("setup_needed")? {
         tracing::warn!(%listen, "no user yet: whoever reaches the UI first can set it up");
     }
@@ -101,7 +71,7 @@ pub async fn serve(
     let tcp = TcpListener::bind(listen)
         .await
         .with_context(|| format!("binding {listen}"))?;
-    // The bound address, so `serve.listen` with port 0 says which port it got.
+    // The bound address, so `server.listen` with port 0 says which port it got.
     let listen = tcp.local_addr().unwrap_or(listen);
     let listener = crate::https::Listener::new(tcp, workers.lets_encrypt.certificates())?;
     outlets.start_sinks().await?;
@@ -626,7 +596,7 @@ pub(crate) mod tests {
              describes it)",
             "{refused}"
         );
-        let values = json!({"values": {"retention.jobs": "4d"}});
+        let values = json!({"values": {"pruning.keep_jobs": "4d"}});
         tool(&router, &token, "settings_save", values)
             .await
             .unwrap();
@@ -937,7 +907,7 @@ pub(crate) mod tests {
         assert_eq!(countdown_within(&mut stream, wait).await, [], "no restart");
         assert!(!until.is_finished());
 
-        let restart = json!({"values": {"serve.mode": "shadow"}});
+        let restart = json!({"values": {"server.mode": "shadow"}});
         let (status, body) = send(&router, save(restart)).await;
         assert_eq!(status, StatusCode::OK, "{body}");
         let answer: serde_json::Value = serde_json::from_str(&body).unwrap();
@@ -947,7 +917,7 @@ pub(crate) mod tests {
         let early = countdown_within(&mut stream, second + second / 2).await;
         assert_eq!(early, [(3, 0), (2, 10)]);
 
-        let again = json!({"values": {"serve.mode": "active"}});
+        let again = json!({"values": {"server.mode": "active"}});
         let (status, body) = send(&router, save(again)).await;
         assert_eq!(status, StatusCode::OK, "{body}");
         let answer: serde_json::Value = serde_json::from_str(&body).unwrap();

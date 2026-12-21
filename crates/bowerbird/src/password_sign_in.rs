@@ -6,6 +6,7 @@
 
 use std::sync::Arc;
 
+use bowerbird::server_settings::ServerSettings;
 use bowerbird_auth::{Auth, AuthSettings};
 use bowerbird_core::store::Store;
 use bowerbird_core::{Caller, Event, EventBus};
@@ -24,7 +25,11 @@ fn auth_in(values: &Map<String, Value>) -> AuthSettings {
         .unwrap_or_default()
 }
 
-/// A way to sign in is never turned off by a Session made with it, nor by a Token: password
+fn has_public_url(values: &Map<String, Value>) -> bool {
+    (values.get(ServerSettings::KEY)).is_some_and(|server| server["public_url"].is_string())
+}
+
+/// OIDC needs `server.public_url`. A way to sign in is never turned off by a Session made with it, nor by a Token: password
 /// sign-in goes off only from an OIDC Session, OIDC only from a password Session.
 pub(crate) fn joint_check() -> JointCheck {
     Arc::new(|save: JointSave| {
@@ -36,6 +41,14 @@ pub(crate) fn joint_check() -> JointCheck {
             let mut refuse = |key: &str, message: &str| {
                 refused.push(SaveFieldError::new(None, None, key, message));
             };
+            // Built into the provider's Redirect URL at start.
+            if after.oidc_on() && !has_public_url(&save.after) {
+                refuse(
+                    OIDC_KEY,
+                    "needs server.public_url, to build its Redirect URL",
+                );
+                refuse("server.public_url", "cannot be empty while auth.oidc is on");
+            }
             match save.caller {
                 Caller::OidcUser(_) if oidc_off => refuse(
                     OIDC_KEY,
@@ -125,7 +138,7 @@ mod tests {
     use super::PasswordSignIn;
 
     /// OIDC at an issuer nobody calls: these tests sign in by Session only.
-    const OIDC: &str = "auth:\n  public_url: 'https://bowerbird.example.com'\n  oidc:\n    issuer: 'http://127.0.0.1:9'\n    client_id: c\n    client_secret: auth.oidc.client_secret\n";
+    const OIDC: &str = "server:\n  public_url: 'https://bowerbird.example.com'\nauth:\n  oidc:\n    issuer: 'http://127.0.0.1:9'\n    client_id: c\n    client_secret: auth.oidc.client_secret\n";
     const PASSWORD: &str = "correct horse battery";
 
     fn with_settings(dir: &Path, settings: &str) -> anyhow::Result<crate::App> {

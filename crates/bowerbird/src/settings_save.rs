@@ -43,7 +43,7 @@ async fn one_refused_value_saves_nothing_and_a_good_save_outlasts_a_restart() {
     let answer = call(
         &app,
         "settings_save",
-        json!({"values": {"retention.jobs": "5d", "wants.ask_after": "soon"}, "config": [bad_indexer]}),
+        json!({"values": {"pruning.keep_jobs": "5d", "schedules.ask_if_still_wanted_after": "soon"}, "config": [bad_indexer]}),
     )
     .await;
     let refused: Vec<(&str, &str)> = answer["errors"]
@@ -57,23 +57,29 @@ async fn one_refused_value_saves_nothing_and_a_good_save_outlasts_a_restart() {
             )
         })
         .collect();
-    assert!(refused.contains(&("", "wants.ask_after")), "{refused:?}");
+    assert!(
+        refused.contains(&("", "schedules.ask_if_still_wanted_after")),
+        "{refused:?}"
+    );
     assert!(
         refused.iter().any(|(kind, _)| *kind == "tracker"),
         "{refused:?}"
     );
     let view = call(&app, "settings_get", json!({})).await;
-    assert_eq!(view["values"]["retention"]["jobs"], "90d", "nothing saved");
+    assert_eq!(
+        view["values"]["pruning"]["keep_jobs"], "90d",
+        "nothing saved"
+    );
 
     let (good_indexer, secrets) = tracker_three();
     let answer = call(
         &app,
         "settings_save",
-        json!({"values": {"retention.jobs": "5d"}, "config": [good_indexer], "secrets": secrets}),
+        json!({"values": {"pruning.keep_jobs": "5d"}, "config": [good_indexer], "secrets": secrets}),
     )
     .await;
     assert_eq!(answer["errors"], json!([]), "{answer}");
-    assert_eq!(answer["settings"], json!(["retention.jobs"]));
+    assert_eq!(answer["settings"], json!(["pruning.keep_jobs"]));
     assert_eq!(answer["restarting"], false, "no serve in this process");
     let events = call(&app, "event_list", json!({})).await;
     let names: Vec<&str> = events["items"]
@@ -87,19 +93,19 @@ async fn one_refused_value_saves_nothing_and_a_good_save_outlasts_a_restart() {
     drop(app);
     let restarted = start(dir.path());
     let view = call(&restarted, "settings_get", json!({})).await;
-    assert_eq!(view["values"]["retention"]["jobs"], "5d");
+    assert_eq!(view["values"]["pruning"]["keep_jobs"], "5d");
     assert_eq!(view["restarting"], false);
 
     let answer = call(
         &restarted,
         "settings_save",
-        json!({"reset": ["retention.jobs"]}),
+        json!({"reset": ["pruning.keep_jobs"]}),
     )
     .await;
     assert_eq!(answer["errors"], json!([]), "{answer}");
     let view = call(&restarted, "settings_get", json!({})).await;
     assert_eq!(
-        view["values"]["retention"]["jobs"], "90d",
+        view["values"]["pruning"]["keep_jobs"], "90d",
         "back to its default"
     );
 }
@@ -187,12 +193,12 @@ async fn a_refused_value_says_what_its_field_takes() {
     let app = start(dir.path());
     let library = json!({"kind": "library", "id": "library", "item": {
         "media_paths": [{"id": "movies", "path": "/m", "storage": {"filesystem": "fat"}, "placement": [{"kind": "film"}]}],
-        "ask_before_dropping_more_than": "300",
+        "ask_when_missing_more_than": "300",
     }});
     let answer = call(
         &app,
         "settings_save",
-        json!({"values": {"wants.ask_after": -5, "retention.jobs": "5", "storage.take_files_it_cannot_check": "yes"}, "config": [library]}),
+        json!({"values": {"schedules.ask_if_still_wanted_after": -5, "pruning.keep_jobs": "5", "storage.allow_unchecked_files": "yes"}, "config": [library]}),
     )
     .await;
     let refused: Vec<(&str, &str)> = answer["errors"]
@@ -209,26 +215,29 @@ async fn a_refused_value_says_what_its_field_takes() {
     assert_eq!(
         refused,
         [
-            ("retention.jobs", bowerbird_core::Span::EXPECTS),
-            ("storage.take_files_it_cannot_check", "on or off"),
-            ("wants.ask_after", bowerbird_core::Span::EXPECTS),
+            ("pruning.keep_jobs", bowerbird_core::Span::EXPECTS),
+            (
+                "schedules.ask_if_still_wanted_after",
+                bowerbird_core::Span::EXPECTS
+            ),
+            ("storage.allow_unchecked_files", "on or off"),
             (
                 "media_paths.movies.storage.filesystem",
                 "one of btrfs, xfs, zfs, plain"
             ),
-            ("ask_before_dropping_more_than", MAX_GONE_EXPECTS),
+            ("ask_when_missing_more_than", MAX_GONE_EXPECTS),
         ],
         "{answer}"
     );
 }
 
-/// What `ask_before_dropping_more_than` takes, in the words both its typed check and a save give.
+/// What `ask_when_missing_more_than` takes, in the words both its typed check and a save give.
 const MAX_GONE_EXPECTS: &str = "a percentage, at most 100%";
 
-/// #2607: `ask_before_dropping_more_than` over 100% is refused by its Field's bound, so the page's typed check
+/// #2607: `ask_when_missing_more_than` over 100% is refused by its Field's bound, so the page's typed check
 /// (`config_schema`'s `expects` and `maximum`) and a save say it in one text. 12.5% saves.
 #[tokio::test]
-async fn ask_before_dropping_more_than_over_100_percent_is_refused_in_its_fields_words() {
+async fn ask_when_missing_more_than_over_100_percent_is_refused_in_its_fields_words() {
     let dir = tempfile::tempdir().expect("temp dir");
     std::fs::create_dir_all(dir.path().join("m")).expect("media path");
     let app = start(dir.path());
@@ -237,16 +246,16 @@ async fn ask_before_dropping_more_than_over_100_percent_is_refused_in_its_fields
         .as_array()
         .expect("library fields")
         .iter()
-        .find(|field| field["key"] == "ask_before_dropping_more_than")
-        .expect("ask_before_dropping_more_than");
+        .find(|field| field["key"] == "ask_when_missing_more_than")
+        .expect("ask_when_missing_more_than");
     assert_eq!(field["expects"], MAX_GONE_EXPECTS, "{field}");
     assert_eq!(field["maximum"], 100.0, "{field}");
-    let save = |ask_before_dropping_more_than: &str| {
+    let save = |ask_when_missing_more_than: &str| {
         let item = json!({
             "media_paths": [{"id": "movies", "path": dir.path().join("m"), "placement": [{"kind": "film"}]}],
             "default_for_films": "movies",
             "default_for_shows": "movies",
-            "ask_before_dropping_more_than": ask_before_dropping_more_than,
+            "ask_when_missing_more_than": ask_when_missing_more_than,
         });
         let config = json!([{"kind": "library", "id": "library", "item": item}]);
         call(
@@ -258,7 +267,7 @@ async fn ask_before_dropping_more_than_over_100_percent_is_refused_in_its_fields
     let refused = save("150%").await;
     assert_eq!(
         refused["errors"],
-        json!([{"field": "ask_before_dropping_more_than", "id": "library", "kind": "library", "message": MAX_GONE_EXPECTS}]),
+        json!([{"field": "ask_when_missing_more_than", "id": "library", "kind": "library", "message": MAX_GONE_EXPECTS}]),
         "{refused}"
     );
     let saved = save("12.5%").await;
@@ -700,7 +709,7 @@ async fn a_saved_setting_restarts_serve_and_is_in_force_after() {
     assert!(serve.borrow().is_none());
 
     let values = json!({
-        "serve.mode": "shadow",
+        "server.mode": "shadow",
     });
     let answer = call(&app, "settings_save", json!({ "values": values })).await;
     assert_eq!(answer["errors"], json!([]), "{answer}");
@@ -712,10 +721,10 @@ async fn a_saved_setting_restarts_serve_and_is_in_force_after() {
     drop((serve, app));
     let restarted = start(dir.path());
     let view = call(&restarted, "settings_get", json!({})).await;
-    assert_eq!(view["values"]["serve"]["mode"], "shadow");
+    assert_eq!(view["values"]["server"]["mode"], "shadow");
 }
 
-/// #2681: OIDC builds its Redirect URL from `auth.public_url`, so it is refused without one:
+/// #2681: OIDC builds its Redirect URL from `server.public_url`, so it is refused without one:
 /// by a save turning it on, by a save removing the URL under it, and by a settings file.
 #[tokio::test]
 async fn oidc_needs_a_public_url_by_every_way_it_is_set() {
@@ -738,7 +747,7 @@ async fn oidc_needs_a_public_url_by_every_way_it_is_set() {
         answer["errors"][0]["message"]
             .as_str()
             .unwrap_or_default()
-            .contains("auth.public_url"),
+            .contains("server.public_url"),
         "{answer}"
     );
     let view = call(&app, "settings_get", json!({})).await;
@@ -748,7 +757,7 @@ async fn oidc_needs_a_public_url_by_every_way_it_is_set() {
     );
 
     let both = json!({
-        "values": {"auth.oidc": oidc, "auth.public_url": "https://bowerbird.example.com"},
+        "values": {"auth.oidc": oidc, "server.public_url": "https://bowerbird.example.com"},
         "secrets": {"auth.oidc.client_secret": "x"},
     });
     let answer = call(&app, "settings_save", both).await;
@@ -756,7 +765,12 @@ async fn oidc_needs_a_public_url_by_every_way_it_is_set() {
     assert_eq!(answer["restarting"], true);
     drop(serve);
 
-    let answer = call(&app, "settings_save", json!({"reset": ["auth.public_url"]})).await;
+    let answer = call(
+        &app,
+        "settings_save",
+        json!({"reset": ["server.public_url"]}),
+    )
+    .await;
     assert_eq!(
         refusals(&answer).first().map(|(field, _)| field.as_str()),
         Some("auth.oidc.enabled"),
@@ -776,7 +790,7 @@ async fn oidc_needs_a_public_url_by_every_way_it_is_set() {
         Ok(_) => panic!("started with oidc and no public_url"),
         Err(error) => format!("{error:#}"),
     };
-    assert!(error.contains("auth.public_url"), "{error}");
+    assert!(error.contains("server.public_url"), "{error}");
 }
 
 const DNS_NAME: &str = "https://bowerbird.example.com";
@@ -790,32 +804,37 @@ fn started_on(dir: &Path, text: &str) -> anyhow::Result<crate::App> {
 }
 
 /// A settings file with the DNS name if `named`, then `on`: what needs it.
-fn auth_file(named: bool, on: &str) -> String {
+fn needs_name_file(named: bool, on: &str) -> String {
+    let (lets_encrypt, oidc) = match on.strip_prefix(LETS_ENCRYPT_ON) {
+        Some(oidc) => (LETS_ENCRYPT_ON, oidc),
+        None => ("", on),
+    };
     let name = if named {
         format!("  public_url: '{DNS_NAME}'\n")
     } else {
         String::new()
     };
-    format!("auth:\n{name}  token_lifetime: 90d\n{on}")
+    format!("server:\n{name}{lets_encrypt}  metrics: true\nauth:\n  token_lifetime: 90d\n{oidc}")
 }
 
 const OIDC_ON: &str = "  oidc:\n    issuer: 'https://id.example.com'\n    client_id: c\n    client_secret: auth.oidc.client_secret\n";
-const LETS_ENCRYPT_ON: &str = "  lets_encrypt: you@example.com\n";
+const LETS_ENCRYPT_ON: &str = "  lets_encrypt_email: you@example.com\n";
 
-/// The refusal at `auth.public_url`, whether it is reset or saved empty; nothing is saved.
+/// The refusal at `server.public_url`, whether it is reset or saved empty; nothing is saved.
 async fn clearing_refused(on: &str) -> String {
     let dir = tempfile::tempdir().expect("temp dir");
-    let app = started_on(dir.path(), &auth_file(true, on)).expect("starts");
+    let app = started_on(dir.path(), &needs_name_file(true, on)).expect("starts");
     let mut said = Vec::new();
     for clear in [
-        json!({"reset": ["auth.public_url"]}),
-        json!({"values": {"auth.public_url": null}}),
+        json!({"reset": ["server.public_url"]}),
+        json!({"values": {"server.public_url": null}}),
     ] {
         let answer = call(&app, "settings_save", clear).await;
-        let at_name = (refusals(&answer).into_iter()).find(|(field, _)| field == "auth.public_url");
+        let at_name =
+            (refusals(&answer).into_iter()).find(|(field, _)| field == "server.public_url");
         said.push(at_name.unwrap_or_else(|| panic!("{answer}")).1);
         let view = call(&app, "settings_get", json!({})).await;
-        assert_eq!(view["values"]["auth"]["public_url"], DNS_NAME);
+        assert_eq!(view["values"]["server"]["public_url"], DNS_NAME);
     }
     assert_eq!(said[0], said[1]);
     said.remove(0)
@@ -823,7 +842,7 @@ async fn clearing_refused(on: &str) -> String {
 
 fn start_refused(on: &str) -> String {
     let dir = tempfile::tempdir().expect("temp dir");
-    match started_on(dir.path(), &auth_file(false, on)) {
+    match started_on(dir.path(), &needs_name_file(false, on)) {
         Ok(_) => panic!("started without a DNS name: {on}"),
         Err(error) => format!("{error:#}"),
     }
@@ -838,11 +857,15 @@ async fn the_dns_name_cannot_be_cleared_while_oidc_is_on() {
 #[tokio::test]
 async fn the_dns_name_cannot_be_cleared_while_lets_encrypt_is_on() {
     let said = clearing_refused(LETS_ENCRYPT_ON).await;
-    assert_eq!(said, "cannot be empty while auth.lets_encrypt is on");
-    let said = clearing_refused(&format!("{LETS_ENCRYPT_ON}{OIDC_ON}")).await;
     assert_eq!(
         said,
-        "cannot be empty while auth.oidc and auth.lets_encrypt are on"
+        "cannot be empty while server.lets_encrypt_email is on"
+    );
+    let said = clearing_refused(&format!("{LETS_ENCRYPT_ON}{OIDC_ON}")).await;
+    // Let's Encrypt says it first; turned off, OIDC does.
+    assert_eq!(
+        said,
+        "cannot be empty while server.lets_encrypt_email is on"
     );
 }
 
@@ -850,36 +873,47 @@ async fn the_dns_name_cannot_be_cleared_while_lets_encrypt_is_on() {
 async fn oidc_cannot_be_turned_on_without_the_dns_name() {
     let dir = tempfile::tempdir().expect("temp dir");
     let off = format!("{OIDC_ON}    enabled: false\n");
-    let app = started_on(dir.path(), &auth_file(true, &off)).expect("starts");
+    let app = started_on(dir.path(), &needs_name_file(true, &off)).expect("starts");
     // Off, it needs no DNS name.
-    let answer = call(&app, "settings_save", json!({"reset": ["auth.public_url"]})).await;
+    let answer = call(
+        &app,
+        "settings_save",
+        json!({"reset": ["server.public_url"]}),
+    )
+    .await;
     assert_eq!(answer["errors"], json!([]), "{answer}");
     drop(app);
 
     let dir = tempfile::tempdir().expect("temp dir");
-    let app = started_on(dir.path(), &auth_file(false, &off)).expect("starts");
+    let app = started_on(dir.path(), &needs_name_file(false, &off)).expect("starts");
     let turn_on = json!({"values": {"auth.oidc.enabled": true}});
     let answer = call(&app, "settings_save", turn_on).await;
     assert!(
         (refusals(&answer).iter()).any(|(field, _)| field == "auth.oidc.enabled"),
         "{answer}"
     );
-    assert!(start_refused(OIDC_ON).contains("auth.public_url"));
+    assert!(start_refused(OIDC_ON).contains("server.public_url"));
 }
 
 #[tokio::test]
 async fn lets_encrypt_cannot_be_turned_on_without_the_dns_name() {
     let dir = tempfile::tempdir().expect("temp dir");
     let app = start(dir.path());
-    let turn_on = json!({"values": {"auth.lets_encrypt": "you@example.com"}});
+    let turn_on = json!({"values": {"server.lets_encrypt_email": "you@example.com"}});
     let answer = call(&app, "settings_save", turn_on).await;
     let refused = refusals(&answer);
     assert_eq!(refused.len(), 1, "{answer}");
-    assert_eq!(refused[0].0, "auth.public_url");
-    assert!(refused[0].1.contains("auth.lets_encrypt"), "{answer}");
+    assert_eq!(refused[0].0, "server.public_url");
+    assert!(
+        refused[0].1.contains("server.lets_encrypt_email"),
+        "{answer}"
+    );
     let view = call(&app, "settings_get", json!({})).await;
-    assert!(view["values"]["auth"]["lets_encrypt"].is_null(), "{view}");
-    assert!(start_refused(LETS_ENCRYPT_ON).contains("auth.public_url"));
+    assert!(
+        view["values"]["server"]["lets_encrypt_email"].is_null(),
+        "{view}"
+    );
+    assert!(start_refused(LETS_ENCRYPT_ON).contains("server.public_url"));
 }
 
 /// Config written by hand, as a save refuses one naming an unset Secret.
@@ -1101,11 +1135,14 @@ async fn settings_save_is_the_one_write_for_settings_config_and_secrets() {
     writes.sort_unstable();
     assert_eq!(writes, ["secret_remove", "settings_save"]);
 
-    let values = json!({"values": {"wants.ask_after": "9d"}});
+    let values = json!({"values": {"schedules.ask_if_still_wanted_after": "9d"}});
     let answer = call(&app, "settings_save", values).await;
     assert_eq!(answer["errors"], json!([]), "{answer}");
     let view = call(&app, "settings_get", json!({})).await;
-    assert_eq!(view["values"]["wants"]["ask_after"], "9d");
+    assert_eq!(
+        view["values"]["schedules"]["ask_if_still_wanted_after"],
+        "9d"
+    );
 
     let profile =
         |item: Value| json!({"config": [{"kind": "profile", "id": "mine", "item": item}]});
@@ -1156,12 +1193,12 @@ async fn a_repeated_save_changes_nothing_and_logs_nothing() {
     let dir = tempfile::tempdir().expect("temp dir");
     let app = start(dir.path());
     let save = json!({
-        "values": {"retention.jobs": "5d"},
+        "values": {"pruning.keep_jobs": "5d"},
         "config": [{"kind": "profile", "id": "mine", "item": {"levels": [{"resolution": "1080p"}]}}],
         "secrets": {"spare": "x"},
     });
     let first = call(&app, "settings_save", save.clone()).await;
-    assert_eq!(first["settings"], json!(["retention.jobs"]), "{first}");
+    assert_eq!(first["settings"], json!(["pruning.keep_jobs"]), "{first}");
     assert_eq!(first["secrets"], json!(["spare"]), "{first}");
     assert_eq!(first["config"][0]["action"], "create", "{first}");
     let logged = event_count(&app).await;
@@ -1173,7 +1210,7 @@ async fn a_repeated_save_changes_nothing_and_logs_nothing() {
     assert_eq!(again["config"], json!([]), "{again}");
     assert_eq!(event_count(&app).await, logged, "no Event");
 
-    let unset = json!({"reset": ["wants.ask_after"]});
+    let unset = json!({"reset": ["schedules.ask_if_still_wanted_after"]});
     let reset = call(&app, "settings_save", unset).await;
     assert_eq!(
         reset["settings"],
@@ -2343,7 +2380,10 @@ async fn a_url_carrying_a_credential_is_refused_unechoed() {
     for url in &carrying {
         for (key, yaml) in [
             ("qbittorrent.url", format!("qbittorrent:\n  url: '{url}'\n")),
-            ("auth.public_url", format!("auth:\n  public_url: '{url}'\n")),
+            (
+                "server.public_url",
+                format!("server:\n  public_url: '{url}'\n"),
+            ),
             (
                 "auth.oidc.issuer",
                 format!(
@@ -2411,14 +2451,18 @@ async fn no_setting_or_config_key_ends_in_a_unit() {
             all.extend(inner.into_iter().map(|key| format!("{kind}: {key}")));
         }
     }
-    assert!(all.iter().any(|key| key == "wants.ask_after"), "{all:?}");
     assert!(
-        all.iter().any(|key| key == "engine.choose_after"),
+        all.iter()
+            .any(|key| key == "schedules.ask_if_still_wanted_after"),
+        "{all:?}"
+    );
+    assert!(
+        all.iter().any(|key| key == "scoring.wait_for_better"),
         "{all:?}"
     );
     assert!(all.iter().any(|key| key == "profile: max"), "{all:?}");
     assert!(
-        all.iter().any(|key| key == "trackers.backlog_search"),
+        all.iter().any(|key| key == "schedules.search_every"),
         "{all:?}"
     );
     assert!(
@@ -2446,7 +2490,7 @@ async fn an_old_time_key_is_dropped_and_its_setting_reads_its_default() {
     let dir = tempfile::tempdir().expect("temp dir");
     let state = dir.path().join("state");
     std::fs::create_dir_all(&state).expect("state folder");
-    let old = "downloads:\n  replace_stalled_after_days: 3\nwants:\n  ask_after_days: 9\n";
+    let old = "downloads:\n  replace_stalled_after_days: 3\nschedules:\n  ask_after_days: 9\n";
     std::fs::write(state.join(bowerbird_settings::SETTINGS_FILE), old).expect("settings.yaml");
     let app = start(dir.path());
     let running = app.saved.running();
@@ -2455,12 +2499,15 @@ async fn an_old_time_key_is_dropped_and_its_setting_reads_its_default() {
         unknown,
         [
             "downloads.replace_stalled_after_days",
-            "wants.ask_after_days"
+            "schedules.ask_after_days"
         ]
     );
     let view = call(&app, "settings_get", json!({})).await;
     assert_eq!(view["values"]["downloads"]["replace_stalled_after"], "7d");
-    assert_eq!(view["values"]["wants"]["ask_after"], "180d");
+    assert_eq!(
+        view["values"]["schedules"]["ask_if_still_wanted_after"],
+        "180d"
+    );
 }
 
 /// A Profile an older build wrote with `tolerance_percent` and a Level's
@@ -2681,12 +2728,12 @@ async fn a_saved_mode_restarts_serve_and_the_next_start_runs_in_it() {
     let refused = call(
         &app,
         "settings_save",
-        json!({"values": {"serve.mode": "passive"}}),
+        json!({"values": {"server.mode": "passive"}}),
     )
     .await;
     assert_eq!(
         refused["errors"],
-        json!([{"field": "serve.mode", "id": null, "kind": null, "message": "one of active, shadow"}]),
+        json!([{"field": "server.mode", "id": null, "kind": null, "message": "one of active, shadow"}]),
         "{refused}"
     );
     assert!(serve.borrow().is_none());
@@ -2694,7 +2741,7 @@ async fn a_saved_mode_restarts_serve_and_the_next_start_runs_in_it() {
     let answer = call(
         &app,
         "settings_save",
-        json!({"values": {"serve.mode": "shadow"}}),
+        json!({"values": {"server.mode": "shadow"}}),
     )
     .await;
     assert_eq!(answer["errors"], json!([]), "{answer}");
@@ -2719,7 +2766,7 @@ async fn setup_started_in_shadow_keeps_its_mode_and_connection_after_the_restart
     // As `startInShadow` (ui/src/compare-connection.ts) sends it, with Radarr alone given.
     let save = json!({
         "values": {
-            "serve.mode": "shadow",
+            "server.mode": "shadow",
             "compare.radarr.url": "http://radarr:7878",
             "compare.radarr.api_key": "compare.radarr.api_key",
         },
@@ -2825,12 +2872,12 @@ async fn a_live_key_saved_restarts_nothing() {
             json!([{"client": "/downloads", "local": "/data"}]),
         ),
         ("storage.delete_files_of_removed_titles", json!(false)),
-        ("storage.take_files_it_cannot_check", json!(true)),
+        ("storage.allow_unchecked_files", json!(true)),
         (
             "engine.languages",
             json!([{ "language": "original", "points": 100 }, { "language": "hungarian", "points": 50 }]),
         ),
-        ("engine.choose_after", json!("2h")),
+        ("scoring.wait_for_better", json!("2h")),
         ("scoring.level", json!(4000)),
         ("scoring.on_target", json!(900)),
         ("scoring.full_season", json!(800)),
@@ -2849,10 +2896,10 @@ async fn a_live_key_saved_restarts_nothing() {
         ("matching.refuse_film_under_half_length", json!(false)),
         ("downloads.replace_not_started_after", json!("2d")),
         ("downloads.replace_stalled_after", json!("1d")),
-        ("trackers.backlog_search", json!("1m")),
-        ("wants.ask_after", json!("7d")),
-        ("retention.events", json!("30d")),
-        ("retention.jobs", json!("30d")),
+        ("schedules.search_every", json!("1m")),
+        ("schedules.ask_if_still_wanted_after", json!("7d")),
+        ("pruning.keep_activity", json!("30d")),
+        ("pruning.keep_jobs", json!("30d")),
         ("compare.sonarr.url", json!("http://sonarr:8990")),
         // A key's value names a Secret; swapping the two names is a change that needs no new one.
         ("compare.sonarr.api_key", json!("compare.radarr.api_key")),
@@ -2863,23 +2910,23 @@ async fn a_live_key_saved_restarts_nothing() {
         ("auth.password.enabled", json!(true)),
         ("metadata.films", json!("tmdb")),
         ("metadata.shows", json!("tmdb")),
-        ("relay.address", json!("https://relay.example.org")),
+        ("metadata.relay_url", json!("https://relay.example.org")),
         ("tmdb.api_key", json!("tmdb.api_key")),
         ("tmdb.rate_limit.calls", json!("60/m")),
         ("tmdb.rate_limit.at_once", json!(10)),
         ("tmdb.rate_limit.daily", json!("1000/d")),
         ("tvdb.api_key", json!("tvdb.api_key")),
         ("tvdb.pin", json!("tvdb.pin")),
-        ("observability.log_level", json!("debug")),
-        ("observability.metrics", json!(false)),
+        ("server.log_level", json!("debug")),
+        ("server.metrics", json!(false)),
         ("appearance.theme", json!("amber_terminal")),
-        // Needs `auth.public_url`, a restart key: the file sets it.
-        ("auth.lets_encrypt", json!("you@example.com")),
+        // Needs `server.public_url`, a restart key: the file sets it.
+        ("server.lets_encrypt_email", json!("you@example.com")),
     ];
     let dir = tempfile::tempdir().expect("temp dir");
     let state = dir.path().join("state");
     std::fs::create_dir_all(&state).expect("state folder");
-    let file = "auth:\n  public_url: https://bowerbird.example.com\n";
+    let file = "server:\n  public_url: https://bowerbird.example.com\n";
     std::fs::write(state.join(bowerbird_settings::SETTINGS_FILE), file).expect("settings.yaml");
     let app = start(dir.path());
     // A connection is saved whole, so the rows above change one half of a stored one.

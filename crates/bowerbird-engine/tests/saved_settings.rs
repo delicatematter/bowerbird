@@ -99,7 +99,7 @@ async fn a_saved_off_keeps_a_removed_titles_files() {
 }
 
 #[tokio::test]
-async fn take_files_it_cannot_check_applies_to_the_next_release() {
+async fn allow_unchecked_files_applies_to_the_next_release() {
     let world = World::new();
     let plugins = Plugins {
         container_reader: Arc::new(bowerbird_files::process::HeaderReader),
@@ -109,7 +109,7 @@ async fn take_files_it_cannot_check_applies_to_the_next_release() {
     let missing = PartState::Missing;
     let (want, _) = world.matched_film("Dune", 2021, "hd", missing, None).await;
 
-    saving.save("storage.take_files_it_cannot_check", json!(true));
+    saving.save("storage.allow_unchecked_files", json!(true));
     engine.search(want.id).await.unwrap();
     engine.tick().await.unwrap();
     let iso = world.path("downloads/Dune/dune.iso");
@@ -211,10 +211,10 @@ async fn backlog_search_applies_to_its_next_search() {
     let day = start + DAY + MINUTE;
     run(day).await;
     assert_eq!(indexer.searches(), 4);
-    saving.save("trackers.backlog_search", json!("1m"));
+    saving.save("schedules.search_every", json!("1m"));
     run(day + 2 * MINUTE).await;
     assert_eq!(indexer.searches(), 5, "a minute apart");
-    saving.save("trackers.backlog_search", json!("0s"));
+    saving.save("schedules.search_every", json!("0s"));
     run(day + 30 * MINUTE).await;
     assert_eq!(indexer.searches(), 5, "off");
 }
@@ -249,7 +249,7 @@ async fn ask_after_applies_to_the_next_settle() {
             .await
             .is_empty()
     );
-    saving.save("wants.ask_after", json!("7d"));
+    saving.save("schedules.ask_if_still_wanted_after", json!("7d"));
     engine.tick().await.unwrap();
     assert_eq!(world.open_warnings(WarningKind::StillWanted).await.len(), 1);
 }

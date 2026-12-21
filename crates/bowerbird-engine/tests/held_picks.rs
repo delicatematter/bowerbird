@@ -85,7 +85,7 @@ async fn lib(wanted: bool) -> Lib {
         placer: Arc::new(bowerbird_files::placer::FilePlacer),
         ..world.plugins()
     };
-    world.storage.take_files_it_cannot_check = false;
+    world.storage.allow_unchecked_files = false;
     let engine = world.engine(world.settings(), plugins);
     let (title, part) = if wanted {
         let (want, part) = world

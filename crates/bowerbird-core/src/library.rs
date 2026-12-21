@@ -41,7 +41,7 @@ impl fmt::Display for LibraryPath {
 // #1919: its keys are bare under the item until the project rules on a prefix.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-#[schemars(extend("x-order" = ["media_paths", "default_for_films", "default_for_shows", "add_files_found_on_disk", "profile_for_files_found_on_disk", "get_new_episodes_of_shows_found_on_disk", "ask_before_dropping_more_than"]))]
+#[schemars(extend("x-order" = ["media_paths", "default_for_films", "default_for_shows", "add_files_found_on_disk", "profile_for_files_found_on_disk", "get_new_episodes_of_shows_found_on_disk", "ask_when_missing_more_than"]))]
 pub struct Library {
     /// Where the Library lives on disk, top first.
     ///
@@ -51,9 +51,9 @@ pub struct Library {
     ///
     /// Per Media path: the scan stops and asks you to confirm before removing them from the
     /// library. This guards against a disk that is not mounted.
-    #[serde(default = "default_ask_before_dropping_more_than")]
+    #[serde(default = "default_ask_when_missing_more_than")]
     #[schemars(extend("maximum" = 100))]
-    pub ask_before_dropping_more_than: Percent,
+    pub ask_when_missing_more_than: Percent,
     /// Add unknown files found on disk to the Library.
     ///
     /// When off, they wait on the Library's Unmatched tab until you say what each one is.
@@ -141,7 +141,7 @@ impl MediaPath {
     }
 }
 
-fn default_ask_before_dropping_more_than() -> Percent {
+fn default_ask_when_missing_more_than() -> Percent {
     Percent::whole(10)
 }
 
@@ -326,7 +326,7 @@ mod tests {
     fn library() -> Library {
         Library {
             media_paths: vec![media_path("films", "/films", Kind::Film)],
-            ask_before_dropping_more_than: Percent::whole(10),
+            ask_when_missing_more_than: Percent::whole(10),
             add_files_found_on_disk: true,
             profile_for_files_found_on_disk: None,
             get_new_episodes_of_shows_found_on_disk: false,

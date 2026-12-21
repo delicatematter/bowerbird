@@ -17,7 +17,7 @@ use std::sync::Arc;
 use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::id::{TitleId, WantId};
 use bowerbird_core::{CallContext, Caller, Mode, PartState, Registry, Release, Span};
-use bowerbird_engine::{Engine, EngineSettings, Plugins};
+use bowerbird_engine::{Engine, Plugins};
 use bowerbird_wants::warning;
 use common::{World, now};
 use serde_json::{Value, json};
@@ -30,7 +30,7 @@ struct Harness {
     world: World,
     tracker: Arc<FakeFeed>,
     profiles: Value,
-    choose_after: Span,
+    wait_for_better: Span,
     engine: Engine,
 }
 
@@ -56,8 +56,8 @@ impl Harness {
         Self::shadow_after(client, Span::from_seconds(0))
     }
 
-    /// [`Harness::shadow`] with `engine.choose_after` set.
-    fn shadow_after(client: bool, choose_after: Span) -> Self {
+    /// [`Harness::shadow`] with `scoring.wait_for_better` set.
+    fn shadow_after(client: bool, wait_for_better: Span) -> Self {
         let world = World::new();
         let tracker = FakeFeed::new(true);
         let profiles = profiles();
@@ -66,13 +66,13 @@ impl Harness {
             world,
             tracker,
             profiles,
-            choose_after,
+            wait_for_better,
         };
         h.restart(Mode::Shadow, client);
         h
     }
 
-    /// A fresh Engine over the same store, as after a saved `serve.mode`.
+    /// A fresh Engine over the same store, as after a saved `server.mode`.
     fn restart(&mut self, mode: Mode, client: bool) {
         let plugins = Plugins {
             indexers: common::indexers(vec![("tracker", self.tracker.clone())]),
@@ -85,11 +85,13 @@ impl Harness {
             ..self.world.plugins()
         };
         let library = self.world.library_config.clone();
-        let settings = EngineSettings {
-            choose_after: self.choose_after,
-            ..self.world.settings()
-        };
-        self.engine = self.world.engine_as(mode, settings, plugins, library);
+        self.engine = self.world.engine_waiting(
+            self.wait_for_better,
+            mode,
+            self.world.settings(),
+            plugins,
+            library,
+        );
     }
 
     fn publish(&self, names: &[&str]) {

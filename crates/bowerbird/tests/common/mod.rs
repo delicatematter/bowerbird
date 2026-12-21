@@ -14,14 +14,14 @@ const WITHIN: Duration = Duration::from_secs(20);
 pub const FOLDERS: [&str; 4] = ["state", "secrets", "cache", "key"];
 
 /// The four folders under `dir`, with a `settings.yaml` serving on a port the system picks,
-/// plus the `more` lines.
+/// plus the `server` keys in `more`, as `, key: value`.
 pub fn write_settings(dir: &Path, more: &str) {
     for folder in FOLDERS {
         std::fs::create_dir_all(dir.join(folder)).unwrap();
     }
     std::fs::write(
         dir.join("state/settings.yaml"),
-        format!("serve: {{listen: '127.0.0.1:0'}}\n{more}"),
+        format!("server: {{listen: '127.0.0.1:0'{more}}}\n"),
     )
     .unwrap();
 }

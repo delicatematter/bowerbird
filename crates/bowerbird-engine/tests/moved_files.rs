@@ -99,8 +99,7 @@ impl Lib {
         ];
         let mut libraries = (*common::library(&media_paths)).clone();
         for library in libraries.values_mut() {
-            library.ask_before_dropping_more_than =
-                bowerbird_core::Percent::whole(max_gone_percent);
+            library.ask_when_missing_more_than = bowerbird_core::Percent::whole(max_gone_percent);
         }
         let libraries = watch::channel(Arc::new(libraries)).1;
         world.library_config = LibraryConfig::new(libraries).with_own_folders(own_folders);
@@ -320,7 +319,7 @@ fn file_name(path: &str) -> &str {
 /// nothing adopted, gone or refused.
 #[tokio::test(start_paused = true)]
 async fn a_moved_or_renamed_file_keeps_its_record() {
-    // 4 of 5 files renamed at once is past `ask_before_dropping_more_than` unless they follow.
+    // 4 of 5 files renamed at once is past `ask_when_missing_more_than` unless they follow.
     let mut lib = Lib::new(10).await;
     let before = lib.kept().await;
     assert_eq!(
@@ -435,7 +434,7 @@ async fn a_moved_or_renamed_file_keeps_its_record() {
 
 /// #1438, design #1219: "Under a refusal, pairs found and Not found marks are kept. Nothing
 /// becomes gone and nothing is adopted." The placed film and episode are renamed while the
-/// adopted film is away, which alone is past `ask_before_dropping_more_than`. The scan is refused, yet both
+/// adopted film is away, which alone is past `ask_when_missing_more_than`. The scan is refused, yet both
 /// records follow their files. Once the adopted film is back, a scan changes nothing more.
 #[tokio::test(start_paused = true)]
 async fn a_file_paired_during_a_refused_scan_keeps_its_record() {
@@ -675,7 +674,7 @@ async fn what_is_not_the_same_file_is_gone_and_a_gone_one_found_comes_back() {
 const UPGRADE: &str = "Brass Kite (2011)/Brass.Kite.2011.1080p.BluRay.x264-NEW.mkv";
 
 /// #1451: Radarr upgrades a film in place: the old file is deleted, and the new one arrives
-/// under a new name and size in the same folder. The default ask_before_dropping_more_than applies, in a Media
+/// under a new name and size in the same folder. The default ask_when_missing_more_than applies, in a Media
 /// path of 5 files. The old file is gone, and its Part has the new one: no Warning.
 #[tokio::test(start_paused = true)]
 async fn an_outside_upgrade_is_not_refused_as_unmounted() {

@@ -17,7 +17,7 @@ use bowerbird_core::{
     WantDetail,
 };
 use bowerbird_engine::{
-    Engine, EngineSettings, Feed, Indexers, MissingSearch, Plugins, TrackerSettings,
+    Engine, EngineSettings, Feed, Indexers, MissingSearch, Plugins, ScheduleSettings,
 };
 use bowerbird_rules::Profiles;
 use bowerbird_wants::want;
@@ -49,9 +49,9 @@ impl std::ops::Deref for Harness {
 fn harness(indexer: Arc<FakeFeed>) -> Harness {
     harness_with(
         indexer,
-        TrackerSettings {
+        ScheduleSettings {
             feed_max_pages: 3,
-            ..TrackerSettings::default()
+            ..ScheduleSettings::default()
         },
     )
 }
@@ -60,16 +60,16 @@ fn harness(indexer: Arc<FakeFeed>) -> Harness {
 fn without_backlog_search(indexer: Arc<FakeFeed>) -> Harness {
     harness_with(
         indexer,
-        TrackerSettings {
-            backlog_search: Span::ZERO,
-            ..TrackerSettings::default()
+        ScheduleSettings {
+            search_every: Span::ZERO,
+            ..ScheduleSettings::default()
         },
     )
 }
 
-fn harness_with(indexer: Arc<FakeFeed>, indexer_settings: TrackerSettings) -> Harness {
+fn harness_with(indexer: Arc<FakeFeed>, schedule_settings: ScheduleSettings) -> Harness {
     let mut world = World::new();
-    world.indexer_settings = indexer_settings;
+    world.schedule_settings = schedule_settings;
     let engine = engine(&world, &indexer);
     Harness {
         world,
@@ -343,9 +343,9 @@ async fn without_a_feed_missing_parts_are_searched_daily() {
 #[tokio::test(start_paused = true)]
 async fn fifty_missing_episodes_in_twelve_seasons_are_a_search_a_season_a_minute_apart() {
     let mut world = World::new();
-    world.indexer_settings = TrackerSettings {
-        backlog_search: Span::ZERO,
-        ..TrackerSettings::default()
+    world.schedule_settings = ScheduleSettings {
+        search_every: Span::ZERO,
+        ..ScheduleSettings::default()
     };
     let tracker = FakeFeed::new(false);
     let added = Arc::new(std::sync::atomic::AtomicBool::new(false));

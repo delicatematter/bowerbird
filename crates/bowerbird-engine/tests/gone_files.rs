@@ -65,7 +65,7 @@ impl Harness {
         let mut world = World::new();
         let mut libraries = (*common::library(&[("films", world.path("films"))])).clone();
         for library in libraries.values_mut() {
-            library.ask_before_dropping_more_than = bowerbird_core::Percent::whole(100);
+            library.ask_when_missing_more_than = bowerbird_core::Percent::whole(100);
         }
         let (library, receiver) = watch::channel(Arc::new(libraries));
         world.library_config = LibraryConfig::new(receiver);
@@ -96,11 +96,11 @@ impl Harness {
         });
     }
 
-    fn ask_before_dropping_more_than(&self, percent: u8) {
+    fn ask_when_missing_more_than(&self, percent: u8) {
         self.library.send_modify(|libraries| {
             let mut changed = (**libraries).clone();
             for library in changed.values_mut() {
-                library.ask_before_dropping_more_than = bowerbird_core::Percent::whole(percent);
+                library.ask_when_missing_more_than = bowerbird_core::Percent::whole(percent);
             }
             *libraries = Arc::new(changed);
         });
@@ -690,7 +690,7 @@ async fn a_refused_scan_counts_missing_files_not_found_until_a_scan_settles_them
     ]);
     assert_eq!(h.not_found().await, none);
 
-    h.ask_before_dropping_more_than(10);
+    h.ask_when_missing_more_than(10);
     let outside = h.world.path("outside");
     std::fs::create_dir_all(&outside).unwrap();
     let films = h.world.path("films");
@@ -730,7 +730,7 @@ async fn a_refused_scan_counts_missing_files_not_found_until_a_scan_settles_them
     assert_eq!((h.indexer.searches(), h.taken()), (0, vec![]));
 
     // Back at its path, moved within its season, and still away: found, paired, gone.
-    h.ask_before_dropping_more_than(100);
+    h.ask_when_missing_more_than(100);
     std::fs::rename(outside.join("1"), films.join(episode(1))).unwrap();
     let renamed = "Copper Street (2019)/Season 01/Copper Street 1x02.mkv";
     std::fs::rename(outside.join("2"), films.join(renamed)).unwrap();

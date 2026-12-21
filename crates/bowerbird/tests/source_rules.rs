@@ -261,7 +261,7 @@ const MODE_ASKED: &[(&str, usize, &str)] = &[
     (
         "ui/src/compare-connection.ts",
         1,
-        "setup's Start in Shadow saves serve.mode",
+        "setup's Start in Shadow saves server.mode",
     ),
     (
         "crates/bowerbird/src/main.rs",
@@ -486,8 +486,6 @@ fn qbittorrent_is_the_only_download_client() {
 /// Each struct, by file, with a field whose type is a settings section: a copy taken at
 /// start, which a save that applies at once cannot reach. A `Live<S>` field is no copy.
 const SECTION_COPIED: &[(&str, &str)] = &[
-    // `serve.mode` restarts.
-    ("crates/bowerbird/src/main.rs", "Loaded"),
     // Built from one value and rebuilt at the first use after a save (#1307, settings.md).
     (
         "crates/bowerbird-indexers/src/qbittorrent/client.rs",
@@ -567,7 +565,7 @@ fn no_section_is_copied_at_start() {
         .filter(|name| name.ends_with("Settings"))
         .map(str::to_owned)
         .collect();
-    assert!(types.contains("ServeSettings"), "{types:?}");
+    assert!(types.contains("ServerSettings"), "{types:?}");
     let mut found = Vec::new();
     for (relative, code) in &product {
         for name in holders(code, &types) {

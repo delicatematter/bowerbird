@@ -6,13 +6,17 @@ import type { Change, Item, ItemOrigin, Level, Profile, ProfileListOutput, Ranke
 export const TUNER_PATH = "/settings/tuner";
 
 /** The Settings sections the page edits, by key. */
-export type Engine = { choose_after: unknown; languages: unknown; upgrade_language_when_done: unknown };
+export type Engine = { languages: unknown; upgrade_language_when_done: unknown };
 export type Scoring = Record<string, number>;
+/** The `scoring` section as saved: its points, and how long a Feed's Release waits. */
+export type SavedScoring = { wait_for_better?: unknown };
 
 /** Everything the page edits. A Profile set to null is removed on Apply. */
 export type Draft = {
   engine: Engine;
   scoring: Scoring;
+  /** `scoring.wait_for_better`, which adds no points. */
+  wait: unknown;
   trackers: Record<string, Required<TrackerPoints>>;
   profiles: Record<string, Profile | null>;
   /** The Profile a new Want starts with. */
@@ -27,10 +31,11 @@ type NamesAProfile = { profile_for_files_found_on_disk?: string };
 
 type Points = { film_points?: number; show_points?: number };
 
-export function savedOf(engine: Engine, scoring: Scoring, trackers: Item[], profiles: ProfileListOutput, library: Item | undefined): Saved {
+export function savedOf(engine: Engine, { wait_for_better: wait, ...scoring }: SavedScoring, trackers: Item[], profiles: ProfileListOutput, library: Item | undefined): Saved {
   const draft: Draft = {
     engine,
-    scoring,
+    scoring: scoring as Scoring,
+    wait,
     trackers: Object.fromEntries(
       trackers.map(({ id, item }) => {
         const points = item as Points | undefined;
@@ -72,6 +77,7 @@ export function changesOf(draft: Draft, saved: Saved) {
       .map((key) => [`${section}.${key}`, now[key]]);
   };
   const values = Object.fromEntries([...edited("engine"), ...edited("scoring")]);
+  if (!same(draft.wait, saved.draft.wait)) values["scoring.wait_for_better"] = draft.wait;
   const config: Change[] = [];
   for (const [id, numbers] of Object.entries(draft.trackers)) {
     if (same(numbers, saved.draft.trackers[id])) continue;

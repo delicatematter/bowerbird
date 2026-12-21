@@ -75,15 +75,15 @@ What goes, daily unless said; a setting of `0s` keeps for ever:
 
 | What | Goes | Never |
 |---|---|---|
-| Events | after `retention.events` (`365d`) | the newest; one naming an open Want, open Warning or a Refusal's Job; any from the lowest Sink cursor on |
-| Finished Jobs, with their Parts and steps | after `retention.jobs` (`90d`) | running, seeding or seeding out; of a Title with an open Want or Warning; refused; with a placing file; a Part's latest |
-| A Part's latest Job's judged-Release steps | after `retention.jobs` | its search, choose, download client, placer, refuse, guard and needs help steps |
+| Events | after `pruning.keep_activity` (`365d`) | the newest; one naming an open Want, open Warning or a Refusal's Job; any from the lowest Sink cursor on |
+| Finished Jobs, with their Parts and steps | after `pruning.keep_jobs` (`90d`) | running, seeding or seeding out; of a Title with an open Want or Warning; refused; with a placing file; a Part's latest |
+| A Part's latest Job's judged-Release steps | after `pruning.keep_jobs` | its search, choose, download client, placer, refuse, guard and needs help steps |
 | Seen Release ids | at each Feed poll, after 14 days | |
 | Feed rejects | after 14 days; past 200 for a Title, the oldest at once | |
 | Schedule runs | at each run of that Schedule, past the newest 10 | |
 
 ### A Part's latest Job loses its judged Releases
-**Chose:** past `retention.jobs`, a Job kept as a Part's latest loses its `rule chain` step per Release and Tracker; the other steps stay.
+**Chose:** past `pruning.keep_jobs`, a Job kept as a Part's latest loses its `rule chain` step per Release and Tracker; the other steps stay.
 **Over:** keeping them, about 50 MB a year at 5,000 Titles that no age ever pruned; deleting the Job, which the worker's search schedule reads.
 **Because:** only the Job story's Seen table and `compare_list` read them once a Job ended. The choose step still names the Release taken and counts those judged; `missed` reads that step, `release_explain` judges the Releases it is given, and `refusal::back_to_work` reads a stopped Job, which stays whole. At 50,000 Jobs of 17 steps and 200,000 Events, the first run took 6.7 s in batches of 500, a day's run after it 150 ms.
 **Revisit if:** something needs an old Job's judgments.
@@ -95,7 +95,7 @@ What goes, daily unless said; a setting of `0s` keeps for ever:
 **Revisit if:** a busy Title keeps hitting the cap, the comparison needs the verdict as it was at the poll, or a person changes `search_for` and Compare misreads a kept `passed_over`.
 
 ### Retention logs one Event a day at most
-**Chose:** the Schedule runs daily and logs `history_pruned` only when an Event or a Job went, never `schedule_ran`. Trimming alone logs nothing; the run's outcome counts it and names a Sink holding Events past `retention.events`.
+**Chose:** the Schedule runs daily and logs `history_pruned` only when an Event or a Job went, never `schedule_ran`. Trimming alone logs nothing; the run's outcome counts it and names a Sink holding Events past `pruning.keep_activity`.
 **Over:** hourly, logging both Events each run that pruned.
 **Because:** two Events an hour to say a handful went filled the log they pruned. A Sink that never catches up keeps the whole log, and its outcome is where someone looking at the Schedule sees it.
 **Revisit if:** a Sink holding the log needs a Warning.
@@ -127,8 +127,8 @@ What goes, daily unless said; a setting of `0s` keeps for ever:
 ### Best seen is read from the last search, not kept
 **Chose:** `best_seen` is the `best` of the `missed` a Want already serves, per season with nothing held, and its Trackers come from that Job's `rule chain` steps (#1825). `last_attempt` reads its word from the newest Job not canceled, or the `match_attempt` row while unmatched. Both read the engine's tables directly, like Compare.
 **Over:** a stored best per Part; the Feed rejects, which keep Releases but no verdict.
-**Because:** the store keeps every fact already, so nothing new is written and the store stays frozen. The cost: past `retention.jobs` a Part's latest Job loses its `rule chain` steps, so its Trackers read empty while the rest stays.
-**Revisit if:** a missing film's latest Job routinely outlives `retention.jobs`.
+**Because:** the store keeps every fact already, so nothing new is written and the store stays frozen. The cost: past `pruning.keep_jobs` a Part's latest Job loses its `rule chain` steps, so its Trackers read empty while the rest stays.
+**Revisit if:** a missing film's latest Job routinely outlives `pruning.keep_jobs`.
 
 ### A last search is dated when the Trackers were asked
 **Chose:** a matched Want's `last_attempt.at` is its `searched_at`; only a first search not sent yet reads its Job's `updated_at` (#2224).

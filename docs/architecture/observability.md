@@ -32,7 +32,7 @@ A panic while the hook formats aborts with no line.
 **Revisit if:** panics in release need readable frames.
 
 ### Five log levels; dependencies held at WARN
-**Chose:** `observability.log_level` is `debug`, `info` (the default), `warn`, `error` or `fatal`, for Bowerbird's own lines. A dependency's line is written only when it is WARN or higher and the level writes it. `--log-level` wins over `BOWERBIRD_OBSERVABILITY__LOG_LEVEL`, which wins over the file. A save applies to the next line through the library's reload handle. No old filter string is read.
+**Chose:** `server.log_level` is `debug`, `info` (the default), `warn`, `error` or `fatal`, for Bowerbird's own lines. A dependency's line is written only when it is WARN or higher and the level writes it. `--log-level` wins over `BOWERBIRD_SERVER__LOG_LEVEL`, which wins over the file. A save applies to the next line through the library's reload handle. No old filter string is read.
 **Over:** the library's filter syntax, per crate.
 **Because:** rmcp logs whole MCP requests below WARN, `settings_save`'s Secrets included, and any caller can save the level. One word is all an operator has to learn.
 **Revisit if:** a dependency's own DEBUG lines are needed to find a fault.
@@ -68,7 +68,7 @@ A panic while the hook formats aborts with no line.
 **Revisit if:** someone needs per-Title numbers: those belong in an operation, not a metric.
 
 ### One switch for `/metrics`, applied at the next scrape
-**Chose:** `observability.metrics`, on by default. Off, `/metrics` answers 404 itself and reads no gauges. A save applies at the next scrape, with no restart.
+**Chose:** `server.metrics`, on by default. Off, `/metrics` answers 404 itself and reads no gauges. A save applies at the next scrape, with no restart.
 **Over:** leaving the route unmounted, which the UI's fallback would answer with the app and 200; a Restart key.
 **Because:** a scraper set up before the switch keeps working, and a 404 is what a scraper reads as off.
 **Revisit if:** a deployment wants `/metrics` behind sign-in rather than off.

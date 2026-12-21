@@ -68,7 +68,7 @@
 ### Append-only enforced by triggers
 **Chose:** `BEFORE UPDATE` and `BEFORE DELETE` triggers on `event` that abort; the delete one only for Events less than a day old.
 **Over:** a convention, or dropping the delete trigger for Retention.
-**Because:** costs nothing and catches the mistake in the crate that makes it, while Retention (at least a day, `retention.events`) can still delete.
+**Because:** costs nothing and catches the mistake in the crate that makes it, while Retention (at least a day, `pruning.keep_activity`) can still delete.
 
 ### `cancelled` is rewritten as `canceled` at open, the log too
 **Chose:** each open rewrites an older build's Event kind `want_cancelled`, Want state `cancelled` in an Event and Job state `cancelled` (#1344). The log's rewrite drops `event_no_update` and puts it back in the open's transaction.

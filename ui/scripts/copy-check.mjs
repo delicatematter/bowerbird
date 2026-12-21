@@ -69,7 +69,7 @@ if (!NOUNS.includes("Title") || !PLAIN.includes("download")) throw new Error(`co
 const wordsOf = (list) => new RegExp(`(?<![\\p{L}\\p{N}_-])(${[...list].sort((a, b) => b.length - a.length).map(escape).join("|")})(s?)(?![\\p{L}\\p{N}_-])`, "giu");
 const NOUN = wordsOf(NOUNS);
 const PLAIN_WORD = wordsOf(PLAIN);
-// An address, a load key or a setting key ("/settings/trackers", "activity:jobs", "retention.events") is not words.
+// An address, a load key or a setting key ("/settings/trackers", "activity:jobs", "pruning.keep_activity") is not words.
 const ADDRESS = /\S*(?:\/|[:.](?=\p{L}))\S*/gu;
 
 /** Each product noun in `words` written in lower case. */

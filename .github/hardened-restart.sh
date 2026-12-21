@@ -88,7 +88,7 @@ mode() { post /api/v1/operations/system_info "$1" '{}' | jq -er .mode; }
 setup() { post /auth/setup "" '{"email":"test@example.com","password":"first horse"}' | jq -er .session; }
 shadow() {
   local saved
-  saved=$(post /api/v1/operations/settings_save "$1" '{"values":{"serve.mode":"shadow"}}')
+  saved=$(post /api/v1/operations/settings_save "$1" '{"values":{"server.mode":"shadow"}}')
   jq -e '.errors == [] and .restarting == true' <<<"$saved" >/dev/null || { echo "save: $saved"; exit 1; }
 }
 

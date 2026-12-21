@@ -318,7 +318,7 @@ mod tests {
                     placement: Vec::new(),
                 })
                 .collect(),
-            ask_before_dropping_more_than: bowerbird_core::Percent::whole(10),
+            ask_when_missing_more_than: bowerbird_core::Percent::whole(10),
             add_files_found_on_disk: true,
             profile_for_files_found_on_disk: None,
             get_new_episodes_of_shows_found_on_disk: false,

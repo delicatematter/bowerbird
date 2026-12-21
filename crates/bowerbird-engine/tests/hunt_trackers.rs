@@ -12,7 +12,7 @@ use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::id::{IndexerId, ReleaseId, UserId};
 use bowerbird_core::plugin::{ClientDownloadId, DownloadFigures, DownloadState, IndexerProtocol};
 use bowerbird_core::{CallContext, Caller, ErrorKind, OperationError, PartState, Release, Span};
-use bowerbird_engine::{EngineSettings, Indexers, Plugins};
+use bowerbird_engine::{Engine, Indexers, Plugins};
 use common::{World, now};
 use serde_json::json;
 
@@ -44,11 +44,14 @@ fn switchable(tracker: &Arc<FakeFeed>, off: &Arc<AtomicBool>) -> Arc<Indexers> {
 }
 
 /// A Feed's Release waits an hour for better.
-fn waiting(world: &World) -> EngineSettings {
-    EngineSettings {
-        choose_after: Span::hours(1),
-        ..world.settings()
-    }
+fn waiting(world: &World, plugins: Plugins) -> Engine {
+    world.engine_waiting(
+        Span::hours(1),
+        world.mode,
+        world.settings(),
+        plugins,
+        world.library_config.clone(),
+    )
 }
 
 /// A Feed's Release collected while its Tracker is on, then the Tracker switched off before
@@ -68,7 +71,7 @@ async fn a_release_chosen_while_its_tracker_is_off_is_still_taken_once_it_is_on(
         }})),
         ..world.plugins()
     };
-    let engine = world.engine(waiting(&world), plugins);
+    let engine = waiting(&world, plugins);
     let start = now();
     engine.follow(start).await;
     let (want, _) = world
@@ -140,7 +143,7 @@ async fn a_release_collected_before_used_for_narrowed_is_left_out() {
         }})),
         ..world.plugins()
     };
-    let engine = world.engine(waiting(&world), plugins);
+    let engine = waiting(&world, plugins);
     let start = now();
     engine.follow(start).await;
     world

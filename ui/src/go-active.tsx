@@ -22,7 +22,7 @@ export function GoActive({ onClose }: { onClose: () => void }) {
   const switchToActive = async (): Promise<Saved> => {
     setRefused(undefined);
     try {
-      const saved = await call<SettingsSaveOutput>("settings_save", { values: { "serve.mode": "active" } });
+      const saved = await call<SettingsSaveOutput>("settings_save", { values: { "server.mode": "active" } });
       if (saved.errors.length > 0) {
         setRefused({ kind: "invalid_input", message: saved.errors.map((error) => error.message).join("; ") });
         return false;

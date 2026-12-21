@@ -1068,7 +1068,7 @@ impl Operation for LibraryScanOp {
         again. With add_files_found_on_disk off, new files are only listed. A file found \
         elsewhere keeps its record; one missing everywhere is marked gone and raises a \
         file_gone Warning. A Media path empty, unreadable or with more missing than \
-        ask_before_dropping_more_than is refused unless confirm_gone is set; one that overlaps another Media path or \
+        ask_when_missing_more_than is refused unless confirm_gone is set; one that overlaps another Media path or \
         Bowerbird's own folders always is. The others are still scanned, and a scan_refused \
         Warning stays open until a scan of that Media path succeeds. Queues a media_path.scan \
         Task per Media path not already waiting and answers with those; refused when all \

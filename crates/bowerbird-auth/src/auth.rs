@@ -70,8 +70,8 @@ impl std::fmt::Debug for Auth {
 struct Inner {
     store: Store,
     bus: EventBus,
-    /// `token_lifetime` and `password` are read live: `public_url` and `oidc` are
-    /// built into `oidc` and `mcp_login` at start.
+    /// `token_lifetime` and `password` are read live: `oidc` and `server.public_url` are built
+    /// into `oidc` and `mcp_login` at start.
     settings: Live<AuthSettings>,
     key: SigningKey,
     oidc: Option<Oidc>,
@@ -95,15 +95,17 @@ const DAY: i64 = 86_400;
 const SESSION_DAYS: i64 = 30;
 
 impl Auth {
-    /// Reads the signing key, or makes it at the first start. Blocks on file I/O.
+    /// `public_url` is `server.public_url`. Reads the signing key, or makes it at the first start. Blocks on file I/O.
     pub fn new(
         settings: Live<AuthSettings>,
+        public_url: Option<&str>,
         store: Store,
         bus: EventBus,
         secrets: Secrets,
     ) -> Result<Self, AuthError> {
         Self::with_clock(
             settings,
+            public_url,
             store,
             bus,
             secrets,
@@ -113,15 +115,14 @@ impl Auth {
 
     pub(crate) fn with_clock(
         settings: Live<AuthSettings>,
+        public_url: Option<&str>,
         store: Store,
         bus: EventBus,
         secrets: Secrets,
         clock: Clock,
     ) -> Result<Self, AuthError> {
         let start = settings.get();
-        let public_url = start
-            .public_url
-            .as_deref()
+        let public_url = public_url
             .map(Url::parse)
             .transpose()
             .map_err(|error| AuthError::Settings(format!("public_url: {error}")))?;
@@ -132,7 +133,7 @@ impl Auth {
             }
             (Some(_), None) => {
                 return Err(AuthError::Settings(
-                    "auth.oidc needs auth.public_url, to build its Redirect URL".into(),
+                    "auth.oidc needs server.public_url, to build its Redirect URL".into(),
                 ));
             }
         };
@@ -459,7 +460,7 @@ mod tests {
         let (_secrets, secrets) = bowerbird_secrets::testing::secrets();
         let (_settings, _saved, live) =
             bowerbird_settings::testing::started(&AuthSettings::default());
-        Auth::new(live, store, EventBus::default(), secrets).unwrap()
+        Auth::new(live, None, store, EventBus::default(), secrets).unwrap()
     }
 
     async fn auth(dir: &tempfile::TempDir) -> (Auth, UserId) {

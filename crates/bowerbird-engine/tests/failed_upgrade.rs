@@ -28,7 +28,6 @@ use bowerbird_engine::{DownloadSettings, Engine, Indexers, Job, JobState, Plugin
 use bowerbird_files::placer::{FilePlacer, PlacementError};
 use bowerbird_library::OwnFolders;
 use bowerbird_settings::Live;
-use bowerbird_wants::WantSettings;
 use bowerbird_wants::want::{self, NewWant};
 use common::{World, read, release_from};
 use futures::future::BoxFuture;
@@ -173,7 +172,7 @@ async fn lib(holder: Holder, failure: Failure) -> Lib {
         }),
         ..world.plugins()
     };
-    world.storage.take_files_it_cannot_check = false;
+    world.storage.allow_unchecked_files = false;
     let settings = world.settings();
     // The stall check reads the real clock, so the stall case waits out a short limit.
     let downloads = DownloadSettings {
@@ -182,11 +181,11 @@ async fn lib(holder: Holder, failure: Failure) -> Lib {
     };
     let engine = Engine::new(
         Live::fixed(settings),
+        common::choosing_at_once(),
         Live::fixed(Default::default()),
         Live::fixed(world.storage.clone()),
         Live::fixed(downloads),
-        Live::fixed(WantSettings::default()),
-        Live::fixed(world.indexer_settings.clone()),
+        Live::fixed(world.schedule_settings.clone()),
         world.store.clone(),
         world.bus.clone(),
         plugins,

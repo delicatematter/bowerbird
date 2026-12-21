@@ -78,7 +78,7 @@ struct Harness {
     indexers: Arc<Indexers>,
     /// Profiles by id; Dune has `p`.
     profiles: Value,
-    choose_after: Span,
+    wait_for_better: Span,
     engine: Engine,
     title_id: TitleId,
     way: Way,
@@ -108,8 +108,8 @@ impl Harness {
         let world = World::new();
         let tracker = FakeFeed::new(true);
         let indexers = common::indexers(vec![("tracker", tracker.clone())]);
-        let choose_after = Span::hours(1);
-        let engine = engine(&world, &indexers, &profiles, choose_after);
+        let wait_for_better = Span::hours(1);
+        let engine = engine(&world, &indexers, &profiles, wait_for_better);
         // One two-hour episode of a running show, so its Want stays open once it is held:
         // only an open Want chases a better copy within a Level.
         let want = world
@@ -120,16 +120,16 @@ impl Harness {
             tracker,
             indexers,
             profiles,
-            choose_after,
+            wait_for_better,
             engine,
             title_id: want.title.id,
             way,
         }
     }
 
-    /// `engine.choose_after` saved as `0s`, with a restart.
+    /// `scoring.wait_for_better` saved as `0s`, with a restart.
     fn at_once(mut self) -> Self {
-        self.choose_after = Span::from_seconds(0);
+        self.wait_for_better = Span::from_seconds(0);
         self.restart();
         self
     }
@@ -140,7 +140,7 @@ impl Harness {
             &self.world,
             &self.indexers,
             &self.profiles,
-            self.choose_after,
+            self.wait_for_better,
         );
     }
 
@@ -155,7 +155,7 @@ impl Harness {
             &self.world,
             &self.indexers,
             &self.profiles,
-            self.choose_after,
+            self.wait_for_better,
             Arc::new(reads),
         );
     }
@@ -571,12 +571,17 @@ impl Harness {
     }
 }
 
-fn engine(world: &World, indexers: &Arc<Indexers>, profiles: &Value, choose_after: Span) -> Engine {
+fn engine(
+    world: &World,
+    indexers: &Arc<Indexers>,
+    profiles: &Value,
+    wait_for_better: Span,
+) -> Engine {
     engine_with(
         world,
         indexers,
         profiles,
-        choose_after,
+        wait_for_better,
         world.plugins().container_reader,
     )
 }
@@ -585,7 +590,7 @@ fn engine_with(
     world: &World,
     indexers: &Arc<Indexers>,
     profiles: &Value,
-    choose_after: Span,
+    wait_for_better: Span,
     container_reader: Arc<dyn ContainerReader>,
 ) -> Engine {
     let plugins = Plugins {
@@ -596,10 +601,10 @@ fn engine_with(
     };
     let settings = EngineSettings {
         start_spacing_seconds: 0,
-        choose_after,
         ..world.settings()
     };
-    world.engine(settings, plugins)
+    let library = world.library_config.clone();
+    world.engine_waiting(wait_for_better, world.mode, settings, plugins, library)
 }
 
 /// Every container runs `hours` with a `width` by `height` picture, its headers saying
@@ -992,10 +997,10 @@ async fn a_target_cleared_while_collecting_an_upgrade_takes_nothing() {
     assert_eq!(h.judged().await, (json!(1), json!(false)), "Top");
 }
 
-/// A Feed's find for an open Want waits: nothing is chosen before `choose_after`, what
+/// A Feed's find for an open Want waits: nothing is chosen before `wait_for_better`, what
 /// arrives meanwhile is weighed too, and the choice is counted from the first better Release.
 #[tokio::test]
-async fn it_collects_until_choose_after_from_the_first_better_release() {
+async fn it_collects_until_the_wait_ends_from_the_first_better_release() {
     let h = Harness::new(Way::Feed, profile(json!([uhd()]))).await;
     let start = now();
     h.at(start, vec![offer("A", "2160p", 30, start)]).await;
@@ -1023,7 +1028,7 @@ async fn it_collects_until_choose_after_from_the_first_better_release() {
 }
 
 #[tokio::test]
-async fn choose_after_zero_chooses_at_once() {
+async fn no_wait_chooses_at_once() {
     for way in [Way::Feed, Way::Search] {
         let h = Harness::new(way, profile(json!([uhd()]))).await.at_once();
         let start = now();

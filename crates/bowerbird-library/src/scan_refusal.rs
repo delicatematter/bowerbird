@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "cause", rename_all = "snake_case")]
 pub enum ScanRefusalCause {
-    /// More of its media files are missing than the Library's `ask_before_dropping_more_than` allows.
+    /// More of its media files are missing than the Library's `ask_when_missing_more_than` allows.
     TooManyGone(GoneCounts),
     /// It holds nothing, yet media files are recorded there: an unmounted disk.
     Empty(GoneCounts),
@@ -39,7 +39,7 @@ pub struct GoneCounts {
     pub gone: u32,
     /// Media files recorded in the Media path.
     pub recorded: u32,
-    /// The Library's `ask_before_dropping_more_than` when it refused. Kept under its older name: stored refusals hold it.
+    /// The Library's `ask_when_missing_more_than` when it refused. Kept under its older name: stored refusals hold it.
     pub max_gone: Percent,
 }
 

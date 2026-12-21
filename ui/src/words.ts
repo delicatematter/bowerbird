@@ -223,7 +223,7 @@ export const CERTIFICATE_WORDS: Record<CertificateWord, string> = {
 
 /** `missing_search`'s outcome with no Tracker, as `MissingSearch::NoTracker` in `bowerbird-core/src/want.rs` words it. */
 export const NO_TRACKER_OUTCOME = "no Tracker";
-/** `feed_poll`'s outcome with no Feed, as `polled` in `bowerbird/src/schedule_work.rs` words it. */
+/** `new_releases`'s outcome with no Feed, as `polled` in `bowerbird/src/schedule_work.rs` words it. */
 export const NO_FEED_OUTCOME = "no Feed";
 /** `missing_search`'s outcome when every Tracker has a Feed, as `missing_search` in `bowerbird/src/schedule_work.rs` words it. */
 export const FED_OUTCOME = "skipped: every Tracker has a Feed";

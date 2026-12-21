@@ -122,7 +122,7 @@ fn harness_reading(
     unpack: bool,
     releases: Vec<Release>,
     container_reader: Arc<dyn ContainerReader>,
-    take_files_it_cannot_check: bool,
+    allow_unchecked_files: bool,
 ) -> Harness {
     let mut world = World::new();
     let processor = Arc::new(FakeProcessor::default());
@@ -134,7 +134,7 @@ fn harness_reading(
         container_reader,
         ..base
     };
-    world.storage.take_files_it_cannot_check = take_files_it_cannot_check;
+    world.storage.allow_unchecked_files = allow_unchecked_files;
     let settings = world.settings();
     let engine = world.engine(
         settings.clone(),
@@ -434,7 +434,7 @@ async fn a_restart_resumes_a_download() {
     assert_eq!(h.part_state(want_id.clone()).await, PartState::Downloading);
 
     // A new engine over the same store and client, as after a restart.
-    h.world.storage.take_files_it_cannot_check = true;
+    h.world.storage.allow_unchecked_files = true;
     let restarted = h.engine_with(
         h.settings.clone(),
         Plugins {
@@ -487,7 +487,7 @@ async fn a_failed_processor_needs_help() {
         ErrorKind::Internal,
         "corrupt archive",
     )));
-    h.world.storage.take_files_it_cannot_check = true;
+    h.world.storage.allow_unchecked_files = true;
     let engine = h.engine_with(
         h.settings.clone(),
         Plugins {
@@ -523,7 +523,7 @@ async fn a_job_whose_placing_failed_reads_needs_help() {
     let mut h = harness(false);
     let want_id = h.matched_want().await;
     // A Media path not on disk: the Guard places nothing in it.
-    h.world.storage.take_files_it_cannot_check = true;
+    h.world.storage.allow_unchecked_files = true;
     let engine = h.world.engine_in(
         h.settings.clone(),
         Plugins {
@@ -892,7 +892,7 @@ async fn upgrades_climb_the_levels_to_the_target_and_retire_the_old_file() {
         let indexer: Arc<dyn IndexerProtocol> = FakeFeed::finding(releases);
         BTreeMap::from([(IndexerId::new("fake"), indexer)])
     });
-    h.world.storage.take_files_it_cannot_check = true;
+    h.world.storage.allow_unchecked_files = true;
     let engine = h.world.engine_in(
         h.settings.clone(),
         Plugins {
@@ -2245,7 +2245,7 @@ async fn a_season_pack_goes_from_want_to_three_placed_files() {
     ]);
     let protocol: Arc<dyn IndexerProtocol> = indexer.clone();
     let all = BTreeMap::from([(IndexerId::new("fake"), protocol)]);
-    h.world.storage.take_files_it_cannot_check = true;
+    h.world.storage.allow_unchecked_files = true;
     let engine = h.world.engine_in(
         EngineSettings {
             start_spacing_seconds: 1,
@@ -2433,13 +2433,13 @@ async fn a_daily_show_takes_the_release_dated_its_air_date() {
 /// first Job's steps, the cause of its Refusal if any, and the media files' `unchecked`.
 async fn read_and_place(
     files: &[(&str, Vec<u8>)],
-    take_files_it_cannot_check: bool,
+    allow_unchecked_files: bool,
 ) -> (Vec<StepResult>, Option<String>, Vec<Option<String>>) {
     let h = harness_reading(
         false,
         vec![release("Dune.2021.1080p.WEB-DL-GROUP")],
         Arc::new(bowerbird_files::process::HeaderReader),
-        take_files_it_cannot_check,
+        allow_unchecked_files,
     );
     let mut download = Vec::new();
     for (name, bytes) in files {
@@ -2558,7 +2558,7 @@ async fn a_disc_image_is_placed_only_when_the_setting_allows() {
     );
 }
 
-/// A container Bowerbird does not read (WMV, MPEG-PS): `take_files_it_cannot_check` alone decides.
+/// A container Bowerbird does not read (WMV, MPEG-PS): `allow_unchecked_files` alone decides.
 #[tokio::test]
 async fn an_unread_container_is_placed_only_when_the_setting_allows() {
     for (path, name) in [("Dune/dune.wmv", "dune.wmv"), ("Dune/dune.mpg", "dune.mpg")] {
@@ -2622,7 +2622,7 @@ async fn an_upgrade_beside_a_second_film_leaves_it_and_warns() {
         })
         .await
         .unwrap();
-    h.world.storage.take_files_it_cannot_check = true;
+    h.world.storage.allow_unchecked_files = true;
     let engine = h.world.engine_in(
         h.settings.clone(),
         Plugins {

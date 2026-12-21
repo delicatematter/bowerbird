@@ -250,7 +250,7 @@ mod tests {
 
     use super::*;
 
-    /// `engine.languages` and `storage.take_files_it_cannot_check` at their defaults.
+    /// `engine.languages` and `storage.allow_unchecked_files` at their defaults.
     fn defaults() -> ChainSettingsOf {
         std::sync::Arc::new(crate::ChainSettings::default)
     }

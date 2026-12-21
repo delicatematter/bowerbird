@@ -66,7 +66,7 @@ pub struct SystemInfoOutput {
     pub shows_source: MetadataSourceName,
     /// This install's random id, sent to a relay with every call and to nothing else.
     pub install_id: String,
-    /// Let's Encrypt's state, as `auth.lets_encrypt` shows it.
+    /// Let's Encrypt's state, as `server.lets_encrypt_email` shows it.
     pub certificate: crate::lets_encrypt::CertificateState,
 }
 

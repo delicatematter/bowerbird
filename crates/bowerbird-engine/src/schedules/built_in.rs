@@ -17,7 +17,7 @@ pub struct BuiltIn {
 
 pub const BUILT_IN: [BuiltIn; 7] = [
     BuiltIn {
-        name: ScheduleName::FeedPoll,
+        name: ScheduleName::NewReleases,
         description: "Reads each Tracker's newest Releases for what is wanted.",
         on: true,
         when: Span::minutes(15),

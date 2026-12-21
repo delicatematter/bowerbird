@@ -136,7 +136,7 @@ impl Operation for OnboardingGet {
         with settings_save; download_list's `client` tests it); First scan \
         (schedule_set or schedule_run on library_scan); Agent (token_list's mcp_url and \
         Tokens). `metadata` says why no Title can be \
-        looked up yet, such as an empty relay.address or no tmdb.api_key for the source \
+        looked up yet, such as an empty metadata.relay_url or no tmdb.api_key for the source \
         metadata.films or metadata.shows names: save it with settings_save, or another source.";
     const READ_ONLY: bool = true;
     type Input = NoInput;

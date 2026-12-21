@@ -91,7 +91,7 @@ async fn adding_a_folder_and_its_first_scan_change_no_file_in_it() {
         std::fs::create_dir_all(&state).unwrap();
         std::fs::write(
             state.join("settings.yaml"),
-            format!("serve:\n  mode: {mode}\n"),
+            format!("server:\n  mode: {mode}\n"),
         )
         .unwrap();
         let app = crate::app_offline(dir.path());

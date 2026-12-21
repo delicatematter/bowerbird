@@ -41,7 +41,7 @@ export function connectionSave(source: Source, url: string, typedKey: string, na
  */
 export function startInShadow(on: boolean, given: Given): SettingsSaveInput | undefined {
   if (!on) return undefined;
-  const values: Record<string, unknown> = { "serve.mode": "shadow" };
+  const values: Record<string, unknown> = { "server.mode": "shadow" };
   const secrets: Record<string, string> = {};
   for (const source of ["radarr", "sonarr"] as const) {
     const { url, api_key } = given[source];

@@ -17,8 +17,9 @@ use tracing_subscriber::layer::SubscriberExt as _;
 use tracing_subscriber::util::{SubscriberInitExt as _, TryInitError};
 use tracing_subscriber::{Registry, reload};
 
+use crate::observability::log_level::LogLevel;
 use crate::observability::log_line::{PANIC_TARGET, json_layer, log_panics};
-use crate::observability::observability_settings::{LogLevel, ObservabilitySettings};
+use crate::server_settings::ServerSettings;
 
 #[derive(Debug, thiserror::Error)]
 pub enum ObservabilityError {
@@ -80,17 +81,14 @@ const GAUGES_EVERY: Duration = Duration::from_secs(10);
 /// Holds the metrics handle `/metrics` renders and the live settings that switch it.
 pub struct Observability {
     metrics: PrometheusHandle,
-    settings: Live<ObservabilitySettings>,
+    settings: Live<ServerSettings>,
 }
 
 impl Observability {
     /// Installs the process-wide log subscriber, metrics recorder and panic hook, and follows
     /// the saved log level. Call once, inside the runtime, as soon as settings load. `commit`
     /// is the build's, for every JSON line.
-    pub fn init(
-        settings: Live<ObservabilitySettings>,
-        commit: &str,
-    ) -> Result<Self, ObservabilityError> {
+    pub fn init(settings: Live<ServerSettings>, commit: &str) -> Result<Self, ObservabilityError> {
         let (filter, handle) = reload::Layer::new(filter(settings.get().log_level));
         let json = !io::stderr().is_terminal();
         let text_layer = (!json).then(|| tracing_subscriber::fmt::layer().with_writer(io::stderr));
@@ -112,7 +110,7 @@ impl Observability {
         Ok(Self { metrics, settings })
     }
 
-    /// `GET /metrics` in the Prometheus text format, or 404 while `observability.metrics` is
+    /// `GET /metrics` in the Prometheus text format, or 404 while `server.metrics` is
     /// off. A scrape runs `set_gauges` first, at most once every `GAUGES_EVERY`.
     pub fn router(&self, set_gauges: SetGauges) -> Router {
         metrics_router(
@@ -135,10 +133,7 @@ fn filter(level: LogLevel) -> Targets {
 }
 
 /// Swaps the filter for each saved level: the next line obeys it.
-async fn follow(
-    mut settings: Live<ObservabilitySettings>,
-    handle: reload::Handle<Targets, Registry>,
-) {
+async fn follow(mut settings: Live<ServerSettings>, handle: reload::Handle<Targets, Registry>) {
     while settings.changed().await {
         if let Err(error) = handle.reload(filter(settings.get().log_level)) {
             tracing::error!(%error, "applying the log level");
@@ -155,7 +150,7 @@ struct Gauges {
 
 fn metrics_router(
     metrics: PrometheusHandle,
-    settings: Live<ObservabilitySettings>,
+    settings: Live<ServerSettings>,
     set_gauges: SetGauges,
     every: Duration,
 ) -> Router {
@@ -289,7 +284,7 @@ mod tests {
     async fn a_saved_level_applies_to_the_next_line() {
         let dir = tempfile::tempdir().unwrap();
         let mut settings = Settings::load(dir.path()).unwrap();
-        let live = settings.section::<ObservabilitySettings>().unwrap();
+        let live = settings.section::<ServerSettings>().unwrap();
         let saved = SavedSettings::new(settings.finish().unwrap());
         let (layer, handle) = reload::Layer::new(filter(live.get().log_level));
         let subscriber = tracing_subscriber::registry().with(layer);
@@ -298,10 +293,7 @@ mod tests {
         let debug_on = || tracing::enabled!(target: "bowerbird_wants", Level::DEBUG);
         assert!(!debug_on());
 
-        bowerbird_settings::testing::save(
-            &saved,
-            serde_json::json!({"observability.log_level": "debug"}),
-        );
+        bowerbird_settings::testing::save(&saved, serde_json::json!({"server.log_level": "debug"}));
         for _ in 0..10 {
             tokio::task::yield_now().await;
         }
@@ -326,13 +318,13 @@ mod tests {
         (status, String::from_utf8(body.to_vec()).unwrap())
     }
 
-    /// #1519: `observability.metrics` off answers 404 and reads no gauges; on again, it
+    /// #1519: `server.metrics` off answers 404 and reads no gauges; on again, it
     /// serves at the next scrape, with no restart.
     #[tokio::test]
     async fn the_metrics_switch_turns_the_endpoint_off_and_on() {
         let dir = tempfile::tempdir().unwrap();
         let mut settings = Settings::load(dir.path()).unwrap();
-        let live = settings.section::<ObservabilitySettings>().unwrap();
+        let live = settings.section::<ServerSettings>().unwrap();
         let saved = SavedSettings::new(settings.finish().unwrap());
         let reads = Arc::new(Mutex::new(0));
         let counted = Arc::clone(&reads);
@@ -348,20 +340,14 @@ mod tests {
         let router = metrics_router(handle, live, set_gauges, Duration::ZERO);
         assert!(scrape(&router).await.contains("bowerbird_live_streams 2"));
 
-        bowerbird_settings::testing::save(
-            &saved,
-            serde_json::json!({"observability.metrics": false}),
-        );
+        bowerbird_settings::testing::save(&saved, serde_json::json!({"server.metrics": false}));
         assert_eq!(
             answer(&router).await,
             (StatusCode::NOT_FOUND, String::new())
         );
         assert_eq!(*reads.lock().unwrap(), 1);
 
-        bowerbird_settings::testing::save(
-            &saved,
-            serde_json::json!({"observability.metrics": true}),
-        );
+        bowerbird_settings::testing::save(&saved, serde_json::json!({"server.metrics": true}));
         assert!(scrape(&router).await.contains("bowerbird_live_streams 2"));
     }
 
@@ -400,7 +386,7 @@ mod tests {
             })
         });
         let handle = PrometheusBuilder::new().build_recorder().handle();
-        let on = Live::fixed(ObservabilitySettings::default());
+        let on = Live::fixed(ServerSettings::default());
         let router = metrics_router(handle, on, set_gauges, Duration::ZERO);
 
         let before = scrape(&router).await;

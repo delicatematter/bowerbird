@@ -21,8 +21,8 @@ test("an item edit drafts its item whole, and editing it back drafts nothing", (
 });
 
 test("an item edit counts one change per row it marks; a new item counts one", () => {
-  const library = { add_files_found_on_disk: true, ask_before_dropping_more_than: 10, media_paths: [] };
-  const two = draftItem({}, "library", "library", { ...library, add_files_found_on_disk: false, ask_before_dropping_more_than: 15 }, library);
+  const library = { add_files_found_on_disk: true, ask_when_missing_more_than: 10, media_paths: [] };
+  const two = draftItem({}, "library", "library", { ...library, add_files_found_on_disk: false, ask_when_missing_more_than: 15 }, library);
   assert.equal(itemChanges(two["library/library"]), 2);
   assert.equal(itemChanges(draftItem({}, "tracker", "new", { adapter: "made-up" }, undefined)["tracker/new"]), 1);
 });
@@ -36,18 +36,18 @@ test("the count is of rows: the Relay switch's two keys are one, and so is a Sec
 });
 
 test("a choice drafts the option picked, and the empty option unsets it", () => {
-  const level = field("observability.log_level", "choice", { choices: ["debug", "info", "warn", "error", "fatal"], default: "info" });
+  const level = field("server.log_level", "choice", { choices: ["debug", "info", "warn", "error", "fatal"], default: "info" });
   const picked = draftSetting({}, level.key, chosen("debug"), "info");
-  assert.deepEqual(settings(picked), { values: { "observability.log_level": "debug" }, reset: [], config: [], secrets: {} });
+  assert.deepEqual(settings(picked), { values: { "server.log_level": "debug" }, reset: [], config: [], secrets: {} });
 });
 
 test("a Span is sent as typed, trimmed; typed back to the saved value it is no change, and a reset resets", () => {
-  const jobs = field("retention.jobs", "span", { default: "90d" });
+  const jobs = field("pruning.keep_jobs", "span", { default: "90d" });
   const typed = draftSetting({}, jobs.key, fromText(jobs, " 30d "), "90d");
-  assert.deepEqual(settings(typed).values, { "retention.jobs": "30d" });
+  assert.deepEqual(settings(typed).values, { "pruning.keep_jobs": "30d" });
   assert.deepEqual(settings(draftSetting(typed, jobs.key, fromText(jobs, "90d"), "90d")).values, {});
   const reset = draftSetting({}, jobs.key, undefined, "30d");
-  assert.deepEqual(settings(reset), { values: {}, reset: ["retention.jobs"], config: [], secrets: {} });
+  assert.deepEqual(settings(reset), { values: {}, reset: ["pruning.keep_jobs"], config: [], secrets: {} });
 });
 
 test("a Frequency is sent as typed; emptied, a nullable one is unset", () => {

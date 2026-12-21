@@ -457,7 +457,7 @@ impl MetadataClient {
                 .with_hint(match self.name {
                     MetadataSourceName::Tmdb => "check tmdb.api_key",
                     MetadataSourceName::Tvdb => "check tvdb.api_key and tvdb.pin",
-                    MetadataSourceName::Relay => "check relay.address",
+                    MetadataSourceName::Relay => "check metadata.relay_url",
                 })
             }
             _ => error.into(),
@@ -523,8 +523,8 @@ fn busy(host: &str, call: RelayCall, wait: Duration) -> OperationError {
 
 fn relay_hint(upstream: Option<MetadataSourceName>) -> String {
     match upstream {
-        Some(upstream) => format!("check relay.address, or set {upstream}.api_key"),
-        None => "check relay.address".to_owned(),
+        Some(upstream) => format!("check metadata.relay_url, or set {upstream}.api_key"),
+        None => "check metadata.relay_url".to_owned(),
     }
 }
 

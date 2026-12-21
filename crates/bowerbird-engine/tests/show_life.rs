@@ -216,7 +216,7 @@ impl Show {
             ..world.plugins()
         };
         // Every video is read: nothing is placed on its size alone.
-        world.storage.take_files_it_cannot_check = false;
+        world.storage.allow_unchecked_files = false;
         let settings = world.settings();
         let engine = world.engine(settings, plugins);
         let input = NewWant {

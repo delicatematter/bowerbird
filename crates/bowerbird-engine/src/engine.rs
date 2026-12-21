@@ -38,7 +38,6 @@ use bowerbird_rules::{
     CompiledProfile, Measured, OnDisk, Profiles, Provenance, Running, TrackerOrder, WhenDone,
 };
 use bowerbird_settings::Live;
-use bowerbird_wants::WantSettings;
 use bowerbird_wants::want::{self, TitleChange, WantedPart};
 use bowerbird_wants::warning::{self, NewWarning, Subject};
 use tokio::sync::broadcast::error::RecvError;
@@ -61,10 +60,11 @@ use crate::pacing::{self, AgedRefresh, BacklogSearch, CallBudget, Pacer, Searche
 use crate::placing;
 use crate::plugins::Plugins;
 use crate::refusal::{self, NewRefusal, Refused};
+use crate::schedule_settings::ScheduleSettings;
+use crate::scoring_settings::ScoringSettings;
 use crate::seeding;
 use crate::stall::{self, Watch};
 use crate::storage_settings::StorageSettings;
-use crate::tracker_settings::TrackerSettings;
 use crate::transfer::{self, Transfer};
 use crate::verify;
 
@@ -124,11 +124,11 @@ pub struct Changed {
 
 pub(crate) struct Inner {
     pub(crate) settings: Live<EngineSettings>,
+    pub(crate) scoring: Live<ScoringSettings>,
     pub(crate) matching: Live<MatchingSettings>,
     pub(crate) storage: Live<StorageSettings>,
     pub(crate) downloads: Live<DownloadSettings>,
-    wants: Live<WantSettings>,
-    pub(crate) indexer_settings: Live<TrackerSettings>,
+    pub(crate) schedule_settings: Live<ScheduleSettings>,
     pub(crate) store: Store,
     pub(crate) bus: EventBus,
     pub(crate) plugins: Plugins,
@@ -659,11 +659,11 @@ impl Engine {
     )]
     pub fn new(
         settings: Live<EngineSettings>,
+        scoring: Live<ScoringSettings>,
         matching: Live<MatchingSettings>,
         storage: Live<StorageSettings>,
         downloads: Live<DownloadSettings>,
-        wants: Live<WantSettings>,
-        indexer_settings: Live<TrackerSettings>,
+        schedule_settings: Live<ScheduleSettings>,
         store: Store,
         bus: EventBus,
         plugins: Plugins,
@@ -682,7 +682,7 @@ impl Engine {
                 scan,
                 search_pacer: Mutex::new(settings.get().pacer()),
                 backlog: Mutex::default(),
-                indexer_settings,
+                schedule_settings,
                 match_pacer: Mutex::new(settings.get().pacer()),
                 adopted_budget: Mutex::new(settings.get().adopted_budget()),
                 refreshed: Mutex::default(),
@@ -705,10 +705,10 @@ impl Engine {
                 tracker_lines: crate::tracker_line::TrackerLines::default(),
                 queuing: std::sync::Mutex::default(),
                 settings,
+                scoring,
                 matching,
                 storage,
                 downloads,
-                wants,
                 store,
                 bus,
                 plugins,
@@ -1628,7 +1628,7 @@ impl Engine {
     /// they are still wanted. Errors are logged; the next tick retries.
     async fn settle_wants(&self) {
         let bus = self.inner.bus.clone();
-        let after_days = self.inner.wants.get().ask_after_days();
+        let after_days = (self.inner.schedule_settings.get()).ask_if_still_wanted_after_days();
         let settled = self
             .inner
             .store
@@ -1746,7 +1746,7 @@ impl Engine {
         &self,
         now: i64,
     ) -> Result<(HashMap<TitleId, i64>, HashSet<TitleId>), StoreError> {
-        let settings = self.inner.indexer_settings.get();
+        let settings = self.inner.schedule_settings.get();
         let catch_up = self.catch_up(now).await?;
         let since = *self.inner.missing_search_since.lock().await;
         let profiles = self.inner.plugins.profiles.clone();
@@ -2287,7 +2287,7 @@ impl Engine {
     /// searched first; faster while a gap is open. Each Part a season search left wanting
     /// goes first, alone (BEHAVIORS.md 3.4).
     async fn backlog_search(&self, now: i64) -> Result<(), StoreError> {
-        let settings = self.inner.indexer_settings.get();
+        let settings = self.inner.schedule_settings.get();
         let catch_up = self.catch_up(now).await?;
         // A first `take` always succeeds, so off must stop before it.
         let Some(spacing) = settings.backlog_spacing(catch_up.is_some()) else {
@@ -2456,7 +2456,7 @@ impl Engine {
     /// While a gap is open, when the backlog search catches up from: the gap's opening, since a
     /// Part searched any time before it may have missed what the Feed skipped.
     async fn catch_up(&self, now: i64) -> Result<Option<i64>, StoreError> {
-        let window = self.inner.indexer_settings.get().catch_up();
+        let window = self.inner.schedule_settings.get().catch_up();
         let feeds = self.inner.store.call(|c| feed::all(c)).await?;
         Ok(feeds
             .iter()
@@ -3326,9 +3326,9 @@ impl Engine {
         self.inner.settings.get().languages.clone()
     }
 
-    /// `storage.take_files_it_cannot_check`: placement and the Rule chain read this one switch.
-    pub(crate) fn take_files_it_cannot_check(&self) -> bool {
-        self.inner.storage.get().take_files_it_cannot_check
+    /// `storage.allow_unchecked_files`: placement and the Rule chain read this one switch.
+    pub(crate) fn allow_unchecked_files(&self) -> bool {
+        self.inner.storage.get().allow_unchecked_files
     }
 
     /// The `matching` switches `title_match` reads.
@@ -3350,9 +3350,9 @@ impl Engine {
         self.inner.settings.get().when_done()
     }
 
-    /// `engine.choose_after`, in seconds.
-    pub(crate) fn choose_after(&self) -> i64 {
-        self.inner.settings.get().choose_after.as_i64()
+    /// `scoring.wait_for_better`, in seconds.
+    pub(crate) fn wait_for_better(&self) -> i64 {
+        self.inner.scoring.get().wait_for_better.as_i64()
     }
 
     /// [`Engine::set_profile`], or with no Profile [`Engine::search_title`], for a repeated
@@ -3749,7 +3749,7 @@ impl Engine {
         let used = decide::used(plugins.indexers.as_ref(), title);
         let languages = self.languages(title);
         let when_done = self.when_done();
-        let take_files_it_cannot_check = self.take_files_it_cannot_check();
+        let allow_unchecked_files = self.allow_unchecked_files();
         let names = self.name_checks();
         let mut steps = Vec::new();
         let mut releases = Vec::new();
@@ -3867,7 +3867,7 @@ impl Engine {
                 format!("now {profile_id}"),
             ));
         }
-        let choose_after = self.choose_after();
+        let wait_for_better = self.wait_for_better();
         let read = self
             .inner
             .store
@@ -3899,7 +3899,7 @@ impl Engine {
             let wanted = Wanted {
                 title: &decide_title,
                 languages: &languages,
-                take_files_it_cannot_check,
+                allow_unchecked_files,
                 names,
                 job_parts: &job_parts,
                 pack_for: None,
@@ -4062,7 +4062,7 @@ impl Engine {
                     .unwrap_or(now)
             };
             let accepted = (judged.iter()).filter(|judged| judged.outcome == StepOutcome::Accepted);
-            let collect = decide::collect(accepted, published, choose_after, now, ranking);
+            let collect = decide::collect(accepted, published, wait_for_better, now, ranking);
             if collect.choose_at > now {
                 let at = date::timestamp(collect.choose_at);
                 let mut step = NewStepResult::new(
@@ -4226,7 +4226,7 @@ impl Engine {
     /// The Trackers that answered a search for the Title's `season` within the backlog
     /// search's `min_interval`. A failed read asks again.
     async fn season_asked(&self, title: &Title, season: u32, now: i64) -> HashSet<IndexerId> {
-        let since = now.saturating_sub(self.inner.indexer_settings.get().backlog_min_interval());
+        let since = now.saturating_sub(self.inner.schedule_settings.get().backlog_min_interval());
         let id = title.id.clone();
         let asked = (self.inner.store)
             .call(move |c| job::season_asked(c, &id, season, since))
@@ -5649,7 +5649,7 @@ impl Engine {
             .store
             .call(move |c| want::searched_at(c, &parts))
             .await;
-        let settings = self.inner.indexer_settings.get();
+        let settings = self.inner.schedule_settings.get();
         let rested = match searched {
             Ok(Some(at)) => at.saturating_add(settings.backlog_min_interval()) <= now,
             Ok(None) => true,
@@ -5742,7 +5742,7 @@ impl Engine {
         let used = decide::used(self.inner.plugins.indexers.as_ref(), title);
         let languages = self.languages(title);
         let when_done = self.when_done();
-        let take_files_it_cannot_check = self.take_files_it_cannot_check();
+        let allow_unchecked_files = self.allow_unchecked_files();
         let names = self.name_checks();
         let (title, parts, job_parts) = (title.clone(), parts.to_vec(), job_parts.to_vec());
         // Decide parses and judges every Release: CPU work.
@@ -5750,7 +5750,7 @@ impl Engine {
             let wanted = Wanted {
                 title: &title,
                 languages: &languages,
-                take_files_it_cannot_check,
+                allow_unchecked_files,
                 names,
                 job_parts: &job_parts,
                 pack_for: None,
@@ -7026,7 +7026,7 @@ impl Engine {
         let matching = self.inner.matching.get();
         let languages = self.languages(title);
         let when_done = self.when_done();
-        let take_files_it_cannot_check = self.take_files_it_cannot_check();
+        let allow_unchecked_files = self.allow_unchecked_files();
         let parsed = parser.parse_release(release);
         let release_in = languages.spoken_of(&parsed.languages, parsed.several_tracks);
         let order = decide::tracker_order(self.inner.plugins.indexers.as_ref(), title);
@@ -7192,7 +7192,7 @@ impl Engine {
                     let why = unchecked(path).unwrap_or(Unchecked::Container);
                     unchecked_why = Some(why);
                     // A piece unread cannot show its set is one film.
-                    if take_files_it_cannot_check && joined.is_none() {
+                    if allow_unchecked_files && joined.is_none() {
                         // The file's own size: the Release's share would re-pass Decide's check.
                         let (claimed, measured) = sized(own_bytes);
                         // Sized alike, so a left-out sample is never "below the claim" (#873).
@@ -9298,7 +9298,7 @@ pub(crate) fn missing_or_wanting_better(
 
 /// The usual backlog spacing while catching up after a gap, for the episodes a season search
 /// left (BEHAVIORS.md 3.4, #3115); none otherwise. With the usual search off they wait.
-fn alone_spacing(settings: &TrackerSettings, catch_up: Option<i64>) -> Option<i64> {
+fn alone_spacing(settings: &ScheduleSettings, catch_up: Option<i64>) -> Option<i64> {
     catch_up.map(|_| settings.backlog_spacing(false).unwrap_or(i64::MAX))
 }
 

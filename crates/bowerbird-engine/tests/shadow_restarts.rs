@@ -17,7 +17,7 @@ use bowerbird_core::{
     CallContext, Caller, ErrorKind, EventBus, Mode, OperationError, PartState, Registry, Release,
     Span,
 };
-use bowerbird_engine::{Engine, EngineSettings, Plugins};
+use bowerbird_engine::{Engine, Plugins};
 use common::{World, now};
 use serde_json::{Value, json};
 use tokio::sync::broadcast::error::TryRecvError;
@@ -29,7 +29,7 @@ const DAY: i64 = 24 * HOUR;
 struct Harness {
     world: World,
     tracker: Arc<FakeFeed>,
-    choose_after: Span,
+    wait_for_better: Span,
     engine: Engine,
 }
 
@@ -53,29 +53,25 @@ impl Harness {
     fn started(mode: Mode) -> Self {
         let world = World::new();
         let tracker = FakeFeed::new(true);
-        let choose_after = Span::from_seconds(0);
-        let engine = Self::engine(&world, &tracker, mode, choose_after);
+        let wait_for_better = Span::from_seconds(0);
+        let engine = Self::engine(&world, &tracker, mode, wait_for_better);
         Self {
             world,
             tracker,
-            choose_after,
+            wait_for_better,
             engine,
         }
     }
 
     /// Always with a download client: Shadow never asks it to add anything.
-    fn engine(world: &World, tracker: &Arc<FakeFeed>, mode: Mode, choose_after: Span) -> Engine {
+    fn engine(world: &World, tracker: &Arc<FakeFeed>, mode: Mode, wait_for_better: Span) -> Engine {
         let plugins = Plugins {
             indexers: common::indexers(vec![("tracker", tracker.clone())]),
             profiles: common::profiles(profiles()),
             ..world.plugins()
         };
         let library = world.library_config.clone();
-        let settings = EngineSettings {
-            choose_after,
-            ..world.settings()
-        };
-        world.engine_as(mode, settings, plugins, library)
+        world.engine_waiting(wait_for_better, mode, world.settings(), plugins, library)
     }
 
     /// The app stops and starts again in `mode` on the same folder: a new store, bus and
@@ -85,7 +81,7 @@ impl Harness {
         self.world.store.call(|_| Ok(())).await.unwrap();
         self.world.store = bowerbird_wants::testing::store(self.world.dir.path());
         self.world.bus = EventBus::default();
-        self.engine = Self::engine(&self.world, &self.tracker, mode, self.choose_after);
+        self.engine = Self::engine(&self.world, &self.tracker, mode, self.wait_for_better);
     }
 
     fn publish(&self, names: &[&str]) {
@@ -356,7 +352,7 @@ async fn shadow_then_active_then_shadow_leaves_what_the_switch_table_says() {
     h.run(active + 5 * HOUR + 16 * MINUTE).await;
     let collecting = active + 6 * HOUR;
     // Tenet waits for better.
-    h.choose_after = Span::hours(1);
+    h.wait_for_better = Span::hours(1);
     h.restart(Mode::Active).await;
     let tenet = h.wanted("Tenet", 2020, "hd", collecting).await;
     h.publish(&[TENET_HD]);

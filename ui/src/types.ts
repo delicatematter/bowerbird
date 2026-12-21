@@ -1114,7 +1114,7 @@ export type Feed = {
   /** RFC 3339, UTC. */
   gap_opened_at: string | null;
   /**
-   * Whether the `feed_poll` Schedule follows it; an Indexer without one is searched by
+   * Whether the `new_releases` Schedule follows it; an Indexer without one is searched by
    * the `missing_search` Schedule.
    */
   has_feed: boolean;
@@ -1317,7 +1317,7 @@ export type GoneCounts = {
    * same scan.
    */
   gone: number;
-  /** The Library's `ask_before_dropping_more_than` when it refused. Kept under its older name: stored refusals hold it. */
+  /** The Library's `ask_when_missing_more_than` when it refused. Kept under its older name: stored refusals hold it. */
   max_gone: Percent;
   /** Media files recorded in the Media path. */
   recorded: number;
@@ -3427,7 +3427,7 @@ export type Schedule = {
 export type ScheduleId = string;
 
 /** One of the built-in Schedules. */
-export type ScheduleName = "feed_poll" | "missing_search" | "library_scan" | "title_refresh" | "pruning" | "watch_sync" | "certificate";
+export type ScheduleName = "new_releases" | "missing_search" | "library_scan" | "title_refresh" | "pruning" | "watch_sync" | "certificate";
 
 /** A Schedule as a caller names it: by its name, as a person would, or by its id. */
 export type ScheduleRef = ScheduleName | ScheduleId;
@@ -5513,7 +5513,7 @@ export type SinkListOutput = {
 };
 
 export type SystemInfoOutput = {
-  /** Let's Encrypt's state, as `auth.lets_encrypt` shows it. */
+  /** Let's Encrypt's state, as `server.lets_encrypt_email` shows it. */
   certificate: CertificateState;
   /**
    * Git commit this binary was built from, or `unknown` when the build was not given
@@ -5914,7 +5914,7 @@ export type TitleSetOutput = {
 };
 
 export type TokenListOutput = {
-  /** The MCP address an agent connects to; none without `auth.public_url`. */
+  /** The MCP address an agent connects to; none without `server.public_url`. */
   mcp_url: string | null;
   tokens: Token[];
 };
@@ -6434,7 +6434,7 @@ export type LibraryScanInput = {
    */
   add_files_found_on_disk?: boolean | null;
   /**
-   * Mark files gone even when more are missing than `ask_before_dropping_more_than`, or a Media path is
+   * Mark files gone even when more are missing than `ask_when_missing_more_than`, or a Media path is
    * empty. Check the Media paths are mounted first.
    */
   confirm_gone?: boolean;
@@ -6671,7 +6671,7 @@ export type SettingsSaveInput = {
    */
   secrets?: Record<string, string>;
   /**
-   * Dotted key to its new value, e.g. `{"retention.jobs": "30d"}`. A Secret's field
+   * Dotted key to its new value, e.g. `{"pruning.keep_jobs": "30d"}`. A Secret's field
    * takes its name; its value goes in `secrets`. A key no field names is refused.
    */
   values?: Record<string, unknown>;
@@ -7178,6 +7178,13 @@ export type MetadataSettings = {
    * needs `tmdb.api_key`.
    */
   films: FilmSource;
+  /**
+   * Where to ask when a source is set to `relay`.
+   * 
+   * The project's relay by default; your own relay's works the same. Empty, `relay` cannot
+   * be used.
+   */
+  relay_url: string;
   /**
    * Where to look up shows.
    * 

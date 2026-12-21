@@ -134,7 +134,7 @@ mod tests {
             title: &title,
             same_named: &[],
             languages: &Languages::new(&[Language::Original.into()], &title),
-            take_files_it_cannot_check: false,
+            allow_unchecked_files: false,
             names: NameChecks::default(),
         })
     }

@@ -13,7 +13,7 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 
 use crate::RelayFormat;
-use crate::metadata_settings::RelaySettings;
+use crate::metadata_settings::MetadataSettings;
 
 /// One relay address's clients: TMDB's for films, TheTVDB's for shows, the relay's own
 /// paths, and its config document.
@@ -43,11 +43,11 @@ impl Through {
 /// Makes an address's clients.
 type Connect = dyn Fn(&str) -> Result<Through, HttpError> + Send + Sync;
 
-/// Films from TMDB and shows from TheTVDB through `relay.address`. When the relay refuses or
+/// Films from TMDB and shows from TheTVDB through `metadata.relay_url`. When the relay refuses or
 /// does not answer, the own key for that Kind is used if set; else the refusal stands, which
 /// `Watched` raises as one `metadata_unavailable`.
 pub struct Relay {
-    settings: Live<RelaySettings>,
+    settings: Live<MetadataSettings>,
     connect: Box<Connect>,
     /// The address's clients, made at its first call: a save may change the address.
     connected: Mutex<Option<(String, Arc<Through>)>>,
@@ -61,7 +61,7 @@ pub struct Relay {
 
 impl Relay {
     pub fn new(
-        settings: Live<RelaySettings>,
+        settings: Live<MetadataSettings>,
         connect: impl Fn(&str) -> Result<Through, HttpError> + Send + Sync + 'static,
         own_films: Arc<dyn MetadataSource>,
         own_shows: Arc<dyn MetadataSource>,
@@ -76,13 +76,14 @@ impl Relay {
         }
     }
 
-    /// The clients of `relay.address`; refused while it is empty.
+    /// The clients of `metadata.relay_url`; refused while it is empty.
     fn through(&self) -> Result<Arc<Through>, OperationError> {
-        let address = self.settings.get().address.clone();
+        let address = self.settings.get().relay_url.clone();
         if address.is_empty() {
             return Err(
-                OperationError::new(ErrorKind::Unavailable, "no relay address is set")
-                    .with_hint("set relay.address, or another metadata.films or metadata.shows"),
+                OperationError::new(ErrorKind::Unavailable, "no relay address is set").with_hint(
+                    "set metadata.relay_url, or another metadata.films or metadata.shows",
+                ),
             );
         }
         let mut connected = self
@@ -173,7 +174,7 @@ impl Relay {
 
     /// What the relay says to credit; empty with no address.
     pub async fn about(&self) -> Result<RelayConfig, OperationError> {
-        if self.settings.get().address.is_empty() {
+        if self.settings.get().relay_url.is_empty() {
             return Ok(RelayConfig::default());
         }
         let through = self.through()?;

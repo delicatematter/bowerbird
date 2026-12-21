@@ -1,5 +1,5 @@
 //! Let's Encrypt (#2665): a certificate for the DNS name, asked for and renewed by the
-//! `certificate` Schedule, proved by TLS-ALPN-01 on `serve.listen` ([`crate::https`]). The
+//! `certificate` Schedule, proved by TLS-ALPN-01 on `server.listen` ([`crate::https`]). The
 //! account and the certificate are Secrets; the last failure is a row, so its back-off holds
 //! across restarts.
 
@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
-use bowerbird_auth::AuthSettings;
+use bowerbird::server_settings::ServerSettings;
 use bowerbird_core::certificate::{self, Validity};
 use bowerbird_core::date;
 use bowerbird_core::schedule::{RunCause, ScheduleName};
@@ -76,7 +76,7 @@ pub struct CertificateState {
 bowerbird_core::text_enum! {
     /// Where Let's Encrypt stands.
     pub enum CertificateWord ("certificate state") {
-        /// `auth.lets_encrypt` is not set.
+        /// `server.lets_encrypt_email` is not set.
         Off = "off",
         /// Asking, or about to ask for the first certificate.
         Requesting = "requesting",
@@ -94,10 +94,10 @@ struct Served {
     key: Arc<CertifiedKey>,
 }
 
-/// What `serve.listen` answers a TLS hello with: the certificate, or the TLS-ALPN-01 answer
+/// What `server.listen` answers a TLS hello with: the certificate, or the TLS-ALPN-01 answer
 /// to a hello that asks for it.
 pub(crate) struct Certificates {
-    settings: Live<AuthSettings>,
+    settings: Live<ServerSettings>,
     served: RwLock<Option<Served>>,
     answer: RwLock<Option<(String, Arc<CertifiedKey>)>>,
 }
@@ -270,7 +270,7 @@ impl Drop for Requesting<'_> {
 impl LetsEncrypt {
     /// Serves the kept certificate from the start, if it is for the DNS name.
     pub(crate) fn new(
-        settings: Live<AuthSettings>,
+        settings: Live<ServerSettings>,
         secrets: Secrets,
         store: Store,
         acme: Acme,
@@ -302,7 +302,7 @@ impl LetsEncrypt {
         Arc::clone(&self.0.certificates)
     }
 
-    pub(crate) fn settings(&self) -> Live<AuthSettings> {
+    pub(crate) fn settings(&self) -> Live<ServerSettings> {
         self.0.certificates.settings.clone()
     }
 
@@ -321,7 +321,8 @@ impl LetsEncrypt {
     pub(crate) async fn run(&self, now: i64, asked: bool) -> Result<Outcome, String> {
         let inner = &self.0;
         let settings = inner.certificates.settings.get();
-        let (Some(name), Some(email)) = (settings.lets_encrypt_name(), &settings.lets_encrypt)
+        let (Some(name), Some(email)) =
+            (settings.lets_encrypt_name(), &settings.lets_encrypt_email)
         else {
             return Ok(Outcome::nothing_if(true, OFF_OUTCOME));
         };
@@ -423,7 +424,7 @@ impl LetsEncrypt {
             .await
     }
 
-    /// One order for `name`, answered on `serve.listen`; the certificate is kept and served.
+    /// One order for `name`, answered on `server.listen`; the certificate is kept and served.
     async fn request(&self, name: &str, email: &str) -> Result<Validity, String> {
         let inner = &self.0;
         let account = self.account(email).await?;
@@ -544,7 +545,7 @@ fn gone(error: &instant_acme::Error) -> bool {
         if problem.r#type.as_deref() == Some("urn:ietf:params:acme:error:accountDoesNotExist"))
 }
 
-/// `certificate`'s outcome while `auth.lets_encrypt` is not set.
+/// `certificate`'s outcome while `server.lets_encrypt_email` is not set.
 pub(crate) const OFF_OUTCOME: &str = "off";
 
 fn secret(name: &str) -> Option<SecretName> {
@@ -609,9 +610,9 @@ fn answer(name: &str, digest: &[u8]) -> Result<Arc<CertifiedKey>, String> {
     )))
 }
 
-/// Calls `run` at start while `auth.lets_encrypt` is set, and each time a save sets it.
+/// Calls `run` at start while `server.lets_encrypt_email` is set, and each time a save sets it.
 pub(crate) async fn run_when_on<F: Future<Output = ()>>(
-    mut settings: Live<AuthSettings>,
+    mut settings: Live<ServerSettings>,
     run: impl Fn() -> F,
 ) {
     let mut was = false;
@@ -628,7 +629,7 @@ pub(crate) async fn run_when_on<F: Future<Output = ()>>(
 }
 
 /// [`run_when_on`] running `certificate`.
-pub(crate) async fn certificate_when_on(settings: Live<AuthSettings>, schedules: Schedules) {
+pub(crate) async fn certificate_when_on(settings: Live<ServerSettings>, schedules: Schedules) {
     run_when_on(settings, || async {
         let run = schedules.run_for(ScheduleName::Certificate, RunCause::LetsEncryptOn);
         if let Err(error) = run.await {

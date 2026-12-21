@@ -1,13 +1,13 @@
 # Schedules
 
 ### Built-in Schedules; the Engine's pacing is not one
-**Chose:** a Schedule is work a person would time, switch off or run now: `feed_poll`, `missing_search`, `library_scan`, `title_refresh`, `pruning`, `watch_sync`, `certificate`. The list is fixed (`BUILT_IN` in bowerbird_engine::schedules); nobody adds one. The worker round, Media path probes, adopted and pending-Want matching with their back-off, the backlog search's rate and catch-up, seeding ends, sink and download-client polls, and Tracker rate limits stay inside the Engine; Shadow's Compare poller, outside the Engine, is its own loop too.
+**Chose:** a Schedule is work a person would time, switch off or run now: `new_releases`, `missing_search`, `library_scan`, `title_refresh`, `pruning`, `watch_sync`, `certificate`. The list is fixed (`BUILT_IN` in bowerbird_engine::schedules); nobody adds one. The worker round, Media path probes, adopted and pending-Want matching with their back-off, the backlog search's rate and catch-up, seeding ends, sink and download-client polls, and Tracker rate limits stay inside the Engine; Shadow's Compare poller, outside the Engine, is its own loop too.
 **Over:** every timer loop a Schedule, or a cron-like list anyone can add to.
 **Because:** the Engine's loops pace each other and back off on failure; a person retiming them could only break that. Each is one job with a clear result to show (`outcome`).
 **Revisit if:** an Engine loop gets a "run now" ask; give it a Schedule rather than a setting.
 
-### One `feed_poll` for every Tracker
-**Chose:** `feed_poll` polls every Tracker's Feed at each run. The Tracker's Rate limit bounds the requests.
+### One `new_releases` for every Tracker
+**Chose:** `new_releases` polls every Tracker's Feed at each run. The Tracker's Rate limit bounds the requests.
 **Over:** a Schedule per Tracker.
 **Because:** Schedules are fixed and Trackers are Config. A slow tracker says so in its own Rate limit.
 
@@ -62,13 +62,13 @@
 **Revisit if:** a second process opens the store.
 
 ### An Event only for a run that did something
-**Chose:** a run that failed or changed something logs `schedule_ran` with its `outcome`, except `pruning`, which logs `history_pruned` when it pruned and nothing otherwise ([wants.md](wants.md)); one whose `Outcome` says `nothing` only writes its `schedule_run` row, which the Schedules page shows as its last run, and sends a `schedule` Nudge so an open page re-reads. A `feed_poll` match starts a Job, which logs its own. `schedule_set` logs `schedule_changed`.
+**Chose:** a run that failed or changed something logs `schedule_ran` with its `outcome`, except `pruning`, which logs `history_pruned` when it pruned and nothing otherwise ([wants.md](wants.md)); one whose `Outcome` says `nothing` only writes its `schedule_run` row, which the Schedules page shows as its last run, and sends a `schedule` Nudge so an open page re-reads. A `new_releases` match starts a Job, which logs its own. `schedule_set` logs `schedule_changed`.
 **Over:** an Event for every run.
-**Because:** `feed_poll` alone ran 96 times a day, burying Activity in runs that changed nothing. The table keeps the last 10 runs, so the history of a Schedule that mostly does nothing is short but its last run is always there.
+**Because:** `new_releases` alone ran 96 times a day, burying Activity in runs that changed nothing. The table keeps the last 10 runs, so the history of a Schedule that mostly does nothing is short but its last run is always there.
 **Revisit if:** someone needs proof such a Schedule ran on a given day.
 
-### A new Feed starts `feed_poll` at once ([#2636](https://github.com/delicatematter/bowerbird/issues/2636))
-**Chose:** each look compares the Trackers whose Feed is on with the last look; one more starts `feed_poll` at once. The first look after a start counts every Feed as new.
+### A new Feed starts `new_releases` at once ([#2636](https://github.com/delicatematter/bowerbird/issues/2636))
+**Chose:** each look compares the Trackers whose Feed is on with the last look; one more starts `new_releases` at once. The first look after a start counts every Feed as new.
 **Over:** reading the one new Feed from the save itself; a run at every Tracker save.
-**Because:** `feed_poll` keeps one run at a time, so a read at once never overlaps a timed one and a Feed's cursor is read by one pass. An edit that adds no Feed costs the site nothing. A start costs one Feed read per Tracker.
+**Because:** `new_releases` keeps one run at a time, so a read at once never overlaps a timed one and a Feed's cursor is read by one pass. An edit that adds no Feed costs the site nothing. A start costs one Feed read per Tracker.
 **Revisit if:** restarts come often enough that their Feed reads count against a site's limit.

@@ -29,8 +29,8 @@
 **Over:** typing a provider's settings into the setup page.
 **Because:** setup assumes an environment nobody else can reach, so it asks for the least.
 
-### OIDC and Let's Encrypt need `auth.public_url`
-**Chose:** `AuthSettings::validate` refuses `auth.oidc.enabled` on without `auth.public_url`, so the page, `settings_save` and the settings file are refused alike. `auth.oidc` and `auth.public_url` are `RESTART` keys, not `PINNED`: the page sets both, and the environment still pins what it sets but the client secret, which it never sets. Let's Encrypt needs it the same way, and a refusal at `auth.public_url` names which is on. Settings > Advanced draws it as a plain field; OIDC shows its `Redirect URL`, `auth.public_url` plus `/sign-in`.
+### OIDC and Let's Encrypt need `server.public_url`
+**Chose:** `password_sign_in::joint_check` refuses a save with `auth.oidc.enabled` on and no `server.public_url`, and `Auth::new` refuses the start, so the page, `settings_save` and the settings file are refused alike. `auth.oidc` and `server.public_url` are `RESTART` keys, not `PINNED`: the page sets both, and the environment still pins what it sets but the client secret, which it never sets. Let's Encrypt needs it the same way, and a refusal at `server.public_url` names which is on. Settings > Advanced draws it as a plain field under Server; OIDC shows its `Redirect URL`, `server.public_url` plus `/sign-in`.
 **Over:** a check only at start; keeping both pinned to the file; a switch before the address, which said nothing the empty field does not.
 **Because:** the project's call (#2681). The provider must be told the redirect address, and one that fails only at start leaves a saved setting that stops the next start.
 
@@ -181,7 +181,7 @@
 **Revisit if:** two instances serve one `public_url`.
 
 ### MCP login needs `public_url`
-**Chose:** without `auth.public_url` there is no metadata, MCP answers a bare 401, and no Token can be made or read.
+**Chose:** without `server.public_url` there is no metadata, MCP answers a bare 401, and no Token can be made or read.
 **Over:** deriving addresses from the request's `Host`.
 **Because:** the issuer and resource must be stable and absolute, and `Host` is the client's to choose.
 **Revisit if:** operators often leave it unset.

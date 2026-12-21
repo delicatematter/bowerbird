@@ -39,7 +39,7 @@ import {
   type Draft,
   type Engine,
   type Saved,
-  type Scoring as Numbers,
+  type SavedScoring,
 } from "../tuner";
 import type {
   ConfigListOutput,
@@ -78,8 +78,8 @@ export function Tuner() {
   if (settings.status !== "ready" || trackers.status !== "ready" || library.status !== "ready" || profiles.status !== "ready" || schema.status !== "ready") return <Loading />;
   const engine = settings.value.values.engine as Engine;
   const saved = savedOf(
-    { choose_after: engine.choose_after, languages: engine.languages, upgrade_language_when_done: engine.upgrade_language_when_done },
-    settings.value.values.scoring as Numbers,
+    { languages: engine.languages, upgrade_language_when_done: engine.upgrade_language_when_done },
+    settings.value.values.scoring as SavedScoring,
     trackers.value.kinds[0]?.items ?? [],
     profiles.value,
     library.value.kinds[0]?.items[0],
@@ -255,13 +255,14 @@ type Edit = (change: (draft: Draft) => void) => void;
 type RefusalAt = (key: string) => string | undefined;
 type Ranked = { known: boolean; differs: boolean };
 
+const WAIT = "scoring.wait_for_better";
 const LANGUAGE_SETTINGS = ["languages", "upgrade_language_when_done"] as const;
 
 /** Every refusal key a field on the page shows; none shows a Profile's description. */
 function shownKeys(draft: Draft, fields: Field[]): Set<string> {
   const keys = [
     ...Object.keys(draft.scoring).map((key) => `scoring.${key}`),
-    "engine.choose_after",
+    WAIT,
     ...LANGUAGE_SETTINGS.filter((key) => fieldAt(fields, `engine.${key}`)).map((key) => `engine.${key}`),
     ...Object.keys(draft.trackers).flatMap((id) => [`tracker/${id}/film_points`, `tracker/${id}/show_points`]),
   ];
@@ -330,7 +331,7 @@ type SectionProps = { draft: Draft; saved: Saved; edit: Edit; refusalAt: Refusal
 export function Scoring({ draft, saved, fields, edit, refusalAt }: SectionProps & { fields: Field[] }) {
   return (
     <SettingsGroup title="Scoring" className="tuner-scoring">
-      {(fieldAt(fields, "scoring")?.fields ?? []).map(({ key: name }) => {
+      {(fieldAt(fields, "scoring")?.fields ?? []).filter(({ key }) => key !== WAIT).map(({ key: name }) => {
         const key = name.slice("scoring.".length);
         const refused = refusalAt(name);
         return (
@@ -397,7 +398,7 @@ function TrackerPriority({ draft, saved, edit, refusalAt }: SectionProps) {
 }
 
 /** An `engine` setting's row, under its key. */
-function EngineSetting({ name, draft, saved, fields, edit, refusalAt }: SectionProps & { name: "choose_after" | (typeof LANGUAGE_SETTINGS)[number]; fields: Field[] }) {
+function EngineSetting({ name, draft, saved, fields, edit, refusalAt }: SectionProps & { name: (typeof LANGUAGE_SETTINGS)[number]; fields: Field[] }) {
   const key = `engine.${name}`;
   const field = fieldAt(fields, key);
   if (!field) return null;
@@ -422,10 +423,15 @@ function Languages(props: SectionProps & { fields: Field[] }) {
 
 /** What holds for every Profile. */
 function General(props: SectionProps & { fields: Field[] }) {
-  const { draft, saved, edit } = props;
+  const { draft, saved, fields, edit, refusalAt } = props;
+  const wait = fieldAt(fields, WAIT);
   return (
     <SettingsGroup title="General">
-      <EngineSetting name="choose_after" {...props} />
+      {wait && (
+        <Row name={WAIT} tip={WAIT} changed={!same(draft.wait, saved.draft.wait)} refused={refusalAt(WAIT)}>
+          <Input field={wait} label={WAIT} value={draft.wait} disabled={false} onChange={(value) => edit((d) => void (d.wait = value))} />
+        </Row>
+      )}
       <Row name="profiles.default" tip="profiles.default" changed={draft.default !== saved.draft.default}>
         <select aria-label="profiles.default" value={draft.default} onChange={(event) => edit((d) => void (d.default = event.target.value))}>
           {Object.keys(draft.profiles)

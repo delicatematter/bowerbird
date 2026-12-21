@@ -168,8 +168,8 @@ impl Offered<'_> {
 pub(crate) struct Wanted<'a> {
     pub title: &'a Title,
     pub languages: &'a Languages,
-    /// `storage.take_files_it_cannot_check`, which placement also reads.
-    pub take_files_it_cannot_check: bool,
+    /// `storage.allow_unchecked_files`, which placement also reads.
+    pub allow_unchecked_files: bool,
     pub names: NameChecks,
     pub job_parts: &'a [PartId],
     /// A pick's Parts a season pack is read for (`pack_parts`, 4.47). `None` for a Job: its
@@ -429,11 +429,11 @@ pub(crate) fn best_first(judged: Vec<Judged>) -> Vec<Judged> {
 }
 
 /// What a choosing Job keeps of `accepted`: each with when it came out, by `published`,
-/// and the choice `choose_after` seconds after the first of them.
+/// and the choice `wait_for_better` seconds after the first of them.
 pub(crate) fn collect<'a>(
     accepted: impl IntoIterator<Item = &'a Judged>,
     published: impl Fn(&Judged) -> i64,
-    choose_after: i64,
+    wait_for_better: i64,
     now: i64,
     ranking: Ranking,
 ) -> Collect {
@@ -454,7 +454,7 @@ pub(crate) fn collect<'a>(
         .collect();
     let first = releases.iter().map(|kept| kept.published_at).min();
     Collect {
-        choose_at: first.unwrap_or(now).saturating_add(choose_after),
+        choose_at: first.unwrap_or(now).saturating_add(wait_for_better),
         releases,
         ranking,
     }
@@ -717,7 +717,7 @@ pub(crate) fn judge_offered(
         title: wanted.title,
         same_named: wanted.same_named,
         languages: wanted.languages,
-        take_files_it_cannot_check: wanted.take_files_it_cannot_check,
+        allow_unchecked_files: wanted.allow_unchecked_files,
         names: wanted.names,
     });
     // Another title or extras first: its episodes, a Refusal and its Level are not this
@@ -1650,7 +1650,7 @@ mod tests {
         let wanted = Wanted {
             title: &title(),
             languages: &Languages::default(),
-            take_files_it_cannot_check: false,
+            allow_unchecked_files: false,
             names: NameChecks::default(),
             job_parts: std::slice::from_ref(&film.id),
             pack_for: None,
@@ -1718,7 +1718,7 @@ mod tests {
         let wanted = Wanted {
             title: &show,
             languages: &Languages::default(),
-            take_files_it_cannot_check: false,
+            allow_unchecked_files: false,
             names: NameChecks::default(),
             job_parts: &part_ids,
             pack_for: None,
@@ -1774,7 +1774,7 @@ mod tests {
             let wanted = Wanted {
                 title: &show,
                 languages: &Languages::default(),
-                take_files_it_cannot_check: false,
+                allow_unchecked_files: false,
                 names: NameChecks::default(),
                 job_parts: &[part_id(9)],
                 pack_for: None,
@@ -1986,7 +1986,7 @@ mod tests {
             let wanted = Wanted {
                 title: &show,
                 languages: &Languages::default(),
-                take_files_it_cannot_check: false,
+                allow_unchecked_files: false,
                 names: NameChecks::default(),
                 job_parts: &[part_id(9), part_id(10)],
                 pack_for: None,
@@ -2089,7 +2089,7 @@ mod tests {
         let wanted = Wanted {
             title: &show,
             languages: &Languages::default(),
-            take_files_it_cannot_check: false,
+            allow_unchecked_files: false,
             names: NameChecks::default(),
             job_parts: &job,
             pack_for: None,
@@ -2267,7 +2267,7 @@ mod tests {
         let wanted = Wanted {
             title: &show,
             languages: &Languages::default(),
-            take_files_it_cannot_check: false,
+            allow_unchecked_files: false,
             names: NameChecks::default(),
             job_parts: &job_parts,
             pack_for: None,
@@ -2416,7 +2416,7 @@ mod tests {
         let wanted = Wanted {
             title: &show,
             languages: &languages,
-            take_files_it_cannot_check: false,
+            allow_unchecked_files: false,
             names: NameChecks::default(),
             job_parts: &job_parts,
             pack_for: None,
