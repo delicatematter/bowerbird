@@ -1,7 +1,7 @@
 // The Library page's Organize mode (#2660, #2758): the Library's rows as one table, marked for a new Profile, Locked,
 // a move or a removal. Nothing changes until Apply, which queues every mark as one list of Tasks; the top menu's bar
 // shows them run.
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type Dispatch, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject, type SetStateAction, type UIEvent } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type Dispatch, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject, type SetStateAction } from "react";
 import { call } from "../api";
 import { Bin } from "../bin";
 import { ErrorBox, KindMark, Loading, announceChange, toOperationError, useAction, useChoices, useLoad, useMediaPaths } from "../common";
@@ -55,12 +55,17 @@ const ROW = 40;
 const FILE_LINE = 32;
 const OPEN_PAD = 16;
 const DOT = 32;
-const BOX_MIN = 60;
+/** A box is never narrower than its head word, `Media path`. */
+const BOX_MIN = 96;
 
 const trackOf = (values: string[]) => values.length * DOT;
 
 function columnsOf(profiles: string[], mediaPaths: string[], watching: boolean): Column[] {
-  const box = (values: string[]) => ({ width: values.length > 0 ? `minmax(${BOX_MIN}px, ${trackOf(values)}px)` : "0px", min: values.length > 0 ? BOX_MIN : 0 });
+  // Every value keeps its own column, so each name stands over its dots: the list scrolls sideways, never a box (#3053).
+  const box = (values: string[]) => {
+    const width = values.length > 0 ? Math.max(BOX_MIN, trackOf(values)) : 0;
+    return { width: `${width}px`, min: width };
+  };
   return [
     { key: "kind", width: "64px", min: 64, pinned: true },
     { key: "title", width: "minmax(260px, 1fr)", min: 260, pinned: true },
@@ -127,9 +132,6 @@ function useShownRows(box: RefObject<HTMLElement | null>, count: number, spare =
   }, [box]);
   return [Math.max(0, Math.floor(view.top / ROW) - spare), Math.min(count, Math.ceil((view.top + view.height) / ROW) + spare)];
 }
-
-/** A box scrolls by itself; its head and every row's copy keep the same place. */
-type Sideways = (which: "profile" | "mediaPath") => { "data-box": string; ref: (element: HTMLDivElement | null) => void; onScroll: (event: UIEvent<HTMLDivElement>) => void };
 
 /** The Library's marks, kept by the page so they outlive Organize turned off. */
 export type MarksState = [Marks, Dispatch<SetStateAction<Marks>>];
@@ -246,29 +248,8 @@ function Board(props: {
   const columns = useMemo(() => columnsOf(profileIds, pathIds, watching), [profileIds, pathIds, watching]);
   const box = useRef<HTMLDivElement>(null);
   const heads = useRef<HTMLDivElement>(null);
-  const place = useRef({ profile: 0, mediaPath: 0 });
   const band = useRef<HTMLDivElement>(null);
   const bandHeight = useBandHeight(band, [...profileIds, ...pathIds]);
-  // Built once, so React keeps each box's ref instead of re-attaching it every render.
-  const sideways: Sideways = useMemo(() => {
-    const of = (which: "profile" | "mediaPath") => ({
-      "data-box": which,
-      ref: (element: HTMLDivElement | null) => {
-        if (element) element.scrollLeft = place.current[which];
-      },
-      onScroll: (event: UIEvent<HTMLDivElement>) => {
-        const left = event.currentTarget.scrollLeft;
-        if (place.current[which] === left) return;
-        place.current[which] = left;
-        heads.current?.style.setProperty(`--shift-${which}`, `${left}px`);
-        for (const other of box.current?.querySelectorAll<HTMLElement>(`[data-box="${which}"]`) ?? []) {
-          if (other.scrollLeft !== left) other.scrollLeft = left;
-        }
-      },
-    });
-    const both = { profile: of("profile"), mediaPath: of("mediaPath") };
-    return (which) => both[which];
-  }, []);
   const openAt = opened === undefined ? -1 : shown.findIndex((row) => row.title.id === opened);
   const openHeight = openAt < 0 ? 0 : filesOf(shown[openAt]).length * FILE_LINE + OPEN_PAD;
   const topOf = (index: number) => index * ROW + (openAt >= 0 && index > openAt ? openHeight : 0);
@@ -437,7 +418,6 @@ function Board(props: {
                   column={column}
                   index={index}
                   columns={columns}
-                  sideways={sideways}
                   deleting={deleting}
                 />
               ))}
@@ -461,7 +441,6 @@ function Board(props: {
                   {columns.map((column, i) => (
                     <Cell
                       key={column.key}
-                      sideways={sideways}
                       column={column}
                       index={i}
                       columns={columns}
@@ -531,15 +510,14 @@ function Head(props: {
   column: Column;
   index: number;
   columns: Column[];
-  sideways: Sideways;
   deleting: boolean;
 }) {
-  const { column, index, columns, sideways, deleting } = props;
+  const { column, index, columns, deleting } = props;
   const classes = [column.pinned ? "organizer-pin" : "", startsGroup(columns, index) ? "organizer-group" : ""];
   const style = column.pinned ? pinnedLeft(columns, index) : undefined;
   if (column.key === "profile" || column.key === "mediaPath") {
     return (
-      <div className={[...classes, "organizer-box"].join(" ")} {...sideways(column.key)}>
+      <div className={[...classes, "organizer-box"].join(" ")}>
         <span className="organizer-group-name">{HEADS[column.key]}</span>
         <div className="organizer-track" style={{ width: trackOf(column.values) }} />
       </div>
@@ -556,8 +534,7 @@ function Head(props: {
 
 /**
  * The names band over the head (#2941): each Profile or Media path name slanted over its dots, in a band only as tall
- * as the longest needs. The names follow their box's sideways scroll through `--shift`, set by `useBandShift`, as a
- * scrolling box would clip the slanted tails.
+ * as the longest needs.
  */
 function Band({ column, index, columns }: { column: Column; index: number; columns: Column[] }) {
   if (column.key !== "profile" && column.key !== "mediaPath") {
@@ -565,7 +542,7 @@ function Band({ column, index, columns }: { column: Column; index: number; colum
   }
   return (
     <div className="organizer-names">
-      <div className="organizer-track" style={{ width: trackOf(column.values), translate: `calc(-1 * var(--shift-${column.key}, 0px)) 0` }}>
+      <div className="organizer-track" style={{ width: trackOf(column.values) }}>
         {column.values.map((value) => (
           <div key={value} className="slant">
             <span className="slant-name">{value}</span>
@@ -586,8 +563,13 @@ function useBandHeight(band: RefObject<HTMLDivElement | null>, names: string[]):
   const [height, setHeight] = useState<number>();
   const key = names.join("\n");
   useLayoutEffect(() => {
-    const widths = [...(band.current?.querySelectorAll<HTMLElement>(".slant-name") ?? [])].map((name) => name.offsetWidth);
-    setHeight(Math.ceil(Math.max(0, ...widths) * Math.sin(SLANT) + LINE * Math.cos(SLANT)) + BAND_PAD);
+    const measure = () => {
+      const widths = [...(band.current?.querySelectorAll<HTMLElement>(".slant-name") ?? [])].map((name) => name.offsetWidth);
+      setHeight(Math.ceil(Math.max(0, ...widths) * Math.sin(SLANT) + LINE * Math.cos(SLANT)) + BAND_PAD);
+    };
+    measure();
+    // Names measured in the fallback font come out short: measure again once the page's font is in.
+    void document.fonts.ready.then(measure);
   }, [key]);
   return height;
 }
@@ -601,11 +583,10 @@ function Cell(props: {
   tolerance: number;
   task: RowWord | undefined;
   refused: string | undefined;
-  sideways: Sideways;
   deleting: boolean;
   open: boolean;
 }) {
-  const { column, index, columns, row, mark, tolerance, task, refused, sideways, deleting, open } = props;
+  const { column, index, columns, row, mark, tolerance, task, refused, deleting, open } = props;
   const group = startsGroup(columns, index) ? " organizer-group" : "";
   const { title } = row;
   switch (column.key) {
@@ -642,7 +623,7 @@ function Cell(props: {
       const now = column.key === "profile" ? title.profile_id : row.media_path_id;
       const to = column.key === "profile" ? mark.profile : mark.mediaPath;
       return (
-        <div className={`organizer-box${group}`} {...sideways(column.key)}>
+        <div className={`organizer-box${group}`}>
           <div className="organizer-track" style={{ width: trackOf(column.values) }}>
             {column.values.map((value) => {
               const state = value === now ? (to && to !== now ? "was" : "now") : to === value ? "to" : "";

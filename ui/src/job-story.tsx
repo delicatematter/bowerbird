@@ -104,7 +104,7 @@ function AttemptStory({ steps, choosing, held }: { steps: StepResult[]; choosing
               <thead>
                 <tr>
                   <Th tip="column.best">Best</Th>
-                  <th>Releases</th>
+                  <th className="num">Releases</th>
                   <Th tip="column.chooses">Chooses</Th>
                 </tr>
               </thead>
@@ -131,10 +131,10 @@ function AttemptStory({ steps, choosing, held }: { steps: StepResult[]; choosing
               <thead>
                 <tr>
                   <th>Release</th>
-                  <th>Size</th>
-                  <Th tip="column.per_hour">Per hour</Th>
-                  <Th tip="column.score">Score</Th>
-                  <th>Seeders</th>
+                  <th className="num">Size</th>
+                  <Th tip="column.per_hour" className="num">Per hour</Th>
+                  <Th tip="column.score" className="num">Score</Th>
+                  <th className="num">Seeders</th>
                   <Th tip="column.won_on">Won on</Th>
                 </tr>
               </thead>

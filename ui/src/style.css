@@ -6121,9 +6121,6 @@ tr:hover > td.row-actions > .confirm {
 .organizer-band > .organizer-names {
   position: relative;
   overflow: visible;
-  /* A name shows only while its dot is in the box: the edges run at the names' own 55 degrees (dx/dy = cot 55 =
-     0.7), so a tail still leans over the next group but a name scrolled past an edge never lands on it (#3053). */
-  clip-path: polygon(-4px 100%, calc(100% - 4px) 100%, calc(100% + 696px) calc(100% - 1000px), 696px calc(100% - 1000px));
 }
 
 .organizer-names > .organizer-track {
@@ -6375,25 +6372,21 @@ button.link.organizer-planned,
   background: var(--edited);
 }
 
-/* A Profile or Media path box scrolls sideways by itself, its head and every row's copy together. */
+/* A Profile or Media path box: one 32px column per value. */
 .organizer-row > .organizer-box {
   display: flex;
   flex-direction: row;
   padding: 0;
-  overflow: auto hidden;
-  scrollbar-width: none;
   text-overflow: clip;
 }
 
 .organizer-head > .organizer-box {
   justify-content: flex-start;
-  scrollbar-width: thin;
 }
 
-/* The group's name, held at the box's left edge as it scrolls. */
+/* The group's name, over the box's first dots. */
 .organizer-group-name {
-  position: sticky;
-  left: 0;
+  position: relative;
   z-index: var(--layer-raised);
   flex: 0 0 0;
   padding-left: var(--space-6);
@@ -6884,6 +6877,8 @@ button.bin-button:active {
   color: inherit;
   font: inherit;
   text-align: left;
+  /* A button's nowrap kept a name with spaces on one line, pushing Score out of the list (#3053). */
+  white-space: normal;
 }
 
 .release-table-name:hover {

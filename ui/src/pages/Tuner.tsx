@@ -487,7 +487,7 @@ function ProfilePanel(props: {
           <table className="data tuner-levels stack">
             <thead>
               <tr>
-                <th>Level</th>
+                <th className="num">Level</th>
                 <th>Resolution</th>
                 <Th tip="column.min">Min</Th>
                 <Th tip="column.target">Target</Th>
