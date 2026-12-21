@@ -386,6 +386,18 @@ fn wakes_worker(event: &Event) -> bool {
         if keys.iter().any(|key| key.starts_with("qbittorrent.")))
 }
 
+/// The Media paths of `after` that `before` lacks or has at another path: each is scanned.
+fn added_media_paths(before: Option<&Library>, after: &Library) -> Vec<MediaPathId> {
+    (after.media_paths.iter())
+        .filter(|media_path| {
+            before
+                .and_then(|before| before.media_path(&media_path.id))
+                .is_none_or(|was| was.path != media_path.path)
+        })
+        .map(|media_path| media_path.id.clone())
+        .collect()
+}
+
 /// What one advance did: the worker keeps going while a Job moves.
 enum Advanced {
     Moved,
@@ -909,16 +921,7 @@ impl Engine {
                 last.due = true;
             }
             let before = probes.library.as_ref();
-            added = library
-                .media_paths
-                .iter()
-                .filter(|media_path| {
-                    before
-                        .and_then(|before| before.media_path(&media_path.id))
-                        .is_none_or(|was| was.path != media_path.path)
-                })
-                .map(|media_path| media_path.id.clone())
-                .collect();
+            added = added_media_paths(before, &library);
             probes.library = Some(library.clone());
         }
         if probing {
@@ -1033,6 +1036,15 @@ impl Engine {
                     "an added Media path was not queued for a scan; it waits for the next Library scan");
             }
         }
+    }
+
+    /// How many Media paths saving `edited` as the Library queues a scan of.
+    pub async fn scans_of(&self, edited: &Library) -> Result<u32, OperationError> {
+        let added = added_media_paths(self.inner.library_config.library().as_ref(), edited);
+        if added.is_empty() || !self.inner.store.call(|c| gauges::scanned_before(c)).await? {
+            return Ok(0);
+        }
+        Ok(u32::try_from(added.len()).unwrap_or(u32::MAX))
     }
 
     /// Only for a Media path that never held a file: for one that did, a missing folder is a
@@ -9473,7 +9485,7 @@ pub(crate) struct HeldJudgment {
 }
 
 impl HeldJudgment {
-    fn of(profile: &CompiledProfile, file: &Held, held_in: Spoken) -> Self {
+    pub(crate) fn of(profile: &CompiledProfile, file: &Held, held_in: Spoken) -> Self {
         let (level, unmet) = match profile.fit(&file.quality, file.measured) {
             Ok(fit) => (Some(fit.level), None),
             Err(bowerbird_rules::Unmet::PreRelease(_)) => (None, None),

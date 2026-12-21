@@ -11,6 +11,9 @@ const reachable = (box: HTMLElement) =>
     (element) => !(element as HTMLButtonElement).disabled && element.getClientRects().length > 0,
   );
 
+/** The dialogs open, the topmost last: it alone takes keys, and the page stays inert until all are gone. */
+const open: symbol[] = [];
+
 /**
  * Tab cycles inside it; Escape from anywhere, Back and a click beside it call `onClose`; focus comes back to what opened
  * it.
@@ -31,6 +34,8 @@ export function Modal(props: {
   // Read while rendering: by the effect, a field's autoFocus has taken it.
   const [opener] = useState(() => document.activeElement);
   useEffect(() => {
+    const me = Symbol();
+    open.push(me);
     const root = document.documentElement;
     const overflow = root.style.overflow;
     root.style.overflow = "hidden";
@@ -41,7 +46,7 @@ export function Modal(props: {
     const back = setBackCloses(() => close.current());
     const keys = (event: globalThis.KeyboardEvent) => {
       const at = box.current;
-      if (!at || event.defaultPrevented) return;
+      if (!at || event.defaultPrevented || open.at(-1) !== me) return;
       if (event.key === "Escape") {
         event.preventDefault();
         close.current();
@@ -63,7 +68,8 @@ export function Modal(props: {
       document.removeEventListener("keydown", keys);
       setBackCloses(back);
       root.style.overflow = overflow;
-      app?.removeAttribute("inert");
+      open.splice(open.indexOf(me), 1);
+      if (open.length === 0) app?.removeAttribute("inert");
       if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
     };
   }, []);

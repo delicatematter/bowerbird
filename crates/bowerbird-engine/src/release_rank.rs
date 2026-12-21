@@ -52,7 +52,7 @@ pub struct ReleaseRankInput {
     pub search: bool,
 }
 
-#[derive(Debug, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Copy, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TrackerPoints {
     #[serde(default)]
@@ -176,6 +176,16 @@ fn newest_each(steps: Vec<StepResult>) -> Vec<Release> {
     releases
 }
 
+/// What a person is trying, over what is saved: [`ReleaseRankInput`]'s, and a save's before it
+/// is written.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Tried {
+    pub engine: Map<String, Value>,
+    pub scoring: Map<String, Value>,
+    pub trackers: BTreeMap<IndexerId, TrackerPoints>,
+    pub profiles: BTreeMap<ProfileId, Value>,
+}
+
 /// How long a search of a Title stands before a card's ask searches again.
 const TUNER_SEARCH_KEPT_FOR: i64 = 12 * 3600;
 
@@ -188,13 +198,16 @@ struct TunerSearch {
 
 /// A Title's newest search, a Job's or the Tuner's: when, Unix seconds, the Parts it asked
 /// for, and its Releases.
-struct Searched {
+pub(crate) struct Searched {
     at: i64,
-    asked: Vec<PartId>,
-    releases: Vec<Release>,
+    pub(crate) asked: Vec<PartId>,
+    pub(crate) releases: Vec<Release>,
 }
 
-fn last_searched(c: &Connection, title_id: &TitleId) -> Result<Option<Searched>, StoreError> {
+pub(crate) fn last_searched(
+    c: &Connection,
+    title_id: &TitleId,
+) -> Result<Option<Searched>, StoreError> {
     let by_job = match job::last_search(c, title_id)? {
         Some((job_id, at, steps)) => Some(Searched {
             at: date::seconds(&at).unwrap_or(0),
@@ -295,7 +308,13 @@ impl Engine {
             saved_best: None,
             differs: false,
         };
-        let tried = self.tried(&input, &profile_id, &subject.title)?;
+        let tried = Tried {
+            engine: input.engine,
+            scoring: input.scoring,
+            trackers: input.trackers,
+            profiles: input.profiles,
+        };
+        let tried = self.tried(&tried, &profile_id, &subject.title)?;
         let Some(Searched {
             at,
             asked,
@@ -519,9 +538,9 @@ impl Engine {
     }
 
     /// The Title's Profile and what Decide ranks by, under what the input tries.
-    fn tried(
+    pub(crate) fn tried(
         &self,
-        input: &ReleaseRankInput,
+        input: &Tried,
         profile_id: &ProfileId,
         title: &bowerbird_core::Title,
     ) -> Result<(bowerbird_rules::CompiledProfile, RankedBy), OperationError> {

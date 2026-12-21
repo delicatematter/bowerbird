@@ -6529,6 +6529,18 @@ table.file-copies .file-copies-path {
   font: inherit;
 }
 
+/* As wide calculating as with its rows: the numbers arrive in place. */
+.preview-dialog {
+  width: min(440px, 100%);
+}
+
+/* As tall as the two rows that replace it, so no button moves (rule 34). */
+.preview-dialog > .loading {
+  min-height: 72px;
+  margin: 0;
+  padding: 0;
+}
+
 .organizer-dialog {
   width: min(680px, 100%);
 }

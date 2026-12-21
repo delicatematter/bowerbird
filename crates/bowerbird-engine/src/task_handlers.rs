@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bowerbird_core::id::{MediaFileId, MediaPathId, ProfileId, TaskId, TitleId};
-use bowerbird_core::{CallContext, ErrorKind, Kind, Nudge, Operation, OperationError, Title};
+use bowerbird_core::{CallContext, ErrorKind, Nudge, Operation, OperationError, Title};
 use bowerbird_library::doctor;
 use bowerbird_library::media_path_storage::unplaceable_of;
 use bowerbird_library::{LibraryScanInput, LibraryScanStarted};
@@ -1011,30 +1011,6 @@ impl Engine {
         Ok(u32::try_from(queued.len()).unwrap_or(u32::MAX))
     }
 
-    /// #2792: the Titles a tuning save can change the judgment of: those under a Profile whose
-    /// Levels changed, and every one of a Kind a number changed for.
-    pub async fn tuned_titles(&self, tuned: Tuned) -> Result<Vec<TitleId>, OperationError> {
-        Ok(self
-            .inner
-            .store
-            .call(move |c| {
-                let mut titles = BTreeSet::new();
-                for profile_id in want::titles_by_profile(c)?.into_keys() {
-                    let whole = tuned.profiles.contains(&profile_id);
-                    if !whole && tuned.kinds.is_empty() {
-                        continue;
-                    }
-                    for title in want::titles_with_profile(c, &profile_id)? {
-                        if whole || tuned.kinds.contains(&title.kind) {
-                            titles.insert(title.id);
-                        }
-                    }
-                }
-                Ok(titles.into_iter().collect())
-            })
-            .await?)
-    }
-
     /// What `title_refresh` without a `title_id` queues through.
     pub fn refresh_queue_of(&self) -> want::RefreshQueueOf {
         let engine = self.clone();
@@ -1043,15 +1019,6 @@ impl Engine {
             Box::pin(async move { engine.queue_refreshes(title_ids, &by).await })
         })
     }
-}
-
-/// #2792: what a tuning save changed.
-#[derive(Debug, Default)]
-pub struct Tuned {
-    /// Those whose Levels changed.
-    pub profiles: BTreeSet<ProfileId>,
-    /// Those a number changed for: a Point, an upgrade threshold or a Tracker's numbers.
-    pub kinds: Vec<Kind>,
 }
 
 /// `library_scan`: a `media_path.scan` Task per Media path.

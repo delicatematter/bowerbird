@@ -192,6 +192,39 @@ impl CompiledProfile {
         score
     }
 
+    /// The most a Release's score can rise when `before` becomes this Profile's points, its
+    /// Tracker's and its language's left out.
+    pub fn most_gained(&self, before: &Scoring) -> i64 {
+        // Every field named: a new row must be counted here.
+        let Scoring {
+            level,
+            // Never counts against a held file.
+            full_season: _,
+            upscaled,
+            recorded_from_tv,
+            hdr,
+            dolby_vision,
+            hdr10_plus,
+            on_target,
+            films_upgrade_threshold: _,
+            shows_upgrade_threshold: _,
+        } = self.scoring;
+        let rise = |after: i32, before: i32| i64::from(after).saturating_sub(before.into()).max(0);
+        let above_lowest = i64::try_from(self.levels.len().saturating_sub(1)).unwrap_or(0);
+        let mut most = rise(level, before.level).saturating_mul(above_lowest)
+            + rise(upscaled, before.upscaled)
+            + rise(recorded_from_tv, before.recorded_from_tv);
+        if self.levels.iter().any(|level| level.prefer_hdr) {
+            most += rise(hdr, before.hdr)
+                + rise(dolby_vision, before.dolby_vision)
+                + rise(hdr10_plus, before.hdr10_plus);
+        }
+        if self.levels.iter().any(|level| level.target.is_some()) {
+            most += rise(on_target, before.on_target);
+        }
+        most
+    }
+
     /// `on_target` in full at the Level's target, falling in a straight line to 0 at its min
     /// below and its max above.
     fn on_target_points(&self, fit: &Fit) -> i64 {

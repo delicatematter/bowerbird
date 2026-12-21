@@ -19,6 +19,7 @@ import { DraftDialog, DraftPage } from "../form";
 import { ListHead, SettingsGroup } from "../page-head";
 import { ExplainPanel } from "../explain-placement";
 import { useFocusBack } from "../panel";
+import { previewed } from "../preview-dialog";
 import { Switch } from "../switch";
 import { ReachedState, askRow, reachedAsked, useReachTest } from "../reach";
 import { ButtonPrimary, ButtonSecondary } from "../button";
@@ -471,6 +472,13 @@ export async function saveItems(config: { kind: string; id: string; item: unknow
   }
 }
 
+/** `saveItems`, with Preview first when it would start work on many Titles; false when the person stops there. */
+export async function saveItemsAsked(config: Parameters<typeof saveItems>[0]): Promise<boolean> {
+  if (!(await previewed({ config }))) return false;
+  await saveItems(config);
+  return true;
+}
+
 /**
  * The longest key any Settings page draws, with its `?`, out of sight: `useKeyColumn` measures it with the page's own
  * keys, so every Settings page starts its controls at one x.
@@ -730,8 +738,9 @@ export function RemoveItem(props: { kind: string; id: string; name?: string; res
           busy={action.pending}
           onConfirm={() =>
             action.run(
-              () => saveItems([{ kind, id, item: null }]),
-              () => {
+              () => saveItemsAsked([{ kind, id, item: null }]),
+              (saved) => {
+                if (!saved) return;
                 confirm.done();
                 props.onDone?.();
               },
@@ -947,9 +956,10 @@ export function MediaPaths(props: { kinds?: readonly string[] }) {
       setRefused(undefined);
       queue.current.waiting++;
       queue.current.last = queue.current.last
-        .then(() => saveItems([{ kind: LIBRARY, id: LIBRARY, item: next }]))
+        .then(() => saveItemsAsked([{ kind: LIBRARY, id: LIBRARY, item: next }]))
         .then(
-          () => {
+          (saved) => {
+            if (!saved) return setSent(undefined);
             rebase(next);
             announceChange();
             onSaved?.();

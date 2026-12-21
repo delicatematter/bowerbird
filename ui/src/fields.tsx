@@ -15,6 +15,7 @@ import { Help, HintScope, tipText } from "./help";
 import { Confirm } from "./confirm";
 import { Modal } from "./modal";
 import { marks, mustGive, originMark, scalar } from "./field-marks";
+import { previewed } from "./preview-dialog";
 import { SaveCancel, useSaving, type Saving } from "./save-cancel";
 import { at, withAt } from "./tree";
 import { digitsOf, fittingUnit, menuUnits, shownNumber, storedOf, textWidthOf, unitOf, wordAfter, unitWords, type Digits, type Unit } from "./units";
@@ -105,6 +106,8 @@ type Draft = {
   failed?: OperationError;
   /** True once nothing refused it. With `stay`, a form's `onSaved` is not called: it stays open. */
   save: (stay?: boolean) => Promise<boolean>;
+  /** Asked before `save`: Preview, when it would start work on many Titles. False keeps the edits, unsaved. */
+  before: () => Promise<boolean>;
   /** Its Save bar where a group's heading holds it, for the first group it saves to draw, with `failed` under it. */
   bar?: ReactNode;
   /** The Config items the last save wrote, with what it says of each (an Adapter's `hosts_added`). */
@@ -344,6 +347,7 @@ export function DraftProvider({ children, onSaved, inHead }: { children: ReactNo
       setSaving(false);
     }
   };
+  const before = () => previewed(saveInput(settings, items, secrets));
   // The page's own Save names nothing: the page it is on says what it holds.
   const savePage = () => save().then((worked) => worked && {});
   const pageSaving = useSaving();
@@ -363,7 +367,7 @@ export function DraftProvider({ children, onSaved, inHead }: { children: ReactNo
     setTried(false);
   };
 
-  const bar = (where: "top" | "bottom" | "head") => <SaveBar where={where} changes={changes} saving={pageSaving} disabled={saving} onSave={savePage} onCancel={cancel} />;
+  const bar = (where: "top" | "bottom" | "head") => <SaveBar where={where} changes={changes} saving={pageSaving} disabled={saving} before={before} onSave={savePage} onCancel={cancel} />;
 
   // Enter in a Field or a Schedule's row saves and Escape cancels, as in a form; a key in a form of its own, or
   // an Add box, is not ours.
@@ -372,7 +376,7 @@ export function DraftProvider({ children, onSaved, inHead }: { children: ReactNo
     if ((event.key !== "Enter" && event.key !== "Escape") || event.defaultPrevented || event.nativeEvent.isComposing) return;
     if (!(input instanceof HTMLInputElement) || input.form || !input.closest(".field, tr[data-schedule]") || changes === 0 || saving) return;
     event.preventDefault();
-    if (event.key === "Enter") void pageSaving.run(savePage);
+    if (event.key === "Enter") void pageSaving.run(savePage, before);
     else cancel();
   };
 
@@ -399,6 +403,7 @@ export function DraftProvider({ children, onSaved, inHead }: { children: ReactNo
         attempt: () => setTried(true),
         failed,
         save,
+        before,
         bar: inHead ? bar("head") : undefined,
         written,
       }}
@@ -420,7 +425,7 @@ export function DraftProvider({ children, onSaved, inHead }: { children: ReactNo
 }
 
 /** A page's count of changes, Save and Cancel: beside its head and again under its rows, or on a group's heading line. */
-export function SaveBar(props: { where: "top" | "bottom" | "head"; changes: number; saving: Saving } & Pick<Parameters<typeof SaveCancel>[0], "submit" | "disabled" | "onSave" | "onCancel">) {
+export function SaveBar(props: { where: "top" | "bottom" | "head"; changes: number; saving: Saving } & Pick<Parameters<typeof SaveCancel>[0], "submit" | "disabled" | "before" | "onSave" | "onCancel">) {
   const { where, changes, saving } = props;
   // The other bars stay, drawn disabled with nothing changed, so an edit moves nothing (rule 34).
   // The check of a save that worked stands on a bar with nothing left to save.
@@ -428,7 +433,7 @@ export function SaveBar(props: { where: "top" | "bottom" | "head"; changes: numb
   return (
     <div className={`save-bar ${where}${changes > 0 || saving.now ? "" : " idle"}`}>
       {changes > 0 && <span className="changed-count">{changes} changed</span>}
-      <SaveCancel submit={props.submit} saving={saving} disabled={props.disabled} idle={changes === 0} onSave={props.onSave} onCancel={props.onCancel} />
+      <SaveCancel submit={props.submit} saving={saving} disabled={props.disabled} idle={changes === 0} before={props.before} onSave={props.onSave} onCancel={props.onCancel} />
     </div>
   );
 }

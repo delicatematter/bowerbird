@@ -18,6 +18,7 @@ import { Help } from "../help";
 import { onChange, type LiveMessage } from "../live";
 import { Modal } from "../modal";
 import { say } from "../notice";
+import { previewed } from "../preview-dialog";
 import { SaveButton, useSaving, type Outcome } from "../save-cancel";
 import { ListHead, PageHead, SettingsGroup } from "../page-head";
 import { ReleaseTable } from "../release-table";
@@ -60,7 +61,7 @@ import type {
   Title,
   TitleListOutput,
 } from "../types";
-import { DONE_LABEL, countOf, dotJoined, pointKey, PREFER_HDR_WORD, RELEASE_ROW_LABEL, RULED_OUT_LABEL, rateBytes, rateLabel, sizeLabel, typedName, percentValue } from "../words";
+import { DONE_LABEL, countOf, pointKey, PREFER_HDR_WORD, RELEASE_ROW_LABEL, RULED_OUT_LABEL, rateBytes, rateLabel, sizeLabel, typedName, percentValue } from "../words";
 import { fieldAt, useSettings } from "./SettingsBlocks";
 import { ResetIconButton } from "../icons";
 
@@ -91,34 +92,8 @@ export function Tuner() {
   return <Board saved={saved} fields={settings.value.fields} band={band} removeRefused={profiles.value.remove_refused} />;
 }
 
-/** An edit is ranked and planned once typing stops this long. */
+/** An edit is ranked once typing stops this long. */
 const EDIT_WAIT_MS = 400;
-
-/** The searches Apply would queue (#2792), as `settings_save`'s plan of the draft counts them; 0 until it answers. */
-function usePlannedSearches(draft: Draft, saved: Saved): number {
-  const [searches, setSearches] = useState(0);
-  const { values, config } = changesOf(draft, saved);
-  const asked = Object.keys(values).length > 0 || config.length > 0 ? JSON.stringify({ values, config }) : null;
-  useEffect(() => {
-    setSearches(0);
-    if (asked === null) return;
-    let current = true;
-    const planned = { ...(JSON.parse(asked) as object), reset: [], secrets: {}, plan: true };
-    // A plan scans every Title of the changed Profile or Kind: wait for typing to stop.
-    const timer = setTimeout(() => {
-      // A refusal shows at Apply, at its field.
-      call<SettingsSaveOutput>("settings_save", planned).then(
-        (answer) => current && setSearches(answer.searches ?? 0),
-        () => undefined,
-      );
-    }, EDIT_WAIT_MS);
-    return () => {
-      current = false;
-      clearTimeout(timer);
-    };
-  }, [asked]);
-  return searches;
-}
 
 type BoardProps = { saved: Saved; fields: Field[]; band: Field | undefined; removeRefused: Record<string, string[]> };
 
@@ -138,7 +113,6 @@ function Board({ saved, fields, band, removeRefused }: BoardProps) {
   // Fitting keeps the last draft whose sizes were in order.
   const inOrder = useRef(draft);
   if (!refused) inOrder.current = draft;
-  const searches = usePlannedSearches(draft, saved);
 
   const edit = (change: (draft: Draft) => void) => {
     const next = structuredClone(draft);
@@ -146,20 +120,21 @@ function Board({ saved, fields, band, removeRefused }: BoardProps) {
     setEdited(next);
   };
 
+  const changed = () => ({ ...changesOf(draft, saved), reset: [], secrets: {} });
+  const before = () => previewed(changed(), true);
   const apply = async (): Promise<Outcome> => {
-    const { values, config } = changesOf(draft, saved);
     const refused = (reason: ReactNode): Outcome => {
       setTimeout(stopAt); // Once React has drawn it.
       return { refused: reason };
     };
     setFailed(undefined);
     try {
-      const answer = await call<SettingsSaveOutput>("settings_save", { values, reset: [], config, secrets: {} });
+      const answer = await call<SettingsSaveOutput>("settings_save", changed());
       if (answer.errors.length > 0) {
         setRefusals(answer.errors);
         return refused(withCode(answer.errors.map(refusalLine).join("; ")));
       }
-      const ruledOut = answer.config.reduce((sum, item) => sum + (item.ruled_out ?? 0), 0);
+      const ruledOut = answer.ruled_out ?? 0;
       setRefusals([]);
       // After the save: it may name a Profile that save made.
       if (draft.default !== saved.draft.default) await call("new_want_profile_set", { profile_id: draft.default });
@@ -216,8 +191,8 @@ function Board({ saved, fields, band, removeRefused }: BoardProps) {
       actions={
         <>
           {/* The count stands before Apply, as every Settings page's stands before Save, and grows leftward (rule 34). */}
-          {changes > 0 && <span className="changed-count">{dotJoined([`${changes} changed`, searches > 0 && countOf(searches, "search", "searches")])}</span>}
-          <SaveButton submit="Apply" saving={saving} disabled={refused} idle={changes === 0} onSave={apply} />
+          {changes > 0 && <span className="changed-count">{changes} changed</span>}
+          <SaveButton submit="Apply" saving={saving} disabled={refused} idle={changes === 0} before={before} onSave={apply} />
           <ResetIconButton disabled={changes === 0 || busy} onClick={reset} />
         </>
       }
@@ -249,7 +224,7 @@ function Board({ saved, fields, band, removeRefused }: BoardProps) {
         saved={saved}
         // Its numbers are the pending ones: say so where they are read, with the page's Apply (nothing at rest).
         bar={
-          (changes > 0 || saving.now) && <SaveBar where="head" submit="Apply" changes={changes} saving={saving} disabled={refused} onSave={apply} onCancel={reset} />
+          (changes > 0 || saving.now) && <SaveBar where="head" submit="Apply" changes={changes} saving={saving} disabled={refused} before={before} onSave={apply} onCancel={reset} />
         }
         onRanked={(id, one) =>
           setRanked((now) => {

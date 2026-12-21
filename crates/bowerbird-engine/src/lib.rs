@@ -32,6 +32,7 @@ mod task;
 mod task_handlers;
 mod tracker_line;
 mod transfer;
+mod tuning;
 mod verify;
 
 pub use decide::tracker_order_of;
@@ -56,4 +57,4 @@ pub use schedule_settings::ScheduleSettings;
 pub use scoring_settings::{ScoringSettings, scoring_of};
 pub use storage_settings::StorageSettings;
 pub use task::{OWN, Task, TaskAdded, TaskChange, TaskListOutput, TaskState};
-pub use task_handlers::Tuned;
+pub use tuning::{Tuning, TuningWork};

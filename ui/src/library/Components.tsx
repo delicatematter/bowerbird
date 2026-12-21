@@ -15,6 +15,8 @@ import { GoActiveDialog } from "../go-active";
 import { Help, tipText } from "../help";
 import { ResetIconButton } from "../icons";
 import { PageHead } from "../page-head";
+import { previewRows } from "../preview";
+import { PreviewDialog } from "../preview-dialog";
 import { ProfileLevels } from "../profile-levels";
 import { Choice, FilterBar, FilterChips, TextFilter } from "../paged-list";
 import { ReleaseTable, type ReleaseRowView } from "../release-table";
@@ -132,6 +134,7 @@ export function Components() {
   const [name, setName] = useState("");
   const [sort, setSort] = useState("added");
   const [going, setGoing] = useState(false);
+  const [previewing, setPreviewing] = useState(false);
   const [theme, setTheme] = useState(lastPainted);
   const cards = sample.cards as unknown as TitleSummary[];
   return (
@@ -413,6 +416,14 @@ export function Components() {
             Go Active…
           </button>
           {going && <GoActiveDialog plan={PLAN} onClose={() => setGoing(false)} onSwitch={async () => false} />}
+        </Part>
+        <Part name="PreviewDialog" from="preview-dialog.tsx">
+          <button type="button" className="primary" onClick={() => setPreviewing(true)}>
+            Apply…
+          </button>
+          {previewing && (
+            <PreviewDialog rows={previewRows({ searches: 512, replacements: 38, ruled_out: 2 })} onApply={() => setPreviewing(false)} onCancel={() => setPreviewing(false)} />
+          )}
         </Part>
       </Section>
 

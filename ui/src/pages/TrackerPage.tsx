@@ -29,7 +29,7 @@ import {
   TRACKER_STATE_WORDS,
   shownError,
 } from "../words";
-import { ItemErrors, Rules, saveItems, useItemAccess } from "./SettingsBlocks";
+import { ItemErrors, Rules, saveItemsAsked, useItemAccess } from "./SettingsBlocks";
 import { useAdapterList, useTrackerList } from "../tracker-names";
 import { ClearHold, NEW_TRACKER, StateWord, TRACKERS, switchedOn, trackerPage, useConfigList, useFeeds } from "./Trackers";
 
@@ -407,7 +407,12 @@ function RemoveTracker({ id, name }: { id: string; name: string }) {
           action="Remove"
           busy={action.pending}
           // Past the leave guard: unsaved edits to a removed Tracker have nothing to keep.
-          onConfirm={() => action.run(() => saveItems([{ kind: "tracker", id, item: null }]), () => redirect("/settings/trackers"))}
+          onConfirm={() =>
+            action.run(
+              () => saveItemsAsked([{ kind: "tracker", id, item: null }]),
+              (removed) => removed && redirect("/settings/trackers"),
+            )
+          }
           onBack={confirm.back}
         >
           Remove {name}?

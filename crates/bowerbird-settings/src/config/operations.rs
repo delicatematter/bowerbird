@@ -44,6 +44,8 @@ pub struct JointSave {
     pub after: Map<String, Value>,
     pub changes: Vec<Change>,
     pub caller: Caller,
+    /// Nothing will be written: `then` is dropped.
+    pub plan: bool,
 }
 
 /// What a [`JointCheck`] says of a save.
@@ -56,6 +58,10 @@ pub struct Joint {
     pub notes: Vec<ItemNote>,
     /// The searches `then` queues.
     pub searches: u32,
+    /// For a plan: [`SettingsSaveOutput::replacements`].
+    pub replacements: u32,
+    /// [`SettingsSaveOutput::scans`].
+    pub scans: u32,
     /// Run once the save is written; never for a plan or a refused save.
     pub then: Vec<Pin<Box<dyn Future<Output = ()> + Send>>>,
 }
@@ -231,7 +237,7 @@ pub struct SettingsSaveInput {
     #[serde(default)]
     #[schemars(extend("writeOnly" = true))]
     pub secrets: BTreeMap<SecretName, Plaintext>,
-    /// Check only: answers `errors` and `searches`, writing nothing.
+    /// Check only: answers `errors` and what the save would start, writing nothing.
     #[serde(default)]
     pub plan: bool,
 }
@@ -290,6 +296,16 @@ pub struct SettingsSaveOutput {
     /// Searches queued, one per Title the save judges anew; with `plan`, those it would queue.
     #[serde(skip_serializing_if = "is_zero")]
     pub searches: u32,
+    /// With `plan`, an estimate: the Titles whose last search holds a Release that would now
+    /// replace a held file. No Tracker is asked.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub replacements: u32,
+    /// Running Downloads its Profiles rule out, each replaced once another that fits is found.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub ruled_out: u32,
+    /// Media paths it adds or points elsewhere, each scanned.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub scans: u32,
 }
 
 fn saved_words(settings: usize, config: usize, secrets: usize) -> Option<String> {
@@ -421,7 +437,8 @@ impl Operation for SettingsSave {
                 SaveFieldError::new(Some(error.kind), Some(error.id), error.field, error.message)
             }));
         }
-        let (mut notes, mut searches, mut then) = (Vec::new(), 0_u32, Vec::new());
+        let (mut notes, mut then) = (Vec::<ItemNote>::new(), Vec::new());
+        let (mut searches, mut replacements, mut scans) = (0_u32, 0_u32, 0_u32);
         if prepared.is_some() || !input.config.is_empty() {
             let after = prepared.as_ref().map_or(&view.values, Prepared::values);
             let save = JointSave {
@@ -429,15 +446,20 @@ impl Operation for SettingsSave {
                 after: after.clone(),
                 changes: input.config.clone(),
                 caller: context.caller.clone(),
+                plan: input.plan,
             };
             for joint in joints {
                 let Joint {
                     refused,
                     notes: said,
                     searches: queues,
+                    replacements: replaces,
+                    scans: adds,
                     then: after,
                 } = joint(save.clone()).await?;
                 searches = searches.saturating_add(queues);
+                replacements = replacements.saturating_add(replaces);
+                scans = scans.saturating_add(adds);
                 then.extend(after);
                 for refusal in refused {
                     let item = refusal
@@ -467,9 +489,13 @@ impl Operation for SettingsSave {
             };
             errors.push(SaveFieldError::new(None, None, name.to_string(), message));
         }
+        let ruled_out = notes.iter().map(|said| said.note.ruled_out).sum();
         if input.plan || !errors.is_empty() {
             return Ok(SettingsSaveOutput {
                 searches: if input.plan { searches } else { 0 },
+                replacements,
+                ruled_out: if input.plan { ruled_out } else { 0 },
+                scans: if input.plan { scans } else { 0 },
                 errors,
                 settings: Vec::new(),
                 restarting: false,
@@ -506,6 +532,9 @@ impl Operation for SettingsSave {
             config: written,
             secrets: saved.secrets,
             searches,
+            replacements,
+            ruled_out,
+            scans,
         })
     }
 }

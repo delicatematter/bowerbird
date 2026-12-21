@@ -1,13 +1,15 @@
-//! A tuning save: one that edits a Profile's Levels says how many running Downloads the edit
-//! rules out (#2777), and one that changes a Profile's Levels or tolerance, a Point, an upgrade
-//! gap or a Tracker's numbers queues one search per Title it can judge anew (#2792).
+//! What a save starts: one that edits a Profile's Levels says how many running Downloads the
+//! edit rules out (#2777), one that changes a Profile, a point, a language, an upgrade
+//! threshold or a Tracker's points queues one search per Title it can judge anew (#2792), and
+//! one that adds a Media path has it scanned.
 
 use std::sync::Arc;
 
 use bowerbird_core::id::{IndexerId, ProfileId};
-use bowerbird_core::{ConfigKind, Kind, OperationError, Profile, Scoring};
-use bowerbird_engine::{Engine, Tuned};
+use bowerbird_core::{ConfigKind, Kind, Library, OperationError, Profile, Scoring};
+use bowerbird_engine::{Engine, EngineSettings, ScoringSettings, Tuning};
 use bowerbird_indexers::{Indexers, Tracker};
+use bowerbird_settings::SettingsSection;
 use bowerbird_settings::config::{ItemNote, Joint, JointCheck, JointSave, SaveNote};
 use serde_json::{Map, Value};
 
@@ -16,23 +18,30 @@ pub(crate) fn joint_check(engine: Engine, indexers: Arc<Indexers>) -> JointCheck
         let (engine, indexers) = (engine.clone(), Arc::clone(&indexers));
         Box::pin(async move {
             let mut joint = Joint::default();
-            let mut tuned = Tuned {
-                kinds: kinds_tuned(&save.before, &save.after),
-                ..Tuned::default()
+            let mut tuning = Tuning {
+                engine: section(&save.after, EngineSettings::KEY),
+                scoring: section(&save.after, ScoringSettings::KEY),
+                numbers: numbers_changed(&save.before, &save.after),
+                ..Tuning::default()
             };
             for change in &save.changes {
+                if change.kind == Library::KEY {
+                    if let Some(Ok(edited)) = change.item.clone().map(serde_json::from_value) {
+                        joint.scans = engine.scans_of(&edited).await?;
+                    }
+                    continue;
+                }
                 if change.kind == Tracker::KEY {
                     let id = IndexerId::from(change.id.clone());
                     let after =
                         (change.item.clone()).and_then(|item| serde_json::from_value(item).ok());
-                    for &kind in Kind::ALL {
-                        let points =
-                            |tracker: Option<&Tracker>| tracker.map_or(0, |t| t.points(kind));
-                        if points(indexers.get(&id).as_ref()) != points(after.as_ref())
-                            && !tuned.kinds.contains(&kind)
-                        {
-                            tuned.kinds.push(kind);
-                        }
+                    let points = |tracker: Option<&Tracker>| {
+                        tracker.map_or((0, 0), |t| (t.points(Kind::Film), t.points(Kind::Show)))
+                    };
+                    let edited = points(after.as_ref());
+                    if points(indexers.get(&id).as_ref()) != edited {
+                        tuning.numbers = true;
+                        tuning.trackers.insert(id, edited);
                     }
                     continue;
                 }
@@ -51,8 +60,8 @@ pub(crate) fn joint_check(engine: Engine, indexers: Arc<Indexers>) -> JointCheck
                 if !engine.judges_anew(&id, &edited) {
                     continue;
                 }
-                tuned.profiles.insert(id.clone());
                 let ruled_out = engine.ruled_out_by_edit(&id, &edited).await?;
+                tuning.profiles.insert(id, edited);
                 if ruled_out > 0 {
                     joint.notes.push(ItemNote {
                         kind: change.kind.clone(),
@@ -64,15 +73,15 @@ pub(crate) fn joint_check(engine: Engine, indexers: Arc<Indexers>) -> JointCheck
                     });
                 }
             }
-            if tuned.profiles.is_empty() && tuned.kinds.is_empty() {
+            if tuning.profiles.is_empty() && !tuning.numbers {
                 return Ok(joint);
             }
-            let titles = engine.tuned_titles(tuned).await?;
-            let searching = engine.searching_titles(titles).await?;
-            joint.searches = u32::try_from(searching.len()).unwrap_or(u32::MAX);
+            let work = engine.tuning_work(tuning, save.plan).await?;
+            joint.searches = u32::try_from(work.searches.len()).unwrap_or(u32::MAX);
+            joint.replacements = work.replacements;
             let by = save.caller.to_string();
             joint.then.push(Box::pin(async move {
-                if let Err(error) = engine.queue_searches(searching, &by).await {
+                if let Err(error) = engine.queue_searches(work.searches, &by).await {
                     tracing::error!(%error, "queuing a tuning save's searches");
                 }
             }));
@@ -81,29 +90,35 @@ pub(crate) fn joint_check(engine: Engine, indexers: Arc<Indexers>) -> JointCheck
     })
 }
 
-/// The Kinds a Point or an upgrade threshold changed for: every Kind for a Point, one scale for
-/// every Profile.
-fn kinds_tuned(before: &Map<String, Value>, after: &Map<String, Value>) -> Vec<Kind> {
-    let (before, after) = (Value::Object(before.clone()), Value::Object(after.clone()));
-    let changed = |pointer: &str| before.pointer(pointer) != after.pointer(pointer);
-    let gaps = [
-        (Kind::Film, "films_upgrade_threshold"),
-        (Kind::Show, "shows_upgrade_threshold"),
-    ];
+fn section(settings: &Map<String, Value>, key: &str) -> Map<String, Value> {
+    (settings.get(key).and_then(Value::as_object))
+        .cloned()
+        .unwrap_or_default()
+}
+
+/// A point, an upgrade threshold or a language changed.
+fn numbers_changed(before: &Map<String, Value>, after: &Map<String, Value>) -> bool {
+    let changed = |key: &str, name: &str| {
+        let at = |settings| section(settings, key).get(name).cloned();
+        at(before) != at(after)
+    };
     let known = serde_json::to_value(Scoring::default()).unwrap_or_default();
-    let point_changed = (known.as_object().into_iter().flat_map(Map::keys))
-        .filter(|key| gaps.iter().all(|(_, gap)| gap != key))
-        .any(|key| changed(&format!("/scoring/{key}")));
-    (gaps.into_iter())
-        .filter(|(_, gap)| point_changed || changed(&format!("/scoring/{gap}")))
-        .map(|(kind, _)| kind)
-        .collect()
+    let mut points = known.as_object().into_iter().flat_map(Map::keys);
+    points.any(|name| changed(ScoringSettings::KEY, name))
+        || ["languages", "upgrade_language_when_done"]
+            .into_iter()
+            .any(|name| changed(EngineSettings::KEY, name))
 }
 
 #[cfg(test)]
 mod tests {
-    use bowerbird_core::id::{ProfileId, TitleId, UserId};
-    use bowerbird_core::{CallContext, Caller, EventBus, ExternalIds, Kind, PartState, Scope};
+    use bowerbird_core::id::{IndexerId, MediaPathId, ProfileId, ReleaseId, TitleId, UserId};
+    use bowerbird_core::store::event_log;
+    use bowerbird_core::{
+        Access, CallContext, Caller, DownloadLink, Event, EventBus, ExternalIds, Kind, LibraryPath,
+        PartState, Quality, Release, Resolution, Scope, Source,
+    };
+    use bowerbird_library::media_file;
     use bowerbird_wants::want::{self, NewWant};
     use serde_json::{Value, json};
 
@@ -202,7 +217,7 @@ mod tests {
 
     /// #2792: a save that changes one Profile's Levels says, planned and saved, one search per
     /// unlocked Title under it, and queues each once; another Profile's Title and a Locked one
-    /// get none, and a second save while they wait queues no second. Mutations: `tuned_titles`
+    /// get none, and a second save while they wait queues no second. Mutations: `reaches`
     /// taking every Profile's Titles: Other Film is queued; `searching_titles` without its
     /// waiting check: the second save counts 2.
     #[tokio::test]
@@ -233,27 +248,243 @@ mod tests {
         assert_eq!(searches(&app).await, ["Amber Field", "Birch Lane"]);
     }
 
-    /// #2792: a film's upgrade threshold or a Tracker's film points, planned or saved, counts one
-    /// search for every unlocked film under any Profile. Mutations: `kinds_tuned` answering no
-    /// Kind: the plan counts none; the Tracker's points left out: the save counts none.
+    fn release(tracker: &str, name: &str, gb: u64) -> Release {
+        let indexer_id = IndexerId::new(tracker);
+        Release {
+            id: ReleaseId::of(&indexer_id, name),
+            indexer_id,
+            name: name.to_owned(),
+            link: DownloadLink::marked("", &Access::default()),
+            bytes: Some(gb * 1_000_000_000),
+            seeders: Some(50),
+            peers: None,
+            published_at: None,
+            ids: ExternalIds::default(),
+            info_url: None,
+            info_hash: None,
+            category_language: None,
+            added_dub: None,
+            category: None,
+        }
+    }
+
+    /// Gives the film an English 1080p file of 8 GB, from `source`, off `tracker` when it came
+    /// from one.
+    async fn hold(app: &crate::App, title_id: &TitleId, source: Source, tracker: Option<&str>) {
+        let from = tracker.map(|id| release(id, "Some.Film.2019.1080p.English-X", 8));
+        let title_id = title_id.clone();
+        (app.store)
+            .call(move |c| {
+                let part_id = want::film_part(c, &title_id)?;
+                let path = LibraryPath::new(format!("{title_id}/Some.Film.2019.1080p.English.mkv"));
+                let media_path = MediaPathId::new("films");
+                let file = media_file::NewMediaFile {
+                    quality: Quality {
+                        resolution: Some(Resolution::P1080),
+                        source: Some(source),
+                        ..Quality::default()
+                    },
+                    ..media_file::NewMediaFile::new(
+                        part_id.clone(),
+                        media_path,
+                        path,
+                        8_000_000_000,
+                    )
+                };
+                match &from {
+                    Some(from) => media_file::record_placed(c, &file, from)?,
+                    None => media_file::record(c, &file)?,
+                };
+                want::set_part_state(c, &part_id, PartState::Available)?;
+                Ok(())
+            })
+            .await
+            .expect("file held");
+    }
+
+    /// [`films`], then held: Dun Hill, a broadcast capture found on disk, and Elm Road, a
+    /// WEB-DL from Tracker `ok`, both under `mine`.
+    async fn held_films(dir: &std::path::Path) -> crate::App {
+        let app = films(dir).await;
+        let dun = film(&app, "Dun Hill", "mine").await;
+        hold(&app, &dun, Source::Tv, None).await;
+        let elm = film(&app, "Elm Road", "mine").await;
+        hold(&app, &elm, Source::WebDl, Some("ok")).await;
+        app
+    }
+
+    /// A number searches only the films whose file a Release could not replace before and may
+    /// now, and none that holds nothing. The plan counts what the save then queues. Mutations:
+    /// `opens_a_file` always true: the raised threshold searches both, and the raised Tracker
+    /// points Elm Road; `most_gained` without the Tracker, or without the threshold: that
+    /// line searches none.
     #[tokio::test]
-    async fn a_number_for_films_searches_every_unlocked_film() {
+    async fn a_number_searches_only_the_films_whose_file_it_lets_be_replaced() {
+        let value = |key: &str, to: i64| json!({"values": {key: to}, "config": []});
+        let points = |to: i64| json!({"config": [tracker(to)]});
+        let cases = [
+            (
+                "a higher threshold",
+                value("scoring.films_upgrade_threshold", 300),
+                vec![],
+            ),
+            (
+                "a lower threshold",
+                value("scoring.films_upgrade_threshold", 50),
+                vec!["Dun Hill", "Elm Road"],
+            ),
+            (
+                "the threshold of shows",
+                value("scoring.shows_upgrade_threshold", 50),
+                vec![],
+            ),
+            (
+                "more for the Tracker one came from",
+                points(50),
+                vec!["Dun Hill"],
+            ),
+            ("less for it", points(-50), vec!["Elm Road"]),
+            (
+                "less for captures",
+                value("scoring.recorded_from_tv", -400),
+                vec!["Dun Hill"],
+            ),
+            (
+                "more for captures",
+                value("scoring.recorded_from_tv", -200),
+                vec!["Elm Road"],
+            ),
+            ("a season", value("scoring.full_season", 5000), vec![]),
+            (
+                "HDR where no Level prefers it",
+                value("scoring.hdr", 900),
+                vec![],
+            ),
+        ];
+        for (what, save, expected) in cases {
+            let dir = tempfile::tempdir().expect("temp dir");
+            let app = held_films(dir.path()).await;
+            let mut plan = save.clone();
+            plan["plan"] = true.into();
+            let planned = call(&app, "settings_save", plan).await;
+            assert_eq!(planned["errors"], json!([]), "{what}: {planned}");
+            assert_eq!(
+                searches(&app).await,
+                Vec::<String>::new(),
+                "{what}: planned"
+            );
+            call(&app, "settings_save", save).await;
+            let queued = searches(&app).await;
+            assert_eq!(queued, expected, "{what}");
+            let count = planned["searches"].as_u64().unwrap_or(0);
+            assert_eq!(count, queued.len() as u64, "{what}: {planned}");
+        }
+    }
+
+    /// A language with more points than the one a file is in makes the file want better, so
+    /// its film is searched; one it is not behind does not. Mutation: `opens_a_file` without
+    /// its wants-better check: none is searched.
+    #[tokio::test]
+    async fn a_language_searches_the_films_whose_file_now_wants_better() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let app = held_films(dir.path()).await;
+        let listed = |german: i64| {
+            json!({"values": {"engine.languages": [
+                {"language": "english", "points": 100},
+                {"language": "german", "points": german}]}})
+        };
+        call(&app, "settings_save", listed(50)).await;
+        assert_eq!(searches(&app).await, Vec::<String>::new());
+        let saved = call(&app, "settings_save", listed(200)).await;
+        assert_eq!(saved["searches"], 2, "{saved}");
+        assert_eq!(searches(&app).await, ["Dun Hill", "Elm Road"]);
+    }
+
+    /// A plan's replacements are the searched films whose last search holds a Release that now
+    /// replaces the file; a film never searched counts none. Mutations: `replacements` not
+    /// asking what won before: the second plan counts 1; `judge` under the saved numbers for
+    /// both: the first counts none.
+    #[tokio::test]
+    async fn a_plan_estimates_replacements_from_the_last_searches() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let app = held_films(dir.path()).await;
+        // The held file's name says English.
+        let english = json!({"values": {"engine.languages": [{"language": "english"}]}});
+        call(&app, "settings_save", english).await;
+        let search = json!({"part_ids": [], "releases": [
+            release("ok", "Dun.Hill.2019.1080p.English.HDTV.x264-A", 8)]});
+        (app.store)
+            .call(move |c| {
+                let title_id: TitleId = c.query_row(
+                    "SELECT id FROM title WHERE json_extract(body, '$.name') = 'Dun Hill'",
+                    [],
+                    |row| row.get(0),
+                )?;
+                let part_id = want::film_part(c, &title_id)?;
+                let mut search = search;
+                search["part_ids"] = json!([part_id]);
+                c.execute(
+                    "INSERT INTO tuner_search (title_id, searched_at, body) VALUES (?1, 1, ?2)",
+                    (title_id, search.to_string()),
+                )?;
+                Ok(())
+            })
+            .await
+            .expect("search kept");
+        let plan = |points: i64| json!({"config": [tracker(points)], "plan": true});
+        let enough = call(&app, "settings_save", plan(150)).await;
+        assert_eq!(
+            (&enough["searches"], &enough["replacements"]),
+            (&json!(1), &json!(1)),
+            "{enough}"
+        );
+        let short = call(&app, "settings_save", plan(50)).await;
+        assert_eq!(
+            (&short["searches"], &short["replacements"]),
+            (&json!(1), &Value::Null),
+            "{short}"
+        );
+    }
+
+    /// Adding a Media path to a Library scanned before says one scan; before the first scan it
+    /// says none, as none is queued. Mutation: `scans_of` without `scanned_before`: the first
+    /// plan says 1.
+    #[tokio::test]
+    async fn an_added_media_path_says_its_scan() {
         let dir = tempfile::tempdir().expect("temp dir");
         let app = films(dir.path()).await;
-
-        let raised = json!({"values": {"scoring.films_upgrade_threshold": 300}, "plan": true});
-        let planned = call(&app, "settings_save", raised).await;
+        let more = dir.path().join("more");
+        std::fs::create_dir_all(&more).expect("folder");
+        let library = json!({"kind": "library", "id": "library", "item": {
+            "media_paths": [
+                {"id": "more", "path": more, "placement": [{"kind": "show"}]},
+                {"id": "films", "path": dir.path().join("films"), "placement": [{"kind": "film"}]}],
+            "default_for_films": "films", "default_for_shows": "films"}});
+        let plan = json!({"config": [library], "plan": true});
+        let first = call(&app, "settings_save", plan.clone()).await;
         assert_eq!(
-            (&planned["errors"], &planned["searches"]),
-            (&json!([]), &json!(3)),
-            "{planned}"
+            (&first["errors"], &first["scans"]),
+            (&json!([]), &Value::Null),
+            "{first}"
         );
-
-        let saved = call(&app, "settings_save", json!({"config": [tracker(50)]})).await;
-        assert_eq!(saved["searches"], 3, "{saved}");
-        assert_eq!(
-            searches(&app).await,
-            ["Amber Field", "Birch Lane", "Other Film"]
-        );
+        (app.store)
+            .call(|c| {
+                let scanned = Event::LibraryScanned {
+                    by: None,
+                    media_path_id: MediaPathId::new("films"),
+                    titles: 0,
+                    adopted: 0,
+                    known: 0,
+                    unmatched: 0,
+                    gone: 0,
+                    profiled: 0,
+                    replaced: Vec::new(),
+                };
+                event_log::append(c, &scanned)
+            })
+            .await
+            .expect("scan logged");
+        let then = call(&app, "settings_save", plan).await;
+        assert_eq!(then["scans"], 1, "{then}");
     }
 }

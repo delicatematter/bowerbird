@@ -25,6 +25,7 @@ import { Onboarding, loadOnboarding, onboardingChanged } from "./pages/Onboardin
 import type { Mode, AppearanceSettings, SessionState, SystemInfoOutput, User } from "./types";
 import { Help } from "./help";
 import { Notice } from "./notice";
+import { Preview } from "./preview-dialog";
 import { countOf } from "./words";
 import { followPageName } from "./page-name";
 import { HardErrors } from "./hard-errors";
@@ -148,6 +149,7 @@ function Shell({ user, onChanged }: { user: User; onChanged: () => void }) {
         )}
       </main>
       <Notice />
+      <Preview />
     </>
   );
 }

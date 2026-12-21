@@ -20,6 +20,8 @@ type FormProps = {
   actions?: ReactNode;
   /** What it saved, for the Notice, or false when it did not. */
   onSubmit: () => Promise<Saved>;
+  /** Asked before it is sent; false sends nothing. */
+  before?: () => Promise<boolean>;
   /** Every send, `ready` or not: a refusal waiting for its field to be left shows (`useShown`). */
   onAttempt?: () => void;
   children: ReactNode;
@@ -81,7 +83,7 @@ export function Dialog(
       onSubmit={(event) => {
         event.preventDefault();
         props.onAttempt?.();
-        if (!props.busy && saving.now !== "running" && props.ready !== false) void saving.run(props.onSubmit);
+        if (!props.busy && saving.now !== "running" && props.ready !== false) void saving.run(props.onSubmit, props.before);
       }}
     >
       {props.loading ? (
@@ -136,7 +138,7 @@ export function FormPage(props: FormProps & PageParts) {
       onSubmit={(event) => {
         event.preventDefault();
         props.onAttempt?.();
-        if (!props.busy && saving.now !== "running" && props.ready !== false) void saving.run(props.onSubmit);
+        if (!props.busy && saving.now !== "running" && props.ready !== false) void saving.run(props.onSubmit, props.before);
       }}
     >
       <p className="form-page-back">
@@ -167,7 +169,7 @@ export function Refusals() {
   return draft.failed ? <ErrorBox error={draft.failed} /> : null;
 }
 
-type DraftForm = Omit<FormProps, "busy" | "actions" | "onSubmit"> & { /** What the Notice names once saved. */ name: string };
+type DraftForm = Omit<FormProps, "busy" | "actions" | "before" | "onSubmit"> & { /** What the Notice names once saved. */ name: string };
 
 /** A Dialog over a form `DraftProvider`: Save sends its Draft. */
 export function DraftDialog(props: DraftForm & { label: string; head?: ReactNode; dirty?: boolean; loading?: boolean; onClose: () => void }) {
@@ -180,6 +182,7 @@ export function DraftDialog(props: DraftForm & { label: string; head?: ReactNode
       busy={draft.saving}
       actions={<Refusals />}
       onAttempt={draft.attempt}
+      before={draft.before}
       onSubmit={() => draft.save().then((worked) => worked && { name: props.name })}
     />
   );
@@ -195,6 +198,7 @@ export function DraftPage(props: DraftForm & PageParts) {
       busy={draft.saving}
       actions={<Refusals />}
       onAttempt={draft.attempt}
+      before={draft.before}
       onSubmit={() => draft.save().then((worked) => worked && { name: props.name })}
     />
   );

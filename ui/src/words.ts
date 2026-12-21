@@ -2269,6 +2269,16 @@ export const COMPARE_DIFF_WORDS: Record<CompareDiff, string> = {
 };
 
 /** Go Active's dialog: its title, its rows past the groups, and what follows the switch. */
+/** The Preview dialog, before a save that starts work on many Titles. */
+export const PREVIEW_WORDS = {
+  title: "Preview",
+  calculating: "Calculating…",
+  about: "about",
+  searches: "Searches",
+  replacements: "Replacements",
+  scans: "Scans",
+};
+
 export const GO_ACTIVE_WORDS = {
   title: "Go Active",
   storage: "Storage change",

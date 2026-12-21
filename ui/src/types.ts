@@ -5495,10 +5495,19 @@ export type SettingsSaveOutput = {
   config: Written[];
   /** Nothing was written while any are here. */
   errors: SaveFieldError[];
+  /**
+   * With `plan`, an estimate: the Titles whose last search holds a Release that would now
+   * replace a held file. No Tracker is asked.
+   */
+  replacements?: number;
   /** Seconds until that restart begins; absent when `restarting` is false. */
   restart_in?: number | null;
   /** `serve` is restarting to apply the save; a new `system_info.started_at` says when done. */
   restarting: boolean;
+  /** Running Downloads its Profiles rule out, each replaced once another that fits is found. */
+  ruled_out?: number;
+  /** Media paths it adds or points elsewhere, each scanned. */
+  scans?: number;
   /** Searches queued, one per Title the save judges anew; with `plan`, those it would queue. */
   searches?: number;
   /** The Secrets whose value changed. */
@@ -6679,7 +6688,7 @@ export type SettingsGetInput = Record<string, never>;
 export type SettingsSaveInput = {
   /** Config items to create or replace, whole, or delete with a null `item`. */
   config?: Change[];
-  /** Check only: answers `errors` and `searches`, writing nothing. */
+  /** Check only: answers `errors` and what the save would start, writing nothing. */
   plan?: boolean;
   /** Dotted keys removed from settings.yaml, so they take their default. */
   reset?: string[];

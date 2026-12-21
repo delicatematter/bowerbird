@@ -248,6 +248,10 @@ export const HINTS: Record<string, string> = {
   "column.seeding": "When its downloads stop seeding.",
   "column.used_by": "The Trackers that use this Adapter.",
   "column.won_on": "What put it above the other Releases.",
+  // Preview
+  "preview.searches": "One for each film or show these changes can affect.",
+  "preview.replacements": "Estimated from what each last search found.",
+  "preview.ruled_out": "Running downloads the new Levels turn down.",
   // Compare
   "compare.matched": "Both chose the same Release.",
   "compare.differed": "They chose different Releases, or only one side chose.",
