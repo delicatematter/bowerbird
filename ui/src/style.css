@@ -2492,6 +2492,14 @@ td .field-error {
   margin-top: 0;
 }
 
+/* Its Media path row is a facts row, not the head's facts column. */
+.title-head .move-to > .facts {
+  grid-column: auto;
+  justify-self: start;
+  min-width: 0;
+  margin: 0;
+}
+
 /* Collapsible items: a season, an Activity Job. */
 .season {
   margin-bottom: var(--space-4);

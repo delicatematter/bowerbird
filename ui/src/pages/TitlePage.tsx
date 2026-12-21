@@ -69,6 +69,7 @@ import {
   revisionWord,
   spanMinutes,
   upgradeWord,
+  capitalized,
   wantLabel,
   downloadsLabel,
   episodeCode,
@@ -119,7 +120,7 @@ import { duplicateOf } from "../organizer";
 import { isWantable } from "../rematch";
 import { History } from "./TitleHistory";
 import { WantFileAgain, wantableAgain } from "./Warnings";
-import { Help } from "../help";
+import { Help, tipText } from "../help";
 import { TrackerName, useNames, type Names } from "../tracker-names";
 import { Switch } from "../switch";
 import { ColumnTable, type Columns } from "../columns";
@@ -528,7 +529,8 @@ function Facts(props: {
   const detail = useWantDetail(props.want, summary.want_state);
   // One season's head says its count already.
   const seasons = new Set(parts.map((each) => each.season)).size;
-  const judged = held && upgradeWord(held, !title.locked && title.profile_id != null);
+  const profiled = !title.locked && title.profile_id != null;
+  const judged = held && upgradeWord(held, profiled);
   const choices = useChoices();
   const profile = choices.status === "ready" ? choices.value.profiles.find((one) => one.id === title.profile_id) : undefined;
   const level = held?.level != null ? profile?.levels[held.level - 1] : undefined;
@@ -654,15 +656,27 @@ function Facts(props: {
             minutes={spanMinutes(part?.running)}
           />
         </dd>
-        {judged && (
+        {held && profiled && (
           <>
             {/* The Level the held file meets, and whether a better one is looked for. */}
             <dt>Level</dt>
             <dd>
               {level ? levelLabel(level) : "None"}
-              {!level && <Help text={judged.help} about="Level" />}
-              {" · "}
-              <span className="pill">{judged.word}</span>
+              {judged && (
+                <>
+                  {" · "}
+                  <span className="pill">{judged.word}</span>
+                </>
+              )}
+              <Help
+                text={
+                  <>
+                    <span className="tip-line">{tipText(judged?.word === "Upgrade" ? "title.level_upgrade" : judged?.word === "Top" ? "title.level_top" : "title.level")}</span>
+                    {!level && <span className="tip-line">{capitalized((held.unmet ?? "no Level").replace(/^of /, ""))}</span>}
+                  </>
+                }
+                about="Level"
+              />
             </dd>
           </>
         )}

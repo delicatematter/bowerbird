@@ -338,30 +338,34 @@ function MoveTo({ title, onDone }: { title: Title; onDone: () => void }) {
       {!plan && planning.pending && <Loading />}
       {plan && (
         <div className="move-to">
-          <span>
-            <label htmlFor={select}>Media path</label>{" "}
-            <select
-              id={select}
-              autoFocus
-              value={chosen ?? ""}
-              disabled={busy}
-              onChange={(e) => {
-                setChosen(e.target.value);
-                void preview(e.target.value);
-              }}
-            >
-              {chosen === undefined && (
-                <option value="" disabled>
-                  None
-                </option>
-              )}
-              {plan.offered.map((id) => (
-                <option key={id} value={id}>
-                  {id === plan.by_rules ? `${id} · ${BY_RULES_LABEL}` : id}
-                </option>
-              ))}
-            </select>
-          </span>
+          <dl className="facts">
+            <dt>
+              <label htmlFor={select}>Media path</label>
+            </dt>
+            <dd>
+              <select
+                id={select}
+                autoFocus
+                value={chosen ?? ""}
+                disabled={busy}
+                onChange={(e) => {
+                  setChosen(e.target.value);
+                  void preview(e.target.value);
+                }}
+              >
+                {chosen === undefined && (
+                  <option value="" disabled>
+                    None
+                  </option>
+                )}
+                {plan.offered.map((id) => (
+                  <option key={id} value={id}>
+                    {id === plan.by_rules ? `${id} · ${BY_RULES_LABEL}` : id}
+                  </option>
+                ))}
+              </select>
+            </dd>
+          </dl>
           {plan.files.length > 0 && (
             <div className="table-scroll">
               <table className="stack">
