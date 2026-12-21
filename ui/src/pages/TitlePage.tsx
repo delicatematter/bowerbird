@@ -105,6 +105,7 @@ import {
   RELEASE_CHOICE_LABEL,
   linesOutDate,
   shownError,
+  keptApartReason,
 } from "../words";
 import type { PickAt } from "../release-pick";
 import { TitlePick, partsOf, useSeasonRead } from "../title-pick";
@@ -439,7 +440,7 @@ const keptApartChanged = (titleId: string) => (change: LiveMessage) =>
   picksChanged(change) || (change.kind === "event" && named(change.event).titles.includes(titleId));
 
 /**
- * Same as, for each open `not_merged` naming this Title, with its reason; else a pending Want's refusal. Then the
+ * Same as, for each open `not_merged` naming this Title, with its reason constant; else a pending Want's refusal. Then the
  * pair's files from Library Doctor's `duplicate`: Keep this removes the other Title and closes the Warning (8.48).
  */
 function KeptApart({ title, attempt }: { title: Title; attempt: MatchAttempt }) {
@@ -468,7 +469,13 @@ function KeptApart({ title, attempt }: { title: Title; attempt: MatchAttempt }) 
         return (
           <p key={warning.id}>
             Same as <Link to={`/titles/${other.id}`}>{nameAndYear(other.name, other.year)}</Link>
-            {warning.reason && <span className="muted"> · {warning.reason}</span>}
+            {warning.reason && (
+              <>
+                {" · "}
+                <code>{keptApartReason(warning.reason)}</code>
+                <Help text={warning.reason} about={keptApartReason(warning.reason)} />
+              </>
+            )}
           </p>
         );
       })}

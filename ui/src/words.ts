@@ -665,6 +665,25 @@ export function fileFactLines(fact: FileFact, side: FileFacts): string[] {
   }
 }
 
+/**
+ * A `not_merged` Warning's stored reason as its constant (#3117 follow-up): `want::kept_apart_by` writes one of these
+ * fixed shapes, older builds' rows too. The words stay behind the `?`.
+ */
+const KEPT_APART: [RegExp, string][] = [
+  [/^their other ids differ$/, "ids_differ"],
+  [/ has a Profile$/, "has_profile"],
+  [/ is Locked$/, "locked"],
+  [/ has a picked Media path$/, "picked_media_path"],
+  [/ was removed$/, "removed"],
+  [/ has a request$/, "has_want"],
+  [/ has a download$/, "has_download"],
+  [/ has a Warning$/, "has_warning"],
+  [/^both hold or fetch /, "both_hold"],
+  [/ holds .+ twice$/, "held_twice"],
+];
+
+export const keptApartReason = (stored: string) => KEPT_APART.find(([shape]) => shape.test(stored))?.[1] ?? "kept_apart";
+
 /** A stored Level name as the page writes it: older builds stored `level 2, 1080p` (#3108). */
 export const levelName = (stored: string) => stored.replace(/^level\b/, "Level");
 
