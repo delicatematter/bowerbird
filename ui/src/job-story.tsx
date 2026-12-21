@@ -4,6 +4,7 @@ import { Th } from "./columns";
 import type { ReactNode } from "react";
 import { Empty, Joined, ReleaseName, sameRelease, When } from "./common";
 import { ChoosingTable } from "./choosing";
+import { foundCount } from "./found-count";
 import { Comparisons, FileCompared } from "./comparison";
 import { MissedWords } from "./missed-words";
 import { ReleaseTable } from "./release-table";
@@ -91,13 +92,12 @@ function AttemptStory({ steps, choosing, held }: { steps: StepResult[]; choosing
   );
   return (
     <>
-      {/* Retention drops an old Job's judged Releases; its choose step still counts them. */}
       <Seen
         steps={steps}
         offered={offered}
         picked={picked}
         held={held}
-        distinct={chosen?.distinct || missed?.missed.releases || offered.length}
+        counted={chosen?.distinct || missed?.missed.releases}
       />
       {choosing ? (
         <>
@@ -190,14 +190,13 @@ const sizeWords = (judged: Judged) =>
 const perHourWords = (judged: Judged) =>
   judged.per_hour == null ? "–" : `${judged.per_hour}${judged.running_assumed ? " (assumed)" : ""}`;
 
-function Seen(props: { steps: StepResult[]; offered: Offered[]; picked?: Offered; held: string[]; distinct: number }) {
-  const { steps, offered, picked, held, distinct } = props;
+function Seen(props: { steps: StepResult[]; offered: Offered[]; picked?: Offered; held: string[]; counted?: number }) {
+  const { steps, offered, picked, held, counted } = props;
   const names = useNames();
   const searched = steps.flatMap((step) => (step.detail?.name === "searched" ? [{ step, detail: step.detail }] : []));
   if (searched.length === 0 && offered.length === 0) return null;
   const ok = searched.filter(({ step }) => step.outcome === "ok");
-  // Before Decide judged them, the sightings are all there is to count.
-  const total = distinct || ok.reduce((sum, { detail }) => sum + detail.releases, 0);
+  const total = foundCount(offered.length, counted, ok.reduce((sum, { detail }) => sum + detail.releases, 0));
   const feed = ok.some(({ detail }) => detail.feed);
   const failed = searched.filter(({ step }) => step.outcome !== "ok");
   const table = (
