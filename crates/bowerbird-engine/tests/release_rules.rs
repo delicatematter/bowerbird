@@ -264,15 +264,15 @@ async fn by_default_only_the_original_is_taken() {
     }
 }
 
-/// `[original, hungarian]`: inside one Level the original wins, whatever the sizes and
-/// seeders. A `HUN` Release is taken only when its Level has no original.
+/// `[original, hungarian]`: inside one Level the original wins on its `later_language` points
+/// (#3135). A `HUN` Release is taken only when its Level has no original.
 #[tokio::test]
 async fn an_earlier_language_wins_inside_a_level() {
     use Language::{Hungarian, Original};
     let decided =
         Decided::in_languages(&[Original, Hungarian], vec![plain(), hungarian(HUN)]).await;
     assert_eq!(decided.taken, [PLAIN]);
-    assert_eq!(decided.decided_by(), "language");
+    assert_eq!(decided.decided_by(), "score");
     assert_eq!(
         decided.chosen()["reason"],
         "best of 2 Releases: Level 2, 1080p, Original"
@@ -284,7 +284,7 @@ async fn an_earlier_language_wins_inside_a_level() {
     let decided =
         Decided::in_languages(&[Hungarian, Original], vec![plain(), hungarian(HUN)]).await;
     assert_eq!(decided.taken, [HUN]);
-    assert_eq!(decided.decided_by(), "language");
+    assert_eq!(decided.decided_by(), "score");
 
     let decided = Decided::in_languages(&[Hungarian, Original], vec![plain()]).await;
     assert_eq!(decided.taken, [PLAIN]);

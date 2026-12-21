@@ -2923,7 +2923,6 @@ mod tests {
                 let rank = |release: &Release, revision: u8| {
                     let rank = Rank {
                         level: 0,
-                        place: None,
                         score: bowerbird_core::Score::default(),
                         bytes_per_hour: None,
                         revision,
@@ -3417,6 +3416,7 @@ mod tests {
                         spoken: bowerbird_core::Spoken {
                             language: bowerbird_core::Language::Original,
                             place: Some(0),
+                            later_by: 0,
                             alone: true,
                         },
                         audio: vec![bowerbird_core::Language::Original],

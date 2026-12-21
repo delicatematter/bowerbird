@@ -292,7 +292,7 @@ async fn a_held_film_whose_audio_tracks_state_a_dub_is_judged_by_them_in_every_r
         ("the Job's step", &served.step),
         ("the pick list", &served.listed),
     ] {
-        assert_eq!(compared["reason"], "language_up", "{reader}: {compared:#}");
+        assert_eq!(compared["reason"], "score_up", "{reader}: {compared:#}");
     }
     for compared in [&served.step, &served.listed, &served.explained] {
         assert_eq!(compared["held"]["language"], "hungarian", "{compared:#}");

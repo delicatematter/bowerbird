@@ -26,7 +26,10 @@ text_enum! {
         LevelDown = "level_down",
         /// The Release's language is not on `engine.languages`.
         LanguageUnlisted = "language_unlisted",
+        /// Removed in #3135: the language is the score's `later_language` row. Older events
+        /// still read.
         LanguageUp = "language_up",
+        /// Removed in #3135, as `LanguageUp`.
         LanguageDown = "language_down",
         /// The score is higher than the file's by at least `engine.min_increase` for the
         /// Title's Kind (#2756).
@@ -52,7 +55,8 @@ text_enum! {
         Only = "only",
         /// A better Level of the Profile.
         Level = "level",
-        /// Earlier on `engine.languages`.
+        /// Earlier on `engine.languages`, removed in #3135: the language is the score's
+        /// `later_language` row, and older events still read.
         Language = "language",
         /// A higher score (#2657).
         Score = "score",

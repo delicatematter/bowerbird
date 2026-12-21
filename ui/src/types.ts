@@ -775,7 +775,7 @@ export type Comparison = {
 };
 
 /** Why a Release betters, or does not better, the file it would replace (BEHAVIORS 2.3). */
-export type ComparisonReason = "level_up" | "level_down" | "language_up" | "language_down" | "held_pre_release" | "held_no_level" | "held_incomplete" | "language_unlisted" | "score_up" | "score_short" | "done" | "file_shared" | "picked" | "locked";
+export type ComparisonReason = "level_up" | "level_down" | "held_pre_release" | "held_no_level" | "held_incomplete" | "language_unlisted" | "language_up" | "language_down" | "score_up" | "score_short" | "done" | "file_shared" | "picked" | "locked";
 
 export type ConfigAction = "create" | "delete" | "update" | "reset";
 
@@ -1014,7 +1014,7 @@ export type ExplainedRelease = {
   rank: number;
   /** One per Rule, in chain order. */
   rules: RuleDecision[];
-  /** What ranks it inside its Level and language; absent when it meets no Level. */
+  /** What ranks it inside its Level; absent when it meets no Level. */
   score: Score | null;
   /**
    * The Release against the held file it would replace, the first it does not better;
@@ -2941,7 +2941,7 @@ export type PlannedChoice = {
 };
 
 /** One row of a score. */
-export type Point = "full_season" | "upscaled" | "multilanguage" | "recorded_from_tv" | "hdr" | "dolby_vision" | "hdr10_plus" | "dolby_vision_alone" | "on_target" | "level" | "tracker" | "capped";
+export type Point = "full_season" | "upscaled" | "multilanguage" | "recorded_from_tv" | "hdr" | "dolby_vision" | "hdr10_plus" | "dolby_vision_alone" | "on_target" | "level" | "later_language" | "tracker" | "capped";
 
 /**
  * What we look for: Levels best first, and how long to collect releases before choosing.

@@ -8,7 +8,7 @@ export const TUNER_PATH = "/settings/tuner";
 type Numbered = Exclude<Point, "tracker">;
 
 /** The rows of `engine.points`, in the page's order. */
-const POINT_ROWS: Numbered[] = ["full_season", "upscaled", "multilanguage", "recorded_from_tv", "hdr", "dolby_vision", "hdr10_plus", "dolby_vision_alone", "on_target"];
+const POINT_ROWS: Numbered[] = ["full_season", "upscaled", "later_language", "multilanguage", "recorded_from_tv", "hdr", "dolby_vision", "hdr10_plus", "dolby_vision_alone", "on_target"];
 export const POINTS: [Numbered, string][] = POINT_ROWS.map((point) => [point, POINT_WORDS[point]]);
 
 export type Engine = { points: Record<string, number>; min_increase: Record<string, number>; languages: unknown; upgrade_language_when_done: unknown };

@@ -6,7 +6,7 @@ use std::sync::Arc;
 use bowerbird_core::{
     CallContext, Comparison, DownloadLink, ErrorKind, ExternalIds, Kind, Language, Languages,
     Operation, OperationError, ParsedRelease, Quality, Release, ReleaseLanguage, Score, Size, Span,
-    Spoken, Tag, Title, language_words, words,
+    Tag, Title, words,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -104,7 +104,7 @@ pub struct ExplainedRelease {
     pub why: String,
     /// The Level it meets, 1 being best; absent when the Profile refuses it.
     pub level: Option<usize>,
-    /// What ranks it inside its Level and language; absent when it meets no Level.
+    /// What ranks it inside its Level; absent when it meets no Level.
     pub score: Option<Score>,
     pub on_target: bool,
     /// A Rate, `17.5GB/h`, to the places its Level's ends have; absent when the size is
@@ -134,8 +134,6 @@ pub struct ExplainedRelease {
     level_name: String,
     #[serde(skip)]
     ranked: Option<Rank>,
-    #[serde(skip)]
-    spoken: Spoken,
 }
 
 /// `engine.languages` as saved now; a closure because the engine depends on this crate.
@@ -523,7 +521,6 @@ pub fn judge(
                 .map(|fit| fit_words(profile, &fit))
                 .unwrap_or_default(),
             ranked,
-            spoken,
         });
     }
     rank(&mut explained, &|level| profile.takes_largest(level));
@@ -569,9 +566,6 @@ fn rank(releases: &mut [ExplainedRelease], takes_largest: &dyn Fn(usize) -> bool
         [best, next, ..] if best.takeable() && next.takeable() => {
             match (&best.ranked, &next.ranked) {
                 (Some(ranked), Some(other)) => match ranked.decided_by(other) {
-                    DecidedBy::Language => {
-                        format!(", {} audio", language_words(best.spoken.language))
-                    }
                     DecidedBy::Score => {
                         format!(", score {} over {}", ranked.score.total, other.score.total)
                     }
@@ -873,10 +867,7 @@ mod tests {
         assert!(to_original.decision.verdict == Verdict::Accept, "not a dub");
         let upgrade = to_original.upgrade.unwrap();
         assert!(upgrade.better, "{upgrade:?}");
-        assert_eq!(
-            words::comparison_line(&upgrade),
-            "language_up · hungarian → original"
-        );
+        assert_eq!(words::comparison_line(&upgrade), "score_up · 8714 → 10714");
         let to_dub = explained(korean, hungarian);
         assert!(!to_dub.upgrade.unwrap().better, "{}", to_dub.why);
     }

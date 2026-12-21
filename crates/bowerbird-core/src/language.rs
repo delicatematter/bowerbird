@@ -87,6 +87,7 @@ impl Languages {
         Spoken {
             language,
             place: self.place(language),
+            later_by: self.place(language).unwrap_or(self.order.len()),
             alone: !several_tracks && self.audio(stated).len() == 1,
         }
     }
@@ -160,6 +161,9 @@ pub struct Spoken {
     pub language: Language,
     /// 0 first; `None` when the list does not take it.
     pub place: Option<usize>,
+    /// Places after the first, each worth `later_language` points (#3135): one after the
+    /// last when the list does not take it.
+    pub later_by: usize,
     /// Its name states no other language. Below the place, it betters one held beside
     /// another (#2103).
     pub alone: bool,

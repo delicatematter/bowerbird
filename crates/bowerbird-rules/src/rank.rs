@@ -42,8 +42,7 @@ pub struct Scored<'a> {
 pub struct Rank {
     /// Best being 0.
     pub level: usize,
-    /// Its place on `engine.languages`; `None` when the list does not take it.
-    pub place: Option<usize>,
+    /// Its language is the `later_language` row (#3135).
     pub score: Score,
     /// Breaks an equal score: larger first.
     pub bytes_per_hour: Option<u64>,
@@ -67,7 +66,6 @@ impl Rank {
     pub fn new(profile: &CompiledProfile, scored: Scored<'_>, listed: Listed) -> Rank {
         Rank {
             level: scored.fit.level,
-            place: scored.spoken.place,
             score: profile.score(scored),
             bytes_per_hour: scored.fit.bytes_per_hour,
             revision: listed.revision,
@@ -122,10 +120,6 @@ impl Rank {
             (
                 Reverse(self.level).cmp(&Reverse(other.level)),
                 DecidedBy::Level,
-            ),
-            (
-                lower_first(self.place).cmp(&lower_first(other.place)),
-                DecidedBy::Language,
             ),
             (self.score.total.cmp(&other.score.total), DecidedBy::Score),
             (
@@ -196,7 +190,6 @@ mod tests {
     fn rank(name: &str) -> Rank {
         Rank {
             level: 1,
-            place: Some(1),
             score: Score::default(),
             bytes_per_hour: Some(15 * GB),
             revision: 1,
@@ -223,7 +216,6 @@ mod tests {
         type Change = fn(&mut Rank);
         let cases: &[(Change, DecidedBy)] = &[
             (|r| r.level = 0, DecidedBy::Level),
-            (|r| r.place = Some(0), DecidedBy::Language),
             (|r| r.score = score(5000), DecidedBy::Score),
             (|r| r.bytes_per_hour = Some(25 * GB), DecidedBy::Size),
             (|r| r.revision = 2, DecidedBy::Revision),
@@ -370,5 +362,81 @@ mod tests {
         assert_eq!(single.score.of(Point::FullSeason), 0);
         assert!(single > pack, "{single:?} {pack:?}");
         assert_eq!(single.decided_by(&pack), DecidedBy::Level);
+    }
+
+    /// Under `4k-web`, a two-hour film in `engine.languages` `[original, hungarian]`, the
+    /// Title's own language unknown, ranked from its name at `mb_per_hour`.
+    fn dune(name: &str, mb_per_hour: u64) -> Rank {
+        use crate::running::{Measured, Running};
+        use bowerbird_core::Title;
+        use bowerbird_core::id::ProfileId;
+        let profile = (crate::Profiles::builtin())
+            .compiled(&ProfileId::new("4k-web"))
+            .unwrap();
+        let title: Title = serde_json::from_value(serde_json::json!({
+            "id": bowerbird_core::id::TitleId::generate(), "kind": "film", "name": "Dune",
+            "year": 2021, "ids": {}, "profile_id": null, "locked": false,
+            "removed": false, "needs_pick": false, "tags": [],
+        }))
+        .unwrap();
+        let languages = Languages::new(&[Language::Original, Language::Hungarian], &title);
+        let quality = crate::parser::for_kind(Kind::Film).parse(name).quality;
+        let measured = Measured {
+            bytes: Some(mb_per_hour * 1_000_000 * 2),
+            running: Running::known(120),
+            hdr_unread: false,
+        };
+        let fit = profile.fit(&quality, measured).unwrap();
+        let indexer = IndexerId::new("a");
+        Rank::collected(
+            &profile,
+            Kind::Film,
+            &languages,
+            name,
+            None,
+            fit,
+            Some(50),
+            &indexer,
+            &TrackerOrder::default(),
+            ReleaseId::of(&indexer, name),
+        )
+    }
+
+    /// On target at 10 GB/h with Dolby Vision over HDR10: 1,250 points before its language.
+    fn hungarian_dolby_vision() -> Rank {
+        let dub = dune(
+            "Dune.2021.2160p.WEB-DL.HUN.DDP5.1.DV.HDR10.H.265-GRP",
+            10_000,
+        );
+        assert_eq!(dub.score.of(Point::LaterLanguage), -2000);
+        assert_eq!(dub.score.total, 10_000 + 1250 - 2000);
+        dub
+    }
+
+    /// #3135: a Release in a later language scores `later_language` −2000, so the original
+    /// wins over a gap of up to 2,000 other points. Here the dub's 1,250 beats the original's
+    /// 83 at 4.5 GB/h by 1,167, and the original still ranks first.
+    ///
+    /// Mutation: `later_language` read as 0: the dub ranks first.
+    #[test]
+    fn a_preferred_language_outweighs_a_quality_gap_under_two_thousand() {
+        let original = dune("Dune.2021.2160p.WEB-DL.DDP5.1.H.265-GRP", 4500);
+        assert_eq!(original.score.total, 10_000 + 83);
+        let dub = hungarian_dolby_vision();
+        assert!(original > dub, "{original:?} {dub:?}");
+        assert_eq!(original.decided_by(&dub), DecidedBy::Score);
+    }
+
+    /// #3135: past 2,000 the points win. An upscaled original at 4.5 GB/h scores −917 against
+    /// the dub's −750: a gap of 2,167, so the dub ranks first.
+    ///
+    /// Mutation: the language ranked before the score: the original ranks first.
+    #[test]
+    fn a_quality_gap_over_two_thousand_outweighs_a_preferred_language() {
+        let upscaled = dune("Dune.2021.2160p.UPSCALED.WEB-DL.DDP5.1.H.265-GRP", 4500);
+        assert_eq!(upscaled.score.total, 10_000 + 83 - 1000);
+        let dub = hungarian_dolby_vision();
+        assert!(dub > upscaled, "{dub:?} {upscaled:?}");
+        assert_eq!(dub.decided_by(&upscaled), DecidedBy::Score);
     }
 }

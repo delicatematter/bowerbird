@@ -27,6 +27,7 @@ export const HINTS: Record<string, string> = {
   "engine.points.full_season": "Points for a whole season in one download.",
   "engine.points.hdr": "Points for HDR, where the Level prefers HDR.",
   "engine.points.hdr10_plus": "Extra points for HDR10+, on top of HDR.",
+  "engine.points.later_language": "Points for each place after your first language.",
   "engine.points.multilanguage": "Points for a Release with more than one audio language.",
   "engine.points.on_target": "Points for a file at the Level's target size.",
   "engine.points.recorded_from_tv": "Points for a TV recording, like HDTV.",

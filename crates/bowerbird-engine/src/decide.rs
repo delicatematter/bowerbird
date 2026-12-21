@@ -81,7 +81,6 @@ impl Judged {
     pub(crate) fn rank(&self) -> Rank {
         Rank {
             level: self.fit.map_or(usize::MAX, |fit| fit.level),
-            place: self.spoken.place,
             score: self.score.clone(),
             bytes_per_hour: self.fit.and_then(|fit| fit.bytes_per_hour),
             revision: self.revision,

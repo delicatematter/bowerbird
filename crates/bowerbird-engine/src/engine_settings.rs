@@ -39,7 +39,8 @@ pub struct EngineSettings {
     /// Audio languages to take, best first.
     ///
     /// `original` is the film's or show's own. A release is in the first language its name
-    /// states, or in `original` when it states none. Inside one Level, earlier wins.
+    /// states, or in `original` when it states none. Each place after the first adds
+    /// `points.later_language`.
     #[schemars(schema_with = "chosen_languages")]
     pub languages: Vec<Language>,
     /// Let a done film or show upgrade to a better language.
@@ -48,7 +49,7 @@ pub struct EngineSettings {
     /// `languages`, or the same one alone where the file holds it beside another. When off, a
     /// done Want takes only a higher Level. An open Want is the same either way.
     pub upgrade_language_when_done: bool,
-    /// Points that rank Releases inside a Level and language.
+    /// Points that rank Releases inside a Level.
     ///
     /// A Release's score is the sum of those that apply to it. A higher Level always wins first.
     pub points: Points,

@@ -164,6 +164,11 @@ impl CompiledProfile {
     pub fn score(&self, scored: Scored<'_>) -> Score {
         let (points, quality) = (&self.points, scored.quality);
         let mut score = Score::default();
+        score.add(
+            Point::LaterLanguage,
+            i64::from(points.later_language)
+                .saturating_mul(i64::try_from(scored.spoken.later_by).unwrap_or(i64::MAX)),
+        );
         let mut add = |point, applies: bool, value: i32| {
             if applies {
                 score.add(point, i64::from(value));
@@ -375,8 +380,8 @@ impl CompiledProfile {
     }
 
     /// [`CompiledProfile::upgrade`] for a done Want: a higher Level, any Level for a file that
-    /// meets none, a score higher by the minimum increase at the same Level and language
-    /// standing (#2756), and with [`WhenDone::LevelOrLanguage`] a better language standing.
+    /// meets none, a score higher by the minimum increase at the same Level (#2756, #3135),
+    /// and with [`WhenDone::LevelOrLanguage`] a better language standing.
     pub fn upgrade_when_done(
         &self,
         held: HeldFile<'_>,
@@ -440,9 +445,9 @@ impl CompiledProfile {
         }
     }
 
-    /// Better as a Release ranks (BEHAVIORS 2.3): a higher Level, then at the same Level an
-    /// earlier language, then a score higher than the file's by `engine.min_increase` for `kind`,
-    /// on target or not (2.5). Neither side counts `full_season`: an episode is no better for
+    /// Better as a Release ranks (BEHAVIORS 2.3): a higher Level, then at the same Level a
+    /// score higher than the file's by `engine.min_increase` for `kind`, its language among
+    /// the points (#3135). Neither side counts `full_season`: an episode is no better for
     /// coming in a pack (4.5). A language the list does not take betters nothing, not even a
     /// CAM.
     pub fn upgrade(
@@ -452,7 +457,7 @@ impl CompiledProfile {
         provenance: &Provenance,
         kind: Kind,
     ) -> Comparison {
-        let (on_disk, measured, held_in) = held;
+        let (on_disk, measured, _) = held;
         let fitted = self.fit(on_disk, measured);
         let held_facts = self.facts(held, provenance);
         let score = self.score(Scored {
@@ -484,17 +489,12 @@ impl CompiledProfile {
             ComparisonReason::HeldPreRelease
         } else if let (Ok(held), Some(held_score)) = (fitted, &held_facts.score) {
             // Rank's own order, so choosing and replacing cannot disagree.
-            let language = lower_first(candidate_in.place).cmp(&lower_first(held_in.place));
             if candidate.level != held.level {
                 if candidate.level < held.level {
                     ComparisonReason::LevelUp
                 } else {
                     ComparisonReason::LevelDown
                 }
-            } else if language.is_gt() {
-                ComparisonReason::LanguageUp
-            } else if language.is_lt() {
-                ComparisonReason::LanguageDown
             } else if score.replaces(held_score, self.min_increase.of(kind)) {
                 ComparisonReason::ScoreUp
             } else {
@@ -707,6 +707,7 @@ mod tests {
     const ORIGINAL: Spoken = Spoken {
         language: bowerbird_core::Language::Original,
         place: Some(0),
+        later_by: 0,
         alone: true,
     };
 
@@ -829,8 +830,8 @@ mod tests {
                 (&uhd, film(40), spoken(Original)),
                 any(),
                 false,
-                ComparisonReason::LanguageUp,
-                ["hungarian", "original"],
+                ComparisonReason::ScoreUp,
+                ["9000", "11000"],
             ),
             (
                 &four_k,
@@ -838,8 +839,8 @@ mod tests {
                 (&uhd, film(40), spoken(Hungarian)),
                 any(),
                 false,
-                ComparisonReason::LanguageDown,
-                ["original", "hungarian"],
+                ComparisonReason::ScoreShort,
+                ["11000", "9000"],
             ),
             (
                 &four_k,
@@ -973,7 +974,10 @@ mod tests {
             );
             seen.push(reason);
         }
+        // Decide's own, and the two no comparison gives since #3135.
         let decide = [
+            ComparisonReason::LanguageUp,
+            ComparisonReason::LanguageDown,
             ComparisonReason::HeldIncomplete,
             ComparisonReason::FileShared,
             ComparisonReason::Picked,
@@ -1146,6 +1150,44 @@ mod tests {
                 "{held_in} {held_gb} -> {offered_in} {gb}: {upgrade:?}"
             );
         }
+    }
+
+    /// #3135: each place after the first on `engine.languages` adds `later_language` as its
+    /// own row, for a held file and a Release alike. The first adds none, and a file in a
+    /// language off the list counts one place after the last.
+    ///
+    /// Mutation: `later_by` 0 for a language off the list: the French row reads 0.
+    #[test]
+    fn the_language_is_its_own_row_of_every_score() {
+        use bowerbird_core::Language::{French, Hungarian, Original};
+        let row = |profile: &CompiledProfile, language| {
+            let score = (profile.facts((&uhd(), film(40), spoken(language)), &UNKNOWN))
+                .score
+                .unwrap();
+            (score.parts.iter())
+                .find(|part| part.point == Point::LaterLanguage)
+                .map(|part| part.points)
+        };
+        let profile = four_k();
+        assert_eq!(
+            [Original, Hungarian, French].map(|language| row(&profile, language)),
+            [None, Some(-2000), Some(-4000)]
+        );
+        let tried = four_k().with_points(Points {
+            later_language: -300,
+            ..Points::default()
+        });
+        assert_eq!(row(&tried, Hungarian), Some(-300));
+        let fit = profile.fit(&uhd(), film(40)).unwrap();
+        let compared = profile.upgrade(
+            (&uhd(), film(40), spoken(Original)),
+            (&uhd(), &fit, spoken(Hungarian)),
+            &UNKNOWN,
+            Kind::Film,
+        );
+        let offered = compared.release.score.unwrap();
+        assert_eq!(offered.of(Point::LaterLanguage), -2000);
+        assert_eq!(compared.reason, ComparisonReason::ScoreShort);
     }
 
     #[test]

@@ -19,7 +19,7 @@
 **Revisit if:** Fetch, Process or Place need grouping too.
 
 ### Among equals: the Revision, seeders, the Release id
-**Chose:** after Level, language, score and the larger ([choosing.md](choosing.md)), `bowerbird_rules::Rank` takes the higher Revision, then more seeders by order of magnitude, then the lower Release id. Decide, `release_explain` (which has no Tracker, so skips the Tracker's number) and the Feed's pick share it.
+**Chose:** after Level, score and the larger ([choosing.md](choosing.md)), `bowerbird_rules::Rank` takes the higher Revision, then more seeders by order of magnitude, then the lower Release id. Decide, `release_explain` (which has no Tracker, so skips the Tracker's number) and the Feed's pick share it.
 **Over:** the first found (Trackers in id order, each in its listing order); exact seeder counts.
 **Because:** a PROPER fixes a broken release, and a healthy torrent finishes. Magnitudes keep 51 against 50 from deciding anything. A Tracker a person prefers gets points in the Tuner, which rank above all of these; `searching.priority` went in #3083. Unknown sits above none because a site may omit seeders, while none is a dead torrent. The Release id makes the pick independent of which Tracker answered first, so the same inputs always give the same pick.
 **Revisit if:** seeders should outrank closeness to the target.
