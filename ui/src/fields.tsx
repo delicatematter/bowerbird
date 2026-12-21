@@ -106,6 +106,8 @@ type Draft = {
   failed?: OperationError;
   /** True once nothing refused it. With `stay`, a form's `onSaved` is not called: it stays open. */
   save: (stay?: boolean) => Promise<boolean>;
+  /** Its Save bar where a group's heading holds it, for the first group it saves to draw, with `failed` under it. */
+  bar?: ReactNode;
   /** The Config items the last save wrote, with what it says of each (an Adapter's `hosts_added`). */
   written: Written[];
 };
@@ -172,8 +174,9 @@ function stopAt() {
 /**
  * Holds one page's edits, and its Save buttons at the top right and at the bottom. With `onSaved` it holds one form's
  * edits instead: the form draws its own Save (`DraftDialog`, `DraftPage`), and `onSaved` follows a save nothing refused.
+ * With `inHead`, its one Save bar stands on the heading line of the first group it saves (`Draft.bar`).
  */
-export function DraftProvider({ children, onSaved }: { children: ReactNode; onSaved?: () => void }) {
+export function DraftProvider({ children, onSaved, inHead }: { children: ReactNode; onSaved?: () => void; inHead?: boolean }) {
   const [settings, setSettings] = useState<Record<string, unknown>>({});
   const [items, setItems] = useState<ItemsDraft>({});
   const [schedules, setSchedules] = useState<SchedulesDraft>({});
@@ -354,7 +357,7 @@ export function DraftProvider({ children, onSaved }: { children: ReactNode; onSa
     setTried(false);
   };
 
-  const bar = (where: "top" | "bottom") => <SaveBar where={where} changes={changes} saving={saving} onSave={savePage} onCancel={cancel} />;
+  const bar = (where: "top" | "bottom" | "head") => <SaveBar where={where} changes={changes} saving={saving} onSave={savePage} onCancel={cancel} />;
 
   // Enter in a Field or a Schedule's row saves and Escape cancels, as in a form; a key in a form of its own, or
   // an Add box, is not ours.
@@ -390,6 +393,7 @@ export function DraftProvider({ children, onSaved }: { children: ReactNode; onSa
         attempt: () => setTried(true),
         failed,
         save,
+        bar: inHead ? bar("head") : undefined,
         written,
       }}
     >
@@ -398,20 +402,20 @@ export function DraftProvider({ children, onSaved }: { children: ReactNode; onSa
         children
       ) : (
         <div className="draft" onKeyDown={keys}>
-          {bar("top")}
-          {failed && <ErrorBox error={failed} />}
+          {!inHead && bar("top")}
+          {!inHead && failed && <ErrorBox error={failed} />}
           {children}
-          {bar("bottom")}
+          {!inHead && bar("bottom")}
         </div>
       )}
     </DraftContext.Provider>
   );
 }
 
-/** A page's count of changes, Save and Cancel, beside its head and again under its rows. */
-export function SaveBar(props: { where: "top" | "bottom"; changes: number; saving: boolean; onSave: Parameters<typeof SaveCancel>[0]["onSave"]; onCancel: () => void }) {
+/** A page's count of changes, Save and Cancel: beside its head and again under its rows, or on a group's heading line. */
+export function SaveBar(props: { where: "top" | "bottom" | "head"; changes: number; saving: boolean; onSave: Parameters<typeof SaveCancel>[0]["onSave"]; onCancel: () => void }) {
   const { where, changes } = props;
-  // The top bar stays, drawn disabled with nothing changed, so an edit moves no head action beside it (rule 34).
+  // The other bars stay, drawn disabled with nothing changed, so an edit moves nothing (rule 34).
   if (changes === 0 && where === "bottom") return null;
   return (
     <div className={`save-bar ${where}${changes > 0 ? "" : " idle"}`}>

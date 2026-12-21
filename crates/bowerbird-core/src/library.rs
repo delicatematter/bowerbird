@@ -4,6 +4,7 @@ use std::path::PathBuf;
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use crate::config::{ConfigKind, ValidationError, entry_field};
 use crate::id::{ConfigItemId, LibraryId, MediaPathId, ProfileId};
@@ -103,7 +104,7 @@ pub struct MediaPath {
     /// With no rules it takes only picks, defaults and what is here. The first Media path with a
     /// matching rule gets the Title. Media paths are tried top to bottom. A rule matches when the
     /// Title is that Kind and has all of the rule's Tags. A Title no rule takes goes to its Kind's
-    /// default.
+    /// default. A rule with no Tags makes this Media path its Kind's default.
     #[serde(default)]
     pub placement: Vec<PlacementRule>,
 }
@@ -117,7 +118,7 @@ pub struct PlacementRule {
     pub kind: Kind,
     /// The Title must have all these Tags.
     ///
-    /// If none, every film, or every show.
+    /// If none, every film, or every show: this Media path is that Kind's default.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[schemars(example = ["anime"])]
     pub tags: Vec<Tag>,
@@ -211,76 +212,6 @@ impl Library {
             .peekable();
         kinds.peek().is_some() && kinds.all(|kind| kind.is_show() == show)
     }
-
-    /// The Catch-all of `kind`: the first Media path with a rule naming it and no Tag.
-    pub fn catch_all(&self, kind: Kind) -> Option<&MediaPathId> {
-        self.media_paths
-            .iter()
-            .find(|media_path| {
-                media_path
-                    .placement
-                    .iter()
-                    .any(|rule| rule.kind == kind && rule.tags.is_empty())
-            })
-            .map(|media_path| &media_path.id)
-    }
-
-    /// Where a new `kind` Title with no Tags, no files and no pick goes, as
-    /// `media_path_choice::choose` places it: the Catch-all, else the default.
-    pub fn untagged_goes_to(&self, kind: Kind) -> Option<&MediaPathId> {
-        self.catch_all(kind).or_else(|| self.default_for(kind))
-    }
-
-    /// The Kinds whose untagged new Title goes to `id`.
-    pub fn takes_untagged(&self, id: &MediaPathId) -> Vec<Kind> {
-        [Kind::Film, Kind::Show]
-            .into_iter()
-            .filter(|kind| self.untagged_goes_to(*kind) == Some(id))
-            .collect()
-    }
-
-    /// The Media paths that take every Title `id` would get, in order: an earlier one for each
-    /// of its rules and, for each Kind it is the default of, that Kind's Catch-all wherever it
-    /// stands. Empty when some Title would still go to `id`, when `id` neither has a rule nor
-    /// is a default, or when it is unknown.
-    ///
-    /// A Title with exactly a rule's Tags matches an earlier rule only if that rule's Tags are a
-    /// subset, so comparing rule with rule misses no union of earlier rules.
-    pub fn covered_by(&self, id: &MediaPathId) -> Vec<MediaPathId> {
-        let mut covering: Vec<&MediaPathId> = Vec::new();
-        for kind in self.defaults_of(id) {
-            match self.catch_all(kind) {
-                Some(first) if first != id => covering.push(first),
-                _ => return Vec::new(),
-            }
-        }
-        let Some((at, own)) = self
-            .media_paths
-            .iter()
-            .enumerate()
-            .find(|(_, media_path)| media_path.id == *id)
-        else {
-            return Vec::new();
-        };
-        let earlier = &self.media_paths[..at];
-        for rule in &own.placement {
-            let first = earlier.iter().find(|media_path| {
-                media_path.placement.iter().any(|before| {
-                    before.kind == rule.kind
-                        && before.tags.iter().all(|tag| rule.tags.contains(tag))
-                })
-            });
-            let Some(first) = first else {
-                return Vec::new();
-            };
-            covering.push(&first.id);
-        }
-        self.media_paths
-            .iter()
-            .filter(|media_path| covering.contains(&&media_path.id))
-            .map(|media_path| media_path.id.clone())
-            .collect()
-    }
 }
 
 impl ConfigKind for Library {
@@ -299,6 +230,59 @@ impl ConfigKind for Library {
     /// #1854: deleting it drops every Media path at once, past the rule that keeps one.
     fn refuse_delete() -> Option<String> {
         Some("the Library is never deleted; remove a Media path from `media_paths`".to_owned())
+    }
+
+    /// A rule with no Tag takes its whole Kind, which is what a default does: the first Media
+    /// path with one becomes that Kind's default, and every such rule goes. Media paths with a
+    /// rule then come first, each group in its own order, so nothing stands above a rule that
+    /// takes all its Titles for being a default.
+    ///
+    /// An item without both defaults stays as it is, so the save asks for the one missing and,
+    /// until then, a Title no rule takes is refused (#2127).
+    fn settle(item: &mut Value) {
+        let Some(media_paths) = item.get("media_paths").and_then(Value::as_array) else {
+            return;
+        };
+        let takes_all = |rule: &Value| {
+            rule.get("tags")
+                .and_then(Value::as_array)
+                .is_none_or(Vec::is_empty)
+        };
+        let rules = |media_path: &Value| -> Vec<Value> {
+            let rules = media_path.get("placement").and_then(Value::as_array);
+            rules.cloned().unwrap_or_default()
+        };
+        let mut defaults = Vec::new();
+        for (kind, key) in [
+            (Kind::Film, "default_for_films"),
+            (Kind::Show, "default_for_shows"),
+        ] {
+            let of_kind = |rule: &Value| {
+                rule.get("kind").and_then(Value::as_str) == Some(kind.as_str()) && takes_all(rule)
+            };
+            let ids = || media_paths.iter().map(|media_path| &media_path["id"]);
+            let Some(set) = ids().find(|id| item.get(key) == Some(id)) else {
+                return;
+            };
+            let takes_kind = (media_paths.iter())
+                .find(|media_path| rules(media_path).iter().any(of_kind))
+                .map(|media_path| &media_path["id"]);
+            defaults.push((key, takes_kind.unwrap_or(set).clone()));
+        }
+        let mut settled = media_paths.clone();
+        for media_path in &mut settled {
+            if let Some(rules) = media_path
+                .get_mut("placement")
+                .and_then(Value::as_array_mut)
+            {
+                rules.retain(|rule| !takes_all(rule));
+            }
+        }
+        settled.sort_by_key(|media_path| rules(media_path).is_empty());
+        item["media_paths"] = settled.into();
+        for (key, id) in defaults {
+            item[key] = id;
+        }
     }
 
     fn validate(&self) -> Vec<ValidationError> {
@@ -335,6 +319,8 @@ impl ConfigKind for Library {
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
     use super::*;
 
     fn library() -> Library {
@@ -381,116 +367,94 @@ mod tests {
         }
     }
 
-    /// #2027: a Tag-rule Media path after the catch-alls takes nothing by rule; moved first, or
-    /// after a narrower rule, it does.
-    #[test]
-    fn a_media_path_earlier_rules_take_everything_from_is_covered() {
-        let rule = |kind, tags: &[&str]| PlacementRule {
-            kind,
-            tags: tags.iter().filter_map(|tag| Tag::new(tag)).collect(),
-        };
-        let standup = MediaPath {
-            placement: vec![
-                rule(Kind::Film, &["standup"]),
-                rule(Kind::Show, &["standup"]),
-            ],
-            ..media_path("standup", "/standup", Kind::Film)
-        };
-        let ids = |names: &[&str]| {
-            names
-                .iter()
-                .map(|n| MediaPathId::new(*n))
-                .collect::<Vec<_>>()
-        };
-        let mut checked = library();
-        checked
-            .media_paths
-            .push(media_path("shows", "/shows", Kind::Show));
-        checked.media_paths.push(standup.clone());
-        let covered = |library: &Library, id: &str| library.covered_by(&MediaPathId::new(id));
-        assert_eq!(covered(&checked, "standup"), ids(&["films", "shows"]));
-        assert_eq!(covered(&checked, "films"), ids(&[]));
-        assert_eq!(covered(&checked, "shows"), ids(&[]));
-
-        // Moved first, it takes stand-up before the catch-alls, and covers nothing itself.
-        checked.media_paths.rotate_right(1);
-        assert_eq!(covered(&checked, "standup"), ids(&[]));
-        assert_eq!(covered(&checked, "films"), ids(&[]));
-
-        // Only films are caught before it: its show rule still takes stand-up shows.
-        let mut half = library();
-        half.media_paths.push(standup.clone());
-        assert_eq!(covered(&half, "standup"), ids(&[]));
-
-        // An earlier rule needing more Tags takes only some of its Titles.
-        let mut narrower = library();
-        narrower.media_paths[0].placement = vec![rule(Kind::Film, &["standup", "1990s"])];
-        narrower.media_paths.push(MediaPath {
-            placement: vec![rule(Kind::Film, &["standup"])],
-            ..standup.clone()
-        });
-        assert_eq!(covered(&narrower, "standup"), ids(&[]));
-
-        // No rules: it takes only picks and what it holds, which nothing earlier takes.
-        let mut bare = library();
-        bare.media_paths.push(MediaPath {
-            placement: Vec::new(),
-            ..standup
-        });
-        assert_eq!(covered(&bare, "standup"), ids(&[]));
-
-        // A default counts only once both defaults are set (#2144).
-        checked.media_paths.rotate_left(1);
-        checked.default_for_films = Some(MediaPathId::new("standup"));
-        assert_eq!(covered(&checked, "standup"), ids(&["films", "shows"]));
-        checked.default_for_shows = Some(MediaPathId::new("shows"));
-        // #2205: every film goes to the films Catch-all, so its default takes none.
-        assert_eq!(covered(&checked, "standup"), ids(&["films", "shows"]));
-        // A default no Catch-all takes first still takes what no rule takes.
-        checked.media_paths[0].placement = vec![rule(Kind::Film, &["1990s"])];
-        assert_eq!(covered(&checked, "standup"), ids(&[]));
-        // A Catch-all after the default takes its Kind first too.
-        let mut later = library();
-        later.media_paths[0].placement = vec![rule(Kind::Film, &["standup"])];
-        later
-            .media_paths
-            .push(media_path("all", "/all", Kind::Film));
-        later.default_for_films = Some(MediaPathId::new("films"));
-        later.default_for_shows = Some(MediaPathId::new("films"));
-        assert_eq!(covered(&later, "films"), ids(&[]));
-        later.media_paths[1].placement.push(rule(Kind::Show, &[]));
-        assert_eq!(covered(&later, "films"), ids(&[]));
-        later.media_paths[0].placement.clear();
-        assert_eq!(covered(&later, "films"), ids(&["all"]));
+    fn settled(mut item: Value) -> Value {
+        Library::settle(&mut item);
+        let once = item.clone();
+        Library::settle(&mut item);
+        assert_eq!(item, once, "settled twice");
+        serde_json::from_value::<Library>(item.clone()).unwrap();
+        item
     }
 
-    /// #2205: the summary's "Films →" and "Shows →" are where `choose` puts an untagged Title.
+    fn at(id: &str, placement: Value) -> Value {
+        json!({"id": id, "path": format!("/{id}"), "placement": placement})
+    }
+
     #[test]
-    fn an_untagged_title_goes_to_the_catch_all_else_the_default() {
-        let mut checked = library();
-        checked.media_paths[0].placement = vec![PlacementRule {
-            kind: Kind::Film,
-            tags: vec![Tag::new("standup").unwrap()],
-        }];
-        checked
-            .media_paths
-            .push(media_path("series", "/series", Kind::Show));
-        checked.default_for_films = Some(MediaPathId::new("films"));
-        checked.default_for_shows = Some(MediaPathId::new("films"));
-        let goes =
-            |library: &Library, kind| library.untagged_goes_to(kind).map(ToString::to_string);
-        assert_eq!(goes(&checked, Kind::Film).as_deref(), Some("films"));
-        assert_eq!(goes(&checked, Kind::Show).as_deref(), Some("series"));
+    fn a_media_path_that_takes_everything_is_the_default_and_stands_below_every_rule() {
+        let anime = json!([{"kind": "show", "tags": ["anime"]}]);
+        let item = settled(json!({
+            "media_paths": [
+                at("movies", json!([{"kind": "film"}])),
+                at("tv", json!([{"kind": "show", "tags": []}])),
+                at("animated", anime.clone()),
+            ],
+            "default_for_films": "movies",
+            "default_for_shows": "tv",
+        }));
         assert_eq!(
-            checked.takes_untagged(&MediaPathId::new("films")),
-            [Kind::Film]
+            item,
+            json!({
+                "media_paths": [at("animated", anime), at("movies", json!([])), at("tv", json!([]))],
+                "default_for_films": "movies",
+                "default_for_shows": "tv",
+            })
         );
+    }
+
+    #[test]
+    fn a_media_path_given_a_rule_lands_last_of_those_with_one() {
+        let rule = |tag: &str| json!([{"kind": "show", "tags": [tag]}]);
+        let item = settled(json!({
+            "media_paths": [
+                at("anime", rule("anime")),
+                at("tv", json!([])),
+                at("kids", rule("kids")),
+                {"id": "attic", "path": "/attic"},
+                at("news", rule("news")),
+            ],
+            "default_for_films": "tv",
+            "default_for_shows": "tv",
+        }));
+        let ids: Vec<&str> = (item["media_paths"].as_array().unwrap().iter())
+            .filter_map(|media_path| media_path["id"].as_str())
+            .collect();
+        assert_eq!(ids, ["anime", "kids", "news", "tv", "attic"]);
+    }
+
+    /// It took every film before, so it still does.
+    #[test]
+    fn the_first_media_path_that_takes_everything_is_the_default_over_the_one_named() {
+        let item = settled(json!({
+            "media_paths": [
+                at("films", json!([{"kind": "film", "tags": ["standup"]}, {"kind": "film"}])),
+                at("more", json!([{"kind": "film"}])),
+                at("shows", json!([])),
+            ],
+            "default_for_films": "more",
+            "default_for_shows": "shows",
+        }));
+        assert_eq!(item["default_for_films"], "films");
         assert_eq!(
-            checked.takes_untagged(&MediaPathId::new("series")),
-            [Kind::Show]
+            item["media_paths"][0]["placement"],
+            json!([{"kind": "film", "tags": ["standup"]}])
         );
-        checked.default_for_shows = None;
-        assert_eq!(goes(&checked, Kind::Film), None);
+        assert_eq!(item["media_paths"][1], at("more", json!([])));
+    }
+
+    #[test]
+    fn a_library_missing_a_default_keeps_its_rules() {
+        for shows in [json!(null), json!("gone")] {
+            let item = json!({
+                "media_paths": [
+                    at("films", json!([{"kind": "film"}])),
+                    at("shows", json!([{"kind": "show"}])),
+                ],
+                "default_for_films": "films",
+                "default_for_shows": shows,
+            });
+            assert_eq!(settled(item.clone()), item);
+        }
     }
 
     #[test]

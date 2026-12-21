@@ -515,11 +515,7 @@ export type BowerbirdNothing = {
  * for it step by step, as Move to's By rules reads it.
  */
 export type ByRules = {
-  /**
-   * Its Kind's default, tried last; null while a default is missing. A default whose only
-   * rules for the Kind are untagged and end the column is this step, not one of `steps`, as
-   * the board draws it.
-   */
+  /** Its Kind's default, tried last; null while a default is missing. */
   default: PlacementStep | null;
   /**
    * The folder a new Title gets in the Media path that takes it; null when none takes it or
@@ -2573,12 +2569,6 @@ export type MediaPathReason = "already_there" | "picked" | "rule" | "default";
 
 export type MediaPathStatus = {
   /**
-   * The Media paths that take every Title its rules match, and every Title its default
-   * would take, so no new Title goes here; it still takes a pick and keeps its files. Empty
-   * when some new Title would still come here.
-   */
-  covered_by: MediaPathId[];
-  /**
    * The Kinds it is the default for: where a Title no rule takes goes. Empty while either
    * default is missing.
    */
@@ -2623,11 +2613,6 @@ export type MediaPathStatus = {
   scanning: boolean;
   /** As Config gives it; an unset filesystem is Plain. */
   storage: Storage;
-  /**
-   * The Kinds whose new Title with no Tags comes here: the first Media path with a rule
-   * naming the Kind and no Tag, else the Kind's default.
-   */
-  takes_untagged: Kind[];
   /** Its filesystem's size; absent with `free`. */
   total?: Size | null;
 };
@@ -2905,7 +2890,7 @@ export type PlacementRule = {
   /**
    * The Title must have all these Tags.
    * 
-   * If none, every film, or every show.
+   * If none, every film, or every show: this Media path is that Kind's default.
    */
   tags?: Tag[];
 };

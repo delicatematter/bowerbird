@@ -178,9 +178,7 @@ pub fn choose(
 pub struct ByRules {
     /// Each Media path with a placement rule for the Title's Kind, top to bottom.
     pub steps: Vec<PlacementStep>,
-    /// Its Kind's default, tried last; null while a default is missing. A default whose only
-    /// rules for the Kind are untagged and end the column is this step, not one of `steps`, as
-    /// the board draws it.
+    /// Its Kind's default, tried last; null while a default is missing.
     pub default: Option<PlacementStep>,
     /// Where the Title lands and by what; null when none takes it.
     pub lands: Option<Landing>,
@@ -209,7 +207,7 @@ bowerbird_core::text_enum! {
     pub enum LandsBy ("lands by") {
         /// A rule with Tags the Title has.
         Tag = "tag",
-        /// An untagged rule for its Kind.
+        /// An untagged rule for its Kind, in a Library still missing a default.
         Kind = "kind",
         /// Its Kind's default.
         Default = "default",
@@ -254,32 +252,16 @@ pub fn by_rules(library: &Library, title: &Title) -> ByRules {
         });
     }
     let fallback = library.default_for(title.kind);
-    let untagged_last = steps.last().is_some_and(|last| {
-        Some(&last.media_path_id) == fallback
-            && library
-                .media_path(&last.media_path_id)
-                .is_some_and(|media_path| {
-                    let mut rules = media_path.placement.iter();
-                    rules.all(|rule| rule.kind != title.kind || rule.tags.is_empty())
-                })
+    let default = fallback.map(|id| PlacementStep {
+        media_path_id: id.clone(),
+        verdict: if taken.is_some() {
+            PlacementVerdict::NotReached
+        } else {
+            PlacementVerdict::Takes
+        },
+        tags: Vec::new(),
     });
-    let default = if untagged_last {
-        steps.pop()
-    } else {
-        fallback.map(|id| PlacementStep {
-            media_path_id: id.clone(),
-            verdict: if taken.is_some() {
-                PlacementVerdict::NotReached
-            } else {
-                PlacementVerdict::Takes
-            },
-            tags: Vec::new(),
-        })
-    };
     let lands = match taken {
-        Some((media_path, _)) if untagged_last && Some(&media_path.id) == fallback => {
-            Some((media_path, LandsBy::Default))
-        }
         Some((media_path, rule)) if rule.tags.is_empty() => Some((media_path, LandsBy::Kind)),
         Some((media_path, _)) => Some((media_path, LandsBy::Tag)),
         None => fallback
@@ -606,6 +588,9 @@ media_paths:
         let mut library = library();
         library.default_for_films = Some(MediaPathId::new("movies"));
         library.default_for_shows = Some(MediaPathId::new("series"));
+        for media_path in &mut library.media_paths[3..] {
+            media_path.placement.clear();
+        }
         let none = TitleMediaPaths::default();
         for (kind, tags, by) in [
             (Kind::Film, &["standup"][..], LandsBy::Tag),
@@ -632,7 +617,7 @@ media_paths:
             assert_eq!(traced.lands, Some(landing), "{kind} {tags:?}");
         }
         let mut tagged = library.clone();
-        tagged.media_paths[4].placement[0].tags = vec![Tag::new("film").unwrap()];
+        tagged.media_paths[4].placement = vec![rule(Kind::Film, &["film"])];
         let untagged = by_rules(&tagged, &title(Kind::Film, &["film"]));
         let ends = untagged
             .steps
@@ -641,12 +626,6 @@ media_paths:
         assert_eq!(ends, Some("movies"), "a tagged default stays a step");
         assert_eq!(untagged.lands.map(|landing| landing.by), Some(LandsBy::Tag));
         let comedy = by_rules(&library, &title(Kind::Film, &["comedy"]));
-        let folded = comedy.default.as_ref().map(|step| step.verdict);
-        assert_eq!(
-            folded,
-            Some(PlacementVerdict::Takes),
-            "an untagged default is folded"
-        );
         let lacks: Vec<(&str, Vec<&str>)> = comedy
             .steps
             .iter()

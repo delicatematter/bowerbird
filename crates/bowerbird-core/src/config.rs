@@ -46,6 +46,10 @@ pub trait ConfigKind: Serialize + DeserializeOwned + JsonSchema + Send + Sync + 
         Vec::new()
     }
 
+    /// Puts an item that parses into the one shape this kind keeps, on every load and save, so
+    /// no reader meets another. The file on disk keeps its own until the next save.
+    fn settle(_item: &mut serde_json::Value) {}
+
     /// Why no item of this kind may have this id, such as a second Library or a built-in Adapter's.
     fn refuse_id(_id: &ConfigItemId) -> Option<String> {
         None

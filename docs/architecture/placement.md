@@ -18,6 +18,11 @@
 **Because:** every Title is a film or a show, so two defaults leave none without a place, and the person picked each one, so nothing lands where nobody asked. Filling them at load would be a guess.
 **Revisit if:** a Kind is added beyond film and show.
 
+### What takes everything is the Default
+**Chose:** a placement rule with no Tag makes its Media path its Kind's Default and is dropped, and Media paths with a rule come before those without (`Library::settle`, on every load and save). The first such rule wins over the Default named, since it took those Titles before.
+**Over:** a warning word on a Media path nothing can reach; a rewrite of the file at start.
+**Because:** a Media path added below one with `{kind: show}` took nothing. A product decision.
+
 ### A Library without both defaults places as before
 **Chose:** a `library.yaml` written before the defaults still loads, with no rewrite. Until both name a listed Media path, a Title no rule takes is unplaceable as before the defaults (#955), and a `media_path_defaults` Hard error names the missing ones. Only a save requires them (`library_on_save`).
 **Over:** refusing to load such a Library; filling the defaults at start.

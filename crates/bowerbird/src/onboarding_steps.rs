@@ -328,8 +328,7 @@ async fn a_removed_media_paths_titles_are_under_no_tab_and_every_count_agrees() 
     );
 }
 
-/// #2604: a Media path saved with only an id and a folder takes nothing new, so no default it
-/// joins reads Covered. The page's Add starts from the same save.
+/// #2604: a Media path saved with only an id and a folder takes nothing new. The page's Add starts from the same save.
 #[tokio::test]
 async fn a_media_path_saved_with_only_an_id_and_a_folder_takes_nothing_new() {
     let dir = tempfile::tempdir().unwrap();
@@ -345,20 +344,14 @@ async fn a_media_path_saved_with_only_an_id_and_a_folder_takes_nothing_new() {
         (
             status["media_path_id"].clone(),
             status["placement"].clone(),
-            status["takes_untagged"].clone(),
-            status["covered_by"].clone(),
+            status["default_for"].clone(),
         )
     };
     assert_eq!(
         [takes(0), takes(1)],
         [
-            (
-                json!("films"),
-                json!([]),
-                json!(["film", "show"]),
-                json!([])
-            ),
-            (json!("standup"), json!([]), json!([]), json!([])),
+            (json!("films"), json!([]), json!(["film", "show"])),
+            (json!("standup"), json!([]), json!([])),
         ],
         "{listed}"
     );

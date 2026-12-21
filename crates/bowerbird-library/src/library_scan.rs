@@ -5734,73 +5734,13 @@ mod tests {
         assert!(listed.media_paths.is_empty());
     }
 
-    /// #2027: `media_path_list` names, on a Tag-rule Media path after the catch-alls, the
-    /// Media paths that take its Titles first; the page reads the verdict, it does not judge.
-    #[tokio::test]
-    async fn media_path_list_names_the_media_paths_that_cover_one() {
-        use bowerbird_core::{CallContext, Caller, NoInput};
-
-        use crate::media_path_storage::MediaPathList;
-
-        let dir = tempfile::tempdir().unwrap();
-        let rule = |kind, tags: &[&str]| PlacementRule {
-            kind,
-            tags: tags.iter().filter_map(|tag| Tag::new(tag)).collect(),
-        };
-        let mut media_paths = Vec::new();
-        for (id, rules) in [
-            ("films", vec![rule(Kind::Film, &[])]),
-            ("shows", vec![rule(Kind::Show, &[])]),
-            (
-                "standup",
-                vec![
-                    rule(Kind::Film, &["standup"]),
-                    rule(Kind::Show, &["standup"]),
-                ],
-            ),
-        ] {
-            let path = dir.path().join(id);
-            fs::create_dir_all(&path).unwrap();
-            media_paths.push((id, path, rules));
-        }
-        let store = store_in(dir.path());
-        let scan = scanner_placing(&store, &media_paths, Tagged(BTreeMap::new()));
-        let listed = MediaPathList {
-            store,
-            library_config: scan.library_config.clone(),
-            statting: Default::default(),
-            remove_refused_of: bowerbird_wants::testing::no_remove_refused(),
-            scanning: Default::default(),
-        }
-        .call(
-            CallContext {
-                caller: Caller::User(bowerbird_core::id::UserId::generate()),
-            },
-            NoInput {},
-        )
-        .await
-        .unwrap();
-        let covered = |id: &str| {
-            listed
-                .status(id)
-                .covered_by
-                .iter()
-                .map(ToString::to_string)
-                .collect::<Vec<_>>()
-        };
-        assert_eq!(covered("standup"), ["films", "shows"]);
-        assert!(covered("films").is_empty());
-        assert!(covered("shows").is_empty());
-    }
-
     /// #2144: a default whose rules an earlier Media path takes first still takes what no rule
-    /// takes, so `media_path_list` does not read it Covered and `placement_explain` places there.
+    /// takes.
     #[tokio::test]
-    async fn a_default_behind_earlier_rules_is_not_covered_and_takes_what_no_rule_takes() {
+    async fn a_default_behind_earlier_rules_takes_what_no_rule_takes() {
         use crate::media_path_choice::MediaPathReason;
-        use crate::media_path_storage::MediaPathList;
         use crate::operations::{PlacementExplain, PlacementExplainInput};
-        use bowerbird_core::{CallContext, Caller, NoInput};
+        use bowerbird_core::{CallContext, Caller};
 
         let dir = tempfile::tempdir().unwrap();
         let anime_rule = || PlacementRule {
@@ -5830,21 +5770,6 @@ mod tests {
         };
         let store = store_in(dir.path());
         let library_config = scanner_of(&store, library, Tagged(BTreeMap::new())).library_config;
-        let context = || CallContext {
-            caller: Caller::User(bowerbird_core::id::UserId::generate()),
-        };
-        let listed = MediaPathList {
-            store: store.clone(),
-            library_config: library_config.clone(),
-            statting: Default::default(),
-            remove_refused_of: bowerbird_wants::testing::no_remove_refused(),
-            scanning: Default::default(),
-        }
-        .call(context(), NoInput {})
-        .await
-        .unwrap();
-        assert!(listed.status("media").covered_by.is_empty());
-
         let wanted = store
             .call(|connection| {
                 let input = NewWant {
@@ -5873,7 +5798,9 @@ mod tests {
             library_config,
         }
         .call(
-            context(),
+            CallContext {
+                caller: Caller::User(bowerbird_core::id::UserId::generate()),
+            },
             PlacementExplainInput {
                 title_id: wanted.title.id,
             },
@@ -5885,117 +5812,6 @@ mod tests {
         assert_eq!(
             (choice.media_path_id, choice.reason),
             (media, MediaPathReason::Default)
-        );
-    }
-
-    /// #2205: a new Media path whose catch-alls stand first takes every new Title. The summary
-    /// (`takes_untagged`), Covered and `placement_explain` all say so, though the defaults name
-    /// the paths behind it.
-    #[tokio::test]
-    async fn catch_alls_before_the_defaults_take_every_new_title_and_every_reader_says_so() {
-        use crate::media_path_choice::MediaPathReason;
-        use crate::media_path_storage::MediaPathList;
-        use crate::operations::{PlacementExplain, PlacementExplainInput};
-        use bowerbird_core::{CallContext, Caller, NoInput};
-
-        let dir = tempfile::tempdir().unwrap();
-        let every = |kinds: &[Kind]| {
-            kinds
-                .iter()
-                .map(|kind| PlacementRule {
-                    kind: *kind,
-                    tags: Vec::new(),
-                })
-                .collect::<Vec<_>>()
-        };
-        let mut media_paths = Vec::new();
-        for (id, kinds) in [
-            ("docs", vec![Kind::Film, Kind::Show]),
-            ("films", vec![Kind::Film]),
-            ("shows", vec![Kind::Show]),
-        ] {
-            let path = dir.path().join(id);
-            fs::create_dir_all(&path).unwrap();
-            media_paths.push(MediaPath {
-                id: MediaPathId::new(id),
-                path,
-                storage: Default::default(),
-                placement: every(&kinds),
-            });
-        }
-        let library = Library {
-            media_paths,
-            ask_before_dropping_more_than: bowerbird_core::Percent::whole(10),
-            add_files_found_on_disk: true,
-            profile_for_files_found_on_disk: None,
-            get_new_episodes_of_shows_found_on_disk: false,
-            default_for_films: Some(MediaPathId::new("films")),
-            default_for_shows: Some(MediaPathId::new("shows")),
-        };
-        let store = store_in(dir.path());
-        let library_config = scanner_of(&store, library, Tagged(BTreeMap::new())).library_config;
-        let context = || CallContext {
-            caller: Caller::User(bowerbird_core::id::UserId::generate()),
-        };
-        let listed = MediaPathList {
-            store: store.clone(),
-            library_config: library_config.clone(),
-            statting: Default::default(),
-            remove_refused_of: bowerbird_wants::testing::no_remove_refused(),
-            scanning: Default::default(),
-        }
-        .call(context(), NoInput {})
-        .await
-        .unwrap();
-        let read = |id: &str| {
-            let status = listed.status(id);
-            let covered: Vec<String> = status.covered_by.iter().map(ToString::to_string).collect();
-            (status.takes_untagged.clone(), covered)
-        };
-        assert_eq!(read("docs"), (vec![Kind::Film, Kind::Show], vec![]));
-        assert_eq!(read("films"), (vec![], vec!["docs".to_owned()]));
-        assert_eq!(read("shows"), (vec![], vec!["docs".to_owned()]));
-
-        let wanted = store
-            .call(|connection| {
-                let input = NewWant {
-                    kind: Kind::Show,
-                    name: "Cedar Hollow".into(),
-                    year: Some(2011),
-                    ids: ExternalIds::default(),
-                    scope: Scope::default(),
-                    profile_id: ProfileId::new("hd"),
-                };
-                let (placeable, adopts) = (want::all_placeable(), want::adopts_nothing());
-                want::add_picked(
-                    connection,
-                    &EventBus::default(),
-                    input,
-                    &want::Picked::default(),
-                    &placeable,
-                    &adopts,
-                    "local",
-                )
-            })
-            .await
-            .unwrap();
-        let choice = PlacementExplain {
-            store,
-            library_config,
-        }
-        .call(
-            context(),
-            PlacementExplainInput {
-                title_id: wanted.title.id,
-            },
-        )
-        .await
-        .unwrap()
-        .choice
-        .unwrap();
-        assert_eq!(
-            (choice.media_path_id.to_string(), choice.reason),
-            ("docs".to_owned(), MediaPathReason::Rule)
         );
     }
 

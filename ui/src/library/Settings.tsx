@@ -115,6 +115,11 @@ export function SettingsSamples() {
           <SaveBar where="top" changes={2} saving={false} onSave={never} onCancel={nothing} />
           <PageHead title="Downloads" />
         </View>
+        <View name="SettingsGroup, SaveBar in its head" from="page-head.tsx, fields.tsx">
+          <SettingsGroup title="Library" add={<SaveBar where="head" changes={2} saving={false} onSave={never} onCancel={nothing} />}>
+            <PlainRow name="Version">0.3.0</PlainRow>
+          </SettingsGroup>
+        </View>
         <View name="ConfigList" from="pages/SettingsBlocks.tsx">
           <ConfigList kind="jellyfin_sink" />
         </View>

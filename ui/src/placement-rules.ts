@@ -47,10 +47,28 @@ export function movedPast<T>(list: T[], item: T, past: T, by: -1 | 1): T[] {
   return [...rest.slice(0, at), item, ...rest.slice(at)];
 }
 
-/** `mediaPaths` with `entry` in place of the one of its id; a new id goes last. */
-export function put<T extends { id?: unknown }>(mediaPaths: T[], entry: T): T[] {
+/** Whether a Media path's rules name `kind`. */
+const names = (mediaPath: { placement?: unknown }, kind: RuleKind) =>
+  Array.isArray(mediaPath.placement) && mediaPath.placement.some((rule: PlacementRule) => rule.kind === kind);
+
+/**
+ * `mediaPaths` with `entry` in place of the one of its id; a new id goes last. One given its first rule of a Kind
+ * enters that column last: with no rule before, the engine moves it below those with one (Rust `Library::settle`); with
+ * one of the other Kind, the ones after it in the new column go above it, up to one in both, so the other column keeps
+ * its order.
+ */
+export function put<T extends { id?: unknown; placement?: unknown }>(mediaPaths: T[], entry: T): T[] {
   const index = mediaPaths.findIndex((other) => other.id === entry.id);
-  return index < 0 ? [...mediaPaths, entry] : mediaPaths.map((other, at) => (at === index ? entry : other));
+  if (index < 0) return [...mediaPaths, entry];
+  const [before, after] = [mediaPaths.slice(0, index), mediaPaths.slice(index + 1)];
+  const entered = RULE_KINDS.filter((kind) => names(entry, kind) && !names(mediaPaths[index], kind));
+  const above: T[] = [];
+  if (entered.length === 1) {
+    const both = after.findIndex((other) => RULE_KINDS.every((kind) => names(other, kind)));
+    const free = both < 0 ? after : after.slice(0, both);
+    above.push(...free.filter((other) => names(other, entered[0])));
+  }
+  return [...before, ...above, entry, ...after.filter((other) => !above.includes(other))];
 }
 
 /** The datalist for a Tags input: what is typed so far, then each known Tag not yet typed. */

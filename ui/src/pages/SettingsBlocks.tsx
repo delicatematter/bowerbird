@@ -16,7 +16,7 @@ import { AddressCell } from "../address-cell";
 import { DraftProvider, FieldEditor, Input, PlainRow, NotSetUp, PinnedText, useSecretList, FieldError, FieldKey, HelpMark, RequiredMark, SecretNamesUnder, errorLookup, useDraft, useShown, type Access } from "../fields";
 import { defaults, same } from "../draft";
 import { DraftDialog, DraftPage } from "../form";
-import { ListHead, PageHead, SettingsGroup } from "../page-head";
+import { ListHead, SettingsGroup } from "../page-head";
 import { ExplainPanel } from "../explain-placement";
 import { useFocusBack } from "../panel";
 import { Switch } from "../switch";
@@ -46,9 +46,9 @@ import {
   ALWAYS_MATCHED,
   ALWAYS_ON,
   CERTIFICATE_WORDS,
-  COVERED_LABEL,
   DONE_LABEL,
   EXPLAIN_LABEL,
+  FILESYSTEM_LABEL,
   FOLDER_STATE_LABEL,
   MEDIA_PATH_PROMISE,
   UNSORTED_LABEL,
@@ -58,7 +58,6 @@ import {
   OIDC_ENABLED,
   OIDC_WORD,
   PASSWORD_ENABLED,
-  PLACEMENT_METHOD_LABEL,
   WARNING_KIND_LABEL,
   ordinal,
   configItemWords,
@@ -140,6 +139,7 @@ function useLanding(ready: boolean) {
 function Values({ page, only, title, after }: { page: SettingsPage; only?: string[]; title?: ReactNode; after?: ReactNode }) {
   const loaded = useSettings();
   const draft = useDraft();
+  const library = useLibraryConfig();
   useLanding(loaded.status === "ready" && !only);
   if (loaded.status === "loading") return <Loading />;
   if (loaded.status === "failed") return <ErrorBox error={loaded.error} />;
@@ -159,10 +159,13 @@ function Values({ page, only, title, after }: { page: SettingsPage; only?: strin
   const sections = fields.filter(
     (section) => !APART.includes(section.key) && homedOn(section, page) && section.fields.some((field) => !APART.includes(field.key) && homedOn(field, page)),
   );
+  // A Library item, once there is one, stands above these and has the Save bar.
+  const first = draft.bar && library.status === "ready" && !library.value.kinds[0]?.items.some((item) => item.id === LIBRARY);
   return (
     <>
-      {sections.map((section) => (
-        <SettingsGroup key={section.key} title={groupWords(section.key)} data-section={section.key}>
+      {sections.map((section, index) => (
+        <SettingsGroup key={section.key} title={groupWords(section.key)} add={first && index === 0 && draft.bar} data-section={section.key}>
+          {first && index === 0 && draft.failed && <ErrorBox error={draft.failed} />}
           {section.fields.map((field) => (APART.includes(field.key) ? null : <FieldEditor key={field.key} field={field} access={access} />))}
         </SettingsGroup>
       ))}
@@ -501,7 +504,8 @@ function LibraryItem() {
   const file = list.value.kinds[0]?.items.find((item) => item.id === LIBRARY);
   if (!file && !draft.items[`${kind}/${LIBRARY}`]) return null;
   return (
-    <SettingsGroup title={groupWords(LIBRARY)} className="config-item" data-item={`${kind}/${LIBRARY}`} data-section={LIBRARY}>
+    <SettingsGroup title={groupWords(LIBRARY)} add={draft.bar} className="config-item" data-item={`${kind}/${LIBRARY}`} data-section={LIBRARY}>
+      {draft.bar && draft.failed && <ErrorBox error={draft.failed} />}
       {/* #1919: the keys are stored bare; the page shows them under their base, as every other key. */}
       <ItemFields kind={kind} id={LIBRARY} fields={schema.value.fields[kind] ?? []} file={file} base={LIBRARY} />
     </SettingsGroup>
@@ -863,10 +867,7 @@ function columnsOf(kinds: readonly string[], placed: Placed[], item: unknown): C
     const set = at(item, defaultKey(kind));
     const defaultId = typeof set === "string" ? set : undefined;
     const taking = placed.filter((entry) => entry.rules.some((rule) => rule.kind === kind));
-    const last = taking.at(-1);
-    // The Default's untagged rule, last in its column, says only what the Default card says.
-    const folded = last?.id === defaultId && last !== undefined && last.rules.every((rule) => rule.kind !== kind || !rule.tags?.length);
-    return { kind, cards: folded ? taking.slice(0, -1) : taking, defaultId, fallback: placed.find((entry) => entry.id === defaultId) };
+    return { kind, cards: taking, defaultId, fallback: placed.find((entry) => entry.id === defaultId) };
   });
 }
 
@@ -877,8 +878,7 @@ type Moving = Moved & { id: string; kind: string };
  * The Media paths as a board: a column per Kind, each its cards in Config's order and its Default last (#2518), then
  * those that take nothing new. The one form adds and edits one.
  */
-/** `page`: the page's title, whose head takes Explain and Add, so they share one line with the page's Save (rule 34). */
-export function MediaPaths(props: { kinds?: readonly string[]; page?: string }) {
+export function MediaPaths(props: { kinds?: readonly string[] }) {
   const kinds = props.kinds ?? RULE_KINDS;
   const loaded = useMediaPaths();
   const list = useLibraryConfig();
@@ -972,14 +972,6 @@ export function MediaPaths(props: { kinds?: readonly string[]; page?: string }) 
       save({ ...item, ...defaults, media_paths: (media_paths ?? []).filter((other) => idOf(other) !== id) });
     const change = (kind: string, id: string) =>
       save({ ...item, [defaultKey(kind)]: id }, () => say({ word: DONE_LABEL.Save, name: `${everyOther(kind)} → ${id}` }));
-    // A move or rule edit shows before `media_path_list` re-reads, and its verdict was for the list before.
-    const shape = (id: string, rules: PlacementRule[]) => [id, rules.map((rule) => [rule.kind, rule.tags ?? []])];
-    const servedAsShown =
-      media_paths === undefined ||
-      same(
-        media_paths.map((entry) => shape(idOf(entry), rulesIn(entry))),
-        statuses.map((status) => shape(status.media_path_id, status.placement)),
-      );
     // The first place a Media path shows keeps its controls' plain names; a later one names its column (#1890).
     const first = new Map<string, string>();
     for (const column of columns) {
@@ -1008,9 +1000,6 @@ export function MediaPaths(props: { kinds?: readonly string[]; page?: string }) 
           <div className="media-board" style={{ "--kinds": kinds.length } as CSSProperties}>
             {columns.map((column) => {
               const { kind, cards, fallback } = column;
-              // As placed: the untagged go to the Catch-all above it, once saved and read again (#2205).
-              const takenBy = statuses.find((status) => status.takes_untagged.includes(kind as RuleKind))?.media_path_id;
-              const covered = servedAsShown && fallback?.status && takenBy !== undefined && takenBy !== fallback.id ? [takenBy] : undefined;
               const drop = dragged === undefined ? {} : {
                 onDragOver: (event: DragEvent) => {
                   event.preventDefault();
@@ -1046,7 +1035,6 @@ export function MediaPaths(props: { kinds?: readonly string[]; page?: string }) 
                             down={entry.editable && index < cards.length - 1 ? () => move(kind, cards, index, 1) : undefined}
                             moved={moving?.id === entry.id && moving.kind === kind ? moving : undefined}
                             onFocused={() => setMoving(undefined)}
-                            coveredBy={servedAsShown ? entry.status?.covered_by : undefined}
                             also={sits(entry.id).filter((other) => other !== kind)}
                             suffix={own}
                             onEdit={() => setOpen({ id: entry.id })}
@@ -1060,7 +1048,6 @@ export function MediaPaths(props: { kinds?: readonly string[]; page?: string }) 
                     kind={kind}
                     entry={fallback}
                     placed={placed}
-                    coveredBy={covered}
                     suffix={fallback ? suffix(fallback.id, `${kind} default`, everyOther(kind)) : ""}
                     error={defaultError(kind)}
                     onChange={(id) => change(kind, id)}
@@ -1128,32 +1115,32 @@ export function MediaPaths(props: { kinds?: readonly string[]; page?: string }) 
   );
   return (
     <>
-      {props.page && <PageHead title={props.page} actions={actions} />}
       <ListHead
         title={
           <>
             Media paths <MediaPathOrderHelp />
           </>
         }
-        add={!props.page && actions}
+        add={actions}
       />
       {body()}
     </>
   );
 }
 
-/** How files are put in a Media path, by its saved filesystem; nothing while unknown. */
+/** A Media path's filesystem where it shares blocks, or why nothing can be put there; nothing for a hard link. */
 function methodOf(status?: MediaPathStatus): { word: string; tip?: string; detail?: string; trouble?: string } | undefined {
   // The server gives no effective methods only to a Media path its probe found read-only.
   const first = status?.effective_methods[0];
   const probe = status?.probe;
   if (status !== undefined && first === undefined) return { word: FOLDER_STATE_LABEL.read_only, detail: probe?.error ?? undefined, trouble: "trouble" };
   if (probe?.error) return { word: FOLDER_STATE_LABEL.failed, detail: probe.error, trouble: "trouble" };
-  if (first) return { word: PLACEMENT_METHOD_LABEL[first], tip: `placement.${first}` };
+  const filesystem = status?.storage.filesystem;
+  if (filesystem && (first === "block_share" || first === "reflink")) return { word: FILESYSTEM_LABEL[filesystem], tip: "storage.shares_blocks" };
   return undefined;
 }
 
-/** Its scan's refusal, as the Library head reads it, then how files are put there. */
+/** Its scan's refusal, as the Library head reads it, then `methodOf`. */
 function PathState({ id, status, suffix }: { id: string; status?: MediaPathStatus; suffix: string }) {
   const method = methodOf(status);
   const refused = status?.refused && !status.scanning ? status.refused : undefined;
@@ -1176,13 +1163,13 @@ function PathState({ id, status, suffix }: { id: string; status?: MediaPathStatu
 }
 
 /** What a Media path takes, by rule or as a default, when that is only Kinds other than `kind`. */
-function OtherKinds({ kind, entry }: { kind: string; entry: Placed }) {
+function otherKinds(kind: string, entry: Placed): string | undefined {
   const takes = [...new Set([...entry.rules.map((rule) => rule.kind), ...(entry.status?.default_for ?? [])])];
-  if (takes.length === 0 || takes.includes(kind as RuleKind)) return null;
-  return <> · {takes.map(kindsWord).join(", ")}</>;
+  if (takes.includes(kind as RuleKind)) return undefined;
+  return takes.map(kindsWord).join(", ");
 }
 
-/** A Media path's Tags for one Kind, each rule's joined by `+`; none when a rule takes the whole Kind. */
+/** A Media path's Tags for one Kind; `+` joins those one rule needs together. */
 function RuleTags({ rules, kind }: { rules: PlacementRule[]; kind: string }) {
   const own = rules.filter((rule) => rule.kind === kind);
   if (own.some((rule) => !rule.tags?.length)) return null;
@@ -1190,25 +1177,14 @@ function RuleTags({ rules, kind }: { rules: PlacementRule[]; kind: string }) {
     <span className="media-tags">
       {own.map((rule, index) => (
         <Fragment key={index}>
-          {index > 0 && <span className="muted">or</span>}
           {(rule.tags ?? []).map((tag, at) => (
             <Fragment key={tag}>
               {at > 0 && <span className="muted">+</span>}
-              <span className="rule-tag">{tag}</span>
+              <span className="tag">{tag}</span>
             </Fragment>
           ))}
         </Fragment>
       ))}
-    </span>
-  );
-}
-
-function Covered({ id, by, suffix }: { id: string; by?: string[]; suffix: string }) {
-  if (!by || by.length === 0) return null;
-  return (
-    <span className="nowrap">
-      <span className="trouble">{COVERED_LABEL}</span>
-      <Help tip="storage.covered" fill={{ by: by.join(", ") }} about={`${id} covered${suffix}`} />
     </span>
   );
 }
@@ -1305,8 +1281,6 @@ function MediaPathCard(props: {
   /** Its last move, to keep focus on that arrow; `onFocused` once it has. */
   moved?: Moving;
   onFocused: () => void;
-  /** The earlier Media paths taking every Title its rules match; absent while the served order is not the one shown. */
-  coveredBy?: string[];
   /** The other Kinds' columns it shows in. */
   also: string[];
   suffix: string;
@@ -1323,7 +1297,6 @@ function MediaPathCard(props: {
       <span className="media-card-line">
         <span className="row-name">{id}</span>
         <RuleTags rules={entry.rules} kind={kind} />
-        <Covered id={id} by={props.coveredBy} suffix={suffix} />
       </span>
       <span className={remove.asking ? "row-actions asking" : "row-actions"}>
         {entry.editable && (
@@ -1351,8 +1324,6 @@ function DefaultCard(props: {
   /** Absent while the Library names no listed Media path as this Kind's Default. */
   entry?: Placed;
   placed: Placed[];
-  /** The Catch-all above it, as placed: its untagged go there instead. */
-  coveredBy?: string[];
   suffix: string;
   onChange: (id: string) => void;
   onEdit: () => void;
@@ -1391,7 +1362,6 @@ function DefaultCard(props: {
             →
           </span>
           {entry ? <span className="row-name">{entry.id}</span> : <span className="trouble">None</span>}
-          {entry && <Covered id={entry.id} by={props.coveredBy} suffix={suffix} />}
           <span className={remove.asking ? "row-actions asking" : "row-actions"}>
             <button type="button" aria-label={`Change ${words}`} onClick={() => setChanging(true)}>
               Change
@@ -1445,8 +1415,7 @@ function DefaultPicks(props: { kind: string; words: string; entry?: Placed; plac
           <span className="row-name">{other.id}</span>
           {other.path && <PathName path={other.path} />}
           <span className="muted">
-            {methodOf(other.status)?.word}
-            <OtherKinds kind={kind} entry={other} />
+            {[methodOf(other.status)?.word, otherKinds(kind, other)].filter(Boolean).join(" · ")}
           </span>
         </button>
       ))}
@@ -1536,7 +1505,7 @@ function ProbeMark({ probed }: { probed?: Probed }) {
 }
 
 /**
- * Add (no `id`) or edit one Media path: it saves the Library item with it in place, or last when new. `onDone` has
+ * Add (no `id`) or edit one Media path: it saves the Library item with it where `put` puts it. `onDone` has
  * the Media paths saved, or nothing on Cancel.
  */
 function MediaPathDialog(props: {
@@ -1632,6 +1601,9 @@ function MediaPathFields(props: Parameters<typeof MediaPathDialog>[0] & { latest
   const placementField = field.fields.find((child) => child.key === "placement");
   const filesystem = storage?.fields.find((child) => child.key === FILESYSTEM);
   const rules = (Array.isArray(at(value, "placement")) ? at(value, "placement") : []) as PlacementRule[];
+  // A rule with no Tag takes its whole Kind, as the Default does: the engine would make this one the Default.
+  const kept = (Array.isArray(at(before, "placement")) ? at(before, "placement") : []) as PlacementRule[];
+  const untagged = (rule: PlacementRule) => Boolean(rule.kind) && !rule.tags?.length && !kept.some((other) => same(other, rule));
   // Dropped on a Kind's column: the editor opens edited, with one rule of that Kind.
   useEffect(() => {
     if (props.kind) write(withAt(value, "placement", [...rules, { kind: props.kind }]) as Record<string, unknown>);
@@ -1669,7 +1641,7 @@ function MediaPathFields(props: Parameters<typeof MediaPathDialog>[0] & { latest
       name={id}
       dirty={adding ? !same(added, BLANK_MEDIA_PATH) : draft.changes > 0}
       submit={adding ? "Add" : "Save"}
-      ready={id !== "" && !taken && folderReady}
+      ready={id !== "" && !taken && folderReady && !rules.some(untagged)}
       onClose={() => props.onDone()}
     >
       <HintScope value="library.media_paths.">
@@ -1709,6 +1681,7 @@ function MediaPathFields(props: Parameters<typeof MediaPathDialog>[0] & { latest
             tags={props.tags}
             changed={!adding && !same(rules, at(before, "placement") ?? [])}
             errors={errors.filter((error) => error.field === `${own}.placement`).map((error) => error.message)}
+            untagged={untagged}
             rowError={(index) => errors.find((error) => error.field.startsWith([own, "placement", index, ""].join(".")))?.message}
             onChange={(next) => write(withAt(value, "placement", next) as Record<string, unknown>)}
           />
@@ -1736,6 +1709,8 @@ export function Rules(props: {
   changed?: boolean;
   /** What no rule means, where it is not none. */
   empty?: string;
+  /** A rule refused, once its Tags are left, for having none. */
+  untagged?: (rule: PlacementRule) => boolean;
   /** What a save refused of one row. */
   rowError?: (index: number) => string | undefined;
   onChange: (rules: PlacementRule[]) => void;
@@ -1763,6 +1738,7 @@ export function Rules(props: {
                 key={rowKeys[index]}
                 fresh={rowKeys[index] === added}
                 error={props.rowError?.(index)}
+                untagged={props.untagged?.(rule)}
                 list={`rule-tags-${id}-${rowKeys[index]}`}
                 n={index + 1}
                 rule={rule}
@@ -1797,10 +1773,12 @@ export function Rules(props: {
 }
 
 /** One rule: its Kind, then Tags suggested from those Titles have. */
-function RuleRow(props: { fresh: boolean; error?: string; list: string; n: number; rule: PlacementRule; tags: string[]; onChange: (rule: PlacementRule) => void; onRemove: () => void }) {
+function RuleRow(props: { fresh: boolean; error?: string; untagged?: boolean; list: string; n: number; rule: PlacementRule; tags: string[]; onChange: (rule: PlacementRule) => void; onRemove: () => void }) {
   const { rule } = props;
   // As typed, so a space between two Tags stays while the rule keeps them parsed.
   const [typed, setTyped] = useState((rule.tags ?? []).join(" "));
+  const [shown, leave] = useShown();
+  const error = props.error ?? (props.untagged && shown ? "at least one Tag" : undefined);
   const withTags = (kind: RuleKind | undefined, text: string) => {
     const tags = tagsOf(text);
     return { ...(kind ? { kind } : {}), ...(tags.length > 0 ? { tags } : {}) } as PlacementRule;
@@ -1820,6 +1798,7 @@ function RuleRow(props: { fresh: boolean; error?: string; list: string; n: numbe
         placeholder="Tags"
         list={props.list}
         value={typed}
+        onBlur={leave}
         onChange={(event) => {
           setTyped(event.target.value);
           props.onChange(withTags(rule.kind, event.target.value));
@@ -1831,7 +1810,7 @@ function RuleRow(props: { fresh: boolean; error?: string; list: string; n: numbe
         ))}
       </datalist>
       <BinButton label={`Remove rule ${props.n}`} onClick={props.onRemove} />
-      {props.error && <FieldError>{props.error}</FieldError>}
+      {error && <FieldError>{error}</FieldError>}
     </li>
   );
 }

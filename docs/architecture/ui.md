@@ -119,7 +119,7 @@ The one exception is Compare's read-to (`clockLabel`): a position in history, no
 **Revisit if:** names may hold signs the server refuses today; then the server's rule changes first.
 
 ### Save and Cancel are one control
-**Chose:** `SaveCancel` (`ui/src/save-cancel.tsx`) draws every Save, with Cancel beside it. A page's Cancel empties its Draft without asking; a dialog's still asks once when something is unsaved, since Escape and a click beside it close it too. On a `FormPage` Save follows the fields; a tool that is not a field (a Tracker's Remove) goes in its `after` slot, under Save.
+**Chose:** `SaveCancel` (`ui/src/save-cancel.tsx`) draws every Save, with Cancel beside it. On Storage they stand on the heading of the first group they save (`DraftProvider` `inHead`), since its Media paths save at once. A page's Cancel empties its Draft without asking; a dialog's still asks once when something is unsaved, since Escape and a click beside it close it too. On a `FormPage` Save follows the fields; a tool that is not a field (a Tracker's Remove) goes in its `after` slot, under Save.
 **Over:** a Cancel added page by page; a tool between the fields and Save.
 **Because:** the project (#1822): a page showed "1 changed" and Save with no way back. One control means no page can draw one without the other. A page's Cancel loses only edits still in view, and asking would make it two clicks. #2199: with Check above it, Save read as part of Check.
 
@@ -163,7 +163,7 @@ A list of things (Compare connections, Jellyfin servers, users) is rows with not
 **Revisit if:** a thing outgrows its dialog; then it moves to a `FormPage`, not a taller dialog.
 
 ### Media paths are a board, a column per Kind
-**Chose:** `MediaPaths` draws one column per entry of `RULE_KINDS`, stacked on a narrow screen. A column lists the Media paths with a rule for its Kind as cards, in Config's order, numbered within it; it ends in the Kind's Default card. The Default's own untagged rule, last in its column, is not drawn again as a card. A Media path with no rule that is no Default sits under the board in the red Unsorted tray; dragged onto a column, it opens its editor with one rule of that Kind (#2946). ↑ and ↓ move a card past its neighbor in its column, in the one order (`movedPast`); Change on a Default card picks another in place; both save at once, one after another, and go into the page's unsaved Library item too. Covered is served: a card's from `covered_by`, a Default card's when `takes_untagged` sends its Kind to a Catch-all above it (#2205). A control on a Media path's second card names its column, so no two controls share a name (#1890).
+**Chose:** `MediaPaths` draws one column per entry of `RULE_KINDS`, stacked on a narrow screen. A column lists the Media paths with a rule for its Kind as cards, in Config's order, numbered within it, each rule's Tags as tags; it ends in the Kind's Default card. A Media path with no rule that is no Default sits under the board in the red Unsorted tray; dragged onto a column, it opens its editor with one rule of that Kind (#2946). ↑ and ↓ move a card past its neighbor in its column, in the one order (`movedPast`); Change on a Default card picks another in place; both save at once, one after another, and go into the page's unsaved Library item too. The engine keeps the Default last (`Library::settle`), so no card is out of reach below it. A control on a Media path's second card names its column, so no two controls share a name (#1890).
 **Over:** one ordered table with a Films and Shows line above it and the Defaults as selects in the fields panel (#2107); sentences (C).
 **Because:** a product decision. Where a film goes reads down one column; a third Kind is one more entry in the list. A Media path in two columns shows twice, and a move in one moves it in both, since placing keeps one order (placement.md). #956: arrows work by keyboard and on a phone with no drag code.
 **Revisit if:** a Library holds so many Media paths per Kind that a column scrolls past a screen.
@@ -190,10 +190,9 @@ A list of things (Compare connections, Jellyfin servers, users) is rows with not
 **Revisit if:** a set width cuts a value people need: widen that column, not the free one.
 
 ### A new Media path goes last
-**Chose:** Settings > Storage and onboarding add a Media path at the bottom of the order (`put`), its rule taking films and shows unless the person picks otherwise (#1945).
-**Over:** first in the order, which with that rule took every new film and show ahead of the Media paths set up before; first with no rule.
-**Because:** order is the only priority (placement.md), so last is the one place where a new Media path takes only what nothing before it takes. Adding one never moves where a Kind goes; ↑ does, when the person chooses it. A first Media path is also the last, so a one-folder Library still takes everything with no rule to write. With no rule, a second folder would take nothing until edited.
-**Revisit if:** people mostly add a narrow Media path, such as one for a Tag, that should come before the catch-alls.
+**Chose:** Settings > Storage and onboarding add a Media path at the bottom of the order (`put`), just above the Default. One given its first rule of a Kind lands there too.
+**Over:** first in the order, ahead of the Media paths set up before.
+**Because:** order is the only priority (placement.md), so last is the one place where a new Media path takes only what nothing before it takes. Adding one never moves where a Kind goes; ↑ does, when the person chooses it. A product decision.
 
 ### A Schedule edits in its row
 **Chose:** each Schedule row holds an `on` Switch and an `Every` box (`15m` as placeholder), under the Schedule's raw name in code. An edit joins the Settings page's Draft, so the one top-right Save, or Enter in the box, sends a `schedule_set` per edited row beside the page's `settings_save`; Escape puts the row back. A cadence that is not a Span of at least `1m` is refused in the row, with `spanError`'s words or `At least 1m`, and nothing is sent (#1807).

@@ -308,7 +308,6 @@ h3,
 .media-method,
 .explain-col-head,
 .explain-tags,
-.rule-tag,
 .tooltip,
 .field-group legend .group-name,
 .attribution-line,
@@ -3585,10 +3584,6 @@ span.nowrap {
   box-shadow: 0 0 0 2px var(--accent);
 }
 
-.rule-tag {
-  color: var(--dim);
-}
-
 .media-tags {
   display: inline-flex;
   flex-wrap: wrap;
@@ -3950,6 +3945,10 @@ td .download {
 
 .settings-page:has(.save-bar.top) .page-head:has(.head-actions) {
   padding-right: 19rem;
+}
+
+.save-bar.head {
+  white-space: nowrap;
 }
 
 .save-bar.bottom {

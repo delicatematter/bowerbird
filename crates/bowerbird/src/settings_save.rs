@@ -326,7 +326,8 @@ async fn moving_a_media_path_up_changes_where_a_title_goes() {
         std::fs::create_dir_all(&path).expect("folder");
         path
     };
-    let movies = json!({"id": "movies", "path": folder("movies"), "placement": [{"kind": "film"}]});
+    let movies = json!({"id": "movies", "path": folder("movies"),
+        "placement": [{"kind": "film", "tags": ["adventure"]}]});
     let scifi = json!({"id": "scifi", "path": folder("scifi"),
         "placement": [{"kind": "film", "tags": ["science-fiction"]}]});
     let save = |media_paths: Value| {
@@ -342,7 +343,10 @@ async fn moving_a_media_path_up_changes_where_a_title_goes() {
     let choice = &looked["media_path_choice"];
     assert_eq!(
         (&choice["media_path_id"], &choice["rule"]),
-        (&json!("movies"), &json!({"kind": "film"})),
+        (
+            &json!("movies"),
+            &json!({"kind": "film", "tags": ["adventure"]})
+        ),
         "{looked}"
     );
     assert_eq!(choice["matches"], json!(["movies", "scifi"]));
@@ -360,6 +364,68 @@ async fn moving_a_media_path_up_changes_where_a_title_goes() {
         choice["rule"],
         json!({"kind": "film", "tags": ["science-fiction"]})
     );
+}
+
+/// A Library stored with a Media path that takes every film above one with a rule, as builds
+/// before saved it: it loads with that one as the default, so the rule below takes its films. The
+/// next save writes it so.
+#[tokio::test]
+async fn a_stored_media_path_that_takes_everything_loads_as_the_default_below_the_rules() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let folder = |name: &str| {
+        let path = dir.path().join(name);
+        std::fs::create_dir_all(&path).expect("folder");
+        path
+    };
+    let library = json!({
+        "media_paths": [
+            {"id": "movies", "path": folder("movies"), "placement": [{"kind": "film"}]},
+            {"id": "scifi", "path": folder("scifi"),
+                "placement": [{"kind": "film", "tags": ["science-fiction"]}]},
+        ],
+        "default_for_films": "movies", "default_for_shows": "movies",
+    });
+    // JSON is YAML.
+    let file = dir.path().join("state/config/library/library.yaml");
+    std::fs::create_dir_all(file.parent().expect("folder")).expect("config folder");
+    std::fs::write(&file, library.to_string()).expect("library.yaml");
+    let (_relay, sources) = crate::relay_source::project_relay().await;
+    let app = crate::app_with_sources(dir.path(), sources);
+
+    let listed = call(&app, "media_path_list", json!({})).await;
+    let order: Vec<(&Value, &Value)> = listed["media_paths"]
+        .as_array()
+        .expect("media paths")
+        .iter()
+        .map(|m| (&m["media_path_id"], &m["default_for"]))
+        .collect();
+    assert_eq!(
+        order,
+        [
+            (&json!("scifi"), &json!([])),
+            (&json!("movies"), &json!(["film", "show"])),
+        ],
+        "{listed}"
+    );
+    let lookup = json!({"kind": "film", "tmdb_id": 438631});
+    let looked = call(&app, "title_lookup", lookup).await;
+    let choice = &looked["media_path_choice"];
+    assert_eq!(
+        (&choice["media_path_id"], &choice["reason"]),
+        (&json!("scifi"), &json!("rule")),
+        "{looked}"
+    );
+
+    let config = call(&app, "config_list", json!({"kind": "library"})).await;
+    let mut item = config["kinds"][0]["items"][0]["item"].clone();
+    item["add_files_found_on_disk"] = json!(false);
+    let save = json!({"config": [{"kind": "library", "id": "library", "item": item}]});
+    let saved = call(&app, "settings_save", save).await;
+    assert_eq!(saved["errors"], json!([]), "{saved}");
+    let written = std::fs::read_to_string(&file).expect("library.yaml");
+    let at = |id: &str| written.find(&format!("id: {id}")).expect("listed");
+    assert!(at("scifi") < at("movies"), "{written}");
+    assert_eq!(written.matches("kind: film").count(), 1, "{written}");
 }
 
 /// `(field, message)` of each error a save answered.

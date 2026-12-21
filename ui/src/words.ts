@@ -64,7 +64,7 @@ import type {
   PartState,
   Placed,
   ShowStatus,
-  PlacementMethod,
+  FilesystemPreset,
   Quality,
   Revision,
   RunCause,
@@ -165,9 +165,6 @@ export const SCANNED_LABEL = "Scanned";
 
 /** An onboarding step's mark in the step line. */
 export const STEP_MARK_WORDS = { done: "Done", skipped: SKIPPED_LABEL } as const;
-
-/** A Media path no new Title goes to: other Media paths' rules take them first (`MediaPathStatus.covered_by`). */
-export const COVERED_LABEL = "Covered";
 
 /** A Kind's Default card: what no card above it takes. */
 export const everyOther = (kind: string) => `Every other ${kind}`;
@@ -1312,13 +1309,12 @@ export const MEDIA_PATH_PROMISE = {
   rest: "Bowerbird moves, renames or deletes a file already in it only when you ask, or when a better copy replaces it.",
 } as const;
 
-/** The first Placement method a Media path tries, as its one value. */
-export const PLACEMENT_METHOD_LABEL: Record<PlacementMethod, string> = {
-  block_share: "Block share",
-  reflink: "Reflink",
-  hardlink: "Hard link",
-  copy: "Copy",
-  move: "Move",
+/** A filesystem by its own name. */
+export const FILESYSTEM_LABEL: Record<FilesystemPreset, string> = {
+  zfs: "ZFS",
+  btrfs: "Btrfs",
+  xfs: "XFS",
+  plain: "Plain",
 };
 
 /** 1st, 2nd, 3rd, 4th, 11th, 21st. */

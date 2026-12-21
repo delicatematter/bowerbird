@@ -119,12 +119,12 @@ function Subpage(props: { page: SettingsPage; head: ReactNode; children?: ReactN
   );
 }
 
-/** One subpage: its own blocks, its Config items, then its settings, all saved by one Save. */
+/** One subpage: its own blocks, its Config items, then its settings, all saved by one Save. Storage's Media paths save themselves. */
 export function SettingsSubpage(props: { page: SettingsPage; user: User; onChanged: () => void }) {
   // No setting lives on Warnings: no Save beside Dismiss all. The Tuner saves by its own Apply (rule 38).
   if (props.page === "warnings" || props.page === "tuner") return <Blocks {...props} />;
   return (
-    <DraftProvider key={props.page}>
+    <DraftProvider key={props.page} inHead={props.page === "storage"}>
       <Blocks {...props} />
     </DraftProvider>
   );
@@ -134,8 +134,8 @@ function Blocks({ page, user, onChanged }: { page: SettingsPage; user: User; onC
   switch (page) {
     case "storage":
       return (
-        <Subpage page={page} head={null}>
-          <MediaPaths page="Storage" />
+        <Subpage page={page} head={<PageHead title="Storage" />}>
+          <MediaPaths />
         </Subpage>
       );
     case "tuner":

@@ -89,8 +89,9 @@ export const PROFILES: ProfileListOutput = {
 
 const PATHS: [id: string, placement: PlacementRule[]][] = [
   ["standup", [{ kind: "film", tags: ["standup"] }]],
-  ["movies", [{ kind: "film" }]],
-  ["series", [{ kind: "show" }]],
+  ["anime", [{ kind: "show", tags: ["anime"] }, { kind: "show", tags: ["animation"] }]],
+  ["movies", []],
+  ["series", []],
 ];
 
 const ITEMS: Record<string, Record<string, unknown>> = {
@@ -108,14 +109,12 @@ const mediaPath = (id: string, placement: PlacementRule[]): MediaPathStatus => (
   media_path_id: id,
   path: `/media/${id}`,
   placement,
-  covered_by: [],
   default_for: id === "movies" ? ["film"] : id === "series" ? ["show"] : [],
-  effective_methods: ["hardlink"],
+  effective_methods: id === "anime" ? ["block_share", "hardlink", "copy"] : ["hardlink", "copy"],
   held: { bytes: 0, files: 0, titles: 0 },
   remove_refused: [],
   scanning: false,
-  storage: {},
-  takes_untagged: [],
+  storage: id === "anime" ? { filesystem: "zfs" } : {},
 });
 
 const run = (outcome: string, more?: Partial<ScheduleRun>): ScheduleRun => ({

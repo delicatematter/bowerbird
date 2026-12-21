@@ -1,13 +1,24 @@
 // pnpm check
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { movedPast, ruleOf, tagSuggestions } from "../src/placement-rules.ts";
+import { movedPast, put, ruleOf, tagSuggestions } from "../src/placement-rules.ts";
 
 // #2518: a card moves past its neighbor in its column; Media paths of other columns between them stay put.
 test("a Media path moved past another lands just before or just after it", () => {
   const order = ["standup", "series", "movies", "kids"];
   assert.deepEqual(movedPast(order, "movies", "standup", -1), ["movies", "standup", "series", "kids"]);
   assert.deepEqual(movedPast(order, "standup", "movies", 1), ["series", "movies", "standup", "kids"]);
+});
+
+test("a Media path given its first show rule lands last among shows and keeps its place among films", () => {
+  const path = (id: string, ...kinds: string[]) => ({ id, placement: kinds.map((kind) => ({ kind, tags: [id] })) });
+  const ids = (list: { id: string }[]) => list.map((entry) => entry.id);
+  const list = [path("standup", "film"), path("kids", "film"), path("anime", "show"), path("news", "show")];
+  assert.deepEqual(ids(put(list, path("standup", "film", "show"))), ["anime", "news", "standup", "kids"]);
+  assert.deepEqual(ids(put(list, path("anime", "show"))), ["standup", "kids", "anime", "news"]);
+  assert.deepEqual(ids(put(list, path("tv"))), ["standup", "kids", "anime", "news", "tv"]);
+  const mixed = [path("standup", "film"), path("anime", "show"), path("docs", "film", "show"), path("news", "show")];
+  assert.deepEqual(ids(put(mixed, path("standup", "film", "show"))), ["anime", "standup", "docs", "news"]);
 });
 
 test("a rule of film and comedy saves as Config writes it", () => {

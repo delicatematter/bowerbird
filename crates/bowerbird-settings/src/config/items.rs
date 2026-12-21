@@ -309,9 +309,18 @@ impl Config {
     fn publish(&self, touched: impl Fn(&str) -> bool) -> Result<(), ConfigError> {
         let first = self.kinds.iter().position(|(key, _)| touched(key));
         for (_, any) in self.kinds.iter().skip(first.unwrap_or(self.kinds.len())) {
-            any.publish(&read_folder(&self.dir.join(any.folder()))?);
+            any.publish(&self.read_kind(any.as_ref())?);
         }
         Ok(())
+    }
+
+    /// Every item of `any` on disk, settled.
+    fn read_kind(&self, any: &dyn AnyKind) -> Result<Vec<(ConfigItemId, File)>, ConfigError> {
+        let mut files = read_folder(&self.dir.join(any.folder()))?;
+        for (_, file) in &mut files {
+            file.settle(any);
+        }
+        Ok(files)
     }
 
     /// The id of every `K` item on disk, loaded or not. Blocks on file I/O.
@@ -402,7 +411,7 @@ impl Config {
             schema,
             secrets: self.secrets.clone(),
         });
-        kind.publish(&read_folder(&self.dir.join(K::FOLDER))?);
+        kind.publish(&self.read_kind(kind.as_ref())?);
         self.kinds.push((K::KEY, kind));
         Ok(receiver)
     }
@@ -435,7 +444,7 @@ impl Config {
         let mut kinds = Vec::new();
         for key in keys {
             let any = self.lookup(key)?;
-            let files = read_folder(&self.dir.join(any.folder()))?;
+            let files = self.read_kind(any.as_ref())?;
             kinds.push(KindItems {
                 kind: key.to_owned(),
                 folder: any.folder().to_owned(),
@@ -456,7 +465,8 @@ impl Config {
             id: id.to_owned(),
         };
         let id = ConfigItemId::try_new(id).map_err(|_| not_found())?;
-        let file = read_file(&self.path(any.as_ref(), &id))?.ok_or_else(not_found)?;
+        let mut file = read_file(&self.path(any.as_ref(), &id))?.ok_or_else(not_found)?;
+        file.settle(any.as_ref());
         Ok(item(any.as_ref(), id, file))
     }
 
@@ -530,8 +540,10 @@ impl Config {
                 continue;
             }
             // An unparseable file is still there to replace or delete.
-            let before = read_file(&self.path(any.as_ref(), &change.id))?
-                .map(|file| file.content.unwrap_or(Value::Null));
+            let before = read_file(&self.path(any.as_ref(), &change.id))?.map(|mut file| {
+                file.settle(any.as_ref());
+                file.content.unwrap_or(Value::Null)
+            });
             if let Some(from) = &change.renamed_from {
                 let is_builtin = |id: &ConfigItemId| self.builtins.contains(&(*key, id.clone()));
                 let refused = if !self.rename.contains_key(key) || change.item.is_none() {
@@ -575,6 +587,7 @@ impl Config {
             }
             if let Some(item) = &mut change.item {
                 any.take_own_secrets(&change.id, item, setting);
+                any.settle(item);
             }
             if let Some(item) = &change.item {
                 let named_before = before
@@ -947,6 +960,9 @@ trait AnyKind: Send + Sync {
     fn folder(&self) -> &'static str;
     fn type_name(&self) -> String;
     fn schema(&self) -> Value;
+    /// [`ConfigKind::settle`], for an item that parses; any other keeps its shape, so an error
+    /// names the entry as it was given.
+    fn settle(&self, item: &mut Value);
     fn check(&self, id: &ConfigItemId, item: &Value) -> Vec<ValidationError>;
     /// [`Self::check`], and the kind's save-only check against `before`, the file it replaces.
     fn check_save(
@@ -1076,6 +1092,14 @@ impl<K: ConfigKind> AnyKind for TypedKind<K> {
             .get("$defs")
             .and_then(|definitions| definitions.get(SecretName::schema_name().as_ref()))
             .is_some()
+    }
+
+    fn settle(&self, item: &mut Value) {
+        let mut known = item.clone();
+        drop_unknown(&self.fields, "", &mut known);
+        if serde_json::from_value::<K>(known).is_ok_and(|parsed| parsed.validate().is_empty()) {
+            K::settle(item);
+        }
     }
 
     fn check(&self, id: &ConfigItemId, item: &Value) -> Vec<ValidationError> {
@@ -1350,6 +1374,14 @@ fn read_folder(folder: &Path) -> Result<Vec<(ConfigItemId, File)>, ConfigError> 
 struct File {
     /// The YAML as JSON, or why it does not parse.
     content: Result<Value, ValidationError>,
+}
+
+impl File {
+    fn settle(&mut self, any: &dyn AnyKind) {
+        if let Ok(content) = &mut self.content {
+            any.settle(content);
+        }
+    }
 }
 
 /// Rewrites the item `id` of kind `K` in `config_dir` when `rewrite` gives it a new shape, before
