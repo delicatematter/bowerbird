@@ -70,9 +70,14 @@
   --red-dim: #3a1217;
   /* Rule 7: every mark of a pending change reads this one red. */
   --edited: var(--red-text);
-  --ok: #5fc27e;
+  /* Text and marks on the dark page that carry a meaning. Error is `--red-text`. Beige is for selected only. */
+  --accent: #6cb6ff;
+  --attention: #e3b341;
+  --warning: #f0883e;
+  --success: #5fc27e;
   /* A Library Doctor finding on a row. */
   --finding: #29231f;
+  /* Progress and lit lines; the focus ring. */
   --beam: #fff1d6;
   /* A film reads warm, a show cool, on a card's edge and its kind mark alike. */
   --film: #d9a066;
@@ -3350,112 +3355,6 @@ span.nowrap {
   overflow: hidden;
 }
 
-.explain-rung .row-name,
-.explain-floor-name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.explain-rung.floor {
-  grid-template-columns: minmax(0, 1fr) auto 22px;
-  background: var(--raised);
-}
-
-.explain-lane.off .explain-rung {
-  grid-template-columns: 2.2rem minmax(0, auto) minmax(0, 1fr);
-}
-
-.explain-lane.off .explain-rung.floor {
-  grid-template-columns: minmax(0, 1fr);
-}
-
-.explain-rung.dim {
-  opacity: 0.6;
-}
-
-.explain-rung.lit {
-  box-shadow: 0 0 0 1px var(--beam);
-}
-
-.explain-rung.lit .explain-why {
-  color: var(--beam);
-}
-
-.explain-why {
-  color: var(--dim);
-  font-size: var(--type-s);
-  white-space: nowrap;
-}
-
-.explain-mark {
-  display: inline-grid;
-  place-items: center;
-  width: 22px;
-  height: 22px;
-  border-radius: var(--radius-s);
-  color: var(--faint);
-  font: 600 var(--type-s) var(--mono);
-}
-
-.explain-mark.lacks {
-  box-shadow: inset 0 0 0 1px var(--line-hover);
-}
-
-.explain-mark.takes {
-  background: var(--beam);
-  color: var(--page);
-}
-
-.explain-dest {
-  display: grid;
-  gap: var(--space-3);
-  padding: var(--space-6);
-  border-radius: var(--radius);
-  background: var(--raised);
-  box-shadow: 0 0 0 1px var(--beam);
-}
-
-.explain-dest-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: var(--space-4);
-  font-size: var(--type-l);
-}
-
-.explain-dest code {
-  overflow-wrap: anywhere;
-}
-
-/* Lanes one under the other once two side by side would cut the Media paths' names. */
-@media (max-width: 80rem) {
-  .explain-lanes {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
-/* Tight: Title, Kind, the Title's lane, Lands in, one under the other. */
-@media (max-width: 60rem) {
-  .explain-diagram {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: none;
-    grid-template-areas: "left" "mid" "right";
-  }
-
-  .explain-lanes {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .explain-lane.off {
-    display: none;
-  }
-
-  .explain-title {
-    max-width: 12rem;
-  }
-}
-
 /* Unsorted: drawn in the tint of the Hard errors band. */
 .media-tray.unsorted {
   background: var(--red-ground);
@@ -3476,7 +3375,7 @@ span.nowrap {
 
 /* A column an Unsorted Media path is dragged over takes the drop. */
 .media-column.drop {
-  box-shadow: 0 0 0 2px var(--beam);
+  box-shadow: 0 0 0 2px var(--accent);
 }
 
 .rule-tag {
@@ -3624,7 +3523,7 @@ code.path > span {
 }
 
 .probe-found {
-  color: var(--ok);
+  color: var(--success);
   font-weight: 600;
 }
 
@@ -5765,8 +5664,8 @@ tr:hover > td.row-actions > .confirm {
 
 /* The parts of the two cells a Differed row differs in. */
 .differs {
-  color: var(--beam);
-  box-shadow: inset 0 -1px var(--beam);
+  color: var(--attention);
+  box-shadow: inset 0 -1px var(--attention);
 }
 
 .differs code {
@@ -5916,7 +5815,7 @@ tr:hover > td.row-actions > .confirm {
 
 .decided-mark {
   margin-left: var(--space-4);
-  color: var(--beam);
+  color: var(--attention);
 }
 
 /* ---- The Adapter page (#1821): the header's panels in one column, Source and its fixtures in the other. */
@@ -6270,7 +6169,7 @@ tr:hover > td.row-actions > .confirm {
 
 button.link.organizer-finding-word {
   flex: 0 0 auto;
-  color: var(--beam);
+  color: var(--warning);
   font-size: var(--type-s);
 }
 
@@ -6317,7 +6216,7 @@ button.link.organizer-planned,
 
 .organizer-file-findings {
   flex: 0 0 auto;
-  color: var(--beam);
+  color: var(--warning);
 }
 
 .organizer-row > .organizer-kind {
@@ -6426,7 +6325,7 @@ button.link.organizer-planned,
 }
 
 .off-target {
-  color: var(--beam);
+  color: var(--warning);
 }
 
 .task-word {
@@ -6688,7 +6587,7 @@ button.link.organizer-planned,
 }
 
 .tuner-mark {
-  color: var(--beam);
+  color: var(--attention);
   font-weight: 600;
 }
 

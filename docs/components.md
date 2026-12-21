@@ -36,7 +36,7 @@ Paths are under `ui/src/`.
 | Filter checkbox | An on/off list filter (Locked, Warning) | `Check` from `check.tsx` | `--control` `--dim` `--selected` |
 | Segmented tabs | One of a few views or filters; `radio` where one is always chosen | `Segmented`, `Segment` (`count`) from `segmented.tsx` | `--panel` `--line` `--radius` `--control-s` `--dim` `--row-alt` `--selected` `--selected-ink` |
 | Primary button | The one main action of a place | `button.primary` | `--white` `--black` `--raised` `--line-strong` |
-| Link button | A quiet action that reads as a link | `button.link` | `--faint` `--dim` `--raised` `--beam` |
+| Link button | A quiet action that reads as a link | `button.link` | `--faint` `--dim` `--raised` |
 | Add | Opens a list's add form | `AddButton` from `add-button.tsx` | `button.primary` tokens |
 | Delete bin | Deletes a row; gray, red on hover | `BinButton` from `bin.tsx` | `--dim` `--red-text` |
 | Reset glyph | Puts a value back; the one wordless button | `ResetIconButton` from `icons.tsx` | `--dim` `--ink` |

@@ -99,7 +99,7 @@ Every page follows these rules. Each names what implements it. `design-check` (`
     `ReleaseTable` (ui/src/release-table.tsx).
 48. A row ruled out for a number shows that number in a column. A reason with no number is a red tag in the row.
     `ReleaseTable`: the Seeders column.
-49. Selected has one look everywhere: `--selected`. Held, current, active and picked are selected.
+49. Selected has one look everywhere: `--selected`. Held, current, active and picked are selected. No other text is beige.
     `--selected` and `--selected-ink` (ui/src/style.css).
 50. What Bowerbird recommends has one look: `--recommended`.
     `--recommended` and `--recommended-ink` (style.css).
@@ -127,8 +127,12 @@ Read this before touching ui/. Every value is in the theme block (`:root`) of ui
 | Red fill, red text | `--red` `--red-text` | #9c1723 #f0505e |
 | Red ground, red line | `--red-ground` `--red-dim` | #1a0a0d #3a1217 |
 | Edited (rule 7) | `--edited` | = `--red-text` |
-| OK, finding | `--ok` `--finding` | #5fc27e #29231f |
-| Light, focus ring | `--beam` | #fff1d6 |
+| Accent: links and actions | `--accent` | #6cb6ff |
+| Attention: look here, a difference | `--attention` | #e3b341 |
+| Warning: a problem that does not stop work | `--warning` | #f0883e |
+| Success, error | `--success` `--red-text` | #5fc27e #f0505e |
+| Finding row | `--finding` | #29231f |
+| Light: progress, focus ring | `--beam` | #fff1d6 |
 | Kinds (rule 40) | `--film` `--show` | #d9a066 #7fa6d6 |
 | Shadows | `--shadow-float` `--shadow-dialog` `--scrim` | tooltip and popover; dialog; dialog backdrop |
 | Type | `--type-xs` `--type-s` `--type-m` `--type-base` `--type-l` `--type-xl` `--type-2xl` `--type-3xl` `--type-code` | 12 13 14 15 17 22 32 40 px, 0.87em |
