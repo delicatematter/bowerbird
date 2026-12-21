@@ -280,8 +280,14 @@ fn screens(title_id: &str, event_id: &str) -> Vec<Screen> {
     ]
 }
 
-/// Collects into `seen` each distinct statement the connection runs from now on. Replaces the
-/// store's own SQL logging from `open`: tests only.
+/// Statements no screen runs, whitespace collapsed. The background runs them at start and
+/// after each save, at no fixed time, so they land in whichever screen is traced then
+/// (#2045, #3131). Forgetting removed Trackers' Site sessions: one row per Tracker.
+const BACKGROUND: &[&str] =
+    &["DELETE FROM indexer_site_session WHERE indexer_id NOT IN (SELECT value FROM json_each(?1))"];
+
+/// Collects into `seen` each distinct statement the connection runs from now on, but
+/// [`BACKGROUND`]. Replaces the store's own SQL logging from `open`: tests only.
 fn record(connection: &mut Connection, seen: &Arc<Mutex<Vec<String>>>) {
     let sink = Arc::clone(seen);
     connection
@@ -290,6 +296,10 @@ fn record(connection: &mut Connection, seen: &Arc<Mutex<Vec<String>>>) {
             Some(move |event: TraceEvent<'_>| {
                 if let TraceEvent::Stmt(statement, _) = event {
                     let sql = statement.sql().into_owned();
+                    let words = sql.split_whitespace().collect::<Vec<_>>().join(" ");
+                    if BACKGROUND.contains(&words.as_str()) {
+                        return;
+                    }
                     let mut seen = sink.lock().expect("statements lock");
                     if !seen.contains(&sql) {
                         seen.push(sql);
@@ -424,56 +434,9 @@ fn walk(screen: &Screen, sql: &str, lines: &[PlanLine], line: &PlanLine) -> Opti
     (scans > 1).then(|| format!("walks {table} {scans} times"))
 }
 
-/// Runs `cause` and waits out the Site session forget it sets off, whose DELETE would
-/// otherwise land in whichever screen is traced then: startup's (#2045), and the one after
-/// each save (#3131). A session of a Tracker with no file, written before `cause` yields, is
-/// gone exactly when that forget is done. The insert opens its own connection because
-/// `app.store.call` would yield first.
-async fn forget_done<T>(
-    dir: &std::path::Path,
-    app: &App,
-    cause: impl std::future::Future<Output = T>,
-) -> T {
-    let database = crate::folders::Folders::under(dir)
-        .state
-        .join("bowerbird.db");
-    Connection::open(database)
-        .and_then(|connection| {
-            connection.execute(
-                "INSERT INTO indexer_site_session (indexer_id, body) VALUES ('gone', '{}')",
-                [],
-            )
-        })
-        .expect("a session of a removed Tracker");
-    let caused = cause.await;
-    let forgotten = async {
-        loop {
-            let kept = app
-                .store
-                .call(|connection| {
-                    Ok(connection.query_row(
-                        "SELECT count(*) FROM indexer_site_session",
-                        [],
-                        |row| row.get::<_, i64>(0),
-                    )?)
-                })
-                .await
-                .expect("sessions read");
-            if kept == 0 {
-                return;
-            }
-        }
-    };
-    tokio::time::timeout(std::time::Duration::from_secs(10), forgotten)
-        .await
-        .expect("the forget drops the removed Tracker's session");
-    caused
-}
-
 #[tokio::test]
 async fn every_page_finds_its_rows_through_an_index() {
     let (dir, app) = crate::test_app();
-    forget_done(dir.path(), &app, async {}).await;
     let (title_id, event_id) = app
         .store
         .call(|connection| {
@@ -551,8 +514,9 @@ async fn every_page_finds_its_rows_through_an_index() {
     let context = CallContext {
         caller: Caller::User(bowerbird_core::id::UserId::generate()),
     };
-    let save = app.registry.call(context, "settings_save", library);
-    let saved = forget_done(dir.path(), &app, save)
+    let saved = app
+        .registry
+        .call(context, "settings_save", library)
         .await
         .expect("the Library saves");
     assert_eq!(saved["errors"], json!([]), "{saved}");
