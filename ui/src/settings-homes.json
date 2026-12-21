@@ -16,10 +16,10 @@
     "settings": ["metadata", "relay", "tmdb", "tvdb"],
     "config": []
   },
-  "schedules": { "settings": ["trackers.backlog_search"], "config": [] },
+  "schedules": { "settings": ["trackers.backlog_search", "wants.ask_after"], "config": [] },
   "account": { "settings": ["auth"], "config": [] },
   "connections": { "settings": ["compare"], "config": ["jellyfin_sink", "plex_server"] },
-  "warnings": { "settings": ["wants.ask_after"], "config": [] },
+  "warnings": { "settings": [], "config": [] },
   "stats": { "settings": [], "config": [] },
   "advanced": {
     "settings": ["auth.lets_encrypt", "auth.public_url", "matching", "observability", "retention", "serve"],

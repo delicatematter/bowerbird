@@ -270,7 +270,7 @@ h1 {
 .group-name,
 h2,
 button.remove,
-.warning .panel-head .dismiss,
+.warning .dismiss,
 .brand,
 .paths-step h2 {
   font-family: var(--display);
@@ -633,7 +633,7 @@ button.reset-button:active:not(:disabled) {
 }
 
 button.remove,
-.warning .panel-head .dismiss {
+.warning .dismiss {
   width: 30px;
   min-height: var(--control-s);
   padding: 0;
@@ -644,7 +644,7 @@ button.remove,
 }
 
 button.remove:hover,
-.warning .panel-head .dismiss:hover {
+.warning .dismiss:hover {
   background: var(--raised);
   color: var(--ink);
 }
@@ -1791,35 +1791,19 @@ td .field-error {
 
 .stats-time {
   grid-column: 2;
+  min-height: 1lh;
   display: flex;
   justify-content: space-between;
   gap: var(--space-6);
   margin-top: var(--space-2);
 }
 
-.stats-none {
+/* A graph with no line yet keeps the height it will have. */
+.stats-empty {
+  display: grid;
+  place-items: center;
+  height: 120px;
   color: var(--faint);
-}
-
-.stats-quiet {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2) var(--space-9);
-  margin: var(--space-6) 0 0;
-  padding: 0;
-  list-style: none;
-}
-
-.stats-quiet li {
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-4);
-}
-
-.stats-quiet h2 {
-  margin: 0;
-  font-size: inherit;
-  font-weight: inherit;
 }
 
 .stats-plot {
@@ -1841,6 +1825,7 @@ td .field-error {
 }
 
 .stats-legend {
+  min-height: 1lh;
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2) var(--space-8);
@@ -3393,6 +3378,20 @@ span.nowrap {
   box-shadow:
     inset 2px 0 0 var(--red),
     0 0 0 1px var(--line-faint);
+}
+
+/* A Title's Warnings of one kind, a row each: answers and Dismiss at the row's end. */
+.warning-row-actions {
+  width: 1%;
+  white-space: nowrap;
+  text-align: right;
+}
+
+.warning-row-actions > .actions {
+  display: inline-flex;
+  flex-wrap: nowrap;
+  margin: 0 var(--space-4) 0 0;
+  vertical-align: middle;
 }
 
 /* ---- Media paths and Unmatched */
@@ -5851,9 +5850,9 @@ tr:hover > td.row-actions > .confirm {
   margin-bottom: var(--space-6);
 }
 
-/* A long address wraps rather than pushing the row's actions off a narrow window. */
+/* A long address wraps at the breaks AddressCell marks; a piece wider than the column still breaks. */
 .connection-address {
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 .compare-connection .field-value > input {

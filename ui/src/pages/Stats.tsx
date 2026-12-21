@@ -1,6 +1,5 @@
 // Settings > Stats: Bowerbird's own `/metrics`, polled while the page is open and drawn here (#1519).
 import { useEffect, useState } from "react";
-import { Loading } from "../common";
 import { PageHead } from "../page-head";
 import { Link } from "../router";
 import {
@@ -118,12 +117,16 @@ function scaleTop(graph: Graph, peak: number): number {
 
 type Poll = { off: boolean; failed: boolean };
 
+/** A counter draws from its second poll, so that one comes soon after the first. */
+const SECOND_POLL_SECONDS = 2;
+
 /** Polls `/metrics` every `POLL_SECONDS` while the tab shows, into `collected`. */
 function usePolls(collected: Collected): Poll {
   const [poll, setPoll] = useState<Poll>({ off: false, failed: false });
   useEffect(() => {
     const unmounted = new AbortController();
     let timer: ReturnType<typeof setInterval> | undefined;
+    let second: ReturnType<typeof setTimeout> | undefined;
     const once = async () => {
       const at = Date.now() / 1000;
       let samples: Sample[] | undefined;
@@ -144,10 +147,12 @@ function usePolls(collected: Collected): Poll {
     const start = () => {
       if (timer !== undefined || document.visibilityState === "hidden") return;
       void once();
+      second = setTimeout(() => void once(), SECOND_POLL_SECONDS * 1000);
       timer = setInterval(() => void once(), POLL_SECONDS * 1000);
     };
     const stop = () => {
       clearInterval(timer);
+      clearTimeout(second);
       timer = undefined;
     };
     const visibility = () => (document.visibilityState === "hidden" ? stop() : start());
@@ -181,26 +186,19 @@ export function Stats() {
             <code>observability.metrics</code>
           </Link>
         </p>
-      ) : collected.at.length === 0 ? (
-        <Loading />
       ) : (
-        <>
-          <div className="stats-graphs">
-            {views.filter((view) => view.drawn).map((view) => (
-              <GraphView key={view.graph.title} graph={view.graph} drawn={view.drawn} at={collected.at} names={names} />
-            ))}
-          </div>
-          {views.some((view) => !view.drawn) && (
-          <ul className="stats-quiet">
-            {views.filter((view) => !view.drawn).map(({ graph, series }) => (
-              <li key={graph.title} data-metric={graph.metric}>
-                <h2>{graph.title}</h2>
-                <span className="stats-none">{series.size === 0 && collected.at.length > 1 ? STATS_NONE : STATS_WAITING}</span>
-              </li>
-            ))}
-          </ul>
-          )}
-        </>
+        <div className="stats-graphs">
+          {views.map((view) => (
+            <GraphView
+              key={view.graph.title}
+              graph={view.graph}
+              drawn={view.drawn}
+              empty={view.series.size === 0 && collected.at.length > 1 ? STATS_NONE : STATS_WAITING}
+              at={collected.at}
+              names={names}
+            />
+          ))}
+        </div>
       )}
     </section>
   );
@@ -234,9 +232,23 @@ function runs(values: (number | null)[], at: number[], counter: boolean): [numbe
 
 type Drawn = { one: Series; lines: [number, number][][] }[];
 
-/** A graph with a line to draw; one without sits in the quiet list. */
-function GraphView({ graph, drawn, at, names }: { graph: Graph; drawn: Drawn | undefined; at: number[]; names: Names }) {
-  if (!drawn) return null;
+/** Every graph keeps its place; one with no line yet shows `empty` where the line goes. */
+function GraphView({ graph, drawn, empty, at, names }: { graph: Graph; drawn: Drawn | undefined; empty: string; at: number[]; names: Names }) {
+  if (!drawn) {
+    return (
+      <figure className="stats-graph" data-metric={graph.metric}>
+        <figcaption>
+          <h2>{graph.title}</h2>
+        </figcaption>
+        <div className="stats-chart">
+          <div className="stats-scale" />
+          <div className="stats-empty">{empty}</div>
+          <div className="stats-time" />
+        </div>
+        <ul className="stats-legend" />
+      </figure>
+    );
+  }
   const peak = Math.max(0, ...drawn.flatMap(({ one }) => one.values.map((v) => v ?? 0)));
   const top = scaleTop(graph, peak);
   const start = at[0] as number;

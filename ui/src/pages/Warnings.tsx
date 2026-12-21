@@ -33,6 +33,7 @@ import { type Names, TrackerName, useNames } from "../tracker-names";
 import { trackerPage, useConfigList } from "./Trackers";
 import type { Warning, WarningAnswer, WarningDetail, WarningListOutput } from "../types";
 import {
+  CLIENT_SET_UP,
   DOWNLOAD_CLIENT_NAME,
   MATCH_BY_HAND_LABEL,
   METADATA_SOURCE_LABEL,
@@ -159,29 +160,37 @@ export function Warnings() {
           <Empty title={dismissed ? "No dismissed Warnings" : "No Warnings"} />
         ) : (
           <ul className="warnings">
-            {shown.map((warning) => {
-              const about = `${aboutWords(warning, names)} ${warningWord(warning)}`;
-              return (
-                <WarningItem
-                  key={warning.id}
-                  warning={warning}
-                  control={
-                    dismissed ? (
-                      <button type="button" aria-label={`Restore ${about}`} onClick={() => send([warning.id], { warning_id: warning.id, undo: true })}>
-                        Restore
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        className="dismiss"
-                        title="Dismiss"
-                        aria-label={`Dismiss ${about}`}
-                        onClick={() => send([warning.id], { warning_id: warning.id })}
-                      >
-                        ×
-                      </button>
-                    )
-                  }
+            {grouped(shown).map((group) => {
+              const first = group[0] as WarningDetail;
+              const about = `${aboutWords(first, names)} ${warningWord(first)}`;
+              const control = (members: WarningDetail[], words: string) =>
+                dismissed ? (
+                  <button
+                    type="button"
+                    aria-label={`Restore ${words}`}
+                    onClick={() => members.forEach((one) => send([one.id], { warning_id: one.id, undo: true }))}
+                  >
+                    Restore
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="dismiss"
+                    title="Dismiss"
+                    aria-label={`Dismiss ${words}`}
+                    onClick={() => members.forEach((one) => send([one.id], { warning_id: one.id }))}
+                  >
+                    ×
+                  </button>
+                );
+              return group.length === 1 ? (
+                <WarningItem key={first.id} warning={first} control={control(group, about)} />
+              ) : (
+                <WarningGroup
+                  key={first.id}
+                  warnings={group}
+                  control={control(group, about)}
+                  rowControl={(one) => control([one], `${aboutWords(one, names)} ${warningWord(one)}`)}
                 />
               );
             })}
@@ -219,13 +228,14 @@ export function WarningSubject({ warning }: { warning: Warning }) {
   if (warning.kind === "metadata_expired") return <Link to="/settings/metadata">{EXPIRED_SUBJECT}</Link>;
   if (warning.kind === "password_sign_in") {
     return (
-      <Link to={`/settings/account?key=${PASSWORD_ENABLED}`}>
-        <code>{PASSWORD_ENABLED}</code>
-      </Link>
+      <Link to={`/settings/account?key=${PASSWORD_ENABLED}`}>{PASSWORD_SIGN_IN}</Link>
     );
   }
   return <Link to={libraryTab(warning.media_path_id ?? "")}>{warning.media_path_id}</Link>;
 }
+
+/** A `password_sign_in`'s subject: the switch it is about, in words. */
+const PASSWORD_SIGN_IN = "Password sign-in";
 
 /** A `metadata_expired`'s subject: the Titles' stored metadata, named in its `titles`. */
 const EXPIRED_SUBJECT = "Metadata";
@@ -293,7 +303,7 @@ export function WarningItem({ warning, compact, control }: { warning: WarningDet
         )}
         {warning.paths.length > 0 && (
           <>
-            <dt>{warning.kind === "videos_beside" ? "Videos" : warning.kind === "file_incomplete" || warning.kind === "file_longer" ? "File" : warning.paths.length === 1 ? "Path" : "Paths"}</dt>
+            <dt>{warning.paths.length === 1 && pathsHead(warning) === "Paths" ? "Path" : pathsHead(warning)}</dt>
             <dd className="lines">
               {warning.paths.map((path) => (
                 <code key={path}>{path}</code>
@@ -322,21 +332,15 @@ export function WarningItem({ warning, compact, control }: { warning: WarningDet
             </dd>
           </>
         )}
-        {warning.reason && !["no_media_path", "unknown_key"].includes(warning.kind) && (
+        {hasReason(warning) && (
           <>
             <dt>{warning.kind === "no_match" ? "Tried" : "Reason"}</dt>
             <dd>
-              {warning.kind === "scan_refused" && warning.media_path_id ? (
-                <RefusalReason mediaPathId={warning.media_path_id} reason={warning.reason} />
-              ) : warning.kind === "relay_too_old" ? (
-                withCode(warning.reason)
-              ) : (
-                shownError(warning.reason)
-              )}
+              <ReasonValue warning={warning} />
             </dd>
           </>
         )}
-        <dt>{warning.kind === "indexer_failing" || warning.kind === "client_unavailable" ? "Since" : "Raised"}</dt>
+        <dt>Raised</dt>
         <dd>
           <When at={warning.raised_at} />
         </dd>
@@ -346,11 +350,124 @@ export function WarningItem({ warning, compact, control }: { warning: WarningDet
   );
 }
 
-/**
- * A Warning's answers, the same wherever it shows. One sent shows at once; the list drops
- * the Warning when the server agrees.
- */
+const hasReason = (warning: Warning) => !!warning.reason && !["no_media_path", "unknown_key"].includes(warning.kind);
+
+function ReasonValue({ warning }: { warning: Warning }) {
+  const reason = warning.reason ?? "";
+  if (warning.kind === "scan_refused" && warning.media_path_id) return <RefusalReason mediaPathId={warning.media_path_id} reason={reason} />;
+  return <>{warning.kind === "relay_too_old" ? withCode(reason) : shownError(reason)}</>;
+}
+
+/** Warnings of one kind about one Title share a card, in the list's order. */
+function grouped(warnings: WarningDetail[]): WarningDetail[][] {
+  const groups = new Map<string, WarningDetail[]>();
+  for (const warning of warnings) {
+    const key = warning.title ? `${warning.kind}:${warning.title.id}` : warning.id;
+    groups.set(key, [...(groups.get(key) ?? []), warning]);
+  }
+  return [...groups.values()];
+}
+
+/** One card for a Title's Warnings of one kind: a row each, its answers in the row, an open answer under it. */
+function WarningGroup({ warnings, control, rowControl }: { warnings: WarningDetail[]; control: ReactNode; rowControl: (warning: WarningDetail) => ReactNode }) {
+  const first = warnings[0] as WarningDetail;
+  const columns = {
+    episodes: warnings.some((one) => one.parts.length > 0),
+    paths: warnings.some((one) => one.paths.length > 0),
+    reason: warnings.some(hasReason),
+  };
+  const span = 2 + Object.values(columns).filter(Boolean).length;
+  return (
+    <li className="panel warning">
+      <div className="panel-head">
+        <h2>
+          <WarningSubject warning={first} /> <WarningPill warning={first} />
+        </h2>
+        {control}
+      </div>
+      <table className="warning-rows">
+        <thead>
+          <tr>
+            {columns.episodes && <th>Episodes</th>}
+            {columns.paths && <th>{pathsHead(first)}</th>}
+            {columns.reason && <th>{first.kind === "no_match" ? "Tried" : "Reason"}</th>}
+            <th>Raised</th>
+            <th />
+          </tr>
+        </thead>
+        <tbody>
+          {warnings.map((warning) => (
+            <WarningRow key={warning.id} warning={warning} columns={columns} span={span} control={rowControl(warning)} />
+          ))}
+        </tbody>
+      </table>
+    </li>
+  );
+}
+
+function WarningRow({ warning, columns, span, control }: { warning: WarningDetail; columns: { episodes: boolean; paths: boolean; reason: boolean }; span: number; control: ReactNode }) {
+  const answers = useAnswers(warning);
+  return (
+    <>
+      <tr>
+        {columns.episodes && <td className="nowrap">{episodesLabel(partNumbers(warning.parts))}</td>}
+        {columns.paths && (
+          <td className="lines">
+            {warning.paths.map((path) => (
+              <code key={path}>{path}</code>
+            ))}
+          </td>
+        )}
+        {columns.reason && <td>{hasReason(warning) && <ReasonValue warning={warning} />}</td>}
+        <td className="nowrap">
+          <When at={warning.raised_at} />
+        </td>
+        <td className="warning-row-actions">
+          {answers && !answers.panel && answers.buttons}
+          {control}
+        </td>
+      </tr>
+      {answers && (answers.panel || answers.error) && (
+        <tr className="more">
+          <td colSpan={span}>
+            {answers.panel}
+            {answers.error}
+          </td>
+        </tr>
+      )}
+    </>
+  );
+}
+
+function pathsHead(warning: Warning): string {
+  if (warning.kind === "videos_beside") return "Videos";
+  return warning.kind === "file_incomplete" || warning.kind === "file_longer" ? "File" : "Paths";
+}
+
+/** Where a Warning with no answer of its own is fixed, as a button. */
+function nextStep(warning: Warning): { label: string; to: string } | undefined {
+  if (warning.kind === "client_unavailable" && warning.client === "off") return { label: CLIENT_SET_UP, to: "/settings/downloads" };
+  if (warning.kind === "password_sign_in") return { label: "Turn off", to: `/settings/account?key=${PASSWORD_ENABLED}` };
+  return undefined;
+}
+
+/** A Warning's answers in a card; `useAnswers` draws them. */
 function WarningAnswers({ warning }: { warning: WarningDetail }) {
+  const answers = useAnswers(warning);
+  if (!answers) return null;
+  return (
+    <div className={answers.open ? "warning-answers open" : "warning-answers"}>
+      {answers.panel ?? answers.buttons}
+      {answers.error}
+    </div>
+  );
+}
+
+/**
+ * A Warning's answers, the same wherever it shows: its buttons, or in their place the panel an
+ * answer opens. One sent shows at once; the list drops the Warning when the server agrees.
+ */
+function useAnswers(warning: WarningDetail) {
   const action = useAction();
   const [sent, setSent] = useState<WarningAnswer>();
   // Wanting a gone file again on a Title only a scan adopted asks for a Profile; an incomplete one takes the asker's.
@@ -383,53 +500,60 @@ function WarningAnswers({ warning }: { warning: WarningDetail }) {
   // Failed: the answers come back, with the error beside them. One the Warning no longer takes was settled.
   const answered = action.error || !sent || !warning.answers.includes(sent) ? undefined : sent;
   const unmatched = warning.kind === "no_match" ? warning.want_id : undefined;
-  if (warning.answers.length === 0 && !refusedPath && !pickable && !unmatched) return null;
+  const next = nextStep(warning);
+  if (warning.answers.length === 0 && !refusedPath && !pickable && !unmatched && !next) return undefined;
   const episodes = episodesLabel(partNumbers(warning.parts));
-  return (
-    <div className={choosing || removing || picking || action.error ? "warning-answers open" : "warning-answers"}>
-      {answered ? (
-        <p className="muted">{warningAnswerLabel(warning.kind, answered)}…</p>
-      ) : picking && pickable ? (
-        <TitlePick title={pickable} parts={warning.parts} at={pickAtParts(warning.parts)} onClose={() => setPicking(false)} />
-      ) : choosing ? (
-        <ProfilePick onPick={(id) => answer("want", id)} onCancel={() => setChoosing(false)} />
-      ) : removing ? (
-        <Confirm action={WARNING_ANSWER_LABEL.remove} busy={action.pending} onConfirm={() => answer("remove")} onBack={confirm.back}>
-          {warning.title?.kind === "film"
-            ? removeTitleQuestion(warning.title, undefined, Boolean(want))
-            : `Leave ${episodes || "these episodes"} out? With nothing else on disk, the show goes.`}
-        </Confirm>
-      ) : (
-        <div className="actions">
-          {warning.answers.map((choice) => (
-            <button
-              key={choice}
-              ref={choice === "remove" ? confirm.opener : undefined}
-              type="button"
-              className={choice === "cancel" || choice === "remove" ? undefined : "primary"}
-              disabled={action.pending}
-              onClick={() => answer(choice)}
-            >
-              {warningAnswerLabel(warning.kind, choice)}
-              {choice === "remove" && "…"}
-            </button>
-          ))}
-          {refusedPath && <ScanButton mediaPath={refusedPath} />}
-          {unmatched && (
-            <Link className="button" to={`/wants/${unmatched}`}>
-              {MATCH_BY_HAND_LABEL}
-            </Link>
-          )}
-          {pickable && (
-            <button type="button" onClick={() => setPicking(true)}>
-              {RELEASE_CHOICE_LABEL.pick}
-            </button>
-          )}
-        </div>
-      )}
-      {action.error && <ErrorBox error={action.error} />}
-    </div>
-  );
+  const panel = answered ? (
+    <p className="muted">{warningAnswerLabel(warning.kind, answered)}…</p>
+  ) : picking && pickable ? (
+    <TitlePick title={pickable} parts={warning.parts} at={pickAtParts(warning.parts)} onClose={() => setPicking(false)} />
+  ) : choosing ? (
+    <ProfilePick onPick={(id) => answer("want", id)} onCancel={() => setChoosing(false)} />
+  ) : removing ? (
+    <Confirm action={WARNING_ANSWER_LABEL.remove} busy={action.pending} onConfirm={() => answer("remove")} onBack={confirm.back}>
+      {warning.title?.kind === "film"
+        ? removeTitleQuestion(warning.title, undefined, Boolean(want))
+        : `Leave ${episodes || "these episodes"} out? With nothing else on disk, the show goes.`}
+    </Confirm>
+  ) : undefined;
+  return {
+    open: choosing || removing || picking || !!action.error,
+    panel,
+    error: action.error && <ErrorBox error={action.error} />,
+    buttons: (
+      <div className="actions">
+        {warning.answers.map((choice) => (
+          <button
+            key={choice}
+            ref={choice === "remove" ? confirm.opener : undefined}
+            type="button"
+            className={choice === "cancel" || choice === "remove" ? undefined : "primary"}
+            disabled={action.pending}
+            onClick={() => answer(choice)}
+          >
+            {warningAnswerLabel(warning.kind, choice)}
+            {choice === "remove" && "…"}
+          </button>
+        ))}
+        {refusedPath && <ScanButton mediaPath={refusedPath} />}
+        {unmatched && (
+          <Link className="button" to={`/wants/${unmatched}`}>
+            {MATCH_BY_HAND_LABEL}
+          </Link>
+        )}
+        {pickable && (
+          <button type="button" onClick={() => setPicking(true)}>
+            {RELEASE_CHOICE_LABEL.pick}
+          </button>
+        )}
+        {next && (
+          <Link className="button" to={next.to}>
+            {next.label}
+          </Link>
+        )}
+      </div>
+    ),
+  };
 }
 
 /** `want` on a `file_incomplete`, beside its file on the Title page. */
@@ -525,7 +649,7 @@ function aboutWords(warning: Warning, names: Names): string {
   if (warning.kind === "unknown_key") return warning.reason ?? "";
   if (warning.kind === "no_media_path") return unplacedWords(warning);
   if (warning.kind === "metadata_expired") return EXPIRED_SUBJECT;
-  if (warning.kind === "password_sign_in") return PASSWORD_ENABLED;
+  if (warning.kind === "password_sign_in") return PASSWORD_SIGN_IN;
   if (warning.indexer_id) return names.tracker(warning.indexer_id);
   return warning.media_path_id ?? "";
 }

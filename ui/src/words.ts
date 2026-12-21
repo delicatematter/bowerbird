@@ -2027,6 +2027,9 @@ export function cancelWantQuestion(downloads: DownloadProgress[]): string {
 export const clientTone = (state: ClientState): Tone => (state === "ready" ? undefined : state === "off" ? "off" : "trouble");
 
 /** The download client's state, the same on both Downloads pages and its Warning. */
+/** What leads to a client never set up: on Downloads, its Warning and the banner. */
+export const CLIENT_SET_UP = "Set up";
+
 export const CLIENT_STATE_WORDS: Record<ClientState, string> = {
   off: "Not set up",
   down: "Not answering",

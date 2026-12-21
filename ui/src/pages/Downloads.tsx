@@ -11,7 +11,7 @@ import { MoreOnScroll, usePagedList } from "../paged-list";
 import { Link } from "../router";
 import { ButtonSecondary } from "../button";
 import type { DownloadListOutput, DownloadSummary } from "../types";
-import { CLIENT_STATE_WORDS, DOWNLOAD_CLIENT_NAME, DOWNLOAD_WORDS, PART_STATE_LABEL, REMOVED_LABEL, TEST_FAILED, clientTone, downloadTone, downloadWord, nameAndYear, pillClass, shownError } from "../words";
+import { CLIENT_SET_UP, CLIENT_STATE_WORDS, DOWNLOAD_CLIENT_NAME, DOWNLOAD_WORDS, PART_STATE_LABEL, REMOVED_LABEL, TEST_FAILED, clientTone, downloadTone, downloadWord, nameAndYear, pillClass, shownError } from "../words";
 
 const PAGE = 100;
 
@@ -110,7 +110,15 @@ function DownloadList({ list }: { list: ReturnType<typeof useDownloads> }) {
   useNow();
   if (!list.items || !list.last) return list.error ? <ErrorBox error={list.error} /> : <Loading />;
   const { client, total } = list.last;
-  if (client !== "ready") return null;
+  if (client !== "ready") {
+    return (
+      <Empty title={client === "off" ? "No download client" : `${DOWNLOAD_CLIENT_NAME} ${CLIENT_STATE_WORDS[client]}`}>
+        <Link className="button" to={CLIENT_SETTINGS}>
+          {client === "off" ? CLIENT_SET_UP : DOWNLOAD_CLIENT_NAME}
+        </Link>
+      </Empty>
+    );
+  }
   const downloads = list.items.map(liveSummary);
   if (total === 0) return <Empty title="No downloads" />;
   const seeding = downloads.some((download) => download.seeding_since);

@@ -4,11 +4,11 @@ import type { LiveMessage } from "./live";
 import { kindsWord } from "./placement-rules";
 import { Banner } from "./banner";
 import type { ClientState, HardError, HardErrorKind, SystemInfoOutput } from "./types";
-import { listWords } from "./words";
+import { CLIENT_SET_UP, DOWNLOAD_CLIENT_NAME, listWords } from "./words";
 
 /** Each banner is a sentence: what is wrong, then what it stops. `unset`: nothing is set, so no Warning stands behind it. */
 const HARD_ERROR: Record<HardErrorKind, { broken: string; unset?: string; to: string; fix: string }> = {
-  download_client: { broken: "The download client is not available, so nothing can be downloaded", to: "/settings/downloads", fix: "Downloads" },
+  download_client: { broken: "The download client is not available, so nothing can be downloaded", to: "/settings/downloads", fix: DOWNLOAD_CLIENT_NAME },
   media_paths: {
     broken: "No Media path can be written to, so nothing can be added to the Library",
     unset: "No Media path is set, so nothing can be added to the Library",
@@ -57,6 +57,11 @@ export function useClientDown(): string | undefined {
 
 /** Above every page: what keeps Bowerbird from its work, each linked to where it is fixed. */
 export function HardErrors() {
-  const lines = useHardErrors().map((error) => ({ key: error.kind, text: hardErrorWords(error), to: HARD_ERROR[error.kind].to, fix: HARD_ERROR[error.kind].fix }));
+  const lines = useHardErrors().map((error) => ({
+    key: error.kind,
+    text: hardErrorWords(error),
+    to: HARD_ERROR[error.kind].to,
+    fix: error.client === "off" ? CLIENT_SET_UP : HARD_ERROR[error.kind].fix,
+  }));
   return <Banner lines={lines} label="Hard errors" />;
 }

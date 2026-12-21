@@ -126,6 +126,8 @@ function Subpage(props: { page: SettingsPage; head: ReactNode; children?: ReactN
 
 /** One subpage: its own blocks, its Config items, then its settings, all saved by one Save. */
 export function SettingsSubpage(props: { page: SettingsPage; user: User; onChanged: () => void }) {
+  // No setting lives on Warnings: no Save beside Dismiss all.
+  if (props.page === "warnings") return <Blocks {...props} />;
   return (
     <DraftProvider key={props.page}>
       <Blocks {...props} />
@@ -167,12 +169,7 @@ function Blocks({ page, user, onChanged }: { page: SettingsPage; user: User; onC
         </section>
       );
     case "warnings":
-      return (
-        <>
-          <Warnings />
-          <SettingValues page={page} />
-        </>
-      );
+      return <Warnings />;
     case "schedules":
       return (
         <>
