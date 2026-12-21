@@ -102,8 +102,8 @@ The one exception is Compare's read-to (`clockLabel`): a position in history, no
 **Because:** #1886: one refusal read three ways across forms, and the count named the edits "N changed" was already counting. Each refusal shows at its field and Save stops at the first.
 
 ### A Config item left out is one `ItemTrouble`
-**Chose:** a Config item the running process leaves out reads Ignored, or Not valid YAML when it does not parse, through `ItemTrouble` (`ui/src/common.tsx`) on every row that lists one. It brings its own space before the word.
-**Over:** each row drawing the pill itself.
+**Chose:** a Config item the running process leaves out reads Ignored, or Not valid YAML when it does not parse, through `ItemTrouble` (`ui/src/common.tsx`) on every row that lists one, with its refusals behind a `?`. In a row with a State column it is the state, alone; elsewhere it follows the name. It brings its own space before the word.
+**Over:** each row drawing the pill itself; Ignored beside another state word ("Not set up Ignored").
 **Because:** #2117: four rows each drew the pill flush against the name or state before it, so a Tracker read "Not set upignored".
 
 ### Red is a refusal; a state reads with color off

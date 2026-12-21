@@ -395,6 +395,7 @@ function Unmatched({ title }: { title: Title }) {
     return (
       <p className="want-line">
         <StatePill state="needs_pick" label={NO_MATCH_LABEL} />
+        <Help tip="title.no_match" about={NO_MATCH_LABEL} />
         <span className="muted">
           Searched: {nameAndYear(attempt.name, attempt.year)}
         </span>
@@ -533,7 +534,6 @@ function Facts(props: {
             <WantWord want={headWant} state={summary.want_state} kind={title.kind} />
             {/* Not out yet, a Want's line that names the out date stands for it. */}
             {part && (part.out || !linesOutDate(headWant)) && <ReleaseDate part={part} />}
-            <FilesNotFound summary={summary} />
             <FilmWantAgain part={part} again={again} />
             {part?.state === "skipped" && onWant && (
               <button type="button" onClick={onWant}>
@@ -547,7 +547,6 @@ function Facts(props: {
           <dt>State</dt>
           <dd>
             <ShowState summary={summary} />
-            <FilesNotFound summary={summary} />
           </dd>
         </>
       ) : (
@@ -564,7 +563,6 @@ function Facts(props: {
               />
               <ReleaseDate part={part} />
               <UpgradeRelease upgrade={upgrades.get(part.id)} />
-              <FilesNotFound summary={summary} />
               <FilmWantAgain part={part} again={again} />
               {part.state === "skipped" && onWant && (
                 <button type="button" onClick={onWant}>
@@ -575,6 +573,7 @@ function Facts(props: {
           </>
         )
       )}
+      <FilesNotFound summary={summary} />
       {show && parts.length > 0 && (
         <>
           <dt>Episodes</dt>
@@ -796,10 +795,18 @@ function ExtraVideos({ files }: { files: TitleFile[] }) {
   );
 }
 
-/** "3 not found" beside the state while a refused scan left files missing. */
+/** Its own fact under the state while a refused scan left files missing: "File Not found", "Files 3 not found". */
 function FilesNotFound({ summary }: { summary: TitleSummary }) {
   const label = notFoundLabel(summary.title.kind, summary.not_found);
-  return label ? <span className="muted"> {label}</span> : null;
+  if (!label) return null;
+  return (
+    <>
+      <dt>{summary.not_found === 1 ? "File" : "Files"}</dt>
+      <dd>
+        {label} <Help tip="title.not_found" about={label} />
+      </dd>
+    </>
+  );
 }
 
 /** A show nobody wants as a whole: the word its Library card shows, from the same counts. */

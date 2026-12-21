@@ -14,10 +14,12 @@ import {
   NO_FEED_OUTCOME,
   NO_TRACKER_OUTCOME,
   RUN_CAUSE_LABEL,
+  RUN_FAILED_LABEL,
   RUNNING_LABEL,
   countOf,
   everyError,
   feedError,
+  pillClass,
 } from "../words";
 import { Link } from "../router";
 import { trackerPage, useFeeds } from "./Trackers";
@@ -149,11 +151,15 @@ function Row({ schedule }: { schedule: Schedule }) {
   );
 }
 
-/** "3 h ago · Tracker · 2 new": the run's start, its cause and outcome. `outcome` replaces what the run said; empty says nothing. */
+/**
+ * "3 h ago · Tracker · 2 new": the run's start, its cause and outcome; a failed run says Failed in red before why.
+ * `outcome` replaces what the run said; empty says nothing.
+ */
 function LastRun({ last, outcome }: { last: ScheduleRun | undefined; outcome?: string }) {
   if (!last) return <>never</>;
-  const said = outcome ?? `${last.failed ? "failed: " : ""}${last.outcome ?? ""}`;
-  return <Joined parts={[<When at={last.started_at} />, ...(last.cause ? [RUN_CAUSE_LABEL[last.cause]] : []), ...(said ? [said] : [])]} />;
+  const said = outcome ?? last.outcome ?? "";
+  const failed = last.failed ? [<span className={pillClass("trouble")}>{RUN_FAILED_LABEL}</span>] : [];
+  return <Joined parts={[<When at={last.started_at} />, ...(last.cause ? [RUN_CAUSE_LABEL[last.cause]] : []), ...failed, ...(said ? [said] : [])]} />;
 }
 
 /**

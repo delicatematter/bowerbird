@@ -36,6 +36,7 @@ import { ScopePicker, ScopePreview, episodesOf, offersNewEpisodes } from "./scop
 import { scopeSplit } from "./scope-adding";
 import { FOUND, PAUSE_MS, apart, knownPath, merge, parse, type Row } from "./search-results";
 import { Switch } from "./switch";
+import { useNoMatch } from "./unmatched";
 import { offers } from "./want-actions";
 import type {
   ExternalIds,
@@ -57,6 +58,7 @@ import {
   NUMBERING_TAGS,
   RELEASE_CHOICE_LABEL,
   WANTED_LABEL,
+  NO_MATCH_LABEL,
   PART_STATE_LABEL,
   WANT_STATE_LABEL,
   countOf,
@@ -399,8 +401,11 @@ function ResultRow(props: {
   let state: ReactNode;
   // Inside the row's button, which a question mark cannot be.
   const wanted = added?.status === "added" ? added.want.state : known?.want_state;
+  // As its Library card reads it (BEHAVIORS 8.37).
+  const noMatch = useNoMatch();
+  if (known?.held && noMatch.has(known.title_id)) state = <StatePill state="needs_pick" label={NO_MATCH_LABEL} />;
   // "No Tracker" says why nothing is searched, not what the Title is: the row names the Title's state.
-  if (wanted === "no_tracker")
+  else if (wanted === "no_tracker")
     state = known?.held ? (
       <StatePill state="available" label={PART_STATE_LABEL.available} />
     ) : (

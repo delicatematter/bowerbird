@@ -193,6 +193,9 @@ export const KEEP_LABEL = "Keep";
 /** A run under way: a Schedule's or a scan's, from its start until its result shows. */
 export const RUNNING_LABEL = "Running";
 
+/** A Schedule's last run that failed: its state word, before what it said. */
+export const RUN_FAILED_LABEL = "Failed";
+
 /** What started a Schedule's run other than its time or a person (#2216). */
 export const RUN_CAUSE_LABEL: Record<RunCause, string> = {
   first_tracker: "Tracker",
@@ -324,10 +327,16 @@ export function notFoundLabel(kind: Kind, n: number): string | undefined {
   return kind === "film" && n === 1 ? NOT_FOUND : `${n} not found`;
 }
 
+/** A card's line for the same count, which names its files so it never reads as a state word: "File not found", "3 files not found". */
+export function filesNotFoundLabel(n: number): string | undefined {
+  if (n === 0) return undefined;
+  return n === 1 ? "File not found" : `${n} files not found`;
+}
+
 /** A Want's one word; the server's `state` decides which, in this order. */
 export const WANT_STATE_LABEL: Record<WantState, string> = {
   needs_pick: "Needs a match",
-  not_matched: "Not matched",
+  not_matched: "Looking up",
   needs_help: "Needs help",
   error: "Error",
   client_down: "Client down",
@@ -1611,7 +1620,7 @@ export function warningWord(warning: Pick<Warning, "kind" | "client" | "reason">
 /** Who an Event Bowerbird caused itself is by (vocabulary.md, Caller). */
 export const BOWERBIRD = "Bowerbird";
 
-export type TrackerState = "unset" | "off" | "sign_in_held" | "refused" | "paused" | "failing" | "down" | "signed_in" | "working" | "not_read" | "ready";
+export type TrackerState = "unset" | "ignored" | "off" | "sign_in_held" | "refused" | "paused" | "failing" | "down" | "signed_in" | "working" | "not_read" | "ready";
 
 /** A Feed or a Tracker nothing was read from yet. */
 export const NOT_READ_LABEL = "Unread";
@@ -1622,6 +1631,7 @@ export const NOT_SET_UP = "Not set up";
 /** `unset` says what `CLIENT_STATE_WORDS`' `off` says; `down` and `refused` say what its own say. */
 export const TRACKER_STATE_WORDS: Record<TrackerState, string> = {
   unset: NOT_SET_UP,
+  ignored: "Ignored",
   off: "Off",
   sign_in_held: "Sign-in held",
   refused: "Refused",
@@ -1635,13 +1645,13 @@ export const TRACKER_STATE_WORDS: Record<TrackerState, string> = {
 };
 
 /**
- * Not set up when `tracker_list` lacks it (not saved, or Config ignores it); else the first that holds: switched
+ * Ignored when `tracker_list` lacks it because Config leaves its item out, Not set up when it lacks it otherwise; else the first that holds: switched
  * off (its item's `on`), a Sign-in hold, a key the site refused, the Rate limit refusing calls, the Feed's failing
  * cause, its polls and searches unanswered, a Site session, a key the site answered, no answer yet. Ready says a
  * call worked, so a Tracker never answered is not Ready (#2208, #2237).
  */
-export function trackerState(listed: ListedTracker | undefined, feed: Feed | undefined, on: boolean): TrackerState {
-  if (!listed) return "unset";
+export function trackerState(listed: ListedTracker | undefined, feed: Feed | undefined, on: boolean, ignored = false): TrackerState {
+  if (!listed) return ignored ? "ignored" : "unset";
   if (!on) return "off";
   if (listed.standing === "sign_in_held") return "sign_in_held";
   if (listed.standing === "refused") return "refused";
@@ -1667,14 +1677,14 @@ export const A_NUMBER = "A number, at least 0";
 /** A Test whose call failed. */
 export const TEST_FAILED = "Failed";
 
-/** Bowerbird calls it: unset, off, sign_in_held and paused it does not. */
-export const trackerOn = (state: TrackerState) => !["unset", "off", "sign_in_held", "paused"].includes(state);
+/** Bowerbird calls it: unset, ignored, off, sign_in_held and paused it does not. */
+export const trackerOn = (state: TrackerState) => !["unset", "ignored", "off", "sign_in_held", "paused"].includes(state);
 
 /** The Trackers page's count: what the switches show, then each state that stops a switched-on one: `3 on · 1 paused`. */
 export function trackersOnWords(states: TrackerState[]): string {
   const on = states.filter((state) => state !== "off");
   const count = on.length === states.length ? `${on.length} on` : `${on.length} of ${states.length} on`;
-  const stopped = (["unset", "sign_in_held", "paused"] as const).map((state) => [state, on.filter((s) => s === state).length] as const);
+  const stopped = (["unset", "ignored", "sign_in_held", "paused"] as const).map((state) => [state, on.filter((s) => s === state).length] as const);
   return [count, ...stopped.filter(([, n]) => n > 0).map(([state, n]) => `${n} ${TRACKER_STATE_WORDS[state].toLowerCase()}`)].join(" · ");
 }
 

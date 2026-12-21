@@ -67,6 +67,7 @@ import {
   countOf,
   everyOther,
   groupWords,
+  itemTroubleWord,
   kindWord,
   typedName,
 } from "../words";
@@ -700,16 +701,18 @@ function addressOf(file: Item): string {
 function ConfigRow(props: { kind: string; file: Item; onEdit: () => void; address?: string; state?: ReactNode; test?: ReactNode }) {
   const { kind, file } = props;
   const id = file.id;
+  // Left out by Config, Ignored is the row's state, in its State column where it has one (BEHAVIORS 9.31).
+  const state = props.state !== undefined;
   return (
     <tr data-item={`${kind}/${id}`}>
       <td className="row-name">
         {id}
-        <ItemTrouble file={file} />
+        {!state && <ItemTrouble file={file} />}
       </td>
       {props.address !== undefined && <AddressCell url={props.address} />}
-      {props.state !== undefined && (
+      {state && (
         <td className="nowrap" data-label="State">
-          {props.state}
+          {itemTroubleWord(file) ? <ItemTrouble file={file} /> : props.state}
         </td>
       )}
       <td className="row-actions">

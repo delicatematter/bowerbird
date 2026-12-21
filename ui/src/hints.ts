@@ -170,7 +170,7 @@ export const HINTS: Record<string, string> = {
   "want.needs_pick": "Several films or shows match this name, so pick one.",
   "want.no_place": "No Media path takes it.",
   "want.no_tracker": "No Tracker is set up to search.",
-  "want.not_matched": "Bowerbird has not found it in the metadata source yet.",
+  "want.not_matched": "Bowerbird is still looking it up in the metadata source.",
   "want.not_started": "A download has not received any data yet.",
   "want.off_target": "Everything is here, but a file is off its size target.",
   "want.paused": "A download is paused in the download client.",
@@ -213,6 +213,9 @@ export const HINTS: Record<string, string> = {
 
   // A Title
   "title.locked": "Bowerbird keeps these files and never replaces them.",
+  "title.no_match": "The metadata source has nothing for this name.",
+  "title.not_found": "The last scan could not find the file where it was.",
+  "tracker.unset": "Its key or password is missing.",
   "organizer.locked": "Bowerbird keeps these files and never replaces them.",
   "organizer.remove": "Removes the Title, and its files stay on disk.",
   "organizer.delete": "Removes the Title and deletes its files.",
@@ -241,7 +244,7 @@ export const HINTS: Record<string, string> = {
   "compare.differed": "They chose different Releases, or only one side chose.",
   "compare.nothing.choosing": "Bowerbird saw their Release and is still choosing.",
   "compare.nothing.not_listed": "Bowerbird does not know this episode yet.",
-  "compare.nothing.not_matched": "Bowerbird has not found it in the metadata source yet.",
+  "compare.nothing.not_matched": "Bowerbird is still looking it up in the metadata source.",
   "compare.nothing.not_seen": "Bowerbird never saw a Release with their name.",
   "compare.nothing.not_wanted": "Bowerbird is not looking for it, or not for this episode.",
   "compare.nothing.refused": "Bowerbird refused their Release earlier.",

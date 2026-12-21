@@ -516,10 +516,12 @@ export function StatePill({ state, label, to }: { state: PartState | WantState |
 export function ItemTrouble({ file }: { file: Pick<Item, "item" | "errors"> }) {
   const word = itemTroubleWord(file);
   if (!word) return null;
+  const why = file.errors.map((error) => (error.field ? `${error.field}: ${error.message}` : error.message)).join("; ");
   return (
     <>
       {" "}
       <span className="pill pill-trouble">{word}</span>
+      {why && <Help text={why} about={word} />}
     </>
   );
 }

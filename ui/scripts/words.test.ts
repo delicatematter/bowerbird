@@ -167,7 +167,7 @@ test("a Library card reads its Want's word, a film's too", () => {
 test("a show with no Parts reads its Want's word, Not wanted without one (#1777)", () => {
   const show = { parts_out: 0, parts_available: 0, parts_unreleased: 0, parts_needs_help: 0, title: { kind: "show" } as Title, downloads: [], upgrading: false, unchecked: null };
   assert.equal(titleState({ ...show, want_state: "unreleased" }).word, "Not out yet");
-  assert.equal(titleState({ ...show, want_state: "not_matched" }).word, "Not matched");
+  assert.equal(titleState({ ...show, want_state: "not_matched" }).word, "Looking up");
   assert.equal(titleState({ ...show, want_state: "needs_pick" }).word, "Needs a match");
   assert.deepEqual(titleState({ ...show, want_state: null }), { word: "Not wanted", tone: "off" });
 });
@@ -317,6 +317,10 @@ test("a Tracker's state: not set up unlisted, then off, sign-in held, refused, p
   // #2237, mutation: `polled_at` for `worked_at`: the first reads ready, the second not_read.
   assert.equal(trackerState(listed(), feed({ worked_at: null, error: "y" }), true), "not_read", "a poll that failed did not work");
   assert.equal(trackerState(listed(), feed({ has_feed: false, polled_at: null }), true), "ready", "a search answered, no Feed, no Access");
+  // A Tracker Config leaves out reads Ignored, not Not set up beside Ignored. Mutation: `ignored` unread.
+  assert.equal(trackerState(undefined, undefined, true, true), "ignored");
+  assert.equal(trackerState(undefined, undefined, true), "unset");
+  assert.equal(trackerOn("ignored"), false);
   assert.equal(TRACKER_STATE_WORDS.off, "Off");
   assert.equal(trackerOn("off"), false);
 });
@@ -690,6 +694,10 @@ test("search and match outcomes, a stuck Download, a miss and a source each read
   assert.deepEqual([w.ATTEMPT_OUTCOME_LABEL.none_fit, w.ATTEMPT_OUTCOME_LABEL.not_found], [w.NONE_FITS_LABEL, "No match"]);
   assert.notEqual(w.NO_MATCH_LABEL, w.NOT_FOUND, "a missing match is not a missing file");
   assert.equal(HINTS["want.not_matched"].includes(w.NOT_FOUND), false);
+  // Not matched and No match read as one word. Mutation: either word back to "Not matched",
+  // or a card's file count reading a bare "Not found" beside the state.
+  assert.equal(w.WANT_STATE_LABEL.not_matched, "Looking up");
+  assert.deepEqual([w.filesNotFoundLabel(0), w.filesNotFoundLabel(1), w.filesNotFoundLabel(3)], [undefined, "File not found", "3 files not found"]);
   assert.equal(w.stuckWords({ kind: "stalled", since: "2026-12-11T10:00:00Z" }, Date.parse("2026-12-14T10:00:00Z")), "Stalled for 3 days");
   assert.equal(w.reportAgeLabel("2026-12-14T10:00:00Z", Date.parse("2026-12-14T10:00:09Z")), "reported 9 secs ago");
   const best = { quality: { source: "web_dl", resolution: "2160p", modifier: null }, lacked: "no Level for 2160p" };
@@ -881,6 +889,7 @@ test("the Trackers count is what the switches show, then what stops a switched-o
   assert.equal(trackersOnWords(["working", "signed_in", "paused"]), "3 on · 1 paused");
   assert.equal(trackersOnWords(["working", "off", "sign_in_held"]), "2 of 3 on · 1 sign-in held");
   assert.equal(trackersOnWords(["ready", "down"]), "2 on");
+  assert.equal(trackersOnWords(["ignored", "unset"]), "2 on · 1 not set up · 1 ignored");
 });
 
 test("a stored transport chain reads as its one word, plain words and the host", () => {
