@@ -3812,16 +3812,16 @@ bowerbird_core::text_enum! {
     pub enum WantSort ("want sort") {
         // Unlike `TitleSort` there is no `order_by`: a Want's state is worked out in Rust,
         // not SQL.
-        /// By `state`, in the order of its values: those needing a person first.
+        /// In the order of its values: those needing a person first.
         #[default]
         State = "state",
-        /// By the Title's name, A to Z.
+        /// The Title's, A to Z.
         Name = "name",
         /// Newest `added_at` first.
         Added = "added",
-        /// Newest `released` first; those without one after.
+        /// Newest first; those without one after.
         Released = "released",
-        /// Newest `last_attempt` first; those never tried after.
+        /// Newest `last_attempt` first; never tried after.
         Attempted = "attempted",
         /// Soonest `search_at`, or `match_at` while not matched, first; those with neither
         /// after.
@@ -4379,20 +4379,18 @@ bowerbird_core::text_enum! {
     /// The order `title_list` gives Titles in.
     #[derive(Default)]
     pub enum TitleSort ("title sort") {
-        /// By name, a leading The, A or An aside.
+        /// A leading The, A or An aside.
         #[default]
         Name = "name",
-        /// Newest year first; a Title with no year last.
+        /// Newest first; no year last.
         Year = "year",
-        /// Newest first by when the Title's first file arrived; one with none last.
+        /// Newest first file first; one with none last.
         Added = "added",
         /// Most bytes on disk first.
         Size = "size",
-        /// Newest first by the day it first came out, a show by its first episode; one with
-        /// no date last.
+        /// Newest first, a show by its first episode; no date last.
         Released = "released",
-        /// Latest watched first; one marked watched with no date next, one never watched
-        /// last.
+        /// Latest first; marked watched with no date next, never watched last.
         Watched = "watched",
     }
 }

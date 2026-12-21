@@ -136,7 +136,7 @@ pub struct Recent {
     pub title_id: Option<TitleId>,
     pub before: Option<EventId>,
     pub after: Option<EventId>,
-    /// Oldest first, from the oldest Event kept: where a reader of every Event starts.
+    /// From the oldest Event kept.
     pub oldest_first: bool,
     pub offset: Offset,
     pub limit: u32,

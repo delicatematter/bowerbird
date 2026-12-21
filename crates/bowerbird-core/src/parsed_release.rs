@@ -155,7 +155,7 @@ text_enum! {
 }
 
 text_enum! {
-    /// Standard-definition heights below 576 (360, 480, 540) all count as 480p.
+    /// Heights below 576 (360, 480, 540) count as 480p.
     #[derive(PartialOrd, Ord)]
     pub enum Resolution ("resolution") {
         P480 = "480p",

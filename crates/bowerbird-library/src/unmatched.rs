@@ -88,18 +88,18 @@ fn media_path_dir(
 #[serde(deny_unknown_fields)]
 pub struct LibraryAdoptInput {
     pub media_path_id: MediaPathId,
-    /// A video file, relative to the Media path, as library_unmatched lists it.
+    /// Relative to the Media path, as library_unmatched lists it.
     pub path: LibraryPath,
     pub kind: Kind,
-    /// The film or show the file holds, by name.
+    /// The film's or show's name.
     pub name: String,
     /// Required for a film.
     #[serde(default)]
     pub year: Option<u16>,
-    /// From title_search: the Title with these ids is the one, whatever its name.
+    /// The Title with these ids is the one, whatever its name.
     #[serde(default)]
     pub ids: ExternalIds,
-    /// For a show: the episode the file holds. Default: what its name says.
+    /// The episode the file holds. Default: what its name says.
     #[serde(default)]
     pub episode: Option<PartNumber>,
 }
@@ -120,11 +120,9 @@ pub struct LibraryAdopt {
 impl Operation for LibraryAdopt {
     const NAME: &'static str = "library_adopt";
     const DESCRIPTION: &'static str = "Say which film or show a video file the scan could not \
-        match is: it is recorded as that Title's media file, creating the Title if the \
-        Library has none with these ids (or name and year), and its Part is available. Pass \
-        the kind, name, year and ids of a title_search result; for a show, the episode when \
-        the file name does not give it. Never moves or renames the file. title_refresh then \
-        fetches its poster and Tags.";
+        match is: it becomes that Title's media file, creating the Title if the Library has none \
+        with these ids (or name and year). Pass the kind, name, year and ids of a title_search \
+        result. Never moves or renames the file. title_refresh then fetches its poster and Tags.";
     type Input = LibraryAdoptInput;
     type Output = LibraryAdoptOutput;
 
@@ -334,10 +332,9 @@ pub(crate) fn settle(
 #[serde(deny_unknown_fields)]
 pub struct LibraryIgnoreInput {
     pub media_path_id: MediaPathId,
-    /// A file or folder relative to the Media path; a folder covers everything in it.
+    /// Relative to the Media path; a folder covers everything in it.
     pub path: LibraryPath,
-    /// Take back a path ignored before, as library_unmatched's `ignored` lists it: it is
-    /// listed again at once.
+    /// Take back a path ignored before, as library_unmatched's `ignored` lists it.
     #[serde(default)]
     pub undo: bool,
 }
@@ -362,11 +359,9 @@ pub struct LibraryIgnore {
 impl Operation for LibraryIgnore {
     const NAME: &'static str = "library_ignore";
     const DESCRIPTION: &'static str = "Say a file or folder in a Media path is not media: no \
-        library_scan lists or adopts it, or anything under it, again. Changes nothing on \
-        disk. Refused for a path that is a media file. With undo: true, take a path ignored \
-        before back; a path under an ignored folder comes back only with that folder. \
-        library_unmatched lists what is ignored. Answers whether the path is ignored now, and \
-        `change` null when it already was as asked.";
+        library_scan lists or adopts it, or anything under it, again. Changes nothing on disk. \
+        Refused for a path that is a media file. A path under an ignored folder comes back only \
+        with that folder. `change` is null when it already was as asked.";
     type Input = LibraryIgnoreInput;
     type Output = LibraryIgnoreOutput;
 

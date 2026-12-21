@@ -35,7 +35,11 @@ pub struct SettingsGet(pub Arc<SavedSettings>);
 
 impl Operation for SettingsGet {
     const NAME: &'static str = "settings_get";
-    const DESCRIPTION: &'static str = "Every setting: `fields` (each key's YAML path, shape, default, choices or range, description, `pinned` with why when no save may change it, as for a key an environment variable sets, and `restarts` with why when a save that changes it restarts `serve`), `values` as the next start reads them, `origins` (where each value that is not a default came from: settings.yaml or an environment variable), and whether `serve` is restarting to apply a save. Change one with settings_save `values`, or return it to its default with `reset`.";
+    const DESCRIPTION: &'static str = "Every setting: `fields` (each key's YAML path, shape, \
+        default, choices or range, description, `pinned` with why no save may change it, and \
+        `restarts` with why a save that changes it restarts `serve`), `values` as the next start \
+        reads them, `origins` (where each value that is not a default came from), and whether \
+        `serve` is restarting to apply a save. Change one with settings_save.";
     const READ_ONLY: bool = true;
     type Input = NoInput;
     type Output = SettingsView;

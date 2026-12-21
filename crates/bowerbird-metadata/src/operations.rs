@@ -83,23 +83,21 @@ pub fn register(
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TitleSearchInput {
-    /// `film` or `show`; left out, both, ranked together.
+    /// Default: both, ranked together.
     #[serde(default)]
     pub kind: Option<Kind>,
-    /// The Title's name, or part of it. Or one id, answered with that Title alone: `tt…`,
-    /// `tmdb:…` (a film), `tvdb:…`, or an IMDb, TMDB or TheTVDB link.
+    /// All or part of it. Or one id, answered with that Title alone: `tt…`, `tmdb:…` (a
+    /// film), `tvdb:…`, or an IMDb, TMDB or TheTVDB link.
     pub name: String,
-    /// The year it came out, to narrow the matches.
+    /// Narrows the matches.
     #[serde(default)]
     pub year: Option<u16>,
-    /// Only what Bowerbird already knows, without asking the metadata source: its Titles,
-    /// held, wanted or neither, and the source's answers to recent searches. Ranked by
-    /// the whole name, then its start, then the start of a later word; at one fit, its
-    /// Titles first, then the better known.
+    /// Ask only what Bowerbird already knows, at once: its Titles and the source's
+    /// answers to recent searches.
     #[serde(default)]
     pub local: bool,
-    /// For matching a file to a film: each of the first 8 results that is a film whose
-    /// source's search leaves out its running time costs one lookup for it.
+    /// Look up the running time of each film in the first 8 results that lacks one: one
+    /// lookup each.
     #[serde(default)]
     pub running: bool,
 }
@@ -181,12 +179,10 @@ pub struct TitleSearch {
 
 impl Operation for TitleSearch {
     const NAME: &'static str = "title_search";
-    const DESCRIPTION: &'static str = "Search the metadata source for films or shows by `name` \
-        and `year` if known. Same-named results differ in year and original_name. \
-        Pass the chosen one's ids (tmdb_id, or tvdb_id for a show the source knows only by \
-        it) to title_lookup and to want_add. `known` is set when it is a Title Bowerbird \
-        has, and its `held` when it is in the Library. `local: true` asks only what Bowerbird already \
-        knows, at once: its Titles and recent search answers.";
+    const DESCRIPTION: &'static str = "Search the metadata source for films or shows. Same-named \
+        results differ in year and original_name. Pass the chosen one's ids (tmdb_id, or tvdb_id \
+        for a show the source knows only by it) to title_lookup and want_add. `known` is set \
+        when it is a Title Bowerbird has, and its `held` when it is in the Library.";
     const READ_ONLY: bool = true;
     type Input = TitleSearchInput;
     type Output = TitleSearchOutput;
@@ -378,7 +374,7 @@ fn known(connection: &Connection, title: &TitleMetadata) -> Result<Option<Known>
 #[serde(deny_unknown_fields)]
 pub struct TitleLookupInput {
     pub kind: Kind,
-    /// From title_search. Pass any one of the three ids; at least one is needed.
+    /// From title_search.
     #[serde(default)]
     pub tmdb_id: Option<u64>,
     /// TheTVDB's.
@@ -387,8 +383,7 @@ pub struct TitleLookupInput {
     /// With the `tt` prefix.
     #[serde(default)]
     pub imdb_id: Option<String>,
-    /// The same three ids as one object, as title_search answers them and want_add takes
-    /// them; an id also given on its own wins.
+    /// The same three ids as one object; one also given on its own wins.
     #[serde(default)]
     pub ids: ExternalIds,
 }
@@ -427,13 +422,11 @@ pub struct TitleLookup {
 
 impl Operation for TitleLookup {
     const NAME: &'static str = "title_lookup";
-    const DESCRIPTION: &'static str = "Fetch one film or show from the metadata source, \
-        storing nothing: its episodes and release dates, its Tags (the stored Title's when \
-        Bowerbird has it, else the Classifier's), \
-        the Media path its files would go to and the placement rule that chose it (null when \
-        no Media path takes it), those want_add may be given instead, and the \
-        Tags the source suggests (`daily`, `anime`). The preview before want_add. Takes \
-        title_search's ids flat (`tmdb_id`) or as want_add does (`ids: {tmdb_id}`).";
+    const DESCRIPTION: &'static str = "Fetch one film or show from the metadata source, storing \
+        nothing, before want_add: its episodes and release dates, its Tags, the Media path its \
+        files would go to and the placement rule that chose it (null when no Media path takes \
+        it), the others want_add may be given, and the Tags the source suggests (`daily`, \
+        `anime`). At least one id from title_search is needed, flat or in `ids`.";
     const READ_ONLY: bool = true;
     type Input = TitleLookupInput;
     type Output = TitleLookupOutput;
@@ -550,13 +543,12 @@ impl Operation for TitleLookup {
 #[serde(deny_unknown_fields)]
 pub struct WantMatchInput {
     pub want_id: WantId,
-    /// The Title to match, from title_search. Without it the Title's own ids are looked
-    /// up, as the worker does; failing those its name and year are searched, and only the
-    /// one result with that name (case and punctuation aside) and year is taken. Several
+    /// From title_search. Without it the Title's own ids are looked up, else the one
+    /// result with its name (case and punctuation aside) and year is taken. Several
     /// leave the Want needing a match.
     #[serde(default)]
     pub tmdb_id: Option<u64>,
-    /// Instead of tmdb_id, as the source for shows may know a show only by it.
+    /// Instead of tmdb_id: the source may know a show only by it.
     #[serde(default)]
     pub tvdb_id: Option<u64>,
     /// Instead of tmdb_id, with the `tt` prefix.
@@ -581,7 +573,9 @@ pub struct WantMatch {
 
 impl Operation for WantMatch {
     const NAME: &'static str = "want_match";
-    const DESCRIPTION: &'static str = "Match an unmatched Want to a Title from the metadata source: fills in the Title's ids and adds its Parts with their release dates. A Want already matched to the Title its ids name answers with `change` null; ids for another Title are a conflict.";
+    const DESCRIPTION: &'static str = "Match an unmatched Want to a Title from the metadata \
+        source: fills in its ids and adds its Parts with their release dates. A Want already \
+        matched to that Title answers with `change` null; ids for another Title are a conflict.";
     type Input = WantMatchInput;
     type Output = WantMatchOutput;
 
@@ -697,24 +691,21 @@ fn matched_already(
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TitleRefreshInput {
-    /// Refresh this Title, or match it (see `tmdb_id`).
-    /// Without it, every matched show whose Want may still grow.
+    /// Default: every matched show whose Want may still grow.
     #[serde(default)]
     pub title_id: Option<TitleId>,
-    /// The entry to match the Title to, from match_attempt_list's candidates or
-    /// title_search. Without it a Title a library scan adopted is matched as the worker
-    /// does: by its ids, else by the one result with its name and year. On a matched
-    /// Title it changes the match: see the description.
+    /// The entry to match the Title to, from match_attempt_list or title_search.
+    /// Without it a Title a scan adopted is matched by its ids, else by the one result
+    /// with its name and year.
     #[serde(default)]
     pub tmdb_id: Option<u64>,
-    /// Instead of tmdb_id, as the source for shows may know a show only by it.
+    /// Instead of tmdb_id: the source may know a show only by it.
     #[serde(default)]
     pub tvdb_id: Option<u64>,
     /// Instead of tmdb_id, with the `tt` prefix.
     #[serde(default)]
     pub imdb_id: Option<String>,
-    /// The same three ids as one object, as title_search answers them and want_add takes
-    /// them; an id also given on its own wins.
+    /// The same three ids as one object; one also given on its own wins.
     #[serde(default)]
     pub ids: ExternalIds,
 }
@@ -747,21 +738,18 @@ pub struct TitleRefresh {
 
 impl Operation for TitleRefresh {
     const NAME: &'static str = "title_refresh";
-    const DESCRIPTION: &'static str = "Fetch matched Titles again from the metadata \
-        source: adds newly announced episodes as Parts (skipped unless the Want's Scope takes \
-        them) and updates changed release dates, leaving existing Parts' states alone. By \
-        title_id alone it asks the source itself, not its cached answer; an answer the store \
-        refuses, such as no episodes for a show that has them, changes nothing and is refused. \
-        Without title_id it queues a title.refresh Task for every matched show whose Want may \
-        still grow, none already waiting, and answers with how many. A renamed Title keeps \
-        its old name as an alias; its folder keeps the old name. A Title a scan adopted and nothing matched is matched here, with tmdb_id (or \
-        tvdb_id or imdb_id) when its name fits several, or joins the Title that already is \
-        that entry: the answer's title_id names it. With an id, a matched Title is matched to \
-        that entry instead: its name, year and ids follow it, its files stay on the Parts of \
-        the same season and number, a held Part the entry lacks gets a parts_unlisted Warning, \
-        and its Want, Profile, Media path and folder stay; what searches for the old entry \
-        found is dropped and the Want is searched again at once. Refused while a Part is being \
-        fetched.";
+    const DESCRIPTION: &'static str = "Fetch matched Titles again from the metadata source: adds \
+        newly announced episodes as Parts (skipped unless the Want's Scope takes them) and \
+        updates changed release dates. With title_id alone it asks the source itself, not its \
+        cache; an answer such as no episodes for a show that has them is refused. Without \
+        title_id it queues a title.refresh Task for every matched show whose Want may still \
+        grow, and answers with how many. A Title a scan adopted and nothing matched is matched \
+        here, with an id when its name fits several, or joins the Title that already is that \
+        entry: the answer's title_id names it. With an id, a matched Title is matched to that \
+        entry instead: its name, year and ids follow it, its files stay on the Parts of the same \
+        season and number, a held Part the entry lacks gets a parts_unlisted Warning, and its \
+        Want, Profile, Media path and folder stay; what searches for the old entry found is \
+        dropped and the Want is searched again at once. Refused while a Part is being fetched.";
     type Input = TitleRefreshInput;
     type Output = TitleRefreshOutput;
 

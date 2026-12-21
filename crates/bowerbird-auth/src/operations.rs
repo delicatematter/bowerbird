@@ -216,15 +216,14 @@ impl Operation for UserList {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct UserSetInput {
-    /// The user to change. Defaults to the caller.
+    /// Default: the caller.
     #[serde(default)]
     pub email: Option<Email>,
-    /// The name the web UI shows for the user.
+    /// The name the web UI shows.
     #[serde(default)]
     #[schemars(length(max = DISPLAY_NAME_MAX))]
     pub display_name: Option<String>,
-    /// A new password for the caller themselves. Ends their Sessions and revokes their
-    /// Tokens.
+    /// The caller's own. Ends their Sessions and revokes their Tokens.
     #[serde(default)]
     #[schemars(length(min = PASSWORD_MIN), extend("writeOnly" = true))]
     pub password: Option<String>,
@@ -245,8 +244,8 @@ pub struct UserSet {
 
 impl Operation for UserSet {
     const NAME: &'static str = "user_set";
-    const DESCRIPTION: &'static str = "Change a user's display name, or your own password. A new password ends your Sessions and revokes your Tokens; only a \
-        person's Session may set one, never an agent's Token. Its current display name \
+    const DESCRIPTION: &'static str = "Change a user's display name, or your own password. Only \
+        a person's Session may set a password, never an agent's Token. Its current display name \
         changes nothing: `change` null.";
     type Input = UserSetInput;
     type Output = UserSetOutput;
@@ -353,8 +352,7 @@ pub struct UserRemove {
 impl Operation for UserRemove {
     const NAME: &'static str = "user_remove";
     const DESCRIPTION: &'static str = "Remove a user with their Sessions and Tokens; never the \
-        last. A person's Session only: an agent's Token is refused. Logs `user_removed`, from \
-        which `event_list` still names their earlier Events.";
+        last. A person's Session only: an agent's Token is refused.";
     type Input = UserRemoveInput;
     type Output = User;
 
@@ -387,10 +385,10 @@ pub struct TokenList {
 
 impl Operation for TokenList {
     const NAME: &'static str = "token_list";
-    const DESCRIPTION: &'static str = "List every valid Token: the agent it was made for, the \
-        user it signs in as, and when it ends; and `mcp_url`, the MCP address. A Token comes only \
-        from MCP login, which a signed-in person allows in a browser; REST also takes a Session \
-        from POST /auth/sign-in.";
+    const DESCRIPTION: &'static str = "Every valid Token: its agent, the user it signs in as, \
+        and when it ends; and `mcp_url`, the MCP address. A Token comes only from MCP login, \
+        which a signed-in person allows in a browser; REST also takes a Session from POST \
+        /auth/sign-in.";
     const READ_ONLY: bool = true;
     type Input = NoInput;
     type Output = TokenListOutput;

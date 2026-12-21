@@ -20,6 +20,20 @@ pub fn lean(schema: &mut Map<String, Value>, pointers: &ConfigPointers) {
     point_to_config_schema(schema, pointers);
     inline_single_use(schema, pointers);
     drop_null_options(schema, pointers);
+    drop_null_defaults(schema);
+}
+
+/// A default object of nulls only (`ids`) says what leaving the property out does.
+fn drop_null_defaults(schema: &mut Map<String, Value>) {
+    if let Some(Value::Object(default)) = schema.get("default")
+        && !default.is_empty()
+        && default.values().all(Value::is_null)
+    {
+        schema.remove("default");
+    }
+    for value in schema.values_mut() {
+        each_object(value, &mut drop_null_defaults);
+    }
 }
 
 /// Drops every `"additionalProperties": false` (#1265): a call with an unknown key is still
@@ -295,6 +309,27 @@ mod tests {
                     "may": {"type": "string", "description": "Maybe."},
                     "must": {"anyOf": [{"type": "string"}, {"type": "null"}]},
                     "both": {"type": ["boolean", "null"], "description": "null: both."},
+                },
+            })
+        );
+    }
+
+    #[test]
+    fn a_default_of_nulls_goes_and_any_other_stays() {
+        let schema = json!({
+            "properties": {
+                "ids": {"type": "object", "default": {"tmdb_id": null, "imdb_id": null}},
+                "scope": {"type": "object", "default": {"future": true, "specials": null}},
+                "values": {"type": "object", "default": {}},
+            },
+        });
+        assert_eq!(
+            leaned(schema, &ConfigPointers::new()),
+            json!({
+                "properties": {
+                    "ids": {"type": "object"},
+                    "scope": {"type": "object", "default": {"future": true, "specials": null}},
+                    "values": {"type": "object", "default": {}},
                 },
             })
         );

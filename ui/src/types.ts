@@ -173,7 +173,7 @@ export type AdapterFixture = {
   response: SiteResponse;
 };
 
-/** An Adapter's id: its Config item's name, or a built-in Adapter's. */
+/** Its Config item's name, or a built-in Adapter's. */
 export type AdapterId = string;
 
 /**
@@ -330,10 +330,7 @@ export type Adopted = {
 
 export type AllWord = "all";
 
-/**
- * Radarr's or Sonarr's API key. Held only for one call or one run: it never serializes,
- * and debug-prints without its value.
- */
+/** Never stored. */
 export type ApiKey = string;
 
 /** A Want's last search or match try. */
@@ -573,10 +570,10 @@ export type CertificateState = {
 /** Where Let's Encrypt stands. */
 export type CertificateWord = "off" | "requesting" | "active" | "failed";
 
-/** One item to create, replace or delete. */
+/** One item. */
 export type Change = {
   id: ConfigItemId;
-  /** The whole item, as config_schema describes it. Null deletes the item. */
+  /** The whole item. Null deletes it. */
   item?: unknown;
   kind: string;
   /** The Profile's id until now: its Titles move to `id`. */
@@ -805,10 +802,7 @@ export type ConfigChange = {
   values: ChangedValue[];
 };
 
-/**
- * A Config item's id, whatever its kind: the file name without `.yaml`. Lowercase letters,
- * digits, `.`, `_`, `-`, starting with a letter or digit.
- */
+/** A Config item's id: lowercase letters, digits, `.`, `_`, `-`, starting with a letter or digit. */
 export type ConfigItemId = string;
 
 /**
@@ -982,10 +976,7 @@ export type DownloadSummary = {
 /** Why the contract check dropped a Listing. */
 export type DropReason = "no_name" | "no_link" | "bad_link" | "no_published_at" | "bad_published_at" | "bad_bytes" | "bad_peers" | "bad_info_url" | "bad_info_hash";
 
-/**
- * A user's email, trimmed and lowercased. Checked loosely: one `@` with something on
- * either side and no spaces. Nothing is ever sent to it.
- */
+/** Trimmed and lowercased. Nothing is ever sent to it. */
 export type Email = string;
 
 /** A show's episodes numbered another way, joined to its Parts by TheTVDB's episode id. */
@@ -999,7 +990,7 @@ export type EpisodeOrderName = "dvd" | "absolute" | "alternate" | "regional" | "
 
 export type ErrorKind = "invalid_input" | "not_found" | "unauthenticated" | "forbidden" | "conflict" | "unavailable" | "internal";
 
-/** An Event's id, `event_` and 17 letters or digits. */
+/** An `event_` id. */
 export type EventId = string;
 
 /** What the whole chain says about one Release. */
@@ -1037,27 +1028,21 @@ export type ExplainedRelease = {
   why: string;
 };
 
-/**
- * A Title's ids in outside databases. Indexers search by them, so a match does not
- * hang on how a name is spelled.
- */
+/** Indexers search by these, so a match does not hang on spelling. */
 export type ExternalIds = {
   /** With the `tt` prefix. */
   imdb_id: string | null;
   tmdb_id: number | null;
-  /** TheTVDB's, for shows: the id television Indexers search by. */
+  /** TheTVDB's, for shows: television Indexers search by it. */
   tvdb_id: number | null;
 };
 
-/**
- * A Title's ids in outside databases. Indexers search by them, so a match does not
- * hang on how a name is spelled.
- */
+/** Indexers search by these, so a match does not hang on spelling. */
 export type ExternalIdsInput = {
   /** With the `tt` prefix. */
   imdb_id?: string | null;
   tmdb_id?: number | null;
-  /** TheTVDB's, for shows: the id television Indexers search by. */
+  /** TheTVDB's, for shows: television Indexers search by it. */
   tvdb_id?: number | null;
 };
 
@@ -1187,7 +1172,7 @@ export type Field = {
   shape: Shape;
 };
 
-/** A file by where it is: one the Library holds or a video beside it. */
+/** One the Library holds or a video beside it. */
 export type FileAt = {
   media_path_id: MediaPathId;
   path: LibraryPath;
@@ -1270,10 +1255,7 @@ export type Finding = {
 /** What is wrong with a held file. */
 export type FindingKind = "short" | "long" | "unreadable" | "no_audio" | "duplicate";
 
-/**
- * What a fixture should yield, as `adapter_check` judges it. Unset: no error and no failure
- * thrown, and from a Listing page at most half its Listings dropped.
- */
+/** Unset: no error, no failure thrown, and at most half a Listing page's Listings dropped. */
 export type FixtureExpect = {
   failure: string;
 } | {
@@ -1410,7 +1392,7 @@ export type ImportCounts = {
 /** A service an Import reads. */
 export type ImportSource = "radarr" | "sonarr";
 
-/** A Tracker's id: its Config item's name. */
+/** A Tracker's Config item name. */
 export type IndexerId = string;
 
 /**
@@ -1494,7 +1476,7 @@ export type JobCanceled = {
   by: CallerName | null;
 };
 
-/** A Job's id, `job_` and 17 letters or digits. */
+/** A `job_` id. */
 export type JobId = string;
 
 /** What a failed Job came to; served only for failed Jobs. Failed is only for the unexpected. */
@@ -1600,10 +1582,7 @@ export type JobTakenOver = {
 /** Why two Titles for one film or show stay two (BEHAVIORS.md 8.17). */
 export type KeptApart = "ids_differ" | "has_profile" | "locked" | "picked_media_path" | "removed" | "has_want" | "has_download" | "has_warning" | "both_hold" | "held_twice" | "kept_apart";
 
-/**
- * `film` or `show` (Sonarr's `series` is refused). A show's Tags `daily` and `anime` set
- * how it is numbered: see `Numbering`.
- */
+/** A show's Tags `daily` and `anime` set how it is numbered. */
 export type Kind = "film" | "show";
 
 /** A Config kind and every item in its folder. */
@@ -1640,7 +1619,7 @@ export type Landing = {
 
 export type LandsBy = "tag" | "kind" | "default";
 
-/** An audio language a release names. */
+/** A release's audio language. */
 export type Language = "afrikaans" | "albanian" | "arabic" | "bengali" | "bulgarian" | "catalan" | "chinese" | "croatian" | "czech" | "danish" | "dutch" | "english" | "estonian" | "finnish" | "flemish" | "french" | "georgian" | "german" | "greek" | "hebrew" | "hindi" | "hungarian" | "icelandic" | "indonesian" | "irish" | "italian" | "japanese" | "kannada" | "korean" | "latvian" | "lithuanian" | "malayalam" | "marathi" | "mongolian" | "norwegian" | "persian" | "polish" | "portuguese" | "portuguese_br" | "romanian" | "romansh" | "russian" | "serbian" | "slovak" | "spanish" | "spanish_latino" | "swedish" | "tagalog" | "tamil" | "telugu" | "thai" | "turkish" | "ukrainian" | "urdu" | "vietnamese" | "original" | "not_english";
 
 /** Where a Release's audio language comes from. */
@@ -1764,7 +1743,7 @@ export type LevelSummary = {
   two_hours: TwoHours;
 };
 
-/** A path in the Library, relative to its Media path, with `/` between components. */
+/** Relative to its Media path, with `/` between components. */
 export type LibraryPath = string;
 
 /** What a new Tracker using the Adapter starts from. */
@@ -2535,7 +2514,7 @@ export type MatchAttempt = {
   year: number | null;
 };
 
-/** A media file's id, `media_file_` and 17 letters or digits. */
+/** A `media_file_` id. */
 export type MediaFileId = string;
 
 /** Where a Title's files go, and why. */
@@ -2718,14 +2697,14 @@ export type Mode = "active" | "shadow";
 
 export type Modifier = "screener" | "regional" | "remux" | "disc" | "raw";
 
-/** A file Move to takes. */
+/** As the plan gave it. */
 export type MoveFile = {
   bytes: number;
   method: MoveMethod;
   /** The same in both Media paths. */
   path: LibraryPath;
   /**
-   * Its Part's Download seeds and it is hard-linked: a copy costs its size until the
+   * Its Download seeds and it is hard-linked: a copy costs its size until the
    * Download leaves.
    */
   seeding: boolean;
@@ -2872,7 +2851,7 @@ export type PartGroup = {
   season: number | null;
 };
 
-/** A Part's id (one film, or one episode), `part_` and 17 letters or digits. */
+/** A `part_` id: one film or one episode. */
 export type PartId = string;
 
 export type PartMetadata = {
@@ -2889,7 +2868,7 @@ export type PartMetadata = {
   tvdb_id?: number | null;
 };
 
-/** Where a Part of a show sits, e.g. S01E04. */
+/** One episode. */
 export type PartNumber = {
   number: number;
   season: number;
@@ -2988,7 +2967,7 @@ export type Profile = {
   tolerance?: Percent | null;
 };
 
-/** A Profile's id: its Config item's name, or a built-in Profile's. */
+/** Its Config item's name, or a built-in Profile's. */
 export type ProfileId = string;
 
 /**
@@ -3168,10 +3147,7 @@ export type RecentResponse = {
 
 export type RecordKind = "grabbed" | "imported" | "failed" | "deleted";
 
-/**
- * A Site response and the function whose request it answered, as `indexer_response`
- * serves one and a fixture holds one. Their other fields are ignored.
- */
+/** As `indexer_response` serves one or a fixture holds one; their other fields are ignored. */
 export type RecordedResponse = {
   function: RequestFunction;
   response: SiteResponseInput;
@@ -3231,7 +3207,7 @@ export type Refusal = {
  */
 export type RefusalCause = "not_added" | "failed" | "stalled" | "vanished" | "short" | "processor" | "verify" | "sample" | "below_claim" | "no_video" | "wrong_video" | "wrong_language" | "other_length" | "no_audio" | "unchecked" | "wrong_torrent" | "not_started" | "other_title" | "canceled" | "unsure" | "ruled_out";
 
-/** A Refusal's id, `refusal_` and 17 letters or digits. */
+/** A `refusal_` id. */
 export type RefusalId = string;
 
 /** One offering as an Indexer found it. */
@@ -3276,10 +3252,10 @@ export type ReleaseDates = {
   physical: string | null;
 };
 
-/** A Release's id, `release_` and 17 letters or digits; the same wherever it is seen. */
+/** A `release_` id; the same wherever it is seen. */
 export type ReleaseId = string;
 
-/** What an Indexer would report; size and seeders are optional so a bare name can be tried. */
+/** What an Indexer would report. */
 export type ReleaseInput = {
   /** Its Adapter's `added_dub`. */
   added_dub?: Language | null;
@@ -3294,14 +3270,11 @@ export type ReleaseInput = {
   name: string;
   /**
    * Without `title_id`, how many episodes it holds, whose running time its size is
-   * measured against. Absent: the episodes the name lists, or 1, so give it for a season
-   * pack. A Title's Parts are read as Decide reads them.
+   * measured against. Absent: those the name lists, or 1, so give it for a season
+   * pack.
    */
   part_count?: number | null;
-  /**
-   * When its Tracker published it, RFC 3339: where a Title's Episode orders read the name
-   * differently, Decide reads it by this date.
-   */
+  /** RFC 3339. Settles which Episode order the name follows. */
   published_at?: string | null;
   seeders?: number | null;
 };
@@ -3323,10 +3296,10 @@ export type ReplacedFile = {
   quality: Quality;
 };
 
-/** The Adapter function whose Site request a response answered. */
+/** The Adapter function whose Site request it answered. */
 export type RequestFunction = "feed_request" | "search_request" | "login";
 
-/** Standard-definition heights below 576 (360, 480, 540) all count as 480p. */
+/** Heights below 576 (360, 480, 540) count as 480p. */
 export type Resolution = "480p" | "576p" | "720p" | "1080p" | "2160p";
 
 /** Version 1 is the first release; each PROPER, REPACK or `v2` tag raises it. */
@@ -3439,10 +3412,10 @@ export type Schedule = {
   when: Span;
 };
 
-/** A Schedule's id, `schedule_` and 17 letters or digits. */
+/** A `schedule_` id. */
 export type ScheduleId = string;
 
-/** One of the built-in Schedules. */
+/** A built-in Schedule. */
 export type ScheduleName = "new_releases" | "missing_search" | "library_scan" | "title_refresh" | "pruning" | "watch_sync" | "certificate";
 
 /** A Schedule as a caller names it: by its name, as a person would, or by its id. */
@@ -3469,43 +3442,35 @@ export type ScheduleRun = {
   started_at: string;
 };
 
-/** One run of a Schedule, `schedule_run_` and 17 letters or digits. */
+/** A `schedule_run_` id: one run of a Schedule. */
 export type ScheduleRunId = string;
 
-/**
- * Which Parts of a Title a Want covers: a Selection of the Parts known now, and whether
- * Parts announced later join. Parts outside are `skipped`.
- */
+/** Which Parts of a Title a Want covers; those outside are `skipped`. */
 export type Scope = {
   /**
-   * Whether Parts announced later join, unless a chosen season already names them. False for
-   * a film.
+   * Whether Parts announced later join; a chosen season's always do. False for a
+   * film.
    */
   future: boolean;
   selection: Selection;
   /**
-   * Whether season 0 (specials) joins `all` and `future`. Off by default: specials are
-   * rarely what a request for a whole show means. A chosen season 0 or special counts
-   * either way. Only a show has it.
+   * Whether season 0 (specials) joins `all` and `future`; off by default. A chosen
+   * season 0 or special counts either way. Only a show has it.
    */
   specials?: boolean;
 };
 
-/**
- * Which Parts of a Title a Want covers: a Selection of the Parts known now, and whether
- * Parts announced later join. Parts outside are `skipped`.
- */
+/** Which Parts of a Title a Want covers; those outside are `skipped`. */
 export type ScopeInput = {
   /**
-   * Whether Parts announced later join, unless a chosen season already names them. False for
-   * a film.
+   * Whether Parts announced later join; a chosen season's always do. False for a
+   * film.
    */
   future?: boolean;
   selection?: Selection;
   /**
-   * Whether season 0 (specials) joins `all` and `future`. Off by default: specials are
-   * rarely what a request for a whole show means. A chosen season 0 or special counts
-   * either way. Only a show has it.
+   * Whether season 0 (specials) joins `all` and `future`; off by default. A chosen
+   * season 0 or special counts either way. Only a show has it.
    */
   specials?: boolean;
 };
@@ -3573,7 +3538,7 @@ export type SearchFailed = {
  * supports them and falls back to the name.
  */
 export type SearchQuery = {
-  /** An anime Part's number counting across seasons, as its releases are named. */
+  /** An anime Part's number counting across seasons. */
   absolute?: number | null;
   /** A daily show's Part, `YYYY-MM-DD`, searched instead of its season and number. */
   air_date?: string | null;
@@ -3581,7 +3546,7 @@ export type SearchQuery = {
   kind: Kind;
   name: string;
   number?: number | null;
-  /** The Part of a show searched for; all `None` for a film. */
+  /** Leave out for a film. */
   season?: number | null;
   year?: number | null;
 };
@@ -3636,9 +3601,8 @@ export type SeedingRule = {
 };
 
 /**
- * `"all"`, or `{"seasons": [2, 3], "parts": [{"season": 1, "number": 4}], "seasonless": true}`.
- * Seasons, Parts and seasonless Parts combine; an empty choice with `future` on is "future
- * only".
+ * `"all"`, or `{"seasons": [2, 3], "parts": [{"season": 1, "number": 4}], "seasonless": true}`,
+ * combined; an empty choice with `future` on is "future only".
  */
 export type Selection = AllWord | Chosen;
 
@@ -3720,12 +3684,9 @@ export type SiteRequest = {
   url: string;
 };
 
-/**
- * What came back, with every Secret value the Indexer holds swapped back to its marker
- * before the Adapter sees it.
- */
+/** Every Secret value the Indexer holds reads as its marker. */
 export type SiteResponse = {
-  /** Empty for a 3xx: a redirect's body is never read. */
+  /** Empty for a 3xx. */
   body: string;
   /** Names lowercased. */
   headers: Record<string, string>;
@@ -3734,12 +3695,9 @@ export type SiteResponse = {
   url: string;
 };
 
-/**
- * What came back, with every Secret value the Indexer holds swapped back to its marker
- * before the Adapter sees it.
- */
+/** Every Secret value the Indexer holds reads as its marker. */
 export type SiteResponseInput = {
-  /** Empty for a 3xx: a redirect's body is never read. */
+  /** Empty for a 3xx. */
   body: string;
   /** Names lowercased. */
   headers: Record<string, string>;
@@ -3983,10 +3941,7 @@ export type SubtitleTrack = {
   name?: string | null;
 };
 
-/**
- * A plain lowercase word about a Title: `standup`, `comedy`, `japanese`, `1990s`. Letters
- * and digits, with `-` between words (`science-fiction`, `talk-show`).
- */
+/** Lowercase letters and digits, words joined with `-`: `science-fiction`, `1990s`. */
 export type Tag = string;
 
 /** Where a Title's Tag comes from. A refresh replaces only the Classifier's. */
@@ -4071,7 +4026,7 @@ export type TaskChange = {
   media_path_id: MediaPathId;
 };
 
-/** A Task's id, `task_` and 17 letters or digits. */
+/** A `task_` id. */
 export type TaskId = string;
 
 export type TaskState = "queued" | "running" | "done" | "failed" | "canceled";
@@ -4284,7 +4239,7 @@ export type TitleFile = {
   width?: number | null;
 };
 
-/** `title_` and 17 letters or digits. */
+/** A `title_` id. */
 export type TitleId = string;
 
 /** What a metadata source knows about a Title. */
@@ -4437,7 +4392,7 @@ export type Token = {
   user: Email;
 };
 
-/** A Token's id, `token_` and 17 letters or digits. */
+/** A `token_` id. */
 export type TokenId = string;
 
 /** A Tracker, defined in `config/trackers/<id>.yaml`. Its own keys are flat; the page groups them. */
@@ -4559,7 +4514,7 @@ export type User = {
   password: boolean;
 };
 
-/** A User's id, `user_` and 17 letters or digits. */
+/** A `user_` id. */
 export type UserId = string;
 
 export type ValidationError = {
@@ -4667,7 +4622,7 @@ export type WantDetail = {
   title: Title;
 };
 
-/** A Want's id, `want_` and 17 letters or digits. */
+/** A `want_` id. */
 export type WantId = string;
 
 /** Where a Want stands: its Parts in scope, each counted once under its [`WantState`] word. */
@@ -4718,8 +4673,8 @@ export type WantProgress = {
 export type WantSort = "state" | "name" | "added" | "released" | "attempted" | "next";
 
 /**
- * Where a Want stands, in one word: the first of these that holds, in this order, and
- * `want_list`'s order. Canceled is read before every other.
+ * Where a Want stands: the first of these that holds, in this order; canceled is read
+ * before every other.
  */
 export type WantState = "needs_pick" | "not_merged" | "not_matched" | "needs_help" | "error" | "client_down" | "no_tracker" | "read_only" | "no_place" | "stalled" | "not_started" | "paused" | "downloading" | "queued" | "processing" | "choosing" | "searching" | "stopped" | "missing" | "unreleased" | "may_return" | "off_target" | "available" | "canceled";
 
@@ -4851,7 +4806,7 @@ export type WarningDetail = {
   want_id: WantId | null;
 };
 
-/** A Warning's id, `warning_` and 17 letters or digits. */
+/** A `warning_` id. */
 export type WarningId = string;
 
 export type WarningKind = "still_wanted" | "file_gone" | "videos_beside" | "scan_refused" | "metadata_unavailable" | "parts_unlisted" | "indexer_failing" | "read_only" | "client_unavailable" | "no_media_path" | "file_incomplete" | "not_merged" | "tracker_unavailable" | "history_unreadable" | "unknown_key" | "metadata_expired" | "relay_too_old" | "save_path_overlap" | "password_sign_in" | "no_match" | "file_longer";
@@ -6239,20 +6194,23 @@ export type WarningListOutput = {
 export type AdapterCheckInput = {
   /**
    * An unsaved Adapter, header and `source`. With `id`, it runs on that Adapter's
-   * fixtures in its place.
+   * fixtures.
    */
   adapter?: AdapterInput | null;
-  /** A saved Adapter, built in or added: it runs on its fixtures. */
+  /** A saved Adapter, built in or added. */
   id?: AdapterId | null;
   /**
-   * Site responses to run it on as well: entries of `indexer_response`, or fixtures, each
-   * a `function` and its `response`. Each should yield as a fixture with no `expect`.
+   * More Site responses to run it on: entries of `indexer_response`, or fixtures.
+   * Each should yield as a fixture with no `expect`.
    */
   responses?: RecordedResponse[];
 };
 
 export type AdapterContractInput = {
-  /** An Adapter, built in or added, to include in `adapter`, e.g. `tracker_three`. Unset: none. */
+  /**
+   * Also answer this Adapter's Config item, fixtures, check and Trackers, e.g.
+   * `tracker_three`.
+   */
   adapter?: AdapterId | null;
   /** Answer only `text`: all of it as one Markdown document. */
   text?: boolean;
@@ -6281,16 +6239,16 @@ export type AdapterFixtureRemoveInput = {
 export type AdapterListInput = Record<string, never>;
 
 export type CacheClearInput = {
-  /** The cache to empty, as `cache_stats` names it. Omit to empty every cache. */
+  /** As `cache_stats` names it. Omit for every cache. */
   name?: string | null;
 };
 
 export type CacheStatsInput = Record<string, never>;
 
 export type CompareListInput = {
-  /** 1 to 500, default 100. */
+  /** The page's size. */
   limit?: number;
-  /** Skip this many; see `next_offset`. */
+  /** The previous page's `next_offset`. */
   offset?: number;
   /** Only rows with this outcome. */
   outcome?: CompareOutcome | null;
@@ -6301,45 +6259,42 @@ export type CompareListInput = {
 export type CompareTestInput = Record<string, never>;
 
 export type ConfigListInput = {
-  /** Leave out for every kind. */
+  /** Omit for every kind. */
   kind?: string | null;
 };
 
 export type ConfigSchemaInput = {
-  /** Leave out for every kind. */
+  /** Omit for every kind. */
   kind?: string | null;
 };
 
 export type DownloadCancelInput = {
-  /** The running Job whose Download to cancel, as download_list gives it. */
+  /** As download_list gives it. */
   job_id: JobId;
 };
 
 export type DownloadListInput = {
-  /** 1 to 500, default 100. */
+  /** The page's size. */
   limit?: number;
-  /** Skip this many; see `next_offset`. */
+  /** The previous page's `next_offset`. */
   offset?: number;
 };
 
 export type EventListInput = {
-  /**
-   * Only Events logged after this one, oldest first: what happened since an Event
-   * already read. Pass the last Event of a page to read on.
-   */
+  /** Only Events logged after this one, oldest first. */
   after?: EventId | null;
   /**
-   * Only Events logged before this one. To page back, pass the last Event of a page;
-   * unlike `offset`, Events logged meanwhile do not shift it.
+   * Only Events logged before this one. To page back, pass the last Event of a page:
+   * unlike `offset`, new Events do not shift it.
    */
   before?: EventId | null;
-  /** 1 to 500, default 100. */
+  /** The page's size. */
   limit?: number;
   /** Only Events with one of these names, e.g. `["want_added"]`; empty for every name. */
   names?: string[];
-  /** Skip this many; see `next_offset`. */
+  /** The previous page's `next_offset`. */
   offset?: number;
-  /** Oldest first, from the oldest Event kept: where a reader of every Event starts. */
+  /** From the oldest Event kept. */
   oldest_first?: boolean;
   /** Only Events about this Title: its Wants, Jobs, Warnings, Tags and changes. */
   title_id?: TitleId | null;
@@ -6353,20 +6308,20 @@ export type ImportCheckInput = {
    * resolution. Default: 4k-web, never the caller's New Want Profile.
    */
   profile_id?: ProfileId | null;
-  /** Radarr's Settings > General > API Key. */
+  /** Settings > General > API Key. */
   radarr_api_key?: ApiKey | null;
   /**
-   * A Radarr root folder, as Radarr sees it, and the Media path its films go to; one not
+   * A root folder, as Radarr sees it, to the Media path its films go to; one not
    * named takes the Media path at its own path.
    */
   radarr_root_folders?: Record<string, MediaPathId>;
-  /** Radarr's web address, e.g. `http://radarr:7878`: read for films. */
+  /** E.g. `http://radarr:7878`. */
   radarr_url?: string | null;
-  /** Sonarr's Settings > General > API Key. */
+  /** Settings > General > API Key. */
   sonarr_api_key?: ApiKey | null;
   /** As `radarr_root_folders`, for Sonarr's shows. */
   sonarr_root_folders?: Record<string, MediaPathId>;
-  /** Sonarr's web address, e.g. `http://sonarr:8989`: read for shows. */
+  /** E.g. `http://sonarr:8989`. */
   sonarr_url?: string | null;
 };
 
@@ -6378,20 +6333,20 @@ export type ImportRunInput = {
    * resolution. Default: 4k-web, never the caller's New Want Profile.
    */
   profile_id?: ProfileId | null;
-  /** Radarr's Settings > General > API Key. */
+  /** Settings > General > API Key. */
   radarr_api_key?: ApiKey | null;
   /**
-   * A Radarr root folder, as Radarr sees it, and the Media path its films go to; one not
+   * A root folder, as Radarr sees it, to the Media path its films go to; one not
    * named takes the Media path at its own path.
    */
   radarr_root_folders?: Record<string, MediaPathId>;
-  /** Radarr's web address, e.g. `http://radarr:7878`: read for films. */
+  /** E.g. `http://radarr:7878`. */
   radarr_url?: string | null;
-  /** Sonarr's Settings > General > API Key. */
+  /** Settings > General > API Key. */
   sonarr_api_key?: ApiKey | null;
   /** As `radarr_root_folders`, for Sonarr's shows. */
   sonarr_root_folders?: Record<string, MediaPathId>;
-  /** Sonarr's web address, e.g. `http://sonarr:8989`: read for shows. */
+  /** E.g. `http://sonarr:8989`. */
   sonarr_url?: string | null;
 };
 
@@ -6400,14 +6355,11 @@ export type IndexerResponseInput = {
 };
 
 export type IndexerTestInput = {
-  /**
-   * An unsaved Adapter, as an `adapter` Config item holds it: the header
-   * and `source`.
-   */
+  /** Unsaved: the header and `source`. */
   adapter?: AdapterInput | null;
   /**
-   * Hands the Adapter no categories in `query.categories`, not those it maps to the
-   * query's Kind: to find where a site files a Title its Kind's search misses.
+   * Hands the Adapter no categories, not those of the query's Kind: finds where a
+   * site files a Title its Kind's search misses.
    */
   every_category?: boolean;
   /** Read the first Feed page instead of searching. */
@@ -6416,7 +6368,7 @@ export type IndexerTestInput = {
   indexer_id: IndexerId;
   /** What a live search looks for. */
   query?: SearchQuery | null;
-  /** An unsaved `tracker` Config item for `indexer_id`. */
+  /** Unsaved, for `indexer_id`. */
   tracker?: Tracker | null;
 };
 
@@ -6429,9 +6381,9 @@ export type JobGetInput = {
 };
 
 export type JobListInput = {
-  /** 1 to 500, default 100. */
+  /** The page's size. */
   limit?: number;
-  /** Skip this many; see `next_offset`. */
+  /** The previous page's `next_offset`. */
   offset?: number;
   /** Only Jobs in this state. */
   state?: JobState | null;
@@ -6442,15 +6394,15 @@ export type JobListInput = {
 };
 
 export type LibraryAdoptInput = {
-  /** For a show: the episode the file holds. Default: what its name says. */
+  /** The episode the file holds. Default: what its name says. */
   episode?: PartNumber | null;
-  /** From title_search: the Title with these ids is the one, whatever its name. */
+  /** The Title with these ids is the one, whatever its name. */
   ids?: ExternalIdsInput;
   kind: Kind;
   media_path_id: MediaPathId;
-  /** The film or show the file holds, by name. */
+  /** The film's or show's name. */
   name: string;
-  /** A video file, relative to the Media path, as library_unmatched lists it. */
+  /** Relative to the Media path, as library_unmatched lists it. */
   path: LibraryPath;
   /** Required for a film. */
   year?: number | null;
@@ -6458,61 +6410,58 @@ export type LibraryAdoptInput = {
 
 export type LibraryIgnoreInput = {
   media_path_id: MediaPathId;
-  /** A file or folder relative to the Media path; a folder covers everything in it. */
+  /** Relative to the Media path; a folder covers everything in it. */
   path: LibraryPath;
-  /**
-   * Take back a path ignored before, as library_unmatched's `ignored` lists it: it is
-   * listed again at once.
-   */
+  /** Take back a path ignored before, as library_unmatched's `ignored` lists it. */
   undo?: boolean;
 };
 
 export type LibraryScanInput = {
   /**
    * Adopt new files, or only list them, for this scan. Default: the Library's
-   * `add_files_found_on_disk`.
+   * setting.
    */
   add_files_found_on_disk?: boolean | null;
   /**
-   * Mark files gone even when more are missing than `ask_when_missing_more_than`, or a Media path is
-   * empty. Check the Media paths are mounted first.
+   * Mark files gone even past `ask_when_missing_more_than` or in an empty Media
+   * path. Check the Media paths are mounted first.
    */
   confirm_gone?: boolean;
-  /** Scan only this Media path. Default: every Media path. */
+  /** Default: every Media path. */
   media_path_id?: MediaPathId | null;
 };
 
 export type LibraryUnmatchedInput = {
-  /** 1 to 500, default 100. */
+  /** The page's size. */
   limit?: number;
   /** Only this Media path's. */
   media_path_id?: MediaPathId | null;
-  /** Skip this many; see `next_offset`. */
+  /** The previous page's `next_offset`. */
   offset?: number;
-  /** Only these reasons. Default: every reason that waits on a person, so not `removed`. */
+  /** Default: every reason that waits on a person, so not `removed`. */
   reasons?: Unmatchable[];
-  /** Only this path and those inside it, as library_unmatched lists paths. */
+  /** Only this path and those inside it. */
   under?: LibraryPath | null;
 };
 
 export type MatchAttemptListInput = {
-  /** 1 to 500, default 100. */
+  /** The page's size. */
   limit?: number;
   /** Only Titles a scan adopted whose name fits several Titles. */
   needs_pick?: boolean;
   /**
    * Only Titles a scan adopted that the metadata source found nothing for, not those
-   * it failed to answer for: the worker asks again about those soon.
+   * it failed to answer for.
    */
   not_found?: boolean;
-  /** Skip this many; see `next_offset`. */
+  /** The previous page's `next_offset`. */
   offset?: number;
-  /** Only this Title's attempt, if it has one. */
+  /** Only this Title's attempt. */
   title_id?: TitleId | null;
 };
 
 export type MediaPathCheckInput = {
-  /** The Media path being moved to `path`: it is not another Media path to overlap. */
+  /** The Media path being moved to `path`, so not one to overlap. */
   media_path_id?: MediaPathId | null;
   /** As Bowerbird sees it. */
   path: string;
@@ -6541,45 +6490,42 @@ export type ProfileCheckInput = {
   bytes?: number | null;
   /** The audio language its Tracker's Category states, held beside those the name states. */
   category_language?: Language | null;
-  /** A Profile written out, to try before saving it. */
+  /** An unsaved Profile. */
   draft?: ProfileInput | null;
   /** How to read `release_name`; `film` when absent. */
   kind?: Kind | null;
-  /**
-   * The film's or show's own languages. Without them or `title_id`, a name that names a
-   * language is not judged by it.
-   */
+  /** The film's or show's own languages. */
   own_languages?: Language[] | null;
   /** How many films or episodes the release holds; 1 when absent. */
   part_count?: number | null;
   /** A Profile in Config or a built-in one. Give this or `draft`. */
   profile_id?: ProfileId | null;
   /**
-   * The quality to judge, as is, shaped as the answer's `quality`; `release_name` is then
-   * ignored. Its `size` is per Part.
+   * Shaped as the answer's `quality`; `release_name` is then ignored. Its `size` is
+   * per Part.
    */
   quality?: Record<string, unknown> | null;
-  /** A release or file name to read the quality from. Give this or `quality`. */
+  /** A release or file name. Give this or `quality`. */
   release_name?: string | null;
   /**
    * The running time of all it holds, like `2h10m`. Absent: `2h` a film, `45m` an
    * episode.
    */
   running?: Span | null;
-  /**
-   * A Title whose kind and languages are read as a search reads them.
-   * Instead of `kind` and `own_languages`.
-   */
+  /** Instead of `kind` and `own_languages`. */
   title_id?: TitleId | null;
 };
 
 export type ProfileListInput = Record<string, never>;
 
 export type RefusalClearInput = {
-  /** Forget nothing; only take the Part out of needs_help, once its cause is fixed. */
+  /**
+   * Forget nothing; only take the Part out of needs_help, once a person fixed its
+   * cause.
+   */
   keep?: boolean;
   part_id: PartId;
-  /** Only this one; every Refusal of the Part when absent. */
+  /** Default: every Refusal of the Part. */
   refusal_id?: RefusalId | null;
 };
 
@@ -6592,39 +6538,38 @@ export type RefusalListInput = {
 export type RelayAboutInput = Record<string, never>;
 
 export type ReleaseExplainInput = {
-  /** How to read the names, when no `title_id`; `film` when absent. */
+  /** When no `title_id`; `film` when absent. */
   kind?: Kind | null;
-  /** The name of the film or show the releases are wanted for, when no `title_id`. */
+  /** The film's or show's name, when no `title_id`. */
   name?: string | null;
-  /** The size of `on_disk_name`, which places it in a Level. */
+  /** The size of `on_disk_name`. */
   on_disk?: Size | null;
   /**
-   * Without `title_id`, the name of a file on disk, e.g. `Alien (1979) [WEBDL-720p].mkv`:
-   * each Release says whether it is better.
+   * Without `title_id`, the name of a file on disk, e.g. `Alien (1979)
+   * [WEBDL-720p].mkv`.
    */
   on_disk_name?: string | null;
   /**
-   * The film's or show's own languages when no `title_id`, e.g. `[korean]`: a Release in
-   * one is `original`, not a dub, as for a Title tagged with them. Absent is none, so a
-   * stated language is judged against no own language; `profile_check` reads absent as not
-   * judged.
+   * When no `title_id`, e.g. `[korean]`: a Release in one is `original`, not a dub.
+   * Absent is none, so a stated language is judged against no own language;
+   * `profile_check` reads absent as not judged.
    */
   own_languages?: Language[];
-  /** A Profile in Config, or a built-in one: `4k-web`, `4k`, `4k-bluray`, `1080p`, `1080p-bluray`, `any`. */
+  /**
+   * In Config, or built in: `4k-web`, `4k`, `4k-bluray`, `1080p`, `1080p-bluray`,
+   * `any`.
+   */
   profile_id: ProfileId;
-  /** The Releases to judge and rank. */
+  /** Size and seeders are optional. */
   releases: ReleaseInput[];
   /**
-   * Without `title_id`, the running time of the film, or of one episode, like `2h10m`.
-   * Absent: `2h` a film, `45m` an episode. A Title's are its stored ones.
+   * Without `title_id`, the running time of the film or of one episode, like
+   * `2h10m`. Absent: `2h` a film, `45m` an episode.
    */
   running?: Span | null;
-  /**
-   * A Title, read as a search reads it, aliases and ids too. Instead of `name`,
-   * `year`, `kind` and `own_languages`.
-   */
+  /** Instead of `name`, `year`, `kind` and `own_languages`. */
   title_id?: TitleId | null;
-  /** The film's year, which a Release name must match, when no `title_id`. */
+  /** When no `title_id`: a Release name must match it. */
   year?: number | null;
 };
 
@@ -6632,45 +6577,45 @@ export type ReleaseListInput = {
   /** One episode of `season`. */
   episode?: number | null;
   ids?: ExternalIdsInput;
-  /** A film or show not added yet, as want_add takes it. */
+  /** For one not added. */
   kind?: Kind | null;
-  /** For one not added: the Profile it would be added with, which judges each Release. */
+  /** For one not added: the Profile it would be added with. */
   profile_id?: ProfileId | null;
-  /** A show's season. A show is listed one season, or one episode, at a time. */
+  /** Required for a show: it is listed one season, or one episode, at a time. */
   season?: number | null;
-  /** For one not added: Tags it would be added with. `daily` searches by air date. */
+  /** For one not added. `daily` searches by air date. */
   tags?: Tag[];
-  /**
-   * A Title in the Library, with or without a Want. Give this, or `kind` and `ids` for
-   * one not added.
-   */
+  /** A Title in the Library, with or without a Want. */
   title_id?: TitleId | null;
 };
 
 export type ReleaseParseInput = {
   /**
-   * How to read `release_name`; `film` when absent. `show` reads seasons, numbers,
-   * absolute numbers and air dates.
+   * `film` when absent. `show` reads seasons, numbers, absolute numbers and air
+   * dates.
    */
   kind?: Kind | null;
-  /** A release or file name, not a Unix path (names use `/` themselves), e.g. `Some.Film.2019.2160p.UHD.BluRay.x265-GROUP`. */
+  /**
+   * A release or file name, not a path, e.g.
+   * `Some.Film.2019.2160p.UHD.BluRay.x265-GROUP`.
+   */
   release_name: string;
 };
 
 export type ReleaseRankInput = {
-  /** `engine` settings to try, as settings_get describes them; a key left out reads as saved. */
+  /** As settings_get describes them; a key left out reads as saved. */
   engine?: Record<string, unknown>;
-  /** Profiles to try, whole, as config_schema describes them. */
+  /** Whole, as config_schema describes them. */
   profiles?: Record<string, unknown>;
-  /** `scoring` settings to try, as `engine`. */
+  /** As `engine`. */
   scoring?: Record<string, unknown>;
   /**
-   * Start a search of every Tracker as release_list does, unless the Title has a search
-   * under 12 hours old. Starts no Job.
+   * Search every Tracker as release_list does, unless the Title has a search under
+   * 12 hours old. Starts no Job.
    */
   search?: boolean;
   title_id: TitleId;
-  /** A Tracker's `film_points` and `show_points` to try. */
+  /** Points to try, by Tracker. */
   trackers?: Record<string, TrackerPoints>;
 };
 
@@ -6682,39 +6627,39 @@ export type ScheduleRunInput = {
 };
 
 export type ScheduleSetInput = {
-  /** Off, it never runs by itself; schedule_run still runs it. */
+  /** Off, only schedule_run runs it. */
   on?: boolean | null;
   /** Its name, e.g. `missing_search`, or its id. */
   schedule_id: ScheduleRef;
-  /** How often it runs, from `1m` to `365d`: like `15m`, `6h` or `1d`. */
+  /** From `1m` to `365d`: like `15m`, `6h` or `1d`. */
   when?: Span | null;
 };
 
 export type SecretListInput = Record<string, never>;
 
 export type SecretRemoveInput = {
-  /** Refused while anything names it. */
+  /** As secret_list names it. */
   name: SecretName;
 };
 
 export type SettingsGetInput = Record<string, never>;
 
 export type SettingsSaveInput = {
-  /** Config items to create or replace, whole, or delete with a null `item`. */
+  /** Config items to create, replace or delete. */
   config?: Change[];
   /** Check only: answers `errors` and what the save would start, writing nothing. */
   plan?: boolean;
-  /** Dotted keys removed from settings.yaml, so they take their default. */
+  /** Dotted keys to return to their default. */
   reset?: string[];
   /**
-   * Secrets to set, by name: lower case letters, digits, `.`, `_` and `-`, e.g.
+   * By name: lower case letters, digits, `.`, `_` and `-`, e.g.
    * `tracker.one.api_key`. Trailing line endings are dropped; never shown again.
    * Bowerbird's own Secrets are never set.
    */
   secrets?: Record<string, string>;
   /**
-   * Dotted key to its new value, e.g. `{"pruning.keep_jobs": "30d"}`. A Secret's field
-   * takes its name; its value goes in `secrets`. A key no field names is refused.
+   * Dotted key to its new value, e.g. `{"pruning.keep_jobs": "30d"}`. A Secret's
+   * field takes its name. A key no field names is refused.
    */
   values?: Record<string, unknown>;
 };
@@ -6730,7 +6675,7 @@ export type SinkListInput = Record<string, never>;
 export type SystemInfoInput = Record<string, never>;
 
 export type TagAddInput = {
-  /** Lowercased, words joined with `-`: `Stand Up` is `stand-up`. */
+  /** Saved lowercase, words joined with `-`: `Stand Up` is `stand-up`. */
   tag: Tag;
   title_id: TitleId;
 };
@@ -6740,7 +6685,7 @@ export type TagListInput = {
 };
 
 export type TagRemoveInput = {
-  /** Lowercased, words joined with `-`: `Stand Up` is `stand-up`. */
+  /** Saved lowercase, words joined with `-`: `Stand Up` is `stand-up`. */
   tag: Tag;
   title_id: TitleId;
 };
@@ -6757,9 +6702,9 @@ export type TaskCancelInput = {
 };
 
 export type TaskListInput = {
-  /** 1 to 500, default 100. */
+  /** The page's size. */
   limit?: number;
-  /** Skip this many; see `next_offset`. */
+  /** The previous page's `next_offset`. */
   offset?: number;
   /** Also each Title's counts. */
   titles?: boolean;
@@ -6767,85 +6712,76 @@ export type TaskListInput = {
 
 export type TitleGetInput = {
   /**
-   * Every season, with the Parts and media files of each with a Part held or wanted:
-   * one not `skipped`.
+   * Serve the Parts and media files of every season with a Part held or wanted: one
+   * not `skipped`.
    */
   held_or_wanted?: boolean;
-  /** Only these seasons, each with its Parts and their media files. */
+  /** Serve these seasons' Parts and media files. */
   seasons?: number[];
   title_id: TitleId;
 };
 
 export type TitleListInput = {
-  /**
-   * Only Titles with a file on disk below this resolution, one whose resolution is
-   * unknown included: the held Titles `min_resolution` leaves out.
-   */
+  /** Only Titles with a file on disk below this resolution, or of unknown resolution. */
   below_resolution?: Resolution | null;
   /**
-   * true: only Titles holding every Part of `parts_out_all`, wanted or not; false: only
-   * those holding fewer, as their card counts them.
+   * true: only Titles holding every Part of `parts_out_all`, wanted or not; false:
+   * only those holding fewer.
    */
   complete?: boolean | null;
   /** false: `media_paths` and `all` count nothing. */
   counts?: boolean;
-  /**
-   * true: only the Library, Titles with a file on disk; false: only those with none, as
-   * a Want nothing has arrived for yet; null: both. Default true.
-   */
+  /** true: only Titles with a file on disk; false: only those with none; null: both. */
   held?: boolean | null;
-  /** Only Titles of these Kinds, `film` or `show`. Default: both. */
+  /** Default: both. */
   kinds?: Kind[];
-  /** 1 to 500, default 100. */
+  /** The page's size. */
   limit?: number;
   /** true: only Locked Titles. */
   locked?: boolean;
-  /** Only Titles of this year or earlier; one with no year is left out. */
+  /** One with no year is left out. */
   max_year?: number | null;
   /**
    * Only Titles under this Media path: the one their files are in, else the one picked at
    * want_add, else the first with a placement rule they match.
    */
   media_path_id?: MediaPathId | null;
-  /** Only Titles rated at least this; one with no rating is left out. */
+  /** One with no rating is left out. */
   min_rating?: number | null;
   /**
-   * Only Titles whose every file on disk is at least this resolution; a file whose
-   * resolution is unknown is below every one.
+   * Only Titles whose every file on disk is at least this resolution; unknown is
+   * below every one.
    */
   min_resolution?: Resolution | null;
-  /** Only Titles of this year or later; one with no year is left out. */
+  /** One with no year is left out. */
   min_year?: number | null;
   /** Only Titles whose name contains this, case and punctuation aside. */
   name?: string | null;
-  /** Skip this many; see `next_offset`. */
+  /** The previous page's `next_offset`. */
   offset?: number;
   /** Only Titles upgraded with this Profile. */
   profile_id?: ProfileId | null;
-  /** true: only Titles with a file on disk whose resolution is unknown. */
+  /** true: only Titles with a file on disk of unknown resolution. */
   resolution_unknown?: boolean;
-  /** The order of the whole list before paging. */
+  /** Orders the whole list before paging. */
   sort?: TitleSort;
-  /** Only Titles with every one of these Tags. */
+  /** Only Titles with every one of these. */
   tags?: Tag[];
   /** true: only Titles never `watched`. */
   unwatched?: boolean;
-  /** true: only Titles whose Want has a `wants_better_reason`; `title_get` says which file. */
+  /** true: only Titles whose Want has a `wants_better_reason`. */
   wants_better?: boolean;
-  /** true: only Titles with an open Warning, a dismissed one included. */
+  /** true: only Titles with an open Warning, dismissed or not. */
   warned?: boolean;
 };
 
 export type TitleLookupInput = {
-  /**
-   * The same three ids as one object, as title_search answers them and want_add takes
-   * them; an id also given on its own wins.
-   */
+  /** The same three ids as one object; one also given on its own wins. */
   ids?: ExternalIdsInput;
   /** With the `tt` prefix. */
   imdb_id?: string | null;
   kind: Kind;
-  /** From title_search. Pass any one of the three ids; at least one is needed. */
+  /** From title_search. */
   tmdb_id?: number | null;
   /** TheTVDB's. */
   tvdb_id?: number | null;
@@ -6862,31 +6798,24 @@ export type TitleMoveInput = {
 };
 
 export type TitleRefreshInput = {
-  /**
-   * The same three ids as one object, as title_search answers them and want_add takes
-   * them; an id also given on its own wins.
-   */
+  /** The same three ids as one object; one also given on its own wins. */
   ids?: ExternalIdsInput;
   /** Instead of tmdb_id, with the `tt` prefix. */
   imdb_id?: string | null;
-  /**
-   * Refresh this Title, or match it (see `tmdb_id`).
-   * Without it, every matched show whose Want may still grow.
-   */
+  /** Default: every matched show whose Want may still grow. */
   title_id?: TitleId | null;
   /**
-   * The entry to match the Title to, from match_attempt_list's candidates or
-   * title_search. Without it a Title a library scan adopted is matched as the worker
-   * does: by its ids, else by the one result with its name and year. On a matched
-   * Title it changes the match: see the description.
+   * The entry to match the Title to, from match_attempt_list or title_search.
+   * Without it a Title a scan adopted is matched by its ids, else by the one result
+   * with its name and year.
    */
   tmdb_id?: number | null;
-  /** Instead of tmdb_id, as the source for shows may know a show only by it. */
+  /** Instead of tmdb_id: the source may know a show only by it. */
   tvdb_id?: number | null;
 };
 
 export type TitleRemoveInput = {
-  /** The plan's `deletes_files`: the apply refuses when deleting changed since. */
+  /** The plan's: refused when deleting changed since. */
   deletes_files?: boolean | null;
   /** Say what removing would do, change nothing. */
   plan?: boolean;
@@ -6894,40 +6823,37 @@ export type TitleRemoveInput = {
 };
 
 export type TitleSearchInput = {
-  /** `film` or `show`; left out, both, ranked together. */
+  /** Default: both, ranked together. */
   kind?: Kind | null;
   /**
-   * Only what Bowerbird already knows, without asking the metadata source: its Titles,
-   * held, wanted or neither, and the source's answers to recent searches. Ranked by
-   * the whole name, then its start, then the start of a later word; at one fit, its
-   * Titles first, then the better known.
+   * Ask only what Bowerbird already knows, at once: its Titles and the source's
+   * answers to recent searches.
    */
   local?: boolean;
   /**
-   * The Title's name, or part of it. Or one id, answered with that Title alone: `tt…`,
-   * `tmdb:…` (a film), `tvdb:…`, or an IMDb, TMDB or TheTVDB link.
+   * All or part of it. Or one id, answered with that Title alone: `tt…`, `tmdb:…` (a
+   * film), `tvdb:…`, or an IMDb, TMDB or TheTVDB link.
    */
   name: string;
   /**
-   * For matching a file to a film: each of the first 8 results that is a film whose
-   * source's search leaves out its running time costs one lookup for it.
+   * Look up the running time of each film in the first 8 results that lacks one: one
+   * lookup each.
    */
   running?: boolean;
-  /** The year it came out, to narrow the matches. */
+  /** Narrows the matches. */
   year?: number | null;
 };
 
 export type TitleSetInput = {
   /**
-   * True: Locked: no Release replaces a held file but by file.replace. Missing Parts are
-   * still fetched under its Profile, which it keeps, and no scan gives it `profile_for_files_found_on_disk`.
-   * False clears that; an Import then leaves it as set.
+   * True: no Release replaces a held file but by file.replace. Missing Parts are
+   * still fetched under its Profile, and no scan changes that Profile. False clears
+   * that, and an Import then leaves it as set.
    */
   locked?: boolean | null;
   /**
-   * The Profile upgrades and new episodes are looked for with. A Title with no Want
-   * gets one over the Parts it holds, as the Library's `profile_for_files_found_on_disk` gives it. null
-   * takes a held Title's Profile away and cancels its Want.
+   * A Title with no Want gets one over the Parts it holds. null takes a held Title's
+   * Profile away and cancels its Want.
    */
   profile_id?: ProfileId | null;
   title_id: TitleId;
@@ -6956,58 +6882,47 @@ export type UserRemoveInput = {
 };
 
 export type UserSetInput = {
-  /** The name the web UI shows for the user. */
+  /** The name the web UI shows. */
   display_name?: string | null;
-  /** The user to change. Defaults to the caller. */
+  /** Default: the caller. */
   email?: Email | null;
-  /**
-   * A new password for the caller themselves. Ends their Sessions and revokes their
-   * Tokens.
-   */
+  /** The caller's own. Ends their Sessions and revokes their Tokens. */
   password?: string | null;
 };
 
 export type WantAddInput = {
-  /**
-   * TMDB or IMDb ids when known. A film already stored with the same id is reused
-   * whatever its name.
-   */
+  /** When known. A film already stored with the same id is reused whatever its name. */
   ids?: ExternalIdsInput;
   /** `film` or `show`. */
   kind: Kind;
   /**
-   * The Media path its files go to: any Media path, usually one of title_lookup's `media_paths`.
-   * Default: the first Media path with a placement rule the Title matches. Files already in a
-   * Media path stay there.
+   * Usually one of title_lookup's `media_paths`. Default: the first with a placement
+   * rule the Title matches. Files already in a Media path stay there.
    */
   media_path_id?: MediaPathId | null;
-  /** The Title's name as you would search for it, e.g. "Dune". */
+  /** As you would search for it, e.g. "Dune". */
   name: string;
-  /**
-   * Default: the caller's New Want Profile, which profile_list names; a Want keeps
-   * its own. Naming one sets this Want's Profile only.
-   */
+  /** Default: the caller's New Want Profile; a Want keeps its own. */
   profile_id?: ProfileId | null;
   /**
-   * Pick Release: the Release to take, by its name as release_list lists it, in place
-   * of the one Bowerbird would choose. Needs `ids`. Its Job takes it even when the
-   * Profile rules it out, and its file is kept as your choice. Absent, or nothing to
-   * pick: Best Release.
+   * The Release to take, by its name as release_list lists it. Needs `ids`. It is
+   * taken even when the Profile rules it out, and its file is kept as your choice.
+   * Absent, or nothing to pick: Best Release.
    */
   release_name?: string | null;
   /**
-   * Which Parts to get. Default: all, and Parts announced later too. A Title's Want widens
-   * to it; with none named it keeps its own unless canceled. A film takes only "all". One
-   * that asks for nothing is refused.
+   * Which Parts to get. Default: all, and Parts announced later too; a Title's Want
+   * keeps its own unless canceled. A film takes only "all". One that asks for
+   * nothing is refused.
    */
   scope?: ScopeInput | null;
   /**
-   * Tags to add, as tag_add would, refused alike over 40 characters; none the Title has
-   * is removed. A show tagged `daily` is searched by air date, one tagged `anime` by its
-   * absolute number too.
+   * Tags to add, each refused over 40 characters; none the Title has is removed. A
+   * show tagged `daily` is searched by air date, one tagged `anime` by its absolute
+   * number too.
    */
   tags?: Tag[];
-  /** Release year; tells remakes apart. */
+  /** Tells remakes apart. */
   year?: number | null;
 };
 
@@ -7016,24 +6931,21 @@ export type WantCancelInput = {
 };
 
 export type WantGetInput = {
-  /** Serve the Parts outside its Scope too, as `skipped`. */
+  /** Serve the Parts outside its Scope too. */
   skipped?: boolean;
   want_id: WantId;
 };
 
 export type WantListInput = {
-  /** 1 to 500, default 100. */
+  /** The page's size. */
   limit?: number;
   /** Only Wants whose Title's name contains this, case and punctuation aside. */
   name?: string | null;
-  /** Skip this many; see `next_offset`. */
+  /** The previous page's `next_offset`. */
   offset?: number;
   /** Orders the whole list before paging; ties go by `state`. */
   sort?: WantSort;
-  /**
-   * Only Wants in these states. Default: the open ones, neither fulfilled (`done_at` on a
-   * matched Want, an `off_target` one too) nor canceled.
-   */
+  /** Default: the open ones, neither fulfilled (`off_target` too) nor canceled. */
   states?: WantState[] | null;
 };
 
@@ -7041,19 +6953,18 @@ export type WantMatchInput = {
   /** Instead of tmdb_id, with the `tt` prefix. */
   imdb_id?: string | null;
   /**
-   * The Title to match, from title_search. Without it the Title's own ids are looked
-   * up, as the worker does; failing those its name and year are searched, and only the
-   * one result with that name (case and punctuation aside) and year is taken. Several
+   * From title_search. Without it the Title's own ids are looked up, else the one
+   * result with its name (case and punctuation aside) and year is taken. Several
    * leave the Want needing a match.
    */
   tmdb_id?: number | null;
-  /** Instead of tmdb_id, as the source for shows may know a show only by it. */
+  /** Instead of tmdb_id: the source may know a show only by it. */
   tvdb_id?: number | null;
   want_id: WantId;
 };
 
 export type WantRescopeInput = {
-  /** Report what would change, change nothing. */
+  /** Report which Parts would move, change nothing. */
   plan?: boolean;
   scope: ScopeInput;
   want_id: WantId;
@@ -7063,23 +6974,19 @@ export type WantSearchInput = {
   /** Say which Parts it would search, start nothing. Not with `release_name`. */
   plan?: boolean;
   /**
-   * Pick Release: take this Release by its name, as release_list or a Job's steps list
-   * it, from release_list's answers while they are good, else from one more search. Its
-   * Job starts at once, even when the Profile rules it out, and its file replaces the
-   * held one and is kept as your choice.
+   * The Release's name, as release_list or a Job's steps list it. Its Job starts at
+   * once, even when the Profile rules it out, and its file replaces the held one and
+   * is kept as your choice.
    */
   release_name?: string | null;
-  /**
-   * A Title, with or without a Want: how a held Title's better copy is searched for on
-   * request.
-   */
+  /** With or without a Want. */
   title_id?: TitleId | null;
-  /** The Want whose Title is searched. Give this or `title_id`. */
+  /** Give this or `title_id`. */
   want_id?: WantId | null;
 };
 
 export type WantSetInput = {
-  /** The Profile to look for; its Title keeps it if the Want is canceled. */
+  /** Its Title keeps it if the Want is canceled. */
   profile_id: ProfileId;
   want_id: WantId;
 };
@@ -7088,15 +6995,15 @@ export type WarningAnswerInput = {
   /** One of the Warning's `answers`. */
   answer: WarningAnswer;
   /**
-   * For `want`: the Profile to look with. A Title with no Profile yet, such as one only a
-   * scan adopted, takes the caller's New Want Profile without it.
+   * For `want`: the Profile to look with. Default: the Title's, else the caller's
+   * New Want Profile.
    */
   profile_id?: ProfileId | null;
   warning_id: WarningId;
 };
 
 export type WarningDismissInput = {
-  /** Restore: a dismissed Warning shows again. */
+  /** Restore dismissed ones instead. */
   undo?: boolean;
   /** From warning_list. Omit for every open Warning. */
   warning_id?: WarningId | null;
@@ -7110,11 +7017,11 @@ export type WarningGetInput = {
 export type WarningListInput = {
   /** true: only dismissed ones; false: only those not dismissed. Default: both. */
   dismissed?: boolean | null;
-  /** 1 to 500, default 100. */
+  /** The page's size. */
   limit?: number;
-  /** Newest first instead of oldest first. */
+  /** Instead of oldest first. */
   newest_first?: boolean;
-  /** Skip this many; see `next_offset`. */
+  /** The previous page's `next_offset`. */
   offset?: number;
   /** Only those about this Want or its Title. */
   want_id?: WantId | null;

@@ -86,8 +86,8 @@ pub struct TagList {
 
 impl Operation for TagList {
     const NAME: &'static str = "tag_list";
-    const DESCRIPTION: &'static str = "List a Title's Tags with where each came from: the \
-        Classifier, or a person or agent who added or removed it.";
+    const DESCRIPTION: &'static str = "A Title's Tags with where each came from: the Classifier, \
+        or who added or removed it.";
     const READ_ONLY: bool = true;
     type Input = TagListInput;
     type Output = TagListOutput;
@@ -109,7 +109,7 @@ impl Operation for TagList {
 #[serde(deny_unknown_fields)]
 pub struct TagInput {
     pub title_id: TitleId,
-    /// Lowercased, words joined with `-`: `Stand Up` is `stand-up`.
+    /// Saved lowercase, words joined with `-`: `Stand Up` is `stand-up`.
     pub tag: Tag,
 }
 
@@ -174,12 +174,10 @@ pub struct TagAdd(SetTag);
 
 impl Operation for TagAdd {
     const NAME: &'static str = "tag_add";
-    const DESCRIPTION: &'static str = "Add a Tag to a Title. It stays through every refresh, \
-        and from the Title's next placement on its files go to the first Media path with a \
-        placement rule the Title matches, Tags included; files \
-        already placed do not move, and the Title stays in the Media path they are in. On a \
-        Title that has it already, `change` is null. A Tag over 40 characters once saved \
-        is refused.";
+    const DESCRIPTION: &'static str = "Add a Tag to a Title. It stays through every refresh. It \
+        can change which Media path new files go to, by placement rule; a Title with files \
+        placed stays where they are. On a Title that has it, `change` is null. Refused over 40 \
+        characters.";
     type Input = TagInput;
     type Output = TagOutput;
 
@@ -197,8 +195,8 @@ pub struct TagRemove(SetTag);
 
 impl Operation for TagRemove {
     const NAME: &'static str = "tag_remove";
-    const DESCRIPTION: &'static str = "Remove a Tag from a Title. The Classifier does not \
-        bring it back on refresh; tag_add undoes it. On a Title without it, `change` is null.";
+    const DESCRIPTION: &'static str = "Remove a Tag from a Title. The Classifier does not bring \
+        it back; tag_add does. On a Title without it, `change` is null.";
     type Input = TagInput;
     type Output = TagOutput;
 
@@ -234,11 +232,10 @@ pub struct PlacementExplain {
 
 impl Operation for PlacementExplain {
     const NAME: &'static str = "placement_explain";
-    const DESCRIPTION: &'static str = "Say which Media path a Title's files go to and why: the Media path \
-        its files are already in, else the one picked at want_add, else the first Media path, \
-        in media_path_list's order, with a placement rule the Title matches (its Kind and every \
-        Tag the rule names); `rule` is the rule that chose it. Else its Kind's default (reason \
-        `default`). `choice` is null only while a default is missing. Changes nothing.";
+    const DESCRIPTION: &'static str = "Which Media path a Title's files go to and why: the one \
+        its files are in, else the one picked at want_add, else the first with a placement rule \
+        it matches (`rule`), else its Kind's default. `choice` is null only while a default is \
+        missing.";
     const READ_ONLY: bool = true;
     type Input = PlacementExplainInput;
     type Output = PlacementExplainOutput;

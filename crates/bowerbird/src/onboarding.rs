@@ -129,16 +129,14 @@ pub struct OnboardingGet(Onboarding);
 
 impl Operation for OnboardingGet {
     const NAME: &'static str = "onboarding_get";
-    const DESCRIPTION: &'static str = "Whether Onboarding is unfinished: the \
-        Library has no Media path and nobody skipped it. Its steps: Media paths (the library \
-        Config item's media_paths, with settings_save); Tracker (a tracker Config item and its \
-        access Secrets, with settings_save; `trackers` counts those that load); Import \
-        (import_check, import_run); Download client (qbittorrent.url, .username and .password, \
-        with settings_save; download_list's `client` tests it); First scan \
-        (schedule_set or schedule_run on library_scan); Agent (token_list's mcp_url and \
-        Tokens). `metadata` says why no Title can be \
-        looked up yet, such as an empty metadata.relay_url or no tmdb.api_key for the source \
-        metadata.films or metadata.shows names: save it with settings_save, or another source.";
+    const DESCRIPTION: &'static str = "Whether Onboarding is unfinished: the Library has no \
+        Media path and nobody skipped it. Its steps: Media paths (the library Config item's \
+        media_paths, with settings_save); Tracker (a tracker Config item and its access Secrets, \
+        with settings_save); Import (import_check, import_run); Download client \
+        (qbittorrent.url, .username and .password, with settings_save; download_list's `client` \
+        tests it); First scan (schedule_set or schedule_run on library_scan); Agent \
+        (token_list). `metadata` says why no Title can be looked up yet, such as an empty \
+        metadata.relay_url or no tmdb.api_key: save it with settings_save.";
     const READ_ONLY: bool = true;
     type Input = NoInput;
     type Output = OnboardingState;
@@ -160,9 +158,9 @@ pub struct OnboardingSkip(Onboarding);
 
 impl Operation for OnboardingSkip {
     const NAME: &'static str = "onboarding_skip";
-    const DESCRIPTION: &'static str = "Skip Onboarding: onboarding_get \
-        stops calling it unfinished. Settings still reaches them. Refused while the Library \
-        has no Media path. Skipped already, `change` is null.";
+    const DESCRIPTION: &'static str = "Skip Onboarding: onboarding_get stops calling it \
+        unfinished. Refused while the Library has no Media path. Skipped already, `change` is \
+        null.";
     type Input = NoInput;
     type Output = OnboardingSkipOutput;
 

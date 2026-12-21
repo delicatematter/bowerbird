@@ -115,13 +115,13 @@ impl std::fmt::Display for ItemError {
     }
 }
 
-/// One item to create, replace or delete.
+/// One item.
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Change {
     pub kind: String,
     pub id: ConfigItemId,
-    /// The whole item, as config_schema describes it. Null deletes the item.
+    /// The whole item. Null deletes it.
     pub item: Option<Value>,
     /// The Profile's id until now: its Titles move to `id`.
     #[serde(default)]

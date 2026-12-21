@@ -73,10 +73,9 @@ text_enum! {
         Running = "running",
         /// Every Part it holds that is still wanted is in the Library.
         Succeeded = "succeeded",
-        /// Ended without some of its Parts; the last step result says which and why.
+        /// Ended without some of its Parts; the last step result says why.
         Failed = "failed",
-        /// Stopped at a Step boundary: every Part it holds is no longer wanted, or another
-        /// Job took them for its Release.
+        /// Its Parts are no longer wanted, or another Job took them.
         Canceled = "canceled",
     }
 }

@@ -80,7 +80,8 @@ fn answer(value: &Value, is_error: bool) -> CallToolResult {
 }
 
 const INSTRUCTIONS: &str = "Every tool answers JSON text. GET /api/v1/operations/<tool name> \
-     with the same Token describes an answer's fields.";
+     with the same Token describes an answer's fields. An id is its prefix (`want_`) and 17 \
+     letters or digits. A list answers a page; `next_offset` is null on the last.";
 
 impl ServerHandler for McpServer {
     fn get_info(&self) -> ServerConfig {

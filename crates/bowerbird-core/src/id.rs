@@ -253,8 +253,7 @@ pub fn is_file_stem(raw: &str, max: usize) -> bool {
         && raw.len() <= max
 }
 
-/// A Config item's id, whatever its kind: the file name without `.yaml`. Lowercase letters,
-/// digits, `.`, `_`, `-`, starting with a letter or digit.
+/// A Config item's id: lowercase letters, digits, `.`, `_`, `-`, starting with a letter or digit.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, JsonSchema)]
 #[serde(transparent)]
 pub struct ConfigItemId(String);
@@ -309,37 +308,37 @@ impl rusqlite::types::FromSql for ConfigItemId {
 
 // The doc comments are each id's schema description, which agents read.
 entity_id! {
-    /// A Want's id, `want_` and 17 letters or digits.
+    /// A `want_` id.
     WantId = "want",
-    /// `title_` and 17 letters or digits.
+    /// A `title_` id.
     TitleId = "title",
-    /// A Part's id (one film, or one episode), `part_` and 17 letters or digits.
+    /// A `part_` id: one film or one episode.
     PartId = "part",
-    /// A media file's id, `media_file_` and 17 letters or digits.
+    /// A `media_file_` id.
     MediaFileId = "media_file",
-    /// A Release's id, `release_` and 17 letters or digits; the same wherever it is seen.
+    /// A `release_` id; the same wherever it is seen.
     ReleaseId = "release",
-    /// A Job's id, `job_` and 17 letters or digits.
+    /// A `job_` id.
     JobId = "job",
-    /// A Step result's id, `step_result_` and 17 letters or digits.
+    /// A `step_result_` id.
     StepResultId = "step_result",
-    /// A Refusal's id, `refusal_` and 17 letters or digits.
+    /// A `refusal_` id.
     RefusalId = "refusal",
-    /// An Event's id, `event_` and 17 letters or digits.
+    /// An `event_` id.
     EventId = "event",
-    /// A User's id, `user_` and 17 letters or digits.
+    /// A `user_` id.
     UserId = "user",
-    /// A Token's id, `token_` and 17 letters or digits.
+    /// A `token_` id.
     TokenId = "token",
-    /// A Session's id, `session_` and 17 letters or digits: the `jti` of its JWT.
+    /// A `session_` id: the `jti` of its JWT.
     SessionId = "session",
-    /// A Warning's id, `warning_` and 17 letters or digits.
+    /// A `warning_` id.
     WarningId = "warning",
-    /// A Schedule's id, `schedule_` and 17 letters or digits.
+    /// A `schedule_` id.
     ScheduleId = "schedule",
-    /// One run of a Schedule, `schedule_run_` and 17 letters or digits.
+    /// A `schedule_run_` id: one run of a Schedule.
     ScheduleRunId = "schedule_run",
-    /// A Task's id, `task_` and 17 letters or digits.
+    /// A `task_` id.
     TaskId = "task",
 }
 
@@ -390,11 +389,11 @@ impl ReleaseId {
 }
 
 config_id! {
-    /// A Tracker's id: its Config item's name.
+    /// A Tracker's Config item name.
     IndexerId,
-    /// An Adapter's id: its Config item's name, or a built-in Adapter's.
+    /// Its Config item's name, or a built-in Adapter's.
     AdapterId,
-    /// A Profile's id: its Config item's name, or a built-in Profile's.
+    /// Its Config item's name, or a built-in Profile's.
     ProfileId,
     /// The Library's id: its Config item's name.
     LibraryId,

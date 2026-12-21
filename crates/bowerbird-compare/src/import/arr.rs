@@ -27,8 +27,7 @@ use crate::import::source_profile::{ProfileMapped, SourceProfile};
 /// Shows read at once: a real Sonarr answers each call in tens of milliseconds.
 const AT_ONCE: usize = 4;
 
-/// Radarr's or Sonarr's API key. Held only for one call or one run: it never serializes,
-/// and debug-prints without its value.
+/// Never stored.
 #[derive(Clone, Default, Deserialize, JsonSchema)]
 #[serde(transparent)]
 pub struct ApiKey(String);

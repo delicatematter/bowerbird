@@ -210,13 +210,13 @@ text_enum! {
 
 text_enum! {
     pub enum WarningAnswer ("warning answer") {
-        /// Leave things as they are; a `still_wanted` asks again after the same wait, a
-        /// `videos_beside` or `read_only` just closes.
+        /// Leave things as they are; a `still_wanted` asks again after the same
+        /// wait.
         Keep = "keep",
         /// Cancel the Want.
         Cancel = "cancel",
-        /// Want it again: its Parts go missing under the Title's Want, or a new Want. On a
-        /// `file_incomplete`, the file stays until the new one is placed, Locked or not.
+        /// Want its Parts again and search now. On a `file_incomplete`, the file
+        /// stays until the new one is placed, Locked or not.
         Want = "want",
         /// Remove the Title from the Library, or for a show with other files on disk, leave
         /// these Parts unwanted.

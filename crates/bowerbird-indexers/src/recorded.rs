@@ -17,7 +17,7 @@ use crate::script_protocol::{request_url, wrong_field};
 use crate::site_request::{SiteRequest, SiteResponse};
 
 bowerbird_core::text_enum! {
-    /// The Adapter function whose Site request a response answered.
+    /// The Adapter function whose Site request it answered.
     pub enum RequestFunction ("function") {
         FeedRequest = "feed_request",
         SearchRequest = "search_request",
@@ -25,8 +25,7 @@ bowerbird_core::text_enum! {
     }
 }
 
-/// A Site response and the function whose request it answered, as `indexer_response`
-/// serves one and a fixture holds one. Their other fields are ignored.
+/// As `indexer_response` serves one or a fixture holds one; their other fields are ignored.
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 pub struct RecordedResponse {
     pub function: RequestFunction,

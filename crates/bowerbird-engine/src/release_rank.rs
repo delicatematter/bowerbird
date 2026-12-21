@@ -34,20 +34,20 @@ use crate::engine::held_on_disk;
 #[serde(deny_unknown_fields)]
 pub struct ReleaseRankInput {
     pub title_id: TitleId,
-    /// `engine` settings to try, as settings_get describes them; a key left out reads as saved.
+    /// As settings_get describes them; a key left out reads as saved.
     #[serde(default)]
     pub engine: Map<String, Value>,
-    /// `scoring` settings to try, as `engine`.
+    /// As `engine`.
     #[serde(default)]
     pub scoring: Map<String, Value>,
-    /// A Tracker's `film_points` and `show_points` to try.
+    /// Points to try, by Tracker.
     #[serde(default)]
     pub trackers: BTreeMap<IndexerId, TrackerPoints>,
-    /// Profiles to try, whole, as config_schema describes them.
+    /// Whole, as config_schema describes them.
     #[serde(default)]
     pub profiles: BTreeMap<ProfileId, Value>,
-    /// Start a search of every Tracker as release_list does, unless the Title has a search
-    /// under 12 hours old. Starts no Job.
+    /// Search every Tracker as release_list does, unless the Title has a search under
+    /// 12 hours old. Starts no Job.
     #[serde(default)]
     pub search: bool,
 }

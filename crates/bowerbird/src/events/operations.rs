@@ -53,15 +53,14 @@ pub struct EventListInput {
     /// Only Events about this Title: its Wants, Jobs, Warnings, Tags and changes.
     #[serde(default)]
     pub title_id: Option<TitleId>,
-    /// Only Events logged before this one. To page back, pass the last Event of a page;
-    /// unlike `offset`, Events logged meanwhile do not shift it.
+    /// Only Events logged before this one. To page back, pass the last Event of a page:
+    /// unlike `offset`, new Events do not shift it.
     #[serde(default)]
     pub before: Option<EventId>,
-    /// Only Events logged after this one, oldest first: what happened since an Event
-    /// already read. Pass the last Event of a page to read on.
+    /// Only Events logged after this one, oldest first.
     #[serde(default)]
     pub after: Option<EventId>,
-    /// Oldest first, from the oldest Event kept: where a reader of every Event starts.
+    /// From the oldest Event kept.
     #[serde(default)]
     pub oldest_first: bool,
     #[serde(default)]
@@ -88,13 +87,11 @@ pub struct EventList {
 
 impl Operation for EventList {
     const NAME: &'static str = "event_list";
-    const DESCRIPTION: &'static str = "List Events from the event log, newest first, or \
-        oldest first with `oldest_first` or `after` an Event. To read every Event once, in \
-        order: start with `oldest_first`, then pass the last Event read as `after`, across \
-        restarts too; an empty page means nothing new yet. Filter by names and Title \
-        (`title_id`); page back with `before`, the last Event read. `callers` names each \
-        `by`, a removed User or Token too. An Event id the log no longer holds (Retention \
-        pruned it) is not_found: a reader of every Event starts again with `oldest_first`.";
+    const DESCRIPTION: &'static str = "List Events, newest first, or oldest first with \
+        `oldest_first` or `after`. To read every Event once, across restarts too: start with \
+        `oldest_first`, then pass the last Event read as `after`; an empty page means nothing \
+        new yet. `callers` names each `by`, a removed User or Token too. An Event id Retention \
+        pruned is not_found: start again with `oldest_first`.";
     const READ_ONLY: bool = true;
     type Input = EventListInput;
     type Output = EventListOutput;
@@ -157,7 +154,8 @@ pub struct SinkList {
 
 impl Operation for SinkList {
     const NAME: &'static str = "sink_list";
-    const DESCRIPTION: &'static str = "List the Sinks serve runs: where each is in the event log, whether it is failing and why, and its last send.";
+    const DESCRIPTION: &'static str = "Each Sink: where it is in the event log, whether it is \
+        failing and why, and its last send.";
     const READ_ONLY: bool = true;
     type Input = NoInput;
     type Output = SinkListOutput;

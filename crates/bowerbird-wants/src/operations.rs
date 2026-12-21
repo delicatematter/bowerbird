@@ -106,38 +106,34 @@ pub fn register(
 pub struct WantAddInput {
     /// `film` or `show`.
     pub kind: Kind,
-    /// The Title's name as you would search for it, e.g. "Dune".
+    /// As you would search for it, e.g. "Dune".
     pub name: String,
-    /// Release year; tells remakes apart.
+    /// Tells remakes apart.
     #[serde(default)]
     pub year: Option<u16>,
-    /// TMDB or IMDb ids when known. A film already stored with the same id is reused
-    /// whatever its name.
+    /// When known. A film already stored with the same id is reused whatever its name.
     #[serde(default)]
     pub ids: ExternalIds,
-    /// Which Parts to get. Default: all, and Parts announced later too. A Title's Want widens
-    /// to it; with none named it keeps its own unless canceled. A film takes only "all". One
-    /// that asks for nothing is refused.
+    /// Which Parts to get. Default: all, and Parts announced later too; a Title's Want
+    /// keeps its own unless canceled. A film takes only "all". One that asks for
+    /// nothing is refused.
     #[serde(default)]
     pub scope: Option<Scope>,
-    /// Default: the caller's New Want Profile, which profile_list names; a Want keeps
-    /// its own. Naming one sets this Want's Profile only.
+    /// Default: the caller's New Want Profile; a Want keeps its own.
     #[serde(default)]
     pub profile_id: Option<ProfileId>,
-    /// The Media path its files go to: any Media path, usually one of title_lookup's `media_paths`.
-    /// Default: the first Media path with a placement rule the Title matches. Files already in a
-    /// Media path stay there.
+    /// Usually one of title_lookup's `media_paths`. Default: the first with a placement
+    /// rule the Title matches. Files already in a Media path stay there.
     #[serde(default)]
     pub media_path_id: Option<MediaPathId>,
-    /// Tags to add, as tag_add would, refused alike over 40 characters; none the Title has
-    /// is removed. A show tagged `daily` is searched by air date, one tagged `anime` by its
-    /// absolute number too.
+    /// Tags to add, each refused over 40 characters; none the Title has is removed. A
+    /// show tagged `daily` is searched by air date, one tagged `anime` by its absolute
+    /// number too.
     #[serde(default)]
     pub tags: Vec<Tag>,
-    /// Pick Release: the Release to take, by its name as release_list lists it, in place
-    /// of the one Bowerbird would choose. Needs `ids`. Its Job takes it even when the
-    /// Profile rules it out, and its file is kept as your choice. Absent, or nothing to
-    /// pick: Best Release.
+    /// The Release to take, by its name as release_list lists it. Needs `ids`. It is
+    /// taken even when the Profile rules it out, and its file is kept as your choice.
+    /// Absent, or nothing to pick: Best Release.
     #[serde(default)]
     pub release_name: Option<String>,
 }
@@ -177,18 +173,16 @@ pub struct WantAdd {
 
 impl Operation for WantAdd {
     const NAME: &'static str = "want_add";
-    const DESCRIPTION: &'static str = "Ask for a Title. A Title has one Want for life: it \
-        reads done once everything it asks for is in the Library and its Scope cannot grow, \
-        and stays. A Title already known (adopted, removed, or wanted before) is reused; one \
-        with a Want answers that Want with `existed` true: `scope` widens it to the union of \
-        the two, reopening a done or canceled one, and `profile_id` changes its Profile as \
-        want_set does. Nothing is added while its Media path is read-only. It answers at once: \
-        a Title not matched yet gets its year, ids and Parts when the worker matches it, one \
-        Want a minute (`match_at`); want_match matches one now. With release_name (Pick \
-        release) it is matched at once and takes that Release as want_search does; with \
-        nothing to pick it is added on Best Release, `picked: false`. A name no Tracker lists \
-        while others are, one a pick may not take, or one for a Part the Title lacks, is \
-        refused before anything is written.";
+    const DESCRIPTION: &'static str = "Ask for a Title. A Title has one Want for life. A Title \
+        already known (adopted, removed, or wanted before) is reused; one with a Want answers \
+        that Want with `existed` true: `scope` widens it, reopening a done or canceled one, and \
+        `profile_id` changes its Profile as want_set does. Refused while its Media path is \
+        read-only. It answers at once: the worker then matches one Want a minute (`match_at`) \
+        for its year, ids and Parts; want_match matches one now. With release_name (Pick \
+        release) it is matched at once and takes that Release as want_search does; with nothing \
+        to pick it is added on Best Release, `picked: false`. A name no Tracker lists while \
+        others are, one a pick may not take, or one for a Part the Title lacks, is refused \
+        before anything is written.";
     type Input = WantAddInput;
     type Output = WantAddOutput;
 
@@ -509,11 +503,10 @@ pub struct ProfileList {
 impl Operation for ProfileList {
     const NAME: &'static str = "profile_list";
     const DESCRIPTION: &'static str = "Every Profile a Want can use, built-in and from Config, \
-        with its Levels (best first) as written and what each comes to for a two-hour film, \
-        and its tolerance. A Config Profile replaces a built-in \
-        one of the same id. new_want_profile_id is the caller's New Want Profile: the one \
-        new_want_profile_set last named, while it exists, else 4k-web; titles \
-        counts the Titles (not removed) that have it.";
+        with its Levels (best first), what each comes to for a two-hour film, and its tolerance. \
+        A Config Profile replaces a built-in one of the same id. new_want_profile_id is the \
+        caller's New Want Profile (4k-web until new_want_profile_set names one); titles counts \
+        the Titles that have it.";
     const READ_ONLY: bool = true;
     type Input = NoInput;
     type Output = ProfileListOutput;
@@ -570,9 +563,8 @@ pub struct NewWantProfileSet {
 
 impl Operation for NewWantProfileSet {
     const NAME: &'static str = "new_want_profile_set";
-    const DESCRIPTION: &'static str = "Make a Profile the caller's New Want Profile: the one \
-        want_add uses when given none, which the web UI calls Default. Other users keep theirs. \
-        Nothing else changes it.";
+    const DESCRIPTION: &'static str = "Set the caller's New Want Profile: the one want_add uses \
+        when given none, which the web UI calls Default. Other users keep theirs.";
     type Input = NewWantProfileSetInput;
     type Output = NewWantProfileSetOutput;
 
@@ -612,8 +604,7 @@ pub struct WantListInput {
     /// Only Wants whose Title's name contains this, case and punctuation aside.
     #[serde(default)]
     pub name: Option<String>,
-    /// Only Wants in these states. Default: the open ones, neither fulfilled (`done_at` on a
-    /// matched Want, an `off_target` one too) nor canceled.
+    /// Default: the open ones, neither fulfilled (`off_target` too) nor canceled.
     #[serde(default)]
     pub states: Option<Vec<WantState>>,
     /// Orders the whole list before paging; ties go by `state`.
@@ -657,12 +648,10 @@ pub struct WantList {
 
 impl Operation for WantList {
     const NAME: &'static str = "want_list";
-    const DESCRIPTION: &'static str = "List Wants, needing a person first; `states` keeps \
-        only those states, by default the open ones (not fulfilled, off_target too, and not \
-        canceled), and `name` those whose name contains it. `by_state` counts every Want of that name by state. \
-        `needs_pick`: pass the chosen tmdb_id to want_match. Each says why its last search \
-        took nothing, the best Release it saw, and when the worker matches or searches it \
-        next.";
+    const DESCRIPTION: &'static str = "List Wants, needing a person first. `by_state` counts \
+        every Want `name` fits by state, whatever `states` asks. `needs_pick`: pass the chosen tmdb_id to \
+        want_match. Each says why its last search took nothing, the best Release it saw, and \
+        when the worker matches or searches it next.";
     const READ_ONLY: bool = true;
     type Input = WantListInput;
     type Output = WantListOutput;
@@ -722,7 +711,7 @@ impl Operation for WantList {
 #[serde(deny_unknown_fields)]
 pub struct WantGetInput {
     pub want_id: WantId,
-    /// Serve the Parts outside its Scope too, as `skipped`.
+    /// Serve the Parts outside its Scope too.
     #[serde(default)]
     pub skipped: bool,
 }
@@ -841,13 +830,11 @@ pub struct WantGet {
 
 impl Operation for WantGet {
     const NAME: &'static str = "want_get";
-    const DESCRIPTION: &'static str = "Get one Want: its Title, Profile, Scope and \
-        progress, with the Parts in its Scope (`skipped: true` adds the rest). `needs_pick`: \
-        its name fits several Titles; match_attempt_list has them, want_match with a tmdb_id \
-        picks one. `missed` says why the last search of a missing film or episode took \
-        nothing, `needs_help` why each Part that reads Needs help does. A Want deleted when \
-        fulfilled or canceled, before Wants stayed, answers as its last want_fulfilled or \
-        want_canceled left it, with no `seasons`.";
+    const DESCRIPTION: &'static str = "One Want: its Title, Profile, Scope and progress, with \
+        the Parts in its Scope. `needs_pick`: its name fits several Titles; match_attempt_list \
+        has them, want_match with a tmdb_id picks one. `missed` says why the last search of a \
+        missing film or episode took nothing, `needs_help` why each Part that reads Needs help \
+        does. An old deleted Want answers with no `seasons`.";
     const READ_ONLY: bool = true;
     type Input = WantGetInput;
     type Output = WantGetOutput;
@@ -918,7 +905,7 @@ impl Operation for WantGet {
 pub struct WantRescopeInput {
     pub want_id: WantId,
     pub scope: Scope,
-    /// Report what would change, change nothing.
+    /// Report which Parts would move, change nothing.
     #[serde(default)]
     pub plan: bool,
 }
@@ -947,10 +934,10 @@ pub struct WantRescope {
 impl Operation for WantRescope {
     const NAME: &'static str = "want_rescope";
     const DESCRIPTION: &'static str = "Change which Parts a Want covers. Parts outside become \
-        skipped, Parts back inside take their real state; media files, Jobs and history stay. \
-        A Scope with nothing missing that cannot grow fulfills the Want. Use plan to see which \
-        Parts would move. The Scope it has already, moving no Part, changes nothing: `change` \
-        null. A Scope that asks for nothing is refused: want_cancel withdraws a Want.";
+        skipped, Parts back inside take their real state; media files, Jobs and history stay. A \
+        Scope with nothing missing that cannot grow fulfills the Want. A Scope that moves no \
+        Part changes nothing: `change` null. One that asks for nothing is refused: want_cancel \
+        withdraws a Want.";
     type Input = WantRescopeInput;
     type Output = WantRescopeOutput;
 
@@ -1006,12 +993,11 @@ pub struct WantCancel {
 
 impl Operation for WantCancel {
     const NAME: &'static str = "want_cancel";
-    const DESCRIPTION: &'static str = "Withdraw a Want: its Scope becomes empty and it reads \
-        canceled, and a show's new episodes are no longer taken. A running Job, an upgrade's \
-        included, stops at the worker's next round, which it wakes. Then an \
-        unfinished Download leaves the client with its files, a finished one follows its \
-        Tracker's seeding rule, and until then it reads `stopping`. Files already in the \
-        Library stay. want_add for the Title widens it again. Returns the Want canceled; one canceled already logs nothing.";
+    const DESCRIPTION: &'static str = "Withdraw a Want: its Scope becomes empty and new episodes \
+        are no longer taken. A running Job, an upgrade's included, stops at the worker's next \
+        round: an unfinished Download leaves the client with its files, a finished one follows \
+        its Tracker's seeding rule; until then it reads `stopping`. Files already in the Library \
+        stay. want_add for the Title widens it again.";
     type Input = WantCancelInput;
     type Output = Want;
 
@@ -1038,7 +1024,7 @@ pub struct WarningListInput {
     /// true: only dismissed ones; false: only those not dismissed. Default: both.
     #[serde(default)]
     pub dismissed: Option<bool>,
-    /// Newest first instead of oldest first.
+    /// Instead of oldest first.
     #[serde(default)]
     pub newest_first: bool,
     #[serde(default)]
@@ -1060,12 +1046,10 @@ pub struct WarningList {
 
 impl Operation for WarningList {
     const NAME: &'static str = "warning_list";
-    const DESCRIPTION: &'static str = "List open Warnings, oldest first: what a person should \
-        look at and decide on, with the answers each takes. A dismissed one is still open; \
-        `dismissed` filters on it. `client_unavailable` says the download client is off, not \
-        answering or refused its login (`client`, why in `reason`), and keeps its id across \
-        restarts until the client answers; `read_only` names a Media path the Probe found \
-        read-only.";
+    const DESCRIPTION: &'static str = "Open Warnings, oldest first: what a person should decide \
+        on, with the answers each takes. A dismissed one is still open. `client_unavailable` \
+        says the download client is off, not answering or refused its login (`client`, why in \
+        `reason`); `read_only` names a Media path found read-only.";
     const READ_ONLY: bool = true;
     type Input = WarningListInput;
     type Output = WarningListOutput;
@@ -1113,7 +1097,7 @@ pub struct WarningDismissInput {
     /// From warning_list. Omit for every open Warning.
     #[serde(default)]
     pub warning_id: Option<WarningId>,
-    /// Restore: a dismissed Warning shows again.
+    /// Restore dismissed ones instead.
     #[serde(default)]
     pub undo: bool,
 }
@@ -1191,11 +1175,10 @@ pub struct WarningDismiss {
 
 impl Operation for WarningDismiss {
     const NAME: &'static str = "warning_dismiss";
-    const DESCRIPTION: &'static str = "Dismiss a Warning, or without warning_id every open one: it \
-        leaves the Warnings count and warning_list's `dismissed: false`, but stays open and can \
-        still be answered. Records who and when. Raising it again (its condition back, or another \
-        of its kind about the same Title or Media path) clears this. With undo: true, restore \
-        dismissed ones instead. One already as asked stays as it was.";
+    const DESCRIPTION: &'static str = "Dismiss a Warning: it leaves the Warnings count, but \
+        stays open and can still be answered. Raising it again (its condition back, or another \
+        of its kind about the same Title or Media path) clears this. One already as asked stays \
+        as it was.";
     type Input = WarningDismissInput;
     type Output = WarningDismissOutput;
 

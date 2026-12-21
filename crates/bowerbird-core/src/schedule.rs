@@ -7,7 +7,7 @@ use crate::span::Span;
 use crate::text_enum;
 
 text_enum! {
-    /// One of the built-in Schedules.
+    /// A built-in Schedule.
     #[derive(PartialOrd, Ord)]
     pub enum ScheduleName ("schedule") {
         NewReleases = "new_releases" (was "feed_poll"),

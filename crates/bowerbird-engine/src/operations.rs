@@ -184,11 +184,10 @@ pub struct DownloadList {
 
 impl Operation for DownloadList {
     const NAME: &'static str = "download_list";
-    const DESCRIPTION: &'static str = "Whether the download client answers, and the \
-        Downloads in its category by name, a page at a time, each with the Job and Title that \
-        hold it, and the `seeding` rule of a seeding one's Tracker. `client`: `off` with no \
-        qbittorrent.url or no password for its login, `down` for any other failure (no answer, \
-        an error status, or an answer it cannot read), `refused` when it refuses the login.";
+    const DESCRIPTION: &'static str = "Whether the download client answers, and the Downloads in \
+        its category by name, each with its Job and Title, and a seeding one's Tracker `seeding` \
+        rule. `client`: `off` with no qbittorrent.url or no password for its login, `refused` \
+        when it refuses the login, `down` for any other failure.";
     const READ_ONLY: bool = true;
     type Input = DownloadListInput;
     type Output = DownloadListOutput;
@@ -241,7 +240,7 @@ impl Operation for DownloadList {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DownloadCancelInput {
-    /// The running Job whose Download to cancel, as download_list gives it.
+    /// As download_list gives it.
     pub job_id: JobId,
 }
 
@@ -258,13 +257,11 @@ pub struct DownloadCancelOp {
 
 impl Operation for DownloadCancelOp {
     const NAME: &'static str = "download_cancel";
-    const DESCRIPTION: &'static str = "Cancel a running Job's Download. The worker removes it \
-        from the client with its files at its next round, even a complete one, and blocks its \
-        Release for its Parts, which read `stopped` until a pick or want_search. release_list \
-        marks a blocked Release `Blocked`, and a pick may still take it. A canceled pick is no \
-        longer picked. Refused (a conflict) for a Job with no Download in the client: one \
-        seeding after placing, or ended. Answers the Job, and `change` null when this cancel \
-        was asked already.";
+    const DESCRIPTION: &'static str = "Cancel a running Job's Download. The worker's next round \
+        removes it from the client with its files, even a complete one, and blocks its Release \
+        for its Parts, which read `stopped` until a pick or want_search; a pick may still take a \
+        blocked Release. Refused (a conflict) for a Job with no Download in the client: one \
+        seeding after placing, or ended. `change` is null when this cancel was asked already.";
     type Input = DownloadCancelInput;
     type Output = DownloadCancelOutput;
 
@@ -419,8 +416,8 @@ pub struct RefusalList {
 
 impl Operation for RefusalList {
     const NAME: &'static str = "refusal_list";
-    const DESCRIPTION: &'static str = "List the Releases given up on for a Title's Parts, \
-        with why. Decide skips them; clear with refusal_clear.";
+    const DESCRIPTION: &'static str = "The Releases given up on for a Title's Parts, with why. \
+        They are never picked until refusal_clear.";
     const READ_ONLY: bool = true;
     type Input = RefusalListInput;
     type Output = RefusalListOutput;
@@ -474,10 +471,11 @@ impl Operation for RefusalList {
 #[serde(deny_unknown_fields)]
 pub struct RefusalClearInput {
     pub part_id: PartId,
-    /// Only this one; every Refusal of the Part when absent.
+    /// Default: every Refusal of the Part.
     #[serde(default)]
     pub refusal_id: Option<RefusalId>,
-    /// Forget nothing; only take the Part out of needs_help, once its cause is fixed.
+    /// Forget nothing; only take the Part out of needs_help, once a person fixed its
+    /// cause.
     #[serde(default)]
     pub keep: bool,
 }
@@ -498,11 +496,9 @@ pub struct RefusalClear {
 
 impl Operation for RefusalClear {
     const NAME: &'static str = "refusal_clear";
-    const DESCRIPTION: &'static str = "Forget one or every refused Release of a Part, so \
-        Decide may pick it again, and take the Part out of needs_help. With keep, forget none: \
-        only take it out of needs_help, once a person fixed the cause. The worker searches \
-        it again on its schedule; want_search does it now. A Part with nothing to forget, \
-        out of needs_help already, answers `change` null.";
+    const DESCRIPTION: &'static str = "Forget one or every refused Release of a Part, so it may \
+        be picked again, and take the Part out of needs_help. The worker searches it on its \
+        schedule; want_search does it now. With nothing to do, `change` is null.";
     type Input = RefusalClearInput;
     type Output = RefusalClearOutput;
 
@@ -537,10 +533,10 @@ pub struct MatchAttemptListInput {
     #[serde(default)]
     pub needs_pick: bool,
     /// Only Titles a scan adopted that the metadata source found nothing for, not those
-    /// it failed to answer for: the worker asks again about those soon.
+    /// it failed to answer for.
     #[serde(default)]
     pub not_found: bool,
-    /// Only this Title's attempt, if it has one.
+    /// Only this Title's attempt.
     #[serde(default)]
     pub title_id: Option<TitleId>,
     #[serde(default)]
@@ -572,10 +568,9 @@ pub struct MatchAttemptList {
 
 impl Operation for MatchAttemptList {
     const NAME: &'static str = "match_attempt_list";
-    const DESCRIPTION: &'static str = "List the Titles the engine would not match to metadata \
-        on its own, a pending Want's or one a library scan adopted, with why and the \
-        candidates, and how many adopted Titles still wait for metadata. Pass a candidate's \
-        tmdb_id to want_match, or for a Title with no Want to title_refresh.";
+    const DESCRIPTION: &'static str = "The Titles the engine would not match to metadata on its \
+        own, with why and the candidates, and how many adopted Titles still wait for metadata. \
+        Pass a candidate's tmdb_id to want_match, or for a Title with no Want to title_refresh.";
     const READ_ONLY: bool = true;
     type Input = MatchAttemptListInput;
     type Output = MatchAttemptListOutput;
@@ -622,10 +617,10 @@ pub struct FeedList {
 
 impl Operation for FeedList {
     const NAME: &'static str = "feed_list";
-    const DESCRIPTION: &'static str = "List each Tracker's Feed: whether the worker follows \
-        it, when it last polled, how many new Releases that poll saw and matched, the Listings \
-        it dropped, its `error`, why the Tracker is `failing`, and whether a gap is open \
-        (Releases may have been missed, so the backlog search is catching up).";
+    const DESCRIPTION: &'static str = "Each Tracker's Feed: whether the worker follows it, its \
+        last poll with the new Releases seen and matched and the Listings dropped, its `error`, \
+        why the Tracker is `failing`, and whether a gap is open (Releases may have been missed; \
+        the backlog search is catching up).";
     const READ_ONLY: bool = true;
     type Input = NoInput;
     type Output = FeedListOutput;
@@ -640,7 +635,7 @@ impl Operation for FeedList {
 #[serde(deny_unknown_fields)]
 pub struct WantSetInput {
     pub want_id: WantId,
-    /// The Profile to look for; its Title keeps it if the Want is canceled.
+    /// Its Title keeps it if the Want is canceled.
     pub profile_id: ProfileId,
 }
 
@@ -659,13 +654,11 @@ pub struct WantSet {
 impl Operation for WantSet {
     const NAME: &'static str = "want_set";
     const DESCRIPTION: &'static str = "Change a Want's Profile, and with it its Title's, in \
-        effect at once: a choice being collected for is judged again under the new Profile, \
-        and missing Parts are searched. A running download the new Profile rules out is \
-        replaced once another is found. For a Want already \
-        fulfilled, its Title takes the Profile. Answers the Want with what it did as \
-        want_changed says it (`change`, null when the Profile was already that), the Jobs it \
-        judged again or started, and `not_searched` (`no_tracker`, `read_only`, `no_place`) when it \
-        searched nothing.";
+        effect at once: a choice being collected for is judged again, and missing Parts are \
+        searched. A running download the new Profile rules out is replaced once another is \
+        found. Answers the Want with `change` (null when the Profile was already that), the Jobs \
+        it judged again or started, and `not_searched` (`no_tracker`, `read_only`, `no_place`) \
+        when it searched nothing.";
     type Input = WantSetInput;
     type Output = WantSetOutput;
 
@@ -685,17 +678,15 @@ impl Operation for WantSet {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct WantSearchInput {
-    /// The Want whose Title is searched. Give this or `title_id`.
+    /// Give this or `title_id`.
     #[serde(default)]
     pub want_id: Option<WantId>,
-    /// A Title, with or without a Want: how a held Title's better copy is searched for on
-    /// request.
+    /// With or without a Want.
     #[serde(default)]
     pub title_id: Option<TitleId>,
-    /// Pick Release: take this Release by its name, as release_list or a Job's steps list
-    /// it, from release_list's answers while they are good, else from one more search. Its
-    /// Job starts at once, even when the Profile rules it out, and its file replaces the
-    /// held one and is kept as your choice.
+    /// The Release's name, as release_list or a Job's steps list it. Its Job starts at
+    /// once, even when the Profile rules it out, and its file replaces the held one and
+    /// is kept as your choice.
     #[serde(default)]
     pub release_name: Option<String>,
     /// Say which Parts it would search, start nothing. Not with `release_name`.
@@ -721,15 +712,13 @@ pub struct WantSearch {
 
 impl Operation for WantSearch {
     const NAME: &'static str = "want_search";
-    const DESCRIPTION: &'static str = "Start Jobs now for the missing Parts of a Want's or \
-        a Title's (a season's together), and for each available Part whose Profile still wants \
-        better than its file: search, decide and grab. A Part a running Job holds is left out; \
-        the worker does the same on its own schedule. It forgets every pick and `stopped` mark \
-        of the Title. With release_name (Pick Release), take that one Release by hand, even \
-        one the Profile rules out: nothing replaces it, and if it fails its Parts read \
-        needs_help until you search again; it reopens the Title's Want for the Parts it takes, \
-        or makes one. A held file goes only once the new one passes Verify. Follow it with \
-        job_get. A plan starts nothing and lists the Parts it would search. With no Tracker, a \
+    const DESCRIPTION: &'static str = "Start Jobs now for the missing Parts of a Want's or a \
+        Title's, and for each available Part whose Profile still wants better than its file: \
+        search, decide and grab. A Part a running Job holds is left out. It forgets every pick \
+        and `stopped` mark of the Title. With release_name (Pick Release), take that one Release \
+        by hand: nothing replaces it, and if it fails its Parts read needs_help until you search \
+        again; it reopens the Title's Want for the Parts it takes, or makes one. A held file \
+        goes only once the new one passes Verify. Follow it with job_get. With no Tracker, a \
         read-only Media path or none that takes it, it starts nothing and answers \
         `not_searched`. A canceled Want searches nothing and answers `canceled`: ask for it \
         again first.";
@@ -804,18 +793,17 @@ pub struct ReleaseList {
 
 impl Operation for ReleaseList {
     const NAME: &'static str = "release_list";
-    const DESCRIPTION: &'static str = "Pick Release: search every Tracker once for a film, \
-        or a show's season or episode, and list each Release found, best first, the one \
-        Best Release would take marked `best`. A row the Profile or a Rule rules out says \
-        why in a word or two and can still be picked; `pickable` is false only for another \
-        film or show, other episodes, a Release refused before, or a shared file. Give \
-        title_id, or for one not added yet kind, ids and profile_id. `held` marks the Release \
-        a held file came from, when known. A Title with no Profile is judged under your New \
-        Want Profile. Starts nothing. With nothing asked for out yet, or a season with no \
-        episodes yet, it asks no Tracker and lists nothing, `out` false. The answers are \
-        kept for half an hour: want_add or want_search with release_name takes them with no \
-        second search. While one running download holds all that is asked, `running_release` names \
-        its Release, and a pick of another replaces it.";
+    const DESCRIPTION: &'static str = "Pick Release: search every Tracker once for a film, or a \
+        show's season or episode, and list each Release found, best first, the one Best Release \
+        would take marked `best`. Starts nothing. A row the Profile or a Rule rules out says why \
+        and can still be picked; `pickable` is false only for another film or show, other \
+        episodes, a Release refused before, or a shared file. Give title_id, or for one not \
+        added yet kind, ids and profile_id. `held` marks the Release a held file came from. A \
+        Title with no Profile is judged under your New Want Profile. With nothing asked for out \
+        yet, it asks no Tracker and lists nothing, `out` false. The answers are kept for half an \
+        hour: want_add or want_search with release_name takes them with no second search. A \
+        running download of all that is asked is named in `running_release`; picking another \
+        replaces it.";
     const READ_ONLY: bool = true;
     type Input = crate::pick::ReleaseListInput;
     type Output = crate::pick::ReleaseListOutput;
@@ -857,8 +845,8 @@ pub struct WarningAnswerInput {
     pub warning_id: WarningId,
     /// One of the Warning's `answers`.
     pub answer: WarningAnswer,
-    /// For `want`: the Profile to look with. A Title with no Profile yet, such as one only a
-    /// scan adopted, takes the caller's New Want Profile without it.
+    /// For `want`: the Profile to look with. Default: the Title's, else the caller's
+    /// New Want Profile.
     #[serde(default)]
     pub profile_id: Option<ProfileId>,
 }
@@ -879,14 +867,12 @@ pub struct WarningAnswerOp {
 
 impl Operation for WarningAnswerOp {
     const NAME: &'static str = "warning_answer";
-    const DESCRIPTION: &'static str = "Answer a Warning with one of its `answers`, which closes \
-        it; a `file_incomplete` closes once the new file is placed. `want` wants the Parts \
-        again and searches for them now, under the Title's Profile, else the caller's New Want \
-        Profile; a `file_gone`'s in the Media path their files were in. It is refused (a \
-        conflict, as want_add's) while that Media path is read-only. Answers the Warning as it \
-        was, the `want_id` its Parts are now under, `title_removed` for a `remove` that took \
-        the Title out of the Library, and for `want` the Jobs started, or `not_searched` \
-        (`no_tracker`, `read_only`, `no_place`) when none was.";
+    const DESCRIPTION: &'static str = "Answer a Warning, which closes it; a `file_incomplete` \
+        closes once the new file is placed. `want` is refused (a conflict) while the Media path \
+        its files were in is read-only. Answers the Warning as it was, the `want_id` its Parts \
+        are now under, `title_removed` for a `remove` that took the Title out of the Library, \
+        and for `want` the Jobs started, or `not_searched` (`no_tracker`, `read_only`, \
+        `no_place`).";
     type Input = WarningAnswerInput;
     type Output = WarningAnswerOutput;
 
@@ -951,15 +937,14 @@ impl Operation for WarningAnswerOp {
 #[serde(deny_unknown_fields)]
 pub struct TitleSetInput {
     pub title_id: TitleId,
-    /// The Profile upgrades and new episodes are looked for with. A Title with no Want
-    /// gets one over the Parts it holds, as the Library's `profile_for_files_found_on_disk` gives it. null
-    /// takes a held Title's Profile away and cancels its Want.
+    /// A Title with no Want gets one over the Parts it holds. null takes a held Title's
+    /// Profile away and cancels its Want.
     #[serde(default, deserialize_with = "given")]
     #[schemars(with = "Option<ProfileId>")]
     pub profile_id: Option<Option<ProfileId>>,
-    /// True: Locked: no Release replaces a held file but by file.replace. Missing Parts are
-    /// still fetched under its Profile, which it keeps, and no scan gives it `profile_for_files_found_on_disk`.
-    /// False clears that; an Import then leaves it as set.
+    /// True: no Release replaces a held file but by file.replace. Missing Parts are
+    /// still fetched under its Profile, and no scan changes that Profile. False clears
+    /// that, and an Import then leaves it as set.
     #[serde(default)]
     pub locked: Option<bool>,
 }
@@ -987,13 +972,12 @@ pub struct TitleSet {
 
 impl Operation for TitleSet {
     const NAME: &'static str = "title_set";
-    const DESCRIPTION: &'static str = "Change the Profile of a Title in the Library, its Locked, or \
-        both; each leaves the other as it is. A new Profile is in effect at once, as with want_set: a choice being \
-        collected for is judged again under it, and missing Parts and each held file it wants \
-        better than are searched for now. Unlocking searches the same way. Leave out what stays. Answers the Title with what it \
-        did as want_changed (with a Want) or title_changed says it (`change`, null when \
-        nothing changed), the Jobs it judged again or started, and `not_searched` (`no_tracker`, \
-        `read_only`, `no_place`) when a new Profile, or unlocking, searched nothing.";
+    const DESCRIPTION: &'static str = "Change the Profile of a Title in the Library, its Locked, \
+        or both; what is left out stays. A new Profile is in effect at once, as with want_set: a \
+        choice being collected for is judged again, and missing Parts and each held file it \
+        wants better than are searched for now. Unlocking searches the same way. Answers the \
+        Title with `change` (null when nothing changed), the Jobs it judged again or started, \
+        and `not_searched` (`no_tracker`, `read_only`, `no_place`) when it searched nothing.";
     type Input = TitleSetInput;
     type Output = TitleSetOutput;
 
@@ -1035,63 +1019,61 @@ impl Operation for TitleSet {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TitleListInput {
-    /// Only Titles of these Kinds, `film` or `show`. Default: both.
+    /// Default: both.
     #[serde(default)]
     pub kinds: Vec<Kind>,
     /// Only Titles whose name contains this, case and punctuation aside.
     #[serde(default)]
     pub name: Option<String>,
-    /// true: only the Library, Titles with a file on disk; false: only those with none, as
-    /// a Want nothing has arrived for yet; null: both. Default true.
+    /// true: only Titles with a file on disk; false: only those with none; null: both.
     #[serde(default = "held_default")]
     pub held: Option<bool>,
-    /// Only Titles with every one of these Tags.
+    /// Only Titles with every one of these.
     #[serde(default)]
     pub tags: Vec<Tag>,
     /// Only Titles under this Media path: the one their files are in, else the one picked at
     /// want_add, else the first with a placement rule they match.
     #[serde(default)]
     pub media_path_id: Option<MediaPathId>,
-    /// Only Titles whose every file on disk is at least this resolution; a file whose
-    /// resolution is unknown is below every one.
+    /// Only Titles whose every file on disk is at least this resolution; unknown is
+    /// below every one.
     #[serde(default)]
     pub min_resolution: Option<Resolution>,
-    /// Only Titles with a file on disk below this resolution, one whose resolution is
-    /// unknown included: the held Titles `min_resolution` leaves out.
+    /// Only Titles with a file on disk below this resolution, or of unknown resolution.
     #[serde(default)]
     pub below_resolution: Option<Resolution>,
-    /// true: only Titles with a file on disk whose resolution is unknown.
+    /// true: only Titles with a file on disk of unknown resolution.
     #[serde(default)]
     pub resolution_unknown: bool,
-    /// true: only Titles whose Want has a `wants_better_reason`; `title_get` says which file.
+    /// true: only Titles whose Want has a `wants_better_reason`.
     #[serde(default)]
     pub wants_better: bool,
     /// Only Titles upgraded with this Profile.
     #[serde(default)]
     pub profile_id: Option<ProfileId>,
-    /// Only Titles of this year or later; one with no year is left out.
+    /// One with no year is left out.
     #[serde(default)]
     pub min_year: Option<u16>,
-    /// Only Titles of this year or earlier; one with no year is left out.
+    /// One with no year is left out.
     #[serde(default)]
     pub max_year: Option<u16>,
-    /// Only Titles rated at least this; one with no rating is left out.
+    /// One with no rating is left out.
     #[serde(default)]
     pub min_rating: Option<Rating>,
     /// true: only Locked Titles.
     #[serde(default)]
     pub locked: bool,
-    /// true: only Titles with an open Warning, a dismissed one included.
+    /// true: only Titles with an open Warning, dismissed or not.
     #[serde(default)]
     pub warned: bool,
     /// true: only Titles never `watched`.
     #[serde(default)]
     pub unwatched: bool,
-    /// true: only Titles holding every Part of `parts_out_all`, wanted or not; false: only
-    /// those holding fewer, as their card counts them.
+    /// true: only Titles holding every Part of `parts_out_all`, wanted or not; false:
+    /// only those holding fewer.
     #[serde(default)]
     pub complete: Option<bool>,
-    /// The order of the whole list before paging.
+    /// Orders the whole list before paging.
     #[serde(default)]
     pub sort: TitleSort,
     #[serde(default)]
@@ -1167,13 +1149,11 @@ pub struct TitleList {
 
 impl Operation for TitleList {
     const NAME: &'static str = "title_list";
-    const DESCRIPTION: &'static str = "List the Library's Titles with a file on disk, in \
-        `sort` order, or only those whose name contains `name`; `held: false` lists those with \
-        nothing on disk instead, `held: null` both. The other filters narrow it further, all \
-        together. Each comes with its Part counts, Download progress, the `bytes` and lowest \
-        `resolution` of its files on disk, and whether a running Job is `upgrading` one. \
-        Titles adopted by library_scan are here without a Want. The first page's `media_paths` \
-        counts the Titles under each Media path.";
+    const DESCRIPTION: &'static str = "The Library's Titles with a file on disk (`held` asks for \
+        others), each with its Part counts, Download progress, the `bytes` and lowest \
+        `resolution` of its files on disk, and whether a running Job is `upgrading` one. Filters \
+        narrow together. Titles adopted by library_scan are here without a Want. The first \
+        page's `media_paths` counts the Titles under each Media path.";
     const READ_ONLY: bool = true;
     type Input = TitleListInput;
     type Output = TitleListOutput;
@@ -1327,11 +1307,11 @@ impl Operation for TitleList {
 #[serde(deny_unknown_fields)]
 pub struct TitleGetInput {
     pub title_id: TitleId,
-    /// Only these seasons, each with its Parts and their media files.
+    /// Serve these seasons' Parts and media files.
     #[serde(default)]
     pub seasons: Vec<u32>,
-    /// Every season, with the Parts and media files of each with a Part held or wanted:
-    /// one not `skipped`.
+    /// Serve the Parts and media files of every season with a Part held or wanted: one
+    /// not `skipped`.
     #[serde(default)]
     pub held_or_wanted: bool,
 }
@@ -1449,13 +1429,11 @@ pub struct TitleGet {
 
 impl Operation for TitleGet {
     const NAME: &'static str = "title_get";
-    const DESCRIPTION: &'static str = "Get one Title with each season's counts, its open \
-        Want, its running Jobs and Downloads and its `file_gone` and `file_incomplete` \
-        Warnings. A season's Parts and their media files are served only when asked: \
-        `seasons` names the seasons, `held_or_wanted` serves every season with a Part not \
-        `skipped`; a film's one Part is always served. Each media file has what its headers \
-        say, why it was not read, and how the Title's Profile judges it. A show read from \
-        TheTVDB has its other episode `orders`.";
+    const DESCRIPTION: &'static str = "One Title with each season's counts, its open Want, its \
+        running Jobs and Downloads and its `file_gone` and `file_incomplete` Warnings. A \
+        season's Parts and media files are served only when `seasons` or `held_or_wanted` asks; \
+        a film's always. Each media file has what its headers say, why it was not read, and how \
+        the Title's Profile judges it. A show read from TheTVDB has its other episode `orders`.";
     const READ_ONLY: bool = true;
     type Input = TitleGetInput;
     type Output = TitleGetOutput;
@@ -1861,12 +1839,10 @@ pub struct JobList {
 
 impl Operation for JobList {
     const NAME: &'static str = "job_list";
-    const DESCRIPTION: &'static str = "List Jobs, last changed first, each with its Title, its Parts' season and number, \
-        its chosen Release's Tracker, size and Quality, the files it replaced \
-        (`replaced`: an upgrade's old files as they were, each with its path in its Media path, \
-        Quality and size), and for a succeeded \
-        Job what became of its files (`placed`: `held`, still in the Library; `replaced` by a \
-        later Job; `gone` from disk).";
+    const DESCRIPTION: &'static str = "List Jobs, last changed first, each with its Title, \
+        Parts, chosen Release, the files it replaced (`replaced`), and for a succeeded Job what \
+        became of its files (`placed`: `held`, still in the Library; `replaced` by a later Job; \
+        `gone` from disk).";
     const READ_ONLY: bool = true;
     type Input = JobListInput;
     type Output = JobListOutput;
@@ -1919,7 +1895,7 @@ pub struct JobGet {
 
 impl Operation for JobGet {
     const NAME: &'static str = "job_get";
-    const DESCRIPTION: &'static str = "Get one Job with its step results: what each Step did and why. A judged Release \
+    const DESCRIPTION: &'static str = "One Job with what each Step did and why. A judged Release \
         ruled out says why in `ruled_out_words`; a missed choice in its `lead` and `words`.";
     const READ_ONLY: bool = true;
     type Input = JobGetInput;
@@ -1972,7 +1948,7 @@ pub struct TitleRemoveInput {
     /// Say what removing would do, change nothing.
     #[serde(default)]
     pub plan: bool,
-    /// The plan's `deletes_files`: the apply refuses when deleting changed since.
+    /// The plan's: refused when deleting changed since.
     pub deletes_files: Option<bool>,
 }
 
@@ -2002,14 +1978,13 @@ pub struct TitleRemove {
 
 impl Operation for TitleRemove {
     const NAME: &'static str = "title_remove";
-    const DESCRIPTION: &'static str = "Take a film or show out of the Library: it is hidden \
-        from lists, its Want is canceled, and a scan no longer takes its files in. Its files \
-        are deleted unless storage.delete_files_of_removed_titles is off (on by default); then they stay on disk. \
-        Call with plan: true first to tell the person which, then apply with the plan's \
-        deletes_files: it refuses if deleting changed since. With deleting on, it is refused \
-        in Shadow and while a Media path of its files is empty or unreadable, which may be a \
-        drive not mounted. want_add brings it back. On a Title removed already it changes \
-        nothing: `change` null.";
+    const DESCRIPTION: &'static str = "Take a film or show out of the Library: it is hidden from \
+        lists, its Want is canceled, and a scan no longer takes its files in. Its files are \
+        deleted unless storage.delete_files_of_removed_titles is off (on by default). Call with \
+        plan: true first to tell the person which, then apply with the plan's deletes_files. \
+        With deleting on, it is refused in Shadow and while a Media path of its files is empty \
+        or unreadable, which may be a drive not mounted. want_add brings it back. On a Title \
+        removed already `change` is null.";
     type Input = TitleRemoveInput;
     type Output = TitleRemoveOutput;
 
@@ -2097,7 +2072,7 @@ impl Operation for TitleMove {
 pub struct MediaPathCheckInput {
     /// As Bowerbird sees it.
     pub path: std::path::PathBuf,
-    /// The Media path being moved to `path`: it is not another Media path to overlap.
+    /// The Media path being moved to `path`, so not one to overlap.
     #[serde(default)]
     pub media_path_id: Option<MediaPathId>,
 }
@@ -2108,9 +2083,8 @@ pub struct MediaPathCheck {
 
 impl Operation for MediaPathCheck {
     const NAME: &'static str = "media_path_check";
-    const DESCRIPTION: &'static str = "Say whether a folder is at a path and what placing a \
-        file there can do, by media_path_list's probe, before it is a Media path. Records \
-        nothing; the probe's files are removed.";
+    const DESCRIPTION: &'static str = "Say whether a folder is at a path and what placing a file \
+        there can do, before it is a Media path. Records nothing; the probe's files are removed.";
     const READ_ONLY: bool = true;
     type Input = MediaPathCheckInput;
     type Output = FolderCheck;

@@ -30,9 +30,9 @@ use crate::task_handlers::FILE_MOVE;
 bowerbird_core::text_enum! {
     /// How a file gets to the other Media path.
     pub enum MoveMethod ("move method") {
-        /// Renamed on the same filesystem: the same file, hard links kept.
+        /// Same filesystem: hard links kept.
         Rename = "rename",
-        /// Copied to another filesystem and checked byte for byte; then the old file is deleted.
+        /// Another filesystem: checked byte for byte, then the old file is deleted.
         Copy = "copy",
     }
 }
@@ -69,14 +69,14 @@ bowerbird_core::text_enum! {
     }
 }
 
-/// A file Move to takes.
+/// As the plan gave it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct MoveFile {
     /// The same in both Media paths.
     pub path: LibraryPath,
     pub bytes: u64,
     pub method: MoveMethod,
-    /// Its Part's Download seeds and it is hard-linked: a copy costs its size until the
+    /// Its Download seeds and it is hard-linked: a copy costs its size until the
     /// Download leaves.
     pub seeding: bool,
 }

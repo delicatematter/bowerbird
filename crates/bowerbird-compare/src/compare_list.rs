@@ -61,8 +61,8 @@ pub struct CompareListInput {
 bowerbird_core::text_enum! {
     /// How the two sides' choices compare.
     pub enum CompareOutcome ("outcome") {
-        /// Their latest choices have the same name, case aside. Or Bowerbird judged their
-        /// Release no better than the existing file.
+        /// Same Release name, case aside, or Bowerbird judged theirs no better than
+        /// the existing file.
         Matched = "matched",
         /// Their latest choices differ, or one side chose nothing.
         Differed = "differed",

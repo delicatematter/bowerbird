@@ -22,43 +22,42 @@ use bowerbird_core::{ComparisonReason, DecidedBy};
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ReleaseExplainInput {
-    /// A Profile in Config, or a built-in one: `4k-web`, `4k`, `4k-bluray`, `1080p`, `1080p-bluray`, `any`.
+    /// In Config, or built in: `4k-web`, `4k`, `4k-bluray`, `1080p`, `1080p-bluray`,
+    /// `any`.
     pub profile_id: ProfileId,
-    /// A Title, read as a search reads it, aliases and ids too. Instead of `name`,
-    /// `year`, `kind` and `own_languages`.
+    /// Instead of `name`, `year`, `kind` and `own_languages`.
     #[serde(default)]
     pub title_id: Option<TitleId>,
-    /// The name of the film or show the releases are wanted for, when no `title_id`.
+    /// The film's or show's name, when no `title_id`.
     #[serde(default)]
     pub name: Option<String>,
-    /// The film's year, which a Release name must match, when no `title_id`.
+    /// When no `title_id`: a Release name must match it.
     #[serde(default)]
     pub year: Option<u16>,
-    /// How to read the names, when no `title_id`; `film` when absent.
+    /// When no `title_id`; `film` when absent.
     #[serde(default)]
     pub kind: Option<Kind>,
-    /// Without `title_id`, the running time of the film, or of one episode, like `2h10m`.
-    /// Absent: `2h` a film, `45m` an episode. A Title's are its stored ones.
+    /// Without `title_id`, the running time of the film or of one episode, like
+    /// `2h10m`. Absent: `2h` a film, `45m` an episode.
     #[serde(default)]
     pub running: Option<Span>,
-    /// The Releases to judge and rank.
+    /// Size and seeders are optional.
     pub releases: Vec<ReleaseInput>,
-    /// Without `title_id`, the name of a file on disk, e.g. `Alien (1979) [WEBDL-720p].mkv`:
-    /// each Release says whether it is better.
+    /// Without `title_id`, the name of a file on disk, e.g. `Alien (1979)
+    /// [WEBDL-720p].mkv`.
     #[serde(default)]
     pub on_disk_name: Option<String>,
-    /// The size of `on_disk_name`, which places it in a Level.
+    /// The size of `on_disk_name`.
     #[serde(default)]
     pub on_disk: Option<Size>,
-    /// The film's or show's own languages when no `title_id`, e.g. `[korean]`: a Release in
-    /// one is `original`, not a dub, as for a Title tagged with them. Absent is none, so a
-    /// stated language is judged against no own language; `profile_check` reads absent as not
-    /// judged.
+    /// When no `title_id`, e.g. `[korean]`: a Release in one is `original`, not a dub.
+    /// Absent is none, so a stated language is judged against no own language;
+    /// `profile_check` reads absent as not judged.
     #[serde(default)]
     pub own_languages: Vec<Language>,
 }
 
-/// What an Indexer would report; size and seeders are optional so a bare name can be tried.
+/// What an Indexer would report.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ReleaseInput {
@@ -69,8 +68,8 @@ pub struct ReleaseInput {
     #[serde(default)]
     pub seeders: Option<u32>,
     /// Without `title_id`, how many episodes it holds, whose running time its size is
-    /// measured against. Absent: the episodes the name lists, or 1, so give it for a season
-    /// pack. A Title's Parts are read as Decide reads them.
+    /// measured against. Absent: those the name lists, or 1, so give it for a season
+    /// pack.
     #[serde(default)]
     pub part_count: Option<u32>,
     /// The audio language its Tracker's Category states, held beside those the name states.
@@ -82,8 +81,7 @@ pub struct ReleaseInput {
     /// Its Tracker category, as a `judged` step names it.
     #[serde(default)]
     pub category: Option<String>,
-    /// When its Tracker published it, RFC 3339: where a Title's Episode orders read the name
-    /// differently, Decide reads it by this date.
+    /// RFC 3339. Settles which Episode order the name follows.
     #[serde(default)]
     pub published_at: Option<String>,
     /// The ids its Tracker gave; they settle the Title match as in a search.
@@ -230,9 +228,9 @@ impl ReleaseExplain {
 impl Operation for ReleaseExplain {
     const NAME: &'static str = "release_explain";
     const DESCRIPTION: &'static str = "Rank release names for a film or show against a Profile: \
-        the Level each meets and whether it is on target, every Rule's verdict and reason, and \
-        why each release lost. Also whether each betters the file it would replace: with \
-        title_id the Title's held file, else on_disk_name.";
+        the Level each meets and whether it is on target, every Rule's verdict and reason, why \
+        each release lost, and whether each betters the held file: the Title's with title_id, \
+        else on_disk_name.";
     const READ_ONLY: bool = true;
     type Input = ReleaseExplainInput;
     type Output = ReleaseExplainOutput;

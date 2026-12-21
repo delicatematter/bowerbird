@@ -147,22 +147,21 @@ fn same_title(a: &ExternalIds, b: &ExternalIds) -> bool {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ReleaseListInput {
-    /// A Title in the Library, with or without a Want. Give this, or `kind` and `ids` for
-    /// one not added.
+    /// A Title in the Library, with or without a Want.
     #[serde(default)]
     pub title_id: Option<TitleId>,
-    /// A film or show not added yet, as want_add takes it.
+    /// For one not added.
     #[serde(default)]
     pub kind: Option<Kind>,
     #[serde(default)]
     pub ids: ExternalIds,
-    /// For one not added: the Profile it would be added with, which judges each Release.
+    /// For one not added: the Profile it would be added with.
     #[serde(default)]
     pub profile_id: Option<ProfileId>,
-    /// For one not added: Tags it would be added with. `daily` searches by air date.
+    /// For one not added. `daily` searches by air date.
     #[serde(default)]
     pub tags: Vec<Tag>,
-    /// A show's season. A show is listed one season, or one episode, at a time.
+    /// Required for a show: it is listed one season, or one episode, at a time.
     #[serde(default)]
     pub season: Option<u32>,
     /// One episode of `season`.

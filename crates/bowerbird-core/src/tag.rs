@@ -12,8 +12,7 @@ use crate::plugin::{ShowType, TitleFacts};
 use crate::text_enum;
 use crate::title::{Kind, Numbering};
 
-/// A plain lowercase word about a Title: `standup`, `comedy`, `japanese`, `1990s`. Letters
-/// and digits, with `-` between words (`science-fiction`, `talk-show`).
+/// Lowercase letters and digits, words joined with `-`: `science-fiction`, `1990s`.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, JsonSchema)]
 #[serde(transparent)]
 pub struct Tag(String);

@@ -277,15 +277,15 @@ fn listings_words(count: u32) -> String {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AdapterCheckInput {
-    /// A saved Adapter, built in or added: it runs on its fixtures.
+    /// A saved Adapter, built in or added.
     #[serde(default)]
     pub id: Option<AdapterId>,
     /// An unsaved Adapter, header and `source`. With `id`, it runs on that Adapter's
-    /// fixtures in its place.
+    /// fixtures.
     #[serde(default)]
     pub adapter: Option<Adapter>,
-    /// Site responses to run it on as well: entries of `indexer_response`, or fixtures, each
-    /// a `function` and its `response`. Each should yield as a fixture with no `expect`.
+    /// More Site responses to run it on: entries of `indexer_response`, or fixtures.
+    /// Each should yield as a fixture with no `expect`.
     #[serde(default)]
     pub responses: Vec<RecordedResponse>,
 }
@@ -345,12 +345,11 @@ pub struct AdapterCheck {
 
 impl Operation for AdapterCheck {
     const NAME: &'static str = "adapter_check";
-    const DESCRIPTION: &'static str = "What is wrong with an Adapter, saved (`id`) or not \
-        (`adapter`), calling no site: its header as settings_save checks it, that its source \
-        compiles and defines the functions the header calls for, then each fixture against \
-        what it should yield and each of `responses`. Each problem says where (`source:41:17` \
-        with the `line` as written, `header.hosts.0`, `fixture feed`), what was expected and \
-        what came back. settings_save of an `adapter` runs the same check.";
+    const DESCRIPTION: &'static str = "Checks an Adapter, saved (`id`) or not (`adapter`), \
+        calling no site: its header, that its source compiles and defines the functions the \
+        header calls for, then each fixture and each of `responses`. Each problem says where \
+        (`source:41:17`, `header.hosts.0`, `fixture feed`), what was expected and what came \
+        back. settings_save of an `adapter` runs the same check.";
     const READ_ONLY: bool = true;
     type Input = AdapterCheckInput;
     type Output = AdapterCheckOutput;

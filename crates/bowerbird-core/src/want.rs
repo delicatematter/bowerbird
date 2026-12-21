@@ -253,20 +253,18 @@ pub struct CollectedRelease {
     pub info_hashes: Vec<InfoHash>,
 }
 
-/// Which Parts of a Title a Want covers: a Selection of the Parts known now, and whether
-/// Parts announced later join. Parts outside are `skipped`.
+/// Which Parts of a Title a Want covers; those outside are `skipped`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Scope {
     #[serde(default)]
     pub selection: Selection,
-    /// Whether Parts announced later join, unless a chosen season already names them. False for
-    /// a film.
+    /// Whether Parts announced later join; a chosen season's always do. False for a
+    /// film.
     #[serde(default = "default_future")]
     pub future: bool,
-    /// Whether season 0 (specials) joins `all` and `future`. Off by default: specials are
-    /// rarely what a request for a whole show means. A chosen season 0 or special counts
-    /// either way. Only a show has it.
+    /// Whether season 0 (specials) joins `all` and `future`; off by default. A chosen
+    /// season 0 or special counts either way. Only a show has it.
     #[serde(default, skip_serializing_if = "is_false")]
     pub specials: bool,
 }
@@ -289,9 +287,8 @@ impl Default for Scope {
     }
 }
 
-/// `"all"`, or `{"seasons": [2, 3], "parts": [{"season": 1, "number": 4}], "seasonless": true}`.
-/// Seasons, Parts and seasonless Parts combine; an empty choice with `future` on is "future
-/// only".
+/// `"all"`, or `{"seasons": [2, 3], "parts": [{"season": 1, "number": 4}], "seasonless": true}`,
+/// combined; an empty choice with `future` on is "future only".
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(from = "SelectionText", into = "SelectionText")]
 pub enum Selection {
@@ -366,7 +363,7 @@ impl From<Selection> for SelectionText {
     }
 }
 
-/// Where a Part of a show sits, e.g. S01E04.
+/// One episode.
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema,
 )]
@@ -828,8 +825,8 @@ pub struct WantFacts {
 }
 
 text_enum! {
-    /// Where a Want stands, in one word: the first of these that holds, in this order, and
-    /// `want_list`'s order. Canceled is read before every other.
+    /// Where a Want stands: the first of these that holds, in this order; canceled is read
+    /// before every other.
     // Plain comments, not docs, on the variants: a doc splits the schema's one ordered
     // `enum`, and the agents' tool list has a size budget. vocabulary.md says each.
     pub enum WantState ("want state") {

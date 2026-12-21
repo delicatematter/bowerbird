@@ -44,15 +44,15 @@ use crate::{episode_matcher, folder_id};
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct LibraryScanInput {
-    /// Scan only this Media path. Default: every Media path.
+    /// Default: every Media path.
     #[serde(default)]
     pub media_path_id: Option<MediaPathId>,
-    /// Mark files gone even when more are missing than `ask_when_missing_more_than`, or a Media path is
-    /// empty. Check the Media paths are mounted first.
+    /// Mark files gone even past `ask_when_missing_more_than` or in an empty Media
+    /// path. Check the Media paths are mounted first.
     #[serde(default)]
     pub confirm_gone: bool,
     /// Adopt new files, or only list them, for this scan. Default: the Library's
-    /// `add_files_found_on_disk`.
+    /// setting.
     #[serde(default)]
     pub add_files_found_on_disk: Option<bool>,
 }
@@ -1000,10 +1000,10 @@ pub struct LibraryUnmatchedInput {
     /// Only this Media path's.
     #[serde(default)]
     pub media_path_id: Option<MediaPathId>,
-    /// Only these reasons. Default: every reason that waits on a person, so not `removed`.
+    /// Default: every reason that waits on a person, so not `removed`.
     #[serde(default)]
     pub reasons: Vec<Unmatchable>,
-    /// Only this path and those inside it, as library_unmatched lists paths.
+    /// Only this path and those inside it.
     #[serde(default)]
     pub under: Option<LibraryPath>,
     #[serde(default)]
@@ -1057,10 +1057,9 @@ pub struct LibraryUnmatched {
 
 impl Operation for LibraryUnmatched {
     const NAME: &'static str = "library_unmatched";
-    const DESCRIPTION: &'static str = "List what each Media path's last library_scan could not \
-        match and why, by Media path then path, with counts by Media path and by reason, and \
-        the paths library_ignore set aside (`ignored`). A removed Title's kept files \
-        (`removed`) wait on nobody: they are listed only when `reasons` names them.";
+    const DESCRIPTION: &'static str = "What each Media path's last library_scan could not match \
+        and why, with counts by Media path and by reason, and the paths library_ignore set aside \
+        (`ignored`).";
     const READ_ONLY: bool = true;
     type Input = LibraryUnmatchedInput;
     type Output = LibraryUnmatchedOutput;

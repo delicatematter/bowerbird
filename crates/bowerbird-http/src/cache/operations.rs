@@ -50,7 +50,7 @@ impl Operation for CacheStats {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CacheClearInput {
-    /// The cache to empty, as `cache_stats` names it. Omit to empty every cache.
+    /// As `cache_stats` names it. Omit for every cache.
     #[serde(default)]
     pub name: Option<String>,
 }
@@ -67,7 +67,7 @@ pub struct CacheClear {
 impl Operation for CacheClear {
     const NAME: &'static str = "cache_clear";
     const DESCRIPTION: &'static str =
-        "Empty one cache by name, or every cache. Safe: the next read goes to the source.";
+        "Empty one cache, or every cache. Safe: the next read goes to the source.";
     type Input = CacheClearInput;
     type Output = CacheClearOutput;
 

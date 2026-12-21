@@ -127,7 +127,7 @@ pub(crate) async fn blocking<T: Send + 'static>(
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ConfigSchemaInput {
-    /// Leave out for every kind.
+    /// Omit for every kind.
     #[serde(default)]
     pub kind: Option<String>,
 }
@@ -158,7 +158,9 @@ impl Config {
 
 impl Operation for ConfigSchema {
     const NAME: &'static str = "config_schema";
-    const DESCRIPTION: &'static str = "JSON Schema and Fields of a Config kind's items, or of every kind. Each item is one YAML file, config/<folder>/<id>.yaml, that Bowerbird writes: change one only by sending it whole in settings_save's `config`, never on disk.";
+    const DESCRIPTION: &'static str = "JSON Schema and Fields of a Config kind's items, or of \
+        every kind. Each item is one YAML file Bowerbird writes: change one only by sending it \
+        whole in settings_save's `config`, never on disk.";
     const READ_ONLY: bool = true;
     type Input = ConfigSchemaInput;
     type Output = ConfigSchemaOutput;
@@ -188,7 +190,7 @@ impl Operation for ConfigSchema {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ConfigListInput {
-    /// Leave out for every kind.
+    /// Omit for every kind.
     #[serde(default)]
     pub kind: Option<String>,
 }
@@ -202,7 +204,10 @@ pub struct ConfigList(Config);
 
 impl Operation for ConfigList {
     const NAME: &'static str = "config_list";
-    const DESCRIPTION: &'static str = "Every Config kind, or one, with each item as data, never the text of its file, and the errors that keep any of them from loading, by field. A key in a file that no field names is left out of `item`, and the next save of the item drops it; so is the value of a field with an error. To change an item, edit `item` and send it whole in settings_save's `config`.";
+    const DESCRIPTION: &'static str = "Every Config kind, or one, with each item as data and the \
+        errors that keep any from loading, by field. A key no field names and the value of a \
+        field with an error are left out of `item`, and the item's next save drops them. To \
+        change an item, edit `item` and send it whole in settings_save's `config`.";
     const READ_ONLY: bool = true;
     type Input = ConfigListInput;
     type Output = ConfigListOutput;
@@ -221,17 +226,17 @@ impl Operation for ConfigList {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SettingsSaveInput {
-    /// Dotted key to its new value, e.g. `{"pruning.keep_jobs": "30d"}`. A Secret's field
-    /// takes its name; its value goes in `secrets`. A key no field names is refused.
+    /// Dotted key to its new value, e.g. `{"pruning.keep_jobs": "30d"}`. A Secret's
+    /// field takes its name. A key no field names is refused.
     #[serde(default)]
     pub values: BTreeMap<String, Value>,
-    /// Dotted keys removed from settings.yaml, so they take their default.
+    /// Dotted keys to return to their default.
     #[serde(default)]
     pub reset: Vec<String>,
-    /// Config items to create or replace, whole, or delete with a null `item`.
+    /// Config items to create, replace or delete.
     #[serde(default)]
     pub config: Vec<Change>,
-    /// Secrets to set, by name: lower case letters, digits, `.`, `_` and `-`, e.g.
+    /// By name: lower case letters, digits, `.`, `_` and `-`, e.g.
     /// `tracker.one.api_key`. Trailing line endings are dropped; never shown again.
     /// Bowerbird's own Secrets are never set.
     #[serde(default)]
@@ -352,19 +357,16 @@ fn config_item_words(config: &Config, key: &str, message: String) -> String {
 
 impl Operation for SettingsSave {
     const NAME: &'static str = "settings_save";
-    const DESCRIPTION: &'static str = "The one write for settings, Config items and \
-        Secrets, all or nothing, every refused value by its key. `values` and `reset` change \
-        settings (settings_get describes each key; a key an environment variable sets is \
-        pinned) and apply at once, unless a changed key's field has `restarts`: then a running \
-        `serve` restarts itself to apply the save, and calls are refused until it listens \
-        again (system_info `started_at` changes). `config` creates, replaces or deletes whole \
-        Config items (config_schema describes each kind, config_list holds them); a new or \
-        moved Media path's folder must exist and be readable. `secrets` sets Secrets by name, \
-        encrypted and in force at once; a setting or Config field names a Secret, never its \
-        value: a Config item only one under `<kind>.<id>.`, a setting only one under its \
-        section (`qbittorrent.`). secret_list lists Secrets, secret_remove removes one. A save \
-        that changes nothing answers `change` null and logs nothing; one that refused anything \
-        wrote nothing and is an error result over MCP.";
+    const DESCRIPTION: &'static str = "The one write for settings, Config items and Secrets, all \
+        or nothing: a save that refused anything wrote nothing and names every refused value by \
+        its key. `values` and `reset` change settings (settings_get describes each key; one an \
+        environment variable sets is pinned) at once, unless a changed key has `restarts`: then \
+        `serve` restarts itself, and calls are refused until it listens again (system_info \
+        `started_at` changes). `config` takes whole Config items (config_list holds them, \
+        config_schema describes them); a new or moved Media path's folder must exist and be \
+        readable. `secrets` sets Secrets, in force at once; a setting or Config field names a \
+        Secret, never its value: a Config item only one under `<kind>.<id>.`, a setting only one \
+        under its section (`qbittorrent.`). A save that changes nothing answers `change` null.";
     type Input = SettingsSaveInput;
     type Output = SettingsSaveOutput;
 

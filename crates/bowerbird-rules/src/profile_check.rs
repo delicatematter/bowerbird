@@ -21,14 +21,14 @@ pub struct ProfileCheckInput {
     /// A Profile in Config or a built-in one. Give this or `draft`.
     #[serde(default)]
     pub profile_id: Option<ProfileId>,
-    /// A Profile written out, to try before saving it.
+    /// An unsaved Profile.
     #[serde(default)]
     pub draft: Option<Profile>,
-    /// A release or file name to read the quality from. Give this or `quality`.
+    /// A release or file name. Give this or `quality`.
     #[serde(default)]
     pub release_name: Option<String>,
-    /// The quality to judge, as is, shaped as the answer's `quality`; `release_name` is then
-    /// ignored. Its `size` is per Part.
+    /// Shaped as the answer's `quality`; `release_name` is then ignored. Its `size` is
+    /// per Part.
     #[serde(default)]
     // The answer's schema spells the shape out; here it would cost tools/list 2 KB (#2658).
     #[schemars(with = "Option<serde_json::Map<String, serde_json::Value>>")]
@@ -43,15 +43,13 @@ pub struct ProfileCheckInput {
     /// episode.
     #[serde(default)]
     pub running: Option<Span>,
-    /// A Title whose kind and languages are read as a search reads them.
     /// Instead of `kind` and `own_languages`.
     #[serde(default)]
     pub title_id: Option<TitleId>,
     /// How to read `release_name`; `film` when absent.
     #[serde(default)]
     pub kind: Option<Kind>,
-    /// The film's or show's own languages. Without them or `title_id`, a name that names a
-    /// language is not judged by it.
+    /// The film's or show's own languages.
     #[serde(default)]
     pub own_languages: Option<Vec<Language>>,
     /// The audio language its Tracker's Category states, held beside those the name states.
@@ -166,10 +164,9 @@ impl ProfileCheck {
 impl Operation for ProfileCheck {
     const NAME: &'static str = "profile_check";
     const DESCRIPTION: &'static str = "Judge a release name, or a quality, and its size against \
-        a Profile, stored or a draft: the Level it meets and whether it is on target, or what it \
-        lacked, with every Level's answer in GB per hour and what that comes to for the running \
-        time. A name is judged by the Rules that read it alone, as a search judges it: its \
-        language only when a Title or its own languages are given, or it names none.";
+        a Profile: the Level it meets and whether it is on target, or what it lacked, with every \
+        Level's answer in GB per hour and for the running time. A name's language is judged only \
+        when a Title or its own languages are given, or it names none.";
     const READ_ONLY: bool = true;
     type Input = ProfileCheckInput;
     type Output = ProfileCheckOutput;

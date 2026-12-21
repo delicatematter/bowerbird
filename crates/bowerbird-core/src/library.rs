@@ -13,7 +13,7 @@ use crate::storage::Storage;
 use crate::tag::Tag;
 use crate::title::{Kind, Title};
 
-/// A path in the Library, relative to its Media path, with `/` between components.
+/// Relative to its Media path, with `/` between components.
 #[derive(
     Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, JsonSchema,
 )]

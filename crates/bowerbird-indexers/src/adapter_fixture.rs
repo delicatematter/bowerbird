@@ -72,8 +72,7 @@ impl JsonSchema for FixtureName {
     }
 }
 
-/// What a fixture should yield, as `adapter_check` judges it. Unset: no error and no failure
-/// thrown, and from a Listing page at most half its Listings dropped.
+/// Unset: no error, no failure thrown, and at most half a Listing page's Listings dropped.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum FixtureExpect {
@@ -408,12 +407,12 @@ pub(crate) async fn fixtures(
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum FixtureSource {
-    /// An entry of `indexer_response`: its Tracker and its index there, 0 the newest.
+    /// An entry of `indexer_response`; `index` 0 is the newest.
     Recent { indexer_id: IndexerId, index: usize },
-    /// A Site response written by hand, and the function whose request it answered.
+    /// A Site response written by hand.
     Response(RecordedResponse),
-    /// Another Adapter's fixture, built in or kept: how a copy takes its fixtures. Its
-    /// `expect` comes with it unless one is given.
+    /// Another Adapter's fixture, built in or kept, with its `expect` unless one is
+    /// given.
     Fixture {
         adapter: AdapterId,
         name: FixtureName,
@@ -448,12 +447,10 @@ pub struct AdapterFixtureKeep {
 
 impl Operation for AdapterFixtureKeep {
     const NAME: &'static str = "adapter_fixture_keep";
-    const DESCRIPTION: &'static str = "Keep a Site response as a fixture of an added \
-        Adapter, with what it should yield: a recent answer from indexer_response, one \
-        written by hand, or another Adapter's fixture. Refused while the response holds a \
-        cookie or a run of 16 or more letters and digits that looks like a key, outside a \
-        query parameter the Adapter's `plain_params` names; the refusal says where, never \
-        the value.";
+    const DESCRIPTION: &'static str = "Keep a Site response as a fixture of an added Adapter, \
+        with what it should yield. Refused while the response holds a cookie or a run of 16 or \
+        more letters and digits that looks like a key, outside a query parameter the Adapter's \
+        `plain_params` names; the refusal says where, never the value.";
     type Input = AdapterFixtureKeepInput;
     type Output = AdapterFixtureKept;
 
@@ -625,8 +622,8 @@ pub struct AdapterFixtureList {
 
 impl Operation for AdapterFixtureList {
     const NAME: &'static str = "adapter_fixture_list";
-    const DESCRIPTION: &'static str = "An Adapter's fixtures, each a Site response with \
-        what it should yield: a built-in Adapter's from the binary, an added one's as kept.";
+    const DESCRIPTION: &'static str = "An Adapter's fixtures, each a Site response with what it \
+        should yield.";
     const READ_ONLY: bool = true;
     type Input = AdapterFixtureListInput;
     type Output = AdapterFixtureListOutput;

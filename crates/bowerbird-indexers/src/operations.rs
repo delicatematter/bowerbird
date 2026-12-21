@@ -155,10 +155,10 @@ pub struct TrackerList {
 
 impl Operation for TrackerList {
     const NAME: &'static str = "tracker_list";
-    const DESCRIPTION: &'static str = "Every Tracker in Config with its name, Rate limit \
-        and daily quota (calls used, lost to a crash, left and kept for its Feed's polls, reset at 00:00 UTC), its `standing` and Sign-in hold as Bowerbird holds them without \
-        calling the site, and until when its Rate limit refuses calls. `adapter_list` lists what a new Tracker \
-        can use.";
+    const DESCRIPTION: &'static str = "Every Tracker in Config with its Rate limit and daily \
+        quota (calls used, lost to a crash, left and kept for its Feed's polls, reset at 00:00 \
+        UTC), its `standing` and Sign-in hold, and until when its Rate limit refuses calls. \
+        Calls no site. `adapter_list` lists what a new Tracker can use.";
     const READ_ONLY: bool = true;
     type Input = NoInput;
     type Output = TrackerListOutput;
@@ -209,10 +209,9 @@ pub struct AdapterList {
 
 impl Operation for AdapterList {
     const NAME: &'static str = "adapter_list";
-    const DESCRIPTION: &'static str = "Every Adapter with its site, Sign-ins, Rate limit, \
-        the Access names a new Tracker using it gives, its `origin` (built in or added), \
-        who saved it, the Trackers using it, its `adapter_check` result, and for a copy its \
-        built-in and whether that built-in changed since.";
+    const DESCRIPTION: &'static str = "Every Adapter with its site, Sign-ins, Rate limit, Access \
+        names, `origin` (built in or added), who saved it, the Trackers using it, its \
+        `adapter_check` result, and for a copy its built-in and whether that changed since.";
     const READ_ONLY: bool = true;
     type Input = NoInput;
     type Output = AdapterListOutput;
@@ -270,15 +269,14 @@ pub struct IndexerTestInput {
     /// Read the first Feed page instead of searching.
     #[serde(default)]
     pub feed: bool,
-    /// Hands the Adapter no categories in `query.categories`, not those it maps to the
-    /// query's Kind: to find where a site files a Title its Kind's search misses.
+    /// Hands the Adapter no categories, not those of the query's Kind: finds where a
+    /// site files a Title its Kind's search misses.
     #[serde(default)]
     pub every_category: bool,
-    /// An unsaved Adapter, as an `adapter` Config item holds it: the header
-    /// and `source`.
+    /// Unsaved: the header and `source`.
     #[serde(default)]
     pub adapter: Option<Adapter>,
-    /// An unsaved `tracker` Config item for `indexer_id`.
+    /// Unsaved, for `indexer_id`.
     #[serde(default)]
     pub tracker: Option<Tracker>,
 }
@@ -302,16 +300,14 @@ pub struct IndexerTest {
 
 impl Operation for IndexerTest {
     const NAME: &'static str = "indexer_test";
-    const DESCRIPTION: &'static str = "Call a Tracker's site live, under its Rate limit and \
-        quota, saving nothing: with `indexer_id` and `query` (a search) or `feed: true` (the \
-        first Feed page), answer the Releases found and each Listing, with why the contract \
-        check dropped any; secrets show as markers. It counts against the Tracker's quota and \
-        sign-ins; indexer_response then shows the request and response. To try one before \
-        saving, give `adapter`, `tracker` or both in place of the saved ones; an unsaved \
-        Tracker reads one page, reaches only its Adapter's `hosts` and its `url`, and \
-        names only Secrets already set under `tracker.<indexer_id>.`. An unsaved `adapter` or \
-        `tracker` is first checked as settings_save would; its `errors` come back and nothing \
-        runs. adapter_check tries an Adapter with no network.";
+    const DESCRIPTION: &'static str = "Call a Tracker's site live, saving nothing: with \
+        `indexer_id` and `query` (a search) or `feed: true`, answer the Releases found and each \
+        Listing, with why the contract check dropped any. It counts against the Tracker's Rate \
+        limit, quota and sign-ins; indexer_response then shows the request and response. To try \
+        one before saving, give `adapter`, `tracker` or both; an unsaved Tracker reads one page, \
+        reaches only its Adapter's `hosts` and its `url`, and names only Secrets already set \
+        under `tracker.<indexer_id>.`. An unsaved one is first checked as settings_save would: \
+        any `errors` come back and nothing runs. adapter_check tries an Adapter with no network.";
     const READ_ONLY: bool = true;
     type Input = IndexerTestInput;
     type Output = IndexerTestOutput;
@@ -385,7 +381,11 @@ pub struct IndexerResponse {
 
 impl Operation for IndexerResponse {
     const NAME: &'static str = "indexer_response";
-    const DESCRIPTION: &'static str = "The last few Site requests a Tracker sent and the Site responses it got, newest first, also for an unsaved Tracker `indexer_test` called, with the Tracker's values as markers, any other secret-named parameter (`passkey=`) REDACTED and bodies cut at 256KB. Kept in memory since start, never stored. A response's `response` is what `parse` read, but for the redactions: save it as a fixture to repair or test an Adapter, after scrubbing any key under another name.";
+    const DESCRIPTION: &'static str = "The last few Site requests a Tracker sent and the \
+        responses it got, newest first, an unsaved Tracker `indexer_test` called included. Its \
+        values show as markers, other secret-named parameters (`passkey=`) as REDACTED; bodies \
+        are cut at 256KB. In memory since start, never stored. Save a `response` as a fixture to \
+        repair or test an Adapter, after scrubbing any key under another name.";
     const READ_ONLY: bool = true;
     type Input = IndexerResponseInput;
     type Output = IndexerResponseOutput;
@@ -420,7 +420,9 @@ pub struct SignInHoldClear {
 
 impl Operation for SignInHoldClear {
     const NAME: &'static str = "sign_in_hold_clear";
-    const DESCRIPTION: &'static str = "Clear a Tracker's Sign-in hold, after checking the account in a browser: its next Feed poll or search signs in once, under its Rate limit. Signs in nothing itself. Answers the hold it cleared; logs `sign_in_hold_cleared` naming the Caller.";
+    const DESCRIPTION: &'static str = "Clear a Tracker's Sign-in hold, after checking the \
+        account in a browser: its next Feed poll or search signs in once. Signs in nothing \
+        itself. Answers the hold it cleared.";
     type Input = SignInHoldClearInput;
     type Output = SignInHold;
 

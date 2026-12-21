@@ -124,21 +124,21 @@ struct Shared {
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ImportInput {
-    /// Radarr's web address, e.g. `http://radarr:7878`: read for films.
+    /// E.g. `http://radarr:7878`.
     #[serde(default)]
     pub radarr_url: Option<String>,
-    /// Radarr's Settings > General > API Key.
+    /// Settings > General > API Key.
     #[serde(default)]
     #[schemars(extend("writeOnly" = true))]
     pub radarr_api_key: Option<ApiKey>,
-    /// A Radarr root folder, as Radarr sees it, and the Media path its films go to; one not
+    /// A root folder, as Radarr sees it, to the Media path its films go to; one not
     /// named takes the Media path at its own path.
     #[serde(default)]
     pub radarr_root_folders: BTreeMap<String, MediaPathId>,
-    /// Sonarr's web address, e.g. `http://sonarr:8989`: read for shows.
+    /// E.g. `http://sonarr:8989`.
     #[serde(default)]
     pub sonarr_url: Option<String>,
-    /// Sonarr's Settings > General > API Key.
+    /// Settings > General > API Key.
     #[serde(default)]
     #[schemars(extend("writeOnly" = true))]
     pub sonarr_api_key: Option<ApiKey>,
@@ -569,12 +569,11 @@ pub struct ImportCheck(Arc<Shared>);
 
 impl Operation for ImportCheck {
     const NAME: &'static str = "import_check";
-    const DESCRIPTION: &'static str = "Read a Radarr, a Sonarr or both and count what an \
-        import would find: films or shows, files, those monitored that get a Want, \
-        files under no Media path of the Library, each root folder with the Media path it matches, \
-        and each quality profile in use with the Profile its items take, how they differ, and \
-        whether the source upgrades them. \
-        Changes nothing anywhere; the API key is used for this call only and never kept.";
+    const DESCRIPTION: &'static str = "Read a Radarr, a Sonarr or both and count what import_run \
+        would find: films or shows, files, the monitored ones that get a Want, files under no \
+        Media path, each root folder with its Media path, and each quality profile with the \
+        Profile its items take, how they differ, and whether the source upgrades them. Changes \
+        nothing; the API key is not kept.";
     const READ_ONLY: bool = true;
     type Input = ImportInput;
     type Output = ImportFound;
@@ -643,19 +642,17 @@ pub struct ImportRun(Arc<Shared>);
 impl Operation for ImportRun {
     const NAME: &'static str = "import_run";
     const DESCRIPTION: &'static str = "Bring what a Radarr, a Sonarr or both hold into the \
-        Library, once, writing nothing to them: each film and show becomes a Title with its \
-        ids and tags, its root folder's Media path its pick, its files under a Media path are \
-        adopted where they lie (a file under no Media path is listed, never moved), and each \
-        monitored one gets its Want, its Scope what the source monitors, under the Profile its \
-        quality profile maps to (profile_id when none fits); a quality profile with upgrades \
-        off sets Locked, and back on clears it; an unmonitored held one is set Locked. A Title with a Want widens it; a canceled one stays canceled. A file under a \
-        Media path that may not be mounted counts as held, nothing is wanted for it, and it \
-        raises the scan's scan_refused Warning. A \
-        Title a scan made for the same files takes the ids rather than a second being made, \
-        and a file a scan put on a Title of other ids moves to the right one. Answers at once; \
-        import_get shows its counts and each skipped item with its reason. Running it again \
-        adds only what is new and finishes a run a restart stopped; refused while one runs. \
-        The API key lives in memory for the run only.";
+        Library, writing nothing to them: each film and show becomes a Title with its ids and \
+        tags, its files under a Media path are adopted where they lie (others are listed, never \
+        moved), and each monitored one gets its Want, scoped to what the source monitors, under \
+        the Profile its quality profile maps to. A quality profile with upgrades off sets \
+        Locked, and back on clears it; an unmonitored held Title is set Locked. A Title with a \
+        Want widens it; a canceled one stays canceled. Under a Media path that may not be \
+        mounted, files count as held, nothing is wanted, and a scan_refused Warning is raised. A \
+        Title or file a scan already took in is matched to the imported ids, not doubled. \
+        Answers at once; import_get shows its counts and each skipped item with its reason. \
+        Running it again adds only what is new and finishes a run a restart stopped; refused \
+        while one runs. The API key is not kept.";
     type Input = ImportInput;
     type Output = ImportState;
 
@@ -677,8 +674,8 @@ pub struct ImportGet(Arc<Shared>);
 
 impl Operation for ImportGet {
     const NAME: &'static str = "import_get";
-    const DESCRIPTION: &'static str = "The import running, with its counts so far, or the \
-        last one since Bowerbird started: what it did and why it stopped, if it did.";
+    const DESCRIPTION: &'static str = "The import running, or the last one since Bowerbird \
+        started: its counts, what it did and why it stopped, if it did.";
     const READ_ONLY: bool = true;
     type Input = NoInput;
     type Output = ImportState;

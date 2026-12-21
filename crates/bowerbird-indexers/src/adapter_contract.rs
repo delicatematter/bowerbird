@@ -25,7 +25,8 @@ const GUIDE: &str = include_str!("../../../docs/adapters.md");
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AdapterContractInput {
-    /// An Adapter, built in or added, to include in `adapter`, e.g. `tracker_three`. Unset: none.
+    /// Also answer this Adapter's Config item, fixtures, check and Trackers, e.g.
+    /// `tracker_three`.
     #[serde(default)]
     pub adapter: Option<AdapterId>,
     /// Answer only `text`: all of it as one Markdown document.
@@ -169,7 +170,13 @@ pub struct AdapterContract {
 
 impl Operation for AdapterContract {
     const NAME: &'static str = "adapter_contract";
-    const DESCRIPTION: &'static str = "What an Adapter is written against, for adding one for a site Bowerbird ships no Adapter for: the functions an Adapter defines (when each is called, when it is required, the JSON Schema of its one input and of what it returns), the host functions it can call, the failures it throws and what each makes the Tracker read, the limits Bowerbird holds every Adapter to, and the JSON Schema of an `adapter` Config item (`header`). `guide` says how to add one. `built_in` lists the Adapters Bowerbird ships; name any Adapter in the input's `adapter` to get its Config item, fixtures, check and the Trackers using it. `text: true` answers all of it as one Markdown document. An Adapter is saved with settings_save as an `adapter` Config item, and a Tracker names it in `adapter`. A Tracker that names a `proxy` sends every Site request and link fetch through it; an Adapter never sees it.";
+    const DESCRIPTION: &'static str = "How to write an Adapter for a site Bowerbird ships none \
+        for: the functions it defines, with the JSON Schema of each input and answer, the host \
+        functions it can call, the failures it throws, its limits, and the JSON Schema of an \
+        `adapter` Config item (`header`). `guide` says how to add one; `built_in` lists the \
+        Adapters Bowerbird ships. Save one with settings_save as an `adapter` Config item; a \
+        Tracker names it in `adapter`. A Tracker's `proxy` carries its Site requests and link \
+        fetches; an Adapter never sees it.";
     const READ_ONLY: bool = true;
     type Input = AdapterContractInput;
     type Output = AdapterContractOutput;

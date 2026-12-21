@@ -146,7 +146,8 @@ pub struct InstallRotate {
 
 impl Operation for InstallRotate {
     const NAME: &'static str = "install_rotate";
-    const DESCRIPTION: &'static str = "Gives this install a new random install id, kept through restarts. A relay counts it as a new install. Nothing else changes.";
+    const DESCRIPTION: &'static str = "Gives this install a new random install id, which a relay \
+        counts as a new install.";
     type Input = NoInput;
     type Output = InstallRotateOutput;
 
@@ -180,7 +181,12 @@ pub struct SystemInfo {
 
 impl Operation for SystemInfo {
     const NAME: &'static str = "system_info";
-    const DESCRIPTION: &'static str = "Version, build commit and mode of this Bowerbird, and `started_at`, which changes at every start: after a save that restarts `serve`, retry until it differs. `films_source` and `shows_source` are the Metadata sources asked now. `hard_errors` says what keeps it from its work until a person fixes it: the download client, the Media paths, their defaults, the Trackers or a Config file that does not load, each with the open Warnings behind it. `certificate` is Let's Encrypt's state. Everything else is a Warning: warning_list.";
+    const DESCRIPTION: &'static str = "Version, build commit and mode of this Bowerbird, and \
+        `started_at`, which changes at every start: after a save that restarts `serve`, retry \
+        until it differs. `films_source` and `shows_source` are the Metadata sources asked now. \
+        `hard_errors` says what keeps it from its work until a person fixes it, each with the \
+        open Warnings behind it; the rest is in warning_list. `certificate` is Let's Encrypt's \
+        state.";
     const READ_ONLY: bool = true;
     type Input = NoInput;
     type Output = SystemInfoOutput;

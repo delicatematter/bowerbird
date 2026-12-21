@@ -175,7 +175,7 @@ pub struct SearchQuery {
     pub name: String,
     pub year: Option<u16>,
     pub ids: ExternalIds,
-    /// The Part of a show searched for; all `None` for a film.
+    /// Leave out for a film.
     #[serde(default)]
     pub season: Option<u32>,
     #[serde(default)]
@@ -183,7 +183,7 @@ pub struct SearchQuery {
     /// A daily show's Part, `YYYY-MM-DD`, searched instead of its season and number.
     #[serde(default)]
     pub air_date: Option<String>,
-    /// An anime Part's number counting across seasons, as its releases are named.
+    /// An anime Part's number counting across seasons.
     #[serde(default)]
     pub absolute: Option<u32>,
 }

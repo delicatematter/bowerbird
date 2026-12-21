@@ -74,7 +74,9 @@ pub struct SecretList(pub(crate) Uses);
 
 impl Operation for SecretList {
     const NAME: &'static str = "secret_list";
-    const DESCRIPTION: &'static str = "Every Secret set, or named by a setting, whether it is set, and what uses each: Config items by kind, id and field, settings by key; and its last use since start. An item naming an unset Secret is in config_list's errors. Never a value. settings_save's `secrets` sets one.";
+    const DESCRIPTION: &'static str = "Every Secret set, or named by a setting or Config item, \
+        never its value: whether it is set, what uses it, and its last use since start. \
+        settings_save's `secrets` sets one.";
     const READ_ONLY: bool = true;
     type Input = NoInput;
     type Output = SecretListOutput;
@@ -100,7 +102,7 @@ impl Operation for SecretList {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SecretRemoveInput {
-    /// Refused while anything names it.
+    /// As secret_list names it.
     pub name: SecretName,
 }
 
@@ -108,7 +110,8 @@ pub struct SecretRemove(pub(crate) Uses);
 
 impl Operation for SecretRemove {
     const NAME: &'static str = "secret_remove";
-    const DESCRIPTION: &'static str = "Delete a Secret's file and value. Refused while anything uses it; secret_list says what. settings_save's `secrets` sets one.";
+    const DESCRIPTION: &'static str = "Delete a Secret. Refused while anything uses it; \
+        secret_list says what.";
     type Input = SecretRemoveInput;
     type Output = ();
 

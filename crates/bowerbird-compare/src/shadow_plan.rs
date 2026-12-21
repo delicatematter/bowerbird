@@ -67,7 +67,7 @@ pub(crate) struct ShadowPlan {
 impl Operation for ShadowPlan {
     const NAME: &'static str = "shadow_plan";
     const DESCRIPTION: &'static str = "What Go Active would download: every waiting Shadow \
-        choice by kind, with sizes, the bytes of the files it replaces, and totals by kind and Tracker.";
+        choice, with sizes, the bytes of the files it replaces, and totals by kind and Tracker.";
     const READ_ONLY: bool = true;
     type Input = NoInput;
     type Output = ShadowPlanOutput;

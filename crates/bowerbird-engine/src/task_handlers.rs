@@ -1067,20 +1067,16 @@ pub struct LibraryScanOp {
 
 impl Operation for LibraryScanOp {
     const NAME: &'static str = "library_scan";
-    const DESCRIPTION: &'static str = "Adopt the films and episodes already in the \
-        Library's Media paths: match each to a Title (creating one if none matches), record \
-        its video files as media files and mark their Parts available. Never changes or \
-        renames files on disk. Safe to rerun; a removed Title's files are never taken in \
-        again. With add_files_found_on_disk off, new files are only listed. A file found \
-        elsewhere keeps its record; one missing everywhere is marked gone and raises a \
+    const DESCRIPTION: &'static str = "Adopt the films and episodes in the Library's Media \
+        paths: match each file to a Title (creating one if none matches) and mark its Parts \
+        available. Never changes or renames files on disk. Safe to rerun; a removed Title's \
+        files are never taken in again. A file missing everywhere is marked gone and raises a \
         file_gone Warning. A Media path empty, unreadable or with more missing than \
-        ask_when_missing_more_than is refused unless confirm_gone is set; one that overlaps another Media path or \
-        Bowerbird's own folders always is. The others are still scanned, and a scan_refused \
-        Warning stays open until a scan of that Media path succeeds. Queues a media_path.scan \
-        Task per Media path not already waiting and answers with those; refused when all \
-        wait. Each Media path's result is in media_path_list; title_list, \
-        library_unmatched and warning_list hold what it found. The library_scan Schedule \
-        queues them too.";
+        ask_when_missing_more_than is refused unless confirm_gone is set; one that overlaps \
+        another or Bowerbird's own folders always is. A scan_refused Warning stays open until a \
+        scan of it succeeds. Queues a media_path.scan Task per Media path not already waiting; \
+        refused when all wait. media_path_list has each result, library_unmatched and \
+        warning_list what it found.";
     type Input = LibraryScanInput;
     type Output = LibraryScanStarted;
 

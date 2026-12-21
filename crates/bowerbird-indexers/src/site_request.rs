@@ -41,15 +41,14 @@ pub struct SiteRequest {
     pub terms: Option<String>,
 }
 
-/// What came back, with every Secret value the Indexer holds swapped back to its marker
-/// before the Adapter sees it.
+/// Every Secret value the Indexer holds reads as its marker.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct SiteResponse {
     pub status: u16,
     pub url: String,
     /// Names lowercased.
     pub headers: BTreeMap<String, String>,
-    /// Empty for a 3xx: a redirect's body is never read.
+    /// Empty for a 3xx.
     pub body: String,
     pub state: Option<serde_json::Value>,
 }

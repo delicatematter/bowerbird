@@ -16,7 +16,7 @@ pub struct Limit(u32);
 
 impl Limit {
     /// The schema's description: how a test tells the shared `limit` from a copy.
-    pub const DESCRIPTION: &'static str = "1 to 500, default 100.";
+    pub const DESCRIPTION: &'static str = "The page's size.";
 
     pub fn get(self) -> u32 {
         self.0
@@ -93,7 +93,7 @@ impl JsonSchema for Offset {
         json_schema!({
             "type": "integer",
             "minimum": 0,
-            "description": "Skip this many; see `next_offset`.",
+            "description": "The previous page's `next_offset`.",
         })
     }
 }

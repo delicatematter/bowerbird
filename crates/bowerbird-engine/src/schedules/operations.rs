@@ -22,11 +22,9 @@ pub struct ScheduleList(Schedules);
 
 impl Operation for ScheduleList {
     const NAME: &'static str = "schedule_list";
-    const DESCRIPTION: &'static str = "Every Schedule: the recurring work Bowerbird does by \
-        itself (new_releases, missing_search, library_scan, title_refresh, pruning, watch_sync), \
-        each with whether it is on, how often it runs (`when`, like `6h`, counted \
-        from the last run's start), its next run, whether it runs now, and \
-        its last few runs with what each did.";
+    const DESCRIPTION: &'static str = "Every Schedule (Bowerbird's recurring work), each with \
+        whether it is on, how often it runs (`when`, like `6h`, counted from the last run's \
+        start), its next run, whether it runs now, and its last few runs with what each did.";
     const READ_ONLY: bool = true;
     type Input = NoInput;
     type Output = ScheduleListOutput;
@@ -50,10 +48,10 @@ pub struct ScheduleIdInput {
 pub struct ScheduleSetInput {
     /// Its name, e.g. `missing_search`, or its id.
     pub schedule_id: ScheduleRef,
-    /// Off, it never runs by itself; schedule_run still runs it.
+    /// Off, only schedule_run runs it.
     #[serde(default)]
     pub on: Option<bool>,
-    /// How often it runs, from `1m` to `365d`: like `15m`, `6h` or `1d`.
+    /// From `1m` to `365d`: like `15m`, `6h` or `1d`.
     #[serde(default)]
     pub when: Option<Span>,
 }
@@ -71,11 +69,9 @@ pub struct ScheduleSet(Schedules);
 
 impl Operation for ScheduleSet {
     const NAME: &'static str = "schedule_set";
-    const DESCRIPTION: &'static str = "Switch a Schedule on or off, or retime it: turned on \
-        or retimed, it next runs one `when` from now. Takes effect at once, without a restart. \
-        Fields left out stay as they are, and so does a Schedule given what it has: `change` \
-        null, its next run as it was. schedule_run runs one now. `schedule_id` takes its \
-        name, e.g. `missing_search`, or its id.";
+    const DESCRIPTION: &'static str = "Switch a Schedule on or off, or retime it, without a \
+        restart: turned on or retimed, it next runs one `when` from now. Fields left out stay as \
+        they are. Given what it has, `change` is null and its next run stays.";
     type Input = ScheduleSetInput;
     type Output = ScheduleSetOutput;
 
@@ -102,10 +98,8 @@ pub struct ScheduleRunNow(Schedules);
 impl Operation for ScheduleRunNow {
     const NAME: &'static str = "schedule_run";
     const DESCRIPTION: &'static str = "Start a run of a Schedule now, on or off. Answers at \
-        once with the run started; it goes on after the call. When it ends, schedule_list \
-        shows its outcome as the Schedule's last run, and a run that did something logs a \
-        schedule_ran Event (event_list). Its next run stays as it was. Refused while the \
-        Schedule runs: two runs never overlap. `schedule_id` takes its name or its id.";
+        once; schedule_list shows its outcome when it ends, and a run that did something logs a \
+        schedule_ran Event. Its next run stays as it was. Refused while the Schedule runs.";
     type Input = ScheduleIdInput;
     type Output = ScheduleRun;
 

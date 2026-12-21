@@ -12,8 +12,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::credential;
 
-/// A user's email, trimmed and lowercased. Checked loosely: one `@` with something on
-/// either side and no spaces. Nothing is ever sent to it.
+/// Trimmed and lowercased. Nothing is ever sent to it.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(try_from = "String", into = "String")]
 #[schemars(with = "String")]

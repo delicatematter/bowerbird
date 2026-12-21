@@ -60,34 +60,32 @@ text_enum! {
     pub enum Unmatchable ("unmatchable reason") {
         /// Neither the folder nor the file name gives a title.
         NoTitle = "no_title",
-        /// A film without a year is too easy to confuse with a remake.
+        /// A film without a year: too easy to confuse with a remake.
         NoYear = "no_year",
         /// A film or show folder with no video file in it.
         NoVideo = "no_video",
-        /// A folder with no video of its own whose folders hold a video, a disc or a season.
+        /// A folder with no video of its own whose folders hold some.
         TitlesBelow = "titles_below",
-        /// A film folder holding a Blu-ray (`BDMV`) or DVD (`VIDEO_TS`, or its loose
-        /// `VTS_*.VOB` files) instead of a video file.
+        /// A Blu-ray or DVD folder instead of a video file.
         DiscFolder = "disc_folder",
-        /// A film folder, or an episode, already matched to a larger video file, or one that
-        /// already holds a file (#1480).
+        /// A film or episode that already has a file, or matched a larger one.
         ExtraVideo = "extra_video",
-        /// A video in a show folder whose name gives no season and number, no air date
-        /// and, for anime, no absolute number.
+        /// A show's video whose name gives no episode, air date or, for anime,
+        /// absolute number.
         NoEpisode = "no_episode",
-        /// A video outside any show folder: an episode loose in its Media path, or any video,
-        /// films included, in a Media path that takes only shows.
+        /// A video outside any show folder, or a film in a Media path that takes
+        /// only shows.
         NoShowFolder = "no_show_folder",
         /// The path is not UTF-8, so it cannot be stored.
         NotUtf8 = "not_utf8",
         /// A folder the process may not read.
         Unreadable = "unreadable",
-        /// A new file, left alone because the Library's `add_files_found_on_disk` is off.
+        /// A new file, with the Library's `add_files_found_on_disk` off.
         AutoAdoptOff = "auto_adopt_off",
-        /// A film or episode the last scan passed because it was ignored, with no earlier reason:
-        /// the next scan takes it in or lists it.
+        /// Ignored at the last scan, not since: the next scan takes it in or lists
+        /// it.
         Unscanned = "unscanned",
-        /// A new file of a Title taken out of the Library: never taken in again by a scan.
+        /// A file of a Title taken out of the Library: a scan never takes it in.
         Removed = "removed",
     }
 }

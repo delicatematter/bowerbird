@@ -3,9 +3,9 @@
 use crate::text_enum;
 
 text_enum! {
-    /// An audio language a release names.
+    /// A release's audio language.
     pub enum Language ("language") {
-        /// The film's or show's own language, whatever it is.
+        /// The film's or show's own, whatever it is.
         Original = "original",
         Afrikaans = "afrikaans",
         Albanian = "albanian",
@@ -62,8 +62,7 @@ text_enum! {
         Ukrainian = "ukrainian",
         Urdu = "urdu",
         Vietnamese = "vietnamese",
-        /// Some language but English: a Tracker Category that names none (#1795). No name
-        /// states it.
+        /// Some language but English; no name states it.
         NotEnglish = "not_english",
     }
 }

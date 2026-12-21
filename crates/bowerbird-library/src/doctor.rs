@@ -405,7 +405,7 @@ pub(crate) fn replace_asked_of_part(
     )?)
 }
 
-/// A file by where it is: one the Library holds or a video beside it.
+/// One the Library holds or a video beside it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct FileAt {
