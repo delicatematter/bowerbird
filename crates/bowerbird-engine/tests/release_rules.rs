@@ -264,8 +264,8 @@ async fn by_default_only_the_original_is_taken() {
     }
 }
 
-/// `[original, hungarian]`: inside one Level the original wins on its `later_language` points
-/// (#3135). A `HUN` Release is taken only when its Level has no original.
+/// `[original, hungarian]`: inside one Level the original wins on its
+/// `less_preferred_language` points (#3135). A `HUN` Release is taken only when its Level has no original.
 #[tokio::test]
 async fn an_earlier_language_wins_inside_a_level() {
     use Language::{Hungarian, Original};

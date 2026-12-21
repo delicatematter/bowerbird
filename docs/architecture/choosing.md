@@ -102,7 +102,7 @@ Numbers are from the [measured timings](https://github.com/delicatematter/bowerb
 | An upscaled Release keeps its level and scores `upscaled` −1000, held or offered (#2650, #2657) | a product decision | a small SDR web copy beats a large HDR upscale |
 | HDR is a level's option worth `hdr` +200, never required (#2252, #2657) | a product decision HDR copies of one stream run about 15 % larger than SDR, so with size alone an SDR copy on target replaced the HDR file held. Points let HDR outweigh a little size and not a lot | an SDR pack was chosen over the HDR and Dolby Vision packs over the HDR and Dolby Vision packs |
 | Nothing outside every level's range is taken, however long the wait | a person reads a Profile and predicts what it fetches (BEHAVIORS.md, rules.md) | the 120 GB rows above |
-| Level, then a plain sum of points; `on_target` graded from 1000 at the target to 0 at the level's ends, the larger at equal scores (#2657). The language is points too: `later_language` −2000 for each place after the first (#3135) | an ordered list let one line outweigh every line below, however small its gain; a sum weighs them on one scale, and each part is shown.  | 35 and 45 GB score 750 each, so the larger wins; 36 GB scores 800 |
+| Level, then a plain sum of points; `on_target` graded from 1000 at the target to 0 at the level's ends, the larger at equal scores (#2657). The language is points too: `less_preferred_language` −2000 for each place after the first (#3135) | an ordered list let one line outweigh every line below, however small its gain; a sum weighs them on one scale, and each part is shown.  | 35 and 45 GB score 750 each, so the larger wins; 36 GB scores 800 |
 
 ## Considered and dropped
 

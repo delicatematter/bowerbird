@@ -161,7 +161,7 @@ pub struct Spoken {
     pub language: Language,
     /// 0 first; `None` when the list does not take it.
     pub place: Option<usize>,
-    /// Places after the first, each worth `later_language` points (#3135): one after the
+    /// Places after the first, each worth `less_preferred_language` points (#3135): one after the
     /// last when the list does not take it.
     pub later_by: usize,
     /// Its name states no other language. Below the place, it betters one held beside

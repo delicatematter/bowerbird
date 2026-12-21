@@ -2612,7 +2612,7 @@ async fn a_live_key_saved_restarts_nothing() {
         ("engine.points.hdr10_plus", json!(-10)),
         ("engine.points.dolby_vision_alone", json!(-200)),
         ("engine.points.recorded_from_tv", json!(-400)),
-        ("engine.points.later_language", json!(-1500)),
+        ("engine.points.less_preferred_language", json!(-1500)),
         ("engine.points.multilanguage", json!(-600)),
         ("engine.points.upscaled", json!(-900)),
         ("engine.min_increase.film", json!(250)),

@@ -165,8 +165,8 @@ impl CompiledProfile {
         let (points, quality) = (&self.points, scored.quality);
         let mut score = Score::default();
         score.add(
-            Point::LaterLanguage,
-            i64::from(points.later_language)
+            Point::LessPreferredLanguage,
+            i64::from(points.less_preferred_language)
                 .saturating_mul(i64::try_from(scored.spoken.later_by).unwrap_or(i64::MAX)),
         );
         let mut add = |point, applies: bool, value: i32| {
@@ -1152,8 +1152,8 @@ mod tests {
         }
     }
 
-    /// #3135: each place after the first on `engine.languages` adds `later_language` as its
-    /// own row, for a held file and a Release alike. The first adds none, and a file in a
+    /// #3135: each place after the first on `engine.languages` adds `less_preferred_language`
+    /// as its own row, for a held file and a Release alike. The first adds none, and a file in a
     /// language off the list counts one place after the last.
     ///
     /// Mutation: `later_by` 0 for a language off the list: the French row reads 0.
@@ -1165,7 +1165,7 @@ mod tests {
                 .score
                 .unwrap();
             (score.parts.iter())
-                .find(|part| part.point == Point::LaterLanguage)
+                .find(|part| part.point == Point::LessPreferredLanguage)
                 .map(|part| part.points)
         };
         let profile = four_k();
@@ -1174,7 +1174,7 @@ mod tests {
             [None, Some(-2000), Some(-4000)]
         );
         let tried = four_k().with_points(Points {
-            later_language: -300,
+            less_preferred_language: -300,
             ..Points::default()
         });
         assert_eq!(row(&tried, Hungarian), Some(-300));
@@ -1186,7 +1186,7 @@ mod tests {
             Kind::Film,
         );
         let offered = compared.release.score.unwrap();
-        assert_eq!(offered.of(Point::LaterLanguage), -2000);
+        assert_eq!(offered.of(Point::LessPreferredLanguage), -2000);
         assert_eq!(compared.reason, ComparisonReason::ScoreShort);
     }
 

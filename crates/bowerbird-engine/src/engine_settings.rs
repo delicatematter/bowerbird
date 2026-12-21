@@ -40,7 +40,7 @@ pub struct EngineSettings {
     ///
     /// `original` is the film's or show's own. A release is in the first language its name
     /// states, or in `original` when it states none. Each place after the first adds
-    /// `points.later_language`.
+    /// `points.less_preferred_language`.
     #[schemars(schema_with = "chosen_languages")]
     pub languages: Vec<Language>,
     /// Let a done film or show upgrade to a better language.

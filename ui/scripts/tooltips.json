@@ -86,7 +86,7 @@
   "settings: engine.points.full_season": "A whole season in one download.",
   "settings: engine.points.hdr": "Any HDR, at a Level that prefers HDR.",
   "settings: engine.points.hdr10_plus": "HDR10+, added to `hdr`.",
-  "settings: engine.points.later_language": "Each place after the first on `engine.languages`.",
+  "settings: engine.points.less_preferred_language": "Each place after the first on `engine.languages`.",
   "settings: engine.points.multilanguage": "A second language in the name, or `MULTi` or `DUAL`.",
   "settings: engine.points.on_target": "At the Level's target size.",
   "settings: engine.points.recorded_from_tv": "A broadcast capture: HDTV, PDTV, DSR or SDTV.",

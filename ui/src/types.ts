@@ -2941,7 +2941,7 @@ export type PlannedChoice = {
 };
 
 /** One row of a score. */
-export type Point = "full_season" | "upscaled" | "multilanguage" | "recorded_from_tv" | "hdr" | "dolby_vision" | "hdr10_plus" | "dolby_vision_alone" | "on_target" | "level" | "later_language" | "tracker" | "capped";
+export type Point = "full_season" | "upscaled" | "multilanguage" | "recorded_from_tv" | "hdr" | "dolby_vision" | "hdr10_plus" | "dolby_vision_alone" | "on_target" | "level" | "less_preferred_language" | "tracker" | "capped";
 
 /**
  * What we look for: Levels best first, and how long to collect releases before choosing.

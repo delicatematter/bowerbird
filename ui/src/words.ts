@@ -744,7 +744,7 @@ export function differenceCell(fact: Fact, comparison: Comparison): string | und
 export const POINT_WORDS: Record<Point, string> = {
   full_season: "Full season",
   upscaled: "Upscaled",
-  later_language: "Later language",
+  less_preferred_language: "Less preferred language",
   multilanguage: "Multilanguage",
   recorded_from_tv: "Recorded from TV",
   hdr: "HDR",

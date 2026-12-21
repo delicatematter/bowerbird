@@ -42,7 +42,7 @@ pub struct Scored<'a> {
 pub struct Rank {
     /// Best being 0.
     pub level: usize,
-    /// Its language is the `later_language` row (#3135).
+    /// Its language is the `less_preferred_language` row (#3135).
     pub score: Score,
     /// Breaks an equal score: larger first.
     pub bytes_per_hour: Option<u64>,
@@ -408,16 +408,16 @@ mod tests {
             "Dune.2021.2160p.WEB-DL.HUN.DDP5.1.DV.HDR10.H.265-GRP",
             10_000,
         );
-        assert_eq!(dub.score.of(Point::LaterLanguage), -2000);
+        assert_eq!(dub.score.of(Point::LessPreferredLanguage), -2000);
         assert_eq!(dub.score.total, 10_000 + 1250 - 2000);
         dub
     }
 
-    /// #3135: a Release in a later language scores `later_language` −2000, so the original
-    /// wins over a gap of up to 2,000 other points. Here the dub's 1,250 beats the original's
+    /// #3135: a Release in a less preferred language scores `less_preferred_language` −2000, so
+    /// the original wins over a gap of up to 2,000 other points. Here the dub's 1,250 beats the original's
     /// 83 at 4.5 GB/h by 1,167, and the original still ranks first.
     ///
-    /// Mutation: `later_language` read as 0: the dub ranks first.
+    /// Mutation: `less_preferred_language` read as 0: the dub ranks first.
     #[test]
     fn a_preferred_language_outweighs_a_quality_gap_under_two_thousand() {
         let original = dune("Dune.2021.2160p.WEB-DL.DDP5.1.H.265-GRP", 4500);

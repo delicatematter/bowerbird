@@ -15,9 +15,9 @@ text_enum! {
         Level = "level",
         FullSeason = "full_season",
         Upscaled = "upscaled",
-        /// [`Points::later_language`] for each place after the first on `engine.languages`
-        /// (#3135).
-        LaterLanguage = "later_language",
+        /// [`Points::less_preferred_language`] for each place after the first on
+        /// `engine.languages` (#3135).
+        LessPreferredLanguage = "less_preferred_language",
         Multilanguage = "multilanguage",
         RecordedFromTv = "recorded_from_tv",
         Hdr = "hdr",
@@ -42,7 +42,7 @@ pub const OTHER_POINTS_CAP: i64 = LEVEL_POINTS / 2 - 1;
 /// The number each row adds. Signed; 0 turns a row off.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
-#[schemars(extend("x-order" = ["on_target", "later_language", "full_season", "hdr", "dolby_vision", "hdr10_plus", "dolby_vision_alone", "recorded_from_tv", "multilanguage", "upscaled"]))]
+#[schemars(extend("x-order" = ["on_target", "less_preferred_language", "full_season", "hdr", "dolby_vision", "hdr10_plus", "dolby_vision_alone", "recorded_from_tv", "multilanguage", "upscaled"]))]
 pub struct Points {
     /// A whole season in one download.
     ///
@@ -57,7 +57,7 @@ pub struct Points {
     ///
     /// A file in a language not on the list counts one place after the last.
     #[schemars(example = -2000)]
-    pub later_language: i32,
+    pub less_preferred_language: i32,
     /// A second language in the name, or `MULTi` or `DUAL`.
     #[schemars(example = -500)]
     pub multilanguage: i32,
@@ -88,7 +88,7 @@ impl Default for Points {
         Self {
             full_season: 1000,
             upscaled: -1000,
-            later_language: -2000,
+            less_preferred_language: -2000,
             multilanguage: -500,
             recorded_from_tv: -300,
             hdr: 200,
