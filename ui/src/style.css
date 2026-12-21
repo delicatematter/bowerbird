@@ -4048,7 +4048,13 @@ td .download {
   display: none;
 }
 
-/* The top Save bar sits over the head's right end: an Add there moves left of it, clear of a count of changes. */
+/* The top bar is one width, its count's room held (`DraftProvider`); the head's actions stop short of it. */
+.save-bar.top .changed-count {
+  min-width: 6rem;
+  text-align: right;
+  white-space: nowrap;
+}
+
 .settings-page:has(.save-bar.top) .page-head:has(.head-actions) {
   padding-right: 19rem;
 }

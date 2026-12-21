@@ -357,7 +357,8 @@ export function DraftProvider({ children, onSaved }: { children: ReactNode; onSa
   const bar = (where: "top" | "bottom") =>
     (changes > 0 || where === "top") && (
       <div className={`save-bar ${where}${changes > 0 ? "" : " idle"}`}>
-        {changes > 0 && <span className="changed-count">{changes} changed</span>}
+        {/* The top bar keeps the count's room while it is empty, so the head beside it never runs under it. */}
+        {(changes > 0 || where === "top") && <span className="changed-count">{changes > 0 && `${changes} changed`}</span>}
         <SaveCancel disabled={saving} idle={changes === 0} onSave={savePage} onCancel={cancel} />
       </div>
     );
