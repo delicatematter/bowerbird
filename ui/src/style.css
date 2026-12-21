@@ -778,13 +778,11 @@ button[aria-busy="true"] {
 }
 
 .site-header .brand {
-  /* The header's left padding, as a length the projector can count back from. */
-  --pad: max(var(--gutter), calc((100vw - var(--max)) / 2 + var(--gutter)));
+  /* The projector's size, as a multiple of its drawing. */
+  --projector: 1.9;
   position: relative;
-  /* Where the header wraps, the first row stays as tall as the projector's body. */
-  min-height: 37px;
-  /* The word starts 96px from the window's left edge, 45px in front of the lens: the light is 22px tall there. */
-  padding-left: max(0px, calc(96px - var(--pad)));
+  /* The word starts 45px in front of the lens. */
+  padding-left: calc(37.5px * var(--projector) + 45px);
 }
 
 .site-header nav {
@@ -3778,7 +3776,7 @@ td .download {
   align-items: start;
 }
 
-/* A strip of film: sprocket holes down both edges, every three items one frame. */
+/* A strip of film: sprocket holes down both edges, every three items one frame. It is cut after its last entry. */
 .settings-side {
   position: sticky;
   top: 20px;
@@ -3793,8 +3791,8 @@ td .download {
   inset: 0;
   background: var(--selected);
   mask:
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='18'%3E%3Crect y='5.5' width='10' height='7' rx='2'/%3E%3C/svg%3E") 4px 0 / 10px 18px repeat-y,
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='18'%3E%3Crect y='5.5' width='10' height='7' rx='2'/%3E%3C/svg%3E") calc(100% - 4px) 0 / 10px 18px repeat-y;
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='18'%3E%3Crect y='5.5' width='10' height='7' rx='2'/%3E%3C/svg%3E") 4px 1px / 10px 18px repeat-y,
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='18'%3E%3Crect y='5.5' width='10' height='7' rx='2'/%3E%3C/svg%3E") calc(100% - 4px) 1px / 10px 18px repeat-y;
   pointer-events: none;
 }
 
@@ -3825,13 +3823,20 @@ td .download {
   background: var(--film-frame);
 }
 
-/* The last frame is full height even with fewer than three items. */
-.settings-side :where(li:last-child:nth-child(3n + 1)) {
-  margin-bottom: 68px;
+/* A last frame of one or two entries is cut: it and the strip end square at the last entry. */
+.settings-side li:nth-child(3n + 1):last-child::before {
+  height: 34px;
+  border-radius: var(--radius-s) var(--radius-s) 0 0;
 }
 
-.settings-side :where(li:last-child:nth-child(3n + 2)) {
-  margin-bottom: 34px;
+.settings-side li:nth-child(3n + 1):nth-last-child(2)::before {
+  height: 68px;
+  border-radius: var(--radius-s) var(--radius-s) 0 0;
+}
+
+.settings-side:not(:has(li:last-child:nth-child(3n))) {
+  padding-bottom: 0;
+  border-radius: var(--radius-s) var(--radius-s) 0 0;
 }
 
 .settings-side a {
@@ -4915,6 +4920,10 @@ table.account-list {
     height: auto;
   }
 
+  .site-header .brand {
+    --projector: 1.4;
+  }
+
   .site-header nav {
     height: 72px;
   }
@@ -4938,6 +4947,10 @@ table.account-list {
     height: auto;
     row-gap: var(--space-3);
     padding-top: var(--space-6);
+  }
+
+  .site-header .brand {
+    --projector: 1.2;
   }
 
   /* Entries that do not fit wrap: a row that scrolled sideways hid Warnings and Settings at 390 px (#2209). Pulled
