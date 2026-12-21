@@ -204,6 +204,12 @@ impl Indexers {
         &self.sessions
     }
 
+    /// Bowerbird is stopping: a sign-in the stop cuts off records nothing. A proxy going
+    /// down with us is not the site failing to answer.
+    pub fn stop(&self) {
+        self.sessions.stop();
+    }
+
     pub fn adapter_indexer(
         &self,
         id: &IndexerId,

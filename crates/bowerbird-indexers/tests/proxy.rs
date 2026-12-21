@@ -182,3 +182,28 @@ async fn a_proxy_that_refuses_the_host_reads_as_not_answering_and_costs_no_sign_
             .all(|line| line == "CONNECT tracker.invalid:443")
     );
 }
+
+/// A proxy that stays down is tried once per Feed poll's worth: four sign-ins an hour, then
+/// none until the first is an hour old. Each reads as the site not answering.
+#[tokio::test]
+async fn a_proxy_that_refuses_is_tried_four_times_an_hour() {
+    let refusing = StandInProxy::start(None).await.unwrap();
+    let (indexers, _dir) = indexers(&[(
+        "alpha",
+        json!({"url": "https://tracker.invalid/", "proxy": refusing.url}),
+    )]);
+    let id = IndexerId::new("alpha");
+    let adapter = indexers.adapter_indexer(&id, &indexers.get(&id).unwrap());
+    let adapter = adapter.unwrap();
+    let cap = bowerbird_indexers::UNANSWERED_SIGN_INS_PER_HOUR;
+    for call in 0..cap + 2 {
+        let error = adapter.search_releases(&film(), false).await.unwrap_err();
+        assert!(error.unanswered(), "{error:?}");
+        assert_eq!(error.indexer_failing, None, "{error:?}");
+        let capped = error
+            .message
+            .contains("sign-ins unanswered within the hour");
+        assert_eq!(capped, call >= cap, "{error:?}");
+    }
+    assert_eq!(refusing.asked().len(), cap);
+}

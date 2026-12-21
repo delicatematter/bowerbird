@@ -27,7 +27,7 @@ use crate::adapter::Adapter;
 use crate::listing::{Checked, Contract, Hosts, Listing, ListingIds, ListingPage};
 use crate::protocol_input::{FeedInput, LoginInput, SearchInput};
 use crate::recent_responses::RecentResponses;
-use crate::sign_in::{Jar, KeyAnswer, SIGN_IN_STEPS, SIGN_INS_PER_DAY, SiteSessions};
+use crate::sign_in::{Jar, KeyAnswer, SIGN_IN_STEPS, SIGN_INS_PER_DAY, SiteSessions, Unanswered};
 use crate::sign_in_hold::{Hold, HoldWhy};
 use crate::site_request::{SiteMethod, SiteRequest, SiteResponse};
 use crate::tracker::Tracker;
@@ -480,6 +480,7 @@ impl AdapterIndexer {
                     _ => true,
                 };
                 SendFailed {
+                    unanswered: unanswered(&error),
                     error: error.into(),
                     left,
                 }
@@ -573,7 +574,11 @@ impl AdapterIndexer {
         if let Some(hold) = &session.held {
             return Err(hold.error.clone());
         }
-        let day = bowerbird_core::date::now_seconds().div_euclid(86_400);
+        let now = bowerbird_core::date::now_seconds();
+        if let Some(spent) = session.unanswered.spent(now) {
+            return Err(spent);
+        }
+        let day = now.div_euclid(86_400);
         let counted = (self.sessions)
             .count_sign_in(&self.indexer_id, &mut session, day)
             .await?;
@@ -597,12 +602,30 @@ impl AdapterIndexer {
         match signed_in {
             Ok(jar) => {
                 session.cookies = jar.clone();
+                session.unanswered = Unanswered::default();
                 Ok(jar)
+            }
+            // No answer is no refusal: given back and held by nothing but the hour's cap,
+            // so the Tracker reads Not answering and the next poll signs in.
+            Err(SignInFailed {
+                error,
+                unanswered: true,
+                ..
+            }) => {
+                (self.sessions)
+                    .uncount_sign_in(&self.indexer_id, &mut session, kind)
+                    .await;
+                if self.sessions.stopping() {
+                    return Err(stopped(error));
+                }
+                session.unanswered.note(now, &error);
+                Err(error)
             }
             Err(SignInFailed {
                 error,
                 access_sent,
                 refused,
+                unanswered: false,
             }) => {
                 let error = if access_sent && !refused && error.indexer_failing.is_none() {
                     error.indexer_failing(FailingCause::Refused).with_hint(
@@ -619,11 +642,11 @@ impl AdapterIndexer {
                 if refused || access_sent {
                     let hold = Hold {
                         error: error.clone(),
-                        since: bowerbird_core::date::now_seconds(),
+                        since: now,
                         why: if refused {
                             HoldWhy::Refused
                         } else {
-                            HoldWhy::Unanswered
+                            HoldWhy::Unexpected
                         },
                     };
                     (self.sessions)
@@ -682,6 +705,7 @@ impl AdapterIndexer {
                         ),
                         access_sent,
                         refused: true,
+                        unanswered: false,
                     });
                 }
                 return Ok(jar);
@@ -689,7 +713,10 @@ impl AdapterIndexer {
             let sent = (self.send(&request, Some(&mut jar))).await;
             let left = !matches!(sent, Err(SendFailed { left: false, .. }));
             access_sent |= left && self.carries_access(&request);
-            let sent = sent.map_err(|failed| SignInFailed::new(failed.error, access_sent))?;
+            let sent = sent.map_err(|failed| SignInFailed {
+                unanswered: failed.unanswered,
+                ..SignInFailed::new(failed.error, access_sent)
+            })?;
             self.responses
                 .keep(&self.indexer_id, "login", &request, &sent);
             // No `login` gets past a browser check, so the sign-in stops here. It is held
@@ -735,6 +762,7 @@ impl AdapterIndexer {
             .with_hint("check the user name and password in the Tracker's access"),
             access_sent,
             refused: true,
+            unanswered: false,
         };
         let message = thrown_message(&error);
         let page = status.filter(|status| !(200..300).contains(status));
@@ -754,6 +782,7 @@ impl AdapterIndexer {
                 error: challenged(message.unwrap_or("")),
                 access_sent,
                 refused: true,
+                unanswered: false,
             },
             _ => SignInFailed::new(self.script_failure("login", error, true), access_sent),
         }
@@ -810,6 +839,17 @@ impl AdapterIndexer {
     }
 }
 
+/// A sign-in our own stop cut off. Its `retry_after` keeps it from reading as the site not
+/// answering, so nothing records it.
+fn stopped(error: OperationError) -> OperationError {
+    let mut error = OperationError::new(
+        ErrorKind::Unavailable,
+        format!("stopping: the sign-in was cut off: {}", error.message),
+    );
+    error.retry_after = Some(std::time::Duration::ZERO);
+    error
+}
+
 struct SignInFailed {
     error: OperationError,
     /// A request carrying the Indexer's Access left: the site may have counted the
@@ -818,6 +858,9 @@ struct SignInFailed {
     /// The site turned it down (`signed_out`, a challenge): held even with the Access
     /// unsent.
     refused: bool,
+    /// It stopped on a request the site gave no answer to: never held, even with the
+    /// Access sent.
+    unanswered: bool,
 }
 
 impl SignInFailed {
@@ -826,24 +869,41 @@ impl SignInFailed {
             error,
             access_sent,
             refused: false,
+            unanswered: false,
         }
     }
 }
 
-/// A Site request that failed, and whether it left Bowerbird first.
+/// A Site request that failed, whether it left Bowerbird first, and whether the site gave
+/// no answer at all.
 struct SendFailed {
     error: OperationError,
     left: bool,
+    unanswered: bool,
 }
 
 impl SendFailed {
     fn unsent(error: OperationError) -> Self {
-        Self { error, left: false }
+        Self {
+            error,
+            left: false,
+            unanswered: false,
+        }
     }
 
+    /// The site answered: its body failed to read.
     fn sent(error: OperationError) -> Self {
-        Self { error, left: true }
+        Self {
+            error,
+            left: true,
+            unanswered: false,
+        }
     }
+}
+
+/// No HTTP answer came back: a connection, TLS, proxy or timeout failure.
+fn unanswered(error: &HttpError) -> bool {
+    matches!(error, HttpError::Request { .. })
 }
 
 impl From<SendFailed> for OperationError {
@@ -1106,4 +1166,35 @@ impl IndexerProtocol for AdapterIndexer {
 
 fn timestamp(text: &str) -> Option<jiff::Timestamp> {
     text.parse().ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use super::*;
+
+    /// A sign-in that times out or meets nothing listening got no answer, so it holds
+    /// nothing.
+    #[tokio::test]
+    async fn a_timeout_and_a_refused_connection_are_no_answer() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let silent = format!("http://{}/do-login.php", listener.local_addr().unwrap());
+        // Reads the request and never answers.
+        tokio::spawn(async move {
+            let _held = listener.accept().await;
+            std::future::pending::<()>().await;
+        });
+        let client = reqwest::Client::builder()
+            .timeout(Duration::from_millis(200))
+            .build()
+            .unwrap();
+        let timed_out = client.post(&silent).send().await.unwrap_err();
+        assert!(timed_out.is_timeout(), "{timed_out:?}");
+        assert!(unanswered(&timed_out.into()));
+
+        let refused = format!("http://{}/", bowerbird_http::testing::REFUSING);
+        let refused = client.get(&refused).send().await.unwrap_err();
+        assert!(unanswered(&refused.into()));
+    }
 }

@@ -94,7 +94,7 @@ pub async fn serve(
     let metrics = observability.router(set_gauges(Gauged {
         store: store.clone(),
         engine: workers.engine.clone(),
-        indexers,
+        indexers: Arc::clone(&indexers),
         live_streams: Arc::new(outlets.live_streams()),
     }));
     let router = router(registry, config_pointers, auth, outlets, store, metrics);
@@ -114,7 +114,11 @@ pub async fn serve(
         .with_graceful_shutdown({
             let until = until_shutdown(outlets, holder.clone());
             let restart = Arc::clone(&restart);
-            async move { restart.store(until.await, Ordering::Relaxed) }
+            async move {
+                let restarting = until.await;
+                indexers.stop();
+                restart.store(restarting, Ordering::Relaxed);
+            }
         })
         .await?;
     drop(holder);

@@ -15,8 +15,11 @@ bowerbird_core::text_enum! {
     pub enum HoldWhy ("hold why") {
         /// The site turned it down: a wrong password, a second factor, a CAPTCHA.
         Refused = "refused",
-        /// Its credentials left and no sign-in came back: a timeout or reset after the
-        /// POST, an unreadable landing page, a 429.
+        /// Its credentials left and the site answered with no sign-in: an unreadable
+        /// landing page, a 5xx, a 429.
+        Unexpected = "unexpected",
+        /// Written by older builds, also for a sign-in the site never answered. Lifted at
+        /// start: no answer holds nothing now.
         Unanswered = "unanswered",
     }
 }

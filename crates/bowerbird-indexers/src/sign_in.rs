@@ -1,7 +1,8 @@
 //! Site sessions: the cookies a form sign-in got, kept per Indexer in memory alone (#2662),
 //! and its day's sign-ins and Sign-in hold, stored.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use bowerbird_core::id::{AdapterId, IndexerId};
@@ -13,12 +14,17 @@ use serde::{Deserialize, Serialize};
 
 use crate::days_sign_ins::{self, DaysSignIns};
 use crate::link_access::LinkAccess;
-use crate::sign_in_hold::{self, Hold, SignInHold, SignInHoldRecord};
+use crate::sign_in_hold::{self, Hold, HoldWhy, SignInHold, SignInHoldRecord};
 
 /// Form sign-ins an Indexer may make in a UTC day, besides the one after each start
 /// (#2717). Each is a few Site requests counted against the daily quota, and sites lock
 /// accounts that sign in too often.
 pub const SIGN_INS_PER_DAY: u32 = 3;
+
+/// Sign-ins the site gave no answer to that an Indexer may make in an hour: one per
+/// 15-minute Feed poll, so a search adds none while the site or its proxy is down. None
+/// counts against the day's, and none is held.
+pub const UNANSWERED_SIGN_INS_PER_HOUR: usize = 4;
 
 /// Requests one sign-in may take: a form token, the form, a redirect or two.
 /// `login` runs once more to read the last request's answer.
@@ -33,6 +39,8 @@ pub struct SiteSessions {
     /// each of which learns Link Access.
     links: LinkAccess,
     keys: Arc<Mutex<HashMap<IndexerId, (Access, KeyAnswer)>>>,
+    /// Bowerbird is stopping: a sign-in cut off now is no failure.
+    stopping: Arc<AtomicBool>,
     store: Store,
     secrets: Secrets,
 }
@@ -43,6 +51,7 @@ impl SiteSessions {
             sessions: Arc::default(),
             links: LinkAccess::default(),
             keys: Arc::default(),
+            stopping: Arc::default(),
             store,
             secrets,
         }
@@ -50,6 +59,14 @@ impl SiteSessions {
 
     pub(crate) fn links(&self) -> &LinkAccess {
         &self.links
+    }
+
+    pub(crate) fn stop(&self) {
+        self.stopping.store(true, Ordering::Relaxed);
+    }
+
+    pub(crate) fn stopping(&self) -> bool {
+        self.stopping.load(Ordering::Relaxed)
     }
 
     /// The Indexer's Site session as made with `access` and `adapter`. One a sign-in under
@@ -126,6 +143,14 @@ impl SiteSessions {
             })
             .await?;
         let held = match stored {
+            // An older build held a sign-in the site never answered: no answer holds now.
+            Some(stored) if stored.hold().why == HoldWhy::Unanswered => {
+                let id = indexer_id.clone();
+                (self.store)
+                    .call(move |c| sign_in_hold::delete(c, &id))
+                    .await?;
+                None
+            }
             Some(stored) if stored.made_with(access).await? => Some(stored.hold()),
             Some(_) => {
                 let id = indexer_id.clone();
@@ -155,6 +180,7 @@ impl SiteSessions {
             sign_ins,
             held,
             start_signed_in: session.start_signed_in,
+            unanswered: std::mem::take(&mut session.unanswered),
         };
         Ok(())
     }
@@ -361,6 +387,40 @@ pub(crate) struct SiteSession {
     pub(crate) held: Option<Hold>,
     /// The free sign-in after start is made. In memory alone, kept across an Access change.
     start_signed_in: bool,
+    /// In memory alone: a start makes its free sign-in anyway.
+    pub(crate) unanswered: Unanswered,
+}
+
+/// The last hour's sign-ins the site gave no answer to, at most
+/// [`UNANSWERED_SIGN_INS_PER_HOUR`].
+#[derive(Default)]
+pub(crate) struct Unanswered {
+    at: VecDeque<i64>,
+    last: Option<OperationError>,
+}
+
+impl Unanswered {
+    /// The error a sign-in at `now` fails with untried, while the hour's are spent.
+    pub(crate) fn spent(&mut self, now: i64) -> Option<OperationError> {
+        while self.at.front().is_some_and(|at| now - at >= 3600) {
+            self.at.pop_front();
+        }
+        if self.at.len() < UNANSWERED_SIGN_INS_PER_HOUR {
+            return None;
+        }
+        let last = self.last.as_ref()?;
+        let mut error = last.clone();
+        error.message = format!(
+            "{UNANSWERED_SIGN_INS_PER_HOUR} sign-ins unanswered within the hour: {}",
+            last.message
+        );
+        Some(error)
+    }
+
+    pub(crate) fn note(&mut self, now: i64, error: &OperationError) {
+        self.at.push_back(now);
+        self.last = Some(error.clone());
+    }
 }
 
 /// A sign-in [`SiteSessions::count_sign_in`] granted.
@@ -577,6 +637,59 @@ mod tests {
             .await;
         let again = sessions.count_sign_in(&id, &mut session, 10).await.unwrap();
         assert!(matches!(again, Some(SignInKind::Free)), "given back");
+    }
+
+    /// Stored records are forever: an older build held a sign-in its site never answered.
+    #[tokio::test]
+    async fn a_hold_stored_as_unanswered_is_lifted_at_start() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path().join("bowerbird.db"), &[crate::TABLES]).unwrap();
+        let sessions = SiteSessions::new(store.clone(), bowerbird_secrets::testing::secrets().1);
+        let id = IndexerId::new("two");
+        let access = Access::default().with("password", "one");
+        let hold = |why| Hold {
+            error: OperationError::new(ErrorKind::Unavailable, "tracker-two.example: connection closed"),
+            since: 1_766_276_902,
+            why,
+        };
+        for (why, held) in [(HoldWhy::Unanswered, false), (HoldWhy::Unexpected, true)] {
+            let stored = SignInHoldRecord::new(&id, &hold(why), &access)
+                .await
+                .unwrap();
+            store
+                .call(move |c| sign_in_hold::write(c, &stored))
+                .await
+                .unwrap();
+            let mut session = SiteSession::default();
+            sessions
+                .settle(&id, &mut session, &access, &AdapterId::new("form"))
+                .await
+                .unwrap();
+            assert_eq!(session.held.is_some(), held, "{why:?}");
+            let read = store.call({
+                let id = id.clone();
+                move |c| Ok(sign_in_hold::read(c, &id)?.is_some())
+            });
+            assert_eq!(read.await.unwrap(), held, "{why:?}");
+        }
+    }
+
+    #[test]
+    fn unanswered_sign_ins_are_capped_per_hour() {
+        let mut unanswered = Unanswered::default();
+        let error = OperationError::new(ErrorKind::Unavailable, "tracker-two.example: connection closed");
+        for minute in 0..UNANSWERED_SIGN_INS_PER_HOUR as i64 {
+            assert!(unanswered.spent(minute * 60).is_none());
+            unanswered.note(minute * 60, &error);
+        }
+        let spent = unanswered.spent(59 * 60).unwrap();
+        assert_eq!(spent.kind, ErrorKind::Unavailable);
+        assert_eq!(spent.indexer_failing, None);
+        assert_eq!(
+            spent.message,
+            "4 sign-ins unanswered within the hour: tracker-two.example: connection closed"
+        );
+        assert!(unanswered.spent(3600).is_none(), "the first is an hour old");
     }
 
     #[test]

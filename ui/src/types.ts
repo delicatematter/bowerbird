@@ -1374,7 +1374,7 @@ export type HelpCause = {
 };
 
 /** Why a form sign-in is held. */
-export type HoldWhy = "refused" | "unanswered";
+export type HoldWhy = "refused" | "unexpected" | "unanswered";
 
 /** What a run did, or has done so far. */
 export type ImportCounts = {

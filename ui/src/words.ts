@@ -1648,6 +1648,7 @@ export function seedingWords(rule: SeedingRule): string {
 
 export const HOLD_WHY_WORDS: Record<HoldWhy, string> = {
   refused: "Refused",
+  unexpected: "Unexpected",
   unanswered: "No answer",
 };
 
