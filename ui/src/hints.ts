@@ -172,6 +172,7 @@ export const HINTS: Record<string, string> = {
   "want.needs_pick": "Several films or shows match this name, so pick one.",
   "want.no_place": "No Media path takes it.",
   "want.no_tracker": "No Tracker is set up to search.",
+  "want.not_merged": "Another Title holds this match. Pick which to keep.",
   "want.not_matched": "Bowerbird is still looking it up in the metadata source.",
   "want.not_started": "A download has not received any data yet.",
   "want.off_target": "Everything is here, but a file is off its size target.",

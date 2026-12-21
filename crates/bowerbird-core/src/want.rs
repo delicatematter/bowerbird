@@ -790,6 +790,9 @@ impl WantProgress {
 pub struct WantFacts {
     pub needs_pick: bool,
     pub matched: bool,
+    /// An open `not_merged` Warning is about its Title: a match kept it apart from another
+    /// Title, and a person decides (BEHAVIORS.md 8.17).
+    pub not_merged: bool,
     /// [`Scope::is_empty`].
     pub canceled: bool,
     /// [`Scope::closed`].
@@ -815,6 +818,8 @@ text_enum! {
     // `enum`, and the agents' tool list has a size budget. vocabulary.md says each.
     pub enum WantState ("want state") {
         NeedsPick = "needs_pick",
+        // Not matched, and its match was kept apart from another Title: a person decides.
+        NotMerged = "not_merged",
         NotMatched = "not_matched",
         NeedsHelp = "needs_help",
         // A Part's Download is stopped by the client on its own error.
@@ -864,6 +869,7 @@ impl WantState {
             // Nothing is in an empty Scope: no other row applies.
             (f.canceled, Self::Canceled),
             (f.needs_pick, Self::NeedsPick),
+            (!f.matched && f.not_merged, Self::NotMerged),
             (!f.matched, Self::NotMatched),
             (p.needs_help > 0, Self::NeedsHelp),
             // Before Client down: the client coming back leaves that Download in error.
@@ -1149,7 +1155,7 @@ mod tests {
     #[test]
     fn a_want_reads_as_the_first_state_that_holds() {
         type Step = fn(&mut WantFacts, &mut WantProgress);
-        let steps: [(Step, WantState); 23] = [
+        let steps: [(Step, WantState); 24] = [
             (|_, _| {}, WantState::Canceled),
             (|f, _| f.canceled = false, WantState::Available),
             (
@@ -1186,6 +1192,7 @@ mod tests {
             (|_, p| p.error = 1, WantState::Error),
             (|_, p| p.needs_help = 1, WantState::NeedsHelp),
             (|f, _| f.matched = false, WantState::NotMatched),
+            (|f, _| f.not_merged = true, WantState::NotMerged),
             (|f, _| f.needs_pick = true, WantState::NeedsPick),
         ];
         let mut facts = WantFacts {
@@ -1197,8 +1204,27 @@ mod tests {
         let mut progress = WantProgress::default();
         for (row, (step, want)) in steps.into_iter().enumerate() {
             step(&mut facts, &mut progress);
-            assert_eq!(WantState::of(&facts, &progress), want, "row {}", 24 - row);
+            assert_eq!(WantState::of(&facts, &progress), want, "row {}", 25 - row);
         }
+    }
+
+    /// A refresh's `not_merged` about a matched Title leaves its state alone; only an
+    /// unmatched one waits on a person. Mutation: `not_merged` read without `!matched`.
+    #[test]
+    fn not_merged_reads_only_while_unmatched() {
+        let progress = WantProgress::default();
+        let matched = WantFacts {
+            matched: true,
+            not_merged: true,
+            closed: true,
+            ..WantFacts::default()
+        };
+        assert_eq!(WantState::of(&matched, &progress), WantState::Available);
+        let unmatched = WantFacts {
+            matched: false,
+            ..matched
+        };
+        assert_eq!(WantState::of(&unmatched, &progress), WantState::NotMerged);
     }
 
     #[test]

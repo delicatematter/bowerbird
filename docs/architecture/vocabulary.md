@@ -166,6 +166,7 @@ Rust `WantState` (`WantState::of`, from `WantFacts` and `WantProgress`), field `
 | State | snake_case | When |
 |---|---|---|
 | Needs a match | `needs_pick` | See Needs a match under Domain. |
+| Not merged | `not_merged` | Not matched, and an open `not_merged` Warning is about its Title: its match was kept apart from another Title, so a person decides (`WantFacts::not_merged`). |
 | Looking up | `not_matched` | No Metadata source has confirmed it yet. Read Looking up, never Not matched, which reads too close to No match. |
 | Needs help | `needs_help` | A Part is `needs_help`, or is `skipped` in the Scope with its file gone and named by an open `file_gone` (`PartActivity::gone`). |
 | Error | `error` | A downloading Part's Download, or a held file's upgrade's, is stopped by the client on its own error. Only its own Want reads it. Read before Client down ([why](wants.md#a-download-in-error-reads-error-before-client-down)). |

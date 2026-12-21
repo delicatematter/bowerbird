@@ -1749,6 +1749,7 @@ fn with_state_of_page(
         .collect();
     let mut activities = activities(connection, &scoped, parts)?;
     let ids: Vec<&TitleId> = titles.iter().map(|title| &title.id).collect();
+    let not_merged = warning::parts_open_about_titles(connection, &ids, WarningKind::NotMerged)?;
     let mut upgrades = running_upgrades(connection, &ids)?;
     let mut unplaceable_by_title = (served.unplaceable_of)(connection, &titles, placed)?;
     for detail in wants {
@@ -1763,6 +1764,7 @@ fn with_state_of_page(
             no_tracker: !has_indexer,
             read_only: read_only.is_some(),
             no_place: matches!(unplaceable, Some(Unplaceable::NoMediaPath(_))),
+            not_merged: not_merged.contains_key(&want.title.id),
             ..stored_facts(
                 &want.title,
                 &want.scope,

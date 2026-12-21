@@ -169,6 +169,8 @@ test("a show with no Parts reads its Want's word, Not wanted without one (#1777)
   const show = { parts_out: 0, parts_available: 0, parts_unreleased: 0, parts_needs_help: 0, title: { kind: "show" } as Title, downloads: [], upgrading: false, unchecked: null };
   assert.equal(titleState({ ...show, want_state: "unreleased" }).word, "Not out yet");
   assert.equal(titleState({ ...show, want_state: "not_matched" }).word, "Looking up");
+  // A match kept apart from another Title waits on a person, not on a lookup. Mutation: no `not_merged` word.
+  assert.deepEqual(titleState({ ...show, want_state: "not_merged" }), { word: "Not merged", tone: "trouble" });
   assert.equal(titleState({ ...show, want_state: "needs_pick" }).word, "Needs a match");
   assert.deepEqual(titleState({ ...show, want_state: null }), { word: "Not wanted", tone: "off" });
 });

@@ -596,6 +596,34 @@ async fn a_match_refused_as_already_wanted_reads_refused() {
     assert_eq!(got["want"]["last_attempt"]["outcome"], "refused", "{got:#}");
 }
 
+/// "Nora Quill Evergreen", kept apart from "Evergreen Nora Quill" by an open `not_merged`,
+/// waits on a person: its Want reads `not_merged` in `want_list`, `want_get` and the Title's
+/// `title_list` row, not `not_matched` (8.17). Mutation: the fact unread: all three read
+/// `not_matched`.
+#[tokio::test]
+async fn a_want_kept_apart_reads_not_merged() {
+    let world = World::new();
+    let (title_id, engine, _) = kept_apart(&world).await;
+
+    engine.pace_at(now() + 1).await;
+
+    let want_id = want_of(&world, &title_id).await.id;
+    let listed = call(&world, &engine, "want_list").await;
+    let item = (listed["items"].as_array().unwrap().iter())
+        .find(|item| item["id"] == want_id.as_str())
+        .unwrap();
+    assert_eq!(item["state"], "not_merged", "{item:#}");
+    let got = call_with(&world, &engine, "want_get", json!({"want_id": want_id}))
+        .await
+        .unwrap();
+    assert_eq!(got["want"]["state"], "not_merged", "{got:#}");
+    let titles = call(&world, &engine, "title_list").await;
+    let row = (titles["items"].as_array().unwrap().iter())
+        .find(|item| item["title"]["id"] == title_id.as_str())
+        .unwrap();
+    assert_eq!(row["want_state"], "not_merged", "{row:#}");
+}
+
 /// #2904: "Nora Quill Evergreen", its Want not matched, is searched by neither Search now,
 /// its plan nor Pick Release, and no Tracker is asked (1.2).
 #[tokio::test]

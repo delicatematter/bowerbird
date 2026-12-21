@@ -336,6 +336,7 @@ export function filesNotFoundLabel(n: number): string | undefined {
 /** A Want's one word; the server's `state` decides which, in this order. */
 export const WANT_STATE_LABEL: Record<WantState, string> = {
   needs_pick: "Needs a match",
+  not_merged: "Not merged",
   not_matched: "Looking up",
   needs_help: "Needs help",
   error: "Error",
@@ -524,6 +525,7 @@ export function tone(state: PartState | WantState | NotSearched): Tone {
     case "needs_help":
     case "error":
     case "needs_pick":
+    case "not_merged":
     case "read_only":
     case "client_down":
     case "no_tracker":
