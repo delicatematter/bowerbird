@@ -597,9 +597,6 @@ pub struct WantProgress {
     /// Its Release taken, its Download not started: not sent yet, or waiting in the client's
     /// queue.
     pub queued: u32,
-    /// Its Release recorded as a Shadow choice and never fetched.
-    #[serde(default)]
-    pub shadowed: u32,
     pub processing: u32,
     pub unreleased: u32,
     pub needs_help: u32,
@@ -663,7 +660,7 @@ pub struct PartActivity {
     pub stuck: Option<StuckKind>,
     /// Downloading and not queued: its Download's state in the client. Stuck wins over it.
     pub client: Option<DownloadState>,
-    /// Searching or missing, its Job holding a Shadow choice.
+    /// Its Job holds a Shadow choice: it reads `missing`, as with no choice (#3079).
     pub shadowed: bool,
     /// Its file, when `state` is `available`.
     pub judged: Judged,
@@ -703,6 +700,7 @@ impl PartActivity {
         let may_choose = matches!(state, PartState::Searching | PartState::Missing);
         let shadowed = may_choose && job.shadowed;
         let state = match (state, job.client) {
+            _ if shadowed => PartState::Missing,
             (PartState::Missing, Some(_)) => PartState::Downloading,
             _ => state,
         };
@@ -754,7 +752,6 @@ impl WantProgress {
                 PartState::Skipped if part.gone => &mut progress.needs_help,
                 PartState::Skipped => continue,
                 _ if part.choosing => &mut progress.choosing,
-                _ if part.shadowed => &mut progress.shadowed,
                 _ if part.queued => &mut progress.queued,
                 PartState::Available => &mut progress.available,
                 PartState::Missing if part.stopped => &mut progress.stopped,
@@ -829,8 +826,6 @@ text_enum! {
         // A Part's Download is paused in the client.
         Paused = "paused",
         Downloading = "downloading",
-        // A Part's Shadow choice, nothing fetched.
-        Shadowed = "shadowed",
         // No Part downloading, and one or more whose Release is taken and Download not started.
         Queued = "queued",
         Processing = "processing",
@@ -839,7 +834,8 @@ text_enum! {
         Searching = "searching",
         // A person's Cancel and remove left a missing Part waiting for them.
         Stopped = "stopped",
-        Missing = "missing",
+        // A stored record's `shadowed`: a Shadow choice now reads as its Part does (#3079).
+        Missing = "missing" (was "shadowed"),
         // Everything out is held, and a Part is not out yet or the show lists none.
         Unreleased = "unreleased",
         // Everything is held, and the Scope can still grow.
@@ -880,7 +876,6 @@ impl WantState {
             (either(|n| n.not_started), Self::NotStarted),
             (either(|n| n.paused), Self::Paused),
             (either(|n| n.downloading), Self::Downloading),
-            (p.shadowed > 0, Self::Shadowed),
             (either(|n| n.queued), Self::Queued),
             (either(|n| n.processing), Self::Processing),
             (p.choosing > 0, Self::Choosing),
@@ -1124,11 +1119,33 @@ mod tests {
         assert!(!progress.done(true));
     }
 
+    /// #3079: a Part whose Job holds a Shadow choice counts missing, never queued, and a stored
+    /// `shadowed` reads Missing.
+    #[test]
+    fn a_shadow_choice_reads_as_its_part_would_without_it() {
+        let job = RunningJob {
+            taken: true,
+            shadowed: true,
+            ..RunningJob::default()
+        };
+        for state in [PartState::Searching, PartState::Missing] {
+            let part = PartActivity::new(state, job);
+            assert_eq!((part.state, part.queued), (PartState::Missing, false));
+            let progress = WantProgress::of([part]);
+            assert_eq!((progress.missing, progress.queued), (1, 0));
+        }
+        let held = PartActivity::new(PartState::Available, job);
+        assert_eq!(held.state, PartState::Available);
+        let stored: WantState = serde_json::from_str(r#""shadowed""#).unwrap();
+        assert_eq!(stored, WantState::Missing);
+        assert_eq!(serde_json::json!(WantState::Missing), "missing");
+    }
+
     /// From Canceled up: each step makes one more row hold, and the Want reads that row.
     #[test]
     fn a_want_reads_as_the_first_state_that_holds() {
         type Step = fn(&mut WantFacts, &mut WantProgress);
-        let steps: [(Step, WantState); 24] = [
+        let steps: [(Step, WantState); 23] = [
             (|_, _| {}, WantState::Canceled),
             (|f, _| f.canceled = false, WantState::Available),
             (
@@ -1154,7 +1171,6 @@ mod tests {
             (|_, p| p.choosing = 1, WantState::Choosing),
             (|_, p| p.processing = 1, WantState::Processing),
             (|_, p| p.queued = 1, WantState::Queued),
-            (|_, p| p.shadowed = 1, WantState::Shadowed),
             (|_, p| p.downloading = 1, WantState::Downloading),
             (|_, p| p.paused = 1, WantState::Paused),
             (|_, p| p.not_started = 1, WantState::NotStarted),

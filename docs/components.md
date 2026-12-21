@@ -73,6 +73,7 @@ Paths are under `ui/src/`.
 | Fixed-column table | A list of things; columns keep their widths | `ColumnTable`, `Columns` from `columns.tsx` | `--row` `--row-alt` `--row-hover` `--selected` |
 | Table look | Any table | `table.list` (things) or `table.data` (facts); `stack` stacks on narrow screens | `--panel` `--line-faint` `--radius`; rows as above |
 | Connection columns | Name, Address, State; a Secret shows only under Advanced | `ColumnTable` with `CONNECTION_COLUMNS` from `columns.tsx`; `AddressCell` from `address-cell.tsx` | `--row` `--row-alt` |
+| Profile Levels | A Profile's Levels as values under its select | `ProfileLevels` from `profile-levels.tsx` | as `table.data` |
 | Release table | Releases to choose from; held and taken by look | `ReleaseTable` from `release-table.tsx` | `--selected` `--recommended` `--faint` `--error` `--red-dim` |
 | Held against chosen | A decision's reason line over its table, open: only the facts that differ, never the Tracker; a show's episodes averaged to one per season (`bySeason`, `comparison-season.ts`) | `Comparisons`, `FileCompared`, `HeldFacts` from `comparison.tsx` | `.comparison-table`: `--raised` `--ink` header, `--line-strong` rule after the fact column and between the sides, `--dim` cells, the deciding row `--ink` |
 | Toolbar | Search box, sort, `Filters` | `FilterBar`, `Choice`, `TextFilter`, `FilterChips`, `usePagedList`, `MoreOnScroll` from `paged-list.tsx` | `--control-s` `--type-s` `--selected` |

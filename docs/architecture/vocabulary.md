@@ -102,7 +102,7 @@ Text a person reads is sentence case, and a product noun keeps its capital where
 | From feed | `JobRecord::from_feed`, `JobRow::unsearched` | `job.from_feed` | Releases a Feed brought a Job yet to search or judge, or that it was offered when a person asked for a search. It judges them with what it finds, and forgets them. |
 | Fold | `Job::searches` | `searches` | A failed Job that chose nothing replacing the same failed Job before it. |
 | Searched at | `WantDetail::searched_at`, `want::set_searched` | `part.searched_at`, `searched_at` | When a Job last asked the Trackers for a Part, or took a Feed's Releases for it. |
-| Last attempt | `Attempt`, `AttemptOutcome`, `WantDetail::last_attempt` | `last_attempt`, `outcome`, `shadowed`, `none_fit`, `nothing_found_yet`, `canceled`, `several`, `refused`, `unanswered` | A Want's last search, at its Searched at, worded from its newest Job whose state is not canceled, or while unmatched its Match attempt; with what came of it in one word. A Job holding a Shadow choice reads Shadowed, not Taken. A failed Job reads by its Job outcome; nothing found reads Nothing found yet, as a Want with a last search still looks. `refused` reads Match refused: Refused is a Refusal's word. |
+| Last attempt | `Attempt`, `AttemptOutcome`, `WantDetail::last_attempt` | `last_attempt`, `outcome`, `shadowed`, `none_fit`, `nothing_found_yet`, `canceled`, `several`, `refused`, `unanswered` | A Want's last search, at its Searched at, worded from its newest Job whose state is not canceled, or while unmatched its Match attempt; with what came of it in one word. A Job holding a Shadow choice reads `shadowed`, not Taken; a page shows only its time (#3079). A failed Job reads by its Job outcome; nothing found reads Nothing found yet, as a Want with a last search still looks. `refused` reads Match refused: Refused is a Refusal's word. |
 | Job outcome | `JobOutcome`, `Missed::outcome`, `want::ended_outcome` | `outcome`, `nothing_found`, `none_fit`, `canceled`, `failed` | What a failed Job came to, from its newest step: a person's cancel's refuse step is `canceled`; a miss with Trackers answering and nothing listed is `nothing_found`, with Releases seen `none_fit`; no Tracker answering, or any other end, `failed`. Served on `job_list`, `job_get` and a Missed; the stored state stays `failed`. The outcome `canceled` is not the Job state `canceled`, which stopped at a Step boundary. |
 | Search at | `WantDetail::search_at`, `want::SearchAtOf`, `Engine::search_starts`, `BacklogSearch::starts` | `search_at` | When the worker's next search for one of a Want's Parts starts, foreseen from the search pacer and the backlog search's queue. Beside `match_at` for an unmatched Want; `want::Due` carries both. |
 | Step | | `step` | One plugin invocation within a Stage. |
@@ -177,7 +177,6 @@ Rust `WantState` (`WantState::of`, from `WantFacts` and `WantProgress`), field `
 | Not started | `not_started` | A downloading Part's Download, or a held file's upgrade's, is Stuck, not started. |
 | Paused | `paused` | A downloading Part's Download, or a held file's upgrade's, is paused in the client. |
 | Downloading | `downloading` | A Part, or a held file's upgrade, is downloading. |
-| Shadowed | `shadowed` | A Part's running Job holds a Shadow choice. `PartCounts::parts_shadowed` counts only searching or missing ones, which are then not counted missing. |
 | Queued | `queued` | No Part downloading, and one whose Release, or upgrade, is taken but not yet downloading. |
 | Processing | `processing` | A Part, or a held file's upgrade, is processing. |
 | Choosing | `choosing` | A Job is choosing for a Part. |
@@ -236,7 +235,7 @@ Rust `JobState`, column `state`.
 
 | Job | Word |
 |---|---|
-| `running` | Its Stage's Want state: Searching, Choosing, Processing, or Moving in Move; in Fetch its Download's word (Download words), Shadowed while it holds a Shadow choice |
+| `running` | Its Stage's Want state: Searching, Choosing, Processing, or Moving in Move; in Fetch its Download's word (Download words); on Activity, Shadowed while it holds a Shadow choice, and on a Title's page its Stage |
 | `succeeded` | In Library; Moved in Move |
 | `failed`, `needs_help` | Needs help |
 | `failed`, outcome `canceled` | Canceled, then who canceled |
@@ -278,7 +277,7 @@ A Stuck Download's word reads with its span: "Stalled for 3 d". A stale figure's
 | `rules`, `title_match` | for another show or film | Other Title |
 | `rules`, `languages` | in other languages | Other language |
 
-A last search's word (`AttemptOutcome`): Taken, Shadowed (a Shadow choice waits at Fetch), None fits (a search that took nothing), Failed. A last match's: No match (the metadata source answered and nothing fits), Several matches, No answer. No match is never Not found, a media file a scan could not find. In Change match, the Title's own entry reads Current match (`CURRENT_MATCH_LABEL`). A film entry listed more than a tenth off the held file's running time reads Shorter or Longer (`LENGTH_LABEL`).
+A last search's word (`AttemptOutcome`): Taken, None fits (a search that took nothing), Failed. A last match's: No match (the metadata source answered and nothing fits), Several matches, No answer. No match is never Not found, a media file a scan could not find. In Change match, the Title's own entry reads Current match (`CURRENT_MATCH_LABEL`). A film entry listed more than a tenth off the held file's running time reads Shorter or Longer (`LENGTH_LABEL`).
 
 ## Stages
 

@@ -265,7 +265,7 @@ async fn waiting_choices_survive_a_restart_once_each_and_a_better_one_is_still_a
     assert_eq!(h.shadowed().await, shadowed, "no choice recorded again");
     assert_eq!(h.jobs().await, jobs, "every choice still waits");
     for want_id in &wants {
-        assert_eq!(h.state(want_id).await, "shadowed");
+        assert_eq!(h.state(want_id).await, "missing");
     }
 
     let later = start + 2 * DAY;
@@ -312,7 +312,7 @@ async fn a_restart_mid_round_records_the_choice_exactly_once() {
         h.restart(Mode::Shadow).await;
         h.many_rounds(start).await;
         assert_eq!(h.choices().await, [DUNE_HD], "{killed_after}");
-        assert_eq!(h.state(&want_id).await, "shadowed", "{killed_after}");
+        assert_eq!(h.state(&want_id).await, "missing", "{killed_after}");
         assert_eq!(h.fetched(), Vec::<String>::new());
     }
 }
@@ -383,7 +383,7 @@ async fn shadow_then_active_then_shadow_leaves_what_the_switch_table_says() {
         "the first Shadow's choice is kept"
     );
     for want_id in [&arrival, &tenet] {
-        assert_eq!(h.state(want_id).await, "shadowed");
+        assert_eq!(h.state(want_id).await, "missing");
     }
     let kept = h.steps().await;
     assert_eq!(kept[..steps.len()], steps[..], "every earlier step is kept");

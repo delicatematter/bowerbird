@@ -11,12 +11,13 @@ import { FieldError, UnitInput } from "../fields";
 import { Help } from "../help";
 import { ResetIconButton } from "../icons";
 import { PageHead, SettingsGroup } from "../page-head";
+import { ProfileLevels } from "../profile-levels";
 import { Choice, FilterBar, FilterChips, TextFilter } from "../paged-list";
 import { ReleaseTable, type ReleaseRowView } from "../release-table";
 import { Segment, Segmented } from "../segmented";
 import { Switch } from "../switch";
 import { TitleCard } from "../title-card";
-import type { TitleSummary } from "../types";
+import type { LevelSummary, TitleSummary } from "../types";
 import { GB, HOURS } from "../units";
 import { sizeLabel } from "../words";
 import sample from "./sample.json";
@@ -51,6 +52,11 @@ const ROWS = [
   { name: "Quiet Meadow", state: "searching" as const, bytes: 3_000_000_000 },
   { name: "Glass Harbour", state: "missing" as const, bytes: 11_000_000_000 },
   { name: "Paper Lanterns", state: "available" as const, bytes: 2_000_000_000 },
+];
+
+const LEVELS: LevelSummary[] = [
+  { resolution: "2160p", prefer_hdr: true, two_hours: { min: "8GB", target: "20GB", max: "90GB", on_target_min: "16GB", on_target_max: "24GB" } },
+  { resolution: "1080p", two_hours: { min: "2GB", target: "6GB", max: "12GB", on_target_min: "5GB", on_target_max: "7GB" } },
 ];
 
 const RELEASES: ReleaseRowView[] = [
@@ -237,6 +243,9 @@ export function Components() {
               ))}
             </tbody>
           </ColumnTable>
+        </Part>
+        <Part name="ProfileLevels" from="profile-levels.tsx">
+          <ProfileLevels levels={LEVELS} />
         </Part>
         <Part name="ReleaseTable" from="release-table.tsx">
           <ReleaseTable rows={RELEASES} quality={false} score={true} />

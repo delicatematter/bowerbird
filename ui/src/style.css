@@ -367,7 +367,7 @@ h3,
 .placement-order,
 .kind-slot label,
 .kind-slot p,
-.level-name,
+.profile-levels,
 .compare-read,
 .compare-why,
 .compare-detail,
@@ -393,9 +393,7 @@ button.link.organizer-finding-word,
 .nav-count,
 .stats-chart,
 .strip .frames i,
-button.help-mark,
-.level-hdr,
-.level-label {
+button.help-mark {
   font-family: var(--text);
   font-size: var(--type-xs);
   letter-spacing: normal;
@@ -3125,10 +3123,9 @@ tr.arrived {
   max-width: 100%;
 }
 
-/* Room for a Level's three numbers to sit apart, as on the Profiles page. */
+/* Its own width, under the Profile select. */
 .profile-levels {
-  width: 22rem;
-  max-width: 100%;
+  width: auto;
 }
 
 .profile-pick {
@@ -5402,8 +5399,6 @@ tr:hover > td.row-actions > .confirm {
   }
 }
 
-/* ---- A Profile's Levels as range bars on one log scale (level-bar.tsx). */
-
 /* Room after the unit menu, so it never touches Last run. */
 .schedules td[data-label="Every"] {
   padding-right: var(--space-7);
@@ -5411,122 +5406,6 @@ tr:hover > td.row-actions > .confirm {
 
 .table-scroll:has(> .schedules) {
   margin-bottom: var(--space-6);
-}
-
-.level-line {
-  display: grid;
-  grid-template-columns: 3.5rem minmax(0, 1fr);
-  align-items: center;
-  gap: var(--space-6);
-}
-
-.level-line + .level-line {
-  margin-top: var(--space-1);
-}
-
-.level-name {
-  color: var(--dim);
-  font-weight: 600;
-}
-
-.level-hdr {
-  display: block;
-  white-space: nowrap;
-  font-weight: 500;
-  line-height: 1.2;
-}
-
-.level-bar {
-  position: relative;
-  padding: var(--space-4) 0;
-}
-
-/* Room for the target's number above, clear of its mark and its ring (#2456), and the ends' below. */
-.level-bar.labeled {
-  padding: var(--space-8) 0 var(--space-7);
-}
-
-.level-track {
-  position: relative;
-  height: 8px;
-  border-radius: var(--radius-s);
-  background: var(--sunken);
-  box-shadow: 0 0 0 1px var(--line-faint);
-}
-
-.level-tick {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  width: 1px;
-  background: var(--line-strong);
-}
-
-.level-range {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  border-radius: var(--radius-s);
-  background: var(--dim);
-}
-
-/* No limit at that end: the range fades into the edge rather than stopping at a mark. */
-.level-range.open-start {
-  border-top-left-radius: 0;
-  border-bottom-left-radius: 0;
-  -webkit-mask-image: linear-gradient(90deg, transparent, var(--black) 32px);
-  mask-image: linear-gradient(90deg, transparent, var(--black) 32px);
-}
-
-.level-range.open-end {
-  border-top-right-radius: 0;
-  border-bottom-right-radius: 0;
-  -webkit-mask-image: linear-gradient(270deg, transparent, var(--black) 32px);
-  mask-image: linear-gradient(270deg, transparent, var(--black) 32px);
-}
-
-.level-range.open-start.open-end {
-  -webkit-mask-image: linear-gradient(90deg, transparent, var(--black) 32px, var(--black) calc(100% - 32px), transparent);
-  mask-image: linear-gradient(90deg, transparent, var(--black) 32px, var(--black) calc(100% - 32px), transparent);
-}
-
-/* Taller than the track: its shape says target. */
-.level-target {
-  position: absolute;
-  top: -5px;
-  bottom: -5px;
-  width: 3px;
-  margin-left: -1.5px;
-  border-radius: var(--radius-s);
-  background: var(--ink);
-  box-shadow: 0 0 0 1.5px var(--panel);
-}
-
-.level-label {
-  position: absolute;
-  color: var(--dim);
-  font-variant-numeric: tabular-nums;
-  line-height: 15px;
-  white-space: nowrap;
-}
-
-.level-label-target {
-  top: 0;
-  color: var(--ink);
-  font-weight: 600;
-}
-
-.level-label-min,
-.level-label-max {
-  bottom: 0;
-}
-
-.level-label-min {
-  padding-right: var(--space-2);
-}
-
-.level-label-max {
-  padding-left: var(--space-2);
 }
 
 /* As wide as the dialog's widest key (`useKeyColumn`), so a key and its marks never run into the input. */

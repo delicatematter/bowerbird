@@ -403,8 +403,9 @@ test("a Library card reads a paused or failed Download as the Want does, in the 
   assert.equal(WANT_STATE_LABEL.error, downloadWord(download({ state: "error" })), "one word for one state");
 });
 
-test("a Shadow choice reads Shadowed on its Part and its Job, never Queued or Downloading (#1236)", () => {
-  assert.equal(partWord({ state: "searching", choosing: false, queued: false, shadowed: true }), "Shadowed");
+test("a Shadow choice's Job reads Shadowed, never Downloading (#1236); its Part reads the server's state (#3079)", () => {
+  assert.equal(partWord({ state: "missing", choosing: false, queued: false, stopped: false }), "Missing");
+  assert.equal(countsWords({ parts: 2, available: 1, missing: 1 }, "episode"), "1 of 2 episodes in Library · 1 missing");
   const job = { state: "running", stage: "fetch", shadowed_at: "2026-12-14T10:00:00Z" } as const;
   assert.equal(jobWord(job, false).word, "Shadowed");
   assert.equal(jobWord({ ...job, shadowed_at: null }, false).word, "Downloading");

@@ -1,0 +1,42 @@
+// A Profile's Levels as plain values; editing is the Tuner's (#3079).
+import type { LevelSummary } from "./types";
+import { choiceWords, perHour, PREFER_HDR_WORD, rateLabel, sizeLabel } from "./words";
+
+/** "prefer HDR" after the resolution. */
+const PREFER_HDR = PREFER_HDR_WORD.charAt(0).toLowerCase() + PREFER_HDR_WORD.slice(1);
+
+/** A size per hour as shown: a Rate, or for a film's running time the size it comes to (ui.md). */
+const sizeOf = (minutes?: number | null) => (bytesPerHour: number | null) => {
+  if (bytesPerHour == null || bytesPerHour <= 0) return "None";
+  return minutes ? sizeLabel((bytesPerHour * minutes) / 60) : rateLabel(bytesPerHour);
+};
+
+/** A Profile's Levels, best first, in force: `two_hours` has the defaults filled in. */
+export function ProfileLevels({ levels, minutes }: { levels: LevelSummary[]; minutes?: number | null }) {
+  const shown = sizeOf(minutes);
+  return (
+    <table className="data profile-levels">
+      <thead>
+        <tr>
+          <th>Level</th>
+          <th className="num">Smallest</th>
+          <th className="num">Target</th>
+          <th className="num">Largest</th>
+        </tr>
+      </thead>
+      <tbody>
+        {levels.map((level, index) => (
+          <tr key={index}>
+            <td>
+              {choiceWords(level.resolution)}
+              {level.prefer_hdr && `, ${PREFER_HDR}`}
+            </td>
+            <td className="num">{shown(perHour(level.two_hours.min))}</td>
+            <td className="num">{shown(perHour(level.two_hours.target))}</td>
+            <td className="num">{shown(perHour(level.two_hours.max))}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}

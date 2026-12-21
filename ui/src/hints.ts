@@ -178,7 +178,6 @@ export const HINTS: Record<string, string> = {
   "want.queued": "A Release is picked and waits for the download client.",
   "want.read_only": "Its Media path takes no new files.",
   "want.searching": "Bowerbird is asking the Trackers now.",
-  "want.shadowed": "Bowerbird picked a Release and downloaded nothing.",
   "want.stalled": "A download stopped moving.",
   "want.stopped": "The download was canceled and waits for a search or a pick.",
   "want.unreleased": "Everything out so far is here, and more is coming.",

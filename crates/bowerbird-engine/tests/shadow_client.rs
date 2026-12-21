@@ -225,7 +225,7 @@ async fn a_stuck_download_from_active_is_replaced_in_shadow_by_a_recorded_choice
     assert_eq!(h.choices().await, [SECOND], "the replacement is recorded");
     assert_eq!(h.added(), [FIRST], "nothing added in Shadow");
     assert_eq!(h.fetched(), [FIRST], "nothing fetched in Shadow");
-    assert_eq!(h.state().await, "shadowed");
+    assert_eq!(h.state().await, "missing");
     h.after(DAY).await;
     h.rounds(10).await;
     assert_eq!(h.choices().await, [SECOND], "recorded once");
@@ -255,7 +255,7 @@ async fn a_download_from_active_that_vanishes_in_shadow_has_its_next_try_recorde
     assert_eq!(h.choices().await, [SECOND]);
     assert_eq!(h.added(), [FIRST]);
     assert_eq!(h.fetched(), [FIRST]);
-    assert_eq!(h.state().await, "shadowed");
+    assert_eq!(h.state().await, "missing");
 }
 
 /// Canceling a Want in Shadow: a Shadow choice has no download, so the client is not asked;
@@ -370,7 +370,7 @@ async fn a_pick_over_a_waiting_shadow_choice_is_recorded_in_its_place() {
     h.rounds(3).await;
     assert_eq!(h.choices().await, [FIRST, SECOND]);
     assert_eq!(h.running().await, [SECOND], "the old choice is gone");
-    assert_eq!(h.state().await, "shadowed");
+    assert_eq!(h.state().await, "missing");
     assert_eq!(h.added(), Vec::<String>::new());
     assert_eq!(h.fetched(), Vec::<String>::new());
     assert_eq!(h.world.client.removed(), []);

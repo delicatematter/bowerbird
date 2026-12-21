@@ -533,7 +533,8 @@ export function AttemptFacts({ want, missed = [] }: { want: WantDetail; missed?:
   // The server dates a matched attempt at `searched_at`; a canceled Want has `searched_at` and no attempt.
   const last = attempt?.at ?? want.searched_at;
   const next = want.matched ? want.search_at : want.match_at;
-  const said = attempt && !(want.state === "available" && attempt.outcome === "nothing_found_yet") ? attempt : undefined;
+  const quiet = attempt?.outcome === "shadowed" || (want.state === "available" && attempt?.outcome === "nothing_found_yet");
+  const said = attempt && !quiet ? attempt : undefined;
   const when = <Joined parts={[last ? <When at={last} /> : "Never", ...(said ? [<AttemptWord outcome={said.outcome} />] : [])]} />;
   return (
     <>

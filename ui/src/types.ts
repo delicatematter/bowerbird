@@ -876,8 +876,6 @@ export type DatedPart = {
    * air date or Absolute number before any match.
    */
   season: number | null;
-  /** Its Release is a Shadow choice: its Want counts it `shadowed`. */
-  shadowed: boolean;
   state: PartState;
   /** Its Want counts it `stopped`. */
   stopped: boolean;
@@ -1868,7 +1866,7 @@ export type ListedTitle = {
   not_found: number;
   /** Of `parts_out`, the ones `available`. */
   parts_available: number;
-  /** Parts `missing`, but for those in `parts_shadowed`. */
+  /** Parts `missing`, and those a running Job holds with a Shadow choice (#3079). */
   parts_missing: number;
   /** Of `parts_out`, the ones in `needs_help`. */
   parts_needs_help: number;
@@ -1885,8 +1883,6 @@ export type ListedTitle = {
   parts_out_all: number;
   /** Parts `processing`: fetched, their files being put in place. */
   parts_processing: number;
-  /** Searching or missing Parts a running Job holds with a Shadow choice. */
-  parts_shadowed: number;
   /** Parts not out yet and not `skipped`; not in `parts_out`. */
   parts_unreleased: number;
   /**
@@ -2828,7 +2824,7 @@ export type PartGroup = {
   parts: DatedPart[];
   /** Of `parts_out`, the ones `available`. */
   parts_available: number;
-  /** Parts `missing`, but for those in `parts_shadowed`. */
+  /** Parts `missing`, and those a running Job holds with a Shadow choice (#3079). */
   parts_missing: number;
   /** Of `parts_out`, the ones in `needs_help`. */
   parts_needs_help: number;
@@ -2845,8 +2841,6 @@ export type PartGroup = {
   parts_out_all: number;
   /** Parts `processing`: fetched, their files being put in place. */
   parts_processing: number;
-  /** Searching or missing Parts a running Job holds with a Shadow choice. */
-  parts_shadowed: number;
   /** Parts not out yet and not `skipped`; not in `parts_out`. */
   parts_unreleased: number;
   season: number | null;
@@ -4319,7 +4313,7 @@ export type TitleSeason = {
   parts?: DatedPart[] | null;
   /** Of `parts_out`, the ones `available`. */
   parts_available: number;
-  /** Parts `missing`, but for those in `parts_shadowed`. */
+  /** Parts `missing`, and those a running Job holds with a Shadow choice (#3079). */
   parts_missing: number;
   /** Of `parts_out`, the ones in `needs_help`. */
   parts_needs_help: number;
@@ -4336,8 +4330,6 @@ export type TitleSeason = {
   parts_out_all: number;
   /** Parts `processing`: fetched, their files being put in place. */
   parts_processing: number;
-  /** Searching or missing Parts a running Job holds with a Shadow choice. */
-  parts_shadowed: number;
   /** Its Parts, `skipped` ones too. */
   parts_total: number;
   /** Parts not out yet and not `skipped`; not in `parts_out`. */
@@ -4366,7 +4358,7 @@ export type TitleSummary = {
   not_found: number;
   /** Of `parts_out`, the ones `available`. */
   parts_available: number;
-  /** Parts `missing`, but for those in `parts_shadowed`. */
+  /** Parts `missing`, and those a running Job holds with a Shadow choice (#3079). */
   parts_missing: number;
   /** Of `parts_out`, the ones in `needs_help`. */
   parts_needs_help: number;
@@ -4383,8 +4375,6 @@ export type TitleSummary = {
   parts_out_all: number;
   /** Parts `processing`: fetched, their files being put in place. */
   parts_processing: number;
-  /** Searching or missing Parts a running Job holds with a Shadow choice. */
-  parts_shadowed: number;
   /** Parts not out yet and not `skipped`; not in `parts_out`. */
   parts_unreleased: number;
   /**
@@ -4664,8 +4654,6 @@ export type WantProgress = {
    */
   queued: number;
   searching: number;
-  /** Its Release recorded as a Shadow choice and never fetched. */
-  shadowed: number;
   /** Downloading, its Download Stuck with no new byte. */
   stalled: number;
   /** Missing, held back by a person's cancel ([`PartActivity::stopped`]). */
@@ -4687,7 +4675,7 @@ export type WantSort = "state" | "name" | "added" | "released" | "attempted" | "
  * Where a Want stands, in one word: the first of these that holds, in this order, and
  * `want_list`'s order. Canceled is read before every other.
  */
-export type WantState = "needs_pick" | "not_matched" | "needs_help" | "error" | "client_down" | "no_tracker" | "read_only" | "no_place" | "stalled" | "not_started" | "paused" | "downloading" | "shadowed" | "queued" | "processing" | "choosing" | "searching" | "stopped" | "missing" | "unreleased" | "may_return" | "off_target" | "available" | "canceled";
+export type WantState = "needs_pick" | "not_matched" | "needs_help" | "error" | "client_down" | "no_tracker" | "read_only" | "no_place" | "stalled" | "not_started" | "paused" | "downloading" | "queued" | "processing" | "choosing" | "searching" | "stopped" | "missing" | "unreleased" | "may_return" | "off_target" | "available" | "canceled";
 
 /**
  * Why a held file wants better, in the order a file with several reads them: Level
@@ -5697,7 +5685,7 @@ export type TitleGetOutput = {
   orders?: EpisodeOrder[];
   /** Of `parts_out`, the ones `available`. */
   parts_available: number;
-  /** Parts `missing`, but for those in `parts_shadowed`. */
+  /** Parts `missing`, and those a running Job holds with a Shadow choice (#3079). */
   parts_missing: number;
   /** Of `parts_out`, the ones in `needs_help`. */
   parts_needs_help: number;
@@ -5714,8 +5702,6 @@ export type TitleGetOutput = {
   parts_out_all: number;
   /** Parts `processing`: fetched, their files being put in place. */
   parts_processing: number;
-  /** Searching or missing Parts a running Job holds with a Shadow choice. */
-  parts_shadowed: number;
   /** Parts not out yet and not `skipped`; not in `parts_out`. */
   parts_unreleased: number;
   /** The read-only Media path its Want waits on, while the Want's `state` is `read_only`. */

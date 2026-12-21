@@ -765,8 +765,6 @@ pub struct DatedPart {
     pub choosing: bool,
     /// Its Release taken, its Download not started: its Want counts it `queued`.
     pub queued: bool,
-    /// Its Release is a Shadow choice: its Want counts it `shadowed`.
-    pub shadowed: bool,
     /// Missing, and its last search found only Unsure Releases for it (`want::unsure`).
     pub unsure: bool,
     /// Its Want counts it `stopped`.
@@ -798,8 +796,8 @@ pub fn by_season(
         }
         let adds = activity.get(&part.id);
         // Served as its Want counts it (`PartActivity::state`).
-        if adds.is_some_and(|a| a.state == PartState::Downloading) {
-            part.state = PartState::Downloading;
+        if let Some(adds) = adds.filter(|a| a.shadowed || a.state == PartState::Downloading) {
+            part.state = adds.state;
         }
         let dated = DatedPart {
             out_date,
@@ -807,7 +805,6 @@ pub fn by_season(
             running: running.get(&part.id).map(|minutes| Span::minutes(*minutes)),
             choosing: adds.is_some_and(|a| a.choosing),
             queued: adds.is_some_and(|a| a.queued),
-            shadowed: adds.is_some_and(|a| a.shadowed),
             unsure: unsure.contains(&part.id) && part.state == PartState::Missing,
             stopped: adds.is_some_and(|a| a.stopped) && part.state == PartState::Missing,
             part,
@@ -822,13 +819,9 @@ pub fn by_season(
         }
     }
     for group in &mut groups {
-        let shadowed = (group.parts.iter())
-            .filter(|dated| dated.shadowed)
-            .map(|dated| dated.part.id.clone())
-            .collect();
         group.counts = PartCounts::of(
             group.parts.iter().map(|dated| &dated.part),
-            &shadowed,
+            &HashSet::new(),
             film_year,
             today,
         );

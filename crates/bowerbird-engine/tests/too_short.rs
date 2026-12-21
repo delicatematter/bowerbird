@@ -661,9 +661,10 @@ async fn a_held_file_that_will_not_open_warns_and_starts_no_search() {
 }
 
 /// #2361, BEHAVIORS 5.10: in Shadow, a done film's upgrade takes a Release, and a later scan
-/// finds its held file incomplete. The Want reads Shadowed, not Missing, everywhere.
+/// finds its held file incomplete. The Want reads Missing everywhere, as with no Shadow choice
+/// (#3079).
 #[tokio::test(start_paused = true)]
-async fn a_want_whose_held_file_is_incomplete_reads_shadowed_once_its_search_took_a_release_in_shadow()
+async fn a_want_whose_held_file_is_incomplete_reads_missing_once_its_search_took_a_release_in_shadow()
  {
     let mut world = World::new();
     world.mode = bowerbird_core::Mode::Shadow;
@@ -696,7 +697,7 @@ async fn a_want_whose_held_file_is_incomplete_reads_shadowed_once_its_search_too
         };
         registry.call(context, operation, input)
     };
-    // `want_get`'s word, Shadowed count and Part flag, `want_list`'s word, and its `by_state`.
+    // `want_get`'s word, Missing count and Part state, `want_list`'s word, and its `by_state`.
     let served = || async {
         let got = call("want_get", json!({ "want_id": want.id }))
             .await
@@ -704,8 +705,8 @@ async fn a_want_whose_held_file_is_incomplete_reads_shadowed_once_its_search_too
         let listed = call("want_list", json!({})).await.unwrap();
         (
             got["want"]["state"].clone(),
-            got["want"]["progress"]["shadowed"].clone(),
-            got["seasons"][0]["parts"][0]["shadowed"].clone(),
+            got["want"]["progress"]["missing"].clone(),
+            got["seasons"][0]["parts"][0]["state"].clone(),
             listed["items"][0]["state"].clone(),
             listed["by_state"].clone(),
         )
@@ -743,11 +744,11 @@ async fn a_want_whose_held_file_is_incomplete_reads_shadowed_once_its_search_too
     assert_eq!(
         served().await,
         (
-            json!("shadowed"),
+            json!("missing"),
             json!(1),
-            json!(true),
-            json!("shadowed"),
-            json!([{ "state": "shadowed", "wants": 1 }]),
+            json!("missing"),
+            json!("missing"),
+            json!([{ "state": "missing", "wants": 1 }]),
         )
     );
 }

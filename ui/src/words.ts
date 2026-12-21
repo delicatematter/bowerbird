@@ -330,7 +330,6 @@ export const WANT_STATE_LABEL: Record<WantState, string> = {
   not_started: "Not started",
   paused: "Paused",
   downloading: "Downloading",
-  shadowed: "Shadowed",
   queued: "Queued",
   processing: "Processing",
   choosing: "Choosing",
@@ -362,7 +361,8 @@ export const ATTEMPT_OUTCOME_LABEL: Record<AttemptOutcome, string> = {
   searching: "Searching",
   choosing: "Choosing",
   taken: "Taken",
-  shadowed: WANT_STATE_LABEL.shadowed,
+  // Never shown: a page shows only a Shadow choice's time (#3079).
+  shadowed: "Shadowed",
   none_fit: JOB_OUTCOME_LABEL.none_fit,
   nothing_found_yet: "Nothing found yet",
   canceled: JOB_OUTCOME_LABEL.canceled,
@@ -381,7 +381,6 @@ const COUNTED: [Exclude<keyof WantProgress, "wants_better_reason">, string][] = 
   ["not_started", "not started"],
   ["paused", "paused"],
   ["downloading", "downloading"],
-  ["shadowed", "shadowed"],
   ["queued", "queued"],
   ["processing", "processing"],
   ["choosing", "choosing"],
@@ -414,8 +413,7 @@ export function outOf(progress: Pick<WantProgress, "parts" | "unreleased">): num
 function restWords(progress: Partial<WantProgress>, said?: string): string[] {
   return COUNTED.flatMap(([field, word]) => {
     const n = progress[field] ?? 0;
-    // A Want reads Shadowed while other Parts are missing too, so its count is still said (#2865).
-    if (n === 0 || (field !== "shadowed" && WANT_STATE_LABEL[field as WantState] === said)) return [];
+    if (n === 0 || WANT_STATE_LABEL[field as WantState] === said) return [];
     return [field === "needs_help" ? helpLabel(n) : `${n} ${word}`];
   });
 }
@@ -456,14 +454,13 @@ export function restOf(counts: RestCounts) {
     missing: counts.parts_missing,
     needs_help: counts.parts_needs_help,
     processing: counts.parts_processing,
-    shadowed: counts.parts_shadowed,
     unreleased: counts.parts_unreleased,
   };
 }
 
 type RestCounts = Pick<
   PartGroup,
-  "parts_missing" | "parts_needs_help" | "parts_processing" | "parts_shadowed" | "parts_unreleased"
+  "parts_missing" | "parts_needs_help" | "parts_processing" | "parts_unreleased"
 >;
 
 /** A season's head, worded as the show's: held of out. With none out, how many it has. */
@@ -479,12 +476,11 @@ export function seasonWords(
 
 /** A Part's word, as its Want counts it; while it downloads, the stream's `download` is newer than the read. */
 export function partWord(
-  part: Pick<DatedPart, "state" | "choosing" | "queued" | "shadowed" | "stopped">,
+  part: Pick<DatedPart, "state" | "choosing" | "queued" | "stopped">,
   download?: DownloadWordOf,
 ): string {
   if (part.stopped) return WANT_STATE_LABEL.stopped;
   if (part.choosing) return WANT_STATE_LABEL.choosing;
-  if (part.shadowed) return WANT_STATE_LABEL.shadowed;
   if (part.state === "downloading" && download) return downloadWord(download);
   return part.queued ? WANT_STATE_LABEL.queued : PART_STATE_LABEL[part.state];
 }
@@ -1803,7 +1799,7 @@ export function jobWord(
   const placed = job.state === "succeeded" && job.placed ? PLACED_LABEL[job.placed] : undefined;
   if (placed) return placed;
   if (job.state === "running") {
-    if (job.shadowed_at) return { word: WANT_STATE_LABEL.shadowed };
+    if (job.shadowed_at) return { word: SHADOWED_LABEL };
     if (job.stage === "fetch" && download) return { word: downloadWord(download), tone: downloadTone(download) };
     return { word: STAGE_LABEL[job.stage] };
   }
@@ -1817,6 +1813,9 @@ export function jobWord(
   if (job.taken_over) return { word: TAKEN_OVER_LABEL, tone: "off" };
   return { word: JOB_STATE_LABEL[job.state], tone: "off" };
 }
+
+/** A Job holding a Shadow choice; a Title's page leaves such a Job out (#3079). */
+const SHADOWED_LABEL = "Shadowed";
 
 /** A Job whose Parts another Job took: its row's word and its Job story's for that step (#1908). */
 const TAKEN_OVER_LABEL = "Taken over";

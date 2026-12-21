@@ -214,7 +214,8 @@ export function TitlePage(props: { titleId: string; onTab: (lit: LitTab) => void
   const upgrades = new Map<string, Job>();
   for (const { part_id, job_id } of upgraded) {
     const job = jobById.get(job_id);
-    if (job) upgrades.set(part_id, job);
+    // A Shadow choice shows only on Compare: the Part reads as it would without it (#3079).
+    if (job && !job.shadowed_at) upgrades.set(part_id, job);
   }
 
   const filmMinutes = spanMinutes(parts[0]?.running);

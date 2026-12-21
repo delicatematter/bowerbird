@@ -4489,10 +4489,8 @@ pub struct PartCounts {
     pub parts_out_all: u32,
     /// Parts `processing`: fetched, their files being put in place.
     pub parts_processing: u32,
-    /// Parts `missing`, but for those in `parts_shadowed`.
+    /// Parts `missing`, and those a running Job holds with a Shadow choice (#3079).
     pub parts_missing: u32,
-    /// Searching or missing Parts a running Job holds with a Shadow choice.
-    pub parts_shadowed: u32,
 }
 
 impl PartCounts {
@@ -4528,7 +4526,8 @@ impl PartCounts {
         today: &str,
     ) {
         let one = |yes: bool| u32::from(yes);
-        // Only a searching or missing Part counts as Shadowed, as in `PartActivity::new`.
+        // A searching or missing Part with a Shadow choice counts as missing, as in
+        // `PartActivity::new`.
         let shadowed = shadowed && matches!(part.state, PartState::Searching | PartState::Missing);
         self.parts_out += one(!matches!(
             part.state,
@@ -4539,8 +4538,7 @@ impl PartCounts {
         self.parts_needs_help += one(part.state == PartState::NeedsHelp);
         self.parts_out_all += one(counted_out(part, listed, film_year, today));
         self.parts_processing += one(part.state == PartState::Processing);
-        self.parts_missing += one(part.state == PartState::Missing && !shadowed);
-        self.parts_shadowed += one(shadowed);
+        self.parts_missing += one(part.state == PartState::Missing || shadowed);
     }
 }
 

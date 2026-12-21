@@ -3,7 +3,7 @@ import { TUNER_PATH } from "./tuner";
 import { type ReactNode, useEffect, useState } from "react";
 import { ErrorBox, ErrorWords, Loading, useAction, useChoices } from "./common";
 import { Link } from "./router";
-import { ProfileLevels } from "./level-bar";
+import { ProfileLevels } from "./profile-levels";
 import { type Changed, type Titled, sayChanged } from "./notice";
 import { DEFAULT_PROFILE_LABEL } from "./words";
 

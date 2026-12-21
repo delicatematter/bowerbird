@@ -186,9 +186,12 @@ async fn a_feed_choice_is_recorded_once_and_nothing_is_fetched_or_added() {
         assert_eq!(h.fetched(), Vec::<String>::new(), "client {client}");
         assert_eq!(h.added(), Vec::<String>::new(), "client {client}");
         let got = h.call("want_get", json!({ "want_id": want_id })).await;
-        assert_eq!(got["want"]["state"], "shadowed", "client {client}: {got}");
-        assert_eq!(got["want"]["progress"]["shadowed"], 1);
-        assert_eq!(got["seasons"][0]["parts"][0]["shadowed"], true);
+        // A Shadow choice reads as its Part would without it (#3079).
+        assert_eq!(got["want"]["state"], "missing", "client {client}: {got}");
+        assert_eq!(got["want"]["progress"]["missing"], 1);
+        assert_eq!(got["want"]["progress"]["queued"], 0);
+        assert_eq!(got["seasons"][0]["parts"][0]["state"], "missing");
+        assert_eq!(got["seasons"][0]["parts"][0]["queued"], false);
 
         let job = h.only_job().await;
         assert_eq!(job["job"]["stage"], "fetch");
@@ -291,7 +294,7 @@ async fn a_shadow_choice_is_not_asked_about_as_still_wanted() {
 async fn a_restart_in_active_decides_afresh_and_adds() {
     let mut h = Harness::shadow(false);
     let start = now();
-    let (want_id, _) = wanted(&h, start).await;
+    wanted(&h, start).await;
     h.publish(&[CHOSEN]);
     h.run(start + 15 * MINUTE).await;
     h.run(start + 15 * MINUTE + HOUR + MINUTE).await;
@@ -312,8 +315,8 @@ async fn a_restart_in_active_decides_afresh_and_adds() {
         h.run(after + round * HOUR).await;
     }
     assert_eq!(h.added(), [CHOSEN], "{}", h.only_job().await);
-    let got = h.call("want_get", json!({ "want_id": want_id })).await;
-    assert_ne!(got["want"]["state"], "shadowed", "{got}");
+    let job = h.only_job().await;
+    assert_eq!(job["job"]["shadowed_at"], Value::Null, "{job}");
 }
 
 const HD: &str = "Dune.2021.1080p.WEB-DL-GROUP";
@@ -404,8 +407,7 @@ async fn a_file_on_disk_ends_the_wait_and_a_later_upgrade_is_a_choice() {
         "{steps:?}"
     );
     let got = h.call("want_get", json!({ "want_id": want_id })).await;
-    assert_ne!(got["want"]["state"], "shadowed", "{got}");
-    assert_eq!(got["want"]["progress"]["shadowed"], 0);
+    assert_eq!(got["want"]["progress"]["missing"], 0, "{got}");
     assert_eq!(got["want"]["progress"]["available"], 1);
 
     h.feed(&[CHOSEN], start + 30 * MINUTE).await;
@@ -494,7 +496,7 @@ async fn a_season_choice_waits_for_the_episodes_still_without_a_file() {
     assert_eq!(job["job"]["state"], "running", "{job}");
     assert_eq!(job["job"]["stage"], "fetch");
     let got = h.call("want_get", json!({ "want_id": want.id })).await;
-    assert_eq!(got["want"]["progress"]["shadowed"], 6, "{got}");
+    assert_eq!(got["want"]["progress"]["missing"], 6, "{got}");
     assert_eq!(got["want"]["progress"]["available"], 4);
 
     h.placed_by_arr(&(5..=10).map(file).collect::<Vec<_>>(), 2)
@@ -530,10 +532,10 @@ async fn a_file_adopted_between_decide_and_the_shadow_round_ends_the_wait() {
 }
 
 /// #2865: S01E09 waits on a Shadow choice, the season's other eight
-/// held. `title_get` counts it shadowed, not missing, on its season and the Title, so held,
-/// missing and shadowed add up to the episodes out.
+/// held. `title_get` counts it missing on its season and the Title, as with no choice (#3079),
+/// so held and missing add up to the episodes out.
 #[tokio::test(start_paused = true)]
-async fn an_episode_held_by_a_shadow_choice_counts_shadowed_on_its_season_and_title() {
+async fn an_episode_held_by_a_shadow_choice_counts_missing_on_its_season_and_title() {
     let h = Harness::shadow(false);
     let mut episodes: Vec<(u32, u32)> = (1..=9).map(|number| (1, number)).collect();
     episodes.push((2, 1));
@@ -564,15 +566,10 @@ async fn an_episode_held_by_a_shadow_choice_counts_shadowed_on_its_season_and_ti
         .call("title_get", json!({ "title_id": want.title.id }))
         .await;
     let counts = |of: &Value| {
-        [
-            "parts_out_all",
-            "parts_available",
-            "parts_missing",
-            "parts_shadowed",
-        ]
-        .map(|field| of[field].as_u64().unwrap())
+        ["parts_out_all", "parts_available", "parts_missing"]
+            .map(|field| of[field].as_u64().unwrap())
     };
-    assert_eq!(counts(&got["seasons"][0]), [9, 8, 0, 1], "{got}");
-    assert_eq!(counts(&got["seasons"][1]), [1, 0, 1, 0]);
-    assert_eq!(counts(&got), [10, 8, 1, 1], "the seasons add up");
+    assert_eq!(counts(&got["seasons"][0]), [9, 8, 1], "{got}");
+    assert_eq!(counts(&got["seasons"][1]), [1, 0, 1]);
+    assert_eq!(counts(&got), [10, 8, 2], "the seasons add up");
 }
