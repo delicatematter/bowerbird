@@ -7,6 +7,7 @@ import { call } from "../api";
 import { ErrorBox, ErrorWords, Loading, Spinner, announceChange, refusalWords, toOperationError, useChoices, useLoad } from "../common";
 import { same } from "../draft";
 import { FieldError, FieldKey, Input, UnitInput, useLeaveGuard } from "../fields";
+import { useKeyColumn } from "../key-column";
 import { GB_PER_HOUR, HOURS, PERCENT } from "../units";
 import { BinButton } from "../bin";
 import { Help } from "../help";
@@ -47,7 +48,7 @@ import type {
   Title,
   TitleListOutput,
 } from "../types";
-import { DEFAULT_PROFILE_LABEL, DONE_LABEL, countOf, dotJoined, PREFER_HDR_WORD, RULED_OUT_LABEL, TUNER_SETTING_NAMES, rateBytes, rateLabel, sizeLabel, typedName } from "../words";
+import { DEFAULT_PROFILE_LABEL, DONE_LABEL, countOf, dotJoined, PREFER_HDR_WORD, RULED_OUT_LABEL, rateBytes, rateLabel, sizeLabel, typedName } from "../words";
 import { fieldAt, useSettings } from "./SettingsBlocks";
 import { ResetIconButton } from "../icons";
 
@@ -182,8 +183,10 @@ function Board({ saved, fields, band, removeRefused }: BoardProps) {
   const sections = (
     <>
       <Scoring draft={draft} saved={saved} edit={edit} refusalAt={refusalAt} />
-      <TrackerPriority draft={draft} saved={saved} edit={edit} refusalAt={refusalAt} />
-      <Languages draft={draft} saved={saved} fields={fields} edit={edit} refusalAt={refusalAt} />
+      <SideBySide>
+        <TrackerPriority draft={draft} saved={saved} edit={edit} refusalAt={refusalAt} />
+        <Languages draft={draft} saved={saved} fields={fields} edit={edit} refusalAt={refusalAt} />
+      </SideBySide>
       <Profiles draft={draft} saved={saved} band={band} removeRefused={removeRefused} open={openProfile} setOpen={setOpenProfile} edit={edit} refusalAt={refusalAt} />
     </>
   );
@@ -276,6 +279,17 @@ function NumberBox({ label, value, signs, refused, onChange }: { label: string; 
   );
 }
 
+/** Two groups side by side, their key column their own widest key: the page-wide one leaves half a page no room. */
+function SideBySide({ children }: { children: ReactNode }) {
+  const box = useRef<HTMLDivElement>(null);
+  useKeyColumn(box);
+  return (
+    <div className="tuner-pair" ref={box}>
+      {children}
+    </div>
+  );
+}
+
 type SectionProps = { draft: Draft; saved: Saved; edit: Edit; refusalAt: RefusalAt };
 
 function Scoring({ draft, saved, edit, refusalAt }: SectionProps) {
@@ -314,7 +328,7 @@ function TrackerPriority({ draft, saved, edit, refusalAt }: SectionProps) {
     ["show_points", "Shows"],
   ] as const;
   return (
-    <>
+    <div className="tuner-group">
       <h2 className="section-title">
         Tracker Priority
         <Help about="Tracker Priority" tip="tuner.trackers" />
@@ -351,7 +365,7 @@ function TrackerPriority({ draft, saved, edit, refusalAt }: SectionProps) {
           </tbody>
         </table>
       </div>
-    </>
+    </div>
   );
 }
 
@@ -359,7 +373,7 @@ function Languages({ draft, saved, fields, edit, refusalAt }: SectionProps & { f
   const setting = (key: (typeof LANGUAGE_SETTINGS)[number]) => {
     const field = fieldAt(fields, `engine.${key}`);
     if (!field) return null;
-    const name = TUNER_SETTING_NAMES[key];
+    const name = `engine.${key}`;
     return (
       <Row key={key} name={name} tip={`engine.${key}`} changed={!same(draft.engine[key], saved.draft.engine[key])} refused={refusalAt(`engine.${key}`)}>
         <Input field={field} label={name} value={draft.engine[key]} disabled={false} onChange={(value) => edit((d) => void (d.engine[key] = value))} />
@@ -367,11 +381,11 @@ function Languages({ draft, saved, fields, edit, refusalAt }: SectionProps & { f
     );
   };
   return (
-    <>
-      <SettingsGroup title="Languages" className="tuner-languages">
+    <div className="tuner-group">
+      <SettingsGroup title="Languages" className="one-column">
         {LANGUAGE_SETTINGS.map(setting)}
       </SettingsGroup>
-    </>
+    </div>
   );
 }
 

@@ -2884,7 +2884,7 @@ table:not(.rows) > tbody > tr.more > td {
 }
 
 /* A table that is a framed panel's body shares the panel's frame, so no frame stands inside a frame. */
-:is(.season > table, .season > .table-scroll > table, .file-panel > table) {
+:is(.season > table, .season > .table-scroll > table, .file-panel > table, .tuner-table > table) {
   border: 0;
   border-top: 1px solid var(--line-faint);
   border-radius: 0 0 var(--radius) var(--radius);
@@ -6658,14 +6658,63 @@ table.file-copies .file-copies-path {
   background-position: right 4px center;
 }
 
-.tuner-table,
 .tuner-profile {
   padding-block: var(--space-4);
 }
 
+/* Tracker Priority and Languages side by side, each as wide as its content needs, both one height. */
+.tuner-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, auto));
+  column-gap: var(--space-7);
+}
+
+.tuner-group {
+  display: flex;
+  flex-direction: column;
+}
+
+.tuner-group > .panel {
+  flex: 1;
+  margin-bottom: var(--space-4);
+}
+
+.tuner-group > .tuner-table {
+  padding: 0;
+}
+
+.tuner-trackers th:first-child,
+.tuner-trackers td:first-child {
+  white-space: nowrap;
+}
+
+.tuner-pair > :only-child {
+  grid-column: 1 / -1;
+}
+
+/* The panel is the table's frame, and the head is its first row. */
+.tuner-table > table {
+  border-top: 0;
+  border-radius: var(--radius);
+}
+
+/* Where half the page has no room for a key and its control side by side, the control goes under its key. */
+@media (max-width: 85rem) {
+  .tuner-pair .field {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-3);
+  }
+}
+
+@media (max-width: 68rem) {
+  .tuner-pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 .tuner-trackers th:not(:first-child),
 .tuner-trackers td:not(:first-child) {
-  width: 9rem;
+  width: 7rem;
 }
 
 .tuner-trackers td,

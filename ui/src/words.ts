@@ -2206,7 +2206,6 @@ const STEP_WORDS: Record<string, string> = {
 /** A Level whose `prefer_hdr` is on, where the Level is drawn. */
 export const PREFER_HDR_WORD = "Prefer HDR";
 /** Tuner names for the engine settings it shows; the stored keys stay `engine.<key>`. */
-export const TUNER_SETTING_NAMES = { languages: "Languages", upgrade_language_when_done: "Language upgrade" } as const;
 
 /** What set the picked Release above the next best. */
 export const DECIDED_BY_WORDS: Record<Exclude<DecidedBy, "only">, string> = {
