@@ -29,7 +29,9 @@ use tokio::time::Instant;
 
 use crate::decide::Holder;
 use crate::decide::{self, Judged, ListedBy, Wanted};
-use crate::engine::{Asker, DecideInputs, Engine, asked_terms, decide_inputs_at, judged_step};
+use crate::engine::{
+    Asker, DecideInputs, Engine, Gathered, asked_terms, decide_inputs_at, judged_step,
+};
 use crate::job::{self, Job, NewStepResult, RuledOut, Stage, StepOutcome};
 use crate::plugins::Indexers;
 use crate::{EngineSettings, MatchingSettings};
@@ -1613,7 +1615,7 @@ impl Engine {
         let held = subject.of(asked);
         let mut steps = Vec::new();
         let now = bowerbird_core::date::now_seconds();
-        let (found, _) = self
+        let Gathered { found, .. } = self
             .gather(
                 &subject.title,
                 &held,

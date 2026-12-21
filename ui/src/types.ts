@@ -2764,7 +2764,7 @@ export type NeedsHelp = {
  * Why no Job searches for a Title, named as the [`WantState`] it shows as; Quota spent
  * shows beside its state.
  */
-export type NotSearched = "no_tracker" | "not_matched" | "read_only" | "no_place" | "canceled" | "quota_spent";
+export type NotSearched = "no_tracker" | "not_matched" | "read_only" | "no_place" | "canceled" | "quota_spent" | "rate_limited";
 
 /** The one error every surface renders. `hint` is the suggested fix, for agents. */
 export type OperationError = {
@@ -3906,6 +3906,9 @@ export type StepDetail = {
 } | {
   name: "quota_spent";
   resets_at: string;
+} | {
+  name: "rate_limited";
+  until: string;
 };
 
 export type StepOutcome = "ok" | "accepted" | "rejected" | "failed";
@@ -4012,6 +4015,8 @@ export type Task = {
   /** Running, and waiting until no search of its Title runs. */
   searching: boolean;
   state: TaskState;
+  /** Queued until its Trackers take a search again. */
+  waits: TaskWait | null;
 };
 
 /** One change of a `task_add`, in the order given. */
@@ -4070,6 +4075,13 @@ export type TaskChange = {
 export type TaskId = string;
 
 export type TaskState = "queued" | "running" | "done" | "failed" | "canceled";
+
+/** Why a queued Task waits, and until when. */
+export type TaskWait = {
+  /** RFC 3339, UTC. */
+  until: string;
+  why: NotSearched;
+};
 
 export type TestedResponse = {
   function: RequestFunction;

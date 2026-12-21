@@ -5,13 +5,14 @@
 //! does. Why tasks are not Jobs: docs/architecture/engine.md.
 
 use std::borrow::Cow;
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 use std::future::Future;
 use std::sync::PoisonError;
 use std::time::Duration;
 
-use bowerbird_core::id::{MediaPathId, TaskId, TitleId};
+use bowerbird_core::id::{IndexerId, JobId, MediaPathId, PartId, TaskId, TitleId};
 use bowerbird_core::store::{StoreError, record};
+use bowerbird_core::want::{NotSearched, SearchWait};
 use bowerbird_core::{
     CallContext, ErrorKind, LibraryPath, Limit, Nudge, Offset, Operation, OperationError, Page,
     date, text_enum,
@@ -24,8 +25,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use crate::engine::Engine;
+use crate::job;
 use crate::moving::MoveMethod;
-use crate::task_handlers::{HANDLERS, TaskHandler};
+use crate::task_handlers::{HANDLERS, TITLE_SEARCH, TaskHandler, search_change};
 
 /// Titles marked by [`Engine::queuing`], until dropped.
 pub(crate) struct Queuing {
@@ -176,6 +178,79 @@ pub(crate) struct TaskRecord {
     /// searches with none planned is no searching Task ([`Busy`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub searches: Option<u32>,
+    /// A `title.search` whose Trackers take no search now: it is queued, and starts no
+    /// sooner. Read again as their limits end ([`Engine::wake_searches`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub waits: Option<TaskWait>,
+    /// What a `title.search` searches, held back by its Trackers' limits; empty, its whole
+    /// Title once.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub owed: Vec<OwedSearch>,
+}
+
+/// Why a queued Task waits, and until when.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct TaskWait {
+    pub why: NotSearched,
+    /// RFC 3339, UTC.
+    pub until: String,
+}
+
+impl From<SearchWait> for TaskWait {
+    fn from(wait: SearchWait) -> Self {
+        Self {
+            why: wait.why,
+            until: date::timestamp(wait.until),
+        }
+    }
+}
+
+/// A search its Trackers' limits held back (#3179).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct OwedSearch {
+    pub part_ids: Vec<PartId>,
+    /// Those still to ask; empty, every one used for the Title.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub trackers: Vec<IndexerId>,
+    /// The Job that judged what the other Trackers answered.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub job_id: Option<JobId>,
+    /// When it was held back, Unix seconds: a later search answers for it.
+    pub since: i64,
+}
+
+impl OwedSearch {
+    pub(crate) fn whole(part_ids: Vec<PartId>) -> Self {
+        Self {
+            part_ids,
+            trackers: Vec::new(),
+            job_id: None,
+            since: date::now_seconds(),
+        }
+    }
+
+    /// What of it no other search answered since, such as a Schedule's at the same reset.
+    pub(crate) fn left(&self, connection: &Connection) -> Result<Option<Self>, StoreError> {
+        let mut left = self.clone();
+        let mut answered = Vec::new();
+        for part_id in &self.part_ids {
+            answered.push(job::answered_since(connection, part_id, self.since)?);
+        }
+        if self.trackers.is_empty() {
+            let mut answered = answered.iter();
+            (left.part_ids).retain(|_| answered.next().is_some_and(HashSet::is_empty));
+            return Ok((!left.part_ids.is_empty()).then_some(left));
+        }
+        (left.trackers).retain(|tracker| !answered.iter().all(|by| by.contains(tracker)));
+        Ok((!left.trackers.is_empty()).then_some(left))
+    }
+}
+
+/// An [`OwedSearch`] and the first of its Trackers' waits to end.
+#[derive(Debug)]
+pub(crate) struct Owed {
+    pub search: OwedSearch,
+    pub wait: SearchWait,
 }
 
 impl TaskRecord {
@@ -192,6 +267,8 @@ impl TaskRecord {
             file: None,
             deletes_files: None,
             searches: None,
+            waits: None,
+            owed: Vec::new(),
         }
     }
 }
@@ -214,6 +291,8 @@ pub struct Task {
     pub reason: Option<String>,
     /// Running, and waiting until no search of its Title runs.
     pub searching: bool,
+    /// Queued until its Trackers take a search again.
+    pub waits: Option<TaskWait>,
 }
 
 /// One change of a `task_add`, in the order given.
@@ -416,11 +495,7 @@ pub(crate) fn queue(
             continue;
         }
         let run = run.get_or_insert_with(|| task.id.clone());
-        transaction.execute(
-            "INSERT INTO task (id, run, body) VALUES (?1, ?2, ?3)",
-            params![task.id.as_str(), run.as_str(), record::encode(task)?],
-        )?;
-        counted(&transaction, run, task, None)?;
+        insert(&transaction, run, task)?;
         queued.push(task.id.clone());
     }
     transaction.commit()?;
@@ -590,11 +665,13 @@ fn next_queued(
                 "SELECT id, body FROM task WHERE run = ?1
                      AND json_extract(body, '$.state') = 'queued'
                      AND json_extract(body, '$.change.kind') = ?2
-                     AND json_extract(body, '$.searches') = 0 ORDER BY id"
+                     AND json_extract(body, '$.searches') = 0
+                     AND json_extract(body, '$.waits') IS NULL ORDER BY id"
             } else {
                 "SELECT id, body FROM task WHERE run = ?1
                      AND json_extract(body, '$.state') = 'queued'
-                     AND json_extract(body, '$.change.kind') = ?2 ORDER BY id"
+                     AND json_extract(body, '$.change.kind') = ?2
+                     AND json_extract(body, '$.waits') IS NULL ORDER BY id"
             })?);
         }
         let mut queues = Vec::new();
@@ -659,6 +736,28 @@ fn waits_behind(
     Ok(false)
 }
 
+/// The run's queued `title.search` Tasks.
+fn queued_searches(connection: &Connection, run: &TaskId) -> Result<Vec<TaskRecord>, StoreError> {
+    let mut statement = connection.prepare(
+        "SELECT id, body FROM task WHERE run = ?1 AND json_extract(body, '$.state') = 'queued'
+             AND json_extract(body, '$.change.kind') = ?2",
+    )?;
+    decoded(statement.query_map(params![run.as_str(), TITLE_SEARCH], pair)?)
+}
+
+/// Whether a stored wait still says what `now` does: a pause read again moves by a second.
+fn same_wait(stored: Option<&TaskWait>, now: Option<&SearchWait>) -> bool {
+    match (stored, now) {
+        (None, None) => true,
+        (Some(stored), Some(now)) => {
+            stored.why == now.why
+                && (date::seconds(&stored.until))
+                    .is_some_and(|until| (until - now.until).abs() <= 2)
+        }
+        _ => false,
+    }
+}
+
 fn next_of(
     rows: &mut impl Iterator<Item = rusqlite::Result<(String, String)>>,
 ) -> Result<Option<TaskRecord>, StoreError> {
@@ -716,23 +815,30 @@ fn take_next(
     };
     task.state = TaskState::Running;
     task.last_alive_at = Some(date::timestamp(now));
+    task.waits = None;
     set_state(&transaction, &run, &task, TaskState::Queued)?;
     transaction.commit()?;
     Ok(Some(task))
 }
 
-/// Ends the Task as its run left it.
+/// Ends the Task as its run left it. One whose Trackers held a search back is queued again.
 fn end(
     connection: &mut Connection,
     id: &TaskId,
     outcome: Result<Option<String>, String>,
-) -> Result<(), StoreError> {
+) -> Result<TaskState, StoreError> {
     let transaction = connection.transaction()?;
     let (run, mut task) = read(&transaction, id)?;
     let from = task.state;
     // Failed meanwhile as silent: it stays failed.
     if from != TaskState::Running {
-        return Ok(());
+        return Ok(from);
+    }
+    if task.waits.is_some() {
+        task.state = TaskState::Queued;
+        set_state(&transaction, &run, &task, from)?;
+        transaction.commit()?;
+        return Ok(task.state);
     }
     (task.state, task.reason) = match outcome {
         Ok(kept) => (TaskState::Done, kept),
@@ -741,7 +847,97 @@ fn end(
     task.ended_at = Some(date::timestamp(date::now_seconds()));
     set_state(&transaction, &run, &task, from)?;
     transaction.commit()?;
-    Ok(())
+    Ok(task.state)
+}
+
+/// Queues `owed` on the Title's `title.search`, waiting: a running one waits again once it
+/// ends, and one that has the whole Title to search yet needs nothing more. In the
+/// transaction that ends the search held back, so a restart loses none.
+pub(crate) fn owe(
+    transaction: &Connection,
+    kinds: &Kinds,
+    title_id: &TitleId,
+    owed: Vec<OwedSearch>,
+    wait: SearchWait,
+) -> Result<(), StoreError> {
+    if owed.is_empty() {
+        return Ok(());
+    }
+    let waiting: Option<TaskId> = transaction
+        .query_row(
+            "SELECT id FROM task WHERE json_extract(body, '$.change.title_id') = ?1
+                 AND json_extract(body, '$.change.kind') = ?2
+                 AND json_extract(body, '$.state') IN ('queued', 'running') LIMIT 1",
+            params![title_id.as_str(), TITLE_SEARCH],
+            |row| row.get(0),
+        )
+        .optional()?;
+    let Some(id) = waiting else {
+        let mut task = TaskRecord::new(search_change(title_id.clone()), OWN);
+        task.owed = owed;
+        task.waits = Some(wait.into());
+        let run = waiting_run(transaction, kinds)?.unwrap_or_else(|| task.id.clone());
+        return insert(transaction, &run, &task);
+    };
+    let (_, mut task) = read(transaction, &id)?;
+    if task.state == TaskState::Queued && task.owed.is_empty() {
+        return Ok(());
+    }
+    for search in owed {
+        match (task.owed.iter_mut()).find(|known| known.part_ids == search.part_ids) {
+            Some(known) if known.trackers.is_empty() || search.trackers.is_empty() => {
+                known.trackers.clear();
+            }
+            Some(known) => {
+                for tracker in search.trackers {
+                    if !known.trackers.contains(&tracker) {
+                        known.trackers.push(tracker);
+                    }
+                }
+            }
+            None => task.owed.push(search),
+        }
+    }
+    sooner(&mut task, wait);
+    write(transaction, &task)
+}
+
+/// `task` waits for `wait`, or for what it waits for already when that ends first.
+fn sooner(task: &mut TaskRecord, wait: SearchWait) {
+    let known = (task.waits.as_ref()).and_then(|known| date::seconds(&known.until));
+    if known.is_none_or(|known| wait.until < known) {
+        task.waits = Some(wait.into());
+    }
+}
+
+/// The running Task goes back to waiting once it ends.
+pub(crate) fn set_waits(
+    connection: &Connection,
+    id: &TaskId,
+    wait: SearchWait,
+) -> Result<(), StoreError> {
+    let (_, mut task) = read(connection, id)?;
+    sooner(&mut task, wait);
+    write(connection, &task)
+}
+
+/// `search` is made: the Task owes it no more.
+pub(crate) fn settle_owed(
+    connection: &Connection,
+    id: &TaskId,
+    search: &OwedSearch,
+) -> Result<(), StoreError> {
+    let (_, mut task) = read(connection, id)?;
+    task.owed.retain(|owed| owed != search);
+    write(connection, &task)
+}
+
+fn insert(connection: &Connection, run: &TaskId, task: &TaskRecord) -> Result<(), StoreError> {
+    connection.execute(
+        "INSERT INTO task (id, run, body) VALUES (?1, ?2, ?3)",
+        params![task.id.as_str(), run.as_str(), record::encode(task)?],
+    )?;
+    counted(connection, run, task, None)
 }
 
 /// Stores the running Task's alive mark.
@@ -962,6 +1158,10 @@ impl Engine {
     pub async fn run_tasks(&self) {
         let mut working = tokio::task::JoinSet::new();
         loop {
+            if let Err(error) = self.wake_searches().await {
+                tracing::error!(%error, "reading the searches that wait");
+                self.wake_at(Some(self.now() + ALIVE_EVERY.as_secs().cast_signed()));
+            }
             // Registered before the takes, so a Task queued meanwhile is not missed.
             let queued = self.inner.tasks.notified();
             loop {
@@ -993,7 +1193,7 @@ impl Engine {
                 }
                 () = queued => {}
                 // A silent Task's place frees on the clock.
-                () = tokio::time::sleep(ALIVE_EVERY) => {}
+                () = tokio::time::sleep(self.wakes_in()) => {}
             }
         }
     }
@@ -1005,8 +1205,10 @@ impl Engine {
             None => Err(format!("no Task kind {}", task.change.kind)),
         };
         let id = task.id.clone();
-        if let Err(error) = self.inner.store.call(move |c| end(c, &id, outcome)).await {
-            tracing::error!(%error, task = %task.id, "ending a Task");
+        match self.inner.store.call(move |c| end(c, &id, outcome)).await {
+            Ok(TaskState::Queued) => return self.searches_owed(),
+            Ok(_) => {}
+            Err(error) => tracing::error!(%error, task = %task.id, "ending a Task"),
         }
         self.tasks_changed();
     }
@@ -1073,8 +1275,87 @@ impl Engine {
             let queued = self.inner.tasks.notified();
             self.run_tasks().await;
             self.prune_tasks(date::now_seconds()).await;
-            queued.await;
+            tokio::select! {
+                () = queued => {}
+                () = tokio::time::sleep(self.wakes_in()), if self.wakes_at().is_some() => {}
+            }
         }
+    }
+
+    /// Reads what each queued `title.search` waits for, once the first wait ends or a minute
+    /// passed: a saved limit or a new Tracker may end one early.
+    async fn wake_searches(&self) -> Result<(), StoreError> {
+        let now = self.now();
+        if self.wakes_at().is_none_or(|at| at > now) {
+            return Ok(());
+        }
+        // Cleared before the read, so a search owed meanwhile wakes it again.
+        self.wake_at(None);
+        let kinds = self.kinds();
+        let queued: Vec<TaskRecord> = (self.inner.store)
+            .call(move |c| match waiting_run(c, &kinds)? {
+                Some(run) => queued_searches(c, &run),
+                None => Ok(Vec::new()),
+            })
+            .await?;
+        let asked: Vec<(TitleId, Vec<OwedSearch>)> = (queued.iter())
+            .filter_map(|task| Some((task.change.title_id.clone()?, task.owed.clone())))
+            .collect();
+        let waits = self.search_waits(&asked).await?;
+        let first = waits.iter().flatten().map(|wait| wait.until).min();
+        let moved: Vec<(TaskId, Option<TaskWait>)> = (queued.iter().zip(waits))
+            .filter(|(task, wait)| !same_wait(task.waits.as_ref(), wait.as_ref()))
+            .map(|(task, wait)| (task.id.clone(), wait.map(TaskWait::from)))
+            .collect();
+        if let Some(first) = first {
+            let at = first.clamp(now + 1, now + ALIVE_EVERY.as_secs().cast_signed());
+            self.wake_at(Some(self.wakes_at().map_or(at, |owed| owed.min(at))));
+        }
+        if moved.is_empty() {
+            return Ok(());
+        }
+        (self.inner.store)
+            .call(move |c| {
+                let transaction = c.transaction()?;
+                for (id, wait) in moved {
+                    let (_, mut task) = read(&transaction, &id)?;
+                    if task.state == TaskState::Queued {
+                        task.waits = wait;
+                        write(&transaction, &task)?;
+                    }
+                }
+                transaction.commit()?;
+                Ok(())
+            })
+            .await?;
+        self.inner.bus.nudge(Nudge::Task);
+        Ok(())
+    }
+
+    fn wakes_at(&self) -> Option<i64> {
+        *(self.inner.searches_wake_at.lock()).unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn wake_at(&self, at: Option<i64>) {
+        *(self.inner.searches_wake_at.lock()).unwrap_or_else(PoisonError::into_inner) = at;
+    }
+
+    /// How long until [`Engine::wake_searches`] reads again, at most a minute.
+    fn wakes_in(&self) -> Duration {
+        let left = self
+            .wakes_at()
+            .map(|at| at.saturating_sub(self.now()).max(1));
+        left.map_or(ALIVE_EVERY, |left| {
+            Duration::from_secs(left.unsigned_abs()).min(ALIVE_EVERY)
+        })
+    }
+
+    /// A `title.search` waits: every queued one is read for the same wait before the next
+    /// starts.
+    pub(crate) fn searches_owed(&self) {
+        let next = self.now();
+        self.wake_at(Some(self.wakes_at().map_or(next, |at| at.min(next))));
+        self.tasks_changed();
     }
 
     pub(crate) fn tasks_changed(&self) {
@@ -1136,6 +1417,7 @@ fn list(
             last_alive_at: task.last_alive_at,
             ended_at: task.ended_at,
             reason: task.reason,
+            waits: task.waits,
         })
     };
     // Running, then queued oldest first, then ended last queued first; each part an index walk.

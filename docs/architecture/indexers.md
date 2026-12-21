@@ -277,6 +277,12 @@
 **Because:** a fixed instant needs one count and one day number per Tracker. A rolling window would need a time for every call. A wait of hours would hold a Feed poll or a tick that has other work to do, and the poll and search loops already try again on their own schedule.
 **Revisit if:** a tracker counts a rolling day and Bowerbird runs close to its quota (set `daily` one `at_once` below the tracker's number).
 
+### A search its Tracker's limits hold back waits as a Task ([#3179](https://github.com/delicatematter/bowerbird/issues/3179))
+**Chose:** `search_wait` says why a Tracker takes no search now and until when: a pause, a next turn past the longest wait, a spent quota. A Job no Tracker took ends canceled, and one some took ends as usual. Either way what is left, its Parts and the Trackers still to ask, is written on the Title's `title.search` Task in the transaction that ends the Job. The Task stays queued with `waits`; the queue skips it, and reads the waits again when the first ends, at most a minute apart. A site's 503 with no Retry-After pauses a Tracker as a 429 does. Pauses in a row double, from a minute to an hour.
+**Over:** the Job staying running until the Tracker answers; a new Job state; failing and leaving it to the Schedules.
+**Because:** a running Job holds its Parts, so a Feed's Release could not start one, and what the other Trackers found would wait. The queue already survives a restart, shows on every page and can be canceled. A Schedule reaches a held film only when the backlog search does, which may be weeks.
+**Revisit if:** a site down for days answers 503 and has no Feed: its searches wait quietly, with no Warning.
+
 ### A call that never connects spends no quota ([#1523](https://github.com/delicatematter/bowerbird/issues/1523))
 **Chose:** a request that fails to connect (DNS, refused, connect timeout, TLS) gives its charge back to the day's quota. Its turn of the pace stays spent. Any answer counts, even a 5xx.
 **Over:** counting every turn.

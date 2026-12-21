@@ -29,6 +29,7 @@ import {
   ATTEMPT_OUTCOME_LABEL,
   WANT_STATE_LABEL,
   QUOTA_SPENT_LABEL,
+  WAITING_LABEL,
   clientSays,
   momentLabel,
   COPY_WORDS,
@@ -324,6 +325,11 @@ export function QuotaSpent({ resetsAt }: { resetsAt: string }) {
   return <Joined parts={[QUOTA_SPENT_LABEL, <>resets <When at={resetsAt} due /></>]} />;
 }
 
+/** A search its Trackers' limits hold back, and when it goes on. */
+export function Waiting({ until }: { until: string }) {
+  return <Joined parts={[WAITING_LABEL, <When at={until} due />]} />;
+}
+
 const streamed = (download: DownloadShown): download is DownloadProgress => "part_ids" in download;
 
 /**
@@ -595,7 +601,13 @@ export function AttemptFacts({ want, missed = [] }: { want: WantDetail; missed?:
         <>
           <dt>Next {tried}</dt>
           <dd>
-            {want.not_searched === "quota_spent" ? <QuotaSpent resetsAt={next} /> : <When at={next} due />}
+            {want.not_searched === "quota_spent" ? (
+              <QuotaSpent resetsAt={next} />
+            ) : want.not_searched === "rate_limited" ? (
+              <Waiting until={next} />
+            ) : (
+              <When at={next} due />
+            )}
           </dd>
         </>
       )}

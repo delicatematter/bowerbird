@@ -771,6 +771,9 @@ impl Operation for WantSearch {
         }
         // The plan's refusal: no Job is started only to fail.
         if let Some(why) = self.engine.not_searched(&title_id).await? {
+            if input.release_name.is_none() {
+                self.engine.owe_title(&title_id, why).await?;
+            }
             return Ok(WantSearchOutput {
                 jobs: Vec::new(),
                 part_ids: Vec::new(),
@@ -929,7 +932,10 @@ impl Operation for WarningAnswerOp {
         let (jobs, not_searched) = match wanted {
             None => (Vec::new(), None),
             Some(title_id) => match self.engine.not_searched(&title_id).await? {
-                Some(why) => (Vec::new(), Some(why)),
+                Some(why) => {
+                    self.engine.owe_title(&title_id, why).await?;
+                    (Vec::new(), Some(why))
+                }
                 None => (self.engine.search_title(title_id).await?, None),
             },
         };

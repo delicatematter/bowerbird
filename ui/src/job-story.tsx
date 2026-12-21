@@ -2,7 +2,7 @@
 // Ids and Step names stay in `job_get` for agents.
 import { Th } from "./columns";
 import type { ReactNode } from "react";
-import { Empty, QuotaSpent, ReleaseName, sameRelease, When } from "./common";
+import { Empty, QuotaSpent, ReleaseName, sameRelease, Waiting, When } from "./common";
 import { ChoosingTable } from "./choosing";
 import { foundCount } from "./found-count";
 import { Comparisons, FileCompared } from "./comparison";
@@ -274,6 +274,7 @@ function Steps({ steps }: { steps: StepResult[] }) {
 function Outcome({ step }: { step: StepResult }) {
   if (step.detail?.name === "missed") return <MissedWords missed={step.detail.missed} />;
   if (step.detail?.name === "quota_spent") return <QuotaSpent resetsAt={step.detail.resets_at} />;
+  if (step.detail?.name === "rate_limited") return <Waiting until={step.detail.until} />;
   if (step.detail?.name === "needs_help") {
     return (
       <>

@@ -16,6 +16,7 @@ use bowerbird_core::id::UserId;
 use bowerbird_core::id::{AdapterId, IndexerId, ReleaseId};
 use bowerbird_core::plugin::{DropReason, FailingCause, FetchedLink, IndexerProtocol, SearchQuery};
 use bowerbird_core::store::Store;
+use bowerbird_core::want::NotSearched;
 use bowerbird_core::{
     Access, CallContext, Caller, ErrorKind, EventBus, ExternalIds, Kind, OperationError, Registry,
 };
@@ -759,6 +760,23 @@ async fn a_4xx_page_is_an_answer() {
     }
 }
 
+/// #3179: a 503 that names no wait pauses the Tracker as a 429 does: its searches are held,
+/// and the next call asks the site nothing.
+#[tokio::test]
+async fn a_503_pauses_the_tracker() {
+    let run = Run::new(&[("other", &answering(503, true))]).await;
+    let other = run.indexer("other");
+    assert_eq!(other.search_wait().await, None);
+    let error = other.feed_page(None).await.unwrap_err();
+    assert!(error.message.contains("HTTP 503"), "{error:?}");
+    let wait = other.search_wait().await.unwrap();
+    assert_eq!(wait.why, NotSearched::RateLimited);
+    let left = wait.until - bowerbird_core::date::now_seconds();
+    assert!((50..=61).contains(&left), "{left}");
+    let refused = other.feed_page(None).await.unwrap_err();
+    assert!(refused.retry_after.is_some(), "{refused:?}");
+}
+
 /// #1656: a sign-in step's error page reads as a Feed page's does. A 401 or 403 is a
 /// refused sign-in, held. Any other 4xx but 408 means the Adapter is out of step. A 408 or
 /// a 5xx went unanswered. Once the password was sent, every failure is held.
@@ -804,7 +822,9 @@ source: |
             assert!(error.message.contains(&format!("HTTP {code}")), "{case}");
             let _ = run.indexer("challenged").feed_page(None).await;
             let tries = run.arrived.load(Ordering::SeqCst);
-            assert_eq!(tries, if held { 1 } else { 2 }, "{case}");
+            // A 503 pauses the Tracker, so its next call does not reach the site.
+            let once = held || code == 503;
+            assert_eq!(tries, if once { 1 } else { 2 }, "{case}");
         }
     }
 }

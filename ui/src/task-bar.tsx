@@ -2,7 +2,7 @@
 // Its list opens over the page, so nothing under it moves.
 import { useEffect, useRef, useState } from "react";
 import { call } from "./api";
-import { Bar, toOperationError, useLoad, When } from "./common";
+import { Bar, Joined, toOperationError, useLoad, Waiting, When } from "./common";
 import { Help } from "./help";
 import { MoreOnScroll, usePagedList } from "./paged-list";
 import type { LiveMessage } from "./live";
@@ -37,6 +37,8 @@ export function TaskBar() {
   const waiting = queued + running.length;
   if (waiting === 0) return null;
   const ended = total - waiting;
+  // With nothing running, the queue may only wait for its Trackers.
+  const next = running.length === 0 ? run.value.items[0] : undefined;
   return (
     <div className="task-bar">
       <div ref={bar} className="task-box">
@@ -46,6 +48,7 @@ export function TaskBar() {
             {ended} / {total}
           </span>
           <span className="task-names">
+            {next?.waits && <Joined parts={[nameOf(next), <Waiting until={next.waits.until} />]} />}
             {running.map((task) => (
               <span key={task.id}>{[nameOf(task), task.searching && SEARCHING].filter(Boolean).join(" · ")}</span>
             ))}
@@ -104,7 +107,7 @@ function TaskRow({ task }: { task: Task }) {
       <td>
         <div className="task-end">
           <span>
-            {task.searching ? SEARCHING : TASK_WORDS[task.state]}
+            {task.waits ? <Waiting until={task.waits.until} /> : task.searching ? SEARCHING : TASK_WORDS[task.state]}
             {task.state === "running" && task.last_alive_at && (
               <span className="task-alive">
                 {" · "}

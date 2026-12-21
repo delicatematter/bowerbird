@@ -1,6 +1,6 @@
 //! Jobs and their step results, stored as records (`JobRecord`, `StepRecord`).
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::str::FromStr;
 use std::time::Duration;
 
@@ -31,6 +31,7 @@ use serde::{Deserialize, Serialize};
 use crate::decide::{self, Holder};
 use crate::pacing::PastJob;
 use crate::refusal::{self, NewRefusal};
+use crate::task::Owed;
 
 pub const TABLES: Tables = Tables {
     area: "engine",
@@ -573,6 +574,8 @@ pub enum StepDetail {
     },
     /// On a [`QUOTA_STEP`]: when the first of its Trackers' spent quotas resets, RFC 3339, UTC.
     QuotaSpent { resets_at: String },
+    /// On a [`RATE_LIMIT_STEP`]: when the first of its Trackers takes a search again, RFC 3339, UTC.
+    RateLimited { until: String },
 }
 
 impl StepDetail {
@@ -780,6 +783,8 @@ pub(crate) struct Transition {
     /// The Job waits at Search for its Title's seasons not yet searched, then judges these
     /// Releases it found instead of searching again (#3044).
     pub waits_with: Option<Vec<Release>>,
+    /// The search its Trackers' limits held back, queued as a Task in the same write.
+    pub owed: Option<Owed>,
 }
 
 /// [`SeedingOut`] before it is dated.
@@ -830,6 +835,10 @@ pub(crate) const SHADOW_STEP: &str = "shadow";
 
 /// The Step of a Job that ended asking no Tracker, every one used for it out of its daily quota.
 pub(crate) const QUOTA_STEP: &str = "quota";
+
+/// As [`QUOTA_STEP`], the first of its Trackers to take a search again kept back by its pace or
+/// a pause the site asked for.
+pub(crate) const RATE_LIMIT_STEP: &str = "rate limit";
 
 /// The [`SHADOW_STEP`] reason of a Shadow choice that, judged again, is no longer taken.
 pub const JUDGED_NOT_TAKEN: &str = "judged again: not taken";
@@ -1715,6 +1724,37 @@ fn fold(connection: &Connection, job: &Job) -> Result<Option<JobId>, StoreError>
     Ok(Some(previous))
 }
 
+/// `trackers`, which the Job's search left out, answered since: its Missed names them no more.
+pub(crate) fn answered_later(
+    connection: &Connection,
+    job_id: &JobId,
+    trackers: &BTreeSet<IndexerId>,
+) -> Result<(), StoreError> {
+    let stored: Option<(String, String)> = connection
+        .query_row(
+            "SELECT id, body FROM step_result WHERE job_id = ?1
+                 AND json_extract(body, '$.detail.name') = 'missed' ORDER BY id DESC LIMIT 1",
+            [job_id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?;
+    let Some((id, body)) = stored else {
+        return Ok(());
+    };
+    let mut record: StepRecord = record::decode("step_result", &id, &body)?;
+    if let Some(StepDetail::Missed { missed }) = &mut record.step.detail {
+        let named = missed.unsearched.len();
+        missed.unsearched.retain(|id| !trackers.contains(id));
+        missed.asked += named - missed.unsearched.len();
+        missed.write_words();
+    }
+    connection.execute(
+        "UPDATE step_result SET body = ?2 WHERE id = ?1",
+        params![record.id.as_str(), record::encode(&record)?],
+    )?;
+    Ok(())
+}
+
 fn record_step(
     connection: &Connection,
     job_id: &JobId,
@@ -2384,6 +2424,28 @@ pub(crate) fn season_asked(
     Ok(asked)
 }
 
+/// The Trackers that answered a search for the Part after `since`.
+pub(crate) fn answered_since(
+    connection: &Connection,
+    part_id: &PartId,
+    since: i64,
+) -> Result<HashSet<IndexerId>, StoreError> {
+    let mut statement = connection.prepare(
+        "SELECT DISTINCT json_extract(step_result.body, '$.detail.indexer_ids[0]')
+         FROM job_part JOIN step_result ON step_result.job_id = job_part.job_id
+         WHERE job_part.part_id = ?1
+             AND unixepoch(json_extract(step_result.body, '$.happened_at')) > ?2
+             AND json_extract(step_result.body, '$.outcome') = 'ok'
+             AND json_extract(step_result.body, '$.detail.name') = 'searched'
+             AND json_extract(step_result.body, '$.detail.feed') = 0",
+    )?;
+    let answered = statement
+        .query_map((part_id, since), |row| row.get::<_, String>(0))?
+        .map(|id| id.map(IndexerId::new))
+        .collect::<Result<_, _>>()?;
+    Ok(answered)
+}
+
 /// The Title's newest Tracker search: its Job and when it searched, with every `rule chain`
 /// step recorded since, oldest first.
 pub(crate) fn last_search(
@@ -3004,6 +3066,7 @@ mod tests {
             listed: false,
             stopped: false,
             waits_with: None,
+            owed: None,
         }
     }
 

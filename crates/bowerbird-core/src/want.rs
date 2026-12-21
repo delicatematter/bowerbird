@@ -171,6 +171,9 @@ text_enum! {
         Canceled = "canceled",
         /// Every Tracker used for it spent its daily quota: its `search_at` is the first reset.
         QuotaSpent = "quota_spent",
+        /// Every Tracker used for it asked for a pause or has no free turn soon: its
+        /// `search_at` is when the first takes a search again.
+        RateLimited = "rate_limited",
     }
 }
 
@@ -186,6 +189,11 @@ impl NotSearched {
         unplaceable
     }
 
+    /// Whether the search waits for its Trackers' limits and goes on by itself.
+    pub const fn waits(self) -> bool {
+        matches!(self, Self::QuotaSpent | Self::RateLimited)
+    }
+
     /// As an Event's `change` says it.
     pub const fn words(self) -> &'static str {
         match self {
@@ -195,8 +203,16 @@ impl NotSearched {
             Self::NoPlace => "no place",
             Self::Canceled => "canceled",
             Self::QuotaSpent => "quota spent",
+            Self::RateLimited => "rate limited",
         }
     }
+}
+
+/// A Tracker takes no search now, by its limits: why, and until when, Unix seconds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SearchWait {
+    pub why: NotSearched,
+    pub until: i64,
 }
 
 /// A Job choosing for some of a Want's Parts: what it has seen and when it chooses.

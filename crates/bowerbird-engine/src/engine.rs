@@ -7,7 +7,8 @@ use std::time::{Duration, Instant};
 
 use bowerbird_core::confined;
 use bowerbird_core::id::{
-    IndexerId, JobId, MediaFileId, MediaPathId, PartId, ProfileId, ReleaseId, TitleId, WantId,
+    IndexerId, JobId, MediaFileId, MediaPathId, PartId, ProfileId, ReleaseId, TaskId, TitleId,
+    WantId,
 };
 use bowerbird_core::plugin::{
     Blame, ClientDownload, ClientDownloadId, ClientState, Container, DestinationPath,
@@ -19,6 +20,7 @@ use bowerbird_core::plugin::{
 use bowerbird_core::reading::{Evidence, Orders, PackRead, Read};
 use bowerbird_core::start::{self, START_WAITS};
 use bowerbird_core::store::{Store, StoreError, event_log};
+use bowerbird_core::want::SearchWait;
 use bowerbird_core::{
     ChosenWhy, ErrorKind, Event, EventBus, ExternalIds, FileComparison, FileFact, FileFacts,
     Frequency, Incomplete, Kind, LanguagePoints, Languages, Level, Library, LibraryPath, Mode,
@@ -65,6 +67,7 @@ use crate::scoring_settings::ScoringSettings;
 use crate::seeding;
 use crate::stall::{self, Watch};
 use crate::storage_settings::StorageSettings;
+use crate::task::{self, Owed, OwedSearch};
 use crate::transfer::{self, Transfer};
 use crate::verify;
 
@@ -188,6 +191,9 @@ pub(crate) struct Inner {
     /// A handler for each Task kind (`task_handlers::HANDLERS`).
     pub(crate) task_handlers: Vec<&'static dyn crate::task_handlers::TaskHandler>,
     pub(crate) task_clock: crate::task::TaskClock,
+    /// When the waiting `title.search` Tasks are read again, by `task_clock`; none while none
+    /// waits.
+    pub(crate) searches_wake_at: std::sync::Mutex<Option<i64>>,
     /// Each Title whose Tuner search runs, or whose last one failed (#2845). A restart forgets
     /// both: the next ask searches.
     pub(crate) tuner_searches:
@@ -730,6 +736,8 @@ impl Engine {
                 tasks: Notify::new(),
                 task_handlers: crate::task_handlers::HANDLERS.to_vec(),
                 task_clock: crate::task::TaskClock::new(),
+                // A restart may have left some waiting.
+                searches_wake_at: std::sync::Mutex::new(Some(0)),
                 tuner_searches: std::sync::Mutex::default(),
             }),
         }
@@ -1752,12 +1760,12 @@ impl Engine {
     /// search, paced as `search_due` paces it, and the backlog search's turn, as its queue
     /// stands. None for a Title no Job may start for, or whose every wanted Part is being
     /// searched. A `missing_search` run not yet started is not foreseen: the backlog search
-    /// covers those Parts. A Title whose every Tracker spent its quota starts when the first
-    /// resets; those are the second answer.
+    /// covers those Parts. A Title whose every Tracker waits for its limits starts when the
+    /// first takes a search again; those are the second answer.
     async fn search_starts(
         &self,
         now: i64,
-    ) -> Result<(HashMap<TitleId, i64>, HashSet<TitleId>), StoreError> {
+    ) -> Result<(HashMap<TitleId, i64>, HashMap<TitleId, NotSearched>), StoreError> {
         let settings = self.inner.schedule_settings.get();
         let catch_up = self.catch_up(now).await?;
         let since = *self.inner.missing_search_since.lock().await;
@@ -1824,9 +1832,11 @@ impl Engine {
                 sooner(title_id, at);
             }
         }
-        let quota_spent = spent.keys().cloned().collect();
-        starts.extend(spent);
-        Ok((starts, quota_spent))
+        let held = (spent.iter())
+            .map(|(id, wait)| (id.clone(), wait.why))
+            .collect();
+        starts.extend(spent.into_iter().map(|(id, wait)| (id, wait.until)));
+        Ok((starts, held))
     }
 
     /// [`Engine::search_starts`] for the Want reads, which the store area registers.
@@ -1835,12 +1845,12 @@ impl Engine {
         Arc::new(move || {
             let engine = engine.clone();
             Box::pin(async move {
-                let (starts, quota_spent) = engine.search_starts(date::now_seconds()).await?;
+                let (starts, held) = engine.search_starts(date::now_seconds()).await?;
                 Ok(want::SearchStarts {
                     at: (starts.into_iter())
                         .map(|(id, at)| (id, date::timestamp(at)))
                         .collect(),
-                    quota_spent,
+                    held,
                 })
             })
         })
@@ -2497,6 +2507,17 @@ impl Engine {
         Ok(())
     }
 
+    /// The Trackers that take no search now, by their limits.
+    async fn tracker_waits(&self) -> BTreeMap<IndexerId, SearchWait> {
+        let mut waits = BTreeMap::new();
+        for (id, indexer) in (self.inner.plugins.indexers)() {
+            if let Some(wait) = indexer.search_wait().await {
+                waits.insert(id, wait);
+            }
+        }
+        waits
+    }
+
     /// Those of the Titles no Tracker can take a search for now: no Job searches for them.
     async fn untracked(
         &self,
@@ -2513,12 +2534,7 @@ impl Engine {
                     .collect::<Result<Vec<_>, _>>()
             })
             .await?;
-        let mut spent = BTreeMap::new();
-        for (id, indexer) in &indexers {
-            if let Some(at) = indexer.searches_reset_at().await {
-                spent.insert(id, at);
-            }
-        }
+        let waits = self.tracker_waits().await;
         Ok(titles
             .into_iter()
             .filter_map(|title| {
@@ -2529,21 +2545,58 @@ impl Engine {
                 if used.is_empty() {
                     return Some((title.id, Untracked::NoTracker));
                 }
-                let resets: Option<Vec<i64>> =
-                    used.iter().map(|id| spent.get(id).copied()).collect();
-                let first = resets?.into_iter().min()?;
-                Some((title.id, Untracked::QuotaSpent(first)))
+                let first = first_wait(&waits, used)?;
+                Some((title.id, Untracked::Waits(first)))
+            })
+            .collect())
+    }
+
+    /// Until when each of the queued `title.search` Tasks waits, by its Title and what it owes;
+    /// none for one with a Tracker to ask now.
+    pub(crate) async fn search_waits(
+        &self,
+        tasks: &[(TitleId, Vec<OwedSearch>)],
+    ) -> Result<Vec<Option<SearchWait>>, StoreError> {
+        let waits = self.tracker_waits().await;
+        if waits.is_empty() {
+            return Ok(vec![None; tasks.len()]);
+        }
+        let titles = tasks.iter().map(|(title_id, _)| title_id.clone()).collect();
+        let untracked = self.untracked(titles).await?;
+        let whole = |title_id: &TitleId| match untracked.get(title_id) {
+            Some(Untracked::Waits(wait)) => Some(*wait),
+            _ => None,
+        };
+        Ok((tasks.iter())
+            .map(|(title_id, owed)| {
+                if owed.is_empty() {
+                    return whole(title_id);
+                }
+                let each: Option<Vec<SearchWait>> = (owed.iter())
+                    .map(|search| match &search.trackers[..] {
+                        [] => whole(title_id),
+                        trackers => first_wait(&waits, trackers),
+                    })
+                    .collect();
+                each?.into_iter().min_by_key(|wait| wait.until)
             })
             .collect())
     }
 
     /// [`backlog_wanted`]'s two lists without the Parts of a Title [`Engine::unplaceable`] or
     /// [`Engine::untracked`] names: else one searched longest ago heads the queue every time.
-    /// Last, the Titles left out for spent quota, and when the first resets.
+    /// Last, the Titles left out while their Trackers wait, and the first wait to end.
     async fn searchable(
         &self,
         (wanted, last): (Vec<WantedPart>, Vec<WantedPart>),
-    ) -> Result<(Vec<WantedPart>, Vec<WantedPart>, BTreeMap<TitleId, i64>), StoreError> {
+    ) -> Result<
+        (
+            Vec<WantedPart>,
+            Vec<WantedPart>,
+            BTreeMap<TitleId, SearchWait>,
+        ),
+        StoreError,
+    > {
         let title_ids: BTreeSet<TitleId> = (wanted.iter().chain(&last))
             .map(|w| w.part.title_id.clone())
             .collect();
@@ -2560,7 +2613,7 @@ impl Engine {
         let spent = (untracked.iter())
             .filter(|(id, _)| !unplaceable.contains_key(*id))
             .filter_map(|(id, why)| match why {
-                Untracked::QuotaSpent(at) => Some((id.clone(), *at)),
+                Untracked::Waits(wait) => Some((id.clone(), *wait)),
                 Untracked::NoTracker => None,
             })
             .collect();
@@ -2728,6 +2781,192 @@ impl Engine {
         Ok(())
     }
 
+    /// What [`Engine::search_title`] would search, queued while the Title's Trackers wait
+    /// (`why`, from [`Engine::not_searched`]): an ask waits for them, not for a Schedule.
+    pub(crate) async fn owe_title(
+        &self,
+        title_id: &TitleId,
+        why: NotSearched,
+    ) -> Result<(), StoreError> {
+        if !why.waits() {
+            return Ok(());
+        }
+        let wait = match self
+            .untracked(BTreeSet::from([title_id.clone()]))
+            .await?
+            .get(title_id)
+        {
+            Some(Untracked::Waits(wait)) => *wait,
+            // It ended meanwhile.
+            _ => SearchWait {
+                why,
+                until: date::now_seconds(),
+            },
+        };
+        let profiles = self.inner.plugins.profiles.clone();
+        let languages = self.listed_languages();
+        let (when_done, kinds) = (self.when_done(), self.kinds());
+        let id = title_id.clone();
+        (self.inner.store)
+            .call(move |c| {
+                let transaction = c.transaction()?;
+                job::forget_picks(&transaction, &id)?;
+                job::forget_stops(&transaction, &id)?;
+                let title = want::title(&transaction, &id)?;
+                let groups = search_now(&transaction, &profiles, (&languages, when_done), &title)?;
+                let owed = groups.into_iter().map(OwedSearch::whole).collect();
+                task::owe(&transaction, &kinds, &id, owed, wait)?;
+                transaction.commit()?;
+                Ok(())
+            })
+            .await?;
+        self.searches_owed();
+        Ok(())
+    }
+
+    /// Runs a `title.search` Task: what it owes, else its whole Title once. While every
+    /// Tracker for that waits, the Task is marked to wait, and starts nothing.
+    pub(crate) async fn search_queued(
+        &self,
+        task_id: &TaskId,
+        title_id: &TitleId,
+        owed: &[OwedSearch],
+    ) -> Result<(), OperationError> {
+        if !owed.is_empty() {
+            return Ok(self.search_owed(task_id, title_id, owed).await?);
+        }
+        let asked = [(title_id.clone(), Vec::new())];
+        if let [Some(wait)] = self.search_waits(&asked).await?[..] {
+            return Ok(self.task_waits(task_id, wait).await?);
+        }
+        self.search_title_once(title_id.clone()).await
+    }
+
+    async fn task_waits(&self, id: &TaskId, wait: SearchWait) -> Result<(), StoreError> {
+        let id = id.clone();
+        (self.inner.store)
+            .call(move |c| task::set_waits(c, &id, wait))
+            .await
+    }
+
+    /// Runs the searches a `title.search` Task owes. One whose Trackers still wait stays owed,
+    /// and the Task waits again.
+    async fn search_owed(
+        &self,
+        task_id: &TaskId,
+        title_id: &TitleId,
+        owed: &[OwedSearch],
+    ) -> Result<(), StoreError> {
+        for owed in owed {
+            let (id, title, search) = (task_id.clone(), title_id.clone(), owed.clone());
+            let left = (self.inner.store)
+                .call(move |c| {
+                    let transaction = c.transaction()?;
+                    let removed = want::title(&transaction, &title)?.removed;
+                    let left = if removed {
+                        None
+                    } else {
+                        search.left(&transaction)?
+                    };
+                    if left.is_none() {
+                        task::settle_owed(&transaction, &id, &search)?;
+                        transaction.commit()?;
+                    }
+                    Ok(left)
+                })
+                .await?;
+            let Some(search) = &left else {
+                continue;
+            };
+            let asked = [(title_id.clone(), vec![search.clone()])];
+            if let [Some(wait)] = self.search_waits(&asked).await?[..] {
+                self.task_waits(task_id, wait).await?;
+                continue;
+            }
+            // Whole, a Job searches it; else the Trackers left out are asked here, and a Job
+            // judges only what they found, as the others answered already.
+            let found = if search.trackers.is_empty() {
+                FoundOwed::default()
+            } else {
+                self.ask_owed(title_id, search).await?
+            };
+            let (id, title, owed) = (task_id.clone(), title_id.clone(), owed.clone());
+            let search = search.clone();
+            let (offered, answered) = (found.releases.clone(), found.answered);
+            let kinds = self.kinds();
+            let started = (self.inner.store)
+                .call(move |c| {
+                    let transaction = c.transaction()?;
+                    task::settle_owed(&transaction, &id, &owed)?;
+                    if let Some(job_id) = &search.job_id {
+                        job::answered_later(&transaction, job_id, &answered)?;
+                    }
+                    if let Some(again) = found.again {
+                        task::owe(&transaction, &kinds, &title, vec![again.search], again.wait)?;
+                    }
+                    let started = if search.trackers.is_empty() || !offered.is_empty() {
+                        let found_by = search.job_id.as_ref();
+                        let groups = std::slice::from_ref(&search.part_ids);
+                        job::start_in(&transaction, &title, groups, &offered, found_by)?
+                    } else {
+                        Vec::new()
+                    };
+                    transaction.commit()?;
+                    Ok(started)
+                })
+                .await?;
+            self.started(started.iter().map(|job| &job.id));
+            // A Job that holds the Parts takes them as it takes a Feed's.
+            let started: Vec<JobId> = started.into_iter().map(|job| job.id).collect();
+            self.offer_to_jobs(title_id, &started, found.releases, date::now_seconds())
+                .await?;
+        }
+        Ok(())
+    }
+
+    /// Asks the Trackers whose limits held back `search` for its Parts.
+    async fn ask_owed(
+        &self,
+        title_id: &TitleId,
+        search: &OwedSearch,
+    ) -> Result<FoundOwed, StoreError> {
+        let id = title_id.clone();
+        let (title, parts) = (self.inner.store)
+            .call(move |c| Ok((want::title(c, &id)?, want::parts(c, &id)?)))
+            .await?;
+        let held: Vec<Part> = (parts.iter())
+            .filter(|part| search.part_ids.contains(&part.id) && part.state != PartState::Skipped)
+            .cloned()
+            .collect();
+        if held.is_empty() {
+            return Ok(FoundOwed::default());
+        }
+        let gathered = self
+            .gather(
+                &title,
+                &held,
+                (&parts, None),
+                (&[], None),
+                &mut Vec::new(),
+                date::now_seconds(),
+                Asker::Owed(&search.trackers),
+            )
+            .await;
+        let again = (gathered.held.values().min_by_key(|wait| wait.until)).map(|wait| Owed {
+            search: OwedSearch {
+                trackers: gathered.held.keys().cloned().collect(),
+                since: date::now_seconds(),
+                ..search.clone()
+            },
+            wait: *wait,
+        });
+        Ok(FoundOwed {
+            releases: gathered.found.into_iter().filter_map(Result::ok).collect(),
+            answered: gathered.answered,
+            again,
+        })
+    }
+
     /// Those of `title_ids` a `title.search` would start a search for now.
     pub(crate) async fn searched_once(
         &self,
@@ -2744,7 +2983,8 @@ impl Engine {
                 let at = (&languages[..], when_done);
                 let mut searched = Vec::new();
                 for id in title_ids {
-                    if untracked.contains_key(&id)
+                    // One whose Trackers wait is queued: its Task waits for them.
+                    if untracked.get(&id) == Some(&Untracked::NoTracker)
                         || unplaceable.contains_key(&id)
                         || want::is_not_matched(c, &id)?
                     {
@@ -2811,7 +3051,7 @@ impl Engine {
         title_id: &TitleId,
         profile_id: &ProfileId,
     ) -> Result<u32, OperationError> {
-        let searched = self.not_searched(title_id).await?.is_none();
+        let searched = !(self.not_searched(title_id).await?).is_some_and(|why| !why.waits());
         let (id, to) = (title_id.clone(), profile_id.clone());
         let profiles = self.inner.plugins.profiles.clone();
         let languages = self.listed_languages();
@@ -2853,7 +3093,7 @@ impl Engine {
         title_id: &TitleId,
         locked: bool,
     ) -> Result<u32, OperationError> {
-        if locked || self.not_searched(title_id).await?.is_some() {
+        if locked || (self.not_searched(title_id).await?).is_some_and(|why| !why.waits()) {
             return Ok(0);
         }
         let id = title_id.clone();
@@ -2889,20 +3129,6 @@ impl Engine {
             .await
     }
 
-    /// When the first quota resets, while every Tracker used for the Title spent its own.
-    async fn quota_spent(&self, title_id: &TitleId) -> Option<i64> {
-        match self.untracked(BTreeSet::from([title_id.clone()])).await {
-            Ok(untracked) => match untracked.get(title_id) {
-                Some(Untracked::QuotaSpent(at)) => Some(*at),
-                _ => None,
-            },
-            Err(error) => {
-                tracing::error!(%title_id, %error, "reading the Trackers' quotas");
-                None
-            }
-        }
-    }
-
     /// Why a search for the Title would start nothing, if it would not.
     pub(crate) async fn not_searched(
         &self,
@@ -2915,7 +3141,6 @@ impl Engine {
             .await?;
         let unplaceable = self.unplaceable(BTreeSet::from([title_id.clone()])).await?;
         let untracked = untracked.get(title_id);
-        let quota_spent = matches!(untracked, Some(Untracked::QuotaSpent(_)));
         let why = NotSearched::of(
             untracked != Some(&Untracked::NoTracker),
             !not_matched,
@@ -2923,7 +3148,10 @@ impl Engine {
                 .get(title_id)
                 .map(want::Unplaceable::not_searched),
         );
-        Ok(why.or(quota_spent.then_some(NotSearched::QuotaSpent)))
+        Ok(why.or(match untracked {
+            Some(Untracked::Waits(wait)) => Some(wait.why),
+            _ => None,
+        }))
     }
 
     /// `title_set`, and `want_set` through [`Engine::set_profile`]. A new Profile is in effect at
@@ -3010,6 +3238,9 @@ impl Engine {
                     self.inner.bus.publish(event);
                 }
                 self.started(started.iter().map(|job| &job.id));
+                if let Some(why) = unsearched {
+                    self.owe_title(&title.id, why).await?;
+                }
                 let changed = Changed {
                     change: Some(said),
                     searching: !started.is_empty(),
@@ -3022,6 +3253,9 @@ impl Engine {
         loop {
             let set = self.try_set_title(title_id.clone(), change.clone(), by.clone());
             if let Some((title, changed)) = set.await? {
+                if let Some(why) = changed.not_searched {
+                    self.owe_title(&title.id, why).await?;
+                }
                 return Ok((title, changed, None));
             }
             tracing::info!(%title_id, "the Job or its Title changed while judging; judging again");
@@ -3393,7 +3627,10 @@ impl Engine {
     ) -> Result<(Want, Option<String>), OperationError> {
         let title_id = self.matched_title(want_id.clone()).await?;
         let change = match self.not_searched(&title_id).await? {
-            Some(why) => Some(format!("not searched: {}", why.words())),
+            Some(why) => {
+                self.owe_title(&title_id, why).await?;
+                Some(format!("not searched: {}", why.words()))
+            }
             None => {
                 let id = title_id.clone();
                 let parts = self.inner.store.call(move |c| want::parts(c, &id)).await?;
@@ -3596,9 +3833,11 @@ impl Engine {
                 ),
             })),
         };
-        let Some(transition) = transition else {
+        let Some(mut transition) = transition else {
             return Ok(Advanced::Waiting);
         };
+        let owed = transition.owed.take();
+        let (owes, kinds) = (owed.is_some(), self.kinds());
         tracing::debug!(
             job_id = %job.id,
             want_id = job.want_id.as_ref().map(tracing::field::display),
@@ -3636,6 +3875,15 @@ impl Engine {
                 }
                 let applied =
                     job::apply(&transaction, &job, transition, Some(&library_config), now)?;
+                if let Some(owed) = owed {
+                    task::owe(
+                        &transaction,
+                        &kinds,
+                        &job.title_id,
+                        vec![owed.search],
+                        owed.wait,
+                    )?;
+                }
                 transaction.commit()?;
                 // After the commit and before the lock is let go: see library.md, "A scan
                 // decides what is gone under the store's lock".
@@ -3654,6 +3902,9 @@ impl Engine {
         }
         if let Some(job_id) = applied.folded {
             self.inner.bus.nudge(Nudge::Job { job_id });
+        }
+        if owes {
+            self.searches_owed();
         }
         self.started(applied.started.iter());
         self.started(applied.took_from.iter());
@@ -3767,6 +4018,7 @@ impl Engine {
         let mut releases = Vec::new();
         let mut unsearched = Vec::new();
         let mut asked = BTreeSet::new();
+        let mut held_back = BTreeMap::new();
         let Some(profile_id) = &title.profile_id else {
             steps.push(NewStepResult::new(
                 Stage::Decide,
@@ -3833,7 +4085,7 @@ impl Engine {
             ));
             releases.extend(collected.into_iter().map(|kept| kept.release));
         } else {
-            let (found, searched) = self
+            let gathered = self
                 .gather(
                     title,
                     held,
@@ -3844,8 +4096,9 @@ impl Engine {
                     Asker::Job,
                 )
                 .await;
-            asked = searched;
-            found.into_iter().for_each(|found| match found {
+            asked = gathered.answered;
+            held_back = gathered.held;
+            gathered.found.into_iter().for_each(|found| match found {
                 Ok(release) => releases.push(release),
                 Err(indexer_id) => unsearched.push(indexer_id),
             });
@@ -3866,11 +4119,21 @@ impl Engine {
         asked.extend(releases.iter().map(|release| release.indexer_id.clone()));
         let asked = asked.len();
         if asked == 0
-            && !unsearched.is_empty()
-            && let Some(resets_at) = self.quota_spent(&title.id).await
+            && unsearched.iter().all(|id| held_back.contains_key(id))
+            && let Some(wait) = first_wait(&held_back, &unsearched)
         {
-            return quota_spent(steps, resets_at);
+            return waits(steps, wait, &job.part_ids);
         }
+        // The Trackers that answered are judged now; the rest are asked once they take a search.
+        let owed = (held_back.values().min_by_key(|wait| wait.until)).map(|wait| Owed {
+            search: OwedSearch {
+                part_ids: job.part_ids.clone(),
+                trackers: held_back.keys().cloned().collect(),
+                job_id: Some(job.id.clone()),
+                since: date::now_seconds(),
+            },
+            wait: *wait,
+        });
         if judging == Judging::NewProfile {
             steps.push(NewStepResult::new(
                 Stage::Decide,
@@ -4012,6 +4275,7 @@ impl Engine {
             let found = judged.into_iter().map(|judged| judged.release).collect();
             return Transition {
                 waits_with: Some(found),
+                owed,
                 ..ended(
                     Stage::Search,
                     JobState::Running,
@@ -4053,7 +4317,10 @@ impl Engine {
                 );
                 choose.detail = Some(Box::new(StepDetail::Missed { missed }));
                 steps.push(choose);
-                return ended(Stage::Decide, JobState::Failed, PartState::Missing, steps);
+                return Transition {
+                    owed,
+                    ..ended(Stage::Decide, JobState::Failed, PartState::Missing, steps)
+                };
             }
             Choice::Chosen {
                 best,
@@ -4134,15 +4401,16 @@ impl Engine {
             events: vec![event],
             alternatives: Alternatives::Set(others),
             starts: let_go_starts(&job.part_ids, chosen, &judged),
+            owed,
             ..ended(Stage::Fetch, JobState::Running, PartState::Searching, steps)
         }
     }
 
     /// The Releases a Feed or the Job `found_by` offered, or each Indexer's search: `Err`
     /// names an Indexer that could not be searched. Records a Search step for each; answers
-    /// the Indexers that answered. With no `orders` given, the Title's are read from the
-    /// store. A Job's search asks no season a Tracker answered lately; Pick Release asks
-    /// it, to list what that season holds.
+    /// also the Indexers that answered and those whose limits held a search back. With no
+    /// `orders` given, the Title's are read from the store. A Job's search asks no season a
+    /// Tracker answered lately; Pick Release asks it, to list what that season holds.
     #[allow(
         clippy::too_many_arguments,
         reason = "the Title's Parts, what was offered, the steps, the clock and who asks"
@@ -4155,8 +4423,8 @@ impl Engine {
         (offered, found_by): (&[Release], Option<&JobId>),
         steps: &mut Vec<NewStepResult>,
         now: i64,
-        asker: Asker,
-    ) -> (Vec<Result<Release, IndexerId>>, BTreeSet<IndexerId>) {
+        asker: Asker<'_>,
+    ) -> Gathered {
         let plugins = &self.inner.plugins;
         let query = search_query(title, held, parts);
         let episode_orders = match (query.season, orders) {
@@ -4172,7 +4440,13 @@ impl Engine {
         let any_configured = configured.as_ref().is_some_and(|all| !all.is_empty());
         let indexers = if let Some(configured) = configured {
             (configured.into_iter())
-                .filter(|(_, indexer)| indexer.used_for(title))
+                .filter(|(id, indexer)| {
+                    let asked = match asker {
+                        Asker::Owed(trackers) => trackers.contains(id),
+                        Asker::Job | Asker::PickRelease => true,
+                    };
+                    asked && indexer.used_for(title)
+                })
                 .collect()
         } else {
             steps.push(offered_step(offered, found_by));
@@ -4180,12 +4454,13 @@ impl Engine {
             BTreeMap::new()
         };
         let season_asked = match (&season, query.season) {
-            (Some(_), Some(number)) if asker == Asker::Job => {
+            (Some(_), Some(number)) if asker != Asker::PickRelease => {
                 self.season_asked(title, number, now).await
             }
             _ => HashSet::new(),
         };
         let mut answered = BTreeSet::new();
+        let mut held_back = BTreeMap::new();
         let asking = Asking {
             title,
             held,
@@ -4195,14 +4470,15 @@ impl Engine {
             queries: &queries,
             season: season.as_ref(),
             now,
-            line: (asker == Asker::Job).then_some(&title.id),
+            line: (asker != Asker::PickRelease).then_some(&title.id),
         };
         // Every Tracker at once: a search waits only for the Trackers it asks (#2940).
         let asked = (indexers.iter())
             .map(|(id, indexer)| asking.ask(self, id, indexer.as_ref(), season_asked.contains(id)));
         let asked = futures::future::join_all(asked).await;
-        for (id, (tracker_steps, releases)) in indexers.keys().zip(asked) {
+        for (id, (tracker_steps, releases, wait)) in indexers.keys().zip(asked) {
             steps.extend(tracker_steps);
+            held_back.extend(wait.map(|wait| (id.clone(), wait)));
             let Some(releases) = releases else {
                 found.push(Err(id.clone()));
                 continue;
@@ -4232,7 +4508,11 @@ impl Engine {
             unsearched = found.iter().filter(|found| found.is_err()).count(),
             "gathered Releases"
         );
-        (found, answered)
+        Gathered {
+            found,
+            answered,
+            held: held_back,
+        }
     }
 
     /// The Trackers that answered a search for the Title's `season` within the backlog
@@ -4262,7 +4542,9 @@ impl Engine {
     }
 
     /// One search of `indexer` for `query` with its Search `terms`, recorded as a Search
-    /// step; `None` when it failed. With a `line`, it waits its turn there first.
+    /// step. `Err` when it failed, with the wait when the Tracker's limits, or its own ask to
+    /// slow down, held it back: no failure of the Tracker's. With a `line`, it waits its turn
+    /// there first.
     async fn search_on(
         &self,
         id: &IndexerId,
@@ -4271,7 +4553,7 @@ impl Engine {
         (step, line): (&str, Option<&TitleId>),
         steps: &mut Vec<NewStepResult>,
         now: i64,
-    ) -> Option<Vec<Release>> {
+    ) -> Result<Vec<Release>, Option<SearchWait>> {
         let turn = match line {
             Some(title_id) => Some(self.inner.tracker_lines.turn(id, title_id).await),
             None => None,
@@ -4290,17 +4572,17 @@ impl Engine {
                 }));
                 steps.push(step);
                 self.indexer_worked(id, Worked::Read, now).await;
-                Some(releases)
+                Ok(releases)
             }
             Err(error) => {
-                // A call its spent quota kept back is no failed search.
-                if indexer.searches_reset_at().await.is_none() {
+                let wait = held_back(indexer, &error).await;
+                if wait.is_none() {
                     metrics::counter!("bowerbird_indexer_search_failures_total", "indexer" => id.to_string())
                         .increment(1);
                 }
                 if let Some(cause) = failing_cause(&error) {
                     self.indexer_failed(id, cause, error.message.clone()).await;
-                } else if unanswered(&error) {
+                } else if wait.is_none() && unanswered(&error) {
                     self.tracker_unanswered(id, &error.message, now).await;
                 }
                 let mut step = NewStepResult::failed(Stage::Search, step, error);
@@ -4311,7 +4593,7 @@ impl Engine {
                     terms: None,
                 }));
                 steps.push(step);
-                None
+                Err(wait)
             }
         }
     }
@@ -5400,7 +5682,7 @@ impl Engine {
             return None;
         }
         let mut steps = Vec::new();
-        let (found, _) = self
+        let Gathered { found, .. } = self
             .gather(
                 title,
                 held,
@@ -8493,6 +8775,23 @@ pub(crate) fn unanswered(error: &OperationError) -> bool {
     error.unanswered() && failing_cause(error).is_none()
 }
 
+/// The wait a search that failed with `error` meets at the Tracker: its limits refused the
+/// call, or the site asked it to slow down.
+async fn held_back(indexer: &dyn IndexerProtocol, error: &OperationError) -> Option<SearchWait> {
+    if error.kind != ErrorKind::Unavailable || failing_cause(error).is_some() {
+        return None;
+    }
+    if let Some(wait) = indexer.search_wait().await {
+        return Some(wait);
+    }
+    // A pause shorter than the other Trackers' answers.
+    let left = i64::try_from(error.retry_after?.as_secs()).unwrap_or(i64::MAX);
+    Some(SearchWait {
+        why: NotSearched::RateLimited,
+        until: date::now_seconds().saturating_add(left),
+    })
+}
+
 /// What a failed Feed poll or search makes its Indexer failing for; none when the site is
 /// merely down.
 pub(crate) fn failing_cause(error: &OperationError) -> Option<FailingCause> {
@@ -8744,15 +9043,46 @@ fn queries_after(
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Untracked {
     NoTracker,
-    /// Every Tracker used for it spent its daily quota; the first resets then, Unix seconds.
-    QuotaSpent(i64),
+    /// Every Tracker used for it waits for its limits; this wait ends first.
+    Waits(SearchWait),
+}
+
+/// While every one of `trackers` waits, the wait that ends first.
+fn first_wait<'a>(
+    waits: &BTreeMap<IndexerId, SearchWait>,
+    trackers: impl IntoIterator<Item = &'a IndexerId>,
+) -> Option<SearchWait> {
+    let all: Option<Vec<SearchWait>> = (trackers.into_iter())
+        .map(|id| waits.get(id).copied())
+        .collect();
+    all?.into_iter().min_by_key(|wait| wait.until)
 }
 
 /// Who runs a [`Engine::gather`]: a Job skips a season a Tracker answered lately.
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Asker {
+pub(crate) enum Asker<'a> {
     Job,
+    /// The search a Job owes these Trackers, whose limits held it back (#3179).
+    Owed(&'a [IndexerId]),
     PickRelease,
+}
+
+/// What [`Engine::ask_owed`] found, and what is owed still.
+#[derive(Default)]
+struct FoundOwed {
+    releases: Vec<Release>,
+    answered: BTreeSet<IndexerId>,
+    again: Option<Owed>,
+}
+
+/// What an [`Engine::gather`] found.
+pub(crate) struct Gathered {
+    /// `Err` names an Indexer that could not be searched.
+    pub found: Vec<Result<Release, IndexerId>>,
+    /// The Indexers that answered.
+    pub answered: BTreeSet<IndexerId>,
+    /// Those whose limits held back a search.
+    pub held: BTreeMap<IndexerId, SearchWait>,
 }
 
 /// What every Tracker of one search is asked from.
@@ -8771,13 +9101,14 @@ struct Asking<'a> {
 
 impl Asking<'_> {
     /// One Tracker's queries, in turn, with their Search steps; `None` when the first failed.
+    /// Last, the wait that held one back.
     async fn ask(
         &self,
         engine: &Engine,
         id: &IndexerId,
         indexer: &dyn IndexerProtocol,
         season_asked: bool,
-    ) -> (Vec<NewStepResult>, Option<Vec<Release>>) {
+    ) -> (Vec<NewStepResult>, Option<Vec<Release>>, Option<SearchWait>) {
         let mut steps = Vec::new();
         let step = format!("indexer {id}");
         let terms = indexer.search_terms(self.query).await;
@@ -8791,9 +9122,11 @@ impl Asking<'_> {
                 self.now,
             )
             .await;
-        let Some(first) = first else {
-            return (steps, None);
+        let first = match first {
+            Ok(first) => first,
+            Err(wait) => return (steps, None, wait),
         };
+        let mut held_back = None;
         // Each later query only while nothing found yet holds the Parts. A failed query
         // leaves the Tracker counted as searched: it answered. An episode it answered
         // with no Release is asked as its season last, unless it answered that season
@@ -8822,7 +9155,7 @@ impl Asking<'_> {
                 continue;
             }
             let step = format!("indexer {id} ({label})");
-            let mut more = (engine
+            let more = engine
                 .search_on(
                     id,
                     indexer,
@@ -8831,13 +9164,16 @@ impl Asking<'_> {
                     &mut steps,
                     self.now,
                 )
-                .await)
-                .unwrap_or_default();
+                .await;
+            let mut more = more.unwrap_or_else(|wait| {
+                held_back = held_back.or(wait);
+                Vec::new()
+            });
             // A Tracker that ignores the episode tag answers the same twice.
             more.retain(|release| releases.iter().all(|seen| seen.id != release.id));
             releases.extend(more);
         }
-        (steps, Some(releases))
+        (steps, Some(releases), held_back)
     }
 }
 
@@ -10091,25 +10427,30 @@ pub(crate) fn judged_step(judged: &Judged, profile: &CompiledProfile) -> NewStep
     step
 }
 
-/// A search no Tracker took, every one out of its daily quota, is no search: it ends canceled.
-/// Its refused calls lose their Searched detail, so they date no search.
-fn quota_spent(mut steps: Vec<NewStepResult>, resets_at: i64) -> Transition {
+/// A search no Tracker took, every one held back by its limits, is no search: it ends
+/// canceled, and the queue asks again for its Parts. Its refused calls lose their Searched
+/// detail, so they date no search.
+fn waits(mut steps: Vec<NewStepResult>, wait: SearchWait, part_ids: &[PartId]) -> Transition {
     for step in &mut steps {
         if matches!(step.detail.as_deref(), Some(StepDetail::Searched { .. })) {
             step.detail = None;
         }
     }
-    let mut step = NewStepResult::new(
-        Stage::Search,
-        job::QUOTA_STEP,
-        StepOutcome::Ok,
-        "quota spent",
-    );
-    step.detail = Some(Box::new(StepDetail::QuotaSpent {
-        resets_at: date::timestamp(resets_at),
-    }));
+    let until = date::timestamp(wait.until);
+    let (step, detail) = match wait.why {
+        NotSearched::QuotaSpent => (job::QUOTA_STEP, StepDetail::QuotaSpent { resets_at: until }),
+        _ => (job::RATE_LIMIT_STEP, StepDetail::RateLimited { until }),
+    };
+    let mut step = NewStepResult::new(Stage::Search, step, StepOutcome::Ok, wait.why.words());
+    step.detail = Some(Box::new(detail));
     steps.push(step);
-    ended(Stage::Search, JobState::Canceled, PartState::Missing, steps)
+    Transition {
+        owed: Some(Owed {
+            search: OwedSearch::whole(part_ids.to_vec()),
+            wait,
+        }),
+        ..ended(Stage::Search, JobState::Canceled, PartState::Missing, steps)
+    }
 }
 
 fn ended(
@@ -10140,6 +10481,7 @@ fn ended(
         listed: false,
         stopped: false,
         waits_with: None,
+        owed: None,
     }
 }
 

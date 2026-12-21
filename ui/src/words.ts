@@ -371,9 +371,13 @@ export const WANT_STATE_LABEL: Record<WantState, string> = {
 
 export const QUOTA_SPENT_LABEL = "Quota spent";
 
-/** Why a search started nothing: its Want state's word, or Quota spent. */
+/** A search its Trackers' limits hold back until a time. */
+export const WAITING_LABEL = "Waiting";
+
+/** Why a search started nothing: its Want state's word, Quota spent or Waiting. */
 export function notSearchedLabel(why: NotSearched): string {
-  return why === "quota_spent" ? QUOTA_SPENT_LABEL : WANT_STATE_LABEL[why];
+  if (why === "quota_spent") return QUOTA_SPENT_LABEL;
+  return why === "rate_limited" ? WAITING_LABEL : WANT_STATE_LABEL[why];
 }
 
 /** A Want state's hint id for its Kind: a film not out yet waits for one date, not for more episodes. */

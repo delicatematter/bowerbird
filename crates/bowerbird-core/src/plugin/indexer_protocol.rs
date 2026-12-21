@@ -11,6 +11,7 @@ use crate::id::IndexerId;
 use crate::operation::OperationError;
 use crate::release::Release;
 use crate::title::{ExternalIds, Kind, Title};
+use crate::want::SearchWait;
 
 /// How often a Feed is polled, and the calls one poll makes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -52,10 +53,10 @@ pub trait IndexerProtocol: Send + Sync {
         Box::pin(async { None })
     }
 
-    /// While a search may take no more calls today, when that ends, Unix seconds: its daily
-    /// quota is spent, or what is left is kept for its Feed. Calls nothing.
-    fn searches_reset_at(&self) -> BoxFuture<'_, Option<i64>> {
-        self.quota_resets_at()
+    /// While it takes no search: a pause the site asked for, no free turn soon, its daily
+    /// quota spent, or what is left kept for its Feed. Calls nothing.
+    fn search_wait(&self) -> BoxFuture<'_, Option<SearchWait>> {
+        Box::pin(async { None })
     }
 
     /// One page of the Feed, newest Release first. `next` is `None` for the newest page,

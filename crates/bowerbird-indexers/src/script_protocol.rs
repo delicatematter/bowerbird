@@ -9,6 +9,7 @@ use bowerbird_core::id::IndexerId;
 use bowerbird_core::plugin::{
     Dropped, FailingCause, FeedPage, FetchedLink, IndexerProtocol, PageToken, SearchQuery,
 };
+use bowerbird_core::want::SearchWait;
 use bowerbird_core::{Access, ErrorKind, Kind, OperationError, Release, SecretMarker, Title};
 use bowerbird_http::{
     CHALLENGE_HINT, HttpClient, HttpError, MITIGATED, RateLimitKey, is_challenge, read_body,
@@ -1141,15 +1142,11 @@ impl IndexerProtocol for AdapterIndexer {
         .boxed()
     }
 
-    fn searches_reset_at(&self) -> BoxFuture<'_, Option<i64>> {
+    fn search_wait(&self) -> BoxFuture<'_, Option<SearchWait>> {
         async move {
-            let quota = self.http.quota(&self.rate_limit_key).await?;
-            let kept = if self.has_feed() {
-                self.http.kept_for_feed(&self.rate_limit_key).await
-            } else {
-                0
-            };
-            (quota.left() <= kept).then_some(quota.resets_at)
+            let (why, until) =
+                (self.http.search_held(&self.rate_limit_key, self.has_feed())).await?;
+            Some(SearchWait { why, until })
         }
         .boxed()
     }

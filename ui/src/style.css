@@ -983,7 +983,13 @@ button[aria-busy="true"] {
 }
 
 .task-list td:nth-child(3) {
-  width: 12rem;
+  width: 16.5rem;
+}
+
+@media (max-width: 40rem) {
+  .task-list td:nth-child(3) {
+    width: 12rem;
+  }
 }
 
 .task-list .task-running td,
@@ -998,9 +1004,16 @@ button[aria-busy="true"] {
 .task-end {
   display: flex;
   align-items: center;
+  gap: var(--space-4);
+}
+
+.task-end > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .task-cancel {
+  flex: none;
   min-height: var(--control-xs);
   margin-left: auto;
   padding: 0 var(--space-4);

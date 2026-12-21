@@ -2,6 +2,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use bowerbird_core::plugin::{FeedPaces, FetchedLink, TorrentFile};
+use bowerbird_core::want::NotSearched;
 use bowerbird_core::{Access, DownloadLink, ErrorKind, FilledLink, OperationError, Size};
 use reqwest::header::{HeaderMap, LOCATION, RETRY_AFTER};
 use reqwest::{Certificate, Method, RequestBuilder, Response, StatusCode, redirect};
@@ -56,8 +57,7 @@ impl HttpError {
 
     /// A `response` that is no success, read as a status or a challenge.
     pub fn answered(response: &Response) -> Self {
-        let mitigated = response.headers().get(MITIGATED);
-        if is_challenge(mitigated.and_then(|value| value.to_str().ok())) {
+        if challenged(response) {
             return Self::Challenge {
                 host: authority(response.url()),
             };
@@ -559,6 +559,16 @@ impl HttpClient {
         self.rate_limiter.refused_until(key).await
     }
 
+    /// Why a search under `key` would be refused now, and until when, Unix seconds;
+    /// `for_feed` as [`HttpClient::search_turn`] keeps its Feed's share.
+    pub async fn search_held(
+        &self,
+        key: &RateLimitKey,
+        for_feed: bool,
+    ) -> Option<(NotSearched, i64)> {
+        self.rate_limiter.search_held(key, for_feed).await
+    }
+
     /// Whether `key` is paused now; `None` while its stored state cannot be read.
     pub async fn paused(&self, key: &RateLimitKey) -> Option<bool> {
         self.rate_limiter.paused(key).await
@@ -596,7 +606,8 @@ impl HttpClient {
 
     /// [`HttpClient::send`] after `key`'s turn. A 429, a 503 with Retry-After, or for a
     /// [`RateLimitKey::Metadata`] any 5xx, pauses `key` and comes back as
-    /// [`HttpError::RateLimited`]. A relay's 5xx comes back as it is.
+    /// [`HttpError::RateLimited`]. An Indexer's 503 with none pauses it and comes back as it
+    /// is, as does a relay's 5xx, which pauses nothing.
     pub async fn send_limited(
         &self,
         key: &RateLimitKey,
@@ -678,7 +689,20 @@ impl HttpClient {
             _ if matches!(key, RateLimitKey::Relay(_)) => return Ok(response),
             (StatusCode::SERVICE_UNAVAILABLE, Some(wait)) => Some(wait),
             (status, wait) if status.is_server_error() && key.backs_off_on_server_error() => wait,
-            _ => return Ok(response),
+            // Too busy or down, the site does not say which: left alone as after a 429, but the
+            // caller reads the page, as only its Adapter knows what it answers.
+            (StatusCode::SERVICE_UNAVAILABLE, None)
+                if matches!(key, RateLimitKey::Indexer(_)) && !challenged(&response) =>
+            {
+                self.pause(key, None).await;
+                return Ok(response);
+            }
+            _ => {
+                if !status.is_server_error() {
+                    self.rate_limiter.answered(key);
+                }
+                return Ok(response);
+            }
         };
         Err(self.pause(key, pause).await.into())
     }
@@ -798,6 +822,11 @@ pub const MITIGATED: &str = "cf-mitigated";
 
 /// What to do about a challenge page, wherever one answers.
 pub const CHALLENGE_HINT: &str = "ask the site to let Bowerbird past its browser check";
+
+fn challenged(response: &Response) -> bool {
+    let mitigated = response.headers().get(MITIGATED);
+    is_challenge(mitigated.and_then(|value| value.to_str().ok()))
+}
 
 /// Whether a page is a challenge, by its [`MITIGATED`] header. Cloudflare sends one as a
 /// 403, but it refuses a robot, not the key, so it never reaches [`refuses_the_key`]

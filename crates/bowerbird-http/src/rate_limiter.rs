@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use bowerbird_core::id::IndexerId;
 use bowerbird_core::plugin::{FeedPace, FeedPaces, MetadataSourceName};
+use bowerbird_core::want::NotSearched;
 use bowerbird_core::{Frequency, Span, date, duration_words};
 use futures::future::BoxFuture;
 use schemars::JsonSchema;
@@ -322,6 +323,8 @@ struct Service {
     /// The next call's time at the steady rate; the burst lets it go up to `tolerance` early.
     due: Instant,
     paused_until: Option<Instant>,
+    /// Pauses in a row, no good answer between them: each is longer than the last.
+    refusals: u32,
     quota_day: i64,
     /// Calls charged today: those made, and after a restart those the store held ahead.
     quota_charged: u32,
@@ -561,19 +564,75 @@ impl RateLimiter {
         }
     }
 
+    /// Why a search of `key` would be refused now, and until when, Unix seconds: a pause, a
+    /// spent quota, or a next free turn past what a call waits. `for_feed`: its Feed's share
+    /// counts as spent. `None` while the stored state cannot be read, as for [`Self::quota`].
+    pub(crate) async fn search_held(
+        &self,
+        key: &RateLimitKey,
+        for_feed: bool,
+    ) -> Option<(NotSearched, i64)> {
+        self.restore(key).await.ok()?;
+        let feed = if for_feed {
+            self.feed_pace(key).await
+        } else {
+            None
+        };
+        let now = Instant::now();
+        let now_seconds = (self.now_seconds)();
+        let after = |wait: Duration| {
+            let seconds = wait.as_secs() + u64::from(wait.subsec_nanos() > 0);
+            now_seconds.saturating_add(seconds.cast_signed())
+        };
+        let mut services = self.services();
+        let service = services.get_mut(key)?;
+        let quota = service.check_quota(key, now_seconds, feed);
+        if let Err(RateLimitError::QuotaSpent { resets_in, .. }) = quota {
+            return Some((NotSearched::QuotaSpent, after(resets_in)));
+        }
+        if let Err(RateLimitError::Paused { wait, .. }) = service.check_pause(key, now) {
+            return Some((NotSearched::RateLimited, after(wait)));
+        }
+        let slot = service.due.checked_sub(service.limit.tolerance())?;
+        let wait = slot.saturating_duration_since(now);
+        (wait > self.max_wait).then(|| (NotSearched::RateLimited, after(wait - self.max_wait)))
+    }
+
+    /// A good answer from `key`: its next pause starts short again.
+    pub(crate) fn answered(&self, key: &RateLimitKey) {
+        if let Some(service) = self.services().get_mut(key) {
+            service.refusals = 0;
+        }
+    }
+
     /// Leaves `key` alone for `wait`, capped at [`MAX_PAUSE`]; `None` is the default pause.
+    /// An Indexer that refuses again once its pause ended is left alone twice as long each
+    /// time, whatever shorter wait it names. Refusals of calls sent together count once.
     pub(crate) async fn pause(&self, key: &RateLimitKey, wait: Option<Duration>) -> RateLimitError {
         let wait = wait.unwrap_or(DEFAULT_PAUSE).min(MAX_PAUSE);
-        let keep = {
+        let (wait, keep) = {
             let now = Instant::now();
             let mut services = self.services();
             let service = services
                 .entry(key.clone())
                 .or_insert_with(|| Service::new(self.default, now));
+            let again = service.paused_until.is_none_or(|until| until <= now);
+            if again {
+                service.refusals = service.refusals.saturating_add(1);
+            }
+            let wait = match key {
+                RateLimitKey::Indexer(_) if service.refusals > 1 => {
+                    let doubled = 2_u32.saturating_pow(service.refusals - 1);
+                    wait.max(DEFAULT_PAUSE.saturating_mul(doubled).min(MAX_PAUSE))
+                }
+                _ => wait,
+            };
             let until = now + wait;
             service.paused_until = Some(service.paused_until.map_or(until, |p| p.max(until)));
-            self.store_for(key)
-                .and_then(|_| service.keep_ahead(now, (self.now_seconds)()))
+            let keep = self
+                .store_for(key)
+                .and_then(|_| service.keep_ahead(now, (self.now_seconds)()));
+            (wait, keep)
         };
         self.save(key, keep).await;
         RateLimitError::Paused {
@@ -674,6 +733,7 @@ impl Service {
             limit,
             due: now,
             paused_until: None,
+            refusals: 0,
             quota_day: 0,
             quota_charged: 0,
             quota_made: 0,
@@ -896,6 +956,64 @@ mod tests {
         assert!(limiter.wait_turn(&busy).await.is_err(), "still paused");
         tokio::time::advance(Duration::from_secs(1)).await;
         limiter.wait_turn(&busy).await.unwrap();
+    }
+
+    /// #3179: a site that refuses again once its pause ended is left alone twice as long each
+    /// time, to an hour; calls it refused together count once; a good answer starts it short
+    /// again. A search is held until then, and by a turn too far away.
+    /// Mutation: `pause` without its count: the second pause is a minute again.
+    #[tokio::test(start_paused = true)]
+    async fn a_refusal_after_a_pause_waits_longer_and_a_good_answer_resets_it() {
+        let limiter = limiter(RateLimit::INDEXER);
+        let busy = key("busy");
+        let left = async || {
+            let (why, until) = limiter.search_held(&busy, false).await.unwrap();
+            assert_eq!(why, NotSearched::RateLimited);
+            until - (limiter.now_seconds)()
+        };
+        let mut waits = Vec::new();
+        for named in [
+            None,
+            None,
+            Some(Duration::from_secs(5)),
+            None,
+            None,
+            None,
+            None,
+            None,
+        ] {
+            limiter.pause(&busy, named).await;
+            limiter.pause(&busy, named).await;
+            let wait = left().await;
+            waits.push(wait);
+            tokio::time::advance(Duration::from_secs(wait.unsigned_abs())).await;
+            assert_eq!(limiter.search_held(&busy, false).await, None);
+        }
+        assert_eq!(waits, [60, 120, 240, 480, 960, 1920, 3600, 3600]);
+        limiter.answered(&busy);
+        limiter.pause(&busy, Some(Duration::from_secs(5))).await;
+        assert_eq!(left().await, 5, "short again, as the site asked");
+    }
+
+    /// #3179: the next free turn is an hour away and a call waits 5 minutes at most, so a
+    /// search is held until 5 minutes before it.
+    #[tokio::test(start_paused = true)]
+    async fn a_turn_past_the_longest_wait_holds_a_search() {
+        let limit = RateLimit {
+            calls: Frequency::new(1, Span::hours(1)),
+            ..RateLimit::per_minute(1, 1)
+        };
+        let limiter = Arc::new(RateLimiter::new(limit, Duration::from_secs(300)));
+        let slow = key("slow");
+        assert_eq!(limiter.search_held(&slow, false).await, None);
+        limiter.wait_turn(&slow).await.unwrap();
+        let (why, until) = limiter.search_held(&slow, false).await.unwrap();
+        assert_eq!(why, NotSearched::RateLimited);
+        assert_eq!(until - (limiter.now_seconds)(), 3300);
+        assert!(limiter.wait_turn(&slow).await.is_err(), "refused now");
+        tokio::time::advance(Duration::from_secs(3300)).await;
+        assert_eq!(limiter.search_held(&slow, false).await, None);
+        limiter.wait_turn(&slow).await.unwrap();
     }
 
     #[tokio::test(start_paused = true)]

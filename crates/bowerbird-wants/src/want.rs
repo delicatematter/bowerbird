@@ -1315,8 +1315,9 @@ pub fn with_released(connection: &Connection, wants: &mut [WantDetail]) -> Resul
 #[derive(Debug, Clone, Default)]
 pub struct SearchStarts {
     pub at: HashMap<TitleId, String>,
-    /// Titles every Tracker of which spent its quota: `at` is the first reset.
-    pub quota_spent: HashSet<TitleId>,
+    /// Titles every Tracker of which waits for its limits, and why: `at` is when the first
+    /// takes a search again.
+    pub held: HashMap<TitleId, NotSearched>,
 }
 
 /// [`SearchStarts`] now. The engine area gives it: the pacers and the backlog search live in
@@ -3854,15 +3855,13 @@ impl Due {
         })
     }
 
-    /// Sets `match_at` on the unmatched, and `search_at` and a spent quota on the matched.
+    /// Sets `match_at` on the unmatched, and `search_at` and why it waits on the matched.
     pub fn fill(&self, wants: &mut [WantDetail]) {
         for want in wants {
             if want.want.matched {
                 let id = &want.want.title.id;
                 want.search_at = self.searches.at.get(id).cloned();
-                if self.searches.quota_spent.contains(id) && want.not_searched.is_none() {
-                    want.not_searched = Some(NotSearched::QuotaSpent);
-                }
+                want.not_searched = (want.not_searched).or(self.searches.held.get(id).copied());
             } else {
                 want.match_at = self.matches.get(&want.want.id).cloned();
             }
@@ -9131,7 +9130,7 @@ mod tests {
                         (ember.title.id.clone(), "2026-12-12T09:00:00Z".to_owned()),
                         (quiet.title.id.clone(), "2026-12-12T08:00:00Z".to_owned()),
                     ]),
-                    quota_spent: HashSet::new(),
+                    held: HashMap::new(),
                 },
             };
             let served = testing::served();

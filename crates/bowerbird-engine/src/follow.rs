@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 use bowerbird_core::date;
-use bowerbird_core::id::{IndexerId, PartId, ProfileId, ReleaseId, TitleId};
+use bowerbird_core::id::{IndexerId, JobId, PartId, ProfileId, ReleaseId, TitleId};
 use bowerbird_core::plugin::{Dropped, FeedPace, FeedPaces, IndexerProtocol};
 use bowerbird_core::reading::Orders;
 use bowerbird_core::store::feed_reject::{self, FeedReject};
@@ -553,6 +553,30 @@ impl Engine {
                     "a Feed named episodes the source does not list");
             }
             self.keep_feed_rejects(&id, still).await;
+        }
+        Ok(())
+    }
+
+    /// Hands the Title's running Jobs, but those `judging` them already, what a search found
+    /// for their Parts, as a Feed's.
+    pub(crate) async fn offer_to_jobs(
+        &self,
+        title_id: &TitleId,
+        judging: &[JobId],
+        releases: Vec<Release>,
+        now: i64,
+    ) -> Result<(), StoreError> {
+        if releases.is_empty() {
+            return Ok(());
+        }
+        for target in self.targets().await? {
+            let takes = |row: &JobRow| {
+                (row.job.choosing() || row.chosen()) && !judging.contains(&row.job.id)
+            };
+            if target.title.id == *title_id && target.job.as_ref().is_some_and(takes) {
+                self.offer(target, releases.clone(), now, Rejects::Skip)
+                    .await?;
+            }
         }
         Ok(())
     }

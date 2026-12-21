@@ -126,6 +126,35 @@ async fn within(
     (tokio::time::timeout(limit, work).await).unwrap_or_else(|_| Err(reason.to_owned()))
 }
 
+/// How often a search's wait for its Trackers' turns is read.
+const PACED_CHECK_EVERY: Duration = Duration::from_secs(60);
+
+/// [`within`] for a change that searches: a minute spent on `paced`, waiting for a Tracker's
+/// turn, is not counted, as a Tracker of few calls an hour is slow, not stuck (#3179).
+async fn within_paced(
+    limit: Duration,
+    reason: &str,
+    paced: impl Fn() -> bool,
+    work: impl Future<Output = Result<Option<String>, String>>,
+) -> Result<Option<String>, String> {
+    let mut check = tokio::time::interval_at(Instant::now() + PACED_CHECK_EVERY, PACED_CHECK_EVERY);
+    let mut spent = Duration::ZERO;
+    tokio::pin!(work);
+    loop {
+        tokio::select! {
+            ended = &mut work => return ended,
+            _ = check.tick() => {
+                if !paced() {
+                    spent += PACED_CHECK_EVERY;
+                }
+                if spent >= limit {
+                    return Err(reason.to_owned());
+                }
+            }
+        }
+    }
+}
+
 pub(crate) const FILE_MOVE: &str = "file.move";
 
 /// One file of a Title to another Media path (moving.rs).
@@ -254,8 +283,9 @@ impl TaskHandler for TitleSetProfile {
                 profile_id: Some(set.profile_id),
                 locked: None,
             };
-            let setting = set_and_wait(engine, set.title_id, change, &task.by);
-            within(SET_PROFILE_QUIT_AFTER, SET_PROFILE_QUIT, setting).await
+            let paced = || engine.inner.tracker_lines.paced(&set.title_id);
+            let setting = set_and_wait(engine, set.title_id.clone(), change, &task.by);
+            within_paced(SET_PROFILE_QUIT_AFTER, SET_PROFILE_QUIT, paced, setting).await
         })
     }
 }
@@ -361,8 +391,9 @@ impl TaskHandler for TitleSetLocked {
                 profile_id: None,
                 locked: Some(set.locked),
             };
-            let setting = set_and_wait(engine, set.title_id, change, &task.by);
-            within(SET_LOCKED_QUIT_AFTER, SET_LOCKED_QUIT, setting).await
+            let paced = || engine.inner.tracker_lines.paced(&set.title_id);
+            let setting = set_and_wait(engine, set.title_id.clone(), change, &task.by);
+            within_paced(SET_LOCKED_QUIT_AFTER, SET_LOCKED_QUIT, paced, setting).await
         })
     }
 }
@@ -498,7 +529,11 @@ impl TaskHandler for FileReplace {
                     .await
                     .map_err(|error| error.message)?;
                 match engine.not_searched(&title_id).await {
-                    Ok(Some(why)) => Ok(Some(why.to_string())),
+                    Ok(Some(why)) => {
+                        (engine.owe_title(&title_id, why).await)
+                            .map_err(|error| error.to_string())?;
+                        Ok(Some(why.to_string()))
+                    }
                     Ok(None) => {
                         (engine.search_title(title_id.clone()).await)
                             .map_err(|error| error.message)?;
@@ -507,7 +542,9 @@ impl TaskHandler for FileReplace {
                     Err(error) => Err(error.to_string()),
                 }
             };
-            within(REPLACE_QUIT_AFTER, REPLACE_QUIT, work).await
+            let title_id = task.change.title_id.as_ref();
+            let paced = || title_id.is_some_and(|id| engine.inner.tracker_lines.paced(id));
+            within_paced(REPLACE_QUIT_AFTER, REPLACE_QUIT, paced, work).await
         })
     }
 }
@@ -758,6 +795,7 @@ pub(crate) const SEARCH_QUIT: &str = "the search did not end in an hour";
 
 /// #2792: searches one Title once, after it is adopted or a tuning save, and waits for the
 /// search: so the queue hands the Trackers one such Title at a time, behind a person's asks.
+/// While its Trackers' limits take no search it is queued again and waits (#3179).
 pub(crate) struct TitleSearchTask;
 
 #[derive(Deserialize, JsonSchema)]
@@ -790,18 +828,19 @@ impl TaskHandler for TitleSearchTask {
     ) -> BoxFuture<'a, Result<Option<String>, String>> {
         Box::pin(async move {
             let searching: TitleSearchChange = read(&task.change)?;
+            let paced = || engine.inner.tracker_lines.paced(&searching.title_id);
             let search = async {
-                (engine.search_title_once(searching.title_id.clone()))
+                (engine.search_queued(&task.id, &searching.title_id, &task.owed))
                     .await
                     .map_err(|error| error.message)?;
-                searched(engine, searching.title_id).await
+                searched(engine, searching.title_id.clone()).await
             };
-            within(SEARCH_QUIT_AFTER, SEARCH_QUIT, search).await
+            within_paced(SEARCH_QUIT_AFTER, SEARCH_QUIT, paced, search).await
         })
     }
 }
 
-fn search_change(title_id: TitleId) -> TaskChange {
+pub(crate) fn search_change(title_id: TitleId) -> TaskChange {
     TaskChange {
         kind: TITLE_SEARCH.into(),
         title_id: Some(title_id),
@@ -1076,8 +1115,8 @@ mod tests {
     /// Work that never ends, under `limit` and `reason`: how long until it quits, and why.
     async fn quits(limit: Duration, reason: &str) -> (Result<Option<String>, String>, Duration) {
         let start = Instant::now();
-        let stuck = within(limit, reason, std::future::pending());
-        let ran = (tokio::time::timeout(Duration::from_secs(60 * 60), stuck))
+        let stuck = within_paced(limit, reason, || false, std::future::pending());
+        let ran = (tokio::time::timeout(Duration::from_secs(60 * 60 + 1), stuck))
             .await
             .expect("it quit on its own");
         (ran, start.elapsed())
@@ -1091,6 +1130,18 @@ mod tests {
         let quit = quits(SET_PROFILE_QUIT_AFTER, SET_PROFILE_QUIT).await;
         let reason = "the Profile change and its search did not end in an hour";
         assert_eq!(quit, (Err(reason.into()), Duration::from_secs(3600)));
+    }
+
+    /// #3179: two hours in a Tracker's line are not counted, so the search quits an hour after
+    /// them. Mutation: `within_paced` counting every minute: it quits at one hour.
+    #[tokio::test(start_paused = true)]
+    async fn an_hour_waiting_for_a_trackers_turn_is_not_stuck() {
+        let start = Instant::now();
+        let paced = || start.elapsed() <= Duration::from_secs(2 * 60 * 60);
+        let stuck = std::future::pending();
+        let quit = within_paced(SEARCH_QUIT_AFTER, SEARCH_QUIT, paced, stuck).await;
+        assert_eq!(quit, Err(SEARCH_QUIT.into()));
+        assert_eq!(start.elapsed(), Duration::from_secs(3 * 60 * 60));
     }
 
     /// #2690: a removal still running after 10 minutes quits and says so. Mutation: as above.

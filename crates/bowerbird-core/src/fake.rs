@@ -19,6 +19,7 @@ use crate::plugin::{
 };
 use crate::release::Release;
 use crate::title::{ExternalIds, Kind, Title};
+use crate::want::{NotSearched, SearchWait};
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     match mutex.lock() {
@@ -147,6 +148,8 @@ pub struct FakeFeed {
     /// Set, its daily quota is spent until then, Unix seconds: every search and Feed
     /// page is refused at once, as the Rate limit refuses it, and not recorded.
     pub quota_spent_until: Mutex<Option<i64>>,
+    /// Set, the site asked for a pause until then: as `quota_spent_until`.
+    pub paused_until: Mutex<Option<i64>>,
 }
 
 impl FakeFeed {
@@ -211,10 +214,17 @@ fn tracker_down() -> OperationError {
 }
 
 impl FakeFeed {
-    fn quota_spent(&self) -> Option<OperationError> {
-        let until = (*lock(&self.quota_spent_until))?;
+    fn held(&self) -> Option<SearchWait> {
+        let (spent, paused) = (*lock(&self.quota_spent_until), *lock(&self.paused_until));
+        let held = |why| move |until| SearchWait { why, until };
+        (spent.map(held(NotSearched::QuotaSpent)))
+            .or_else(|| paused.map(held(NotSearched::RateLimited)))
+    }
+
+    fn refused(&self) -> Option<OperationError> {
+        let SearchWait { why, until } = self.held()?;
         let left = until.saturating_sub(crate::date::now_seconds()).max(0);
-        let mut spent = OperationError::new(ErrorKind::Unavailable, "daily quota spent");
+        let mut spent = OperationError::new(ErrorKind::Unavailable, why.words());
         spent.retry_after = Some(std::time::Duration::from_secs(left.unsigned_abs()));
         Some(spent)
     }
@@ -225,7 +235,7 @@ impl IndexerProtocol for FakeFeed {
         &'a self,
         query: &'a SearchQuery,
     ) -> BoxFuture<'a, Result<Vec<Release>, OperationError>> {
-        if let Some(spent) = self.quota_spent() {
+        if let Some(spent) = self.refused() {
             return future::ready(Err(spent)).boxed();
         }
         lock(&self.searches).push(query.clone());
@@ -276,6 +286,10 @@ impl IndexerProtocol for FakeFeed {
         future::ready(*lock(&self.quota_spent_until)).boxed()
     }
 
+    fn search_wait(&self) -> BoxFuture<'_, Option<SearchWait>> {
+        future::ready(self.held()).boxed()
+    }
+
     fn feed_page<'a>(
         &'a self,
         next: Option<&'a PageToken>,
@@ -285,7 +299,7 @@ impl IndexerProtocol for FakeFeed {
             .and_then(|token| token.0.as_u64())
             .and_then(|page| u32::try_from(page).ok())
             .unwrap_or(0);
-        if let Some(spent) = self.quota_spent() {
+        if let Some(spent) = self.refused() {
             return future::ready(Err(spent)).boxed();
         }
         lock(&self.pages).push(page);

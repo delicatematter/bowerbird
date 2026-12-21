@@ -714,6 +714,7 @@ test("search and match outcomes, a stuck Download, a miss and a source each read
   assert.equal(w.missedLead(miss({ unsearched: ["juniperbay"], lead: "Not searched: juniperbay" }), names), "Not searched: Juniper Bay");
   assert.equal(w.missedLead(miss({ asked: 1 }), names), "Nothing found");
   assert.equal(w.notSearchedLabel("quota_spent"), "Quota spent");
+  assert.equal(w.notSearchedLabel("rate_limited"), "Waiting");
   assert.equal(w.notSearchedLabel("no_tracker"), "No Tracker");
   assert.equal(w.dotJoined(["S01E01", "", null, false]), "S01E01");
   assert.equal(w.CURRENT_MATCH_LABEL, "Current match");
