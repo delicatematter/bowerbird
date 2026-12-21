@@ -14,6 +14,7 @@ import {
   factCell,
   scoreParts,
   sizeTextLabel,
+  targetLabel,
   episodeName,
   spanMinutes,
   choiceWords,
@@ -52,7 +53,6 @@ import {
   seedingWords,
   seasonsLabel,
   sizeBytes,
-  readSize,
   sizeLabel,
   spanSeconds,
   titleState,
@@ -470,7 +470,7 @@ test("a file's header facts: runtime, picture and overall bitrate, each absent u
   assert.deepEqual(headerLabels(file({ running_seconds: 7860, width: 3840, height: 1608 })), {
     runtime: "2 hrs 11 mins",
     picture: "3840\u00d71608",
-    bitrate: "2.75Mb/s",
+    bitrate: "2.75 Mb/s",
   });
   assert.deepEqual(headerLabels(file({})), { runtime: undefined, picture: undefined, bitrate: undefined });
   assert.equal(containerLabel("National Treasure (2004)/National Treasure (2004).mkv"), "MKV");
@@ -508,7 +508,7 @@ test("a Level reads in Rates", () => {
     resolution: "2160p",
     two_hours: { min: "8GB", max: "90GB", target: "18GB" },
   } as unknown as LevelSummary;
-  assert.equal(levelWords(level), "2160p 4GB/h to 45GB/h, target 9GB/h");
+  assert.equal(levelWords(level), "2160p 4 GB/h to 45 GB/h, target 9 GB/h");
 });
 
 test("a Level without a target reads its range, the same way (#1009)", () => {
@@ -516,13 +516,13 @@ test("a Level without a target reads its range, the same way (#1009)", () => {
     resolution: "1080p",
     two_hours: { min: "1.8GB", max: "20GB", target: null },
   } as unknown as LevelSummary;
-  assert.equal(levelWords(level), "1080p 900MB/h to 10GB/h");
-  assert.equal(perHourWithin(10.04e9, level), "10.1GB/h");
+  assert.equal(levelWords(level), "1080p 900 MB/h to 10 GB/h");
+  assert.equal(perHourWithin(10.04e9, level), "10.1 GB/h");
   const any = {
     resolution: "any",
     two_hours: { min: "0B", max: "400GB", target: null },
   } as unknown as LevelSummary;
-  assert.equal(levelWords(any), "up to 200GB/h");
+  assert.equal(levelWords(any), "up to 200 GB/h");
 });
 
 test("a far moment reads today and its clock, its day this year, its year when far off (#770)", () => {
@@ -539,12 +539,12 @@ test("a Level's Rates read as saved, never rounded (#828)", () => {
     resolution: "1080p",
     two_hours: { min: "4.44GB", max: "4.62GB", target: "4.51GB" },
   } as unknown as LevelSummary;
-  assert.equal(levelWords(level), "1080p 2.22GB/h to 2.31GB/h, target 2.255GB/h");
+  assert.equal(levelWords(level), "1080p 2.22 GB/h to 2.31 GB/h, target 2.255 GB/h");
   const fine = {
     resolution: "1080p",
     two_hours: { min: null, max: "4.246913578GB", target: null },
   } as unknown as LevelSummary;
-  assert.equal(levelWords(fine), "1080p up to 2.123456789GB/h", "to the byte (#1441)");
+  assert.equal(levelWords(fine), "1080p up to 2.123456789 GB/h", "to the byte (#1441)");
 });
 
 test("a Release's Rate reads on the side of its Level's range it is on (#844)", () => {
@@ -552,27 +552,25 @@ test("a Release's Rate reads on the side of its Level's range it is on (#844)", 
     resolution: "1080p",
     two_hours: { min: "3GB", max: "4.46GB", target: null },
   } as unknown as LevelSummary;
-  assert.equal(perHourWithin(2.234e9, level), "2.24GB/h");
-  assert.equal(perHourWithin(2.24e9, level), "2.24GB/h");
-  assert.equal(perHourWithin(2.226e9, level), "2.23GB/h");
-  assert.equal(perHourWithin(1.499e9, level), "1.49GB/h");
-  assert.equal(perHourWithin(2.230000001e9, level), "2.23GB/h");
-  assert.equal(perHourWithin(525.04e6), "525MB/h");
-  assert.equal(perHourWithin(2.234e9), "2.23GB/h");
+  assert.equal(perHourWithin(2.234e9, level), "2.24 GB/h");
+  assert.equal(perHourWithin(2.24e9, level), "2.24 GB/h");
+  assert.equal(perHourWithin(2.226e9, level), "2.23 GB/h");
+  assert.equal(perHourWithin(1.499e9, level), "1.49 GB/h");
+  assert.equal(perHourWithin(2.230000001e9, level), "2.23 GB/h");
+  assert.equal(perHourWithin(525.04e6), "525 MB/h");
+  assert.equal(perHourWithin(2.234e9), "2.23 GB/h");
 });
 
 test("a measured size reads as `Size::measured` writes it, to three significant digits", () => {
   // The same values as size.rs's a_measured_size_reads_to_three_significant_digits.
-  assert.equal(sizeLabel(1_374_191_851), "1.37GB");
-  assert.equal(sizeLabel(65_820_373_811), "65.8GB");
-  assert.equal(sizeLabel(658_249_999), "658MB");
-  assert.equal(sizeLabel(999_500_000), "1GB");
-  assert.equal(sizeLabel(1_234_567_890_123), "1.23TB");
-  assert.equal(sizeLabel(12_000_000_000), "12GB");
-  assert.equal(sizeLabel(512), "512B");
-  assert.equal(sizeLabel(0), "0B");
-  assert.equal(readSize(0), "0 B");
-  assert.equal(readSize(1_374_191_851), "1.37 GB");
+  assert.equal(sizeLabel(1_374_191_851), "1.37 GB");
+  assert.equal(sizeLabel(65_820_373_811), "65.8 GB");
+  assert.equal(sizeLabel(658_249_999), "658 MB");
+  assert.equal(sizeLabel(999_500_000), "1 GB");
+  assert.equal(sizeLabel(1_234_567_890_123), "1.23 TB");
+  assert.equal(sizeLabel(12_000_000_000), "12 GB");
+  assert.equal(sizeLabel(512), "512 B");
+  assert.equal(sizeLabel(0), "0 B");
 });
 
 test("a scan's news names only what is not zero", () => {
@@ -657,8 +655,10 @@ test("a name that carries its year shows the year once", () => {
 
 // #1486: a served measured value carries its unit in the value, not the key.
 test("a served Size and Span read as a page writes them", () => {
-  assert.equal(sizeTextLabel("450.412345678GB"), "450GB");
+  assert.equal(sizeTextLabel("450.412345678GB"), "450 GB");
   assert.equal(sizeTextLabel(null), "");
+  // Design rule 43, mutation: the served Rate shown as is: it reads "target 9GB/h ±20%".
+  assert.equal(targetLabel({ rate: "9GB/h", tolerance: "20%" }), "target 9 GB/h ±20%");
   assert.equal(spanMinutes("2h11m"), 131);
   assert.equal(spanMinutes("1h30s"), 61);
   assert.equal(spanMinutes(undefined), undefined);
@@ -744,13 +744,16 @@ test("#2249: a pick list row tells Dolby Vision alone from Dolby Vision over HDR
   assert.equal(qualityLeadAndHdr({ ...pack, hdr: null }), "WEB-DL 2160p");
 });
 
+/** The server's words as a page reads them: a size or rate as number, space, unit (design rule 43). */
+const read = (server: string) => server.replace(/(\d)(B|KB|MB|GB|TB)\b/g, "$1 $2");
+
 test("#2374: a Quality reads as the server writes it, an interlaced height with i", () => {
   const cases: { quality: Quality; lead: string; words: string }[] = JSON.parse(
     readFileSync(new URL("../../crates/bowerbird-core/src/quality-words.cases.json", import.meta.url), "utf8"),
   );
   for (const c of cases) {
     assert.equal(qualityLead(c.quality), c.lead);
-    assert.equal(qualityLabel(c.quality), c.words);
+    assert.equal(qualityLabel(c.quality), read(c.words));
   }
 });
 
@@ -762,8 +765,8 @@ test("#2488: a comparison's cells read as the server writes them", () => {
     // #3080: the line is the server's, with no sentence.
     assert.equal(reasonLine(c.comparison), c.line);
     for (const [fact, [held, release]] of Object.entries(c.cells) as [Fact, [string, string]][]) {
-      assert.equal(factCell(fact, c.comparison.held), held, `${c.line} ${fact}`);
-      assert.equal(factCell(fact, c.comparison.release), release, `${c.line} ${fact}`);
+      assert.equal(factCell(fact, c.comparison.held), read(held), `${c.line} ${fact}`);
+      assert.equal(factCell(fact, c.comparison.release), read(release), `${c.line} ${fact}`);
     }
   }
 });
@@ -782,7 +785,7 @@ test("a comparison's Difference is Release minus held, the score with the minimu
   };
   assert.equal(differenceCell("score", comparison), "+171 · needs +100");
   assert.equal(differenceCell("score", { ...comparison, min_increase: null }), "+171", "stored before the minimum was kept");
-  assert.equal(differenceCell("size", comparison), "+1.2GB/h");
+  assert.equal(differenceCell("size", comparison), "+1.2 GB/h");
   assert.equal(differenceCell("level", comparison), "1 higher");
   assert.equal(differenceCell("source", comparison), undefined);
   assert.equal(reasonLine(comparison), "score_up · 541 → 712");

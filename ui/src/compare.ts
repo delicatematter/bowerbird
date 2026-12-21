@@ -22,7 +22,7 @@ import {
   clockLabel,
   countOf,
   momentLabel,
-  readSize,
+  sizeLabel,
   spanLabel,
 } from "./words.ts";
 
@@ -168,7 +168,7 @@ export function planGroups(plan: ShadowPlanOutput): PlanGroup[] {
     return {
       kind,
       head: CHOICE_KIND_WORDS[kind],
-      figures: [countOf(count, "download"), readSize(bytes), ...(replaced_bytes > 0 ? [`${REPLACES} ${readSize(replaced_bytes)}`] : [])],
+      figures: [countOf(count, "download"), sizeLabel(bytes), ...(replaced_bytes > 0 ? [`${REPLACES} ${sizeLabel(replaced_bytes)}`] : [])],
       choices: plan.choices.filter((choice) => choice.kind === kind),
     };
   });

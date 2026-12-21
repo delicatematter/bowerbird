@@ -9,7 +9,7 @@ import { restarted } from "./live";
 import type { Saved } from "./notice";
 import { TrackerName } from "./tracker-names";
 import type { OperationError, PlannedChoice, SettingsSaveOutput, ShadowPlanOutput } from "./types";
-import { GO_ACTIVE_WORDS, countOf, dotJoined, nameAndYear, readSize } from "./words";
+import { GO_ACTIVE_WORDS, countOf, dotJoined, nameAndYear, signedSize, sizeLabel } from "./words";
 
 /** Go Active over the Compare page: the plan read once it opens. */
 export function GoActive({ onClose }: { onClose: () => void }) {
@@ -73,7 +73,7 @@ function groupsOf(plan: ShadowPlanOutput): ActionGroup[] {
   }));
   return [
     ...kinds,
-    { key: "storage", head: GO_ACTIVE_WORDS.storage, figures: [signedReadSize(storageChange(plan))] },
+    { key: "storage", head: GO_ACTIVE_WORDS.storage, figures: [signedSize(storageChange(plan))] },
     ...(plan.trackers.length > 0
       ? [
           {
@@ -83,7 +83,7 @@ function groupsOf(plan: ShadowPlanOutput): ActionGroup[] {
             lines: plan.trackers.map((tracker) => ({
               key: tracker.indexer_id,
               name: <TrackerName id={tracker.indexer_id} />,
-              detail: dotJoined([countOf(tracker.count, "download"), readSize(tracker.bytes)]),
+              detail: dotJoined([countOf(tracker.count, "download"), sizeLabel(tracker.bytes)]),
             })),
           },
         ]
@@ -91,15 +91,13 @@ function groupsOf(plan: ShadowPlanOutput): ActionGroup[] {
   ];
 }
 
-const signedReadSize = (bytes: number) => `${bytes < 0 ? "−" : "+"}${readSize(Math.abs(bytes))}`;
-
 function choiceLine(choice: PlannedChoice) {
   return {
     key: choice.job_id,
     name: dotJoined([nameAndYear(choice.name, choice.year), choice.parts]),
     detail: (
       <>
-        <code>{choice.release}</code> · {choice.bytes == null ? GO_ACTIVE_WORDS.unknownSize : readSize(choice.bytes)} · <TrackerName id={choice.indexer_id} />
+        <code>{choice.release}</code> · {choice.bytes == null ? GO_ACTIVE_WORDS.unknownSize : sizeLabel(choice.bytes)} · <TrackerName id={choice.indexer_id} />
       </>
     ),
   };

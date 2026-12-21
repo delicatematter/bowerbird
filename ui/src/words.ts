@@ -286,7 +286,7 @@ export function removeTitleQuestion(
 
 /**
  * What removals do to their files, as `removeTitleQuestion` words it, from the bytes their plans delete
- * and keep: "Deletes 297MB", "files stay on disk", or nothing with no bytes.
+ * and keep: "Deletes 297 MB", "files stay on disk", or nothing with no bytes.
  */
 export const removalFilesWords = (deleted: number, kept: number): string | undefined =>
   deleted > 0 ? `Deletes ${sizeLabel(deleted)}` : kept > 0 ? "files stay on disk" : undefined;
@@ -679,7 +679,7 @@ export function fileFactLines(fact: FileFact, side: FileFacts): string[] {
 /** A stored Level name as the page writes it: older builds stored `level 2, 1080p` (#3108). */
 export const levelName = (stored: string) => stored.replace(/^level\b/, "Level");
 
-/** One side's cell in a comparison's row, as `words::fact_cell` writes it: "Level 1, 2160p", "HDR10", "6.1GB/h". */
+/** One side's cell in a comparison's row, as `words::fact_cell` writes it, a size spaced: "Level 1, 2160p", "HDR10", "6.1 GB/h". */
 export function factCell(fact: Fact, side: Facts, tracker: (id: string) => string = (id) => id): string {
   switch (fact) {
     case "level": {
@@ -715,10 +715,10 @@ export function reasonLine(comparison: Comparison): string {
 
 const signed = (n: number) => (n < 0 ? `−${-n}` : `+${n}`);
 
-/** "+1.2GB": a signed size. */
+/** "+1.2 GB": a signed size. */
 export const signedSize = (bytes: number) => `${bytes < 0 ? "−" : "+"}${sizeLabel(Math.abs(bytes))}`;
 
-/** A fact's Release minus held, where it is a number: `+171 · needs +100`, `+1.2GB/h`, `1 higher`. */
+/** A fact's Release minus held, where it is a number: `+171 · needs +100`, `+1.2 GB/h`, `1 higher`. */
 export function differenceCell(fact: Fact, comparison: Comparison): string | undefined {
   const { held, release } = comparison;
   switch (fact) {
@@ -772,8 +772,11 @@ export const scoreParts = (score: Score, level?: number | null) =>
 /** "1250 points". */
 export const pointsLabel = (points: number) => `${points} ${points === 1 || points === -1 ? "point" : "points"}`;
 
-/** "target 9GB/h ±20%": a side's own Level's target, under its size. */
-export const targetLabel = (target: Target) => `target ${target.rate} ±${target.tolerance}`;
+/** "target 9 GB/h ±20%": a side's own Level's target, under its size. */
+export const targetLabel = (target: Target) => {
+  const bytes = rateBytes(target.rate);
+  return `target ${bytes == null ? target.rate : rateLabel(bytes)} ±${target.tolerance}`;
+};
 
 const AUDIO_WORDS: Record<Audio, string> = {
   aac: "AAC",
@@ -794,7 +797,7 @@ const AUDIO_WORDS: Record<Audio, string> = {
   pcm: "PCM",
 };
 
-/** "Blu-ray 2160p remux, HEVC, HDR10, TrueHD, 65.8GB": the one way a quality is written. */
+/** "Blu-ray 2160p remux, HEVC, HDR10, TrueHD, 65.8 GB": the one way a quality is written. */
 export function qualityLabel(quality: Quality): string {
   // A scanned file's Quality comes from its name; its resolution and HDR may come from its headers.
   const words = [
@@ -809,15 +812,12 @@ export function qualityLabel(quality: Quality): string {
   return words.join(", ");
 }
 
-/** A measured size as `Size::measured` writes it, to three significant digits: "1.37GB", "658MB". */
+/** A measured size rounded as `Size::measured` rounds, to three significant digits, read as design rule 43 asks: "1.37 GB", "658 MB". */
 export function sizeLabel(bytes: number): string {
   const whole = Math.round(bytes);
   const step = thirdDigit(whole);
   return sizeText(Math.floor((whole + Math.floor(step / 2)) / step) * step);
 }
-
-/** A size read on a page, `9 GB` (design rule 43); `sizeLabel` keeps `Size`'s own `9GB`, which fields parse. */
-export const readSize = (bytes: number) => sizeLabel(bytes).replace(/(?<=\d)(?=[A-Z])/, " ");
 
 /** A served Size as `sizeLabel` writes it; empty for none. */
 export function sizeTextLabel(size: Size | null | undefined): string {
@@ -838,10 +838,10 @@ function thirdDigit(bytes: number): number {
   return step;
 }
 
-/** Bytes as `Size` writes itself, in the largest unit it fills: "700MB", "1.5TB", "0B". */
+/** Bytes in the largest unit they fill, number, space, unit (design rule 43): "700 MB", "1.5 TB", "0 B". Fields write `Size`'s own form in units.ts. */
 function sizeText(bytes: number): string {
   const [unit, power] = Object.entries(SIZE_POWERS).find(([, power]) => bytes >= 10 ** power) ?? ["B", 0];
-  return `${Number((bytes / 10 ** power).toFixed(power))}${unit}`;
+  return `${Number((bytes / 10 ** power).toFixed(power))} ${unit}`;
 }
 
 export function fileLabel(file: TitleFile): string {
@@ -1002,9 +1002,9 @@ export function trackLines(tracks: Tracks | null | undefined): { kind: string; l
 /** A held file's HDR: its HDR, SDR once its headers show none, absent while not known (#2391). */
 export const heldHdrLabel = (file: TitleFile) => hdrLabel(file.quality.hdr) ?? (file.hdr_unread ? undefined : SDR_WORD);
 
-/** Bits per second as a video's bitrate is written, to three significant digits like a size: "12.3Mb/s". */
+/** Bits per second as a video's bitrate is written, to three significant digits like a size: "12.3 Mb/s". */
 export function bitrateLabel(bitsPerSecond: number): string {
-  return `${Number((bitsPerSecond / 1e6).toPrecision(3))}Mb/s`;
+  return `${Number((bitsPerSecond / 1e6).toPrecision(3))} Mb/s`;
 }
 
 /** "MKV": the file's extension. */
@@ -1488,7 +1488,7 @@ export function notWhole(summary: Pick<TitleSummary, "title" | "unchecked">): { 
   return { word: UNCHECKED_LABEL[summary.unchecked], tone: "trouble" };
 }
 
-/** "Cut short: 800MB of 6.2GB", as Verify says it; the label alone for any other reason. */
+/** "Cut short: 800 MB of 6.2 GB", as Verify says it; the label alone for any other reason. */
 export function uncheckedLabel(file: TitleFile): string | undefined {
   if (!file.unchecked) return undefined;
   const label = UNCHECKED_LABEL[file.unchecked];
@@ -1497,7 +1497,7 @@ export function uncheckedLabel(file: TitleFile): string | undefined {
   return `${label}: ${sizeLabel(file.bytes)} of ${sizeLabel(whole)}`;
 }
 
-/** Bytes per hour as `Rate` writes itself, in the largest unit it fills: "700MB/h", "2.22GB/h". */
+/** Bytes per hour, unrounded, in the largest unit it fills: "700 MB/h", "2.22 GB/h". */
 export function rateLabel(bytesPerHour: number): string {
   return `${sizeText(Math.round(bytesPerHour))}/h`;
 }
@@ -1516,7 +1516,7 @@ function levelEnds(level?: LevelSummary): [number | null, number | null] {
   return [perHour(level?.two_hours.min), perHour(level?.two_hours.max)];
 }
 
-/** "2160p 4GB/h to 45GB/h, target 9GB/h", or without a target "2160p 4GB/h to 45GB/h". */
+/** "2160p 4 GB/h to 45 GB/h, target 9 GB/h", or without a target "2160p 4 GB/h to 45 GB/h". */
 export function levelWords(level: LevelSummary): string {
   const resolution = level.resolution === "any" ? "" : `${level.resolution} `;
   const [min, max] = levelEnds(level);
@@ -1528,7 +1528,7 @@ export function levelWords(level: LevelSummary): string {
 /**
  * Measured bytes per hour beside `level`'s ends as `words::per_hour` on the server writes it: as
  * `sizeLabel` rounds, or to as many places as the ends have, rounded away from an end it misses,
- * so 2.234GB/h beside "to 2.23GB/h" reads "2.24GB/h" (#844).
+ * so 2.234 GB/h beside "to 2.23 GB/h" reads "2.24 GB/h" (#844).
  */
 export function perHourWithin(bytesPerHour: number, level?: LevelSummary): string {
   const bytes = Math.round(bytesPerHour);
@@ -1548,7 +1548,7 @@ export function perHourWithin(bytesPerHour: number, level?: LevelSummary): strin
   return rateLabel(shown);
 }
 
-/** "10GB/h to 30GB/h", "from 10GB/h", "up to 30GB/h", or "any size". */
+/** "10 GB/h to 30 GB/h", "from 10 GB/h", "up to 30 GB/h", or "any size". */
 function range(min: number | null, max: number | null): string {
   if (min != null && max != null && min > 0) return `${rateLabel(min)} to ${rateLabel(max)}`;
   if (min != null && min > 0) return `from ${rateLabel(min)}`;
@@ -1826,7 +1826,7 @@ export const DIRECTION_WORDS: Record<string, string> = { down: "↓", up: "↑" 
 
 export const speedLabel = (bytesPerSecond: number) => `${sizeLabel(bytesPerSecond)}/s`;
 
-/** "↓ 1.2MB/s", the arrow kept on the number's line. */
+/** "↓ 1.2 MB/s", the arrow kept on the number's line. */
 export const speedWords = (direction: "down" | "up", bytesPerSecond: number) =>
   `${DIRECTION_WORDS[direction]} ${speedLabel(bytesPerSecond)}`;
 

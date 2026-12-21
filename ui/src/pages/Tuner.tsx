@@ -47,7 +47,7 @@ import type {
   Title,
   TitleListOutput,
 } from "../types";
-import { DEFAULT_PROFILE_LABEL, DONE_LABEL, countOf, dotJoined, PREFER_HDR_WORD, RULED_OUT_LABEL, TUNER_SETTING_NAMES, rateLabel, sizeLabel, typedName } from "../words";
+import { DEFAULT_PROFILE_LABEL, DONE_LABEL, countOf, dotJoined, PREFER_HDR_WORD, RULED_OUT_LABEL, TUNER_SETTING_NAMES, rateBytes, rateLabel, sizeLabel, typedName } from "../words";
 import { fieldAt, useSettings } from "./SettingsBlocks";
 import { ResetIconButton } from "../icons";
 
@@ -951,7 +951,10 @@ const refused = (release: RankedRelease) => release.cause !== null && release.ca
 function Why({ release, target }: { release: RankedRelease; target?: string | null }) {
   const names = useNames();
   const behind = (point: string): ReactNode => {
-    if (point === "on_target" && release.per_hour != null) return `${rateLabel(release.per_hour)}${target ? ` of ${target}` : ""}`;
+    if (point === "on_target" && release.per_hour != null) {
+      const of = target ? rateBytes(target) : null;
+      return `${rateLabel(release.per_hour)}${of == null ? "" : ` of ${rateLabel(of)}`}`;
+    }
     if (point === "tracker") return release.indexer_id === null ? null : names.tracker(release.indexer_id);
     return null;
   };
