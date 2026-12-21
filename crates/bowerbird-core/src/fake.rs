@@ -144,6 +144,9 @@ pub struct FakeFeed {
     /// with one finds these, one without finds `found`. Its `search_terms` with no `terms`
     /// set is the id, else the name and year.
     pub by_id: Option<Vec<Release>>,
+    /// Set, its daily quota is spent until then, Unix seconds: every search is refused at
+    /// once, as the Rate limit refuses it, and not recorded.
+    pub quota_spent_until: Mutex<Option<i64>>,
 }
 
 impl FakeFeed {
@@ -212,6 +215,12 @@ impl IndexerProtocol for FakeFeed {
         &'a self,
         query: &'a SearchQuery,
     ) -> BoxFuture<'a, Result<Vec<Release>, OperationError>> {
+        if let Some(until) = *lock(&self.quota_spent_until) {
+            let left = until.saturating_sub(crate::date::now_seconds()).max(0);
+            let mut spent = OperationError::new(ErrorKind::Unavailable, "daily quota spent");
+            spent.retry_after = Some(std::time::Duration::from_secs(left.unsigned_abs()));
+            return future::ready(Err(spent)).boxed();
+        }
         lock(&self.searches).push(query.clone());
         let answer = if *lock(&self.down) {
             Err(tracker_down())
@@ -254,6 +263,10 @@ impl IndexerProtocol for FakeFeed {
             Kind::Film => self.film_points,
             Kind::Show => self.show_points,
         }
+    }
+
+    fn quota_resets_at(&self) -> BoxFuture<'_, Option<i64>> {
+        future::ready(*lock(&self.quota_spent_until)).boxed()
     }
 
     fn feed_page<'a>(

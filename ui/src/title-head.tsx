@@ -48,7 +48,7 @@ import {
   REMOVED_LABEL,
   SHOW_STATUS_LABEL,
   TASK_WORDS,
-  WANT_STATE_LABEL,
+  notSearchedLabel,
   episodesLabel,
   isShow,
   durationLabel,
@@ -198,7 +198,7 @@ function useSearchPlan(title: Title): WantSearchOutput | undefined {
 
 /** Why a search started nothing; Already running only when no other cause holds. */
 export function searchedNotice({ jobs, not_searched }: WantSearchOutput): string | undefined {
-  if (not_searched) return WANT_STATE_LABEL[not_searched];
+  if (not_searched) return notSearchedLabel(not_searched);
   return jobs.length === 0 ? "Already running" : undefined;
 }
 

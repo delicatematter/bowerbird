@@ -696,6 +696,8 @@ test("search and match outcomes, a stuck Download, a miss and a source each read
   const miss = (over: Partial<Missed>) => ({ releases: 0, asked: 0, unsearched: [], lead: "Nothing found", ...over }) as Missed;
   assert.equal(w.missedLead(miss({ unsearched: ["juniperbay"], lead: "Not searched: juniperbay" }), names), "Not searched: Juniper Bay");
   assert.equal(w.missedLead(miss({ asked: 1 }), names), "Nothing found");
+  assert.equal(w.notSearchedLabel("quota_spent"), "Quota spent");
+  assert.equal(w.notSearchedLabel("no_tracker"), "No Tracker");
   assert.deepEqual(w.unmatchedWords({ files: 7, picks: 1, notFound: 2 }), ["1 to match", "2 no match", "7 not recognized"]);
   assert.equal(w.dotJoined(["S01E01", "", null, false]), "S01E01");
   assert.equal(w.CURRENT_MATCH_LABEL, "Current match");

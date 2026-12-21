@@ -56,7 +56,7 @@ pub fn no_match_at() -> crate::want::MatchAtOf {
 
 /// Serves no `search_at`: for a test with no engine, whose search pacing it is.
 pub fn no_search_at() -> crate::want::SearchAtOf {
-    Arc::new(|| Box::pin(async { Ok(std::collections::HashMap::new()) }))
+    Arc::new(|| Box::pin(async { Ok(crate::want::SearchStarts::default()) }))
 }
 
 /// Refuses every pick: for a test with no engine, which keeps the Trackers' answers.

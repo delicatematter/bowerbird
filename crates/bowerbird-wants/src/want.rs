@@ -1303,12 +1303,18 @@ pub fn with_released(connection: &Connection, wants: &mut [WantDetail]) -> Resul
     Ok(())
 }
 
-/// When each Title's next search starts, RFC 3339, UTC. The engine area gives it: the
-/// pacers and the backlog search live in its memory.
+/// When each Title's next search starts, RFC 3339, UTC.
+#[derive(Debug, Clone, Default)]
+pub struct SearchStarts {
+    pub at: HashMap<TitleId, String>,
+    /// Titles every Tracker of which spent its quota: `at` is the first reset.
+    pub quota_spent: HashSet<TitleId>,
+}
+
+/// [`SearchStarts`] now. The engine area gives it: the pacers and the backlog search live in
+/// its memory.
 pub type SearchAtOf = Arc<
-    dyn Fn() -> futures::future::BoxFuture<'static, Result<HashMap<TitleId, String>, StoreError>>
-        + Send
-        + Sync,
+    dyn Fn() -> futures::future::BoxFuture<'static, Result<SearchStarts, StoreError>> + Send + Sync,
 >;
 
 /// What `want_list` and `want_get` add to a Want beyond its state and when it is due.
@@ -3818,7 +3824,7 @@ pub struct StateCount {
 #[derive(Debug, Clone, Default)]
 pub struct Due {
     pub matches: HashMap<WantId, String>,
-    pub searches: HashMap<TitleId, String>,
+    pub searches: SearchStarts,
 }
 
 impl Due {
@@ -3832,11 +3838,15 @@ impl Due {
         })
     }
 
-    /// Sets `match_at` on the unmatched and `search_at` on the matched.
+    /// Sets `match_at` on the unmatched, and `search_at` and a spent quota on the matched.
     pub fn fill(&self, wants: &mut [WantDetail]) {
         for want in wants {
             if want.want.matched {
-                want.search_at = self.searches.get(&want.want.title.id).cloned();
+                let id = &want.want.title.id;
+                want.search_at = self.searches.at.get(id).cloned();
+                if self.searches.quota_spent.contains(id) && want.not_searched.is_none() {
+                    want.not_searched = Some(NotSearched::QuotaSpent);
+                }
             } else {
                 want.match_at = self.matches.get(&want.want.id).cloned();
             }
@@ -9069,10 +9079,13 @@ mod tests {
             )?;
             let due = Due {
                 matches: HashMap::new(),
-                searches: HashMap::from([
-                    (ember.title.id.clone(), "2026-12-12T09:00:00Z".to_owned()),
-                    (quiet.title.id.clone(), "2026-12-12T08:00:00Z".to_owned()),
-                ]),
+                searches: SearchStarts {
+                    at: HashMap::from([
+                        (ember.title.id.clone(), "2026-12-12T09:00:00Z".to_owned()),
+                        (quiet.title.id.clone(), "2026-12-12T08:00:00Z".to_owned()),
+                    ]),
+                    quota_spent: HashSet::new(),
+                },
             };
             let served = testing::served();
             let next = list(connection, None, None, WantSort::Next, &served, &due, 0, 10)?;

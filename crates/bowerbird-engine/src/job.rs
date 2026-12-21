@@ -570,6 +570,8 @@ pub enum StepDetail {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         by: Option<String>,
     },
+    /// On a [`QUOTA_STEP`]: when the first of its Trackers' spent quotas resets, RFC 3339, UTC.
+    QuotaSpent { resets_at: String },
 }
 
 impl StepDetail {
@@ -823,6 +825,9 @@ pub(crate) const REPLACE_STEP: &str = "replace";
 
 /// The Step that records a Shadow choice, or drops one in Active.
 pub(crate) const SHADOW_STEP: &str = "shadow";
+
+/// The Step of a Job that ended asking no Tracker, every one used for it out of its daily quota.
+pub(crate) const QUOTA_STEP: &str = "quota";
 
 /// The [`SHADOW_STEP`] reason of a Shadow choice that, judged again, is no longer taken.
 pub const JUDGED_NOT_TAKEN: &str = "judged again: not taken";

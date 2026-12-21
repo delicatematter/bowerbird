@@ -1,5 +1,6 @@
 // What a person reads: film, show, season, episode, never Title or Part.
 import type {
+  NotSearched,
   TaskChange,
   Finding,
   Audio,
@@ -343,6 +344,13 @@ export const WANT_STATE_LABEL: Record<WantState, string> = {
   canceled: "Canceled",
 };
 
+export const QUOTA_SPENT_LABEL = "Quota spent";
+
+/** Why a search started nothing: its Want state's word, or Quota spent. */
+export function notSearchedLabel(why: NotSearched): string {
+  return why === "quota_spent" ? QUOTA_SPENT_LABEL : WANT_STATE_LABEL[why];
+}
+
 /** A Want state's hint id for its Kind: a film not out yet waits for one date, not for more episodes. */
 export function wantStateTip(state: WantState, kind: Kind | undefined): string {
   return state === "unreleased" && kind === "film" ? "want.unreleased.film" : `want.${state}`;
@@ -495,7 +503,7 @@ export type Tone = "trouble" | "off" | undefined;
 
 export const pillClass = (tone: Tone): string => (tone ? `pill pill-${tone}` : "pill");
 
-export function tone(state: PartState | WantState): Tone {
+export function tone(state: PartState | WantState | NotSearched): Tone {
   switch (state) {
     case "needs_help":
     case "error":

@@ -32,6 +32,11 @@ pub trait IndexerProtocol: Send + Sync {
     /// The points it adds to a Release of a Title of `kind`.
     fn points(&self, kind: Kind) -> i64;
 
+    /// While its daily quota is spent, when it resets, Unix seconds. Calls nothing.
+    fn quota_resets_at(&self) -> BoxFuture<'_, Option<i64>> {
+        Box::pin(async { None })
+    }
+
     /// One page of the Feed, newest Release first. `next` is `None` for the newest page,
     /// then the previous page's `next` handed back unchanged; a page without one is the
     /// last. How many pages a poll reads, and where it stops, is the engine's.

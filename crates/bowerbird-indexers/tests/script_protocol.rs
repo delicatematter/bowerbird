@@ -1544,6 +1544,23 @@ async fn an_unsaved_indexer_calls_a_saved_indexers_quota() {
     assert_eq!(run.arrived.load(Ordering::SeqCst), 1);
 }
 
+/// #3113: a Tracker says when its spent quota resets, which the engine reads before it
+/// starts a search.
+#[tokio::test]
+async fn a_spent_quota_says_when_it_resets() {
+    let run = Run::paced(
+        &[],
+        json!({"calls": "6000/m", "burst": 100, "quota": "1/d"}),
+    )
+    .await;
+    let public = run.indexer("public");
+    assert_eq!(public.quota_resets_at().await, None, "a call left");
+    public.feed_page(None).await.unwrap();
+    let day = 24 * 60 * 60;
+    let midnight = (bowerbird_core::date::now_seconds() / day + 1) * day;
+    assert_eq!(public.quota_resets_at().await, Some(midnight));
+}
+
 #[tokio::test]
 async fn an_unsaved_adapter_whose_hosts_omit_the_site_fails_before_sending() {
     let run = Run::new(&[]).await;

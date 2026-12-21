@@ -157,7 +157,8 @@ impl From<Want> for WantDetail {
 }
 
 text_enum! {
-    /// Why no Job searches for a Title, named as the [`WantState`] it shows as.
+    /// Why no Job searches for a Title, named as the [`WantState`] it shows as; Quota spent
+    /// shows beside its state.
     pub enum NotSearched ("not searched") {
         NoTracker = "no_tracker",
         /// Its Want is not matched: nothing is searched until it is (BEHAVIORS.md 1.2).
@@ -168,6 +169,8 @@ text_enum! {
         NoPlace = "no_place",
         /// Its Want is canceled: no Part is wanted, a held one included.
         Canceled = "canceled",
+        /// Every Tracker used for it spent its daily quota: its `search_at` is the first reset.
+        QuotaSpent = "quota_spent",
     }
 }
 
@@ -191,6 +194,7 @@ impl NotSearched {
             Self::ReadOnly => "read-only",
             Self::NoPlace => "no place",
             Self::Canceled => "canceled",
+            Self::QuotaSpent => "quota spent",
         }
     }
 }

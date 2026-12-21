@@ -1117,6 +1117,14 @@ impl IndexerProtocol for AdapterIndexer {
         self.indexer.points(kind)
     }
 
+    fn quota_resets_at(&self) -> BoxFuture<'_, Option<i64>> {
+        async move {
+            let quota = self.http.quota(&self.rate_limit_key).await?;
+            (quota.left() == 0).then_some(quota.resets_at)
+        }
+        .boxed()
+    }
+
     fn feed_page<'a>(
         &'a self,
         next: Option<&'a PageToken>,

@@ -2736,8 +2736,11 @@ export type NeedsHelp = {
   part_ids: PartId[];
 };
 
-/** Why no Job searches for a Title, named as the [`WantState`] it shows as. */
-export type NotSearched = "no_tracker" | "not_matched" | "read_only" | "no_place" | "canceled";
+/**
+ * Why no Job searches for a Title, named as the [`WantState`] it shows as; Quota spent
+ * shows beside its state.
+ */
+export type NotSearched = "no_tracker" | "not_matched" | "read_only" | "no_place" | "canceled" | "quota_spent";
 
 /** The one error every surface renders. `hint` is the suggested fix, for agents. */
 export type OperationError = {
@@ -3930,6 +3933,9 @@ export type StepDetail = {
   by?: string | null;
   job_id: JobId;
   name: "taken_over";
+} | {
+  name: "quota_spent";
+  resets_at: string;
 };
 
 export type StepOutcome = "ok" | "accepted" | "rejected" | "failed";

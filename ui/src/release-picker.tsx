@@ -9,7 +9,7 @@ import { useClientDown } from "./hard-errors";
 import { useFocusBack } from "./panel";
 import { AskedTerms, TrackerName, TrackerNames } from "./tracker-names";
 import type { ExternalIds, Kind, ListedRelease, NotSearched, ReleaseListOutput, Tag, WantSearchOutput } from "./types";
-import { JOB_OUTCOME_LABEL, PART_STATE_LABEL, WANT_STATE_LABEL, sizeTextLabel } from "./words";
+import { JOB_OUTCOME_LABEL, PART_STATE_LABEL, notSearchedLabel, sizeTextLabel } from "./words";
 import { listedOf, type Listed, type PickAt } from "./release-pick";
 import { ReleaseTable } from "./release-table";
 
@@ -173,7 +173,7 @@ export function PickPanel(props: {
       )}
       {error && <ErrorBox error={error} />}
       <div className="actions">
-        {refused && <StatePill state={refused} label={WANT_STATE_LABEL[refused]} />}
+        {refused && <StatePill state={refused} label={notSearchedLabel(refused)} />}
         <button type="button" onClick={onClose}>
           Close
         </button>

@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "./router";
 import type { TitleSetOutput, WantSearchOutput } from "./types";
-import { ATTEMPT_OUTCOME_LABEL, DONE_LABEL, WANTED_LABEL, WANT_STATE_LABEL, episodesLabel, nameAndYear } from "./words";
+import { ATTEMPT_OUTCOME_LABEL, DONE_LABEL, WANTED_LABEL, WANT_STATE_LABEL, episodesLabel, nameAndYear, notSearchedLabel } from "./words";
 
 /** What an action touched: its name, and its page when it has one. */
 export type NoticeTarget = { name?: string; to?: string };
@@ -67,7 +67,7 @@ export type Changed = Pick<TitleSetOutput, "change" | "searching" | "not_searche
 export function sayChanged(title: Titled, changed: Changed) {
   if (changed.change === null) return;
   const { searching, not_searched, want_added } = changed;
-  const answer = searching ? WANT_STATE_LABEL.searching : not_searched ? WANT_STATE_LABEL[not_searched] : undefined;
+  const answer = searching ? WANT_STATE_LABEL.searching : not_searched ? notSearchedLabel(not_searched) : undefined;
   if (want_added) say({ word: WANTED_LABEL, ...wantNamed({ id: want_added, title }), answer });
   else say({ word: DONE_LABEL.Save, ...titleNamed(title), answer });
 }

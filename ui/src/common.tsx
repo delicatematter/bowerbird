@@ -18,6 +18,7 @@ import type {
   MediaPathListOutput,
   WantDetail,
   WantState,
+  NotSearched,
 } from "./types";
 import {
   capitalized,
@@ -27,6 +28,7 @@ import {
   wantStateTip,
   ATTEMPT_OUTCOME_LABEL,
   WANT_STATE_LABEL,
+  QUOTA_SPENT_LABEL,
   clientSays,
   momentLabel,
   COPY_WORDS,
@@ -496,7 +498,7 @@ export function Spinner({ label }: { label?: string }) {
   return label ? <span className="spinner" role="status" aria-label={label} /> : <span className="spinner" aria-hidden="true" />;
 }
 
-export function StatePill({ state, label, to }: { state: PartState | WantState; label: string; to?: string }) {
+export function StatePill({ state, label, to }: { state: PartState | WantState | NotSearched; label: string; to?: string }) {
   const className = pillClass(tone(state));
   return to ? (
     <Link to={to} className={className}>
@@ -555,7 +557,7 @@ export function AttemptFacts({ want, missed = [] }: { want: WantDetail; missed?:
         <>
           <dt>Next {tried}</dt>
           <dd>
-            <When at={next} due />
+            {want.not_searched === "quota_spent" ? <Joined parts={[QUOTA_SPENT_LABEL, <When at={next} due />]} /> : <When at={next} due />}
           </dd>
         </>
       )}

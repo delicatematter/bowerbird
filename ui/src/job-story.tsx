@@ -2,7 +2,7 @@
 // Ids and Step names stay in `job_get` for agents.
 import { Th } from "./columns";
 import type { ReactNode } from "react";
-import { Empty, ReleaseName, sameRelease, When } from "./common";
+import { Empty, Joined, ReleaseName, sameRelease, When } from "./common";
 import { ChoosingTable } from "./choosing";
 import { Comparisons, FileCompared } from "./comparison";
 import { MissedWords } from "./missed-words";
@@ -11,6 +11,7 @@ import { TrackerNames, useNames } from "./tracker-names";
 import type { Choosing, StepDetail, StepResult } from "./types";
 import {
   DECIDED_BY_WORDS,
+  QUOTA_SPENT_LABEL,
   WANT_STATE_LABEL,
   countOf,
   listWords,
@@ -267,6 +268,7 @@ function Steps({ steps }: { steps: StepResult[] }) {
 
 function Outcome({ step }: { step: StepResult }) {
   if (step.detail?.name === "missed") return <MissedWords missed={step.detail.missed} />;
+  if (step.detail?.name === "quota_spent") return <Joined parts={[QUOTA_SPENT_LABEL, <When at={step.detail.resets_at} due />]} />;
   if (step.detail?.name === "needs_help") {
     return (
       <>

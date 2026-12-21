@@ -1740,8 +1740,12 @@ impl Engine {
     /// search, paced as `search_due` paces it, and the backlog search's turn, as its queue
     /// stands. None for a Title no Job may start for, or whose every wanted Part is being
     /// searched. A `missing_search` run not yet started is not foreseen: the backlog search
-    /// covers those Parts.
-    async fn search_starts(&self, now: i64) -> Result<HashMap<TitleId, i64>, StoreError> {
+    /// covers those Parts. A Title whose every Tracker spent its quota starts when the first
+    /// resets; those are the second answer.
+    async fn search_starts(
+        &self,
+        now: i64,
+    ) -> Result<(HashMap<TitleId, i64>, HashSet<TitleId>), StoreError> {
         let settings = self.inner.indexer_settings.get();
         let catch_up = self.catch_up(now).await?;
         let since = *self.inner.missing_search_since.lock().await;
@@ -1760,7 +1764,7 @@ impl Engine {
                 Ok(((wanted, last), job::history(c, &parts)?, asked))
             })
             .await?;
-        let (wanted, last) = self.searchable((wanted, last)).await?;
+        let (wanted, last, spent) = self.searchable((wanted, last)).await?;
         let searched = |id: &PartId| Searched::of(history.get(id).map_or(&[][..], Vec::as_slice));
         let group = |part: &Part| (part.title_id.clone(), part.season, part.state);
         // The missing path: each group's soonest due Part, as the search pacer hands them out.
@@ -1801,7 +1805,9 @@ impl Engine {
                 sooner(title_id, at);
             }
         }
-        Ok(starts)
+        let quota_spent = spent.keys().cloned().collect();
+        starts.extend(spent);
+        Ok((starts, quota_spent))
     }
 
     /// [`Engine::search_starts`] for the Want reads, which the store area registers.
@@ -1810,10 +1816,13 @@ impl Engine {
         Arc::new(move || {
             let engine = engine.clone();
             Box::pin(async move {
-                let starts = engine.search_starts(date::now_seconds()).await?;
-                Ok((starts.into_iter())
-                    .map(|(id, at)| (id, date::timestamp(at)))
-                    .collect())
+                let (starts, quota_spent) = engine.search_starts(date::now_seconds()).await?;
+                Ok(want::SearchStarts {
+                    at: (starts.into_iter())
+                        .map(|(id, at)| (id, date::timestamp(at)))
+                        .collect(),
+                    quota_spent,
+                })
             })
         })
     }
@@ -2235,7 +2244,7 @@ impl Engine {
         let unplaceable = self.unplaceable(title_ids.clone()).await?;
         let untracked = self.untracked(title_ids).await?;
         let missing = missing.into_iter().filter(|w| {
-            !unplaceable.contains_key(&w.part.title_id) && !untracked.contains(&w.part.title_id)
+            !unplaceable.contains_key(&w.part.title_id) && !untracked.contains_key(&w.part.title_id)
         });
         let searched = |id: &PartId| Searched::of(history.get(id).map_or(&[][..], Vec::as_slice));
         let due = pacing::due(
@@ -2317,7 +2326,7 @@ impl Engine {
                 Ok(((wanted, last), job::history(c, &parts)?, titles))
             })
             .await?;
-        let (wanted, last) = self.searchable((wanted, last)).await?;
+        let (wanted, last, _) = self.searchable((wanted, last)).await?;
         let searched = |id: &PartId| Searched::of(history.get(id).map_or(&[][..], Vec::as_slice));
         let alone = |w: &WantedPart| {
             let numbering = titles
@@ -2468,11 +2477,11 @@ impl Engine {
         Ok(())
     }
 
-    /// Those of the Titles no Tracker is used for: no Job searches for them.
+    /// Those of the Titles no Tracker can take a search for now: no Job searches for them.
     async fn untracked(
         &self,
         title_ids: BTreeSet<TitleId>,
-    ) -> Result<BTreeSet<TitleId>, StoreError> {
+    ) -> Result<BTreeMap<TitleId, Untracked>, StoreError> {
         let indexers = (self.inner.plugins.indexers)();
         let titles = self
             .inner
@@ -2484,19 +2493,37 @@ impl Engine {
                     .collect::<Result<Vec<_>, _>>()
             })
             .await?;
+        let mut spent = BTreeMap::new();
+        for (id, indexer) in &indexers {
+            if let Some(at) = indexer.quota_resets_at().await {
+                spent.insert(id, at);
+            }
+        }
         Ok(titles
             .into_iter()
-            .filter(|title| !crate::plugins::used_for(&indexers, title))
-            .map(|title| title.id)
+            .filter_map(|title| {
+                let used: Vec<&IndexerId> = (indexers.iter())
+                    .filter(|(_, indexer)| indexer.used_for(&title))
+                    .map(|(id, _)| id)
+                    .collect();
+                if used.is_empty() {
+                    return Some((title.id, Untracked::NoTracker));
+                }
+                let resets: Option<Vec<i64>> =
+                    used.iter().map(|id| spent.get(id).copied()).collect();
+                let first = resets?.into_iter().min()?;
+                Some((title.id, Untracked::QuotaSpent(first)))
+            })
             .collect())
     }
 
     /// [`backlog_wanted`]'s two lists without the Parts of a Title [`Engine::unplaceable`] or
     /// [`Engine::untracked`] names: else one searched longest ago heads the queue every time.
+    /// Last, the Titles left out for spent quota, and when the first resets.
     async fn searchable(
         &self,
         (wanted, last): (Vec<WantedPart>, Vec<WantedPart>),
-    ) -> Result<(Vec<WantedPart>, Vec<WantedPart>), StoreError> {
+    ) -> Result<(Vec<WantedPart>, Vec<WantedPart>, BTreeMap<TitleId, i64>), StoreError> {
         let title_ids: BTreeSet<TitleId> = (wanted.iter().chain(&last))
             .map(|w| w.part.title_id.clone())
             .collect();
@@ -2506,11 +2533,18 @@ impl Engine {
             (parts.into_iter())
                 .filter(|w| {
                     !unplaceable.contains_key(&w.part.title_id)
-                        && !untracked.contains(&w.part.title_id)
+                        && !untracked.contains_key(&w.part.title_id)
                 })
                 .collect()
         };
-        Ok((keep(wanted), keep(last)))
+        let spent = (untracked.iter())
+            .filter(|(id, _)| !unplaceable.contains_key(*id))
+            .filter_map(|(id, why)| match why {
+                Untracked::QuotaSpent(at) => Some((id.clone(), *at)),
+                Untracked::NoTracker => None,
+            })
+            .collect();
+        Ok((keep(wanted), keep(last), spent))
     }
 
     /// [`media_path_storage::unplaceable`]: the Titles no Job may start for.
@@ -2690,7 +2724,7 @@ impl Engine {
                 let at = (&languages[..], when_done);
                 let mut searched = Vec::new();
                 for id in title_ids {
-                    if untracked.contains(&id)
+                    if untracked.contains_key(&id)
                         || unplaceable.contains_key(&id)
                         || want::is_not_matched(c, &id)?
                     {
@@ -2835,6 +2869,20 @@ impl Engine {
             .await
     }
 
+    /// When the first quota resets, while every Tracker used for the Title spent its own.
+    async fn quota_spent(&self, title_id: &TitleId) -> Option<i64> {
+        match self.untracked(BTreeSet::from([title_id.clone()])).await {
+            Ok(untracked) => match untracked.get(title_id) {
+                Some(Untracked::QuotaSpent(at)) => Some(*at),
+                _ => None,
+            },
+            Err(error) => {
+                tracing::error!(%title_id, %error, "reading the Trackers' quotas");
+                None
+            }
+        }
+    }
+
     /// Why a search for the Title would start nothing, if it would not.
     pub(crate) async fn not_searched(
         &self,
@@ -2846,13 +2894,16 @@ impl Engine {
             .call(move |c| want::is_not_matched(c, &id))
             .await?;
         let unplaceable = self.unplaceable(BTreeSet::from([title_id.clone()])).await?;
-        Ok(NotSearched::of(
-            untracked.is_empty(),
+        let untracked = untracked.get(title_id);
+        let quota_spent = matches!(untracked, Some(Untracked::QuotaSpent(_)));
+        let why = NotSearched::of(
+            untracked != Some(&Untracked::NoTracker),
             !not_matched,
             unplaceable
                 .get(title_id)
                 .map(want::Unplaceable::not_searched),
-        ))
+        );
+        Ok(why.or(quota_spent.then_some(NotSearched::QuotaSpent)))
     }
 
     /// `title_set`, and `want_set` through [`Engine::set_profile`]. A new Profile is in effect at
@@ -3789,6 +3840,12 @@ impl Engine {
         }
         asked.extend(releases.iter().map(|release| release.indexer_id.clone()));
         let asked = asked.len();
+        if asked == 0
+            && !unsearched.is_empty()
+            && let Some(resets_at) = self.quota_spent(&title.id).await
+        {
+            return quota_spent(steps, resets_at);
+        }
         if judging == Judging::NewProfile {
             steps.push(NewStepResult::new(
                 Stage::Decide,
@@ -4211,8 +4268,11 @@ impl Engine {
                 Some(releases)
             }
             Err(error) => {
-                metrics::counter!("bowerbird_indexer_search_failures_total", "indexer" => id.to_string())
-                    .increment(1);
+                // A call its spent quota kept back is no failed search.
+                if indexer.quota_resets_at().await.is_none() {
+                    metrics::counter!("bowerbird_indexer_search_failures_total", "indexer" => id.to_string())
+                        .increment(1);
+                }
                 if let Some(cause) = failing_cause(&error) {
                     self.indexer_failed(id, cause, error.message.clone()).await;
                 } else if unanswered(&error) {
@@ -8659,6 +8719,14 @@ fn queries_after(
     queries
 }
 
+/// Why no Tracker takes a search for a Title now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Untracked {
+    NoTracker,
+    /// Every Tracker used for it spent its daily quota; the first resets then, Unix seconds.
+    QuotaSpent(i64),
+}
+
 /// Who runs a [`Engine::gather`]: a Job skips a season a Tracker answered lately.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Asker {
@@ -9997,6 +10065,27 @@ pub(crate) fn judged_step(judged: &Judged, profile: &CompiledProfile) -> NewStep
         ruled_out_words: None,
     }));
     step
+}
+
+/// A search no Tracker took, every one out of its daily quota, is no search: it ends canceled.
+/// Its refused calls lose their Searched detail, so they date no search.
+fn quota_spent(mut steps: Vec<NewStepResult>, resets_at: i64) -> Transition {
+    for step in &mut steps {
+        if matches!(step.detail.as_deref(), Some(StepDetail::Searched { .. })) {
+            step.detail = None;
+        }
+    }
+    let mut step = NewStepResult::new(
+        Stage::Search,
+        job::QUOTA_STEP,
+        StepOutcome::Ok,
+        "quota spent",
+    );
+    step.detail = Some(Box::new(StepDetail::QuotaSpent {
+        resets_at: date::timestamp(resets_at),
+    }));
+    steps.push(step);
+    ended(Stage::Search, JobState::Canceled, PartState::Missing, steps)
 }
 
 fn ended(
