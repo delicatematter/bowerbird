@@ -1166,9 +1166,8 @@ function ListInput(props: {
                 <tr>
                   {item.fields.map((column) => (
                     <th key={column.key}>
-                      <code>{column.key}</code>
-                      <RequiredMark when={mustGive(column)} />
-                      <HelpMark field={column} name={column.key} under={`${props.label}.`} />
+                      {groupWords(column.key)}
+                      <HelpMark field={column} name={groupWords(column.key)} under={`${props.label}.`} />
                     </th>
                   ))}
                   <th />
