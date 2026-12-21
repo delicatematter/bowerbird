@@ -4,7 +4,7 @@ import { call } from "../api";
 import { AttemptFacts, DownloadBar, Empty, ErrorBox, Joined, Loading, NoMatches, WantLine, When, mediaPathPage, remember, remembered } from "../common";
 import { type LiveMessage, wordChanged } from "../live";
 import { Help } from "../help";
-import { FilterChips, MoreOnScroll, TextFilter, usePagedList } from "../paged-list";
+import { Choice, FilterBar, FilterChips, MoreOnScroll, TextFilter, usePagedList } from "../paged-list";
 import { Link, redirect, useLocation } from "../router";
 import { SearchButton } from "../search";
 import { SearchNowButton } from "../title-head";
@@ -87,20 +87,10 @@ export function Wants() {
         tabs={counts && !none && <StateCounts counts={counts} shown={shown} onShow={show} />}
       />
       {!none && (
-        <div className="toolbar">
+        <FilterBar>
           <TextFilter label="Filter by name" value={name} onChange={(next) => redirect(addressOf({ ...filter, name: next }))} />
-          <select
-            aria-label="Sort"
-            value={sort}
-            onChange={(event) => redirect(addressOf({ ...filter, sort: event.target.value as WantSort }))}
-          >
-            {SORTS.map((option) => (
-              <option key={option.value} value={option.value}>
-                {option.label}
-              </option>
-            ))}
-          </select>
-        </div>
+          <Choice label="Sort" value={sort} options={SORTS} onChange={(next: WantSort) => redirect(addressOf({ ...filter, sort: next }))} />
+        </FilterBar>
       )}
       <FilterChips chips={chips} />
       {list.error && <ErrorBox error={list.error} />}

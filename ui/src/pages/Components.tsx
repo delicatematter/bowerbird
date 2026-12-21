@@ -1,0 +1,283 @@
+// The component library: every shared part drawn from fixed sample data, with its name and import. Not in the menu;
+// docs/components.md points here. A part shown here is the one the pages use.
+import { useState, type ReactNode } from "react";
+import { AddButton } from "../add-button";
+import { Banner } from "../banner";
+import { BinButton } from "../bin";
+import { Check } from "../check";
+import { ColumnTable, Th } from "../columns";
+import { Empty, ErrorBox, KindTag, Loading, Spinner, StatePill, Tags } from "../common";
+import { FieldError } from "../fields";
+import { Help } from "../help";
+import { ResetIconButton } from "../icons";
+import { PageHead } from "../page-head";
+import { Choice, FilterBar, FilterChips, TextFilter } from "../paged-list";
+import { ReleaseTable, type ReleaseRowView } from "../release-table";
+import { Segment, Segmented } from "../segmented";
+import { Switch } from "../switch";
+import { TestButton } from "../test-button";
+import { TitleCard } from "../title-card";
+import type { TitleSummary } from "../types";
+import { sizeLabel } from "../words";
+import sample from "../components-example.json";
+
+export const COMPONENTS_PATH = "/components";
+
+const TYPES = ["display", "h1", "h2", "name", "body", "control", "small", "tiny", "code"] as const;
+const TONES = ["ink", "dim", "faint", "trouble", "attention", "warning", "success", "accent"] as const;
+
+function Part({ name, from, children }: { name: string; from: string; children: ReactNode }) {
+  return (
+    <div className="part">
+      <div className="part-head">
+        <span className="type-control tone-ink">{name}</span>
+        <code className="type-code tone-faint">{from}</code>
+      </div>
+      <div className="part-body">{children}</div>
+    </div>
+  );
+}
+
+function Section({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section className="panel parts">
+      <h2>{title}</h2>
+      {children}
+    </section>
+  );
+}
+
+const ROWS = [
+  { name: "Ember Road", state: "available" as const, bytes: 8_000_000_000 },
+  { name: "Quiet Meadow", state: "searching" as const, bytes: 3_000_000_000 },
+  { name: "Glass Harbour", state: "missing" as const, bytes: 11_000_000_000 },
+  { name: "Paper Lanterns", state: "available" as const, bytes: 2_000_000_000 },
+];
+
+const RELEASES: ReleaseRowView[] = [
+  { name: "Ember.Road.2018.1080p.WEB-DL.DDP5.1.H.264-GRP", tracker: "Example", sizeText: sizeLabel(7_000_000_000), seeders: 55, score: 900, selected: false, recommended: false, out: false, fewSeeders: false },
+  { name: "Ember.Road.2018.1080p.BluRay.x264-GRP", tracker: "Example", sizeText: sizeLabel(8_000_000_000), seeders: 41, score: 904, selected: true, recommended: false, out: false, fewSeeders: false },
+  { name: "Ember.Road.2018.2160p.WEB-DL.DDP5.1.HDR.H.265-GRP", tracker: "Example", sizeText: sizeLabel(18_000_000_000), seeders: 12, score: 950, selected: false, recommended: true, out: false, fewSeeders: false },
+  { name: "Ember.Road.2018.720p.HDTV.x264-GRP", tracker: "Example", sizeText: sizeLabel(2_000_000_000), seeders: 2, score: 600, selected: false, recommended: false, out: true, fewSeeders: true },
+  { name: "Ember.Road.2018.1080p.WEB-DL.FRENCH-GRP", tracker: "Example", sizeText: sizeLabel(6_000_000_000), seeders: 30, score: 880, selected: false, recommended: false, out: true, fewSeeders: false, reason: "Language" },
+];
+
+export function Components() {
+  const [tab, setTab] = useState("all");
+  const [on, setOn] = useState(true);
+  const [checked, setChecked] = useState(false);
+  const [name, setName] = useState("");
+  const [sort, setSort] = useState("added");
+  const cards = sample.cards as unknown as TitleSummary[];
+  return (
+    <section className="components-page">
+      <PageHead title="Components" />
+
+      <Section title="Text">
+        <Part name=".type-*" from="style.css">
+          <div className="part-rows">
+            {TYPES.map((type) => (
+              <div key={type} className="part-row">
+                <code className="type-code tone-faint">type-{type}</code>
+                <span className={`type-${type} tone-ink`}>Glass Harbour 2160p</span>
+              </div>
+            ))}
+          </div>
+        </Part>
+        <Part name=".tone-*" from="style.css">
+          <div className="part-rows">
+            {TONES.map((tone) => (
+              <div key={tone} className="part-row">
+                <code className="type-code tone-faint">tone-{tone}</code>
+                <span className={`type-body tone-${tone}`}>Glass Harbour 2160p</span>
+              </div>
+            ))}
+          </div>
+        </Part>
+      </Section>
+
+      <Section title="Controls">
+        <Part name="button" from="style.css">
+          <div className="part-line">
+            <button type="button">Scan</button>
+            <button type="button" disabled>
+              Scan
+            </button>
+          </div>
+        </Part>
+        <Part name="button.primary" from="style.css">
+          <button type="button" className="primary">
+            Save
+          </button>
+        </Part>
+        <Part name="button.link" from="style.css">
+          <button type="button" className="link">
+            Clear filters
+          </button>
+        </Part>
+        <Part name="button.danger" from="style.css">
+          <button type="button" className="danger">
+            Delete
+          </button>
+        </Part>
+        <Part name="AddButton" from="add-button.tsx">
+          <div className="part-line">
+            <AddButton thing="a Tracker" onClick={() => undefined} />
+            <AddButton quiet onClick={() => undefined} />
+          </div>
+        </Part>
+        <Part name="TestButton" from="test-button.tsx">
+          <TestButton ask={() => new Promise((done) => setTimeout(done, 1500))} />
+        </Part>
+        <Part name="BinButton" from="bin.tsx">
+          <BinButton label="Delete Example" />
+        </Part>
+        <Part name="ResetIconButton" from="icons.tsx">
+          <ResetIconButton />
+        </Part>
+        <Part name="Switch" from="switch.tsx">
+          <div className="part-line">
+            <Switch on={on} label="On" onChange={setOn} />
+            <Switch on={false} label="Off" onChange={() => undefined} disabled />
+          </div>
+        </Part>
+        <Part name="Check" from="check.tsx">
+          <Check label="Locked" on={checked} onChange={setChecked} />
+        </Part>
+        <Part name="Help" from="help.tsx">
+          <Help tip="auth.oidc" about="auth.oidc" />
+        </Part>
+      </Section>
+
+      <Section title="Words and Tags">
+        <Part name="StatePill" from="common.tsx">
+          <div className="part-line">
+            <StatePill state="available" label="Available" />
+            <StatePill state="searching" label="Searching" />
+            <StatePill state="needs_help" label="Needs help" />
+            <StatePill state="skipped" label="Skipped" />
+          </div>
+        </Part>
+        <Part name="KindTag" from="common.tsx">
+          <div className="part-line">
+            <KindTag kind="film" />
+            <KindTag kind="show" />
+          </div>
+        </Part>
+        <Part name="Tags" from="common.tsx">
+          <Tags tags={["2010s", "standup", "kids"]} onRemove={() => undefined} />
+        </Part>
+        <Part name=".nav-count" from="style.css">
+          <div className="part-line">
+            <span className="nav-count">5</span>
+            <span className="nav-count alert">5</span>
+          </div>
+        </Part>
+      </Section>
+
+      <Section title="Tabs and filters">
+        <Part name="Segmented" from="segmented.tsx">
+          <Segmented label="Media path">
+            {[
+              ["all", "Everything", 6],
+              ["movies", "Movies", 5],
+              ["series", "Series", 1],
+              ["standup", "Standup", 0],
+            ].map(([id, label, count]) => (
+              <Segment key={id} on={tab === id} count={count} onClick={() => setTab(String(id))}>
+                {label}
+              </Segment>
+            ))}
+          </Segmented>
+        </Part>
+        <Part name="FilterBar" from="paged-list.tsx">
+          <FilterBar
+            filters={
+              <>
+                <Choice label="Kind" value="" options={[{ label: "Any kind", value: "" }]} onChange={() => undefined} />
+                <Check label="Locked" on={checked} onChange={setChecked} />
+              </>
+            }
+            actions={<button type="button">Scan</button>}
+          >
+            <TextFilter label="Filter by name" value={name} onChange={setName} />
+            <Choice label="Sort" value={sort} options={[{ label: "Recently added", value: "added" }, { label: "Name", value: "name" }]} onChange={setSort} />
+          </FilterBar>
+        </Part>
+        <Part name="FilterChips" from="paged-list.tsx">
+          <FilterChips
+            chips={[
+              { key: "kind", label: "Films", remove: () => undefined },
+              { key: "tag", label: "Tag standup", remove: () => undefined },
+            ]}
+            clear={() => undefined}
+          />
+        </Part>
+      </Section>
+
+      <Section title="Tables">
+        <Part name="ColumnTable" from="columns.tsx">
+          <ColumnTable columns={{ name: "components", widths: [null, "160px", "120px"] }} className="list">
+            <thead>
+              <tr>
+                <Th>Name</Th>
+                <Th>State</Th>
+                <th className="num">Size</th>
+              </tr>
+            </thead>
+            <tbody>
+              {ROWS.map((row, index) => (
+                <tr key={row.name} className={index === 1 ? "highlighted" : index === 2 ? "selected" : undefined}>
+                  <td>{row.name}</td>
+                  <td>
+                    <StatePill state={row.state} label={row.state === "available" ? "Available" : row.state === "searching" ? "Searching" : "Missing"} />
+                  </td>
+                  <td className="num">{sizeLabel(row.bytes)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </ColumnTable>
+        </Part>
+        <Part name="ReleaseTable" from="release-table.tsx">
+          <ReleaseTable rows={RELEASES} quality={false} score={true} />
+        </Part>
+      </Section>
+
+      <Section title="Messages">
+        <Part name="Banner" from="banner.tsx">
+          <Banner label="Sample" lines={[{ key: "trackers", text: sample.banner, to: "/components", fix: "Trackers" }]} />
+        </Part>
+        <Part name="ErrorBox" from="common.tsx">
+          <ErrorBox>
+            <p>{sample.error}</p>
+          </ErrorBox>
+        </Part>
+        <Part name="FieldError" from="fields.tsx">
+          <FieldError>{sample.fieldError}</FieldError>
+        </Part>
+      </Section>
+
+      <Section title="States">
+        <Part name="Empty" from="common.tsx">
+          <Empty title="No Wants" />
+        </Part>
+        <Part name="Loading" from="common.tsx">
+          <Loading />
+        </Part>
+        <Part name="Spinner" from="common.tsx">
+          <Spinner />
+        </Part>
+      </Section>
+
+      <Section title="Titles">
+        <Part name="TitleCard" from="title-card.tsx">
+          <ul className="grid">
+            {cards.map((card) => (
+              <TitleCard key={card.title.id} summary={card} to={COMPONENTS_PATH} />
+            ))}
+          </ul>
+        </Part>
+      </Section>
+    </section>
+  );
+}

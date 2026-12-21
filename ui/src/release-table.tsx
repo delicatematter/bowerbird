@@ -38,7 +38,7 @@ export function ReleaseTable(props: { rows: ReleaseRowView[]; quality: boolean; 
   const { rows, quality, score, action } = props;
   const columns = 4 + Number(quality) + Number(score) + Number(action !== undefined);
   return (
-    <table className="release-table" aria-label={props.label}>
+    <table className="list release-table" aria-label={props.label}>
       <thead>
         <tr>
           <th>Release</th>
@@ -73,7 +73,7 @@ export function ReleaseTable(props: { rows: ReleaseRowView[]; quality: boolean; 
 
 function Row({ row, quality, score, action }: { row: ReleaseRowView; quality: boolean; score: boolean; action: boolean }) {
   const look = row.selected ? "selected" : row.recommended ? "recommended" : row.out ? "out" : undefined;
-  const reason = row.out && row.reason ? <span className="release-tag why">{row.reason}</span> : null;
+  const reason = row.out && row.reason ? <span className="tag release-tag why">{row.reason}</span> : null;
   return (
     <tr className={look} data-release={row.name} onClick={row.onToggle}>
       <td className="rel" title={row.name}>
@@ -102,7 +102,7 @@ function Row({ row, quality, score, action }: { row: ReleaseRowView; quality: bo
           {row.quality && (
             <span className="release-tags">
               {qualityTags(row.quality).map((tag) => (
-                <span key={tag} className="release-tag">
+                <span key={tag} className="tag release-tag">
                   {tag}
                 </span>
               ))}

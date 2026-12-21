@@ -1,5 +1,5 @@
 import { Segment, Segmented } from "../segmented";
-import { type ReactNode, useEffect, useId, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { MAX_PAGE, call } from "../api";
 import { Empty, ErrorBox, Loading, NoMatches, type Loaded, useChoices, useLoad, useWatchSync } from "../common";
 import { rereadsLibrary } from "../live";
@@ -20,7 +20,7 @@ import {
   type LibraryFilter,
   type LibrarySort,
 } from "../library-filter";
-import { FilterChips, MoreOnScroll, TextFilter } from "../paged-list";
+import { Choice, FilterBar, FilterChips, MoreOnScroll, TextFilter } from "../paged-list";
 import { TitleCard } from "../title-card";
 import { UnmatchedTab, useNoMatch, useUnmatched } from "../unmatched";
 import { countOfWhole, unmatchedWords } from "../words";
@@ -317,56 +317,8 @@ function OrganizeLibrary(props: Shared & { watching: boolean; onDoctor: () => vo
   );
 }
 
-function Choice<V extends string>(props: {
-  label: string;
-  value: V;
-  options: { label: string; value: V }[];
-  onChange: (value: V) => void;
-}) {
-  return (
-    <select aria-label={props.label} value={props.value} onChange={(event) => props.onChange(event.target.value as V)}>
-      {props.options.map((option) => (
-        <option key={option.value} value={option.value}>
-          {option.label}
-        </option>
-      ))}
-    </select>
-  );
-}
-
 /** Typed Tags, each one some Title shows, as the address holds them; undefined when one is not. */
 function knownTagsOf(text: string, known: string[]): string | undefined {
   const tags = tagsOf(text);
   return tags.every((tag) => known.includes(tag)) ? tags.join(" ") : undefined;
-}
-
-/** The toolbar: the name and the sort, then Filters, which opens one more row holding the other filters; `actions` at the end. */
-function FilterBar({ children, filters, actions }: { children: ReactNode; filters: ReactNode; actions: ReactNode }) {
-  const [open, setOpen] = useState(false);
-  const id = useId();
-  return (
-    <div className="toolbar library-toolbar">
-      <div className="toolbar-row">
-        {children}
-        <button type="button" className="filters-open" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>
-          <FilterGlyph />
-          Filters
-        </button>
-        {actions && <span className="toolbar-end">{actions}</span>}
-      </div>
-      {open && (
-        <div id={id} className="toolbar-row filter-fields">
-          {filters}
-        </div>
-      )}
-    </div>
-  );
-}
-
-function FilterGlyph() {
-  return (
-    <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M2 3h12l-4.5 5.5V13L6.5 11.5V8.5L2 3z" />
-    </svg>
-  );
 }

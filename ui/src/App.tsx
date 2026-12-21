@@ -9,6 +9,7 @@ import { DOWNLOADS_PATH, Downloads } from "./pages/Downloads";
 import { COMPARE_PATH } from "./compare";
 import { showsCompare } from "./nav";
 import { Library } from "./pages/Library";
+import { COMPONENTS_PATH, Components } from "./pages/Components";
 import { TrackerPage } from "./pages/TrackerPage";
 import { ADAPTERS, AdapterPage } from "./pages/AdapterPage";
 import { AdaptersAddress } from "./pages/Adapters";
@@ -226,6 +227,7 @@ function Page(props: {
   if (path === "/wants") return <Wants />;
   if (path === DOWNLOADS_PATH) return <Downloads />;
   if (path === "/activity") return <Activity />;
+  if (path === COMPONENTS_PATH) return <Components />;
   if (path === COMPARE_PATH) return !mode ? <Loading /> : showsCompare(mode) ? <Compare /> : <NotFound />;
   if (path === ADAPTERS) return <AdaptersAddress />;
   const settings = /^\/settings\/([a-z]+)$/.exec(path)?.[1];

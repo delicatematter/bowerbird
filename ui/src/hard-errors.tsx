@@ -2,7 +2,7 @@ import { call } from "./api";
 import { useLoad } from "./common";
 import type { LiveMessage } from "./live";
 import { kindsWord } from "./placement-rules";
-import { Link } from "./router";
+import { Banner } from "./banner";
 import type { ClientState, HardError, HardErrorKind, SystemInfoOutput } from "./types";
 import { listWords } from "./words";
 
@@ -57,16 +57,6 @@ export function useClientDown(): string | undefined {
 
 /** Above every page: what keeps Bowerbird from its work, each linked to where it is fixed. */
 export function HardErrors() {
-  const errors = useHardErrors();
-  if (errors.length === 0) return null;
-  return (
-    <ul className="hard-errors" aria-label="Hard errors">
-      {errors.map((error) => (
-        <li key={error.kind} className="hard-error" role="alert">
-          <span>{hardErrorWords(error)}</span>
-          <Link to={HARD_ERROR[error.kind].to}>{HARD_ERROR[error.kind].fix}</Link>
-        </li>
-      ))}
-    </ul>
-  );
+  const lines = useHardErrors().map((error) => ({ key: error.kind, text: hardErrorWords(error), to: HARD_ERROR[error.kind].to, fix: HARD_ERROR[error.kind].fix }));
+  return <Banner lines={lines} label="Hard errors" />;
 }

@@ -305,3 +305,54 @@ export function FilterChips({ chips, clear }: { chips: Chip[]; clear?: () => voi
     </div>
   );
 }
+
+/** A list filter or sort of a few fixed options. */
+export function Choice<V extends string>(props: {
+  label: string;
+  value: V;
+  options: { label: string; value: V }[];
+  onChange: (value: V) => void;
+}) {
+  return (
+    <select aria-label={props.label} value={props.value} onChange={(event) => props.onChange(event.target.value as V)}>
+      {props.options.map((option) => (
+        <option key={option.value} value={option.value}>
+          {option.label}
+        </option>
+      ))}
+    </select>
+  );
+}
+
+/** Every list's toolbar (rule 33): the name and the sort, then Filters, which opens a second row of the other filters; `actions` at the end. */
+export function FilterBar({ children, filters, actions }: { children: ReactNode; filters?: ReactNode; actions?: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  return (
+    <div className="toolbar filter-bar">
+      <div className="toolbar-row">
+        {children}
+        {filters && (
+            <button type="button" className="filters-open" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>
+            <FilterGlyph />
+            Filters
+          </button>
+        )}
+        {actions && <span className="toolbar-end">{actions}</span>}
+      </div>
+      {open && filters && (
+        <div id={id} className="toolbar-row filter-fields">
+          {filters}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function FilterGlyph() {
+  return (
+    <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M2 3h12l-4.5 5.5V13L6.5 11.5V8.5L2 3z" />
+    </svg>
+  );
+}

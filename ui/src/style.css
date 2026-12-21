@@ -244,6 +244,108 @@ a.skip-link:focus-visible {
   white-space: nowrap;
 }
 
+/* ---- Styles: every text look is one type style and one tone (docs/design-language.md, Styles; drawn on /components). */
+
+.type-display {
+  font-family: var(--display);
+  font-size: var(--type-3xl);
+  font-weight: 600;
+  letter-spacing: -0.04em;
+}
+
+.type-h1 {
+  font-family: var(--display);
+  font-size: var(--type-2xl);
+  font-weight: 600;
+  letter-spacing: -0.035em;
+}
+
+.type-h2 {
+  font-family: var(--display);
+  font-size: var(--type-l);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.type-name {
+  font-family: var(--display);
+  font-size: var(--type-base);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.type-body {
+  font-family: var(--text);
+  font-size: var(--type-base);
+  font-weight: 400;
+  letter-spacing: normal;
+}
+
+.type-control {
+  font-family: var(--text);
+  font-size: var(--type-m);
+  font-weight: 500;
+  letter-spacing: normal;
+}
+
+
+.type-small {
+  font-family: var(--text);
+  font-size: var(--type-s);
+  font-weight: 400;
+  letter-spacing: normal;
+}
+
+
+.type-tiny {
+  font-family: var(--text);
+  font-size: var(--type-xs);
+  font-weight: 500;
+  letter-spacing: normal;
+}
+
+.type-code {
+  font-family: var(--mono);
+  font-size: var(--type-s);
+  font-weight: 400;
+  letter-spacing: normal;
+}
+
+
+.tone-ink {
+  color: var(--ink);
+}
+
+.tone-dim {
+  color: var(--dim);
+}
+
+.tone-faint {
+  color: var(--faint);
+}
+
+.tone-trouble {
+  color: var(--red-text);
+}
+
+
+.tone-attention {
+  color: var(--attention);
+}
+
+.tone-warning {
+  color: var(--warning);
+}
+
+.tone-success {
+  color: var(--success);
+}
+
+.tone-accent {
+  color: var(--accent);
+}
+
+
 /* ---- Controls */
 
 button,
@@ -297,8 +399,7 @@ button:disabled:hover {
 button.primary {
   background: var(--ink);
   border-color: var(--ink);
-  color: var(--black);
-  font-weight: 600;
+  color: var(--selected-ink);
 }
 
 button.primary:hover {
@@ -321,7 +422,7 @@ button.primary:disabled:hover {
 button.danger {
   background: var(--red);
   border-color: var(--red);
-  color: var(--white);
+  color: var(--ink);
 }
 
 button.danger:hover {
@@ -379,13 +480,9 @@ button.remove:hover,
   color: var(--ink);
 }
 
-td button,
-.save-bar button,
-.head-actions button,
-.tag-editor button,
-.toolbar.add-item button,
-.site-header button {
-  min-height: 36px;
+/* A button in a table row is the small size; everywhere else the one size above. */
+td button {
+  min-height: var(--control-s);
   padding: 0 var(--space-6);
 }
 
@@ -634,12 +731,12 @@ button[aria-busy="true"] {
 .nav-count {
   display: inline-grid;
   place-items: center;
-  min-width: 20px;
-  height: 20px;
-  padding: 0 var(--space-2);
+  min-width: var(--control-xs);
+  height: var(--control-xs);
+  padding: 0 var(--space-3);
   border-radius: var(--radius-s);
-  background: var(--raised);
-  box-shadow: inset 0 0 0 1px var(--line-strong);
+  background: var(--sunken);
+  box-shadow: inset 0 0 0 1px var(--line);
   color: var(--ink);
   font: 500 var(--type-xs)/1 var(--text);
   font-variant-numeric: tabular-nums;
@@ -648,7 +745,7 @@ button[aria-busy="true"] {
 .nav-count.alert {
   background: var(--red);
   box-shadow: none;
-  color: var(--white);
+  color: var(--ink);
 }
 
 .site-header .account {
@@ -1113,8 +1210,9 @@ main {
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-7);
+  min-height: var(--row-height);
   margin-bottom: var(--space-6);
-  padding: var(--space-6) var(--space-8);
+  padding: var(--space-2) var(--space-6) var(--space-2) var(--space-7);
   background: var(--panel);
   border-radius: var(--radius);
   box-shadow: 0 0 0 1px var(--line-faint);
@@ -1135,12 +1233,17 @@ main {
 
 .loading {
   margin: var(--space-7) 0;
-  color: var(--faint);
+  color: var(--dim);
 }
 
+/* As tall and as inset as a banner line. */
 .error-box {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-height: var(--row-height);
   margin: var(--space-4) 0 var(--space-6);
-  padding: var(--space-6) var(--space-7);
+  padding: var(--space-2) var(--space-6) var(--space-2) var(--space-7);
   border-radius: var(--radius);
   background: var(--red-ground);
   box-shadow:
@@ -1239,9 +1342,9 @@ td .field-error {
 
 /* ---- A state's one word; trouble and off in the word's own color. */
 
+/* A state word takes the size of its line. */
 .pill {
   color: var(--ink);
-  font-size: var(--type-m);
   font-weight: 500;
   white-space: nowrap;
 }
@@ -1685,8 +1788,9 @@ td .field-error {
   border: 1px solid var(--line);
 }
 
+/* The group is as tall as a control: its padding and border take the rest. */
 .segmented button {
-  min-height: var(--control-s);
+  min-height: calc(var(--control) - 2 * var(--space-2) - 2px);
   padding: 0 var(--space-6);
   border: 0;
   border-radius: var(--radius-s);
@@ -1741,8 +1845,8 @@ td .field-error {
   align-items: flex-start;
 }
 
-/* The Library's `FilterBar`: name, sort and Filters on one row; the filters on a second row once opened. */
-.library-toolbar {
+/* `FilterBar`: name, sort and Filters on one row; the filters on a second row once opened. */
+.filter-bar {
   flex-direction: column;
   flex-wrap: nowrap;
   align-items: stretch;
@@ -1781,7 +1885,7 @@ td .field-error {
   align-items: center;
   gap: var(--space-4);
   min-height: var(--control);
-  color: var(--dim);
+  font-size: var(--type-m);
   cursor: pointer;
 }
 
@@ -2011,7 +2115,6 @@ td .field-error {
 
 .card-state .pill {
   flex: none;
-  font-size: var(--type-s);
 }
 
 .held-of {
@@ -2060,13 +2163,8 @@ td .field-error {
 .hard-error span {
   flex: 1;
   color: var(--ink);
-  font-weight: 600;
 }
 
-.hard-error a {
-  color: var(--red-text);
-  font-weight: 500;
-}
 
 .warning-answers .actions {
   align-items: center;
@@ -2116,10 +2214,6 @@ td .field-error {
   gap: var(--space-3) var(--space-6);
   margin: var(--space-5) 0 0;
   color: var(--dim);
-}
-
-.want-line .pill {
-  font-size: var(--type-base);
 }
 
 .want-actions {
@@ -2218,6 +2312,7 @@ td .field-error {
 
 .tag {
   display: inline-flex;
+  font-family: var(--text);
   align-items: center;
   gap: var(--space-1);
   min-height: var(--control-xs);
@@ -2235,12 +2330,12 @@ td .field-error {
   padding-right: var(--space-1);
 }
 
+/* Inside the tag's border, so a tag with a button is as tall as one without. */
 .tag button.link {
   width: 24px;
-  height: var(--control-xs);
+  height: calc(var(--control-xs) - 2px);
   justify-content: center;
   border-radius: var(--radius-s);
-  color: var(--faint);
 }
 
 .tag button.link:hover {
@@ -2537,11 +2632,18 @@ table {
   border-collapse: collapse;
 }
 
+/* A column head outweighs its rows. */
 th {
-  color: var(--faint);
-  font-size: var(--type-s);
-  font-weight: 500;
+  color: var(--ink);
+  font-family: var(--display);
+  font-size: var(--type-base);
+  font-weight: 600;
+  letter-spacing: -0.01em;
   text-align: left;
+}
+
+thead th {
+  border-bottom: 1px solid var(--line-strong);
 }
 
 th,
@@ -2568,7 +2670,8 @@ table:not(.rows) > tbody > tr:nth-child(even) {
   background: var(--row-alt);
 }
 
-table:not(.rows) > tbody > tr:hover {
+table:not(.rows) > tbody > tr:hover,
+table:not(.rows) > tbody > tr.highlighted {
   background: var(--row-hover);
 }
 
@@ -2576,6 +2679,11 @@ table:not(.rows) > tbody > tr.selected,
 table:not(.rows) > tbody > tr[aria-selected="true"] {
   background: var(--selected);
   color: var(--selected-ink);
+}
+
+/* On beige every word reads the selected ink; the word itself still tells the state. */
+table:not(.rows) > tbody > tr:is(.selected, [aria-selected="true"]) * {
+  color: inherit;
 }
 
 td button,
@@ -2950,10 +3058,6 @@ tr.arrived {
 
 .want-facts dt.wide + dd.wide {
   margin-top: -3px;
-}
-
-.want-facts .pill {
-  font-size: var(--type-s);
 }
 
 .want-counts .trouble {
@@ -3932,7 +4036,7 @@ button.help-mark {
   border: 1px solid var(--line-hover);
   border-radius: var(--radius-round);
   background: transparent;
-  color: var(--faint);
+  color: var(--dim);
   font: 600 var(--type-xs)/1 var(--text);
 }
 
@@ -6648,6 +6752,7 @@ button.bin-button:active {
   height: 12px;
   border: 2px solid var(--line);
   border-top-color: var(--beam);
+  border-radius: var(--radius-round);
   animation: spin 0.8s linear infinite;
 }
 
@@ -6710,28 +6815,8 @@ button.bin-button:active {
 }
 
 /* Every list of Releases to choose from (#3033): the row's look says held, recommended or ruled out. */
-.release-table {
-  width: 100%;
-  border-collapse: collapse;
-}
-
-.release-table th {
-  padding: 9px var(--space-6);
-  border-bottom: 1px solid var(--line-faint);
-  color: var(--dim);
-  font-size: var(--type-s);
-  font-weight: 500;
-  text-align: left;
-}
-
 .release-table td {
-  padding: 9px var(--space-6);
-  border-bottom: 1px solid var(--line-faint);
   vertical-align: middle;
-}
-
-.release-table tr:last-child td {
-  border-bottom: 0;
 }
 
 .release-table .num {
@@ -6751,13 +6836,8 @@ button.bin-button:active {
 }
 
 .release-table .release-tag {
-  display: inline-block;
   margin-right: var(--space-2);
-  padding: 1px var(--space-3);
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-s);
-  color: var(--dim);
-  font: var(--type-xs) var(--mono);
+  background: transparent;
 }
 
 .release-table tr.selected td {
@@ -6830,4 +6910,47 @@ button.bin-button:active {
 
 .release-table .release-table-more td {
   background: var(--panel);
+}
+
+/* ---- The component library page (/components). */
+
+.parts > h2 {
+  margin-bottom: var(--space-7);
+}
+
+.part {
+  display: grid;
+  grid-template-columns: 16rem minmax(0, 1fr);
+  gap: var(--space-8);
+  padding: var(--space-7) 0;
+  border-top: 1px solid var(--line-faint);
+}
+
+.part-head {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.part-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-6);
+}
+
+.part-rows {
+  display: grid;
+  grid-template-columns: 10rem 1fr;
+  gap: var(--space-4) var(--space-8);
+  align-items: center;
+}
+
+.part-row {
+  display: contents;
+}
+
+/* A part's own outer margins belong to the page it sits on. */
+.part-body > * {
+  margin-block: 0;
 }
