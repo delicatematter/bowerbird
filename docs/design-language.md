@@ -12,8 +12,8 @@ Every page follows these rules. Each names what implements it. `design-check` (`
    Not checked.
 5. A setting row is its full key, its control and at most one `?`, and the key has a base and a name that says what the setting does (`library.add_files_found_on_disk`). A row for something that is no setting (a user's Username and Password, a read-only Redirect URL, the Relay switch over two keys, the add dialogs' Name and App) has a plain name.
    `FieldEditor`, `FieldKey` (ui/src/fields.tsx).
-6. On or off is the `Switch`, the sliding switch that is red when on ; a number is an input with its unit after it.
-   `Switch` (ui/src/switch.tsx), red when on.
+6. On or off is the `Switch`, the sliding switch filled `--red` when on ; a number is an input with its unit after it.
+   `Switch` (ui/src/switch.tsx).
 7. An edited row carries the edited mark in `--pending`: a change that is pending and not applied is marked so on every page, the edited mark of a row or a cell and a count of pending changes alike. An error stays told apart by its word and its box. A page saves the way every other Settings page saves.
    `FieldEditor` (`.field.changed`); the color is `--pending` (ui/src/style.css), `.tone-pending` as text, read by `.field.changed`, `tr.changed`, `.changed-count` and the Organizer's marks; `DraftProvider` (fields.tsx) and `SaveCancel` (ui/src/save-cancel.tsx).
 8. A hint is one plain sentence behind a `?`, a line has at most one `?`, and a hint never mentions a default or that nothing is saved.
@@ -21,13 +21,13 @@ Every page follows these rules. Each names what implements it. `design-check` (`
    `Help` (ui/src/help.tsx); `HelpMark`, `StateMarks` (fields.tsx).
 9. The page surface holds no explanatory text.
    `copy-check` (ui/scripts/copy-check.mjs).
-10. A list of things (connections, Media paths, rules) is the shared table: lists share their columns, columns never change over time, the add control reads `Add`, and the delete control is the gray bin that turns red on a click.
+10. A list of things (connections, Media paths, rules) is the shared table: lists share their columns, columns never change over time, the add control reads `Add`, and the delete control is the `--dim` bin that turns `--error` on hover or press.
     `ColumnTable` (ui/src/columns.tsx); one connection table: `CONNECTION_COLUMNS` (columns.tsx), `AddressCell` (ui/src/address-cell.tsx) under Name, Address, State; `ButtonPrimary` (ui/src/button.tsx); `BinButton` (ui/src/bin.tsx).
 11. A state is one capitalized word in plain text.
     `.pill`, `StatePill` (ui/src/common.tsx); the words in ui/src/words.ts.
 12. Only a thing that can be clicked has a border, a fill or a pill shape.
     `KindTag` and `.pill` (common.tsx) are plain text.
-13. Only a button that deletes or destroys is red.
+13. Of the buttons with words, only one that deletes or destroys is filled `--red`. `--recommended` never means delete, even in a theme where the two look alike.
     `Confirm` (ui/src/confirm.tsx) draws the one `button.danger`.
 14. A control that depends on a feature is drawn disabled and follows the feature.
     `Switch` with `disabled`, its `?` saying why.
@@ -97,15 +97,15 @@ Every page follows these rules. Each names what implements it. `design-check` (`
     `ResetIconButton` (ui/src/icons.tsx); on a Settings page every Reset stands in one column (`.field-value`, ui/src/style.css).
 47. A list to choose from marks what is held and what would be taken by the row's look; it has no column for that. A product decision.
     `ReleaseTable` (ui/src/release-table.tsx).
-48. A row ruled out for a number shows that number in a column. A reason with no number is a red tag in the row.
+48. A row ruled out for a number shows that number in a column. A reason with no number is a `.tone-bad` tag in the row.
     `ReleaseTable`: the Seeders column.
-49. Selected has one look everywhere: `--selected`. Held, current, active and picked are selected. Beige (`--selected`, `--beam`) only fills a selected row, button or menu item, and no text is ever beige. A product decision.
+49. Selected has one look everywhere: `--selected`. Held, current, active and picked are selected. `--selected` fills only a selected row, button or menu item; `--beam` is light: progress, the focus ring, a lit edge. Neither is ever a text color. A product decision.
     `--selected` and `--selected-ink` (ui/src/style.css). Checked: `design-check` fails on a text color that reads `--selected` or `--beam`.
 50. What Bowerbird recommends has one look: `--recommended`.
     `--recommended` and `--recommended-ink` (style.css).
 51. Every table is one table: a framed panel, a raised head, a rule after a row-head column, rows alternating `--row` and `--row-alt`, and the same selected, recommended, off and expanded rows. No page has its own table look. A product decision.
     The Tables block in style.css styles bare `table`, so every table gets it; row classes `selected`, `recommended`, `off`, `more`; a bad value `.tone-bad`. The Organizer (virtual rows) and the Compare list (paired lines) are grids that wear the same frame, head, rows and expanded-row ground. A table that is a framed panel's body (a season) shares the panel's frame.
-52. A red fill is `--red`. Error text on the dark page is `--error`, lighter so small words stay readable.
+52. `--red` is a fill or an edge, never text. Error text is `--error`, lighter so small words stay readable.
     style.css.
 53. A new look is a new token, defined once, or it is an existing token.
     Checked: `design-check` fails on a raw color, a font size, a radius or a layer outside style.css's theme block, and on a `style={{` that sets a color or a literal size. The header drawings (ui/src/drawings.css) keep their own colors.
@@ -116,8 +116,13 @@ Every page follows these rules. Each names what implements it. `design-check` (`
 56. A Settings page is its title, then sections. Every block stands under a section heading, also when the page has one block: Trackers has a Trackers section. An action on a list, such as `Add`, is on its heading's line. A name inside a section is smaller than the heading. A product decision.
     `ListHead`, and `SettingsGroup` which draws it (ui/src/page-head.tsx): one size, one gap above and below, with or without an `Add`.
 
-57. A Save or Apply says how its request goes. The button reads `Saving…` or `Applying…` and cannot be pressed until it answers. Then a green check stands beside it for 2 seconds, or a red cross stays until the next try. The mark takes the free end of the row: left of a right-aligned bar, right of the buttons elsewhere. No button moves. An edit reads as pending until the page shows it saved, and never after. A product decision.
+57. A Save or Apply says how its request goes. The button reads `Saving…` or `Applying…` and cannot be pressed until it answers. Then a check in `.tone-success` stands beside it for 2 seconds, or a cross in `.tone-error` stays until the next try. The mark takes the free end of the row: left of a right-aligned bar, right of the buttons elsewhere. No button moves. An edit reads as pending until the page shows it saved, and never after. A product decision.
     `SaveButton` and `useSaving` (ui/src/save-cancel.tsx).
+58. No page is busy. A product decision. Count:
+    - A settings group has at most 10 setting rows; more is two groups.
+    - A table row has at most 5 fields to edit, its order arrows and bin not counted.
+    - A word that every row of a table repeats stands once, in the head; a field keeps its unit (rule 43).
+    Not checked.
 
 ## Tokens
 
@@ -134,8 +139,8 @@ Read this before touching ui/. Colors come from the theme the setting `appearanc
 | Primary button | `--white` / `--black` | = `--ink` / = `--page` |
 | Selected, current, active, held | `--selected` / `--selected-ink` | #eeeeee / #0a0a0a |
 | Recommended | `--recommended` / `--recommended-ink` | #861118 / #ffffff |
-| Red fill, error text | `--red` `--error` | #bb0916 #ff6362 |
-| Red ground, red line | `--red-ground` `--red-dim` | #250a09 #581414 |
+| Delete, on or error fill and edge; error text | `--red` `--error` | #bb0916 #ff6362 |
+| Error ground, error line | `--red-ground` `--red-dim` | #250a09 #581414 |
 | Pending, not applied (rule 7) | `--pending` | #f9aa60 |
 | Bad value | `--bad` | = `--error` |
 | Result: the fact that decided | `--result` | #ffffff |
@@ -182,4 +187,4 @@ The Styles block of ui/src/style.css. A type style sets face, size and tracking;
 | `.tone-result` | `--result`: the fact that decided |
 | `.tone-pending` | `--pending`: a change not yet applied (rule 7) |
 | `.tone-bad` | `--bad` (= `--error`): a bad value, too few seeders |
-| on a fill | `--selected-ink` on beige or ink, `--recommended-ink` on green |
+| on a fill | `--selected-ink` on `--selected` or `--ink`, `--recommended-ink` on `--recommended` |
