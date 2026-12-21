@@ -6703,7 +6703,7 @@ table.file-copies .file-copies-path {
 .unit-input select.unit-menu {
   min-height: 0;
   width: auto;
-  padding: var(--space-1) var(--space-8) var(--space-1) var(--space-2);
+  padding: var(--space-1) var(--space-8) var(--space-1) 0;
   border-color: transparent;
   background-color: transparent;
   background-position: right 4px center;

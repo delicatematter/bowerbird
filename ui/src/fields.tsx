@@ -18,7 +18,7 @@ import { marks, mustGive, originMark, scalar } from "./field-marks";
 import { sayDone } from "./notice";
 import { SaveCancel } from "./save-cancel";
 import { at, withAt } from "./tree";
-import { digitsOf, fittingLetter, shownNumber, spanUnit, storedOf, textWidthOf, TIME_MENU, unitOf, wordAfter, unitWords, type Digits, type Unit } from "./units";
+import { digitsOf, fittingUnit, menuUnits, shownNumber, storedOf, textWidthOf, unitOf, wordAfter, unitWords, type Digits, type Unit } from "./units";
 import {
   chosen,
   defaults,
@@ -649,9 +649,8 @@ function shownValue(field: Field, value: unknown): string {
   if (value === null || value === undefined) return UNSET;
   if (field.shape === "switch") return value === true ? "on" : "off";
   if (field.shape === "choice" && typeof value === "string") return choiceWords(value, field);
-  const given = unitOf(field);
-  const unit = given?.letter ? spanUnit(fittingLetter(String(value), given.letter)) : given;
-  return unit ? unitWords(String(value), unit) : String(value);
+  const unit = unitOf(field);
+  return unit ? unitWords(String(value), fittingUnit(String(value), unit)) : String(value);
 }
 
 /** A pinned value as text, where it has one: a plain value, or a list of them. A switch stays a switch, disabled. */
@@ -930,12 +929,13 @@ function NumberInput(props: {
 }
 
 /**
- * A number typed bare, its unit after the box: `[ 1.5 ] h`. It takes and gives the stored form (`1h30m`); empty gives
- * undefined. A value set from outside replaces what was typed.
+ * A number typed bare, its unit after the box: `[ 1.5 ] hrs`, a menu where `unit` has one. It takes and gives the
+ * stored form (`1h30m`); empty gives undefined. A value set from outside replaces what was typed.
  */
 export function UnitInput(props: {
   label: string;
   stored: string | null | undefined;
+  /** The unit of an empty field; a value opens in its own. */
   unit: Unit;
   digits: Digits;
   /** A stored value the empty field stands for. */
@@ -948,16 +948,16 @@ export function UnitInput(props: {
   id?: string;
   onChange: (stored: string | undefined) => void;
 }) {
-  // A length of time shows in the largest menu unit that makes it whole (#3041); a typed number keeps the unit picked.
-  const fixed = props.unit;
-  const [letter, setLetter] = useState(() => (fixed.letter ? fittingLetter(props.stored, fixed.letter) : undefined));
-  const unit = fixed.letter && letter ? spanUnit(letter) : fixed;
+  // A typed number keeps the unit picked.
+  const opening = () => fittingUnit(props.stored || props.placeholder, props.unit);
+  const [unit, setUnit] = useState(opening);
   const [text, setText] = useState(shownNumber(props.stored, unit));
+  const menu = menuUnits(unit);
   const shownPlaceholder = props.placeholder ? shownNumber(props.placeholder, unit) : "";
   useEffect(() => {
     if (storedOf(text, unit) === (props.stored || undefined)) return;
-    const next = fixed.letter ? spanUnit(fittingLetter(props.stored, fixed.letter)) : fixed;
-    setLetter(next.letter);
+    const next = opening();
+    setUnit(next);
     setText(shownNumber(props.stored, next));
   }, [props.stored]);
   return (
@@ -981,20 +981,21 @@ export function UnitInput(props: {
           props.onChange(storedOf(event.target.value, unit));
         }}
       />
-      {letter ? (
+      {menu.length > 0 ? (
         <select
           className="unit unit-menu"
           aria-label={`${props.label} unit`}
-          value={letter}
+          value={unit.key}
           disabled={props.disabled}
           onChange={(event) => {
-            setLetter(event.target.value);
-            props.onChange(storedOf(text, spanUnit(event.target.value)));
+            const picked = menu.find((one) => one.key === event.target.value) ?? unit;
+            setUnit(picked);
+            props.onChange(storedOf(text, picked));
           }}
         >
-          {(TIME_MENU.includes(letter) ? TIME_MENU : [letter, ...TIME_MENU]).map((one) => (
-            <option key={one} value={one}>
-              {wordAfter(unit, text || shownPlaceholder, one)}
+          {menu.map((one) => (
+            <option key={one.key} value={one.key}>
+              {wordAfter(one, text || shownPlaceholder)}
             </option>
           ))}
         </select>

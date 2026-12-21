@@ -1,5 +1,5 @@
-// A field's one fixed unit (design language rule 43). The stored form never changes shape: `90m` on an hours
-// key shows 1.5, and 1.5 typed there stores `1h30m`. Only `UnitInput` converts.
+// The unit after a field (design language rule 43): a menu where the value has more than one, else plain text. The
+// stored form never changes shape: 1.5 typed in hours stores `1h30m`. Only `UnitInput` converts.
 import type { Field } from "./types.ts";
 import { percentValue, rateBytes, sizeBytes, spanSeconds } from "./words.ts";
 
@@ -12,9 +12,33 @@ export type Unit = {
   stored: (number: number) => string;
   /** Whole numbers only: a count of calls or a port. */
   whole?: boolean;
-  /** A length of time: its unit letter (`h`). The field offers `TIME_MENU` and shows the fitting one. */
+  /** A length of time: its unit letter (`h`), so its word is singular for 1. */
   letter?: string;
+  /** Its name in `menu`. */
+  key?: string;
+  /** The units the field offers instead; none where the value is only ever written in this one. */
+  menu?: Menu;
 };
+
+type Menu = {
+  keys: string[];
+  unit: (key: string) => Unit;
+  /** The unit a stored value opens in; null when it does not read. */
+  of: (stored: string) => string | null;
+};
+
+/** The unit `stored` opens in; `unit` for an empty one, or where there is no menu. */
+export function fittingUnit(stored: string | null | undefined, unit: Unit): Unit {
+  const key = stored ? unit.menu?.of(stored) : null;
+  return unit.menu && key ? unit.menu.unit(key) : unit;
+}
+
+/** What `unit`'s menu offers, itself included; empty where it is plain text. */
+export function menuUnits(unit: Unit): Unit[] {
+  const { menu, key } = unit;
+  if (!menu || !key) return [];
+  return (menu.keys.includes(key) ? menu.keys : [key, ...menu.keys]).map(menu.unit);
+}
 
 const SPAN_PARTS: [letter: string, seconds: number][] = [
   ["w", 604_800],
@@ -42,8 +66,8 @@ export function timeWord(letter: string, count = 2): string {
 }
 
 /** The unit after a field showing `shown`: a time unit is singular when the field reads 1 (`1 day`), as a shown duration is. */
-export function wordAfter(unit: Unit, shown: string, letter = unit.letter): string {
-  return letter ? timeWord(letter, Number(shown.trim()) === 1 ? 1 : 2) : unit.word;
+export function wordAfter(unit: Unit, shown: string): string {
+  return unit.letter ? timeWord(unit.letter, Number(shown.trim()) === 1 ? 1 : 2) : unit.word;
 }
 
 /** A shown duration part: `1 hr`, `41 secs`. */
@@ -69,6 +93,8 @@ export function spanUnit(letter: string): Unit {
   return {
     word: timeWord(letter),
     letter,
+    key: letter,
+    menu: SPANS,
     number: (stored) => {
       const seconds = spanSeconds(stored);
       return seconds === null ? null : seconds / size;
@@ -79,6 +105,8 @@ export function spanUnit(letter: string): Unit {
 
 /** The time units a duration field offers after it, largest first. */
 export const TIME_MENU = ["d", "h", "m", "s"];
+
+const SPANS: Menu = { keys: TIME_MENU, unit: spanUnit, of: (stored) => (spanSeconds(stored) ? fittingLetter(stored, "s") : null) };
 
 /** The largest menu unit in which a stored Span is a whole number (`3h` reads `h`, `36h` reads `h`, `90m` reads `m`); `fallback` for an empty or zero one. */
 export function fittingLetter(stored: string | null | undefined, fallback: string): string {
@@ -105,6 +133,8 @@ export function sizeUnit(size: string, perHour = false): Unit {
   const per = perHour ? "/h" : "";
   return {
     word: `${size}${per}`,
+    key: size,
+    menu: perHour ? RATES : SIZES,
     number: (stored) => {
       const read = perHour ? rateBytes(stored) : sizeBytes(stored);
       return read === null ? null : read / bytes;
@@ -112,6 +142,11 @@ export function sizeUnit(size: string, perHour = false): Unit {
     stored: (number) => `${digits(number, SIZE_POWERS[size] ?? 9)}${size}${per}`,
   };
 }
+
+const writtenSize = (stored: string) => SIZE_UNITS.find((size) => stored.replace(/\/h$/, "").endsWith(size)) ?? null;
+const SIZES: Menu = { keys: ["TB", "GB", "MB"], unit: (size) => sizeUnit(size), of: writtenSize };
+/** No TB/h: no video plays that fast. */
+const RATES: Menu = { keys: ["GB", "MB"], unit: (size) => sizeUnit(size, true), of: writtenSize };
 
 export const MINUTES = spanUnit("m");
 export const HOURS = spanUnit("h");
@@ -124,6 +159,8 @@ export function frequencyUnit(letter: string): Unit {
   const size = SPAN_PARTS.find(([l]) => l === letter)?.[1] ?? 60;
   return {
     word: `/${timeWord(letter, 1)}`,
+    key: letter,
+    menu: FREQUENCIES,
     number: (stored) => {
       const match = /^(\d+)\/(.+)$/.exec(stored);
       const per = match && spanSeconds(/^[wdhms]$/.test(match[2]) ? `1${match[2]}` : match[2]);
@@ -138,11 +175,12 @@ export function frequencyUnit(letter: string): Unit {
   };
 }
 
-/** The period's unit of a Frequency: `10/m` and `40/10s` read `m` and `s`. */
+/** The period's unit of a Frequency: `10/m` and `40/10s` read `m` and `s`, `15/10h` reads `h`. */
 const frequencyLetter = (frequency: string) => {
   const per = /^\d+\/(.+)$/.exec(frequency)?.[1];
-  return per === undefined ? null : /^[wdhms]$/.test(per) ? per : spanLetter(per);
+  return per === undefined ? null : /^[wdhms]$/.test(per) ? per : spanSeconds(per) ? fittingLetter(per, "s") : null;
 };
+const FREQUENCIES: Menu = { keys: TIME_MENU, unit: frequencyUnit, of: frequencyLetter };
 
 /** A plain number whose key names its unit: `engine.poll_interval_seconds` is in seconds. */
 const NAMED: [suffix: string, word: string][] = [
@@ -155,8 +193,8 @@ const NAMED: [suffix: string, word: string][] = [
 const plain = (word: string, whole: boolean): Unit => ({ word, number: (stored) => (stored.trim() === "" ? null : Number(stored)), stored: (number) => String(number), whole });
 
 /**
- * A Field's one unit: the unit of its built-in value, else of its served example. Undefined for a field that has
- * none. A size or rate with neither reads GB.
+ * A Field's unit while it is empty: the unit of its built-in value, else of its served example. Undefined for a field
+ * that has none. A size or rate with neither reads GB.
  */
 export function unitOf(field: Field): Unit | undefined {
   const given = [field.default, field.example].find((value): value is string => typeof value === "string");
@@ -168,8 +206,8 @@ export function unitOf(field: Field): Unit | undefined {
     case "percent":
       return field.key === "ask_before_dropping_more_than" ? { ...PERCENT, word: "% of files" } : PERCENT;
     case "frequency":
-      // A quota counts a day's calls; it has no built-in value, and the shape's example is per minute.
-      if (field.key.endsWith("quota")) return frequencyUnit("d");
+      // The server takes a quota per day alone.
+      if (field.key.endsWith("quota")) return { ...frequencyUnit("d"), menu: undefined };
       return frequencyUnit((given && frequencyLetter(given)) || "m");
     case "integer":
     case "number": {

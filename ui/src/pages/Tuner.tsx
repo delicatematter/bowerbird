@@ -530,7 +530,7 @@ function LevelRow(props: {
   const refused = (["min", "target", "max"] as const).map((end) => props.refusalAt(end)).filter(Boolean);
   const rate = (end: "min" | "target" | "max", label: string) => (
     <td data-label={label}>
-      <UnitInput label={`${name} ${end}`} unit={GB_PER_HOUR} digits={6} stored={level[end]} invalid={!!props.refusalAt(end)} onChange={(stored) => set((l) => void (l[end] = stored))} />
+      <UnitInput label={`${name} ${end}`} unit={GB_PER_HOUR} digits={4} stored={level[end]} invalid={!!props.refusalAt(end)} onChange={(stored) => set((l) => void (l[end] = stored))} />
     </td>
   );
   return (
