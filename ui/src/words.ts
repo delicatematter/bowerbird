@@ -1587,6 +1587,14 @@ export const TEST_FAILED = "Failed";
 /** Bowerbird calls it: unset, off, sign_in_held and paused it does not. */
 export const trackerOn = (state: TrackerState) => !["unset", "off", "sign_in_held", "paused"].includes(state);
 
+/** The Trackers page's count: what the switches show, then each state that stops a switched-on one: `3 on · 1 paused`. */
+export function trackersOnWords(states: TrackerState[]): string {
+  const on = states.filter((state) => state !== "off");
+  const count = on.length === states.length ? `${on.length} on` : `${on.length} of ${states.length} on`;
+  const stopped = (["unset", "sign_in_held", "paused"] as const).map((state) => [state, on.filter((s) => s === state).length] as const);
+  return [count, ...stopped.filter(([, n]) => n > 0).map(([state, n]) => `${n} ${TRACKER_STATE_WORDS[state].toLowerCase()}`)].join(" · ");
+}
+
 export const ADAPTER_ORIGIN_WORDS: Record<AdapterOrigin, string> = {
   builtin: "Built in",
   added: "Added",

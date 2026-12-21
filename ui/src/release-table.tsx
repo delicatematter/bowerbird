@@ -95,11 +95,15 @@ function Row({ row, quality, score, action }: { row: ReleaseRowView; quality: bo
       <td className={`num${row.out && row.fewSeeders ? " why" : ""}`}>{row.seeders ?? ""}</td>
       {quality && (
         <td>
-          {row.quality && qualityTags(row.quality).map((tag) => (
-            <span key={tag} className="release-tag">
-              {tag}
+          {row.quality && (
+            <span className="release-tags">
+              {qualityTags(row.quality).map((tag) => (
+                <span key={tag} className="release-tag">
+                  {tag}
+                </span>
+              ))}
             </span>
-          ))}
+          )}
           {reason}
         </td>
       )}

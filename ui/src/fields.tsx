@@ -17,7 +17,7 @@ import { marks, mustGive, originMark, scalar } from "./field-marks";
 import { sayDone } from "./notice";
 import { SaveCancel } from "./save-cancel";
 import { at, withAt } from "./tree";
-import { digitsOf, fittingLetter, shownNumber, spanUnit, storedOf, textWidthOf, TIME_MENU, timeWord, unitOf, unitWords, type Digits, type Unit } from "./units";
+import { digitsOf, fittingLetter, shownNumber, spanUnit, storedOf, textWidthOf, TIME_MENU, unitOf, wordAfter, unitWords, type Digits, type Unit } from "./units";
 import {
   chosen,
   defaults,
@@ -904,7 +904,7 @@ function NumberInput(props: {
           onChange(fromText(field, event.target.value));
         }}
       />
-      {unit && <span className="unit">{unit.word}</span>}
+      {unit && <span className="unit">{wordAfter(unit, text || (placeholderOf(field) ?? ""))}</span>}
     </span>
   );
 }
@@ -933,6 +933,7 @@ export function UnitInput(props: {
   const [letter, setLetter] = useState(() => (fixed.letter ? fittingLetter(props.stored, fixed.letter) : undefined));
   const unit = fixed.letter && letter ? spanUnit(letter) : fixed;
   const [text, setText] = useState(shownNumber(props.stored, unit));
+  const shownPlaceholder = props.placeholder ? shownNumber(props.placeholder, unit) : "";
   useEffect(() => {
     if (storedOf(text, unit) === (props.stored || undefined)) return;
     const next = fixed.letter ? spanUnit(fittingLetter(props.stored, fixed.letter)) : fixed;
@@ -953,7 +954,7 @@ export function UnitInput(props: {
         required={props.required}
         spellCheck={false}
         value={text}
-        placeholder={props.placeholder ? shownNumber(props.placeholder, unit) : undefined}
+        placeholder={shownPlaceholder || undefined}
         disabled={props.disabled}
         onChange={(event) => {
           setText(event.target.value);
@@ -973,12 +974,12 @@ export function UnitInput(props: {
         >
           {(TIME_MENU.includes(letter) ? TIME_MENU : [letter, ...TIME_MENU]).map((one) => (
             <option key={one} value={one}>
-              {timeWord(one)}
+              {wordAfter(unit, text || shownPlaceholder, one)}
             </option>
           ))}
         </select>
       ) : (
-        <span className="unit">{unit.word}</span>
+        <span className="unit">{wordAfter(unit, text || shownPlaceholder)}</span>
       )}
     </span>
   );

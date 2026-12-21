@@ -35,10 +35,15 @@ const TIME_WORDS: Record<string, [one: string, many: string]> = {
   y: ["year", "years"],
 };
 
-/** The word for a time unit letter (`s m h d w`, `o` months, `y`): plural unless `count` is 1. After an input field it is always plural. */
+/** The word for a time unit letter (`s m h d w`, `o` months, `y`): plural unless `count` is 1. */
 export function timeWord(letter: string, count = 2): string {
   const [one, many] = TIME_WORDS[letter] ?? [letter, letter];
   return count === 1 ? one : many;
+}
+
+/** The unit after a field showing `shown`: a time unit is singular when the field reads 1 (`1 day`), as a shown duration is. */
+export function wordAfter(unit: Unit, shown: string, letter = unit.letter): string {
+  return letter ? timeWord(letter, Number(shown.trim()) === 1 ? 1 : 2) : unit.word;
 }
 
 /** A shown duration part: `1 hr`, `41 secs`. */

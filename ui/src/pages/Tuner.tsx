@@ -928,7 +928,7 @@ function Releases({ releases, levels }: { releases: RankedRelease[]; levels: Lev
         score
         rows={releases.map((release) => ({
           name: release.name,
-          tracker: names.tracker(release.indexer_id),
+          tracker: release.indexer_id === null ? "" : names.tracker(release.indexer_id),
           sizeText: release.bytes != null && sizeLabel(release.bytes),
           seeders: release.seeders,
           quality: release.quality,
@@ -955,7 +955,7 @@ function Why({ release, target }: { release: RankedRelease; target?: string | nu
   const names = useNames();
   const behind = (point: string): ReactNode => {
     if (point === "on_target" && release.per_hour != null) return `${rateLabel(release.per_hour)}${target ? ` of ${target}` : ""}`;
-    if (point === "tracker") return names.tracker(release.indexer_id);
+    if (point === "tracker") return release.indexer_id === null ? null : names.tracker(release.indexer_id);
     return null;
   };
   return (

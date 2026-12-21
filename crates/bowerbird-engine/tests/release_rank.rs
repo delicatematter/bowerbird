@@ -350,8 +350,10 @@ async fn a_title_never_searched_ranks_nothing_and_asks_no_tracker() {
 }
 
 /// Each row's name, whether it is the one taken, and why it is ruled out.
+/// The Releases' rows: a held file's own row, with no Tracker, is #3053's test's.
 fn verdicts(answer: &Value) -> Vec<(String, bool, Value)> {
     (answer["releases"].as_array().unwrap().iter())
+        .filter(|row| !row["indexer_id"].is_null())
         .map(|row| {
             let name = row["name"].as_str().unwrap().to_owned();
             (name, row["best"] == true, row["ruled_out"].clone())
@@ -798,4 +800,47 @@ async fn a_row_serves_its_seeders_and_ruling_rule_and_a_job_its_held_release() {
         .unwrap();
     let job = h.world.job_output(&h.engine, &jobs[0]).await;
     assert_eq!(job["held"], json!([WEB]));
+}
+
+// #3053: a file a scan found names no Release. Mutation: the held row left out, given a
+// Tracker, or put at the end instead of by its Level and score.
+#[tokio::test]
+async fn a_held_file_with_no_known_release_is_a_row_of_its_own_in_rank_order() {
+    let h = Harness::new();
+    h.tracker
+        .find(vec![offer(CAPTURE, 10), offer(WEB, 16), offer(SMALL, 4)]);
+    let title_id = h.film().await;
+    h.engine.search_title(title_id.clone()).await.unwrap();
+    h.engine.tick_at(now()).await.unwrap();
+    let id = title_id.clone();
+    h.world
+        .store
+        .call(move |c| {
+            let part_id = bowerbird_wants::want::parts(c, &id)?.remove(0).id;
+            let quality = json!({"source": "web_dl", "resolution": "1080p"}).to_string();
+            let path = "Glass Orchard (2019)/Glass Orchard (2019) WEBDL-1080p.mkv";
+            common::hold(c, &part_id, "films", path, 16 * GB, &quality)?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+
+    let answer = h.rank(json!({ "title_id": title_id })).await;
+    let rows = answer["releases"].as_array().unwrap();
+    let held: Vec<&Value> = rows.iter().filter(|row| row["held"] == true).collect();
+    assert_eq!(held.len(), 1, "{rows:#?}");
+    assert_eq!(held[0]["name"], "Glass Orchard (2019) WEBDL-1080p.mkv");
+    assert_eq!(held[0]["indexer_id"], Value::Null);
+    assert_eq!(held[0]["bytes"], 16 * GB);
+    let names: Vec<&str> = rows
+        .iter()
+        .map(|row| row["name"].as_str().unwrap())
+        .collect();
+    let at = |name: &str| names.iter().position(|n| *n == name).unwrap();
+    // Below the one taken, above a 720p Release a Level down.
+    let file = at("Glass Orchard (2019) WEBDL-1080p.mkv");
+    assert!(at(CAPTURE) < file && file < at(SMALL), "{names:?}");
+    // No row ruled out by its Rules or Level stands above it.
+    let refused = |row: &&Value| !row["cause"].is_null() && row["cause"] != "not_upgrade";
+    assert!(!rows[..file].iter().any(|row| refused(&row)), "{rows:#?}");
 }

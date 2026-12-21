@@ -19,7 +19,7 @@ import {
   NOT_READ_LABEL,
   TRACKER_STATE_WORDS,
   pillClass,
-  trackerOn,
+  trackersOnWords,
   trackerState,
   type TrackerState,
   type Tone,
@@ -77,11 +77,11 @@ export function Trackers() {
   const saved = configured.value.kinds[0]?.items ?? [];
   const listedOf = (id: string) => trackers.find((tracker) => tracker.id === id);
   const feedOf = (id: string) => (feeds.status === "ready" ? feeds.value.feeds.find((f) => f.indexer_id === id) : undefined);
-  const on = saved.filter((file) => trackerOn(trackerState(listedOf(file.id), feedOf(file.id), switchedOn(file.item)))).length;
+  const states = saved.map((file) => trackerState(listedOf(file.id), feedOf(file.id), switchedOn(file.item)));
   return (
     <section>
       {head(
-        saved.length > 0 && `${on} of ${saved.length} on`,
+        saved.length > 0 && trackersOnWords(states),
       )}
       {saved.length === 0 ? (
         <Empty title="No Trackers" />

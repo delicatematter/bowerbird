@@ -3069,9 +3069,11 @@ export type RankedRelease = {
   cause: RuledOut | null;
   /** A held file of the Title came from it. */
   held: boolean;
-  indexer_id: IndexerId;
+  /** Null for a held file with no known Release. */
+  indexer_id: IndexerId | null;
   /** The Level its size and resolution meet, 1 being best. */
   level: number | null;
+  /** A held file with no known Release is named by its file, or by the folder of several. */
   name: string;
   /** Bytes per hour of running time; null without a size or a running time. */
   per_hour: number | null;

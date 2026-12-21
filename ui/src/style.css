@@ -1832,10 +1832,11 @@ td .field-error {
   box-shadow: var(--shadow-float);
 }
 
-/* A show is the top card of a stack (#2967): two flat cards behind it, each 7px up and to the right.
-   Its poster is 14px narrower, and the gate pads 21px more above, so its foot and text line stay level with a film's. */
+/* A show is the top card of a stack (#2967): two flat cards behind it, each `--space-3` up and to the right.
+   Its poster is `--space-6` narrower, so 1.5 times that shorter at 2:3; the gate pads that much more above, so its
+   foot and text line stay level with a film's (#3053). */
 .card.card-show .gate {
-  padding: 27px var(--space-6) 0 0;
+  padding: calc(var(--space-3) + 1.5 * var(--space-6)) var(--space-6) 0 0;
 }
 
 .card.card-show .poster {
@@ -1852,12 +1853,12 @@ td .field-error {
 }
 
 .card.card-show .gate::before {
-  inset: 13px 0 14px 14px;
+  inset: var(--space-6) 0 var(--space-6) var(--space-6);
   background: var(--line-strong);
 }
 
 .card.card-show .gate::after {
-  inset: 20px 7px 7px;
+  inset: calc(3 * var(--space-3)) var(--space-3) var(--space-3);
   background: var(--line-bright);
 }
 
@@ -6120,6 +6121,9 @@ tr:hover > td.row-actions > .confirm {
 .organizer-band > .organizer-names {
   position: relative;
   overflow: visible;
+  /* A name shows only while its dot is in the box: the edges run at the names' own 55 degrees (dx/dy = cot 55 =
+     0.7), so a tail still leans over the next group but a name scrolled past an edge never lands on it (#3053). */
+  clip-path: polygon(-4px 100%, calc(100% - 4px) 100%, calc(100% + 696px) calc(100% - 1000px), 696px calc(100% - 1000px));
 }
 
 .organizer-names > .organizer-track {
@@ -6813,6 +6817,11 @@ button.bin-button:active {
 .release-table .rel {
   font: var(--type-s) / 1.25 var(--mono);
   overflow-wrap: anywhere;
+}
+
+/* A row's chips stay on one line; only a reason after them may wrap. */
+.release-table .release-tags {
+  white-space: nowrap;
 }
 
 .release-table .release-tag {

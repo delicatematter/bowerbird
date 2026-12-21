@@ -22,6 +22,11 @@ use crate::EngineSettings;
 use crate::engine::Engine;
 use crate::job::{self, JobState, Stage, StepDetail, StepResult};
 use crate::pick::{RankedBy, judge, ruled_out_words, ruling_rule, stored};
+use bowerbird_library::media_file;
+use bowerbird_rules::{CompiledProfile, Fit, Scored};
+use bowerbird_wants::want;
+
+use crate::engine::held_on_disk;
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -87,8 +92,10 @@ pub(crate) enum TunerSearching {
 
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct RankedRelease {
+    /// A held file with no known Release is named by its file, or by the folder of several.
     pub name: String,
-    pub indexer_id: IndexerId,
+    /// Null for a held file with no known Release.
+    pub indexer_id: Option<IndexerId>,
     /// Size per Part included.
     pub quality: Quality,
     /// The whole size; null when its Tracker gave none.
@@ -324,7 +331,7 @@ impl Engine {
             let level = fit.map(|fit| fit.level + 1);
             answer.releases.push(RankedRelease {
                 name: name.clone(),
-                indexer_id: one.release.indexer_id.clone(),
+                indexer_id: Some(one.release.indexer_id.clone()),
                 quality: one.quality,
                 bytes: one.release.bytes,
                 per_hour: one.measured.bytes_per_hour(),
@@ -341,7 +348,88 @@ impl Engine {
         // Stable: each side keeps Decide's order.
         (answer.releases)
             .sort_by_key(|row| row.cause.is_some_and(|cause| cause != RuledOut::NotUpgrade));
+        // A file a scan found has no Release name: it is still held, a row of its own, placed
+        // as Decide ranks, Level then score, among the rows not ruled out.
+        if !answer.releases.iter().any(|row| row.held)
+            && let Some(row) = self
+                .held_row(&subject.title, &asked, &profile, &by.read.languages)
+                .await?
+        {
+            let key = |row: &RankedRelease| (row.level.unwrap_or(usize::MAX), -row.score.total);
+            let at = (answer.releases.iter())
+                .position(|other| {
+                    other
+                        .cause
+                        .is_some_and(|cause| cause != RuledOut::NotUpgrade)
+                        || key(other) > key(&row)
+                })
+                .unwrap_or(answer.releases.len());
+            answer.releases.insert(at, row);
+        }
         Ok(answer)
+    }
+
+    /// The held files of `asked` that no Release name is known for, as one row scored under
+    /// `profile`: a film's file, or a show's files read as their first. None when a held file
+    /// names its Release, or nothing is held.
+    async fn held_row(
+        &self,
+        title: &bowerbird_core::Title,
+        asked: &[PartId],
+        profile: &CompiledProfile,
+        languages: &Languages,
+    ) -> Result<Option<RankedRelease>, OperationError> {
+        let (title_id, kind, asked) = (title.id.clone(), title.kind, asked.to_vec());
+        let read = move |c: &mut Connection| {
+            let running = want::running_minutes(c, &title_id)?;
+            let mut files = Vec::new();
+            for part_id in &asked {
+                let part = want::part(c, part_id)?;
+                for file in media_file::live(c, part_id)? {
+                    let held = held_on_disk(c, &part, &file, kind, &running)?;
+                    files.push((file, held));
+                }
+            }
+            Ok(files)
+        };
+        let files = self.inner.store.call(read).await?;
+        let Some((_, held)) = files.first() else {
+            return Ok(None);
+        };
+        if files.iter().any(|(file, _)| file.release_name.is_some()) {
+            return Ok(None);
+        }
+        let spoken = held.spoken(languages);
+        let fit = profile.fit(&held.quality, held.measured).ok();
+        // One meeting no Level is scored as Decide scores such a Release: below the last Level.
+        let scored_fit = fit.unwrap_or(Fit {
+            level: profile.level_count(),
+            on_target: false,
+            bytes_per_hour: held.measured.bytes_per_hour(),
+            hdr_preferred: false,
+        });
+        let score = profile.score(Scored {
+            quality: &held.quality,
+            fit: &scored_fit,
+            spoken,
+            full_season: false,
+            tracker: 0,
+        });
+        Ok(Some(RankedRelease {
+            name: held_name(files.iter().map(|(file, _)| file.path.as_str())),
+            indexer_id: None,
+            quality: held.quality,
+            bytes: Some(files.iter().map(|(file, _)| file.bytes).sum()),
+            per_hour: held.measured.bytes_per_hour(),
+            seeders: None,
+            level: fit.map(|fit| fit.level + 1),
+            score,
+            best: false,
+            held: true,
+            ruled_out: None,
+            cause: None,
+            rule: None,
+        }))
     }
 
     /// Starts the Title's Tuner search as a task of its own, so it outlives the ask (#2845):
@@ -463,5 +551,25 @@ impl Engine {
         by.read.languages = Languages::new(&settings.languages, title);
         by.read.when_done = settings.when_done();
         Ok((profile, by))
+    }
+}
+
+/// A held row's name: the one file's name, else the folder the files share.
+fn held_name<'a>(mut paths: impl Iterator<Item = &'a str>) -> String {
+    let Some(first) = paths.next() else {
+        return String::new();
+    };
+    let mut shared = first;
+    let mut several = false;
+    for path in paths {
+        several = true;
+        while !path.starts_with(shared) {
+            shared = shared.rsplit_once('/').map_or("", |(folder, _)| folder);
+        }
+    }
+    if several {
+        shared.trim_end_matches('/').to_owned()
+    } else {
+        first.rsplit('/').next().unwrap_or(first).to_owned()
     }
 }

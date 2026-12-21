@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import type { Comparison, Fact, Feed, LevelSummary, ListedTracker, Missed, Quality, Title, TitleFile, WantProgress, WantState } from "../src/types.ts";
 import {
+  trackersOnWords,
   COMPARISON_REASON_LINE,
   factCell,
   scoreParts,
@@ -850,4 +851,12 @@ test("#2629: a flagged subtitle and audio track read their kind once, named or n
 test("a scan that found only a removed Title's kept file says no \"not recognized\" (#2735)", () => {
   assert.equal(scanWords({ adopted: 0, known: 46, unmatched: 0, gone: 0 }), "46 known");
   assert.equal(scanWords({ adopted: 0, known: 46, unmatched: 1, gone: 0 }), "46 known, 1 not recognized");
+});
+
+// #3053: three switched on, one of them paused, read "2 of 3 on". Mutation: counting the Trackers called, or
+// leaving the paused one unnamed.
+test("the Trackers count is what the switches show, then what stops a switched-on one", () => {
+  assert.equal(trackersOnWords(["working", "signed_in", "paused"]), "3 on · 1 paused");
+  assert.equal(trackersOnWords(["working", "off", "sign_in_held"]), "2 of 3 on · 1 sign-in held");
+  assert.equal(trackersOnWords(["ready", "down"]), "2 on");
 });

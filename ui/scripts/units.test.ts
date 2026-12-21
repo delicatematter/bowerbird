@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Field } from "../src/types.ts";
-import { digitsOf, GB, textWidthOf, shownNumber, fittingLetter, spanUnit, storedOf, timeAmount, timeWord, unitOf, frequencyUnit } from "../src/units.ts";
+import { digitsOf, GB, textWidthOf, shownNumber, fittingLetter, spanUnit, storedOf, timeAmount, timeWord, unitOf, frequencyUnit, wordAfter } from "../src/units.ts";
 import { rateBytes, sizeBytes, spanSeconds } from "../src/words.ts";
 
 const field = (key: string, shape: Field["shape"], more: Partial<Field> = {}) => ({ key, shape, default: null, example: null, maximum: null, fields: [], ...more }) as unknown as Field;
@@ -92,4 +92,12 @@ test("a duration shows in the largest menu unit that makes it whole", () => {
   }
   // Typing a number under a picked unit stores that unit's Span.
   assert.equal(storedOf("3", spanUnit("h")), "3h");
+});
+
+// #3053. Mutation: the plural kept after a 1, or a data unit made singular.
+test("the unit after a field is singular when the field reads 1", () => {
+  const days = spanUnit("d");
+  assert.deepEqual(["1", " 1 ", "2", "1.5", ""].map((shown) => wordAfter(days, shown)), ["day", "day", "days", "days", "days"]);
+  assert.equal(wordAfter(spanUnit("h"), "1", "m"), "min");
+  assert.equal(wordAfter(GB, "1"), GB.word);
 });
