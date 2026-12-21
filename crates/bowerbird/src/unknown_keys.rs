@@ -122,17 +122,16 @@ mod tests {
             "retention:\n  events_days: 30\n  jobs: 9d\n",
         )
         .expect("settings.yaml");
-        let old = "adapter: tracker_three\non: true\nfeed: false\nsite:\n  access:\n    username: old\n\
+        let old = "adapter: tracker_three\nfeed: false\nsite:\n  access:\n    username: old\n\
                    searching:\n  preferred_for:\n  - kind: show\n\
                    seeding:\n  managed: true\n  ratio: 2\n  when: all\n";
         std::fs::write(trackers.join("old.yaml"), old).expect("a Tracker");
         let expected = [
             "settings.yaml: retention.events_days",
             "trackers/old.yaml: feed",
-            "trackers/old.yaml: on",
-            "trackers/old.yaml: searching.preferred_for",
+            "trackers/old.yaml: searching",
             "trackers/old.yaml: seeding.when",
-            "trackers/old.yaml: site.access",
+            "trackers/old.yaml: site",
         ];
 
         for _ in 0..2 {
@@ -146,10 +145,10 @@ mod tests {
         app.unknown_keys.clone().start().await;
         let tracker = json!({"kind": "tracker", "id": "old", "item": {
             "adapter": "tracker_three",
-            "site": {"url": "https://tracker.example/"},
+            "url": "https://tracker.example/",
             "username": "tracker.old.username",
             "password": "tracker.old.password",
-            "searching": {"check_new_releases": false},
+            "check_new_releases": false,
             "seeding": {"managed": true, "ratio": 2, "remove_when": "all"},
         }});
         let secrets = json!({"tracker.old.username": "x", "tracker.old.password": "x"});

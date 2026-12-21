@@ -53,6 +53,7 @@ import {
   MEDIA_PATH_PROMISE,
   UNSORTED_LABEL,
   PROBE_LABEL,
+  NOT_SET,
   NOT_VALID_YAML,
   OIDC,
   OIDC_ENABLED,
@@ -266,7 +267,7 @@ function RedirectUrl({ publicUrl }: { publicUrl: unknown }) {
   return (
     <div className="field">
       <FieldKey plain name="Redirect URL" />
-      <div className="field-value">{address ? <PinnedText name="Redirect URL" text={address} copy /> : <span className="muted">Unset</span>}</div>
+      <div className="field-value">{address ? <PinnedText name="Redirect URL" text={address} copy /> : <span className="muted">{NOT_SET}</span>}</div>
     </div>
   );
 }
@@ -412,8 +413,8 @@ export function MetadataSources({ children }: { children?: ReactNode }) {
           <SettingsGroup title="TMDB" className="one-column">
             {show("tmdb.api_key", missing("tmdb.api_key") ? { required: true, nullable: false } : undefined)}
             {show("tmdb.rate_limit.calls")}
-            {show("tmdb.rate_limit.burst")}
-            {show("tmdb.rate_limit.quota", { example: null })}
+            {show("tmdb.rate_limit.at_once")}
+            {show("tmdb.rate_limit.daily", { example: null })}
           </SettingsGroup>
           <SettingsGroup title="TheTVDB" className="one-column">
             {show("tvdb.api_key", access.read("metadata.shows").value === "tvdb" && missing("tvdb.api_key") ? { required: true, nullable: false } : undefined)}
@@ -565,6 +566,10 @@ export function ItemErrors({ file, errors, fields, elsewhere = [], base = "" }: 
   );
 }
 
+/** What only a Library that gives files found on disk a Profile does. */
+const NEW_EPISODES = "get_new_episodes_of_shows_found_on_disk";
+const FOUND_PROFILE = "profile_for_files_found_on_disk";
+
 /** One Config item's fields in the nearest Draft, with what refused it, on disk or in the last save. */
 function ItemFields(props: { kind: string; id: string; fields: Field[]; file?: Item; base?: string }) {
   const { kind, id, file, fields } = props;
@@ -576,7 +581,7 @@ function ItemFields(props: { kind: string; id: string; fields: Field[]; file?: I
         <SecretNamesUnder value={`${kind}.${id}.`}>
           <HintScope value={`${kind}.`}>
             {fields.map((field) => (
-              <FieldEditor key={field.key} field={field} access={access} />
+              <Locked key={field.key} field={field} access={access} lock={kind === LIBRARY && field.key === NEW_EPISODES && !access.read(FOUND_PROFILE).value ? tipText("library.new_episodes_need_a_profile") : undefined} />
             ))}
           </HintScope>
         </SecretNamesUnder>
@@ -682,7 +687,7 @@ function addressOf(file: Item): string {
 function ConfigRow(props: { kind: string; file: Item; onEdit: () => void; address?: string; state?: ReactNode; test?: ReactNode }) {
   const { kind, file } = props;
   const id = file.id;
-  // Left out by Config, Ignored is the row's state, in its State column where it has one (BEHAVIORS 9.31).
+  // Left out by Config, Invalid is the row's state, in its State column where it has one (BEHAVIORS 9.31).
   const state = props.state !== undefined;
   return (
     <tr data-item={`${kind}/${id}`}>
@@ -1361,7 +1366,7 @@ function DefaultCard(props: {
           <span className="muted" aria-hidden="true">
             →
           </span>
-          {entry ? <span className="row-name">{entry.id}</span> : <span className="trouble">None</span>}
+          {entry ? <span className="row-name">{entry.id}</span> : <span className="trouble">{NOT_SET}</span>}
           <span className={remove.asking ? "row-actions asking" : "row-actions"}>
             <button type="button" aria-label={`Change ${words}`} onClick={() => setChanging(true)}>
               Change

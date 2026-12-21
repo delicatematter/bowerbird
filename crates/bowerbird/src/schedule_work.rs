@@ -388,9 +388,9 @@ mod tests {
             json!({
                 "config": [{"kind": "tracker", "id": id, "item": {
                     "adapter": "tracker_three",
-                    "site": {"url": "http://127.0.0.1:9/"},
+                    "url": "http://127.0.0.1:9/",
                     "username": secret("username"), "password": secret("password"),
-                    "rate_limit": {"calls": "600/m", "burst": 5},
+                    "rate_limit": {"calls": "600/m", "at_once": 5},
                 }}],
                 "secrets": {secret("username"): "x", secret("password"): "x"},
             }),

@@ -36,7 +36,7 @@ test("a duration, a size and a rate show in the key's unit and store a value the
   assert.deepEqual([calls.word, calls.shown, calls.again], ["/min", "240", "240/m"]);
 
   // Mutation: the quota taking the shape's per-minute example.
-  const quota = roundTrip(field("tmdb.rate_limit.quota", "frequency", { example: "10/m" }), "1000/d");
+  const quota = roundTrip(field("tmdb.rate_limit.daily", "frequency", { example: "10/m" }), "1000/d");
   assert.deepEqual([quota.word, quota.shown, quota.again], ["/day", "1000", "1000/d"]);
 });
 
@@ -116,7 +116,7 @@ test("a rate and a size open in the unit they are stored in, and store the unit 
 });
 
 test("a unit with no alternative has no menu: a percentage, and a quota, which the server takes per day alone", () => {
-  const quota = unitOf(field("rate_limit.quota", "frequency", { example: "10/m" }));
+  const quota = unitOf(field("rate_limit.daily", "frequency", { example: "10/m" }));
   assert.ok(quota);
   assert.deepEqual([quota.word, menuUnits(quota), menuUnits(PERCENT)], ["/day", [], []]);
 });

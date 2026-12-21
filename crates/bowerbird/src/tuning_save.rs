@@ -169,8 +169,8 @@ mod tests {
     fn tracker(film_points: i64) -> Value {
         let access = json!({"username": "tracker.ok.username", "password": "tracker.ok.password"});
         json!({"kind": "tracker", "id": "ok", "item": {"adapter": "tracker_three",
-            "site": {"url": "http://127.0.0.1:1/"}, "username": access["username"], "password": access["password"],
-            "searching": {"film_points": film_points}}})
+            "url": "http://127.0.0.1:1/", "username": access["username"], "password": access["password"],
+            "film_points": film_points}})
     }
 
     /// A Library of films with a Tracker on a closed port: Amber Field and Birch Lane under

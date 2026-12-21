@@ -10,8 +10,7 @@ use serde_json::json;
 
 use bowerbird_core::{PlacementRule, SeedingRule};
 
-/// A Tracker, defined in `config/trackers/<id>.yaml`. Each key sits under the section its
-/// page shows it in (#1805), but the sign-in values, which its Adapter names.
+/// A Tracker, defined in `config/trackers/<id>.yaml`. Its own keys are flat; the page groups them.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[schemars(extend("x-order" = OWN_KEYS))]
 #[schemars(extend("additionalProperties" = json!({
@@ -20,38 +19,6 @@ use bowerbird_core::{PlacementRule, SeedingRule};
         gives it, like `api_key`. Each is kept as a Secret, and the Adapter never sees its value.",
 })))]
 pub struct Tracker {
-    /// The site and how to reach it.
-    pub site: Site,
-    /// The Adapter that talks to this site.
-    ///
-    /// A built-in one or one of your own.
-    #[schemars(example = "tracker_three".to_owned())]
-    pub adapter: AdapterId,
-    /// How often to call this site.
-    ///
-    /// If empty, the limit its Adapter sets, or else 10 requests a minute with at most 5 at once.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub rate_limit: Option<RateLimit>,
-    /// When Bowerbird removes this Tracker's downloads.
-    ///
-    /// If empty, Unmanaged.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub seeding: Option<SeedingRule>,
-    /// What it is searched for, and how.
-    #[serde(default)]
-    pub searching: Searching,
-    /// Every other key: the Secret of each value the Adapter's `access_names` lists.
-    #[serde(flatten)]
-    pub access: BTreeMap<String, SecretName>,
-}
-
-/// The keys no Adapter may name a sign-in value.
-pub(crate) const OWN_KEYS: [&str; 5] = ["site", "adapter", "rate_limit", "seeding", "searching"];
-
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-#[schemars(extend("x-order" = ["on", "url", "proxy"]))]
-pub struct Site {
     /// Use this site.
     ///
     /// When off, Bowerbird never calls it: no search, no Feed, no sign-in. Its settings and
@@ -69,12 +36,21 @@ pub struct Site {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(example = "http://127.0.0.1:3128")]
     pub proxy: Option<String>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-#[schemars(extend("x-order" = ["check_new_releases", "result_pages_per_search", "search_for", "film_points", "show_points"]))]
-pub struct Searching {
+    /// The Adapter that talks to this site.
+    ///
+    /// A built-in one or one of your own.
+    #[schemars(example = "tracker_three".to_owned())]
+    pub adapter: AdapterId,
+    /// How often to call this site.
+    ///
+    /// If empty, the limit its Adapter sets, or else 10 requests a minute with at most 5 at once.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rate_limit: Option<RateLimit>,
+    /// When Bowerbird removes this Tracker's downloads.
+    ///
+    /// If empty, Unmanaged.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seeding: Option<SeedingRule>,
     /// Check this site's newest Releases regularly.
     ///
     /// It takes any that are wanted. When off, Missing search searches it for what is missing
@@ -83,8 +59,8 @@ pub struct Searching {
     #[serde(default = "default_true")]
     pub check_new_releases: bool,
     /// The most pages of results to read per search.
-    #[serde(default = "default_result_pages_per_search")]
-    pub result_pages_per_search: u32,
+    #[serde(default = "default_pages_per_search")]
+    pub pages_per_search: u32,
     /// The films and shows it is searched for.
     ///
     /// Its Feed's Releases count only for these too. Narrows the Kinds its Adapter searches; if
@@ -97,19 +73,25 @@ pub struct Searching {
     /// Points added to the score of its Releases of shows.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub show_points: i64,
+    /// Every other key: the Secret of each value the Adapter's `access_names` lists.
+    #[serde(flatten)]
+    pub access: BTreeMap<String, SecretName>,
 }
 
-impl Default for Searching {
-    fn default() -> Self {
-        Self {
-            check_new_releases: true,
-            result_pages_per_search: default_result_pages_per_search(),
-            search_for: Vec::new(),
-            film_points: 0,
-            show_points: 0,
-        }
-    }
-}
+/// The keys no Adapter may name a sign-in value.
+pub(crate) const OWN_KEYS: [&str; 11] = [
+    "on",
+    "url",
+    "proxy",
+    "adapter",
+    "rate_limit",
+    "seeding",
+    "check_new_releases",
+    "pages_per_search",
+    "search_for",
+    "film_points",
+    "show_points",
+];
 
 impl Tracker {
     /// The seeding rule Bowerbird follows for this Tracker's downloads: conditions saved
@@ -122,23 +104,23 @@ impl Tracker {
 
     /// Whether it is searched for `title`, and its Feed counts for it. The Adapter's `search`
     /// Kinds bound it (Tracker One's lists only `show`, see [`kinds_used_for`]) and
-    /// `searching.search_for` narrows them.
+    /// `search_for` narrows them.
     pub fn used_for(&self, title: &Title, searches: &[Kind]) -> bool {
-        let rules = &self.searching.search_for;
+        let rules = &self.search_for;
         kinds_used_for(searches).contains(&title.kind)
             && (rules.is_empty() || rules.iter().any(|r| r.matches(title)))
     }
 
     pub fn points(&self, kind: Kind) -> i64 {
         match kind {
-            Kind::Film => self.searching.film_points,
-            Kind::Show => self.searching.show_points,
+            Kind::Film => self.film_points,
+            Kind::Show => self.show_points,
         }
     }
 }
 
 /// The Kinds a Tracker on an Adapter searching `searches` is used for while its
-/// `searching.search_for` is empty: an Adapter that lists none has a Feed alone, which counts
+/// `search_for` is empty: an Adapter that lists none has a Feed alone, which counts
 /// for every Kind.
 pub fn kinds_used_for(searches: &[Kind]) -> &[Kind] {
     if searches.is_empty() {
@@ -159,7 +141,7 @@ fn default_true() -> bool {
 /// Also keeps `page * page_size` far from overflowing.
 pub(crate) const MAX_PAGES: u32 = 100;
 
-pub(crate) fn default_result_pages_per_search() -> u32 {
+pub(crate) fn default_pages_per_search() -> u32 {
     3
 }
 
@@ -170,14 +152,13 @@ impl ConfigKind for Tracker {
 
     fn validate(&self) -> Vec<ValidationError> {
         let mut errors = Vec::new();
-        let site = &self.site;
-        errors.extend(url_field::check("site.url", &site.url, Some("api_key")));
-        if let Some(proxy) = &site.proxy {
-            errors.extend(url_field::check_proxy("site.proxy", proxy));
+        errors.extend(url_field::check("url", &self.url, Some("api_key")));
+        if let Some(proxy) = &self.proxy {
+            errors.extend(url_field::check_proxy("proxy", proxy));
         }
-        if !(1..=MAX_PAGES).contains(&self.searching.result_pages_per_search) {
+        if !(1..=MAX_PAGES).contains(&self.pages_per_search) {
             errors.push(ValidationError::new(
-                "searching.result_pages_per_search",
+                "pages_per_search",
                 format!("a whole number from 1 to {MAX_PAGES}"),
             ));
         }
@@ -195,8 +176,7 @@ mod tests {
     use bowerbird_core::id::TitleId;
 
     fn tracker(rules: serde_json::Value) -> Tracker {
-        let mut body =
-            json!({"site": {"url": "https://tracker.example/"}, "adapter": "tracker_two"});
+        let mut body = json!({"url": "https://tracker.example/", "adapter": "tracker_two"});
         if let (Some(body), Some(rules)) = (body.as_object_mut(), rules.as_object()) {
             body.extend(rules.clone());
         }
@@ -213,23 +193,22 @@ mod tests {
 
     #[test]
     fn a_tracker_saved_before_search_for_and_points_reads_with_neither() {
-        let saved = tracker(json!({"searching": {"check_new_releases": false}}));
-        assert!(saved.searching.search_for.is_empty());
+        let saved = tracker(json!({"check_new_releases": false}));
+        assert!(saved.search_for.is_empty());
         assert_eq!((saved.points(Kind::Film), saved.points(Kind::Show)), (0, 0));
     }
 
     /// #1763: a Tracker saved before `proxy` reaches its site directly.
     #[test]
     fn a_tracker_saved_before_proxy_reads_with_none() {
-        assert_eq!(tracker(json!({})).site.proxy, None);
+        assert_eq!(tracker(json!({})).proxy, None);
     }
 
     /// The refusal names the field, never the address.
     #[test]
     fn a_bad_proxy_is_refused_at_save_by_its_field() {
         let fields = |proxy: &str| -> Vec<String> {
-            let site = json!({"url": "https://tracker.example/", "proxy": proxy});
-            let errors = tracker(json!({"site": site})).validate();
+            let errors = tracker(json!({"proxy": proxy})).validate();
             assert!(!format!("{errors:?}").contains("s3cr3t"), "{errors:?}");
             errors.into_iter().map(|error| error.field).collect()
         };
@@ -240,7 +219,7 @@ mod tests {
             "http://127.0.0.1",
             "http://user:s3cr3t@127.0.0.1:3128",
         ] {
-            assert_eq!(fields(proxy), ["site.proxy"], "{proxy}");
+            assert_eq!(fields(proxy), ["proxy"], "{proxy}");
         }
     }
 
@@ -251,7 +230,7 @@ mod tests {
         let anime = title(Kind::Show, &["anime"]);
         let both = [Kind::Film, Kind::Show];
         // Shows only.
-        let shows = tracker(json!({"searching": {"search_for": [{"kind": "show"}]}}));
+        let shows = tracker(json!({"search_for": [{"kind": "show"}]}));
         assert!(!shows.used_for(&film, &both));
         assert!(shows.used_for(&show, &both) && shows.used_for(&anime, &both));
         // General: used for everything.
@@ -262,7 +241,7 @@ mod tests {
     /// #2657: each Kind reads its own number, and a negative one stays negative.
     #[test]
     fn a_trackers_show_points_are_for_shows_and_its_film_points_for_films() {
-        let both = tracker(json!({"searching": {"film_points": -40, "show_points": 300}}));
+        let both = tracker(json!({"film_points": -40, "show_points": 300}));
         assert_eq!(both.points(Kind::Show), 300);
         assert_eq!(both.points(Kind::Film), -40);
     }
@@ -275,7 +254,7 @@ mod tests {
         assert!(!plain.used_for(&film, &[Kind::Show]));
         assert!(plain.used_for(&show, &[Kind::Show]));
         assert!(plain.used_for(&film, &[]), "a Feed-only adapter");
-        let films = tracker(json!({"searching": {"search_for": [{"kind": "film"}]}}));
+        let films = tracker(json!({"search_for": [{"kind": "film"}]}));
         assert!(!films.used_for(&film, &[Kind::Show]));
         assert!(!films.used_for(&show, &[Kind::Show]));
         assert!(films.used_for(&film, &[]), "a Feed-only adapter");

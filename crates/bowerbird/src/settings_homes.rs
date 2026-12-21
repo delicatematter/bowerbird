@@ -98,13 +98,13 @@ async fn every_setting_and_config_kind_has_one_settings_subpage() {
     );
 }
 
-/// A Tracker's page draws each top-level Field as a section, so a new one would be
+/// A Tracker's page draws each Field under the section that names it, so a new one would be
 /// missing from it.
 #[tokio::test]
 async fn every_tracker_field_has_one_section_on_its_page() {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../ui/src/tracker-sections.json");
     let text = fs::read_to_string(&path).expect("tracker-sections.json is readable");
-    let sections: Vec<String> = serde_json::from_str(&text).expect("it parses");
+    let sections: BTreeMap<String, Vec<String>> = serde_json::from_str(&text).expect("it parses");
     let (_dir, app) = crate::test_app();
     let context = CallContext {
         caller: Caller::User(bowerbird_core::id::UserId::generate()),
@@ -121,12 +121,12 @@ async fn every_tracker_field_has_one_section_on_its_page() {
         .map(|field| field["key"].as_str().expect("a Field has a key"))
         .collect();
     fields.sort_unstable();
-    // The Site section opens with `adapter` (#1819) and ends with the keys its Adapter names.
-    let mut drawn: Vec<&str> = sections.iter().map(String::as_str).collect();
-    drawn.extend(["adapter", "*"]);
+    // The Site section ends with the keys its Adapter names.
+    let mut drawn: Vec<&str> = sections.values().flatten().map(String::as_str).collect();
+    drawn.push("*");
     drawn.sort_unstable();
     assert_eq!(
         drawn, fields,
-        "each top-level tracker Field in ui/src/tracker-sections.json"
+        "each tracker Field in ui/src/tracker-sections.json"
     );
 }

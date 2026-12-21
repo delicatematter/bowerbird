@@ -1048,7 +1048,7 @@ fn compare(
     Ok(rows)
 }
 
-/// The reason of a Feed reject whose Tracker's `searching.search_for` leaves the Title out.
+/// The reason of a Feed reject whose Tracker's `search_for` leaves the Title out.
 const NOT_USED_FOR: &str = "Tracker not used for it";
 
 /// The reason of a Feed reject naming an episode the source did not list at the poll.

@@ -56,7 +56,7 @@ export function reachedAsked(reached: Reached | null | undefined, failed?: Opera
   return reached === "ready" ? { ok: true } : { ok: false, reason: tipText(`reached.${reached ?? "off"}`) };
 }
 
-/** A row's Test: the whole list is asked again, and the mark says this row's answer. An Ignored one has none. */
+/** A row's Test: the whole list is asked again, and the mark says this row's answer. An Invalid one has none. */
 export const askRow =
   <T,>(test: () => Promise<{ answer?: T; failed?: OperationError }>, of: (answer: T) => Reached | null | undefined) =>
   () =>

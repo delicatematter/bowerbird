@@ -98,7 +98,7 @@ const ITEMS: Record<string, Record<string, unknown>> = {
   library: {
     library: { media_paths: PATHS.map(([id, placement]) => ({ id, path: `/media/${id}`, placement })), default_for_films: "movies", default_for_shows: "series" },
   },
-  tracker: { example: { adapter: "example", site: { url: "https://tracker.example.com/" }, username: "tracker.example.username", password: "tracker.example.password", searching: { film_points: 200 } } },
+  tracker: { example: { adapter: "example", url: "https://tracker.example.com/", username: "tracker.example.username", password: "tracker.example.password", film_points: 200 } },
   jellyfin_sink: {
     den: { url: "http://jellyfin:8096", api_key: "jellyfin_sink.den.api_key" },
     attic: { url: "http://attic:8096", api_key: "jellyfin_sink.attic.api_key" },
@@ -170,7 +170,7 @@ export const WARNINGS: WarningDetail[] = [
 ];
 
 const CHECK = { passes: true, total: 4 };
-const RATE = { calls: "10/m", burst: 5 };
+const RATE = { calls: "10/m", at_once: 5 };
 
 const ANSWERS: Record<string, (input: { kind?: string }) => unknown> = {
   adapter_contract: (): AdapterContractOutput => ({

@@ -41,7 +41,7 @@ import {
 } from "./draft";
 import { ResetIconButton } from "./icons";
 import type { Field, SaveFieldError, SecretListOutput, SettingsSaveOutput, Written } from "./types";
-import { A_NUMBER, capitalized, choiceWords, everyError, groupWords, isFrequency, NOT_SET_UP, percentValue, rateBytes, REQUIRED, spanSeconds, type FieldMark } from "./words";
+import { A_NUMBER, capitalized, choiceWords, everyError, groupWords, isFrequency, NOT_SET, NOT_SET_UP, percentValue, rateBytes, REQUIRED, spanSeconds, type FieldMark } from "./words";
 
 
 /** Why a simple field refuses `value`, before any save: what it takes. */
@@ -605,8 +605,6 @@ export function HelpMark({ field, name, id, under = "" }: { field: Field; name: 
 
 const simple = (field: Field) => ["text", "integer", "number", "span", "rate", "percent", "frequency", "choice", "switch", "profile", "media_path"].includes(field.shape);
 
-const UNSET = "unset";
-
 /**
  * A whole key, breaking only after a `.`, never inside a name (#2007); `children`, its marks, stay on its last line.
  * `htmlFor`: the input it labels. `plain`: a name for something that is no setting, in label type, not code.
@@ -658,9 +656,9 @@ export function PlainRow({ name, tip, children, ...data }: { name: string; tip?:
   );
 }
 
-/** A value as read-only text: "15 min", "on", "unset". */
+/** A value as read-only text: "15 min", "on", "Not set". */
 function shownValue(field: Field, value: unknown): string {
-  if (value === null || value === undefined) return UNSET;
+  if (value === null || value === undefined) return NOT_SET;
   if (field.shape === "switch") return value === true ? "on" : "off";
   if (field.shape === "choice" && typeof value === "string") return choiceWords(value, field);
   const unit = unitOf(field);
@@ -674,7 +672,7 @@ function pinnedText(field: Field, value: unknown): string | undefined {
   if (field.shape !== "list" || !field.item || !simple(field.item)) return undefined;
   const items = Array.isArray(value) ? value : [];
   const item = field.item;
-  return items.length === 0 ? "none" : items.map((entry) => shownValue(item, entry)).join(", ");
+  return items.length === 0 ? NOT_SET : items.map((entry) => shownValue(item, entry)).join(", ");
 }
 
 /** A pinned value on one line, cut with an ellipsis, whole in its title; `copy` adds Copy. */
@@ -721,7 +719,7 @@ function Group(props: { field: Field; access: Access; name: string; value: unkno
           {states.length === 0 && <Help tip={tip} about={name} id={about} />}
         </FieldKey>
         <div className="field-value">
-          {field.pinned ? <span className="pinned-value">{UNSET}</span> : <span className="pill pill-off">Unset</span>}
+          {field.pinned ? <span className="pinned-value">{NOT_SET_UP}</span> : <span className="pill pill-off">{NOT_SET_UP}</span>}
           {field.nullable && !field.pinned && (
             <button type="button" aria-label={`Edit ${name}`} disabled={disabled} onClick={() => setOpen(true)}>
               Edit
@@ -843,7 +841,7 @@ export function Input(props: {
       return (
         <select aria-label={label} aria-describedby={describedBy} value={typeof value === "string" ? value : ""} disabled={disabled} onChange={(e) => onChange(chosen(e.target.value))}>
           {/* With a default, unset is that default: one choice, not two. */}
-          {((field.nullable && field.default == null) || typeof value !== "string") && <option value="">{UNSET}</option>}
+          {((field.nullable && field.default == null) || typeof value !== "string") && <option value="">{NOT_SET}</option>}
           {field.choices.map((choice) => (
             <option key={choice} value={choice}>
               {choiceWords(choice, field)}
@@ -852,13 +850,13 @@ export function Input(props: {
         </select>
       );
     case "profile":
-      return <ProfileSelect label={label} describedBy={describedBy} value={typeof value === "string" ? value : ""} disabled={disabled} onChange={onChange} />;
+      return <ProfileSelect empty={NOT_SET} label={label} describedBy={describedBy} value={typeof value === "string" ? value : ""} disabled={disabled} onChange={onChange} />;
     case "media_path": {
       const media_paths = props.media_paths ?? [];
       const id = typeof value === "string" ? value : "";
       return (
         <select aria-label={label} aria-describedby={describedBy} value={id} disabled={disabled} onChange={(e) => onChange(e.target.value)}>
-          {!media_paths.includes(id) && <option value={id}>{id === "" ? "No Media path" : id}</option>}
+          {!media_paths.includes(id) && <option value={id}>{id === "" ? NOT_SET : id}</option>}
           {media_paths.map((media_path) => (
             <option key={media_path} value={media_path}>
               {media_path}
@@ -887,7 +885,7 @@ export function Input(props: {
 const builtinOf = (field: Field) => (!field.nullable && (typeof field.default === "string" || typeof field.default === "number") ? String(field.default) : undefined);
 
 /** What an empty input with no built-in value shows (#1805). */
-const placeholderOf = (field: Field) => (builtinOf(field) !== undefined ? undefined : field.nullable && field.default != null ? UNSET : (field.example ?? (field.nullable ? UNSET : undefined)));
+const placeholderOf = (field: Field) => (builtinOf(field) !== undefined ? undefined : field.nullable && field.default != null ? NOT_SET : (field.example ?? (field.nullable ? NOT_SET : undefined)));
 
 /** What typed `text` drafts: an emptied input follows the built-in value, if there is one. */
 const drafted = (field: Field, text: string) => (text.trim() === "" && builtinOf(field) !== undefined ? undefined : fromText(field, text));

@@ -202,8 +202,8 @@ fn items(url: &str, loaded: &[&str]) -> Arc<BTreeMap<IndexerId, Tracker>> {
 fn items_on(url: &str, loaded: &[&str], adapter: &str) -> Arc<BTreeMap<IndexerId, Tracker>> {
     let tracker: Tracker = serde_json::from_value(json!({
         "adapter": adapter,
-        "site": {"url": url}, "username": "username", "password": "password",
-        "rate_limit": {"calls": "6000/m", "burst": 100},
+        "url": url, "username": "username", "password": "password",
+        "rate_limit": {"calls": "6000/m", "at_once": 100},
     }))
     .unwrap();
     let items = ids(loaded).into_iter().map(|id| (id, tracker.clone()));

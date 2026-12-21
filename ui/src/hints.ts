@@ -1,5 +1,5 @@
 // Every hint behind a question mark, by id (#2964). A setting's id is its whole key; a Config item's key follows its
-// kind (`tracker.site.proxy`) and a list item's its list (`library.media_paths.path`); any other hint has a short dotted
+// kind (`tracker.proxy`) and a list item's its list (`library.media_paths.path`); any other hint has a short dotted
 // name. No entry, no question mark. The page fills in `{name}`. The schema's descriptions stay as agents read them.
 export const HINTS: Record<string, string> = {
   // Settings
@@ -60,9 +60,9 @@ export const HINTS: Record<string, string> = {
   "serve.mode": "In Shadow, Bowerbird picks Releases but downloads nothing.",
   "tmdb.api_key": "On TMDB: Settings → API → API Key.",
   "tmdb.rate_limit": "Limit on how often we can ask TMDB.",
-  "tmdb.rate_limit.burst": "How many calls may go out at once after a quiet spell.",
+  "tmdb.rate_limit.at_once": "How many calls may go out at once after a quiet spell.",
   "tmdb.rate_limit.calls": "The most calls on average.",
-  "tmdb.rate_limit.quota": "The most calls a day, counted from midnight UTC.",
+  "tmdb.rate_limit.daily": "The most calls a day, counted from midnight UTC.",
   "trackers.backlog_search": "Time between searches for missing or better files.",
   "tvdb.api_key": "On TheTVDB: Dashboard → API Keys.",
   "tvdb.pin": "Your subscriber PIN, needed only for some TheTVDB keys.",
@@ -80,23 +80,23 @@ export const HINTS: Record<string, string> = {
   // A Tracker
   "tracker.adapter": "The Adapter that talks to this site.",
   "tracker.rate_limit": "Limit on how often we can call this site.",
-  "tracker.rate_limit.burst": "How many calls may go out at once after a quiet spell.",
+  "tracker.rate_limit.at_once": "How many calls may go out at once after a quiet spell.",
   "tracker.rate_limit.calls": "The most calls on average.",
-  "tracker.rate_limit.quota": "The most calls a day, counted from midnight UTC.",
+  "tracker.rate_limit.daily": "The most calls a day, counted from midnight UTC.",
   "tracker.today": "Calls since midnight UTC. Searches don't use the Feed's.",
-  "tracker.searching.check_new_releases": "Every few minutes. Off: only Missing search uses it.",
-  "tracker.searching.film_points": "Extra points for this site's film Releases.",
-  "tracker.searching.result_pages_per_search": "At most. A search stops sooner when the site has no more.",
-  "tracker.searching.show_points": "Extra points for this site's show Releases.",
-  "tracker.searching.search_for": "By Kind and Tags. Its Feed counts only for these too.",
+  "tracker.check_new_releases": "Every few minutes. Off: only Missing search uses it.",
+  "tracker.film_points": "Extra points for this site's film Releases.",
+  "tracker.pages_per_search": "At most. A search stops sooner when the site has no more.",
+  "tracker.show_points": "Extra points for this site's show Releases.",
+  "tracker.search_for": "By Kind and Tags. Its Feed counts only for these too.",
   "tracker.seeding": "When to remove this site's finished downloads.",
   "tracker.seeding.managed": "Lets Bowerbird remove this site's downloads once seeded.",
   "tracker.seeding.ratio": "Removes a download once its upload ratio reaches this.",
   "tracker.seeding.remove_when": "Remove when any condition is met, or only when all are.",
   "tracker.seeding.seed_time": "Removes a download once it has seeded this long.",
   "seeding.unmanaged": "qBittorrent's own limits decide when downloads are removed.",
-  "tracker.site.proxy": "Sends every call to this site through this HTTP proxy.",
-  "tracker.searching.search_for.tags": "Searches only for films and shows with all these Tags.",
+  "tracker.proxy": "Sends every call to this site through this HTTP proxy.",
+  "tracker.search_for.tags": "Searches only for films and shows with all these Tags.",
 
   // An Adapter
   "adapter.access": "The names of the keys or passwords the site needs.",
@@ -108,9 +108,9 @@ export const HINTS: Record<string, string> = {
   "adapter.link_access": "Secrets the site puts in its download links, like a passkey.",
   "adapter.plain_params": "Plain values in links and pages, like `id`.",
   "adapter.rate_limit": "Limit on how often its Trackers can call the site.",
-  "adapter.rate_limit.burst": "How many calls may go out at once after a quiet spell.",
+  "adapter.rate_limit.at_once": "How many calls may go out at once after a quiet spell.",
   "adapter.rate_limit.calls": "The most calls on average.",
-  "adapter.rate_limit.quota": "The most calls a day, counted from midnight UTC.",
+  "adapter.rate_limit.daily": "The most calls a day, counted from midnight UTC.",
   "adapter.search": "What the site can be searched for: films, shows or both.",
   "adapter.session_cookie": "The cookie a working sign-in sets, like `session`.",
   "adapter.sign_in": "`[form]` when the site asks for a user name and password.",
@@ -118,7 +118,8 @@ export const HINTS: Record<string, string> = {
   "adapter.url": "The site's address, filled in for each new Tracker.",
 
   // The Library and its Media paths
-  "library.get_new_episodes_of_shows_found_on_disk": "Needs a Profile. Off: a show keeps the episodes it has.",
+  "library.get_new_episodes_of_shows_found_on_disk": "Off: a show keeps the episodes it has.",
+  "library.new_episodes_need_a_profile": "Needs `profile_for_files_found_on_disk`.",
   "library.profile_for_files_found_on_disk": "Empty: their files are never replaced.",
   "library.add_files_found_on_disk": "Off: they wait on the Unmatched tab.",
   "library.default_for_films": "Where a film goes when no rule takes it.",
@@ -140,7 +141,7 @@ export const HINTS: Record<string, string> = {
   // Ranking
   "profile.tolerance": "How far from the target size a file may be.",
   "tuner.trackers": "Extra points for every Release from this Tracker.",
-  "new_want_profile_id": "What a film or show you add starts with. Yours alone.",
+  "profiles.default": "What a film or show you add starts with. Yours alone.",
   "profiles": "What to aim for: smallest, target and largest size per hour.",
   "adapters": "How Bowerbird reads each kind of Tracker site.",
 

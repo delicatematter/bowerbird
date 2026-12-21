@@ -20,7 +20,7 @@ fn start(dir: &Path) -> crate::App {
 /// An Indexer on the built-in `tracker_three` Adapter, and the Secrets it names, to save with it.
 fn tracker_three() -> (Value, Value) {
     let access = json!({"username": "tracker.ok.username", "password": "tracker.ok.password"});
-    let indexer = json!({"kind": "tracker", "id": "ok", "item": {"adapter": "tracker_three", "site": {"url": "http://127.0.0.1:1/"}, "username": access["username"], "password": access["password"]}});
+    let indexer = json!({"kind": "tracker", "id": "ok", "item": {"adapter": "tracker_three", "url": "http://127.0.0.1:1/", "username": access["username"], "password": access["password"]}});
     let secrets = json!({"tracker.ok.username": "x", "tracker.ok.password": "x"});
     (indexer, secrets)
 }
@@ -39,7 +39,7 @@ async fn call(app: &crate::App, name: &str, input: Value) -> Value {
 async fn one_refused_value_saves_nothing_and_a_good_save_outlasts_a_restart() {
     let dir = tempfile::tempdir().expect("temp dir");
     let app = start(dir.path());
-    let bad_indexer = json!({"kind": "tracker", "id": "broken", "item": {"searching": {"result_pages_per_search": 2}}});
+    let bad_indexer = json!({"kind": "tracker", "id": "broken", "item": {"pages_per_search": 2}});
     let answer = call(
         &app,
         "settings_save",
@@ -271,28 +271,20 @@ async fn an_empty_tracker_field_is_refused_as_required() {
     let dir = tempfile::tempdir().expect("temp dir");
     let app = start(dir.path());
     for (item, field, message) in [
+        (json!({"adapter": "tracker_three", "url": null}), "url", "required"),
+        (json!({"adapter": "tracker_three", "url": ""}), "url", "required"),
         (
-            json!({"adapter": "tracker_three", "site": {"url": null}}),
-            "site.url",
-            "required",
-        ),
-        (
-            json!({"adapter": "tracker_three", "site": {"url": ""}}),
-            "site.url",
-            "required",
-        ),
-        (
-            json!({"adapter": "tracker_three", "site": {"url": "tracker.example"}}),
-            "site.url",
+            json!({"adapter": "tracker_three", "url": "tracker.example"}),
+            "url",
             "an address starting http:// or https://",
         ),
         (
-            json!({"adapter": null, "site": {"url": "https://tracker.example/"}}),
+            json!({"adapter": null, "url": "https://tracker.example/"}),
             "adapter",
             "required",
         ),
         (
-            json!({"adapter": "tracker_three", "site": {"url": "https://tracker.example/"}, "username": ""}),
+            json!({"adapter": "tracker_three", "url": "https://tracker.example/", "username": ""}),
             "username",
             "required",
         ),
@@ -906,7 +898,7 @@ async fn a_secret_value_typed_as_its_name_is_refused_unechoed() {
     let app = start(dir.path());
     let indexer = json!({"kind": "tracker", "id": "one", "item": {
         "adapter": "tracker_one",
-        "site": {"url": "http://127.0.0.1:1/"}, "api_key": VALUE,
+        "url": "http://127.0.0.1:1/", "api_key": VALUE,
     }});
     let typed = json!({"config": [indexer], "values": {"tmdb.api_key": VALUE}});
     let answer = call(&app, "settings_save", typed).await;
@@ -929,7 +921,7 @@ async fn a_secret_saved_later_is_in_force_at_once_and_never_echoed() {
         dir.path(),
         "trackers",
         "one",
-        "adapter: tracker_one\nsite:\n  url: http://127.0.0.1:1/\napi_key: tracker.one.api_key\n",
+        "adapter: tracker_one\nurl: http://127.0.0.1:1/\napi_key: tracker.one.api_key\n",
     );
     let app = start(dir.path());
     let listed = call(&app, "config_list", json!({"kind": "tracker"})).await;
@@ -962,7 +954,7 @@ async fn an_indexer_without_its_secret_is_off_and_with_it_ready() {
         dir.path(),
         "trackers",
         "ok",
-        "adapter: tracker_three\nsite:\n  url: http://127.0.0.1:1/\nusername: tracker.ok.username\npassword: tracker.ok.password\n",
+        "adapter: tracker_three\nurl: http://127.0.0.1:1/\nusername: tracker.ok.username\npassword: tracker.ok.password\n",
     );
     let app = start(dir.path());
     let (_, secrets) = tracker_three();
@@ -1344,7 +1336,7 @@ async fn an_adapter_and_its_tracker_save_in_one_call() {
     needs_key["access"] = json!(["api_key"]);
     let adapter = |item: &Value| json!({"kind": "adapter", "id": "example", "item": item});
     let indexer = json!({"kind": "tracker", "id": "example", "item": {
-        "adapter": "example", "site": {"url": "http://127.0.0.1:1/"},
+        "adapter": "example", "url": "http://127.0.0.1:1/",
     }});
     // No Secrets: setting one reloads every kind, which would hide the order they load in.
     let saved = async |changes: Value| {
@@ -1392,7 +1384,7 @@ async fn an_adapter_change_is_checked_against_its_saved_trackers() {
     needs_key["access"] = json!(["api_key"]);
     let adapter = |id: &str, item: &Value| json!({"kind": "adapter", "id": id, "item": item});
     let indexer = |item: Value| json!({"kind": "tracker", "id": "mine", "item": item});
-    let using = |id: &str| json!({"adapter": id, "site": {"url": "http://127.0.0.1:1/"}});
+    let using = |id: &str| json!({"adapter": id, "url": "http://127.0.0.1:1/"});
     // Saves the Adapter `id` and the Indexer `mine` using it, then sends `save`; answers each
     // refusal as "kind id field".
     let errors_after = async |id: &str, save: Value| {
@@ -1448,7 +1440,7 @@ async fn a_used_adapter_cannot_be_removed() {
     let dir = tempfile::tempdir().expect("temp dir");
     let app = start(dir.path());
     let tracker = json!({"kind": "tracker", "id": "quiet", "item": {
-        "adapter": "example", "site": {"url": "http://127.0.0.1:1/", "on": false},
+        "adapter": "example", "url": "http://127.0.0.1:1/", "on": false,
     }});
     let saved = json!([{"kind": "adapter", "id": "example", "item": adapter("Example")}, tracker]);
     let answer = call(&app, "settings_save", json!({"config": saved})).await;
@@ -1488,7 +1480,7 @@ async fn a_failing_adapter_is_refused_over_one_an_on_tracker_uses_and_saved_when
     let adapter = |item: &Value| json!({"kind": "adapter", "id": "example", "item": item});
     let tracker = |on: bool| {
         json!({"kind": "tracker", "id": "mine", "item": {
-            "adapter": "example", "site": {"on": on, "url": "http://127.0.0.1:1/"},
+            "adapter": "example", "on": on, "url": "http://127.0.0.1:1/",
         }})
     };
     // Saves the Adapter with a fixture that wants a Listing, and `first`; answers the save of
@@ -1557,7 +1549,7 @@ async fn a_tracker_turned_on_or_switched_over_a_failing_adapter_is_refused() {
     let adapter = |id: &str, item: &Value| json!({"kind": "adapter", "id": id, "item": item});
     let tracker = |adapter: &str, on: bool| {
         json!({"kind": "tracker", "id": "mine", "item": {
-            "adapter": adapter, "site": {"on": on, "url": "http://127.0.0.1:1/"},
+            "adapter": adapter, "on": on, "url": "http://127.0.0.1:1/",
         }})
     };
     // A fixture on `failing`'s empty feed page that wants `at_least` Listings.
@@ -1632,7 +1624,7 @@ async fn a_tracker_turned_on_or_switched_over_a_failing_adapter_is_refused() {
     assert_eq!(answer["errors"], json!([]), "{answer}");
     call(&app, "adapter_fixture_keep", feed_fixture(2)).await;
     let mut edited = tracker("failing", true);
-    edited["item"]["site"]["url"] = json!("http://127.0.0.1:2/");
+    edited["item"]["url"] = json!("http://127.0.0.1:2/");
     let answer = call(&app, "settings_save", json!({"config": [edited]})).await;
     assert_eq!(answer["errors"], json!([]), "{answer}");
 }
@@ -1824,7 +1816,7 @@ async fn adapter_list_names_the_trackers_that_use_each() {
     let (on, mut secrets) = tracker_three();
     let mut off = on.clone();
     off["id"] = json!("off");
-    off["item"]["site"]["on"] = json!(false);
+    off["item"]["on"] = json!(false);
     for name in ["username", "password"] {
         let secret = format!("tracker.off.{name}");
         off["item"][name] = json!(secret);
@@ -2272,7 +2264,7 @@ async fn a_url_carrying_a_credential_is_refused_unechoed() {
             (
                 "tracker",
                 "trackers",
-                json!({"adapter": "tracker_three", "site": {"url": url}}),
+                json!({"adapter": "tracker_three", "url": url}),
             ),
             (
                 "adapter",
@@ -2300,9 +2292,7 @@ async fn a_url_carrying_a_credential_is_refused_unechoed() {
             let change = json!({"kind": kind, "id": "j", "item": item});
             let answer = call(&app, "settings_save", json!({"config": [change]})).await;
             assert!(
-                fields(&answer["errors"])
-                    .iter()
-                    .any(|f| f == "url" || f == "site.url"),
+                fields(&answer["errors"]).iter().any(|f| f == "url"),
                 "{kind}: {answer}"
             );
             unechoed(&answer);
@@ -2342,7 +2332,7 @@ async fn a_url_carrying_a_credential_is_refused_unechoed() {
             let listed = call(&app, "config_list", json!({"kind": kind})).await;
             let errors = &listed["kinds"][0]["items"][0]["errors"];
             assert!(
-                fields(errors).iter().any(|f| f == "url" || f == "site.url"),
+                fields(errors).iter().any(|f| f == "url"),
                 "{kind}: {listed}"
             );
             unechoed(&listed);
@@ -2432,7 +2422,7 @@ async fn no_setting_or_config_key_ends_in_a_unit() {
         "{all:?}"
     );
     assert!(
-        all.iter().any(|key| key == "tracker: rate_limit.quota"),
+        all.iter().any(|key| key == "tracker: rate_limit.daily"),
         "{all:?}"
     );
     let units = [
@@ -2876,8 +2866,8 @@ async fn a_live_key_saved_restarts_nothing() {
         ("relay.address", json!("https://relay.example.org")),
         ("tmdb.api_key", json!("tmdb.api_key")),
         ("tmdb.rate_limit.calls", json!("60/m")),
-        ("tmdb.rate_limit.burst", json!(10)),
-        ("tmdb.rate_limit.quota", json!("1000/d")),
+        ("tmdb.rate_limit.at_once", json!(10)),
+        ("tmdb.rate_limit.daily", json!("1000/d")),
         ("tvdb.api_key", json!("tvdb.api_key")),
         ("tvdb.pin", json!("tvdb.pin")),
         ("observability.log_level", json!("debug")),
@@ -2919,7 +2909,7 @@ async fn a_live_key_saved_restarts_nothing() {
         "tvdb.api_key": "k",
         "tvdb.pin": "p",
     });
-    let groups = json!({"tmdb.rate_limit": {"calls": "120/m", "burst": 20}});
+    let groups = json!({"tmdb.rate_limit": {"calls": "120/m", "at_once": 20}});
     let answer = call(
         &app,
         "settings_save",
@@ -3127,7 +3117,7 @@ async fn a_new_tracker_takes_the_secrets_set_under_its_own_names() {
     let app = start(dir.path());
     let tracker = json!({"kind": "tracker", "id": "x", "item": {
         "adapter": "tracker_three",
-        "site": {"url": "http://127.0.0.1:1/"}, "username": "", "password": null,
+        "url": "http://127.0.0.1:1/", "username": "", "password": null,
     }});
     let answer = call(&app, "settings_save", json!({"config": [tracker]})).await;
     assert_eq!(answer["errors"], json!([]), "{answer}");

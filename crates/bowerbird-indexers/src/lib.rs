@@ -62,7 +62,7 @@ pub use sign_in::{SIGN_INS_PER_DAY, SiteSessions, Standing, UNANSWERED_SIGN_INS_
 pub use sign_in_hold::{HoldWhy, SignInHold};
 pub use site_request::{SiteMethod, SiteRequest, SiteResponse};
 pub use stored_rate_limits::{StoredRateLimits, TABLES};
-pub use tracker::{Searching, Site, Tracker};
+pub use tracker::Tracker;
 
 use bowerbird_core::{InSave, SaveItems, ValidationError};
 

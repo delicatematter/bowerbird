@@ -119,8 +119,8 @@ impl Pace {
         };
         RateLimit {
             calls: Frequency::new(calls, Span::minutes(1)),
-            burst: self.burst,
-            quota: (self.per_day).map(|per_day| {
+            at_once: self.burst,
+            daily: (self.per_day).map(|per_day| {
                 Frequency::new(u32::try_from(per_day).unwrap_or(u32::MAX), Span::days(1))
             }),
         }
@@ -652,7 +652,7 @@ mod tests {
             "kept with no new document"
         );
         assert_eq!(
-            (limit.burst, limit.daily_quota()),
+            (limit.at_once, limit.daily_quota()),
             (3, Some(900)),
             "burst and per_day"
         );

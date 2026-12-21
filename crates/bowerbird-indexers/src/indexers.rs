@@ -116,7 +116,7 @@ impl Indexers {
     /// An off Tracker is left out, so nothing the engine runs can call it.
     fn build(&self, items: &BTreeMap<IndexerId, Tracker>) -> Built {
         let mut indexers = Built::new();
-        for (id, indexer) in items.iter().filter(|(_, indexer)| indexer.site.on) {
+        for (id, indexer) in items.iter().filter(|(_, indexer)| indexer.on) {
             match self.adapter_indexer(id, indexer) {
                 Ok(built) => {
                     indexers.insert(id.clone(), Arc::new(built));
@@ -282,7 +282,7 @@ impl Indexers {
         if !errors.is_empty() {
             return Ok(Err(errors));
         }
-        item.searching.result_pages_per_search = 1;
+        item.pages_per_search = 1;
         // Read again: a save since `saved` owns the limit now.
         if self.get(id).is_none() {
             let key = RateLimitKey::Indexer(id.clone());
@@ -303,7 +303,7 @@ impl Indexers {
             .map(|(access, name)| Ok((access.clone(), self.secret(id, name)?)))
             .collect::<Result<BTreeMap<String, Plaintext>, OperationError>>()?;
         // Every Site request and link fetch goes out through the AdapterIndexer's client.
-        let http = match &indexer.site.proxy {
+        let http = match &indexer.proxy {
             Some(proxy) => self.http.through(proxy)?,
             None => self.http.clone(),
         };
@@ -389,7 +389,6 @@ mod tests {
     use tokio::sync::watch;
 
     use super::*;
-    use crate::tracker::{Searching, Site};
 
     fn store() -> (tempfile::TempDir, Store) {
         let dir = tempfile::tempdir().unwrap();
@@ -403,6 +402,14 @@ mod tests {
 
     fn host() -> Arc<ScriptHost> {
         Arc::new(ScriptHost::new(ScriptLimits::default()))
+    }
+
+    fn one(rate_limit: Option<RateLimit>) -> Tracker {
+        serde_json::from_value(serde_json::json!({
+            "adapter": "tracker_one", "url": "https://tracker-one.example/",
+            "rate_limit": rate_limit,
+        }))
+        .unwrap()
     }
 
     #[test]
@@ -420,27 +427,13 @@ mod tests {
         );
         assert!(indexers.indexers().is_empty());
 
-        let indexer = Tracker {
-            site: Site {
-                on: true,
-                url: "https://tracker-one.example/".to_owned(),
-                proxy: None,
-            },
-            access: BTreeMap::new(),
-            adapter: AdapterId::new("tracker_one"),
-            rate_limit: None,
-            seeding: None,
-            searching: Searching {
-                result_pages_per_search: 1,
-                ..Searching::default()
-            },
-        };
+        let indexer = one(None);
         let id = IndexerId::new("one");
         config.send_replace(Arc::new(BTreeMap::from([(id.clone(), indexer.clone())])));
         assert_eq!(indexers.indexers().keys().collect::<Vec<_>>(), [&id]);
 
         let mut off = indexer;
-        off.site.on = false;
+        off.on = false;
         config.send_replace(Arc::new(BTreeMap::from([(id.clone(), off)])));
         assert!(
             indexers.indexers().is_empty(),
@@ -453,7 +446,7 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn an_indexer_without_a_rate_limit_takes_its_adapters_100_an_hour() {
         let indexer: Tracker = serde_json::from_value(serde_json::json!({
-            "adapter": "tracker_one", "site": {"url": "https://tracker-one.example/"},
+            "adapter": "tracker_one", "url": "https://tracker-one.example/",
         }))
         .unwrap();
         let id = IndexerId::new("one");
@@ -495,21 +488,7 @@ mod tests {
         let id = IndexerId::new("one");
         let key = RateLimitKey::Indexer(id.clone());
         let config = |rate_limit: Option<RateLimit>| {
-            let indexer = Tracker {
-                site: Site {
-                    on: true,
-                    url: "https://tracker-one.example/".to_owned(),
-                    proxy: None,
-                },
-                access: BTreeMap::new(),
-                adapter: AdapterId::new("tracker_one"),
-                rate_limit,
-                seeding: None,
-                searching: Searching {
-                    result_pages_per_search: 1,
-                    ..Searching::default()
-                },
-            };
+            let indexer = one(rate_limit);
             Arc::new(BTreeMap::from([(id.clone(), indexer)]))
         };
         let http = HttpClient::new().unwrap();
@@ -549,21 +528,7 @@ mod tests {
 
     #[test]
     fn an_unchanged_config_keeps_its_indexer_until_the_next_apply() {
-        let indexer = Tracker {
-            site: Site {
-                on: true,
-                url: "https://tracker-one.example/".to_owned(),
-                proxy: None,
-            },
-            access: BTreeMap::new(),
-            adapter: AdapterId::new("tracker_one"),
-            rate_limit: None,
-            seeding: None,
-            searching: Searching {
-                result_pages_per_search: 1,
-                ..Searching::default()
-            },
-        };
+        let indexer = one(None);
         let id = IndexerId::new("one");
         let items = || Arc::new(BTreeMap::from([(id.clone(), indexer.clone())]));
         let (config, receiver) = watch::channel(items());

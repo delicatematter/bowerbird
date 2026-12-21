@@ -233,7 +233,7 @@ export const BACKLOG_WORDS = "searched by";
 /** A Feed's error under its Tracker's name: the server's `Tracker <id>: ` lead would say the name twice. */
 export const feedError = (id: string, error: string | null) => shownError(error?.replace(`Tracker ${id}: `, "") ?? null);
 
-/** The signed-in user's New Want Profile, which the Tuner's new_want_profile_id changes. */
+/** The signed-in user's New Want Profile, which the Tuner's `profiles.default` changes. */
 export const DEFAULT_PROFILE_LABEL = "Default";
 
 /** Beside Missing: the last search found only Releases whose numbers read two ways. */
@@ -1428,18 +1428,18 @@ function spanWords(text: string): string | undefined {
 }
 
 /**
- * A changed setting's or Config field's value as Activity tells it: "on", "unset", "english, german".
+ * A changed setting's or Config field's value as Activity tells it: "on", "Not set", "english, german".
  * Undefined for a group or a list of groups, which a line names by key alone.
  * Not `shownValue` (fields.tsx): Activity has no schema, so a choice reads raw and unset is one word.
  * A URL's `user:password@` is dropped: it is not a Secret field.
  */
 export function changedValueWords(value: unknown): string | undefined {
-  if (value === null || value === undefined || value === "") return "unset";
+  if (value === null || value === undefined || value === "") return NOT_SET;
   if (typeof value === "boolean") return value ? "on" : "off";
   if (typeof value === "number") return String(value);
   if (typeof value === "string") return spanWords(value) ?? value.replace(/^([a-z][a-z0-9+.-]*:\/\/)[^/@\s]*@/i, "$1");
   if (!Array.isArray(value)) return undefined;
-  if (value.length === 0) return "none";
+  if (value.length === 0) return NOT_SET;
   const items = value.map(changedValueWords);
   return items.every((item, index) => item !== undefined && !Array.isArray(value[index])) ? items.join(", ") : undefined;
 }
@@ -1605,35 +1605,42 @@ export function warningWord(warning: Pick<Warning, "kind" | "client" | "reason">
 /** Who an Event Bowerbird caused itself is by (vocabulary.md, Caller). */
 export const BOWERBIRD = "Bowerbird";
 
-export type TrackerState = "unset" | "ignored" | "off" | "sign_in_held" | "refused" | "paused" | "failing" | "down" | "signed_in" | "working" | "not_read" | "ready";
+export type TrackerState = "unset" | "ignored" | "off" | "sign_in_held" | "refused" | "paused" | "failing" | "down" | "working" | "not_read";
 
 /** A Feed or a Tracker nothing was read from yet. */
-export const NOT_READ_LABEL = "Unread";
+export const NOT_READ_LABEL = "Not checked";
 
 /** What is missing a value it needs to work: a Tracker, or a settings group without its required Secret. */
 export const NOT_SET_UP = "Not set up";
 
+/** A value nobody gave. */
+export const NOT_SET = "Not set";
+
+/** A Tracker, download client or connection whose last call worked. */
+export const WORKING = "Working";
+
+/** A Config item the running process leaves out. */
+export const INVALID = "Invalid";
+
 /** `unset` says what `CLIENT_STATE_WORDS`' `off` says; `down` and `refused` say what its own say. */
 export const TRACKER_STATE_WORDS: Record<TrackerState, string> = {
   unset: NOT_SET_UP,
-  ignored: "Ignored",
+  ignored: INVALID,
   off: "Off",
-  sign_in_held: "Sign-in held",
+  sign_in_held: "Sign-in stopped",
   refused: "Refused",
   paused: "Paused",
   failing: "Failing",
   down: "Not answering",
-  signed_in: "Signed in",
-  working: "Working",
+  working: WORKING,
   not_read: NOT_READ_LABEL,
-  ready: "Ready",
 };
 
 /**
- * Ignored when `tracker_list` lacks it because Config leaves its item out, Not set up when it lacks it otherwise; else the first that holds: switched
+ * Invalid when `tracker_list` lacks it because Config leaves its item out, Not set up when it lacks it otherwise; else the first that holds: switched
  * off (its item's `on`), a Sign-in hold, a key the site refused, the Rate limit refusing calls, the Feed's failing
- * cause, its polls and searches unanswered, a Site session, a key the site answered, no answer yet. Ready says a
- * call worked, so a Tracker never answered is not Ready (#2208, #2237).
+ * cause, its polls and searches unanswered, a Site session, a key the site answered, no answer yet. Working says a
+ * call worked, so a Tracker never answered is not Working (#2208, #2237).
  */
 export function trackerState(listed: ListedTracker | undefined, feed: Feed | undefined, on: boolean, ignored = false): TrackerState {
   if (!listed) return ignored ? "ignored" : "unset";
@@ -1643,9 +1650,8 @@ export function trackerState(listed: ListedTracker | undefined, feed: Feed | und
   if (listed.refused_until) return "paused";
   if (feed?.failing) return "failing";
   if (feed?.unanswered_since) return "down";
-  if (listed.standing === "signed_in" || listed.standing === "working") return listed.standing;
-  if (!feed?.worked_at) return "not_read";
-  return "ready";
+  if (listed.standing === "signed_in" || listed.standing === "working" || feed?.worked_at) return "working";
+  return "not_read";
 }
 
 /** What a field that holds a number before its unit says to anything else. */
@@ -1693,7 +1699,7 @@ export const COPY_WORDS = { copied: "Copied", failed: "Failed" } as const;
 /** A Config item the running process leaves out: its file is not valid YAML, or a field is refused. */
 export function itemTroubleWord(file: Pick<Item, "item" | "errors">): string | null {
   if (file.item === null) return NOT_VALID_YAML;
-  return file.errors.length > 0 ? "Ignored" : null;
+  return file.errors.length > 0 ? INVALID : null;
 }
 
 export const NOT_VALID_YAML = "Not valid YAML";
@@ -2016,7 +2022,7 @@ export function cancelWantQuestion(downloads: DownloadProgress[]): string {
   return `Cancel the Want?${deleted} Library files stay.`;
 }
 
-/** The download client's state's tone: anything but answering or not set up is trouble. */
+/** The download client's state's tone: anything but working or not set up is trouble. */
 export const clientTone = (state: ClientState): Tone => (state === "ready" ? undefined : state === "off" ? "off" : "trouble");
 
 /** The download client's state, the same on both Downloads pages and its Warning. */
@@ -2024,11 +2030,11 @@ export const clientTone = (state: ClientState): Tone => (state === "ready" ? und
 export const CLIENT_SET_UP = "Set up";
 
 export const CLIENT_STATE_WORDS: Record<ClientState, string> = {
-  off: "Not set up",
+  off: NOT_SET_UP,
   down: "Not answering",
   refused: "Refused",
   error: "Error",
-  ready: "Answering",
+  ready: WORKING,
 };
 
 /** A Test or Check button while it waits for its answer (#2192). */

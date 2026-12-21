@@ -52,8 +52,8 @@ fn paragraphs(text: &str) -> String {
 /// draws an input for it without naming the key.
 #[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
 pub struct Field {
-    /// The YAML key, dotted from the section (`tmdb.rate_limit.burst`) or the
-    /// item (`rate_limit.burst`). Empty for a List's or Map's `item`. A last `*` stands for every
+    /// The YAML key, dotted from the section (`tmdb.rate_limit.at_once`) or the
+    /// item (`rate_limit.at_once`). Empty for a List's or Map's `item`. A last `*` stands for every
     /// key no other field names, such as a Tracker's `api_key`: its Adapter names them.
     pub key: String,
     /// The field's doc comment. Its first paragraph is the form's tooltip, one short line;

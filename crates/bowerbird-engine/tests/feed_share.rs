@@ -82,9 +82,9 @@ fn start(world: &World, url: &str, check_new_releases: bool) -> Started {
     let store: Store = world.store.clone();
     let tracker: Tracker = serde_json::from_value(json!({
         "adapter": "tracker",
-        "site": {"url": url},
-        "searching": {"result_pages_per_search": 1, "check_new_releases": check_new_releases},
-        "rate_limit": {"calls": "6000/m", "burst": 100, "quota": format!("{PER_DAY}/d")},
+        "url": url,
+        "pages_per_search": 1, "check_new_releases": check_new_releases,
+        "rate_limit": {"calls": "6000/m", "at_once": 100, "daily": format!("{PER_DAY}/d")},
     }))
     .unwrap();
     let adapter = serde_json::from_value(json!({"search": ["film"], "source": ADAPTER})).unwrap();

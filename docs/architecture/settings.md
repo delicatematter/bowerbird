@@ -33,8 +33,8 @@
 **Because:** an upgrade that removes or renames a key must not cost a start of an instance whose state is kept, and a person must see what it dropped: a log line reaches no one (the project's ruling on #1805).
 
 ### Every key is `section.name`
-**Chose:** every key sits under the section the page shows it in: a setting under its `settings.yaml` section, a Tracker's under its page's `site`, `adapter`, `rate_limit`, `seeding` or `searching` (#1805). A Tracker's sign-in values are the exception: plain keys of the Tracker, named by its Adapter's `access` (`api_key`, `username`), and an Adapter may name none a Tracker already has. `config_schema` serves them as one Field, `*`. A name whose value is a switch, a list or a group is an unknown key. Pages show each key whole, a Tracker's after `tracker.`. Renamed, with no alias: a Tracker's `on`, `url` and `proxy` to `site.*`; `access.<name>` to `<name>`; `feed`, `max_pages`, `priority`, `used_for` and `preferred_for` to `searching.*`, then (#3083) `searching.feed` to `searching.check_new_releases`, `searching.max_pages` to `searching.result_pages_per_search` and `searching.used_for` to `searching.search_for`, with `searching.priority` removed; `seeding.when` to `seeding.remove_when`. An item edited as one form (a Profile, the Library, a Jellyfin server, an Adapter) keeps its keys bare under the item until the project rules (#1919).
-**Over:** bare keys on a page beside prefixed ones; leaf keys on the page under a heading; reading the old names as aliases; a start rewrite of old files. An old key raises an `unknown_key` Warning instead, and a person saves the new one: there is no data to keep.
+**Chose:** every key sits under the section the page shows it in: a setting under its `settings.yaml` section, a Tracker's plain under `tracker.` (`tracker.url`, `tracker.search_for`), with only `rate_limit` and `seeding` as groups. The page's headings are not in the keys. A Tracker's sign-in values are plain keys too, named by its Adapter's `access` (`api_key`, `username`), and an Adapter may name none a Tracker already has. `config_schema` serves them as one Field, `*`. A name whose value is a switch, a list or a group is an unknown key. Pages show each key whole, a Tracker's after `tracker.`. Renamed, with no alias: a Tracker's `site.<name>`, `searching.<name>` and `access.<name>` to `<name>`; `result_pages_per_search` to `pages_per_search`; a Rate limit's `burst` to `at_once` and `quota` to `daily`; `seeding.when` to `seeding.remove_when`. An item edited as one form (a Profile, the Library, a Jellyfin server, an Adapter) keeps its keys bare under the item until the project rules (#1919).
+**Over:** bare keys on a page beside prefixed ones; a middle level named after the page's heading; reading the old names as aliases; a start rewrite of old files. An old key raises an `unknown_key` Warning instead, and a person saves the new one: there is no data to keep.
 **Because:** a product decision. A Tracker's `adapter` is one key, as `rate_limit` is (#1810). On `site.access` holding `api_key`: Plain keys are shorter.
 
 ### A length of time is a Span; no key names its unit
@@ -80,9 +80,9 @@ No settings key held a size or a share. A Profile written with an old key is rew
 | Library `max_gone` | `ask_before_dropping_more_than` |
 | `engine.delete_removed_files` | `storage.delete_files_of_removed_titles` |
 | `engine.place_unchecked` | `storage.take_files_it_cannot_check` |
-| Tracker `searching.feed` | `searching.check_new_releases` |
-| Tracker `searching.max_pages` | `searching.result_pages_per_search` |
-| Tracker `searching.used_for` | `searching.search_for` |
+| Tracker `searching.feed` | `check_new_releases` |
+| Tracker `searching.max_pages` | `pages_per_search` |
+| Tracker `searching.used_for` | `search_for` |
 | Tracker `searching.priority` | removed |
 
 The two file switches left `engine` for their own `storage` section, shown on Settings > Storage. An older key on disk is left out as unknown, and its Warning names it; its value is set again by hand. Activity's change lines keep the key they recorded. A scan refusal keeps `max_gone`, its stored name.
@@ -127,14 +127,15 @@ Each is exact, not `Size::measured`; a page rounds it. Three stored records are 
 | Was | Is | Default |
 |---|---|---|
 | Rate limit `per_minute` | `calls` | none |
-| Rate limit `per_day` | `quota` | none |
+| Rate limit `per_day`, `quota` | `daily` | none |
+| Rate limit `burst` | `at_once` | none |
 
-A Rate limit's `quota` takes only a day (`1000/d`). `tmdb.rate_limit` in `settings.yaml`, and each Tracker and Adapter, written with an old key are rewritten at start.
-**Over:** a quota over any Span; `quota: 1000` with the day implied; keys like `calls_per_minute`.
+A Rate limit's `daily` takes only a day (`1000/d`). `tmdb.rate_limit` in `settings.yaml`, and each Tracker and Adapter, written with `per_minute` or `per_day` are rewritten at start. `quota`, and `burst` beside `calls`, are unknown keys.
+**Over:** a quota over any Span; `daily: 1000` with the day implied; keys like `calls_per_minute`.
 **Because:** the stored Rate limit counts a UTC day (`quota_day`), so a quota over another Span would need a new stored window for no tracker that asks for one. Writing the day in the value keeps the one form every count per time has.
 
 ### A cadence is a Span, never a count per time
-**Chose:** how often something runs is the Span between runs: a Schedule's `when`, and `trackers.backlog_search` (`15m`, #1807). A Frequency is only a limit on calls (`calls`, `quota`). The key it replaced, which held a count per hour, is dropped at start as an unknown key, and the default holds.
+**Chose:** how often something runs is the Span between runs: a Schedule's `when`, and `trackers.backlog_search` (`15m`, #1807). A Frequency is only a limit on calls (`calls`, `daily`). The key it replaced, which held a count per hour, is dropped at start as an unknown key, and the default holds.
 **Over:** a count per hour; rewriting the old key at start.
 **Because:** a product decision. The old key follows the rule above that an old settings key is dropped as unknown; the `per_minute` rewrite carries a hand-set number, and the backlog search's pace was only ever its default. The cost: a pace set by hand goes back to `15m` until set again.
 

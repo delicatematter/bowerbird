@@ -174,7 +174,7 @@ async fn a_tracker_switched_off_is_never_called_and_on_again_is() {
     .await;
     let mut save = input("settings_save", &adapter, &url);
     let switch = async |save: &mut Value, on: bool| {
-        save["config"][1]["item"]["site"]["on"] = json!(on);
+        save["config"][1]["item"]["on"] = json!(on);
         let saved = call(&app, "settings_save", save.clone()).await;
         assert_eq!(saved["errors"], json!([]), "{saved}");
     };
@@ -223,7 +223,7 @@ async fn a_new_trackers_feed_is_read_at_once() {
     assert_eq!(saved["errors"], json!([]), "{saved}");
     let mut save = input("settings_save", &adapter, &url);
     // A restart charges calls ahead: a fast limit keeps the start's read from waiting.
-    save["config"][1]["item"]["rate_limit"] = json!({"calls": "600/m", "burst": 5});
+    save["config"][1]["item"]["rate_limit"] = json!({"calls": "600/m", "at_once": 5});
     let saved = call(&app, "settings_save", save).await;
     assert_eq!(saved["errors"], json!([]), "{saved}");
     app.schedules.run_due_at(now + 60).await.expect("runs");

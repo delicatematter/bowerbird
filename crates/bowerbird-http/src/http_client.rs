@@ -885,7 +885,7 @@ mod tests {
         let address = crate::testing::REFUSING;
         let client = HttpClient::new().unwrap();
         let limit = RateLimit {
-            quota: Some(bowerbird_core::Frequency::new(
+            daily: Some(bowerbird_core::Frequency::new(
                 2,
                 bowerbird_core::Span::days(1),
             )),
@@ -1032,7 +1032,7 @@ mod tests {
         let refusing = crate::testing::StandInProxy::start(None).await.unwrap();
         let shared = link_client();
         let limit = RateLimit {
-            quota: Some(bowerbird_core::Frequency::new(
+            daily: Some(bowerbird_core::Frequency::new(
                 1,
                 bowerbird_core::Span::days(1),
             )),

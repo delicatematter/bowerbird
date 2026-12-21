@@ -29,7 +29,7 @@ const WRITE_AHEAD: u32 = 5;
 /// How often one service may be called. A count of 0 counts as 1.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-#[schemars(extend("x-order" = ["calls", "burst", "quota"]))]
+#[schemars(extend("x-order" = ["calls", "at_once", "daily"]))]
 pub struct RateLimit {
     /// How many calls on average, like 10/m.
     ///
@@ -39,20 +39,20 @@ pub struct RateLimit {
     ///
     /// Then `calls` slows them down.
     #[schemars(example = 5)]
-    pub burst: u32,
+    pub at_once: u32,
     /// The most calls a day, like 1000/d, from midnight UTC.
     ///
     /// Once they are used up, requests fail until the next day. If empty, there is no daily limit.
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
-        deserialize_with = "daily"
+        deserialize_with = "per_day"
     )]
-    pub quota: Option<Frequency>,
+    pub daily: Option<Frequency>,
 }
 
 /// The quota resets at 00:00 UTC, so it counts a day and nothing else.
-fn daily<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Frequency>, D::Error> {
+fn per_day<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Frequency>, D::Error> {
     match Option::<Frequency>::deserialize(deserializer)? {
         Some(quota) if quota.per() != Span::days(1) => {
             Err(serde::de::Error::custom("a daily quota, like 1000/d"))
@@ -65,17 +65,17 @@ impl RateLimit {
     /// What an Indexer gets when neither it nor its Adapter sets a `rate_limit`.
     pub const INDEXER: Self = Self::per_minute(10, 5);
 
-    pub const fn per_minute(calls: u32, burst: u32) -> Self {
+    pub const fn per_minute(calls: u32, at_once: u32) -> Self {
         Self {
             calls: Frequency::new(calls, Span::minutes(1)),
-            burst,
-            quota: None,
+            at_once,
+            daily: None,
         }
     }
 
     /// Calls a UTC day, at least 1.
     pub fn daily_quota(self) -> Option<u32> {
-        self.quota.map(|quota| quota.count().max(1))
+        self.daily.map(|quota| quota.count().max(1))
     }
 
     fn interval(self) -> Duration {
@@ -83,7 +83,7 @@ impl RateLimit {
     }
 
     fn tolerance(self) -> Duration {
-        self.interval().saturating_mul(self.burst.max(1) - 1)
+        self.interval().saturating_mul(self.at_once.max(1) - 1)
     }
 }
 
@@ -734,7 +734,7 @@ impl Service {
         if !passed {
             return None;
         }
-        let ahead = self.limit.burst.clamp(1, WRITE_AHEAD);
+        let ahead = self.limit.at_once.clamp(1, WRITE_AHEAD);
         let kept = Kept {
             due: self.due + self.limit.interval() * ahead,
             paused_until: self.paused_until,
@@ -827,7 +827,7 @@ mod tests {
 
     fn per_minute_and_day(calls: u32, burst: u32, per_day: u32) -> RateLimit {
         RateLimit {
-            quota: Some(Frequency::new(per_day, Span::days(1))),
+            daily: Some(Frequency::new(per_day, Span::days(1))),
             ..RateLimit::per_minute(calls, burst)
         }
     }
@@ -835,11 +835,11 @@ mod tests {
     #[test]
     fn a_rate_limit_is_written_as_calls_and_a_daily_quota() {
         let read = |value: serde_json::Value| serde_json::from_value::<RateLimit>(value);
-        let limit = read(serde_json::json!({"calls": "6/m", "burst": 1, "quota": "100/d"}));
+        let limit = read(serde_json::json!({"calls": "6/m", "at_once": 1, "daily": "100/d"}));
         assert_eq!(limit.unwrap(), per_minute_and_day(6, 1, 100));
-        let hourly = read(serde_json::json!({"calls": "6/m", "burst": 1, "quota": "100/h"}));
+        let hourly = read(serde_json::json!({"calls": "6/m", "at_once": 1, "daily": "100/h"}));
         assert!(hourly.unwrap_err().to_string().contains("a daily quota"));
-        let slow = read(serde_json::json!({"calls": "1/2m", "burst": 1})).unwrap();
+        let slow = read(serde_json::json!({"calls": "1/2m", "at_once": 1})).unwrap();
         assert_eq!(slow.interval(), Duration::from_secs(120));
     }
 

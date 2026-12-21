@@ -22,7 +22,7 @@ const CONTROLS = [
   "qbittorrent.url",
   "qbittorrent.category",
   "qbittorrent.password",
-  "tmdb.rate_limit.burst",
+  "tmdb.rate_limit.at_once",
   "tmdb.rate_limit.calls",
   "downloads.replace_stalled_after",
   "storage.delete_files_of_removed_titles",

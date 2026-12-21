@@ -35,7 +35,7 @@ source: |
 fn registry() -> (Registry, TempDir) {
     let dir = tempfile::tempdir().unwrap();
     let indexer: Tracker = serde_json::from_value(json!({
-        "adapter": "tracker_three", "site": {"url": "https://tracker.example/"},
+        "adapter": "tracker_three", "url": "https://tracker.example/",
     }))
     .unwrap();
     let mut host = ScriptHost::new(ScriptLimits::default());

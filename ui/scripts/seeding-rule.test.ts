@@ -5,7 +5,7 @@ import { test } from "node:test";
 import { checked, needsCondition, withChecked, withManaged } from "../src/seeding-rule.ts";
 import { at, withAt } from "../src/tree.ts";
 
-const tracker = { adapter: "lanternhall", site: { url: "https://lantern.example" } };
+const tracker = { adapter: "lanternhall", url: "https://lantern.example" };
 const seed = (item: unknown, next: unknown) => withAt(item, "seeding", next);
 
 test("checking and then unchecking seeding.ratio leaves the item without the key", () => {

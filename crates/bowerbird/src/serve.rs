@@ -1003,7 +1003,7 @@ pub(crate) mod tests {
             fn parse(response) { #{ listings: [] } }\n";
         let adapter =
             json!({"name": "Made Up", "url": "https://tracker.example/", "source": source});
-        let tracker = json!({"adapter": "tracker_three", "site": {"url": "https://tracker.example/"},
+        let tracker = json!({"adapter": "tracker_three", "url": "https://tracker.example/",
             "username": "tracker.made-up.username",
             "password": "tracker.made-up.password",
         });
@@ -1077,7 +1077,7 @@ pub(crate) mod tests {
             (
                 "tracker",
                 KindCase {
-                    edit: with(&tracker, "searching", json!({"result_pages_per_search": 5})),
+                    edit: with(&tracker, "pages_per_search", json!(5)),
                     // The password typed where the Secret's name goes.
                     mistake: with(&tracker, "password", json!(TYPED)),
                     item: tracker,

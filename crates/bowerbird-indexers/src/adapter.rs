@@ -62,7 +62,7 @@ pub struct Adapter {
     pub name: Option<String>,
     /// The site's address, filled in for each new Tracker.
     ///
-    /// It becomes the `site.url` of each new Tracker that uses this Adapter.
+    /// It becomes the `url` of each new Tracker that uses this Adapter.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub url: Option<String>,
     /// The default limit for Trackers that use this Adapter.
@@ -72,7 +72,7 @@ pub struct Adapter {
     pub rate_limit: Option<RateLimit>,
     /// The only other hosts the Adapter may reach.
     ///
-    /// It may contact or link to these and the host of the Tracker's `site.url`. Write each name in
+    /// It may contact or link to these and the host of the Tracker's `url`. Write each name in
     /// full, like `api.tracker.example`.
     #[serde(default)]
     pub hosts: Vec<String>,
@@ -92,7 +92,7 @@ pub struct Adapter {
     pub plain_params: Vec<String>,
     /// What the site can be searched for: films, shows or both.
     ///
-    /// If empty, it is never searched. A Tracker is used for these Kinds alone; `searching.search_for` narrows them.
+    /// If empty, it is never searched. A Tracker is used for these Kinds alone; `search_for` narrows them.
     #[serde(default)]
     pub search: Vec<Kind>,
     /// `[form]` when the site wants a user name and password.

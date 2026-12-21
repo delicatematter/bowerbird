@@ -249,7 +249,7 @@ struct Run {
 
 impl Run {
     async fn new(adapters: &[(&str, &str)]) -> Self {
-        Self::paced(adapters, json!({"calls": "6000/m", "burst": 100})).await
+        Self::paced(adapters, json!({"calls": "6000/m", "at_once": 100})).await
     }
 
     /// Every Indexer under `rate_limit`.
@@ -287,8 +287,8 @@ impl Run {
         ] {
             let mut item = json!({
                 "adapter": adapter,
-                "site": {"url": url},
-                "searching": {"result_pages_per_search": 2},
+                "url": url,
+                "pages_per_search": 2,
                 "rate_limit": rate_limit.clone(),
             });
             (item.as_object_mut().unwrap()).extend(access.as_object().unwrap().clone());
@@ -398,7 +398,7 @@ async fn the_public_example_polls_a_feed_and_searches_with_stable_ids() {
     );
 }
 
-/// `searching.result_pages_per_search` is 2: an Adapter that always has a next page is asked for two, and a Feed
+/// `pages_per_search` is 2: an Adapter that always has a next page is asked for two, and a Feed
 /// page is one request whatever the Adapter says.
 #[tokio::test]
 async fn an_adapter_that_asks_for_more_is_not_given_more() {
@@ -1193,7 +1193,7 @@ source: |
 /// saves a turn.
 #[tokio::test]
 async fn every_request_to_an_indexer_waits_its_turn() {
-    let run = Run::paced(&[("token", PACED)], json!({"calls": "300/m", "burst": 1})).await;
+    let run = Run::paced(&[("token", PACED)], json!({"calls": "300/m", "at_once": 1})).await;
     let tokened = run.indexer("tokened");
     let started = Instant::now();
     let found = tokened.search(&mecanajje()).await.unwrap();
@@ -1477,7 +1477,7 @@ fn a_magnet_sending_a_marker_off_the_hosts_is_dropped() {
 
 /// An unsaved Indexer on the site, with `public-json`; each section of `more` over its own.
 fn unsaved(run: &Run, more: Value) -> Value {
-    let mut item = json!({ "adapter": "public-json", "site": {"url": run.url} });
+    let mut item = json!({ "adapter": "public-json", "url": run.url });
     for (section, fields) in more.as_object().unwrap() {
         match (
             item.get_mut(section).and_then(Value::as_object_mut),
@@ -1504,7 +1504,7 @@ async fn an_unsaved_indexer_sends_one_page_under_its_rate_limit() {
     let input = json!({
         "indexer_id": "draft",
         "tracker": unsaved(&run, json!({
-            "searching": {"result_pages_per_search": 5}, "rate_limit": { "calls": "300/m", "burst": 1 },
+            "pages_per_search": 5, "rate_limit": { "calls": "300/m", "at_once": 1 },
         })),
         "query": serde_json::to_value(mecanajje()).unwrap(),
     });
@@ -1532,12 +1532,12 @@ async fn an_unsaved_indexer_sends_one_page_under_its_rate_limit() {
 async fn an_unsaved_indexer_calls_a_saved_indexers_quota() {
     let run = Run::paced(
         &[],
-        json!({"calls": "6000/m", "burst": 100, "quota": "1/d"}),
+        json!({"calls": "6000/m", "at_once": 100, "daily": "1/d"}),
     )
     .await;
     let input = json!({
         "indexer_id": "public",
-        "tracker": unsaved(&run, json!({ "rate_limit": { "calls": "6000/m", "burst": 100 } })),
+        "tracker": unsaved(&run, json!({ "rate_limit": { "calls": "6000/m", "at_once": 100 } })),
         "feed": true,
     });
     run.call("indexer_test", input.clone()).await.unwrap();
@@ -1555,7 +1555,7 @@ async fn an_unsaved_indexer_calls_a_saved_indexers_quota() {
 async fn a_spent_quota_says_when_it_resets() {
     let run = Run::paced(
         &[],
-        json!({"calls": "6000/m", "burst": 100, "quota": "1/d"}),
+        json!({"calls": "6000/m", "at_once": 100, "daily": "1/d"}),
     )
     .await;
     let public = run.indexer("public");

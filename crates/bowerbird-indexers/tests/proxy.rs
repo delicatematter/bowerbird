@@ -1,4 +1,4 @@
-//! A Tracker's `site.proxy` (#1763): every call made for it goes through the proxy, and a proxy
+//! A Tracker's `proxy` (#1763): every call made for it goes through the proxy, and a proxy
 //! that is down or refuses reads as the site not answering. The Tracker's host is
 //! `tracker.invalid`, which no resolver knows: only the stand-in proxy reaches the site.
 #![allow(clippy::unwrap_used, reason = "test helpers; a failure should be loud")]

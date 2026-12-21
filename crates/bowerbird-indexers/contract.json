@@ -771,7 +771,7 @@
           {
             "additionalProperties": false,
             "properties": {
-              "burst": {
+              "at_once": {
                 "examples": [
                   5
                 ],
@@ -782,7 +782,7 @@
                 "pattern": "^[0-9]+/([wdhms]|(?=.)([0-9]+w)?([0-9]+d)?([0-9]+h)?([0-9]+m)?([0-9]+s)?)$",
                 "type": "string"
               },
-              "quota": {
+              "daily": {
                 "anyOf": [
                   {
                     "pattern": "^[0-9]+/([wdhms]|(?=.)([0-9]+w)?([0-9]+d)?([0-9]+h)?([0-9]+m)?([0-9]+s)?)$",
@@ -796,13 +796,13 @@
             },
             "required": [
               "calls",
-              "burst"
+              "at_once"
             ],
             "type": "object",
             "x-order": [
               "calls",
-              "burst",
-              "quota"
+              "at_once",
+              "daily"
             ]
           },
           {

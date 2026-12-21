@@ -20,8 +20,10 @@ export function ProfileSelect(props: {
   minutes?: number | null;
   /** None stays a choice beside a chosen Profile. */
   none?: boolean;
+  /** The empty choice's word. */
+  empty?: string;
 }) {
-  const { value, onChange, disabled, id, label = "Profile", describedBy, beside, minutes, none } = props;
+  const { value, onChange, disabled, id, label = "Profile", describedBy, beside, minutes, none, empty = "None" } = props;
   const choices = useChoices();
   if (choices.status === "loading") return <Loading />;
   const profiles = choices.status === "ready" ? choices.value.profiles : [];
@@ -44,7 +46,7 @@ export function ProfileSelect(props: {
           disabled={disabled || failed}
           onChange={(e) => onChange(e.target.value)}
         >
-          {(value === "" || none) && <option value="">None</option>}
+          {(value === "" || none) && <option value="">{empty}</option>}
           {ids.map((profileId) => (
             <option key={profileId} value={profileId}>
               {profileId === defaultId ? `${profileId} · ${DEFAULT_PROFILE_LABEL}` : profileId}

@@ -1,4 +1,5 @@
-// Type-only imports, so `node --test` runs its test without a bundler.
+// Imports only what `node --test` resolves without a bundler.
+import SECTIONS from "./tracker-sections.json" with { type: "json" };
 import type { Field, ListedAdapter } from "./types";
 
 /** `at(item, "adapter")` from tree.ts, copied: node cannot resolve its extensionless runtime import. */
@@ -12,7 +13,7 @@ export function offeredAdapters(adapters: ListedAdapter[], items: { id: string; 
 }
 
 /** A Tracker's keys that are no sign-in value. */
-const OWN_KEYS = ["site", "adapter", "rate_limit", "seeding", "searching"];
+const OWN_KEYS = Object.values(SECTIONS).flat();
 
 const signIn = (item: unknown): Record<string, unknown> =>
   item !== null && typeof item === "object" ? Object.fromEntries(Object.entries(item).filter(([key]) => !OWN_KEYS.includes(key))) : {};
@@ -26,7 +27,7 @@ export function signInFields(fields: Field[], names: string[], item: unknown): F
 
 /** A named Adapter as a new Tracker: its address, and each sign-in value to fill in. */
 export function newTracker(adapter: ListedAdapter): unknown {
-  return { adapter: adapter.id, site: { url: adapter.url }, ...Object.fromEntries(adapter.access.map((name) => [name, ""])) };
+  return { adapter: adapter.id, url: adapter.url, ...Object.fromEntries(adapter.access.map((name) => [name, ""])) };
 }
 
 /**

@@ -236,8 +236,8 @@ fn shadow_ids(dir: &Path) {
 /// The hand edits an operator makes at the deploy that renames a Tracker script to an
 /// Adapter (#1812, which has no migration): a Tracker's `script:` is `adapter:`, and
 /// `config/tracker_scripts/` is `config/adapters/`. A Tracker still in `config/indexers/`
-/// (#1217 moves it at the start) takes the same edit. So does the move of each `site.access`
-/// entry to a key of the Tracker.
+/// (#1217 moves it at the start) takes the same edit. So does the move of each `site`,
+/// `site.access` and `searching` entry to a key of the Tracker.
 fn hand_edited(dir: &Path) {
     let config = dir.join("state/config");
     for folder in ["indexers", "trackers"] {
@@ -247,16 +247,20 @@ fn hand_edited(dir: &Path) {
         for entry in entries {
             let path = entry.unwrap().path();
             let yaml = std::fs::read_to_string(&path).unwrap();
+            let mut sectioned = false;
             let edited: Vec<String> = (yaml.lines())
-                .map(|line| match line.strip_prefix("script:") {
-                    Some(id) => format!("adapter:{id}"),
-                    None => line.to_owned(),
+                .filter_map(|line| {
+                    if !line.starts_with(' ') {
+                        sectioned = matches!(line, "site:" | "searching:");
+                    }
+                    match line.strip_prefix("script:") {
+                        Some(id) => Some(format!("adapter:{id}")),
+                        None if !sectioned => Some(line.to_owned()),
+                        None if line.ends_with(':') => None,
+                        None => Some(line.trim_start().to_owned()),
+                    }
                 })
                 .collect();
-            let (entries, mut edited): (Vec<String>, Vec<String>) = (edited.into_iter())
-                .filter(|line| line != "  access:")
-                .partition(|line| line.starts_with("    "));
-            edited.extend(entries.iter().map(|line| line.trim_start().to_owned()));
             std::fs::write(&path, edited.join("\n") + "\n").unwrap();
         }
     }
@@ -949,7 +953,7 @@ async fn a_newer_build_reads_every_kept_row() {
             .collect::<Vec<_>>(),
         [
             "settings.yaml: downloads.give_up_after_minutes",
-            "trackers/one.yaml: searching.feed"
+            "trackers/one.yaml: feed"
         ],
         "unknown keys"
     );
@@ -1346,12 +1350,12 @@ async fn starts_with_trackers(dir: &Path) {
     };
     assert_eq!(
         item("tracker")["rate_limit"],
-        json!({"calls": "6/m", "burst": 2, "quota": "100/d"}),
+        json!({"calls": "6/m", "at_once": 2, "daily": "100/d"}),
         "{config}"
     );
     assert_eq!(
         item("adapter")["rate_limit"],
-        json!({"calls": "12/m", "burst": 3}),
+        json!({"calls": "12/m", "at_once": 3}),
         "{config}"
     );
 
@@ -1361,7 +1365,7 @@ async fn starts_with_trackers(dir: &Path) {
     assert!(values["trackers"]["comb_per_hour"].is_null(), "{settings}");
     assert_eq!(
         values["tmdb"]["rate_limit"],
-        json!({"calls": "40/m", "burst": 8}),
+        json!({"calls": "40/m", "at_once": 8}),
         "{settings}"
     );
 }
@@ -1477,7 +1481,7 @@ async fn a_store_with_tracker_script_names_refuses_its_trackers_by_key() {
             .iter()
             .map(|e| &e["field"])
             .collect();
-        assert_eq!(fields, ["script", "adapter"], "{id}: {errors}");
+        assert_eq!(fields, ["script", "url", "adapter"], "{id}: {errors}");
     }
     let warnings = bowerbird.call("warning_list", json!({})).await;
     let mut dropped: Vec<&str> = (warnings["items"].as_array().unwrap().iter())
@@ -1489,9 +1493,9 @@ async fn a_store_with_tracker_script_names_refuses_its_trackers_by_key() {
         dropped,
         [
             "settings.yaml: downloads.give_up_after_minutes",
-            "trackers/one.yaml: searching.feed",
-            "trackers/one.yaml: site.access",
-            "trackers/example.yaml: site.access",
+            "trackers/one.yaml: searching",
+            "trackers/one.yaml: site",
+            "trackers/example.yaml: site",
         ]
     );
 }

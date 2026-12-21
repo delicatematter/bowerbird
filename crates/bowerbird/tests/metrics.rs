@@ -110,8 +110,8 @@ async fn small_run() -> Run {
     }});
     let indexer = json!({"kind": "tracker", "id": "one", "item": {
         "adapter": "tracker_one",
-        "site": {"url": "http://127.0.0.1:1/"}, "api_key": "tracker.one.api_key",
-        "rate_limit": {"calls": "60/m", "burst": 5, "quota": "100/d"},
+        "url": "http://127.0.0.1:1/", "api_key": "tracker.one.api_key",
+        "rate_limit": {"calls": "60/m", "at_once": 5, "daily": "100/d"},
     }});
     let secrets = json!({"tracker.one.api_key": "dummy"});
     let (status, answer) = client

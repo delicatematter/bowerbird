@@ -25,7 +25,7 @@ export type Saved = { draft: Draft; trackerItems: Record<string, unknown>; origi
 /** The Library's one key that names a Profile. */
 type NamesAProfile = { profile_for_files_found_on_disk?: string };
 
-type Searching = { searching?: { film_points?: number; show_points?: number } };
+type Points = { film_points?: number; show_points?: number };
 
 export function savedOf(engine: Engine, scoring: Scoring, trackers: Item[], profiles: ProfileListOutput, library: Item | undefined): Saved {
   const draft: Draft = {
@@ -33,8 +33,8 @@ export function savedOf(engine: Engine, scoring: Scoring, trackers: Item[], prof
     scoring,
     trackers: Object.fromEntries(
       trackers.map(({ id, item }) => {
-        const searching = (item as Searching | undefined)?.searching;
-        return [id, { film_points: searching?.film_points ?? 0, show_points: searching?.show_points ?? 0 }];
+        const points = item as Points | undefined;
+        return [id, { film_points: points?.film_points ?? 0, show_points: points?.show_points ?? 0 }];
       }),
     ),
     profiles: Object.fromEntries(profiles.profiles.map((profile) => [profile.id, profile.item])),
@@ -75,13 +75,12 @@ export function changesOf(draft: Draft, saved: Saved) {
   const config: Change[] = [];
   for (const [id, numbers] of Object.entries(draft.trackers)) {
     if (same(numbers, saved.draft.trackers[id])) continue;
-    const item = structuredClone(saved.trackerItems[id] ?? {}) as Searching & Record<string, unknown>;
-    const searching: Record<string, unknown> = { ...item.searching };
+    const item = structuredClone(saved.trackerItems[id] ?? {}) as Record<string, unknown>;
     for (const key of ["film_points", "show_points"] as const) {
-      if (numbers[key] === 0) delete searching[key];
-      else searching[key] = numbers[key];
+      if (numbers[key] === 0) delete item[key];
+      else item[key] = numbers[key];
     }
-    config.push({ kind: "tracker", id, item: { ...item, searching } });
+    config.push({ kind: "tracker", id, item });
   }
   for (const [id, profile] of Object.entries(draft.profiles)) {
     const was = saved.draft.profiles[id];

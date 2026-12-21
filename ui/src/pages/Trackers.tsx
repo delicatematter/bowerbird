@@ -39,7 +39,7 @@ export const ADAPTERS_LIST = "/settings/trackers#adapters";
 export const trackerPage = (id?: string) => `${TRACKERS}/${encodeURIComponent(id ?? NEW_TRACKER)}`;
 
 /** A Tracker item's `on`: absent is on. */
-export const switchedOn = (item: unknown) => at(item, "site.on") !== false;
+export const switchedOn = (item: unknown) => at(item, "on") !== false;
 
 const configApplied = (change: LiveMessage) => change.kind === "event" && change.event.name === "config_applied";
 
@@ -117,7 +117,7 @@ function TrackerRow(props: { file: Item; listed?: ListedTracker; feed?: Feed; ad
   const to = trackerPage(file.id);
   const adapterId = at(file.item, "adapter");
   const adapter = adapters.find((a) => a.id === adapterId);
-  const feedOn = at(file.item, "searching.check_new_releases") !== false;
+  const feedOn = at(file.item, "check_new_releases") !== false;
   const trouble = itemTroubleWord(file) !== null;
   // Not running, its switch is faded: on in its file, but nothing to call (#2192).
   const runs = listed !== undefined && !trouble;
@@ -129,7 +129,7 @@ function TrackerRow(props: { file: Item; listed?: ListedTracker; feed?: Feed; ad
         </Link>
       </td>
       <td data-label="State">
-        {/* Left out by Config, Ignored is its one state word (BEHAVIORS 9.31). */}
+        {/* Left out by Config, Invalid is its one state word (BEHAVIORS 9.31). */}
         {trouble ? <ItemTrouble file={file} /> : <StateWord listed={listed} feed={feed} on={switchedOn(file.item)} held />}
       </td>
       <td data-label="Adapter">
@@ -148,7 +148,7 @@ function TrackerRow(props: { file: Item; listed?: ListedTracker; feed?: Feed; ad
   );
 }
 
-/** Saves the item at once with `site.on` switched. */
+/** Saves the item at once with `on` switched. */
 function OnSwitch({ file, name, disabled }: { file: Item; name: string; disabled: boolean }) {
   const item = file.item;
   if (item === null || typeof item !== "object") return null;
@@ -157,7 +157,7 @@ function OnSwitch({ file, name, disabled }: { file: Item; name: string; disabled
       on={switchedOn(item)}
       disabled={disabled}
       label={`${name} on`}
-      onSet={(on) => saveItems([{ kind: "tracker", id: file.id, item: withAt(item, "site.on", on) }])}
+      onSet={(on) => saveItems([{ kind: "tracker", id: file.id, item: withAt(item, "on", on) }])}
     />
   );
 }

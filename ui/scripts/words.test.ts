@@ -294,9 +294,9 @@ test("what a person sets up reads Tracker, never Indexer (#1225)", () => {
   assert.equal(WARNING_KIND_LABEL.tracker_unavailable, "Not answering");
 });
 
-test("a Tracker's state: not set up unlisted, then off, sign-in held, refused, paused, failing, down, signed in, working, not read yet, ready", () => {
+test("a Tracker's state: not set up unlisted, then off, sign-in stopped, refused, paused, failing, down, working, not checked", () => {
   const listed = (more: Partial<ListedTracker> = {}) =>
-    ({ id: "td", rate_limit: { calls: "10/m", burst: 5 }, standing: "none", ...more }) as ListedTracker;
+    ({ id: "td", rate_limit: { calls: "10/m", at_once: 5 }, standing: "none", ...more }) as ListedTracker;
   const feed = (more: Partial<Feed>) => ({ polled_at: "2026-12-13T04:00:00Z", worked_at: "2026-12-13T04:00:00Z", error: null, failing: null, ...more }) as Feed;
   const paused = { refused_until: "2026-12-13T05:00:00Z" };
   assert.equal(trackerState(undefined, undefined, false), "unset");
@@ -311,16 +311,16 @@ test("a Tracker's state: not set up unlisted, then off, sign-in held, refused, p
   assert.equal(trackerState(listed({ standing: "signed_in" }), feed(unanswered), true), "down");
   assert.equal(trackerState(listed(), feed({ has_feed: false, polled_at: null, ...unanswered }), true), "down");
   assert.equal(trackerState(listed({ standing: "working" }), feed({ error: "y" }), true), "working", "a search answered since the poll failed");
-  assert.equal(trackerState(listed({ standing: "signed_in" }), feed({}), true), "signed_in");
+  assert.equal(trackerState(listed({ standing: "signed_in" }), feed({}), true), "working");
   assert.equal(trackerState(listed({ standing: "working" }), feed({}), true), "working");
-  assert.equal(trackerState(listed(), feed({}), true), "ready");
-  // #2208, mutation: no `unread` step: both read ready.
+  assert.equal(trackerState(listed(), feed({}), true), "working");
+  // #2208, mutation: no `unread` step: both read working.
   assert.equal(trackerState(listed(), undefined, true), "not_read", "never called");
   assert.equal(trackerState(listed(), feed({ polled_at: null, worked_at: null }), true), "not_read", "its Feed never polled");
-  // #2237, mutation: `polled_at` for `worked_at`: the first reads ready, the second not_read.
+  // #2237, mutation: `polled_at` for `worked_at`: the first reads working, the second not_read.
   assert.equal(trackerState(listed(), feed({ worked_at: null, error: "y" }), true), "not_read", "a poll that failed did not work");
-  assert.equal(trackerState(listed(), feed({ has_feed: false, polled_at: null }), true), "ready", "a search answered, no Feed, no Access");
-  // A Tracker Config leaves out reads Ignored, not Not set up beside Ignored. Mutation: `ignored` unread.
+  assert.equal(trackerState(listed(), feed({ has_feed: false, polled_at: null }), true), "working", "a search answered, no Feed, no Access");
+  // A Tracker Config leaves out reads Invalid, not Not set up beside Invalid. Mutation: `ignored` unread.
   assert.equal(trackerState(undefined, undefined, true, true), "ignored");
   assert.equal(trackerState(undefined, undefined, true), "unset");
   assert.equal(trackerOn("ignored"), false);
@@ -594,6 +594,7 @@ test("a choice reads as words, never its stored value (#872)", () => {
 test("a Tracker not set up or not answering reads as the download client does (#887)", () => {
   assert.equal(TRACKER_STATE_WORDS.unset, CLIENT_STATE_WORDS.off);
   assert.equal(TRACKER_STATE_WORDS.down, CLIENT_STATE_WORDS.down);
+  assert.equal(TRACKER_STATE_WORDS.working, CLIENT_STATE_WORDS.ready);
 });
 
 test("an added Adapter says who saved it and when; a built-in one does not (#923)", () => {
@@ -730,11 +731,11 @@ test("a product noun keeps its capital in a label, a count and a state", async (
   assert.equal(w.countsWords({ parts: 3, available: 1 }), "1 of 3 wanted episodes in Library");
 });
 
-test("a changed value hides a URL's password and reads an empty string as unset", async () => {
+test("a changed value hides a URL's password and reads an empty string as not set", async () => {
   const { changedValueWords } = await import("../src/words.ts");
   assert.equal(changedValueWords("http://user:pw@host:8080/x"), "http://host:8080/x");
   assert.equal(changedValueWords("see a@example.org"), "see a@example.org");
-  assert.equal(changedValueWords(""), "unset");
+  assert.equal(changedValueWords(""), "Not set");
 });
 
 test("#2249: a pick list row tells Dolby Vision alone from Dolby Vision over HDR10", () => {
@@ -888,10 +889,10 @@ test("a scan that found only a removed Title's kept file says no \"not recognize
 // #3053: three switched on, one of them paused, read "2 of 3 on". Mutation: counting the Trackers called, or
 // leaving the paused one unnamed.
 test("the Trackers count is what the switches show, then what stops a switched-on one", () => {
-  assert.equal(trackersOnWords(["working", "signed_in", "paused"]), "3 on · 1 paused");
-  assert.equal(trackersOnWords(["working", "off", "sign_in_held"]), "2 of 3 on · 1 sign-in held");
-  assert.equal(trackersOnWords(["ready", "down"]), "2 on");
-  assert.equal(trackersOnWords(["ignored", "unset"]), "2 on · 1 not set up · 1 ignored");
+  assert.equal(trackersOnWords(["working", "working", "paused"]), "3 on · 1 paused");
+  assert.equal(trackersOnWords(["working", "off", "sign_in_held"]), "2 of 3 on · 1 sign-in stopped");
+  assert.equal(trackersOnWords(["working", "down"]), "2 on");
+  assert.equal(trackersOnWords(["ignored", "unset"]), "2 on · 1 not set up · 1 invalid");
 });
 
 test("a stored transport chain reads as its one word, plain words and the host", () => {

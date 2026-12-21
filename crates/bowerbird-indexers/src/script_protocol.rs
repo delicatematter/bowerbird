@@ -91,7 +91,7 @@ impl AdapterIndexer {
         let compiled = host.compile(&adapter.source).map_err(|error| {
             OperationError::new(ErrorKind::InvalidInput, format!("its Adapter: {error}"))
         })?;
-        let url = Url::parse(&indexer.site.url)
+        let url = Url::parse(&indexer.url)
             .map_err(|error| OperationError::new(ErrorKind::InvalidInput, error.to_string()))?;
         let hosts = Hosts::new(
             adapter
@@ -117,7 +117,7 @@ impl AdapterIndexer {
         })
     }
 
-    /// Pages until the Adapter gives no `next` or the Tracker's `searching.result_pages_per_search` is reached. A
+    /// Pages until the Adapter gives no `next` or the Tracker's `pages_per_search` is reached. A
     /// Kind the header does not list is not searched. With `every_category` the Adapter is
     /// handed no categories in `query.categories`.
     pub async fn search_releases(
@@ -139,7 +139,7 @@ impl AdapterIndexer {
         next: Option<&PageToken>,
     ) -> Result<(Checked, Option<PageToken>), OperationError> {
         let input = FeedInput {
-            url: self.indexer.site.url.clone(),
+            url: self.indexer.url.clone(),
             next: next.map(|token| token.0.clone()),
             categories: self.site_categories(),
         };
@@ -179,7 +179,7 @@ impl AdapterIndexer {
         }
         let mut input = self.search_input(query, every_category);
         let mut seen = HashSet::new();
-        for _ in 0..self.indexer.searching.result_pages_per_search {
+        for _ in 0..self.indexer.pages_per_search {
             let (checked, page_next) = self
                 .page("search_request", to_input(&input)?, For::Search)
                 .await?;
@@ -201,7 +201,7 @@ impl AdapterIndexer {
     fn search_input(&self, query: &SearchQuery, every_category: bool) -> SearchInput {
         SearchInput {
             query: query.clone(),
-            url: self.indexer.site.url.clone(),
+            url: self.indexer.url.clone(),
             categories: if every_category {
                 Vec::new()
             } else {
@@ -694,7 +694,7 @@ impl AdapterIndexer {
         // One more `login` than requests: it reads the last request's answer.
         for step in 0..=SIGN_IN_STEPS {
             let input = LoginInput {
-                url: self.indexer.site.url.clone(),
+                url: self.indexer.url.clone(),
                 response: response.take(),
             };
             let input = to_input(&input).map_err(|error| SignInFailed::new(error, access_sent))?;
@@ -1122,7 +1122,7 @@ impl IndexerProtocol for AdapterIndexer {
     }
 
     fn has_feed(&self) -> bool {
-        self.indexer.searching.check_new_releases
+        self.indexer.check_new_releases
     }
 
     fn used_for(&self, title: &Title) -> bool {

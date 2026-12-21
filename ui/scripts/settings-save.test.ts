@@ -53,7 +53,7 @@ test("a Span is sent as typed, trimmed; typed back to the saved value it is no c
 test("a Frequency is sent as typed; emptied, a nullable one is unset", () => {
   const calls = field("tmdb.rate_limit.calls", "frequency", { default: "40/m" });
   assert.deepEqual(settings(draftSetting({}, calls.key, fromText(calls, "10/m"), "40/m")).values, { "tmdb.rate_limit.calls": "10/m" });
-  const quota = field("tmdb.rate_limit.quota", "frequency", { nullable: true });
+  const quota = field("tmdb.rate_limit.daily", "frequency", { nullable: true });
   assert.equal(fromText(quota, " "), null);
 });
 
@@ -84,11 +84,11 @@ test("a list row added, filled in and removed again is no change", () => {
 });
 
 test("a key under a drafted group joins the group, and the group drafted again replaces its keys", () => {
-  const group = draftSetting({}, "tmdb.rate_limit", { calls: "40/m", burst: 20 }, null);
-  const inside = draftSetting(group, "tmdb.rate_limit.burst", 5, 20);
-  assert.deepEqual(settings(inside).values, { "tmdb.rate_limit": { calls: "40/m", burst: 5 } });
-  const keys = draftSetting({}, "tmdb.rate_limit.burst", 5, 20);
-  assert.deepEqual(Object.keys(draftSetting(keys, "tmdb.rate_limit", null, { calls: "40/m", burst: 20 })), ["tmdb.rate_limit"]);
+  const group = draftSetting({}, "tmdb.rate_limit", { calls: "40/m", at_once: 20 }, null);
+  const inside = draftSetting(group, "tmdb.rate_limit.at_once", 5, 20);
+  assert.deepEqual(settings(inside).values, { "tmdb.rate_limit": { calls: "40/m", at_once: 5 } });
+  const keys = draftSetting({}, "tmdb.rate_limit.at_once", 5, 20);
+  assert.deepEqual(Object.keys(draftSetting(keys, "tmdb.rate_limit", null, { calls: "40/m", at_once: 20 })), ["tmdb.rate_limit"]);
 });
 
 test("a number typed as words stays words", () => {

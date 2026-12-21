@@ -9,7 +9,7 @@
 ### Adapters convert, Bowerbird fetches ([#327](https://github.com/delicatematter/bowerbird/issues/327))
 **Chose:** an Adapter is pure functions: `feed_request(feed)` and `search_request(query)` describe a Site request, `parse(response)` returns a Listing page. Its header is data (`hosts`, `access`, `search`, `categories`), checked when the Config item is written.
 **Over:** an Adapter that fetches through a host function; a declarative Cardigann-like format.
-**Because:** an Adapter that never sends cannot break the Rate limit, loop over a site or see a Secret, and it tests exactly from recordings. A blocking fetch inside an Adapter would also escape the wall-time check (script.md). Pages per poll are at most 10, per search the Tracker's `searching.result_pages_per_search`: the Adapter only says whether there is a `next`.
+**Because:** an Adapter that never sends cannot break the Rate limit, loop over a site or see a Secret, and it tests exactly from recordings. A blocking fetch inside an Adapter would also escape the wall-time check (script.md). Pages per poll are at most 10, per search the Tracker's `pages_per_search`: the Adapter only says whether there is a `next`.
 **Revisit if:** a site needs a conversation the request/parse pair cannot describe. A form sign-in is one such conversation, and `login` describes it a request at a time (below).
 
 ### The Adapter contract is served from the tables the host runs on ([#920](https://github.com/delicatematter/bowerbird/issues/920))
@@ -31,7 +31,7 @@
 **Revisit if:** a site needs what the contract lacks (a host function, a sign-in `login` cannot describe). Add it; the contract only grows.
 
 ### Every Site request: hosts only, no redirect, markers filled on the wire
-**Chose:** the URL's host must be in the header's `hosts` or the Tracker's `site.url`; the request goes out unfollowed (a 3xx reaches `parse`), under the Tracker's Rate limit; markers are filled as it leaves and every Access value, plain or percent-encoded, is marked again in the status line, headers and body before `parse` sees them. A body over the Script host's 4 MiB string limit (`ScriptLimits::max_string_size`) fails the request. A Release link is fetched as any Tracker's link, redirects followed by hand (below), each hop on the Hosts or a magnet. A magnet Listing is dropped `bad_link` unless every marker in it sits in a `tr=` tracker on the Hosts: nothing fetches a magnet, but its markers are filled before the Download client announces to whatever it names. Hosts match by exact name, so an Adapter lists a tracker's download subdomain too.
+**Chose:** the URL's host must be in the header's `hosts` or the Tracker's `url`; the request goes out unfollowed (a 3xx reaches `parse`), under the Tracker's Rate limit; markers are filled as it leaves and every Access value, plain or percent-encoded, is marked again in the status line, headers and body before `parse` sees them. A body over the Script host's 4 MiB string limit (`ScriptLimits::max_string_size`) fails the request. A Release link is fetched as any Tracker's link, redirects followed by hand (below), each hop on the Hosts or a magnet. A magnet Listing is dropped `bad_link` unless every marker in it sits in a `tr=` tracker on the Hosts: nothing fetches a magnet, but its markers are filled before the Download client announces to whatever it names. Hosts match by exact name, so an Adapter lists a tracker's download subdomain too.
 **Over:** the shared client's redirect following; trusting the Adapter with values.
 **Because:** a redirect could take the filled request, or a link's filled first hop, to any host. Marking the answer means a passkey the site echoes into its links is stored as a marker. A larger body would fail as script input anyway, with a worse message. A followed link redirect gets markers filled on the first hop only and headers only on its origin.
 **Revisit if:** a site echoes a secret neither plain nor percent-encoded (below).
@@ -103,13 +103,13 @@
 **Revisit if:** a site echoes a key transformed. The Fixture key scan is the net.
 
 ### An off Tracker is left out of the Indexers ([#1523](https://github.com/delicatematter/bowerbird/issues/1523))
-**Chose:** a Tracker's `site.on: false` keeps it in Config and `tracker_list`, but leaves it out of the Indexers the engine asks. The engine then treats it as removed: no search, no Feed poll, no sign-in, its `indexer_failing` closed, and a chosen Release of it refused at the grab. `indexer_test` still calls it live when a person asks.
+**Chose:** a Tracker's `on: false` keeps it in Config and `tracker_list`, but leaves it out of the Indexers the engine asks. The engine then treats it as removed: no search, no Feed poll, no sign-in, its `indexer_failing` closed, and a chosen Release of it refused at the grab. `indexer_test` still calls it live when a person asks.
 **Over:** an `on` check in each engine path; a grab that waits for the Tracker to come back on.
 **Because:** one filter where the Indexers are built covers every path that calls a site, today's and later ones. A Tracker may stay off for good, and a Job waiting on it would hold a Title other Trackers have. A live test is how a person checks a site before switching it on.
 **Revisit if:** switching a Tracker off and on again often refuses Releases someone wanted from it.
 
 ### Every Adapter has a Feed; the Tracker turns it off ([#748](https://github.com/delicatematter/bowerbird/issues/748))
-**Chose:** `feed_request` is required of every Adapter; a Tracker's `searching.check_new_releases: false` turns its Feed off. The `feed_poll` Schedule and the Tracker's Rate limit pace polls, with no interval per Tracker.
+**Chose:** `feed_request` is required of every Adapter; a Tracker's `check_new_releases: false` turns its Feed off. The `feed_poll` Schedule and the Tracker's Rate limit pace polls, with no interval per Tracker.
 **Over:** a header `feed` that excused an Adapter from `feed_request`; a Tracker's `feed_interval_minutes`.
 **Because:** all three built-in sites list newest first, and two switches for one Feed, and a second pace beside the Rate limit, were more to keep than they bought.
 **Revisit if:** a site has no list of its newest Releases, or one tracker needs polling much less often than the rest.
@@ -160,7 +160,7 @@
 ### A Tracker One season search asks for packs, then episodes ([#550](https://github.com/delicatematter/bowerbird/issues/550))
 **Chose:** category `Season` with `Season 2%`, and once its pages run out, category `Episode` with `S02E%`, as Sonarr@5c6c271 does.
 **Over:** packs alone, one call.
-**Because:** measured: `name` matches the torrent's GroupName, `Season 2` under `Season` (packs alone) and `S01E01` under `Episode`, so packs alone find nothing for a season not yet packed. The cost is one more call of 100 an hour. A Tracker with `result_pages_per_search: 1` never reaches the episodes.
+**Because:** measured: `name` matches the torrent's GroupName, `Season 2` under `Season` (packs alone) and `S01E01` under `Episode`, so packs alone find nothing for a season not yet packed. The cost is one more call of 100 an hour. A Tracker with `pages_per_search: 1` never reaches the episodes.
 **Revisit if:** the site takes an array or OR in `name`.
 
 ### Fixtures are Site responses with the Listings they yield
@@ -172,7 +172,7 @@
 **Chose:** `run_recorded` runs `parse` (or `login`) on a Site response on the production Script host, and both `adapter_check` and `tests/fixtures.rs` call it. Its Hosts are the header's plus the response's own host; its drops are not counted in `bowerbird_indexer_listings_dropped_total`; an Adapter error is the answer, not an `OperationError`.
 **Over:** adding the `url` host too; counting drops under the Tracker.
 **Because:** a recording names the host it was made against, a mirror's included. A test of a draft must not read on the dashboards as the site changing. An agent repairing an Adapter needs the error and its line.
-**Revisit if:** a recorded test must prove a host the Tracker's `site.url` alone allows.
+**Revisit if:** a recorded test must prove a host the Tracker's `url` alone allows.
 
 ### A save runs `adapter_check` before the store's write ([#1817](https://github.com/delicatematter/bowerbird/issues/1817))
 **Chose:** settings_save's joint checks are async, and the Adapter's runs its fixtures before `Config::save` takes the store's one connection. It refuses on a header or source problem always, and on a failing fixture only while a Tracker that is on uses the Adapter, as the same save leaves the Trackers. Activity names the hosts a save added from `config_applied`'s `values`; nothing new is stored.
@@ -266,16 +266,16 @@
 **Revisit if:** a site legitimately mixes good rows with many it cannot describe.
 
 ### Rate limits live in the HTTP client; a Tracker's is written ahead to the Store ([#385](https://github.com/delicatematter/bowerbird/issues/385))
-**Chose:** a token bucket per service in the shared `HttpClient`. For a Tracker, its next due time, pause and daily count go to `indexer_rate_limit` up to 5 calls ahead (at most its `burst`): the row is written, before the call goes, only once a call passes what is stored. Saves keep the later value of each field. A clean stop then stores the exact state in place of the one written ahead, and no turn is given after (#3151). A restart reads the row on the Tracker's next call or `tracker_list`. Metadata sources and Import sources stay in memory.
+**Chose:** a token bucket per service in the shared `HttpClient`. For a Tracker, its next due time, pause and daily count go to `indexer_rate_limit` up to 5 calls ahead (at most its `at_once`): the row is written, before the call goes, only once a call passes what is stored. Saves keep the later value of each field. A clean stop then stores the exact state in place of the one written ahead, and no turn is given after (#3151). A restart reads the row on the Tracker's next call or `tracker_list`. Metadata sources and Import sources stay in memory.
 **Over:** in memory alone; a write on every call; a write on shutdown alone, or on a timer.
 **Because:** a tracker counts what it was sent, not what Bowerbird remembers. Without the row a restart sends a fresh burst and starts the daily count again. Writing ahead costs one small write per 5 calls. In exchange, a crash can cost up to 5 calls of waiting and of the day's quota, but never grant one. Writing on shutdown alone or on a timer loses everything in a crash. An Indexer is rebuilt when a save replaces the Indexers or Adapters, and `indexer_test` builds its own, so only the shared client sees all of them. The cap stops a far-future Retry-After from silencing a Tracker for days; one call an hour is still polite. Engine searches run inline in the tick, so a queued search delays the tick rather than piling up. A failed save is logged and calls go on under the limit in memory. A row that cannot be read (a store error, or a body missing a field) refuses the Tracker's calls: going on would grant the fresh burst and quota the row exists to prevent (#614). A store error clears when a read works; a body serde cannot read stays until the store is wiped.
-**Revisit if:** several Bowerbird processes share one Tracker account (the row is read once per process), or crashes are frequent enough that 5 calls each matter to a small `quota`.
+**Revisit if:** several Bowerbird processes share one Tracker account (the row is read once per process), or crashes are frequent enough that 5 calls each matter to a small `daily`.
 
 ### A daily quota resets at 00:00 UTC and refuses at once
-**Chose:** `rate_limit.quota` (`100/d`) counts a Tracker's calls of every kind (Feed, search, sign-in, each link hop) from 00:00 UTC on Bowerbird's clock. Once it is spent, a call fails at once: `Tracker x: daily quota of 100 spent, resets in 5 hrs 3 mins`. A Feed that meets it waits: `quota_resets_at` in `feed_list` and on the `feed_poll` run, no `error` (#3145). `tracker_list` shows `used` (calls made), `reserved`, `left`, `kept_for_feed` and `resets_at`; the Tracker's page the same.
+**Chose:** `rate_limit.daily` (`100/d`) counts a Tracker's calls of every kind (Feed, search, sign-in, each link hop) from 00:00 UTC on Bowerbird's clock. Once it is spent, a call fails at once: `Tracker x: daily quota of 100 spent, resets in 5 hrs 3 mins`. A Feed that meets it waits: `quota_resets_at` in `feed_list` and on the `feed_poll` run, no `error` (#3145). `tracker_list` shows `used` (calls made), `reserved`, `left`, `kept_for_feed` and `resets_at`; the Tracker's page the same.
 **Over:** a rolling 24 hours; queueing the call until the reset.
 **Because:** a fixed instant needs one count and one day number per Tracker. A rolling window would need a time for every call. A wait of hours would hold a Feed poll or a tick that has other work to do, and the poll and search loops already try again on their own schedule.
-**Revisit if:** a tracker counts a rolling day and Bowerbird runs close to its quota (set `quota` one burst below the tracker's number).
+**Revisit if:** a tracker counts a rolling day and Bowerbird runs close to its quota (set `daily` one `at_once` below the tracker's number).
 
 ### A call that never connects spends no quota ([#1523](https://github.com/delicatematter/bowerbird/issues/1523))
 **Chose:** a request that fails to connect (DNS, refused, connect timeout, TLS) gives its charge back to the day's quota. Its turn of the pace stays spent. Any answer counts, even a 5xx.
@@ -284,7 +284,7 @@
 **Revisit if:** a tracker counts a connection that failed in TLS.
 
 ### A Tracker's proxy is its own; no client reads the proxy environment ([#1763](https://github.com/delicatematter/bowerbird/issues/1763))
-**Chose:** a Tracker's `site.proxy` builds that Tracker's own HTTP client, which shares every Rate limit with the rest. Sign-in, Feed, search, link fetch and `indexer_test` all use it. An https request goes through a CONNECT tunnel, so TLS is verified end to end. A proxy that is down or will not open the tunnel fails at connect: the site never saw the call, so it costs no quota and no sign-in. The error names the proxy. No client reads `HTTP_PROXY`, `HTTPS_PROXY` or `ALL_PROXY`: metadata, the download client, Sonarr and Radarr always go direct. The address is `http://host:port` alone.
+**Chose:** a Tracker's `proxy` builds that Tracker's own HTTP client, which shares every Rate limit with the rest. Sign-in, Feed, search, link fetch and `indexer_test` all use it. An https request goes through a CONNECT tunnel, so TLS is verified end to end. A proxy that is down or will not open the tunnel fails at connect: the site never saw the call, so it costs no quota and no sign-in. The error names the proxy. No client reads `HTTP_PROXY`, `HTTPS_PROXY` or `ALL_PROXY`: metadata, the download client, Sonarr and Radarr always go direct. The address is `http://host:port` alone.
 **Over:** a global proxy setting; reqwest's default of reading the environment; SOCKS or an https proxy; a user and password in the address.
 **Because:** a site may be reachable only through a proxy. A local proxy that splits the hello fixes it for that site, and every other host must stay direct. The environment can only send every host through one proxy. A proxy that holds no credential is no Secret, so it is a plain field.
 **Revisit if:** an http:// Tracker needs a proxy. reqwest sends it a plain proxy request, not a tunnel, so a proxy's refusal there reads as the site's own 403.
@@ -380,7 +380,7 @@
 **Revisit if:** a category names a few languages but not which, such as "Nordic".
 
 ### Used for is a list of Placement rules ([#1526](https://github.com/delicatematter/bowerbird/issues/1526)); a Tracker's liking is two numbers ([#2657](https://github.com/delicatematter/bowerbird/issues/2657))
-**Chose:** a Tracker's `searching.search_for` is a list of Placement rules, as a Media path's `placement`. The Kinds its Adapter's `search` lists bound it; a person's rule narrows it. `searching.film_points` and `searching.show_points` add to the score of each Release it lists for that Kind, and to a file it gave (BEHAVIORS 4.11). A Feed's Release a Tracker is not used for is kept as a Feed reject, `passed_over`.
+**Chose:** a Tracker's `search_for` is a list of Placement rules, as a Media path's `placement`. The Kinds its Adapter's `search` lists bound it; a person's rule narrows it. `film_points` and `show_points` add to the score of each Release it lists for that Kind, and to a file it gave (BEHAVIORS 4.11). A Feed's Release a Tracker is not used for is kept as a Feed reject, `passed_over`.
 **Over:** a rule shape of their own; `preferred_for` rules as a rung right after Level, which no size, HDR or other point could outweigh; folding a liking into a Tracker's tie-break number; dropping such a Feed Release unkept.
 **Because:** one shape matches one way and gets one form on the page. A number weighs against the other points on one scale, so a liked Tracker wins inside a Level unless a copy elsewhere is clearly better. Two numbers, one per Kind. `tracker_one` lists only `show`, so it stays out of film searches with no setting. Unkept, Compare would read a grab from that Tracker as not seen. A saved `preferred_for` is an unknown key: it raises a Warning, so the liking is set again as a number.
 **Revisit if:** a Tracker needs a condition a Kind and Tags cannot say.

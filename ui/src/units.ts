@@ -207,7 +207,7 @@ export function unitOf(field: Field): Unit | undefined {
       return field.key === "ask_before_dropping_more_than" ? { ...PERCENT, word: "% of files" } : PERCENT;
     case "frequency":
       // The server takes a quota per day alone.
-      if (field.key.endsWith("quota")) return { ...frequencyUnit("d"), menu: undefined };
+      if (field.key.endsWith(".daily")) return { ...frequencyUnit("d"), menu: undefined };
       return frequencyUnit((given && frequencyLetter(given)) || "m");
     case "integer":
     case "number": {

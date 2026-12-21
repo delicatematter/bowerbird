@@ -1,6 +1,6 @@
 //! #1281: no key names a unit of time. A start rewrites what an older build wrote, before
 //! settings and Config load it: a Rate limit's `per_minute` and `per_day` as `calls` and
-//! `quota`, in `tmdb.rate_limit` and in each Tracker and Adapter. A number that is not 0
+//! `daily`, and the `burst` beside them as `at_once`, in `tmdb.rate_limit` and in each Tracker and Adapter. A number that is not 0
 //! or more is left as written, so the load refuses it by its key.
 
 use bowerbird_core::{Frequency, Span};
@@ -47,7 +47,7 @@ fn item(item: &Value) -> Option<Value> {
     let mut rewrote = false;
     for (old, new, per) in [
         ("per_minute", "calls", Span::minutes(1)),
-        ("per_day", "quota", Span::days(1)),
+        ("per_day", "daily", Span::days(1)),
     ] {
         let Some(count) = limit.remove(old) else {
             continue;
@@ -60,6 +60,9 @@ fn item(item: &Value) -> Option<Value> {
             );
         }
         rewrote = true;
+    }
+    if rewrote && let Some(burst) = limit.remove("burst") {
+        limit.insert("at_once".to_owned(), burst);
     }
     rewrote.then_some(Value::Object(item))
 }
@@ -77,15 +80,15 @@ mod tests {
                 &json!({"adapter": "x", "rate_limit": {"per_minute": 6, "burst": 1, "per_day": 100}})
             ),
             Some(
-                json!({"adapter": "x", "rate_limit": {"calls": "6/m", "burst": 1, "quota": "100/d"}})
+                json!({"adapter": "x", "rate_limit": {"calls": "6/m", "at_once": 1, "daily": "100/d"}})
             )
         );
         assert_eq!(
             item(&json!({"rate_limit": {"per_minute": 0, "burst": 2, "per_day": null}})),
-            Some(json!({"rate_limit": {"calls": "0/m", "burst": 2}}))
+            Some(json!({"rate_limit": {"calls": "0/m", "at_once": 2}}))
         );
         assert_eq!(
-            item(&json!({"rate_limit": {"calls": "6/m", "burst": 1}})),
+            item(&json!({"rate_limit": {"calls": "6/m", "at_once": 1}})),
             None
         );
         assert_eq!(item(&json!({"api_key": "tmdb.key"})), None);

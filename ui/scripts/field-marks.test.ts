@@ -10,7 +10,7 @@ const field = (key: string, more: Partial<Field> = {}): Field =>
 
 test("a key under a marked group does not repeat its group's mark", () => {
   const group = field("tmdb.rate_limit", { shape: "group", restarts: "Read once at start" });
-  const inside = field("tmdb.rate_limit.burst", { restarts: "Read once at start" });
+  const inside = field("tmdb.rate_limit.at_once", { restarts: "Read once at start" });
   assert.equal(marks(inside, group).restarts, undefined);
   assert.equal(marks(inside, field("tmdb.other", { shape: "group" })).restarts, "Read once at start");
 });

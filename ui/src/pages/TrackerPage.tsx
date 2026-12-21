@@ -26,6 +26,7 @@ import {
   adapterSavedWords,
   trackerOn,
   trackerState,
+  TRACKER_STATE_WORDS,
   shownError,
 } from "../words";
 import { ItemErrors, Rules, saveItems, useItemAccess } from "./SettingsBlocks";
@@ -34,7 +35,7 @@ import { ClearHold, NEW_TRACKER, StateWord, TRACKERS, switchedOn, trackerPage, u
 
 const BASE = "tracker";
 
-type Section = "site" | "rate_limit" | "seeding" | "searching";
+type Section = keyof typeof SECTIONS;
 
 const TITLES: Record<Section, string> = {
   site: "Site",
@@ -108,7 +109,7 @@ function TrackerForm({ id: address, picked, setPicked }: { id: string; picked?: 
     ),
   };
   const shown = {
-    site: [...fields.filter((field) => field.key === "adapter"), ...sectionFields(fields, "site"), ...signInFields(fields, adapter?.access ?? [], item)],
+    site: [...sectionFields(fields, "site"), ...signInFields(fields, adapter?.access ?? [], item)],
     searching: sectionFields(fields, "searching"),
   };
   const ready = id !== "" && draft.changes > 0;
@@ -141,7 +142,7 @@ function TrackerForm({ id: address, picked, setPicked }: { id: string; picked?: 
     >
       <ItemErrors file={file} errors={errors} fields={[...fields, ...shown.site]} base={access.base} />
       <SecretNamesUnder value={`tracker.${id}.`}>
-        {(SECTIONS as Section[]).map((section) =>
+        {(Object.keys(SECTIONS) as Section[]).map((section) =>
           section === "site" && adding ? (
             <Panel key={section} section={section}>
               <NewSite picked={picked} onPick={setPicked} />
@@ -178,13 +179,10 @@ function TrackerForm({ id: address, picked, setPicked }: { id: string; picked?: 
 }
 
 /** Set in the Tuner alone (#3083). */
-const IN_TUNER = ["searching.film_points", "searching.show_points"];
+const IN_TUNER = ["film_points", "show_points"];
 
 const sectionFields = (fields: Field[], section: Section) =>
-  fields
-    .filter((field) => field.key === section)
-    .flatMap((field) => field.fields)
-    .filter((field) => !IN_TUNER.includes(field.key));
+  SECTIONS[section].filter((key) => !IN_TUNER.includes(key)).flatMap((key) => fields.filter((field) => field.key === key));
 
 /** A new Tracker's Site: a named Adapter no Tracker uses yet, then its address and Access. */
 export function NewSite({ picked, onPick }: { picked?: string; onPick: (adapter: string) => void }) {
@@ -207,7 +205,7 @@ export function NewSite({ picked, onPick }: { picked?: string; onPick: (adapter:
   return (
     <>
       <SitePick adapters={offeredAdapters(listed.value.adapters, configured.value.kinds[0]?.items ?? [])} picked={picked} onPick={pick} />
-      {picked && [...sectionFields(fields, "site"), ...signInFields(fields, adapter?.access ?? [], item)].map((field) => <FieldEditor key={field.key} field={field} access={access} />)}
+      {picked && [...sectionFields(fields, "site").filter((field) => field.key !== "adapter"), ...signInFields(fields, adapter?.access ?? [], item)].map((field) => <FieldEditor key={field.key} field={field} access={access} />)}
     </>
   );
 }
@@ -257,7 +255,7 @@ function UnreadSignIn(props: InputProps) {
   );
 }
 
-const SEARCH_FOR = "searching.search_for";
+const SEARCH_FOR = "search_for";
 
 /** An empty `search_for` is not None: it is every Kind the Adapter's `used_for` serves (#2208). */
 const usedForWords = (adapter: Pick<ListedAdapter, "used_for">) => adapter.used_for.map((kind) => ruleWords({ kind })).join(", ");
@@ -387,7 +385,7 @@ export function TrackerTest({ id, name, disabled }: { id: string; name: string; 
 function Held({ id, name, hold }: { id: string; name: string; hold: SignInHold }) {
   return (
     <div className="field" data-key="sign_in_hold">
-      <span className="field-key">Sign-in hold</span>
+      <span className="field-key">{TRACKER_STATE_WORDS.sign_in_held}</span>
       <div className="field-value">
         <span>
           {holdWords(hold)} · <When at={hold.since} />

@@ -26,7 +26,7 @@ export type Adapter = {
   /**
    * The only other hosts the Adapter may reach.
    * 
-   * It may contact or link to these and the host of the Tracker's `site.url`. Write each name in
+   * It may contact or link to these and the host of the Tracker's `url`. Write each name in
    * full, like `api.tracker.example`.
    */
   hosts: string[];
@@ -54,7 +54,7 @@ export type Adapter = {
   /**
    * What the site can be searched for: films, shows or both.
    * 
-   * If empty, it is never searched. A Tracker is used for these Kinds alone; `searching.search_for` narrows them.
+   * If empty, it is never searched. A Tracker is used for these Kinds alone; `search_for` narrows them.
    */
   search: Kind[];
   /** The cookie a working sign-in sets, like `session`. */
@@ -71,7 +71,7 @@ export type Adapter = {
   /**
    * The site's address, filled in for each new Tracker.
    * 
-   * It becomes the `site.url` of each new Tracker that uses this Adapter.
+   * It becomes the `url` of each new Tracker that uses this Adapter.
    */
   url?: string | null;
 };
@@ -147,9 +147,9 @@ export type AdapterContractLimits = {
   regex: Size;
   /** The largest Site response body; a larger one fails the request. */
   response_body: Size;
-  /** The most pages one search reads, unless the Tracker's `searching.result_pages_per_search` says otherwise. */
+  /** The most pages one search reads, unless the Tracker's `pages_per_search` says otherwise. */
   search_pages: number;
-  /** The most a Tracker's `searching.result_pages_per_search` may be. */
+  /** The most a Tracker's `pages_per_search` may be. */
   search_pages_max: number;
   /** The longest selector. */
   selector: Size;
@@ -201,7 +201,7 @@ export type AdapterInput = {
   /**
    * The only other hosts the Adapter may reach.
    * 
-   * It may contact or link to these and the host of the Tracker's `site.url`. Write each name in
+   * It may contact or link to these and the host of the Tracker's `url`. Write each name in
    * full, like `api.tracker.example`.
    */
   hosts?: string[];
@@ -229,7 +229,7 @@ export type AdapterInput = {
   /**
    * What the site can be searched for: films, shows or both.
    * 
-   * If empty, it is never searched. A Tracker is used for these Kinds alone; `searching.search_for` narrows them.
+   * If empty, it is never searched. A Tracker is used for these Kinds alone; `search_for` narrows them.
    */
   search?: Kind[];
   /** The cookie a working sign-in sets, like `session`. */
@@ -246,7 +246,7 @@ export type AdapterInput = {
   /**
    * The site's address, filled in for each new Tracker.
    * 
-   * It becomes the `site.url` of each new Tracker that uses this Adapter.
+   * It becomes the `url` of each new Tracker that uses this Adapter.
    */
   url?: string | null;
 };
@@ -1167,8 +1167,8 @@ export type Field = {
   /** For `list` and `map`. */
   item: Field | null;
   /**
-   * The YAML key, dotted from the section (`tmdb.rate_limit.burst`) or the
-   * item (`rate_limit.burst`). Empty for a List's or Map's `item`. A last `*` stands for every
+   * The YAML key, dotted from the section (`tmdb.rate_limit.at_once`) or the
+   * item (`rate_limit.at_once`). Empty for a List's or Map's `item`. A last `*` stands for every
    * key no other field names, such as a Tracker's `api_key`: its Adapter names them.
    */
   key: string;
@@ -1777,7 +1777,7 @@ export type ListedAdapter = {
   url: string | null;
   /** The Trackers naming it, on or off. */
   used_by: IndexerId[];
-  /** What a Tracker using it is searched for while its `searching.search_for` is empty. */
+  /** What a Tracker using it is searched for while its `search_for` is empty. */
   used_for: Kind[];
 };
 
@@ -1919,7 +1919,7 @@ export type ListedTracker = {
   id: IndexerId;
   /** What a page calls it: its Adapter's site `name`, else its id. */
   name: string;
-  /** Only with a `quota`. */
+  /** Only with a `rate_limit.daily`. */
   quota?: QuotaToday | null;
   /** Its own, else its Adapter's, else 10 a minute, 5 at once. */
   rate_limit: RateLimit;
@@ -3060,7 +3060,7 @@ export type Quality = {
 export type QuotaToday = {
   /** Those of `left` that only its Feed's polls may still take today; searches wait. */
   kept_for_feed: number;
-  /** The Rate limit's `quota` less `used` and `reserved`. */
+  /** The Rate limit's `daily` less `used` and `reserved`. */
   left: number;
   /**
    * Calls charged ahead at the last write before a crash and not known to be made;
@@ -3114,7 +3114,7 @@ export type RateLimit = {
    * 
    * Then `calls` slows them down.
    */
-  burst: number;
+  at_once: number;
   /**
    * How many calls on average, like 10/m.
    * 
@@ -3126,7 +3126,7 @@ export type RateLimit = {
    * 
    * Once they are used up, requests fail until the next day. If empty, there is no daily limit.
    */
-  quota?: Frequency | null;
+  daily?: Frequency | null;
 };
 
 /**
@@ -3579,29 +3579,6 @@ export type SearchTerms = {
   terms: string;
 };
 
-export type Searching = {
-  /**
-   * Check this site's newest Releases regularly.
-   * 
-   * It takes any that are wanted. When off, Missing search searches it for what is missing
-   * instead.
-   */
-  check_new_releases?: boolean;
-  /** Points added to the score of its Releases of films. */
-  film_points?: number;
-  /** The most pages of results to read per search. */
-  result_pages_per_search?: number;
-  /**
-   * The films and shows it is searched for.
-   * 
-   * Its Feed's Releases count only for these too. Narrows the Kinds its Adapter searches; if
-   * empty, every one of them.
-   */
-  search_for?: PlacementRule[];
-  /** Points added to the score of its Releases of shows. */
-  show_points?: number;
-};
-
 export type SecretEntry = {
   /** Its last read for use since start, and what read it. Absent: none since start. */
   last_use?: LastUse | null;
@@ -3700,28 +3677,6 @@ export type SinkStatus = {
   kind: string;
   /** RFC 3339, UTC: the last send that worked. */
   sent_at: string | null;
-};
-
-export type Site = {
-  /**
-   * Use this site.
-   * 
-   * When off, Bowerbird never calls it: no search, no Feed, no sign-in. Its settings and
-   * Secrets stay.
-   */
-  on?: boolean;
-  /**
-   * An HTTP proxy every call to this site goes through.
-   * 
-   * As `http://host:port`. If none, Bowerbird reaches the site directly.
-   */
-  proxy?: string | null;
-  /**
-   * The site's address.
-   * 
-   * Bowerbird may always reach this host, as well as the hosts its Adapter lists.
-   */
-  url: string;
 };
 
 export type SiteMethod = "GET" | "POST";
@@ -4460,10 +4415,7 @@ export type Token = {
 /** A Token's id, `token_` and 17 letters or digits. */
 export type TokenId = string;
 
-/**
- * A Tracker, defined in `config/trackers/<id>.yaml`. Each key sits under the section its
- * page shows it in (#1805), but the sign-in values, which its Adapter names.
- */
+/** A Tracker, defined in `config/trackers/<id>.yaml`. Its own keys are flat; the page groups them. */
 export type Tracker = {
   /**
    * The Adapter that talks to this site.
@@ -4472,21 +4424,56 @@ export type Tracker = {
    */
   adapter: AdapterId;
   /**
+   * Check this site's newest Releases regularly.
+   * 
+   * It takes any that are wanted. When off, Missing search searches it for what is missing
+   * instead.
+   */
+  check_new_releases?: boolean;
+  /** Points added to the score of its Releases of films. */
+  film_points?: number;
+  /**
+   * Use this site.
+   * 
+   * When off, Bowerbird never calls it: no search, no Feed, no sign-in. Its settings and
+   * Secrets stay.
+   */
+  on?: boolean;
+  /** The most pages of results to read per search. */
+  pages_per_search?: number;
+  /**
+   * An HTTP proxy every call to this site goes through.
+   * 
+   * As `http://host:port`. If none, Bowerbird reaches the site directly.
+   */
+  proxy?: string | null;
+  /**
    * How often to call this site.
    * 
    * If empty, the limit its Adapter sets, or else 10 requests a minute with at most 5 at once.
    */
   rate_limit?: RateLimit | null;
-  /** What it is searched for, and how. */
-  searching?: Searching;
+  /**
+   * The films and shows it is searched for.
+   * 
+   * Its Feed's Releases count only for these too. Narrows the Kinds its Adapter searches; if
+   * empty, every one of them.
+   */
+  search_for?: PlacementRule[];
   /**
    * When Bowerbird removes this Tracker's downloads.
    * 
    * If empty, Unmanaged.
    */
   seeding?: SeedingRule | null;
-  /** The site and how to reach it. */
-  site: Site;
+  /** Points added to the score of its Releases of shows. */
+  show_points?: number;
+  /**
+   * The site's address.
+   * 
+   * Bowerbird may always reach this host, as well as the hosts its Adapter lists.
+   */
+  url: string;
 };
 
 export type TrackerPoints = {

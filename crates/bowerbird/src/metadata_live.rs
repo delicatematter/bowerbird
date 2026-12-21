@@ -101,7 +101,7 @@ async fn the_source_choice_and_tmdb_apply_at_the_next_call() {
     let before = source.calls_allowed().unwrap();
     save(
         &saved,
-        json!({"metadata.shows": "tmdb", "tmdb.rate_limit": {"calls": "7/m", "burst": 20}}),
+        json!({"metadata.shows": "tmdb", "tmdb.rate_limit": {"calls": "7/m", "at_once": 20}}),
     );
     let tmdb_key = RateLimitKey::Metadata(MetadataSourceName::Tmdb);
     tokio::time::timeout(std::time::Duration::from_secs(5), async {

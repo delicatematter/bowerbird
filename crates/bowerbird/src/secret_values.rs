@@ -153,7 +153,7 @@ async fn a_value_in_a_config_items_secret_field_is_never_answered_or_logged() {
         let id = format!("i{}", value.len());
         let item = json!({
             "adapter": "tracker_three",
-            "site": {"url": "http://127.0.0.1:1/"},
+            "url": "http://127.0.0.1:1/",
             "username": format!("tracker.{id}.username"),
             "password": typed(value),
         });

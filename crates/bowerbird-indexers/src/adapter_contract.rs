@@ -17,7 +17,7 @@ use crate::adapter_fixture::FixtureName;
 use crate::host_functions::{FAILURES, HOST_FUNCTIONS, REGEX_BYTES, UNTYPED_ERROR};
 use crate::indexers::Indexers;
 use crate::sign_in::{SIGN_IN_STEPS, SIGN_INS_PER_DAY};
-use crate::tracker::{MAX_PAGES, default_result_pages_per_search};
+use crate::tracker::{MAX_PAGES, default_pages_per_search};
 
 /// How to add an Adapter, as this build ships it.
 const GUIDE: &str = include_str!("../../../docs/adapters.md");
@@ -130,9 +130,9 @@ pub struct AdapterContractLimits {
     /// The most Feed pages one poll reads, while paging back to the newest Release the
     /// last poll saw. A first poll reads one.
     pub feed_pages: u32,
-    /// The most pages one search reads, unless the Tracker's `searching.result_pages_per_search` says otherwise.
+    /// The most pages one search reads, unless the Tracker's `pages_per_search` says otherwise.
     pub search_pages: u32,
-    /// The most a Tracker's `searching.result_pages_per_search` may be.
+    /// The most a Tracker's `pages_per_search` may be.
     pub search_pages_max: u32,
     /// Form sign-ins a Tracker starts in a UTC day.
     pub sign_ins: Frequency,
@@ -169,7 +169,7 @@ pub struct AdapterContract {
 
 impl Operation for AdapterContract {
     const NAME: &'static str = "adapter_contract";
-    const DESCRIPTION: &'static str = "What an Adapter is written against, for adding one for a site Bowerbird ships no Adapter for: the functions an Adapter defines (when each is called, when it is required, the JSON Schema of its one input and of what it returns), the host functions it can call, the failures it throws and what each makes the Tracker read, the limits Bowerbird holds every Adapter to, and the JSON Schema of an `adapter` Config item (`header`). `guide` says how to add one. `built_in` lists the Adapters Bowerbird ships; name any Adapter in the input's `adapter` to get its Config item, fixtures, check and the Trackers using it. `text: true` answers all of it as one Markdown document. An Adapter is saved with settings_save as an `adapter` Config item, and a Tracker names it in `adapter`. A Tracker that names a `site.proxy` sends every Site request and link fetch through it; an Adapter never sees it.";
+    const DESCRIPTION: &'static str = "What an Adapter is written against, for adding one for a site Bowerbird ships no Adapter for: the functions an Adapter defines (when each is called, when it is required, the JSON Schema of its one input and of what it returns), the host functions it can call, the failures it throws and what each makes the Tracker read, the limits Bowerbird holds every Adapter to, and the JSON Schema of an `adapter` Config item (`header`). `guide` says how to add one. `built_in` lists the Adapters Bowerbird ships; name any Adapter in the input's `adapter` to get its Config item, fixtures, check and the Trackers using it. `text: true` answers all of it as one Markdown document. An Adapter is saved with settings_save as an `adapter` Config item, and a Tracker names it in `adapter`. A Tracker that names a `proxy` sends every Site request and link fetch through it; an Adapter never sees it.";
     const READ_ONLY: bool = true;
     type Input = AdapterContractInput;
     type Output = AdapterContractOutput;
@@ -301,7 +301,7 @@ fn contract(limits: ScriptLimits, feed_pages: u32) -> AdapterContractBody {
             response_body: limits.max_string_size,
             per_call: limits,
             feed_pages,
-            search_pages: default_result_pages_per_search(),
+            search_pages: default_pages_per_search(),
             search_pages_max: MAX_PAGES,
             sign_ins: Frequency::new(SIGN_INS_PER_DAY, Span::days(1)),
             sign_in_requests: SIGN_IN_STEPS,

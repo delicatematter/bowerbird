@@ -102,12 +102,11 @@ function Row({ schedule }: { schedule: Schedule }) {
         {changed && <span className="visually-hidden"> changed</span>}
       </td>
       <td data-label="On">
-        <Switch
-          on={schedule.follows ? schedule.on : edit.on}
-          label={`${name} on`}
-          disabled={schedule.follows}
-          onChange={(on) => draft.setSchedule(schedule.id, { ...edit, on }, original)}
-        />
+        {schedule.follows ? (
+          <span className={pillClass(schedule.on ? undefined : "off")}>{schedule.on ? "On" : "Off"}</span>
+        ) : (
+          <Switch on={edit.on} label={`${name} on`} onChange={(on) => draft.setSchedule(schedule.id, { ...edit, on }, original)} />
+        )}
       </td>
       <td className={`nowrap${wrong ? " invalid" : ""}`} data-label="Every" onBlur={leave}>
         <span className="when-editor">
@@ -135,7 +134,7 @@ function Row({ schedule }: { schedule: Schedule }) {
         )}
       </td>
       <td className="muted nowrap" data-label="Next run">
-        {schedule.next_run_at ? <When at={schedule.next_run_at} due /> : "off"}
+        {schedule.next_run_at ? <When at={schedule.next_run_at} due /> : "Off"}
       </td>
       <td className="nowrap row-actions">
         <button

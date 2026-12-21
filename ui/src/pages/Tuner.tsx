@@ -244,7 +244,7 @@ function shownKeys(draft: Draft, fields: Field[]): Set<string> {
     ...Object.keys(draft.scoring).map((key) => `scoring.${key}`),
     "engine.choose_after",
     ...LANGUAGE_SETTINGS.filter((key) => fieldAt(fields, `engine.${key}`)).map((key) => `engine.${key}`),
-    ...Object.keys(draft.trackers).flatMap((id) => [`tracker/${id}/searching.film_points`, `tracker/${id}/searching.show_points`]),
+    ...Object.keys(draft.trackers).flatMap((id) => [`tracker/${id}/film_points`, `tracker/${id}/show_points`]),
   ];
   for (const [id, profile] of Object.entries(draft.profiles)) {
     const at = (field: string) => `profile/${id}/${field}`;
@@ -354,7 +354,7 @@ function TrackerPriority({ draft, saved, edit, refusalAt }: SectionProps) {
           <tbody>
             {trackers.map((id) => {
               const changed = !same(draft.trackers[id], saved.draft.trackers[id]);
-              const refused = columns.map(([key]) => refusalAt(`tracker/${id}/searching.${key}`)).filter(Boolean);
+              const refused = columns.map(([key]) => refusalAt(`tracker/${id}/${key}`)).filter(Boolean);
               return (
                 <tr key={id} className={changed ? "changed" : undefined} data-tracker={id}>
                   <td>
@@ -363,7 +363,7 @@ function TrackerPriority({ draft, saved, edit, refusalAt }: SectionProps) {
                   </td>
                   {columns.map(([key, label]) => (
                     <td key={key}>
-                      <NumberBox label={`${names.tracker(id)} ${label.toLowerCase()}`} signs value={draft.trackers[id][key]} refused={!!refusalAt(`tracker/${id}/searching.${key}`)} onChange={(value) => edit((d) => void (d.trackers[id][key] = value))} />
+                      <NumberBox label={`${names.tracker(id)} ${label.toLowerCase()}`} signs value={draft.trackers[id][key]} refused={!!refusalAt(`tracker/${id}/${key}`)} onChange={(value) => edit((d) => void (d.trackers[id][key] = value))} />
                     </td>
                   ))}
                   {refused.length > 0 && <td>{refused.map((message) => <FieldError key={message}>{message}</FieldError>)}</td>}
@@ -407,8 +407,8 @@ function General(props: SectionProps & { fields: Field[] }) {
   return (
     <SettingsGroup title="General">
       <EngineSetting name="choose_after" {...props} />
-      <Row name="new_want_profile_id" tip="new_want_profile_id" changed={draft.default !== saved.draft.default}>
-        <select aria-label="new_want_profile_id" value={draft.default} onChange={(event) => edit((d) => void (d.default = event.target.value))}>
+      <Row name="profiles.default" tip="profiles.default" changed={draft.default !== saved.draft.default}>
+        <select aria-label="profiles.default" value={draft.default} onChange={(event) => edit((d) => void (d.default = event.target.value))}>
           {Object.keys(draft.profiles)
             .filter((id) => draft.profiles[id])
             .sort()

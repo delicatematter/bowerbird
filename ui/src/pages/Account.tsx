@@ -10,7 +10,7 @@ import { ButtonPrimary } from "../button";
 import { Dialog } from "../form";
 import { followSession, type LiveMessage } from "../live";
 import type { Token, TokenListOutput, User, UserListOutput } from "../types";
-import { displayNameProblem, emailProblem, passwordMismatch, passwordProblem, REQUIRED } from "../words";
+import { displayNameProblem, emailProblem, NOT_SET_UP, passwordMismatch, passwordProblem, REQUIRED } from "../words";
 import { Help } from "../help";
 import { SecretBox } from "../secret-box";
 import { SettingValues, SignInMethods } from "./SettingsBlocks";
@@ -370,9 +370,9 @@ function Tokens() {
   );
 }
 
-/** The MCP address: the DNS name and `/mcp`, read-only with Copy, as the Redirect URL is; Off without the DNS name. */
+/** The MCP address: the DNS name and `/mcp`, read-only with Copy, as the Redirect URL is; Not set up without the DNS name. */
 export function McpAddress({ address }: { address: string | null }) {
-  return address ? <PinnedText name="MCP" text={address} copy /> : <span className="muted">Off</span>;
+  return address ? <PinnedText name="MCP" text={address} copy /> : <span className="muted">{NOT_SET_UP}</span>;
 }
 
 /** `about` names the row in the opener's accessible name. */

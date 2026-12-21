@@ -88,7 +88,7 @@ pub struct ListedAdapter {
     pub sign_in: Vec<SignIn>,
     /// The Access names a Tracker using it gives.
     pub access: Vec<String>,
-    /// What a Tracker using it is searched for while its `searching.search_for` is empty.
+    /// What a Tracker using it is searched for while its `search_for` is empty.
     pub used_for: Vec<Kind>,
     pub origin: AdapterOrigin,
     /// Who saved the Config item: the Caller of the newest `config_applied` that wrote it.
@@ -116,7 +116,7 @@ pub struct ListedTracker {
     pub name: String,
     /// Its own, else its Adapter's, else 10 a minute, 5 at once.
     pub rate_limit: RateLimit,
-    /// Only with a `quota`.
+    /// Only with a `rate_limit.daily`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub quota: Option<QuotaToday>,
     /// Made with its Access as it is now: a form sign-in's Site session or hold, else the
@@ -141,7 +141,7 @@ pub struct QuotaToday {
     /// Calls charged ahead at the last write before a crash and not known to be made;
     /// they count against today's quota.
     pub reserved: u32,
-    /// The Rate limit's `quota` less `used` and `reserved`.
+    /// The Rate limit's `daily` less `used` and `reserved`.
     pub left: u32,
     /// Those of `left` that only its Feed's polls may still take today; searches wait.
     pub kept_for_feed: u32,
@@ -168,7 +168,7 @@ impl Operation for TrackerList {
         let mut trackers = Vec::new();
         for (id, item) in self.indexers.items().iter() {
             let key = RateLimitKey::Indexer(id.clone());
-            let kept_for_feed = if item.searching.check_new_releases {
+            let kept_for_feed = if item.check_new_releases {
                 http.kept_for_feed(&key).await
             } else {
                 0
@@ -308,7 +308,7 @@ impl Operation for IndexerTest {
         check dropped any; secrets show as markers. It counts against the Tracker's quota and \
         sign-ins; indexer_response then shows the request and response. To try one before \
         saving, give `adapter`, `tracker` or both in place of the saved ones; an unsaved \
-        Tracker reads one page, reaches only its Adapter's `hosts` and its `site.url`, and \
+        Tracker reads one page, reaches only its Adapter's `hosts` and its `url`, and \
         names only Secrets already set under `tracker.<indexer_id>.`. An unsaved `adapter` or \
         `tracker` is first checked as settings_save would; its `errors` come back and nothing \
         runs. adapter_check tries an Adapter with no network.";

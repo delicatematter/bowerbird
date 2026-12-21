@@ -90,9 +90,9 @@ async fn a_key_under_an_unlisted_name_is_never_stored_and_a_path_key_is_marked()
         .await
         .unwrap();
     let indexer: Tracker = serde_json::from_value(json!({
-        "adapter": "site", "site": {"url": url}, "api_key": "key",
-        "searching": {"result_pages_per_search": 1},
-        "rate_limit": {"calls": "6000/m", "burst": 100},
+        "adapter": "site", "url": url, "api_key": "key",
+        "pages_per_search": 1,
+        "rate_limit": {"calls": "6000/m", "at_once": 100},
     }))
     .unwrap();
     let adapter: Adapter = serde_saphyr::from_str(SCRIPT).unwrap();
