@@ -187,6 +187,17 @@ export const HINTS: Record<string, string> = {
   "wants_better.off_target": "A file is off its Level's size target.",
 
   // Searches
+  "kept_apart.ids_differ": "Their other ids differ.",
+  "kept_apart.has_profile": "The other has a Profile someone chose.",
+  "kept_apart.locked": "The other is Locked.",
+  "kept_apart.picked_media_path": "The other has a Media path someone picked.",
+  "kept_apart.removed": "The other was removed.",
+  "kept_apart.has_want": "The other has a Want.",
+  "kept_apart.has_download": "The other has a download.",
+  "kept_apart.has_warning": "The other has a Warning.",
+  "kept_apart.both_hold": "Both hold or fetch a file for the same film or episode.",
+  "kept_apart.held_twice": "The other holds two files for one episode.",
+  "kept_apart.kept_apart": "Joining them would lose something.",
   "attempt.failed": "The search hit an error, or no Tracker answered.",
   "attempt.none_fit": "It found Releases, but none fit the Profile.",
   "attempt.nothing_found_yet": "Nothing found so far, and it is still looking.",

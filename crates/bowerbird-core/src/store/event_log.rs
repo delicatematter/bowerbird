@@ -479,6 +479,7 @@ mod tests {
             raised_at: "2026-12-11T00:00:00Z".into(),
             dismissed: None,
             titles: Vec::new(),
+            kept_apart: None,
         };
         [
             Event::TitleChanged {

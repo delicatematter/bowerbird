@@ -61,6 +61,9 @@ pub struct Warning {
     /// a `not_merged` names.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub titles: Vec<Title>,
+    /// A `not_merged`'s reason constant; `reason` holds its words.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kept_apart: Option<KeptApart>,
 }
 
 impl Warning {
@@ -88,6 +91,34 @@ pub struct Dismissal {
     pub by: String,
     /// RFC 3339, UTC.
     pub at: String,
+}
+
+text_enum! {
+    /// Why two Titles for one film or show stay two (BEHAVIORS.md 8.17).
+    pub enum KeptApart ("kept apart reason") {
+        /// Their ids other than the shared one differ.
+        IdsDiffer = "ids_differ",
+        /// The other has a Profile a person chose.
+        HasProfile = "has_profile",
+        /// The other is Locked.
+        Locked = "locked",
+        /// The other has a Media path a person picked.
+        PickedMediaPath = "picked_media_path",
+        /// The other was removed.
+        Removed = "removed",
+        /// The other has a Want.
+        HasWant = "has_want",
+        /// The other has a Download.
+        HasDownload = "has_download",
+        /// The other has a Warning.
+        HasWarning = "has_warning",
+        /// Both hold or fetch a file for the same film or episode.
+        BothHold = "both_hold",
+        /// The other holds two files for one episode.
+        HeldTwice = "held_twice",
+        /// Stored by an older build, which kept only the words.
+        KeptApart = "kept_apart",
+    }
 }
 
 text_enum! {

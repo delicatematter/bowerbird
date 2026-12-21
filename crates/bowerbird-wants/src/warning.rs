@@ -19,8 +19,8 @@ use bowerbird_core::id::{
 use bowerbird_core::part;
 use bowerbird_core::plugin::{ClientState, MetadataSourceName, ReleaseDates};
 use bowerbird_core::{
-    Dismissal, Event, EventBus, LoggedEvent, Part, PartNumber, PartState, Scope, Selection, Title,
-    Warning, WarningAnswer, WarningKind, Word, date,
+    Dismissal, Event, EventBus, KeptApart, LoggedEvent, Part, PartNumber, PartState, Scope,
+    Selection, Title, Warning, WarningAnswer, WarningKind, Word, date,
 };
 use rusqlite::{Connection, OptionalExtension, params};
 use schemars::JsonSchema;
@@ -97,6 +97,9 @@ pub(crate) struct WarningRecord {
     pub release_id: Option<ReleaseId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub release_name: Option<String>,
+    /// A `not_merged`'s reason constant; rows from before it have none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kept_apart: Option<KeptApart>,
 }
 
 /// The one write of a Warning.
@@ -149,6 +152,16 @@ fn insert(
     new: &NewWarning,
     title_ids: Vec<TitleId>,
 ) -> Result<LoggedEvent, StoreError> {
+    insert_kept_apart(connection, new, title_ids, None)
+}
+
+/// [`insert`], with a `not_merged`'s reason constant.
+fn insert_kept_apart(
+    connection: &Connection,
+    new: &NewWarning,
+    title_ids: Vec<TitleId>,
+    kept_apart: Option<KeptApart>,
+) -> Result<LoggedEvent, StoreError> {
     let mut warning = WarningRecord {
         id: WarningId::generate(),
         kind: new.kind,
@@ -167,6 +180,7 @@ fn insert(
         title_ids,
         release_id: new.release_id.clone(),
         release_name: new.release_name.clone(),
+        kept_apart,
     };
     match &new.subject {
         Subject::Title(id) => warning.title_id = Some(id.clone()),
@@ -347,6 +361,9 @@ pub fn get(connection: &Connection, id: &WarningId) -> Result<Warning, StoreErro
         raised_at: warning.raised_at,
         dismissed: warning.dismissed,
         titles,
+        kept_apart: warning
+            .kept_apart
+            .or((warning.kind == WarningKind::NotMerged).then_some(KeptApart::KeptApart)),
     })
 }
 
@@ -781,6 +798,25 @@ fn raise_or_reword(
     (reason, client): (&str, Option<ClientState>),
     message: String,
 ) -> Result<Option<LoggedEvent>, StoreError> {
+    raise_or_reword_kept_apart(
+        connection,
+        (subject, titles),
+        kind,
+        (reason, client),
+        message,
+        None,
+    )
+}
+
+/// [`raise_or_reword`], with a `not_merged`'s reason constant.
+fn raise_or_reword_kept_apart(
+    connection: &Connection,
+    (subject, titles): (Subject, &[TitleId]),
+    kind: WarningKind,
+    (reason, client): (&str, Option<ClientState>),
+    message: String,
+    kept_apart: Option<KeptApart>,
+) -> Result<Option<LoggedEvent>, StoreError> {
     let mut open = None;
     for id in open_ids(connection, &subject, kind)? {
         if read(connection, &id)?.title_ids == titles {
@@ -800,10 +836,12 @@ fn raise_or_reword(
             release_name: None,
             message,
         };
-        return insert(connection, &new, titles.to_vec()).map(Some);
+        return insert_kept_apart(connection, &new, titles.to_vec(), kept_apart).map(Some);
     };
     let mut record = read(connection, &open)?;
-    let same_problem = record.reason.as_deref() == Some(reason) && record.client == client;
+    let same_problem = record.reason.as_deref() == Some(reason)
+        && record.client == client
+        && record.kept_apart == kept_apart;
     // Words that change every poll (a `MostlyDropped` count) log a `warning_raised` each poll:
     // #1785 wants the open Warning to say the latest failure.
     if same_problem && record.message == message {
@@ -813,6 +851,7 @@ fn raise_or_reword(
     if !same_problem {
         record.reason = Some(reason.to_owned());
         record.client = client;
+        record.kept_apart = kept_apart;
         record.dismissed = None;
     }
     write(connection, &record)?;
@@ -1244,13 +1283,21 @@ pub fn not_merged(
     connection: &Connection,
     title_id: &TitleId,
     other: &TitleId,
-    reason: &str,
+    (kept_apart, reason): (KeptApart, &str),
     message: String,
 ) -> Result<Option<LoggedEvent>, StoreError> {
     let subject = Subject::Title(title_id.clone());
     let titles = std::slice::from_ref(other);
     let kind = WarningKind::NotMerged;
-    raise_or_reword(connection, (subject, titles), kind, (reason, None), message)
+    let cause = (reason, None);
+    raise_or_reword_kept_apart(
+        connection,
+        (subject, titles),
+        kind,
+        cause,
+        message,
+        Some(kept_apart),
+    )
 }
 
 /// Each open `not_merged`'s Title and the other Title it names: two Titles for one work.

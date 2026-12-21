@@ -4,7 +4,6 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import type { Comparison, Fact, Feed, LevelSummary, ListedTracker, Missed, Quality, Title, TitleFile, WantProgress, WantState } from "../src/types.ts";
 import {
-  keptApartReason,
   levelName,
   feedError,
   shownError,
@@ -919,12 +918,4 @@ test("#3108: a Level stored by an older build reads capitalized; #3110: a Feed's
   assert.equal(levelName("level 2, 1080p"), "Level 2, 1080p");
   assert.equal(levelName("Level 1, 2160p"), "Level 1, 2160p");
   assert.equal(feedError("tracker_three", "Tracker lantern: daily quota of 100 spent"), "daily quota of 600 spent");
-});
-
-test("a not_merged reason reads as its constant, an unknown one as kept_apart", () => {
-  assert.equal(keptApartReason("both hold or fetch the film"), "both_hold");
-  assert.equal(keptApartReason("Evergreen Nora Quill (2017) has a request"), "has_want");
-  assert.equal(keptApartReason("Glass Harbour holds S01E02 twice"), "held_twice");
-  assert.equal(keptApartReason("their other ids differ"), "ids_differ");
-  assert.equal(keptApartReason("something new"), "kept_apart");
 });

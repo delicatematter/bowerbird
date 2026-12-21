@@ -1565,6 +1565,9 @@ export type JobTakenOver = {
   picked: boolean;
 };
 
+/** Why two Titles for one film or show stay two (BEHAVIORS.md 8.17). */
+export type KeptApart = "ids_differ" | "has_profile" | "locked" | "picked_media_path" | "removed" | "has_want" | "has_download" | "has_warning" | "both_hold" | "held_twice" | "kept_apart";
+
 /**
  * `film` or `show` (Sonarr's `series` is refused). A show's Tags `daily` and `anime` set
  * how it is numbered: see `Numbering`.
@@ -4726,6 +4729,8 @@ export type Warning = {
   id: WarningId;
   /** The Tracker an `indexer_failing` or `tracker_unavailable` is about. */
   indexer_id?: IndexerId | null;
+  /** A `not_merged`'s reason constant; `reason` holds its words. */
+  kept_apart?: KeptApart | null;
   kind: WarningKind;
   /** The Media path a `scan_refused`, `read_only` or `save_path_overlap` is about. */
   media_path_id?: MediaPathId | null;
@@ -4782,6 +4787,8 @@ export type WarningDetail = {
   id: WarningId;
   /** The Tracker an `indexer_failing` or `tracker_unavailable` is about. */
   indexer_id?: IndexerId | null;
+  /** A `not_merged`'s reason constant; `reason` holds its words. */
+  kept_apart?: KeptApart | null;
   kind: WarningKind;
   /** The Media path a `scan_refused`, `read_only` or `save_path_overlap` is about. */
   media_path_id?: MediaPathId | null;
@@ -6143,6 +6150,8 @@ export type WarningGetOutput = {
   id: WarningId;
   /** The Tracker an `indexer_failing` or `tracker_unavailable` is about. */
   indexer_id?: IndexerId | null;
+  /** A `not_merged`'s reason constant; `reason` holds its words. */
+  kept_apart?: KeptApart | null;
   kind: WarningKind;
   /** The Media path a `scan_refused`, `read_only` or `save_path_overlap` is about. */
   media_path_id?: MediaPathId | null;

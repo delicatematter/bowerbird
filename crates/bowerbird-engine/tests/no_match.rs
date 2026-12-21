@@ -552,7 +552,13 @@ async fn kept_apart(world: &World) -> (TitleId, Engine, Arc<EvergreenSource>) {
     (world.store)
         .call(move |c| {
             let reason = "Evergreen Nora Quill (2017) has a request";
-            bowerbird_wants::warning::not_merged(c, &id, &other, reason, reason.into())?;
+            bowerbird_wants::warning::not_merged(
+                c,
+                &id,
+                &other,
+                (bowerbird_core::KeptApart::HasWant, reason),
+                reason.into(),
+            )?;
             Ok(())
         })
         .await

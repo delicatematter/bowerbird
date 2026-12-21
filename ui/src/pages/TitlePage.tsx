@@ -105,7 +105,6 @@ import {
   RELEASE_CHOICE_LABEL,
   linesOutDate,
   shownError,
-  keptApartReason,
 } from "../words";
 import type { PickAt } from "../release-pick";
 import { TitlePick, partsOf, useSeasonRead } from "../title-pick";
@@ -469,13 +468,9 @@ function KeptApart({ title, attempt }: { title: Title; attempt: MatchAttempt }) 
         return (
           <p key={warning.id}>
             Same as <Link to={`/titles/${other.id}`}>{nameAndYear(other.name, other.year)}</Link>
-            {warning.reason && (
-              <>
-                {" · "}
-                <code>{keptApartReason(warning.reason)}</code>
-                <Help text={warning.reason} about={keptApartReason(warning.reason)} />
-              </>
-            )}
+            {" · "}
+            <code>{warning.kept_apart ?? "kept_apart"}</code>
+            <Help tip={`kept_apart.${warning.kept_apart ?? "kept_apart"}`} about={warning.kept_apart ?? "kept_apart"} />
           </p>
         );
       })}

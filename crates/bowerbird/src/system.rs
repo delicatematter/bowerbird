@@ -307,6 +307,7 @@ mod tests {
             dismissed: None,
             answers: Vec::new(),
             titles: Vec::new(),
+            kept_apart: None,
         }
     }
 

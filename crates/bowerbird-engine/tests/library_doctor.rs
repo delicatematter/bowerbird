@@ -376,7 +376,15 @@ async fn two_titles_for_evergreen_nora_quill_read_duplicate() {
     library
         .world
         .store
-        .call(move |c| warning::not_merged(c, &a, &b, "both hold files", "not merged".into()))
+        .call(move |c| {
+            warning::not_merged(
+                c,
+                &a,
+                &b,
+                (bowerbird_core::KeptApart::BothHold, "both hold files"),
+                "not merged".into(),
+            )
+        })
         .await
         .unwrap();
     assert_eq!(
@@ -599,7 +607,15 @@ async fn keeping_one_side_of_a_not_merged_pair_removes_the_other() {
         library.scan().await;
         let (a, b) = (one.clone(), other.clone());
         (library.world.store)
-            .call(move |c| warning::not_merged(c, &a, &b, "both hold files", "not merged".into()))
+            .call(move |c| {
+                warning::not_merged(
+                    c,
+                    &a,
+                    &b,
+                    (bowerbird_core::KeptApart::BothHold, "both hold files"),
+                    "not merged".into(),
+                )
+            })
             .await
             .unwrap();
         let listed = library.call("title_list", json!({ "held": true })).await;

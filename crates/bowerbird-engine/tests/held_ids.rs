@@ -20,8 +20,8 @@ use bowerbird_core::plugin::{
     MetadataSource, PartMetadata, ReleaseDates, ShowStatus, TitleMetadata, TitleQuery,
 };
 use bowerbird_core::{
-    CallContext, Caller, ExternalIds, Kind, OperationError, PartState, Percent, Scope, Selection,
-    Title, WarningKind,
+    CallContext, Caller, ExternalIds, KeptApart, Kind, OperationError, PartState, Percent, Scope,
+    Selection, Title, WarningKind,
 };
 use bowerbird_engine::{Engine, Plugins};
 use bowerbird_library::LibraryConfig;
@@ -634,6 +634,36 @@ async fn an_adopted_title_kept_apart_gets_one_not_merged() {
         (open[0].title.as_ref().map(|title| &title.id), named),
         (Some(&scanned), vec![&wanted])
     );
+    assert_eq!(open[0].reason.as_deref(), Some("both hold or fetch S01E02"));
+}
+
+/// #3117: a `not_merged` serves its reason as a constant beside the words. A row an older
+/// build stored, with only the words, serves `kept_apart`.
+///
+/// Mutation: `get` leaving out the fallback: the older row serves none.
+#[tokio::test(start_paused = true)]
+async fn a_not_merged_serves_its_reason_constant_and_an_older_row_kept_apart() {
+    let world = World::new();
+    video(&world, THEIRS);
+    video(&world, OURS);
+
+    let (scanned, _) = scan_want_match_adopted(&world, |_, _, _| {}).await;
+    assert!(match_scanned(&world, &scanned).await.is_err());
+    let open = world.open_warnings(WarningKind::NotMerged).await;
+    assert_eq!(open[0].kept_apart, Some(KeptApart::BothHold));
+
+    (world.store)
+        .call(|c| {
+            c.execute(
+                "UPDATE warning SET body = json_remove(body, '$.kept_apart')",
+                [],
+            )?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+    let open = world.open_warnings(WarningKind::NotMerged).await;
+    assert_eq!(open[0].kept_apart, Some(KeptApart::KeptApart));
     assert_eq!(open[0].reason.as_deref(), Some("both hold or fetch S01E02"));
 }
 

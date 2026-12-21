@@ -19,8 +19,8 @@ use bowerbird_core::tag::classify;
 use bowerbird_core::title::{LanguageName, comparable, comparable_without_year, name_and_year};
 use bowerbird_core::{
     AbsoluteNumbers, Announced, Attempt, AttemptOutcome, BestSeen, Caller, Choosing,
-    CollectedRelease, Event, EventBus, ExternalIds, FileNumbering, JobOutcome, Judged, Kind,
-    Language, Languages, LoggedEvent, Missed, Namesakes, NotSearched, Part, PartActivity,
+    CollectedRelease, Event, EventBus, ExternalIds, FileNumbering, JobOutcome, Judged, KeptApart,
+    Kind, Language, Languages, LoggedEvent, Missed, Namesakes, NotSearched, Part, PartActivity,
     PartChange, PartNumber, PartState, Rate, Resolution, RunningJob, Scope, Selection, Size, Tag,
     TagOrigin, Title, Want, WantDetail, WantFacts, WantProgress, WantState, Warning, WarningKind,
     counts_toward_done, date,
@@ -2004,7 +2004,7 @@ pub fn match_adopted(
         let logged = raise_not_merged(&transaction, &record, &held, &reason)?;
         transaction.commit()?;
         publish(bus, logged.into_iter().collect());
-        return Err(already_this(&held, metadata, Some(&reason)));
+        return Err(already_this(&held, metadata, Some(&reason.1)));
     }
     refuse_match(&transaction, &record, metadata, SameBy::placed(namesakes))?;
     record.year = metadata.year.or(record.year);
@@ -2016,8 +2016,11 @@ pub fn match_adopted(
     Ok((title, None))
 }
 
+/// Why two Titles stay two: its constant and its words.
+type Apart = (KeptApart, String);
+
 /// The Title an adopted one's match names, and the adopted one as matched, or why not.
-type MatchTarget = (TitleRecord, Result<TitleRecord, String>);
+type MatchTarget = (TitleRecord, Result<TitleRecord, Apart>);
 
 /// The Title `metadata` names, with `adopted` as matched to it when it merges in under
 /// [`kept_apart_by`]'s rule (#1539), or else that rule's reason. Its source may never give
@@ -5935,14 +5938,14 @@ fn raise_not_merged(
     transaction: &Connection,
     record: &TitleRecord,
     other: &TitleRecord,
-    reason: &str,
+    (why, reason): &Apart,
 ) -> Result<Option<LoggedEvent>, StoreError> {
     let message = format!(
         "{}: not merged with {}: {reason}",
         name_and_year(&record.name, record.year),
         name_and_year(&other.name, other.year),
     );
-    warning::not_merged(transaction, &record.id, &other.id, reason, message)
+    warning::not_merged(transaction, &record.id, &other.id, (*why, reason), message)
 }
 
 /// The other Titles of `record`'s film or show side holding one of its ids.
@@ -5980,12 +5983,13 @@ fn id_holders(
     Ok(holders)
 }
 
-/// Why `other` cannot join `record` losing nothing; `None` when it can.
+/// Why `other` cannot join `record` losing nothing, as a constant and in words; `None` when
+/// it can.
 fn kept_apart_by(
     connection: &Connection,
     record: &TitleRecord,
     other: &TitleRecord,
-) -> Result<Option<String>, StoreError> {
+) -> Result<Option<Apart>, StoreError> {
     let named = Named {
         kind: record.kind,
         name: &record.name,
@@ -5993,36 +5997,45 @@ fn kept_apart_by(
         ids: &record.ids,
     };
     if same_by_id(other, &named) != Some(true) {
-        return Ok(Some("their other ids differ".to_owned()));
+        return Ok(Some((
+            KeptApart::IdsDiffer,
+            "their other ids differ".to_owned(),
+        )));
     }
     let name = name_and_year(&other.name, other.year);
     let chosen = if other.profile_id.is_some() {
-        Some("has a Profile")
+        Some((KeptApart::HasProfile, "has a Profile"))
     } else if other.locked {
-        Some("is Locked")
+        Some((KeptApart::Locked, "is Locked"))
     } else if other.picked_media_path_id.is_some() {
-        Some("has a picked Media path")
+        Some((KeptApart::PickedMediaPath, "has a picked Media path"))
     } else if other.removed_at.is_some() {
-        Some("was removed")
+        Some((KeptApart::Removed, "was removed"))
     } else {
         None
     };
-    if let Some(chosen) = chosen {
-        return Ok(Some(format!("{name} {chosen}")));
+    if let Some((why, chosen)) = chosen {
+        return Ok(Some((why, format!("{name} {chosen}"))));
     }
     // Its own `not_merged` is no reason: the merge is what closes it.
     let busy: Option<String> = connection.query_row(
         "SELECT CASE
-             WHEN EXISTS (SELECT 1 FROM want WHERE title_id = ?1) THEN 'has a request'
-             WHEN EXISTS (SELECT 1 FROM job WHERE title_id = ?1) THEN 'has a download'
+             WHEN EXISTS (SELECT 1 FROM want WHERE title_id = ?1) THEN 'has_want'
+             WHEN EXISTS (SELECT 1 FROM job WHERE title_id = ?1) THEN 'has_download'
              WHEN EXISTS (SELECT 1 FROM warning WHERE title_id = ?1
-                 AND json_extract(body, '$.kind') != ?2) THEN 'has a Warning'
+                 AND json_extract(body, '$.kind') != ?2) THEN 'has_warning'
          END",
         (&other.id, WarningKind::NotMerged.as_str()),
         |row| row.get(0),
     )?;
-    if let Some(busy) = busy {
-        return Ok(Some(format!("{name} {busy}")));
+    let busy = match busy.as_deref() {
+        Some("has_want") => Some((KeptApart::HasWant, "has a request")),
+        Some("has_download") => Some((KeptApart::HasDownload, "has a download")),
+        Some("has_warning") => Some((KeptApart::HasWarning, "has a Warning")),
+        _ => None,
+    };
+    if let Some((why, busy)) = busy {
+        return Ok(Some((why, format!("{name} {busy}"))));
     }
     let fetching = [
         PartState::Searching,
@@ -6043,10 +6056,16 @@ fn kept_apart_by(
         }
         let what = episode_of(record.kind, same, part);
         if fetching.contains(&same.state) || has_rows(connection, &same.id)? {
-            return Ok(Some(format!("both hold or fetch {what}")));
+            return Ok(Some((
+                KeptApart::BothHold,
+                format!("both hold or fetch {what}"),
+            )));
         }
         if !taken.insert(&same.id) {
-            return Ok(Some(format!("{name} holds {what} twice")));
+            return Ok(Some((
+                KeptApart::HeldTwice,
+                format!("{name} holds {what} twice"),
+            )));
         }
     }
     Ok(None)
