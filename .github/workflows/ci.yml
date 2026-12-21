@@ -193,3 +193,37 @@ jobs:
               echo "::error::$bin links a shared library"; exit 1
             fi
           done
+
+  # Renovate counts every check run on the head commit, so a failure outlives a later green run
+  # there. The `rebase` label asks its next run for a new commit on current main, which gets a
+  # fresh run; Renovate then drops the label. A rebase discards other people's commits, so a
+  # branch whose head is not Renovate's loses the label. The CI image PR is finished by hand.
+  retry:
+    name: Renovate retries a red PR
+    needs: [checks, test, static-link]
+    if: >-
+      ${{ !cancelled() && github.event_name == 'pull_request' && github.event.action != 'closed'
+      && github.event.pull_request.user.login == 'renovate' && !contains(github.head_ref, 'ci-image')
+      && (github.event.sender.login != 'renovate' || contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) }}
+    runs-on: catflap
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - name: set or drop the rebase label
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RED: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          api="$GITHUB_API_URL/repos/$GITHUB_REPOSITORY"
+          call() { curl -sS --retry 3 -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" "$@"; }
+          author=$(call -f "$api/commits/$HEAD" | jq -r '.author.login // empty')
+          if [ "$author" != 'renovate' ]; then
+            status=$(call -o /dev/null -w '%{http_code}' -X DELETE "$api/issues/$PR/labels/rebase")
+            [[ $status == 200 || $status == 404 ]] # 404: it has no such label
+          elif [ "$RED" = true ]; then
+            call -f -X POST "$api/issues/$PR/labels" -d '{"labels":["rebase"]}'
+          fi
