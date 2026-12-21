@@ -149,6 +149,29 @@ function shared<T>(key: string, load: () => Promise<T>, since: number): Promise<
  */
 const answeredLately = (key: string) => cache.has(key) && (answered.get(key) ?? -Infinity) >= Math.max(changed, Date.now() - REREAD_EVERY_MS);
 
+// The mounted loads that have yet to re-read since the last `reload`, and who waits for the last of them.
+const due = new Set<object>();
+let waiting: (() => void)[] = [];
+function reread(load: object) {
+  due.delete(load);
+  if (due.size > 0) return;
+  for (const done of waiting) done();
+  waiting = [];
+}
+
+/** How long a save waits at most for the page to read back what it saved. */
+const READ_BACK_MS = 3000;
+
+/** `announceChange`, answered once every mounted load has re-read, so an edit is let go only when its saved value shows. */
+export function readBack(): Promise<void> {
+  announceChange();
+  if (due.size === 0) return Promise.resolve();
+  return new Promise((done) => {
+    waiting.push(done);
+    setTimeout(done, READ_BACK_MS);
+  });
+}
+
 /**
  * Loads once per `key`, then again quietly on every `reload` and whenever `refreshOn` says a
  * change from the Live stream touches the value; `false` never re-reads, for answers from
@@ -172,12 +195,15 @@ export function useLoad<T>(
     let current = true;
     let inFlight = false;
     let again = false;
+    const self = {};
+    let reloadAt = 0;
     const run = (quiet: boolean, since = Date.now()) => {
       if (inFlight) {
         again = true;
         return;
       }
       inFlight = true;
+      const began = Date.now();
       shared(key, latest.current.load, since)
         .then(
           (value) => {
@@ -194,20 +220,25 @@ export function useLoad<T>(
           if (current && again) {
             again = false;
             run(true);
-          }
+          } else if (began >= reloadAt) reread(self);
         });
     };
-    const reread = rereader((since) => run(true, since));
+    const later = rereader((since) => run(true, since));
     if (!answeredLately(key)) run(cache.has(key), changed);
     const off = onChange((change) => {
       const { refreshOn: touches, value } = latest.current;
       if (touches === false) return;
-      if (change.kind === "reload" || (touches && value !== undefined && touches(change, value))) reread.soon();
+      if (change.kind === "reload") {
+        reloadAt = Date.now();
+        due.add(self);
+      }
+      if (change.kind === "reload" || (touches && value !== undefined && touches(change, value))) later.soon();
     });
     return () => {
       current = false;
-      reread.stop();
+      later.stop();
       off();
+      reread(self);
     };
   }, [key]);
   return loaded;

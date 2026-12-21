@@ -31,6 +31,7 @@ Paths are under `ui/src/`.
 | Setting row | One config key, its control and its `?` | `FieldEditor`, `FieldKey` from `fields.tsx` | `--key-col` `--line-faint` `--mono` `--pending` |
 | Rate limit rows | `rate_limit` of a Tracker or Adapter: plain rows, emptied to remove it | `RateLimitRows` from `rate-limit-rows.tsx` | as Setting row |
 | Save and Cancel | A page or dialog that collects edits; `inHead` puts it on the first group's heading line (`Draft.bar`) | `DraftProvider`, `SaveBar` from `fields.tsx`; `SaveCancel` from `save-cancel.tsx` | `--pending` |
+| Save button | Every Save, Apply and Add of a form: `Saving…` while its request runs, then a check for 2 seconds, or a cross once refused; `useSaving` holds its state, one for all bars of the same save | `SaveButton`, `useSaving` from `save-cancel.tsx` | `--success` `--error` |
 | Secret field | Any password, key or token: empty or dots | `SecretBox` from `secret-box.tsx` | input tokens |
 | Unit after input | A number with its unit after the box; the unit is a menu where the value has more than one (time, calls, size, bitrate) | `UnitInput` from `fields.tsx`; units from `units.ts` | `--mono` `--faint` `--type-s` `--chevron` |
 | Add and Remove rows | A list value edited in its row | `ButtonSecondary` from `button.tsx`; `BinButton` with `remove` from `bin.tsx` | `--dim` `--error` `--raised` |

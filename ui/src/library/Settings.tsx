@@ -16,6 +16,7 @@ import { Part, Section } from "./part";
 
 const nothing = () => undefined;
 const never = () => Promise.resolve(false as const);
+const AT_REST = { run: () => Promise.resolve() };
 
 /** One key for each control a row can hold. */
 const CONTROLS = [
@@ -112,11 +113,11 @@ export function SettingsSamples() {
           </SettingsGroup>
         </View>
         <View name="PageHead, SaveBar" from="page-head.tsx, fields.tsx">
-          <SaveBar where="top" changes={2} saving={false} onSave={never} onCancel={nothing} />
+          <SaveBar where="top" changes={2} saving={AT_REST} onSave={never} onCancel={nothing} />
           <PageHead title="Downloads" />
         </View>
         <View name="SettingsGroup, SaveBar in its head" from="page-head.tsx, fields.tsx">
-          <SettingsGroup title="Library" add={<SaveBar where="head" changes={2} saving={false} onSave={never} onCancel={nothing} />}>
+          <SettingsGroup title="Library" add={<SaveBar where="head" changes={2} saving={AT_REST} onSave={never} onCancel={nothing} />}>
             <PlainRow name="Version">0.3.0</PlainRow>
           </SettingsGroup>
         </View>

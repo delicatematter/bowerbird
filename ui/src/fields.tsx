@@ -4,7 +4,7 @@ import { createContext, Fragment, useContext, useEffect, useId, useState, type K
 import { call, type OperationError } from "./api";
 import { ButtonSecondary } from "./button";
 import { BinButton } from "./bin";
-import { ErrorBox, announceChange, toOperationError, useCopy, useLoad, withCode } from "./common";
+import { ErrorBox, announceChange, readBack, toOperationError, useCopy, useLoad, withCode } from "./common";
 import { ProfileSelect } from "./profile-select";
 import { SecretBox } from "./secret-box";
 import { secretNamed, secretTyped, type SecretTyping } from "./secret-typed";
@@ -15,8 +15,7 @@ import { Help, HintScope, tipText } from "./help";
 import { Confirm } from "./confirm";
 import { Modal } from "./modal";
 import { marks, mustGive, originMark, scalar } from "./field-marks";
-import { sayDone } from "./notice";
-import { SaveCancel } from "./save-cancel";
+import { SaveCancel, useSaving, type Saving } from "./save-cancel";
 import { at, withAt } from "./tree";
 import { digitsOf, fittingUnit, menuUnits, shownNumber, storedOf, textWidthOf, unitOf, wordAfter, unitWords, type Digits, type Unit } from "./units";
 import {
@@ -162,11 +161,11 @@ export function useLeaveGuard(held: boolean): ReactNode {
   );
 }
 
-/** Scrolls to the first refused field and focuses its input: in the open dialog, as the page behind is inert. */
-function stopAt() {
+/** Scrolls to the first refused field and focuses its input, else to the error: in the open dialog, as the page behind is inert. */
+export function stopAt() {
   const where = document.querySelector("[role=dialog]") ?? document;
   const field = where.querySelector(".field-error")?.closest(".field, .field-group, .map-row, tr, .list-row");
-  if (!field) return;
+  if (!field) return where.querySelector(".error-box")?.scrollIntoView?.({ block: "center" });
   field.scrollIntoView?.({ block: "center" });
   field.querySelector<HTMLElement>("input, select, textarea")?.focus({ preventScroll: true });
 }
@@ -287,6 +286,7 @@ export function DraftProvider({ children, onSaved, inHead }: { children: ReactNo
     const refused: Record<string, OperationError> = {};
     for (const [id, error] of answers) if (error) refused[id] = error;
     setScheduleErrors(refused);
+    if (answers.some(([, error]) => !error)) await readBack();
     // A row edited again while its save was out keeps the newer edit.
     setSchedules((draft) => Object.fromEntries(Object.entries(draft).filter(([id, edit]) => id in refused || edit !== sent[id])));
     return Object.keys(refused).length === 0;
@@ -298,9 +298,13 @@ export function DraftProvider({ children, onSaved, inHead }: { children: ReactNo
     setErrors(saved.errors);
     setWritten(saved.config);
     if (saved.errors.length > 0) return false;
-    setSettings({});
-    setItems({});
-    setSecrets({});
+    // Until the page shows what was saved, letting go of an edit would show the old value again.
+    if (!saved.restarting) await readBack();
+    // One edited again while its save was out keeps the newer edit.
+    const newer = <T,>(sent: Record<string, T>) => (now: Record<string, T>) => Object.fromEntries(Object.entries(now).filter(([key, edit]) => !(key in sent) || edit !== sent[key]));
+    setSettings(newer(settings));
+    setItems(newer(items));
+    setSecrets(newer(secrets));
     setForgotten([]);
     const applied = saved.restarting ? restarted(saved.restart_in ?? 0) : Promise.resolve();
     if (saved.restarting || forgotten.length > 0) {
@@ -330,7 +334,8 @@ export function DraftProvider({ children, onSaved, inHead }: { children: ReactNo
       if (worked) setTried(false);
       if (!worked) setTimeout(stopAt); // Once React has drawn the refusals.
       else if (!stay) setDone((n) => n + 1);
-      announceChange();
+      // The others read the page back themselves.
+      if (Object.keys(own).length > 0) announceChange();
       return worked;
     } catch (error: unknown) {
       setFailed(toOperationError(error));
@@ -341,6 +346,7 @@ export function DraftProvider({ children, onSaved, inHead }: { children: ReactNo
   };
   // The page's own Save names nothing: the page it is on says what it holds.
   const savePage = () => save().then((worked) => worked && {});
+  const pageSaving = useSaving();
 
   /** Every field back to what is saved. */
   const cancel = () => {
@@ -357,7 +363,7 @@ export function DraftProvider({ children, onSaved, inHead }: { children: ReactNo
     setTried(false);
   };
 
-  const bar = (where: "top" | "bottom" | "head") => <SaveBar where={where} changes={changes} saving={saving} onSave={savePage} onCancel={cancel} />;
+  const bar = (where: "top" | "bottom" | "head") => <SaveBar where={where} changes={changes} saving={pageSaving} disabled={saving} onSave={savePage} onCancel={cancel} />;
 
   // Enter in a Field or a Schedule's row saves and Escape cancels, as in a form; a key in a form of its own, or
   // an Add box, is not ours.
@@ -366,7 +372,7 @@ export function DraftProvider({ children, onSaved, inHead }: { children: ReactNo
     if ((event.key !== "Enter" && event.key !== "Escape") || event.defaultPrevented || event.nativeEvent.isComposing) return;
     if (!(input instanceof HTMLInputElement) || input.form || !input.closest(".field, tr[data-schedule]") || changes === 0 || saving) return;
     event.preventDefault();
-    if (event.key === "Enter") void sayDone("Save", savePage());
+    if (event.key === "Enter") void pageSaving.run(savePage);
     else cancel();
   };
 
@@ -413,15 +419,16 @@ export function DraftProvider({ children, onSaved, inHead }: { children: ReactNo
 }
 
 /** A page's count of changes, Save and Cancel: beside its head and again under its rows, or on a group's heading line. */
-export function SaveBar(props: { where: "top" | "bottom" | "head"; submit?: Parameters<typeof SaveCancel>[0]["submit"]; changes: number; saving: boolean; onSave: Parameters<typeof SaveCancel>[0]["onSave"]; onCancel: () => void }) {
-  const { where, changes } = props;
+export function SaveBar(props: { where: "top" | "bottom" | "head"; changes: number; saving: Saving } & Pick<Parameters<typeof SaveCancel>[0], "submit" | "disabled" | "onSave" | "onCancel">) {
+  const { where, changes, saving } = props;
   // The other bars stay, drawn disabled with nothing changed, so an edit moves nothing (rule 34).
-  if (changes === 0 && where === "bottom") return null;
+  // The check of a save that worked stands on a bar with nothing left to save.
+  if (changes === 0 && !saving.now && where === "bottom") return null;
   return (
-    <div className={`save-bar ${where}${changes > 0 ? "" : " idle"}`}>
+    <div className={`save-bar ${where}${changes > 0 || saving.now ? "" : " idle"}`}>
       {/* The top bar keeps the count's room while it is empty, so the head beside it never runs under it. */}
       <span className="changed-count">{changes > 0 && `${changes} changed`}</span>
-      <SaveCancel submit={props.submit} disabled={props.saving} idle={changes === 0} onSave={props.onSave} onCancel={props.onCancel} />
+      <SaveCancel submit={props.submit} saving={saving} disabled={props.disabled} idle={changes === 0} onSave={props.onSave} onCancel={props.onCancel} />
     </div>
   );
 }

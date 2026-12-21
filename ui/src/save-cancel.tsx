@@ -1,28 +1,93 @@
 // The one Save on every page, always with Cancel beside it (#1822).
 // Once a save works it says so through the Notice (#1881): `onSave` must answer what it saved, or false.
-import type { ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { AskedMark, type Asked } from "./button";
 import { sayDone, type Saved, type Submit } from "./notice";
+import { DOING_LABEL, DONE_LABEL } from "./words";
 
-/** Without `onSave`, Save submits the form it sits in, whose submit says the Notice (`form.tsx`). */
+/** How long the check of a save that worked stands. */
+const CHECK_MS = 2000;
+
+/** What a save answers: what it saved, or that it was refused, with why where no field on the page says it. */
+export type Outcome = Saved | { refused: ReactNode };
+
+export type Saving = {
+  /** Unset at rest; a refusal's cross stays until the next save. */
+  now?: "running" | Asked;
+  run: (work: () => Promise<Outcome>) => Promise<void>;
+};
+
+/** One save's state, for every button that sends it. The Notice says it worked, unless `quiet`. */
+export function useSaving(submit: Submit = "Save", quiet = false): Saving {
+  const [now, setNow] = useState<Saving["now"]>();
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  const run = async (work: () => Promise<Outcome>) => {
+    clearTimeout(timer.current);
+    setNow("running");
+    const outcome = await work().catch(() => false as const);
+    if (!outcome || "refused" in outcome) {
+      setNow({ ok: false, reason: outcome ? outcome.refused : undefined });
+      return;
+    }
+    if (!quiet) void sayDone(submit, Promise.resolve(outcome));
+    setNow({ ok: true });
+    timer.current = setTimeout(() => setNow(undefined), CHECK_MS);
+  };
+  return { now, run };
+}
+
+/**
+ * A Save or Apply: `Saving…` while its request runs, then a check beside it, or a cross once refused. The button keeps
+ * the width of its longer label (rule 34). Without `onSave` it submits the form it sits in.
+ */
+export function SaveButton(props: {
+  submit?: Submit;
+  saving: Saving;
+  disabled?: boolean;
+  /** Nothing to save. */
+  idle?: boolean;
+  onSave?: () => Promise<Outcome>;
+}) {
+  const { submit = "Save", saving, onSave } = props;
+  const { now } = saving;
+  const running = now === "running";
+  return (
+    <span className="asked">
+      {now && now !== "running" && (now.ok || !props.idle) && <AskedMark asked={now} done={DONE_LABEL[submit]} />}
+      <button
+        type={onSave ? "button" : "submit"}
+        className="primary saving-button"
+        disabled={props.disabled || props.idle || running}
+        aria-busy={running || undefined}
+        onClick={onSave && (() => void saving.run(onSave))}
+      >
+        <span className={running ? "off" : undefined}>{submit}</span>
+        <span className={running ? undefined : "off"}>{DOING_LABEL[submit]}</span>
+      </button>
+    </span>
+  );
+}
+
+/** `saving` where more than one bar sends the same save, or the form holds it; else its own. */
 export function SaveCancel(props: {
   /** What Save reads. */
   submit?: Submit;
+  saving?: Saving;
   disabled?: boolean;
   /** Nothing to save or cancel: both drawn disabled. */
   idle?: boolean;
-  onSave?: () => Promise<Saved>;
+  onSave?: () => Promise<Outcome>;
   onCancel: () => void;
   className?: string;
   children?: ReactNode;
 }) {
-  const { onSave } = props;
-  const submit = props.submit ?? "Save";
+  const own = useSaving(props.submit);
+  const saving = props.saving ?? own;
   return (
     <div className={`save-cancel${props.className ? ` ${props.className}` : ""}`}>
-      <button type={onSave ? "button" : "submit"} className="primary" disabled={props.disabled || props.idle} onClick={onSave && (() => void sayDone(submit, onSave()))}>
-        {submit}
-      </button>
-      <button type="button" disabled={props.idle} onClick={props.onCancel}>
+      <SaveButton submit={props.submit} saving={saving} disabled={props.disabled} idle={props.idle} onSave={props.onSave} />
+      <button type="button" disabled={props.idle || saving.now === "running"} onClick={props.onCancel}>
         Cancel
       </button>
       {props.children}

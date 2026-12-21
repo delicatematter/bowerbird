@@ -7187,6 +7187,28 @@ button.bin-button:active {
   display: block;
 }
 
+/* Both labels in one cell, so Save is as wide as Saving… (rule 34). */
+.saving-button {
+  display: inline-grid;
+}
+
+.saving-button > span {
+  grid-area: 1 / 1;
+}
+
+.saving-button > .off {
+  visibility: hidden;
+}
+
+/* A dialog's buttons start at the left: the mark ends their row, so none of them moves. */
+.save-cancel.actions > .asked {
+  display: contents;
+}
+
+.save-cancel.actions .asked-mark {
+  order: 1;
+}
+
 /* The Profile dialog's Check stands alone at the left, so its mark goes after it. */
 .toolbar > .asked {
   flex-direction: row-reverse;

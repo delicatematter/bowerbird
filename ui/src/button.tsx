@@ -30,9 +30,9 @@ export const ButtonLink = button("link");
 /** What a Test or Check came to; `reason` is what its `?` says. */
 export type Asked = { ok: true } | { ok: false; reason?: ReactNode };
 
-/** The mark a finished Test or Check leaves beside its button. */
-export function AskedMark({ asked }: { asked: Asked }) {
-  const word = asked.ok ? TEST_PASSED : TEST_FAILED;
+/** The mark a finished Test, Check or save leaves beside its button. */
+export function AskedMark({ asked, done = TEST_PASSED }: { asked: Asked; /** What a check means here. */ done?: string }) {
+  const word = asked.ok ? done : TEST_FAILED;
   return (
     <span className="asked-mark" role="status">
       <span className={asked.ok ? "tone-success" : "tone-error"} role="img" aria-label={word}>

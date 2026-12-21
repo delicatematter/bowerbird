@@ -1,7 +1,10 @@
 // A title that opens into a field where it stands.
 import { useEffect, useRef, useState } from "react";
 import { toOperationError } from "./common";
+import { AskedMark } from "./button";
 import { FieldError } from "./fields";
+import { SaveButton, useSaving } from "./save-cancel";
+import { DONE_LABEL } from "./words";
 
 /** Enter saves as Save does; Escape, or leaving it unchanged, puts the title back. */
 export function EditableTitle(props: {
@@ -19,7 +22,8 @@ export function EditableTitle(props: {
   const [typed, setTyped] = useState<string>();
   const [saved, setSaved] = useState<string>();
   const [refused, setRefused] = useState<string>();
-  const [busy, setBusy] = useState(false);
+  const saving = useSaving("Save", true);
+  const busy = saving.now === "running";
   const opener = useRef<HTMLButtonElement>(null);
   const returning = useRef(false);
   // The saved title stands until the page has read it back.
@@ -37,6 +41,7 @@ export function EditableTitle(props: {
         <button ref={opener} type="button" title="Rename" onClick={() => setTyped(shown)}>
           {shown}
         </button>
+        {saving.now && saving.now !== "running" && saving.now.ok && <AskedMark asked={saving.now} done={DONE_LABEL.Save} />}
       </h3>
     );
 
@@ -50,17 +55,16 @@ export function EditableTitle(props: {
   const save = async () => {
     if (!changed) return close(true);
     if (problem || busy) return;
-    setBusy(true);
-    try {
-      const answer = await onSave(typed);
-      if (answer !== undefined) return setRefused(answer);
+    await saving.run(async () => {
+      const answer = await onSave(typed).catch((error: unknown) => toOperationError(error).message);
+      if (answer !== undefined) {
+        setRefused(answer);
+        return false;
+      }
       setSaved(typed);
       close(true);
-    } catch (error) {
-      setRefused(toOperationError(error).message);
-    } finally {
-      setBusy(false);
-    }
+      return {};
+    });
   };
   return (
     <form
@@ -92,9 +96,7 @@ export function EditableTitle(props: {
           setRefused(undefined);
         }}
       />
-      <button type="submit" disabled={!changed || !!problem || busy} aria-busy={busy || undefined}>
-        Save
-      </button>
+      <SaveButton saving={saving} disabled={!!problem} idle={!changed} />
       {problem && <FieldError>{problem}</FieldError>}
     </form>
   );

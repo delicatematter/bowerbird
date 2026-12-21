@@ -116,6 +116,9 @@ Every page follows these rules. Each names what implements it. `design-check` (`
 56. A Settings page is its title, then sections. Every block stands under a section heading, also when the page has one block: Trackers has a Trackers section. An action on a list, such as `Add`, is on its heading's line. A name inside a section is smaller than the heading. A product decision.
     `ListHead`, and `SettingsGroup` which draws it (ui/src/page-head.tsx): one size, one gap above and below, with or without an `Add`.
 
+57. A Save or Apply says how its request goes. The button reads `Saving…` or `Applying…` and cannot be pressed until it answers. Then a green check stands beside it for 2 seconds, or a red cross stays until the next try. An edit reads as pending until the page shows it saved, and never after. A product decision.
+    `SaveButton` and `useSaving` (ui/src/save-cancel.tsx).
+
 ## Tokens
 
 Read this before touching ui/. Colors come from the theme the setting `appearance.theme` names: each theme in ui/src/themes.json sets every color token, and ui/src/theme.ts paints it onto `:root`. The values below are Screening room's, the default. A new color token goes into every theme. Every other value is in the theme block (`:root`) of ui/src/style.css.

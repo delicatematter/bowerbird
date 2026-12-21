@@ -506,6 +506,12 @@ A list of groups with one choice that must be given adds the same way, its other
 **Because:** Remove leaves the page it acts on, so its sign has to outlive that page (#1909). Fixed, its going moves nothing. #1881: Save, Add and Cancel Want gave no sign. With the answer in the type, a new form cannot compile without saying what it saved. Add from search also empties the search field: the list reopened under the notice and re-sorted as it re-read.
 **Revisit if:** a sign needs more than a word and a link, such as Undo.
 
+### A save's button says it is running, and its edits stay until the page reads them back
+**Chose:** `useSaving` and `SaveButton` (`ui/src/save-cancel.tsx`) for every save: `Saving…` at the button's own width, then the Test's check for 2 seconds or its cross. A page's edits are let go after `readBack` (`common.tsx`): once every mounted load has re-read, or after 3 seconds.
+**Over:** the notice alone; clearing the edits as the save answers.
+**Because:** a Tuner save judges every Title before it answers, about half a second at 10,000 Titles in a debug build, and its rows stayed marked with nothing said. Edits cleared at the answer showed the old values until the re-read, 165 ms later.
+**Revisit if:** a save takes long enough to need its progress.
+
 ### A Test or Check spins in its row, then leaves a mark beside its button
 **Chose:** every Test and Check button is `ButtonSecondary` with `ask` (`ui/src/button.tsx`). While it asks, a spinner covers its word at the button's own size, and it is busy, not disabled. Its answer is a check, or a cross with its reason behind a `?`, before the button until the page is left or it runs again. The row's state word updates too, and the mark follows a newer answer the page reads (`latest`), so the two never disagree. Onboarding's Check leaves no mark: what it found shows above.
 **Over:** the state word alone, as #2978 had it; the notice saying "Tested qBittorrent · Not set up" (#2192); the word turning to Testing, which resized the button and moved what stood beside it.

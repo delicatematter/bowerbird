@@ -7,8 +7,8 @@ import { PageHead } from "./page-head";
 import { useDraft } from "./fields";
 import { Modal } from "./modal";
 import { Link, navigate } from "./router";
-import { sayDone, type Saved, type Submit } from "./notice";
-import { SaveCancel } from "./save-cancel";
+import type { Saved, Submit } from "./notice";
+import { SaveCancel, useSaving, type Saving } from "./save-cancel";
 
 type FormProps = {
   /** What Save reads; Saved or Added follows once it worked. */
@@ -45,9 +45,9 @@ const formKeys = (cancel: () => void) => (event: KeyboardEvent<HTMLFormElement>)
   enterSubmits(event);
 };
 
-function Buttons(props: FormProps & { onCancel: () => void; className?: string }) {
+function Buttons(props: FormProps & { saving: Saving; onCancel: () => void; className?: string }) {
   return (
-    <SaveCancel className={props.className ?? "actions form-actions"} submit={props.submit} disabled={props.busy || props.ready === false} onCancel={props.onCancel}>
+    <SaveCancel className={props.className ?? "actions form-actions"} submit={props.submit} saving={props.saving} disabled={props.busy || props.ready === false} onCancel={props.onCancel}>
       {props.actions}
     </SaveCancel>
   );
@@ -60,6 +60,7 @@ function Buttons(props: FormProps & { onCancel: () => void; className?: string }
 export function Dialog(
   props: FormProps & { label: string; head?: ReactNode; className?: string; dirty?: boolean; loading?: boolean; onClose: () => void },
 ) {
+  const saving = useSaving(props.submit);
   // While asking: what had focus, to go back to on Keep.
   const [asking, setAsking] = useState<Element | null>();
   const close = () => {
@@ -80,7 +81,7 @@ export function Dialog(
       onSubmit={(event) => {
         event.preventDefault();
         props.onAttempt?.();
-        if (!props.busy && props.ready !== false) void sayDone(props.submit, props.onSubmit());
+        if (!props.busy && saving.now !== "running" && props.ready !== false) void saving.run(props.onSubmit);
       }}
     >
       {props.loading ? (
@@ -95,7 +96,7 @@ export function Dialog(
           <DialogScroll>{props.children}</DialogScroll>
           {asking === undefined ? (
             // The dialog's own className is not the buttons'.
-            <Buttons {...props} className={undefined} onCancel={close} />
+            <Buttons {...props} saving={saving} className={undefined} onCancel={close} />
           ) : (
             <Confirm as="div" action="Close" onConfirm={props.onClose} onBack={keep}>
               Close without saving?
@@ -126,6 +127,7 @@ type PageParts = { title: ReactNode; summary?: ReactNode; side?: ReactNode; back
  */
 export function FormPage(props: FormProps & PageParts) {
   const cancel = () => navigate(props.back.to);
+  const saving = useSaving(props.submit);
   return (
     <form
       className="form-page"
@@ -134,7 +136,7 @@ export function FormPage(props: FormProps & PageParts) {
       onSubmit={(event) => {
         event.preventDefault();
         props.onAttempt?.();
-        if (!props.busy && props.ready !== false) void sayDone(props.submit, props.onSubmit());
+        if (!props.busy && saving.now !== "running" && props.ready !== false) void saving.run(props.onSubmit);
       }}
     >
       <p className="form-page-back">
@@ -147,13 +149,13 @@ export function FormPage(props: FormProps & PageParts) {
           (props.side || props.top) && (
             <>
               {props.side}
-              {props.top && <Buttons {...props} actions={undefined} className="page-head-save" onCancel={cancel} />}
+              {props.top && <Buttons {...props} saving={saving} actions={undefined} className="page-head-save" onCancel={cancel} />}
             </>
           )
         }
       />
       {props.children}
-      {props.bottom !== false && <Buttons {...props} onCancel={cancel} />}
+      {props.bottom !== false && <Buttons {...props} saving={saving} onCancel={cancel} />}
       {props.after}
     </form>
   );

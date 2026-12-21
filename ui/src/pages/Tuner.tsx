@@ -3,9 +3,9 @@
 // through `release_rank`; nothing is written before Apply.
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { call } from "../api";
-import { ErrorBox, ErrorWords, Loading, Spinner, announceChange, refusalWords, toOperationError, useChoices, useLoad } from "../common";
+import { ErrorBox, ErrorWords, Loading, Spinner, announceChange, readBack, refusalWords, toOperationError, useChoices, useLoad, withCode } from "../common";
 import { same } from "../draft";
-import { FieldError, FieldKey, Input, SaveBar, UnitInput, useLeaveGuard } from "../fields";
+import { FieldError, FieldKey, Input, SaveBar, UnitInput, stopAt, useLeaveGuard } from "../fields";
 import { useKeyColumn } from "../key-column";
 import { GB_PER_HOUR, PERCENT } from "../units";
 import { ButtonSecondary } from "../button";
@@ -18,6 +18,7 @@ import { Help } from "../help";
 import { onChange, type LiveMessage } from "../live";
 import { Modal } from "../modal";
 import { say } from "../notice";
+import { SaveButton, useSaving, type Outcome } from "../save-cancel";
 import { ListHead, PageHead, SettingsGroup } from "../page-head";
 import { ReleaseTable } from "../release-table";
 import { titleNamed, titleWords, useTitlesLookup } from "../titles-named";
@@ -30,6 +31,7 @@ import {
   nameRefusal,
   rankInput,
   refusalKey,
+  refusalLine,
   renameChanges,
   renamed,
   savedOf,
@@ -124,7 +126,8 @@ function Board({ saved, fields, band, removeRefused }: BoardProps) {
   const draft = edited ?? saved.draft;
   const [refusals, setRefusals] = useState<SaveFieldError[]>([]);
   const [failed, setFailed] = useState<OperationError>();
-  const [busy, setBusy] = useState(false);
+  const saving = useSaving("Apply");
+  const busy = saving.now === "running";
   // Each Fitting Title's ranking, once it answered: whether its Releases are known and its pick differs.
   const [ranked, setRanked] = useState<Record<string, Ranked>>({});
   const changes = changeCount(draft, saved);
@@ -137,38 +140,55 @@ function Board({ saved, fields, band, removeRefused }: BoardProps) {
     setEdited(next);
   };
 
-  const apply = async () => {
+  const apply = async (): Promise<Outcome> => {
     const { values, config } = changesOf(draft, saved);
-    setBusy(true);
+    const refused = (reason: ReactNode): Outcome => {
+      setTimeout(stopAt); // Once React has drawn it.
+      return { refused: reason };
+    };
     setFailed(undefined);
     try {
       const answer = await call<SettingsSaveOutput>("settings_save", { values, reset: [], config, secrets: {} });
       if (answer.errors.length > 0) {
         setRefusals(answer.errors);
-        return;
+        return refused(withCode(answer.errors.map(refusalLine).join("; ")));
       }
       const ruledOut = answer.config.reduce((sum, item) => sum + (item.ruled_out ?? 0), 0);
       setRefusals([]);
-      setEdited(null);
       // After the save: it may name a Profile that save made.
       if (draft.default !== saved.draft.default) await call("new_want_profile_set", { profile_id: draft.default });
-      say({ word: DONE_LABEL.Save, answer: ruledOut > 0 ? `${RULED_OUT_LABEL} ${ruledOut}` : undefined });
+      // The edits stand until the page shows them saved; one made since stays.
+      await readBack();
+      setEdited((now) => (now === edited ? null : now));
+      return { answer: ruledOut > 0 ? `${RULED_OUT_LABEL} ${ruledOut}` : undefined };
     } catch (error) {
-      setFailed(toOperationError(error));
-    } finally {
+      // The save may have worked and only its Profile default been refused.
       announceChange();
-      setBusy(false);
+      const failure = toOperationError(error);
+      setFailed(failure);
+      return refused(failure.message);
     }
   };
   // At once, not with Apply; the page's unsaved edits stay.
+  // A renamed Profile's panel is the same panel, so its title's check outlives the new id.
+  const panelKeys = useRef<Record<string, string>>({});
+  const panelKey = (id: string) => {
+    const key = panelKeys.current[id] ?? id;
+    // The latest name holds the key; a new Profile under an old name takes one of its own.
+    const holder = Object.keys(panelKeys.current).filter((to) => panelKeys.current[to] === key && draft.profiles[to] !== undefined).at(-1);
+    return holder === undefined || holder === id ? key : `${id}/new`;
+  };
   const rename = async (from: string, to: string): Promise<string | undefined> => {
     // One never saved is known to this page alone.
     if (saved.draft.profiles[from] !== undefined) {
       const answer = await call<SettingsSaveOutput>("settings_save", { values: {}, reset: [], config: renameChanges(from, to, saved), secrets: {} });
       if (answer.errors.length > 0) return answer.errors.map((error) => error.message).join("; ");
       say({ word: DONE_LABEL.Save });
-      announceChange();
     }
+    const key = panelKey(from);
+    delete panelKeys.current[to];
+    panelKeys.current[to] = key;
+    announceChange();
     setEdited((now) => now && renamed(now, from, to));
     setRefusals((now) => now.filter((refusal) => refusal.kind !== "profile" || refusal.id !== from));
     return undefined;
@@ -191,9 +211,7 @@ function Board({ saved, fields, band, removeRefused }: BoardProps) {
         <>
           {/* The count stands before Apply, as every Settings page's stands before Save, and grows leftward (rule 34). */}
           {changes > 0 && <span className="changed-count">{dotJoined([`${changes} changed`, searches > 0 && countOf(searches, "search", "searches")])}</span>}
-          <button type="button" className="primary" disabled={changes === 0 || busy} aria-busy={busy || undefined} onClick={apply}>
-            Apply
-          </button>
+          <SaveButton submit="Apply" saving={saving} idle={changes === 0} onSave={apply} />
           <ResetIconButton disabled={changes === 0 || busy} onClick={reset} />
         </>
       }
@@ -207,7 +225,7 @@ function Board({ saved, fields, band, removeRefused }: BoardProps) {
         <Languages draft={draft} saved={saved} fields={fields} edit={edit} refusalAt={refusalAt} />
       </SideBySide>
       <General draft={draft} saved={saved} fields={fields} edit={edit} refusalAt={refusalAt} />
-      <Profiles draft={draft} saved={saved} band={band} removeRefused={removeRefused} edit={edit} refusalAt={refusalAt} onRename={rename} />
+      <Profiles draft={draft} saved={saved} band={band} removeRefused={removeRefused} edit={edit} refusalAt={refusalAt} onRename={rename} panelKey={panelKey} />
     </>
   );
   // #2952: known before the sections render, so the top box holds only what no field shows.
@@ -218,26 +236,14 @@ function Board({ saved, fields, band, removeRefused }: BoardProps) {
       {head}
       {leaving}
       {failed && <ErrorBox error={failed} />}
-      {elsewhere.length > 0 && <ErrorBox error={{ kind: "invalid_input", message: elsewhere.map((refusal) => refusal.message).join("; ") }} />}
+      {elsewhere.length > 0 && <ErrorBox error={{ kind: "invalid_input", message: elsewhere.map(refusalLine).join("; ") }} />}
       {sections}
       <Fitting
         draft={draft}
         saved={saved}
         // Its numbers are the pending ones: say so where they are read, with the page's Apply (nothing at rest).
         bar={
-          changes > 0 && (
-            <SaveBar
-              where="head"
-              submit="Apply"
-              changes={changes}
-              saving={busy}
-              onSave={async () => {
-                await apply(); // It says Saved itself.
-                return false;
-              }}
-              onCancel={reset}
-            />
-          )
+          (changes > 0 || saving.now) && <SaveBar where="head" submit="Apply" changes={changes} saving={saving} onSave={apply} onCancel={reset} />
         }
         onRanked={(id, one) =>
           setRanked((now) => {
@@ -462,7 +468,8 @@ function Profiles({
   edit,
   refusalAt,
   onRename,
-}: SectionProps & { band: Field | undefined; removeRefused: Record<string, string[]>; onRename: (from: string, to: string) => Promise<string | undefined> }) {
+  panelKey,
+}: SectionProps & { band: Field | undefined; removeRefused: Record<string, string[]>; onRename: (from: string, to: string) => Promise<string | undefined>; panelKey: (id: string) => string }) {
   const [adding, setAdding] = useState(false);
   const profiles = Object.keys(draft.profiles).sort();
   const builtinBand = typeof band?.default === "string" ? band.default : undefined;
@@ -486,7 +493,7 @@ function Profiles({
         const profile = draft.profiles[id];
         return (
           <ProfilePanel
-            key={id}
+            key={panelKey(id)}
             id={id}
             nameRefusal={(name) => nameRefusal(name, draft)}
             onRename={(name) => onRename(id, name)}

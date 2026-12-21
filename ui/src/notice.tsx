@@ -12,7 +12,7 @@ export type NoticeTarget = { name?: string; to?: string };
 export type Said = NoticeTarget & { word: string; answer?: string };
 
 /** What a save names once it worked; false when it did not, which says nothing. */
-export type Saved = NoticeTarget | false;
+export type Saved = (NoticeTarget & { answer?: string }) | false;
 
 /** What a Save button reads. */
 export type Submit = keyof typeof DONE_LABEL;

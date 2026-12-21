@@ -138,6 +138,9 @@ export function topReleases(releases: RankedRelease[]): RankedRelease[] {
 /** Where a save's refusal shows: a setting's key as is, a Config item's field under its kind and id. */
 export const refusalKey = (error: SaveFieldError) => (error.kind ? `${error.kind}/${error.id}/${error.field}` : error.field);
 
+/** A refusal no field shows, led by what it is about: `tracker.one.url: required`. */
+export const refusalLine = (error: SaveFieldError) => `\`${[error.kind, error.id, error.field].filter(Boolean).join(".")}\` ${error.message}`;
+
 /** A name, made a valid one as it is typed (`typedName`), is refused when empty or a Profile's already here. */
 export function nameRefusal(name: string, draft: Draft): string | undefined {
   if (name === "") return REQUIRED;

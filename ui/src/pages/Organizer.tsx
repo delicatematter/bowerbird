@@ -11,6 +11,7 @@ import { Confirm } from "../confirm";
 import { Help } from "../help";
 import { HINTS } from "../hints";
 import { Modal } from "../modal";
+import { SaveButton, useSaving } from "../save-cancel";
 import { useSettings } from "./SettingsBlocks";
 import {
   applyWords,
@@ -38,7 +39,7 @@ import {
 import { FileCopies } from "../file-copies";
 import { liveFindings } from "../library-filter";
 import type { AddedChange, FileAt, Finding, LibraryScanOutput, ListedTitle, MediaFileId, OperationError, Task, TaskAdded, TaskAddOutput, TaskListOutput, TitleId, TitleTasks } from "../types";
-import { HDR_SHORT, RUNNING_LABEL, TASK_WORDS, changeWords, countOf, dotJoined, errorWords, findingWords, removalFilesWords, rateLabel, sizeLabel, watchedLabel, nameAndYear, withoutYear, shownError } from "../words";
+import { DOING_LABEL, HDR_SHORT, RUNNING_LABEL, TASK_WORDS, changeWords, countOf, dotJoined, errorWords, findingWords, removalFilesWords, rateLabel, sizeLabel, watchedLabel, nameAndYear, withoutYear, shownError } from "../words";
 
 const KEYS = [
   ["↑ ↓", "Move"],
@@ -775,17 +776,21 @@ const searchCount = (items: TaskAdded[] | undefined) =>
 
 /** The one list of everything Apply does, in groups, and the one confirmation, which covers the removals. */
 function ApplyList({ plan, deleting, onClose, onQueued }: { plan: Plan; deleting: boolean; onClose: () => void; onQueued: (answer: TaskAddOutput, changes: ReturnType<typeof changesOf>) => void }) {
-  const [busy, setBusy] = useState(false);
+  const saving = useSaving("Apply", true); // `onQueued` says what was queued.
+  const busy = saving.now === "running";
   const [error, setError] = useState<OperationError>();
   const removals = plan.removals.length;
   const apply = () => {
     const changes = changesOf(plan);
-    setBusy(true);
-    call<TaskAddOutput>("task_add", { changes }).then(
-      (answer) => onQueued(answer, changes),
+    setError(undefined);
+    return call<TaskAddOutput>("task_add", { changes }).then(
+      (answer) => {
+        onQueued(answer, changes);
+        return {};
+      },
       (failed: unknown) => {
-        setBusy(false);
         setError(toOperationError(failed));
+        return false as const;
       },
     );
   };
@@ -825,12 +830,10 @@ function ApplyList({ plan, deleting, onClose, onQueued }: { plan: Plan; deleting
       {shown && <ErrorBox error={shown} />}
       <div className="apply-actions">
         {removals > 0 ? (
-          <Confirm action={`Apply and remove ${countOf(removals, "Title")}`} onConfirm={apply} onBack={onClose} busy={busy} refused={!planned} as="div" />
+          <Confirm action={busy ? DOING_LABEL.Apply : `Apply and remove ${countOf(removals, "Title")}`} onConfirm={() => void saving.run(apply)} onBack={onClose} busy={busy} refused={!planned} as="div" />
         ) : (
           <>
-            <button type="button" className="primary" disabled={busy} onClick={apply}>
-              Apply
-            </button>
+            <SaveButton submit="Apply" saving={saving} onSave={apply} />
             <button type="button" disabled={busy} onClick={onClose}>
               Cancel
             </button>

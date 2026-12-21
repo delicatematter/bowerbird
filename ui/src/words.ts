@@ -158,6 +158,9 @@ export const REMOVED_LABEL = "Removed";
 /** What a Save or Add button says once its save worked. */
 export const DONE_LABEL = { Save: "Saved", Apply: "Saved", Add: "Added", "Switch to Active": "Switched" } as const;
 
+/** What the same button reads while its request runs. */
+export const DOING_LABEL = { Save: "Saving…", Apply: "Applying…", Add: "Adding…", "Switch to Active": "Switching…" } as const;
+
 /** An onboarding step passed over with Skip. */
 export const SKIPPED_LABEL = "Skipped";
 

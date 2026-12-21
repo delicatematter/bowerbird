@@ -18,6 +18,7 @@ import { PageHead } from "../page-head";
 import { ProfileLevels } from "../profile-levels";
 import { Choice, FilterBar, FilterChips, TextFilter } from "../paged-list";
 import { ReleaseTable, type ReleaseRowView } from "../release-table";
+import { SaveCancel, type Saving } from "../save-cancel";
 import { Segment, Segmented } from "../segmented";
 import { Switch } from "../switch";
 import { TitleCard } from "../title-card";
@@ -47,6 +48,14 @@ const TABLE_ROWS: { name: string; look?: string; seeders: number; bytes: number 
 ];
 
 const TONES = ["primary", "info", "accent", "attention", "error", "success", "result", "pending", "bad"] as const;
+
+const SAVE_STATES: [string, Saving["now"]][] = [
+  ["at rest", undefined],
+  ["running", "running"],
+  ["done", { ok: true }],
+  ["refused", { ok: false, reason: "tracker.one.url: required" }],
+];
+const slowSave = () => new Promise<{ name: string }>((done) => setTimeout(done, 1500, { name: "Glass Harbour" }));
 
 const COPIES: FileCopy[] = [
   { media_path_id: "movies", path: "Quiet Orchard (1931)/Quiet Orchard (1931) 1080p BluRay.mkv", title_id: "title_1", bytes: 11_700_000_000, resolution: "1080p", hdr: "sdr", language: "english", score: 540 },
@@ -182,6 +191,18 @@ export function Components() {
             <ButtonSecondary ask={() => new Promise((done) => setTimeout(done, 1500, { ok: true }))}>Test</ButtonSecondary>
             <AskedMark asked={{ ok: true }} />
             <AskedMark asked={{ ok: false, reason: tipText("reached.down") }} />
+          </div>
+        </Part>
+        <Part name="SaveCancel" from="save-cancel.tsx">
+          {SAVE_STATES.map(([state, now]) => (
+            <div key={state} className="part-row">
+              <code className="type-code tone-info">{state}</code>
+              <SaveCancel submit="Apply" saving={{ now, run: () => Promise.resolve() }} idle={state === "done"} onSave={slowSave} onCancel={() => undefined} />
+            </div>
+          ))}
+          <div className="part-row">
+            <code className="type-code tone-info">live</code>
+            <SaveCancel onSave={slowSave} onCancel={() => undefined} />
           </div>
         </Part>
         <Part name="ButtonDanger" from="button.tsx">

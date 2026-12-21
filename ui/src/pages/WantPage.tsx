@@ -310,7 +310,6 @@ function ScopeEditor(props: { want: Want; episodes: Episode[]; onDone: () => voi
   const [scope, setScope] = useState<Scope>(want.scope);
   const [plan, setPlan] = useState<WantRescopeOutput>();
   const [error, setError] = useState<OperationError>();
-  const [saving, setSaving] = useState(false);
   const panel = useFocusBack<HTMLElement>();
   useEffect(() => panel.current?.querySelector<HTMLElement>("input, button")?.focus({ preventScroll: true }), []);
   // Scrolled again once the first plan is in: its preview makes the panel taller.
@@ -345,7 +344,6 @@ function ScopeEditor(props: { want: Want; episodes: Episode[]; onDone: () => voi
   }, [want.id, scope, none]);
 
   const save = () => {
-    setSaving(true);
     return call<WantRescopeOutput>("want_rescope", { want_id: want.id, scope }).then(
       (done) => {
         if (done.fulfilled) navigate(`/titles/${want.title.id}`);
@@ -354,7 +352,6 @@ function ScopeEditor(props: { want: Want; episodes: Episode[]; onDone: () => voi
       },
       (e: unknown) => {
         setError(toOperationError(e));
-        setSaving(false);
         return false as const;
       },
     );
@@ -381,7 +378,7 @@ function ScopeEditor(props: { want: Want; episodes: Episode[]; onDone: () => voi
         )
       )}
       {error && <ErrorBox error={error} />}
-      <SaveCancel className="actions" disabled={saving || none || !plan} onSave={save} onCancel={onClose} />
+      <SaveCancel className="actions" disabled={none || !plan} onSave={save} onCancel={onClose} />
     </section>
   );
 }
