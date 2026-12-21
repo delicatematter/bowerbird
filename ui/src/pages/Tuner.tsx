@@ -893,6 +893,8 @@ function TitleRow(props: {
           {rank && rank.profile_id !== title.profile_id && ` · ${rank.profile_id}`}
         </span>
         {rank && rank.searched_at !== null && <span className="muted num">{countOf(rank.releases.length, "Release")}</span>}
+        {/* A Locked Title takes nothing, so its list marks no row to take. */}
+        {title.locked && <span className="muted">Locked</span>}
         {differs && (
           <span className="tuner-mark" aria-label="Differs">
             ≠
