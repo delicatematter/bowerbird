@@ -294,7 +294,7 @@ function SideBySide({ children }: { children: ReactNode }) {
 
 type SectionProps = { draft: Draft; saved: Saved; edit: Edit; refusalAt: RefusalAt };
 
-function Scoring({ draft, saved, edit, refusalAt }: SectionProps) {
+export function Scoring({ draft, saved, edit, refusalAt }: SectionProps) {
   const kinds = Object.keys(draft.engine.min_increase);
   return (
     <>

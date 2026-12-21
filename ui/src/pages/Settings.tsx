@@ -43,8 +43,6 @@ export function isSettingsPage(page: string): page is SettingsPage {
 
 /** A side list of the subpages beside the one open; a list across the top on a narrow window. */
 export function SettingsLayout({ path, children }: { path: string; children: ReactNode }) {
-  const page = useRef<HTMLDivElement>(null);
-  useKeyColumn(page);
   return (
     <div className="settings-layout">
       <nav className="settings-side" aria-label="Settings">
@@ -62,10 +60,19 @@ export function SettingsLayout({ path, children }: { path: string; children: Rea
           })}
         </ul>
       </nav>
-      <div className="settings-page" ref={page}>
-        <KeyRuler />
-        {children}
-      </div>
+      <SettingsPane>{children}</SettingsPane>
+    </div>
+  );
+}
+
+/** Where settings are drawn: every row's control starts at one x, on every page. */
+export function SettingsPane({ children }: { children: ReactNode }) {
+  const pane = useRef<HTMLDivElement>(null);
+  useKeyColumn(pane);
+  return (
+    <div className="settings-page" ref={pane}>
+      <KeyRuler />
+      {children}
     </div>
   );
 }

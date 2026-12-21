@@ -94,7 +94,7 @@ Every page follows these rules. Each names what implements it. `design-check` (`
 45. Units are words: secs, mins, hrs, days, weeks, months, years. Data sizes and rates keep their short forms: MB, GB, MB/s, GB/h. A shown duration or age is singular for 1 (`1 hr`, `41 secs ago`). A product decision.
     `timeWord`, `timeAmount` (ui/src/units.ts), `durationLabel`, `momentLabel` (ui/src/words.ts).
 46. A Reset button is a glyph with no text. It is the one button without words. It keeps `aria-label="Reset"` and `title="Reset"`.
-    `ResetIconButton` (ui/src/icons.tsx).
+    `ResetIconButton` (ui/src/icons.tsx); on a Settings page every Reset stands in one column (`.field-value`, ui/src/style.css).
 47. A list to choose from marks what is held and what would be taken by the row's look; it has no column for that. A product decision.
     `ReleaseTable` (ui/src/release-table.tsx).
 48. A row ruled out for a number shows that number in a column. A reason with no number is a red tag in the row.

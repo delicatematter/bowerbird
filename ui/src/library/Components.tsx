@@ -1,6 +1,6 @@
 // The component library: every shared part drawn from fixed sample data, with its name and import. Not in the menu;
 // docs/components.md points here. A part shown here is the one the pages use.
-import { useState, type ReactNode, Fragment } from "react";
+import { useState, Fragment } from "react";
 import { Banner } from "../banner";
 import { BinButton } from "../bin";
 import { AskedMark, ButtonDanger, ButtonLink, ButtonPrimary, ButtonSecondary } from "../button";
@@ -9,12 +9,12 @@ import { ActionList } from "../action-list";
 import { ColumnTable } from "../columns";
 import { Comparisons } from "../comparison";
 import { Bar, Empty, ErrorBox, KindTag, Loading, Spinner, StatePill, Tags } from "../common";
-import { FieldError, FieldKey, PlainRow, UnitInput } from "../fields";
+import { FieldError, UnitInput } from "../fields";
 import { FileCopies, atOf } from "../file-copies";
 import { GoActiveDialog } from "../go-active";
 import { Help, tipText } from "../help";
 import { ResetIconButton } from "../icons";
-import { PageHead, SettingsGroup } from "../page-head";
+import { PageHead } from "../page-head";
 import { ProfileLevels } from "../profile-levels";
 import { Choice, FilterBar, FilterChips, TextFilter } from "../paged-list";
 import { ReleaseTable, type ReleaseRowView } from "../release-table";
@@ -27,8 +27,9 @@ import { RangeTrack, SizeFor } from "../range-track";
 import { GB as GB_UNIT, HOURS } from "../units";
 import { choiceWords, sizeLabel } from "../words";
 import { PALETTE_NAMES, lastPainted, paint } from "../palette";
+import { Part, Section } from "./part";
+import { SettingsSamples } from "./Settings";
 import sample from "./sample.json";
-
 
 const TYPES = ["display", "h1", "title", "h2", "name", "body", "control", "small", "tiny", "code", "entry"] as const;
 const TABLE_ROWS: { name: string; look?: string; seeders: number; bytes: number }[] = [
@@ -49,27 +50,6 @@ const COPIES: FileCopy[] = [
 function KeepSample() {
   const [kept, setKept] = useState<FileAt>();
   return <FileCopies files={COPIES} kept={kept} onKeep={(file) => setKept(atOf(file))} />;
-}
-
-function Part({ name, from, children }: { name: string; from: string; children: ReactNode }) {
-  return (
-    <div className="part">
-      <div className="part-head">
-        <span className="type-control tone-primary">{name}</span>
-        <code className="type-code tone-info">{from}</code>
-      </div>
-      <div className="part-body">{children}</div>
-    </div>
-  );
-}
-
-function Section({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <section className="panel parts">
-      <h2>{title}</h2>
-      {children}
-    </section>
-  );
 }
 
 const LEVELS: LevelSummary[] = [
@@ -405,29 +385,7 @@ export function Components() {
         </Part>
       </Section>
 
-      <Section title="Settings">
-        <Part name="SettingsGroup" from="page-head.tsx">
-          <SettingsGroup title="Account">
-            <div className="field">
-              <FieldKey plain name="Username" htmlFor="sample-username" />
-              <div className="field-value">
-                <input id="sample-username" defaultValue="keeper" />
-              </div>
-            </div>
-            <div className="field">
-              <FieldKey plain name="Sign-in" />
-              <div className="field-value">
-                <Switch on={on} label="Sign-in" onChange={setOn} />
-              </div>
-            </div>
-          </SettingsGroup>
-        </Part>
-        <Part name="PlainRow" from="fields.tsx">
-          <SettingsGroup title="Build">
-            <PlainRow name="Version">0.3.0</PlainRow>
-          </SettingsGroup>
-        </Part>
-      </Section>
+      <SettingsSamples />
 
       <Section title="Messages">
         <Part name="Banner" from="banner.tsx">

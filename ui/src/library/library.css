@@ -12,6 +12,11 @@
   border-top: 1px solid var(--line-faint);
 }
 
+.part.wide {
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-5);
+}
+
 .part-head {
   display: flex;
   flex-direction: column;

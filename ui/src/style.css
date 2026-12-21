@@ -1022,6 +1022,11 @@ main {
   margin: var(--space-10) 0 var(--space-5);
 }
 
+.section-title > .help-mark {
+  align-self: center;
+  margin-left: 0;
+}
+
 /* A list's heading and its Add share one line: the margin is the line's, so Add centers on the heading. */
 .list-head {
   display: flex;
@@ -1313,7 +1318,7 @@ main {
   gap: var(--space-7);
   min-height: var(--row-height);
   margin-bottom: var(--space-6);
-  padding: var(--space-2) var(--space-6) var(--space-2) var(--space-7);
+  padding: var(--space-2) var(--space-6);
   background: var(--panel);
   border-radius: var(--radius);
   box-shadow: 0 0 0 1px var(--line-faint);
@@ -3961,7 +3966,20 @@ td .download {
   grid-template-columns: repeat(auto-fill, min(calc(var(--key-col, 160px) + 420px), 100%));
   column-gap: var(--space-10);
   margin-bottom: var(--space-4);
-  padding: 0 var(--space-7);
+  /* Keys start where a table's cells do. */
+  padding: var(--space-2) var(--space-6);
+  position: relative;
+}
+
+/* The panel's own edge is the line over its first rows. */
+.settings-form::before,
+.config-item::before {
+  content: "";
+  position: absolute;
+  inset: var(--space-2) 0 auto;
+  z-index: var(--layer-raised);
+  height: 1px;
+  background: var(--panel);
 }
 
 /* Columns fill the card: a wider box elsewhere on the page leaves no empty room beside them.
@@ -3979,11 +3997,6 @@ td .download {
 .config-item > :not(.field),
 .field:has(.map-input, .list-input.has-rows, .table-scroll, textarea, .item-editor) {
   grid-column: 1 / -1;
-}
-
-.settings-form:has(> .field, > .field-group),
-.config-item:has(> .field, > .field-group) {
-  padding-bottom: var(--space-4);
 }
 
 .settings-form > .panel-head,
@@ -4230,8 +4243,14 @@ select {
   min-width: 6rem;
 }
 
+/* Reset stands in one column down the page: after the widest control. */
+.field-value:has(> .reset-button) {
+  max-width: calc(560px + var(--control) + var(--space-4));
+}
+
 .field-value > button.reset-button {
   flex: none;
+  margin-left: auto;
 }
 
 /* The bin after a sign-in value stays on its line. */
@@ -4297,8 +4316,9 @@ select {
   width: 100%;
 }
 
-.list-row > input {
-  flex: 0 1 calc(28ch + 26px);
+.list-row > input,
+.list-row > select {
+  flex: 0 1 16rem;
   min-width: 8rem;
 }
 
@@ -6529,6 +6549,8 @@ table.file-copies .file-copies-path {
 .unit-input select.unit-menu {
   min-height: 0;
   width: auto;
+  /* As wide as the unit picked, so the chevron follows every word at one gap. */
+  field-sizing: content;
   padding: var(--space-1) var(--space-8) var(--space-1) 0;
   border-color: transparent;
   background-color: transparent;

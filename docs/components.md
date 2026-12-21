@@ -1,6 +1,6 @@
 # Components
 
-Read this before building a page. Build from these; draw nothing by hand that one of them draws. `pnpm library` in ui/ opens the component library (`ui/library.html`, `ui/src/library/`): each part drawn from fixed sample data. It is a dev page, left out of the build. A new shared part goes there too. Rules are in [design-language.md](design-language.md); token values in its Tokens table.
+Read this before building a page. Build from these; draw nothing by hand that one of them draws. `pnpm library` in ui/ opens the component library (`ui/library.html`, `ui/src/library/`): each part drawn from fixed sample data. Its Settings views are the pages' own components on the samples in `library/answers.ts`. It is a dev page, left out of the build. A new shared part goes there too. Rules are in [design-language.md](design-language.md); token values in its Tokens table.
 
 Paths are under `ui/src/`.
 
@@ -20,6 +20,7 @@ Paths are under `ui/src/`.
 | Page head | A page's h1, its summary value, actions at the right, tabs below | `PageHead` from `page-head.tsx` | `--space-4` `--space-6` `--space-7` |
 | List head | A list's h2 with its `Add` at the right | `ListHead` from `page-head.tsx` | `--type-s` `--mono` `--control-s` |
 | Settings group | A group of settings: h2 above, rows in one panel; `one-column` keeps one setting a line | `SettingsGroup` from `page-head.tsx` | `--panel` `--raised` `--line-faint` `--radius` `--type-l` |
+| Settings pane | What Settings rows are drawn in: every control starts at one x, every Reset stands in one column | `SettingsPane` from `pages/Settings.tsx` | `--key-col` |
 | Banner | What keeps Bowerbird from working, on every page | `Banner` from `banner.tsx`; `HardErrors` from `hard-errors.tsx` draws it in `App` | `--red-ground` `--red` `--red-dim` `--error` |
 | Toast | The word after an action is done | `say`, `sayDone`, `sayChanged` from `notice.tsx` | `--sunken` `--ink` `--radius` `--type-m` |
 
@@ -29,7 +30,7 @@ Paths are under `ui/src/`.
 |---|---|---|---|
 | Setting row | One config key, its control and its `?` | `FieldEditor`, `FieldKey` from `fields.tsx` | `--key-col` `--line-faint` `--mono` `--pending` |
 | Rate limit rows | `rate_limit` of a Tracker or Adapter: plain rows, emptied to remove it | `RateLimitRows` from `rate-limit-rows.tsx` | as Setting row |
-| Save and Cancel | A page or dialog that collects edits | `DraftProvider` from `fields.tsx`; `SaveCancel` from `save-cancel.tsx` | `--pending` |
+| Save and Cancel | A page or dialog that collects edits | `DraftProvider`, `SaveBar` from `fields.tsx`; `SaveCancel` from `save-cancel.tsx` | `--pending` |
 | Secret field | Any password, key or token: empty or dots | `SecretBox` from `secret-box.tsx` | input tokens |
 | Unit after input | A number with its unit after the box; the unit is a menu where the value has more than one (time, calls, size, bitrate) | `UnitInput` from `fields.tsx`; units from `units.ts` | `--mono` `--faint` `--type-s` `--chevron` |
 | Add and Remove rows | A list value edited in its row | `ButtonSecondary` from `button.tsx`; `BinButton` with `remove` from `bin.tsx` | `--dim` `--error` `--raised` |

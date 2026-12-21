@@ -225,7 +225,8 @@ function useMode(): Mode | undefined {
   return info.status === "ready" ? info.value.mode : undefined;
 }
 
-function Page(props: {
+/** The page at `path`; the component library draws the Settings ones too. */
+export function Page(props: {
   path: string;
   mode: Mode | undefined;
   user: User;

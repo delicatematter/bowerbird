@@ -1,0 +1,262 @@
+// What the library's Settings pages read in place of a server: `answerCalls` answers their calls from the samples here.
+// settings-sample.json is a fresh bowerbird's `settings_get` and `config_schema` without descriptions and empty keys.
+import type {
+  SessionState,
+  AdapterContractAdapter,
+  AdapterContractOutput,
+  AdapterFixtureListOutput,
+  AdapterListOutput,
+  CompareTestOutput,
+  ConfigListOutput,
+  Field,
+  FeedListOutput,
+  JellyfinTestOutput,
+  MediaPathListOutput,
+  MediaPathStatus,
+  PlacementRule,
+  Profile,
+  ProfileListOutput,
+  ProfileSummary,
+  RelayAboutOutput,
+  Schedule,
+  ScheduleListOutput,
+  ScheduleName,
+  ScheduleRun,
+  SecretListOutput,
+  SettingsGetOutput,
+  SettingsSaveOutput,
+  SystemInfoOutput,
+  TitleListOutput,
+  TokenListOutput,
+  TrackerListOutput,
+  User,
+  UserListOutput,
+  WarningDetail,
+  WarningListOutput,
+} from "../types";
+import { withAt } from "../tree";
+import kept from "./settings-sample.json";
+
+type Slim = Partial<Omit<Field, "fields" | "item">> & Pick<Field, "shape"> & { fields?: Slim[]; item?: Slim };
+
+const whole = ({ fields = [], item, ...rest }: Slim): Field => ({
+  choice_names: [],
+  choices: [],
+  default: null,
+  description: null,
+  example: null,
+  expects: "",
+  key: "",
+  maximum: null,
+  minimum: null,
+  nullable: false,
+  pattern: null,
+  pinned: null,
+  required: false,
+  restarts: null,
+  ...rest,
+  fields: fields.map(whole),
+  item: item ? whole(item) : null,
+});
+
+const slim = kept as unknown as { settings: Slim[]; kinds: Record<string, Slim[]>; values: Record<string, unknown> };
+export const SETTINGS: Field[] = slim.settings.map(whole);
+export const KINDS: Record<string, Field[]> = Object.fromEntries(Object.entries(slim.kinds).map(([kind, fields]) => [kind, fields.map(whole)]));
+export const VALUES = slim.values;
+
+const AGO = "2026-12-20T18:00:00Z";
+const LATER = "2027-01-01T06:00:00Z";
+
+export const USER: User = { id: "user_1", email: "keeper@example.com", display_name: "Keeper", password: true, added_at: AGO };
+
+const LEVEL = { resolution: "1080p", min: "1GB/h", target: "3GB/h", max: "10GB/h" } as const;
+const PROFILE: Profile = { levels: [LEVEL] };
+export const PROFILES: ProfileListOutput = {
+  new_want_profile_id: "1080p",
+  profiles: [
+    {
+      id: "1080p",
+      item: PROFILE,
+      description: null,
+      origin: "builtin",
+      tolerance: "20%",
+      choose_after: "1h",
+      levels: [{ ...LEVEL, two_hours: { min: "2GB", target: "6GB", max: "20GB", on_target_min: "4.8GB", on_target_max: "7.2GB" } }],
+    } as ProfileSummary,
+  ],
+  remove_refused: {},
+  titles: { "1080p": 6 },
+};
+
+const PATHS: [id: string, placement: PlacementRule[]][] = [
+  ["standup", [{ kind: "film", tags: ["standup"] }]],
+  ["movies", [{ kind: "film" }]],
+  ["series", [{ kind: "show" }]],
+];
+
+const ITEMS: Record<string, Record<string, unknown>> = {
+  library: {
+    library: { media_paths: PATHS.map(([id, placement]) => ({ id, path: `/media/${id}`, placement })), default_for_films: "movies", default_for_shows: "series" },
+  },
+  tracker: { example: { adapter: "example", site: { url: "https://tracker.example.com/" }, username: "tracker.example.username", password: "tracker.example.password", searching: { film_points: 200 } } },
+  jellyfin_sink: {
+    den: { url: "http://jellyfin:8096", api_key: "jellyfin_sink.den.api_key" },
+    attic: { url: "http://attic:8096", api_key: "jellyfin_sink.attic.api_key" },
+  },
+};
+
+const mediaPath = (id: string, placement: PlacementRule[]): MediaPathStatus => ({
+  media_path_id: id,
+  path: `/media/${id}`,
+  placement,
+  covered_by: [],
+  default_for: id === "movies" ? ["film"] : id === "series" ? ["show"] : [],
+  effective_methods: ["hardlink"],
+  held: { bytes: 0, files: 0, titles: 0 },
+  remove_refused: [],
+  scanning: false,
+  storage: {},
+  takes_untagged: [],
+});
+
+const run = (outcome: string, more?: Partial<ScheduleRun>): ScheduleRun => ({
+  id: "schedule_run_1",
+  schedule_id: "schedule_1",
+  by: null,
+  cause: null,
+  failed: false,
+  finished_at: AGO,
+  outcome,
+  quota_resets_at: null,
+  started_at: AGO,
+  ...more,
+});
+
+const schedule = (name: ScheduleName, when: string, last: ScheduleRun | undefined, more?: Partial<Schedule>): Schedule => ({
+  id: `schedule_${name}`,
+  name,
+  when,
+  description: "",
+  on: true,
+  follows: false,
+  next_run_at: LATER,
+  running_since: null,
+  runs: last ? [last] : [],
+  ...more,
+});
+
+const SCHEDULES: Schedule[] = [
+  schedule("feed_poll", "15m", run("2 new")),
+  schedule("missing_search", "1d", run("the site answered 503", { failed: true })),
+  schedule("library_scan", "6h", run("0 new"), { running_since: AGO }),
+  schedule("title_refresh", "1d", undefined, { on: false, next_run_at: null }),
+];
+
+const warning = (kind: WarningDetail["kind"], more: Partial<WarningDetail>): WarningDetail => ({
+  id: `warning_${kind}`,
+  kind,
+  answers: [],
+  message: "",
+  parts: [],
+  paths: [],
+  raised_at: AGO,
+  reason: null,
+  title_want: null,
+  want_id: null,
+  ...more,
+});
+
+export const WARNINGS: WarningDetail[] = [
+  warning("scan_refused", { media_path_id: "standup", reason: "Folder missing" }),
+  warning("client_unavailable", { client: "off", reason: "no download client configured" }),
+];
+
+const CHECK = { passes: true, total: 4 };
+const RATE = { calls: "10/m", burst: 5 };
+
+const ANSWERS: Record<string, (input: { kind?: string }) => unknown> = {
+  adapter_contract: (): AdapterContractOutput => ({
+    adapter: {
+      id: "example",
+      origin: "builtin",
+      check: CHECK,
+      problems: [],
+      item: { name: "Example", url: "https://tracker.example.com/", rate_limit: RATE, search: ["film", "show"], sign_in: ["form"], source: "fn search_request(query) {\n    #{ url: query.url }\n}\n" },
+    } as unknown as AdapterContractAdapter,
+  }),
+  adapter_fixture_list: (): AdapterFixtureListOutput => ({ fixtures: [] }),
+  adapter_list: (): AdapterListOutput => ({
+    adapters: [
+      {
+        id: "example",
+        name: "Example",
+        origin: "builtin",
+        built_in_changed: false,
+        access: ["username", "password"],
+        check: CHECK,
+        rate_limit: RATE,
+        sign_in: ["form"],
+        url: "https://tracker.example.com/",
+        used_by: ["example"],
+        used_for: ["film", "show"],
+      },
+    ],
+  }),
+  compare_test: (): CompareTestOutput => ({ sonarr: "ready", radarr: null }),
+  config_list: ({ kind }): ConfigListOutput => ({
+    kinds: [{ kind: kind ?? "", folder: kind ?? "", items: Object.entries(ITEMS[kind ?? ""] ?? {}).map(([id, item]) => ({ id, item, errors: [] })) }],
+  }),
+  config_schema: () => ({ fields: KINDS }),
+  feed_list: (): FeedListOutput => ({ feeds: [] }),
+  jellyfin_test: (): JellyfinTestOutput => ({ sinks: { den: "ready", attic: "down" } }),
+  media_path_list: (): MediaPathListOutput => ({ held: { bytes: 0, files: 0, titles: 0 }, media_paths: PATHS.map(([id, placement]) => mediaPath(id, placement)), tags: ["standup"] }),
+  profile_list: () => PROFILES,
+  relay_about: (): RelayAboutOutput => ({ upstreams: [] }),
+  schedule_list: (): ScheduleListOutput => ({ schedules: SCHEDULES }),
+  secret_list: (): SecretListOutput => ({
+    secrets: ["qbittorrent.password", "compare.sonarr.api_key", "tracker.example.username", "tracker.example.password"].map((name) => ({ name, set: true, used_by: [{ by: "settings", field: name }] })),
+  }),
+  settings_get: (): SettingsGetOutput => ({ fields: SETTINGS, origins: {}, restarting: false, values }),
+  system_info: (): SystemInfoOutput => ({
+    certificate: { state: "active", expires_at: "2027-03-01T00:00:00Z" },
+    commit: "0123456789abcdef",
+    films_source: "relay",
+    shows_source: "relay",
+    hard_errors: [],
+    install_id: "0123456789abcdef0123456789abcdef",
+    mode: "shadow",
+    started_at: AGO,
+    version: "0.3.0",
+  }),
+  title_list: (): TitleListOutput => ({ all: 0, items: [], media_paths: [], next_offset: null, total: 0 }),
+  token_list: (): TokenListOutput => ({ mcp_url: "https://bowerbird.example.com/mcp", tokens: [{ id: "token_1", name: "Agent", user: USER.email, added_at: AGO, expires_at: LATER }] }),
+  tracker_list: (): TrackerListOutput => ({
+    trackers: [{ id: "example", name: "Example", rate_limit: RATE, seeding: { managed: false }, standing: "working" }],
+  }),
+  user_list: (): UserListOutput => ({ users: [USER] }),
+  warning_list: (): WarningListOutput => ({ items: WARNINGS, next_offset: null, total: WARNINGS.length }),
+};
+
+let values = VALUES;
+
+/** A settings save is kept until the page reloads; a Config item's is not. */
+function saved(input: { values?: Record<string, unknown> }): SettingsSaveOutput {
+  values = Object.entries(input.values ?? {}).reduce((all, [key, value]) => withAt(all, key, value) as Record<string, unknown>, values);
+  return { change: null, config: [], errors: [], restarting: false, secrets: [], settings: [] };
+}
+
+const OPERATION = /^\/api\/v1\/operations\/(\w+)$/;
+
+/** Answers every call of the page from the samples; one with no sample is refused in its error box. */
+export function answerCalls() {
+  const real = window.fetch;
+  window.fetch = async (to, init) => {
+    if (to === "/auth/session") return Response.json({ by_oidc: false, oidc: null, password_sign_in: true, setup: false, user: USER } satisfies SessionState);
+    const name = typeof to === "string" ? OPERATION.exec(to)?.[1] : undefined;
+    if (name === undefined) return real(to, init);
+    const input = JSON.parse(typeof init?.body === "string" ? init.body : "{}") as Record<string, never>;
+    if (name === "settings_save") return Response.json(saved(input));
+    const answer = ANSWERS[name];
+    return answer ? Response.json(answer(input)) : Response.json({ error: { kind: "unavailable", message: `No sample for ${name}` } }, { status: 503 });
+  };
+}

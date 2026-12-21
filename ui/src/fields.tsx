@@ -354,15 +354,7 @@ export function DraftProvider({ children, onSaved }: { children: ReactNode; onSa
     setTried(false);
   };
 
-  // The top bar stays, drawn disabled with nothing changed, so an edit moves no head action beside it (rule 34).
-  const bar = (where: "top" | "bottom") =>
-    (changes > 0 || where === "top") && (
-      <div className={`save-bar ${where}${changes > 0 ? "" : " idle"}`}>
-        {/* The top bar keeps the count's room while it is empty, so the head beside it never runs under it. */}
-        {(changes > 0 || where === "top") && <span className="changed-count">{changes > 0 && `${changes} changed`}</span>}
-        <SaveCancel disabled={saving} idle={changes === 0} onSave={savePage} onCancel={cancel} />
-      </div>
-    );
+  const bar = (where: "top" | "bottom") => <SaveBar where={where} changes={changes} saving={saving} onSave={savePage} onCancel={cancel} />;
 
   // Enter in a Field or a Schedule's row saves and Escape cancels, as in a form; a key in a form of its own, or
   // an Add box, is not ours.
@@ -413,6 +405,20 @@ export function DraftProvider({ children, onSaved }: { children: ReactNode; onSa
         </div>
       )}
     </DraftContext.Provider>
+  );
+}
+
+/** A page's count of changes, Save and Cancel, beside its head and again under its rows. */
+export function SaveBar(props: { where: "top" | "bottom"; changes: number; saving: boolean; onSave: Parameters<typeof SaveCancel>[0]["onSave"]; onCancel: () => void }) {
+  const { where, changes } = props;
+  // The top bar stays, drawn disabled with nothing changed, so an edit moves no head action beside it (rule 34).
+  if (changes === 0 && where === "bottom") return null;
+  return (
+    <div className={`save-bar ${where}${changes > 0 ? "" : " idle"}`}>
+      {/* The top bar keeps the count's room while it is empty, so the head beside it never runs under it. */}
+      <span className="changed-count">{changes > 0 && `${changes} changed`}</span>
+      <SaveCancel disabled={props.saving} idle={changes === 0} onSave={props.onSave} onCancel={props.onCancel} />
+    </div>
   );
 }
 
@@ -599,7 +605,7 @@ const UNSET = "unset";
 
 /**
  * A whole key, breaking only after a `.`, never inside a name (#2007); `children`, its marks, stay on its last line.
- * `origin` may wrap under it, so only the key's last name sets the column width (#2179). `htmlFor`: the input it labels. `plain`: a name for something that is no setting, in label type, not code.
+ * `htmlFor`: the input it labels. `plain`: a name for something that is no setting, in label type, not code.
  */
 export function FieldKey(props: { name: string; plain?: boolean; htmlFor?: string; children?: ReactNode; origin?: ReactNode }) {
   const pieces = props.name.split(/(?<=\.)/);
@@ -630,8 +636,8 @@ export function FieldKey(props: { name: string; plain?: boolean; htmlFor?: strin
       <span className="key-end">
         <code>{last}</code>
         {props.children}
+        {props.origin}
       </span>
-      {props.origin && <> {props.origin}</>}
     </Box>
   );
 }
