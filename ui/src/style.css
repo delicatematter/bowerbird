@@ -282,6 +282,8 @@ button.remove,
 .compare-heads,
 .card-name,
 th,
+.organizer-row.organizer-head,
+.compare-heads,
 .media-column-head,
 .import-step legend,
 .tracker-section > h2,
@@ -373,7 +375,6 @@ h3,
 .compare-first,
 .comparison > summary,
 .slant-name,
-.organizer-row.organizer-head,
 .organizer-picks button.link,
 button.link.organizer-finding-word,
 .organizer-foot,
@@ -2674,14 +2675,6 @@ td .field-error {
   }
 }
 
-.history .table-scroll {
-  margin: 0 var(--space-3) var(--space-3);
-}
-
-.season .episodes {
-  margin: 0 var(--space-2) var(--space-3);
-  width: calc(100% - 8px);
-}
 
 .episodes td {
   height: var(--row-height);
@@ -2875,6 +2868,19 @@ table:not(.rows) > tbody > tr.more:hover {
 table:not(.rows) > tbody > tr.more > td {
   height: auto;
   padding-block: var(--space-6);
+}
+
+/* A table that is a framed panel's body shares the panel's frame, so no frame stands inside a frame. */
+:is(.season > table, .season > .table-scroll > table) {
+  border: 0;
+  border-top: 1px solid var(--line-faint);
+  border-radius: 0 0 var(--radius) var(--radius);
+  background: none;
+}
+
+.season table > :is(thead, tbody) > tr:first-child > * {
+  border-top-left-radius: 0;
+  border-top-right-radius: 0;
 }
 
 .tag.tone-bad {
@@ -5668,15 +5674,41 @@ tr:hover > td.row-actions > .confirm {
   grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) minmax(0, 2fr);
   grid-template-rows: repeat(var(--lines, 1), auto);
   column-gap: var(--space-8);
-  padding: var(--space-5) 0;
+  padding: var(--space-5) var(--space-6);
   border-top: 1px solid var(--line-faint);
 }
 
-/* Heads its columns as a table head does. */
-.compare-heads {
-  padding: 0 0 var(--space-3);
+/* A grid, not a <table>, so the two sides' lines align; it wears the table's look (rule 51). */
+.compare-rows {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+}
+
+.compare-rows > .compare-row:nth-child(even) {
+  background: var(--row);
+}
+
+.compare-rows > .compare-row:nth-child(odd) {
+  background: var(--row-alt);
+}
+
+.compare-rows > .compare-row:hover {
+  background: var(--row-hover);
+}
+
+.compare-rows > .compare-row:last-child {
+  border-bottom-right-radius: calc(var(--radius) - 1px);
+  border-bottom-left-radius: calc(var(--radius) - 1px);
+}
+
+.compare-rows > .compare-row.compare-heads {
+  padding-block: var(--space-5);
   border-top: 0;
   border-bottom: 1px solid var(--line-strong);
+  border-top-left-radius: calc(var(--radius) - 1px);
+  border-top-right-radius: calc(var(--radius) - 1px);
+  background: var(--raised);
   color: var(--ink);
   font-weight: 600;
 }
@@ -5745,9 +5777,13 @@ tr:hover > td.row-actions > .confirm {
   gap: var(--space-2) var(--space-3);
 }
 
+/* The table's expanded row: on panel ground, out to the row's edges. */
 .compare-opened {
   grid-column: 1 / -1;
-  padding-top: var(--space-4);
+  margin: var(--space-4) calc(-1 * var(--space-6)) calc(-1 * var(--space-5));
+  padding: var(--space-6);
+  border-top: 1px solid var(--line-faint);
+  background: var(--panel);
 }
 
 .compare-opened .story {
@@ -6158,13 +6194,16 @@ tr:hover > td.row-actions > .confirm {
   transform-origin: 0 100%;
 }
 
+/* The frame starts at the head row; content-box keeps head and rows on the same columns inside it. */
 .organizer-row.organizer-head {
-  height: 36px;
+  box-sizing: content-box;
+  height: var(--row-height-dense);
+  border: 1px solid var(--line);
+  border-bottom-color: var(--line-strong);
   border-radius: var(--radius) var(--radius) 0 0;
-  box-shadow: inset 0 1px 0 var(--line-faint);
-  border-bottom: 1px solid var(--line-faint);
-  color: var(--faint);
-  font-weight: 500;
+  background: var(--raised);
+  color: var(--ink);
+  font-weight: 600;
 }
 
 .organizer-head > * {
@@ -6199,6 +6238,12 @@ tr:hover > td.row-actions > .confirm {
 
 .organizer-body {
   position: relative;
+  box-sizing: content-box;
+  min-width: var(--org-width);
+  border: 1px solid var(--line);
+  border-top: 0;
+  border-radius: 0 0 var(--radius) var(--radius);
+  background: var(--panel);
   user-select: none;
 }
 
@@ -6288,6 +6333,7 @@ button.link.organizer-planned,
   color: var(--pending);
 }
 
+/* A row's expanded view: the table's `tr.more` ground. */
 .organizer-files {
   position: absolute;
   right: 0;
@@ -6297,7 +6343,7 @@ button.link.organizer-planned,
   justify-content: center;
   padding: 0 var(--space-6) 0 76px;
   border-bottom: 1px solid var(--line-faint);
-  background: var(--sunken);
+  background: var(--panel);
 }
 
 .organizer-file {

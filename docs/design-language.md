@@ -104,7 +104,7 @@ Every page follows these rules. Each names what implements it. `design-check` (`
 50. What Bowerbird recommends has one look: `--recommended`.
     `--recommended` and `--recommended-ink` (style.css).
 51. Every table is one table: a framed panel, a raised head, a rule after a row-head column, rows alternating `--row` and `--row-alt`, and the same selected, recommended, off and expanded rows. No page has its own table look. A product decision.
-    The Tables block in style.css styles bare `table`, so every table gets it; row classes `selected`, `recommended`, `off`, `more`; a bad value `.tone-bad`. The Organizer's virtual rows read the same tokens.
+    The Tables block in style.css styles bare `table`, so every table gets it; row classes `selected`, `recommended`, `off`, `more`; a bad value `.tone-bad`. The Organizer (virtual rows) and the Compare list (paired lines) are grids that wear the same frame, head, rows and expanded-row ground. A table that is a framed panel's body (a season) shares the panel's frame.
 52. A red fill is `--red`. Error text on the dark page is `--error`, lighter so small words stay readable.
     style.css.
 53. A new look is a new token, defined once, or it is an existing token.
