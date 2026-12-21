@@ -33,9 +33,9 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// The account's key, with the email it was made with.
-pub(crate) const ACCOUNT: &str = "auth.lets_encrypt.account";
+pub(crate) const ACCOUNT: &str = "server.lets_encrypt.account";
 /// The certificate chain and its key.
-pub(crate) const CERTIFICATE: &str = "auth.lets_encrypt.certificate";
+pub(crate) const CERTIFICATE: &str = "server.lets_encrypt.certificate";
 /// What reads both, in `secret_list`.
 pub(crate) const USE: &str = "lets_encrypt";
 

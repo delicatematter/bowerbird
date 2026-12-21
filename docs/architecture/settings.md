@@ -106,7 +106,7 @@ The two file switches left `engine` for their own `storage` section, shown on Se
 | `storage.take_files_it_cannot_check` | `storage.allow_unchecked_files` |
 | Library `ask_before_dropping_more_than` | `ask_when_missing_more_than` |
 
-An older key in `settings.yaml` is left out as unknown, and its Warning names it. An instance with `serve.mode: shadow` there starts Active, so set `server.mode` before the upgrade. Three environment names a deploy sets stay: `BOWERBIRD_SERVE__LISTEN`, `BOWERBIRD_SERVE__MODE` and `BOWERBIRD_AUTH__PUBLIC_URL` set `server.listen`, `server.mode` and `server.public_url` (`KEPT_ENV`). A stored `feed_poll` Schedule reads as `new_releases`. The metrics keep `feed_poll` in their names, and the Secrets of Let's Encrypt keep `auth.lets_encrypt.*`.
+An older key in `settings.yaml` is left out as unknown, and its Warning names it. An instance with `serve.mode: shadow` there starts Active, so set `server.mode` before the upgrade. Three environment names a deploy sets stay: `BOWERBIRD_SERVE__LISTEN`, `BOWERBIRD_SERVE__MODE` and `BOWERBIRD_AUTH__PUBLIC_URL` set `server.listen`, `server.mode` and `server.public_url` (`KEPT_ENV`). A stored `feed_poll` Schedule reads as `new_releases`. The metrics are `bowerbird_new_releases_failing` and `bowerbird_new_releases_failures_total`, and the Secrets of Let's Encrypt `server.lets_encrypt.*`: a certificate stored under the old name is not read, and a new one is requested.
 **Over:** a key named after the area of the code that reads it; new environment names, which a deploy's image and manifest would have to change with the build.
 **Because:** a person looks for a setting by where it is shown and what it does.
 

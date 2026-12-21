@@ -331,7 +331,7 @@ impl Engine {
 
     async fn poll_failed(&self, id: &IndexerId, error: &OperationError, now: i64) {
         tracing::warn!(indexer_id = %id, error = %error.message, "polling a Feed");
-        metrics::counter!("bowerbird_feed_poll_failures_total", "indexer" => id.to_string())
+        metrics::counter!("bowerbird_new_releases_failures_total", "indexer" => id.to_string())
             .increment(1);
         if let Some(cause) = failing_cause(error) {
             self.indexer_failed(id, cause, error.message.clone()).await;

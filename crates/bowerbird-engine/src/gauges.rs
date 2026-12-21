@@ -88,7 +88,7 @@ impl Engine {
             let stored = feeds.iter().find(|stored| stored.indexer_id == id);
             let indexer = id.to_string();
             let poll_failing = stored.is_some_and(|s| s.row.error.is_some());
-            metrics::gauge!("bowerbird_feed_poll_failing", "indexer" => indexer.clone())
+            metrics::gauge!("bowerbird_new_releases_failing", "indexer" => indexer.clone())
                 .set(f64::from(u8::from(poll_failing)));
             let failing = stored.is_some_and(|s| s.failing.is_some());
             metrics::gauge!("bowerbird_indexer_failing", "indexer" => indexer.clone())

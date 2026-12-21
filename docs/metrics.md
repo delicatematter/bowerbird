@@ -29,7 +29,7 @@
 | `bowerbird_refusals_total` | `cause` | Why are Releases refused? |
 | `bowerbird_events_total` | `event` | What is happening (grabs, placements, Warnings)? |
 | `bowerbird_indexer_last_read_age_seconds` | `indexer` | When did each Feed last read? |
-| `bowerbird_feed_poll_failing` | `indexer` | Is its last Feed poll failing? |
+| `bowerbird_new_releases_failing` | `indexer` | Is its last Feed poll failing? |
 | `bowerbird_indexer_failing` | `indexer` | Is it failing (signed out, turning down links, or its Adapter out of step)? |
 | `bowerbird_indexer_gap_open` | `indexer` | Is the backlog search catching up after a missed stretch of Feed? |
 | `bowerbird_indexer_requests_total` | `indexer`, `outcome`: `ok`, `client_error`, `rate_limited`, `server_error`, `failed` | How does each Tracker answer the requests that went? `failed`: no answer at all. |
@@ -38,7 +38,7 @@
 | `bowerbird_rate_limit_paused` | `service`: a Tracker, a Metadata source, an Import's source, or a relay address | Is the service paused (a 429, a 503 with Retry-After, or any 5xx from a Metadata source or relay)? |
 | `bowerbird_feed_releases_seen_total` | `indexer` | Is the Feed bringing anything? New Releases each Feed poll read; a Release a search found is not counted. |
 | `bowerbird_feed_releases_matched_total` | `indexer` | Is the Feed bringing anything we want? Of the Releases seen, the ones that started a Job. |
-| `bowerbird_feed_poll_failures_total` | `indexer` | How often does a Feed poll fail? |
+| `bowerbird_new_releases_failures_total` | `indexer` | How often does a Feed poll fail? |
 | `bowerbird_indexer_search_failures_total` | `indexer` | Which Tracker fails its searches? Each Job search that failed; an empty answer is no failure. |
 | `bowerbird_indexer_listings_dropped_total` | `indexer`, `reason` | Is an Adapter out of step with its site? Listings the contract check dropped. |
 | `bowerbird_indexer_rate_limit_waits_total` | `indexer` | Are we queuing on, paused by, or out of daily quota on a rate limit? |
