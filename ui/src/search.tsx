@@ -56,6 +56,7 @@ import {
   NO_MEDIA_PATH_LABEL,
   NUMBERING_TAGS,
   RELEASE_CHOICE_LABEL,
+  WANTED_LABEL,
   PART_STATE_LABEL,
   WANT_STATE_LABEL,
   countOf,
@@ -301,6 +302,7 @@ export function SearchBar() {
                   active={at === current}
                   added={added[key]}
                   onChoose={() => choose(row)}
+                  onHover={() => setActiveKey(row.key)}
                   onAsked={go}
                 />
               );
@@ -387,6 +389,8 @@ function ResultRow(props: {
   active: boolean;
   added?: Added;
   onChoose: () => void;
+  /** The pointer moved over the row: it takes the highlight the arrow keys move. */
+  onHover: () => void;
   /** Asked again: to the Want's page. */
   onAsked: (path: string) => void;
 }) {
@@ -395,7 +399,14 @@ function ResultRow(props: {
   let state: ReactNode;
   // Inside the row's button, which a question mark cannot be.
   const wanted = added?.status === "added" ? added.want.state : known?.want_state;
-  if (wanted) state = <StatePill state={wanted} label={WANT_STATE_LABEL[wanted]} />;
+  // "No Tracker" says why nothing is searched, not what the Title is: the row names the Title's state.
+  if (wanted === "no_tracker")
+    state = known?.held ? (
+      <StatePill state="available" label={PART_STATE_LABEL.available} />
+    ) : (
+      <StatePill state="searching" label={WANTED_LABEL} />
+    );
+  else if (wanted) state = <StatePill state={wanted} label={WANT_STATE_LABEL[wanted]} />;
   else if (known?.held) state = <StatePill state="available" label={PART_STATE_LABEL.available} />;
   else
     state = (
@@ -412,6 +423,7 @@ function ResultRow(props: {
       aria-selected={active}
       className={active ? "search-row on" : "search-row"}
       data-from={row.from}
+      onMouseMove={active ? undefined : props.onHover}
     >
       <div className="search-line">
         <button type="button" className="search-main" disabled={added?.status === "adding"} onClick={props.onChoose}>
