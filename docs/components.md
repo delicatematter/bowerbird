@@ -65,7 +65,7 @@ Paths are under `ui/src/`.
 | Table look | Any table | `table.list` (things) or `table.data` (facts); `stack` stacks on narrow screens | `--panel` `--line-faint` `--radius`; rows as above |
 | Connection columns | Name, Secrets, Address, State | `ColumnTable` with `CONNECTION_COLUMNS` from `columns.tsx`; `SecretsCell`, `AddressCell` from `secrets-column.tsx` | `--row` `--row-alt` |
 | Release table | Releases to choose from; held and taken by look | `ReleaseTable` from `release-table.tsx` | `--selected` `--recommended` `--ruled-out` `--red-text` `--red-dim` |
-| Held against chosen | A decision's reason and comparison | `Comparisons`, `FileCompared` from `comparison.tsx` | `--type-s` `--dim` `--faint` |
+| Held against chosen | A decision's reason line over its table, open: only the facts that differ, never the Tracker; a show's episodes averaged to one per season (`bySeason`, `comparison-season.ts`) | `Comparisons`, `FileCompared`, `HeldFacts` from `comparison.tsx` | `.comparison-table`: `--raised` `--ink` header, `--line-strong` rule after the fact column and between the sides, `--dim` cells, the deciding row `--ink` |
 | Toolbar | Search box, sort, `Filters` | `TextFilter`, `FilterChips`, `usePagedList`, `MoreOnScroll` from `paged-list.tsx` | `--control-s` `--type-s` `--selected` |
 | Open and close list | A list with a chevron, eight rows then scroll | `TaskBar` from `task-bar.tsx` | `--chevron` `--row-height-tight` |
 

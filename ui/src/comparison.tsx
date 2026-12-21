@@ -1,11 +1,10 @@
 // #2488: a Release held against a file, everywhere one is shown: its line, and opened, the table.
 // #2923: a video refused after download, held against the file it would replace, in the same table.
 import type { ReactNode } from "react";
+import { bySeason, shownFacts } from "./comparison-season.ts";
 import type { Comparison, Fact, Facts, FileComparison } from "./types";
-import { useNames } from "./tracker-names";
 import {
   COMPARISON_COLUMN_LABEL,
-  DECIDED_LABEL,
   FACT_LABEL,
   FACTS,
   FILE_FACT_LABEL,
@@ -13,26 +12,24 @@ import {
   factCell,
   fileFactLines,
   reasonLine,
-  scoreParts,
   targetLabel,
 } from "./words";
 
-/** Each comparison's reason line; opened, held against the Release one row per fact, the deciding row marked. */
+/** Each comparison's reason line over its table, open: a show's one per season, only the facts that differ. */
 export function Comparisons({ compared }: { compared: Comparison[] }) {
-  const names = useNames();
   if (compared.length === 0) return null;
   return (
     <div className="comparisons">
-      {compared.map((comparison, index) => (
-        <details key={index} className="comparison">
+      {bySeason(compared).map((comparison, index) => (
+        <details key={index} className="comparison" open>
           <summary>
             <code>{reasonLine(comparison)}</code>
           </summary>
           <FactTable
             columns={[COMPARISON_COLUMN_LABEL.held, COMPARISON_COLUMN_LABEL.release]}
-            rows={FACTS.map((fact) => ({
+            rows={shownFacts(comparison).map((fact) => ({
               label: FACT_LABEL[fact],
-              cells: [comparison.held, comparison.release].map((side, at) => <Cell key={at} fact={fact} side={side} tracker={names.tracker} />),
+              cells: [comparison.held, comparison.release].map((side, at) => <Cell key={at} fact={fact} side={side} />),
               decided: comparison.decided === fact,
             }))}
           />
@@ -46,14 +43,17 @@ export function Comparisons({ compared }: { compared: Comparison[] }) {
 export function FileCompared({ compared, line }: { compared: FileComparison; line: string }) {
   const { held } = compared;
   const sides = held ? [held, compared.new] : [compared.new];
+  const lines = (fact: (typeof FILE_FACTS)[number], side: (typeof sides)[number]) => fileFactLines(fact, side).join("\n");
+  // Beside a held file, only what differs and what decided; the video alone shows every fact.
+  const facts = FILE_FACTS.filter((fact) => !held || fact === compared.decided || lines(fact, held) !== lines(fact, compared.new));
   return (
-    <details className="comparison">
+    <details className="comparison" open>
       <summary>
         <code>{line}</code>
       </summary>
       <FactTable
         columns={held ? [COMPARISON_COLUMN_LABEL.held, COMPARISON_COLUMN_LABEL.new] : [COMPARISON_COLUMN_LABEL.new]}
-        rows={FILE_FACTS.map((fact) => ({
+        rows={facts.map((fact) => ({
           label: FILE_FACT_LABEL[fact],
           cells: sides.map((side, at) => (
             <td key={at} className="side">
@@ -71,11 +71,11 @@ export function FileCompared({ compared, line }: { compared: FileComparison; lin
 
 type Row = { label: string; cells: ReactNode[]; decided?: boolean };
 
-/** The one comparison table: a row per fact, a column per side, the deciding row marked at its label. */
+/** The one held-against table (docs/components.md): a row per fact, a column per side, the deciding row lit. */
 function FactTable({ columns, rows }: { columns: string[]; rows: Row[] }) {
   return (
     <div className="table-scroll">
-      <table className="data comparison-table">
+      <table className="comparison-table">
         {columns.length > 0 && (
           <thead>
             <tr>
@@ -91,10 +91,7 @@ function FactTable({ columns, rows }: { columns: string[]; rows: Row[] }) {
         <tbody>
           {rows.map((row) => (
             <tr key={row.label} className={row.decided ? "decided" : undefined}>
-              <th scope="row">
-                {row.label}
-                {row.decided && <span className="decided-mark">{DECIDED_LABEL}</span>}
-              </th>
+              <th scope="row">{row.label}</th>
               {row.cells}
             </tr>
           ))}
@@ -104,12 +101,11 @@ function FactTable({ columns, rows }: { columns: string[]; rows: Row[] }) {
   );
 }
 
-/** One side's fact; a score lists its parts under its total (#2657), a size its own Level's target (#2889). */
-function Cell({ fact, side, tracker }: { fact: Fact; side: Facts; tracker: (id: string) => string }) {
+/** One side's fact; a size with its own Level's target under it (#2889). */
+function Cell({ fact, side }: { fact: Fact; side: Facts }) {
   return (
     <td className="side">
-      {factCell(fact, side, tracker)}
-      {fact === "score" && side.score && side.score.parts.length > 0 && <div className="muted">{scoreParts(side.score, side.level)}</div>}
+      {factCell(fact, side)}
       {fact === "size" && side.target && <div className="muted comparison-target">{targetLabel(side.target)}</div>}
     </td>
   );
@@ -117,17 +113,16 @@ function Cell({ fact, side, tracker }: { fact: Fact; side: Facts; tracker: (id: 
 
 /** What is held, where nothing was chosen to hold against it: the held column alone. */
 export function HeldFacts({ held }: { held: Facts }) {
-  const names = useNames();
   return (
-    <details className="comparison">
+    <details className="comparison" open>
       <summary>
         <code>{COMPARISON_COLUMN_LABEL.held}: {factCell("level", held)}</code>
       </summary>
       <FactTable
         columns={[]}
-        rows={FACTS.map((fact) => ({
+        rows={FACTS.filter((fact) => fact !== "tracker").map((fact) => ({
           label: FACT_LABEL[fact],
-          cells: [<Cell key={fact} fact={fact} side={held} tracker={names.tracker} />],
+          cells: [<Cell key={fact} fact={fact} side={held} />],
         }))}
       />
     </details>

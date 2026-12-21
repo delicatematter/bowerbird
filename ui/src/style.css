@@ -5798,34 +5798,54 @@ tr:hover > td.row-actions > .confirm {
   color: var(--dim);
 }
 
+/* The held-against table (components.md): a strong header, a rule after the fact column and between the sides. */
 .comparison-table {
   width: auto;
   margin: var(--space-2) 0;
+  font-family: var(--text);
   font-size: var(--type-s);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-s);
+  border-collapse: separate;
+  border-spacing: 0;
+  overflow: hidden;
+}
+
+.comparison-table th,
+.comparison-table td {
+  height: auto;
+  padding: var(--space-3) var(--space-6);
+  vertical-align: top;
+}
+
+.comparison-table thead th {
+  background: var(--raised);
+  color: var(--ink);
+  font-weight: 600;
+  border-bottom: 1px solid var(--line-strong);
 }
 
 .comparison-table th[scope="row"] {
-  color: var(--faint);
-  font-weight: normal;
-  text-align: left;
+  color: var(--dim);
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.comparison-table th[scope="row"],
+.comparison-table thead th:first-child {
+  border-right: 1px solid var(--line-strong);
 }
 
 .comparison-target {
   white-space: nowrap;
 }
 
-/* #2999: the sides read as two columns, not one cell; the deciding row is marked at its label, not underlined. */
 .comparison-table .side {
   min-width: 11rem;
-  padding-left: var(--space-8);
 }
 
 .comparison-table .side + .side {
-  border-left: 1px solid var(--line-hover);
-}
-
-.comparison-table th.side {
-  text-align: left;
+  border-left: 1px solid var(--line-strong);
 }
 
 .comparison-table td {
@@ -5835,11 +5855,6 @@ tr:hover > td.row-actions > .confirm {
 .comparison-table tr.decided th[scope="row"],
 .comparison-table tr.decided td {
   color: var(--ink);
-}
-
-.decided-mark {
-  margin-left: var(--space-4);
-  color: var(--attention);
 }
 
 /* ---- The Adapter page (#1821): the header's panels in one column, Source and its fixtures in the other. */

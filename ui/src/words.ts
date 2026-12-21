@@ -598,9 +598,7 @@ export const FACT_LABEL: Record<Fact, string> = {
 };
 
 /** A comparison's columns: the held file against a Release, or against a downloaded video (#2923). */
-export const COMPARISON_COLUMN_LABEL = { held: "Held", release: "Release", new: "Downloaded" } as const;
-
-export const DECIDED_LABEL = "decided";
+export const COMPARISON_COLUMN_LABEL = { held: "Existing", release: "Release", new: "Downloaded" } as const;
 
 const UNKNOWN_FACT = "unknown";
 export const INCOMPLETE_WORD = "Incomplete";
