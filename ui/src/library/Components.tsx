@@ -23,7 +23,8 @@ import { Switch } from "../switch";
 import { TitleCard } from "../title-card";
 import type { Comparison, FileAt, FileCopy, LevelSummary, PlannedChoice, ShadowPlanOutput, TitleSummary } from "../types";
 import { GB as GB_UNIT, HOURS } from "../units";
-import { sizeLabel } from "../words";
+import { choiceWords, sizeLabel } from "../words";
+import { PALETTE_NAMES, lastPainted, paint } from "../palette";
 import sample from "./sample.json";
 
 
@@ -132,10 +133,30 @@ export function Components() {
   const [name, setName] = useState("");
   const [sort, setSort] = useState("added");
   const [going, setGoing] = useState(false);
+  const [palette, setPalette] = useState(lastPainted);
   const cards = sample.cards as unknown as TitleSummary[];
   return (
     <section className="components-page">
       <PageHead title="Components" />
+
+      <Section title="Palette">
+        <Part name="pages.palette" from="palettes.json">
+          <Segmented label="Palette" radio>
+            {PALETTE_NAMES.map((name) => (
+              <Segment
+                key={name}
+                on={name === palette}
+                onClick={() => {
+                  paint(name);
+                  setPalette(name);
+                }}
+              >
+                {choiceWords(name)}
+              </Segment>
+            ))}
+          </Segmented>
+        </Part>
+      </Section>
 
       <Section title="Text">
         <Part name=".type-*" from="style.css">

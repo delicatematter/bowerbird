@@ -14,8 +14,8 @@ Every page follows these rules. Each names what implements it. `design-check` (`
    `FieldEditor`, `FieldKey` (ui/src/fields.tsx).
 6. On or off is the `Switch`, the sliding switch that is red when on ; a number is an input with its unit after it.
    `Switch` (ui/src/switch.tsx), red when on.
-7. An edited row carries the edited mark, and the mark is red: a change that is pending and not applied is marked red on every page, the edited mark of a row or a cell and a count of pending changes alike. An error stays told apart by its word and its box. A page saves the way every other Settings page saves.
-   `FieldEditor` (`.field.changed`); the red is `--pending` (ui/src/style.css), `.tone-pending` as text, read by `.field.changed`, `tr.changed`, `.changed-count` and the Organizer's marks; `DraftProvider` (fields.tsx) and `SaveCancel` (ui/src/save-cancel.tsx).
+7. An edited row carries the edited mark in `--pending`: a change that is pending and not applied is marked so on every page, the edited mark of a row or a cell and a count of pending changes alike. An error stays told apart by its word and its box. A page saves the way every other Settings page saves.
+   `FieldEditor` (`.field.changed`); the color is `--pending` (ui/src/style.css), `.tone-pending` as text, read by `.field.changed`, `tr.changed`, `.changed-count` and the Organizer's marks; `DraftProvider` (fields.tsx) and `SaveCancel` (ui/src/save-cancel.tsx).
 8. A hint is one plain sentence behind a `?`, a line has at most one `?`, and a hint never mentions a default or that nothing is saved.
 8a. A hint says what the key does not say; a key that explains itself has no `?`.
    `Help` (ui/src/help.tsx); `HelpMark`, `StateMarks` (fields.tsx).
@@ -81,7 +81,7 @@ Every page follows these rules. Each names what implements it. `design-check` (`
     ui/src/pages/Organizer.tsx, ui/src/pages/Tuner.tsx.
 39. A page uses no internal term.
     The words in ui/src/words.ts; `copy-check`.
-40. A kind (film, show) is told by a glyph or a shape, never by color alone.
+40. A kind (film, show) is told by a glyph or a shape, never by color.
     `KindTag`, `KindMark` (common.tsx).
 41. While something is fetched, the page shows a spinner or a progress line where the result will be. A product decision.
     `Loading` (common.tsx).
@@ -116,28 +116,29 @@ Every page follows these rules. Each names what implements it. `design-check` (`
 
 ## Tokens
 
-Read this before touching ui/. Every value is in the theme block (`:root`) of ui/src/style.css.
+Read this before touching ui/. Colors come from the palette the setting `pages.palette` names: each palette in ui/src/palettes.json sets every color token, and ui/src/palette.ts paints it onto `:root`. The values below are Screening room's, the default. A new color token goes into every palette. Every other value is in the theme block (`:root`) of ui/src/style.css.
 
 | Role | Token | Value |
 |---|---|---|
-| Surfaces | `--page` `--sunken` `--panel` `--raised` | #08080a #0c0c0e #111215 #1a1b1f |
-| Table rows | `--row` `--row-alt` `--row-hover` | #111215 #17181b #1d1e22 |
-| Film strip | `--film-base` `--film-frame` | #0f1013 #17181d |
-| Lines | `--line-faint` `--line` `--line-strong` `--line-hover` `--line-bright` | #1a1b1f #26272c #303137 #3a3b41 #45464d |
-| Text | `--ink` `--dim` `--faint` | #f1f1f3 #a3a5ad #868891 |
-| Selected, current, active, held | `--selected` / `--selected-ink` | #ead9b6 / #14110b |
-| Recommended | `--recommended` / `--recommended-ink` | #17442e / #eafff1 |
-| Red fill, error text | `--red` `--error` | #9c1723 #f0505e |
-| Red ground, red line | `--red-ground` `--red-dim` | #1a0a0d #3a1217 |
-| Pending, not applied (rule 7) | `--pending` | = `--error` |
+| Surfaces | `--page` `--sunken` `--panel` `--raised` | #080808 #0c0c0c #121212 #1b1b1b |
+| Table rows | `--row` `--row-alt` `--row-hover` | #121212 #181818 #1e1e1e |
+| Film strip | `--film-base` `--film-frame` | #101010 #181818 |
+| Lines | `--line-faint` `--line` `--line-strong` `--line-hover` `--line-bright` | #1b1b1b #272727 #313131 #3b3b3b #464646 |
+| Show card plate | `--stack-plate` | #4b4b4b |
+| Text | `--ink` `--dim` `--faint` | #f5f5f5 #b7b7b7 #9b9b9b |
+| Primary button | `--white` / `--black` | = `--ink` / = `--page` |
+| Selected, current, active, held | `--selected` / `--selected-ink` | #eeeeee / #0a0a0a |
+| Recommended | `--recommended` / `--recommended-ink` | #861118 / #ffffff |
+| Red fill, error text | `--red` `--error` | #bb0916 #ff6362 |
+| Red ground, red line | `--red-ground` `--red-dim` | #250a09 #581414 |
+| Pending, not applied (rule 7) | `--pending` | #f9aa60 |
 | Bad value | `--bad` | = `--error` |
-| Result: the fact that decided | `--result` | #fff |
-| Accent: links and actions | `--accent` | #6cb6ff |
-| Attention: look here, a difference | `--attention` | #e3b341 |
-| Success | `--success` | #5fc27e |
-| Finding row | `--finding` | #29231f |
+| Result: the fact that decided | `--result` | #ffffff |
+| Accent: links and actions | `--accent` | #f5f5f5 |
+| Attention: look here, a difference | `--attention` | #f4c352 |
+| Success | `--success` | #aac7aa |
+| Finding row | `--finding` | #2d220f |
 | Light: progress, focus ring | `--beam` | #fff1d6 |
-| Kinds (rule 40) | `--film` `--show` | #d9a066 #7fa6d6 |
 | Shadows | `--shadow-float` `--shadow-dialog` `--scrim` | tooltip and popover; dialog; dialog backdrop |
 | Type | `--type-xs` `--type-s` `--type-m` `--type-base` `--type-l` `--type-xl` `--type-2xl` `--type-3xl` | 12 13 14 15 17 22 32 40 px |
 | Spacing | `--space-1` … `--space-10` | 2 4 6 8 10 12 16 20 24 32 px |

@@ -25,65 +25,9 @@
 
 :root {
   /* The theme: every color, radius, layer, size and space on a page is one of these (docs/design-language.md, Tokens). */
-  --black: #000;
-  --white: #fff;
-
-  /* Surfaces, darkest first. */
-  --page: #08080a;
-  --sunken: #0c0c0e;
-  --panel: #111215;
-  --raised: #1a1b1f;
-  /* Every table's rows: two grays that barely differ, one hover. */
-  --row: #111215;
-  --row-alt: #17181b;
-  --row-hover: #1d1e22;
-  --film-base: #0f1013;
-  --film-frame: #17181d;
-
-  /* Lines, faintest first. */
-  --line-faint: #1a1b1f;
-  --line: #26272c;
-  --line-strong: #303137;
-  --line-hover: #3a3b41;
-  --line-bright: #45464d;
-  /* A show card's middle plate (#2967); its back plate is `--line-strong`. */
-  --stack-plate: #4a4b52;
+  /* Colors come from the palette `pages.palette` names, in ui/src/palettes.json; palette.ts sets them here. */
   /* How far each plate behind a show's poster sits up and to the right. */
   --stack-step: 7px;
-
-  /* Text: primary reads --ink; --dim is info, and --faint the quietest weight of primary. */
-  --ink: #f1f1f3;
-  --dim: #a3a5ad;
-  --faint: #868891;
-  /* A result: the fact that decided, brighter than the rest. */
-  --result: #fff;
-
-  /* Selected, current, active or held: one look in every table, menu and list. */
-  --selected: #ead9b6;
-  --selected-ink: #14110b;
-  /* What Bowerbird recommends (would take). */
-  --recommended: #17442e;
-  --recommended-ink: #eafff1;
-  --red: #9c1723;
-  /* Error text on the dark page: lighter than the red fill, so small words stay readable. */
-  --error: #f0505e;
-  --red-ground: #1a0a0d;
-  --red-dim: #3a1217;
-  /* A bad value: too few seeders, a number that rules a row out. */
-  --bad: var(--error);
-  /* Rule 7: every mark of a change not yet applied reads this one red. */
-  --pending: var(--error);
-  /* Text and marks on the dark page that carry a meaning. Beige is for selected only. */
-  --accent: #6cb6ff;
-  --attention: #e3b341;
-  --success: #5fc27e;
-  /* A Library Doctor finding on a row. */
-  --finding: #29231f;
-  /* Progress and lit lines; the focus ring. */
-  --beam: #fff1d6;
-  /* A film reads warm, a show cool, on a card's edge and its kind mark alike. */
-  --film: #d9a066;
-  --show: #7fa6d6;
 
   --shadow-float: 0 6px 18px rgb(0 0 0 / 0.5);
   --shadow-dialog: 0 24px 60px rgb(0 0 0 / 0.7);
@@ -4774,12 +4718,8 @@ table.account-list {
   box-shadow: 0 0 0 1px var(--line-faint);
 }
 
-.kind-slot[data-kind="film"] {
-  box-shadow: inset 3px 0 0 var(--film), 0 0 0 1px var(--line-faint);
-}
-
-.kind-slot[data-kind="show"] {
-  box-shadow: inset 3px 0 0 var(--show), 0 0 0 1px var(--line-faint);
+.kind-slot[data-kind] {
+  box-shadow: inset 3px 0 0 var(--dim), 0 0 0 1px var(--line-faint);
 }
 
 .kind-slot-head {

@@ -128,3 +128,12 @@ test("design-check: tokens, the Organizer's ROW is --row-height-dense", () => {
   const organizer = readFileSync(new URL("../src/pages/Organizer.tsx", import.meta.url), "utf8");
   assert.equal(`${/^const ROW = (\d+);/m.exec(organizer)?.[1]}px`, /--row-height-dense: (\d+px);/.exec(css)?.[1]);
 });
+
+test("design-check: tokens, every palette sets the same colors, and the theme block none of them", () => {
+  const palettes = JSON.parse(readFileSync(new URL("../src/palettes.json", import.meta.url), "utf8")) as { name: string; tokens: Record<string, string> }[];
+  const keys = Object.keys(palettes[0].tokens).sort();
+  for (const palette of palettes) assert.deepEqual(Object.keys(palette.tokens).sort(), keys, palette.name);
+  const css = readFileSync(new URL("../src/style.css", import.meta.url), "utf8");
+  const theme = new Set([...cssOutsideTheme(css).theme.matchAll(/--([\w-]+):/g)].map((match) => match[1]));
+  assert.deepEqual(keys.filter((key) => theme.has(key)), []);
+});

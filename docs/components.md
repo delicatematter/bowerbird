@@ -11,6 +11,7 @@ Paths are under `ui/src/`.
 | Small control | A button or field inside a row, card or tag editor | `.control-small` (the rule lists the places that take it) | `--control-s` `--type-s` |
 | Type style | Face, size and tracking of any text ([Styles](design-language.md#styles)) | `.type-display` `.type-h1` `.type-title` `.type-h2` `.type-name` `.type-body` `.type-control` `.type-small` `.type-tiny` `.type-code` `.type-entry` | `--type-*` `--display` `--text` `--mono` |
 | Tone | Color of any text | `.tone-primary` `.tone-info` `.tone-accent` `.tone-attention` `.tone-error` `.tone-success` `.tone-result` `.tone-pending` `.tone-bad` | the text tokens |
+| Palette | The colors of every page, from `pages.palette`; the component library switches it | `paint` from `palette.ts`; `palettes.json` | every color token |
 
 ## Page frame
 

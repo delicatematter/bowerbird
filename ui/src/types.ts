@@ -2756,6 +2756,9 @@ export type OrderedEpisode = {
   tvdb_id: number;
 };
 
+/** One per entry of `ui/src/palettes.json`, in its order. */
+export type Palette = "screening_room" | "classic" | "art_deco_palace" | "amber_terminal" | "reel_cans";
+
 /** What the Parser reads from a Release name. */
 export type ParsedRelease = {
   /** A Part's place counting across all seasons, as anime names it. */
@@ -7195,6 +7198,11 @@ export type TvdbSettings = {
   api_key: SecretName | null;
   /** Your TheTVDB subscriber PIN, if your key needs one. */
   pin: SecretName | null;
+};
+
+export type PagesSettings = {
+  /** The colors every page is drawn in. */
+  palette: Palette;
 };
 
 /** The operations that only read. */

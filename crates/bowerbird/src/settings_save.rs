@@ -2651,6 +2651,7 @@ async fn a_live_key_saved_restarts_nothing() {
         ("tvdb.pin", json!("tvdb.pin")),
         ("observability.log_level", json!("debug")),
         ("observability.metrics", json!(false)),
+        ("pages.palette", json!("amber_terminal")),
         // Needs `auth.public_url`, a restart key: the file sets it.
         ("auth.lets_encrypt", json!("you@example.com")),
     ];

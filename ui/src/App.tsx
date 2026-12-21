@@ -22,13 +22,15 @@ import { Link, navigate, redirect, useLocation } from "./router";
 import { SearchBar } from "./search";
 import { ONBOARDING_PATH, opensOnboarding } from "./onboarding";
 import { Onboarding, loadOnboarding, onboardingChanged } from "./pages/Onboarding";
-import type { Mode, SessionState, SystemInfoOutput, User } from "./types";
+import type { Mode, PagesSettings, SessionState, SystemInfoOutput, User } from "./types";
 import { Help } from "./help";
 import { Notice } from "./notice";
 import { countOf } from "./words";
 import { followPageName } from "./page-name";
 import { HardErrors } from "./hard-errors";
 import { TaskBar } from "./task-bar";
+import { paint } from "./palette";
+import { useSettings } from "./pages/SettingsBlocks";
 
 /** Setup, sign-in or the display-name prompt until someone is signed in with a name. */
 export function App() {
@@ -73,6 +75,7 @@ export function App() {
 function Shell({ user, onChanged }: { user: User; onChanged: () => void }) {
   const { path } = useLocation();
   useEffect(startLive, []);
+  usePalette();
   const line = useRestartLine();
   const onboarding = useLoad("onboarding_get", loadOnboarding, onboardingChanged);
   const opens = onboarding.status === "ready" && opensOnboarding(onboarding.value, path);
@@ -201,6 +204,15 @@ function SettingsLink({ open, current }: { open: number; current: boolean }) {
       )}
     </Link>
   );
+}
+
+/** Repaints on every save of `pages.palette`, in every open tab. */
+function usePalette() {
+  const settings = useSettings();
+  const name = settings.status === "ready" ? (settings.value.values.pages as Partial<PagesSettings> | undefined)?.palette : undefined;
+  useEffect(() => {
+    if (name) paint(name);
+  }, [name]);
 }
 
 /** The mode this process started in; the reload after a restart reads it again. */

@@ -22,7 +22,7 @@
   "warnings": { "settings": [], "config": [] },
   "stats": { "settings": [], "config": [] },
   "advanced": {
-    "settings": ["auth.lets_encrypt", "auth.public_url", "matching", "observability", "retention", "serve"],
+    "settings": ["auth.lets_encrypt", "auth.public_url", "matching", "observability", "pages", "retention", "serve"],
     "config": []
   }
 }

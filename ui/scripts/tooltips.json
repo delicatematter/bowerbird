@@ -104,6 +104,7 @@
   "settings: metadata.shows": "Where to look up shows.",
   "settings: observability.log_level": "The lowest level Bowerbird writes to its own log.",
   "settings: observability.metrics": "Serve `/metrics`, which the Stats page draws from.",
+  "settings: pages.palette": "The colors every page is drawn in.",
   "settings: qbittorrent.category": "The qBittorrent category its downloads go in.",
   "settings: qbittorrent.password": "qBittorrent's Web UI password.",
   "settings: qbittorrent.path_mappings": "qBittorrent tells Bowerbird where each download was saved. If qBittorrent runs in its own container, that folder can have another path there than in Bowerbird, and Bowerbird then cannot find the files. Each entry says: this path in qBittorrent is this path in Bowerbird. Leave it empty when both see the same paths.",

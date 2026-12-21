@@ -30,6 +30,7 @@ mod metadata_live;
 mod new_want_profile;
 #[cfg(test)]
 mod onboarding_steps;
+mod pages;
 mod password_sign_in;
 #[cfg(test)]
 mod query_plans;
@@ -460,6 +461,8 @@ fn app(
         &folders.state,
         lets_encrypt.clone(),
     )?;
+    // Only the pages read it.
+    settings.section::<pages::PagesSettings>()?;
     // Last: it rejects any section no crate claimed above.
     let saved = Arc::new(bowerbird_settings::SavedSettings::new(settings.finish()?));
     bowerbird_settings::register(&mut registry, &saved)?;
