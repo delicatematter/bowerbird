@@ -1,7 +1,7 @@
 // pnpm check
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { changeCount, changesOf, moveLevel, nameRefusal, renameChanges, renamed, topReleases, type Draft, type Saved } from "../src/tuner.ts";
+import { changeCount, changesOf, moveLevel, nameRefusal, renameChanges, renamed, sizeRefusals, topReleases, type Draft, type Saved } from "../src/tuner.ts";
 import type { Profile, RankedRelease } from "../src/types.ts";
 
 const profile = (...resolutions: Profile["levels"][number]["resolution"][]): Profile => ({ levels: resolutions.map((resolution) => ({ resolution })) });
@@ -33,6 +33,17 @@ test("a rename sends the Profile as it is saved, the Library follows it, and uns
 
 test("the default is a change of its own", () => {
   assert.equal(changeCount({ ...draft, default: "other" }, saved), 1);
+});
+
+test("sizes out of order are refused as the engine refuses them, whatever their units", () => {
+  const refusals = (...levels: Omit<Profile["levels"][number], "resolution">[]) =>
+    sizeRefusals({ ...draft, profiles: { mine: { levels: levels.map((level) => ({ resolution: "1080p", ...level })) }, gone: null } });
+  assert.deepEqual(refusals({}, { min: "2GB/h", target: "2GB/h", max: "2000MB/h" }, { min: "900MB/h", max: "1GB/h" }, { min: "3GB/h" }, { target: "1GB/h" }), {});
+  assert.deepEqual(refusals({ min: "10GB/h", target: "5GB/h", max: "3GB/h" }, { min: "1500MB/h", target: "1GB/h" }, { target: "11GB/h", max: "10GB/h" }), {
+    "profile/mine/levels.0.min": "over the largest",
+    "profile/mine/levels.1.target": "under the smallest",
+    "profile/mine/levels.2.target": "over the largest",
+  });
 });
 
 test("a name is refused when empty or a Profile's already here", () => {

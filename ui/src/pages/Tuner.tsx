@@ -36,6 +36,7 @@ import {
   renamed,
   savedOf,
   signed,
+  sizeRefusals,
   TOP,
   topReleases,
   type Draft,
@@ -132,6 +133,11 @@ function Board({ saved, fields, band, removeRefused }: BoardProps) {
   const [ranked, setRanked] = useState<Record<string, Ranked>>({});
   const changes = changeCount(draft, saved);
   const leaving = useLeaveGuard(changes > 0);
+  const outOfOrder = sizeRefusals(draft);
+  const refused = Object.keys(outOfOrder).length > 0;
+  // Fitting keeps the last draft whose sizes were in order.
+  const inOrder = useRef(draft);
+  if (!refused) inOrder.current = draft;
   const searches = usePlannedSearches(draft, saved);
 
   const edit = (change: (draft: Draft) => void) => {
@@ -199,7 +205,7 @@ function Board({ saved, fields, band, removeRefused }: BoardProps) {
     setFailed(undefined);
   };
 
-  const refusalAt = (key: string) => refusals.find((refusal) => refusalKey(refusal) === key)?.message;
+  const refusalAt = (key: string) => outOfOrder[key] ?? refusals.find((refusal) => refusalKey(refusal) === key)?.message;
   // The count covers the Titles whose Releases are known: a Title never searched has no pick to compare.
   const known = Object.values(ranked).filter((one) => one.known);
   const differing = known.filter((one) => one.differs).length;
@@ -211,7 +217,7 @@ function Board({ saved, fields, band, removeRefused }: BoardProps) {
         <>
           {/* The count stands before Apply, as every Settings page's stands before Save, and grows leftward (rule 34). */}
           {changes > 0 && <span className="changed-count">{dotJoined([`${changes} changed`, searches > 0 && countOf(searches, "search", "searches")])}</span>}
-          <SaveButton submit="Apply" saving={saving} idle={changes === 0} onSave={apply} />
+          <SaveButton submit="Apply" saving={saving} disabled={refused} idle={changes === 0} onSave={apply} />
           <ResetIconButton disabled={changes === 0 || busy} onClick={reset} />
         </>
       }
@@ -239,11 +245,11 @@ function Board({ saved, fields, band, removeRefused }: BoardProps) {
       {elsewhere.length > 0 && <ErrorBox error={{ kind: "invalid_input", message: elsewhere.map(refusalLine).join("; ") }} />}
       {sections}
       <Fitting
-        draft={draft}
+        draft={inOrder.current}
         saved={saved}
         // Its numbers are the pending ones: say so where they are read, with the page's Apply (nothing at rest).
         bar={
-          (changes > 0 || saving.now) && <SaveBar where="head" submit="Apply" changes={changes} saving={saving} onSave={apply} onCancel={reset} />
+          (changes > 0 || saving.now) && <SaveBar where="head" submit="Apply" changes={changes} saving={saving} disabled={refused} onSave={apply} onCancel={reset} />
         }
         onRanked={(id, one) =>
           setRanked((now) => {

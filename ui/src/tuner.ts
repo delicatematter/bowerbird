@@ -1,6 +1,6 @@
 // Settings > Tuner (#2658): what is tried, held in memory until Apply. The engine ranks; nothing here scores or orders.
 import { same } from "./draft.ts";
-import { REQUIRED } from "./words.ts";
+import { rateBytes, REQUIRED } from "./words.ts";
 import type { Change, Item, ItemOrigin, Level, Profile, ProfileListOutput, RankedRelease, ReleaseRankInput, SaveFieldError, TrackerPoints } from "./types";
 
 export const TUNER_PATH = "/settings/tuner";
@@ -140,6 +140,24 @@ export const refusalKey = (error: SaveFieldError) => (error.kind ? `${error.kind
 
 /** A refusal no field shows, led by what it is about: `tracker.one.url: required`. */
 export const refusalLine = (error: SaveFieldError) => `\`${[error.kind, error.id, error.field].filter(Boolean).join(".")}\` ${error.message}`;
+
+/** The draft's sizes out of order, by refusal key: `Profile::validate`'s rule and words, before the server is asked. */
+export function sizeRefusals(draft: Draft): Record<string, string> {
+  const over = (low: string | null | undefined, high: string | null | undefined) => {
+    const [least, most] = [low, high].map((rate) => (rate == null ? null : rateBytes(rate)));
+    return least !== null && most !== null && least > most;
+  };
+  const refused: Record<string, string> = {};
+  for (const [id, profile] of Object.entries(draft.profiles)) {
+    profile?.levels.forEach(({ min, target, max }, index) => {
+      const at = `profile/${id}/levels.${index}`;
+      if (over(min, max)) refused[`${at}.min`] = "over the largest";
+      else if (over(min, target)) refused[`${at}.target`] = "under the smallest";
+      else if (over(target, max)) refused[`${at}.target`] = "over the largest";
+    });
+  }
+  return refused;
+}
 
 /** A name, made a valid one as it is typed (`typedName`), is refused when empty or a Profile's already here. */
 export function nameRefusal(name: string, draft: Draft): string | undefined {
