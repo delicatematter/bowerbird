@@ -9,7 +9,7 @@ import { ActionList } from "../action-list";
 import { ColumnTable } from "../columns";
 import { Comparisons } from "../comparison";
 import { Bar, Empty, ErrorBox, KindTag, Loading, Spinner, StatePill, Tags } from "../common";
-import { FieldError, UnitInput } from "../fields";
+import { FieldError, FieldKey, UnitInput } from "../fields";
 import { FileCopies, atOf } from "../file-copies";
 import { GoActiveDialog } from "../go-active";
 import { Help } from "../help";
@@ -373,17 +373,15 @@ export function Components() {
         <Part name="SettingsGroup" from="page-head.tsx">
           <SettingsGroup title="Account">
             <div className="field">
-              <label className="field-key" htmlFor="sample-username">
-                Username
-              </label>
+              <FieldKey name="account.username" htmlFor="sample-username" />
               <div className="field-value">
                 <input id="sample-username" defaultValue="keeper" />
               </div>
             </div>
             <div className="field">
-              <span className="field-key">Sign-in</span>
+              <FieldKey name="auth.password.enabled" />
               <div className="field-value">
-                <Switch on={on} label="Sign-in" onChange={setOn} />
+                <Switch on={on} label="auth.password.enabled" onChange={setOn} />
               </div>
             </div>
           </SettingsGroup>

@@ -5,7 +5,7 @@ import { Empty, ErrorBox, Loading, When, useAction, useLoad } from "../common";
 import { BinButton } from "../bin";
 import { Confirm, useConfirm } from "../confirm";
 import { session, signIn } from "../auth";
-import { FieldError, PinnedText, RequiredMark, useDraft, useShown } from "../fields";
+import { FieldError, FieldKey, PinnedText, RequiredMark, useDraft, useShown } from "../fields";
 import { ButtonPrimary } from "../button";
 import { Dialog } from "../form";
 import { followSession, type LiveMessage } from "../live";
@@ -37,17 +37,19 @@ export function Account({ user, onChanged }: { user: User; onChanged: () => void
 const USERNAME = "username";
 const PASSWORD = "password";
 
-/** A row the page's Save sends by `user_set`, as it sends a setting (#2944); `data-own`, not `data-key`: it is no setting. */
-function OwnRow(props: { id: string; label: string; changed: boolean; refusal?: string; children: ReactNode }) {
+/**
+ * A row the page's Save sends by `user_set`, as it sends a setting (#2944); `data-own`, not `data-key`: it is no setting.
+ * `name` is key-shaped so the group reads as one form with its keys.
+ */
+function OwnRow(props: { id: string; name: string; changed: boolean; refusal?: string; children: ReactNode }) {
   const draft = useDraft();
   const [shown, leave] = useShown(draft.tried);
   const refusal = (shown ? props.refusal : undefined) ?? draft.ownErrors[props.id];
   return (
     <div className={`field${props.changed ? " changed" : ""}${refusal ? " invalid" : ""}`} data-own={props.id} onBlur={leave}>
-      <label className="field-key" htmlFor={props.id}>
-        {props.label}
+      <FieldKey name={props.name} htmlFor={props.id}>
         {props.changed && <span className="visually-hidden"> changed</span>}
-      </label>
+      </FieldKey>
       <div className="field-value">
         {props.children}
         {refusal && <FieldError>{refusal}</FieldError>}
@@ -80,7 +82,7 @@ function Username({ user, onChanged }: { user: User; onChanged: () => void }) {
           },
     );
   return (
-    <OwnRow id={USERNAME} label="Username" changed={edit !== undefined} refusal={problem}>
+    <OwnRow id={USERNAME} name="account.username" changed={edit !== undefined} refusal={problem}>
       <input id={USERNAME} type="text" className="text-short" autoComplete="username" value={name} onChange={(e) => type(e.target.value)} />
     </OwnRow>
   );
@@ -112,7 +114,7 @@ function Password({ user, onChanged }: { user: User; onChanged: () => void }) {
           },
     );
   return (
-    <OwnRow id={PASSWORD} label="Password" changed={typed !== ""} refusal={problem}>
+    <OwnRow id={PASSWORD} name="account.password" changed={typed !== ""} refusal={problem}>
       <span className="secret">
         <SecretBox label="Password" stored={user.password} typed={typed} onType={type} />
       </span>
@@ -376,7 +378,7 @@ function Tokens() {
   );
 }
 
-/** The MCP row of a `dl.fields`: the DNS name and `/mcp`, read-only with Copy, as the Redirect URL row is. */
+/** The MCP row of a `dl.fields`: the DNS name and `/mcp`, read-only with Copy, as `auth.oidc.redirect_url` is. */
 export function McpAddress({ address }: { address: string | null }) {
   return (
     <>

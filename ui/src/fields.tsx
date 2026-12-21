@@ -598,13 +598,14 @@ const UNSET = "unset";
 
 /**
  * A whole key, breaking only after a `.`, never inside a name (#2007); `children`, its marks, stay on its last line.
- * `origin` may wrap under it, so only the key's last name sets the column width (#2179).
+ * `origin` may wrap under it, so only the key's last name sets the column width (#2179). `htmlFor`: the input it labels.
  */
-export function FieldKey(props: { name: string; children?: ReactNode; origin?: ReactNode }) {
+export function FieldKey(props: { name: string; htmlFor?: string; children?: ReactNode; origin?: ReactNode }) {
   const pieces = props.name.split(/(?<=\.)/);
   const last = pieces.pop();
+  const Box = props.htmlFor ? "label" : "span";
   return (
-    <span className="field-key">
+    <Box className="field-key" htmlFor={props.htmlFor}>
       {pieces.length > 0 && (
         <code>
           {pieces.map((piece, i) => (
@@ -620,7 +621,7 @@ export function FieldKey(props: { name: string; children?: ReactNode; origin?: R
         {props.children}
       </span>
       {props.origin && <> {props.origin}</>}
-    </span>
+    </Box>
   );
 }
 
