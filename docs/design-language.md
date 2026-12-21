@@ -99,8 +99,8 @@ Every page follows these rules. Each names what implements it. `design-check` (`
     `ReleaseTable` (ui/src/release-table.tsx).
 48. A row ruled out for a number shows that number in a column. A reason with no number is a red tag in the row.
     `ReleaseTable`: the Seeders column.
-49. Selected has one look everywhere: `--selected`. Held, current, active and picked are selected. No other text is beige.
-    `--selected` and `--selected-ink` (ui/src/style.css).
+49. Selected has one look everywhere: `--selected`. Held, current, active and picked are selected. Beige (`--selected`, `--beam`) only fills a selected row, button or menu item, and no text is ever beige. A product decision.
+    `--selected` and `--selected-ink` (ui/src/style.css). Checked: `design-check` fails on a text color that reads `--selected` or `--beam`.
 50. What Bowerbird recommends has one look: `--recommended`.
     `--recommended` and `--recommended-ink` (style.css).
 51. Every table alternates `--row` and `--row-alt`. No page has its own row colors. A product decision.

@@ -625,7 +625,7 @@ button[aria-busy="true"] {
 
 /* Under its word alone, not its count: 4 px below the text. */
 .site-header nav a[aria-current="page"] .nav-word {
-  text-decoration: underline 2px var(--selected);
+  text-decoration: underline 2px var(--ink);
   text-decoration-skip-ink: none;
   text-underline-position: under;
   text-underline-offset: 4px;
@@ -4463,7 +4463,7 @@ section > table.account-list:last-child {
 .onboarding-steps [aria-current] a {
   color: var(--ink);
   font-weight: 600;
-  text-decoration: underline 2px var(--selected);
+  text-decoration: underline 2px var(--ink);
   text-underline-offset: 4px;
 }
 

@@ -41,6 +41,9 @@ function cssOutsideTheme(css: string): { theme: string; lines: [number, string][
 
 const RAW_COLOR = /#[0-9a-fA-F]{3,8}\b|\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch)\(|(?<![\w-])(?:white|black|red|green|blue|gray|grey|silver|beige)(?![\w-])/;
 
+/** Beige (`--selected`, `--beam`) fills a selected row, button or menu item; text over it may mix in `--selected-ink`. */
+const BEIGE_TEXT = /^(color|-webkit-text-fill-color|caret-color|text-decoration|text-decoration-color|text-shadow)$/;
+
 function cssViolations(css: string): string[] {
   const found: string[] = [];
   for (const [n, line] of cssOutsideTheme(css).lines) {
@@ -50,6 +53,7 @@ function cssViolations(css: string): string[] {
     const [, property, value] = declaration;
     if ((property === "font-size" && /\d(px|rem|em)\b/.test(value) && !value.includes("var(")) || (property === "font" && /\b\d+(\.\d+)?(px|rem)\b(?!\))/.test(value.split("/")[0] ?? ""))) found.push(`${n}: font size: ${line.trim()}`);
     if (property === "border-radius" && !value.replace(/;\s*$/, "").trim().split(/\s+/).every((part) => part === "0" || /^var\(--radius[\w-]*\)$/.test(part))) found.push(`${n}: radius: ${line.trim()}`);
+    if (BEIGE_TEXT.test(property) && /var\(--(selected|beam)\)/.test(value) && !value.includes("var(--selected-ink)")) found.push(`${n}: beige text: ${line.trim()}`);
     if (property === "z-index" && !/^(0|var\(--layer-[\w-]+\)|calc\(var\(--layer-[\w-]+\) [+-] \d\))\s*;?$/.test(value.trim())) found.push(`${n}: z-index: ${line.trim()}`);
   }
   return found;
@@ -68,9 +72,9 @@ function inlineViolations(source: string): string[] {
 
 const allowed = (file: string, line: string) => TOKEN_EXCEPTIONS.some((entry) => entry.file === file && entry.pattern.test(line));
 
-test("design-check: tokens, the lint finds a raw color, size, radius or layer", () => {
-  const css = ":root {\n  --a: #fff;\n}\n.x {\n  color: #fff;\n  background: rgb(0 0 0 / 0.5);\n  font-size: 13px;\n  border-radius: 3px;\n  z-index: 4;\n}\n.y {\n  color: var(--a);\n  border-radius: var(--radius-s);\n  z-index: calc(var(--layer-raised) + 2);\n}\n";
-  assert.equal(cssViolations(css).length, 5);
+test("design-check: tokens, the lint finds a raw color, size, radius, layer or beige text", () => {
+  const css = ":root {\n  --a: #fff;\n}\n.x {\n  color: #fff;\n  background: rgb(0 0 0 / 0.5);\n  font-size: 13px;\n  border-radius: 3px;\n  z-index: 4;\n  color: var(--beam);\n}\n.y {\n  color: var(--a);\n  border-radius: var(--radius-s);\n  z-index: calc(var(--layer-raised) + 2);\n  background: var(--selected);\n  color: color-mix(in srgb, var(--selected-ink) 70%, var(--selected));\n}\n";
+  assert.equal(cssViolations(css).length, 6);
   assert.deepEqual(inlineViolations(`<i style={{ left: pct(x) }} /><b style={{ color: "red" }} /><u style={{ width: 12 }} />`).length, 2);
 });
 
