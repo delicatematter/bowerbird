@@ -370,6 +370,7 @@ textarea,
 .type-entry,
 .toolbar.add-item input,
 button.fold,
+.list-row > input,
 .field-value > input[type="text"],
 .field-value > .secret,
 .secret input,
@@ -4414,8 +4415,32 @@ select {
   white-space: nowrap;
 }
 
+/* An entry's field gives way before its bin or Add does, so the row stays on one line inside its panel. */
+.list-row {
+  width: 100%;
+}
+
+.list-row > input {
+  flex: 0 1 calc(28ch + 26px);
+  min-width: 8rem;
+}
+
+.list-row > .field-error {
+  white-space: normal;
+}
+
+.list-row > input.text-wide {
+  flex-basis: 560px;
+}
+
+.list-row > button {
+  flex: none;
+}
+
 .list-input,
 .map-input {
+  flex: 1;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -4965,6 +4990,11 @@ table.account-list {
 /* The placeholder no longer fits beside the nav: the search takes a row of its own (#2204).
  * 901px starts where the narrow-window block below ends. */
 @media (min-width: 901px) and (max-width: 75rem) {
+  /* A key and its control at full width no longer fit beside the side list. */
+  .settings-form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
   .site-header {
     flex-wrap: wrap;
     height: auto;
@@ -5570,6 +5600,11 @@ tr:hover > td.row-actions > .confirm {
 
 .dialog .form-actions {
   margin-top: var(--space-2);
+}
+
+/* Head actions that do not fit beside the name take their own line, whole. */
+.form-page > .page-head {
+  flex-wrap: wrap;
 }
 
 .form-page-back {

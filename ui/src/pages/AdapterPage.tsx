@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { call } from "../api";
 import { BinButton } from "../bin";
 import { fixturePasses, sourceLine, type CheckResult } from "../adapter-check";
-import { ErrorBox, Loading, NotFound, When, remember, remembered, toOperationError, useAction, useCopy, useLoad, type Loaded } from "../common";
+import { Empty, ErrorBox, Loading, NotFound, When, remember, remembered, toOperationError, useAction, useCopy, useLoad, type Loaded } from "../common";
 import { Confirm, useConfirm } from "../confirm";
 import { same } from "../draft";
 import { DraftProvider, FieldEditor, FieldError, HelpMark, useDraft, type Access } from "../fields";
@@ -325,6 +325,7 @@ function Fixtures(props: { adapter: AdapterId; editable: boolean; fixtures: Load
   return (
     <div data-section="fixtures">
       <ListHead title="Fixtures" />
+      {fixtures.status === "ready" && rows.length === 0 && <Empty title="No fixtures" />}
       {rows.length > 0 && (
         <table className="stack adapter-fixtures">
           <thead>
@@ -405,6 +406,7 @@ function RecentAnswers(props: { adapter: AdapterId; editable: boolean; trackers:
   return (
     <div data-section="recent">
       <ListHead title="Recent answers" />
+      {props.trackers.length === 0 && <Empty title="No recent answers" />}
       {props.trackers.length > 0 && (
         <table className="stack adapter-recent">
           <thead>
