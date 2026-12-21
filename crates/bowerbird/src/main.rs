@@ -229,8 +229,13 @@ fn app(
         bowerbird_library::validate_library(&own_folders, profiles.clone()),
         bowerbird_library::library_on_save,
     )?;
-    let library_config =
-        bowerbird_library::LibraryConfig::new(libraries.clone()).with_own_folders(own_folders);
+    let files = config.clone();
+    let library_config = bowerbird_library::LibraryConfig::new(libraries.clone())
+        .with_own_folders(own_folders)
+        .with_on_disk(move || {
+            // A folder that cannot be read does not say that no Library was set up.
+            (files.ids_on_disk::<bowerbird_core::Library>()).map_or(true, |ids| !ids.is_empty())
+        });
     config.refuse_delete_in_use::<bowerbird_core::Profile>(|connection, id| {
         bowerbird_wants::want::profile_in_use(
             connection,

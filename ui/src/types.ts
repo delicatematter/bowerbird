@@ -1330,6 +1330,8 @@ export type GrabbedFrom = "feed" | "search" | "pick" | "push";
 export type HardError = {
   /** The download client's state, as `download_list` reads it; only for `download_client`. */
   client?: ClientState | null;
+  /** Only for `config_item`. */
+  config_item?: InvalidItem | null;
   kind: HardErrorKind;
   /** The Kinds with no default Media path; empty unless `kind` is `media_path_defaults`. */
   missing: Kind[];
@@ -1343,7 +1345,7 @@ export type HardError = {
 };
 
 /** What a Hard error says is broken. */
-export type HardErrorKind = "download_client" | "media_paths" | "trackers" | "media_path_defaults";
+export type HardErrorKind = "download_client" | "media_paths" | "trackers" | "media_path_defaults" | "config_item";
 
 /** Subtitles burned into the picture. */
 export type HardcodedSubs = "generic" | {
@@ -1416,6 +1418,15 @@ export type IndexerId = string;
  * reports `hash`.
  */
 export type InfoHash = string;
+
+/** A Config item the running process leaves out. */
+export type InvalidItem = {
+  /** Never empty. */
+  errors: ValidationError[];
+  /** Under the config directory: `library/library.yaml`. */
+  file: string;
+  kind: string;
+};
 
 /** One file as it is on disk. */
 export type Item = {
@@ -5532,7 +5543,7 @@ export type SystemInfoOutput = {
   films_source: MetadataSourceName;
   /**
    * What keeps Bowerbird from its work until a person fixes it; empty when nothing does.
-   * While Onboarding is unfinished, only those with a Warning behind them.
+   * While Onboarding is unfinished, only those with a Warning or a Config file behind them.
    */
   hard_errors: HardError[];
   /** This install's random id, sent to a relay with every call and to nothing else. */

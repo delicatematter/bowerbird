@@ -1,12 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link } from "./router";
-
-export type BannerLine = { key: string; text: string; to: string; fix: string };
-
-/** One row per place: of lines that send to the same page, the first, the most blocking, stays. */
-function byPlace(lines: BannerLine[]): BannerLine[] {
-  return lines.filter((line, at) => lines.findIndex((other) => other.to === line.to) === at);
-}
+import { byPlace, type BannerLine } from "./banner-lines";
 
 /**
  * What keeps Bowerbird from its work, one sentence a row, each linked to where it is fixed (rule 26).

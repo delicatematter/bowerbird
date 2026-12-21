@@ -9,11 +9,11 @@ use bowerbird_core::plugin::MetadataSourceName;
 use bowerbird_core::store::Store;
 use bowerbird_core::{
     CallContext, ConfigKind, ErrorKind, Kind, Library, Mode, NoInput, Operation, OperationError,
-    Registry, RegistryError, Warning, WarningKind, build,
+    Registry, RegistryError, ValidationError, Warning, WarningKind, build,
 };
 use bowerbird_engine::Indexers;
 use bowerbird_library::{LibraryConfig, onboarding};
-use bowerbird_settings::config::{Config, Item};
+use bowerbird_settings::config::{Config, Item, KindItems};
 use schemars::JsonSchema;
 use serde::Serialize;
 
@@ -61,7 +61,7 @@ pub struct SystemInfoOutput {
     /// same over a restart; this does not.
     pub started_at: String,
     /// What keeps Bowerbird from its work until a person fixes it; empty when nothing does.
-    /// While Onboarding is unfinished, only those with a Warning behind them.
+    /// While Onboarding is unfinished, only those with a Warning or a Config file behind them.
     pub hard_errors: Vec<HardError>,
     /// The Metadata source films are asked now.
     pub films_source: MetadataSourceName,
@@ -86,6 +86,9 @@ bowerbird_core::text_enum! {
         /// There are Media paths, and `default_for_films` or `default_for_shows` is missing:
         /// `missing` names which.
         MediaPathDefaults = "media_path_defaults",
+        /// A Config file does not load, so nothing in it is used: `config_item` says which and
+        /// why. One Hard error for each file.
+        ConfigItem = "config_item",
     }
 }
 
@@ -97,6 +100,16 @@ bowerbird_core::text_enum! {
         /// Trackers are switched on, and each is Invalid, failing or not answering.
         NoneWorking = "none_working",
     }
+}
+
+/// A Config item the running process leaves out.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
+pub struct InvalidItem {
+    pub kind: String,
+    /// Under the config directory: `library/library.yaml`.
+    pub file: String,
+    /// Never empty.
+    pub errors: Vec<ValidationError>,
 }
 
 /// A state in which Bowerbird cannot do its work until a person fixes something.
@@ -114,6 +127,9 @@ pub struct HardError {
     /// Only for `trackers`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub trackers: Option<TrackersCause>,
+    /// Only for `config_item`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub config_item: Option<InvalidItem>,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -164,19 +180,23 @@ pub struct SystemInfo {
 
 impl Operation for SystemInfo {
     const NAME: &'static str = "system_info";
-    const DESCRIPTION: &'static str = "Version, build commit and mode of this Bowerbird, and `started_at`, which changes at every start: after a save that restarts `serve`, retry until it differs. `films_source` and `shows_source` are the Metadata sources asked now. `hard_errors` says what keeps it from its work until a person fixes it: the download client, the Media paths, their defaults or the Trackers, each with the open Warnings behind it. `certificate` is Let's Encrypt's state. Everything else is a Warning: warning_list.";
+    const DESCRIPTION: &'static str = "Version, build commit and mode of this Bowerbird, and `started_at`, which changes at every start: after a save that restarts `serve`, retry until it differs. `films_source` and `shows_source` are the Metadata sources asked now. `hard_errors` says what keeps it from its work until a person fixes it: the download client, the Media paths, their defaults, the Trackers or a Config file that does not load, each with the open Warnings behind it. `certificate` is Let's Encrypt's state. Everything else is a Warning: warning_list.";
     const READ_ONLY: bool = true;
     type Input = NoInput;
     type Output = SystemInfoOutput;
 
     async fn call(&self, _: CallContext, _: NoInput) -> Result<SystemInfoOutput, OperationError> {
-        let library = self.library.library();
+        let library_config = self.library.clone();
         let trackers: Vec<IndexerId> = (self.indexers)().into_keys().collect();
-        let switched_on = !trackers.is_empty() || self.any_switched_on().await?;
+        let files = self.config_files().await?;
+        // Files that cannot be read do not say that every Tracker is off.
+        let switched_on = !trackers.is_empty() || files.as_deref().is_none_or(any_switched_on);
+        let invalid: Vec<HardError> = invalid_items(&files.unwrap_or_default()).collect();
         let hard_errors = self
             .store
             .call(move |connection| {
                 let open = bowerbird_wants::warning::open_of_kinds(connection, &HARD_ERROR_KINDS)?;
+                let library = library_config.library();
                 let (media_paths, absent) = match &library {
                     Some(library) => (
                         library.media_paths.iter().map(|m| m.id.clone()).collect(),
@@ -184,10 +204,19 @@ impl Operation for SystemInfo {
                     ),
                     None => (Vec::new(), BTreeSet::new()),
                 };
-                let mut errors = hard_errors(&open, &media_paths, &absent, &trackers, switched_on);
+                let mut errors = invalid;
+                let library_invalid = errors.iter().any(|e| {
+                    let file = e.config_item.as_ref();
+                    file.is_some_and(|f| f.kind == <Library as ConfigKind>::KEY)
+                });
+                let states = hard_errors(&open, &media_paths, &absent, &trackers, switched_on);
+                // With no Library loaded, nobody knows that no Media path is set.
+                errors.extend(states.into_iter().filter(|e| {
+                    !(library.is_none() && library_invalid && e.kind == HardErrorKind::MediaPaths)
+                }));
                 errors.extend(library.as_ref().and_then(defaults_missing));
-                if onboarding::unfinished(connection, media_paths.len())? {
-                    errors.retain(|error| !error.warning_ids.is_empty());
+                if onboarding::unfinished(connection, library_config.media_paths())? {
+                    errors.retain(|e| !e.warning_ids.is_empty() || e.config_item.is_some());
                 }
                 Ok(errors)
             })
@@ -207,23 +236,47 @@ impl Operation for SystemInfo {
 }
 
 impl SystemInfo {
-    /// Whether a Tracker's file switches it on, Invalid or not: the running Trackers leave the
-    /// Invalid ones out. Files that cannot be read do not say that every Tracker is off.
-    async fn any_switched_on(&self) -> Result<bool, OperationError> {
+    /// Every Config file as on disk; `None` when they cannot be read.
+    async fn config_files(&self) -> Result<Option<Vec<KindItems>>, OperationError> {
         let config = self.config.clone();
-        let kinds = tokio::task::spawn_blocking(move || {
-            config.list(Some(<bowerbird_indexers::Tracker as ConfigKind>::KEY))
-        })
-        .await
-        .map_err(|error| OperationError::new(ErrorKind::Internal, error.to_string()))?;
-        Ok(match kinds {
-            Ok(kinds) => kinds.iter().flat_map(|kind| &kind.items).any(switched_on),
-            Err(error) => {
-                tracing::warn!(%error, "tracker items unreadable");
-                true
-            }
-        })
+        let files = tokio::task::spawn_blocking(move || config.list(None))
+            .await
+            .map_err(|error| OperationError::new(ErrorKind::Internal, error.to_string()))?;
+        Ok(files
+            .inspect_err(|error| tracing::warn!(%error, "config files unreadable"))
+            .ok())
     }
+}
+
+/// Whether a Tracker's file switches it on, Invalid or not: the running Trackers leave the
+/// Invalid ones out.
+fn any_switched_on(files: &[KindItems]) -> bool {
+    files
+        .iter()
+        .filter(|kind| kind.kind == <bowerbird_indexers::Tracker as ConfigKind>::KEY)
+        .flat_map(|kind| &kind.items)
+        .any(switched_on)
+}
+
+/// One for each file that does not load. A switched-off Tracker's keeps nothing from working.
+fn invalid_items(files: &[KindItems]) -> impl Iterator<Item = HardError> {
+    files.iter().flat_map(|kind| {
+        kind.items.iter().filter_map(|item| {
+            let errors: Vec<ValidationError> = item.refusals().cloned().collect();
+            (switched_on(item) && !errors.is_empty()).then(|| HardError {
+                kind: HardErrorKind::ConfigItem,
+                warning_ids: Vec::new(),
+                missing: Vec::new(),
+                client: None,
+                trackers: None,
+                config_item: Some(InvalidItem {
+                    kind: kind.kind.clone(),
+                    file: format!("{}/{}.yaml", kind.folder, item.id),
+                    errors,
+                }),
+            })
+        })
+    })
 }
 
 /// As the Trackers page's `switchedOn` reads it: absent is on.
@@ -242,6 +295,7 @@ fn defaults_missing(library: &Library) -> Option<HardError> {
         missing,
         client: None,
         trackers: None,
+        config_item: None,
     })
 }
 
@@ -278,6 +332,7 @@ fn hard_errors(
             missing: Vec::new(),
             client: down.client,
             trackers: None,
+            config_item: None,
         });
     }
     let read_only = |id: &MediaPathId| {
@@ -301,6 +356,7 @@ fn hard_errors(
             missing: Vec::new(),
             client: None,
             trackers: None,
+            config_item: None,
         });
     }
     let failing = |w: &Warning| {
@@ -328,6 +384,7 @@ fn hard_errors(
             } else {
                 TrackersCause::NoneOn
             }),
+            config_item: None,
         });
     }
     errors
@@ -439,6 +496,7 @@ mod tests {
                 missing: Vec::new(),
                 client: None,
                 trackers: None,
+                config_item: None,
             }]
         );
     }
@@ -528,6 +586,7 @@ mod tests {
                 missing: Vec::new(),
                 client: None,
                 trackers: Some(TrackersCause::NoneWorking),
+                config_item: None,
             }]
         );
     }

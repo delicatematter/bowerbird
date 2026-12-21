@@ -11,7 +11,7 @@ use bowerbird_core::{
     OperationError, Registry, RegistryError,
 };
 use bowerbird_library::onboarding;
-use bowerbird_settings::config::{Config, ConfigError};
+use bowerbird_settings::config::{Config, ConfigError, Item};
 use schemars::JsonSchema;
 use serde::Serialize;
 use serde_json::Value;
@@ -75,7 +75,7 @@ impl Onboarding {
             })
             .await?;
         Ok(OnboardingState {
-            media_paths: u32::try_from(media_paths).unwrap_or(u32::MAX),
+            media_paths: u32::try_from(media_paths.unwrap_or(0)).unwrap_or(u32::MAX),
             trackers: self.trackers().await?,
             skipped,
             unfinished,
@@ -99,17 +99,18 @@ impl Onboarding {
         Ok(u32::try_from(loaded).unwrap_or(u32::MAX))
     }
 
-    async fn media_paths(&self) -> Result<usize, OperationError> {
-        let library = self.library().await?;
-        Ok(library
-            .as_ref()
-            .and_then(|item| item.get("media_paths"))
-            .and_then(Value::as_array)
-            .map_or(0, Vec::len))
+    /// `None` when `library.yaml` does not load.
+    async fn media_paths(&self) -> Result<Option<usize>, OperationError> {
+        let Some(library) = self.library().await? else {
+            return Ok(Some(0));
+        };
+        let media_paths = library.item.as_ref().and_then(|i| i.get("media_paths"));
+        Ok((library.errors.is_empty())
+            .then(|| media_paths.and_then(Value::as_array).map_or(0, Vec::len)))
     }
 
     /// The Library's Config item as on disk, if there is one.
-    async fn library(&self) -> Result<Option<Value>, OperationError> {
+    async fn library(&self) -> Result<Option<Item>, OperationError> {
         let config = self.config.clone();
         let item = tokio::task::spawn_blocking(move || {
             config.get(<Library as ConfigKind>::KEY, Library::ID)
@@ -117,7 +118,7 @@ impl Onboarding {
         .await
         .map_err(|e| OperationError::new(ErrorKind::Internal, e.to_string()))?;
         match item {
-            Ok(item) => Ok(item.item),
+            Ok(item) => Ok(Some(item)),
             Err(ConfigError::NotFound { .. }) => Ok(None),
             Err(error) => Err(error.into()),
         }
@@ -171,7 +172,7 @@ impl Operation for OnboardingSkip {
         _: NoInput,
     ) -> Result<OnboardingSkipOutput, OperationError> {
         // onboarding never ends with nowhere to put a Title.
-        if self.0.media_paths().await? == 0 {
+        if self.0.media_paths().await?.unwrap_or(0) == 0 {
             return Err(
                 OperationError::new(ErrorKind::Conflict, "the Library has no Media path")
                     .with_hint("add one first"),

@@ -165,6 +165,14 @@ pub struct Item {
     pub errors: Vec<ValidationError>,
 }
 
+impl Item {
+    /// Why the file does not load, apart from a Secret not set yet: that item is not set up,
+    /// not wrong.
+    pub fn refusals(&self) -> impl Iterator<Item = &ValidationError> {
+        self.errors.iter().filter(|e| e.message != UNSET_SECRET)
+    }
+}
+
 /// A Config kind and every item in its folder.
 #[derive(Debug, Clone, Serialize, JsonSchema)]
 pub struct KindItems {

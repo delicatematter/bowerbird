@@ -6442,11 +6442,11 @@ impl Engine {
     /// BEHAVIORS.md 8.12. Settled while unfinished, on purpose: it closes an `error`-kind
     /// client Warning, which no longer applies when no client exists.
     async fn no_client(&self) {
-        let media_paths = (self.inner.library_config.library()).map_or(0, |l| l.media_paths.len());
+        let library_config = self.inner.library_config.clone();
         let unfinished = self
             .inner
             .store
-            .call(move |c| onboarding::unfinished(c, media_paths))
+            .call(move |c| onboarding::unfinished(c, library_config.media_paths()))
             .await;
         let said = match unfinished {
             Ok(true) => ClientSaid::Settled,

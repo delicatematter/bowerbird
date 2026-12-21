@@ -52,7 +52,10 @@ const UNPAGED: &[(&str, &str)] = &[
     ("media_path_list", "Config, written by a person"),
     ("schedule_list", "one per built-in Schedule"),
     ("shadow_plan", "every waiting choice: Go Active totals them"),
-    ("system_info", "at most one Hard error of each kind"),
+    (
+        "system_info",
+        "one Hard error of each kind, and one per Config file, written by a person",
+    ),
     ("secret_list", "one per Secret, set by a person"),
     ("settings_get", "one Field per setting, a fixed set"),
     ("sink_list", "Config, written by a person"),

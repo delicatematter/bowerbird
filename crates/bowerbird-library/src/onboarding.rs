@@ -6,8 +6,9 @@ use rusqlite::{Connection, OptionalExtension};
 
 /// Onboarding is unfinished while the Library has no Media path and nobody skipped it. While
 /// unfinished, what it has not set up yet raises no Warning and no Hard error (BEHAVIORS.md 8.12).
-pub fn unfinished(connection: &Connection, media_paths: usize) -> Result<bool, StoreError> {
-    Ok(media_paths == 0 && !skipped(connection)?)
+/// `media_paths` is `None` when `library.yaml` does not load: somebody set it up (#3177).
+pub fn unfinished(connection: &Connection, media_paths: Option<usize>) -> Result<bool, StoreError> {
+    Ok(media_paths == Some(0) && !skipped(connection)?)
 }
 
 /// Whether somebody skipped Onboarding.

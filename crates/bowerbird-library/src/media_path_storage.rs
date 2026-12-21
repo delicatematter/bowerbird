@@ -266,7 +266,7 @@ pub fn warn_no_media_path(
 ) -> Result<Vec<LoggedEvent>, StoreError> {
     let read_only = BTreeSet::new();
     let mut causes: BTreeMap<String, Vec<Title>> = BTreeMap::new();
-    if crate::onboarding::unfinished(connection, library.media_paths.len())? {
+    if crate::onboarding::unfinished(connection, Some(library.media_paths.len()))? {
         return warning::no_media_path(connection, &causes);
     }
     let titles = want::matched_titles(connection)?;

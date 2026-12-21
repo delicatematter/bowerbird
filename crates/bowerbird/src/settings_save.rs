@@ -3359,3 +3359,80 @@ async fn an_invalid_tracker_counts_as_on_unless_its_file_says_off() {
         );
     }
 }
+
+/// Starts on `files`, each a path under the config folder and its text.
+fn start_on_files(dir: &Path, files: &[(&str, &str)]) -> crate::App {
+    for (file, text) in files {
+        let path = dir.join("state/config").join(file);
+        std::fs::create_dir_all(path.parent().expect("a folder")).expect("config folder");
+        std::fs::write(path, text).expect("config file");
+    }
+    start(dir)
+}
+
+/// The Hard errors: an Invalid Config item by its path, any other by its kind.
+async fn hard_errors(app: &crate::App) -> Vec<String> {
+    let info = call(app, "system_info", json!({})).await;
+    let errors = info["hard_errors"].as_array().expect("hard errors");
+    let named = errors.iter().map(|e| {
+        let file = e["config_item"]["file"].as_str();
+        file.or(e["kind"].as_str()).expect("a kind").to_owned()
+    });
+    named.collect()
+}
+
+/// #3177: it read as a Library with no Media path, so Onboarding as unfinished, which hid
+/// every line.
+#[tokio::test]
+async fn a_library_that_does_not_load_is_a_hard_error_beside_the_others() {
+    for text in ["media_paths: 5\n", "media_paths: [\n"] {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let app = start_on_files(dir.path(), &[("library/library.yaml", text)]);
+        app.engine.check_client_configured().await;
+
+        assert_eq!(
+            hard_errors(&app).await,
+            ["library/library.yaml", "download_client", "trackers"],
+            "{text}"
+        );
+        let info = call(&app, "system_info", json!({})).await;
+        let file = &info["hard_errors"][0]["config_item"];
+        assert_eq!(file["kind"], "library", "{file}");
+        assert_ne!(file["errors"][0]["message"], json!(null), "{file}");
+        let onboarding = call(&app, "onboarding_get", json!({})).await;
+        assert_eq!(onboarding["unfinished"], false, "{onboarding}");
+    }
+}
+
+#[tokio::test]
+async fn a_config_file_of_any_kind_that_does_not_load_is_a_hard_error() {
+    for file in [
+        "adapters/harbor.yaml",
+        "jellyfin_sinks/harbor.yaml",
+        "plex_servers/harbor.yaml",
+        "profiles/harbor.yaml",
+        "trackers/harbor.yaml",
+    ] {
+        let dir = tempfile::tempdir().expect("temp dir");
+        // Shown while Onboarding is unfinished too: somebody wrote the file.
+        let app = start_on_files(dir.path(), &[(file, "[\n")]);
+        assert_eq!(hard_errors(&app).await, [file]);
+    }
+}
+
+#[tokio::test]
+async fn a_tracker_switched_off_or_with_no_key_yet_is_no_hard_error() {
+    let off = "adapter: no-such-adapter\non: false\n";
+    let no_key = "adapter: tracker_three\nurl: http://127.0.0.1:1/\nusername: tracker.lantern.username\npassword: tracker.lantern.password\n";
+    let dir = tempfile::tempdir().expect("temp dir");
+    let files = [
+        ("trackers/harbor.yaml", off),
+        ("trackers/lantern.yaml", no_key),
+    ];
+    let app = start_on_files(dir.path(), &files);
+    let listed = call(&app, "config_list", json!({"kind": "tracker"})).await;
+    for item in listed["kinds"][0]["items"].as_array().expect("items") {
+        assert_ne!(item["errors"], json!([]), "{item}");
+    }
+    assert_eq!(hard_errors(&app).await, Vec::<String>::new());
+}

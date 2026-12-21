@@ -3,14 +3,18 @@ import { useLoad } from "./common";
 import type { LiveMessage } from "./live";
 import { kindsWord } from "./placement-rules";
 import { Banner } from "./banner";
+import { type BannerLine, invalidItemLine } from "./banner-lines";
 import { DOWNLOADS_PATH } from "./pages/Downloads";
 import { WARNINGS_PATH } from "./pages/Warnings";
 import { useLocation } from "./router";
 import type { ClientState, HardError, HardErrorKind, SystemInfoOutput, TrackersCause } from "./types";
 import { CLIENT_SET_UP, DOWNLOAD_CLIENT_NAME, listWords } from "./words";
 
+/** Every kind but a Config file's, whose line names the file. */
+type StateKind = Exclude<HardErrorKind, "config_item">;
+
 /** Each banner is a sentence: what is wrong, then what it stops. `unset`: nothing is set, so no Warning stands behind it. */
-const HARD_ERROR: Record<HardErrorKind, { broken: string; unset?: string; to: string; fix: string }> = {
+const HARD_ERROR: Record<StateKind, { broken: string; unset?: string; to: string; fix: string }> = {
   download_client: { broken: "The download client is not available, so nothing can be downloaded", to: "/settings/downloads", fix: DOWNLOAD_CLIENT_NAME },
   media_paths: {
     broken: "No Media path can be written to, so nothing can be added to the Library",
@@ -40,8 +44,15 @@ const TRACKERS_BANNER: Record<TrackersCause, string> = {
   none_working: HARD_ERROR.trackers.broken,
 };
 
+function hardErrorLine(error: HardError): BannerLine {
+  const { kind, client, config_item } = error;
+  if (config_item) return invalidItemLine(config_item);
+  const { to, fix } = HARD_ERROR[kind as StateKind];
+  return { key: kind, text: hardErrorWords(error), to, fix: client === "off" ? CLIENT_SET_UP : fix };
+}
+
 function hardErrorWords({ kind, warning_ids, missing, client, trackers }: HardError): string {
-  const { broken, unset } = HARD_ERROR[kind];
+  const { broken, unset } = HARD_ERROR[kind as StateKind];
   if (client) return CLIENT_BANNER[client];
   if (trackers) return TRACKERS_BANNER[trackers];
   if (missing.length > 0) return `${broken} for ${listWords(missing.map(kindsWord), "or")}, so they have nowhere to go`;
@@ -73,11 +84,6 @@ function saidOnPage(error: HardError, path: string, query: URLSearchParams): boo
 /** Above every page: what keeps Bowerbird from its work, each linked to where it is fixed. */
 export function HardErrors() {
   const { path, query } = useLocation();
-  const lines = useHardErrors()?.filter((error) => !saidOnPage(error, path, query)).map((error) => ({
-    key: error.kind,
-    text: hardErrorWords(error),
-    to: HARD_ERROR[error.kind].to,
-    fix: error.client === "off" ? CLIENT_SET_UP : HARD_ERROR[error.kind].fix,
-  }));
+  const lines = useHardErrors()?.filter((error) => !saidOnPage(error, path, query)).map(hardErrorLine);
   return <Banner lines={lines} label="Hard errors" page={path} />;
 }
