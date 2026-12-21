@@ -9,6 +9,7 @@ import {
   shownError,
   holdWords,
   trackersOnWords,
+  type TrackerState,
   differenceCell,
   reasonLine,
   factCell,
@@ -889,10 +890,17 @@ test("a scan that found only a removed Title's kept file says no \"not recognize
 // #3053: three switched on, one of them paused, read "2 of 3 on". Mutation: counting the Trackers called, or
 // leaving the paused one unnamed.
 test("the Trackers count is what the switches show, then what stops a switched-on one", () => {
-  assert.equal(trackersOnWords(["working", "working", "paused"]), "3 on · 1 paused");
-  assert.equal(trackersOnWords(["working", "off", "sign_in_held"]), "2 of 3 on · 1 sign-in stopped");
-  assert.equal(trackersOnWords(["working", "down"]), "2 on");
-  assert.equal(trackersOnWords(["ignored", "unset"]), "2 on · 1 not set up · 1 invalid");
+  const count = (...states: TrackerState[]) => trackersOnWords(states.map((state) => ({ state, on: state !== "off" })));
+  assert.equal(count("working", "working", "paused"), "3 on · 1 paused");
+  assert.equal(count("working", "off", "sign_in_held"), "2 of 3 on · 1 sign-in stopped");
+  assert.equal(count("working", "down"), "2 on");
+  assert.equal(count("ignored", "unset"), "2 on · 1 not set up · 1 invalid");
+});
+
+// The banner says "No Tracker is turned on" then. Mutation: counting on by state.
+test("an Invalid Tracker switched off is not counted on", () => {
+  assert.equal(trackersOnWords([{ state: "ignored", on: false }]), "0 of 1 on");
+  assert.equal(trackersOnWords([{ state: "ignored", on: true }, { state: "ignored", on: false }]), "1 of 2 on · 1 invalid");
 });
 
 test("a stored transport chain reads as its one word, plain words and the host", () => {

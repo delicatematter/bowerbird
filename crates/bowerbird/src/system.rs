@@ -8,11 +8,12 @@ use bowerbird_core::plugin::ClientState;
 use bowerbird_core::plugin::MetadataSourceName;
 use bowerbird_core::store::Store;
 use bowerbird_core::{
-    CallContext, ErrorKind, Kind, Library, Mode, NoInput, Operation, OperationError, Registry,
-    RegistryError, Warning, WarningKind, build,
+    CallContext, ConfigKind, ErrorKind, Kind, Library, Mode, NoInput, Operation, OperationError,
+    Registry, RegistryError, Warning, WarningKind, build,
 };
 use bowerbird_engine::Indexers;
 use bowerbird_library::{LibraryConfig, onboarding};
+use bowerbird_settings::config::{Config, Item};
 use schemars::JsonSchema;
 use serde::Serialize;
 
@@ -24,6 +25,7 @@ pub fn register(
     store: &Store,
     library: &LibraryConfig,
     indexers: &Arc<Indexers>,
+    config: &Config,
     routing: bowerbird_metadata::Routing,
     install: bowerbird_http::InstallId,
     state: &std::path::Path,
@@ -40,6 +42,7 @@ pub fn register(
         store: store.clone(),
         library: library.clone(),
         indexers: Arc::clone(indexers),
+        config: config.clone(),
         routing,
         lets_encrypt,
     })?;
@@ -77,8 +80,8 @@ bowerbird_core::text_enum! {
         DownloadClient = "download_client",
         /// No Media path is set, or every one is not mounted or read-only.
         MediaPaths = "media_paths",
-        /// No Tracker is on, or every one on has an open `indexer_failing` or
-        /// `tracker_unavailable` Warning.
+        /// No Tracker is on, or every one on is Invalid or has an open `indexer_failing` or
+        /// `tracker_unavailable` Warning: `trackers` says which.
         Trackers = "trackers",
         /// There are Media paths, and `default_for_films` or `default_for_shows` is missing:
         /// `missing` names which.
@@ -86,17 +89,31 @@ bowerbird_core::text_enum! {
     }
 }
 
+bowerbird_core::text_enum! {
+    /// Why nothing can be searched.
+    pub enum TrackersCause ("trackers cause") {
+        /// No Tracker is switched on.
+        NoneOn = "none_on",
+        /// Trackers are switched on, and each is Invalid, failing or not answering.
+        NoneWorking = "none_working",
+    }
+}
+
 /// A state in which Bowerbird cannot do its work until a person fixes something.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct HardError {
     pub kind: HardErrorKind,
-    /// The open Warnings that say why, dismissed ones too; empty when nothing is set.
+    /// The open Warnings that say why, dismissed ones too; empty when nothing is set or every
+    /// Tracker on is Invalid.
     pub warning_ids: Vec<WarningId>,
     /// The Kinds with no default Media path; empty unless `kind` is `media_path_defaults`.
     pub missing: Vec<Kind>,
     /// The download client's state, as `download_list` reads it; only for `download_client`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub client: Option<ClientState>,
+    /// Only for `trackers`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub trackers: Option<TrackersCause>,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -140,6 +157,7 @@ pub struct SystemInfo {
     store: Store,
     library: LibraryConfig,
     indexers: Arc<Indexers>,
+    config: Config,
     routing: bowerbird_metadata::Routing,
     lets_encrypt: crate::lets_encrypt::LetsEncrypt,
 }
@@ -154,6 +172,7 @@ impl Operation for SystemInfo {
     async fn call(&self, _: CallContext, _: NoInput) -> Result<SystemInfoOutput, OperationError> {
         let library = self.library.library();
         let trackers: Vec<IndexerId> = (self.indexers)().into_keys().collect();
+        let switched_on = !trackers.is_empty() || self.any_switched_on().await?;
         let hard_errors = self
             .store
             .call(move |connection| {
@@ -165,7 +184,7 @@ impl Operation for SystemInfo {
                     ),
                     None => (Vec::new(), BTreeSet::new()),
                 };
-                let mut errors = hard_errors(&open, &media_paths, &absent, &trackers);
+                let mut errors = hard_errors(&open, &media_paths, &absent, &trackers, switched_on);
                 errors.extend(library.as_ref().and_then(defaults_missing));
                 if onboarding::unfinished(connection, media_paths.len())? {
                     errors.retain(|error| !error.warning_ids.is_empty());
@@ -187,6 +206,32 @@ impl Operation for SystemInfo {
     }
 }
 
+impl SystemInfo {
+    /// Whether a Tracker's file switches it on, Invalid or not: the running Trackers leave the
+    /// Invalid ones out. Files that cannot be read do not say that every Tracker is off.
+    async fn any_switched_on(&self) -> Result<bool, OperationError> {
+        let config = self.config.clone();
+        let kinds = tokio::task::spawn_blocking(move || {
+            config.list(Some(<bowerbird_indexers::Tracker as ConfigKind>::KEY))
+        })
+        .await
+        .map_err(|error| OperationError::new(ErrorKind::Internal, error.to_string()))?;
+        Ok(match kinds {
+            Ok(kinds) => kinds.iter().flat_map(|kind| &kind.items).any(switched_on),
+            Err(error) => {
+                tracing::warn!(%error, "tracker items unreadable");
+                true
+            }
+        })
+    }
+}
+
+/// As the Trackers page's `switchedOn` reads it: absent is on.
+fn switched_on(item: &Item) -> bool {
+    let on = item.item.as_ref().and_then(|item| item.get("on"));
+    on.and_then(serde_json::Value::as_bool) != Some(false)
+}
+
 /// Read off Config alone: placement goes on as before the defaults (#2127), so no Warning
 /// stands behind it.
 fn defaults_missing(library: &Library) -> Option<HardError> {
@@ -196,6 +241,7 @@ fn defaults_missing(library: &Library) -> Option<HardError> {
         warning_ids: Vec::new(),
         missing,
         client: None,
+        trackers: None,
     })
 }
 
@@ -209,12 +255,14 @@ const HARD_ERROR_KINDS: [WarningKind; 5] = [
     WarningKind::TrackerUnavailable,
 ];
 
-/// Read off the open Warnings and what is set: a Hard error is never stored.
+/// Read off the open Warnings and what is set: a Hard error is never stored. `trackers` are
+/// the ones running; `switched_on` counts an Invalid one too.
 fn hard_errors(
     open: &[Warning],
     media_paths: &[MediaPathId],
     absent: &BTreeSet<MediaPathId>,
     trackers: &[IndexerId],
+    switched_on: bool,
 ) -> Vec<HardError> {
     let ids = |keep: &dyn Fn(&Warning) -> bool| -> Vec<WarningId> {
         open.iter()
@@ -229,6 +277,7 @@ fn hard_errors(
             warning_ids: ids(&Warning::client_down),
             missing: Vec::new(),
             client: down.client,
+            trackers: None,
         });
     }
     let read_only = |id: &MediaPathId| {
@@ -251,6 +300,7 @@ fn hard_errors(
             }),
             missing: Vec::new(),
             client: None,
+            trackers: None,
         });
     }
     let failing = |w: &Warning| {
@@ -273,6 +323,11 @@ fn hard_errors(
             }),
             missing: Vec::new(),
             client: None,
+            trackers: Some(if switched_on {
+                TrackersCause::NoneWorking
+            } else {
+                TrackersCause::NoneOn
+            }),
         });
     }
     errors
@@ -351,13 +406,14 @@ mod tests {
             &paths(&["films", "shows"]),
             &absent,
             &trackers(&["harbor", "lantern"]),
+            true,
         );
         assert_eq!(errors, []);
     }
 
     #[test]
     fn nothing_set_is_a_hard_error_with_no_warning() {
-        let errors = hard_errors(&[], &[], &BTreeSet::new(), &[]);
+        let errors = hard_errors(&[], &[], &BTreeSet::new(), &[], false);
         assert_eq!(
             kinds(&errors),
             [HardErrorKind::MediaPaths, HardErrorKind::Trackers]
@@ -373,6 +429,7 @@ mod tests {
             &paths(&["films"]),
             &BTreeSet::new(),
             &trackers(&["harbor"]),
+            true,
         );
         assert_eq!(
             errors,
@@ -381,6 +438,7 @@ mod tests {
                 warning_ids: vec![wid("a")],
                 missing: Vec::new(),
                 client: None,
+                trackers: None,
             }]
         );
     }
@@ -397,6 +455,7 @@ mod tests {
             &paths(&["films"]),
             &BTreeSet::new(),
             &trackers(&["harbor"]),
+            true,
         );
         assert_eq!(
             errors.iter().map(|e| e.client).collect::<Vec<_>>(),
@@ -415,6 +474,7 @@ mod tests {
             &paths(&["films"]),
             &BTreeSet::new(),
             &trackers(&["harbor"]),
+            true,
         );
         assert_eq!(errors, []);
     }
@@ -431,6 +491,7 @@ mod tests {
             &paths(&["films", "shows"]),
             &absent,
             &trackers(&["harbor"]),
+            true,
         );
         assert_eq!(kinds(&errors), [HardErrorKind::MediaPaths]);
         assert_eq!(errors[0].warning_ids, [wid("a"), wid("b")]);
@@ -440,6 +501,7 @@ mod tests {
             &paths(&["films", "shows"]),
             &BTreeSet::new(),
             &trackers(&["harbor"]),
+            true,
         );
         assert_eq!(errors, []);
     }
@@ -456,6 +518,7 @@ mod tests {
             &paths(&["films"]),
             &BTreeSet::new(),
             &trackers(&["harbor", "lantern"]),
+            true,
         );
         assert_eq!(
             errors,
@@ -464,7 +527,22 @@ mod tests {
                 warning_ids: vec![wid("a"), wid("b")],
                 missing: Vec::new(),
                 client: None,
+                trackers: Some(TrackersCause::NoneWorking),
             }]
         );
+    }
+
+    #[test]
+    fn no_tracker_switched_on_reads_none_on() {
+        let errors = hard_errors(&[], &paths(&["films"]), &BTreeSet::new(), &[], false);
+        assert_eq!(kinds(&errors), [HardErrorKind::Trackers]);
+        assert_eq!(errors[0].trackers, Some(TrackersCause::NoneOn));
+    }
+
+    #[test]
+    fn every_tracker_on_invalid_reads_none_working() {
+        let errors = hard_errors(&[], &paths(&["films"]), &BTreeSet::new(), &[], true);
+        assert_eq!(kinds(&errors), [HardErrorKind::Trackers]);
+        assert_eq!(errors[0].trackers, Some(TrackersCause::NoneWorking));
     }
 }

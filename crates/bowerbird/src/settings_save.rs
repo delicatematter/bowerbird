@@ -3328,3 +3328,34 @@ async fn a_stored_qbittorrent_login_is_not_read_and_stops_no_start() {
     assert_eq!(list["client"], "ready", "{list}");
     assert_eq!(stand_in.logins.load(Ordering::SeqCst), 0);
 }
+
+/// A Tracker the running process leaves out as Invalid is still switched on by its file.
+#[tokio::test]
+async fn an_invalid_tracker_counts_as_on_unless_its_file_says_off() {
+    for (on, cause) in [("", "none_working"), ("on: false\n", "none_on")] {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let folder = dir.path().join("films");
+        std::fs::create_dir_all(&folder).expect("folder");
+        let config = dir.path().join("state/config");
+        for kind in ["library", "trackers"] {
+            std::fs::create_dir_all(config.join(kind)).expect("config folder");
+        }
+        let library = format!(
+            "media_paths:\n  - id: films\n    path: {}\n",
+            folder.display()
+        );
+        std::fs::write(config.join("library/library.yaml"), library).expect("library.yaml");
+        let tracker = format!("adapter: no-such-adapter\n{on}");
+        std::fs::write(config.join("trackers/harbor.yaml"), tracker).expect("harbor.yaml");
+        let app = start(dir.path());
+
+        let info = call(&app, "system_info", json!({})).await;
+        let errors = info["hard_errors"].as_array().expect("hard errors");
+        let trackers = errors.iter().find(|e| e["kind"] == "trackers");
+        assert_eq!(
+            trackers.map(|e| &e["trackers"]),
+            Some(&json!(cause)),
+            "{info}"
+        );
+    }
+}

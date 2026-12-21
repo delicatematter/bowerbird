@@ -6,7 +6,7 @@ import { Banner } from "./banner";
 import { DOWNLOADS_PATH } from "./pages/Downloads";
 import { WARNINGS_PATH } from "./pages/Warnings";
 import { useLocation } from "./router";
-import type { ClientState, HardError, HardErrorKind, SystemInfoOutput } from "./types";
+import type { ClientState, HardError, HardErrorKind, SystemInfoOutput, TrackersCause } from "./types";
 import { CLIENT_SET_UP, DOWNLOAD_CLIENT_NAME, listWords } from "./words";
 
 /** Each banner is a sentence: what is wrong, then what it stops. `unset`: nothing is set, so no Warning stands behind it. */
@@ -20,7 +20,6 @@ const HARD_ERROR: Record<HardErrorKind, { broken: string; unset?: string; to: st
   },
   trackers: {
     broken: "No Tracker is working, so nothing can be searched",
-    unset: "No Tracker is turned on, so nothing can be searched",
     to: "/settings/trackers",
     fix: "Trackers",
   },
@@ -36,9 +35,15 @@ const CLIENT_BANNER: Record<ClientState, string> = {
   ready: HARD_ERROR.download_client.broken,
 };
 
-function hardErrorWords({ kind, warning_ids, missing, client }: HardError): string {
+const TRACKERS_BANNER: Record<TrackersCause, string> = {
+  none_on: "No Tracker is turned on, so nothing can be searched",
+  none_working: HARD_ERROR.trackers.broken,
+};
+
+function hardErrorWords({ kind, warning_ids, missing, client, trackers }: HardError): string {
   const { broken, unset } = HARD_ERROR[kind];
   if (client) return CLIENT_BANNER[client];
+  if (trackers) return TRACKERS_BANNER[trackers];
   if (missing.length > 0) return `${broken} for ${listWords(missing.map(kindsWord), "or")}, so they have nowhere to go`;
   return warning_ids.length === 0 && unset ? unset : broken;
 }

@@ -469,6 +469,7 @@ fn app(
         &store,
         &library_config,
         &indexers,
+        &config,
         routing,
         install,
         &folders.state,

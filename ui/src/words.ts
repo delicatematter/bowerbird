@@ -1668,9 +1668,10 @@ export const TEST_PASSED = "Passed";
 export const trackerOn = (state: TrackerState) => !["unset", "ignored", "off", "sign_in_held", "paused"].includes(state);
 
 /** The Trackers page's count: what the switches show, then each state that stops a switched-on one: `3 on · 1 paused`. */
-export function trackersOnWords(states: TrackerState[]): string {
-  const on = states.filter((state) => state !== "off");
-  const count = on.length === states.length ? `${on.length} on` : `${on.length} of ${states.length} on`;
+export function trackersOnWords(trackers: { state: TrackerState; on: boolean }[]): string {
+  // Not by state: an Invalid one reads Invalid whether its switch is on or off.
+  const on = trackers.filter((tracker) => tracker.on).map((tracker) => tracker.state);
+  const count = on.length === trackers.length ? `${on.length} on` : `${on.length} of ${trackers.length} on`;
   const stopped = (["unset", "ignored", "sign_in_held", "paused"] as const).map((state) => [state, on.filter((s) => s === state).length] as const);
   return [count, ...stopped.filter(([, n]) => n > 0).map(([state, n]) => `${n} ${TRACKER_STATE_WORDS[state].toLowerCase()}`)].join(" · ");
 }

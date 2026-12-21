@@ -81,7 +81,10 @@ export function Trackers() {
   const saved = configured.value.kinds[0]?.items ?? [];
   const listedOf = (id: string) => trackers.find((tracker) => tracker.id === id);
   const feedOf = (id: string) => (feeds.status === "ready" ? feeds.value.feeds.find((f) => f.indexer_id === id) : undefined);
-  const states = saved.map((file) => trackerState(listedOf(file.id), feedOf(file.id), switchedOn(file.item), itemTroubleWord(file) !== null));
+  const states = saved.map((file) => {
+    const on = switchedOn(file.item);
+    return { on, state: trackerState(listedOf(file.id), feedOf(file.id), on, itemTroubleWord(file) !== null) };
+  });
   return (
     <section>
       {head(

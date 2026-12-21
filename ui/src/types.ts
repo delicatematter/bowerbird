@@ -1333,7 +1333,12 @@ export type HardError = {
   kind: HardErrorKind;
   /** The Kinds with no default Media path; empty unless `kind` is `media_path_defaults`. */
   missing: Kind[];
-  /** The open Warnings that say why, dismissed ones too; empty when nothing is set. */
+  /** Only for `trackers`. */
+  trackers?: TrackersCause | null;
+  /**
+   * The open Warnings that say why, dismissed ones too; empty when nothing is set or every
+   * Tracker on is Invalid.
+   */
   warning_ids: WarningId[];
 };
 
@@ -4483,6 +4488,9 @@ export type TrackerTotal = {
   count: number;
   indexer_id: IndexerId;
 };
+
+/** Why nothing can be searched. */
+export type TrackersCause = "none_on" | "none_working";
 
 /**
  * What a file's headers state of its tracks. Every fact is `None` when they do not state
