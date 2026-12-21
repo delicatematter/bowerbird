@@ -70,6 +70,32 @@ function inlineViolations(source: string): string[] {
   return found;
 }
 
+/** Styles: text takes a type style and a tone (docs/design-language.md, Styles); only the Styles block sets face, size and tracking. */
+const TONES = /^(var\(--(ink|dim|faint|red-text|edited|attention|warning|success|accent|selected-ink|recommended-ink)\)|inherit|transparent|currentColor|Canvas|CanvasText)( !important)?;$/;
+
+function styleViolations(css: string): string[] {
+  const found: string[] = [];
+  const lines = cssOutsideTheme(css).lines;
+  const raw = css.split("\n");
+  const start = raw.findIndex((line) => line.startsWith("/* ---- Styles"));
+  const end = raw.findIndex((line, index) => index > start && line.startsWith("/* ---- "));
+  let depth = 0;
+  let at = "";
+  for (const [index, [n, line]] of lines.entries()) {
+    if (depth === 0) at = /^@(media|container)/.test(line) ? "query" : /^@font-face/.test(line) ? "face" : "";
+    depth += (line.match(/\{/g) ?? []).length - (line.match(/\}/g) ?? []).length;
+    const declaration = /^\s*([\w-]+)\s*:\s*(.*)$/.exec(line);
+    if (!declaration || at === "face" || (index > start && index < end)) continue;
+    const [, property, value] = declaration;
+    const v = value.trim();
+    if (/^(font|font-family|letter-spacing)$/.test(property) && v !== "inherit;") found.push(`${n}: type: ${line.trim()}`);
+    if (property === "font-size" && !/^(inherit|0);$/.test(v) && !(at === "query" && /^var\(--type-[\w-]+\);$/.test(v))) found.push(`${n}: type: ${line.trim()}`);
+    if (property === "font-weight" && !/^(400|500|600|inherit);$/.test(v)) found.push(`${n}: weight: ${line.trim()}`);
+    if (property === "color" && !TONES.test(v)) found.push(`${n}: tone: ${line.trim()}`);
+  }
+  return found;
+}
+
 const allowed = (file: string, line: string) => TOKEN_EXCEPTIONS.some((entry) => entry.file === file && entry.pattern.test(line));
 
 test("design-check: tokens, the lint finds a raw color, size, radius, layer or beige text", () => {
@@ -86,6 +112,16 @@ test("design-check: tokens, style.css and every component use only theme tokens"
     found.push(...inlineViolations(source).filter((line) => !allowed(file, line)).map((line) => `${file}:${line}`));
   }
   assert.deepEqual(found, [], "docs/design-language.md, Tokens");
+});
+
+test("design-check: styles, the lint finds a face, size, tracking, weight or tone of a rule's own", () => {
+  const css = ":root {\n  --a: #fff;\n}\n/* ---- Styles */\n.type-x,\n.a {\n  font-family: var(--text);\n  font-size: var(--type-s);\n}\n/* ---- Controls */\n.b {\n  font-size: var(--type-s);\n  font: 500 var(--type-m) var(--text);\n  letter-spacing: 0.02em;\n  font-weight: 700;\n  color: var(--black);\n}\n.c {\n  font: inherit;\n  font-size: 0;\n  font-weight: 600;\n  color: var(--dim);\n}\n@media (max-width: 40rem) {\n  .d {\n    font-size: var(--type-s);\n  }\n}\n";
+  assert.equal(styleViolations(css).length, 5);
+});
+
+test("design-check: styles, style.css takes every text look from the Styles block", () => {
+  const css = readFileSync(new URL("../src/style.css", import.meta.url), "utf8");
+  assert.deepEqual(styleViolations(css), [], "docs/design-language.md, Styles");
 });
 
 test("design-check: tokens, the Organizer's ROW is --row-height-dense", () => {

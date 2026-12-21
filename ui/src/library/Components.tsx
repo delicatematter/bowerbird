@@ -6,8 +6,8 @@ import { Banner } from "../banner";
 import { BinButton } from "../bin";
 import { Check } from "../check";
 import { ColumnTable, Th } from "../columns";
-import { Empty, ErrorBox, KindTag, Loading, Spinner, StatePill, Tags } from "../common";
-import { FieldError } from "../fields";
+import { Bar, Empty, ErrorBox, KindTag, Loading, Spinner, StatePill, Tags } from "../common";
+import { FieldError, UnitInput } from "../fields";
 import { Help } from "../help";
 import { ResetIconButton } from "../icons";
 import { PageHead } from "../page-head";
@@ -18,12 +18,12 @@ import { Switch } from "../switch";
 import { TestButton } from "../test-button";
 import { TitleCard } from "../title-card";
 import type { TitleSummary } from "../types";
+import { GB, HOURS } from "../units";
 import { sizeLabel } from "../words";
-import sample from "../components-example.json";
+import sample from "./sample.json";
 
-export const COMPONENTS_PATH = "/components";
 
-const TYPES = ["display", "h1", "h2", "name", "body", "control", "small", "tiny", "code"] as const;
+const TYPES = ["display", "h1", "title", "h2", "name", "body", "control", "small", "tiny", "code", "entry"] as const;
 const TONES = ["ink", "dim", "faint", "trouble", "attention", "warning", "success", "accent"] as const;
 
 function Part({ name, from, children }: { name: string; from: string; children: ReactNode }) {
@@ -110,6 +110,14 @@ export function Components() {
             Save
           </button>
         </Part>
+        <Part name=".control-small" from="style.css">
+          <div className="part-line">
+            <input className="control-small" aria-label="Tag" placeholder="Add Tag" />
+            <button type="button" className="control-small">
+              Edit
+            </button>
+          </div>
+        </Part>
         <Part name="button.link" from="style.css">
           <button type="button" className="link">
             Clear filters
@@ -144,6 +152,12 @@ export function Components() {
         <Part name="Check" from="check.tsx">
           <Check label="Locked" on={checked} onChange={setChecked} />
         </Part>
+        <Part name="UnitInput" from="fields.tsx">
+          <div className="part-line">
+            <UnitInput label="Size" stored="8GB" unit={GB} digits={4} onChange={() => {}} />
+            <UnitInput label="Wait" stored="2d" unit={HOURS} digits={4} onChange={() => {}} />
+          </div>
+        </Part>
         <Part name="Help" from="help.tsx">
           <Help tip="auth.oidc" about="auth.oidc" />
         </Part>
@@ -166,6 +180,9 @@ export function Components() {
         </Part>
         <Part name="Tags" from="common.tsx">
           <Tags tags={["2010s", "standup", "kids"]} onRemove={() => undefined} />
+        </Part>
+        <Part name=".differs" from="style.css">
+          <span className="differs">2160p</span>
         </Part>
         <Part name=".nav-count" from="style.css">
           <div className="part-line">
@@ -245,7 +262,13 @@ export function Components() {
 
       <Section title="Messages">
         <Part name="Banner" from="banner.tsx">
-          <Banner label="Sample" lines={[{ key: "trackers", text: sample.banner, to: "/components", fix: "Trackers" }]} />
+          <Banner
+            label="Sample"
+            lines={[
+              { key: "trackers", text: sample.banner, to: "#", fix: "Trackers" },
+              { key: "paths", text: sample.bannerPaths, to: "#", fix: "Media paths" },
+            ]}
+          />
         </Part>
         <Part name="ErrorBox" from="common.tsx">
           <ErrorBox>
@@ -273,9 +296,15 @@ export function Components() {
         <Part name="TitleCard" from="title-card.tsx">
           <ul className="grid">
             {cards.map((card) => (
-              <TitleCard key={card.title.id} summary={card} to={COMPONENTS_PATH} />
+              <TitleCard key={card.title.id} summary={card} to="#" />
             ))}
           </ul>
+        </Part>
+        <Part name="Bar" from="common.tsx">
+          <div className="part-bars">
+            <Bar held={0.6} fetching={0.2} />
+            <Bar held={0} fetching={0} />
+          </div>
         </Part>
       </Section>
     </section>

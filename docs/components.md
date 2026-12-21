@@ -1,6 +1,6 @@
 # Components
 
-Read this before building a page. Build from these; draw nothing by hand that one of them draws. The page `/components` (`ui/src/pages/Components.tsx`, not in the menu) draws each of them from fixed sample data; a new shared part goes there too. Rules are in [design-language.md](design-language.md); token values in its Tokens table.
+Read this before building a page. Build from these; draw nothing by hand that one of them draws. `pnpm library` in ui/ opens the component library (`ui/library.html`, `ui/src/library/`): each part drawn from fixed sample data. It is a dev page, left out of the build. A new shared part goes there too. Rules are in [design-language.md](design-language.md); token values in its Tokens table.
 
 Paths are under `ui/src/`.
 
@@ -8,7 +8,8 @@ Paths are under `ui/src/`.
 
 | Pattern | Use for | Import | Tokens |
 |---|---|---|---|
-| Type style | Size, weight and face of any text | `.type-display` `.type-h1` `.type-h2` `.type-name` `.type-body` `.type-control` `.type-small` `.type-tiny` `.type-code` | `--type-*` `--display` `--text` `--mono` |
+| Small control | A button or field inside a row, card or tag editor | `.control-small` (the rule lists the places that take it) | `--control-s` `--type-s` |
+| Type style | Face, size and tracking of any text ([Styles](design-language.md#styles)) | `.type-display` `.type-h1` `.type-title` `.type-h2` `.type-name` `.type-body` `.type-control` `.type-small` `.type-tiny` `.type-code` `.type-entry` | `--type-*` `--display` `--text` `--mono` |
 | Tone | Color of any text | `.tone-ink` `.tone-dim` `.tone-faint` `.tone-trouble` `.tone-attention` `.tone-warning` `.tone-success` `.tone-accent` | the text tokens |
 
 ## Page frame
@@ -71,7 +72,7 @@ Paths are under `ui/src/`.
 | Fixed-column table | A list of things; columns keep their widths | `ColumnTable`, `Columns` from `columns.tsx` | `--row` `--row-alt` `--row-hover` `--selected` |
 | Table look | Any table | `table.list` (things) or `table.data` (facts); `stack` stacks on narrow screens | `--panel` `--line-faint` `--radius`; rows as above |
 | Connection columns | Name, Secrets, Address, State | `ColumnTable` with `CONNECTION_COLUMNS` from `columns.tsx`; `SecretsCell`, `AddressCell` from `secrets-column.tsx` | `--row` `--row-alt` |
-| Release table | Releases to choose from; held and taken by look | `ReleaseTable` from `release-table.tsx` | `--selected` `--recommended` `--ruled-out` `--red-text` `--red-dim` |
+| Release table | Releases to choose from; held and taken by look | `ReleaseTable` from `release-table.tsx` | `--selected` `--recommended` `--faint` `--red-text` `--red-dim` |
 | Held against chosen | A decision's reason line over its table, open: only the facts that differ, never the Tracker; a show's episodes averaged to one per season (`bySeason`, `comparison-season.ts`) | `Comparisons`, `FileCompared`, `HeldFacts` from `comparison.tsx` | `.comparison-table`: `--raised` `--ink` header, `--line-strong` rule after the fact column and between the sides, `--dim` cells, the deciding row `--ink` |
 | Toolbar | Search box, sort, `Filters` | `FilterBar`, `Choice`, `TextFilter`, `FilterChips`, `usePagedList`, `MoreOnScroll` from `paged-list.tsx` | `--control-s` `--type-s` `--selected` |
 | Open and close list | A list with a chevron, eight rows then scroll | `TaskBar` from `task-bar.tsx` | `--chevron` `--row-height-tight` |

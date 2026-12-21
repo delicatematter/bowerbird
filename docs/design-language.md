@@ -109,6 +109,8 @@ Every page follows these rules. Each names what implements it. `design-check` (`
     style.css.
 53. A new look is a new token, defined once, or it is an existing token.
     Checked: `design-check` fails on a raw color, a font size, a radius or a layer outside style.css's theme block, and on a `style={{` that sets a color or a literal size. The header drawings (ui/src/drawings.css) keep their own colors.
+54. Text takes one type style and one tone from [Styles](#styles). A rule sets neither a face, size nor tracking of its own. A product decision.
+    The Styles block of style.css; `pnpm library` draws each. Checked: `design-check` fails on a face, size or tracking outside the Styles block, on a weight other than 400, 500 or 600, and on a text color that is not a tone.
 
 ## Tokens
 
@@ -121,7 +123,6 @@ Read this before touching ui/. Every value is in the theme block (`:root`) of ui
 | Film strip | `--film-base` `--film-frame` | #0f1013 #17181d |
 | Lines | `--line-faint` `--line` `--line-strong` `--line-hover` `--line-bright` | #1a1b1f #26272c #303137 #3a3b41 #45464d |
 | Text | `--ink` `--dim` `--faint` | #f1f1f3 #a3a5ad #868891 |
-| Ruled out | `--ruled-out` | #6f707a |
 | Selected, current, active, held | `--selected` / `--selected-ink` | #ead9b6 / #14110b |
 | Recommended | `--recommended` / `--recommended-ink` | #17442e / #eafff1 |
 | Red fill, red text | `--red` `--red-text` | #9c1723 #f0505e |
@@ -135,9 +136,34 @@ Read this before touching ui/. Every value is in the theme block (`:root`) of ui
 | Light: progress, focus ring | `--beam` | #fff1d6 |
 | Kinds (rule 40) | `--film` `--show` | #d9a066 #7fa6d6 |
 | Shadows | `--shadow-float` `--shadow-dialog` `--scrim` | tooltip and popover; dialog; dialog backdrop |
-| Type | `--type-xs` `--type-s` `--type-m` `--type-base` `--type-l` `--type-xl` `--type-2xl` `--type-3xl` `--type-code` | 12 13 14 15 17 22 32 40 px, 0.87em |
+| Type | `--type-xs` `--type-s` `--type-m` `--type-base` `--type-l` `--type-xl` `--type-2xl` `--type-3xl` | 12 13 14 15 17 22 32 40 px |
 | Spacing | `--space-1` … `--space-10` | 2 4 6 8 10 12 16 20 24 32 px |
 | Radius | `--radius-s` `--radius` `--radius-round` | 4px 8px 999px |
 | Row height | `--row-height` `--row-height-dense` `--row-height-tight` | 44 40 26 px (dense: the Organizer) |
 | Control height | `--control` `--control-s` `--control-xs` | 40 32 24 px |
 | Layers | `--layer-under` `--layer-raised` `--layer-header` `--layer-popover` `--layer-dialog` `--layer-tooltip` `--layer-skip` | -1 1 2 40 50 60 70 |
+
+## Styles
+
+The Styles block of ui/src/style.css. A type style sets face, size and tracking; the selectors that take one are listed on it. Weight (400, 500, 600) and line height stay with the rule. A screen-width query may swap a size for another step.
+
+| Type style | Face, size | Used for |
+|---|---|---|
+| `.type-display` | display 40 | a Title's name |
+| `.type-h1` | display 32 | page name |
+| `.type-title` | display 22 | dialog and sign-in head |
+| `.type-h2` | display 17 | section head |
+| `.type-name` | display 15 | names, column heads |
+| `.type-body` | text 15 | running text |
+| `.type-control` | text 14 | buttons, fields, rows of facts |
+| `.type-small` | text 13 | notes, tags, card lines |
+| `.type-tiny` | text 12 | counts, chart labels |
+| `.type-code` | mono 13 | keys, ids, file names, Release names |
+| `.type-entry` | mono 14 | text and numbers typed into a field |
+
+| Tone | Token |
+|---|---|
+| `.tone-ink` `.tone-dim` `.tone-faint` | `--ink` `--dim` `--faint` |
+| `.tone-trouble` | `--red-text` (also `--edited`) |
+| `.tone-attention` `.tone-warning` `.tone-success` `.tone-accent` | `--attention` `--warning` `--success` `--accent` |
+| on a fill | `--selected-ink` on beige or ink, `--recommended-ink` on green |

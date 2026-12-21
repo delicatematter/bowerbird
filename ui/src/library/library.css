@@ -1,0 +1,48 @@
+/* The component library page (`pnpm library`); not in the build. */
+
+.parts > h2 {
+  margin-bottom: var(--space-7);
+}
+
+.part {
+  display: grid;
+  grid-template-columns: 16rem minmax(0, 1fr);
+  gap: var(--space-8);
+  padding: var(--space-7) 0;
+  border-top: 1px solid var(--line-faint);
+}
+
+.part-head {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.part-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-6);
+}
+
+.part-rows {
+  display: grid;
+  grid-template-columns: 10rem 1fr;
+  gap: var(--space-4) var(--space-8);
+  align-items: center;
+}
+
+.part-row {
+  display: contents;
+}
+
+/* A part's own outer margins belong to the page it sits on. */
+.part-body > * {
+  margin-block: 0;
+}
+
+.part-bars {
+  display: grid;
+  max-width: 16rem;
+  gap: var(--space-6);
+}

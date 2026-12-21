@@ -55,7 +55,6 @@
   --ink: #f1f1f3;
   --dim: #a3a5ad;
   --faint: #868891;
-  --ruled-out: #6f707a;
 
   /* Selected, current, active or held: one look in every table, menu and list. */
   --selected: #ead9b6;
@@ -101,8 +100,6 @@
   --type-xl: 22px;
   --type-2xl: 32px;
   --type-3xl: 40px;
-  /* Code beside text: the mono face runs larger at one size. */
-  --type-code: 0.87em;
 
   --space-1: 2px;
   --space-2: 4px;
@@ -169,10 +166,8 @@ a:hover {
 
 /* Mono only for keys, ids and file facts. */
 code {
-  font-family: var(--mono);
   /* `!=` shows as typed. */
   font-variant-ligatures: none;
-  font-size: var(--type-code);
   font-variant-numeric: tabular-nums;
 }
 
@@ -184,19 +179,20 @@ code {
 
 h1 {
   margin: 0;
-  font: 600 var(--type-2xl)/1.05 var(--display);
-  letter-spacing: -0.035em;
+  font-weight: 600;
+  line-height: 1.05;
 }
 
 h2 {
   margin: 0;
-  font: 600 var(--type-l)/1.3 var(--display);
-  letter-spacing: -0.01em;
+  font-weight: 600;
+  line-height: 1.3;
 }
 
 h3 {
   margin: var(--space-8) 0 var(--space-4);
-  font: 500 var(--type-s)/1.4 var(--text);
+  font-weight: 500;
+  line-height: 1.4;
   color: var(--faint);
 }
 
@@ -244,73 +240,223 @@ a.skip-link:focus-visible {
   white-space: nowrap;
 }
 
-/* ---- Styles: every text look is one type style and one tone (docs/design-language.md, Styles; drawn on /components). */
+/* ---- Styles: every text look is one type style and one tone (docs/design-language.md, Styles; drawn by `pnpm library`). */
 
-.type-display {
+.type-display,
+.title-head h1 {
   font-family: var(--display);
   font-size: var(--type-3xl);
-  font-weight: 600;
   letter-spacing: -0.04em;
 }
 
-.type-h1 {
+.type-h1,
+h1 {
   font-family: var(--display);
   font-size: var(--type-2xl);
-  font-weight: 600;
   letter-spacing: -0.035em;
 }
 
-.type-h2 {
+.type-title,
+.dialog-head h2,
+.sign-in-card h1 {
+  font-family: var(--display);
+  font-size: var(--type-xl);
+  letter-spacing: -0.02em;
+}
+
+.type-h2,
+.group-name,
+h2,
+button.remove,
+.warning .panel-head .dismiss,
+.brand,
+.paths-step h2 {
   font-family: var(--display);
   font-size: var(--type-l);
-  font-weight: 600;
   letter-spacing: -0.01em;
 }
 
-.type-name {
+.type-name,
+.compare-heads,
+.card-name,
+th,
+.media-column-head,
+.import-step legend,
+.tracker-section > h2,
+.adapter-section > h2 {
   font-family: var(--display);
   font-size: var(--type-base);
-  font-weight: 600;
   letter-spacing: -0.01em;
 }
 
-.type-body {
+.type-body,
+.head-summary,
+.sign-in-form label.check,
+.kind-slot h3,
+.tuner-title-name {
   font-family: var(--text);
   font-size: var(--type-base);
-  font-weight: 400;
   letter-spacing: normal;
 }
 
-.type-control {
+.type-control,
+button,
+a.button,
+input,
+select,
+textarea,
+.known,
+.notice,
+.filter-check,
+.meta,
+.season > summary .count,
+.data,
+.scope details,
+.story,
+.evaluated,
+.panel-head > .muted {
   font-family: var(--text);
   font-size: var(--type-m);
-  font-weight: 500;
   letter-spacing: normal;
 }
 
-
-.type-small {
+.type-small,
+.control-small,
+td button,
+.stack td[data-label]::before,
+h3,
+.restart-line,
+.task-bar,
+.section-title select,
+.field-error,
+.download,
+.download-words,
+.card-meta,
+.card-state,
+.card-note,
+.want-line > button,
+.tag-editor .toolbar input,
+.tag-editor .toolbar button,
+.tag,
+.episodes .act button,
+.season-pick,
+.cell-note,
+.events .when,
+.fields dt,
+.facts dt,
+.card-facts,
+.job-when,
+.story h4,
+.media-column-head .muted,
+.media-card .row-actions button,
+.media-default .row-actions button,
+.media-card > .confirm button,
+.media-default > .confirm button,
+.media-default-head,
+.media-method,
+.explain-col-head,
+.explain-tags,
+.rule-tag,
+.tooltip,
+.field-group legend .group-name,
+.attribution-line,
+.sign-in-form label,
+.sign-in-card .hint,
+.onboarding-steps,
+.placement-order,
+.kind-slot label,
+.kind-slot p,
+.level-name,
+.compare-read,
+.compare-why,
+.compare-detail,
+.compare-reason,
+.compare-first,
+.comparison > summary,
+.comparison-table,
+.slant-name,
+.organizer-row.organizer-head,
+.organizer-picks button.link,
+button.link.organizer-finding-word,
+.organizer-foot,
+.apply-list,
+.apply-list h3,
+.tuner-scoring .field-key code,
+.tuner-parts {
   font-family: var(--text);
   font-size: var(--type-s);
-  font-weight: 400;
   letter-spacing: normal;
 }
 
-
-.type-tiny {
+.type-tiny,
+.nav-count,
+.stats-chart,
+.strip .frames i,
+button.help-mark,
+.level-hdr,
+.level-label {
   font-family: var(--text);
   font-size: var(--type-xs);
-  font-weight: 500;
   letter-spacing: normal;
 }
 
-.type-code {
+.type-code,
+code,
+textarea,
+.section-title .muted,
+.search-key,
+.file,
+.media-card-line code.path,
+.explain-row code.path,
+.grip,
+.field-key code,
+.field-group legend code,
+.access-row > code,
+.compare-release code,
+.source-gutter,
+.source-editor textarea,
+.unit-input .unit,
+.tuner-parts .num,
+.release-table .rel {
   font-family: var(--mono);
   font-size: var(--type-s);
-  font-weight: 400;
   letter-spacing: normal;
 }
 
+/* Typed into a field or picked as a key: mono at the control size. */
+.type-entry,
+.toolbar.add-item input,
+button.fold,
+.field-value > input[type="text"],
+.field-value > .secret,
+.secret input,
+.map-row input:not(.map-key),
+.pinned-value,
+.map-key,
+.import-step .field-value > input,
+.compare-connection .field-value > input,
+.tuner-number,
+.unit-input input,
+.tuner-name,
+.episodes .code {
+  font-family: var(--mono);
+  font-size: var(--type-m);
+  letter-spacing: normal;
+}
+
+/* The classes carry a weight too; a rule listed above keeps its own. */
+.type-display,
+.type-h1,
+.type-title,
+.type-h2,
+.type-name {
+  font-weight: 600;
+}
+
+.type-control,
+.type-tiny {
+  font-weight: 500;
+}
 
 .tone-ink {
   color: var(--ink);
@@ -328,7 +474,6 @@ a.skip-link:focus-visible {
   color: var(--red-text);
 }
 
-
 .tone-attention {
   color: var(--attention);
 }
@@ -345,15 +490,31 @@ a.skip-link:focus-visible {
   color: var(--accent);
 }
 
-
 /* ---- Controls */
 
+/* Face and size come from `.type-control`. */
 button,
 input,
 select,
 textarea {
-  font: inherit;
   color: inherit;
+  font-weight: inherit;
+  line-height: inherit;
+}
+
+/* The small control: a button inside a row, a card or a tag editor. */
+.control-small,
+td button,
+.want-line > button,
+.tag-editor .toolbar button,
+.episodes .act button,
+.season-pick,
+.media-card .row-actions button,
+.media-default .row-actions button,
+.media-card > .confirm button,
+.media-default > .confirm button {
+  min-height: var(--control-s);
+  padding: 0 var(--space-5);
 }
 
 button,
@@ -368,7 +529,8 @@ a.button {
   border-radius: var(--radius);
   background: var(--raised);
   color: var(--ink);
-  font: 500 var(--type-m)/1.2 var(--text);
+  font-weight: 500;
+  line-height: 1.2;
   text-decoration: none;
   white-space: nowrap;
   cursor: pointer;
@@ -471,7 +633,6 @@ button.remove,
   border-radius: var(--radius-s);
   background: transparent;
   color: var(--faint);
-  font-size: var(--type-l);
 }
 
 button.remove:hover,
@@ -481,11 +642,6 @@ button.remove:hover,
 }
 
 /* A button in a table row is the small size; everywhere else the one size above. */
-td button {
-  min-height: var(--control-s);
-  padding: 0 var(--space-6);
-}
-
 input,
 select,
 textarea {
@@ -494,7 +650,6 @@ textarea {
   border: 1px solid var(--line);
   border-radius: var(--radius);
   background: var(--sunken);
-  font-size: var(--type-m);
 }
 
 /* Meets 4.5:1 on a field. Italic: dimmer alone read as a disabled field. */
@@ -558,8 +713,6 @@ input[list]::-webkit-calendar-picker-indicator {
 
 textarea {
   padding: var(--space-5) var(--space-6);
-  font-family: var(--mono);
-  font-size: var(--type-s);
 }
 
 /* Grows to its whole text. */
@@ -660,8 +813,8 @@ button[aria-busy="true"] {
   align-items: center;
   gap: var(--space-6);
   color: var(--ink);
-  font: 600 var(--type-l)/1 var(--display);
-  letter-spacing: -0.03em;
+  font-weight: 600;
+  line-height: 1;
   text-decoration: none;
 }
 
@@ -738,7 +891,8 @@ button[aria-busy="true"] {
   background: var(--sunken);
   box-shadow: inset 0 0 0 1px var(--line);
   color: var(--ink);
-  font: 500 var(--type-xs)/1 var(--text);
+  font-weight: 500;
+  line-height: 1;
   font-variant-numeric: tabular-nums;
 }
 
@@ -770,14 +924,12 @@ button[aria-busy="true"] {
   background: var(--panel);
   border-bottom: 1px solid var(--line-faint);
   color: var(--dim);
-  font-size: var(--type-s);
 }
 
 .task-bar {
   padding: var(--space-2) max(var(--gutter), calc((100% - var(--max)) / 2 + var(--gutter)));
   background: var(--panel);
   border-bottom: 1px solid var(--line-faint);
-  font-size: var(--type-s);
 }
 
 .task-progress,
@@ -876,7 +1028,6 @@ main {
 .head-summary {
   flex-shrink: 0;
   color: var(--faint);
-  font-size: var(--type-base);
   white-space: nowrap;
 }
 
@@ -978,14 +1129,15 @@ main {
 }
 
 .section-title .muted {
-  font: 400 var(--type-s) var(--mono);
+  font-weight: 400;
+  line-height: normal;
 }
 
 .section-title select {
   align-self: center;
   min-height: var(--control-s);
-  font: 400 var(--type-s) var(--text);
-  letter-spacing: normal;
+  font-weight: 400;
+  line-height: normal;
 }
 
 /* ---- Search */
@@ -1023,7 +1175,8 @@ main {
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-s);
   color: var(--faint);
-  font: 500 var(--type-xs)/1 var(--mono);
+  font-weight: 500;
+  line-height: 1;
   pointer-events: none;
 }
 
@@ -1175,7 +1328,6 @@ main {
 }
 
 .known {
-  font-size: var(--type-m);
   white-space: nowrap;
 }
 
@@ -1258,7 +1410,6 @@ main {
 /* #1886: one place on every form, under its input, which keeps its width. */
 .field-error {
   color: var(--red-text);
-  font-size: var(--type-s);
   display: block;
   flex-basis: 100%;
   overflow-wrap: anywhere;
@@ -1276,7 +1427,6 @@ td .field-error {
   border-radius: var(--radius);
   background: var(--sunken);
   box-shadow: inset 2px 0 0 var(--ink);
-  font-size: var(--type-m);
 }
 
 /* Fixed, so its going moves nothing on the page. It goes only on animationend: a reduced-motion
@@ -1338,7 +1488,6 @@ td .field-error {
   flex: 0 0 8rem;
   min-width: 0;
 }
-
 
 /* ---- A state's one word; trouble and off in the word's own color. */
 
@@ -1625,7 +1774,6 @@ td .field-error {
   grid-template-columns: max-content minmax(0, 1fr);
   column-gap: var(--space-4);
   color: var(--faint);
-  font-size: var(--type-xs);
   font-variant-numeric: tabular-nums;
 }
 
@@ -1723,7 +1871,6 @@ td .field-error {
   align-items: center;
   gap: var(--space-2) var(--space-6);
   margin: var(--space-4) 0;
-  font-size: var(--type-s);
 }
 
 .download .bar {
@@ -1735,7 +1882,6 @@ td .field-error {
 }
 
 .download-words {
-  font-size: var(--type-s);
   font-variant-numeric: tabular-nums;
 }
 
@@ -1871,7 +2017,7 @@ td .field-error {
 .filters-open[aria-expanded="true"],
 .filters-open[aria-expanded="true"]:hover {
   background: var(--ink);
-  color: var(--page);
+  color: var(--selected-ink);
 }
 
 .toolbar-end {
@@ -1885,7 +2031,6 @@ td .field-error {
   align-items: center;
   gap: var(--space-4);
   min-height: var(--control);
-  font-size: var(--type-m);
   cursor: pointer;
 }
 
@@ -2018,10 +2163,12 @@ td .field-error {
   color: var(--dim);
 }
 
-/* The two lines under a card's name sit at the font's own line height, as the Stack mock spaces them. */
+/* The two lines under a card's name sit at about the font's own line height, as the Stack mock spaces them.
+   A number, not `normal`: the rating's ★ comes from a fallback face with taller metrics, which would
+   push a film's lines below a show's beside it. */
 .card .card-meta,
 .card .card-state {
-  line-height: normal;
+  line-height: 1.25;
 }
 
 /* A card's figures stand alone, never in a column: proportional digits, as the Stack mock draws them. */
@@ -2070,8 +2217,8 @@ td .field-error {
 }
 
 .card-name {
-  font: 600 var(--type-base)/1.3 var(--display);
-  letter-spacing: -0.01em;
+  font-weight: 600;
+  line-height: 1.3;
 }
 
 .card-meta {
@@ -2080,7 +2227,6 @@ td .field-error {
   align-items: center;
   gap: var(--space-2) var(--space-5);
   color: var(--dim);
-  font-size: var(--type-s);
 }
 
 .card-meta .figure,
@@ -2110,7 +2256,6 @@ td .field-error {
   gap: var(--space-4);
   overflow: hidden;
   color: var(--dim);
-  font-size: var(--type-s);
 }
 
 .card-state .pill {
@@ -2124,7 +2269,6 @@ td .field-error {
 
 .card-note {
   color: var(--dim);
-  font-size: var(--type-s);
 }
 
 .card-note.trouble {
@@ -2165,7 +2309,6 @@ td .field-error {
   color: var(--ink);
 }
 
-
 .warning-answers .actions {
   align-items: center;
   gap: var(--space-4) var(--space-6);
@@ -2193,8 +2336,6 @@ td .field-error {
 
 .title-head h1 {
   margin: var(--space-1) 0 var(--space-5);
-  font-size: var(--type-3xl);
-  letter-spacing: -0.04em;
 }
 
 .meta {
@@ -2204,7 +2345,6 @@ td .field-error {
   gap: var(--space-3) var(--space-6);
   margin: 0;
   color: var(--dim);
-  font-size: var(--type-m);
 }
 
 .want-line {
@@ -2221,12 +2361,6 @@ td .field-error {
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-4);
-}
-
-.want-line > button {
-  min-height: var(--control-s);
-  padding: 0 var(--space-5);
-  font-size: var(--type-s);
 }
 
 .title-head .facts {
@@ -2292,13 +2426,6 @@ td .field-error {
   flex-basis: 150px;
   min-width: 0;
   min-height: var(--control-s);
-  font-size: var(--type-s);
-}
-
-.tag-editor .toolbar button {
-  min-height: var(--control-s);
-  padding: 0 var(--space-5);
-  font-size: var(--type-s);
 }
 
 .tags {
@@ -2312,7 +2439,6 @@ td .field-error {
 
 .tag {
   display: inline-flex;
-  font-family: var(--text);
   align-items: center;
   gap: var(--space-1);
   min-height: var(--control-xs);
@@ -2323,7 +2449,6 @@ td .field-error {
   border-radius: var(--radius-s);
   background: var(--sunken);
   color: var(--dim);
-  font-size: var(--type-s);
 }
 
 .tag:has(button) {
@@ -2445,7 +2570,6 @@ td .field-error {
 .season > summary .count {
   grid-column: 5;
   color: var(--dim);
-  font-size: var(--type-m);
 }
 
 .season > summary .strip,
@@ -2511,13 +2635,14 @@ td .field-error {
   box-shadow: none;
 }
 
-/* Each number meets 4.5:1 on its frame: black on the light ones. */
+/* Each number meets 4.5:1 on its frame: dark on the light ones. */
 .strip .frames i {
   height: 18px;
   overflow: hidden;
   border-radius: var(--radius-s);
-  color: var(--black);
-  font: 500 var(--type-xs)/18px var(--text);
+  color: var(--selected-ink);
+  font-weight: 500;
+  line-height: 18px;
   font-variant-numeric: tabular-nums;
   font-style: normal;
   text-align: center;
@@ -2563,7 +2688,8 @@ td .field-error {
 }
 
 .episodes .code {
-  font: 500 var(--type-m) var(--mono);
+  font-weight: 500;
+  line-height: normal;
 }
 
 .episodes .name span {
@@ -2590,11 +2716,6 @@ td .field-error {
 }
 
 /* Row height stays the table's. */
-.episodes .act button {
-  min-height: var(--control-s);
-  padding: 0 var(--space-5);
-  font-size: var(--type-s);
-}
 
 .season-want {
   display: inline-flex;
@@ -2610,9 +2731,6 @@ td .field-error {
 .season-pick {
   grid-column: 4;
   justify-self: start;
-  min-height: var(--control-s);
-  padding: 0 var(--space-5);
-  font-size: var(--type-s);
 }
 
 .film-state button {
@@ -2622,7 +2740,8 @@ td .field-error {
 .file {
   display: block;
   color: var(--dim);
-  font: 400 var(--type-s) var(--mono);
+  font-weight: 400;
+  line-height: normal;
 }
 
 /* ---- Tables */
@@ -2635,10 +2754,7 @@ table {
 /* A column head outweighs its rows. */
 th {
   color: var(--ink);
-  font-family: var(--display);
-  font-size: var(--type-base);
   font-weight: 600;
-  letter-spacing: -0.01em;
   text-align: left;
 }
 
@@ -2721,10 +2837,6 @@ table.matching td p {
   padding-block: var(--space-5);
 }
 
-.data {
-  font-size: var(--type-m);
-}
-
 .data th,
 .data td {
   height: auto;
@@ -2750,7 +2862,6 @@ td.num {
   color: var(--faint);
 }
 
-
 .table-scroll {
   overflow-x: auto;
 }
@@ -2770,7 +2881,6 @@ td.num {
 .cell-note {
   display: block;
   color: var(--faint);
-  font-size: var(--type-s);
 }
 
 .name-year,
@@ -2803,7 +2913,6 @@ td.num {
 .events .when {
   width: 9.5rem;
   color: var(--faint);
-  font-size: var(--type-s);
   white-space: nowrap;
 }
 
@@ -2835,7 +2944,6 @@ tr.arrived {
 .fields dt,
 .facts dt {
   color: var(--faint);
-  font-size: var(--type-s);
 }
 
 .fields dd,
@@ -2904,7 +3012,6 @@ tr.arrived {
 
 .scope details {
   margin-left: var(--space-9);
-  font-size: var(--type-m);
 }
 
 .scope summary {
@@ -3032,7 +3139,6 @@ tr.arrived {
   flex-direction: column;
   gap: var(--space-3);
   padding: var(--space-4) var(--space-1) 0;
-  font-size: var(--type-s);
 }
 
 .want-facts {
@@ -3136,7 +3242,6 @@ code.release.inline {
 }
 
 .job-when {
-  font-size: var(--type-s);
   white-space: nowrap;
 }
 
@@ -3146,7 +3251,6 @@ code.release.inline {
 
 .story {
   padding: 0 var(--space-7) var(--space-6);
-  font-size: var(--type-m);
 }
 
 .attempt h3 {
@@ -3156,7 +3260,6 @@ code.release.inline {
 .story h4 {
   margin: var(--space-6) 0 var(--space-2);
   color: var(--faint);
-  font-size: var(--type-s);
   font-weight: 500;
 }
 
@@ -3182,7 +3285,6 @@ code.release.inline {
   margin: var(--space-3) 0 0;
   padding: 0;
   list-style: none;
-  font-size: var(--type-m);
 }
 
 .evaluated li.on {
@@ -3269,11 +3371,11 @@ span.nowrap {
   gap: var(--space-6);
   margin: 0 var(--space-2) var(--space-1);
   color: var(--ink);
-  font: 600 var(--type-m) var(--display);
+  font-weight: 600;
+  line-height: normal;
 }
 
 .media-column-head .muted {
-  font-size: var(--type-s);
   font-weight: 400;
 }
 
@@ -3335,7 +3437,6 @@ span.nowrap {
 
 .media-card-line code.path {
   color: var(--dim);
-  font-size: var(--type-s);
 }
 
 .media-card .row-actions,
@@ -3344,13 +3445,6 @@ span.nowrap {
   gap: var(--space-3);
   margin-left: auto;
   white-space: nowrap;
-}
-
-.media-card .row-actions button,
-.media-default .row-actions button {
-  min-height: var(--control-s);
-  padding: 0 var(--space-5);
-  font-size: var(--type-s);
 }
 
 /* Remove asks over the card's foot, so the card keeps its height and nothing below it moves (rule 34). */
@@ -3376,26 +3470,17 @@ span.nowrap {
   background: var(--raised);
 }
 
-.media-card > .confirm button,
-.media-default > .confirm button {
-  min-height: var(--control-s);
-  padding: 0 var(--space-5);
-  font-size: var(--type-s);
-}
-
 .media-default-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-4);
   color: var(--faint);
-  font-size: var(--type-s);
   font-weight: 500;
 }
 
 .media-method {
   color: var(--dim);
-  font-size: var(--type-s);
 }
 
 /* Explain (#2946): one fixed example, three columns joined by lines; rows of one height so the lines meet them. */
@@ -3409,7 +3494,6 @@ span.nowrap {
 
 .explain-col-head {
   color: var(--faint);
-  font-size: var(--type-s);
   font-weight: 500;
 }
 
@@ -3449,7 +3533,6 @@ span.nowrap {
 .explain-row code.path {
   overflow: hidden;
   color: var(--faint);
-  font-size: var(--type-s);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -3488,8 +3571,6 @@ span.nowrap {
 
 .grip {
   color: var(--faint);
-  font-family: var(--mono);
-  letter-spacing: -1px;
 }
 
 /* A column an Unsorted Media path is dragged over takes the drop. */
@@ -3499,7 +3580,6 @@ span.nowrap {
 
 .rule-tag {
   color: var(--dim);
-  font-size: var(--type-s);
 }
 
 .media-tags {
@@ -3874,7 +3954,6 @@ code.path > span {
 
 .toolbar.add-item input {
   flex-basis: 320px;
-  font-family: var(--mono);
 }
 
 /* A Config item or a settings section: fields pack two to a line when two fit, each column as wide as
@@ -3928,10 +4007,11 @@ button.fold {
   width: 100%;
   min-height: 52px;
   color: var(--ink);
-  font: 600 var(--type-m) var(--mono);
+  font-weight: 600;
   flex-wrap: wrap;
   white-space: normal;
   text-align: left;
+  line-height: normal;
 }
 
 button.fold:hover {
@@ -3951,7 +4031,6 @@ button.fold:hover {
   align-items: center;
   justify-content: flex-end;
   gap: var(--space-3) var(--space-6);
-  font-size: var(--type-m);
 }
 
 /* The key column is the page's widest key and its marks (`useKeyColumn`); a phone stacks key over control. */
@@ -4008,7 +4087,8 @@ tr.changed {
 .field-key code,
 .field-group legend code {
   color: var(--dim);
-  font: 500 var(--type-s) var(--mono);
+  font-weight: 500;
+  line-height: normal;
 }
 
 .field.changed .field-key code {
@@ -4034,7 +4114,8 @@ button.help-mark {
   border-radius: var(--radius-round);
   background: transparent;
   color: var(--dim);
-  font: 600 var(--type-xs)/1 var(--text);
+  font-weight: 600;
+  line-height: 1;
 }
 
 button.help-mark:hover,
@@ -4075,7 +4156,8 @@ button.head-tip:active {
   background: var(--raised);
   box-shadow: var(--shadow-float);
   color: var(--ink);
-  font: 400 var(--type-s)/1.45 var(--text);
+  font-weight: 400;
+  line-height: 1.45;
   white-space: normal;
   /* A click on a control under the tip reaches it (#2012). */
   pointer-events: none;
@@ -4108,7 +4190,6 @@ button.head-tip:active {
   flex: 1;
   min-width: min(12rem, 100%);
   max-width: 560px;
-  font-family: var(--mono);
 }
 
 /* Rule 44: a word is as wide as its word, so Reset sits right after it; an address or a path stays wide. */
@@ -4175,8 +4256,6 @@ select {
   min-width: 0;
   max-width: 100%;
   overflow: hidden;
-  font-family: var(--mono);
-  font-size: var(--type-m);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -4226,7 +4305,6 @@ select {
 
 .map-key {
   width: 150px;
-  font-family: var(--mono);
 }
 
 .item-editor {
@@ -4342,13 +4420,8 @@ table.account-list {
   box-shadow: inset 1px 0 0 var(--line);
 }
 
-.group-name {
-  font-family: var(--text);
-}
-
 .field-group legend .group-name {
   color: var(--dim);
-  font-size: var(--type-s);
   font-weight: 600;
 }
 
@@ -4360,7 +4433,6 @@ table.account-list {
   margin: var(--space-6) 0 0;
   padding-top: var(--space-4);
   border-top: 1px solid var(--line-faint);
-  font-size: var(--type-s);
 }
 
 .attribution-notice {
@@ -4441,11 +4513,6 @@ table.account-list {
   margin: 0;
 }
 
-.dialog-head h2 {
-  font-size: var(--type-xl);
-  letter-spacing: -0.02em;
-}
-
 .dialog-head .meta {
   margin-top: var(--space-2);
 }
@@ -4486,7 +4553,6 @@ table.account-list {
 
 .sign-in-card h1 {
   margin: var(--space-9) 0 var(--space-4);
-  font-size: var(--type-xl);
 }
 
 .sign-in-form {
@@ -4501,7 +4567,6 @@ table.account-list {
   flex-direction: column;
   gap: var(--space-3);
   color: var(--dim);
-  font-size: var(--type-s);
 }
 
 .sign-in-form label input {
@@ -4524,11 +4589,6 @@ table.account-list {
   flex-direction: row;
   align-items: center;
   color: var(--ink);
-  font-size: var(--type-base);
-}
-
-.sign-in-card .hint {
-  font-size: var(--type-s);
 }
 
 .sign-in-card .or {
@@ -4563,7 +4623,6 @@ table.account-list {
   padding: 0;
   list-style: none;
   counter-reset: step;
-  font-size: var(--type-s);
 }
 
 .onboarding-steps li {
@@ -4595,7 +4654,6 @@ table.account-list {
 /* Onboarding's Media paths step: one slot per kind, side by side (#2519). */
 .paths-step h2 {
   margin: 0 0 var(--space-3);
-  font-size: var(--type-l);
 }
 
 .paths-step > p {
@@ -4610,7 +4668,6 @@ table.account-list {
   padding: 0;
   list-style: none;
   counter-reset: order;
-  font-size: var(--type-s);
 }
 
 .placement-order li {
@@ -4677,7 +4734,6 @@ table.account-list {
 .kind-slot h3 {
   margin: 0;
   color: var(--ink);
-  font-size: var(--type-base);
 }
 
 .kind-slot-default,
@@ -4691,7 +4747,6 @@ table.account-list {
   flex-direction: column;
   gap: var(--space-2);
   color: var(--dim);
-  font-size: var(--type-s);
 }
 
 .kind-slot label.check {
@@ -4706,7 +4761,6 @@ table.account-list {
 
 .kind-slot p {
   margin: 0;
-  font-size: var(--type-s);
 }
 
 .kind-slot .folder-name code {
@@ -4774,7 +4828,8 @@ table.account-list {
 .import-step legend {
   float: left;
   padding: 0;
-  font: 600 var(--type-base) var(--display);
+  font-weight: 600;
+  line-height: normal;
 }
 
 .import-step legend + * {
@@ -4788,7 +4843,6 @@ table.account-list {
 .import-step .field-value > input {
   flex: 1;
   min-width: 0;
-  font-family: var(--mono);
 }
 
 /* The placeholder no longer fits beside the nav: the search takes a row of its own (#2204).
@@ -5175,8 +5229,6 @@ table.account-list {
     content: attr(data-label);
     flex: 0 0 5.5rem;
     color: var(--faint);
-    font-family: var(--text);
-    font-size: var(--type-s);
   }
 
   /* `.stack tr` gives the row its own padding and rule; the path still joins the row above. */
@@ -5343,21 +5395,6 @@ tr:hover > td.row-actions > .confirm {
 
 /* ---- A Profile's Levels as range bars on one log scale (level-bar.tsx). */
 
-/* Boxed like a tag, where .pill is plain text: Default reads as a tag. */
-.badge {
-  display: inline-block;
-  margin-left: var(--space-4);
-  padding: 1px var(--space-4);
-  border-radius: var(--radius-s);
-  background: var(--raised);
-  box-shadow: inset 0 0 0 1px var(--line-strong);
-  color: var(--ink);
-  font-size: var(--type-xs);
-  font-weight: 600;
-  letter-spacing: 0.02em;
-  vertical-align: 1px;
-}
-
 /* Room after the unit menu, so it never touches Last run. */
 .schedules td[data-label="Every"] {
   padding-right: var(--space-7);
@@ -5380,14 +5417,12 @@ tr:hover > td.row-actions > .confirm {
 
 .level-name {
   color: var(--dim);
-  font-size: var(--type-s);
   font-weight: 600;
 }
 
 .level-hdr {
   display: block;
   white-space: nowrap;
-  font-size: var(--type-xs);
   font-weight: 500;
   line-height: 1.2;
 }
@@ -5461,7 +5496,6 @@ tr:hover > td.row-actions > .confirm {
 .level-label {
   position: absolute;
   color: var(--dim);
-  font-size: var(--type-xs);
   font-variant-numeric: tabular-nums;
   line-height: 15px;
   white-space: nowrap;
@@ -5562,10 +5596,6 @@ tr:hover > td.row-actions > .confirm {
   align-items: start;
 }
 
-.tracker-section > h2 {
-  font-size: var(--type-base);
-}
-
 /* Names in one column, each Secret field filling the rest of its line at any width. */
 .access-rows {
   display: grid;
@@ -5581,7 +5611,8 @@ tr:hover > td.row-actions > .confirm {
 
 .access-row > code {
   color: var(--dim);
-  font: 500 var(--type-s) var(--mono);
+  font-weight: 500;
+  line-height: normal;
 }
 
 .access-value {
@@ -5678,7 +5709,6 @@ tr:hover > td.row-actions > .confirm {
   flex-wrap: wrap;
   gap: var(--space-2) var(--space-8);
   margin-bottom: var(--space-6);
-  font-size: var(--type-s);
 }
 
 .compare-counts {
@@ -5707,7 +5737,6 @@ tr:hover > td.row-actions > .confirm {
   align-items: center;
   gap: var(--space-2) var(--space-7);
   margin: -6px 0 var(--space-6);
-  font-size: var(--type-s);
 }
 
 .compare-verdict {
@@ -5726,11 +5755,13 @@ tr:hover > td.row-actions > .confirm {
   border-top: 1px solid var(--line-faint);
 }
 
+/* Heads its columns as a table head does. */
 .compare-heads {
   padding: 0 0 var(--space-3);
   border-top: 0;
-  color: var(--faint);
-  font-size: var(--type-s);
+  border-bottom: 1px solid var(--line-strong);
+  color: var(--ink);
+  font-weight: 600;
 }
 
 .compare-name {
@@ -5776,13 +5807,8 @@ tr:hover > td.row-actions > .confirm {
   overflow-wrap: anywhere;
 }
 
-.compare-release code {
-  font-size: var(--type-s);
-}
-
 .compare-detail,
 .compare-reason {
-  font-size: var(--type-s);
   overflow-wrap: anywhere;
 }
 
@@ -5801,10 +5827,6 @@ tr:hover > td.row-actions > .confirm {
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2) var(--space-3);
-}
-
-.compare-first {
-  font-size: var(--type-s);
 }
 
 .compare-opened {
@@ -5879,7 +5901,6 @@ tr:hover > td.row-actions > .confirm {
   flex: 1;
   min-width: min(12rem, 100%);
   max-width: 560px;
-  font-family: var(--mono);
 }
 
 /* #2488: a comparison's line; opened, held against the Release with the deciding row marked. */
@@ -5890,7 +5911,6 @@ tr:hover > td.row-actions > .confirm {
 
 .comparison > summary {
   cursor: pointer;
-  font-size: var(--type-s);
   overflow-wrap: anywhere;
 }
 
@@ -5902,8 +5922,6 @@ tr:hover > td.row-actions > .confirm {
 .comparison-table {
   width: auto;
   margin: var(--space-2) 0;
-  font-family: var(--text);
-  font-size: var(--type-s);
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-s);
   border-collapse: separate;
@@ -5965,10 +5983,6 @@ tr:hover > td.row-actions > .confirm {
   align-items: start;
 }
 
-.adapter-section > h2 {
-  font-size: var(--type-base);
-}
-
 /* The address on a line of its own, whole: beside its key it is cut. */
 .adapter-section .field[data-key="url"] {
   grid-template-columns: minmax(0, 1fr);
@@ -6015,8 +6029,6 @@ tr:hover > td.row-actions > .confirm {
   padding: var(--space-5) var(--space-4) var(--space-5) var(--space-6);
   list-style: none;
   color: var(--faint);
-  font-family: var(--mono);
-  font-size: var(--type-s);
   line-height: 20px;
   text-align: right;
   user-select: none;
@@ -6034,8 +6046,6 @@ tr:hover > td.row-actions > .confirm {
   border: 0;
   border-radius: 0;
   background: transparent;
-  font-family: var(--mono);
-  font-size: var(--type-s);
   line-height: 20px;
   white-space: pre;
   field-sizing: content;
@@ -6179,7 +6189,6 @@ tr:hover > td.row-actions > .confirm {
   max-width: 160px;
   overflow: hidden;
   color: var(--ink);
-  font-size: var(--type-s);
   line-height: 16px;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -6193,7 +6202,6 @@ tr:hover > td.row-actions > .confirm {
   box-shadow: inset 0 1px 0 var(--line-faint);
   border-bottom: 1px solid var(--line-faint);
   color: var(--faint);
-  font-size: var(--type-s);
   font-weight: 500;
 }
 
@@ -6215,10 +6223,6 @@ tr:hover > td.row-actions > .confirm {
   display: flex;
   align-items: center;
   gap: var(--space-5);
-}
-
-.organizer-picks button.link {
-  font-size: var(--type-s);
 }
 
 .organizer-count {
@@ -6254,7 +6258,7 @@ tr:hover > td.row-actions > .confirm {
 
 /* On a picked row every gray and light mark reads dark; a planned change stays red. */
 .organizer-body > .organizer-row.organizer-picked :is(.organizer-dim, .off-target, .muted, .kind-mark, button) {
-  color: color-mix(in srgb, var(--selected-ink) 70%, var(--selected));
+  color: var(--selected-ink);
 }
 
 .organizer-body > .organizer-row.organizer-picked .dot::after {
@@ -6309,7 +6313,6 @@ tr:hover > td.row-actions > .confirm {
 button.link.organizer-finding-word {
   flex: 0 0 auto;
   color: var(--warning);
-  font-size: var(--type-s);
 }
 
 button.link.organizer-finding-word.organizer-dim {
@@ -6485,7 +6488,6 @@ button.link.organizer-planned,
   overflow: auto hidden;
   white-space: nowrap;
   border-top: 1px solid var(--line-faint);
-  font-size: var(--type-s);
   line-height: 28px;
 }
 
@@ -6521,13 +6523,11 @@ button.link.organizer-planned,
 .apply-list {
   max-height: 60vh;
   overflow: auto;
-  font-size: var(--type-s);
 }
 
 .apply-list h3 {
   margin: var(--space-5) 0 var(--space-1);
   color: var(--faint);
-  font-size: var(--type-s);
 }
 
 .apply-list ul {
@@ -6568,12 +6568,12 @@ button.link.organizer-planned,
 
 /* Words, not keys (#2986): the text font, on one line. */
 .tuner-scoring .field-key code {
-  font: 500 var(--type-s) var(--text);
+  font-weight: 500;
+  line-height: normal;
 }
 
 .tuner-number {
   width: 5.5rem;
-  font-family: var(--mono);
   text-align: right;
 }
 
@@ -6584,7 +6584,6 @@ button.link.organizer-planned,
 }
 
 .unit-input input {
-  font-family: var(--mono);
   text-align: right;
 }
 
@@ -6603,7 +6602,8 @@ button.link.organizer-planned,
 
 .unit-input .unit {
   color: var(--faint);
-  font: 400 var(--type-s) var(--mono);
+  font-weight: 400;
+  line-height: normal;
 }
 
 .unit-input select.unit-menu {
@@ -6645,7 +6645,8 @@ button.link.organizer-planned,
   padding: 0;
   border: 0;
   background: none;
-  font: 600 var(--type-m) var(--mono);
+  font-weight: 600;
+  line-height: normal;
 }
 
 .tuner-name:hover {
@@ -6713,7 +6714,8 @@ button.link.organizer-planned,
   border: 0;
   background: none;
   color: var(--ink);
-  font: 600 var(--type-base) var(--text);
+  font-weight: 600;
+  line-height: normal;
 }
 
 .tuner-title-name:hover {
@@ -6794,15 +6796,10 @@ button.bin-button:active {
   grid-template-columns: max-content 5rem 1fr;
   gap: var(--space-1) var(--space-7);
   margin: 0;
-  font-size: var(--type-s);
 }
 
 .tuner-parts dd {
   margin: 0;
-}
-
-.tuner-parts .num {
-  font-family: var(--mono);
 }
 
 .tuner-parts .tuner-total {
@@ -6823,7 +6820,7 @@ button.bin-button:active {
 }
 
 .release-table .rel {
-  font: var(--type-s) / 1.25 var(--mono);
+  line-height: 1.25;
   overflow-wrap: anywhere;
 }
 
@@ -6845,7 +6842,7 @@ button.bin-button:active {
 
 .release-table tr.selected .release-tag {
   border-color: color-mix(in srgb, var(--selected-ink) 30%, var(--selected));
-  color: color-mix(in srgb, var(--selected-ink) 80%, var(--selected));
+  color: var(--selected-ink);
 }
 
 .release-table tr.recommended td,
@@ -6861,12 +6858,12 @@ button.bin-button:active {
 }
 
 .release-table tr.out td {
-  color: var(--ruled-out);
+  color: var(--faint);
 }
 
 .release-table tr.out .release-tag {
   border-color: var(--line);
-  color: var(--ruled-out);
+  color: var(--faint);
 }
 
 .release-table tr.out .why,
@@ -6907,47 +6904,4 @@ button.bin-button:active {
 
 .release-table .release-table-more td {
   background: var(--panel);
-}
-
-/* ---- The component library page (/components). */
-
-.parts > h2 {
-  margin-bottom: var(--space-7);
-}
-
-.part {
-  display: grid;
-  grid-template-columns: 16rem minmax(0, 1fr);
-  gap: var(--space-8);
-  padding: var(--space-7) 0;
-  border-top: 1px solid var(--line-faint);
-}
-
-.part-head {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-}
-
-.part-line {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-6);
-}
-
-.part-rows {
-  display: grid;
-  grid-template-columns: 10rem 1fr;
-  gap: var(--space-4) var(--space-8);
-  align-items: center;
-}
-
-.part-row {
-  display: contents;
-}
-
-/* A part's own outer margins belong to the page it sits on. */
-.part-body > * {
-  margin-block: 0;
 }
