@@ -286,7 +286,7 @@ type Older = { key: string; events: LoggedEvent[]; callers: EventListOutput["cal
 /** Ended Jobs read past the first page; `offset` is where the next page starts, `end` that none is left. */
 type OlderJobs = { key: string; jobs: JobSummary[]; offset: number; end: boolean };
 
-export type EventName = LoggedEvent["name"];
+type EventName = LoggedEvent["name"];
 
 /** The Event filter's groups, by what a person looks for, in the filter's order. */
 const GROUP_LABEL = {
@@ -305,7 +305,7 @@ const GROUPS = Object.entries(GROUP_LABEL) as [EventGroup, string][];
 type Described = { label: string; group: EventGroup };
 
 /** Each Event name as the page words it, and its group: a new Event fails the typecheck until it has both. */
-export const EVENTS: Record<EventName, Described> = {
+const EVENTS: Record<EventName, Described> = {
   want_added: { label: "Wanted", group: "wants" },
   want_matched: { label: "Matched", group: "wants" },
   want_rescoped: { label: "Want widened or narrowed", group: "wants" },

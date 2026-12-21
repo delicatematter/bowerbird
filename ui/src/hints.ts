@@ -47,7 +47,7 @@ export const HINTS: Record<string, string> = {
   "metadata.films": "Where to look up films.",
   "metadata.relay": "Films and shows come through the relay; off, your own keys.",
   "metadata.shows": "Where to look up shows.",
-  "observability.metrics": "Serves `/metrics`, which the Stats page needs.",
+  "observability.metrics": "Serves `/metrics`, which a Prometheus scraper reads.",
   "qbittorrent.category": "The qBittorrent category Bowerbird's downloads go in.",
   "qbittorrent.path_mappings": "For when qBittorrent sees a download folder under another path than Bowerbird, as in its own container. Each entry says: this path in qBittorrent is this path in Bowerbird.",
   "qbittorrent.path_mappings.client": "The folder as qBittorrent sees it, like `/downloads`.",

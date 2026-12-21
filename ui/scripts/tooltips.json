@@ -104,7 +104,7 @@
   "settings: metadata.films": "Where to look up films.",
   "settings: metadata.shows": "Where to look up shows.",
   "settings: observability.log_level": "The lowest level Bowerbird writes to its own log.",
-  "settings: observability.metrics": "Serve `/metrics`, which the Stats page draws from.",
+  "settings: observability.metrics": "Serve `/metrics` for a Prometheus scraper.",
   "settings: pages.palette": "The colors every page is drawn in.",
   "settings: qbittorrent.category": "The qBittorrent category its downloads go in.",
   "settings: qbittorrent.password": "qBittorrent's Web UI password.",

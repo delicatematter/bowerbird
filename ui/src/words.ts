@@ -1811,14 +1811,7 @@ export function sourceWords(source: MetadataSourceName, kind: SourceKind): strin
   return upstream ? `${name} (${METADATA_SOURCE_LABEL[upstream]})` : name;
 }
 
-/** `bowerbird_metadata_requests_total`'s `answer`: who answered a call to a Metadata source. */
-export const METADATA_ANSWER_WORDS: Record<string, string> = {
-  network: "Asked",
-  cache: "Cached",
-  refused: "Rate limited",
-};
-
-/** A speed's mark on Downloads and Stats; the keys are `bowerbird_downloads_speed_bytes`'s `direction`. */
+/** A speed's mark on Downloads; the keys are `bowerbird_downloads_speed_bytes`'s `direction`. */
 export const DIRECTION_WORDS: Record<string, string> = { down: "↓", up: "↑" };
 
 export const speedLabel = (bytesPerSecond: number) => `${sizeLabel(bytesPerSecond)}/s`;
@@ -1826,12 +1819,6 @@ export const speedLabel = (bytesPerSecond: number) => `${sizeLabel(bytesPerSecon
 /** "↓ 1.2 MB/s", the arrow kept on the number's line. */
 export const speedWords = (direction: "down" | "up", bytesPerSecond: number) =>
   `${DIRECTION_WORDS[direction]} ${speedLabel(bytesPerSecond)}`;
-
-/** The Stats page with `observability.metrics` off. */
-export const METRICS_OFF = "Metrics off";
-
-/** A Stats poll that /metrics did not answer. */
-export const POLL_FAILED = "Failed";
 
 export const WARNING_ANSWER_LABEL: Record<WarningAnswer, string> = {
   keep: "Keep looking",
@@ -2333,15 +2320,6 @@ export const BOWERBIRD_NOTHING_WORDS: Record<BowerbirdNothing["cause"], string> 
 
 /** A cell that chose nothing. */
 export const NOTHING = "Nothing";
-
-/** A Stats graph before its second poll. */
-export const STATS_WAITING = "Waiting";
-
-/** A Stats graph whose metric the server has no series for. */
-export const STATS_NONE = "None";
-
-/** What a counter's figure beside its rate is: the server's own count. */
-export const STATS_TOTAL = "total";
 
 /** Bowerbird's verdict on a Not seen row's Release. */
 export const COMPARE_VERDICT_WORDS: Record<CompareVerdict["verdict"], string> = {

@@ -70,29 +70,8 @@ A panic while the hook formats aborts with no line.
 ### One switch for `/metrics`, applied at the next scrape
 **Chose:** `observability.metrics`, on by default. Off, `/metrics` answers 404 itself and reads no gauges. A save applies at the next scrape, with no restart.
 **Over:** leaving the route unmounted, which the UI's fallback would answer with the app and 200; a Restart key.
-**Because:** a scraper set up before the switch keeps working, and a 404 is what both a scraper and the Stats page read as off.
+**Because:** a scraper set up before the switch keeps working, and a 404 is what a scraper reads as off.
 **Revisit if:** a deployment wants `/metrics` behind sign-in rather than off.
-
-### The Stats page polls `/metrics` and keeps nothing
-**Chose:** the page fetches `/metrics` on a short interval while its tab shows, parses the text in the browser, and keeps about the last half hour in memory, with a cap on series per graph. Graphs start when the page opens. A counter is drawn as its rate. A missed poll breaks the line.
-**Over:** a JSON view of the same numbers; storing history; polling faster.
-**Because:** one source: the page shows exactly what a scraper reads, and no second endpoint has to agree with it. `/metrics` is outside sign-in already, so a same-origin fetch needs nothing more. Gauges are read on a fixed interval, so polling faster than that shows nothing new. The caps hold memory flat for a tab left open for hours.
-**Revisit if:** a graph needs more than half an hour without Prometheus.
-
-The graphs, each one question an operator running Bowerbird asks:
-
-| Graph | Question |
-|---|---|
-| Speed | Is anything moving now? |
-| Uploaded by Tracker | Which Tracker am I seeding to? |
-| Tracker calls | Is Bowerbird searching, and where? |
-| Tracker failures | Which Tracker is failing right now? |
-| Releases | Is Bowerbird grabbing, placing or refusing? |
-| Jobs ended | Are jobs finishing, or failing? |
-| Metadata calls | Is metadata served from the cache, or rate limited? |
-| Warnings | Is something waiting on me? |
-
-Left out: the time from ask to placed, whose buckets run from an hour to 90 days and say nothing in a window of 30 minutes; scan counts, set once per scan; store, event log and HTTP numbers, which tell an operator nothing to act on.
 
 ### DEBUG is one line per decision, held by a budget
 **Chose:** a DEBUG line where a fault is hard to explain from the store: a decision with several inputs, a pacer or Schedule deciding when, and a place where two things can cross. One line per decision, round or call, with counts. Never one per Release or per idle tick. Two tests hold the count: an idle hour (`debug_budget.rs`) and one Want from ask to placed (`debug_lines.rs`). Ids keep the names INFO lines use (`want_id`, `job_id`, `title_id`, `indexer_id`).

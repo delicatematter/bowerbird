@@ -14,7 +14,6 @@ import { TrackersAndAdapters } from "./Adapters";
 import { Tuner } from "./Tuner";
 import { ConfigItems, DnsName, KeyRuler, Matching, MediaPaths, MetadataSources, SettingValues, type SettingsPage } from "./SettingsBlocks";
 import { Schedules } from "./Schedules";
-import { Stats } from "./Stats";
 import { Secrets } from "./Secrets";
 import { Warnings } from "./Warnings";
 import { CompareConnections } from "./CompareConnections";
@@ -32,7 +31,6 @@ export const SETTINGS: Entry[] = [
   { page: "connections", label: "Connections" },
   { page: "schedules", label: "Schedules" },
   { page: "warnings", label: "Warnings" },
-  { page: "stats", label: "Stats" },
   { page: "advanced", label: "Advanced" },
 ];
 
@@ -169,8 +167,6 @@ function Blocks({ page, user, onChanged }: { page: SettingsPage; user: User; onC
           <SettingValues page={page} />
         </>
       );
-    case "stats":
-      return <Stats />;
     case "advanced":
       return (
         <Subpage page={page} head={<PageHead title="Advanced" />}>

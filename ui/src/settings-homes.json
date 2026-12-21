@@ -20,7 +20,6 @@
   "account": { "settings": ["auth"], "config": [] },
   "connections": { "settings": ["compare"], "config": ["jellyfin_sink", "plex_server"] },
   "warnings": { "settings": [], "config": [] },
-  "stats": { "settings": [], "config": [] },
   "advanced": {
     "settings": ["auth.lets_encrypt", "auth.public_url", "matching", "observability", "pages", "retention", "serve"],
     "config": []

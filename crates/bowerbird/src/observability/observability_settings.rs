@@ -9,9 +9,9 @@ use tracing_subscriber::filter::LevelFilter;
 pub struct ObservabilitySettings {
     /// The lowest level Bowerbird writes to its own log.
     pub log_level: LogLevel,
-    /// Serve `/metrics`, which the Stats page draws from.
+    /// Serve `/metrics` for a Prometheus scraper.
     ///
-    /// Off, `/metrics` answers 404 and the Stats page shows only a link to this setting.
+    /// Off, `/metrics` answers 404.
     pub metrics: bool,
 }
 

@@ -1,6 +1,6 @@
 # Metrics
 
-`/metrics` serves Prometheus text, unauthenticated, beside `/livez` and `/health`, while `observability.metrics` is on (the default). Off, it answers 404. The Stats page under Settings draws from it ([observability.md](architecture/observability.md#the-stats-page-polls-metrics-and-keeps-nothing)). Gauges read from the store are at most ten seconds old. No label names a Title, Release or torrent. The `indexer` label holds a Tracker's id. A test holds this table to the names the code sets.
+`/metrics` serves Prometheus text, unauthenticated, beside `/livez` and `/health`, while `observability.metrics` is on (the default). Off, it answers 404. Gauges read from the store are at most ten seconds old. No label names a Title, Release or torrent. The `indexer` label holds a Tracker's id. A test holds this table to the names the code sets.
 
 | Metric | Labels | Answers |
 |---|---|---|
