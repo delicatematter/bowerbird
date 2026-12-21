@@ -1,6 +1,6 @@
 # Design language
 
-Every page follows these rules. Each names what implements it. `design-check` (`ui/scripts/design-check.test.ts`, run by `pnpm check`) fails on a rule marked checked.
+Every page follows these rules. Each names what implements it. `design-check` (`ui/scripts/design-check.test.ts`, run by `pnpm check`) fails on a rule marked checked. Which component to import for each pattern: [components.md](components.md).
 
 1. A page has one h1, its name, with the page's actions at its right.
    `PageHead` (ui/src/page-head.tsx).

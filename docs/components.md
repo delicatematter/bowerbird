@@ -1,0 +1,98 @@
+# Components
+
+Read this before building a page. Build from these; draw nothing by hand that one of them draws. Rules are in [design-language.md](design-language.md); token values in its Tokens table.
+
+Paths are under `ui/src/`.
+
+## Page frame
+
+| Pattern | Use for | Import | Tokens |
+|---|---|---|---|
+| Page head | A page's h1, its summary value, actions at the right, tabs below | `PageHead` from `page-head.tsx` | `--space-4` `--space-6` `--space-7` |
+| List head | A list's h2 with its `Add` at the right | `ListHead` from `page-head.tsx` | `--type-s` `--mono` `--control-s` |
+| Section | A group of settings under an h2 | `.panel` class | `--panel` `--raised` `--line-faint` `--radius` `--type-l` |
+| Banner | What keeps Bowerbird from working, on every page | `HardErrors` from `hard-errors.tsx` (already in `App`) | `--red-ground` `--red` `--red-dim` `--red-text` |
+| Toast | The word after an action is done | `say`, `sayDone`, `sayChanged` from `notice.tsx` | `--sunken` `--ink` `--radius` `--type-m` |
+
+## Settings rows
+
+| Pattern | Use for | Import | Tokens |
+|---|---|---|---|
+| Setting row | One config key, its control and its `?` | `FieldEditor`, `FieldKey` from `fields.tsx` | `--key-col` `--line-faint` `--mono` `--edited` |
+| Save and Cancel | A page or dialog that collects edits | `DraftProvider` from `fields.tsx`; `SaveCancel` from `save-cancel.tsx` | `--edited` |
+| Secret field | Any password, key or token: empty or dots | `SecretBox` from `secret-box.tsx` | input tokens |
+| Unit after input | A number with its unit after the box | `UnitInput` from `fields.tsx`; units from `units.ts` | `--mono` `--faint` `--type-s` |
+| Duration field | A length of time; the unit is a menu | `UnitInput` with a time unit (`unitOf`, `units.ts`) | as above, plus `--chevron` |
+| Add and Remove rows | A list value edited in its row | `AddEntryButton`, `RemoveButton` from `fields.tsx` | `--dim` `--red-text` |
+| Error under a field | A refusal tied to one key | `FieldError` from `fields.tsx` | `--red-text` |
+| Required mark | A key that must be given | `RequiredMark` from `fields.tsx` | `--ink` |
+
+## Controls
+
+| Pattern | Use for | Import | Tokens |
+|---|---|---|---|
+| Toggle | Every on/off value | `Switch` from `switch.tsx` | `--red` `--line-hover` `--line-bright` `--radius-round` |
+| Toggle saved on flip | An on/off that saves at once, outside a draft | `SavedSwitch` from `saved-switch.tsx` | as `Switch` |
+| Filter checkbox | An on/off list filter (Locked, Warning) | `Check` from `check.tsx` | `--control` `--dim` `--selected` |
+| Segmented tabs | One of a few views or filters | `.segmented` class, `button.on` for the chosen one | `--panel` `--line` `--radius` `--control-s` `--dim` `--row-alt` `--selected` `--selected-ink` |
+| Primary button | The one main action of a place | `button.primary` | `--white` `--black` `--raised` `--line-strong` |
+| Link button | A quiet action that reads as a link | `button.link` | `--faint` `--dim` `--raised` `--beam` |
+| Add | Opens a list's add form | `AddButton` from `form.tsx` | `button.primary` tokens |
+| Delete bin | Deletes a row; gray, red on hover | `BinButton` from `bin.tsx` | `--dim` `--red-text` |
+| Reset glyph | Puts a value back; the one wordless button | `ResetIconButton` from `icons.tsx` | `--dim` `--ink` |
+| Test or Check | A row action with a spinner while it runs | `TestButton` from `test-button.tsx` | `--line-bright` `--ink` `--radius-round` |
+| Destroy | Asks, then deletes; the one red button | `useConfirm`, `Confirm` from `confirm.tsx` | `--red` `--red-text` `--white` |
+
+## Hints and states
+
+| Pattern | Use for | Import | Tokens |
+|---|---|---|---|
+| Hint `?` | One sentence where there is no room; text by id in `hints.ts` | `Help` from `help.tsx` | `--line-hover` `--radius-round` `--faint` `--type-xs` |
+| Hint on a key | The `?` beside a settings key | `HelpMark` from `fields.tsx` | as `Help` |
+| Hint on a column | A column head's word on hover | `Th` (`tip`) from `columns.tsx` | as `Help` |
+| Error box | A refusal, its whole message as text | `ErrorBox` from `common.tsx` | `--red-ground` `--red` `--red-dim` `--radius` |
+| State word | One capitalized state word | `StatePill`, `WantPill` from `common.tsx`; words in `words.ts` | `--type-s` `--ink` `--dim` `--red-text` |
+| Loading | Where a fetched result will be | `Loading` from `common.tsx` | `--faint` |
+| Empty list | "No <things>" and at most one action | `Empty`, `NoMatches` from `common.tsx` | `--panel` `--line-faint` `--radius` `--dim` |
+| Time | A moment, ticking, full time on hover | `When` from `common.tsx` | none |
+
+## Lists and tables
+
+| Pattern | Use for | Import | Tokens |
+|---|---|---|---|
+| Fixed-column table | A list of things; columns keep their widths | `ColumnTable`, `Columns` from `columns.tsx` | `--row` `--row-alt` `--row-hover` `--selected` |
+| Table look | Any table | `table.list` (things) or `table.data` (facts); `stack` stacks on narrow screens | `--panel` `--line-faint` `--radius`; rows as above |
+| Connection columns | Name, Secrets, Address, State | `SecretsCell`, `AddressCell` from `secrets-column.tsx` | none |
+| Release table | Releases to choose from; held and taken by look | `ReleaseTable` from `release-table.tsx` | `--selected` `--recommended` `--ruled-out` `--red-text` `--red-dim` |
+| Held against chosen | A decision's reason and comparison | `Comparisons`, `FileCompared` from `comparison.tsx` | `--type-s` `--dim` `--faint` |
+| Toolbar | Search box, sort, `Filters` | `TextFilter`, `FilterChips`, `usePagedList`, `MoreOnScroll` from `paged-list.tsx` | `--control-s` `--type-s` `--selected` |
+| Open and close list | A list with a chevron, eight rows then scroll | `TaskBar` from `task-bar.tsx` | `--chevron` `--row-height-tight` |
+
+## Titles and names
+
+| Pattern | Use for | Import | Tokens |
+|---|---|---|---|
+| Card | A Title in the Library grid | `TitleCard` from `title-card.tsx` | `--radius` `--line-strong` `--stack-plate` `--stack-step` `--ink` `--dim` |
+| Poster | A Title's cover | `Poster` from `common.tsx` | `--panel` `--radius` `--line-hover` |
+| Kind | Film or show by shape | `KindTag`, `KindMark` from `common.tsx` | `--kind` `--dim` |
+| Names | Never an id on a page | `TrackerName` from `tracker-names.tsx`; `ReleaseName`, `PathName` from `common.tsx` | `--mono` |
+| Progress | Frames held and fetching | `Frames`, `Bar`, `DownloadBar` from `common.tsx` | `--film-frame` `--selected` `--beam` `--line-faint` |
+
+## Dialogs
+
+| Pattern | Use for | Import | Tokens |
+|---|---|---|---|
+| Dialog | A form over the page; asks before dropping edits | `Dialog`, `DraftDialog` from `form.tsx` | `--panel` `--radius` `--line-strong` `--shadow-dialog` `--scrim` `--layer-dialog` |
+| Shell | Only to build a new kind of dialog | `Modal` from `modal.tsx` | as above |
+
+## Duplicates to fold
+
+Hand-made copies of one pattern, not yet folded.
+
+- Segmented tabs have no component: eight copies of `<div className="segmented">` in `scope.tsx`, `search.tsx`, `unmatched.tsx`, `pages/Compare.tsx` (two), `pages/Library.tsx`, `pages/Warnings.tsx`, `pages/Wants.tsx`.
+- Delete bin, twice: `BinButton` (`bin.tsx`) and `RemoveButton` (`fields.tsx`, class `remove bin-button`). `pages/Organizer.tsx` draws a third from the bare `Bin`.
+- Add, three times: `AddButton` (`form.tsx`), `AddEntryButton` and the button inside `AddBox` (`fields.tsx`).
+- Error box by hand: `pages/Onboarding.tsx` writes `<div className="error-box">` twice instead of `ErrorBox`.
+- Spinner by hand: `pages/SettingsBlocks.tsx` draws `<span className="spinner">` outside `TestButton` and `Loading`.
+- Connection tables are bare `<table className="list stack config-rows">`, not `ColumnTable`: `pages/Adapters.tsx`, `pages/CompareConnections.tsx`, `pages/SettingsBlocks.tsx` (two). `pages/Trackers.tsx` and `pages/Account.tsx` do the same with their own classes.
+- Title search result, twice: poster, name, year and `KindTag` drawn by hand in `pick.tsx` (`.result`) and `search.tsx` (`.search-main`).
