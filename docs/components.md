@@ -19,7 +19,7 @@ Paths are under `ui/src/`.
 |---|---|---|---|
 | Page head | A page's h1, its summary value, actions at the right, tabs below | `PageHead` from `page-head.tsx` | `--space-4` `--space-6` `--space-7` |
 | List head | A list's h2 with its `Add` at the right | `ListHead` from `page-head.tsx` | `--type-s` `--mono` `--control-s` |
-| Settings group | A group of settings: h2 above, rows in one panel | `SettingsGroup` from `page-head.tsx` | `--panel` `--raised` `--line-faint` `--radius` `--type-l` |
+| Settings group | A group of settings: h2 above, rows in one panel; `one-column` keeps one setting a line | `SettingsGroup` from `page-head.tsx` | `--panel` `--raised` `--line-faint` `--radius` `--type-l` |
 | Banner | What keeps Bowerbird from working, on every page | `Banner` from `banner.tsx`; `HardErrors` from `hard-errors.tsx` draws it in `App` | `--red-ground` `--red` `--red-dim` `--error` |
 | Toast | The word after an action is done | `say`, `sayDone`, `sayChanged` from `notice.tsx` | `--sunken` `--ink` `--radius` `--type-m` |
 
@@ -28,6 +28,7 @@ Paths are under `ui/src/`.
 | Pattern | Use for | Import | Tokens |
 |---|---|---|---|
 | Setting row | One config key, its control and its `?` | `FieldEditor`, `FieldKey` from `fields.tsx` | `--key-col` `--line-faint` `--mono` `--pending` |
+| Rate limit rows | `rate_limit` of a Tracker or Adapter: plain rows, emptied to remove it | `RateLimitRows` from `rate-limit-rows.tsx` | as Setting row |
 | Save and Cancel | A page or dialog that collects edits | `DraftProvider` from `fields.tsx`; `SaveCancel` from `save-cancel.tsx` | `--pending` |
 | Secret field | Any password, key or token: empty or dots | `SecretBox` from `secret-box.tsx` | input tokens |
 | Unit after input | A number with its unit after the box | `UnitInput` from `fields.tsx`; units from `units.ts` | `--mono` `--faint` `--type-s` |

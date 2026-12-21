@@ -5,8 +5,8 @@ import { call } from "../api";
 import { ErrorBox, Loading, NotFound, When, announceChange, toOperationError, useAction, useLoad, useMediaPaths } from "../common";
 import { Confirm, useConfirm } from "../confirm";
 import { BinButton } from "../bin";
-import { type Access, DraftProvider, FieldEditor, FieldError, HelpMark, Input, type InputProps, SecretNamesUnder, useDraft } from "../fields";
-import { frequencyUnit, unitWords } from "../units";
+import { type Access, DraftProvider, FieldEditor, FieldError, HelpMark, Input, type InputProps, PlainRow, SecretNamesUnder, useDraft } from "../fields";
+import { RateLimitRows } from "../rate-limit-rows";
 import { same } from "../draft";
 import { DraftPage } from "../form";
 import { Help, HintScope } from "../help";
@@ -18,7 +18,7 @@ import { ruleWords } from "../placement-rule-list";
 import { newTracker, offeredAdapters, switchedAdapter } from "../tracker-add";
 import COLUMNS from "../tracker-sections.json";
 import { at } from "../tree";
-import type { ConfigSchemaOutput, Field, IndexerTestOutput, ListedAdapter, OperationError, PlacementRule, RateLimit, SignInHold } from "../types";
+import type { ConfigSchemaOutput, Field, IndexerTestOutput, ListedAdapter, OperationError, PlacementRule, SignInHold } from "../types";
 import {
   holdWords,
   ADAPTER_ORIGIN_WORDS,
@@ -74,15 +74,10 @@ function TrackerForm({ id: address, picked, setPicked }: { id: string; picked?: 
     kind: "tracker",
     id,
     file,
-    inForce: (item, field) => {
-      if (field.key !== "rate_limit") return undefined;
-      const limit = tracker?.rate_limit ?? adapters.find((adapter) => adapter.id === at(item, "adapter"))?.rate_limit;
-      // Edit starts from the limit in force, not from zero (#2007).
-      return limit && { words: rateLimitWords(limit), value: limit };
-    },
   });
   const { item, errors } = own;
   const adapter = adapters.find((a) => a.id === at(item, "adapter"));
+  const inForce = adapter?.rate_limit;
   const access: Access = {
     ...own.access,
     input: trackerInputs(adapters, adapter),
@@ -98,17 +93,16 @@ function TrackerForm({ id: address, picked, setPicked }: { id: string; picked?: 
   if (!adding && !file) return id === picked ? <Loading /> : <NotFound back={{ to: TRACKERS, label: "Trackers" }} />;
   const fields = schema.value.fields.tracker ?? [];
   const seedingField = fields.find((field) => field.key === "seeding");
+  const limitField = fields.find((field) => field.key === "rate_limit");
   const tags = mediaPaths.status === "ready" ? mediaPaths.value.tags : [];
   const feed = feeds.status === "ready" ? feeds.value.feeds.find((f) => f.indexer_id === id) : undefined;
   const extra: Partial<Record<Section, ReactNode>> = {
     site: tracker?.sign_in_hold && <Held id={id} name={tracker.name} hold={tracker.sign_in_hold} />,
     rate_limit: tracker?.quota && (
-      <div className="field" data-key="today">
-        <span className="field-key">today</span>
-        <div className="field-value">
-          {tracker.quota.used} used{tracker.quota.reserved > 0 && ` · ${tracker.quota.reserved} reserved`} · {tracker.quota.left} left
-        </div>
-      </div>
+      <PlainRow name="Used today" data-key="today">
+        {tracker.quota.used}
+        {tracker.quota.reserved > 0 && ` · ${tracker.quota.reserved} reserved`} · {tracker.quota.left} left
+      </PlainRow>
     ),
   };
   const ready = id !== "" && draft.changes > 0;
@@ -156,6 +150,14 @@ function TrackerForm({ id: address, picked, setPicked }: { id: string; picked?: 
                       <Seeding field={seedingField} access={access} />
                     </Panel>
                   )
+                ) : section === "rate_limit" ? (
+                  id !== "" &&
+                  limitField && (
+                    <Panel key={section} section={section} help={<HelpMark field={limitField} name="rate_limit" />}>
+                      <RateLimitRows field={limitField} access={access} inForce={inForce} />
+                      {extra[section]}
+                    </Panel>
+                  )
                 ) : (
                   id !== "" && (
                     <Panel key={section} section={section}>
@@ -193,11 +195,10 @@ function Sections({ children }: { children: ReactNode }) {
 /** Set in the Tuner alone (#3083). */
 const IN_TUNER = ["searching.film_points", "searching.show_points"];
 
-// `site` and `searching` hold their keys; `rate_limit` is one.
 const sectionFields = (fields: Field[], section: Section) =>
   fields
     .filter((field) => field.key === section)
-    .flatMap((field) => (section === "site" || section === "searching" ? field.fields : [field]))
+    .flatMap((field) => field.fields)
     .filter((field) => !IN_TUNER.includes(field.key));
 
 /** A new Tracker's Site: a named Adapter no Tracker uses yet, then its address and Access. */
@@ -387,13 +388,6 @@ function SitePick({ adapters, picked, onPick }: { adapters: ListedAdapter[]; pic
 function AdapterSaved({ adapter }: { adapter: ListedAdapter }) {
   const saved = adapterSavedWords(adapter, Date.now());
   return saved ? <span className="adapter-saved muted">{saved}</span> : null;
-}
-
-/** As the fields below it read: `10 /min · burst 5 · 1000 /d` (design language rule 43). */
-function rateLimitWords(limit: RateLimit): string {
-  const words = [unitWords(limit.calls, frequencyUnit("m")), `burst ${limit.burst}`];
-  if (limit.quota != null) words.push(unitWords(limit.quota, frequencyUnit("d")));
-  return words.join(" · ");
 }
 
 /**

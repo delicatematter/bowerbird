@@ -10,6 +10,11 @@
     "reason": "TMDB API terms require this notice (#330)."
   },
   {
+    "file": "src/attribution.tsx",
+    "text": "Metadata provided by TheTVDB.",
+    "reason": "TheTVDB's terms require this credit (#1720)."
+  },
+  {
     "file": "src/scan.tsx",
     "text": "Mark x gone? Each raises a File gone Warning.",
     "reason": "A destructive action's consequence, kept as a sentence (docs/architecture/ui.md)."

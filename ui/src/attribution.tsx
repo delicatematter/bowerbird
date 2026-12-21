@@ -6,11 +6,15 @@
 import type { ReactNode } from "react";
 import { call } from "./api";
 import { useLoad } from "./common";
+import { PlainRow } from "./fields";
 import type { LiveMessage } from "./live";
+import { SettingsGroup } from "./page-head";
 import type { MetadataSourceName, RelayAboutOutput, SystemInfoOutput } from "./types";
 import { METADATA_SOURCE_LABEL, RELAYED, type SourceKind, sourceWords, upstreamOf } from "./words";
 
 const NOTICE = "This product uses the TMDB API but is not endorsed or certified by TMDB.";
+
+const TVDB_CREDIT = "Metadata provided by TheTVDB.";
 
 const HOME: Partial<Record<MetadataSourceName, string>> = {
   tmdb: "https://www.themoviedb.org/",
@@ -36,9 +40,9 @@ type Credit = { text: string; href?: string };
 const relayedKinds = (sources: Sources): SourceKind[] =>
   (["films", "shows"] as const).filter((kind) => sources[kind] === "relay");
 
-function Link({ href, children }: { href: string; children: string }) {
+function Link({ href, quiet, children }: { href: string; quiet?: boolean; children: string }) {
   return (
-    <a href={href} target="_blank" rel="noreferrer">
+    <a href={href} className={quiet ? "tone-info" : undefined} target="_blank" rel="noreferrer">
       {children}
     </a>
   );
@@ -64,15 +68,16 @@ function Source({ sources, kind }: { sources: Sources; kind: SourceKind }) {
 
 type Shown = (key: string, text: ReactNode) => ReactNode;
 
-const credited = (credit: Credit) => (credit.href ? <Link href={credit.href}>{credit.text}</Link> : credit.text);
+const credited = (credit: Credit, quiet?: boolean) => (credit.href ? <Link href={credit.href} quiet={quiet}>{credit.text}</Link> : credit.text);
 
-/** The credit for a relayed source while the relay's `/about` does not answer. */
+/** A source's own credit: asked directly, or relayed while the relay's `/about` does not answer. */
 function fallback(upstream: MetadataSourceName): Credit {
   if (upstream === "tmdb") return { text: NOTICE, href: HOME.tmdb };
+  if (upstream === "tvdb") return { text: TVDB_CREDIT, href: HOME.tvdb };
   return { text: METADATA_SOURCE_LABEL[upstream], href: HOME[upstream] };
 }
 
-function RelayNotices({ sources, relayed, shown }: { sources: Sources; relayed: SourceKind[]; shown: Shown }) {
+function RelayNotices({ sources, relayed, shown, quiet }: { sources: Sources; relayed: SourceKind[]; shown: Shown; quiet?: boolean }) {
   const loaded = useLoad("relay_about", () => call<RelayAboutOutput>("relay_about", {}), false);
   const about = loaded.status === "ready" ? loaded.value.upstreams : [];
   const credits = new Map<string, Credit>();
@@ -85,7 +90,7 @@ function RelayNotices({ sources, relayed, shown }: { sources: Sources; relayed: 
     const credit = upstream ? { text: upstream.attribution, href } : fallback(name);
     credits.set(credit.text, credit);
   }
-  return <>{[...credits.values()].map((credit) => shown(credit.text, credited(credit)))}</>;
+  return <>{[...credits.values()].map((credit) => shown(credit.text, credited(credit, quiet)))}</>;
 }
 
 /** TMDB's notice when TMDB is asked, and each relayed source's credit, linked. */
@@ -95,31 +100,35 @@ function Notices({ sources, shown }: { sources: Sources; shown: Shown }) {
   return usesTmdb(sources) ? shown(NOTICE, NOTICE) : null;
 }
 
-/** Each source as a labeled value, and their notices: the Metadata subpage's credit. */
-export function MetadataNotice() {
+/** Which source each kind is asked now, as rows. */
+export function MetadataInUse() {
   const sources = useSources();
   if (!sources) return null;
   return (
-    <div className="panel attribution">
-      <dl className="fields">
-        <dt>Films</dt>
-        <dd>
-          <Source sources={sources} kind="films" />
-        </dd>
-        <dt>Shows</dt>
-        <dd>
-          <Source sources={sources} kind="shows" />
-        </dd>
-      </dl>
-      <Notices
-        sources={sources}
-        shown={(key, text) => (
-          <p key={key} className="muted">
-            {text}
-          </p>
-        )}
-      />
-    </div>
+    <SettingsGroup title="Sources" className="one-column">
+      <PlainRow name="Films">{sourceWords(sources.films, "films")}</PlainRow>
+      <PlainRow name="Shows">{sourceWords(sources.shows, "shows")}</PlainRow>
+    </SettingsGroup>
+  );
+}
+
+/** The Metadata subpage's last lines: a linked credit per source whose data is served. */
+export function MetadataCredits() {
+  const sources = useSources();
+  if (!sources) return null;
+  const line: Shown = (key, text) => (
+    <p key={key} className="type-small muted">
+      {text}
+    </p>
+  );
+  const relayed = relayedKinds(sources);
+  // Through a relay for one kind only, TMDB's notice is among the relay's and TheTVDB's credit is not.
+  const direct = relayed.length > 0 ? (["tvdb"] as const).filter((source) => sources.shows === source) : [...new Set([sources.films, sources.shows])];
+  return (
+    <>
+      {relayed.length > 0 && <RelayNotices sources={sources} relayed={relayed} shown={line} quiet />}
+      {direct.map(fallback).map((credit) => line(credit.text, credited(credit, true)))}
+    </>
   );
 }
 

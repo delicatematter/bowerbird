@@ -12,7 +12,7 @@ import { RULE_KINDS, defaultKey, kindsWord, movedPast, put, tagSuggestions, tags
 import { useLocation } from "../router";
 import { refusalWords as scanRefusalWords } from "../scan";
 import { AddressCell } from "../address-cell";
-import { DraftProvider, FieldEditor, Input, PlainRow, NotSetUp, PinnedText, useSecretList, FieldError, FieldKey, HelpMark, type InForce, RequiredMark, SecretNamesUnder, errorLookup, useDraft, useShown, type Access } from "../fields";
+import { DraftProvider, FieldEditor, Input, PlainRow, NotSetUp, PinnedText, useSecretList, FieldError, FieldKey, HelpMark, RequiredMark, SecretNamesUnder, errorLookup, useDraft, useShown, type Access } from "../fields";
 import { defaults, same } from "../draft";
 import { DraftDialog, DraftPage } from "../form";
 import { ListHead, PageHead, SettingsGroup } from "../page-head";
@@ -358,7 +358,7 @@ function LetsEncrypt() {
 
 /**
  * Where films and shows come from, as one switch over `metadata.films` and `metadata.shows`: on, both through the
- * relay, with its address; off, TMDB for films and TheTVDB for shows, with their keys.
+ * relay, with its address and `children`; off, TMDB for films and TheTVDB for shows, a group each.
  */
 export function MetadataSources({ children }: { children?: ReactNode }) {
   const loaded = useSettings();
@@ -374,45 +374,52 @@ export function MetadataSources({ children }: { children?: ReactNode }) {
     const own = typeof named === "string" && named !== "" ? named : key;
     return draft.secrets[own] === undefined && !secrets.value.secrets.some((secret) => secret.name === own && secret.set);
   };
-  const relayed = (read: "value" | "original") => access.read("metadata.films")[read] === "relay" || access.read("metadata.shows")[read] === "relay";
-  const on = relayed("value");
-  const changed = on !== relayed("original");
+  const sources = [access.read("metadata.films"), access.read("metadata.shows")];
+  const on = sources.some(({ value }) => value === "relay");
+  const changed = sources.some(({ value, original }) => !same(value, original));
   const show = (key: string, more?: Partial<Field>) => {
     const field = fieldAt(fields, key);
     return field ? <FieldEditor key={key} field={{ ...field, ...more }} access={access} /> : null;
   };
   return (
-    <SettingsGroup title="Sources">
-      <div className={`field${changed ? " changed" : ""}`} data-key="metadata.films">
-        {/* One switch over two keys: a plain name says what it picks: two stacked keys read as two settings. */}
-        <FieldKey plain name="Relay">
-          <Help tip="metadata.relay" about="Relay" />
-          {changed && <span className="visually-hidden"> changed</span>}
-        </FieldKey>
-        <div className="field-value">
-          <Switch
-            on={on}
-            label="Relay"
-            onChange={(next) => {
-              access.write("metadata.films", next ? "relay" : "tmdb");
-              access.write("metadata.shows", next ? "relay" : "tvdb");
-            }}
-          />
+    <>
+      <SettingsGroup title="Relay" className="one-column">
+        <div className={`field${changed ? " changed" : ""}`} data-key="metadata.films">
+          {/* One switch over two keys: a plain name says what it picks: two stacked keys read as two settings. */}
+          <FieldKey plain name="Relay">
+            <Help tip="metadata.relay" about="Relay" />
+            {changed && <span className="visually-hidden"> changed</span>}
+          </FieldKey>
+          <div className="field-value">
+            <Switch
+              on={on}
+              label="Relay"
+              onChange={(next) => {
+                access.write("metadata.films", next ? "relay" : "tmdb");
+                access.write("metadata.shows", next ? "relay" : "tvdb");
+              }}
+            />
+          </div>
         </div>
-      </div>
-      {on ? (
-        show("relay.address")
-      ) : (
+        {on && show("relay.address")}
+        {on && children}
+      </SettingsGroup>
+      {!on && (
         <>
           {/* Each source reads nothing without its key. */}
-          {show("tmdb.api_key", missing("tmdb.api_key") ? { required: true, nullable: false } : undefined)}
-          {show("tmdb.rate_limit")}
-          {show("tvdb.api_key", access.read("metadata.shows").value === "tvdb" && missing("tvdb.api_key") ? { required: true, nullable: false } : undefined)}
-          {show("tvdb.pin")}
+          <SettingsGroup title="TMDB" className="one-column">
+            {show("tmdb.api_key", missing("tmdb.api_key") ? { required: true, nullable: false } : undefined)}
+            {show("tmdb.rate_limit.calls")}
+            {show("tmdb.rate_limit.burst")}
+            {show("tmdb.rate_limit.quota", { example: null })}
+          </SettingsGroup>
+          <SettingsGroup title="TheTVDB" className="one-column">
+            {show("tvdb.api_key", access.read("metadata.shows").value === "tvdb" && missing("tvdb.api_key") ? { required: true, nullable: false } : undefined)}
+            {show("tvdb.pin")}
+          </SettingsGroup>
         </>
       )}
-      {children}
-    </SettingsGroup>
+    </>
   );
 }
 
@@ -445,8 +452,7 @@ const idOf = (mediaPath: unknown) => {
 
 /**
  * A built-in item a Config item of the same id would replace, such as a built-in Profile. `defaults`: what it holds
- * that a save over it leaves out, each read as its Field's default until then. Not `Access.inForce`: that draws
- * only for groups, and `description` is a scalar.
+ * that a save over it leaves out, each read as its Field's default until then.
  */
 export type Seed = { id: string; item: unknown; defaults?: Record<string, unknown> };
 
@@ -507,8 +513,8 @@ function LibraryItem() {
  * How a Config item's fields read and write it in the nearest Draft. `item` is as edited; `errors` what the last save
  * refused of it. `seed`: a built-in it would replace.
  */
-export function useItemAccess(props: { kind: string; id: string; file?: Item; seed?: Seed; inForce?: (item: unknown, field: Field) => InForce | undefined; input?: Access["input"] }) {
-  const { kind, id, file, seed, inForce, input } = props;
+export function useItemAccess(props: { kind: string; id: string; file?: Item; seed?: Seed; input?: Access["input"] }) {
+  const { kind, id, file, seed, input } = props;
   const draft = useDraft();
   const drafted = draft.items[`${kind}/${id}`];
   // Not on disk: a built-in it would replace, or a new one with nothing to go back to.
@@ -525,7 +531,6 @@ export function useItemAccess(props: { kind: string; id: string; file?: Item; se
     ...errorLookup([...errors, ...(file?.errors ?? []).filter((error) => error.field !== "" && same(at(item, error.field), at(original, error.field)))]),
     // Each Media path is edited in its own dialog, and the Defaults on their cards (`MediaPaths`).
     shows: (field) => !(kind === LIBRARY && (field.key === "media_paths" || DEFAULT_KEYS.includes(field.key))),
-    inForce: inForce && ((field) => inForce(item, field)),
     input,
     media_paths: kind === LIBRARY ? (mediaPathList(at(item, "media_paths")) ?? []).map(idOf) : undefined,
   };

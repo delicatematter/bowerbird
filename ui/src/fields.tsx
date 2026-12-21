@@ -32,6 +32,7 @@ import {
   rowSet,
   same,
   saveInput,
+  settingChanges,
   fromText,
   type ItemsDraft,
   type ScheduleEdit,
@@ -187,7 +188,7 @@ export function DraftProvider({ children, onSaved }: { children: ReactNode; onSa
   const [failed, setFailed] = useState<OperationError>();
   const [done, setDone] = useState(0);
   const [written, setWritten] = useState<Written[]>([]);
-  const settingsChanges = Object.keys(settings).length + Object.values(items).reduce((n, entry) => n + itemChanges(entry), 0) + Object.keys(secrets).length;
+  const settingsChanges = settingChanges(settings, secrets) + Object.values(items).reduce((n, entry) => n + itemChanges(entry), 0);
   const changes = settingsChanges + Object.keys(schedules).length + Object.keys(own).length;
 
   const leaving = useLeaveGuard(changes > 0);
@@ -431,8 +432,6 @@ export type Access = {
   origin?: (key: string) => string | null;
   /** Whether to draw a Field: a page draws only the keys it holds. */
   shows?: (field: Field) => boolean;
-  /** What an unset group holds instead, such as a Rate limit from elsewhere: in words, and the value Edit starts from. */
-  inForce?: (field: Field) => InForce | undefined;
   /** A page's own input for a Field, such as a Profile's Levels as bars; undefined draws the shape's. */
   input?: (props: InputProps) => ReactNode;
   disabled?: boolean;
@@ -441,8 +440,6 @@ export type Access = {
   /** The ids a `media_path` Field picks from: the Library item's Media paths, as edited. */
   media_paths?: string[];
 };
-
-export type InForce = { words: ReactNode; value: unknown };
 
 export type ErrorLookup = Pick<Access, "errorOf" | "errorsUnder">;
 
@@ -697,7 +694,6 @@ function Group(props: { field: Field; access: Access; name: string; value: unkno
   const disabled = access.disabled || field.pinned != null;
   const error = access.errorOf(field.key);
   const refusal = error && <FieldError>{error}</FieldError>;
-  const held = unset ? access.inForce?.(field) : undefined;
   // Edit opens the keys without drafting anything: the first value typed drafts the group whole (#2200).
   const [open, setOpen] = useState(false);
   // Removed, or put back by Cancel: closed again.
@@ -712,7 +708,7 @@ function Group(props: { field: Field; access: Access; name: string; value: unkno
           {states.length === 0 && <Help tip={tip} about={name} id={about} />}
         </FieldKey>
         <div className="field-value">
-          {held?.words ?? (field.pinned ? <span className="pinned-value">{UNSET}</span> : <span className="pill pill-off">Unset</span>)}
+          {field.pinned ? <span className="pinned-value">{UNSET}</span> : <span className="pill pill-off">Unset</span>}
           {field.nullable && !field.pinned && (
             <button type="button" aria-label={`Edit ${name}`} disabled={disabled} onClick={() => setOpen(true)}>
               Edit
@@ -723,7 +719,7 @@ function Group(props: { field: Field; access: Access; name: string; value: unkno
       </div>
     );
   }
-  const start = unset ? (held?.value ?? defaults(field)) : undefined;
+  const start = unset ? defaults(field) : undefined;
   const under = (key: string) => (key.startsWith(`${field.key}.`) ? key.slice(field.key.length + 1) : undefined);
   // Opened and not yet typed in: the keys read the start, unchanged.
   const inner: Access =

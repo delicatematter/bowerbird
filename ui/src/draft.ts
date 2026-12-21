@@ -113,6 +113,16 @@ export function draftSetting(settings: SettingsDraft, key: string, value: unknow
   return next;
 }
 
+/** Keys one control writes together: the Relay switch sets both. */
+const ONE_ROW: Record<string, string> = { "metadata.shows": "metadata.films" };
+
+/** How many rows the settings' edits mark: keys one control writes are one, and so is a Secret with the setting that names it. */
+export function settingChanges(settings: SettingsDraft, secrets: Record<string, string>): number {
+  const rows = new Set(Object.keys(settings).map((key) => ONE_ROW[key] ?? key));
+  const named = new Set(Object.values(settings));
+  return rows.size + Object.keys(secrets).filter((name) => !named.has(name)).length;
+}
+
 /** `items` with one Config item drafted whole; one back at `original` drops out. */
 export function draftItem(items: ItemsDraft, kind: string, id: string, item: unknown, original: unknown): ItemsDraft {
   const next = { ...items };

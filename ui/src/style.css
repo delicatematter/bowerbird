@@ -4093,6 +4093,11 @@ td .download {
   grid-template-columns: repeat(auto-fit, minmax(calc(var(--key-col, 160px) + 420px), 1fr));
 }
 
+/* One setting a line at every width. */
+.settings-form.one-column {
+  grid-template-columns: minmax(0, 1fr);
+}
+
 .settings-form > :not(.field),
 .config-item > :not(.field),
 .field:has(.map-input, .access-rows, .list-input.has-rows, .table-scroll, textarea, .item-editor) {
@@ -4537,10 +4542,6 @@ table.account-list {
 .field-group legend .group-name {
   color: var(--dim);
   font-weight: 600;
-}
-
-.attribution p {
-  margin: var(--space-2) 0;
 }
 
 .attribution-line {

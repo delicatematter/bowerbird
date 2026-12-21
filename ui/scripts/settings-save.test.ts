@@ -3,7 +3,7 @@
 // settings_save. Keys are real ones; the server side is `an_agent_changes_each_config_kind_over_mcp_and_a_mistake_names_its_field`.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { chosen, draftItem, itemChanges, draftSetting, fromText, rowAdded, rowRemoved, rowSet, saveInput, type ItemsDraft, type SettingsDraft } from "../src/draft.ts";
+import { chosen, draftItem, itemChanges, draftSetting, fromText, rowAdded, rowRemoved, rowSet, saveInput, settingChanges, type ItemsDraft, type SettingsDraft } from "../src/draft.ts";
 import { withAt } from "../src/tree.ts";
 import type { Field } from "../src/types.ts";
 
@@ -25,6 +25,14 @@ test("an item edit counts one change per row it marks; a new item counts one", (
   const two = draftItem({}, "library", "library", { ...library, add_files_found_on_disk: false, ask_before_dropping_more_than: 15 }, library);
   assert.equal(itemChanges(two["library/library"]), 2);
   assert.equal(itemChanges(draftItem({}, "tracker", "new", { adapter: "made-up" }, undefined)["tracker/new"]), 1);
+});
+
+test("the count is of rows: the Relay switch's two keys are one, and so is a Secret with the setting that names it", () => {
+  const off = draftSetting(draftSetting({}, "metadata.films", "tmdb", "relay"), "metadata.shows", "tvdb", "relay");
+  assert.equal(settingChanges(off, {}), 1);
+  assert.equal(settingChanges(draftSetting({}, "metadata.shows", "relay", "tvdb"), {}), 1);
+  assert.equal(settingChanges(draftSetting(off, "tmdb.api_key", "tmdb.api_key", null), { "tmdb.api_key": "typed" }), 2);
+  assert.equal(settingChanges(off, { "tmdb.api_key": "typed" }), 2);
 });
 
 test("a choice drafts the option picked, and the empty option unsets it", () => {

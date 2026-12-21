@@ -1,8 +1,8 @@
-import { useRef, useState, type ReactNode } from "react";
+import { useRef, type ReactNode } from "react";
 import { call } from "../api";
 import { PageHead, SettingsGroup } from "../page-head";
 import { ButtonSecondary } from "../button";
-import { MetadataNotice } from "../attribution";
+import { MetadataCredits, MetadataInUse } from "../attribution";
 import { ErrorBox, Loading, useAction, useLoad } from "../common";
 import { DraftProvider, PlainRow } from "../fields";
 import { Link } from "../router";
@@ -88,15 +88,14 @@ function Build() {
 
 /** The id this install sends to its relay, and Rotate, which makes a new one. */
 function InstallId() {
-  const info = useLoad("system_info", () => call<SystemInfoOutput>("system_info", {}), false);
+  const info = useLoad("system_info", () => call<SystemInfoOutput>("system_info", {}));
   const rotate = useAction();
-  const [rotated, setRotated] = useState<string>();
   if (info.status === "loading") return <Loading />;
   if (info.status === "failed") return <ErrorBox error={info.error} />;
   return (
     <PlainRow name="Install ID">
-      <code>{rotated ?? info.value.install_id}</code>
-      <ButtonSecondary disabled={rotate.pending} onClick={() => void rotate.run(() => call<InstallRotateOutput>("install_rotate", {}), (out) => setRotated(out.install_id))}>
+      <code>{info.value.install_id}</code>
+      <ButtonSecondary disabled={rotate.pending} onClick={() => void rotate.run(() => call<InstallRotateOutput>("install_rotate", {}))}>
         Rotate
       </ButtonSecondary>
       {rotate.error && <ErrorBox error={rotate.error} />}
@@ -144,10 +143,11 @@ function Blocks({ page, user, onChanged }: { page: SettingsPage; user: User; onC
       return (
         <section>
           <PageHead title="Metadata" />
-          <MetadataNotice />
+          <MetadataInUse />
           <MetadataSources>
             <InstallId />
           </MetadataSources>
+          <MetadataCredits />
         </section>
       );
     case "account":

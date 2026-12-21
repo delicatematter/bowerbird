@@ -7,10 +7,14 @@ import { fixturePasses, sourceLine, type CheckResult } from "../adapter-check";
 import { ErrorBox, Loading, NotFound, When, remember, remembered, toOperationError, useAction, useCopy, useLoad, type Loaded } from "../common";
 import { Confirm, useConfirm } from "../confirm";
 import { same } from "../draft";
-import { DraftProvider, FieldEditor, FieldError, useDraft, type Access } from "../fields";
+import { DraftProvider, FieldEditor, FieldError, HelpMark, useDraft, type Access } from "../fields";
 import { FormPage, Refusals } from "../form";
 import { HintScope } from "../help";
+import { useKeyColumn } from "../key-column";
 import { PageHead } from "../page-head";
+import { isSet } from "../rate-limit";
+import { RateLimitRows } from "../rate-limit-rows";
+import { at } from "../tree";
 import { Link, redirect, useLocation } from "../router";
 import { ButtonSecondary } from "../button";
 import { TrackerNames, useAdapterList } from "../tracker-names";
@@ -37,11 +41,12 @@ export const duplicatePage = (from: AdapterId) => `${ADAPTERS}/${NEW_ADAPTER}?fr
 
 const KIND = "adapter";
 
-type Section = "site" | "sign_in" | "searches";
+type Section = "site" | "rate_limit" | "sign_in" | "searches";
 
 /** Header keys by panel; a key no panel names goes under Site, so none is lost. */
 const SECTIONS: Record<Section, { title: string; keys: string[] }> = {
-  site: { title: "Site", keys: ["name", "url", "hosts", "rate_limit"] },
+  site: { title: "Site", keys: ["name", "url", "hosts"] },
+  rate_limit: { title: "Rate limit", keys: ["rate_limit"] },
   sign_in: { title: "Sign-in", keys: ["sign_in", "session_cookie", "access", "link_access", "plain_params"] },
   searches: { title: "Searches", keys: ["search", "categories"] },
 };
@@ -183,16 +188,19 @@ function AdapterForm({ id: address, from, saved }: { id: string; from?: string; 
         </p>
       )}
       <div className="adapter-sections">
-        <div className="adapter-header">
+        <Header>
           {(Object.keys(SECTIONS) as Section[]).map((section) => (
             <div key={section} className="panel adapter-section" data-section={section}>
-              <h2>{SECTIONS[section].title}</h2>
-              {sectionFields(fields, section).map((field) => (
-                <FieldEditor key={field.key} field={field} access={access} />
-              ))}
+              <h2>
+                {SECTIONS[section].title}
+                {section === "rate_limit" && sectionFields(fields, section).map((field) => <HelpMark key={field.key} field={field} name={field.key} />)}
+              </h2>
+              {sectionFields(fields, section).map((field) =>
+                section === "rate_limit" ? <RateLimitRows key={field.key} field={field} access={access} inForce={isSet(at(own.original, "rate_limit")) ? undefined : adapter.rate_limit} /> : <FieldEditor key={field.key} field={field} access={access} />,
+              )}
             </div>
           ))}
-        </div>
+        </Header>
         <div className="adapter-body">
           <div className="panel adapter-section" data-section="source">
             <h2>Source</h2>
@@ -259,6 +267,17 @@ function freeId(wanted: string, taken: Set<string>): string {
 function recentTrackers(adapters: { id: string; used_by: string[] }[], adapter: { used_by: string[]; based_on?: { id: string } | null }): string[] {
   const built = adapter.based_on ? (adapters.find((a) => a.id === adapter.based_on?.id)?.used_by ?? []) : [];
   return [...new Set([...adapter.used_by, ...built])];
+}
+
+/** The header's panels, their key column their own widest key, as a Tracker's: the page-wide one pushes a value out of a half-width panel. */
+function Header({ children }: { children: ReactNode }) {
+  const box = useRef<HTMLDivElement>(null);
+  useKeyColumn(box);
+  return (
+    <div className="adapter-header" ref={box}>
+      {children}
+    </div>
+  );
 }
 
 /** Rhai in a monospace textarea; the gutter numbers each line and marks those a problem names. */
