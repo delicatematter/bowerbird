@@ -46,6 +46,10 @@
   --line-strong: #303137;
   --line-hover: #3a3b41;
   --line-bright: #45464d;
+  /* A show card's middle plate (#2967); its back plate is `--line-strong`. */
+  --stack-plate: #4a4b52;
+  /* How far each plate behind a show's poster sits up and to the right. */
+  --stack-step: 7px;
 
   /* Text. */
   --ink: #f1f1f3;
@@ -1819,47 +1823,35 @@ td .field-error {
   transform: translateY(1px);
 }
 
-/* Room above every poster: a show's stack (#2967) ends level with a film's poster. */
+/* Every card leaves a show's stack room above and to the right of its poster, so film and show posters are one
+   size on one line (the agreed Stack mock, #2967). */
 .card .gate {
   position: relative;
-  padding: var(--space-3) 0 0;
-  border-radius: var(--radius);
+  padding: calc(2 * var(--stack-step)) calc(2 * var(--stack-step)) 0 0;
+  border-radius: 0;
   background: none;
 }
 
 .card .poster {
   border-radius: var(--radius);
-  box-shadow: var(--shadow-float);
 }
 
-/* A show is the top card of a stack (#2967): two flat cards behind it, each `--space-3` up and to the right.
-   Its poster is `--space-6` narrower, so 1.5 times that shorter at 2:3; the gate pads that much more above, so its
-   foot and text line stay level with a film's (#3053). */
-.card.card-show .gate {
-  padding: calc(var(--space-3) + 1.5 * var(--space-6)) var(--space-6) 0 0;
-}
-
-.card.card-show .poster {
-  box-shadow: none;
-}
-
+/* A show: two flat plates behind its poster, each one step up and to the right. */
 .card.card-show .gate::before,
 .card.card-show .gate::after {
   content: "";
   position: absolute;
-  height: auto;
   border-radius: var(--radius);
-  opacity: 1;
 }
 
 .card.card-show .gate::before {
-  inset: var(--space-6) 0 var(--space-6) var(--space-6);
+  inset: 0 0 calc(2 * var(--stack-step)) calc(2 * var(--stack-step));
   background: var(--line-strong);
 }
 
 .card.card-show .gate::after {
-  inset: calc(3 * var(--space-3)) var(--space-3) var(--space-3);
-  background: var(--line-bright);
+  inset: var(--stack-step);
+  background: var(--stack-plate);
 }
 
 .card .gate .poster {
@@ -1888,7 +1880,7 @@ td .field-error {
    the narrowest card, 165 px at 768 (#2464); only a long one ellipsizes. */
 .card .card-meta {
   flex-wrap: nowrap;
-  gap: var(--space-2);
+  gap: calc(var(--space-5) / 2);
   white-space: nowrap;
 }
 
@@ -1897,15 +1889,20 @@ td .field-error {
   text-overflow: ellipsis;
 }
 
-/* A tinted rule under the poster, the words on the page ground. */
-.card .gate::after {
-  content: "";
-  position: absolute;
-  inset: auto 10% -6px;
-  height: 2px;
-  border-radius: 0;
-  background: var(--kind);
-  opacity: 0.7;
+/* On a card only the rating's number is faint; the year reads as the words beside it. */
+.card .card-meta > .figure {
+  color: var(--dim);
+}
+
+/* The two lines under a card's name sit at the font's own line height, as the Stack mock spaces them. */
+.card .card-meta,
+.card .card-state {
+  line-height: normal;
+}
+
+/* A card's figures stand alone, never in a column: proportional digits, as the Stack mock draws them. */
+.card .card-body .figure {
+  font-variant-numeric: normal;
 }
 
 .card .card-body {
@@ -1962,7 +1959,8 @@ td .field-error {
   font-size: var(--type-s);
 }
 
-.card-meta .figure {
+.card-meta .figure,
+.card-state .figure {
   color: var(--faint);
 }
 
