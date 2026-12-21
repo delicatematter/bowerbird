@@ -80,7 +80,7 @@ async fn told(url: &str) -> Told {
         ..world.plugins()
     };
     let settings = EngineSettings {
-        delete_removed_files: true,
+        delete_files_of_removed_titles: true,
         ..world.settings()
     };
     let engine = world.engine(settings, plugins);

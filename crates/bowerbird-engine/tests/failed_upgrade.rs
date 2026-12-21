@@ -177,7 +177,7 @@ async fn lib(holder: Holder, failure: Failure) -> Lib {
         ..world.plugins()
     };
     let settings = EngineSettings {
-        place_unchecked: false,
+        take_files_it_cannot_check: false,
         ..world.settings()
     };
     // The stall check reads the real clock, so the stall case waits out a short limit.

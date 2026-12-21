@@ -255,11 +255,11 @@ pub(crate) fn reject_3d(candidate: &Candidate<'_>) -> Decision {
     }
 }
 
-/// Placement refuses a disc image while `engine.place_unchecked` is off, so Decide does not
+/// Placement refuses a disc image while `engine.take_files_it_cannot_check` is off, so Decide does not
 /// fetch one (5.4). A pick may not take it either.
 pub(crate) fn reject_disc(candidate: &Candidate<'_>) -> Decision {
     let disc = candidate.parsed.quality.modifier == Some(Modifier::Disc);
-    match (disc, candidate.place_unchecked) {
+    match (disc, candidate.take_files_it_cannot_check) {
         (true, false) => Decision::reject("disc image, not placed"),
         (true, true) => Decision::accept("disc image, placed unchecked"),
         (false, _) => Decision::accept("not a disc image"),
@@ -334,7 +334,7 @@ mod tests {
             title,
             same_named: &[],
             languages: &Languages::new(order, title),
-            place_unchecked: false,
+            take_files_it_cannot_check: false,
             names: NameChecks::default(),
         });
         let rule = decision.rules.iter().find(|r| r.rule == rule).unwrap();
@@ -564,13 +564,13 @@ mod tests {
         assert_eq!(verdict("languages", &film, &german).0, Verdict::Reject);
     }
 
-    /// #2887: a disc image is refused while `engine.place_unchecked` is off, and passes
+    /// #2887: a disc image is refused while `engine.take_files_it_cannot_check` is off, and passes
     /// once it is on. A codec word reads as an encode.
     /// Mutation: `reject_disc` reads no setting: every disc is refused with it on.
     #[test]
-    fn a_disc_image_is_refused_while_place_unchecked_is_off() {
+    fn a_disc_image_is_refused_while_take_files_it_cannot_check_is_off() {
         let film = title(Kind::Film, "Obsession", 2025, &[], ExternalIds::default());
-        let disc_of = |name: &str, place_unchecked: bool| {
+        let disc_of = |name: &str, take_files_it_cannot_check: bool| {
             let release = release(name, 70 * GIB, ExternalIds::default());
             let parsed = crate::parser::for_kind(Kind::Film).parse_release(&release);
             reject_disc(&Candidate {
@@ -579,7 +579,7 @@ mod tests {
                 title: &film,
                 same_named: &[],
                 languages: &Languages::default(),
-                place_unchecked,
+                take_files_it_cannot_check,
                 names: NameChecks::default(),
             })
         };
@@ -727,7 +727,7 @@ mod tests {
                 title: wanted,
                 same_named: std::slice::from_ref(*other),
                 languages: &Languages::default(),
-                place_unchecked: false,
+                take_files_it_cannot_check: false,
                 names: NameChecks::default(),
             });
             assert_eq!(
@@ -754,7 +754,7 @@ mod tests {
                 title: &remake,
                 same_named: std::slice::from_ref(&undated),
                 languages: &Languages::default(),
-                place_unchecked: false,
+                take_files_it_cannot_check: false,
                 names: NameChecks::default(),
             });
             assert_eq!(decision.verdict, expected, "{name}: {}", decision.reason);
@@ -800,7 +800,7 @@ mod tests {
                 title: &self.title,
                 same_named: &[],
                 languages: &Languages::new(self.order, &self.title),
-                place_unchecked: false,
+                take_files_it_cannot_check: false,
                 names: self.checks,
             })
         }

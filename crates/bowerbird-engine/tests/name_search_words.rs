@@ -57,10 +57,6 @@ impl IndexerProtocol for SpellingTracker {
         false
     }
 
-    fn priority(&self) -> Option<u32> {
-        None
-    }
-
     fn used_for(&self, _title: &Title) -> bool {
         true
     }

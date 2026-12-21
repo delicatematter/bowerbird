@@ -118,10 +118,6 @@ impl IndexerProtocol for ImportsMidSearch {
         self.feed.has_feed()
     }
 
-    fn priority(&self) -> Option<u32> {
-        self.feed.priority()
-    }
-
     fn used_for(&self, title: &Title) -> bool {
         self.feed.used_for(title)
     }

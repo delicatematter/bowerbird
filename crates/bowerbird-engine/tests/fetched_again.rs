@@ -84,7 +84,7 @@ impl Library {
         // A scan may find the one broken file gone.
         let mut libraries = (*common::library(&[("films", world.path("films"))])).clone();
         for library in libraries.values_mut() {
-            library.max_gone = bowerbird_core::Percent::whole(100);
+            library.ask_before_dropping_more_than = bowerbird_core::Percent::whole(100);
         }
         world.library_config = LibraryConfig::new(watch::channel(Arc::new(libraries)).1);
         let plugins = Plugins {

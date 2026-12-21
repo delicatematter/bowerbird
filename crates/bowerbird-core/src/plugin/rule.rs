@@ -17,8 +17,8 @@ pub struct Candidate<'a> {
     /// The other known Titles of its Kind that share one of its names.
     pub same_named: &'a [Title],
     pub languages: &'a Languages,
-    /// `engine.place_unchecked`, as placement reads it.
-    pub place_unchecked: bool,
+    /// `engine.take_files_it_cannot_check`, as placement reads it.
+    pub take_files_it_cannot_check: bool,
     /// The `matching` switches a Release's name is judged by, as saved now.
     pub names: NameChecks,
 }

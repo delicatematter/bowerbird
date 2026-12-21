@@ -62,7 +62,8 @@ text_enum! {
         Revision = "revision",
         /// More seeders, by order of magnitude.
         Seeders = "seeders",
-        /// From the Indexer with the lower `priority`.
+        /// From the Tracker with the lower `searching.priority`, removed in #3083: no ranking
+        /// gives it, and older events still read.
         Indexer = "indexer",
         /// Equal on every rung: the lower Release id, so the same Releases give the same pick.
         Tie = "tie",

@@ -68,7 +68,7 @@ async fn held_dune(world: &World) -> (bowerbird_core::Want, std::path::PathBuf) 
     (want, video)
 }
 
-/// #2793. Mutation: the default `delete_removed_files: false`: the video stays.
+/// #2793. Mutation: the default `delete_files_of_removed_titles: false`: the video stays.
 #[tokio::test]
 async fn a_fresh_instance_deletes_a_removed_titles_files() {
     let world = World::new();
@@ -90,7 +90,7 @@ async fn a_saved_off_keeps_a_removed_titles_files() {
     let (engine, saving) = world.saving_engine(world.plugins());
     let (want, video) = held_dune(&world).await;
 
-    saving.save("engine.delete_removed_files", json!(false));
+    saving.save("engine.delete_files_of_removed_titles", json!(false));
     let removed = engine
         .remove_title(want.title.id, Commit::Apply, "local".into(), None)
         .await
@@ -100,7 +100,7 @@ async fn a_saved_off_keeps_a_removed_titles_files() {
 }
 
 #[tokio::test]
-async fn place_unchecked_applies_to_the_next_release() {
+async fn take_files_it_cannot_check_applies_to_the_next_release() {
     let world = World::new();
     let plugins = Plugins {
         container_reader: Arc::new(bowerbird_files::process::HeaderReader),
@@ -110,7 +110,7 @@ async fn place_unchecked_applies_to_the_next_release() {
     let missing = PartState::Missing;
     let (want, _) = world.matched_film("Dune", 2021, "hd", missing, None).await;
 
-    saving.save("engine.place_unchecked", json!(true));
+    saving.save("engine.take_files_it_cannot_check", json!(true));
     engine.search(want.id).await.unwrap();
     engine.tick().await.unwrap();
     let iso = world.path("downloads/Dune/dune.iso");

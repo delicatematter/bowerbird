@@ -2420,7 +2420,7 @@ const ADOPTED_UNMATCHED: &str = concat!("NOT ", matched_title!(), " AND ", in_li
 /// `needs_pick` Title is known only by a guessed name, so a Release for another film could
 /// fit it and replace the person's file: it waits until matched, and the next scan gives it
 /// its Want.
-pub fn give_adopted_profile(
+pub fn give_profile_for_files_found_on_disk(
     transaction: &Connection,
     profile_id: &ProfileId,
     follow: bool,
@@ -3117,7 +3117,7 @@ pub fn widen_in(
 /// A pick is an ask: the Title's one Want widened to the Parts picked for, which reopens a
 /// done or canceled one, else a new matched Want of just those Parts (#1057). The Title's
 /// Profile, or its Locked, stays. A new Want of held Parts is done at once, without
-/// `want_fulfilled`: nothing is fetched yet, as in [`give_adopted_profile`]. Answers the
+/// `want_fulfilled`: nothing is fetched yet, as in [`give_profile_for_files_found_on_disk`]. Answers the
 /// episodes it unskipped, in order, and the Events to publish after commit.
 pub fn ask_pick(
     transaction: &Connection,
@@ -6653,7 +6653,7 @@ pub(crate) struct TitleRecord {
     pub status: Option<ShowStatus>,
     /// Set by a Want and kept after it; `None` for a Title only adopted from disk.
     pub profile_id: Option<ProfileId>,
-    /// Its held files are never replaced, and a scan's adopted_profile passes it by. Stored
+    /// Its held files are never replaced, and a scan's profile_for_files_found_on_disk passes it by. Stored
     /// under its first name.
     #[serde(rename = "never_upgrade")]
     pub locked: bool,

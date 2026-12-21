@@ -282,7 +282,7 @@ impl Indexers {
         if !errors.is_empty() {
             return Ok(Err(errors));
         }
-        item.searching.max_pages = 1;
+        item.searching.result_pages_per_search = 1;
         // Read again: a save since `saved` owns the limit now.
         if self.get(id).is_none() {
             let key = RateLimitKey::Indexer(id.clone());
@@ -432,7 +432,7 @@ mod tests {
             rate_limit: None,
             seeding: None,
             searching: Searching {
-                max_pages: 1,
+                result_pages_per_search: 1,
                 ..Searching::default()
             },
         };
@@ -507,7 +507,7 @@ mod tests {
                 rate_limit,
                 seeding: None,
                 searching: Searching {
-                    max_pages: 1,
+                    result_pages_per_search: 1,
                     ..Searching::default()
                 },
             };
@@ -561,7 +561,7 @@ mod tests {
             rate_limit: None,
             seeding: None,
             searching: Searching {
-                max_pages: 1,
+                result_pages_per_search: 1,
                 ..Searching::default()
             },
         };

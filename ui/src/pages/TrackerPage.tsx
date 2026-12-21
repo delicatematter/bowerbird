@@ -158,7 +158,7 @@ function TrackerForm({ id: address, picked, setPicked }: { id: string; picked?: 
                   id !== "" && (
                     <Panel key={section} section={section}>
                       {[...(section === "site" ? fields.filter((field) => field.key === "adapter") : []), ...sectionFields(fields, section)].map((field) =>
-                        field.key === USED_FOR ? (
+                        field.key === SEARCH_FOR ? (
                           <RuleRows key={field.key} field={field} access={access} tags={tags} empty={adapter && usedForWords(adapter)} />
                         ) : (
                           <FieldEditor key={field.key} field={field} access={access} />
@@ -177,9 +177,15 @@ function TrackerForm({ id: address, picked, setPicked }: { id: string; picked?: 
   );
 }
 
+/** Set in the Tuner alone (#3083). */
+const IN_TUNER = ["searching.film_points", "searching.show_points"];
+
 // `site` and `searching` hold their keys; `rate_limit` is one.
 const sectionFields = (fields: Field[], section: Section) =>
-  fields.filter((field) => field.key === section).flatMap((field) => (section === "site" || section === "searching" ? field.fields : [field]));
+  fields
+    .filter((field) => field.key === section)
+    .flatMap((field) => (section === "site" || section === "searching" ? field.fields : [field]))
+    .filter((field) => !IN_TUNER.includes(field.key));
 
 /** A new Tracker's Site: a named Adapter no Tracker uses yet, then its address and Access. */
 export function NewSite({ picked, onPick }: { picked?: string; onPick: (adapter: string) => void }) {
@@ -266,9 +272,9 @@ function AccessRows({ field, item, names, value, disabled, errors, onChange }: I
   );
 }
 
-const USED_FOR = "searching.used_for";
+const SEARCH_FOR = "searching.search_for";
 
-/** An empty `used_for` is not None: it is every Kind the Adapter's `used_for` serves (#2208). */
+/** An empty `search_for` is not None: it is every Kind the Adapter's `used_for` serves (#2208). */
 const usedForWords = (adapter: Pick<ListedAdapter, "used_for">) => adapter.used_for.map((kind) => ruleWords({ kind })).join(", ");
 
 /** A list of placement rules, edited as a Media path's are. */

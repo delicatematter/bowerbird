@@ -57,7 +57,7 @@ pub fn open_trackers(
     let secrets = Secrets::open(&dir.join("key"), &dir.join("secrets")).unwrap();
     let items = trackers.iter().map(|(id, fields)| {
         let mut item = json!({
-            "adapter": adapter, "searching": {"max_pages": 1},
+            "adapter": adapter, "searching": {"result_pages_per_search": 1},
             "rate_limit": {"calls": "6000/m", "burst": 100},
             "site": {"access": {"username": "username", "password": "password"}},
         });

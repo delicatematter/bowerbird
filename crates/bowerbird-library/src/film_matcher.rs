@@ -82,7 +82,7 @@ text_enum! {
         NotUtf8 = "not_utf8",
         /// A folder the process may not read.
         Unreadable = "unreadable",
-        /// A new file, left alone because the Library's `auto_adopt` is off.
+        /// A new file, left alone because the Library's `add_files_found_on_disk` is off.
         AutoAdoptOff = "auto_adopt_off",
         /// A film or episode the last scan passed because it was ignored, with no earlier reason:
         /// the next scan takes it in or lists it.

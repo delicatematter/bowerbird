@@ -15,7 +15,7 @@ use crate::pacing::{Backoff, CallBudget, Pacer};
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
-#[schemars(extend("x-order" = ["delete_removed_files", "place_unchecked", "languages", "upgrade_language_when_done", "points", "min_increase"]))]
+#[schemars(extend("x-order" = ["delete_files_of_removed_titles", "take_files_it_cannot_check", "languages", "upgrade_language_when_done", "points", "min_increase"]))]
 pub struct EngineSettings {
     /// Constant: how often the worker looks at unfinished Jobs when nothing wakes it.
     #[serde(skip)]
@@ -38,12 +38,12 @@ pub struct EngineSettings {
     /// Delete the video files when removing a film or show.
     ///
     /// Subtitles, artwork and folders stay. On by default. When off, its files stay on disk.
-    pub delete_removed_files: bool,
+    pub delete_files_of_removed_titles: bool,
     /// Also take videos it cannot look inside, like ISOs.
     ///
     /// Disc images (ISO, `VIDEO_TS`, `BDMV`), WMV or FLV, judged by size alone. When off, such
     /// releases are refused.
-    pub place_unchecked: bool,
+    pub take_files_it_cannot_check: bool,
     /// Audio languages to take, best first.
     ///
     /// `original` is the film's or show's own. A release is in the first language its name
@@ -87,8 +87,8 @@ impl Default for EngineSettings {
             match_max_interval_minutes: 24 * 60,
             start_spacing_seconds: 60,
             adopted_calls: Frequency::new(100, Span::minutes(1)),
-            delete_removed_files: true,
-            place_unchecked: false,
+            delete_files_of_removed_titles: true,
+            take_files_it_cannot_check: false,
             languages: vec![Language::Original],
             upgrade_language_when_done: true,
             points: Points::default(),
@@ -143,7 +143,7 @@ pub fn languages_of(settings: Live<EngineSettings>) -> LanguagesOf {
     Arc::new(move || settings.get().languages.clone())
 }
 
-/// What the Rule chain reads of `engine` and `matching` as saved now, `place_unchecked` as
+/// What the Rule chain reads of `engine` and `matching` as saved now, `take_files_it_cannot_check` as
 /// placement does.
 pub fn chain_settings_of(
     settings: Live<EngineSettings>,
@@ -153,7 +153,7 @@ pub fn chain_settings_of(
         let saved = settings.get();
         ChainSettings {
             languages: saved.languages.clone(),
-            place_unchecked: saved.place_unchecked,
+            take_files_it_cannot_check: saved.take_files_it_cannot_check,
             names: matching.get().names(),
         }
     })

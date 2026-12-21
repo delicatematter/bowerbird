@@ -46,14 +46,14 @@ pub struct LibraryScanInput {
     /// Scan only this Media path. Default: every Media path.
     #[serde(default)]
     pub media_path_id: Option<MediaPathId>,
-    /// Mark files gone even when more are missing than `max_gone`, or a Media path is
+    /// Mark files gone even when more are missing than `ask_before_dropping_more_than`, or a Media path is
     /// empty. Check the Media paths are mounted first.
     #[serde(default)]
     pub confirm_gone: bool,
     /// Adopt new files, or only list them, for this scan. Default: the Library's
-    /// `auto_adopt`.
+    /// `add_files_found_on_disk`.
     #[serde(default)]
-    pub auto_adopt: Option<bool>,
+    pub add_files_found_on_disk: Option<bool>,
 }
 
 #[derive(Debug)]
@@ -78,7 +78,7 @@ pub struct MediaPathScan {
     /// raises a `file_gone` Warning; nothing is fetched until a person answers it.
     pub gone: u32,
     pub adopted_list: Vec<Adopted>,
-    /// Titles `adopted_profile` gave their Want, in any Media path.
+    /// Titles `profile_for_files_found_on_disk` gave their Want, in any Media path.
     pub wanted: Vec<TitleId>,
     /// By path.
     pub unmatched_list: Vec<Unmatched>,
@@ -259,9 +259,10 @@ impl LibraryScan {
         let LibraryScanInput {
             media_path_id,
             confirm_gone,
-            auto_adopt,
+            add_files_found_on_disk,
         } = input;
-        let auto_adopt = auto_adopt.unwrap_or(library.auto_adopt);
+        let add_files_found_on_disk =
+            add_files_found_on_disk.unwrap_or(library.add_files_found_on_disk);
         let media_paths = scanned(&library, media_path_id.as_ref())?;
         if media_path_id.is_none() {
             self.close_gone_media_paths().await;
@@ -314,7 +315,7 @@ impl LibraryScan {
             media_paths = scanning.len(),
             left_out = left_out.len(),
             confirm_gone,
-            auto_adopt,
+            add_files_found_on_disk,
             moved = moved.len(),
             awaiting_confirm = awaiting_confirm.len(),
             "library scan started"
@@ -325,11 +326,12 @@ impl LibraryScan {
             let (media_path_id, path) = (media_path.id.clone(), media_path.path.clone());
             let options = ScanOptions {
                 shows_only: library.takes_only(media_path, true),
-                max_gone: library.max_gone,
+                ask_before_dropping_more_than: library.ask_before_dropping_more_than,
                 confirm_gone,
-                auto_adopt,
-                adopted_profile: library.adopted_profile.clone(),
-                adopted_follow: library.adopted_follow,
+                add_files_found_on_disk,
+                profile_for_files_found_on_disk: library.profile_for_files_found_on_disk.clone(),
+                get_new_episodes_of_shows_found_on_disk: library
+                    .get_new_episodes_of_shows_found_on_disk,
                 by: by.clone(),
             };
             let in_scan = InScan::start(&self.bus, &self.scanning, &media_path_id);
@@ -441,7 +443,7 @@ impl From<StoreError> for Stopped {
     }
 }
 
-fn absent_refusal(absent: &Absent, max_gone: Percent) -> ScanRefusal {
+fn absent_refusal(absent: &Absent, ask_before_dropping_more_than: Percent) -> ScanRefusal {
     let reason = absent.to_string();
     let hint = "check the Media path's path exists and Bowerbird may read it";
     let cause = match absent {
@@ -451,7 +453,7 @@ fn absent_refusal(absent: &Absent, max_gone: Percent) -> ScanRefusal {
             let cause = ScanRefusalCause::Empty(GoneCounts {
                 gone: count(recorded),
                 recorded: count(recorded),
-                max_gone,
+                max_gone: ask_before_dropping_more_than,
             });
             let hint = format!("{CHECK_MOUNTED}, then rerun with confirm_gone: true");
             return ScanRefusal::new(cause, reason, &hint);
@@ -467,9 +469,9 @@ pub fn refuse_absent(
     media_path_id: &MediaPathId,
     path: &Path,
     absent: &Absent,
-    max_gone: Percent,
+    ask_before_dropping_more_than: Percent,
 ) -> Result<Vec<bowerbird_core::LoggedEvent>, StoreError> {
-    let refusal = absent_refusal(absent, max_gone);
+    let refusal = absent_refusal(absent, ask_before_dropping_more_than);
     scan_refusal::refused(connection, media_path_id, path, &refusal)
 }
 
@@ -516,11 +518,11 @@ impl Drop for InScan<'_> {
 
 #[derive(Debug, Clone, Default)]
 struct ScanOptions {
-    max_gone: Percent,
+    ask_before_dropping_more_than: Percent,
     confirm_gone: bool,
-    auto_adopt: bool,
-    adopted_profile: Option<ProfileId>,
-    adopted_follow: bool,
+    add_files_found_on_disk: bool,
+    profile_for_files_found_on_disk: Option<ProfileId>,
+    get_new_episodes_of_shows_found_on_disk: bool,
     /// Every placement rule takes shows, so a video outside a show folder is unmatched, never
     /// a film.
     shows_only: bool,
@@ -570,7 +572,7 @@ impl LibraryScan {
                 if matches!(absent, Absent::Missing { .. } | Absent::Empty { .. }) {
                     self.mark_all_not_found(media_path_id).await;
                 }
-                let refusal = absent_refusal(&absent, options.max_gone);
+                let refusal = absent_refusal(&absent, options.ask_before_dropping_more_than);
                 return Err(Stopped::Refused(refusal));
             }
         };
@@ -611,10 +613,12 @@ impl LibraryScan {
         if missing.is_empty() {
             for chunk in walked.chunks() {
                 let (id, path) = (media_path_id.clone(), media_path.clone());
-                let auto_adopt = options.auto_adopt;
+                let add_files_found_on_disk = options.add_files_found_on_disk;
                 let (adopted, left) = self
                     .store
-                    .call(move |connection| adopt_chunk(connection, &id, &path, chunk, auto_adopt))
+                    .call(move |connection| {
+                        adopt_chunk(connection, &id, &path, chunk, add_files_found_on_disk)
+                    })
                     .await?;
                 walked.adopted.extend(adopted);
                 walked.put_back(left);
@@ -632,11 +636,12 @@ impl LibraryScan {
             .store
             .call(move |connection| {
                 // #2293: the Library as it is now. A save runs in its own store call, so it
-                // may have moved `adopted_profile` off a Profile and removed it since the walk.
+                // may have moved `profile_for_files_found_on_disk` off a Profile and removed it since the walk.
                 let library = library_config.library();
-                options.adopted_profile =
-                    (library.as_ref()).and_then(|l| l.adopted_profile.clone());
-                options.adopted_follow = library.is_some_and(|l| l.adopted_follow);
+                options.profile_for_files_found_on_disk =
+                    (library.as_ref()).and_then(|l| l.profile_for_files_found_on_disk.clone());
+                options.get_new_episodes_of_shows_found_on_disk =
+                    library.is_some_and(|l| l.get_new_episodes_of_shows_found_on_disk);
                 walked.leave_out_in_flight(&in_flight::paths(connection, &id)?, &id);
                 Ok(commit_scan(
                     connection,
@@ -930,27 +935,31 @@ fn on_disk(media_path: &Path, recorded: Vec<LibraryPath>) -> OnDisk {
 }
 
 /// An unmounted Media path looks like one whose files were all deleted, so marking files gone
-/// stops at more than `max_gone` of the recorded files unless the caller confirms. An empty
+/// stops at more than `ask_before_dropping_more_than` of the recorded files unless the caller confirms. An empty
 /// one is refused before the walk, as [`Absent`].
-fn check_gone(gone: usize, recorded: usize, max_gone: Percent) -> Result<(), ScanRefusal> {
+fn check_gone(
+    gone: usize,
+    recorded: usize,
+    ask_before_dropping_more_than: Percent,
+) -> Result<(), ScanRefusal> {
     #[allow(
         clippy::cast_precision_loss,
         reason = "file counts stay far below 2^52"
     )]
-    let within = (gone * 100) as f64 <= recorded as f64 * max_gone.value();
+    let within = (gone * 100) as f64 <= recorded as f64 * ask_before_dropping_more_than.value();
     if gone == 0 || within {
         return Ok(());
     }
     let cause = ScanRefusalCause::TooManyGone(GoneCounts {
         gone: count(gone),
         recorded: count(recorded),
-        max_gone,
+        max_gone: ask_before_dropping_more_than,
     });
     Err(ScanRefusal::new(
         cause,
         format!(
             "{gone} of {recorded} media files are missing from disk with no new file for \
-             their Part, more than max_gone ({max_gone})"
+             their Part, more than ask_before_dropping_more_than ({ask_before_dropping_more_than})"
         ),
         &format!("{CHECK_MOUNTED}, then rerun with confirm_gone: true"),
     ))
@@ -1241,7 +1250,7 @@ fn counted_gone(
 /// Adopts what the walk found, marks `gone` files gone and raises their Warnings, closes
 /// the Warnings of files that are back, replaces the Media path's unmatched list and appends
 /// `library_scanned` if any of that changed something, in one transaction. Without
-/// `confirm_gone`, more [`counted_gone`] files than `max_gone` of the `recorded` roll it all
+/// `confirm_gone`, more [`counted_gone`] files than `ask_before_dropping_more_than` of the `recorded` roll it all
 /// back: only after adopting is it known which gone files got a new file.
 #[allow(clippy::too_many_arguments, reason = "one scan's parts, passed once")]
 fn record_scan(
@@ -1264,7 +1273,12 @@ fn record_scan(
                 "split files no longer certainly one film");
         }
     }
-    leave_out_settled(&transaction, media_path_id, &mut walked, options.auto_adopt)?;
+    leave_out_settled(
+        &transaction,
+        media_path_id,
+        &mut walked,
+        options.add_files_found_on_disk,
+    )?;
     let (in_place, replaced) =
         record_resized(&transaction, media_path_id, media_path, &mut walked)?;
     for found in &walked.resolutions_found {
@@ -1277,7 +1291,7 @@ fn record_scan(
         media_path_id,
         walked.films,
         walked.shows,
-        options.auto_adopt,
+        options.add_files_found_on_disk,
         gone,
     )?);
     // After adopting, so a new file's rows are there to fill.
@@ -1289,10 +1303,12 @@ fn record_scan(
         media_file::fill_read(&transaction, media_path_id, &path, &read, modified)?;
     }
     // Every Media path's Titles, not just this one's: Titles adopted before the setting was.
-    let profiled = match &options.adopted_profile {
-        Some(profile_id) => {
-            want::give_adopted_profile(&transaction, profile_id, options.adopted_follow)?
-        }
+    let profiled = match &options.profile_for_files_found_on_disk {
+        Some(profile_id) => want::give_profile_for_files_found_on_disk(
+            &transaction,
+            profile_id,
+            options.get_new_episodes_of_shows_found_on_disk,
+        )?,
         None => Vec::new(),
     };
     adoption.adopted.extend(in_place);
@@ -1312,7 +1328,7 @@ fn record_scan(
     let lost = media_file::mark_gone(&transaction, media_path_id, gone)?;
     if !options.confirm_gone {
         let counted = counted_gone(&transaction, media_path_id, gone, &lost)?;
-        if let Err(refusal) = check_gone(counted, recorded, options.max_gone) {
+        if let Err(refusal) = check_gone(counted, recorded, options.ask_before_dropping_more_than) {
             transaction.rollback()?;
             return Ok(Err(refusal));
         }
@@ -1528,7 +1544,7 @@ fn leave_out_settled(
     connection: &Connection,
     media_path_id: &MediaPathId,
     walked: &mut Walked,
-    auto_adopt: bool,
+    add_files_found_on_disk: bool,
 ) -> Result<(), StoreError> {
     let ignored = unmatched::ignored(connection, media_path_id)?;
     let known = media_file::known_paths(connection, media_path_id)?;
@@ -1542,8 +1558,8 @@ fn leave_out_settled(
     .filter(|u| !matches!(u.reason, Unmatchable::Unscanned | Unmatchable::AutoAdoptOff))
     .map(|u| (u.path, u.reason))
     .collect();
-    // `auto_adopt` off: `media_file::adopt` lists every new file `auto_adopt_off`.
-    let fallback = if auto_adopt {
+    // `add_files_found_on_disk` off: `media_file::adopt` lists every new file `auto_adopt_off`.
+    let fallback = if add_files_found_on_disk {
         Unmatchable::Unscanned
     } else {
         Unmatchable::AutoAdoptOff
@@ -1894,7 +1910,7 @@ fn adopt_chunk(
     media_path_id: &MediaPathId,
     media_path: &Path,
     chunk: Chunk,
-    auto_adopt: bool,
+    add_files_found_on_disk: bool,
 ) -> Result<(Adoption, Chunk), StoreError> {
     let transaction = connection.transaction()?;
     let in_flight = in_flight::paths(&transaction, media_path_id)?;
@@ -1922,7 +1938,14 @@ fn adopt_chunk(
             }
         }
     }
-    let adoption = media_file::adopt(&transaction, media_path_id, films, shows, auto_adopt, &[])?;
+    let adoption = media_file::adopt(
+        &transaction,
+        media_path_id,
+        films,
+        shows,
+        add_files_found_on_disk,
+        &[],
+    )?;
     let left_paths = left.paths();
     for (path, read) in chunk.reads {
         if left_paths.contains(&path) {
@@ -2637,7 +2660,7 @@ mod tests {
         store: &Store,
         bus: &EventBus,
         media_path: &Path,
-        auto_adopt: bool,
+        add_files_found_on_disk: bool,
     ) -> (Adoption, Vec<Unmatched>) {
         let mut walked = walk(media_path, entries(media_path).unwrap());
         walked.settle_sets(&HashMap::new());
@@ -2656,7 +2679,7 @@ mod tests {
                 let recorded_count = recorded.len();
                 let gone = missing_from_disk(&media_path, recorded);
                 let options = ScanOptions {
-                    auto_adopt,
+                    add_files_found_on_disk,
                     confirm_gone: true,
                     ..ScanOptions::default()
                 };
@@ -2742,8 +2765,8 @@ mod tests {
         let missing = missing_from_disk(&media_path, recorded);
         let mut events = bus.subscribe();
         let options = ScanOptions {
-            max_gone: Percent::whole(10),
-            auto_adopt: true,
+            ask_before_dropping_more_than: Percent::whole(10),
+            add_files_found_on_disk: true,
             ..ScanOptions::default()
         };
         let commit_bus = bus.clone();
@@ -3570,7 +3593,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn auto_adopt_off_lists_new_files_and_keeps_known_ones() {
+    async fn add_files_found_on_disk_off_lists_new_files_and_keeps_known_ones() {
         let dir = tempfile::tempdir().unwrap();
         let media_path = dir.path().join("media");
         let dune = "Dune (2021)/Dune (2021) [Bluray-1080p].mkv";
@@ -3886,10 +3909,10 @@ mod tests {
                     placement: placement.clone(),
                 })
                 .collect(),
-            max_gone: bowerbird_core::Percent::whole(10),
-            auto_adopt: true,
-            adopted_profile: None,
-            adopted_follow: false,
+            ask_before_dropping_more_than: bowerbird_core::Percent::whole(10),
+            add_files_found_on_disk: true,
+            profile_for_files_found_on_disk: None,
+            get_new_episodes_of_shows_found_on_disk: false,
             default_for_films: None,
             default_for_shows: None,
         };
@@ -4052,10 +4075,10 @@ mod tests {
                     tags: Vec::new(),
                 }],
             }],
-            max_gone: bowerbird_core::Percent::whole(10),
-            auto_adopt: true,
-            adopted_profile: None,
-            adopted_follow: false,
+            ask_before_dropping_more_than: bowerbird_core::Percent::whole(10),
+            add_files_found_on_disk: true,
+            profile_for_files_found_on_disk: None,
+            get_new_episodes_of_shows_found_on_disk: false,
             default_for_films: Some(id.clone()),
             default_for_shows: Some(id.clone()),
         };
@@ -5686,10 +5709,10 @@ mod tests {
         let media = MediaPathId::new("media");
         let library = Library {
             media_paths,
-            max_gone: bowerbird_core::Percent::whole(10),
-            auto_adopt: true,
-            adopted_profile: None,
-            adopted_follow: false,
+            ask_before_dropping_more_than: bowerbird_core::Percent::whole(10),
+            add_files_found_on_disk: true,
+            profile_for_files_found_on_disk: None,
+            get_new_episodes_of_shows_found_on_disk: false,
             default_for_films: Some(media.clone()),
             default_for_shows: Some(media.clone()),
         };
@@ -5790,10 +5813,10 @@ mod tests {
         }
         let library = Library {
             media_paths,
-            max_gone: bowerbird_core::Percent::whole(10),
-            auto_adopt: true,
-            adopted_profile: None,
-            adopted_follow: false,
+            ask_before_dropping_more_than: bowerbird_core::Percent::whole(10),
+            add_files_found_on_disk: true,
+            profile_for_files_found_on_disk: None,
+            get_new_episodes_of_shows_found_on_disk: false,
             default_for_films: Some(MediaPathId::new("films")),
             default_for_shows: Some(MediaPathId::new("shows")),
         };
@@ -7045,7 +7068,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_adopted_profile_goes_to_titles_without_one_and_no_other() {
+    async fn the_profile_for_files_found_on_disk_goes_to_titles_without_one_and_no_other() {
         let dir = tempfile::tempdir().unwrap();
         let media_path = dir.path().join("films");
         touch(&media_path, "Heat (1995)/Heat (1995).mkv", 700);
@@ -7098,7 +7121,7 @@ mod tests {
             .unwrap();
 
         let profiled = store
-            .call(|c| want::give_adopted_profile(c, &ProfileId::new("hd"), true))
+            .call(|c| want::give_profile_for_files_found_on_disk(c, &ProfileId::new("hd"), true))
             .await
             .unwrap();
 
@@ -7139,7 +7162,11 @@ mod tests {
         );
         assert!(
             store
-                .call(|c| want::give_adopted_profile(c, &ProfileId::new("hd"), true))
+                .call(|c| want::give_profile_for_files_found_on_disk(
+                    c,
+                    &ProfileId::new("hd"),
+                    true
+                ))
                 .await
                 .unwrap()
                 .is_empty(),
@@ -7429,7 +7456,7 @@ mod tests {
 
     /// #2172: a film and an episode a scan passed only because they were ignored are listed
     /// `unscanned` as soon as the ignore is taken back, with no scan; the next scan takes them
-    /// in. With `auto_adopt` off they read `auto_adopt_off`.
+    /// in. With `add_files_found_on_disk` off they read `auto_adopt_off`.
     #[tokio::test]
     async fn an_ignore_taken_back_lists_what_a_scan_would_adopt_at_once() {
         use crate::unmatched::{LibraryIgnore, LibraryIgnoreInput};
@@ -7475,9 +7502,9 @@ mod tests {
                 .collect();
             (paths, listed.waiting)
         };
-        let scan = |auto_adopt: bool| {
+        let scan = |add_files_found_on_disk: bool| {
             scanner.scan(LibraryScanInput {
-                auto_adopt: Some(auto_adopt),
+                add_files_found_on_disk: Some(add_files_found_on_disk),
                 ..LibraryScanInput::default()
             })
         };

@@ -1000,7 +1000,7 @@ const OBSESSION_DISC: &str = "Obsession 2025 COMPLETE UHD BLURAY-SURCODE";
 const OBSESSION_UNTOUCHED: &str = "Obsession 2025 COMPLETE BLURAY-UNTOUCHED";
 const DISC_REFUSED: &str = "disc image, not placed";
 
-/// A two-hour film under `4k-bluray`, out, with `engine.place_unchecked` as given, its one
+/// A two-hour film under `4k-bluray`, out, with `engine.take_files_it_cannot_check` as given, its one
 /// Tracker finding each name at its GB/h.
 struct Discs {
     world: World,
@@ -1009,7 +1009,11 @@ struct Discs {
 }
 
 impl Discs {
-    async fn new(place_unchecked: bool, (name, year): (&str, u16), found: &[(&str, f64)]) -> Self {
+    async fn new(
+        take_files_it_cannot_check: bool,
+        (name, year): (&str, u16),
+        found: &[(&str, f64)],
+    ) -> Self {
         let world = World::new();
         let found = (found.iter())
             .map(|(name, per_hour)| Release {
@@ -1024,7 +1028,7 @@ impl Discs {
             ..world.plugins()
         };
         let settings = bowerbird_engine::EngineSettings {
-            place_unchecked,
+            take_files_it_cannot_check,
             ..world.settings()
         };
         let engine = world.engine(settings, plugins);
@@ -1086,12 +1090,12 @@ fn judged<'a>(steps: &'a [Value], name: &str) -> &'a Value {
 }
 
 /// #2887, BEHAVIORS.md 4.1 and 5.4: placement refuses a disc image while
-/// `engine.place_unchecked` is off, so Decide never fetches one, whatever its resolution.
+/// `engine.take_files_it_cannot_check` is off, so Decide never fetches one, whatever its resolution.
 /// Mutation: `reject_disc` accepts every Release: the Odyssey disc is fetched.
 /// Mutation: Decide reads the Level before `rejects_at_any_size`: the 1080p discs read
 /// "unknown resolution".
 #[tokio::test(start_paused = true)]
-async fn a_disc_image_is_never_chosen_while_place_unchecked_is_off() {
+async fn a_disc_image_is_never_chosen_while_take_files_it_cannot_check_is_off() {
     let odyssey = [
         (ODYSSEY_DISC, 33.8),
         (ODYSSEY_REMUX, 30.8),
@@ -1118,11 +1122,11 @@ async fn a_disc_image_is_never_chosen_while_place_unchecked_is_off() {
     }
 }
 
-/// #2887: with `engine.place_unchecked` on, a disc image is judged by its size like any
+/// #2887: with `engine.take_files_it_cannot_check` on, a disc image is judged by its size like any
 /// Release, and the nearer target wins.
 /// Mutation: `reject_disc` ignores the setting: the disc is ruled out.
 #[tokio::test(start_paused = true)]
-async fn a_disc_image_is_judged_by_size_once_place_unchecked_is_on() {
+async fn a_disc_image_is_judged_by_size_once_take_files_it_cannot_check_is_on() {
     let odyssey = [(ODYSSEY_DISC, 33.8), (ODYSSEY_REMUX, 30.8)];
     let discs = Discs::new(true, ("The Odyssey", 2026), &odyssey).await;
     let steps = discs.search().await;
@@ -1135,7 +1139,7 @@ async fn a_disc_image_is_judged_by_size_once_place_unchecked_is_on() {
 /// it, with the search's words.
 /// Mutation: `not_pickable` allows `reject_disc`: the disc is fetched.
 #[tokio::test(start_paused = true)]
-async fn a_picked_disc_image_is_refused_before_fetch_while_place_unchecked_is_off() {
+async fn a_picked_disc_image_is_refused_before_fetch_while_take_files_it_cannot_check_is_off() {
     let discs = Discs::new(false, ("Obsession", 2025), &[(OBSESSION_DISC, 36.5)]).await;
     let listed = (discs
         .call("release_list", json!({ "title_id": discs.title_id }))

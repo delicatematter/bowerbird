@@ -97,10 +97,6 @@ impl IndexerProtocol for StandIn {
         self.feed.has_feed
     }
 
-    fn priority(&self) -> Option<u32> {
-        None
-    }
-
     fn used_for(&self, title: &Title) -> bool {
         self.feed.used_for(title)
     }

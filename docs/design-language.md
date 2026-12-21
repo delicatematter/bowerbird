@@ -10,7 +10,7 @@ Every page follows these rules. Each names what implements it. `design-check` (`
    Not checked.
 4. Settings holds settings and never links to Onboarding or another one-time setup.
    Not checked.
-5. A setting row is its full key, its control and at most one `?`, and the key has a base and a name that says what the setting does (`library.auto_adopt`).
+5. A setting row is its full key, its control and at most one `?`, and the key has a base and a name that says what the setting does (`library.add_files_found_on_disk`).
    `FieldEditor`, `FieldKey` (ui/src/fields.tsx).
 6. On or off is the `Switch`, the sliding switch that is red when on ; a number is an input with its unit after it.
    `Switch` (ui/src/switch.tsx), red when on.

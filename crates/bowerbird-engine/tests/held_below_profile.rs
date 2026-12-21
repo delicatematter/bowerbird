@@ -55,7 +55,7 @@ impl Harness {
             ..world.plugins()
         };
         let settings = EngineSettings {
-            delete_removed_files: false,
+            delete_files_of_removed_titles: false,
             ..world.settings()
         };
         let engine = world.engine(settings, plugins);

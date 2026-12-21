@@ -17,7 +17,7 @@ use crate::adapter_fixture::FixtureName;
 use crate::host_functions::{FAILURES, HOST_FUNCTIONS, REGEX_BYTES, UNTYPED_ERROR};
 use crate::indexers::Indexers;
 use crate::sign_in::{SIGN_IN_STEPS, SIGN_INS_PER_DAY};
-use crate::tracker::{MAX_PAGES, default_max_pages};
+use crate::tracker::{MAX_PAGES, default_result_pages_per_search};
 
 /// How to add an Adapter, as this build ships it.
 const GUIDE: &str = include_str!("../../../docs/adapters.md");
@@ -130,9 +130,9 @@ pub struct AdapterContractLimits {
     /// The most Feed pages one poll reads, while paging back to the newest Release the
     /// last poll saw. A first poll reads one.
     pub feed_pages: u32,
-    /// The most pages one search reads, unless the Tracker's `searching.max_pages` says otherwise.
+    /// The most pages one search reads, unless the Tracker's `searching.result_pages_per_search` says otherwise.
     pub search_pages: u32,
-    /// The most a Tracker's `searching.max_pages` may be.
+    /// The most a Tracker's `searching.result_pages_per_search` may be.
     pub search_pages_max: u32,
     /// Form sign-ins a Tracker starts in a UTC day.
     pub sign_ins: Frequency,
@@ -301,7 +301,7 @@ fn contract(limits: ScriptLimits, feed_pages: u32) -> AdapterContractBody {
             response_body: limits.max_string_size,
             per_call: limits,
             feed_pages,
-            search_pages: default_max_pages(),
+            search_pages: default_result_pages_per_search(),
             search_pages_max: MAX_PAGES,
             sign_ins: Frequency::new(SIGN_INS_PER_DAY, Span::days(1)),
             sign_in_requests: SIGN_IN_STEPS,

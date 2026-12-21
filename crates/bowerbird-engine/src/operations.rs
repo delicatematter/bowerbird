@@ -945,13 +945,13 @@ impl Operation for WarningAnswerOp {
 pub struct TitleSetInput {
     pub title_id: TitleId,
     /// The Profile upgrades and new episodes are looked for with. A Title with no Want
-    /// gets one over the Parts it holds, as the Library's `adopted_profile` gives it. null
+    /// gets one over the Parts it holds, as the Library's `profile_for_files_found_on_disk` gives it. null
     /// takes a held Title's Profile away and cancels its Want.
     #[serde(default, deserialize_with = "given")]
     #[schemars(with = "Option<ProfileId>")]
     pub profile_id: Option<Option<ProfileId>>,
     /// True: Locked: no Release replaces a held file but by file.replace. Missing Parts are
-    /// still fetched under its Profile, which it keeps, and no scan gives it `adopted_profile`.
+    /// still fetched under its Profile, which it keeps, and no scan gives it `profile_for_files_found_on_disk`.
     /// False clears that; an Import then leaves it as set.
     #[serde(default)]
     pub locked: Option<bool>,
@@ -1972,7 +1972,7 @@ pub struct TitleRemoveOutput {
     pub title: Title,
     /// Its files on disk.
     pub files: u32,
-    /// Whether removing deletes those files: unless `engine.delete_removed_files` is off.
+    /// Whether removing deletes those files: unless `engine.delete_files_of_removed_titles` is off.
     /// Otherwise they stay on disk.
     pub deletes_files: bool,
     /// Files the Guard would not delete, each with why: shared with another Title, a
@@ -1995,7 +1995,7 @@ impl Operation for TitleRemove {
     const NAME: &'static str = "title_remove";
     const DESCRIPTION: &'static str = "Take a film or show out of the Library: it is hidden \
         from lists, its Want is canceled, and a scan no longer takes its files in. Its files \
-        are deleted unless engine.delete_removed_files is off (on by default); then they stay on disk. \
+        are deleted unless engine.delete_files_of_removed_titles is off (on by default); then they stay on disk. \
         Call with plan: true first to tell the person which, then apply with the plan's \
         deletes_files: it refuses if deleting changed since. With deleting on, it is refused \
         in Shadow and while a Media path of its files is empty or unreadable, which may be a \
@@ -3113,10 +3113,10 @@ mod tests {
                     tags: Vec::new(),
                 }],
             }],
-            max_gone: bowerbird_core::Percent::whole(10),
-            auto_adopt: true,
-            adopted_profile: None,
-            adopted_follow: false,
+            ask_before_dropping_more_than: bowerbird_core::Percent::whole(10),
+            add_files_found_on_disk: true,
+            profile_for_files_found_on_disk: None,
+            get_new_episodes_of_shows_found_on_disk: false,
             default_for_films: None,
             default_for_shows: None,
         };
@@ -3276,10 +3276,10 @@ mod tests {
                         tags: Vec::new(),
                     }],
                 }],
-                max_gone: bowerbird_core::Percent::whole(10),
-                auto_adopt: true,
-                adopted_profile: None,
-                adopted_follow: false,
+                ask_before_dropping_more_than: bowerbird_core::Percent::whole(10),
+                add_files_found_on_disk: true,
+                profile_for_files_found_on_disk: None,
+                get_new_episodes_of_shows_found_on_disk: false,
                 default_for_films: None,
                 default_for_shows: None,
             };

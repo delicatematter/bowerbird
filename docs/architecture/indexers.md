@@ -9,7 +9,7 @@
 ### Adapters convert, Bowerbird fetches ([#327](https://github.com/delicatematter/bowerbird/issues/327))
 **Chose:** an Adapter is pure functions: `feed_request(feed)` and `search_request(query)` describe a Site request, `parse(response)` returns a Listing page. Its header is data (`hosts`, `access`, `search`, `categories`), checked when the Config item is written.
 **Over:** an Adapter that fetches through a host function; a declarative Cardigann-like format.
-**Because:** an Adapter that never sends cannot break the Rate limit, loop over a site or see a Secret, and it tests exactly from recordings. A blocking fetch inside an Adapter would also escape the wall-time check (script.md). Pages per poll are at most 10, per search the Tracker's `searching.max_pages`: the Adapter only says whether there is a `next`.
+**Because:** an Adapter that never sends cannot break the Rate limit, loop over a site or see a Secret, and it tests exactly from recordings. A blocking fetch inside an Adapter would also escape the wall-time check (script.md). Pages per poll are at most 10, per search the Tracker's `searching.result_pages_per_search`: the Adapter only says whether there is a `next`.
 **Revisit if:** a site needs a conversation the request/parse pair cannot describe. A form sign-in is one such conversation, and `login` describes it a request at a time (below).
 
 ### The Adapter contract is served from the tables the host runs on ([#920](https://github.com/delicatematter/bowerbird/issues/920))
@@ -109,7 +109,7 @@
 **Revisit if:** switching a Tracker off and on again often refuses Releases someone wanted from it.
 
 ### Every Adapter has a Feed; the Tracker turns it off ([#748](https://github.com/delicatematter/bowerbird/issues/748))
-**Chose:** `feed_request` is required of every Adapter; a Tracker's `searching.feed: false` turns its Feed off. The `feed_poll` Schedule and the Tracker's Rate limit pace polls, with no interval per Tracker.
+**Chose:** `feed_request` is required of every Adapter; a Tracker's `searching.check_new_releases: false` turns its Feed off. The `feed_poll` Schedule and the Tracker's Rate limit pace polls, with no interval per Tracker.
 **Over:** a header `feed` that excused an Adapter from `feed_request`; a Tracker's `feed_interval_minutes`.
 **Because:** all three built-in sites list newest first, and two switches for one Feed, and a second pace beside the Rate limit, were more to keep than they bought.
 **Revisit if:** a site has no list of its newest Releases, or one tracker needs polling much less often than the rest.
@@ -160,7 +160,7 @@
 ### A Tracker One season search asks for packs, then episodes ([#550](https://github.com/delicatematter/bowerbird/issues/550))
 **Chose:** category `Season` with `Season 2%`, and once its pages run out, category `Episode` with `S02E%`, as Sonarr@5c6c271 does.
 **Over:** packs alone, one call.
-**Because:** measured: `name` matches the torrent's GroupName, `Season 2` under `Season` (packs alone) and `S01E01` under `Episode`, so packs alone find nothing for a season not yet packed. The cost is one more call of 100 an hour. A Tracker with `max_pages: 1` never reaches the episodes.
+**Because:** measured: `name` matches the torrent's GroupName, `Season 2` under `Season` (packs alone) and `S01E01` under `Episode`, so packs alone find nothing for a season not yet packed. The cost is one more call of 100 an hour. A Tracker with `result_pages_per_search: 1` never reaches the episodes.
 **Revisit if:** the site takes an array or OR in `name`.
 
 ### Fixtures are Site responses with the Listings they yield
@@ -368,8 +368,8 @@
 **Revisit if:** a category names a few languages but not which, such as "Nordic".
 
 ### Used for is a list of Placement rules ([#1526](https://github.com/delicatematter/bowerbird/issues/1526)); a Tracker's liking is two numbers ([#2657](https://github.com/delicatematter/bowerbird/issues/2657))
-**Chose:** a Tracker's `searching.used_for` is a list of Placement rules, as a Media path's `placement`. The Kinds its Adapter's `search` lists bound it; a person's rule narrows it. `searching.film_points` and `searching.show_points` add to the score of each Release it lists for that Kind, and to a file it gave (BEHAVIORS 4.11). A Feed's Release a Tracker is not used for is kept as a Feed reject, `passed_over`.
-**Over:** a rule shape of their own; `preferred_for` rules as a rung right after Level, which no size, HDR or other point could outweigh; folding a liking into `searching.priority`; dropping such a Feed Release unkept.
+**Chose:** a Tracker's `searching.search_for` is a list of Placement rules, as a Media path's `placement`. The Kinds its Adapter's `search` lists bound it; a person's rule narrows it. `searching.film_points` and `searching.show_points` add to the score of each Release it lists for that Kind, and to a file it gave (BEHAVIORS 4.11). A Feed's Release a Tracker is not used for is kept as a Feed reject, `passed_over`.
+**Over:** a rule shape of their own; `preferred_for` rules as a rung right after Level, which no size, HDR or other point could outweigh; folding a liking into a Tracker's tie-break number; dropping such a Feed Release unkept.
 **Because:** one shape matches one way and gets one form on the page. A number weighs against the other points on one scale, so a liked Tracker wins inside a Level unless a copy elsewhere is clearly better. Two numbers, one per Kind. `tracker_one` lists only `show`, so it stays out of film searches with no setting. Unkept, Compare would read a grab from that Tracker as not seen. A saved `preferred_for` is an unknown key: it raises a Warning, so the liking is set again as a number.
 **Revisit if:** a Tracker needs a condition a Kind and Tags cannot say.
 

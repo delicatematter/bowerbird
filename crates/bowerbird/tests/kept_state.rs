@@ -928,7 +928,8 @@ async fn a_newer_build_reads_every_kept_row() {
 
     let warnings = bowerbird.call("warning_list", json!({})).await;
     let warnings = warnings["items"].as_array().unwrap();
-    // Plus one this start raised: settings.yaml keeps a key #1055 removed (#1805).
+    // Plus those this start raised: settings.yaml keeps a key #1055 removed (#1805), and
+    // one.yaml a key #3083 renamed.
     let dropped: Vec<&Value> = (warnings.iter())
         .filter(|warning| warning["kind"] == "unknown_key")
         .collect();
@@ -937,7 +938,10 @@ async fn a_newer_build_reads_every_kept_row() {
             .iter()
             .map(|warning| &warning["reason"])
             .collect::<Vec<_>>(),
-        ["settings.yaml: downloads.give_up_after_minutes"],
+        [
+            "settings.yaml: downloads.give_up_after_minutes",
+            "trackers/one.yaml: searching.feed"
+        ],
         "unknown keys"
     );
     assert_eq!(
@@ -1453,6 +1457,7 @@ async fn a_store_with_tracker_script_names_refuses_its_trackers_by_key() {
         [
             "settings.yaml: downloads.give_up_after_minutes",
             "trackers/one.yaml: script",
+            "trackers/one.yaml: searching.feed",
             "trackers/example.yaml: script",
         ]
     );

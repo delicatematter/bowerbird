@@ -284,7 +284,7 @@ impl Subject {
         Wanted {
             title: &self.title,
             languages: &read.languages,
-            place_unchecked: read.place_unchecked,
+            take_files_it_cannot_check: read.take_files_it_cannot_check,
             names: read.names,
             job_parts,
             pack_for: Some(asked),
@@ -573,7 +573,7 @@ pub(crate) fn ruled_out_words(judged: &Judged, subject: &Subject) -> Option<Stri
 pub(crate) struct DecideSettings {
     pub(crate) languages: Languages,
     pub(crate) when_done: WhenDone,
-    pub(crate) place_unchecked: bool,
+    pub(crate) take_files_it_cannot_check: bool,
     pub(crate) names: NameChecks,
 }
 
@@ -606,7 +606,7 @@ pub(crate) fn judge(
         (
             Some(index) != best.map(|(best, _)| best),
             one.outcome != StepOutcome::Accepted,
-            std::cmp::Reverse(one.rank(order)),
+            std::cmp::Reverse(one.rank()),
         )
     });
     let mut sorted: Vec<Option<Judged>> = judged.into_iter().map(Some).collect();
@@ -837,7 +837,7 @@ pub fn decide_of(
             let at = DecideSettings {
                 languages: Languages::new(&settings.languages, &subject.title),
                 when_done: settings.when_done(),
-                place_unchecked: settings.place_unchecked,
+                take_files_it_cannot_check: settings.take_files_it_cannot_check,
                 names,
             };
             // Parses and judges every Release: CPU work.
@@ -888,7 +888,7 @@ impl Engine {
             read: DecideSettings {
                 languages: self.languages(title),
                 when_done: self.when_done(),
-                place_unchecked: self.place_unchecked(),
+                take_files_it_cannot_check: self.take_files_it_cannot_check(),
                 names: self.name_checks(),
             },
             used: decide::used(indexers, title),

@@ -510,7 +510,7 @@ impl Engine {
             };
             let Some(row) = target.job.clone() else {
                 let mut started = Vec::new();
-                for (held, judged) in decide::jobs(judged, &order) {
+                for (held, judged) in decide::jobs(judged) {
                     let ids = judged.iter().map(|j| j.release.id.clone());
                     let ids: Vec<_> = ids.collect();
                     let offered = judged.into_iter().map(|judged| judged.release).collect();
@@ -533,11 +533,11 @@ impl Engine {
                     .accepted(&target, row.alternatives.clone(), now, Rejects::Skip)
                     .await?;
                 for kept in kept.iter().flat_map(|kept| &kept.judged) {
-                    ranks.insert(kept.release.id.clone(), kept.rank(&order));
+                    ranks.insert(kept.release.id.clone(), kept.rank());
                 }
             }
             for judged in &judged {
-                ranks.insert(judged.release.id.clone(), judged.rank(&order));
+                ranks.insert(judged.release.id.clone(), judged.rank());
             }
             let collect = row.job.choosing().then(|| {
                 let published = |judged: &Judged| {
@@ -637,14 +637,14 @@ impl Engine {
         let used = decide::used(self.inner.plugins.indexers.as_ref(), &target.title);
         let languages = self.languages(&title);
         let when_done = self.when_done();
-        let place_unchecked = self.place_unchecked();
+        let take_files_it_cannot_check = self.take_files_it_cannot_check();
         let names = self.name_checks();
         // Decide parses and judges every Release: CPU work.
         let decided = tokio::task::spawn_blocking(move || {
             let wanted = Wanted {
                 title: &title,
                 languages: &languages,
-                place_unchecked,
+                take_files_it_cannot_check,
                 names,
                 job_parts: &wanted,
                 pack_for: None,

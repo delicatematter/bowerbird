@@ -40,7 +40,7 @@ impl fmt::Display for LibraryPath {
 // #1919: its keys are bare under the item until the project rules on a prefix.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-#[schemars(extend("x-order" = ["media_paths", "default_for_films", "default_for_shows", "auto_adopt", "adopted_profile", "adopted_follow", "max_gone"]))]
+#[schemars(extend("x-order" = ["media_paths", "default_for_films", "default_for_shows", "add_files_found_on_disk", "profile_for_files_found_on_disk", "get_new_episodes_of_shows_found_on_disk", "ask_before_dropping_more_than"]))]
 pub struct Library {
     /// Where the Library lives on disk, top first.
     ///
@@ -50,25 +50,25 @@ pub struct Library {
     ///
     /// Per Media path: the scan stops and asks you to confirm before removing them from the
     /// library. This guards against a disk that is not mounted.
-    #[serde(default = "default_max_gone")]
+    #[serde(default = "default_ask_before_dropping_more_than")]
     #[schemars(extend("maximum" = 100))]
-    pub max_gone: Percent,
+    pub ask_before_dropping_more_than: Percent,
     /// Add unknown files found on disk to the Library.
     ///
     /// When off, they wait on the Library's Unmatched tab until you say what each one is.
-    #[serde(default = "default_auto_adopt")]
-    pub auto_adopt: bool,
+    #[serde(default = "default_add_files_found_on_disk")]
+    pub add_files_found_on_disk: bool,
     /// The Profile for films and shows found on disk.
     ///
     /// A scan makes a Want with it for each one nobody asked for, over the files it has. If
     /// empty, nothing replaces their files. A Profile already given is never replaced.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub adopted_profile: Option<ProfileId>,
+    pub profile_for_files_found_on_disk: Option<ProfileId>,
     /// Also get new episodes of shows found on disk.
     ///
-    /// Only with `adopted_profile`. When off, a show found on disk gets only the episodes it has.
+    /// Only with `profile_for_files_found_on_disk`. When off, a show found on disk gets only the episodes it has.
     #[serde(default)]
-    pub adopted_follow: bool,
+    pub get_new_episodes_of_shows_found_on_disk: bool,
     /// Where a film goes when no rule takes it.
     ///
     /// Needed once there is a Media path; it may also be the default for shows. Until both
@@ -140,25 +140,11 @@ impl MediaPath {
     }
 }
 
-fn default_max_gone() -> Percent {
+fn default_ask_before_dropping_more_than() -> Percent {
     Percent::whole(10)
 }
 
-/// A `library.yaml` as builds before #1213 wrote it, or a kept scan refusal before #1290,
-/// `max_gone_percent: 20`, as `max_gone: 20%`. `None` without the old key, or with a value that
-/// is not a number 0 or more, which Config then refuses by its key.
-pub fn rewrite_max_gone_percent(item: &serde_json::Value) -> Option<serde_json::Value> {
-    let mut item = item.clone();
-    let map = item.as_object_mut()?;
-    let percent = map
-        .remove("max_gone_percent")?
-        .as_f64()
-        .and_then(Percent::new)?;
-    map.insert("max_gone".to_owned(), percent.to_string().into());
-    Some(item)
-}
-
-fn default_auto_adopt() -> bool {
+fn default_add_files_found_on_disk() -> bool {
     true
 }
 
@@ -354,10 +340,10 @@ mod tests {
     fn library() -> Library {
         Library {
             media_paths: vec![media_path("films", "/films", Kind::Film)],
-            max_gone: Percent::whole(10),
-            auto_adopt: true,
-            adopted_profile: None,
-            adopted_follow: false,
+            ask_before_dropping_more_than: Percent::whole(10),
+            add_files_found_on_disk: true,
+            profile_for_files_found_on_disk: None,
+            get_new_episodes_of_shows_found_on_disk: false,
             default_for_films: None,
             default_for_shows: None,
         }
@@ -381,17 +367,6 @@ mod tests {
             ]
         );
         assert_eq!(errors[2].message, "taken");
-    }
-
-    #[test]
-    fn an_older_max_gone_percent_reads_as_a_percentage() {
-        let rewrite = |item| rewrite_max_gone_percent(&item);
-        assert_eq!(
-            rewrite(serde_json::json!({"media_paths": [], "max_gone_percent": 20})),
-            Some(serde_json::json!({"media_paths": [], "max_gone": "20%"}))
-        );
-        assert_eq!(rewrite(serde_json::json!({"max_gone": "20%"})), None);
-        assert_eq!(rewrite(serde_json::json!({"max_gone_percent": -1})), None);
     }
 
     fn media_path(id: &str, path: &str, kind: Kind) -> MediaPath {

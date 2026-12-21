@@ -84,7 +84,8 @@ pub struct Field {
     /// What it takes, in the words a refused value gets: "a whole number, at least 0".
     pub expects: String,
     /// A value in the form it takes, which an empty input shows: the type's `example`, else
-    /// its shape's. Absent for a shape picked rather than typed.
+    /// its shape's. Absent for a shape picked rather than typed, and for a number: a gray
+    /// number reads as a value that applies (#3083).
     pub example: Option<String>,
 }
 
@@ -626,7 +627,7 @@ impl Walker<'_> {
                 return field;
             }
         }
-        // A key's own bounds sit beside its type's `$ref`: `max_gone`'s at most 100%.
+        // A key's own bounds sit beside its type's `$ref`: `ask_before_dropping_more_than`'s at most 100%.
         let bounds = schema;
         let (schema, name) = self.resolve(schema);
         if name == Some("SecretName") {
@@ -735,7 +736,6 @@ impl Field {
         }
         match example {
             Value::String(text) if self.typed() => self.example = Some(text.clone()),
-            Value::Number(number) if self.typed() => self.example = Some(number.to_string()),
             _ => {}
         }
         if let Some(values) = example.as_object() {

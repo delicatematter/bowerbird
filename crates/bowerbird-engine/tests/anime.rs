@@ -291,10 +291,6 @@ impl IndexerProtocol for WordSearch {
         false
     }
 
-    fn priority(&self) -> Option<u32> {
-        None
-    }
-
     fn used_for(&self, _: &Title) -> bool {
         true
     }

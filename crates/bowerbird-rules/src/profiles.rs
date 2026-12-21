@@ -130,7 +130,7 @@ impl Profiles {
             Some(InSave::Deleted) if !self.builtin.contains_key(id) => {
                 return Some(ValidationError::new(
                     field,
-                    "the Library's adopted_profile names it",
+                    "the Library's profile_for_files_found_on_disk names it",
                 ));
             }
             Some(InSave::Deleted) => true,

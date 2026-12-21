@@ -36,7 +36,7 @@ const FILMS: (i64, i64) = (500, 0);
 /// Liked for shows.
 const SHOWS: (i64, i64) = (0, 500);
 
-/// A Tracker with a Feed, its `searching.used_for` and its points as given.
+/// A Tracker with a Feed, its `searching.search_for` and its points as given.
 fn tracker(used_for: Vec<PlacementRule>, (film_points, show_points): (i64, i64)) -> Arc<FakeFeed> {
     Arc::new(FakeFeed {
         has_feed: true,

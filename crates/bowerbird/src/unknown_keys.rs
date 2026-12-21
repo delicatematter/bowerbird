@@ -149,7 +149,7 @@ mod tests {
                 "username": "tracker.old.access.username",
                 "password": "tracker.old.access.password",
             }},
-            "searching": {"feed": false},
+            "searching": {"check_new_releases": false},
             "seeding": {"managed": true, "ratio": 2, "remove_when": "all"},
         }});
         let secrets =

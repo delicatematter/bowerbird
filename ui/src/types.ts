@@ -48,7 +48,7 @@ export type Adapter = {
   /**
    * What the site can be searched for: films, shows or both.
    * 
-   * If empty, it is never searched. A Tracker is used for these Kinds alone; `searching.used_for` narrows them.
+   * If empty, it is never searched. A Tracker is used for these Kinds alone; `searching.search_for` narrows them.
    */
   search: Kind[];
   /** The cookie a working sign-in sets, like `session`. */
@@ -141,9 +141,9 @@ export type AdapterContractLimits = {
   regex: Size;
   /** The largest Site response body; a larger one fails the request. */
   response_body: Size;
-  /** The most pages one search reads, unless the Tracker's `searching.max_pages` says otherwise. */
+  /** The most pages one search reads, unless the Tracker's `searching.result_pages_per_search` says otherwise. */
   search_pages: number;
-  /** The most a Tracker's `searching.max_pages` may be. */
+  /** The most a Tracker's `searching.result_pages_per_search` may be. */
   search_pages_max: number;
   /** The longest selector. */
   selector: Size;
@@ -217,7 +217,7 @@ export type AdapterInput = {
   /**
    * What the site can be searched for: films, shows or both.
    * 
-   * If empty, it is never searched. A Tracker is used for these Kinds alone; `searching.used_for` narrows them.
+   * If empty, it is never searched. A Tracker is used for these Kinds alone; `searching.search_for` narrows them.
    */
   search?: Kind[];
   /** The cookie a working sign-in sets, like `session`. */
@@ -585,7 +585,7 @@ export type Change = {
 /** A field a save changed, with its value before and after; null where it was or is unset. */
 export type ChangedValue = {
   from: unknown;
-  /** Dotted, whole: `adopted_follow`, `engine.languages`. */
+  /** Dotted, whole: `get_new_episodes_of_shows_found_on_disk`, `engine.languages`. */
   key: string;
   /** A Secret field: `from` and `to` are null, and only the change is told. */
   secret?: boolean;
@@ -1186,7 +1186,8 @@ export type Field = {
   description: string | null;
   /**
    * A value in the form it takes, which an empty input shows: the type's `example`, else
-   * its shape's. Absent for a shape picked rather than typed.
+   * its shape's. Absent for a shape picked rather than typed, and for a number: a gray
+   * number reads as a value that applies (#3083).
    */
   example: string | null;
   /** What it takes, in the words a refused value gets: "a whole number, at least 0". */
@@ -1321,7 +1322,7 @@ export type GoneCounts = {
    * same scan.
    */
   gone: number;
-  /** The Library's `max_gone` when it refused. */
+  /** The Library's `ask_before_dropping_more_than` when it refused. Kept under its older name: stored refusals hold it. */
   max_gone: Percent;
   /** Media files recorded in the Media path. */
   recorded: number;
@@ -1778,7 +1779,7 @@ export type ListedAdapter = {
   url: string | null;
   /** The Trackers naming it, on or off. */
   used_by: IndexerId[];
-  /** What a Tracker using it is searched for while its `searching.used_for` is empty. */
+  /** What a Tracker using it is searched for while its `searching.search_for` is empty. */
   used_for: Kind[];
 };
 
@@ -2133,7 +2134,7 @@ export type LoggedEvent = {
   by: string;
   /** The files deleted, absolute; empty when none were. */
   files: string[];
-  /** Its files were deleted from disk, as `engine.delete_removed_files` permits. */
+  /** Its files were deleted from disk, as `engine.delete_files_of_removed_titles` permits. */
   files_deleted: boolean;
   /** Files the Guard refused to delete, each with why; they stay on disk. */
   kept: string[];
@@ -2373,7 +2374,7 @@ export type LoggedEvent = {
   known: number;
   media_path_id: MediaPathId;
   name: "library_scanned";
-  /** Titles given the Library's `adopted_profile`, from any Media path. */
+  /** Titles given the Library's `profile_for_files_found_on_disk`, from any Media path. */
   profiled: number;
   /**
    * Files found replaced at their own path, as they were recorded; what is there now
@@ -3556,27 +3557,20 @@ export type Searching = {
    * It takes any that are wanted. When off, Missing search searches it for what is missing
    * instead.
    */
-  feed?: boolean;
+  check_new_releases?: boolean;
   /** Points added to the score of its Releases of films. */
   film_points?: number;
   /** The most pages of results to read per search. */
-  max_pages?: number;
-  /**
-   * Breaks ties: the lower number wins.
-   * 
-   * When two releases are equally good, seeders included, the one from the Tracker with the
-   * lower number is taken. A Tracker without a number comes after every one that has one.
-   */
-  priority?: number | null;
-  /** Points added to the score of its Releases of shows. */
-  show_points?: number;
+  result_pages_per_search?: number;
   /**
    * The films and shows it is searched for.
    * 
    * Its Feed's Releases count only for these too. Narrows the Kinds its Adapter searches; if
    * empty, every one of them.
    */
-  used_for?: PlacementRule[];
+  search_for?: PlacementRule[];
+  /** Points added to the score of its Releases of shows. */
+  show_points?: number;
 };
 
 export type SecretEntry = {
@@ -4067,6 +4061,7 @@ export type TaskChange = {
   kind: "title.search";
   title_id: TitleId;
 } | {
+  /** The scan's `add_files_found_on_disk`, under the name stored Tasks hold. */
   auto_adopt?: boolean | null;
   confirm_gone?: boolean;
   kind: "media_path.scan";
@@ -4161,7 +4156,7 @@ export type Title = {
   language_names?: LanguageName[];
   /**
    * Locked: its held files are kept and no Release replaces them, and the Library's
-   * `adopted_profile` passes it by. A person's has no Profile; an Import's keeps one when
+   * `profile_for_files_found_on_disk` passes it by. A person's has no Profile; an Import's keeps one when
    * the source holds the item but does not upgrade it, so its missing Parts are still
    * fetched. An Event stored before the rename holds it as `never_upgrade`.
    */
@@ -5312,10 +5307,7 @@ export type RelayAboutOutput = {
 
 export type ReleaseExplainOutput = {
   profile_id: ProfileId;
-  /**
-   * Best first: the takeable as Decide ranks them, less the Tracker priority rung (no
-   * Tracker here), then the rest.
-   */
+  /** Best first: the takeable as Decide ranks them, with no Tracker's number, then the rest. */
   releases: ExplainedRelease[];
 };
 
@@ -5551,7 +5543,7 @@ export type TagAddOutput = {
   language_names?: LanguageName[];
   /**
    * Locked: its held files are kept and no Release replaces them, and the Library's
-   * `adopted_profile` passes it by. A person's has no Profile; an Import's keeps one when
+   * `profile_for_files_found_on_disk` passes it by. A person's has no Profile; an Import's keeps one when
    * the source holds the item but does not upgrade it, so its missing Parts are still
    * fetched. An Event stored before the rename holds it as `never_upgrade`.
    */
@@ -5616,7 +5608,7 @@ export type TagRemoveOutput = {
   language_names?: LanguageName[];
   /**
    * Locked: its held files are kept and no Release replaces them, and the Library's
-   * `adopted_profile` passes it by. A person's has no Profile; an Import's keeps one when
+   * `profile_for_files_found_on_disk` passes it by. A person's has no Profile; an Import's keeps one when
    * the source holds the item but does not upgrade it, so its missing Parts are still
    * fetched. An Event stored before the rename holds it as `never_upgrade`.
    */
@@ -5855,7 +5847,7 @@ export type TitleRemoveOutput = {
    */
   change: string | null;
   /**
-   * Whether removing deletes those files: unless `engine.delete_removed_files` is off.
+   * Whether removing deletes those files: unless `engine.delete_files_of_removed_titles` is off.
    * Otherwise they stay on disk.
    */
   deletes_files: boolean;
@@ -6418,11 +6410,11 @@ export type LibraryIgnoreInput = {
 export type LibraryScanInput = {
   /**
    * Adopt new files, or only list them, for this scan. Default: the Library's
-   * `auto_adopt`.
+   * `add_files_found_on_disk`.
    */
-  auto_adopt?: boolean | null;
+  add_files_found_on_disk?: boolean | null;
   /**
-   * Mark files gone even when more are missing than `max_gone`, or a Media path is
+   * Mark files gone even when more are missing than `ask_before_dropping_more_than`, or a Media path is
    * empty. Check the Media paths are mounted first.
    */
   confirm_gone?: boolean;
@@ -6862,13 +6854,13 @@ export type TitleSearchInput = {
 export type TitleSetInput = {
   /**
    * True: Locked: no Release replaces a held file but by file.replace. Missing Parts are
-   * still fetched under its Profile, which it keeps, and no scan gives it `adopted_profile`.
+   * still fetched under its Profile, which it keeps, and no scan gives it `profile_for_files_found_on_disk`.
    * False clears that; an Import then leaves it as set.
    */
   locked?: boolean | null;
   /**
    * The Profile upgrades and new episodes are looked for with. A Title with no Want
-   * gets one over the Parts it holds, as the Library's `adopted_profile` gives it. null
+   * gets one over the Parts it holds, as the Library's `profile_for_files_found_on_disk` gives it. null
    * takes a held Title's Profile away and cancels its Want.
    */
   profile_id?: ProfileId | null;

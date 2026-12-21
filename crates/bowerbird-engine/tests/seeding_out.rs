@@ -69,7 +69,7 @@ struct Setup {
     /// Found with it, but ranked below.
     others: Vec<Release>,
     resolution: &'static str,
-    place_unchecked: bool,
+    take_files_it_cannot_check: bool,
     reader: Option<Arc<dyn ContainerReader>>,
     processor: Option<Arc<dyn Processor>>,
     downloads: DownloadSettings,
@@ -82,7 +82,7 @@ impl Setup {
             release: release("Heron.2020.1080p.WEB-DL-GROUP", bytes),
             others: Vec::new(),
             resolution: "1080p",
-            place_unchecked: true,
+            take_files_it_cannot_check: true,
             reader: None,
             processor: None,
             downloads: DownloadSettings::default(),
@@ -109,7 +109,7 @@ async fn fetching(world: &World, setup: Setup) -> (Engine, WantId) {
         ..default
     };
     let settings = EngineSettings {
-        place_unchecked: setup.place_unchecked,
+        take_files_it_cannot_check: setup.take_files_it_cannot_check,
         ..world.settings()
     };
     let engine = Engine::new(
@@ -225,7 +225,7 @@ async fn a_disc_image_not_placed_seeds_out_its_tracker_s_seed_time() {
     let world = World::new();
     let files = vec![not_on_disk("/downloads/Heron/heron.iso", 1)];
     let setup = Setup {
-        place_unchecked: false,
+        take_files_it_cannot_check: false,
         ..Setup::new(1, hours_72())
     };
     seeds_out_after(world, setup, files, "unchecked").await;
@@ -237,7 +237,7 @@ async fn a_sample_verify_reads_seeds_out_its_tracker_s_seed_time() {
     let sample = include_bytes!("fixtures/recorded/sample-1m00s-1280x720.mkv");
     let files = vec![on_disk(&world, "heron.mkv", sample)];
     let setup = Setup {
-        place_unchecked: false,
+        take_files_it_cannot_check: false,
         reader: Some(Arc::new(bowerbird_files::process::HeaderReader)),
         ..Setup::new(sample.len() as u64, hours_72())
     };
@@ -252,7 +252,7 @@ async fn the_wrong_resolution_seeds_out_its_tracker_s_seed_time() {
     let setup = Setup {
         release: release("Heron.2020.2160p.WEB-DL-GROUP", film.len() as u64),
         resolution: "2160p",
-        place_unchecked: false,
+        take_files_it_cannot_check: false,
         reader: Some(Arc::new(bowerbird_files::process::HeaderReader)),
         ..Setup::new(1, hours_72())
     };
@@ -573,7 +573,7 @@ async fn refused_then_twin(
         ..world.plugins()
     };
     let settings = EngineSettings {
-        place_unchecked: true,
+        take_files_it_cannot_check: true,
         ..world.settings()
     };
     let engine = world.engine(settings, plugins);

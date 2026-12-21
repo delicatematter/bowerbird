@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use crate::compiled_profile::{CompiledProfile, Fit, Provenance, Unmet};
 use crate::profile_check::invalid;
 use crate::profiles::Profiles;
-use crate::rank::{Listed, Rank, Scored, TrackerOrder};
+use crate::rank::{Listed, Rank, Scored};
 use crate::rule_chain::ChainDecision;
 use crate::running::{Measured, Running};
 use bowerbird_core::{ComparisonReason, DecidedBy};
@@ -91,8 +91,7 @@ pub struct ReleaseInput {
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct ReleaseExplainOutput {
     pub profile_id: ProfileId,
-    /// Best first: the takeable as Decide ranks them, less the Tracker priority rung (no
-    /// Tracker here), then the rest.
+    /// Best first: the takeable as Decide ranks them, with no Tracker's number, then the rest.
     pub releases: Vec<ExplainedRelease>,
 }
 
@@ -147,7 +146,7 @@ pub type LanguagesOf = Arc<dyn Fn() -> Vec<Language> + Send + Sync>;
 pub struct ChainSettings {
     pub languages: Vec<Language>,
     /// Placement reads it too.
-    pub place_unchecked: bool,
+    pub take_files_it_cannot_check: bool,
     pub names: NameChecks,
 }
 
@@ -156,7 +155,7 @@ impl Default for ChainSettings {
     fn default() -> Self {
         Self {
             languages: vec![Language::Original],
-            place_unchecked: false,
+            take_files_it_cannot_check: false,
             names: NameChecks::default(),
         }
     }
@@ -447,7 +446,7 @@ pub fn judge(
         };
         let fit = profile.fit(&quality, measured);
         let spoken = languages.spoken_of(&parsed.languages, parsed.several_tracks);
-        // No Tracker listed it: no Tracker number, no priority.
+        // No Tracker listed it: no Tracker number.
         let ranked = fit.ok().map(|fit| {
             let scored = Scored {
                 quality: &quality,
@@ -459,10 +458,9 @@ pub fn judge(
             let listed = Listed {
                 revision: parsed.revision.version,
                 seeders: release.seeders,
-                indexer_id: None,
                 release_id: release.id.clone(),
             };
-            Rank::new(profile, scored, listed, &TrackerOrder::default())
+            Rank::new(profile, scored, listed)
         });
         let decision = ChainDecision::of(&Candidate {
             release: &release,
@@ -470,7 +468,7 @@ pub fn judge(
             title,
             same_named,
             languages: &languages,
-            place_unchecked: settings.place_unchecked,
+            take_files_it_cannot_check: settings.take_files_it_cannot_check,
             names: settings.names,
         });
         let upgrade = match decided {
@@ -580,7 +578,6 @@ fn rank(releases: &mut [ExplainedRelease], takes_largest: &dyn Fn(usize) -> bool
                     DecidedBy::Size if takes_largest(ranked.level) => ", the largest".into(),
                     DecidedBy::Size => ", the same score and larger".into(),
                     DecidedBy::Seeders => ", more seeders".into(),
-                    DecidedBy::Indexer => ", from the Tracker with the lower priority".into(),
                     DecidedBy::Tie => ", equal on every count: the lower Release id".into(),
                     // Level and revision are in `why`; the others no ranking gives since #2657.
                     _ => String::new(),
@@ -647,7 +644,7 @@ mod tests {
             profile,
             &ChainSettings {
                 languages: languages.to_vec(),
-                place_unchecked: false,
+                take_files_it_cannot_check: false,
                 names: NameChecks::default(),
             },
             (&title, &[]),

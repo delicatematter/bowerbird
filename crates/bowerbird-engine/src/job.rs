@@ -2914,16 +2914,15 @@ mod tests {
                     .map(|n| release(&format!("Dune.Kept{n:02}")))
                     .collect();
                 write(c, &record)?;
-                // Indexer priority ranks them, lower first; the last kept is not ranked.
-                let rank = |release: &Release, priority: u32| {
+                // The revision ranks them, higher first; the last kept is not ranked.
+                let rank = |release: &Release, revision: u8| {
                     let rank = Rank {
                         level: 0,
                         place: None,
                         score: bowerbird_core::Score::default(),
                         bytes_per_hour: None,
-                        revision: 1,
+                        revision,
                         seeders: Some(12),
-                        indexer_priority: Some(priority),
                         release_id: release.id.clone(),
                     };
                     (release.id.clone(), rank)
@@ -2931,10 +2930,10 @@ mod tests {
                 let kept = &record.alternatives;
                 let mut ranks: HashMap<ReleaseId, Rank> = (kept.iter().enumerate())
                     .take(ALTERNATIVES_KEPT - 1)
-                    .map(|(n, kept)| rank(kept, 100 - u32::try_from(n).unwrap()))
+                    .map(|(n, kept)| rank(kept, u8::try_from(n + 1).unwrap()))
                     .collect();
                 let (better, worse) = (release("Dune.Better"), release("Dune.Worse"));
-                ranks.extend([rank(&better, 1), rank(&worse, 1000)]);
+                ranks.extend([rank(&better, 100), rank(&worse, 0)]);
                 assert!(offer(c, &id, &[worse, better], &ranks)?);
                 Ok(read(c, &id)?.alternatives)
             })

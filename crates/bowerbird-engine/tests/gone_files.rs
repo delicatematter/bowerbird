@@ -66,7 +66,7 @@ impl Harness {
         let mut world = World::new();
         let mut libraries = (*common::library(&[("films", world.path("films"))])).clone();
         for library in libraries.values_mut() {
-            library.max_gone = bowerbird_core::Percent::whole(100);
+            library.ask_before_dropping_more_than = bowerbird_core::Percent::whole(100);
         }
         let (library, receiver) = watch::channel(Arc::new(libraries));
         world.library_config = LibraryConfig::new(receiver);
@@ -86,22 +86,22 @@ impl Harness {
         }
     }
 
-    /// The Library's `adopted_profile` from now on.
-    fn adopted_profile(&self, profile: &str) {
+    /// The Library's `profile_for_files_found_on_disk` from now on.
+    fn profile_for_files_found_on_disk(&self, profile: &str) {
         self.library.send_modify(|libraries| {
             let mut changed = (**libraries).clone();
             for library in changed.values_mut() {
-                library.adopted_profile = Some(ProfileId::new(profile));
+                library.profile_for_files_found_on_disk = Some(ProfileId::new(profile));
             }
             *libraries = Arc::new(changed);
         });
     }
 
-    fn max_gone(&self, percent: u8) {
+    fn ask_before_dropping_more_than(&self, percent: u8) {
         self.library.send_modify(|libraries| {
             let mut changed = (**libraries).clone();
             for library in changed.values_mut() {
-                library.max_gone = bowerbird_core::Percent::whole(percent);
+                library.ask_before_dropping_more_than = bowerbird_core::Percent::whole(percent);
             }
             *libraries = Arc::new(changed);
         });
@@ -326,7 +326,7 @@ impl Harness {
     }
 }
 
-/// A film found on disk with no `adopted_profile` has no Want: a day of the backlog search and a
+/// A film found on disk with no `profile_for_files_found_on_disk` has no Want: a day of the backlog search and a
 /// higher Level in the Feed fetch nothing, with no Profile, with one, and once its file is
 /// deleted.
 #[tokio::test(start_paused = true)]
@@ -371,15 +371,15 @@ async fn a_film_with_no_want_is_never_searched_before_or_after_its_file_goes() {
     assert_eq!(h.state(&title_id).await, None, "a scan asks for nothing");
 }
 
-/// The `adopted_profile` scan gives a matched film its one Want, done at once: never
+/// The `profile_for_files_found_on_disk` scan gives a matched film its one Want, done at once: never
 /// searched, and a higher Level from a Feed is taken (BEHAVIORS.md 8.8).
 #[tokio::test(start_paused = true)]
-async fn adopted_profile_gives_a_done_want_from_a_scan_that_a_feed_upgrades() {
+async fn profile_for_files_found_on_disk_gives_a_done_want_from_a_scan_that_a_feed_upgrades() {
     let h = Harness::new();
     let start = now();
     h.engine.follow(start).await;
     let title_id = h.adopted_film().await;
-    h.adopted_profile("two");
+    h.profile_for_files_found_on_disk("two");
     h.scan().await;
     assert_eq!(h.state(&title_id).await, Some(WantState::Available));
 
@@ -389,7 +389,7 @@ async fn adopted_profile_gives_a_done_want_from_a_scan_that_a_feed_upgrades() {
     assert_eq!(h.taken(), [HIGHER]);
 }
 
-/// #2792: the scan Task whose `adopted_profile` gives an adopted, matched film its Want
+/// #2792: the scan Task whose `profile_for_files_found_on_disk` gives an adopted, matched film its Want
 /// queues one `title.search` for it, which asks the Tracker once; a second scan of the same
 /// file queues none.
 ///
@@ -399,7 +399,7 @@ async fn adopted_profile_gives_a_done_want_from_a_scan_that_a_feed_upgrades() {
 async fn an_adopted_film_is_searched_once_through_the_queue_and_a_second_scan_queues_none() {
     let h = Harness::new();
     h.adopted_film().await;
-    h.adopted_profile("two");
+    h.profile_for_files_found_on_disk("two");
 
     assert_eq!(
         h.scan_tasks().await,
@@ -411,14 +411,14 @@ async fn an_adopted_film_is_searched_once_through_the_queue_and_a_second_scan_qu
     assert_eq!(h.indexer.searches(), 1, "no second search");
 }
 
-/// #2293: a save that clears `adopted_profile`, so it may remove that Profile, while a scan
+/// #2293: a save that clears `profile_for_files_found_on_disk`, so it may remove that Profile, while a scan
 /// runs leaves no film on it. The save is held on the store's connection, as a real one runs.
 #[tokio::test(start_paused = true)]
-async fn a_scan_gives_no_adopted_profile_a_save_cleared_during_it() {
+async fn a_scan_gives_no_profile_for_files_found_on_disk_a_save_cleared_during_it() {
     let h = Harness::new();
     h.engine.follow(now()).await;
     let title_id = h.adopted_film().await;
-    h.adopted_profile("two");
+    h.profile_for_files_found_on_disk("two");
     let (held, holding) = tokio::sync::oneshot::channel();
     let (go, wait) = std::sync::mpsc::channel::<()>();
     let library = h.library.clone();
@@ -428,7 +428,7 @@ async fn a_scan_gives_no_adopted_profile_a_save_cleared_during_it() {
         library.send_modify(|libraries| {
             let mut changed = (**libraries).clone();
             for library in changed.values_mut() {
-                library.adopted_profile = None;
+                library.profile_for_files_found_on_disk = None;
             }
             *libraries = Arc::new(changed);
         });
@@ -448,10 +448,10 @@ async fn a_scan_gives_no_adopted_profile_a_save_cleared_during_it() {
     assert_eq!(h.state(&title_id).await, None);
 }
 
-/// A film set Locked keeps no Profile when `adopted_profile` comes: no Want, no
+/// A film set Locked keeps no Profile when `profile_for_files_found_on_disk` comes: no Want, no
 /// search, and the Feed's higher Level is not taken.
 #[tokio::test(start_paused = true)]
-async fn a_film_set_never_to_upgrade_gets_no_want_from_adopted_profile() {
+async fn a_film_set_never_to_upgrade_gets_no_want_from_profile_for_files_found_on_disk() {
     let h = Harness::new();
     let start = now();
     h.engine.follow(start).await;
@@ -468,7 +468,7 @@ async fn a_film_set_never_to_upgrade_gets_no_want_from_adopted_profile() {
         })
         .await
         .unwrap();
-    h.adopted_profile("two");
+    h.profile_for_files_found_on_disk("two");
     h.scan().await;
     assert_eq!(h.state(&title_id).await, None);
 
@@ -691,7 +691,7 @@ async fn a_refused_scan_counts_missing_files_not_found_until_a_scan_settles_them
     ]);
     assert_eq!(h.not_found().await, none);
 
-    h.max_gone(10);
+    h.ask_before_dropping_more_than(10);
     let outside = h.world.path("outside");
     std::fs::create_dir_all(&outside).unwrap();
     let films = h.world.path("films");
@@ -731,7 +731,7 @@ async fn a_refused_scan_counts_missing_files_not_found_until_a_scan_settles_them
     assert_eq!((h.indexer.searches(), h.taken()), (0, vec![]));
 
     // Back at its path, moved within its season, and still away: found, paired, gone.
-    h.max_gone(100);
+    h.ask_before_dropping_more_than(100);
     std::fs::rename(outside.join("1"), films.join(episode(1))).unwrap();
     let renamed = "Copper Street (2019)/Season 01/Copper Street 1x02.mkv";
     std::fs::rename(outside.join("2"), films.join(renamed)).unwrap();

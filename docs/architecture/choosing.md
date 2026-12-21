@@ -22,7 +22,7 @@ A Profile is a short list of levels, best first, each a resolution with a size r
 5. It takes the highest level on offer; within it, the earliest language, then the highest score, then the larger.
 6. A file held is **measured** over its own running time when its container gives one, a placed one at the resolution Verify read. A placed file that measures below the level its release claimed, or no better than the file it would replace, is refused for that Part, and its release is never taken again. A release to replace a held file is judged over that file's running time.
 
-At equal scores the larger wins, then a proper, then the better seeded, then the Tracker's priority.
+At equal scores the larger wins, then a proper, then the better seeded.
 ```mermaid
 flowchart TD
   seen["A release for something wanted"] --> fits{"Meets a level?"}
@@ -131,7 +131,7 @@ Earlier versions: [the long first brainstorm](https://github.com/delicatematter/
 |---|---|
 | `choose_after` defaults to `1h` for films and episodes alike | the evidence above; one number to read |
 | A Want added after release chooses at once | the clock runs from the publish time, which is long past |
-| After the score and size: a proper or repack, then seeders by magnitude, then the Tracker's priority, then the Release id | a proper fixes a broken release; seeders in magnitudes (10 against 12 is no difference) decide speed; the id makes the order the same every run. A proper is never a reason to download again: it changes no level and no target |
+| After the score and size: a proper or repack, then seeders by magnitude, then the Release id | a proper fixes a broken release; seeders in magnitudes (10 against 12 is no difference) decide speed; the id makes the order the same every run. A proper is never a reason to download again: it changes no level and no target |
 | A running time comes from the metadata source, a film's and each episode's; a season pack's is the sum of its episodes. Unknown, a film is taken as 120 minutes and an episode as 45, and the reason says it was assumed. A release ruled out for its episodes is measured over the episodes it names, with no assumed running time ([#1423](https://github.com/delicatematter/bowerbird/issues/1423)) | sizes are per hour, so a guess is needed; a typical length errs least, and saying so lets a person check. A release already ruled out needs no guess, and a guessed rate there reads as a measurement |
 | A file is held, and its replacement judged, at what Verify measured, and a file short of what its release claimed is refused ([#1210](https://github.com/delicatematter/bowerbird/issues/1210)) | judged on what it claimed, a file that measures outside its level is replaced by the next release like it, and that one too, without end. Refusing a file one level below its claim can leave a Part empty that the lower level would fill; a release that misstates its resolution is not trusted with the Part |
 | A level with no target has no on-target zone: a file there wants nothing better, and a copy that comes replaces it by the score and the minimum increase alone (#2657, #2756) | there is no sweet spot to get closer to, so size alone gives no reason to download again |

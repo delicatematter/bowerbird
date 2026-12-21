@@ -1246,10 +1246,10 @@ pub(crate) mod testing {
                     placement: Vec::new(),
                 })
                 .collect(),
-            max_gone: bowerbird_core::Percent::whole(10),
-            auto_adopt: true,
-            adopted_profile: None,
-            adopted_follow: false,
+            ask_before_dropping_more_than: bowerbird_core::Percent::whole(10),
+            add_files_found_on_disk: true,
+            profile_for_files_found_on_disk: None,
+            get_new_episodes_of_shows_found_on_disk: false,
             default_for_films: Some(MediaPathId::new("films")),
             default_for_shows: Some(MediaPathId::new("films")),
         };

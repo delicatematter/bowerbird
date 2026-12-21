@@ -104,11 +104,9 @@ mod tests {
             .map(|choice| choice.media_path_id.as_str().to_owned())
     }
 
-    /// As the start reads it: placement rules first, then #1213's `max_gone`.
+    /// As the start reads it.
     fn library(item: &Value) -> Library {
-        let placed = rewrite(item).expect("rewritten");
-        let item = bowerbird_core::library::rewrite_max_gone_percent(&placed).unwrap_or(placed);
-        serde_json::from_value(item).expect("a Library")
+        serde_json::from_value(rewrite(item).expect("rewritten")).expect("a Library")
     }
 
     /// A Library with three Media paths, as `kept_state` holds it.
@@ -121,22 +119,20 @@ mod tests {
                 "series": {"path": "/library/series", "holds": "show", "storage": {"filesystem": "zfs"}},
                 "standup": {"path": "/library/standup", "holds": "standup"},
             },
-            "max_gone_percent": 20,
         });
         let new = rewrite(&old).expect("rewritten");
         assert_eq!(
             new,
             json!({
-                "media_paths": [
-                    {"id": "standup", "path": "/library/standup", "placement": [
-                        {"kind": "film", "tags": ["standup"]},
-                        {"kind": "show", "tags": ["standup"]},
-                    ]},
-                    {"id": "series", "path": "/library/series", "storage": {"filesystem": "zfs"},
-                     "placement": [{"kind": "show"}]},
-                    {"id": "movies", "path": "/library/movies", "placement": [{"kind": "film"}]},
-                ],
-                "max_gone_percent": 20,
+            "media_paths": [
+                {"id": "standup", "path": "/library/standup", "placement": [
+                    {"kind": "film", "tags": ["standup"]},
+                    {"kind": "show", "tags": ["standup"]},
+                ]},
+                {"id": "series", "path": "/library/series", "storage": {"filesystem": "zfs"},
+                 "placement": [{"kind": "show"}]},
+                {"id": "movies", "path": "/library/movies", "placement": [{"kind": "film"}]},
+            ],
             })
         );
         assert_eq!(rewrite(&new), None, "a second run changes nothing");

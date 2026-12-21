@@ -358,7 +358,7 @@ A list of things (Compare connections, Jellyfin servers, users) is rows with not
 
 ### Removing states its consequence from a plan
 **Chose:** `title_remove` with `plan: true` returns the file count and whether removing deletes them; the page asks with those words.
-**Over:** the UI reading `engine.delete_removed_files` through `settings_get`.
+**Over:** the UI reading `engine.delete_files_of_removed_titles` through `settings_get`.
 **Because:** the operation that acts says what it will do, so an agent gets the same answer and the UI does not mirror what a setting means.
 **Revisit if:** removing gains choices per call (delete or keep), when the plan becomes a question.
 
@@ -525,7 +525,7 @@ A list of things (Compare connections, Jellyfin servers, users) is rows with not
 **Revisit if:** a save takes long enough that a person needs to see it waiting.
 
 ### Activity's Feeds lists only Trackers with a Feed
-**Chose:** a Tracker saved with `searching.feed: false` is left out of Activity's Feeds.
+**Chose:** a Tracker saved with `searching.check_new_releases: false` is left out of Activity's Feeds.
 **Over:** listing it with a neutral "No Feed" and its search Schedule.
 **Because:** #829: its row could never change, and `missing_search` searches it instead ([Feed](vocabulary.md)); whether it is failing shows on the Trackers page.
 **Revisit if:** someone looks for a Tracker on Activity and cannot find it.

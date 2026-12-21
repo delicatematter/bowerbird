@@ -108,7 +108,7 @@ fn same_pill(pill: Option<&str>, verdict: &Verdict) -> bool {
 /// fails on the plain name. The pick list's pill not naming the language, or without
 /// `audio`, fails on `ITA`. Its `reason` left null fails on `ITA`. The pill naming only the
 /// first language held fails on `ITA.GER`. The Check judging untold only an empty
-/// `languages` fails on `MULTi`. `release_explain` reading `engine.place_unchecked` the other way
+/// `languages` fails on `MULTi`. `release_explain` reading `engine.take_files_it_cannot_check` the other way
 /// fails on the disc name.
 #[tokio::test]
 async fn every_reader_gives_one_verdict_and_reason() {
@@ -127,7 +127,7 @@ async fn every_reader_gives_one_verdict_and_reason() {
     };
     // A disc image is ruled out only while this is off.
     let settings = EngineSettings {
-        place_unchecked: false,
+        take_files_it_cannot_check: false,
         ..world.settings()
     };
     let engine = world.engine(settings, plugins);

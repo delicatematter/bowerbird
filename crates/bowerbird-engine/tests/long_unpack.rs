@@ -98,7 +98,7 @@ fn films() -> Films {
         ..world.plugins()
     };
     let settings = EngineSettings {
-        place_unchecked: false,
+        take_files_it_cannot_check: false,
         ..world.settings()
     };
     let engine = world.engine(settings, plugins);

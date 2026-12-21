@@ -113,7 +113,7 @@ function TrackerRow(props: { file: Item; listed?: ListedTracker; feed?: Feed; ad
   const to = trackerPage(file.id);
   const adapterId = at(file.item, "adapter");
   const adapter = adapters.find((a) => a.id === adapterId);
-  const feedOn = at(file.item, "searching.feed") !== false;
+  const feedOn = at(file.item, "searching.check_new_releases") !== false;
   return (
     <tr data-item={`tracker/${file.id}`}>
       <td className="row-name">

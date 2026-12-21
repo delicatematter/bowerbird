@@ -194,13 +194,6 @@ fn app(
     )? {
         tracing::info!("library.yaml: holds and default_media_path rewritten as placement rules");
     }
-    if bowerbird_settings::config::rewrite_before_load::<bowerbird_core::Library>(
-        &config_dir,
-        bowerbird_core::Library::ID,
-        bowerbird_core::library::rewrite_max_gone_percent,
-    )? {
-        tracing::info!("library.yaml: max_gone_percent rewritten as max_gone");
-    }
     let profiles = bowerbird_settings::config::rewrite_each_before_load::<bowerbird_core::Profile>(
         &config_dir,
         bowerbird_core::profile::rewrite_older,
@@ -215,7 +208,7 @@ fn app(
         bus.clone(),
         secrets.clone(),
     );
-    // Before the Library, whose `adopted_profile` names one.
+    // Before the Library, whose `profile_for_files_found_on_disk` names one.
     let profiles = Profiles::new(config.kind()?)
         .with_points(bowerbird_engine::points_of(engine_settings.clone()))
         .with_min_increase(bowerbird_engine::min_increase_of(engine_settings.clone()));

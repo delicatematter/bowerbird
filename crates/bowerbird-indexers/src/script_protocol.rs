@@ -108,7 +108,7 @@ impl AdapterIndexer {
         })
     }
 
-    /// Pages until the Adapter gives no `next` or the Tracker's `searching.max_pages` is reached. A
+    /// Pages until the Adapter gives no `next` or the Tracker's `searching.result_pages_per_search` is reached. A
     /// Kind the header does not list is not searched. With `every_category` the Adapter is
     /// handed no categories in `query.categories`.
     pub async fn search_releases(
@@ -170,7 +170,7 @@ impl AdapterIndexer {
         }
         let mut input = self.search_input(query, every_category);
         let mut seen = HashSet::new();
-        for _ in 0..self.indexer.searching.max_pages {
+        for _ in 0..self.indexer.searching.result_pages_per_search {
             let (checked, page_next) = self
                 .page("search_request", to_input(&input)?, false)
                 .await?;
@@ -1106,11 +1106,7 @@ impl IndexerProtocol for AdapterIndexer {
     }
 
     fn has_feed(&self) -> bool {
-        self.indexer.searching.feed
-    }
-
-    fn priority(&self) -> Option<u32> {
-        self.indexer.searching.priority
+        self.indexer.searching.check_new_releases
     }
 
     fn used_for(&self, title: &Title) -> bool {

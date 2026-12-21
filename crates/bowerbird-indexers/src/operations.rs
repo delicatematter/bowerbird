@@ -88,7 +88,7 @@ pub struct ListedAdapter {
     pub sign_in: Vec<SignIn>,
     /// The Access names a Tracker using it gives.
     pub access: Vec<String>,
-    /// What a Tracker using it is searched for while its `searching.used_for` is empty.
+    /// What a Tracker using it is searched for while its `searching.search_for` is empty.
     pub used_for: Vec<Kind>,
     pub origin: AdapterOrigin,
     /// Who saved the Config item: the Caller of the newest `config_applied` that wrote it.

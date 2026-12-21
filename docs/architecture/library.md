@@ -109,7 +109,7 @@
 **Revisit if:** people want a Library-wide free figure; it needs the pool, not the path.
 
 ### One Library item holds the Media paths
-**Chose:** one Config item, `config/library/library.yaml`, with the list of Media paths in order (each with its id and placement rules) and `max_gone`; an item under another id is refused, and so is a delete of it, which would drop every Media path past the rule that keeps one (#1854).
+**Chose:** one Config item, `config/library/library.yaml`, with the list of Media paths in order (each with its id and placement rules) and `ask_before_dropping_more_than`; an item under another id is refused, and so is a delete of it, which would drop every Media path past the rule that keeps one (#1854).
 **Over:** a Config kind per Media path, with the order elsewhere.
 **Because:** the order and unique ids are checks across Media paths; inside one item they are plain validation, and one file reads as the whole Library.
 **Revisit if:** Media paths need settings of their own that make the one file unwieldy.
@@ -217,7 +217,7 @@
 **Revisit if:** two Bowerbird processes share one Library.
 
 ### The unmounted-disk guard refuses one Media path, not the scan
-**Chose:** a Media path that is missing or does not read is refused. One that is empty while files are recorded there, or that has more than `max_gone` (default `10%`) of its recorded files still missing after moved files are followed, is refused unless `confirm_gone` is set. A missing file is left out of that count when each of its Parts holds another live file in the same Media path: Sonarr and Radarr upgrade by deleting the old file and importing one under a new name. Whoever recorded the new file counts, this scan or an Import before it (#1673): in Shadow the hourly Import often takes the upgrade first. A file in another Media path was not seen on disk by this scan, so it excuses nothing. Nor does another piece of the same film, or a file of another Part, so an emptied Media path is still refused. A Part that held two files there, which a Profile without upgrades allows, loses one without it counting. The check runs after adopting, since only then is it known which Parts got a new file; a refusal rolls the adoption back. What followed stands under a refusal. A refused Media path changes nothing but its files' not-found marks; the other Media paths are scanned and the refusal is that Media path's `refused`. The operation fails only when every Media path refuses.
+**Chose:** a Media path that is missing or does not read is refused. One that is empty while files are recorded there, or that has more than `ask_before_dropping_more_than` (default `10%`) of its recorded files still missing after moved files are followed, is refused unless `confirm_gone` is set. A missing file is left out of that count when each of its Parts holds another live file in the same Media path: Sonarr and Radarr upgrade by deleting the old file and importing one under a new name. Whoever recorded the new file counts, this scan or an Import before it (#1673): in Shadow the hourly Import often takes the upgrade first. A file in another Media path was not seen on disk by this scan, so it excuses nothing. Nor does another piece of the same film, or a file of another Part, so an emptied Media path is still refused. A Part that held two files there, which a Profile without upgrades allows, loses one without it counting. The check runs after adopting, since only then is it known which Parts got a new file; a refusal rolls the adoption back. What followed stands under a refusal. A refused Media path changes nothing but its files' not-found marks; the other Media paths are scanned and the refusal is that Media path's `refused`. The operation fails only when every Media path refuses.
 **Over:** failing the whole scan at the first refusal.
 **Because:** an unmounted Media path looks exactly like one whose files were all deleted. Media paths sit on separate disks, so one lost mount must not stop the others' adoption, above all on the timer.
 **Revisit if:** union filesystems with many branches lose one branch (under 10%) unnoticed.
@@ -247,7 +247,7 @@
 **Revisit if:** a Media path's parent is itself a mount point that may be missing.
 
 ### Scans run on a timer, and adopt what is new
-**Chose:** the `library_scan` Schedule scans every Media path, one at a time, at first start and every 6 hours by default ([schedules.md](schedules.md)). A file not known is adopted unless `library.auto_adopt` is off; then it is listed `auto_adopt_off`, and `library_scan` with `auto_adopt: true` takes it in. A removed Title is never taken in again: its gone rows are not revived and its new files are listed `removed`, until it is asked for again.
+**Chose:** the `library_scan` Schedule scans every Media path, one at a time, at first start and every 6 hours by default ([schedules.md](schedules.md)). A file not known is adopted unless `library.add_files_found_on_disk` is off; then it is listed `auto_adopt_off`, and `library_scan` with `add_files_found_on_disk: true` takes it in. A removed Title is never taken in again: its gone rows are not revived and its new files are listed `removed`, until it is asked for again.
 **Over:** a filesystem watcher; scanning only on request.
 **Because:** a person adds films by hand and expects them to show up (BEHAVIORS.md 8.2). Inotify does not cross NFS or SMB, and a scan of 500 folders takes under a second.
 **Revisit if:** a scan of a cold spinning-disk Media path takes long enough to matter every few hours.
@@ -283,10 +283,10 @@
 **Revisit if:** scans of large Media paths take long enough that a page opened mid-scan matters.
 
 ### What the Library holds gets a Want at each scan
-**Chose:** each scan gives every matched Title with a live file, no Want, no Profile and no `locked`, from any Media path, its one Want under `library.adopted_profile`, over the Parts it holds; a show's `future` is `library.adopted_follow`. One `want_added` each, by no one, in the scan's transaction. A Want done at once is marked done without `want_fulfilled` (#1063).
+**Chose:** each scan gives every matched Title with a live file, no Want, no Profile and no `locked`, from any Media path, its one Want under `library.profile_for_files_found_on_disk`, over the Parts it holds; a show's `future` is `library.get_new_episodes_of_shows_found_on_disk`. One `want_added` each, by no one, in the scan's transaction. A Want done at once is marked done without `want_fulfilled` (#1063).
 **Over:** a Profile on the Title with no Want, which the backlog search upgraded with nobody asking (#1057: only a Want looks for better); setting it only when a Title is created; an operation that applies it to earlier ones.
-**Because:** one pass covers new and earlier Titles, and a Title with no Profile and no `locked` is one nobody chose for: `want_add`, `title_set` and an Import set one or the other, so a person's choice is never replaced. An unmatched or `needs_pick` Title is known only by a name guessed from its folder, so a Release for another film could fit it and replace the person's file: it waits until matched, and the scan after that gives it its Want. An adopted film's Want is fulfilled at once and searched only when its file is off target, after everything else; a show's with `adopted_follow` stays open and is upgraded while more may come. The worker scans at startup, so a changed setting applies within one scan interval, or at once with `library_scan`. A Title the setting gave a Want keeps its Profile when the setting changes.
-**Revisit if:** people want a changed `adopted_profile` to reach Titles an earlier one gave a Profile.
+**Because:** one pass covers new and earlier Titles, and a Title with no Profile and no `locked` is one nobody chose for: `want_add`, `title_set` and an Import set one or the other, so a person's choice is never replaced. An unmatched or `needs_pick` Title is known only by a name guessed from its folder, so a Release for another film could fit it and replace the person's file: it waits until matched, and the scan after that gives it its Want. An adopted film's Want is fulfilled at once and searched only when its file is off target, after everything else; a show's with `get_new_episodes_of_shows_found_on_disk` stays open and is upgraded while more may come. The worker scans at startup, so a changed setting applies within one scan interval, or at once with `library_scan`. A Title the setting gave a Want keeps its Profile when the setting changes.
+**Revisit if:** people want a changed `profile_for_files_found_on_disk` to reach Titles an earlier one gave a Profile.
 
 ### A film in numbered pieces is one film with several files, only when certain
 **Chose:** in a film folder, when the largest video is one of a set named alike but for one `cd`/`disc`/`dvd`/`part`/`pt` number, numbered 1 to n with none missing, the set is one Part with a media file per piece (`piece` 1..n) only when it is certain: a disc word with no two pieces feature length (60 minutes), or `part`/`pt` with every piece's container read at under 45 minutes. Otherwise the largest is the film and the rest are `extra_video`, and each scan splits a Part joined from such a set, keeping the largest. Decide weighs a join's summed size; an upgrade retires every piece. No scan records a join it is not certain of, so no piece is a guess.
@@ -308,7 +308,7 @@
 ### `library_scan` answers as the scan starts
 **Chose:** the call answers with the Media paths it scans and `started_at`; the scan goes on in a task. Each Media path's `last_scan` or `refused` in `media_path_list` is its result; `title_list`, `library_unmatched` and `warning_list` hold what it found. A second call while that scan runs is refused.
 **Over:** answering each Media path's counts and first 20 adopted, unmatched and gone once the scan ends (#290 capped that answer at 20).
-**Because:** a full scan of a real library takes minutes, longer than an MCP call waits (#1537). It is not a run of the `library_scan` Schedule: a call takes `media_path_id` and `auto_adopt`, which a Schedule run cannot pass.
+**Because:** a full scan of a real library takes minutes, longer than an MCP call waits (#1537). It is not a run of the `library_scan` Schedule: a call takes `media_path_id` and `add_files_found_on_disk`, which a Schedule run cannot pass.
 **Revisit if:** a caller needs one scan's adopted paths rather than the Titles.
 
 ### A called scan does not wait for the Schedule's
@@ -329,8 +329,8 @@
 **Because:** a missing key read as false leaves an SDR file read before #2408 not known for good, so Prefer HDR replaces it.
 **Revisit if:** another fact of a read is stored; the same shape reads old files once for it.
 
-### An `adopted_profile` naming no Profile refuses the Library
-**Chose:** refusing the whole Library at start when a hand-edited `adopted_profile` names no Profile (#2286).
+### An `profile_for_files_found_on_disk` naming no Profile refuses the Library
+**Chose:** refusing the whole Library at start when a hand-edited `profile_for_files_found_on_disk` names no Profile (#2286).
 **Over:** dropping the key at start and keeping the rest.
 **Because:** this is how every Config item's reference to another reads, like a Tracker's `adapter`. A Profile that is gone would fail every adopted Title's search as a Job. Only a hand-edited file can reach start this way, and its page says why.
 **Revisit if:** a Library ignored at start for this costs a scan people needed.

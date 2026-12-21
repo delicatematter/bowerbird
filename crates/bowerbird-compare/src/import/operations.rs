@@ -524,7 +524,7 @@ impl Shared {
         let Some(library) = self.library_config.library() else {
             return;
         };
-        let max_gone = library.max_gone;
+        let ask_before_dropping_more_than = library.ask_before_dropping_more_than;
         for (media_path_id, held) in held_absent {
             let Some(path) = library.media_path(&media_path_id).map(|m| m.path.clone()) else {
                 continue;
@@ -538,7 +538,13 @@ impl Shared {
                     let Some(absent) = bowerbird_library::absent(&path, recorded)? else {
                         return Ok(Vec::new());
                     };
-                    bowerbird_library::refuse_absent(connection, &id, &path, &absent, max_gone)
+                    bowerbird_library::refuse_absent(
+                        connection,
+                        &id,
+                        &path,
+                        &absent,
+                        ask_before_dropping_more_than,
+                    )
                 })
                 .await;
             match refused {

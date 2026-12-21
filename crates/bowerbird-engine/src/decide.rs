@@ -78,7 +78,7 @@ impl Judged {
     }
 
     /// Read only for an accepted one, which meets a Level and has a score.
-    pub(crate) fn rank(&self, order: &TrackerOrder) -> Rank {
+    pub(crate) fn rank(&self) -> Rank {
         Rank {
             level: self.fit.map_or(usize::MAX, |fit| fit.level),
             place: self.spoken.place,
@@ -86,7 +86,6 @@ impl Judged {
             bytes_per_hour: self.fit.and_then(|fit| fit.bytes_per_hour),
             revision: self.revision,
             seeders: self.release.seeders,
-            indexer_priority: order.priority(&self.release.indexer_id),
             release_id: self.release.id.clone(),
         }
     }
@@ -170,8 +169,8 @@ impl Offered<'_> {
 pub(crate) struct Wanted<'a> {
     pub title: &'a Title,
     pub languages: &'a Languages,
-    /// `engine.place_unchecked`, which placement also reads.
-    pub place_unchecked: bool,
+    /// `engine.take_files_it_cannot_check`, which placement also reads.
+    pub take_files_it_cannot_check: bool,
     pub names: NameChecks,
     pub job_parts: &'a [PartId],
     /// A pick's Parts a season pack is read for (`pack_parts`, 4.47). `None` for a Job: its
@@ -274,9 +273,6 @@ fn own_measure(parsed: &ParsedRelease, wanted: &Wanted<'_>, bytes: Option<u64>) 
 pub(crate) fn tracker_order(indexers: &Indexers, title: &Title) -> TrackerOrder {
     let mut order = TrackerOrder::default();
     for (id, indexer) in indexers() {
-        if let Some(priority) = indexer.priority() {
-            order.priorities.insert(id.clone(), priority);
-        }
         let points = indexer.points(title.kind);
         if points != 0 {
             order.points.insert(id, points);
@@ -324,7 +320,7 @@ pub(crate) fn decide(
         .filter(|(_, candidate)| candidate.outcome == StepOutcome::Accepted)
         .filter(|(_, candidate)| !served_by_a_needed_pack(candidate, &judged))
         .filter_map(|(index, candidate)| Some((index, candidate.fit?, candidate)))
-        .max_by_key(|(_, _, candidate)| candidate.rank(order))
+        .max_by_key(|(_, _, candidate)| candidate.rank())
         .map(|(index, fit, _)| (index, fit));
     (judged, best)
 }
@@ -408,10 +404,10 @@ fn served_by_a_needed_pack(candidate: &Judged, judged: &[Judged]) -> bool {
 /// The Jobs accepted Releases start, one Part in one Job (#1017): the best Release's Parts
 /// get a Job with every Release that holds any of them, and the rest go round again. A
 /// pack and the singles it covers so share one Job, whichever ranks first.
-pub(crate) fn jobs(accepted: Vec<Judged>, order: &TrackerOrder) -> Vec<(Vec<PartId>, Vec<Judged>)> {
+pub(crate) fn jobs(accepted: Vec<Judged>) -> Vec<(Vec<PartId>, Vec<Judged>)> {
     let mut left = accepted;
     let mut jobs = Vec::new();
-    while let Some(best) = left.iter().max_by_key(|judged| judged.rank(order)) {
+    while let Some(best) = left.iter().max_by_key(|judged| judged.rank()) {
         let parts = best.held.clone();
         let (holding, rest): (Vec<_>, Vec<_>) = left
             .into_iter()
@@ -423,11 +419,11 @@ pub(crate) fn jobs(accepted: Vec<Judged>, order: &TrackerOrder) -> Vec<(Vec<Part
 }
 
 /// The accepted of `judged`, best first by `Rank`.
-pub(crate) fn best_first(judged: Vec<Judged>, order: &TrackerOrder) -> Vec<Judged> {
+pub(crate) fn best_first(judged: Vec<Judged>) -> Vec<Judged> {
     let mut accepted: Vec<(Rank, Judged)> = judged
         .into_iter()
         .filter(|judged| judged.outcome == StepOutcome::Accepted && judged.fit.is_some())
-        .map(|judged| (judged.rank(order), judged))
+        .map(|judged| (judged.rank(), judged))
         .collect();
     accepted.sort_by(|a, b| b.0.cmp(&a.0));
     accepted.into_iter().map(|(_, judged)| judged).collect()
@@ -469,21 +465,13 @@ pub(crate) fn collect<'a>(
 /// many distinct Releases were accepted. The same name from another Indexer is the same
 /// Release, not a rival.
 #[cfg(test)]
-pub(crate) fn decided_by(
-    judged: &[Judged],
-    best: usize,
-    order: &TrackerOrder,
-) -> (DecidedBy, usize) {
-    let (by, acceptable, _) = decided(judged, best, order);
+pub(crate) fn decided_by(judged: &[Judged], best: usize) -> (DecidedBy, usize) {
+    let (by, acceptable, _) = decided(judged, best);
     (by, acceptable)
 }
 
 /// [`decided_by`], with the next best's score.
-pub(crate) fn decided(
-    judged: &[Judged],
-    best: usize,
-    order: &TrackerOrder,
-) -> (DecidedBy, usize, Option<Score>) {
+pub(crate) fn decided(judged: &[Judged], best: usize) -> (DecidedBy, usize, Option<Score>) {
     let chosen = &judged[best];
     let mut rivals: Vec<&Judged> = Vec::new();
     for candidate in judged {
@@ -495,10 +483,10 @@ pub(crate) fn decided(
             rivals.push(candidate);
         }
     }
-    let Some(next) = rivals.iter().map(|rival| rival.rank(order)).max() else {
+    let Some(next) = rivals.iter().map(|rival| rival.rank()).max() else {
         return (DecidedBy::Only, 1, None);
     };
-    let by = chosen.rank(order).decided_by(&next);
+    let by = chosen.rank().decided_by(&next);
     (by, rivals.len() + 1, Some(next.score))
 }
 
@@ -730,7 +718,7 @@ pub(crate) fn judge_offered(
         title: wanted.title,
         same_named: wanted.same_named,
         languages: wanted.languages,
-        place_unchecked: wanted.place_unchecked,
+        take_files_it_cannot_check: wanted.take_files_it_cannot_check,
         names: wanted.names,
     });
     // Another title or extras first: its episodes, a Refusal and its Level are not this
@@ -1672,7 +1660,7 @@ mod tests {
         let wanted = Wanted {
             title: &title(),
             languages: &Languages::default(),
-            place_unchecked: false,
+            take_files_it_cannot_check: false,
             names: NameChecks::default(),
             job_parts: std::slice::from_ref(&film.id),
             pack_for: None,
@@ -1740,7 +1728,7 @@ mod tests {
         let wanted = Wanted {
             title: &show,
             languages: &Languages::default(),
-            place_unchecked: false,
+            take_files_it_cannot_check: false,
             names: NameChecks::default(),
             job_parts: &part_ids,
             pack_for: None,
@@ -1796,7 +1784,7 @@ mod tests {
             let wanted = Wanted {
                 title: &show,
                 languages: &Languages::default(),
-                place_unchecked: false,
+                take_files_it_cannot_check: false,
                 names: NameChecks::default(),
                 job_parts: &[part_id(9)],
                 pack_for: None,
@@ -2008,7 +1996,7 @@ mod tests {
             let wanted = Wanted {
                 title: &show,
                 languages: &Languages::default(),
-                place_unchecked: false,
+                take_files_it_cannot_check: false,
                 names: NameChecks::default(),
                 job_parts: &[part_id(9), part_id(10)],
                 pack_for: None,
@@ -2111,7 +2099,7 @@ mod tests {
         let wanted = Wanted {
             title: &show,
             languages: &Languages::default(),
-            place_unchecked: false,
+            take_files_it_cannot_check: false,
             names: NameChecks::default(),
             job_parts: &job,
             pack_for: None,
@@ -2289,7 +2277,7 @@ mod tests {
         let wanted = Wanted {
             title: &show,
             languages: &Languages::default(),
-            place_unchecked: false,
+            take_files_it_cannot_check: false,
             names: NameChecks::default(),
             job_parts: &job_parts,
             pack_for: None,
@@ -2438,7 +2426,7 @@ mod tests {
         let wanted = Wanted {
             title: &show,
             languages: &languages,
-            place_unchecked: false,
+            take_files_it_cannot_check: false,
             names: NameChecks::default(),
             job_parts: &job_parts,
             pack_for: None,
@@ -2651,7 +2639,7 @@ mod tests {
         let best = best.unwrap();
         assert!([1, 2].contains(&best), "{judged:?}");
         assert_eq!(judged[1].reason, "Level 1, 1080p");
-        let by = decided_by(&judged, best, &TrackerOrder::default());
+        let by = decided_by(&judged, best);
         assert_eq!(by, (DecidedBy::Tie, 4), "nothing else sets B and C apart");
         assert_eq!(judged[3].outcome, StepOutcome::Rejected);
         assert_eq!(
@@ -2673,7 +2661,7 @@ mod tests {
         let pick = |releases: Vec<Release>| {
             let (judged, best) = run_film(&profile, &HashMap::new(), &HashMap::new(), releases);
             let best = best.unwrap();
-            let (by, _) = decided_by(&judged, best, &TrackerOrder::default());
+            let (by, _) = decided_by(&judged, best);
             (judged[best].release.name.clone(), by)
         };
         let a = "Dune.2021.2160p.WEB-DL-A";
@@ -2972,9 +2960,8 @@ mod tests {
     }
 
     #[test]
-    fn among_equals_a_trackers_points_a_proper_then_seeders_then_the_indexer_decide() {
+    fn among_equals_a_trackers_points_a_proper_then_seeders_decide() {
         let order = TrackerOrder {
-            priorities: HashMap::from([(IndexerId::new("first"), 1)]),
             points: HashMap::from([(IndexerId::new("liked"), 100)]),
         };
         let offered = |indexer: &str, name: &str, seeders| {
@@ -2996,12 +2983,6 @@ mod tests {
                 offered("x", b, Some(400)),
                 1,
                 DecidedBy::Seeders,
-            ),
-            (
-                offered("x", a, Some(400)),
-                offered("first", b, Some(410)),
-                1,
-                DecidedBy::Indexer,
             ),
             (
                 offered("x", a, Some(5000)),
@@ -3027,7 +3008,7 @@ mod tests {
                 vec![first, second],
             );
             assert_eq!(best, Some(winner), "{names:?}: {judged:?}");
-            assert_eq!(decided_by(&judged, winner, &order), (by, 2), "{names:?}");
+            assert_eq!(decided_by(&judged, winner), (by, 2), "{names:?}");
         }
     }
 
@@ -3068,7 +3049,7 @@ mod tests {
         let pick = |releases: Vec<Release>| {
             let (judged, best) = run_film(&profile, &HashMap::new(), &HashMap::new(), releases);
             let best = best.unwrap();
-            let by = decided_by(&judged, best, &TrackerOrder::default()).0;
+            let by = decided_by(&judged, best).0;
             (judged[best].release.name.clone(), by)
         };
         let expected = pick(releases.clone());

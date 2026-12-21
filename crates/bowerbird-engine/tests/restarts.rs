@@ -278,7 +278,7 @@ fn show() -> Show {
         seeding_rules: Arc::new(|_| bowerbird_core::SeedingRule::UNMANAGED),
     };
     let settings = EngineSettings {
-        place_unchecked: false,
+        take_files_it_cannot_check: false,
         ..world.settings()
     };
     Show {

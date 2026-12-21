@@ -132,7 +132,6 @@ pub struct FakeFeed {
     pub searches: Mutex<Vec<SearchQuery>>,
     pub found: Mutex<Vec<Release>>,
     pub down: Mutex<bool>,
-    pub priority: Option<u32>,
     /// Empty: used for every Title, as no Adapter bounds it by Kind.
     pub used_for: Vec<PlacementRule>,
     pub film_points: i64,
@@ -244,10 +243,6 @@ impl IndexerProtocol for FakeFeed {
 
     fn has_feed(&self) -> bool {
         self.has_feed
-    }
-
-    fn priority(&self) -> Option<u32> {
-        self.priority
     }
 
     fn used_for(&self, title: &Title) -> bool {

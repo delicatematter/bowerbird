@@ -54,7 +54,7 @@
 **Revisit if:** Warnings pile up unanswered and need expiry.
 
 ### Removing a Title deletes its files by default
-**Chose:** `title_remove` marks the Title `removed_at`, cancels its Want, hides it and stops scans adopting it again; its media files are deleted unless `engine.delete_removed_files` is off (default on, #2793). A saved value wins. Shadow refuses a deleting removal. `want_add` for it clears the mark.
+**Chose:** `title_remove` marks the Title `removed_at`, cancels its Want, hides it and stops scans adopting it again; its media files are deleted unless `engine.delete_files_of_removed_titles` is off (default on, #2793). A saved value wins. Shadow refuses a deleting removal. `want_add` for it clears the mark.
 **Over:** deleting the rows, or keeping files by default and asking per removal.
 **Because:** deleting rows would let the next scan adopt the files again; people removing a Title expect the space back, and one setting beats a question on every removal. The Guard still refuses files it cannot prove are the Title's.
 **Revisit if:** a removal deletes a file someone wanted.

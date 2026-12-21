@@ -61,10 +61,6 @@ impl IndexerProtocol for PacksOnly {
         false
     }
 
-    fn priority(&self) -> Option<u32> {
-        None
-    }
-
     fn used_for(&self, _: &Title) -> bool {
         true
     }

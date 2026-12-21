@@ -40,8 +40,7 @@ async fn call(app: &crate::App, name: &str, input: Value) -> Value {
 async fn one_refused_value_saves_nothing_and_a_good_save_outlasts_a_restart() {
     let dir = tempfile::tempdir().expect("temp dir");
     let app = start(dir.path());
-    let bad_indexer =
-        json!({"kind": "tracker", "id": "broken", "item": {"searching": {"max_pages": 2}}});
+    let bad_indexer = json!({"kind": "tracker", "id": "broken", "item": {"searching": {"result_pages_per_search": 2}}});
     let answer = call(
         &app,
         "settings_save",
@@ -189,12 +188,12 @@ async fn a_refused_value_says_what_its_field_takes() {
     let app = start(dir.path());
     let library = json!({"kind": "library", "id": "library", "item": {
         "media_paths": [{"id": "movies", "path": "/m", "storage": {"filesystem": "fat"}, "placement": [{"kind": "film"}]}],
-        "max_gone": "300",
+        "ask_before_dropping_more_than": "300",
     }});
     let answer = call(
         &app,
         "settings_save",
-        json!({"values": {"wants.ask_after": -5, "retention.jobs": "5", "engine.place_unchecked": "yes"}, "config": [library]}),
+        json!({"values": {"wants.ask_after": -5, "retention.jobs": "5", "engine.take_files_it_cannot_check": "yes"}, "config": [library]}),
     )
     .await;
     let refused: Vec<(&str, &str)> = answer["errors"]
@@ -211,26 +210,26 @@ async fn a_refused_value_says_what_its_field_takes() {
     assert_eq!(
         refused,
         [
-            ("engine.place_unchecked", "on or off"),
+            ("engine.take_files_it_cannot_check", "on or off"),
             ("retention.jobs", bowerbird_core::Span::EXPECTS),
             ("wants.ask_after", bowerbird_core::Span::EXPECTS),
             (
                 "media_paths.movies.storage.filesystem",
                 "one of btrfs, xfs, zfs, plain"
             ),
-            ("max_gone", MAX_GONE_EXPECTS),
+            ("ask_before_dropping_more_than", MAX_GONE_EXPECTS),
         ],
         "{answer}"
     );
 }
 
-/// What `max_gone` takes, in the words both its typed check and a save give.
+/// What `ask_before_dropping_more_than` takes, in the words both its typed check and a save give.
 const MAX_GONE_EXPECTS: &str = "a percentage, at most 100%";
 
-/// #2607: `max_gone` over 100% is refused by its Field's bound, so the page's typed check
+/// #2607: `ask_before_dropping_more_than` over 100% is refused by its Field's bound, so the page's typed check
 /// (`config_schema`'s `expects` and `maximum`) and a save say it in one text. 12.5% saves.
 #[tokio::test]
-async fn max_gone_over_100_percent_is_refused_in_its_fields_words() {
+async fn ask_before_dropping_more_than_over_100_percent_is_refused_in_its_fields_words() {
     let dir = tempfile::tempdir().expect("temp dir");
     std::fs::create_dir_all(dir.path().join("m")).expect("media path");
     let app = start(dir.path());
@@ -239,16 +238,16 @@ async fn max_gone_over_100_percent_is_refused_in_its_fields_words() {
         .as_array()
         .expect("library fields")
         .iter()
-        .find(|field| field["key"] == "max_gone")
-        .expect("max_gone");
+        .find(|field| field["key"] == "ask_before_dropping_more_than")
+        .expect("ask_before_dropping_more_than");
     assert_eq!(field["expects"], MAX_GONE_EXPECTS, "{field}");
     assert_eq!(field["maximum"], 100.0, "{field}");
-    let save = |max_gone: &str| {
+    let save = |ask_before_dropping_more_than: &str| {
         let item = json!({
             "media_paths": [{"id": "movies", "path": dir.path().join("m"), "placement": [{"kind": "film"}]}],
             "default_for_films": "movies",
             "default_for_shows": "movies",
-            "max_gone": max_gone,
+            "ask_before_dropping_more_than": ask_before_dropping_more_than,
         });
         let config = json!([{"kind": "library", "id": "library", "item": item}]);
         call(
@@ -260,7 +259,7 @@ async fn max_gone_over_100_percent_is_refused_in_its_fields_words() {
     let refused = save("150%").await;
     assert_eq!(
         refused["errors"],
-        json!([{"field": "max_gone", "id": "library", "kind": "library", "message": MAX_GONE_EXPECTS}]),
+        json!([{"field": "ask_before_dropping_more_than", "id": "library", "kind": "library", "message": MAX_GONE_EXPECTS}]),
         "{refused}"
     );
     let saved = save("12.5%").await;
@@ -1883,10 +1882,10 @@ async fn removing_a_profile_a_title_has_is_refused_and_the_title_keeps_it() {
     assert_eq!(answer["config"][0]["action"], "reset", "{answer}");
 }
 
-/// #2286: the Library's `adopted_profile` always names a Profile. A save naming none is
+/// #2286: the Library's `profile_for_files_found_on_disk` always names a Profile. A save naming none is
 /// refused, so is removing the one it names, and a file naming none is refused at start.
 #[tokio::test]
-async fn adopted_profile_never_names_a_removed_profile() {
+async fn profile_for_files_found_on_disk_never_names_a_removed_profile() {
     let dir = tempfile::tempdir().expect("temp dir");
     let films = dir.path().join("films");
     std::fs::create_dir_all(&films).expect("folder");
@@ -1894,13 +1893,13 @@ async fn adopted_profile_never_names_a_removed_profile() {
     let profile = json!({"levels": [{"resolution": "1080p", "target": "5GB/h"}]});
     let library = |adopted: &str| {
         json!({"media_paths": [{"id": "films", "path": films, "placement": [{"kind": "film"}]}],
-            "default_for_films": "films", "default_for_shows": "films", "adopted_profile": adopted})
+            "default_for_films": "films", "default_for_shows": "films", "profile_for_files_found_on_disk": adopted})
     };
     let save = async |kind: &str, id: &str, item: Value| {
         let change = json!({"kind": kind, "id": id, "item": item});
         call(&app, "settings_save", json!({"config": [change]})).await
     };
-    let no_profile = json!([{"kind": "library", "id": "library", "field": "adopted_profile",
+    let no_profile = json!([{"kind": "library", "id": "library", "field": "profile_for_files_found_on_disk",
         "message": "no such Profile"}]);
 
     let answer = save("library", "library", library("made-up")).await;
@@ -1913,15 +1912,15 @@ async fn adopted_profile_never_names_a_removed_profile() {
     let answer = save("library", "library", library("kept")).await;
     assert_eq!(answer["errors"], json!([]), "{answer}");
     let answer = save("profile", "kept", Value::Null).await;
-    let names_it = json!([{"kind": "library", "id": "library", "field": "adopted_profile",
-        "message": "the Library's adopted_profile names it"}]);
+    let names_it = json!([{"kind": "library", "id": "library", "field": "profile_for_files_found_on_disk",
+        "message": "the Library's profile_for_files_found_on_disk names it"}]);
     assert_eq!(answer["errors"], names_it, "{answer}");
     let listed = call(&app, "profile_list", json!({})).await;
     let ids: Vec<&Value> = (listed["profiles"].as_array().expect("profiles").iter())
         .map(|profile| &profile["id"])
         .collect();
     assert!(ids.contains(&&json!("kept")), "{listed}");
-    let refused = json!({"kept": ["the Library's adopted_profile names it"]});
+    let refused = json!({"kept": ["the Library's profile_for_files_found_on_disk names it"]});
     assert_eq!(listed["remove_refused"], refused, "{listed}");
 
     // Removed with the Library moved off it in the same save.
@@ -1940,7 +1939,7 @@ async fn adopted_profile_never_names_a_removed_profile() {
     let restarted = tempfile::tempdir().expect("temp dir");
     let yaml = format!(
         "media_paths: [{{id: films, path: {}, placement: [{{kind: film}}]}}]\n\
-         default_for_films: films\ndefault_for_shows: films\nadopted_profile: made-up\n",
+         default_for_films: films\ndefault_for_shows: films\nprofile_for_files_found_on_disk: made-up\n",
         films.display()
     );
     hand_written(restarted.path(), "library", "library", &yaml);
@@ -1949,7 +1948,7 @@ async fn adopted_profile_never_names_a_removed_profile() {
     let errors = &listed["kinds"][0]["items"][0]["errors"];
     assert_eq!(
         errors,
-        &json!([{"field": "adopted_profile", "message": "no such Profile"}]),
+        &json!([{"field": "profile_for_files_found_on_disk", "message": "no such Profile"}]),
         "{listed}"
     );
 }
@@ -2242,9 +2241,9 @@ async fn an_old_time_key_is_dropped_and_its_setting_reads_its_default() {
 }
 
 /// A Profile an older build wrote with `choose_after_hours`, `tolerance_percent` and a Level's
-/// `min_gb_per_hour` loads meaning the same, and so does a `max_gone_percent` Library.
+/// `min_gb_per_hour` loads meaning the same.
 #[tokio::test]
-async fn an_old_profile_and_library_load_meaning_the_same() {
+async fn an_old_profile_loads_meaning_the_same() {
     let dir = tempfile::tempdir().expect("temp dir");
     hand_written(
         dir.path(),
@@ -2252,12 +2251,6 @@ async fn an_old_profile_and_library_load_meaning_the_same() {
         "old",
         "levels:\n- resolution: 1080p\n  min_gb_per_hour: 0.7\n  target_gb_per_hour: 4\n\
          choose_after_hours: 2.5\ntolerance_percent: 15\n",
-    );
-    hand_written(
-        dir.path(),
-        "library",
-        "library",
-        "media_paths:\n- {id: movies, path: /m, placement: [{kind: film}]}\nmax_gone_percent: 20\n",
     );
     let app = start(dir.path());
     let listed = call(&app, "config_list", json!({"kind": "profile"})).await;
@@ -2269,10 +2262,6 @@ async fn an_old_profile_and_library_load_meaning_the_same() {
         item["item"]["levels"],
         json!([{"resolution": "1080p", "min": "700MB/h", "target": "4GB/h"}])
     );
-    let listed = call(&app, "config_list", json!({"kind": "library"})).await;
-    let item = &listed["kinds"][0]["items"][0];
-    assert_eq!(item["errors"], json!([]), "{listed}");
-    assert_eq!(item["item"]["max_gone"], "20%", "{listed}");
 }
 
 /// #1239: the Shadow connection is kept, its keys as Secrets under `compare.`, never shown.
@@ -2613,8 +2602,8 @@ async fn a_live_key_saved_restarts_nothing() {
             "qbittorrent.path_mappings",
             json!([{"client": "/downloads", "local": "/data"}]),
         ),
-        ("engine.delete_removed_files", json!(false)),
-        ("engine.place_unchecked", json!(true)),
+        ("engine.delete_files_of_removed_titles", json!(false)),
+        ("engine.take_files_it_cannot_check", json!(true)),
         ("engine.languages", json!(["original", "hungarian"])),
         ("engine.points.on_target", json!(900)),
         ("engine.points.full_season", json!(800)),

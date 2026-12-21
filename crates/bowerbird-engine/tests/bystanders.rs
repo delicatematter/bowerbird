@@ -177,7 +177,7 @@ impl Lib {
         // One file in ten gone would refuse the scan; this Library is small.
         let mut libraries = (*common::library(&[("media", world.path("media"))])).clone();
         for library in libraries.values_mut() {
-            library.max_gone = bowerbird_core::Percent::whole(100);
+            library.ask_before_dropping_more_than = bowerbird_core::Percent::whole(100);
         }
         let own_folders = OwnFolders::state(world.dir.path())
             .with("engine.workspace_dir", world.path("workspaces"));
@@ -201,8 +201,8 @@ impl Lib {
             ..world.plugins()
         };
         let settings = EngineSettings {
-            place_unchecked: false,
-            delete_removed_files: true,
+            take_files_it_cannot_check: false,
+            delete_files_of_removed_titles: true,
             ..world.settings()
         };
         let engine = world.engine(settings, plugins);

@@ -11,21 +11,14 @@ use bowerbird_core::{Kind, Language, Languages, Quality, Score, Source, Spoken};
 
 use crate::compiled_profile::{CompiledProfile, Fit};
 
-/// The Trackers' numbers for one Title: each one's `priority`, and the points it adds to a
-/// Release of the Title's Kind.
+/// The points each Tracker adds to a Release of one Title's Kind.
 #[derive(Debug, Clone, Default)]
 pub struct TrackerOrder {
-    /// Where a Tracker set one.
-    pub priorities: HashMap<IndexerId, u32>,
     /// Where a Tracker's number for the Title's Kind is not 0.
     pub points: HashMap<IndexerId, i64>,
 }
 
 impl TrackerOrder {
-    pub fn priority(&self, id: &IndexerId) -> Option<u32> {
-        self.priorities.get(id).copied()
-    }
-
     /// 0 for a Tracker with no number, and for none.
     pub fn points(&self, id: Option<&IndexerId>) -> i64 {
         id.and_then(|id| self.points.get(id)).copied().unwrap_or(0)
@@ -58,8 +51,6 @@ pub struct Rank {
     pub revision: u8,
     /// `None` when the Indexer did not say.
     pub seeders: Option<u32>,
-    /// Its Indexer's `priority`: lower first, unset after every set one.
-    pub indexer_priority: Option<u32>,
     /// The last tie-break, so the same Releases always give the same pick.
     pub release_id: ReleaseId,
 }
@@ -69,17 +60,11 @@ pub struct Rank {
 pub struct Listed {
     pub revision: u8,
     pub seeders: Option<u32>,
-    pub indexer_id: Option<IndexerId>,
     pub release_id: ReleaseId,
 }
 
 impl Rank {
-    pub fn new(
-        profile: &CompiledProfile,
-        scored: Scored<'_>,
-        listed: Listed,
-        order: &TrackerOrder,
-    ) -> Rank {
+    pub fn new(profile: &CompiledProfile, scored: Scored<'_>, listed: Listed) -> Rank {
         Rank {
             level: scored.fit.level,
             place: scored.spoken.place,
@@ -87,7 +72,6 @@ impl Rank {
             bytes_per_hour: scored.fit.bytes_per_hour,
             revision: listed.revision,
             seeders: listed.seeders,
-            indexer_priority: (listed.indexer_id.as_ref()).and_then(|id| order.priority(id)),
             release_id: listed.release_id,
         }
     }
@@ -122,10 +106,9 @@ impl Rank {
         let listed = Listed {
             revision: parsed.revision.version,
             seeders,
-            indexer_id: Some(indexer_id.clone()),
             release_id,
         };
-        Rank::new(profile, scored, listed, order)
+        Rank::new(profile, scored, listed)
     }
 
     /// The first rung on which `self` and `other` differ.
@@ -153,10 +136,6 @@ impl Rank {
             (
                 seeders(self.seeders).cmp(&seeders(other.seeders)),
                 DecidedBy::Seeders,
-            ),
-            (
-                lower_first(self.indexer_priority).cmp(&lower_first(other.indexer_priority)),
-                DecidedBy::Indexer,
             ),
             (
                 Reverse(self.release_id.as_str()).cmp(&Reverse(other.release_id.as_str())),
@@ -222,7 +201,6 @@ mod tests {
             bytes_per_hour: Some(15 * GB),
             revision: 1,
             seeders: Some(50),
-            indexer_priority: None,
             release_id: ReleaseId::of(&IndexerId::new("a"), name),
         }
     }
@@ -250,7 +228,6 @@ mod tests {
             (|r| r.bytes_per_hour = Some(25 * GB), DecidedBy::Size),
             (|r| r.revision = 2, DecidedBy::Revision),
             (|r| r.seeders = Some(100), DecidedBy::Seeders),
-            (|r| r.indexer_priority = Some(1), DecidedBy::Indexer),
         ];
         for (index, (better, by)) in cases.iter().enumerate() {
             let mut winner = base.clone();
@@ -318,15 +295,19 @@ mod tests {
         }
     }
 
+    /// #3083: equal on every rung, seeders included, Releases of two Trackers go by Release
+    /// id. No Tracker comes first.
     #[test]
-    fn unset_priority_comes_last() {
-        let first = Rank {
-            indexer_priority: Some(9),
+    fn a_full_tie_across_trackers_goes_by_release_id() {
+        let from = |tracker: &str| Rank {
+            release_id: ReleaseId::of(&IndexerId::new(tracker), "Dune.2021.1080p"),
             ..rank("x")
         };
-        let unset = rank("y");
-        assert_eq!(first.decided_by(&unset), DecidedBy::Indexer);
-        assert!(first > unset);
+        let (a, b) = (from("first"), from("second"));
+        assert_eq!(a.decided_by(&b), DecidedBy::Tie);
+        let lower = a.release_id.clone().min(b.release_id.clone());
+        assert_eq!(a.clone().max(b.clone()).release_id, lower);
+        assert_eq!(b.max(a).release_id, lower);
     }
 
     #[test]

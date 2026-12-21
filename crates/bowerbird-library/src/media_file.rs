@@ -104,15 +104,15 @@ pub struct Adoption {
     pub adopted: Vec<Adopted>,
     /// Already a media file of this Media path; left as it is.
     pub known: u32,
-    /// New files left alone: `auto_adopt` is off, or their Title was removed.
+    /// New files left alone: `add_files_found_on_disk` is off, or their Title was removed.
     pub unmatched: Vec<Unmatched>,
-    /// Titles `adopted_profile` gave their Want.
+    /// Titles `profile_for_files_found_on_disk` gave their Want.
     pub wanted: Vec<TitleId>,
 }
 
 /// Records each file as a media file of an existing or new Title, and marks its Parts
 /// `available`; a multi-episode file is recorded once for each Part it holds. Without
-/// `auto_adopt`, only files known before come back. A new file of a Part that [`holds`]
+/// `add_files_found_on_disk`, only files known before come back. A new file of a Part that [`holds`]
 /// another is listed `extra_video` instead (#1480). `gone` is what this scan found missing
 /// from the Media path. Runs in the caller's transaction, so a file is adopted whole or not
 /// at all.
@@ -121,7 +121,7 @@ pub fn adopt(
     media_path_id: &MediaPathId,
     films: Vec<FoundFilm>,
     shows: Vec<FoundShow>,
-    auto_adopt: bool,
+    add_files_found_on_disk: bool,
     gone: &[LibraryPath],
 ) -> Result<Adoption, StoreError> {
     let mut adoption = Adoption::default();
@@ -150,7 +150,7 @@ pub fn adopt(
             }
             continue;
         }
-        if !auto_adopt {
+        if !add_files_found_on_disk {
             adoption.leave(file.path, Unmatchable::AutoAdoptOff);
             continue;
         }
@@ -232,7 +232,7 @@ pub fn adopt(
                 adoption.fill_freed(connection, media_path_id, &episode, gone)?;
                 continue;
             }
-            if !auto_adopt {
+            if !add_files_found_on_disk {
                 adoption.leave(episode.path, Unmatchable::AutoAdoptOff);
                 continue;
             }

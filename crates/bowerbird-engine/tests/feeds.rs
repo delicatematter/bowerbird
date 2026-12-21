@@ -360,7 +360,7 @@ async fn fifty_missing_episodes_in_twelve_seasons_are_a_search_a_season_a_minute
     });
     // The default spacing, not the World's one a second.
     let settings = EngineSettings {
-        place_unchecked: true,
+        take_files_it_cannot_check: true,
         ..EngineSettings::default()
     };
     let engine = world.engine(settings, plugins(&world, indexers));

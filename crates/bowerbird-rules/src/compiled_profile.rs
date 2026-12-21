@@ -1536,15 +1536,9 @@ mod tests {
             let listed = crate::rank::Listed {
                 revision: 1,
                 seeders: Some(10_u32.pow(4 - u32::try_from(index).unwrap())),
-                indexer_id: None,
                 release_id: ReleaseId::of(&IndexerId::new("a"), &index.to_string()),
             };
-            let rank = Rank::new(
-                profile,
-                scored,
-                listed,
-                &crate::rank::TrackerOrder::default(),
-            );
+            let rank = Rank::new(profile, scored, listed);
             (rank, size)
         });
         ranked.max_by(|a, b| a.0.cmp(&b.0)).unwrap().1

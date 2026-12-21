@@ -68,7 +68,7 @@ pub struct Site {
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-#[schemars(extend("x-order" = ["feed", "max_pages", "priority", "used_for", "film_points", "show_points"]))]
+#[schemars(extend("x-order" = ["check_new_releases", "result_pages_per_search", "search_for", "film_points", "show_points"]))]
 pub struct Searching {
     /// Check this site's newest Releases regularly.
     ///
@@ -76,30 +76,20 @@ pub struct Searching {
     /// instead.
     // Page copy (served as the field's tooltip), so the Schedule's words, not `missing_search`.
     #[serde(default = "default_true")]
-    pub feed: bool,
+    pub check_new_releases: bool,
     /// The most pages of results to read per search.
-    #[serde(default = "default_max_pages")]
-    #[schemars(example = 3)]
-    pub max_pages: u32,
-    /// Breaks ties: the lower number wins.
-    ///
-    /// When two releases are equally good, seeders included, the one from the Tracker with the
-    /// lower number is taken. A Tracker without a number comes after every one that has one.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[schemars(example = 1)]
-    pub priority: Option<u32>,
+    #[serde(default = "default_result_pages_per_search")]
+    pub result_pages_per_search: u32,
     /// The films and shows it is searched for.
     ///
     /// Its Feed's Releases count only for these too. Narrows the Kinds its Adapter searches; if
     /// empty, every one of them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub used_for: Vec<PlacementRule>,
+    pub search_for: Vec<PlacementRule>,
     /// Points added to the score of its Releases of films.
-    #[schemars(example = 200)]
     #[serde(default, skip_serializing_if = "is_zero")]
     pub film_points: i64,
     /// Points added to the score of its Releases of shows.
-    #[schemars(example = -100)]
     #[serde(default, skip_serializing_if = "is_zero")]
     pub show_points: i64,
 }
@@ -107,10 +97,9 @@ pub struct Searching {
 impl Default for Searching {
     fn default() -> Self {
         Self {
-            feed: true,
-            max_pages: default_max_pages(),
-            priority: None,
-            used_for: Vec::new(),
+            check_new_releases: true,
+            result_pages_per_search: default_result_pages_per_search(),
+            search_for: Vec::new(),
             film_points: 0,
             show_points: 0,
         }
@@ -128,9 +117,9 @@ impl Tracker {
 
     /// Whether it is searched for `title`, and its Feed counts for it. The Adapter's `search`
     /// Kinds bound it (Tracker One's lists only `show`, see [`kinds_used_for`]) and
-    /// `searching.used_for` narrows them.
+    /// `searching.search_for` narrows them.
     pub fn used_for(&self, title: &Title, searches: &[Kind]) -> bool {
-        let rules = &self.searching.used_for;
+        let rules = &self.searching.search_for;
         kinds_used_for(searches).contains(&title.kind)
             && (rules.is_empty() || rules.iter().any(|r| r.matches(title)))
     }
@@ -144,7 +133,7 @@ impl Tracker {
 }
 
 /// The Kinds a Tracker on an Adapter searching `searches` is used for while its
-/// `searching.used_for` is empty: an Adapter that lists none has a Feed alone, which counts
+/// `searching.search_for` is empty: an Adapter that lists none has a Feed alone, which counts
 /// for every Kind.
 pub fn kinds_used_for(searches: &[Kind]) -> &[Kind] {
     if searches.is_empty() {
@@ -165,7 +154,7 @@ fn default_true() -> bool {
 /// Also keeps `page * page_size` far from overflowing.
 pub(crate) const MAX_PAGES: u32 = 100;
 
-pub(crate) fn default_max_pages() -> u32 {
+pub(crate) fn default_result_pages_per_search() -> u32 {
     3
 }
 
@@ -181,9 +170,9 @@ impl ConfigKind for Tracker {
         if let Some(proxy) = &site.proxy {
             errors.extend(url_field::check_proxy("site.proxy", proxy));
         }
-        if !(1..=MAX_PAGES).contains(&self.searching.max_pages) {
+        if !(1..=MAX_PAGES).contains(&self.searching.result_pages_per_search) {
             errors.push(ValidationError::new(
-                "searching.max_pages",
+                "searching.result_pages_per_search",
                 format!("a whole number from 1 to {MAX_PAGES}"),
             ));
         }
@@ -220,9 +209,9 @@ mod tests {
     }
 
     #[test]
-    fn a_tracker_saved_before_used_for_and_points_reads_with_neither() {
-        let saved = tracker(json!({"searching": {"priority": 1, "feed": false}}));
-        assert!(saved.searching.used_for.is_empty());
+    fn a_tracker_saved_before_search_for_and_points_reads_with_neither() {
+        let saved = tracker(json!({"searching": {"check_new_releases": false}}));
+        assert!(saved.searching.search_for.is_empty());
         assert_eq!((saved.points(Kind::Film), saved.points(Kind::Show)), (0, 0));
     }
 
@@ -259,7 +248,7 @@ mod tests {
         let anime = title(Kind::Show, &["anime"]);
         let both = [Kind::Film, Kind::Show];
         // Shows only.
-        let shows = tracker(json!({"searching": {"used_for": [{"kind": "show"}]}}));
+        let shows = tracker(json!({"searching": {"search_for": [{"kind": "show"}]}}));
         assert!(!shows.used_for(&film, &both));
         assert!(shows.used_for(&show, &both) && shows.used_for(&anime, &both));
         // General: used for everything.
@@ -283,7 +272,7 @@ mod tests {
         assert!(!plain.used_for(&film, &[Kind::Show]));
         assert!(plain.used_for(&show, &[Kind::Show]));
         assert!(plain.used_for(&film, &[]), "a Feed-only adapter");
-        let films = tracker(json!({"searching": {"used_for": [{"kind": "film"}]}}));
+        let films = tracker(json!({"searching": {"search_for": [{"kind": "film"}]}}));
         assert!(!films.used_for(&film, &[Kind::Show]));
         assert!(!films.used_for(&show, &[Kind::Show]));
         assert!(films.used_for(&film, &[]), "a Feed-only adapter");

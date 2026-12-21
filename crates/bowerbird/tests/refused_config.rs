@@ -147,13 +147,8 @@ fn cases(dir: &Path) -> Vec<(&'static str, &'static str, String)> {
         (
             "library",
             "library",
-            format!("{}max_gone: {TYPED}\n", library("[{id: a, path: /m}]")),
-        ),
-        (
-            "library",
-            "library",
             format!(
-                "{}adopted_profile: [{TYPED}]\n",
+                "{}ask_before_dropping_more_than: {TYPED}\n",
                 library("[{id: a, path: /m}]")
             ),
         ),
@@ -161,26 +156,29 @@ fn cases(dir: &Path) -> Vec<(&'static str, &'static str, String)> {
             "library",
             "library",
             format!(
-                "{}adopted_profile: {TYPED}\n",
+                "{}profile_for_files_found_on_disk: [{TYPED}]\n",
+                library("[{id: a, path: /m}]")
+            ),
+        ),
+        (
+            "library",
+            "library",
+            format!(
+                "{}profile_for_files_found_on_disk: {TYPED}\n",
                 library("[{id: a, path: /m}]")
             ),
         ),
         (
             "tracker",
             "i",
-            indexer(&format!("searching:\n  max_pages: {TYPED}")),
+            indexer(&format!("searching:\n  result_pages_per_search: {TYPED}")),
         ),
         (
             "tracker",
             "i",
-            indexer(&format!("searching:\n  feed: {TYPED}")),
+            indexer(&format!("searching:\n  check_new_releases: {TYPED}")),
         ),
         ("tracker", "i", indexer(&format!("rate_limit: {TYPED}"))),
-        (
-            "tracker",
-            "i",
-            indexer(&format!("searching:\n  priority: {TYPED}")),
-        ),
         (
             "tracker",
             "i",

@@ -86,7 +86,7 @@ pub struct Title {
     /// is gone; `None` for a Title only adopted from disk, whose files nothing replaces.
     pub profile_id: Option<ProfileId>,
     /// Locked: its held files are kept and no Release replaces them, and the Library's
-    /// `adopted_profile` passes it by. A person's has no Profile; an Import's keeps one when
+    /// `profile_for_files_found_on_disk` passes it by. A person's has no Profile; an Import's keeps one when
     /// the source holds the item but does not upgrade it, so its missing Parts are still
     /// fetched. An Event stored before the rename holds it as `never_upgrade`.
     #[serde(alias = "never_upgrade")]

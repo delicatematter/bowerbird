@@ -1440,11 +1440,11 @@ async fn the_want_page_ranks_collected_releases_as_the_job_does() {
     }
 }
 
-/// Tied on every rung above Indexer, `want_get`'s best is the Release from the Indexer
-/// with the lower `priority`: the one the Job takes (#707). Both Indexers bring theirs in
-/// one Feed pass or one search, for a missing episode and for an upgrade (#726).
+/// Tied on every rung above score, `want_get`'s best is the Release from the Tracker with
+/// more points: the one the Job takes (#707). Both Trackers bring theirs in one Feed pass or
+/// one search, for a missing episode and for an upgrade (#726).
 #[tokio::test]
-async fn the_want_page_ranks_by_indexer_priority_as_the_job_does() {
+async fn the_want_page_ranks_by_tracker_points_as_the_job_does() {
     let levels = json!([uhd(), {"resolution": "1080p", "min": "2.5GB/h",
                                 "max": "10GB/h", "target": "5GB/h"}]);
     for (way, upgrade) in [
@@ -1459,7 +1459,7 @@ async fn the_want_page_ranks_by_indexer_priority_as_the_job_does() {
         }
         let first = Arc::new(FakeFeed {
             has_feed: true,
-            priority: Some(1),
+            show_points: 1,
             ..FakeFeed::default()
         });
         h.indexers = common::indexers(vec![
@@ -1497,21 +1497,21 @@ async fn the_want_page_ranks_by_indexer_priority_as_the_job_does() {
     }
 }
 
-/// One name from two Indexers, one with more seeders and the other the better priority,
+/// One name from two Trackers, one with more seeders and the other more points,
 /// is two Releases to the Job: a rival both beat on its own is the Want page's best, as it
 /// is the Job's (#731).
 #[tokio::test]
 async fn the_want_page_ranks_each_indexers_copy_as_the_job_does() {
     for way in [Way::Feed, Way::Search] {
         let mut h = Harness::new(way, profile(json!([uhd()]), "1h")).await;
-        let indexer = |priority| {
+        let indexer = || {
             Arc::new(FakeFeed {
                 has_feed: true,
-                priority: Some(priority),
+                show_points: 1,
                 ..FakeFeed::default()
             })
         };
-        let (first, second) = (indexer(1), indexer(2));
+        let (first, second) = (indexer(), indexer());
         h.indexers = common::indexers(vec![
             ("tracker", h.tracker.clone()),
             ("first", first.clone()),
@@ -2029,7 +2029,7 @@ async fn want_search_for_a_title_searches_a_held_episode_its_profile_wants_bette
 }
 
 /// The tracker, but once armed its next search waits for `open`: the worker has read the
-/// Job and its Title and not yet written what it judged. With `judging`, its next `priority`
+/// Job and its Title and not yet written what it judged. With `judging`, its next `points`
 /// waits instead, blocking its thread: a Feed poll has read its Targets and not yet written.
 struct Paused {
     tracker: Arc<FakeFeed>,
@@ -2082,19 +2082,15 @@ impl IndexerProtocol for Paused {
         self.tracker.has_feed()
     }
 
-    fn priority(&self) -> Option<u32> {
-        if self.pauses(true) {
-            self.entered.notify_one();
-            futures::executor::block_on(self.open.notified());
-        }
-        self.tracker.priority()
-    }
-
     fn used_for(&self, title: &Title) -> bool {
         self.tracker.used_for(title)
     }
 
     fn points(&self, kind: Kind) -> i64 {
+        if self.pauses(true) {
+            self.entered.notify_one();
+            futures::executor::block_on(self.open.notified());
+        }
         self.tracker.points(kind)
     }
 

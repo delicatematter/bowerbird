@@ -110,7 +110,7 @@ fn lib_reading(
         ..world.plugins()
     };
     let settings = EngineSettings {
-        delete_removed_files: delete_removed,
+        delete_files_of_removed_titles: delete_removed,
         ..world.settings()
     };
     let engine = world.engine(settings, plugins);
@@ -921,7 +921,7 @@ async fn a_placement_cut_short_finishes_and_a_strangers_file_is_kept() {
     }
 }
 
-/// `delete_removed_files` deletes the Title's media files only: its subtitles, artwork, an
+/// `delete_files_of_removed_titles` deletes the Title's media files only: its subtitles, artwork, an
 /// unrecorded video and the folder stay for a person to clear.
 #[tokio::test]
 async fn removing_a_title_deletes_its_videos_and_nothing_else() {
@@ -959,7 +959,7 @@ async fn removing_a_title_deletes_its_videos_and_nothing_else() {
     }
 }
 
-/// #1384: a plan said the files stay; `delete_removed_files` was then saved on. The apply
+/// #1384: a plan said the files stay; `delete_files_of_removed_titles` was then saved on. The apply
 /// carrying that plan deletes nothing and removes nothing; planned again, it deletes.
 #[tokio::test]
 async fn an_apply_refuses_when_deleting_changed_since_its_plan() {
@@ -969,7 +969,10 @@ async fn an_apply_refuses_when_deleting_changed_since_its_plan() {
         placer: Arc::new(FilePlacer),
         ..lib.world.plugins()
     });
-    saving.save("engine.delete_removed_files", serde_json::json!(false));
+    saving.save(
+        "engine.delete_files_of_removed_titles",
+        serde_json::json!(false),
+    );
     let (title, part) = lib.film("Copper Harbor", 2019).await;
     lib.write(&format!("films/{FILM}"), OLD);
     lib.row("films", FILM, &part).await;
@@ -977,7 +980,10 @@ async fn an_apply_refuses_when_deleting_changed_since_its_plan() {
     let plan = remove(Commit::Plan, None).await.unwrap();
     assert_eq!((plan.files, plan.deletes_files), (1, false));
 
-    saving.save("engine.delete_removed_files", serde_json::json!(true));
+    saving.save(
+        "engine.delete_files_of_removed_titles",
+        serde_json::json!(true),
+    );
     let refused = remove(Commit::Apply, Some(plan.deletes_files))
         .await
         .err()
@@ -2391,7 +2397,7 @@ async fn an_extra_is_taken_in_once_the_films_file_is_gone() {
         lib.library_config.clone(),
         reader,
     );
-    // The one file of the Media path is gone: more than `max_gone` allows unconfirmed.
+    // The one file of the Media path is gone: more than `ask_before_dropping_more_than` allows unconfirmed.
     let input = bowerbird_library::LibraryScanInput {
         confirm_gone: true,
         ..Default::default()

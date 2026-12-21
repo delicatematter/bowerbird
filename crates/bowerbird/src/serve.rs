@@ -1075,7 +1075,7 @@ pub(crate) mod tests {
             (
                 "tracker",
                 KindCase {
-                    edit: with(&tracker, "searching", json!({"max_pages": 5})),
+                    edit: with(&tracker, "searching", json!({"result_pages_per_search": 5})),
                     // The password typed where the Secret's name goes.
                     mistake: with(
                         &tracker,

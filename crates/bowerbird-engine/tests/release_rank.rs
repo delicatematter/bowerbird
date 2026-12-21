@@ -97,10 +97,6 @@ impl IndexerProtocol for Gate {
         self.tracker.has_feed()
     }
 
-    fn priority(&self) -> Option<u32> {
-        self.tracker.priority()
-    }
-
     fn used_for(&self, title: &Title) -> bool {
         self.tracker.used_for(title)
     }

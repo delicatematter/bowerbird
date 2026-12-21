@@ -763,6 +763,7 @@ struct MediaPathScanChange {
     media_path_id: MediaPathId,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     confirm_gone: bool,
+    /// The scan's `add_files_found_on_disk`, under the name stored Tasks hold.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     auto_adopt: Option<bool>,
 }
@@ -795,7 +796,7 @@ impl TaskHandler for MediaPathScanTask {
             let input = LibraryScanInput {
                 media_path_id: Some(scanning.media_path_id),
                 confirm_gone: scanning.confirm_gone,
-                auto_adopt: scanning.auto_adopt,
+                add_files_found_on_disk: scanning.auto_adopt,
             };
             let by = (task.by != OWN).then(|| task.by.clone());
             let scanned = match unless_quiet(engine.library_scan().scan_by(input, by)).await {
@@ -803,7 +804,7 @@ impl TaskHandler for MediaPathScanTask {
                 Some(Err(error)) => return Err(error.message),
                 None => return Err(SCAN_QUIET.to_owned()),
             };
-            // An adopted Title is searched once it has a Want: `adopted_profile` gives it one
+            // An adopted Title is searched once it has a Want: `profile_for_files_found_on_disk` gives it one
             // only once matched, at a later scan.
             let adopted: BTreeSet<TitleId> = (scanned.media_paths.into_values())
                 .flat_map(|scan| {
@@ -866,8 +867,8 @@ impl Engine {
                 if input.confirm_gone {
                     fields.insert("confirm_gone".into(), true.into());
                 }
-                if let Some(auto_adopt) = input.auto_adopt {
-                    fields.insert("auto_adopt".into(), auto_adopt.into());
+                if let Some(add_files_found_on_disk) = input.add_files_found_on_disk {
+                    fields.insert("auto_adopt".into(), add_files_found_on_disk.into());
                 }
                 let change = TaskChange {
                     kind: MEDIA_PATH_SCAN.into(),
@@ -994,10 +995,10 @@ impl Operation for LibraryScanOp {
         Library's Media paths: match each to a Title (creating one if none matches), record \
         its video files as media files and mark their Parts available. Never changes or \
         renames files on disk. Safe to rerun; a removed Title's files are never taken in \
-        again. With auto_adopt off, new files are only listed. A recorded file found elsewhere \
-        keeps its record; one missing everywhere is marked gone and raises a file_gone \
-        Warning. A Media path that is empty, unreadable or has more than max_gone missing is \
-        refused unless confirm_gone is set; one that overlaps another Media path or \
+        again. With add_files_found_on_disk off, new files are only listed. A file found \
+        elsewhere keeps its record; one missing everywhere is marked gone and raises a \
+        file_gone Warning. A Media path empty, unreadable or with more missing than \
+        ask_before_dropping_more_than is refused unless confirm_gone is set; one that overlaps another Media path or \
         Bowerbird's own folders always is. The others are still scanned, and a scan_refused \
         Warning stays open until a scan of that Media path succeeds. Queues a media_path.scan \
         Task per Media path not already waiting and answers with those; refused when all \
@@ -1019,7 +1020,7 @@ impl Operation for LibraryScanOp {
         if media_paths.is_empty() && !configured.is_empty() {
             return Err(
                 OperationError::new(ErrorKind::Conflict, QUEUED_ALREADY).with_hint(
-                    "a waiting scan keeps its own confirm_gone and auto_adopt; call again once \
+                    "a waiting scan keeps its own confirm_gone and add_files_found_on_disk; call again once \
                      media_path_list shows its last_scan",
                 ),
             );

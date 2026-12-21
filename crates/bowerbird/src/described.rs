@@ -133,17 +133,9 @@ async fn every_key_the_settings_form_shows_is_described() {
 }
 
 /// Each field in `fields` and under it, list items included, that a person types into and
-/// that has no `example` for its empty input.
+/// that has no `example` for its empty input. A number shows none (#3083).
 fn without_example(whose: &str, fields: &[Value], out: &mut Vec<String>) {
-    const TYPED: [&str; 7] = [
-        "text",
-        "integer",
-        "number",
-        "span",
-        "rate",
-        "percent",
-        "frequency",
-    ];
+    const TYPED: [&str; 5] = ["text", "span", "rate", "percent", "frequency"];
     for field in fields {
         let shape = field["shape"].as_str().unwrap_or_default();
         if TYPED.contains(&shape) && field["example"].is_null() {

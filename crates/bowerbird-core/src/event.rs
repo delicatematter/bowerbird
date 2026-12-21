@@ -114,7 +114,7 @@ pub enum Event {
         /// The Caller, as `Caller` displays.
         by: String,
         title: Title,
-        /// Its files were deleted from disk, as `engine.delete_removed_files` permits.
+        /// Its files were deleted from disk, as `engine.delete_files_of_removed_titles` permits.
         files_deleted: bool,
         /// The files deleted, absolute; empty when none were.
         files: Vec<PathBuf>,
@@ -379,7 +379,7 @@ pub enum Event {
         unmatched: u32,
         /// Media files found missing from disk and marked gone.
         gone: u32,
-        /// Titles given the Library's `adopted_profile`, from any Media path.
+        /// Titles given the Library's `profile_for_files_found_on_disk`, from any Media path.
         profiled: u32,
         /// Files found replaced at their own path, as they were recorded; what is there now
         /// counts in `adopted`.

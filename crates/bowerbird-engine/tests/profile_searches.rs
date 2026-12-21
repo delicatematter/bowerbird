@@ -114,10 +114,6 @@ impl IndexerProtocol for Limited {
         false
     }
 
-    fn priority(&self) -> Option<u32> {
-        None
-    }
-
     fn used_for(&self, title: &Title) -> bool {
         self.feed.used_for(title)
     }

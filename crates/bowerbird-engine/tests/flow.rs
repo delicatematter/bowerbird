@@ -124,7 +124,7 @@ fn harness_reading(
     unpack: bool,
     releases: Vec<Release>,
     container_reader: Arc<dyn ContainerReader>,
-    place_unchecked: bool,
+    take_files_it_cannot_check: bool,
 ) -> Harness {
     let world = World::new();
     let processor = Arc::new(FakeProcessor::default());
@@ -137,7 +137,7 @@ fn harness_reading(
         ..base
     };
     let settings = EngineSettings {
-        place_unchecked,
+        take_files_it_cannot_check,
         ..world.settings()
     };
     let engine = world.engine(
@@ -440,7 +440,7 @@ async fn a_restart_resumes_a_download() {
     // A new engine over the same store and client, as after a restart.
     let restarted = h.engine_with(
         EngineSettings {
-            place_unchecked: true,
+            take_files_it_cannot_check: true,
             ..h.settings.clone()
         },
         Plugins {
@@ -495,7 +495,7 @@ async fn a_failed_processor_needs_help() {
     )));
     let engine = h.engine_with(
         EngineSettings {
-            place_unchecked: true,
+            take_files_it_cannot_check: true,
             ..h.settings.clone()
         },
         Plugins {
@@ -533,7 +533,7 @@ async fn a_job_whose_placing_failed_reads_needs_help() {
     // A Media path not on disk: the Guard places nothing in it.
     let engine = h.world.engine_in(
         EngineSettings {
-            place_unchecked: true,
+            take_files_it_cannot_check: true,
             ..h.settings.clone()
         },
         Plugins {
@@ -904,7 +904,7 @@ async fn upgrades_climb_the_levels_to_the_target_and_retire_the_old_file() {
     });
     let engine = h.world.engine_in(
         EngineSettings {
-            place_unchecked: true,
+            take_files_it_cannot_check: true,
             ..h.settings.clone()
         },
         Plugins {
@@ -2260,7 +2260,7 @@ async fn a_season_pack_goes_from_want_to_three_placed_files() {
     let engine = h.world.engine_in(
         EngineSettings {
             start_spacing_seconds: 1,
-            place_unchecked: true,
+            take_files_it_cannot_check: true,
             ..h.settings.clone()
         },
         Plugins {
@@ -2445,13 +2445,13 @@ async fn a_daily_show_takes_the_release_dated_its_air_date() {
 /// first Job's steps, the cause of its Refusal if any, and the media files' `unchecked`.
 async fn read_and_place(
     files: &[(&str, Vec<u8>)],
-    place_unchecked: bool,
+    take_files_it_cannot_check: bool,
 ) -> (Vec<StepResult>, Option<String>, Vec<Option<String>>) {
     let h = harness_reading(
         false,
         vec![release("Dune.2021.1080p.WEB-DL-GROUP")],
         Arc::new(bowerbird_files::process::HeaderReader),
-        place_unchecked,
+        take_files_it_cannot_check,
     );
     let mut download = Vec::new();
     for (name, bytes) in files {
@@ -2570,7 +2570,7 @@ async fn a_disc_image_is_placed_only_when_the_setting_allows() {
     );
 }
 
-/// A container Bowerbird does not read (WMV, MPEG-PS): `place_unchecked` alone decides.
+/// A container Bowerbird does not read (WMV, MPEG-PS): `take_files_it_cannot_check` alone decides.
 #[tokio::test]
 async fn an_unread_container_is_placed_only_when_the_setting_allows() {
     for (path, name) in [("Dune/dune.wmv", "dune.wmv"), ("Dune/dune.mpg", "dune.mpg")] {
@@ -2636,7 +2636,7 @@ async fn an_upgrade_beside_a_second_film_leaves_it_and_warns() {
         .unwrap();
     let engine = h.world.engine_in(
         EngineSettings {
-            place_unchecked: true,
+            take_files_it_cannot_check: true,
             ..h.settings.clone()
         },
         Plugins {

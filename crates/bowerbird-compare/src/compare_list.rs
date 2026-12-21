@@ -717,7 +717,7 @@ fn choice_counts<'a>(rows: impl Iterator<Item = &'a CompareRow>, since: i64) -> 
 
 impl CompareList {
     /// Why today's Rules turn the Feed reject down. None when they would take it: Decide may
-    /// have turned it down for what this call does not weigh, such as its Tracker's priority,
+    /// have turned it down for what this call does not weigh, such as its Tracker's points,
     /// the Releases it lost to or the file held then, and a winner's words must not read as a
     /// loss.
     async fn feed_reason(
@@ -1226,7 +1226,7 @@ fn compare(
     Ok(rows)
 }
 
-/// The reason of a Feed reject whose Tracker's `searching.used_for` leaves the Title out.
+/// The reason of a Feed reject whose Tracker's `searching.search_for` leaves the Title out.
 const NOT_USED_FOR: &str = "Tracker not used for it";
 
 /// The reason of a Feed reject naming an episode the source did not list at the poll.

@@ -66,7 +66,7 @@ fn scene_matching(found: Vec<Release>, matching: MatchingSettings) -> Scene {
         ..world.plugins()
     };
     let settings = EngineSettings {
-        place_unchecked: false,
+        take_files_it_cannot_check: false,
         ..world.settings()
     };
     let library_config = world.library_config.clone();

@@ -26,9 +26,6 @@ pub trait IndexerProtocol: Send + Sync {
     /// Whether the worker follows this Indexer's Feed. One without is searched by the `missing_search` Schedule.
     fn has_feed(&self) -> bool;
 
-    /// Its place among Indexers when Releases are otherwise equal: lower first, unset last.
-    fn priority(&self) -> Option<u32>;
-
     /// Whether it is searched for `title`, and its Feed's Releases count for it.
     fn used_for(&self, title: &Title) -> bool;
 

@@ -3245,9 +3245,9 @@ impl Engine {
         self.inner.settings.get().languages.clone()
     }
 
-    /// `engine.place_unchecked`: placement and the Rule chain read this one switch.
-    pub(crate) fn place_unchecked(&self) -> bool {
-        self.inner.settings.get().place_unchecked
+    /// `engine.take_files_it_cannot_check`: placement and the Rule chain read this one switch.
+    pub(crate) fn take_files_it_cannot_check(&self) -> bool {
+        self.inner.settings.get().take_files_it_cannot_check
     }
 
     /// The `matching` switches `title_match` reads.
@@ -3662,7 +3662,7 @@ impl Engine {
         let used = decide::used(plugins.indexers.as_ref(), title);
         let languages = self.languages(title);
         let when_done = self.when_done();
-        let place_unchecked = self.place_unchecked();
+        let take_files_it_cannot_check = self.take_files_it_cannot_check();
         let names = self.name_checks();
         let mut steps = Vec::new();
         let mut releases = Vec::new();
@@ -3806,7 +3806,7 @@ impl Engine {
             let wanted = Wanted {
                 title: &decide_title,
                 languages: &languages,
-                place_unchecked,
+                take_files_it_cannot_check,
                 names,
                 job_parts: &job_parts,
                 pack_for: None,
@@ -3844,10 +3844,9 @@ impl Engine {
                     Choice::Missed(missed)
                 }
                 Some((best, fit)) => {
-                    let (decided_by, acceptable, next_score) =
-                        decide::decided(&judged, best, &order);
+                    let (decided_by, acceptable, next_score) = decide::decided(&judged, best);
                     let distinct = decide::distinct(&judged);
-                    let others = decide::best_first(judged.clone(), &order);
+                    let others = decide::best_first(judged.clone());
                     let level = decide::chosen_words(
                         &profile,
                         &fit,
@@ -4605,7 +4604,7 @@ impl Engine {
         let Some(chosen) = chosen.into_iter().next() else {
             return Err(format!("Decide judged no {}", choice.name));
         };
-        let better = decide::best_first(others, &order)
+        let better = decide::best_first(others)
             .into_iter()
             .find_map(|candidate| {
                 let fit = candidate.fit?;
@@ -5585,10 +5584,10 @@ impl Engine {
         stuck: &Release,
         releases: Vec<Release>,
     ) -> Result<JudgedAlternatives, String> {
-        let (judged, _, order) = self
+        let (judged, _, _) = self
             .judge_kept(title, parts, wanted, Some(stuck), releases)
             .await?;
-        let accepted = decide::best_first(judged, &order);
+        let accepted = decide::best_first(judged);
         let covers = wanted
             .iter()
             .all(|part| accepted.iter().any(|judged| judged.held.contains(part)));
@@ -5647,7 +5646,7 @@ impl Engine {
         let used = decide::used(self.inner.plugins.indexers.as_ref(), title);
         let languages = self.languages(title);
         let when_done = self.when_done();
-        let place_unchecked = self.place_unchecked();
+        let take_files_it_cannot_check = self.take_files_it_cannot_check();
         let names = self.name_checks();
         let (title, parts, job_parts) = (title.clone(), parts.to_vec(), job_parts.to_vec());
         // Decide parses and judges every Release: CPU work.
@@ -5655,7 +5654,7 @@ impl Engine {
             let wanted = Wanted {
                 title: &title,
                 languages: &languages,
-                place_unchecked,
+                take_files_it_cannot_check,
                 names,
                 job_parts: &job_parts,
                 pack_for: None,
@@ -6931,7 +6930,7 @@ impl Engine {
         let matching = self.inner.matching.get();
         let languages = self.languages(title);
         let when_done = self.when_done();
-        let place_unchecked = self.place_unchecked();
+        let take_files_it_cannot_check = self.take_files_it_cannot_check();
         let parsed = parser.parse_release(release);
         let release_in = languages.spoken_of(&parsed.languages, parsed.several_tracks);
         let order = decide::tracker_order(self.inner.plugins.indexers.as_ref(), title);
@@ -7100,7 +7099,7 @@ impl Engine {
                     let why = unchecked(path).unwrap_or(Unchecked::Container);
                     unchecked_why = Some(why);
                     // A piece unread cannot show its set is one film.
-                    if place_unchecked && joined.is_none() {
+                    if take_files_it_cannot_check && joined.is_none() {
                         // The file's own size: the Release's share would re-pass Decide's check.
                         let (claimed, measured) = sized(own_bytes);
                         // Sized alike, so a left-out sample is never "below the claim" (#873).
@@ -7602,7 +7601,7 @@ impl Engine {
     }
 
     /// Takes the Title out of the Library and cancels its Want. Its files are deleted only
-    /// when `delete_removed_files` permits, and then only its media files: subtitles,
+    /// when `delete_files_of_removed_titles` permits, and then only its media files: subtitles,
     /// artwork and folders stay. Their rows stay, marked gone, as history. A file the Guard
     /// refuses stays on disk and is named in `kept`; the Title is removed all the same.
     /// With deleting, the whole removal is refused, plan too, while a Media path of its files
@@ -7618,11 +7617,11 @@ impl Engine {
         shown_deletes: Option<bool>,
     ) -> Result<TitleRemoval, OperationError> {
         let plan = commit == want::Commit::Plan;
-        let delete = self.inner.settings.get().delete_removed_files;
+        let delete = self.inner.settings.get().delete_files_of_removed_titles;
         if delete && self.inner.mode.is_shadow() {
             return Err(
                 OperationError::new(ErrorKind::Conflict, "Shadow deletes no files")
-                    .with_hint("turn engine.delete_removed_files off, then remove again"),
+                    .with_hint("turn engine.delete_files_of_removed_titles off, then remove again"),
             );
         }
         if !plan && shown_deletes.is_some_and(|shown| shown != delete) {

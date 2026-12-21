@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "cause", rename_all = "snake_case")]
 pub enum ScanRefusalCause {
-    /// More of its media files are missing than `max_gone` allows.
+    /// More of its media files are missing than the Library's `ask_before_dropping_more_than` allows.
     TooManyGone(GoneCounts),
     /// It holds nothing, yet media files are recorded there: an unmounted disk.
     Empty(GoneCounts),
@@ -39,7 +39,7 @@ pub struct GoneCounts {
     pub gone: u32,
     /// Media files recorded in the Media path.
     pub recorded: u32,
-    /// The Library's `max_gone` when it refused.
+    /// The Library's `ask_before_dropping_more_than` when it refused. Kept under its older name: stored refusals hold it.
     pub max_gone: Percent,
 }
 
@@ -105,8 +105,20 @@ struct KeptRefusal {
 fn decode_kept(media_path_id: &str, body: &str) -> Result<KeptRefusal, StoreError> {
     let table = "library_scan_refusal";
     let body: serde_json::Value = record::decode(table, media_path_id, body)?;
-    let body = bowerbird_core::library::rewrite_max_gone_percent(&body).unwrap_or(body);
+    let body = rewrite_max_gone_percent(&body).unwrap_or(body);
     record::decode(table, media_path_id, &body.to_string())
+}
+
+/// `None` without the old key, or with a value that is not a number 0 or more.
+fn rewrite_max_gone_percent(item: &serde_json::Value) -> Option<serde_json::Value> {
+    let mut item = item.clone();
+    let map = item.as_object_mut()?;
+    let percent = map
+        .remove("max_gone_percent")?
+        .as_f64()
+        .and_then(Percent::new)?;
+    map.insert("max_gone".to_owned(), percent.to_string().into());
+    Some(item)
 }
 
 fn kept_refusals(connection: &Connection) -> Result<Vec<(MediaPathId, KeptRefusal)>, StoreError> {

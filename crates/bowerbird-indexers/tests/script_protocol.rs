@@ -288,7 +288,7 @@ impl Run {
             let indexer: Tracker = serde_json::from_value(json!({
                 "adapter": adapter,
                 "site": {"url": url, "access": access},
-                "searching": {"max_pages": 2},
+                "searching": {"result_pages_per_search": 2},
                 "rate_limit": rate_limit.clone(),
             }))
             .unwrap();
@@ -397,7 +397,7 @@ async fn the_public_example_polls_a_feed_and_searches_with_stable_ids() {
     );
 }
 
-/// `searching.max_pages` is 2: an Adapter that always has a next page is asked for two, and a Feed
+/// `searching.result_pages_per_search` is 2: an Adapter that always has a next page is asked for two, and a Feed
 /// page is one request whatever the Adapter says.
 #[tokio::test]
 async fn an_adapter_that_asks_for_more_is_not_given_more() {
@@ -1499,7 +1499,7 @@ async fn an_unsaved_indexer_sends_one_page_under_its_rate_limit() {
     let input = json!({
         "indexer_id": "draft",
         "tracker": unsaved(&run, json!({
-            "searching": {"max_pages": 5}, "rate_limit": { "calls": "300/m", "burst": 1 },
+            "searching": {"result_pages_per_search": 5}, "rate_limit": { "calls": "300/m", "burst": 1 },
         })),
         "query": serde_json::to_value(mecanajje()).unwrap(),
     });
