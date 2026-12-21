@@ -66,7 +66,7 @@ Every page follows these rules. Each names what implements it. `design-check` (`
 31. No page scrolls sideways, unless a rule here allows it for that page. A product decision.
     Not checked.
 32. No dead space: a row, a field or a section does not leave empty room beside it; tighten the layout. A product decision.
-    A Settings page is as wide as its widest box and every box spans it, so boxes share both edges (`.settings-page`, ui/src/style.css).
+    Every box on a Settings page spans the page and its settings columns fill the box (`.settings-form`, ui/src/style.css).
 33. A toolbar fits one line: a search box, a sort control and a `Filters` button. Filters open in a second row.
     The toolbar in ui/src/paged-list.tsx.
 34. Pressing a control never moves, resizes or restyles another element.

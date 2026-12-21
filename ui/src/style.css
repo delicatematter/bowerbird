@@ -3780,11 +3780,8 @@ code.path > span {
   font-weight: 600;
 }
 
-/* A Settings page is as wide as its widest box, and every box spans it: no empty room inside a box, no ragged edges. */
 .settings-page {
   position: relative;
-  width: fit-content;
-  max-width: 100%;
 }
 
 /* A page that fills the window (the Organizer, the Tuner): the window does not scroll, the page's own panes do. */
