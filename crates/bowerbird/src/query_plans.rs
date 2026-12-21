@@ -424,11 +424,16 @@ fn walk(screen: &Screen, sql: &str, lines: &[PlanLine], line: &PlanLine) -> Opti
     (scans > 1).then(|| format!("walks {table} {scans} times"))
 }
 
-/// Waits out startup's Site session forget, whose DELETE would otherwise land in whichever
-/// screen is traced then (#2045). It runs once the test first yields, so a session of a
-/// Tracker with no file, written before that, is gone exactly when the forget is done. The
-/// insert opens its own connection because `app.store.call` would yield first.
-async fn startup_forget_done(dir: &std::path::Path, app: &App) {
+/// Runs `cause` and waits out the Site session forget it sets off, whose DELETE would
+/// otherwise land in whichever screen is traced then: startup's (#2045), and the one after
+/// each save (#3131). A session of a Tracker with no file, written before `cause` yields, is
+/// gone exactly when that forget is done. The insert opens its own connection because
+/// `app.store.call` would yield first.
+async fn forget_done<T>(
+    dir: &std::path::Path,
+    app: &App,
+    cause: impl std::future::Future<Output = T>,
+) -> T {
     let database = crate::folders::Folders::under(dir)
         .state
         .join("bowerbird.db");
@@ -440,6 +445,7 @@ async fn startup_forget_done(dir: &std::path::Path, app: &App) {
             )
         })
         .expect("a session of a removed Tracker");
+    let caused = cause.await;
     let forgotten = async {
         loop {
             let kept = app
@@ -460,13 +466,14 @@ async fn startup_forget_done(dir: &std::path::Path, app: &App) {
     };
     tokio::time::timeout(std::time::Duration::from_secs(10), forgotten)
         .await
-        .expect("startup forgets the removed Tracker's session");
+        .expect("the forget drops the removed Tracker's session");
+    caused
 }
 
 #[tokio::test]
 async fn every_page_finds_its_rows_through_an_index() {
     let (dir, app) = crate::test_app();
-    startup_forget_done(dir.path(), &app).await;
+    forget_done(dir.path(), &app, async {}).await;
     let (title_id, event_id) = app
         .store
         .call(|connection| {
@@ -544,9 +551,8 @@ async fn every_page_finds_its_rows_through_an_index() {
     let context = CallContext {
         caller: Caller::User(bowerbird_core::id::UserId::generate()),
     };
-    let saved = app
-        .registry
-        .call(context, "settings_save", library)
+    let save = app.registry.call(context, "settings_save", library);
+    let saved = forget_done(dir.path(), &app, save)
         .await
         .expect("the Library saves");
     assert_eq!(saved["errors"], json!([]), "{saved}");
