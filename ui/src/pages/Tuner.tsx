@@ -12,7 +12,7 @@ import { ButtonSecondary } from "../button";
 import { levelRange, type LevelRange } from "../level-range";
 import { EditableTitle } from "../editable-title";
 import { MoveArrows, type Moved } from "../move-arrows";
-import { RangeTrack, SizeFor } from "../range-track";
+import { RangeScale, RangeTrack, SizeFor } from "../range-track";
 import { BinButton } from "../bin";
 import { Help } from "../help";
 import { onChange, type LiveMessage } from "../live";
@@ -570,7 +570,10 @@ function ProfilePanel(props: {
               <th>Target</th>
               <th>Largest</th>
               <th>{PREFER_HDR_WORD}</th>
-              <th>Range</th>
+              <th>
+                Range <span className="type-tiny tone-info">GB/h</span>
+                <RangeScale />
+              </th>
               {LENGTHS.map(([minutes, label]) => (
                 <th key={minutes} className="num">
                   {label}
@@ -626,10 +629,10 @@ function LevelRow(props: {
   const { id, index, level, range, edit } = props;
   const name = `${id} Level ${index + 1}`;
   const set = (change: (level: Level) => void) => edit((p) => change(p.levels[index]));
-  const refused = (["min", "target", "max"] as const).map((end) => props.refusalAt(end)).filter(Boolean);
   const rate = (end: "min" | "target" | "max", label: string) => (
-    <td data-label={label}>
+    <td data-label={label} className={props.refusalAt(end) ? "invalid" : undefined}>
       <UnitInput label={`${name} ${end}`} unit={GB_PER_HOUR} digits={4} stored={level[end]} invalid={!!props.refusalAt(end)} onChange={(stored) => set((l) => void (l[end] = stored))} />
+      {props.refusalAt(end) && <FieldError>{props.refusalAt(end)}</FieldError>}
     </td>
   );
   return (
@@ -663,9 +666,6 @@ function LevelRow(props: {
       ))}
       <td>
         <BinButton label={`Remove ${name}`} onClick={() => edit((p) => void p.levels.splice(index, 1))} />
-        {refused.map((message) => (
-          <FieldError key={message}>{message}</FieldError>
-        ))}
       </td>
     </tr>
   );

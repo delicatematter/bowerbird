@@ -24,7 +24,7 @@ import { TitleCard } from "../title-card";
 import type { Comparison, FileAt, FileCopy, LevelSummary, PlannedChoice, ShadowPlanOutput, TitleSummary } from "../types";
 import { EditableTitle } from "../editable-title";
 import { MoveArrows } from "../move-arrows";
-import { RangeTrack, SizeFor } from "../range-track";
+import { RangeScale, RangeTrack, SizeFor } from "../range-track";
 import { GB as GB_UNIT, HOURS } from "../units";
 import { REQUIRED, choiceWords, sizeLabel } from "../words";
 import { THEME_NAMES, lastPainted, paint } from "../theme";
@@ -226,6 +226,7 @@ export function Components() {
           <MoveArrows place="1st" name="example" down={() => {}} />
         </Part>
         <Part name="RangeTrack" from="range-track.tsx">
+          <RangeScale />
           <RangeTrack range={RANGE} />
         </Part>
         <Part name="SizeFor" from="range-track.tsx">

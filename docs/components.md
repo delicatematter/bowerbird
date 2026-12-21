@@ -55,7 +55,7 @@ Paths are under `ui/src/`.
 | Reset glyph | Puts a value back; the one wordless button | `ResetIconButton` from `icons.tsx` | `--dim` `--ink` |
 | Editable title | A title that opens into a field where it stands, with Save | `EditableTitle` from `editable-title.tsx` | `--ink`, `--raised` |
 | Order arrows | A row's place in an order a person sets, and moving it | `MoveArrows` from `move-arrows.tsx` | `--dim` |
-| Range track | A Level's smallest, target and largest size, and the Band around the target, on one scale | `RangeTrack` from `range-track.tsx` | `--line`, `--line-bright`, `--faint`, `--ink` |
+| Range track | A Level's smallest, target and largest size, and the Band around the target, on one scale | `RangeTrack`, `RangeScale` from `range-track.tsx` | `--line`, `--line-bright`, `--faint`, `--ink` |
 | Destroy | Asks, then deletes; the one red button | `useConfirm`, `Confirm` from `confirm.tsx` | `--red` `--error` `--white` |
 
 ## Hints and states

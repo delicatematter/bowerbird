@@ -126,7 +126,7 @@
 **Revisit if:** people miss the built-in's note on a Profile they saved, or are surprised that a description marked default is gone after a save.
 
 ### `any` takes the largest and keeps it
-**Chose:** `any` is one Level of any resolution, 0 to 200 GB/h, aimed at 1000: the closest to that target is the largest on offer. A target past the max leaves nothing on target, and a Level that can hold nothing on target wants nothing better, so a held file is neither replaced nor searched for again, unless it is a cam. Leaving the target out does the same (#1005).
+**Chose:** `any` is one Level of any resolution, 0 to 200 GB/h, with no target: the largest on offer wins (#1005). A Level that can hold nothing on target wants nothing better, so a held file is neither replaced nor searched for again, unless it is a cam.
 **Over:** Levels per resolution, which replace a file once a higher one appears.
 **Because:** a film added by name alone should get the best on offer (#311), and a person who asked for "any" did not ask for upgrades. A Release of unknown size is refused under it, as under any Level with a range.
 **Revisit if:** people expect `any` to upgrade, or Releases without a size are common.

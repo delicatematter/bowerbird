@@ -10,9 +10,8 @@ export function levelRange(level: Level, tolerancePercent: number): LevelRange {
   const target = rate(level.target);
   const min = rate(level.min) ?? (target === null ? null : target / 2);
   const max = rate(level.max) ?? (target === null ? null : target * 2);
-  // No target, or one past the largest: the largest wins (`Level::takes_largest`).
-  const largest = target === null || (max !== null && target > max);
-  return { min, aim: largest ? max : target, max, band: largest ? 0 : (target * tolerancePercent) / 100 };
+  // No target: the largest wins (`Level::takes_largest`).
+  return { min, aim: target ?? max, max, band: target === null ? 0 : (target * tolerancePercent) / 100 };
 }
 
 /**
@@ -28,6 +27,9 @@ export function placeOn(size: number): number {
   return (Math.log(size / SCALE.from) / Math.log(SCALE.to / SCALE.from)) * 100;
 }
 
+/** The sizes the scale names, in GB per hour. */
+export const MEASURES = [1, 2, 5, 10, 20, 50].map((gb) => ({ gb, at: placeOn(gb * 1e9) }));
+
 type Span = { from: number; to: number };
 
 /** The bar, the band inside it and the tick, in percent of the track. No lower limit starts at its left edge, no upper one ends at its right. */
@@ -37,7 +39,7 @@ export function trackOf(range: LevelRange): { bar: Span; band: Span | null; tick
   if (range.aim === null) return { bar, band: null, tick: null };
   const inside = (size: number) => Math.min(bar.to, Math.max(bar.from, placeOn(size)));
   const band = range.band > 0 ? { from: inside(range.aim - range.band), to: inside(range.aim + range.band) } : null;
-  return { bar, band, tick: inside(range.aim) };
+  return { bar, band, tick: placeOn(range.aim) };
 }
 
 /** The bytes of a file `minutes` long at each of a Level's sizes. */

@@ -153,7 +153,9 @@ levels:
                 let min = number(old, "min_gb_per_hour").or(target.map(|t| t / 2.0));
                 let max = number(old, "max_gb_per_hour").or(target.map(|t| t * 2.0));
                 assert_eq!(level.range(), (min, max), "{id}");
-                assert_eq!(level.target_gb(), target, "{id}");
+                // One past the max asked for the largest, as none does.
+                let reachable = target.filter(|t| max.is_none_or(|max| *t <= max));
+                assert_eq!(level.target_gb(), reachable, "{id}");
                 assert_eq!(
                     level.min.map(Rate::gb_per_hour),
                     number(old, "min_gb_per_hour")

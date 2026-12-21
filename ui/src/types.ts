@@ -3849,10 +3849,7 @@ export type StepDetail = {
   distinct: number;
   /** Every Release judged, each Indexer's sighting counted. */
   found: number;
-  /**
-   * Its Level takes the largest in range (`Level::takes_largest`: no target, or one
-   * past the max): say so, not closeness to a target.
-   */
+  /** Its Level takes the largest in range (`Level::takes_largest`: no target): say so, not closeness to a target. */
   largest: boolean;
   /** 1 is best. */
   level: number;

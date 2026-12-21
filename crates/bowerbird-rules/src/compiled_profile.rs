@@ -706,7 +706,7 @@ mod tests {
         let hdr_level =
             compiled(json!({ "levels": [{ "resolution": "2160p", "prefer_hdr": true }] }));
         let largest = compiled(json!({ "levels": [
-            { "resolution": "2160p", "min": "5GB/h", "max": "10GB/h", "target": "30GB/h" },
+            { "resolution": "2160p", "min": "5GB/h", "max": "30GB/h", "target": "30GB/h" },
         ] }));
         let four_k = four_k();
         let q = |name: &str| FilmParser.parse(name).quality;
@@ -1460,7 +1460,7 @@ mod tests {
         );
     }
 
-    /// Its target is past its max, so a held file is never searched for again but a cam.
+    /// It has no target, so a held file is never searched for again but a cam.
     #[test]
     fn the_builtin_any_stops_wanting_better_once_it_holds_a_file() {
         let id = ProfileId::new("any");
@@ -1482,11 +1482,7 @@ mod tests {
         );
         let cam = FilmParser.parse("Dune.2021.HDCAM-A").quality;
         assert!(any.wants_better(&cam, film(2), ORIGINAL));
-        let small = any.fit(&hd(), film(4)).unwrap();
-        assert!(
-            any.on_target_points(&largest) > any.on_target_points(&small),
-            "the largest is closest (#311)"
-        );
+        assert!(any.takes_largest(0), "the largest on offer (#311)");
     }
 
     /// #1005's Profile: 1080p 0.9 to 10 GB/h and 720p 0.7 to 8, neither with a target.

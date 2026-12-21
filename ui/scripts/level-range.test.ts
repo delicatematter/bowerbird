@@ -10,7 +10,7 @@ const G = 1e9;
 test("a Level's ends: a missing one follows its target, and a target past the largest aims at the largest", () => {
   assert.deepEqual(levelRange(level({ min: "4GB/h", target: "10GB/h", max: "45GB/h" }), 20), { min: 4 * G, aim: 10 * G, max: 45 * G, band: 2 * G });
   assert.deepEqual(levelRange(level({ target: "8GB/h" }), 25), { min: 4 * G, aim: 8 * G, max: 16 * G, band: 2 * G });
-  assert.deepEqual(levelRange(level({ min: "0B/h", target: "1TB/h", max: "200GB/h" }), 20), { min: 0, aim: 200 * G, max: 200 * G, band: 0 });
+  assert.deepEqual(levelRange(level({ min: "0B/h", max: "200GB/h" }), 20), { min: 0, aim: 200 * G, max: 200 * G, band: 0 });
   assert.deepEqual(levelRange(level({}), 20), { min: null, aim: null, max: null, band: 0 });
 });
 
@@ -20,7 +20,7 @@ test("a Level's track: one scale for every Level, clamped, the band kept inside 
   assert.equal(track.bar.from, 0);
   assert.equal(track.band?.to, track.bar.to, "6 GB/h is past the largest");
   assert.equal(Math.round(track.tick ?? 0), 50);
-  assert.deepEqual(trackOf(levelRange(level({ min: "0B/h", target: "1TB/h", max: "200GB/h" }), 20)), { bar: { from: 0, to: 100 }, band: null, tick: 100 });
+  assert.deepEqual(trackOf(levelRange(level({ min: "0B/h", max: "200GB/h" }), 20)), { bar: { from: 0, to: 100 }, band: null, tick: 100 });
   assert.deepEqual(trackOf(levelRange(level({}), 20)), { bar: { from: 0, to: 100 }, band: null, tick: null });
 });
 

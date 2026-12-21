@@ -6741,7 +6741,7 @@ table.file-copies .file-copies-path {
 @container (width < 1200px) {
   .tuner-profile {
     --cell: var(--space-4);
-    --priority: 104px;
+    --priority: 92px;
     --resolution: 106px;
     --size: 132px;
     --hdr: 92px;
@@ -6765,6 +6765,12 @@ table.file-copies .file-copies-path {
 
 .tuner-levels th {
   height: 36px;
+  vertical-align: bottom;
+}
+
+/* The scale's lines run the height of the row, however tall a refusal makes it. */
+.tuner-levels td:nth-child(7) {
+  overflow: clip;
 }
 
 .tuner-levels th:nth-child(1) {
@@ -6893,6 +6899,11 @@ table.file-copies .file-copies-path {
   .tuner-levels .range-track {
     flex: 1;
   }
+
+  /* The numbers are in the head, which has no Range here. */
+  .tuner-levels .range-measure {
+    display: none;
+  }
 }
 
 /* A phone: one cell after another, each with its name. */
@@ -6923,7 +6934,7 @@ table.file-copies .file-copies-path {
 
   .tuner-levels td:is(:nth-child(3), :nth-child(4), :nth-child(5))::before {
     content: attr(data-label);
-    width: 5rem;
+    flex: 0 0 5rem;
     color: var(--dim);
   }
 
@@ -6938,6 +6949,26 @@ table.file-copies .file-copies-path {
   display: block;
   height: var(--space-4);
   border-radius: var(--radius-round);
+  background: var(--line);
+}
+
+/* The scale over the tracks: its numbers in the head, its lines down the rows. */
+.range-scale {
+  position: relative;
+  display: block;
+  height: 1em;
+  margin-top: var(--space-1);
+}
+
+.range-scale > span {
+  position: absolute;
+  transform: translateX(-50%);
+}
+
+.range-track > .range-measure {
+  top: calc(-1 * var(--row-height));
+  bottom: calc(-1 * var(--row-height));
+  width: 1px;
   background: var(--line);
 }
 

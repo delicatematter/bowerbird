@@ -120,11 +120,9 @@ impl Level {
         )
     }
 
-    /// No target, or one past the max (as stored Profiles may write "the largest on offer"):
-    /// either way the largest in range wins.
+    /// No target: the largest in range wins.
     pub fn takes_largest(&self) -> bool {
-        let (_, max) = self.range();
-        self.target_gb().is_none_or(|t| max.is_some_and(|m| t > m))
+        self.target.is_none()
     }
 
     /// False without a target, or when no size in range is within `tolerance_percent` of it.
@@ -148,8 +146,9 @@ impl Profile {
 
 /// A Profile item as older builds wrote it, in the shape this one reads: #1213's
 /// `tolerance_percent: 10` as `tolerance: 10%` and a Level's `min_gb_per_hour: 1.8` (and `max_`, `target_`) as
-/// `min: 1.8GB/h`, to the byte, so it judges as it did. `None` when it has no old key, or one
-/// whose value is not a number 0 or more, which Config then refuses by its key.
+/// `min: 1.8GB/h`, to the byte, so it judges as it did. A target past the max, once how to ask
+/// for the largest, goes: no target asks for the same. `None` when nothing is old, or an old key's
+/// value is not a number 0 or more, which Config then refuses by its key.
 pub fn rewrite_older(item: &serde_json::Value) -> Option<serde_json::Value> {
     let mut item = item.clone();
     let map = item.as_object_mut()?;
@@ -179,6 +178,13 @@ pub fn rewrite_older(item: &serde_json::Value) -> Option<serde_json::Value> {
                 rewrote = true;
             }
         }
+        let rate = |end: &str| serde_json::from_value::<Rate>(level.get(end)?.clone()).ok();
+        if let (Some(target), Some(max)) = (rate("target"), rate("max"))
+            && target.bytes() > max.bytes()
+        {
+            level.remove("target");
+            rewrote = true;
+        }
     }
     rewrote.then_some(item)
 }
@@ -200,15 +206,25 @@ impl ConfigKind for Profile {
             ));
         }
         for (index, level) in self.levels.iter().enumerate() {
-            let (min, max) = level.range();
-            if let (Some(min), Some(max)) = (min, max)
-                && min > max
-            {
-                errors.push(ValidationError::new(
-                    format!("levels.{index}"),
-                    "min over max",
-                ));
-            }
+            // An end left out is half or double the target, so only what is written can clash.
+            let over = |low: Option<Rate>, high: Option<Rate>| {
+                low.zip(high)
+                    .is_some_and(|(low, high)| low.bytes() > high.bytes())
+            };
+            let refusal = if over(level.min, level.max) {
+                ("min", "over the largest")
+            } else if over(level.min, level.target) {
+                ("target", "under the smallest")
+            } else if over(level.target, level.max) {
+                ("target", "over the largest")
+            } else {
+                continue;
+            };
+            let (end, message) = refusal;
+            errors.push(ValidationError::new(
+                format!("levels.{index}.{end}"),
+                message,
+            ));
         }
         errors
     }
@@ -242,11 +258,55 @@ mod tests {
             fields(json!({ "levels": [
                 { "resolution": "2160p", "min": "10GB/h", "max": "30GB/h" },
                 { "resolution": "1080p", "min": "10GB/h", "max": "3GB/h" },
-                { "resolution": "720p", "max": "3GB/h", "target": "4GB/h" },
                 { "resolution": "sd", "target": "1GB/h" },
             ], "tolerance": "100%" })),
-            ["tolerance", "levels.1"]
+            ["tolerance", "levels.1.min"]
         );
+    }
+
+    #[test]
+    fn a_target_is_left_out_or_from_the_smallest_to_the_largest() {
+        for (level, refused) in [
+            (
+                json!({"min": "2GB/h", "max": "2GB/h", "target": "2GB/h"}),
+                None,
+            ),
+            (
+                json!({"min": "2GB/h", "max": "8GB/h", "target": "2GB/h"}),
+                None,
+            ),
+            (
+                json!({"min": "2GB/h", "max": "8GB/h", "target": "8GB/h"}),
+                None,
+            ),
+            (json!({"min": "2GB/h", "max": "8GB/h"}), None),
+            // Compared as sizes, whatever unit each is written in.
+            (
+                json!({"min": "700MB/h", "max": "1TB/h", "target": "2GB/h"}),
+                None,
+            ),
+            (
+                json!({"min": "900MB/h", "target": "800MB/h"}),
+                Some("target"),
+            ),
+            (
+                json!({"min": "2GB/h", "max": "8GB/h", "target": "900MB/h"}),
+                Some("target"),
+            ),
+            (json!({"max": "200GB/h", "target": "1TB/h"}), Some("target")),
+            (
+                json!({"min": "1TB/h", "max": "200GB/h", "target": "300GB/h"}),
+                Some("min"),
+            ),
+        ] {
+            let mut level = level;
+            level["resolution"] = "1080p".into();
+            let expected: Vec<String> = refused
+                .iter()
+                .map(|end| format!("levels.0.{end}"))
+                .collect();
+            assert_eq!(fields(json!({ "levels": [level] })), expected, "{level}");
+        }
     }
 
     #[test]
@@ -262,6 +322,17 @@ mod tests {
                 {"resolution": "1080p", "min": "700MB/h", "max": "10GB/h", "target": "2.22GB/h"},
                 {"resolution": "any"},
             ]}))
+        );
+        assert_eq!(
+            rewrite(json!({"levels": [
+                {"resolution": "any", "max": "200GB/h", "target": "1TB/h"},
+                {"resolution": "sd", "max": "2GB/h", "target": "2GB/h"},
+            ]})),
+            Some(json!({"levels": [
+                {"resolution": "any", "max": "200GB/h"},
+                {"resolution": "sd", "max": "2GB/h", "target": "2GB/h"},
+            ]})),
+            "a target past the max asked for the largest"
         );
         assert_eq!(rewrite(json!({"tolerance": "10%"})), None);
         assert_eq!(rewrite(json!({"tolerance_percent": -2})), None);
