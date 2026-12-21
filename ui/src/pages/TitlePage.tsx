@@ -111,6 +111,7 @@ import { isWantable } from "../rematch";
 import { History } from "./TitleHistory";
 import { WantFileAgain, wantableAgain } from "./Warnings";
 import { Help } from "../help";
+import { TrackerName, useNames, type Names } from "../tracker-names";
 import { Switch } from "../switch";
 import { ColumnTable, type Columns } from "../columns";
 import { useConfirm } from "../confirm";
@@ -929,6 +930,7 @@ function byPart(files: TitleFile[]): Map<string, TitleFile[]> {
 function Episodes(props: EpisodeProps & { parts: DatedPart[]; want?: WantPart }) {
   const { parts, filesByPart, downloadByPart, gone, again, upgrades, wantAsks, want, onPick, picking, pickPanel } = props;
   const action = useAction();
+  const names = useNames();
   const ask = (number: number) => {
     const asking = want?.(number);
     if (asking) action.run(() => asking);
@@ -987,7 +989,7 @@ function Episodes(props: EpisodeProps & { parts: DatedPart[]; want?: WantPart })
                         {files.map((file) => (
                           <span key={file.id} className="file">
                             {fileLabel(file)}
-                            <Help details text={fileHover(file)} about={`${episodeCode(part.season, part.number)} ${fileLabel(file)}`} />
+                            <Help details text={fileHover(file, names)} about={`${episodeCode(part.season, part.number)} ${fileLabel(file)}`} />
                             {file.unchecked && ` · ${UNCHECKED_WORD[file.unchecked]}`}
                             {file.not_found && " · not found"}
                           </span>
@@ -1173,6 +1175,13 @@ function Files({ files, incomplete, longer }: { files: TitleFile[]; incomplete: 
                 {long.has(file.path) && <span className="muted"> {LENGTH_LABEL.longer}</span>}
               </td>
             </tr>
+            {file.release_name && (
+              <tr className="file-origin">
+                <td colSpan={8}>
+                  <FileOrigin file={file} release={file.release_name} />
+                </td>
+              </tr>
+            )}
           </tbody>
         );
       })}
@@ -1180,12 +1189,48 @@ function Files({ files, incomplete, longer }: { files: TitleFile[]; incomplete: 
   );
 }
 
-/** An episode file's facts behind its details mark: where it is, what its headers say, when it came in, and Upgrade while one is searched for. */
-function fileHover(file: TitleFile): string {
+/** A placed file's Release, linked to the Tracker's page for it, its Tracker, when it was grabbed and its info hash. */
+function FileOrigin({ file, release }: { file: TitleFile; release: string }) {
+  const name = <ReleaseName name={release} className="inline" />;
+  return (
+    <>
+      {file.info_url ? (
+        <a href={file.info_url} target="_blank" rel="noreferrer">
+          {name}
+        </a>
+      ) : (
+        name
+      )}
+      {file.indexer_id && (
+        <>
+          {" · "}
+          <TrackerName id={file.indexer_id} />
+        </>
+      )}
+      {file.grabbed_at && (
+        <>
+          {" · "}
+          <span className="muted">Grabbed</span> <When at={file.grabbed_at} />
+        </>
+      )}
+      {file.info_hash && (
+        <>
+          {" · "}
+          <span className="muted">Info hash</span> <code>{file.info_hash}</code>
+        </>
+      )}
+    </>
+  );
+}
+
+/** An episode file's facts behind its details mark: where it is, what its headers say, when it came in, Upgrade while one is searched for, and the Release it was placed from. */
+function fileHover(file: TitleFile, names: Names): string {
   const { runtime, picture } = headerLabels(file);
   const upgrade = file.wants_better ? "Upgrade" : undefined;
   const facts = [file.path, runtime, picture, heldHdrLabel(file), momentLabel(file.added_at, Date.now()), upgrade].filter(Boolean).join(" · ");
-  return [facts, ...trackLines(file.tracks).map(({ kind, line }) => `${kind} ${line}`)].join("\n");
+  const grabbed = file.grabbed_at && `Grabbed ${momentLabel(file.grabbed_at, Date.now())}`;
+  const origin = file.release_name && [file.release_name, file.indexer_id && names.tracker(file.indexer_id), grabbed, file.info_hash && `Info hash ${file.info_hash}`].filter(Boolean).join(" · ");
+  return [facts, origin, ...trackLines(file.tracks).map(({ kind, line }) => `${kind} ${line}`)].filter(Boolean).join("\n");
 }
 
 /** How the Title's Profile judges a held film; its Level, or why it meets none, behind a question mark. */

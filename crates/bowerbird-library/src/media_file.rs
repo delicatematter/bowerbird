@@ -8,13 +8,15 @@ use std::time::Duration;
 
 use bowerbird_core::FileNumbering;
 use bowerbird_core::id::{IndexerId, MediaFileId, MediaPathId, PartId, TitleId};
-use bowerbird_core::plugin::{Container, ReadFailure, Tracks, Unchecked, unchecked};
+use bowerbird_core::plugin::{
+    ClientDownloadId, Container, ReadFailure, Tracks, Unchecked, unchecked,
+};
 use bowerbird_core::store::record::{decode, encode};
 use bowerbird_core::store::{StoreError, Tables};
 use bowerbird_core::title::comparable;
 use bowerbird_core::{
-    ExternalIds, Incomplete, Kind, Language, LibraryPath, Longer, Numbering, Part, PartState,
-    Quality, Release, Resolution, Revision, TagOrigin, date,
+    ExternalIds, Incomplete, InfoHash, Kind, Language, LibraryPath, Longer, Numbering, Part,
+    PartState, Quality, Release, Resolution, Revision, TagOrigin, date,
 };
 use bowerbird_wants::{tag, want};
 use rusqlite::{Connection, OptionalExtension, Params};
@@ -716,6 +718,9 @@ pub fn replace_in_place(
             by_hand: false,
             release_name: None,
             indexer_id: None,
+            info_hash: None,
+            info_url: None,
+            grabbed_at: None,
             category_language: None,
             ..old.clone()
         };
@@ -1739,12 +1744,19 @@ pub struct MediaFile {
     pub by_hand: bool,
     /// The Release a Job placed it from; none for an adopted file or one placed before.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[schemars(skip)]
     pub release_name: Option<String>,
     /// The Tracker of that Release: an upgrade ranks it as a Release is ranked.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[schemars(skip)]
     pub indexer_id: Option<IndexerId>,
+    /// That Release's info hash; none when neither the Tracker nor the client stated it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub info_hash: Option<InfoHash>,
+    /// The Tracker's page for that Release, never its download link.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub info_url: Option<String>,
+    /// RFC 3339, UTC: when its Job sent that Release to the download client.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grabbed_at: Option<String>,
     /// That Release's `category_language`: a bare-named dub stays a dub once placed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(skip)]
@@ -1781,13 +1793,33 @@ pub fn record(connection: &Connection, file: &NewMediaFile) -> Result<MediaFileI
     record_with(connection, file, false, None)
 }
 
-/// [`record`] for a file a Job placed from `release`.
-pub fn record_placed(
+/// Where a Job's placed file came from.
+#[derive(Debug, Clone, Copy)]
+pub struct Origin<'a> {
+    pub release: &'a Release,
+    /// The client's id for the Download: a torrent client's is its info hash, which a
+    /// Release from a Tracker that states none still has.
+    pub client_download_id: Option<&'a ClientDownloadId>,
+    pub grabbed_at: Option<&'a str>,
+}
+
+impl<'a> From<&'a Release> for Origin<'a> {
+    fn from(release: &'a Release) -> Self {
+        Self {
+            release,
+            client_download_id: None,
+            grabbed_at: None,
+        }
+    }
+}
+
+/// [`record`] for a file a Job placed.
+pub fn record_placed<'a>(
     connection: &Connection,
     file: &NewMediaFile,
-    release: &Release,
+    origin: impl Into<Origin<'a>>,
 ) -> Result<MediaFileId, StoreError> {
-    record_with(connection, file, false, Some(release))
+    record_with(connection, file, false, Some(origin.into()))
 }
 
 /// [`record`] for a file a person said the film or episode of.
@@ -1802,8 +1834,9 @@ fn record_with(
     connection: &Connection,
     file: &NewMediaFile,
     by_hand: bool,
-    placed_from: Option<&Release>,
+    origin: Option<Origin<'_>>,
 ) -> Result<MediaFileId, StoreError> {
+    let placed_from = origin.map(|origin| origin.release);
     make_room(connection, &file.media_path_id, &file.path, &file.part_id)?;
     let taken_over: Option<MediaFileId> = connection
         .query_row(
@@ -1839,6 +1872,15 @@ fn record_with(
         by_hand,
         release_name: placed_from.map(|release| release.name.clone()),
         indexer_id: placed_from.map(|release| release.indexer_id.clone()),
+        info_hash: origin.and_then(|origin| {
+            (origin.release.info_hash.clone()).or_else(|| {
+                origin
+                    .client_download_id
+                    .and_then(|id| id.as_str().parse().ok())
+            })
+        }),
+        info_url: placed_from.and_then(|release| release.info_url.clone()),
+        grabbed_at: origin.and_then(|origin| origin.grabbed_at.map(str::to_owned)),
         category_language: placed_from.and_then(|release| release.category_language),
     };
     write(connection, &recorded)?;
@@ -2393,6 +2435,11 @@ mod tests {
             "a row stored before reads as unknown"
         );
         assert_eq!(file.indexer_id, None, "so does its Tracker");
+        assert_eq!(
+            (file.info_hash, file.info_url, file.grabbed_at),
+            (None, None, None),
+            "and where it came from"
+        );
     }
 
     #[tokio::test]

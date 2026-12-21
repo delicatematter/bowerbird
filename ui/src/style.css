@@ -2627,7 +2627,8 @@ td.num {
 }
 
 .file-facts .file-path td,
-.file-facts .file-track td {
+.file-facts .file-track td,
+.file-facts .file-origin td {
   height: auto;
   padding-top: 0;
   border-top: 0;
@@ -5152,12 +5153,14 @@ section > table.account-list:last-child {
 
   /* `.stack tr` gives the row its own padding and rule; the path still joins the row above. */
   .file-facts .file-path,
-  .file-facts .file-track {
+  .file-facts .file-track,
+  .file-facts .file-origin {
     padding-top: 0;
     border-top: 0;
   }
 
-  .file-facts .file-path code {
+  .file-facts .file-path code,
+  .file-facts .file-origin code {
     overflow-wrap: anywhere;
   }
 

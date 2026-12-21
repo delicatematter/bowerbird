@@ -160,6 +160,9 @@ pub(crate) struct JobRecord {
     #[serde(default)]
     pub picked: bool,
     pub client_download_id: Option<ClientDownloadId>,
+    /// RFC 3339, UTC: when Fetch added `client_download_id`. None in a record from before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grabbed_at: Option<String>,
     /// RFC 3339, UTC. Set when the Job ends with files placed from a Download left in the
     /// client; cleared once Bowerbird removes it or the client no longer has it.
     pub seeding_since: Option<String>,
@@ -902,6 +905,7 @@ pub(crate) fn start_in(
                 from_feed: Vec::new(),
                 picked: false,
                 client_download_id: None,
+                grabbed_at: None,
                 seeding_since: None,
                 placed: false,
                 searches: 1,
@@ -985,6 +989,7 @@ pub(crate) fn start_picked(
             from_feed: Vec::new(),
             picked: true,
             client_download_id: None,
+            grabbed_at: None,
             seeding_since: None,
             placed: false,
             searches: 1,
@@ -1208,6 +1213,9 @@ pub(crate) fn apply(
         record.client_download_id = None;
         record.listed = None;
     } else if let Some(id) = &transition.client_download_id {
+        if record.client_download_id.as_ref() != Some(id) {
+            record.grabbed_at = Some(date::timestamp(now));
+        }
         record.client_download_id = Some(id.clone());
         // Only Fetch's add states the id; a later re-statement without `listed` would
         // clear it and read a torrent's list again at completion (#1749).
@@ -1316,7 +1324,14 @@ pub(crate) fn apply(
             Vec::new()
         };
         let id = match &record.release {
-            Some(release) => media_file::record_placed(transaction, file, release)?,
+            Some(release) => {
+                let origin = media_file::Origin {
+                    release,
+                    client_download_id: record.client_download_id.as_ref(),
+                    grabbed_at: record.grabbed_at.as_deref(),
+                };
+                media_file::record_placed(transaction, file, origin)?
+            }
             None => media_file::record(transaction, file)?,
         };
         if !transition.retire {
@@ -2831,7 +2846,7 @@ pub(crate) fn offered_moved(
 #[cfg(test)]
 mod tests {
     use bowerbird_core::id::MediaPathId;
-    use bowerbird_core::{DownloadLink, ExternalIds, LibraryPath};
+    use bowerbird_core::{DownloadLink, ExternalIds, InfoHash, LibraryPath};
     use bowerbird_wants::testing;
 
     use super::*;
@@ -2979,6 +2994,93 @@ mod tests {
         let parts = [vec![part_id.clone()]];
         let jobs = start(c, &title_id, &parts, &[release("Dune.Offered")])?;
         Ok((jobs[0].id.clone(), part_id))
+    }
+
+    /// Fetches `release` as `client_id` at `grabbed`, places one file at `placed`, then
+    /// deletes every Job: the file is all that is left.
+    async fn placed_then_pruned(
+        release: Release,
+        client_id: &'static str,
+        grabbed: i64,
+        placed: i64,
+    ) -> bowerbird_library::MediaFile {
+        let dir = tempfile::tempdir().unwrap();
+        testing::store(&dir)
+            .call(move |c| {
+                let (id, part_id) = started(c)?;
+                let client_download_id = Some(ClientDownloadId::new(client_id));
+                let fetched = Transition {
+                    release: Some(release),
+                    client_download_id: client_download_id.clone(),
+                    part_state: PartState::Downloading,
+                    ..transition(Stage::Fetch)
+                };
+                apply(c, &get(c, &id)?.job, fetched, None, grabbed)?;
+                let file = NewMediaFile::new(
+                    part_id.clone(),
+                    MediaPathId::new("movies"),
+                    LibraryPath::new("Dune (2021)/Dune.2021.1080p.WEB-DL-GRP.mkv"),
+                    8_000_000_000,
+                );
+                // Place states the same Download again: the grab keeps its time.
+                let ended = Transition {
+                    state: JobState::Succeeded,
+                    part_state: PartState::Available,
+                    client_download_id,
+                    media_files: vec![file],
+                    ..transition(Stage::Place)
+                };
+                apply(c, &get(c, &id)?.job, ended, None, placed)?;
+                c.execute_batch("DELETE FROM step_result; DELETE FROM job_part; DELETE FROM job;")?;
+                Ok(media_file::live(c, &part_id)?.remove(0))
+            })
+            .await
+            .unwrap()
+    }
+
+    /// A placed file keeps its Release, Tracker, info hash, details page and grab time
+    /// once its Job is gone.
+    #[tokio::test]
+    async fn a_placed_file_keeps_where_it_came_from_after_its_job_is_pruned() {
+        let release = Release {
+            info_url: Some("https://tracker.example/details/42".into()),
+            ..release("Dune.2021.1080p.WEB-DL-GRP")
+        };
+        let file = placed_then_pruned(release, "client-id", 1_781_258_115, 1_781_260_000).await;
+        assert_eq!(
+            file.release_name.as_deref(),
+            Some("Dune.2021.1080p.WEB-DL-GRP")
+        );
+        assert_eq!(file.indexer_id, Some(IndexerId::new("tracker")));
+        assert_eq!(
+            file.info_hash.as_ref().map(InfoHash::as_str),
+            Some("0123456789abcdef0123456789abcdef01234567"),
+            "the Tracker's hash, not the client's id"
+        );
+        assert_eq!(
+            file.info_url.as_deref(),
+            Some("https://tracker.example/details/42")
+        );
+        assert_eq!(
+            file.grabbed_at,
+            Some(date::timestamp(1_781_258_115)),
+            "when Fetch added it, not when it was placed"
+        );
+    }
+
+    /// A Tracker that states no hash: a torrent client's id for the Download is it.
+    #[tokio::test]
+    async fn a_placed_file_takes_its_info_hash_from_the_client_when_the_tracker_gave_none() {
+        let hash = "89abcdef0123456789abcdef0123456789abcdef";
+        let unhashed = Release {
+            info_hash: None,
+            ..release("Dune.2021.1080p.WEB-DL-GRP")
+        };
+        let file = placed_then_pruned(unhashed.clone(), hash, 1, 2).await;
+        assert_eq!(file.info_hash.as_ref().map(InfoHash::as_str), Some(hash));
+        let file = placed_then_pruned(unhashed, "not-a-hash", 1, 2).await;
+        assert_eq!(file.info_hash, None, "another client's id is no hash");
+        assert_eq!(file.info_url, None);
     }
 
     /// A cancel reads back as stored, and a record without one has none (#1517).

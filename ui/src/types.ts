@@ -4227,6 +4227,8 @@ export type TitleFile = {
   bytes: number;
   /** For a `cut_short` file: the size its container says the whole file is. */
   declared_bytes?: number | null;
+  /** RFC 3339, UTC: when its Job sent that Release to the download client. */
+  grabbed_at?: string | null;
   /**
    * Its HDR is not known: no read of its headers has worked, and its name states none.
    * `quality.hdr` is then null without meaning SDR (#2391).
@@ -4234,6 +4236,12 @@ export type TitleFile = {
   hdr_unread: boolean;
   height?: number | null;
   id: MediaFileId;
+  /** The Tracker of that Release: an upgrade ranks it as a Release is ranked. */
+  indexer_id?: IndexerId | null;
+  /** That Release's info hash; none when neither the Tracker nor the client stated it. */
+  info_hash?: InfoHash | null;
+  /** The Tracker's page for that Release, never its download link. */
+  info_url?: string | null;
   /**
    * The Level of the Title's Profile its Part's file meets, 1 the best; null without a
    * Profile, or when it meets none.
@@ -4250,6 +4258,8 @@ export type TitleFile = {
   /** 1, 2, ... for a film stored in several files (cd1, cd2): together they are its file. */
   piece: number | null;
   quality: Quality;
+  /** The Release a Job placed it from; none for an adopted file or one placed before. */
+  release_name?: string | null;
   revision: Revision;
   running_seconds?: number | null;
   /**
