@@ -94,7 +94,7 @@ export function ReleasePicker(props: { list: ReleaseListOutput } & Choice) {
                     {!release.compared?.length && <Help text={release.reason ?? undefined} about={release.ruled_out} />}
                   </>
                 ) : undefined,
-              extra: <Comparisons compared={release.compared ?? []} />,
+              extra: release.compared?.length ? <Comparisons compared={release.compared} /> : undefined,
               action: (
                 <button
                   ref={asked === release.name ? confirm.opener : undefined}

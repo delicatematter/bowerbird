@@ -22,7 +22,7 @@ export type ReleaseRowView = {
   fewSeeders: boolean;
   /** A reason with no number, drawn as a red tag. */
   reason?: ReactNode;
-  /** After the name: what it is compared against. */
+  /** Under the row, outside its look: what it is compared against. */
   extra?: ReactNode;
   action?: ReactNode;
   onToggle?: () => void;
@@ -54,6 +54,11 @@ export function ReleaseTable(props: { rows: ReleaseRowView[]; quality: boolean; 
         {ordered(rows).map((row) => (
           <Fragment key={row.name}>
             <Row row={row} quality={quality} score={score} action={action !== undefined} />
+            {row.extra && (
+              <tr className="release-table-more">
+                <td colSpan={columns}>{row.extra}</td>
+              </tr>
+            )}
             {row.open && row.expansion && (
               <tr className="release-table-more">
                 <td colSpan={columns}>{row.expansion}</td>
@@ -88,7 +93,6 @@ function Row({ row, quality, score, action }: { row: ReleaseRowView; quality: bo
           <ReleaseName name={row.name} />
         )}
         {!quality && reason}
-        {row.extra}
       </td>
       <td>{row.tracker}</td>
       <td className="num">{row.sizeText}</td>
