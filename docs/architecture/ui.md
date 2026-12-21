@@ -507,7 +507,7 @@ A list of things (Compare connections, Jellyfin servers, users) is rows with not
 **Revisit if:** a sign needs more than a word and a link, such as Undo.
 
 ### A Test or Check spins in its row; the row's state word is its answer
-**Chose:** every Test and Check button is `TestButton` (`ui/src/test-button.tsx`). While it asks, a spinner covers its word at the button's own size, and it is busy, not disabled. The answer is the state word its row or page already shows (Answering, Not answering, Failed with a `?`); the notice says nothing.
+**Chose:** every Test and Check button is `ButtonSecondary` with `ask` (`ui/src/button.tsx`). While it asks, a spinner covers its word at the button's own size, and it is busy, not disabled. The answer is the state word its row or page already shows (Answering, Not answering, Failed with a `?`); the notice says nothing.
 **Over:** the notice saying "Tested qBittorrent · Not set up" (#2192); the word turning to Testing, which resized the button and moved what stood beside it.
 **Because:** design language rules 25 and 34 (#2978). The spinner is the sign that a click whose answer matches the page still ran. A disabled button is drawn faded and reads as unavailable.
 **Revisit if:** a row has no state word for a Test's answer.

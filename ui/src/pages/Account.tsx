@@ -6,7 +6,7 @@ import { BinButton } from "../bin";
 import { Confirm, useConfirm } from "../confirm";
 import { session, signIn } from "../auth";
 import { FieldError, PinnedText, RequiredMark, useDraft, useShown } from "../fields";
-import { AddButton } from "../add-button";
+import { ButtonPrimary } from "../button";
 import { Dialog } from "../form";
 import { followSession, type LiveMessage } from "../live";
 import type { SessionState, Token, TokenListOutput, User, UserListOutput } from "../types";
@@ -194,7 +194,7 @@ function Users({ user }: { user: User }) {
             Users <Help tip="users" about="Users" />
           </>
         }
-        add={<AddButton thing="user" onClick={() => setAdding(true)} />} />
+        add={<ButtonPrimary label="Add User" onClick={() => setAdding(true)}>Add</ButtonPrimary>} />
       {methods.status === "ready" && (
         <dl className="fields">
           <dt>Methods</dt>

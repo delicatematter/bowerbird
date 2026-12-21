@@ -14,14 +14,13 @@ import { refusalWords as scanRefusalWords } from "../scan";
 import { AddressCell } from "../address-cell";
 import { DraftProvider, FieldEditor, Input, NotSetUp, PinnedText, useSecretList, FieldError, FieldKey, HelpMark, type InForce, RequiredMark, SecretNamesUnder, errorLookup, useDraft, useShown, type Access } from "../fields";
 import { defaults, same } from "../draft";
-import { AddButton } from "../add-button";
 import { DraftDialog, DraftPage } from "../form";
 import { ListHead, SettingsGroup } from "../page-head";
 import { ExplainPanel } from "../explain-placement";
 import { useFocusBack } from "../panel";
 import { Switch } from "../switch";
 import { ReachedState, askRow, useReachTest } from "../reach";
-import { TestButton } from "../test-button";
+import { ButtonPrimary, ButtonSecondary } from "../button";
 import { at, withAt } from "../tree";
 import type { LiveMessage } from "../live";
 import HOMES from "../settings-homes.json";
@@ -617,7 +616,7 @@ export function ConfigList({ kind }: { kind: string }) {
   const many = configKindMany(kind) ?? kind;
   const empty = list.status === "ready" && (list.value.kinds[0]?.items ?? []).length === 0;
   const tip = `connections.${kind}`;
-  const head = <ListHead title={tipText(tip) ? <>{many} <Help tip={tip} about={many} /></> : many} add={<AddButton thing={one} quiet={empty} onClick={() => setOpen({})} />} />;
+  const head = <ListHead title={tipText(tip) ? <>{many} <Help tip={tip} about={many} /></> : many} add={empty ? <ButtonSecondary label={`Add ${one}`} onClick={() => setOpen({})}>Add</ButtonSecondary> : <ButtonPrimary label={`Add ${one}`} onClick={() => setOpen({})}>Add</ButtonPrimary>} />;
   if (list.status !== "ready") {
     return (
       <>
@@ -685,7 +684,7 @@ function TestedRows(props: { kind: string; items: Item[]; onEdit: (id: string) =
               onEdit={() => props.onEdit(file.id)}
               address={addressOf(file)}
               state={<ReachedState reached={answer && answersOf(answer)[file.id]} testing={testing} />}
-              test={<TestButton label={`Test ${file.id}`} ask={askRow(test, (tested) => answersOf(tested)[file.id])} />}
+              test={<ButtonSecondary label={`Test ${file.id}`} ask={askRow(test, (tested) => answersOf(tested)[file.id])}>Test</ButtonSecondary>}
             />
           ))}
         </tbody>
@@ -1152,7 +1151,7 @@ export function MediaPaths(props: { kinds?: readonly string[] }) {
             <button type="button" aria-pressed={explained} onClick={() => setExplained(!explained)}>
               {explained ? EXPLAIN_LABEL.shut : EXPLAIN_LABEL.open}
             </button>
-            {addable && <AddButton thing="Media path" onClick={() => setOpen({})} />}
+            {addable && <ButtonPrimary label="Add Media path" onClick={() => setOpen({})}>Add</ButtonPrimary>}
           </>
         }
       />
@@ -1806,9 +1805,8 @@ export function Rules(props: {
             ))}
           </ul>
         )}
-        <AddButton
-          thing="rule"
-          quiet
+        <ButtonSecondary
+          label="Add rule"
           onClick={() => {
             const key = next.current++;
             setKeys([...rowKeys, key]);
@@ -1816,7 +1814,9 @@ export function Rules(props: {
             // Kind not picked yet: a save refuses it at its row.
             onChange([...rules, {} as PlacementRule]);
           }}
-        />
+        >
+          Add
+        </ButtonSecondary>
         {props.errors.map((error) => (
           <FieldError key={error}>{error}</FieldError>
         ))}

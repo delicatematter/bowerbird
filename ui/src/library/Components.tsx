@@ -1,9 +1,9 @@
 // The component library: every shared part drawn from fixed sample data, with its name and import. Not in the menu;
 // docs/components.md points here. A part shown here is the one the pages use.
 import { useState, type ReactNode } from "react";
-import { AddButton } from "../add-button";
 import { Banner } from "../banner";
 import { BinButton } from "../bin";
+import { ButtonDanger, ButtonLink, ButtonPrimary, ButtonSecondary } from "../button";
 import { Check } from "../check";
 import { ColumnTable, Th } from "../columns";
 import { Bar, Empty, ErrorBox, KindTag, Loading, Spinner, StatePill, Tags } from "../common";
@@ -15,7 +15,6 @@ import { Choice, FilterBar, FilterChips, TextFilter } from "../paged-list";
 import { ReleaseTable, type ReleaseRowView } from "../release-table";
 import { Segment, Segmented } from "../segmented";
 import { Switch } from "../switch";
-import { TestButton } from "../test-button";
 import { TitleCard } from "../title-card";
 import type { TitleSummary } from "../types";
 import { GB, HOURS } from "../units";
@@ -24,14 +23,14 @@ import sample from "./sample.json";
 
 
 const TYPES = ["display", "h1", "title", "h2", "name", "body", "control", "small", "tiny", "code", "entry"] as const;
-const TONES = ["ink", "dim", "faint", "trouble", "attention", "warning", "success", "accent"] as const;
+const TONES = ["primary", "info", "accent", "attention", "error", "success", "result", "pending"] as const;
 
 function Part({ name, from, children }: { name: string; from: string; children: ReactNode }) {
   return (
     <div className="part">
       <div className="part-head">
-        <span className="type-control tone-ink">{name}</span>
-        <code className="type-code tone-faint">{from}</code>
+        <span className="type-control tone-primary">{name}</span>
+        <code className="type-code tone-info">{from}</code>
       </div>
       <div className="part-body">{children}</div>
     </div>
@@ -78,8 +77,8 @@ export function Components() {
           <div className="part-rows">
             {TYPES.map((type) => (
               <div key={type} className="part-row">
-                <code className="type-code tone-faint">type-{type}</code>
-                <span className={`type-${type} tone-ink`}>Glass Harbour 2160p</span>
+                <code className="type-code tone-info">type-{type}</code>
+                <span className={`type-${type} tone-primary`}>Glass Harbour 2160p</span>
               </div>
             ))}
           </div>
@@ -88,7 +87,7 @@ export function Components() {
           <div className="part-rows">
             {TONES.map((tone) => (
               <div key={tone} className="part-row">
-                <code className="type-code tone-faint">tone-{tone}</code>
+                <code className="type-code tone-info">tone-{tone}</code>
                 <span className={`type-body tone-${tone}`}>Glass Harbour 2160p</span>
               </div>
             ))}
@@ -97,18 +96,21 @@ export function Components() {
       </Section>
 
       <Section title="Controls">
-        <Part name="button" from="style.css">
+        <Part name="ButtonPrimary" from="button.tsx">
+          <ButtonPrimary>Save</ButtonPrimary>
+        </Part>
+        <Part name="ButtonSecondary" from="button.tsx">
           <div className="part-line">
-            <button type="button">Scan</button>
-            <button type="button" disabled>
-              Scan
-            </button>
+            <ButtonSecondary>Scan</ButtonSecondary>
+            <ButtonSecondary disabled>Scan</ButtonSecondary>
+            <ButtonSecondary ask={() => new Promise((done) => setTimeout(done, 1500))}>Test</ButtonSecondary>
           </div>
         </Part>
-        <Part name="button.primary" from="style.css">
-          <button type="button" className="primary">
-            Save
-          </button>
+        <Part name="ButtonDanger" from="button.tsx">
+          <ButtonDanger>Delete</ButtonDanger>
+        </Part>
+        <Part name="ButtonLink" from="button.tsx">
+          <ButtonLink>Clear filters</ButtonLink>
         </Part>
         <Part name=".control-small" from="style.css">
           <div className="part-line">
@@ -117,25 +119,6 @@ export function Components() {
               Edit
             </button>
           </div>
-        </Part>
-        <Part name="button.link" from="style.css">
-          <button type="button" className="link">
-            Clear filters
-          </button>
-        </Part>
-        <Part name="button.danger" from="style.css">
-          <button type="button" className="danger">
-            Delete
-          </button>
-        </Part>
-        <Part name="AddButton" from="add-button.tsx">
-          <div className="part-line">
-            <AddButton thing="a Tracker" onClick={() => undefined} />
-            <AddButton quiet onClick={() => undefined} />
-          </div>
-        </Part>
-        <Part name="TestButton" from="test-button.tsx">
-          <TestButton ask={() => new Promise((done) => setTimeout(done, 1500))} />
         </Part>
         <Part name="BinButton" from="bin.tsx">
           <BinButton label="Delete Example" />

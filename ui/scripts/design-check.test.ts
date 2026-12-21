@@ -71,7 +71,7 @@ function inlineViolations(source: string): string[] {
 }
 
 /** Styles: text takes a type style and a tone (docs/design-language.md, Styles); only the Styles block sets face, size and tracking. */
-const TONES = /^(var\(--(ink|dim|faint|red-text|edited|attention|warning|success|accent|selected-ink|recommended-ink)\)|inherit|transparent|currentColor|Canvas|CanvasText)( !important)?;$/;
+const TONES = /^(var\(--(ink|dim|faint|error|pending|result|attention|success|accent|selected-ink|recommended-ink)\)|inherit|transparent|currentColor|Canvas|CanvasText)( !important)?;$/;
 
 function styleViolations(css: string): string[] {
   const found: string[] = [];

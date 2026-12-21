@@ -2,7 +2,7 @@
 // edits wait in one Draft until its Save sends them all in one settings_save.
 import { createContext, Fragment, useContext, useEffect, useId, useState, type KeyboardEvent, type ReactNode } from "react";
 import { call, type OperationError } from "./api";
-import { AddButton } from "./add-button";
+import { ButtonSecondary } from "./button";
 import { BinButton } from "./bin";
 import { ErrorBox, announceChange, toOperationError, useCopy, useLoad, withCode } from "./common";
 import { ProfileSelect } from "./profile-select";
@@ -1075,7 +1075,7 @@ function ListInput(props: {
         disabled={props.disabled}
       />
     ) : (
-      <AddButton quiet thing={`to ${props.label}`} disabled={props.disabled} onClick={() => props.onChange(rowAdded(items, item))} />
+      <ButtonSecondary label={`Add to ${props.label}`} disabled={props.disabled} onClick={() => props.onChange(rowAdded(items, item))}>Add</ButtonSecondary>
     );
   if (item.shape === "group") {
     return (
@@ -1317,7 +1317,7 @@ function AddBox(props: {
           ))}
         </datalist>
       )}
-      <AddButton quiet thing={props.what} label={props.what ? `Add ${props.what}` : undefined} disabled={!ok} onClick={add} />
+      <ButtonSecondary disabled={!ok} onClick={add}>{props.what ? `Add ${props.what}` : "Add"}</ButtonSecondary>
     </div>
   );
 }

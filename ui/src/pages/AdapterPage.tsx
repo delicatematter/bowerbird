@@ -12,7 +12,7 @@ import { FormPage, Refusals } from "../form";
 import { HintScope } from "../help";
 import { PageHead } from "../page-head";
 import { Link, redirect, useLocation } from "../router";
-import { TestButton } from "../test-button";
+import { ButtonSecondary } from "../button";
 import { TrackerNames, useAdapterList } from "../tracker-names";
 import type {
   AdapterCheckOutput,
@@ -157,7 +157,7 @@ function AdapterForm({ id: address, from, saved }: { id: string; from?: string; 
     ),
     side: (
       <span className="adapter-actions">
-        <TestButton verb="Check" label={`Check ${name}`} ask={check} />
+        <ButtonSecondary label={`Check ${name}`} ask={check}>Check</ButtonSecondary>
         {!adding && (
           <Link to={duplicatePage(source)} className="button">
             Duplicate

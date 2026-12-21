@@ -9,7 +9,7 @@ import { Help } from "../help";
 import { liveSummary, rereadsDownloadList, useNow } from "../live";
 import { MoreOnScroll, usePagedList } from "../paged-list";
 import { Link } from "../router";
-import { TestButton } from "../test-button";
+import { ButtonSecondary } from "../button";
 import type { DownloadListOutput, DownloadSummary } from "../types";
 import { CLIENT_STATE_WORDS, DOWNLOAD_CLIENT_NAME, DOWNLOAD_WORDS, PART_STATE_LABEL, REMOVED_LABEL, TEST_FAILED, clientTone, downloadTone, downloadWord, nameAndYear, pillClass, shownError } from "../words";
 
@@ -89,7 +89,7 @@ export function ClientHeadOf({ title, savesFirst, shown }: ClientHeadProps & { s
   };
   return (
     <>
-      <PageHead title={title} summary={<ClientPill client={tested ?? shown} />} actions={<TestButton disabled={edited && !savesFirst} ask={test} />} />
+      <PageHead title={title} summary={<ClientPill client={tested ?? shown} />} actions={<ButtonSecondary disabled={edited && !savesFirst} ask={test}>Test</ButtonSecondary>} />
       {failed && <ErrorBox error={failed} />}
     </>
   );

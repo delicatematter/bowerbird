@@ -7,14 +7,13 @@ import { ADDRESS_PLACEHOLDER, SOURCES, connectionSave, type Source } from "../co
 import { BinButton } from "../bin";
 import { Confirm, useConfirm } from "../confirm";
 import { FieldError, FieldKey, HelpMark, useSecretList } from "../fields";
-import { AddButton } from "../add-button";
 import { Dialog } from "../form";
 import { Help } from "../help";
 import { ListHead } from "../page-head";
 import { SecretBox } from "../secret-box";
 import { AddressCell } from "../address-cell";
 import { ReachedState, askRow, useReachTest } from "../reach";
-import { TestButton } from "../test-button";
+import { ButtonPrimary, ButtonSecondary } from "../button";
 import { at } from "../tree";
 import type { CompareTestOutput, Field, SecretListOutput, SettingsGetOutput, SettingsSaveOutput } from "../types";
 import { fieldAt, useSettings } from "./SettingsBlocks";
@@ -54,7 +53,7 @@ export function CompareConnections() {
             Compare connections <Help tip="connections.compare" about="Compare connections" />
           </>
         }
-        add={!loaded && missing.length > 0 && <AddButton thing="Compare connection" quiet={stored.length === 0} onClick={() => setOpen({})} />}
+        add={!loaded && missing.length > 0 && (stored.length === 0 ? <ButtonSecondary label="Add Compare connection" onClick={() => setOpen({})}>Add</ButtonSecondary> : <ButtonPrimary label="Add Compare connection" onClick={() => setOpen({})}>Add</ButtonPrimary>)}
       />
       {loaded?.status === "failed" ? (
         <ErrorBox error={loaded.error} />
@@ -150,7 +149,7 @@ function ConnectionRow(props: {
           </Confirm>
         ) : (
           <>
-            <TestButton label={`Test ${name}`} ask={ask} />
+            <ButtonSecondary label={`Test ${name}`} ask={ask}>Test</ButtonSecondary>
             {connection.pinned ? (
               <span>
                 Pinned <Help text={connection.pinned} about={`${name} pinned`} />

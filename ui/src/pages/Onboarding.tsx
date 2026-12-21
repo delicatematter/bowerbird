@@ -13,7 +13,7 @@ import { Link, navigate, useLocation } from "../router";
 import { say, sayDone } from "../notice";
 import { ScanHead } from "../scan";
 import { Switch } from "../switch";
-import { TestButton } from "../test-button";
+import { ButtonSecondary } from "../button";
 import { Named, useNames, useTrackerList } from "../tracker-names";
 import type {
   ClientState,
@@ -610,7 +610,7 @@ function ImportStep({ onNext, skip }: { onNext: () => void; skip: SkipButton }) 
       )}
       {save.error && <ErrorBox error={save.error} />}
       <p className="actions">
-        <TestButton verb="Check" disabled={busy === "import" || state.running || save.pending} ask={check} />{" "}
+        <ButtonSecondary disabled={busy === "import" || state.running || save.pending} ask={check}>Check</ButtonSecondary>{" "}
         <button type="submit" className="primary" disabled={busy !== undefined || state.running || save.pending}>
           Import
         </button>{" "}

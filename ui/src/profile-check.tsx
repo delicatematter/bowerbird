@@ -4,7 +4,7 @@ import { call, type OperationError } from "./api";
 import { ErrorBox, fieldOf, toOperationError } from "./common";
 import { FieldError, namedChoice, UnitInput } from "./fields";
 import { GB, MINUTES } from "./units";
-import { TestButton } from "./test-button";
+import { ButtonSecondary } from "./button";
 import type { Profile, ProfileCheckOutput, Title, TitleListOutput } from "./types";
 import { A_NUMBER, choiceWords, nameAndYear, qualityLabel, sizeBytes, spanLabel, spanSeconds, NO_SUCH_TITLE, NOT_TAKEN_LABEL, SIZE_IN_GB, TAKEN_LEVEL_LABEL, TEST_FAILED } from "./words";
 
@@ -161,7 +161,7 @@ export function Check({ profile, draft }: { profile: string; draft?: Profile }) 
           titleRefused ? NO_SUCH_TITLE : undefined,
         )}
         <div className="toolbar">
-          <TestButton ref={button} verb="Check" disabled={!name.trim()} ask={check} />
+          <ButtonSecondary ref={button} disabled={!name.trim()} ask={check}>Check</ButtonSecondary>
         </div>
       </div>
       {error && !runningRefused && <ErrorBox error={error} />}

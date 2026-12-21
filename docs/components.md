@@ -10,7 +10,7 @@ Paths are under `ui/src/`.
 |---|---|---|---|
 | Small control | A button or field inside a row, card or tag editor | `.control-small` (the rule lists the places that take it) | `--control-s` `--type-s` |
 | Type style | Face, size and tracking of any text ([Styles](design-language.md#styles)) | `.type-display` `.type-h1` `.type-title` `.type-h2` `.type-name` `.type-body` `.type-control` `.type-small` `.type-tiny` `.type-code` `.type-entry` | `--type-*` `--display` `--text` `--mono` |
-| Tone | Color of any text | `.tone-ink` `.tone-dim` `.tone-faint` `.tone-trouble` `.tone-attention` `.tone-warning` `.tone-success` `.tone-accent` | the text tokens |
+| Tone | Color of any text | `.tone-primary` `.tone-info` `.tone-accent` `.tone-attention` `.tone-error` `.tone-success` `.tone-result` `.tone-pending` | the text tokens |
 
 ## Page frame
 
@@ -19,20 +19,20 @@ Paths are under `ui/src/`.
 | Page head | A page's h1, its summary value, actions at the right, tabs below | `PageHead` from `page-head.tsx` | `--space-4` `--space-6` `--space-7` |
 | List head | A list's h2 with its `Add` at the right | `ListHead` from `page-head.tsx` | `--type-s` `--mono` `--control-s` |
 | Settings group | A group of settings: h2 above, rows in one panel | `SettingsGroup` from `page-head.tsx` | `--panel` `--raised` `--line-faint` `--radius` `--type-l` |
-| Banner | What keeps Bowerbird from working, on every page | `Banner` from `banner.tsx`; `HardErrors` from `hard-errors.tsx` draws it in `App` | `--red-ground` `--red` `--red-dim` `--red-text` |
+| Banner | What keeps Bowerbird from working, on every page | `Banner` from `banner.tsx`; `HardErrors` from `hard-errors.tsx` draws it in `App` | `--red-ground` `--red` `--red-dim` `--error` |
 | Toast | The word after an action is done | `say`, `sayDone`, `sayChanged` from `notice.tsx` | `--sunken` `--ink` `--radius` `--type-m` |
 
 ## Settings rows
 
 | Pattern | Use for | Import | Tokens |
 |---|---|---|---|
-| Setting row | One config key, its control and its `?` | `FieldEditor`, `FieldKey` from `fields.tsx` | `--key-col` `--line-faint` `--mono` `--edited` |
-| Save and Cancel | A page or dialog that collects edits | `DraftProvider` from `fields.tsx`; `SaveCancel` from `save-cancel.tsx` | `--edited` |
+| Setting row | One config key, its control and its `?` | `FieldEditor`, `FieldKey` from `fields.tsx` | `--key-col` `--line-faint` `--mono` `--pending` |
+| Save and Cancel | A page or dialog that collects edits | `DraftProvider` from `fields.tsx`; `SaveCancel` from `save-cancel.tsx` | `--pending` |
 | Secret field | Any password, key or token: empty or dots | `SecretBox` from `secret-box.tsx` | input tokens |
 | Unit after input | A number with its unit after the box | `UnitInput` from `fields.tsx`; units from `units.ts` | `--mono` `--faint` `--type-s` |
 | Duration field | A length of time; the unit is a menu | `UnitInput` with a time unit (`unitOf`, `units.ts`) | as above, plus `--chevron` |
-| Add and Remove rows | A list value edited in its row | `AddButton` with `quiet` from `add-button.tsx`; `BinButton` with `remove` from `bin.tsx` | `--dim` `--red-text` `--raised` |
-| Error under a field | A refusal tied to one key | `FieldError` from `fields.tsx` | `--red-text` |
+| Add and Remove rows | A list value edited in its row | `ButtonSecondary` from `button.tsx`; `BinButton` with `remove` from `bin.tsx` | `--dim` `--error` `--raised` |
+| Error under a field | A refusal tied to one key | `FieldError` from `fields.tsx` | `--error` |
 | Required mark | A key that must be given | `RequiredMark` from `fields.tsx` | `--ink` |
 
 ## Controls
@@ -45,11 +45,12 @@ Paths are under `ui/src/`.
 | Segmented tabs | One of a few views or filters; `radio` where one is always chosen | `Segmented`, `Segment` (`count`) from `segmented.tsx` | `--panel` `--line` `--radius` `--control-s` `--dim` `--row-alt` `--selected` `--selected-ink` |
 | Primary button | The one main action of a place | `button.primary` | `--white` `--black` `--raised` `--line-strong` |
 | Link button | A quiet action that reads as a link | `button.link` | `--faint` `--dim` `--raised` |
-| Add | Opens a list's add form | `AddButton` from `add-button.tsx` | `button.primary` tokens |
-| Delete bin | Deletes a row; gray, red on hover | `BinButton` from `bin.tsx` | `--dim` `--red-text` |
+| Primary button | The page's one main action, an Add over a list | `ButtonPrimary` from `button.tsx` | `--ink` `--selected-ink` |
+| Secondary button | Any other action; with `ask`, a Test or Check that spins while it runs | `ButtonSecondary` from `button.tsx` | `--raised` `--line` |
+| Danger and link buttons | The one red delete; a quiet word | `ButtonDanger`, `ButtonLink` from `button.tsx` | `--red` `--dim` |
+| Delete bin | Deletes a row; gray, red on hover | `BinButton` from `bin.tsx` | `--dim` `--error` |
 | Reset glyph | Puts a value back; the one wordless button | `ResetIconButton` from `icons.tsx` | `--dim` `--ink` |
-| Test or Check | A row action with a spinner while it runs | `TestButton` from `test-button.tsx` | `--line-bright` `--ink` `--radius-round` |
-| Destroy | Asks, then deletes; the one red button | `useConfirm`, `Confirm` from `confirm.tsx` | `--red` `--red-text` `--white` |
+| Destroy | Asks, then deletes; the one red button | `useConfirm`, `Confirm` from `confirm.tsx` | `--red` `--error` `--white` |
 
 ## Hints and states
 
@@ -59,7 +60,7 @@ Paths are under `ui/src/`.
 | Hint on a key | The `?` beside a settings key | `HelpMark` from `fields.tsx` | as `Help` |
 | Hint on a column | A column head's word on hover | `Th` (`tip`) from `columns.tsx` | as `Help` |
 | Error box | A refusal, its whole message as text; `children` for lines that are not one error | `ErrorBox` from `common.tsx` | `--red-ground` `--red` `--red-dim` `--radius` |
-| State word | One capitalized state word | `StatePill`, `WantPill` from `common.tsx`; words in `words.ts` | `--type-s` `--ink` `--dim` `--red-text` |
+| State word | One capitalized state word | `StatePill`, `WantPill` from `common.tsx`; words in `words.ts` | `--type-s` `--ink` `--dim` `--error` |
 | Loading | Where a fetched result will be | `Loading` from `common.tsx` | `--faint` |
 | Spinner | Something running where no word fits | `Spinner` from `common.tsx` | `--line` `--beam` |
 | Empty list | "No <things>" and at most one action | `Empty`, `NoMatches` from `common.tsx` | `--panel` `--line-faint` `--radius` `--dim` |
@@ -72,7 +73,7 @@ Paths are under `ui/src/`.
 | Fixed-column table | A list of things; columns keep their widths | `ColumnTable`, `Columns` from `columns.tsx` | `--row` `--row-alt` `--row-hover` `--selected` |
 | Table look | Any table | `table.list` (things) or `table.data` (facts); `stack` stacks on narrow screens | `--panel` `--line-faint` `--radius`; rows as above |
 | Connection columns | Name, Address, State; a Secret shows only under Advanced | `ColumnTable` with `CONNECTION_COLUMNS` from `columns.tsx`; `AddressCell` from `address-cell.tsx` | `--row` `--row-alt` |
-| Release table | Releases to choose from; held and taken by look | `ReleaseTable` from `release-table.tsx` | `--selected` `--recommended` `--faint` `--red-text` `--red-dim` |
+| Release table | Releases to choose from; held and taken by look | `ReleaseTable` from `release-table.tsx` | `--selected` `--recommended` `--faint` `--error` `--red-dim` |
 | Held against chosen | A decision's reason line over its table, open: only the facts that differ, never the Tracker; a show's episodes averaged to one per season (`bySeason`, `comparison-season.ts`) | `Comparisons`, `FileCompared`, `HeldFacts` from `comparison.tsx` | `.comparison-table`: `--raised` `--ink` header, `--line-strong` rule after the fact column and between the sides, `--dim` cells, the deciding row `--ink` |
 | Toolbar | Search box, sort, `Filters` | `FilterBar`, `Choice`, `TextFilter`, `FilterChips`, `usePagedList`, `MoreOnScroll` from `paged-list.tsx` | `--control-s` `--type-s` `--selected` |
 | Open and close list | A list with a chevron, eight rows then scroll | `TaskBar` from `task-bar.tsx` | `--chevron` `--row-height-tight` |

@@ -6,7 +6,7 @@ import { call } from "../api";
 import { PageHead } from "../page-head";
 import { When, Empty, ErrorBox, ItemTrouble, Loading, SeedingWords, useAction, useLoad } from "../common";
 import { Confirm, useConfirm } from "../confirm";
-import { AddButton } from "../add-button";
+import { ButtonPrimary } from "../button";
 import { Help } from "../help";
 import type { LiveMessage } from "../live";
 import { Link, navigate } from "../router";
@@ -58,7 +58,7 @@ export function Trackers() {
   const configured = useConfigList("tracker");
   const feeds = useFeeds();
   const head = (count?: ReactNode) => (
-    <PageHead title="Trackers" summary={count} actions={<AddButton thing="Tracker" onClick={() => navigate(trackerPage())} />} />
+    <PageHead title="Trackers" summary={count} actions={<ButtonPrimary label="Add Tracker" onClick={() => navigate(trackerPage())}>Add</ButtonPrimary>} />
   );
   if (listed.status === "failed") return <ErrorBox error={listed.error} />;
   if (adapterList.status === "failed") return <ErrorBox error={adapterList.error} />;

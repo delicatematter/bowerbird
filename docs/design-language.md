@@ -15,14 +15,14 @@ Every page follows these rules. Each names what implements it. `design-check` (`
 6. On or off is the `Switch`, the sliding switch that is red when on ; a number is an input with its unit after it.
    `Switch` (ui/src/switch.tsx), red when on.
 7. An edited row carries the edited mark, and the mark is red: a change that is pending and not applied is marked red on every page, the edited mark of a row or a cell and a count of pending changes alike. An error stays told apart by its word and its box. A page saves the way every other Settings page saves.
-   `FieldEditor` (`.field.changed`); the red is `--edited` (ui/src/style.css), read by `.field.changed`, `tr.changed`, `.changed-count` and the Organizer's marks; `DraftProvider` (fields.tsx) and `SaveCancel` (ui/src/save-cancel.tsx).
+   `FieldEditor` (`.field.changed`); the red is `--pending` (ui/src/style.css), `.tone-pending` as text,, read by `.field.changed`, `tr.changed`, `.changed-count` and the Organizer's marks; `DraftProvider` (fields.tsx) and `SaveCancel` (ui/src/save-cancel.tsx).
 8. A hint is one plain sentence behind a `?`, a line has at most one `?`, and a hint never mentions a default or that nothing is saved.
 8a. A hint says what the key does not say; a key that explains itself has no `?`.
    `Help` (ui/src/help.tsx); `HelpMark`, `StateMarks` (fields.tsx).
 9. The page surface holds no explanatory text.
    `copy-check` (ui/scripts/copy-check.mjs).
 10. A list of things (connections, Media paths, rules) is the shared table: lists share their columns, columns never change over time, the add control reads `Add`, and the delete control is the gray bin that turns red on a click.
-    `ColumnTable` (ui/src/columns.tsx); one connection table: `CONNECTION_COLUMNS` (columns.tsx), `AddressCell` (ui/src/address-cell.tsx) under Name, Address, State; `AddButton` (ui/src/add-button.tsx); `BinButton` (ui/src/bin.tsx).
+    `ColumnTable` (ui/src/columns.tsx); one connection table: `CONNECTION_COLUMNS` (columns.tsx), `AddressCell` (ui/src/address-cell.tsx) under Name, Address, State; `ButtonPrimary` (ui/src/button.tsx); `BinButton` (ui/src/bin.tsx).
 11. A state is one capitalized word in plain text.
     `.pill`, `StatePill` (ui/src/common.tsx); the words in ui/src/words.ts.
 12. Only a thing that can be clicked has a border, a fill or a pill shape.
@@ -52,7 +52,7 @@ Every page follows these rules. Each names what implements it. `design-check` (`
 24. A decision (a pick, a refusal, a replacement) shows its reason constant, one short technical line and a table of held against chosen. No generated sentence. A product decision.
     `Comparisons`, `FileCompared` (ui/src/comparison.tsx).
 25. An action on a row sits in the row or in its expansion, never in a new column. While it runs, the row shows a spinner. Its result is one state word in the row; the reason stands behind a `?` only when the row has no room for it (`Failed ?` in a settings row).
-    `TestButton` (ui/src/test-button.tsx): a spinner over its word; the row's state word answers.
+    `ButtonSecondary` with `ask` (ui/src/button.tsx): a spinner over its word; the row's state word answers.
 26. What keeps Bowerbird from working shows in one banner under the menu and above the page, on every page.
     `HardErrors` (ui/src/hard-errors.tsx).
 27. A thing that opens and closes carries a chevron. An open list shows at most eight rows and scrolls inside.
@@ -70,7 +70,7 @@ Every page follows these rules. Each names what implements it. `design-check` (`
 33. A toolbar fits one line: a search box, a sort control and a `Filters` button. Filters open in a second row.
     The toolbar in ui/src/paged-list.tsx.
 34. Pressing a control never moves, resizes or restyles another element.
-    The Settings Save bar stays, idle, beside head actions (`DraftProvider`, fields.tsx); `ColumnTable` columns; a row's or Media path's Remove asks over it (style.css); `TestButton`.
+    The Settings Save bar stays, idle, beside head actions (`DraftProvider`, fields.tsx); `ColumnTable` columns; a row's or Media path's Remove asks over it (style.css); `ButtonSecondary` with `ask`.
 35. Related things share one page under headings (Adapters sit under Trackers).
     `TrackersAndAdapters` (ui/src/pages/Adapters.tsx).
 36. A button is a word that says what it does (`Add`, not `+`; `Delete` when files are deleted, `Remove` when they stay), and it is drawn disabled while it cannot act.
@@ -105,7 +105,7 @@ Every page follows these rules. Each names what implements it. `design-check` (`
     `--recommended` and `--recommended-ink` (style.css).
 51. Every table alternates `--row` and `--row-alt`. No page has its own row colors. A product decision.
     `--row`, `--row-alt`, `--row-hover` (style.css), one rule on every `tbody`; the Organizer's virtual rows read the same tokens.
-52. A red fill is `--red`. Red text on the dark page is `--red-text`, lighter so small words stay readable.
+52. A red fill is `--red`. Error text on the dark page is `--error`, lighter so small words stay readable.
     style.css.
 53. A new look is a new token, defined once, or it is an existing token.
     Checked: `design-check` fails on a raw color, a font size, a radius or a layer outside style.css's theme block, and on a `style={{` that sets a color or a literal size. The header drawings (ui/src/drawings.css) keep their own colors.
@@ -127,13 +127,13 @@ Read this before touching ui/. Every value is in the theme block (`:root`) of ui
 | Text | `--ink` `--dim` `--faint` | #f1f1f3 #a3a5ad #868891 |
 | Selected, current, active, held | `--selected` / `--selected-ink` | #ead9b6 / #14110b |
 | Recommended | `--recommended` / `--recommended-ink` | #17442e / #eafff1 |
-| Red fill, red text | `--red` `--red-text` | #9c1723 #f0505e |
+| Red fill, error text | `--red` `--error` | #9c1723 #f0505e |
 | Red ground, red line | `--red-ground` `--red-dim` | #1a0a0d #3a1217 |
-| Edited (rule 7) | `--edited` | = `--red-text` |
+| Pending, not applied (rule 7) | `--pending` | = `--error` |
+| Result: the fact that decided | `--result` | #fff |
 | Accent: links and actions | `--accent` | #6cb6ff |
 | Attention: look here, a difference | `--attention` | #e3b341 |
-| Warning: a problem that does not stop work | `--warning` | #f0883e |
-| Success, error | `--success` `--red-text` | #5fc27e #f0505e |
+| Success | `--success` | #5fc27e |
 | Finding row | `--finding` | #29231f |
 | Light: progress, focus ring | `--beam` | #fff1d6 |
 | Kinds (rule 40) | `--film` `--show` | #d9a066 #7fa6d6 |
@@ -166,7 +166,12 @@ The Styles block of ui/src/style.css. A type style sets face, size and tracking;
 
 | Tone | Token |
 |---|---|
-| `.tone-ink` `.tone-dim` `.tone-faint` | `--ink` `--dim` `--faint` |
-| `.tone-trouble` | `--red-text` (also `--edited`) |
-| `.tone-attention` `.tone-warning` `.tone-success` `.tone-accent` | `--attention` `--warning` `--success` `--accent` |
+| `.tone-primary` | `--ink`; `--faint` is its quietest weight, for code names and units |
+| `.tone-info` | `--dim`: a supporting fact |
+| `.tone-accent` | `--accent`: links and actions |
+| `.tone-attention` | `--attention`: look here, a difference (`.differs`), a problem that does not stop work |
+| `.tone-error` | `--error` |
+| `.tone-success` | `--success` |
+| `.tone-result` | `--result`: the fact that decided |
+| `.tone-pending` | `--pending`: a change not yet applied (rule 7) |
 | on a fill | `--selected-ink` on beige or ink, `--recommended-ink` on green |

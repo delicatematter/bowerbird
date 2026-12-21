@@ -51,10 +51,12 @@
   /* How far each plate behind a show's poster sits up and to the right. */
   --stack-step: 7px;
 
-  /* Text. */
+  /* Text: primary reads --ink; --dim is info, and --faint the quietest weight of primary. */
   --ink: #f1f1f3;
   --dim: #a3a5ad;
   --faint: #868891;
+  /* A result: the fact that decided, brighter than the rest. */
+  --result: #fff;
 
   /* Selected, current, active or held: one look in every table, menu and list. */
   --selected: #ead9b6;
@@ -63,16 +65,15 @@
   --recommended: #17442e;
   --recommended-ink: #eafff1;
   --red: #9c1723;
-  /* Red text on the dark page: lighter than the fill, so small words stay readable. */
-  --red-text: #f0505e;
+  /* Error text on the dark page: lighter than the red fill, so small words stay readable. */
+  --error: #f0505e;
   --red-ground: #1a0a0d;
   --red-dim: #3a1217;
-  /* Rule 7: every mark of a pending change reads this one red. */
-  --edited: var(--red-text);
-  /* Text and marks on the dark page that carry a meaning. Error is `--red-text`. Beige is for selected only. */
+  /* Rule 7: every mark of a change not yet applied reads this one red. */
+  --pending: var(--error);
+  /* Text and marks on the dark page that carry a meaning. Beige is for selected only. */
   --accent: #6cb6ff;
   --attention: #e3b341;
-  --warning: #f0883e;
   --success: #5fc27e;
   /* A Library Doctor finding on a row. */
   --finding: #29231f;
@@ -228,7 +229,7 @@ a.skip-link:focus-visible {
 }
 
 .trouble {
-  color: var(--red-text);
+  color: var(--error);
 }
 
 .visually-hidden {
@@ -458,36 +459,36 @@ button.fold,
   font-weight: 500;
 }
 
-.tone-ink {
+.tone-primary {
   color: var(--ink);
 }
 
-.tone-dim {
+.tone-info {
   color: var(--dim);
 }
 
-.tone-faint {
-  color: var(--faint);
-}
-
-.tone-trouble {
-  color: var(--red-text);
+.tone-accent {
+  color: var(--accent);
 }
 
 .tone-attention {
   color: var(--attention);
 }
 
-.tone-warning {
-  color: var(--warning);
+.tone-error {
+  color: var(--error);
 }
 
 .tone-success {
   color: var(--success);
 }
 
-.tone-accent {
-  color: var(--accent);
+.tone-result {
+  color: var(--result);
+}
+
+.tone-pending {
+  color: var(--pending);
 }
 
 /* ---- Controls */
@@ -588,8 +589,8 @@ button.danger {
 }
 
 button.danger:hover {
-  background: var(--red-text);
-  border-color: var(--red-text);
+  background: var(--error);
+  border-color: var(--error);
 }
 
 button.link {
@@ -1409,7 +1410,7 @@ main {
 
 /* #1886: one place on every form, under its input, which keeps its width. */
 .field-error {
-  color: var(--red-text);
+  color: var(--error);
   display: block;
   flex-basis: 100%;
   overflow-wrap: anywhere;
@@ -1499,7 +1500,7 @@ td .field-error {
 }
 
 .pill-trouble {
-  color: var(--red-text);
+  color: var(--error);
 }
 
 .pill-off {
@@ -1927,8 +1928,10 @@ td .field-error {
 
 .segmented {
   display: inline-flex;
-  gap: var(--space-1);
-  padding: var(--space-2);
+  gap: 0;
+  padding: 0;
+  /* The selected fill runs to the border, its corners clipped to the control's. */
+  overflow: hidden;
   border-radius: var(--radius);
   background: var(--panel);
   border: 1px solid var(--line);
@@ -1936,12 +1939,17 @@ td .field-error {
 
 /* The group is as tall as a control: its padding and border take the rest. */
 .segmented button {
-  min-height: calc(var(--control) - 2 * var(--space-2) - 2px);
+  min-height: calc(var(--control) - 2px);
   padding: 0 var(--space-6);
   border: 0;
-  border-radius: var(--radius-s);
+  border-radius: 0;
   background: transparent;
   color: var(--dim);
+}
+
+/* Inside, so the clipped edge does not cut the ring. */
+.segmented button:focus-visible {
+  outline-offset: -2px;
 }
 
 .segmented button:hover {
@@ -1961,7 +1969,7 @@ td .field-error {
 }
 
 .segmented button.on .trouble {
-  color: var(--red-text);
+  color: var(--error);
 }
 
 .tab-count {
@@ -2272,7 +2280,7 @@ td .field-error {
 }
 
 .card-note.trouble {
-  color: var(--red-text);
+  color: var(--error);
 }
 
 .card-locked {
@@ -3167,7 +3175,7 @@ tr.arrived {
 }
 
 .want-counts .trouble {
-  color: var(--red-text);
+  color: var(--error);
 }
 
 /* `ReleaseName` wraps at its <wbr>s. `anywhere` or `break-all` would let a table column shrink
@@ -3278,7 +3286,7 @@ code.release.inline {
 
 .story-steps .step-rejected .step-word,
 .story-steps .step-failed .step-word {
-  color: var(--red-text);
+  color: var(--error);
 }
 
 .evaluated {
@@ -3943,9 +3951,9 @@ code.path > span {
   margin-top: var(--space-7);
 }
 
-/* A count of pending changes is the edited red (#2985). */
+/* A count of changes not yet applied reads pending (#2985). */
 .changed-count {
-  color: var(--edited);
+  color: var(--pending);
 }
 
 .toolbar.add-item {
@@ -3985,7 +3993,7 @@ code.path > span {
 }
 
 .config-item.changed {
-  box-shadow: 0 0 0 1px var(--edited);
+  box-shadow: 0 0 0 1px var(--pending);
 }
 
 .settings-form > .panel-head,
@@ -4052,12 +4060,12 @@ button.fold:hover {
   position: absolute;
   inset: 0 auto 0 -10px;
   width: 2px;
-  background: var(--edited);
+  background: var(--pending);
 }
 
 /* #2003: a table row cannot anchor the Field's positioned ::before bar. */
 tr.changed {
-  box-shadow: inset 2px 0 0 var(--edited);
+  box-shadow: inset 2px 0 0 var(--pending);
 }
 
 .field.invalid::before {
@@ -5815,7 +5823,6 @@ tr:hover > td.row-actions > .confirm {
 /* The parts of the two cells a Differed row differs in. */
 .differs {
   color: var(--attention);
-  box-shadow: inset 0 -1px var(--attention);
 }
 
 .differs code {
@@ -5972,7 +5979,7 @@ tr:hover > td.row-actions > .confirm {
 
 .comparison-table tr.decided th[scope="row"],
 .comparison-table tr.decided td {
-  color: var(--ink);
+  color: var(--result);
 }
 
 /* ---- The Adapter page (#1821): the header's panels in one column, Source and its fixtures in the other. */
@@ -6017,7 +6024,7 @@ tr:hover > td.row-actions > .confirm {
 }
 
 .source-editor.changed {
-  box-shadow: inset 2px 0 0 var(--edited);
+  box-shadow: inset 2px 0 0 var(--pending);
 }
 
 .source-gutter {
@@ -6036,7 +6043,7 @@ tr:hover > td.row-actions > .confirm {
 }
 
 .source-gutter li.problem {
-  color: var(--red-text);
+  color: var(--error);
   background: var(--red-ground);
 }
 
@@ -6271,12 +6278,12 @@ tr:hover > td.row-actions > .confirm {
 }
 
 .organizer-body > .organizer-row.organizer-picked .dot-was::after {
-  border-color: var(--edited);
+  border-color: var(--pending);
 }
 
 .organizer-body > .organizer-row.organizer-picked .dot-to::after {
-  border-color: var(--edited);
-  background: var(--edited);
+  border-color: var(--pending);
+  background: var(--pending);
 }
 
 .organizer-body > .organizer-row.organizer-focus {
@@ -6297,7 +6304,7 @@ tr:hover > td.row-actions > .confirm {
 }
 
 .organizer-after {
-  color: var(--edited);
+  color: var(--pending);
 }
 
 /* Rows alternate between two greys that barely differ. */
@@ -6312,7 +6319,7 @@ tr:hover > td.row-actions > .confirm {
 
 button.link.organizer-finding-word {
   flex: 0 0 auto;
-  color: var(--warning);
+  color: var(--attention);
 }
 
 button.link.organizer-finding-word.organizer-dim {
@@ -6323,7 +6330,7 @@ button.link.organizer-finding-word.organizer-dim {
 button.link.organizer-planned,
 .organizer-count b.organizer-after {
   flex: 0 0 auto;
-  color: var(--edited);
+  color: var(--pending);
 }
 
 .organizer-files {
@@ -6358,7 +6365,7 @@ button.link.organizer-planned,
 
 .organizer-file-findings {
   flex: 0 0 auto;
-  color: var(--warning);
+  color: var(--attention);
 }
 
 .organizer-row > .organizer-kind {
@@ -6374,7 +6381,7 @@ button.link.organizer-planned,
 .organizer-row.marked-remove .organizer-title {
   color: var(--faint);
   text-decoration: line-through;
-  text-decoration-color: var(--edited);
+  text-decoration-color: var(--pending);
 }
 
 .organizer-row.marked-remove .dot {
@@ -6405,12 +6412,12 @@ button.link.organizer-planned,
 }
 
 .organizer-row .dot-was::after {
-  border-color: var(--edited);
+  border-color: var(--pending);
 }
 
 .organizer-row .dot-to::after {
-  border-color: var(--edited);
-  background: var(--edited);
+  border-color: var(--pending);
+  background: var(--pending);
 }
 
 /* A Profile or Media path box: one 32px column per value. */
@@ -6463,11 +6470,11 @@ button.link.organizer-planned,
 }
 
 .remove-on {
-  color: var(--edited);
+  color: var(--pending);
 }
 
 .off-target {
-  color: var(--warning);
+  color: var(--attention);
 }
 
 .task-word {
@@ -6546,7 +6553,7 @@ button.link.organizer-planned,
 
 .apply-list li .apply-refused {
   grid-column: 1 / -1;
-  color: var(--red-text);
+  color: var(--error);
 }
 
 .apply-list li span:first-child {
@@ -6742,7 +6749,7 @@ button.bin-button {
 
 button.bin-button:hover,
 button.bin-button:active {
-  color: var(--red-text);
+  color: var(--error);
 }
 
 .spinner {
@@ -6756,15 +6763,15 @@ button.bin-button:active {
 }
 
 /* A Test or Check running (#2978): the spinner sits over the word, which keeps the button's width. */
-.test-button {
+.asking-button {
   position: relative;
 }
 
-.test-button[aria-busy] .test-word {
+.asking-button[aria-busy] .asking-word {
   visibility: hidden;
 }
 
-.test-button .spinner {
+.asking-button .spinner {
   position: absolute;
   inset: 0;
   margin: auto;
@@ -6868,7 +6875,7 @@ button.bin-button:active {
 
 .release-table tr.out .why,
 .release-table tr.out .release-tag.why {
-  color: var(--red-text);
+  color: var(--error);
 }
 
 .release-table tr.out .release-tag.why {

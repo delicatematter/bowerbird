@@ -11,7 +11,7 @@ import { DraftPage } from "../form";
 import { Help, HintScope } from "../help";
 import { Link, redirect } from "../router";
 import { adapterPage } from "./AdapterPage";
-import { TestButton } from "../test-button";
+import { ButtonSecondary } from "../button";
 import { CONDITIONS, type Condition, checked, managed, needsCondition, withChecked, withManaged } from "../seeding-rule";
 import { ruleWords } from "../placement-rule-list";
 import { newTracker, offeredAdapters, switchedAdapter } from "../tracker-add";
@@ -412,7 +412,7 @@ export function TrackerTest({ id, name, disabled }: { id: string; name: string; 
       ) : (
         result && countOf(result.read, "Release")
       )}
-      <TestButton label={`Test ${name}`} disabled={disabled} ask={test} />
+      <ButtonSecondary label={`Test ${name}`} disabled={disabled} ask={test}>Test</ButtonSecondary>
     </span>
   );
 }
