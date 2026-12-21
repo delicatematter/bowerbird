@@ -221,23 +221,33 @@ fn polled(polls: Polls) -> Result<Outcome, String> {
         feeds,
         read,
         failed,
+        waiting,
+        quota_resets_at,
     } = polls;
     if feeds == 0 {
         return Ok(Outcome::nothing_if(true, "no Feed"));
     }
-    match (read, failed) {
-        (0, 0) => Ok(Outcome::nothing_if(true, "no Feed due")),
-        (0, _) => Err(format!("{} failed", count(failed as usize, "Feed"))),
-        // A match starts a Job, which logs its own Events.
-        (_, 0) => Ok(Outcome::nothing_if(
-            true,
-            format!("{} read", count(read as usize, "Feed")),
-        )),
-        _ => Ok(Outcome::nothing_if(
-            false,
-            format!("{} read, {failed} failed", count(read as usize, "Feed")),
-        )),
+    // "2 Feeds read, 1 failed, 1 waiting": only the first says what is counted.
+    let mut said = String::new();
+    for (n, what) in [(read, "read"), (failed, "failed"), (waiting, "waiting")] {
+        match (n, said.is_empty()) {
+            (0, _) => {}
+            (n, true) => said = format!("{} {what}", count(n as usize, "Feed")),
+            (n, false) => said.push_str(&format!(", {n} {what}")),
+        }
     }
+    if said.is_empty() {
+        return Ok(Outcome::nothing_if(true, "no Feed due"));
+    }
+    if read == 0 && failed > 0 {
+        return Err(said);
+    }
+    Ok(Outcome {
+        said,
+        // A match starts a Job, which logs its own Events.
+        nothing: failed == 0,
+        quota_resets_at,
+    })
 }
 
 fn count(n: usize, what: &str) -> String {
@@ -251,6 +261,7 @@ fn count(n: usize, what: &str) -> String {
 #[cfg(test)]
 mod tests {
     use bowerbird_core::{CallContext, Caller, OperationError, Registry};
+    use bowerbird_engine::Polls;
     use serde_json::{Value, json};
 
     async fn try_call(
@@ -269,6 +280,33 @@ mod tests {
             Ok(output) => output,
             Err(error) => panic!("{name}: {error:?}"),
         }
+    }
+
+    /// A Feed waiting for its quota is no failure, alone or beside others (#3145).
+    #[test]
+    fn a_feed_poll_fails_only_for_a_feed_that_failed() {
+        let polled = |read, failed, waiting| {
+            super::polled(Polls {
+                feeds: read + failed + waiting,
+                read,
+                failed,
+                waiting,
+                quota_resets_at: (waiting > 0).then_some(1_000),
+            })
+            .map(|run| (run.said, run.nothing, run.quota_resets_at))
+        };
+        let ran = |said: &str, nothing, at| Ok((said.to_owned(), nothing, at));
+        assert_eq!(polled(0, 0, 3), ran("3 Feeds waiting", true, Some(1_000)));
+        assert_eq!(
+            polled(1, 0, 2),
+            ran("1 Feed read, 2 waiting", true, Some(1_000))
+        );
+        assert_eq!(
+            polled(2, 1, 1),
+            ran("2 Feeds read, 1 failed, 1 waiting", false, Some(1_000))
+        );
+        assert_eq!(polled(0, 1, 2), Err("1 Feed failed, 2 waiting".to_owned()));
+        assert_eq!(polled(0, 3, 0), Err("3 Feeds failed".to_owned()));
     }
 
     /// Onboarding as an agent does it, then `schedule_run` of every Schedule doing what it names.

@@ -634,11 +634,13 @@ export function FieldKey(props: { name: string; plain?: boolean; htmlFor?: strin
   );
 }
 
-/** A row for something that is no setting: its plain name and its value, read-only (rule 5). */
-export function PlainRow({ name, children, ...data }: { name: string; children: ReactNode } & { [data: `data-${string}`]: string | undefined }) {
+/** A row for something that is no setting: its plain name, a hint by id if it has one, and its value, read-only (rule 5). */
+export function PlainRow({ name, tip, children, ...data }: { name: string; tip?: string; children: ReactNode } & { [data: `data-${string}`]: string | undefined }) {
   return (
     <div className="field" {...data}>
-      <FieldKey plain name={name} />
+      <FieldKey plain name={name}>
+        <Help tip={tip} about={name} />
+      </FieldKey>
       <div className="field-value">{children}</div>
     </div>
   );

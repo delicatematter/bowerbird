@@ -11,7 +11,10 @@ use bowerbird_core::reading::Orders;
 use bowerbird_core::store::feed_reject::{self, FeedReject};
 use bowerbird_core::store::{StoreError, event_log};
 use bowerbird_core::title::comparable;
-use bowerbird_core::{Announced, Event, Kind, Nudge, ParsedRelease, Part, Release, Scope, Title};
+use bowerbird_core::{
+    Announced, ErrorKind, Event, Kind, Nudge, OperationError, ParsedRelease, Part, Release, Scope,
+    Title,
+};
 use bowerbird_rules::{CompiledProfile, Rank, TrackerOrder};
 use bowerbird_wants::want;
 
@@ -102,6 +105,19 @@ pub struct Polls {
     pub feeds: u32,
     pub read: u32,
     pub failed: u32,
+    /// Refused for a spent daily quota: neither read nor failed.
+    pub waiting: u32,
+    /// Unix seconds: the first reset among the `waiting`.
+    pub quota_resets_at: Option<i64>,
+}
+
+/// How reading one Feed's pages ended.
+enum Poll {
+    Read(Box<Polled>),
+    /// Recorded in the Feed's row.
+    Failed,
+    /// Its daily quota is spent until then, Unix seconds.
+    QuotaSpent(i64),
 }
 
 /// A Feed read in this pass, its new Releases waiting to be judged with every other Feed's.
@@ -127,8 +143,13 @@ impl Engine {
             }
             polls.feeds += 1;
             match self.poll_feed(&id, indexer, now).await {
-                Ok(Some(feed)) => polled.push(feed),
-                Ok(None) => polls.failed += 1,
+                Ok(Poll::Read(feed)) => polled.push(*feed),
+                Ok(Poll::Failed) => polls.failed += 1,
+                Ok(Poll::QuotaSpent(at)) => {
+                    polls.waiting += 1;
+                    let first = polls.quota_resets_at.map_or(at, |first| first.min(at));
+                    polls.quota_resets_at = Some(first);
+                }
                 Err(error) => {
                     polls.failed += 1;
                     tracing::error!(indexer_id = %id, %error, "following a Feed");
@@ -161,13 +182,13 @@ impl Engine {
         polls
     }
 
-    /// Reads the Feed's new pages; `None` when the poll failed, which is recorded.
+    /// Reads the Feed's new pages.
     async fn poll_feed(
         &self,
         id: &IndexerId,
         indexer: Arc<dyn IndexerProtocol>,
         now: i64,
-    ) -> Result<Option<Polled>, StoreError> {
+    ) -> Result<Poll, StoreError> {
         let settings = self.inner.indexer_settings.get();
         let read_id = id.clone();
         let stored = self
@@ -210,16 +231,24 @@ impl Engine {
         }
         row.polled_at = Some(now);
         row.dropped = dropped;
+        row.quota_resets_at = None;
         if let Some(error) = failed {
-            tracing::warn!(indexer_id = %id, error = %error.message, "polling a Feed");
-            metrics::counter!("bowerbird_feed_poll_failures_total", "indexer" => id.to_string())
-                .increment(1);
-            if let Some(cause) = failing_cause(&error) {
-                self.indexer_failed(id, cause, error.message.clone()).await;
-            } else if unanswered(&error) {
-                self.tracker_unanswered(id, &error.message, now).await;
+            // Told from a site's own refusal by its wait: a 5xx on the day's last call has none.
+            if error.kind == ErrorKind::Unavailable && error.retry_after.is_some() {
+                row.quota_resets_at = indexer.quota_resets_at().await;
             }
-            row.error = Some(error.message);
+            let ended = match row.quota_resets_at {
+                Some(at) => {
+                    tracing::debug!(indexer_id = %id, error = %error.message, "a Feed waits");
+                    row.error = None;
+                    Poll::QuotaSpent(at)
+                }
+                None => {
+                    self.poll_failed(id, &error, now).await;
+                    row.error = Some(error.message);
+                    Poll::Failed
+                }
+            };
             row.seen = 0;
             row.matched = 0;
             let put_id = id.clone();
@@ -230,7 +259,7 @@ impl Engine {
             self.inner.bus.nudge(Nudge::Feed {
                 indexer_id: id.clone(),
             });
-            return Ok(None);
+            return Ok(ended);
         }
         let gap = row.cursor.is_some() && !read.reached;
         if let Some(newest) = read.releases.first() {
@@ -256,14 +285,25 @@ impl Engine {
             gap,
             "read a Feed"
         );
-        Ok(Some(Polled {
+        Ok(Poll::Read(Box::new(Polled {
             indexer_id: id.clone(),
             row,
             unseen,
             seen,
             gap,
             pages,
-        }))
+        })))
+    }
+
+    async fn poll_failed(&self, id: &IndexerId, error: &OperationError, now: i64) {
+        tracing::warn!(indexer_id = %id, error = %error.message, "polling a Feed");
+        metrics::counter!("bowerbird_feed_poll_failures_total", "indexer" => id.to_string())
+            .increment(1);
+        if let Some(cause) = failing_cause(error) {
+            self.indexer_failed(id, cause, error.message.clone()).await;
+        } else if unanswered(error) {
+            self.tracker_unanswered(id, &error.message, now).await;
+        }
     }
 
     /// Stores a Feed's read once the pass judged it. `matched`: the pass's Releases that went
@@ -791,6 +831,7 @@ impl Engine {
                 has_feed,
                 polled_at: row.polled_at.map(date::timestamp),
                 error: row.error,
+                quota_resets_at: row.quota_resets_at.map(date::timestamp),
                 failing: stored.and_then(|stored| stored.failing.clone()),
                 unanswered_since: stored
                     .and_then(|stored| stored.unanswered_since)

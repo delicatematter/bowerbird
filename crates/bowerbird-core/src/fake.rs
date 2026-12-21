@@ -144,8 +144,8 @@ pub struct FakeFeed {
     /// with one finds these, one without finds `found`. Its `search_terms` with no `terms`
     /// set is the id, else the name and year.
     pub by_id: Option<Vec<Release>>,
-    /// Set, its daily quota is spent until then, Unix seconds: every search is refused at
-    /// once, as the Rate limit refuses it, and not recorded.
+    /// Set, its daily quota is spent until then, Unix seconds: every search and Feed
+    /// page is refused at once, as the Rate limit refuses it, and not recorded.
     pub quota_spent_until: Mutex<Option<i64>>,
 }
 
@@ -210,15 +210,22 @@ fn tracker_down() -> OperationError {
     OperationError::new(ErrorKind::Unavailable, "tracker is down")
 }
 
+impl FakeFeed {
+    fn quota_spent(&self) -> Option<OperationError> {
+        let until = (*lock(&self.quota_spent_until))?;
+        let left = until.saturating_sub(crate::date::now_seconds()).max(0);
+        let mut spent = OperationError::new(ErrorKind::Unavailable, "daily quota spent");
+        spent.retry_after = Some(std::time::Duration::from_secs(left.unsigned_abs()));
+        Some(spent)
+    }
+}
+
 impl IndexerProtocol for FakeFeed {
     fn search<'a>(
         &'a self,
         query: &'a SearchQuery,
     ) -> BoxFuture<'a, Result<Vec<Release>, OperationError>> {
-        if let Some(until) = *lock(&self.quota_spent_until) {
-            let left = until.saturating_sub(crate::date::now_seconds()).max(0);
-            let mut spent = OperationError::new(ErrorKind::Unavailable, "daily quota spent");
-            spent.retry_after = Some(std::time::Duration::from_secs(left.unsigned_abs()));
+        if let Some(spent) = self.quota_spent() {
             return future::ready(Err(spent)).boxed();
         }
         lock(&self.searches).push(query.clone());
@@ -278,6 +285,9 @@ impl IndexerProtocol for FakeFeed {
             .and_then(|token| token.0.as_u64())
             .and_then(|page| u32::try_from(page).ok())
             .unwrap_or(0);
+        if let Some(spent) = self.quota_spent() {
+            return future::ready(Err(spent)).boxed();
+        }
         lock(&self.pages).push(page);
         if *lock(&self.down) {
             return future::ready(Err(tracker_down())).boxed();

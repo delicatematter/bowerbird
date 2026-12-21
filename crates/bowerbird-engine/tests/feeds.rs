@@ -921,7 +921,7 @@ async fn a_job_waiting_on_another_titles_stuck_download_moves_on() {
         h.refusals().await,
         [(
             "Glass.Harbor.2021.1080p.BluRay.x264-NEW".to_owned(),
-            "did not start in 24 hours".to_owned()
+            "did not start in 24 hrs".to_owned()
         )],
         "refused for the 2021 film only, after a day"
     );

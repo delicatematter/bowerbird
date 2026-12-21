@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::{CallContext, Caller, PartState, Registry, date};
-use bowerbird_engine::{Engine, JobState, Plugins};
+use bowerbird_engine::{Engine, JobState, MissingSearch, Plugins};
 use common::{World, now};
 use serde_json::{Value, json};
 
@@ -174,4 +174,51 @@ async fn one_spent_tracker_beside_one_that_answers_is_the_usual_search() {
     assert_eq!(got["last_attempt"]["outcome"], "nothing_found_yet");
     assert_eq!(got["missed"][0]["unsearched"], json!(["tracker-0"]));
     assert_eq!(got["not_searched"], Value::Null);
+}
+
+/// A Feed refused for its spent quota waits: no error, not failing, and `missing_search` still
+/// leaves it to its Feed. A Feed that is down beside it failed. Read after the reset, it waits
+/// no more (#3145).
+#[tokio::test]
+async fn a_feed_with_its_quota_spent_waits_and_one_that_is_down_failed() {
+    let world = World::new();
+    let feeds = [FakeFeed::new(true), FakeFeed::new(true)];
+    let plugins = Plugins {
+        indexers: common::indexers(vec![
+            ("down", feeds[0].clone()),
+            ("spent", feeds[1].clone()),
+        ]),
+        ..world.plugins()
+    };
+    let engine = world.engine(world.settings(), plugins);
+    let start = now();
+    let resets_at = start + 4 * HOUR;
+    *feeds[0].quota_spent_until.lock().unwrap() = Some(resets_at + HOUR);
+    *feeds[1].quota_spent_until.lock().unwrap() = Some(resets_at);
+
+    let polls = engine.follow(start).await;
+    assert_eq!((polls.read, polls.failed, polls.waiting), (0, 0, 2));
+    assert_eq!(polls.quota_resets_at, Some(resets_at), "the first reset");
+    let searched = engine.search_missing(start, false).await.unwrap();
+    assert_eq!(searched, MissingSearch::Fed);
+
+    // Down on the call that spent the last of the quota: the site failed, not the quota.
+    *feeds[0].quota_spent_until.lock().unwrap() = None;
+    *feeds[0].down.lock().unwrap() = true;
+    let polls = engine.follow(start + 900).await;
+    assert_eq!((polls.read, polls.failed, polls.waiting), (0, 1, 1));
+    let listed = engine.feeds().await.unwrap();
+    assert!(listed[0].error.is_some() && listed[0].quota_resets_at.is_none());
+    assert_eq!((&listed[1].error, &listed[1].failing), (&None, &None));
+    assert_eq!(listed[1].unanswered_since, None);
+    assert_eq!(
+        listed[1].quota_resets_at,
+        Some(date::timestamp(resets_at)),
+        "{listed:#?}"
+    );
+
+    *feeds[1].quota_spent_until.lock().unwrap() = None;
+    let polls = engine.follow(resets_at + 60).await;
+    assert_eq!((polls.read, polls.failed, polls.waiting), (1, 1, 0));
+    assert_eq!(engine.feeds().await.unwrap()[1].quota_resets_at, None);
 }

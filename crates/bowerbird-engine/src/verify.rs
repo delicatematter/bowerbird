@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use bowerbird_core::plugin::{Container, Tracks, Unchecked};
-use bowerbird_core::{Incomplete, Kind, Quality, RefusalCause};
+use bowerbird_core::{Incomplete, Kind, Quality, RefusalCause, duration_words};
 use bowerbird_rules::{CompiledProfile, Measured, Running};
 
 /// The Quality to record, what it was measured at, and why it passed.
@@ -64,7 +64,7 @@ pub(crate) fn verify(
     let Some(duration) = container.duration else {
         return Err("the container gives no duration".to_owned().into());
     };
-    let runs = runtime(duration);
+    let runs = duration_words(duration);
     let should = measured.running;
     let listed = refuse_film_under_half_length && !should.assumed;
     if listed && let Some(incomplete) = Incomplete::of_running(kind, duration, should.minutes()) {
@@ -82,7 +82,7 @@ pub(crate) fn verify(
             reason: format!(
                 "{} · runs {runs} · shortest {}",
                 RefusalCause::Sample.as_str(),
-                runtime(shortest(kind))
+                duration_words(shortest(kind))
             ),
             incomplete: None,
         });
@@ -185,12 +185,12 @@ pub(crate) fn other_length(
     let (held, new) = (held?, new?);
     let off_listed = listed.is_none_or(|listed| far_apart(listed, new));
     (far_apart(held, new) && off_listed).then(|| {
-        let listed = listed.map_or_else(|| "none".to_owned(), runtime);
+        let listed = listed.map_or_else(|| "none".to_owned(), duration_words);
         format!(
             "{} · held {} · new {} · listed {listed}",
             RefusalCause::OtherLength.as_str(),
-            runtime(held),
-            runtime(new),
+            duration_words(held),
+            duration_words(new),
         )
     })
 }
@@ -199,15 +199,6 @@ pub(crate) fn other_length(
 pub(crate) fn no_audio(tracks: &Tracks) -> Option<String> {
     let what = tracks.no_audio()?;
     Some(format!("{} · {what}", RefusalCause::NoAudio.as_str()))
-}
-
-fn runtime(duration: Duration) -> String {
-    let seconds = duration.as_secs();
-    match (seconds / 3600, seconds / 60 % 60, seconds % 60) {
-        (0, 0, s) => format!("{s}s"),
-        (0, m, s) => format!("{m}m {s}s"),
-        (h, m, _) => format!("{h}h {m}m"),
-    }
 }
 
 #[cfg(test)]
@@ -268,28 +259,28 @@ mod tests {
                 Kind::Film,
                 container(6720, 1920, 800),
                 None,
-                Ok("1h 52m, 1920x800"),
+                Ok("1 hr 52 mins, 1920x800"),
             ),
             (
                 "a sample",
                 Kind::Film,
                 container(90, 1920, 1080),
                 None,
-                Err("sample · runs 1m 30s · shortest 20m 0s"),
+                Err("sample · runs 1 min 30 secs · shortest 20 mins"),
             ),
             (
                 "an episode",
                 Kind::Show,
                 container(2820, 1920, 1080),
                 None,
-                Ok("47m 0s, 1920x1080"),
+                Ok("47 mins, 1920x1080"),
             ),
             (
                 "an upscale inside the bounds",
                 Kind::Film,
                 container(6720, 1280, 720),
                 None,
-                Ok("1h 52m, 1280x720: 720p, not the 1080p the Release claimed"),
+                Ok("1 hr 52 mins, 1280x720: 720p, not the 1080p the Release claimed"),
             ),
             (
                 "an upscale below the minimum",
@@ -391,7 +382,7 @@ mod tests {
             |seconds, measured, profile| verified_as(Kind::Film, seconds, measured, profile);
         assert_eq!(
             verified(10 * 60 + 59, known, None),
-            Err("runs 10m 59s, under half the film's 22 min".to_owned())
+            Err("runs 10 mins 59 secs, under half the film's 22 mins".to_owned())
         );
         assert_eq!(
             verify(
@@ -409,12 +400,12 @@ mod tests {
         );
         assert_eq!(
             verified(11 * 60, known, None),
-            Ok("11m 0s, 1920x1080".to_owned()),
+            Ok("11 mins, 1920x1080".to_owned()),
             "half passes"
         );
         assert_eq!(
             verified(4 * 3600, known, None),
-            Ok("4h 0m, 1920x1080".to_owned()),
+            Ok("4 hrs, 1920x1080".to_owned()),
             "no upper bound"
         );
         assert_eq!(
@@ -424,17 +415,17 @@ mod tests {
                 episode(Running::assumed_for(Kind::Show, 1)),
                 None
             ),
-            Ok("4m 0s, 1920x1080".to_owned()),
+            Ok("4 mins, 1920x1080".to_owned()),
             "an assumed running time keeps the sample floor"
         );
         assert_eq!(
             verified_as(Kind::Show, 4 * 60, known, None),
-            Ok("4m 0s, 1920x1080".to_owned()),
+            Ok("4 mins, 1920x1080".to_owned()),
             "an episode's listed time may be the show's usual"
         );
         assert_eq!(
             verified_as(Kind::Show, 2 * 60, known, None),
-            Err("sample · runs 2m 0s · shortest 3m 0s".to_owned()),
+            Err("sample · runs 2 mins · shortest 3 mins".to_owned()),
             "an episode keeps the sample floor"
         );
         let floor: CompiledProfile = {
@@ -446,12 +437,12 @@ mod tests {
         };
         assert_eq!(
             verified(22 * 60, known, Some(&floor)),
-            Ok("22m 0s, 1920x1080".to_owned())
+            Ok("22 mins, 1920x1080".to_owned())
         );
         assert_eq!(
             verified(60 * 60, known, Some(&floor)),
             Err(
-                "1h 0m, 1920x1080: Blu-ray 1080p meets no Level of hd: 1GB/h, min 1.5GB/h"
+                "1 hr, 1920x1080: Blu-ray 1080p meets no Level of hd: 1GB/h, min 1.5GB/h"
                     .to_owned()
             ),
             "the claimed resolution, measured over the real running time"
@@ -544,7 +535,7 @@ mod tests {
         }
         assert_eq!(
             other_length(at(3_600), at(5_700), None).as_deref(),
-            Some("other_length · held 57m 33s · new 1h 30m · listed none"),
+            Some("other_length · held 57 mins 33 secs · new 1 hr 30 mins · listed none"),
             "with no listed time the held file decides"
         );
         assert_eq!(

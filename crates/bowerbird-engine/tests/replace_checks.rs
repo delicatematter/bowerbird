@@ -284,7 +284,7 @@ async fn paper_harbor_replaced_by_a_91_minute_film_is_refused_and_the_next_tried
     let library = paper_harbor(Some(3_453)).await;
     library.search().await;
     let ran = library.deliver(0, video(5_434, &[sound()])).await;
-    let reason = "other_length · held 1h 0m · new 1h 35m · listed 1h 0m";
+    let reason = "other_length · held 57 mins 33 secs · new 1 hr 30 mins · listed 57 mins";
     assert_eq!(ran.refused, refused("other_length", reason));
     assert_eq!(ran.live, library.held());
     assert_eq!(library.held_bytes(), b"the held film");
@@ -354,7 +354,7 @@ async fn no_listed_time_and_59_percent_apart_is_refused() {
     let library = film(PAPER_HARBOR, None, Some(Some(3_453))).await;
     library.search().await;
     let ran = library.deliver(0, video(5_434, &[sound()])).await;
-    let reason = "other_length · held 57m 33s · new 1h 30m · listed none";
+    let reason = "other_length · held 57 mins 33 secs · new 1 hr 30 mins · listed none";
     assert_eq!(ran.refused, refused("other_length", reason));
     assert_eq!(ran.live, library.held());
 }
@@ -479,7 +479,7 @@ async fn a_film_under_half_its_listed_time_is_placed_with_refuse_film_under_half
     let library = missing().await;
     library.search().await;
     let ran = library.deliver(0, video(1_500, &[sound()])).await;
-    let reason = "runs 25m 0s, under half the film's 57 min";
+    let reason = "runs 25 mins, under half the film's 57 mins";
     assert_eq!(ran.refused, refused("verify", reason));
 
     let library = missing().await;

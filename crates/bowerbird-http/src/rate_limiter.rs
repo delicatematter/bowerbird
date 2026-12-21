@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use bowerbird_core::id::IndexerId;
 use bowerbird_core::plugin::MetadataSourceName;
-use bowerbird_core::{Frequency, Span, date};
+use bowerbird_core::{Frequency, Span, date, duration_words};
 use futures::future::BoxFuture;
 use schemars::JsonSchema;
 use serde::{Deserialize, Deserializer, Serialize};
@@ -158,19 +158,19 @@ impl fmt::Display for RateLimitKey {
 
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 pub enum RateLimitError {
-    #[error("{key} asked Bowerbird to wait; it is left alone for another {}s", .wait.as_secs().max(1))]
+    #[error("{key} asked Bowerbird to wait; it is left alone for another {}", duration_words((*.wait).max(Duration::from_secs(1))))]
     Paused { key: RateLimitKey, wait: Duration },
     #[error(
-        "{key}: the next free turn is {}s away, past the {}s a call waits",
-        .wait.as_secs(),
-        .max_wait.as_secs()
+        "{key}: the next free turn is {} away, past the {} a call waits",
+        duration_words(*.wait),
+        duration_words(*.max_wait)
     )]
     QueueTooLong {
         key: RateLimitKey,
         wait: Duration,
         max_wait: Duration,
     },
-    #[error("{key}: daily quota of {per_day} spent, resets in {}", hours_minutes(*.resets_in))]
+    #[error("{key}: daily quota of {per_day} spent, resets in {}", duration_words(*.resets_in))]
     QuotaSpent {
         key: RateLimitKey,
         per_day: u32,
@@ -179,16 +179,6 @@ pub enum RateLimitError {
     /// What its stored state allows is unknown, so nothing goes.
     #[error("{key}: its stored Rate limit cannot be read: {error}")]
     Unread { key: RateLimitKey, error: String },
-}
-
-/// `5h 3m`, `12m`, `40s`.
-fn hours_minutes(wait: Duration) -> String {
-    let seconds = wait.as_secs();
-    match (seconds / 3600, seconds % 3600 / 60) {
-        (0, 0) => format!("{seconds}s"),
-        (0, minutes) => format!("{minutes}m"),
-        (hours, minutes) => format!("{hours}h {minutes}m"),
-    }
 }
 
 /// An Indexer's Rate limit as stored, so a restart never grants a fresh burst or quota.
@@ -813,7 +803,7 @@ mod tests {
         second.unwrap();
         assert_eq!(
             third.unwrap_err().to_string(),
-            "Tracker a: the next free turn is 120s away, past the 90s a call waits"
+            "Tracker a: the next free turn is 2 mins away, past the 1 min 30 secs a call waits"
         );
     }
 
@@ -1022,7 +1012,7 @@ mod tests {
         limiter.wait_turn(&a).await.unwrap();
         assert_eq!(
             limiter.wait_turn(&a).await.unwrap_err().to_string(),
-            "Tracker a: daily quota of 2 spent, resets in 3h 1m"
+            "Tracker a: daily quota of 2 spent, resets in 3 hrs 1 min"
         );
         limiter.wait_turn(&key("b")).await.unwrap();
     }

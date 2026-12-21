@@ -76,7 +76,7 @@ The one exception is Compare's read-to (`clockLabel`): a position in history, no
 **Revisit if:** a page needs exact times, such as a log; then it shows them in a column, not a second form beside this one.
 
 ### A size and a duration read one way
-**Chose:** `durationLabel` in `ui/src/words.ts`, the form of the server's `Running::words`: the largest unit and the next ("2 h 11 min", "3 d 4 h"). `spanLabel` reads a served Span through it. A size goes through `sizeLabel` ([vocabulary.md](vocabulary.md), Size), and a served word through `Size::measured`, both in powers of 1,000. `ui/scripts/one-duration-size.test.ts` holds the pages to it. A download reads its whole torrent and a file only itself, so the two differ by what placing skipped (a sample, an .nfo).
+**Chose:** `durationLabel` in `ui/src/words.ts`, the form of the server's `duration_words`: the largest unit and the next ("2 hrs 11 mins", "3 days 4 hrs"). `spanLabel` reads a served Span through it. A size goes through `sizeLabel` ([vocabulary.md](vocabulary.md), Size), and a served word through `Size::measured`, both in powers of 1,000. `ui/scripts/one-duration-size.test.ts` holds the pages to it. A download reads its whole torrent and a file only itself, so the two differ by what placing skipped (a sample, an .nfo).
 **Over:** a Span as served ("2h10m") or minutes alone ("131 min") on a page.
 **Because:** #2100: a Profile Check read "2h10m" beside its Levels' "2 h 10 min". A field's value stays as typed (`15m`), since that is what the setting reads; MCP and CLI answers keep raw values.
 

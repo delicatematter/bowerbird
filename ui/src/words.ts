@@ -864,7 +864,7 @@ const DURATION_UNITS: [number, string][] = [
 /**
  * The one way a length of time reads (ui.md, "A size and a duration read one way"): its largest unit and
  * the next, the next left out at 0: "45 secs", "3 mins", "2 hrs 11 mins", "3 days 4 hrs". From a day, whole
- * hours. The server's `Running::words` writes a running time the same way.
+ * hours. The server's `duration_words` writes the same units, seconds kept.
  */
 export function durationLabel(seconds: number): string {
   const whole = Math.max(0, Math.round(seconds));

@@ -1112,6 +1112,11 @@ export type Feed = {
   matched: number;
   /** RFC 3339, UTC. */
   polled_at: string | null;
+  /**
+   * RFC 3339, UTC: when the daily quota that refused the last poll resets; null when none
+   * did. The Feed waits for it, which is no failure.
+   */
+  quota_resets_at: string | null;
   /** New Releases the last poll read, and how many of those started a Job. */
   seen: number;
   /**
@@ -3448,6 +3453,11 @@ export type ScheduleRun = {
   id: ScheduleRunId;
   /** What it did, or why it failed, in a few words; absent while it runs. */
   outcome: string | null;
+  /**
+   * RFC 3339, UTC: when the first Tracker's spent daily quota that kept it waiting resets;
+   * absent when none did. Waiting is no failure.
+   */
+  quota_resets_at: string | null;
   schedule_id: ScheduleId;
   /** RFC 3339, UTC. */
   started_at: string;
@@ -5425,6 +5435,11 @@ export type ScheduleRunOutput = {
   id: ScheduleRunId;
   /** What it did, or why it failed, in a few words; absent while it runs. */
   outcome: string | null;
+  /**
+   * RFC 3339, UTC: when the first Tracker's spent daily quota that kept it waiting resets;
+   * absent when none did. Waiting is no failure.
+   */
+  quota_resets_at: string | null;
   schedule_id: ScheduleId;
   /** RFC 3339, UTC. */
   started_at: string;

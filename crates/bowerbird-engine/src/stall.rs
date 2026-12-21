@@ -162,9 +162,9 @@ fn span(duration: Duration) -> String {
         n => format!("{n} {unit}s"),
     };
     match duration.as_secs() {
-        seconds @ 0..120 => plural(seconds, "second"),
-        seconds @ 120..7_200 => plural(seconds / 60, "minute"),
-        seconds @ 7_200..172_800 => plural(seconds / 3_600, "hour"),
+        seconds @ 0..120 => plural(seconds, "sec"),
+        seconds @ 120..7_200 => plural(seconds / 60, "min"),
+        seconds @ 7_200..172_800 => plural(seconds / 3_600, "hr"),
         seconds => plural(seconds / 86_400, "day"),
     }
 }
@@ -265,7 +265,7 @@ mod tests {
     fn a_reason_says_how_long() {
         assert_eq!(
             reason(StuckKind::NotStarted, hours(24)),
-            "did not start in 24 hours"
+            "did not start in 24 hrs"
         );
         assert_eq!(
             reason(StuckKind::Stalled, hours(7 * 24)),

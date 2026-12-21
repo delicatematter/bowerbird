@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use crate::cache::{CacheError, Caches, FileCache};
 use bowerbird_core::plugin::{MetadataSourceName, is_past_the_cache};
-use bowerbird_core::{ErrorKind, Frequency, OperationError};
+use bowerbird_core::{ErrorKind, Frequency, OperationError, duration_words};
 use reqwest::header::RETRY_AFTER;
 use reqwest::{Method, RequestBuilder, StatusCode, Url};
 use serde::de::DeserializeOwned;
@@ -512,9 +512,9 @@ fn busy(host: &str, call: RelayCall, wait: Duration) -> OperationError {
     let mut busy = OperationError::new(
         ErrorKind::Unavailable,
         format!(
-            "{host} asked Bowerbird to wait; its {} are left alone for another {}s",
+            "{host} asked Bowerbird to wait; its {} are left alone for another {}",
             call.plural(),
-            wait.as_secs().max(1)
+            duration_words(wait.max(Duration::from_secs(1)))
         ),
     );
     busy.retry_after = Some(wait);

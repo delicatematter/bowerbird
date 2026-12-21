@@ -2,7 +2,7 @@ import { useEffect, useState, type KeyboardEvent } from "react";
 import { call } from "../api";
 import { PageHead } from "../page-head";
 import { ColumnTable, type Columns } from "../columns";
-import { ErrorBox, Joined, Loading, useAction, useLoad, useMediaPaths, When } from "../common";
+import { ErrorBox, Joined, Loading, QuotaSpent, useAction, useLoad, useMediaPaths, When } from "../common";
 import { FieldError, UnitInput, useDraft, useShown } from "../fields";
 import { spanUnit, type Unit } from "../units";
 import type { LiveMessage } from "../live";
@@ -13,6 +13,7 @@ import {
   NOT_READ_LABEL,
   NO_FEED_OUTCOME,
   NO_TRACKER_OUTCOME,
+  QUOTA_SPENT_LABEL,
   RUN_CAUSE_LABEL,
   RUN_FAILED_LABEL,
   RUNNING_LABEL,
@@ -158,8 +159,9 @@ function Row({ schedule }: { schedule: Schedule }) {
 function LastRun({ last, outcome }: { last: ScheduleRun | undefined; outcome?: string }) {
   if (!last) return <>never</>;
   const said = outcome ?? last.outcome ?? "";
+  const waited = last.quota_resets_at && !last.failed ? [QUOTA_SPENT_LABEL] : [];
   const failed = last.failed ? [<span className={pillClass("trouble")}>{RUN_FAILED_LABEL}</span>] : [];
-  return <Joined parts={[<When at={last.started_at} />, ...(last.cause ? [RUN_CAUSE_LABEL[last.cause]] : []), ...failed, ...(said ? [said] : [])]} />;
+  return <Joined parts={[<When at={last.started_at} />, ...(last.cause ? [RUN_CAUSE_LABEL[last.cause]] : []), ...failed, ...waited, ...(said ? [said] : [])]} />;
 }
 
 /**
@@ -189,19 +191,19 @@ function LastSearch({ last }: { last: ScheduleRun | undefined }) {
   );
 }
 
-/** A `feed_poll` with no Feed to read says what the Feed's own pages say. Each failing Feed is named under it, linked, with its error (#3110). */
+/** A `feed_poll` with no Feed to read says what the Feed's own pages say. Each failing or waiting Feed is named under it, linked, with its error (#3110) or its quota's reset (#3145). */
 function LastPoll({ last }: { last: ScheduleRun | undefined }) {
   const feeds = useFeeds();
-  const failing = feeds.status === "ready" ? feeds.value.feeds.filter((feed) => feed.error) : [];
+  const unread = feeds.status === "ready" ? feeds.value.feeds.filter((feed) => feed.error || feed.quota_resets_at) : [];
   return (
     <>
       <LastRun last={last} outcome={!last?.failed && last?.outcome === NO_FEED_OUTCOME ? NOT_READ_LABEL : undefined} />
-      {failing.map((feed) => (
+      {unread.map((feed) => (
         <span key={feed.indexer_id} className="cell-note">
           <Link to={trackerPage(feed.indexer_id)}>
             <TrackerName id={feed.indexer_id} />
           </Link>{" "}
-          · {feedError(feed.indexer_id, feed.error)}
+          · {feed.quota_resets_at ? <QuotaSpent resetsAt={feed.quota_resets_at} /> : feedError(feed.indexer_id, feed.error)}
         </span>
       ))}
     </>

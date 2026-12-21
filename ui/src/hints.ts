@@ -83,6 +83,7 @@ export const HINTS: Record<string, string> = {
   "tracker.rate_limit.burst": "How many calls may go out at once after a quiet spell.",
   "tracker.rate_limit.calls": "The most calls on average.",
   "tracker.rate_limit.quota": "The most calls a day, counted from midnight UTC.",
+  "tracker.today": "Calls since midnight UTC. A restart can lose up to 5.",
   "tracker.searching.check_new_releases": "Every few minutes. Off: only Missing search uses it.",
   "tracker.searching.film_points": "Extra points for this site's film Releases.",
   "tracker.searching.result_pages_per_search": "At most. A search stops sooner when the site has no more.",

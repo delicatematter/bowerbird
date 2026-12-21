@@ -38,6 +38,8 @@ pub struct Outcome {
     pub said: String,
     /// Log no `schedule_ran`, only the `schedule_run` row.
     pub nothing: bool,
+    /// Unix seconds: when the first spent daily quota the run met resets.
+    pub quota_resets_at: Option<i64>,
 }
 
 impl Outcome {
@@ -45,6 +47,7 @@ impl Outcome {
         Self {
             said: said.into(),
             nothing,
+            quota_resets_at: None,
         }
     }
 }
@@ -137,6 +140,10 @@ pub struct ScheduleRun {
     pub by: Option<String>,
     /// What started it, when neither its time nor a Caller did.
     pub cause: Option<RunCause>,
+    /// RFC 3339, UTC: when the first Tracker's spent daily quota that kept it waiting resets;
+    /// absent when none did. Waiting is no failure.
+    #[serde(default)]
+    pub quota_resets_at: Option<String>,
 }
 
 /// A Schedule as stored; [`Schedule`] adds its description and runs.
@@ -389,6 +396,7 @@ impl Schedules {
             outcome: None,
             by,
             cause,
+            quota_resets_at: None,
         };
         let started = run.clone();
         let (schedule_id, when) = (schedule.id.clone(), schedule.when);
@@ -461,9 +469,13 @@ impl Schedules {
         } = started;
         let name = claim.name;
         let finished_at = date::now_seconds();
-        let (failed, outcome, nothing) = match result {
-            Ok(Outcome { said, nothing }) => (false, said, nothing),
-            Err(why) => (true, why, false),
+        let (failed, outcome, nothing, quota_resets_at) = match result {
+            Ok(Outcome {
+                said,
+                nothing,
+                quota_resets_at,
+            }) => (false, said, nothing, quota_resets_at),
+            Err(why) => (true, why, false, None),
         };
         if failed {
             tracing::warn!(schedule = %name, %outcome, "a Schedule's run failed");
@@ -479,6 +491,7 @@ impl Schedules {
             outcome: Some(outcome.clone()),
             by: by.clone(),
             cause,
+            quota_resets_at: quota_resets_at.map(date::timestamp),
         };
         let event = (!nothing).then(|| Event::ScheduleRan {
             schedule_id: schedule_id.clone(),
@@ -1016,6 +1029,7 @@ mod tests {
             outcome: None,
             by: None,
             cause: None,
+            quota_resets_at: None,
         };
         let finish = schedules.finish(claim, started, ok);
         let mut finish = std::pin::pin!(finish);

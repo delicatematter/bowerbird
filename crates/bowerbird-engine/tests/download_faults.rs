@@ -467,7 +467,7 @@ async fn a_download_with_no_byte_in_a_day_is_replaced_by_one_known() {
                 first.to_owned(),
                 second.to_owned(),
                 RefusalCause::NotStarted,
-                "did not start in 24 hours".to_owned()
+                "did not start in 24 hrs".to_owned()
             )],
             "{of:?}"
         );
@@ -475,7 +475,7 @@ async fn a_download_with_no_byte_in_a_day_is_replaced_by_one_known() {
         assert_eq!(offered.added(), [first, second], "{of:?}");
         assert_eq!(
             offered.refusal_list().await,
-            [(first.to_owned(), "did not start in 24 hours".to_owned())]
+            [(first.to_owned(), "did not start in 24 hrs".to_owned())]
         );
         assert_eq!(offered.part_state().await, PartState::Downloading);
         tokio::time::resume();

@@ -224,7 +224,7 @@ async fn a_film_on_two_discs_is_placed_as_both_pieces() {
     assert_eq!(h.want_state().await, WantState::Available);
     assert!(
         steps.contains(
-            &"verify Ok: grains-dustsea-cd1.avi + grains-dustsea-cd2.avi: 1h 52m, 1920x800"
+            &"verify Ok: grains-dustsea-cd1.avi + grains-dustsea-cd2.avi: 1 hr 52 mins, 1920x800"
                 .to_owned()
         ),
         "{steps:#?}"
@@ -294,7 +294,7 @@ async fn pieces_numbered_by_their_folders_are_placed_as_both() {
     assert_eq!(h.want_state().await, WantState::Available);
     assert!(
         steps.contains(
-            &"verify Ok: CD1/grains-dustsea.avi + CD2/grains-dustsea.avi: 1h 52m, 1920x800"
+            &"verify Ok: CD1/grains-dustsea.avi + CD2/grains-dustsea.avi: 1 hr 52 mins, 1920x800"
                 .to_owned()
         ),
         "{steps:#?}"
@@ -365,8 +365,8 @@ async fn pieces_under_half_the_film_together_are_refused() {
     assert_eq!(
         refused.map(String::as_str),
         Some(
-            "verify Rejected: grains-dustsea-cd1.avi + grains-dustsea-cd2.avi: runs 50m 0s, \
-             under half the film's 1 h 52 min"
+            "verify Rejected: grains-dustsea-cd1.avi + grains-dustsea-cd2.avi: runs 50 mins, \
+             under half the film's 1 hr 52 mins"
         ),
         "{steps:#?}"
     );

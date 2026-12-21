@@ -272,7 +272,7 @@
 **Revisit if:** several Bowerbird processes share one Tracker account (the row is read once per process), or restarts are frequent enough that 5 calls each matter to a small `quota`.
 
 ### A daily quota resets at 00:00 UTC and refuses at once
-**Chose:** `rate_limit.quota` (`100/d`) counts a Tracker's calls of every kind (Feed, search, sign-in, each link hop) from 00:00 UTC on Bowerbird's clock. Once it is spent, a call fails at once: `Tracker x: daily quota of 100 spent, resets in 5h 3m`, which a Feed shows as its `error`. `tracker_list` shows `used` (calls made), `reserved`, `left` and `resets_at`; the Tracker's page the same.
+**Chose:** `rate_limit.quota` (`100/d`) counts a Tracker's calls of every kind (Feed, search, sign-in, each link hop) from 00:00 UTC on Bowerbird's clock. Once it is spent, a call fails at once: `Tracker x: daily quota of 100 spent, resets in 5 hrs 3 mins`. A Feed that meets it waits: `quota_resets_at` in `feed_list` and on the `feed_poll` run, no `error` (#3145). `tracker_list` shows `used` (calls made), `reserved`, `left` and `resets_at`; the Tracker's page the same.
 **Over:** a rolling 24 hours; queueing the call until the reset.
 **Because:** a fixed instant needs one count and one day number per Tracker. A rolling window would need a time for every call. A wait of hours would hold a Feed poll or a tick that has other work to do, and the poll and search loops already try again on their own schedule.
 **Revisit if:** a tracker counts a rolling day and Bowerbird runs close to its quota (set `quota` one burst below the tracker's number).
@@ -290,7 +290,7 @@
 **Revisit if:** an http:// Tracker needs a proxy. reqwest sends it a plain proxy request, not a tunnel, so a proxy's refusal there reads as the site's own 403.
 
 ### After a restart, calls charged ahead are served as `reserved`, not `used` ([#826](https://github.com/delicatematter/bowerbird/issues/826))
-**Chose:** the row also keeps `quota_made`, the calls made by that write. After a restart `used` is that count and `reserved` the rest of the charge; both count against `left`. A row without `quota_made` reads every charged call as reserved.
+**Chose:** the row also keeps `quota_made`, the calls made by that write. After a restart `used` is that count and `reserved` the rest of the charge; both count against `left`. The Tracker's page says it as "lost to restarts". Nothing is kept for Feed polls: once searches spend the quota, polls wait too. A row without `quota_made` reads every charged call as reserved.
 **Over:** serving the charge as `used`, which read 4 calls as 7 after a restart; a write on every call.
 **Because:** the charge must stay (a restart never grants a call), but a reader counting calls must not be told calls happened that did not. A call made in a burst after the last write is not in the row, so it reads as reserved: `used` plus `reserved` never misses one.
 **Revisit if:** someone needs the exact count across a crash mid-burst.

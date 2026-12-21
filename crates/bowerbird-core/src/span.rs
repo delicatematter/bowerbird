@@ -4,6 +4,7 @@
 use std::borrow::Cow;
 use std::fmt;
 use std::str::FromStr;
+use std::time::Duration;
 
 use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -113,6 +114,30 @@ impl fmt::Display for Span {
         }
         Ok(())
     }
+}
+
+/// How a length of time reads in text the server writes: its largest unit and the next, the
+/// next left out at 0: "45 secs", "3 hrs 45 mins", "2 days" (design-language.md, rule 45).
+pub fn duration_words(length: Duration) -> String {
+    const WORDS: [(u64, &str); 4] = [(86_400, "day"), (3600, "hr"), (60, "min"), (1, "sec")];
+    let amount = |count: u64, word: &str| match count {
+        1 => format!("1 {word}"),
+        _ => format!("{count} {word}s"),
+    };
+    let seconds = length.as_secs();
+    for pair in WORDS.windows(2) {
+        let [(size, word), (next_size, next_word)] = pair else {
+            continue;
+        };
+        if seconds >= *size {
+            let lead = amount(seconds / size, word);
+            return match seconds % size / next_size {
+                0 => lead,
+                rest => format!("{lead} {}", amount(rest, next_word)),
+            };
+        }
+    }
+    amount(seconds, "sec")
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -242,6 +267,24 @@ mod tests {
         let bare = serde_json::from_str::<Span>("7").unwrap_err().to_string();
         assert!(bare.contains(Span::EXPECTS), "a bare number: {bare}");
         assert_eq!(NotASpan.to_string(), Span::EXPECTS);
+    }
+
+    #[test]
+    fn a_duration_reads_in_words_by_its_two_largest_units() {
+        for (seconds, words) in [
+            (0, "0 secs"),
+            (1, "1 sec"),
+            (59, "59 secs"),
+            (60, "1 min"),
+            (3453, "57 mins 33 secs"),
+            (3600, "1 hr"),
+            (3605, "1 hr"),
+            (13_500, "3 hrs 45 mins"),
+            (86_400, "1 day"),
+            (2 * 86_400 + 3600, "2 days 1 hr"),
+        ] {
+            assert_eq!(duration_words(Duration::from_secs(seconds)), words);
+        }
     }
 
     #[test]

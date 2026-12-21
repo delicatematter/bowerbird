@@ -2492,12 +2492,12 @@ async fn an_avi_sample_is_refused_like_a_matroska_one() {
         (
             "dune.mkv",
             include_bytes!("fixtures/recorded/sample-1m00s-1280x720.mkv").to_vec(),
-            "1m 0s",
+            "1 min",
         ),
         (
             "dune.avi",
             include_bytes!("fixtures/recorded/sample-1m04s-576x432.avi").to_vec(),
-            "1m 4s",
+            "1 min 4 secs",
         ),
     ];
     for (name, bytes, runs) in samples {
@@ -2506,7 +2506,7 @@ async fn an_avi_sample_is_refused_like_a_matroska_one() {
             verify_step(&steps),
             (
                 StepOutcome::Rejected,
-                format!("{name}: sample · runs {runs} · shortest 20m 0s").as_str()
+                format!("{name}: sample · runs {runs} · shortest 20 mins").as_str()
             ),
             "{steps:#?}"
         );
@@ -2521,7 +2521,7 @@ async fn an_avi_sample_is_refused_like_a_matroska_one() {
     let (steps, cause, placed) = read_and_place(&[("Dune/dune.avi", film)], false).await;
     assert_eq!(
         verify_step(&steps),
-        (StepOutcome::Ok, "dune.avi: 1h 52m, 1920x800"),
+        (StepOutcome::Ok, "dune.avi: 1 hr 52 mins, 1920x800"),
         "{steps:#?}"
     );
     assert_eq!(

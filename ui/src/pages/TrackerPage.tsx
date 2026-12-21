@@ -97,9 +97,9 @@ function TrackerForm({ id: address, picked, setPicked }: { id: string; picked?: 
   const extra: Partial<Record<Section, ReactNode>> = {
     site: tracker?.sign_in_hold && <Held id={id} name={tracker.name} hold={tracker.sign_in_hold} />,
     rate_limit: tracker?.quota && (
-      <PlainRow name="Used today" data-key="today">
+      <PlainRow name="Used today" tip="tracker.today" data-key="today">
         {tracker.quota.used}
-        {tracker.quota.reserved > 0 && ` · ${tracker.quota.reserved} reserved`} · {tracker.quota.left} left
+        {tracker.quota.reserved > 0 && ` · ${tracker.quota.reserved} lost to restarts`} · {tracker.quota.left} left
       </PlainRow>
     ),
   };

@@ -32,6 +32,9 @@ pub(crate) struct FeedRow {
     pub dropped: Dropped,
     #[serde(with = "date::stored_option")]
     pub gap_opened_at: Option<i64>,
+    /// While the last poll was refused for a spent daily quota, when that resets (#3145).
+    #[serde(default, with = "date::stored_option")]
+    pub quota_resets_at: Option<i64>,
 }
 
 impl FeedRow {
@@ -102,6 +105,9 @@ pub struct Feed {
     pub polled_at: Option<String>,
     /// Why the last poll failed; the Indexer counts as having no usable Feed meanwhile.
     pub error: Option<String>,
+    /// RFC 3339, UTC: when the daily quota that refused the last poll resets; null when none
+    /// did. The Feed waits for it, which is no failure.
+    pub quota_resets_at: Option<String>,
     /// Why the Indexer is failing, for any cause.
     pub failing: Option<String>,
     /// RFC 3339, UTC: since when its Feed polls and searches have gone unanswered; null

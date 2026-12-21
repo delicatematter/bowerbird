@@ -224,7 +224,7 @@ async fn a_sample_is_refused() {
         refusal,
         (
             "sample".to_owned(),
-            "quiet.acre.mkv: sample · runs 2m 0s · shortest 3m 0s".to_owned()
+            "quiet.acre.mkv: sample · runs 2 mins · shortest 3 mins".to_owned()
         )
     );
 }
@@ -303,7 +303,7 @@ async fn a_video_under_the_levels_size_over_its_real_running_time_is_refused() {
     assert_eq!(refusal.0, "verify");
     assert_eq!(
         refusal.1,
-        "Quiet.Acre.S01E03.1080p.WEB-DL-A.mkv: 44m 0s, 1920x1080: \
+        "Quiet.Acre.S01E03.1080p.WEB-DL-A.mkv: 44 mins, 1920x1080: \
          WEB-DL 1080p, 600MB meets no Level of hd: 818MB/h, min 1.5GB/h"
     );
 }

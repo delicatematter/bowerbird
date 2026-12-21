@@ -1815,11 +1815,11 @@ mod tests {
         ] }));
         assert_eq!(
             why(&aimed, 5.0),
-            "meets it, on target (5GB/h, 10GB for 2 h)"
+            "meets it, on target (5GB/h, 10GB for 2 hrs)"
         );
         assert_eq!(
             why(&aimed, 8.0),
-            "meets it, off target (5GB/h, 10GB for 2 h)"
+            "meets it, off target (5GB/h, 10GB for 2 hrs)"
         );
     }
 

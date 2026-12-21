@@ -190,7 +190,7 @@ async fn under_half_the_listed_time_is_refused_with_a_warning_and_most_of_it_is_
         [(
             "verify".to_owned(),
             format!(
-                "{}: runs 45m 0s, under half the film's 1 h 40 min",
+                "{}: runs 45 mins, under half the film's 1 hr 40 mins",
                 ran.files[0]
             )
         )]

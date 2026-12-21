@@ -2434,7 +2434,7 @@ impl Engine {
     }
 
     /// Whether some Indexer is searched instead of followed: it has no Feed, or its last
-    /// poll failed.
+    /// poll failed. One waiting for its quota is followed: a search would be refused too.
     async fn without_feed(&self) -> Result<bool, StoreError> {
         let indexers = (self.inner.plugins.indexers)();
         let followed: Vec<IndexerId> = indexers

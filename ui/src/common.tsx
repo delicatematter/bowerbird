@@ -288,6 +288,11 @@ export function Joined({ parts }: { parts: ReactNode[] }) {
   );
 }
 
+/** What waits for a Tracker's spent daily quota, a search or a Feed, and the reset it waits for. */
+export function QuotaSpent({ resetsAt }: { resetsAt: string }) {
+  return <Joined parts={[QUOTA_SPENT_LABEL, <>resets <When at={resetsAt} due /></>]} />;
+}
+
 const streamed = (download: DownloadShown): download is DownloadProgress => "part_ids" in download;
 
 /**
@@ -559,7 +564,7 @@ export function AttemptFacts({ want, missed = [] }: { want: WantDetail; missed?:
         <>
           <dt>Next {tried}</dt>
           <dd>
-            {want.not_searched === "quota_spent" ? <Joined parts={[QUOTA_SPENT_LABEL, <When at={next} due />]} /> : <When at={next} due />}
+            {want.not_searched === "quota_spent" ? <QuotaSpent resetsAt={next} /> : <When at={next} due />}
           </dd>
         </>
       )}

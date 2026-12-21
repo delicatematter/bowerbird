@@ -1,6 +1,8 @@
 //! Sizes per hour of running time, which is what a Level's numbers are.
 
-use bowerbird_core::{Kind, Span};
+use std::time::Duration;
+
+use bowerbird_core::{Kind, Span, duration_words};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -69,22 +71,14 @@ impl Running {
         f64::from(self.minutes()) / 60.0
     }
 
-    /// `2 h`, `45 min`, `1 h 30 min`, `1 d 6 h`, with `, running time assumed` when it was.
+    /// `2 hrs`, `45 mins`, `1 hr 30 mins`, `1 day 6 hrs`, with `, running time assumed` when it was.
     /// From a day, whole hours half up, as the UI's `durationLabel` writes it.
     pub fn words(self) -> String {
-        let (hours, minutes) = (self.minutes() / 60, self.minutes() % 60);
-        let mut words = match (hours, minutes) {
-            (0, m) => format!("{m} min"),
-            (24.., _) => {
-                let hours = (self.minutes() + 30) / 60;
-                match (hours / 24, hours % 24) {
-                    (d, 0) => format!("{d} d"),
-                    (d, h) => format!("{d} d {h} h"),
-                }
-            }
-            (h, 0) => format!("{h} h"),
-            (h, m) => format!("{h} h {m} min"),
+        let minutes = match self.minutes() {
+            minutes @ 1440.. => (minutes + 30) / 60 * 60,
+            minutes => minutes,
         };
+        let mut words = duration_words(Duration::from_secs(u64::from(minutes) * 60));
         if self.assumed {
             words.push_str(", running time assumed");
         }
@@ -129,13 +123,13 @@ mod tests {
         let pack = Running::of(Kind::Show, [Some(50), None, Some(0)]);
         assert_eq!(pack.minutes(), 140);
         assert!(pack.assumed);
-        assert_eq!(pack.words(), "2 h 20 min, running time assumed");
+        assert_eq!(pack.words(), "2 hrs 20 mins, running time assumed");
         assert_eq!(
             Running::assumed_for(Kind::Film, 1).words(),
-            "2 h, running time assumed"
+            "2 hrs, running time assumed"
         );
         assert_eq!(Running::of(Kind::Show, []).minutes(), 45);
-        assert_eq!(Running::known(30 * 60 + 15).words(), "1 d 6 h");
-        assert_eq!(Running::known(48 * 60 + 40).words(), "2 d 1 h");
+        assert_eq!(Running::known(30 * 60 + 15).words(), "1 day 6 hrs");
+        assert_eq!(Running::known(48 * 60 + 40).words(), "2 days 1 hr");
     }
 }
