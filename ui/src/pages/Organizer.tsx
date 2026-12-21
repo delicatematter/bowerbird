@@ -4,6 +4,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type Dispatch, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject, type SetStateAction } from "react";
 import { call } from "../api";
 import { Bin } from "../bin";
+import { ButtonSecondary } from "../button";
+import { sayScanEnded } from "../scan";
 import { ErrorBox, KindMark, Loading, announceChange, toOperationError, useAction, useChoices, useLoad, useMediaPaths } from "../common";
 import { Confirm } from "../confirm";
 import { Help } from "../help";
@@ -405,20 +407,18 @@ function Board(props: {
             <span className="organizer-count">
               <b>{pickedCount}</b> picked
             </span>
-            <button type="button" className="link" onClick={() => setPicked(new Set(shown.map((row) => row.title.id)))}>
-              Pick all
-            </button>
-            <button type="button" className="link" disabled={pickedCount === 0} onClick={() => setPicked(new Set())}>
+            <ButtonSecondary onClick={() => setPicked(new Set(shown.map((row) => row.title.id)))}>Pick all</ButtonSecondary>
+            <ButtonSecondary disabled={pickedCount === 0} onClick={() => setPicked(new Set())}>
               Unpick
-            </button>
+            </ButtonSecondary>
             <Help about="Keys" text={<KeyList />} />
           </span>
           <RunDoctor onRan={props.onDoctor} />
           <button type="button" disabled={Object.keys(marks).length === 0} onClick={() => setMarks({})}>
             Unmark all
           </button>
-          <button type="button" className="primary organizer-apply" disabled={!words} onClick={() => setPlanning(true)}>
-            {words ? `Apply · ${words}` : "Apply"}
+          <button type="button" className="primary" disabled={!words} onClick={() => setPlanning(true)}>
+            Apply
           </button>
         </>,
       )}
@@ -490,7 +490,7 @@ function Board(props: {
             })}
           </div>
         </div>
-        <Foot footer={footer} />
+        <Foot footer={footer} pending={words} />
       </div>
       {planning && (
         <ApplyList
@@ -685,7 +685,7 @@ function Cell(props: {
       );
     }
     case "resolution":
-      return <div className={`organizer-dim${group}`}>{row.held ? (row.resolution ?? "?") : ""}</div>;
+      return <div className={`organizer-dim${group}`}>{row.held ? (row.resolution ?? HDR_SHORT.unread) : ""}</div>;
     case "hdr":
       return <div className="organizer-dim">{row.hdr ? HDR_SHORT[row.hdr] : ""}</div>;
     case "target": {
@@ -742,11 +742,13 @@ function PairWords({ pair, size }: { pair: Pair; size?: boolean }) {
 }
 
 /** One line: the Profiles whose count of Titles the marks change, counts only, then Used, the size change per Media path. */
-function Foot({ footer }: { footer: ReturnType<typeof footerOf> }) {
+/** Under the table: what Apply will do, then the counts it moves. */
+function Foot({ footer, pending }: { footer: ReturnType<typeof footerOf>; pending: string }) {
   const files = (Object.entries(footer.files) as [FileMark, number][]).filter(([, count]) => count > 0);
-  if (footer.profiles.length === 0 && footer.used.length === 0 && files.length === 0) return null;
+  if (!pending && footer.profiles.length === 0 && footer.used.length === 0 && files.length === 0) return null;
   return (
     <footer className="organizer-foot">
+      {pending && <span className="changed-count">{pending}</span>}
       {footer.profiles.length > 0 && <span className="organizer-foot-label">Profile</span>}
       {footer.profiles.map(({ id, titles }) => (
         <span key={id} className="organizer-count" data-foot={`profile:${id}`}>
@@ -1008,10 +1010,14 @@ function Opened(props: {
   );
 }
 
-/** Run Doctor: a scan of every Media path through the Task queue; the list then sorts findings first. */
+/** Run Doctor: a scan of every Media path through the Task queue; the list then sorts findings first, and the notice says how it ended. */
 function RunDoctor({ onRan }: { onRan: () => void }) {
   const loaded = useMediaPaths();
   const scan = useAction();
+  const [started, setStarted] = useState<LibraryScanOutput>();
+  useEffect(() => {
+    if (started && loaded.status === "ready" && sayScanEnded(started, loaded.value.media_paths)) setStarted(undefined);
+  }, [started, loaded]);
   const scanning = scan.pending || (loaded.status === "ready" && loaded.value.media_paths.some((media_path) => media_path.scanning));
   return (
     <>
@@ -1020,7 +1026,19 @@ function RunDoctor({ onRan }: { onRan: () => void }) {
           {errorWords(scan.error)}
         </span>
       )}
-      <button type="button" disabled={scanning} onClick={() => void scan.run(() => call<LibraryScanOutput>("library_scan", {}), onRan)}>
+      <button
+        type="button"
+        disabled={scanning}
+        onClick={() =>
+          void scan.run(
+            () => call<LibraryScanOutput>("library_scan", {}),
+            (answer) => {
+              setStarted(answer);
+              onRan();
+            },
+          )
+        }
+      >
         {scanning ? RUNNING_LABEL : "Run Doctor"}
       </button>
     </>

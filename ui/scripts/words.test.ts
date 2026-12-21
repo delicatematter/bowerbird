@@ -52,6 +52,7 @@ import {
   seedingWords,
   seasonsLabel,
   sizeBytes,
+  readSize,
   sizeLabel,
   spanSeconds,
   titleState,
@@ -568,6 +569,8 @@ test("a measured size reads as `Size::measured` writes it, to three significant 
   assert.equal(sizeLabel(12_000_000_000), "12GB");
   assert.equal(sizeLabel(512), "512B");
   assert.equal(sizeLabel(0), "0B");
+  assert.equal(readSize(0), "0 B");
+  assert.equal(readSize(1_374_191_851), "1.37 GB");
 });
 
 test("a scan's news names only what is not zero", () => {
@@ -708,7 +711,6 @@ test("search and match outcomes, a stuck Download, a miss and a source each read
   assert.equal(w.missedLead(miss({ asked: 1 }), names), "Nothing found");
   assert.equal(w.notSearchedLabel("quota_spent"), "Quota spent");
   assert.equal(w.notSearchedLabel("no_tracker"), "No Tracker");
-  assert.deepEqual(w.unmatchedWords({ files: 7, picks: 1, notFound: 2 }), ["1 to match", "2 no match", "7 not recognized"]);
   assert.equal(w.dotJoined(["S01E01", "", null, false]), "S01E01");
   assert.equal(w.CURRENT_MATCH_LABEL, "Current match");
   assert.equal(w.cancelWantQuestion([]), "Cancel the Want? Library files stay.");

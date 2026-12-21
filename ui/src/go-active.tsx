@@ -9,7 +9,7 @@ import { restarted } from "./live";
 import type { Saved } from "./notice";
 import { TrackerName } from "./tracker-names";
 import type { OperationError, PlannedChoice, SettingsSaveOutput, ShadowPlanOutput } from "./types";
-import { GO_ACTIVE_WORDS, countOf, dotJoined, nameAndYear, signedSize, sizeLabel } from "./words";
+import { GO_ACTIVE_WORDS, countOf, dotJoined, nameAndYear, readSize } from "./words";
 
 /** Go Active over the Compare page: the plan read once it opens. */
 export function GoActive({ onClose }: { onClose: () => void }) {
@@ -49,7 +49,17 @@ export function GoActiveDialog(props: { plan?: ShadowPlanOutput; onClose: () => 
   const { plan } = props;
   return (
     <Dialog label={GO_ACTIVE_WORDS.title} className="go-active" submit="Switch to Active" loading={!plan} onClose={props.onClose} onSubmit={props.onSwitch} actions={props.children}>
-      {plan && <ActionList groups={groupsOf(plan)} />}
+      {plan && (
+        <>
+          <ActionList groups={groupsOf(plan)} />
+          <h3 className="type-name tone-primary go-active-then">{GO_ACTIVE_WORDS.thenHead}</h3>
+          <ul className="type-body tone-info go-active-then-lines">
+            {GO_ACTIVE_WORDS.then.map((line) => (
+              <li key={line}>{line}</li>
+            ))}
+          </ul>
+        </>
+      )}
     </Dialog>
   );
 }
@@ -63,20 +73,25 @@ function groupsOf(plan: ShadowPlanOutput): ActionGroup[] {
   }));
   return [
     ...kinds,
-    { key: "storage", head: GO_ACTIVE_WORDS.storage, figures: [signedSize(storageChange(plan))] },
-    {
-      key: "trackers",
-      head: GO_ACTIVE_WORDS.trackers,
-      open: true,
-      lines: plan.trackers.map((tracker) => ({
-        key: tracker.indexer_id,
-        name: <TrackerName id={tracker.indexer_id} />,
-        detail: dotJoined([countOf(tracker.count, "download"), sizeLabel(tracker.bytes)]),
-      })),
-    },
-    ...GO_ACTIVE_WORDS.then.map((head) => ({ key: head, head })),
+    { key: "storage", head: GO_ACTIVE_WORDS.storage, figures: [signedReadSize(storageChange(plan))] },
+    ...(plan.trackers.length > 0
+      ? [
+          {
+            key: "trackers",
+            head: GO_ACTIVE_WORDS.trackers,
+            open: true,
+            lines: plan.trackers.map((tracker) => ({
+              key: tracker.indexer_id,
+              name: <TrackerName id={tracker.indexer_id} />,
+              detail: dotJoined([countOf(tracker.count, "download"), readSize(tracker.bytes)]),
+            })),
+          },
+        ]
+      : []),
   ];
 }
+
+const signedReadSize = (bytes: number) => `${bytes < 0 ? "−" : "+"}${readSize(Math.abs(bytes))}`;
 
 function choiceLine(choice: PlannedChoice) {
   return {
@@ -84,7 +99,7 @@ function choiceLine(choice: PlannedChoice) {
     name: dotJoined([nameAndYear(choice.name, choice.year), choice.parts]),
     detail: (
       <>
-        <code>{choice.release}</code> · {choice.bytes == null ? GO_ACTIVE_WORDS.unknownSize : sizeLabel(choice.bytes)} · <TrackerName id={choice.indexer_id} />
+        <code>{choice.release}</code> · {choice.bytes == null ? GO_ACTIVE_WORDS.unknownSize : readSize(choice.bytes)} · <TrackerName id={choice.indexer_id} />
       </>
     ),
   };

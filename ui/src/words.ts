@@ -90,7 +90,6 @@ import type {
   WarningKind,
   FixtureExpect,
 } from "./types";
-import type { UnmatchedCounts } from "./unmatched-tab";
 import { timeAmount, timeWord } from "./units.ts";
 import KIND_PHRASES from "../../crates/bowerbird-files/src/process/track_kind_words.json" with { type: "json" };
 
@@ -146,6 +145,8 @@ export const GONE_LABEL = "Gone";
 
 /** Among Change match's entries, the one the Title is matched to now. */
 export const CURRENT_MATCH_LABEL = "Current match";
+
+export const MATCH_LABEL = "Match";
 
 /** Among Change match's film entries, one listed more than a tenth off the held file's running time; a held film a `file_longer` names. */
 export const LENGTH_LABEL = { shorter: "Shorter", longer: "Longer" } as const;
@@ -581,7 +582,7 @@ export const SDR_WORD = "SDR";
 /** HDR in one short word, for a table column. */
 export const HDR_SHORT: Record<HdrSeen, string> = {
   sdr: SDR_WORD,
-  unread: "?",
+  unread: "Unread",
   hdr10: "HDR10",
   hdr10_plus: "HDR10+",
   dolby_vision: "DV",
@@ -813,6 +814,9 @@ export function sizeLabel(bytes: number): string {
   const step = thirdDigit(whole);
   return sizeText(Math.floor((whole + Math.floor(step / 2)) / step) * step);
 }
+
+/** A size read on a page, `9 GB` (design rule 43); `sizeLabel` keeps `Size`'s own `9GB`, which fields parse. */
+export const readSize = (bytes: number) => sizeLabel(bytes).replace(/(?<=\d)(?=[A-Z])/, " ");
 
 /** A served Size as `sizeLabel` writes it; empty for none. */
 export function sizeTextLabel(size: Size | null | undefined): string {
@@ -1267,13 +1271,6 @@ export const UNMATCHABLE_SHORT: Record<Unmatchable, string> = {
 };
 
 const notRecognized = (files: number) => `${files} not recognized`;
-
-/** `1 to match · 1 no match · 7 not recognized`, zeros left out. */
-export function unmatchedWords({ files, picks, notFound }: UnmatchedCounts): string[] {
-  return [picks > 0 && `${picks} to match`, notFound > 0 && `${notFound} ${NO_MATCH_LABEL.toLowerCase()}`, files > 0 && notRecognized(files)].filter(
-    (words): words is string => !!words,
-  );
-}
 
 /** "120 known, 3 new, 2 not recognized": what one Media path's scan found. */
 export function scanWords(scan: { adopted: number; known: number; unmatched: number; gone: number }): string {
@@ -2297,6 +2294,7 @@ export const GO_ACTIVE_WORDS = {
   storage: "Storage change",
   trackers: "By Tracker",
   unknownSize: "size unknown",
+  thenHead: "After the switch",
   then: ["Bowerbird restarts in Active", "Compare page removed", "Each choice searched again before download"],
 } as const;
 

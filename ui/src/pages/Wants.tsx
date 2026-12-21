@@ -1,7 +1,7 @@
 import { Segment, Segmented } from "../segmented";
 import { Fragment } from "react";
 import { call } from "../api";
-import { AttemptFacts, DownloadBar, Empty, ErrorBox, Joined, Loading, NoMatches, WantLine, When, mediaPathPage, remember, remembered } from "../common";
+import { AttemptFacts, DownloadBar, Empty, ErrorBox, Joined, Loading, NoMatches, WantLine, mediaPathPage, remember, remembered } from "../common";
 import { type LiveMessage, wordChanged } from "../live";
 import { Help } from "../help";
 import { Choice, FilterBar, FilterChips, MoreOnScroll, TextFilter, usePagedList } from "../paged-list";
@@ -106,7 +106,7 @@ export function Wants() {
           </Empty>
         ))}
       {wants.length > 0 && (
-        <ul className="grid">
+        <ul className="grid want-grid">
           {wants.map((want) => (
             <WantCard key={want.id} want={want} />
           ))}
@@ -184,7 +184,10 @@ function WantCard({ want }: { want: ListedWant }) {
   );
 }
 
-/** Each value with its label: Profile, dates, the last and next search or match, and the best Release seen. */
+/**
+ * Each value beside its label, one line each, the labels one fixed column on every card: Profile, the reason it
+ * wants better, the release date, the last and next search or match, and the best Release seen. Added is on the Want page.
+ */
 function WantFacts({ want }: { want: WantDetail }) {
   const readOnly = want.read_only_media_path;
   const reason = want.progress.wants_better_reason;
@@ -204,17 +207,13 @@ function WantFacts({ want }: { want: WantDetail }) {
       <dd>{want.title.profile_id}</dd>
       {reason && (
         <>
-          <dt className="wide">Wants better</dt>
-          <dd className="wide">
+          <dt>Wants better</dt>
+          <dd>
             <code className="muted">{reason}</code>
             <Help tip={`wants_better.${reason}`} about={reason} />
           </dd>
         </>
       )}
-      <dt>Added</dt>
-      <dd>
-        <When at={want.added_at} />
-      </dd>
       {out && (
         <>
           <dt>Out</dt>
@@ -224,8 +223,8 @@ function WantFacts({ want }: { want: WantDetail }) {
       <AttemptFacts want={want} />
       {want.best_seen.map((seen) => (
         <Fragment key={seen.season ?? "film"}>
-          <dt className="wide">{seen.season == null ? "Best seen" : `Best seen, ${seasonLabel(seen.season)}`}</dt>
-          <dd className="wide">
+          <dt>Best seen</dt>
+          <dd>
             <BestSeenWords seen={seen} />
           </dd>
         </Fragment>
@@ -240,6 +239,7 @@ function BestSeenWords({ seen }: { seen: BestSeen }) {
   return (
     <Joined
       parts={[
+        ...(seen.season == null ? [] : [seasonLabel(seen.season)]),
         <span title={seen.release_name}>{qualityLead(seen.quality)}</span>,
         ...(size != null && size > 0 ? [sizeLabel(size)] : []),
         ...(seen.indexers.length > 0 ? [<TrackerNames ids={seen.indexers} />] : []),

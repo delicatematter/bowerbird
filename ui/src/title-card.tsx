@@ -108,8 +108,10 @@ function Card({ summary, to, counted, noMatch, children }: CardProps) {
           {!film && unreleased > 0 && (
             <span className="card-note">{unreleased} not out yet</span>
           )}
+          {/* A film with nothing held or fetching would draw one empty frame; its state word says it. */}
           {base > 0 &&
             (available < base || fetchingParts > 0) &&
+            !(film && available === 0 && fetchingParts === 0) &&
             (frames ? (
               <Frames frames={frames} done={fetchingParts > 0 ? fetched / fetchingParts : undefined} />
             ) : (

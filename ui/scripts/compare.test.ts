@@ -299,8 +299,8 @@ test("Go Active groups each kind with its count and sizes, and the storage chang
   assert.deepEqual(
     planGroups(plan).map(({ head, figures, choices }) => [head, figures.join(" · "), choices.map((c) => c.name)]),
     [
-      ["Fill missing", "2 downloads · 17GB", ["Open Field"]],
-      ["Upgrade to a higher Level", "1 download · 19GB · replaces 4GB", ["Low Tide"]],
+      ["Fill missing", "2 downloads · 17 GB", ["Open Field"]],
+      ["Upgrade to a higher Level", "1 download · 19 GB · replaces 4 GB", ["Low Tide"]],
     ],
   );
   assert.equal(storageChange(plan), 32 * GB);

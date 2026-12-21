@@ -328,7 +328,14 @@ function Theirs({ line, differs, now }: { line: TheirLine; differs: Set<CompareD
 function TheirsNothing({ nothing, on }: { nothing: TheirNothing; on: boolean }) {
   return (
     <span className="compare-nothing">
-      <Part on={on}>{NOTHING}</Part> <span className="muted">·</span> {THEIR_NOTHING_WORDS[nothing]}
+      <Part on={on}>{NOTHING}</Part>
+      {/* The column's head already says Not connected. */}
+      {nothing !== "not_connected" && (
+        <>
+          {" "}
+          <span className="muted">·</span> {THEIR_NOTHING_WORDS[nothing]}
+        </>
+      )}
     </span>
   );
 }

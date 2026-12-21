@@ -1214,6 +1214,11 @@ main {
   display: flex;
   align-items: center;
   gap: var(--space-6);
+  border-radius: var(--radius);
+}
+
+.candidate:hover {
+  background: var(--raised);
 }
 
 /* `.search-row` outranks `.site-header button`, which took the vertical padding. */
@@ -1236,11 +1241,9 @@ main {
 }
 
 .result {
+  display: flex;
+  align-items: center;
   border-radius: var(--radius);
-}
-
-.result:hover {
-  background: var(--raised);
 }
 
 .search-main:active,
@@ -1953,6 +1956,12 @@ td .field-error {
   gap: var(--space-3);
 }
 
+/* An empty text filter reads "Any Tag" as its neighbor menus read "Any quality". */
+.filter-fields input::placeholder {
+  color: var(--ink);
+  font-style: normal;
+}
+
 /* Open reads as a filled segment does: on apart from off in grayscale too. */
 .filters-open[aria-expanded="true"],
 .filters-open[aria-expanded="true"]:hover {
@@ -1997,6 +2006,11 @@ td .field-error {
 
 /* A card alone fills its row's height, so a row's bars line up; lines under it (`TitleCard`'s
    children) follow it. */
+/* Wants: room for a card's facts on one line each. */
+.want-grid {
+  grid-template-columns: repeat(auto-fill, minmax(min(15rem, 100%), 1fr));
+}
+
 .grid > li {
   display: flex;
   flex-direction: column;
@@ -3134,29 +3148,25 @@ tr.arrived {
   padding: var(--space-4) var(--space-1) 0;
 }
 
+/* One fixed label column on every card, so the facts line up across the grid; a value keeps to one line. */
 .want-facts {
   display: grid;
-  grid-template-columns: max-content minmax(0, 1fr);
-  gap: var(--space-2) var(--space-5);
+  grid-template-columns: 5.5rem minmax(0, 1fr);
+  gap: var(--space-2) var(--space-4);
   margin: 0;
 }
 
 .want-facts dt {
   color: var(--faint);
+  white-space: nowrap;
 }
 
 .want-facts dd {
+  min-width: 0;
   margin: 0;
-  overflow-wrap: anywhere;
-}
-
-/* A long fact takes the card's width, its label above, so it does not squeeze the column. */
-.want-facts .wide {
-  grid-column: 1 / -1;
-}
-
-.want-facts dt.wide + dd.wide {
-  margin-top: -3px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .want-counts .trouble {
@@ -3246,14 +3256,36 @@ code.release.inline {
   padding: 0 var(--space-7) var(--space-6);
 }
 
-.attempt h3 {
-  margin: var(--space-5) 0 var(--space-2);
+/* Each try opens under a rule with its own heading, so the tables below read as its parts. */
+.attempt + .attempt {
+  margin-top: var(--space-8);
+  padding-top: var(--space-6);
+  border-top: 1px solid var(--line-strong);
+}
+
+.attempt-head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-5);
+  margin: var(--space-6) 0 0;
+  font-weight: 600;
 }
 
 .story h4 {
-  margin: var(--space-6) 0 var(--space-2);
-  color: var(--faint);
-  font-weight: 500;
+  margin: var(--space-6) 0 var(--space-3);
+  color: var(--dim);
+  font-weight: 600;
+}
+
+/* The Release that was taken: the one name in the opened row that reads at full strength. */
+.story-chosen code.release {
+  color: var(--result);
+  font-weight: 600;
+}
+
+/* A routine step reads quieter than one that refused or failed. */
+.story-steps .step-ok td {
+  color: var(--dim);
 }
 
 .story summary {
@@ -5919,6 +5951,17 @@ tr:hover > td.row-actions > .confirm {
   width: min(56rem, 100%);
 }
 
+.go-active-then {
+  margin: var(--space-7) 0 var(--space-3);
+}
+
+.go-active-then-lines {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding-left: var(--space-8);
+}
+
 /* ---- The Adapter page (#1821): the header's panels in one column, Source and its fixtures in the other. */
 .adapter-sections {
   display: grid;
@@ -6046,9 +6089,10 @@ tr:hover > td.row-actions > .confirm {
 }
 
 /* The table's frame starts at the head row: no box stands around the names band (#2941). */
+/* As tall as its rows, up to the window, so the footer's summary sits right under the last row. */
 .organizer-scroll {
   position: relative;
-  flex: 1;
+  flex: 0 1 auto;
   min-height: 0;
   overflow: auto;
   outline: none;

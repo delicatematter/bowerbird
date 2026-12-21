@@ -48,7 +48,14 @@ export function JobStory({ steps, choosing, held = [] }: { steps: StepResult[]; 
     <div className="story">
       {attempts.map((attempt, index) => (
         <section key={index} className="attempt">
-          {attempts.length > 1 && <h3>Try {index + 1}</h3>}
+          {attempts.length > 1 && (
+            <h3 className="attempt-head">
+              <span className="type-h2 tone-primary">Try {index + 1}</span>
+              <span className="type-small tone-info">
+                <When at={attempt.steps[0].happened_at} />
+              </span>
+            </h3>
+          )}
           <AttemptStory steps={attempt.steps} held={held} choosing={index === attempts.length - 1 ? choosing : undefined} />
         </section>
       ))}
@@ -143,7 +150,7 @@ function AttemptStory({ steps, choosing, held }: { steps: StepResult[]; choosing
               </thead>
               <tbody>
                 <tr>
-                  <td data-label="Release">
+                  <td data-label="Release" className="story-chosen">
                     <ReleaseName name={chosenStep.release_name} />
                   </td>
                   <td data-label="Size" className="num">{picked ? sizeWords(picked.judged) : "–"}</td>

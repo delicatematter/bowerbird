@@ -143,8 +143,10 @@ export function UnmatchedTab({ total }: { total?: number }) {
   const filtered = useFiltered();
   return (
     <>
-      <div className="toolbar">
-        <Filters />
+      <div className="toolbar filter-bar">
+        <div className="toolbar-row">
+          <Filters />
+        </div>
       </div>
       {total === 0 && !filtered.reason && <Empty title="No files to match" />}
       <Attempts heading="Needs a match" needsPick />
@@ -399,7 +401,6 @@ export function AttemptPick({ attempt, head, lead }: { attempt: MatchAttempt; he
         <span className="disk-file-actions">
           <button
             type="button"
-            className={some ? undefined : "primary"}
             aria-pressed={searching && !filling}
             disabled={filling}
             onClick={() => setSearching(!searching)}

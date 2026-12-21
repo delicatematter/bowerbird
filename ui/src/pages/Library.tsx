@@ -23,7 +23,7 @@ import {
 import { Choice, FilterBar, FilterChips, MoreOnScroll, TextFilter } from "../paged-list";
 import { TitleCard } from "../title-card";
 import { UnmatchedTab, useNoMatch, useUnmatched } from "../unmatched";
-import { countOfWhole, unmatchedWords } from "../words";
+import { countOfWhole } from "../words";
 import { tagSuggestions, tagsOf } from "../placement-rules";
 import { ScanHead } from "../scan";
 import { PageHead } from "../page-head";
@@ -134,12 +134,20 @@ export function Library() {
   );
 
   if (onUnmatched) {
+    // The Library's own head, so switching to this tab moves nothing above the tab row.
     return (
       <section>
         <PageHead
           title="Library"
-          summary={unmatchedWords(unmatched).join(" · ")}
-          actions={<ScanHead mediaPath="" figures={false} />}
+          summary={whole && countOfWhole(whole.length, undefined, "Title")}
+          actions={
+            <>
+              <ScanHead mediaPath="" />
+              <button type="button" onClick={() => redirect(addressOf({ ...filterOf(new URLSearchParams()), organize: true }))}>
+                Organize
+              </button>
+            </>
+          }
           tabs={tabRow}
         />
         <UnmatchedTab total={unmatched.total} />
@@ -168,6 +176,7 @@ export function Library() {
               <Choice label="State" value={filters.state} options={STATES} onChange={(state) => setFilters({ state })} />
               <TextFilter
                 label="Tag"
+                placeholder="Any Tag"
                 className="tag-filter"
                 value={filters.tags.join(" ")}
                 onChange={(tags) => setFilters({ tags: tagsOf(tags) })}
@@ -189,6 +198,7 @@ export function Library() {
               />
               <TextFilter
                 label="Year"
+                placeholder="Any year"
                 className="year-filter"
                 value={filters.year}
                 onChange={(year) => setFilters({ year })}

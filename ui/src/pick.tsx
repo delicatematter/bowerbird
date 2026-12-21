@@ -1,9 +1,10 @@
 // Search results to pick from, shared by adding and by matching a Want whose name was ambiguous.
+import { ButtonSecondary } from "./button";
 import { Joined, TitleResult } from "./common";
 import { lengthAgainst } from "./rematch";
 import { Link } from "./router";
 import type { Found, TitleMetadata } from "./types";
-import { CURRENT_MATCH_LABEL, LENGTH_LABEL, REMOVED_LABEL, durationLabel } from "./words";
+import { CURRENT_MATCH_LABEL, LENGTH_LABEL, MATCH_LABEL, REMOVED_LABEL, durationLabel } from "./words";
 
 /**
  * `ownTitleId`: the unmatched Title being matched, whose own entry gets no mark. `matchedTitleId`: a matched
@@ -25,9 +26,9 @@ export function Candidates(props: {
         const listed = heldSeconds ? title.parts[0]?.running_minutes : undefined;
         return (
           <li key={`${title.kind}:${title.ids.tmdb_id ?? title.name}`} className="candidate">
-            <button type="button" className="result" disabled={current} onClick={() => onPick(title)}>
+            <span className="result">
               <TitleResult title={title}>{heldSeconds && listed ? <Lengths held={heldSeconds} listed={listed} /> : null}</TitleResult>
-            </button>
+            </span>
             {current ? (
               <span className="known">{CURRENT_MATCH_LABEL}</span>
             ) : (
@@ -44,6 +45,7 @@ export function Candidates(props: {
                 </span>
               )
             )}
+            {!current && <ButtonSecondary onClick={() => onPick(title)}>{MATCH_LABEL}</ButtonSecondary>}
           </li>
         );
       })}

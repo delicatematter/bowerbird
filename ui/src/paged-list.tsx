@@ -206,6 +206,8 @@ const PAUSE = 250;
  */
 export function TextFilter(props: {
   label: string;
+  /** Shown while empty, in place of `label`. */
+  placeholder?: string;
   /** The applied filter, as `read` writes it. */
   value: string;
   onChange: (value: string) => void;
@@ -255,7 +257,7 @@ export function TextFilter(props: {
       <input
         type="search"
         aria-label={props.label}
-        placeholder={props.label}
+        placeholder={props.placeholder ?? props.label}
         list={props.suggest ? list : undefined}
         value={typed}
         aria-invalid={refused || undefined}

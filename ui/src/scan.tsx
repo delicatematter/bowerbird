@@ -29,7 +29,7 @@ export function refusalWords(refused: ScanRefusal): string {
  * The notice once every Media path a scan started shows its end in `media_path_list`: Scanned with
  * what it found, or Scan refused naming each it refused. False while one has not ended.
  */
-function sayScanEnded(started: LibraryScanOutput, listed: MediaPathStatus[]): boolean {
+export function sayScanEnded(started: LibraryScanOutput, listed: MediaPathStatus[]): boolean {
   const scanned = started.media_paths.map((id) => listed.find((media_path) => media_path.media_path_id === id));
   const since = (at: string | undefined) => !!at && at >= started.started_at;
   const ended = (media_path: MediaPathStatus | undefined) =>
