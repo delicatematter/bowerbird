@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import type { Comparison, Fact, Feed, LevelSummary, ListedTracker, Missed, Quality, Title, TitleFile, WantProgress, WantState } from "../src/types.ts";
 import {
+  shownError,
   trackersOnWords,
   COMPARISON_REASON_LINE,
   factCell,
@@ -859,4 +860,15 @@ test("the Trackers count is what the switches show, then what stops a switched-o
   assert.equal(trackersOnWords(["working", "signed_in", "paused"]), "3 on · 1 paused");
   assert.equal(trackersOnWords(["working", "off", "sign_in_held"]), "2 of 3 on · 1 sign-in held");
   assert.equal(trackersOnWords(["ready", "down"]), "2 on");
+});
+
+test("a stored transport chain reads as its one word and the host", () => {
+  const stored =
+    "tracker.example through proxy 127.0.0.1:3128: error sending request: client error (SendRequest): connection error: peer closed connection without sending TLS close_notify";
+  assert.equal(shownError(stored), "connection_closed · tracker-two.example");
+  const body =
+    "tracker-two.example: error decoding response body: request or response body error: error reading a body from connection: peer closed connection without sending TLS close_notify: https://docs.rs/rustls/latest/rustls/manual/_03_howto/index.html#unexpected-eof";
+  assert.equal(shownError(body), "connection_closed · tracker-two.example");
+  assert.equal(shownError("connection_closed · tracker-two.example"), "connection_closed · tracker-two.example");
+  assert.equal(shownError("signed out: the site set no pass cookie"), "signed out: the site set no pass cookie");
 });

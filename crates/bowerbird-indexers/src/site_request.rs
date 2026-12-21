@@ -49,6 +49,7 @@ pub struct SiteResponse {
     pub url: String,
     /// Names lowercased.
     pub headers: BTreeMap<String, String>,
+    /// Empty for a 3xx: a redirect's body is never read.
     pub body: String,
     pub state: Option<serde_json::Value>,
 }

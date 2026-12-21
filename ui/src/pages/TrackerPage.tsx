@@ -26,6 +26,7 @@ import {
   TEST_FAILED,
   trackerOn,
   trackerState,
+  shownError,
 } from "../words";
 import { ItemErrors, Rules, saveItems, useItemAccess } from "./SettingsBlocks";
 import { useAdapterList, useTrackerList } from "../tracker-names";
@@ -399,7 +400,7 @@ export function TrackerTest({ id, name, disabled }: { id: string; name: string; 
       {result && "error" in result ? (
         <span>
           <span className={pillClass("trouble")}>{TEST_FAILED}</span>
-          <Help text={result.error.message} about={TEST_FAILED} />
+          <Help text={shownError(result.error.message)} about={TEST_FAILED} />
         </span>
       ) : (
         result && countOf(result.read, "Release")

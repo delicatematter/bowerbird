@@ -1646,6 +1646,28 @@ export function seedingWords(rule: SeedingRule): string {
   return terms.join(all ? " + " : " · ");
 }
 
+/** Older builds stored a transport failure as the library's chain: `host[ through proxy p]: error sending request: …`. */
+const STORED_CHAIN = /^([^\s:]+(?::\d+)?)(?: through proxy \S+)?: (error (?:sending request|decoding response body|trying to connect)\b.*)$/s;
+
+const CHAIN_WORDS: [RegExp, string][] = [
+  [/timed out|deadline/i, "timed_out"],
+  [/dns error|failed to lookup|name or service not known/i, "dns_failed"],
+  [/connection refused|tunnel error/i, "refused"],
+  [/close_notify|connection closed|connection reset|incomplete message|broken pipe|reading a body from connection/i, "connection_closed"],
+  [/certificate|tls|ssl|handshake/i, "tls_failed"],
+];
+
+/** A stored error as a person reads it: an old transport chain becomes its one word and the host, as new ones are written. */
+export function shownError(text: string): string;
+export function shownError(text: string | null | undefined): string | undefined;
+export function shownError(text: string | null | undefined): string | undefined {
+  if (text == null) return undefined;
+  const chain = STORED_CHAIN.exec(text);
+  if (!chain) return text;
+  const word = CHAIN_WORDS.find(([pattern]) => pattern.test(chain[2]))?.[1] ?? "failed";
+  return `${word} · ${chain[1]}`;
+}
+
 export const HOLD_WHY_WORDS: Record<HoldWhy, string> = {
   refused: "Refused",
   unexpected: "Unexpected",

@@ -22,10 +22,10 @@ const RATE_LIMIT_MAX_WAIT: Duration = Duration::from_secs(5 * 60);
 pub enum HttpError {
     #[error("building the HTTP client: {0}")]
     Build(reqwest::Error),
-    /// The request did not complete. `error` has no URL; the message is its whole
-    /// source chain, since reqwest's own Display stops at "error sending request".
-    /// `through` is the proxy it went through, by its `host:port`.
-    #[error("{}", request_message(.host, .through.as_deref(), .error))]
+    /// No answer came back, or it broke off mid-body. `error` has no URL. The message is
+    /// a [`NoAnswer`] and the host; the whole chain goes to the log. `through` is the
+    /// proxy it went through, by its `host:port`.
+    #[error("{}", request_message(.host, .error))]
     Request {
         host: String,
         through: Option<String>,
@@ -40,6 +40,9 @@ pub enum HttpError {
     RateLimited(#[from] RateLimitError),
     #[error("{host} answered more than {}", Size::from_bytes(*.limit as u64))]
     TooLarge { host: String, limit: usize },
+    /// The whole body came and does not decode, such as gzip that is not.
+    #[error("unreadable_body · {host}")]
+    Unreadable { host: String, error: reqwest::Error },
 }
 
 impl HttpError {
@@ -65,7 +68,7 @@ impl HttpError {
     /// What to check, guessed from the cause.
     pub fn hint(&self) -> Option<String> {
         match self {
-            HttpError::Build(_) | HttpError::TooLarge { .. } => None,
+            HttpError::Build(_) | HttpError::TooLarge { .. } | HttpError::Unreadable { .. } => None,
             HttpError::Challenge { .. } => Some(CHALLENGE_HINT.to_owned()),
             HttpError::RateLimited(RateLimitError::QueueTooLong { .. }) => Some(
                 "too many calls at once: raise its rate_limit, or ask for less at a time"
@@ -93,12 +96,85 @@ impl HttpError {
     }
 }
 
-fn request_message(host: &str, through: Option<&str>, error: &reqwest::Error) -> String {
-    let chain = cause_chain(error);
-    match (host, through) {
-        ("", None) => chain,
-        (host, None) => format!("{host}: {chain}"),
-        (host, Some(proxy)) => format!("{host} through proxy {proxy}: {chain}"),
+/// A cause [`NoAnswer`] knows is its word and the host. Any other, such as a redirect to
+/// another host, keeps its chain: no word would say what to fix.
+fn request_message(host: &str, error: &reqwest::Error) -> String {
+    let cause = match NoAnswer::of(error) {
+        NoAnswer::Failed => cause_chain(error),
+        known => known.as_str().to_owned(),
+    };
+    match host {
+        "" => cause,
+        host => format!("{cause} · {host}"),
+    }
+}
+
+/// Why a call got no answer, as a person reads it: one word, never a library's chain.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NoAnswer {
+    /// Closed or reset, before the answer or in the middle of its body.
+    ConnectionClosed,
+    TimedOut,
+    /// Nothing listens, or a proxy would not reach the host.
+    Refused,
+    TlsFailed,
+    DnsFailed,
+    Failed,
+}
+
+impl NoAnswer {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::ConnectionClosed => "connection_closed",
+            Self::TimedOut => "timed_out",
+            Self::Refused => "refused",
+            Self::TlsFailed => "tls_failed",
+            Self::DnsFailed => "dns_failed",
+            Self::Failed => "failed",
+        }
+    }
+
+    /// Read from the io errors in the chain first, then its words: rustls and hyper name
+    /// a missing close_notify or a cut body only in text.
+    pub fn of(error: &reqwest::Error) -> Self {
+        use std::io::ErrorKind as Io;
+        let mut source: Option<&(dyn std::error::Error + 'static)> = Some(error);
+        while let Some(cause) = source {
+            if let Some(io) = cause.downcast_ref::<std::io::Error>() {
+                match io.kind() {
+                    Io::TimedOut => return Self::TimedOut,
+                    Io::ConnectionRefused => return Self::Refused,
+                    Io::UnexpectedEof
+                    | Io::ConnectionReset
+                    | Io::ConnectionAborted
+                    | Io::BrokenPipe => return Self::ConnectionClosed,
+                    _ => {}
+                }
+            }
+            source = cause.source();
+        }
+        let chain = cause_chain(error).to_lowercase();
+        let has = |needles: &[&str]| needles.iter().any(|needle| chain.contains(needle));
+        if error.is_timeout() || has(&["timed out", "deadline"]) {
+            Self::TimedOut
+        } else if has(&["dns error", "failed to lookup", "name or service not known"]) {
+            Self::DnsFailed
+        } else if has(&["connection refused", "tunnel error"]) {
+            Self::Refused
+        } else if has(&[
+            "close_notify",
+            "connection closed",
+            "connection reset",
+            "incomplete message",
+            "broken pipe",
+            "reading a body from connection",
+        ]) {
+            Self::ConnectionClosed
+        } else if has(&["certificate", "tls", "ssl", "handshake"]) {
+            Self::TlsFailed
+        } else {
+            Self::Failed
+        }
     }
 }
 
@@ -163,9 +239,22 @@ fn proxy_hint(host: &str, proxy: &str, error: &reqwest::Error) -> Option<String>
 /// A far side that is down or refuses is `unavailable`, whatever the status.
 impl From<HttpError> for OperationError {
     fn from(error: HttpError) -> Self {
+        // The message is one word and the host: the chain is for whoever reads the log.
+        match &error {
+            HttpError::Request {
+                host,
+                through,
+                error,
+            } => tracing::info!(host, ?through, chain = cause_chain(error), "no answer"),
+            HttpError::Unreadable { host, error } => {
+                tracing::info!(host, chain = cause_chain(error), "an unreadable body");
+            }
+            _ => {}
+        }
         let kind = match error {
             HttpError::Build(_) => ErrorKind::Internal,
-            HttpError::Request { .. }
+            HttpError::Unreadable { .. }
+            | HttpError::Request { .. }
             | HttpError::Status { .. }
             | HttpError::Challenge { .. }
             | HttpError::RateLimited(_)
@@ -214,6 +303,14 @@ pub async fn read_body(mut response: Response, limit: usize) -> Result<Vec<u8>, 
         let chunk = match response.chunk().await {
             Ok(Some(chunk)) => chunk,
             Ok(None) => break,
+            // A body that broke off is no answer; one that came whole and does not decode
+            // is the site's.
+            Err(error) if error.is_decode() && NoAnswer::of(&error) == NoAnswer::Failed => {
+                return Err(HttpError::Unreadable {
+                    host,
+                    error: error.without_url(),
+                });
+            }
             Err(error) => {
                 return Err(HttpError::Request {
                     host,
@@ -733,8 +830,7 @@ mod tests {
             .unwrap_err();
         let error = OperationError::from(error);
         let message = error.message.to_lowercase();
-        assert!(message.starts_with(address), "{message}");
-        assert!(message.contains("connection refused"), "{message}");
+        assert_eq!(message, format!("refused · {address}"));
         let hint = error.hint.unwrap_or_default();
         assert!(hint.contains("nothing listens"), "{hint}");
         assert!(!format!("{message}{hint}").contains("s3cr3t"));
@@ -910,8 +1006,7 @@ mod tests {
             let error = OperationError::from(error);
             assert_eq!(error.kind, ErrorKind::Unavailable);
             let address = proxy.trim_start_matches("http://");
-            let named = format!("tracker.invalid through proxy {address}: ");
-            assert!(error.message.starts_with(&named), "{error:?}");
+            assert_eq!(error.message, "refused · tracker.invalid", "{error:?}");
             let said = error.hint.unwrap_or_default();
             assert!(said.contains(hint) && said.contains(address), "{said}");
         }

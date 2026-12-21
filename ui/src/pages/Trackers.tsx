@@ -23,6 +23,7 @@ import {
   trackerState,
   type TrackerState,
   type Tone,
+  shownError,
 } from "../words";
 import { SavedSwitch } from "../saved-switch";
 import { saveItems } from "./SettingsBlocks";
@@ -165,7 +166,7 @@ export function StateWord({ listed, feed, on }: { listed: ListedTracker | undefi
   return (
     <>
       <span className={pillClass(TONE[state])}>{TRACKER_STATE_WORDS[state]}</span>
-      <Help text={why ?? undefined} about={TRACKER_STATE_WORDS[state]} />
+      <Help text={shownError(why)} about={TRACKER_STATE_WORDS[state]} />
     </>
   );
 }

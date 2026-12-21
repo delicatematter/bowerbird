@@ -3738,6 +3738,7 @@ export type SiteRequest = {
  * before the Adapter sees it.
  */
 export type SiteResponse = {
+  /** Empty for a 3xx: a redirect's body is never read. */
   body: string;
   /** Names lowercased. */
   headers: Record<string, string>;
@@ -3751,6 +3752,7 @@ export type SiteResponse = {
  * before the Adapter sees it.
  */
 export type SiteResponseInput = {
+  /** Empty for a 3xx: a redirect's body is never read. */
   body: string;
   /** Names lowercased. */
   headers: Record<string, string>;

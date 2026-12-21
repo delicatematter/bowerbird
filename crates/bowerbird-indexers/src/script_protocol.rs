@@ -432,9 +432,19 @@ impl AdapterIndexer {
             jar.take(response.headers());
             jars.push(jar.clone());
         }
-        let body = read_body(response, self.host.limits().string_bytes())
-            .await
-            .map_err(|error| SendFailed::sent(error.into()))?;
+        // A redirect's status and headers decide; its body is often close-delimited, and a
+        // peer that closes it without TLS close_notify fails the read.
+        let body = if (300..400).contains(&status) {
+            Vec::new()
+        } else {
+            read_body(response, self.host.limits().string_bytes())
+                .await
+                .map_err(|error| SendFailed {
+                    left: true,
+                    unanswered: unanswered(&error),
+                    error: error.into(),
+                })?
+        };
         let body = String::from_utf8_lossy(&body);
         let texts = [url.as_str(), &body]
             .into_iter()
@@ -890,18 +900,10 @@ impl SendFailed {
             unanswered: false,
         }
     }
-
-    /// The site answered: its body failed to read.
-    fn sent(error: OperationError) -> Self {
-        Self {
-            error,
-            left: true,
-            unanswered: false,
-        }
-    }
 }
 
-/// No HTTP answer came back: a connection, TLS, proxy or timeout failure.
+/// No whole HTTP answer came back: a connection, TLS, proxy or timeout failure, before the
+/// answer or in its body.
 fn unanswered(error: &HttpError) -> bool {
     matches!(error, HttpError::Request { .. })
 }

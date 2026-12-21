@@ -153,8 +153,7 @@ async fn through_a_proxy_that_fails(proxy: &str, hint: &str) {
         let error: OperationError = adapter.search_releases(&film(), false).await.unwrap_err();
         assert_eq!(error.kind, ErrorKind::Unavailable, "{error:?}");
         assert_eq!(error.indexer_failing, None, "{error:?}");
-        let named = format!("tracker.invalid through proxy {address}: ");
-        assert!(error.message.starts_with(&named), "{error:?}");
+        assert_eq!(error.message, "refused · tracker.invalid", "{error:?}");
         let said = error.hint.unwrap_or_default();
         assert!(said.contains(hint) && said.contains(address), "{said}");
     }

@@ -62,6 +62,7 @@ import {
   triesLabel,
   warningAnswerLabel,
   whenLabel,
+  shownError,
 } from "../words";
 
 const RECENT = 40;
@@ -1054,8 +1055,8 @@ function Feeds() {
                     {FEED_GAP_LABEL} <Help tip="feed.gap" about={FEED_GAP_LABEL} />
                   </span>
                 )}
-                {feed.error && <span className="cell-note">{feed.error}</span>}
-                {feed.failing && feed.failing !== feed.error && <span className="cell-note">{feed.failing}</span>}
+                {feed.error && <span className="cell-note">{shownError(feed.error)}</span>}
+                {feed.failing && feed.failing !== feed.error && <span className="cell-note">{shownError(feed.failing)}</span>}
               </td>
             </tr>
           ))}
