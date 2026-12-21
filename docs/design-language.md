@@ -66,7 +66,7 @@ Every page follows these rules. Each names what implements it. `design-check` (`
 31. No page scrolls sideways, unless a rule here allows it for that page. A product decision.
     Not checked.
 32. No dead space: a row, a field or a section does not leave empty room beside it; tighten the layout. A product decision.
-    None yet (#2988).
+    A Settings page is as wide as its widest box and every box spans it, so boxes share both edges (`.settings-page`, ui/src/style.css).
 33. A toolbar fits one line: a search box, a sort control and a `Filters` button. Filters open in a second row.
     The toolbar in ui/src/paged-list.tsx.
 34. Pressing a control never moves, resizes or restyles another element.
@@ -90,7 +90,7 @@ Every page follows these rules. Each names what implements it. `design-check` (`
 43. An input field never contains a unit. The field holds the number, and the unit stands right after the field: `120` and then `GB/s`. Each key has one fixed unit, the unit of its built-in value; the number may have decimals. A duration is the exception: it shows in the largest of secs, mins, hrs, days that makes it a whole number (`3` `hrs`, never `0.12` `days`), and its unit is a menu of those words. A read-only value is written the same way: number, space, unit. A product decision.
     `UnitInput` (ui/src/fields.tsx), units in ui/src/units.ts; `fittingLetter` picks a duration's unit.
 44. An input field is as wide as the value expected in it. A field for a few digits (days, hours, a percentage, a count) is narrow; a path, an address or a name is wide. A product decision.
-    `digitsOf` (ui/src/units.ts): widths of 4, 6 or 10 digits, so fields on a page line up. `textWidthOf`: a word short or mid, an address or a path wide; a settings column is as wide as a key and its control, never stretched (#2988).
+    `digitsOf` (ui/src/units.ts): widths of 4, 6 or 10 digits, so fields on a page line up. `textWidthOf`: a word short or mid, an address or a path wide; a settings column is at least a key and its control wide, and fills its box (#2988).
 45. Units are words: secs, mins, hrs, days, weeks, months, years. Data sizes and rates keep their short forms: MB, GB, MB/s, GB/h. A shown duration or age is singular for 1 (`1 hr`, `41 secs ago`). A product decision.
     `timeWord`, `timeAmount` (ui/src/units.ts), `durationLabel`, `momentLabel` (ui/src/words.ts).
 46. A Reset button is a glyph with no text. It is the one button without words. It keeps `aria-label="Reset"` and `title="Reset"`.

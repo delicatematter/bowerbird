@@ -42,6 +42,7 @@ export const HINTS: Record<string, string> = {
   "matching.refuse_wrong_audio_language": "Refuses a file with no audio in a language you asked for.",
   "matching.skip_names_in_other_languages": "Matches a name only against the Title's names in its own language, your languages and English.",
   "metadata.films": "Where to look up films.",
+  "metadata.relay": "Films and shows come through the relay; off, your own keys.",
   "metadata.shows": "Where to look up shows.",
   "observability.metrics": "Serves `/metrics`, which the Stats page needs.",
   "qbittorrent.category": "The qBittorrent category Bowerbird's downloads go in.",

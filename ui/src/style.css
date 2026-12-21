@@ -3676,8 +3676,11 @@ code.path > span {
   font-weight: 600;
 }
 
+/* A Settings page is as wide as its widest box, and every box spans it: no empty room inside a box, no ragged edges. */
 .settings-page {
   position: relative;
+  width: fit-content;
+  max-width: 100%;
 }
 
 /* A page that fills the window (the Organizer, the Tuner): the window does not scroll, the page's own panes do. */
@@ -3784,13 +3787,10 @@ code.path > span {
   padding: 0 var(--space-7);
 }
 
-/* A settings card is as wide as the columns it fills, so one column leaves no empty card beside it.
-   max-width counts how many fit and auto-fit drops the empty ones. Not min(…, 100%): a percentage
-   track makes Chrome size a fit-content grid to the full width. */
+/* Columns fill the card: a wider box elsewhere on the page leaves no empty room beside them.
+   No percentage track: Chrome then sizes the fit-content page wrong. */
 .settings-form {
-  grid-template-columns: repeat(auto-fit, minmax(0, calc(var(--key-col, 160px) + 420px)));
-  width: fit-content;
-  max-width: 100%;
+  grid-template-columns: repeat(auto-fit, minmax(calc(var(--key-col, 160px) + 420px), 1fr));
 }
 
 .settings-form > :not(.field),
@@ -3897,11 +3897,6 @@ tr.changed {
   width: max-content;
   line-height: 20px;
   white-space: nowrap;
-}
-
-/* One row writing two keys stacks them (Metadata's Relay switch). */
-.field-keys {
-  display: grid;
 }
 
 /* A name's last piece and its marks never wrap apart (FieldKey #2007, ReleaseName #2443). */
@@ -4235,8 +4230,8 @@ select {
   box-shadow: none;
 }
 
-/* A Sign-in list that ends its section leaves the gap other blocks leave before the next (#2681). */
-section > table.account-list:last-child {
+/* A Sign-in list leaves the gap other blocks leave before the next (#2681). */
+table.account-list {
   margin-bottom: var(--space-6);
 }
 
@@ -4779,6 +4774,10 @@ section > table.account-list:last-child {
     margin: 0;
     padding: 0 var(--space-4);
     border-radius: var(--radius-s);
+  }
+
+  .settings-form {
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .field {

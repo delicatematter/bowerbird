@@ -446,9 +446,13 @@ export function MetadataSources() {
     <div className="panel settings-form">
       <SectionHead title="Sources" />
       <div className={`field${changed ? " changed" : ""}`} data-key="metadata.films">
-        <span className="field-keys">
-          <FieldKey name="metadata.films" />
-          <FieldKey name="metadata.shows">{changed && <span className="visually-hidden"> changed</span>}</FieldKey>
+        {/* One switch over two keys: a plain name says what it picks; two stacked keys read as two settings. */}
+        <span className="field-key">
+          <span className="key-end">
+            Relay
+            <Help tip="metadata.relay" about="Relay" />
+            {changed && <span className="visually-hidden"> changed</span>}
+          </span>
         </span>
         <div className="field-value">
           <Switch
