@@ -116,7 +116,7 @@ Every page follows these rules. Each names what implements it. `design-check` (`
 56. A Settings page is its title, then sections. Every block stands under a section heading, also when the page has one block: Trackers has a Trackers section. An action on a list, such as `Add`, is on its heading's line. A name inside a section is smaller than the heading. A product decision.
     `ListHead`, and `SettingsGroup` which draws it (ui/src/page-head.tsx): one size, one gap above and below, with or without an `Add`.
 
-57. A Save or Apply says how its request goes. The button reads `Saving…` or `Applying…` and cannot be pressed until it answers. Then a green check stands beside it for 2 seconds, or a red cross stays until the next try. An edit reads as pending until the page shows it saved, and never after. A product decision.
+57. A Save or Apply says how its request goes. The button reads `Saving…` or `Applying…` and cannot be pressed until it answers. Then a green check stands beside it for 2 seconds, or a red cross stays until the next try. The mark takes the free end of the row: left of a right-aligned bar, right of the buttons elsewhere. No button moves. An edit reads as pending until the page shows it saved, and never after. A product decision.
     `SaveButton` and `useSaving` (ui/src/save-cancel.tsx).
 
 ## Tokens

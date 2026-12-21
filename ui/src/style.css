@@ -3961,7 +3961,11 @@ td .download {
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: var(--space-6);
+  gap: var(--space-4);
+}
+
+.save-bar > .save-cancel {
+  display: contents;
 }
 
 .save-cancel {
@@ -3970,8 +3974,11 @@ td .download {
   gap: var(--space-4);
 }
 
+/* A Test may stand before it: the save's mark has its own room, always held. */
 .page-head-save {
+  position: relative;
   margin-left: auto;
+  padding-left: var(--space-9);
   align-self: center;
 }
 
@@ -3987,15 +3994,13 @@ td .download {
   display: none;
 }
 
-/* The top bar is one width, its count's room held (`DraftProvider`); the head's actions stop short of it. */
 .save-bar.top .changed-count {
-  min-width: 6rem;
-  text-align: right;
   white-space: nowrap;
 }
 
+/* The top bar is out of the flow and grows leftward: room for its mark and its count. */
 .settings-page:has(.save-bar.top) .page-head:has(.head-actions) {
-  padding-right: 19rem;
+  padding-right: 21rem;
 }
 
 .save-bar.head {
@@ -7200,13 +7205,39 @@ button.bin-button:active {
   visibility: hidden;
 }
 
-/* A dialog's buttons start at the left: the mark ends their row, so none of them moves. */
-.save-cancel.actions > .asked {
+/* A save's mark takes the free end of its row, so no button moves: the right, or the left in a right-aligned row. */
+.save-asked {
   display: contents;
 }
 
-.save-cancel.actions .asked-mark {
+.save-asked > .asked-mark {
   order: 1;
+}
+
+.save-bar .save-asked > .asked-mark,
+.head-actions .save-asked > .asked-mark {
+  order: -1;
+}
+
+.page-head-save .save-asked > .asked-mark {
+  position: absolute;
+  left: 0;
+}
+
+/* Its field fills the row: a refusal's cross goes to the next line, before the error. */
+.editable-title:has(> .save-asked > .asked-mark)::after {
+  content: "";
+  flex-basis: 100%;
+  order: 1;
+}
+
+.editable-title > .save-asked > .asked-mark {
+  order: 2;
+}
+
+.editable-title > .save-asked:has(> .asked-mark) ~ .field-error {
+  flex: 1 1 0;
+  order: 3;
 }
 
 /* The Profile dialog's Check stands alone at the left, so its mark goes after it. */

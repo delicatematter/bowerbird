@@ -409,8 +409,9 @@ export function DraftProvider({ children, onSaved, inHead }: { children: ReactNo
       ) : (
         <div className="draft" onKeyDown={keys}>
           {!inHead && bar("top")}
-          {!inHead && failed && <ErrorBox error={failed} />}
           {children}
+          {/* Under the rows: above them it moved the page and lay under the top bar. A refused save scrolls to it. */}
+          {!inHead && failed && <ErrorBox error={failed} />}
           {!inHead && bar("bottom")}
         </div>
       )}
@@ -426,8 +427,7 @@ export function SaveBar(props: { where: "top" | "bottom" | "head"; changes: numb
   if (changes === 0 && !saving.now && where === "bottom") return null;
   return (
     <div className={`save-bar ${where}${changes > 0 || saving.now ? "" : " idle"}`}>
-      {/* The top bar keeps the count's room while it is empty, so the head beside it never runs under it. */}
-      <span className="changed-count">{changes > 0 && `${changes} changed`}</span>
+      {changes > 0 && <span className="changed-count">{changes} changed</span>}
       <SaveCancel submit={props.submit} saving={saving} disabled={props.disabled} idle={changes === 0} onSave={props.onSave} onCancel={props.onCancel} />
     </div>
   );

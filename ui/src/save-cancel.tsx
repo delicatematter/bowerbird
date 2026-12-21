@@ -39,7 +39,7 @@ export function useSaving(submit: Submit = "Save", quiet = false): Saving {
 
 /**
  * A Save or Apply: `Saving…` while its request runs, then a check beside it, or a cross once refused. The button keeps
- * the width of its longer label (rule 34). Without `onSave` it submits the form it sits in.
+ * the width of its longer label, and the mark takes the free end of its row, so no button moves (rule 34). Without `onSave` it submits the form it sits in.
  */
 export function SaveButton(props: {
   submit?: Submit;
@@ -53,7 +53,7 @@ export function SaveButton(props: {
   const { now } = saving;
   const running = now === "running";
   return (
-    <span className="asked">
+    <span className="save-asked">
       {now && now !== "running" && (now.ok || !props.idle) && <AskedMark asked={now} done={DONE_LABEL[submit]} />}
       <button
         type={onSave ? "button" : "submit"}
