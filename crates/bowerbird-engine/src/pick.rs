@@ -206,7 +206,7 @@ pub struct ListedRelease {
     /// The Rule that rules it out, like `min_seeders`; null when no Rule does.
     pub rule: Option<String>,
     /// `ruled_out` in full, as the search's judged step says it: `meets no Level of hd: …`.
-    /// Null when `ruled_out` is null, and for Running, Shadowed and Not wanted.
+    /// Null when `ruled_out` is null, and for Running and Not wanted.
     pub reason: Option<String>,
     /// A pick may overrule the Profile and the Rules on seeders, dubs and subtitles, but not
     /// another film or show, a disc image not placed, other episodes, a Release refused before
@@ -268,7 +268,10 @@ impl Replaced {
 }
 
 const RUNNING: &str = "Running";
+/// Marks a Shadow choice's row, which a page shows as the recommended one, never by this
+/// word: Shadow shows only on Compare (#3079).
 const SHADOWED: &str = "Shadowed";
+const ALREADY_CHOSEN: &str = "already chosen";
 const DOWNLOAD_RUNNING: &str = "a download is already running for it";
 
 impl Subject {
@@ -338,7 +341,7 @@ impl Subject {
     /// Why a pick of `parts`, all held, is refused.
     fn held_refusal(&self, parts: &[PartId]) -> String {
         match self.holding(parts).first() {
-            Some(Replaced::Shadowed(one)) => format!("{SHADOWED}: {}", one.release_name),
+            Some(Replaced::Shadowed(one)) => format!("{ALREADY_CHOSEN}: {}", one.release_name),
             _ => DOWNLOAD_RUNNING.to_owned(),
         }
     }
@@ -365,7 +368,7 @@ impl Subject {
         if let Some(name) = name.filter(|name| one.release_name().eq_ignore_ascii_case(name)) {
             let why = match one {
                 Replaced::Download(_) => DOWNLOAD_RUNNING,
-                Replaced::Shadowed(_) => SHADOWED,
+                Replaced::Shadowed(_) => ALREADY_CHOSEN,
             };
             return Err(OperationError::new(
                 ErrorKind::Conflict,
@@ -1080,7 +1083,10 @@ impl Engine {
                     .then(|| held_word(&subject, one, &asked))
                     .flatten()
             });
-            let (ruled_out, reason, rule) = if let Some(word) = held {
+            let shadow_choice = held == Some(SHADOWED);
+            let (ruled_out, reason, rule) = if shadow_choice {
+                (None, None, None)
+            } else if let Some(word) = held {
                 (Some(word.to_owned()), None, None)
             } else if pickable && !wanted {
                 (Some("Not wanted".to_owned()), None, None)
@@ -1105,7 +1111,7 @@ impl Engine {
                     .filter(|_| !verdict.measured.running.assumed)
                     .map(|bytes| profile.per_hour(verdict.level(), bytes)),
                 seeders: one.release.seeders,
-                best: best == Some(index),
+                best: best == Some(index) || shadow_choice,
                 ruled_out,
                 rule,
                 reason,

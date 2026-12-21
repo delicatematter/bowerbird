@@ -1821,7 +1821,7 @@ export type ListedRelease = {
   quality: Quality;
   /**
    * `ruled_out` in full, as the search's judged step says it: `meets no Level of hd: …`.
-   * Null when `ruled_out` is null, and for Running, Shadowed and Not wanted.
+   * Null when `ruled_out` is null, and for Running and Not wanted.
    */
   reason: string | null;
   /** The Rule that rules it out, like `min_seeders`; null when no Rule does. */

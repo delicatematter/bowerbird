@@ -344,11 +344,13 @@ async fn a_pick_over_a_waiting_shadow_choice_is_recorded_in_its_place() {
         Value::Null,
         "a Take asks nothing first"
     );
-    let rows: Vec<(&str, &Value, &Value)> = (listed["releases"].as_array().unwrap().iter())
+    // #3079: the Shadow choice's row reads as the recommended one, never Shadowed.
+    let rows: Vec<(&str, &Value, &Value, &Value)> = (listed["releases"].as_array().unwrap().iter())
         .map(|row| {
             (
                 row["name"].as_str().unwrap(),
                 &row["ruled_out"],
+                &row["best"],
                 &row["pickable"],
             )
         })
@@ -356,14 +358,14 @@ async fn a_pick_over_a_waiting_shadow_choice_is_recorded_in_its_place() {
     assert_eq!(
         rows,
         [
-            (FIRST, &json!("Shadowed"), &json!(false)),
-            (SECOND, &Value::Null, &json!(true)),
+            (FIRST, &Value::Null, &json!(true), &json!(false)),
+            (SECOND, &Value::Null, &json!(false), &json!(true)),
         ]
     );
 
     let again = json!({ "want_id": h.want_id, "release_name": FIRST });
     let refused = h.try_call("want_search", again).await.unwrap_err();
-    assert!(refused.contains("Shadowed"), "{refused}");
+    assert!(refused.contains("already chosen"), "{refused}");
 
     let other = json!({ "want_id": h.want_id, "release_name": SECOND });
     h.call("want_search", other).await;
