@@ -163,9 +163,9 @@ mod tests {
     }
 
     fn tracker(film_points: i64) -> Value {
-        let access = json!({"username": "tracker.ok.access.username", "password": "tracker.ok.access.password"});
+        let access = json!({"username": "tracker.ok.username", "password": "tracker.ok.password"});
         json!({"kind": "tracker", "id": "ok", "item": {"adapter": "tracker_three",
-            "site": {"url": "http://127.0.0.1:1/", "access": access},
+            "site": {"url": "http://127.0.0.1:1/"}, "username": access["username"], "password": access["password"],
             "searching": {"film_points": film_points}}})
     }
 
@@ -179,7 +179,7 @@ mod tests {
         let library = json!({"kind": "library", "id": "library", "item": {
             "media_paths": [{"id": "films", "path": films, "placement": [{"kind": "film"}]}],
             "default_for_films": "films", "default_for_shows": "films"}});
-        let secrets = json!({"tracker.ok.access.username": "x", "tracker.ok.access.password": "x"});
+        let secrets = json!({"tracker.ok.username": "x", "tracker.ok.password": "x"});
         let setup = json!({"config": [library, tracker(0), mine(&["1080p"])], "secrets": secrets});
         let saved = call(&app, "settings_save", setup).await;
         assert_eq!(saved["errors"], json!([]), "{saved}");

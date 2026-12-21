@@ -39,7 +39,7 @@ The deployer's key options:
 **Because:** a Config item or settings file can then be shown, diffed and committed whole.
 
 ### A Secret field left empty takes its own name while that Secret is set (#1852)
-**Chose:** a Secret field left out, `""`, or null where null is not allowed names its own place (`tmdb.api_key`, `tracker.<id>.site.access.username`) when that Secret is set. A required settings one names it even unset, so its group loads and reads Not set up (#2700). Null on a nullable field is a choice of none, which Remove writes.
+**Chose:** a Secret field left out, `""`, or null where null is not allowed names its own place (`tmdb.api_key`, `tracker.<id>.username`) when that Secret is set. A required settings one names it even unset, so its group loads and reads Not set up (#2700). Null on a nullable field is a choice of none, which Remove writes.
 **Over:** a name only when the field holds one; the rule only on the page.
 **Because:** `bowerbird secret set` before the first save, as this file describes, left every page reading the Secret as missing and a new Tracker unsaveable. Null stays none so Remove still lets `secret_remove` go through.
 **Given up:** a setting picks up a Secret set on the command line only at the next start or settings save.

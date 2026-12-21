@@ -41,7 +41,7 @@
 
 | `sign_in` | The Adapter declares | Bowerbird does | When it fails, a person |
 |---|---|---|---|
-| (none) | keys it uses, as `access` names | fills markers on the wire | fixes the key in the Tracker's `site.access` |
+| (none) | keys it uses, as `access` names | fills markers on the wire | fixes the key on the Tracker's page, as `tracker.api_key` |
 | `form` | `login(sign_in)`, typically: GET the form for its token, POST `access("username")` and `access("password")`, `()` on the redirect | runs `login` when it has no Site session, each request under the Rate limit and to the Hosts only; keeps the cookies set, each marked `⟦access:session.<cookie>⟧` and filled again only on its own Site requests (a form token the site also set as a cookie, Tracker Two's `fk`); on `signed_out` from `parse`, signs in again once and resends; `signed_out` from `login` (a wrong password) or a 401 or 403 page, a `challenge`, or no `session_cookie` is failing and held (a Sign-in hold, below); at most `SIGN_INS_PER_DAY` (3) a UTC day besides the first after each start, spent as above; a grab's link fetch does not sign in again after the site ended the session, so it fails until the next poll | fixes the password, or turns off the second factor or CAPTCHA for the account; or, having checked the account in a browser, clears the hold |
 
 **Over:** a cookie jar per HTTP client; letting `login` read the cookies; trying a refused sign-in again on the next poll; a cookie pasted from a browser, used when the form meets a CAPTCHA.

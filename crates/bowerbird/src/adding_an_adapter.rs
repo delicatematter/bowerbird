@@ -95,7 +95,7 @@ async fn the_page_adds_a_working_tracker() {
     let body = recorded["responses"][0]["response"]["body"]
         .as_str()
         .expect("a body");
-    let key = secrets["secrets"]["tracker.example.access.api_key"]
+    let key = secrets["secrets"]["tracker.example.api_key"]
         .as_str()
         .expect("the key");
     let (url, _) = stand_in(body.to_owned(), key.to_owned()).await;
@@ -166,7 +166,7 @@ async fn a_tracker_switched_off_is_never_called_and_on_again_is() {
     let saved = call(&app, "settings_save", secrets.clone()).await;
     assert_eq!(saved["errors"], json!([]), "{saved}");
     let body = recorded["responses"][0]["response"]["body"].as_str();
-    let key = secrets["secrets"]["tracker.example.access.api_key"].as_str();
+    let key = secrets["secrets"]["tracker.example.api_key"].as_str();
     let (url, asked) = stand_in(
         body.expect("a body").to_owned(),
         key.expect("the key").to_owned(),
@@ -210,7 +210,7 @@ async fn a_new_trackers_feed_is_read_at_once() {
     let recorded = input("adapter_check", &adapter, SITE);
     let secrets = input("settings_save secrets", &adapter, SITE);
     let body = recorded["responses"][0]["response"]["body"].as_str();
-    let key = secrets["secrets"]["tracker.example.access.api_key"].as_str();
+    let key = secrets["secrets"]["tracker.example.api_key"].as_str();
     let (url, asked) = stand_in(
         body.expect("a body").to_owned(),
         key.expect("the key").to_owned(),
@@ -420,7 +420,7 @@ async fn an_agent_adds_a_tracker_through_mcp_and_a_want_is_searched_on_it() {
     let saved = mcp("settings_save", secrets.clone()).await;
     assert_eq!(saved["errors"], json!([]), "{saved}");
     let body = recorded["responses"][0]["response"]["body"].as_str();
-    let key = secrets["secrets"]["tracker.example.access.api_key"].as_str();
+    let key = secrets["secrets"]["tracker.example.api_key"].as_str();
     let (url, asked) = stand_in(
         body.expect("a body").to_owned(),
         key.expect("the key").to_owned(),

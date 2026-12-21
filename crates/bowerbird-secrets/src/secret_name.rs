@@ -74,12 +74,7 @@ mod tests {
 
     #[test]
     fn names_are_a_safe_file_stem() {
-        for good in [
-            "tracker.one.access.api_key",
-            "qbittorrent.password",
-            "a",
-            "0-x",
-        ] {
+        for good in ["tracker.one.api_key", "qbittorrent.password", "a", "0-x"] {
             assert!(SecretName::try_new(good).is_ok(), "{good}");
         }
         let long = "a".repeat(SecretName::MAX_LENGTH + 1);

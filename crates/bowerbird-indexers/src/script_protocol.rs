@@ -751,7 +751,7 @@ impl AdapterIndexer {
     /// Whether `request` holds a value of the Indexer's Access.
     fn carries_access(&self, request: &SiteRequest) -> bool {
         serde_json::to_string(request).map_or(true, |text| {
-            SecretMarker::names_in(&text).any(|name| self.indexer.site.access.contains_key(&name))
+            SecretMarker::names_in(&text).any(|name| self.indexer.access.contains_key(&name))
         })
     }
 

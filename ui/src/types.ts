@@ -1158,7 +1158,8 @@ export type Field = {
   item: Field | null;
   /**
    * The YAML key, dotted from the section (`tmdb.rate_limit.burst`) or the
-   * item (`rate_limit.burst`). Empty for a List's or Map's `item`.
+   * item (`rate_limit.burst`). Empty for a List's or Map's `item`. A last `*` stands for every
+   * key no other field names, such as a Tracker's `api_key`: its Adapter names them.
    */
   key: string;
   maximum: number | null;
@@ -3712,13 +3713,6 @@ export type SinkStatus = {
 
 export type Site = {
   /**
-   * The keys or passwords this site needs.
-   * 
-   * Each under the name its Adapter gives it, like `api_key`. Each is kept as a Secret, and the
-   * Adapter never sees its value.
-   */
-  access?: Record<string, SecretName>;
-  /**
    * Use this site.
    * 
    * When off, Bowerbird never calls it: no search, no Feed, no sign-in. Its settings and
@@ -4473,7 +4467,7 @@ export type TokenId = string;
 
 /**
  * A Tracker, defined in `config/trackers/<id>.yaml`. Each key sits under the section its
- * page shows it in (#1805).
+ * page shows it in (#1805), but the sign-in values, which its Adapter names.
  */
 export type Tracker = {
   /**
@@ -6691,7 +6685,7 @@ export type SettingsSaveInput = {
   reset?: string[];
   /**
    * Secrets to set, by name: lower case letters, digits, `.`, `_` and `-`, e.g.
-   * `tracker.one.access.api_key`. Trailing line endings are dropped; never shown again.
+   * `tracker.one.api_key`. Trailing line endings are dropped; never shown again.
    * Bowerbird's own Secrets are never set.
    */
   secrets?: Record<string, string>;

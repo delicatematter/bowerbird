@@ -1,6 +1,5 @@
 // A Tracker's own page, `/settings/trackers/<id>`, and the add page at `/settings/trackers/new` (#1217).
-import { useRef, useState, type ReactNode } from "react";
-import { useKeyColumn } from "../key-column";
+import { useState, type ReactNode } from "react";
 import { call } from "../api";
 import { ErrorBox, Loading, NotFound, When, announceChange, toOperationError, useAction, useLoad, useMediaPaths } from "../common";
 import { Confirm, useConfirm } from "../confirm";
@@ -9,14 +8,15 @@ import { type Access, DraftProvider, FieldEditor, FieldError, HelpMark, Input, t
 import { RateLimitRows } from "../rate-limit-rows";
 import { same } from "../draft";
 import { DraftPage } from "../form";
+import { SettingsGroup } from "../page-head";
 import { HintScope } from "../help";
 import { Link, redirect } from "../router";
 import { adapterPage } from "./AdapterPage";
 import { ButtonSecondary, type Asked } from "../button";
 import { CONDITIONS, type Condition, checked, managed, needsCondition, withChecked, withManaged } from "../seeding-rule";
 import { ruleWords } from "../placement-rule-list";
-import { newTracker, offeredAdapters, switchedAdapter } from "../tracker-add";
-import COLUMNS from "../tracker-sections.json";
+import { newTracker, offeredAdapters, signInFields, switchedAdapter } from "../tracker-add";
+import SECTIONS from "../tracker-sections.json";
 import { at } from "../tree";
 import type { ConfigSchemaOutput, Field, IndexerTestOutput, ListedAdapter, PlacementRule, SignInHold } from "../types";
 import {
@@ -31,6 +31,8 @@ import {
 import { ItemErrors, Rules, saveItems, useItemAccess } from "./SettingsBlocks";
 import { useAdapterList, useTrackerList } from "../tracker-names";
 import { ClearHold, NEW_TRACKER, StateWord, TRACKERS, switchedOn, trackerPage, useConfigList, useFeeds } from "./Trackers";
+
+const BASE = "tracker";
 
 type Section = "site" | "rate_limit" | "seeding" | "searching";
 
@@ -72,6 +74,7 @@ function TrackerForm({ id: address, picked, setPicked }: { id: string; picked?: 
     kind: "tracker",
     id,
     file,
+    base: BASE,
   });
   const { item, errors } = own;
   const adapter = adapters.find((a) => a.id === at(item, "adapter"));
@@ -103,6 +106,10 @@ function TrackerForm({ id: address, picked, setPicked }: { id: string; picked?: 
       </PlainRow>
     ),
   };
+  const shown = {
+    site: [...fields.filter((field) => field.key === "adapter"), ...sectionFields(fields, "site"), ...signInFields(fields, adapter?.access ?? [], item)],
+    searching: sectionFields(fields, "searching"),
+  };
   const ready = id !== "" && draft.changes > 0;
   // An unsaved Tracker is not listed yet: its picked Adapter names it.
   const title = adding ? (adapter?.name ?? (id || "Add Tracker")) : (tracker?.name ?? id);
@@ -131,62 +138,41 @@ function TrackerForm({ id: address, picked, setPicked }: { id: string; picked?: 
       bottom={adding}
       after={!adding && <RemoveTracker id={id} name={title} />}
     >
-      <ItemErrors file={file} errors={errors} fields={fields} />
+      <ItemErrors file={file} errors={errors} fields={[...fields, ...shown.site]} base={access.base} />
       <SecretNamesUnder value={`tracker.${id}.`}>
-        <Sections>
-          {(COLUMNS as Section[][]).map((column) => (
-            <div key={column[0]} className="tracker-column">
-              {column.map((section) =>
-                section === "site" && adding ? (
-                  <Panel key={section} section={section}>
-                    <NewSite picked={picked} onPick={setPicked} />
-                  </Panel>
-                ) : section === "seeding" ? (
-                  id !== "" &&
-                  seedingField && (
-                    <Panel key={section} section={section} help={<HelpMark field={seedingField} name="seeding" />}>
-                      <Seeding field={seedingField} access={access} />
-                    </Panel>
-                  )
-                ) : section === "rate_limit" ? (
-                  id !== "" &&
-                  limitField && (
-                    <Panel key={section} section={section} help={<HelpMark field={limitField} name="rate_limit" />}>
-                      <RateLimitRows field={limitField} access={access} inForce={inForce} />
-                      {extra[section]}
-                    </Panel>
-                  )
+        {(SECTIONS as Section[]).map((section) =>
+          section === "site" && adding ? (
+            <Panel key={section} section={section}>
+              <NewSite picked={picked} onPick={setPicked} />
+            </Panel>
+          ) : id === "" ? null : section === "seeding" ? (
+            seedingField && (
+              <Panel key={section} section={section} help={<HelpMark field={seedingField} name="tracker.seeding" />}>
+                <Seeding field={seedingField} access={access} />
+              </Panel>
+            )
+          ) : section === "rate_limit" ? (
+            limitField && (
+              <Panel key={section} section={section} help={<HelpMark field={limitField} name="tracker.rate_limit" />}>
+                <RateLimitRows field={limitField} access={access} inForce={inForce} />
+                {extra[section]}
+              </Panel>
+            )
+          ) : (
+            <Panel key={section} section={section}>
+              {shown[section].map((field) =>
+                field.key === SEARCH_FOR ? (
+                  <RuleRows key={field.key} field={field} access={access} tags={tags} empty={adapter && usedForWords(adapter)} />
                 ) : (
-                  id !== "" && (
-                    <Panel key={section} section={section}>
-                      {[...(section === "site" ? fields.filter((field) => field.key === "adapter") : []), ...sectionFields(fields, section)].map((field) =>
-                        field.key === SEARCH_FOR ? (
-                          <RuleRows key={field.key} field={field} access={access} tags={tags} empty={adapter && usedForWords(adapter)} />
-                        ) : (
-                          <FieldEditor key={field.key} field={field} access={access} />
-                        ),
-                      )}
-                      {extra[section]}
-                    </Panel>
-                  )
+                  <FieldEditor key={field.key} field={field} access={access} />
                 ),
               )}
-            </div>
-          ))}
-        </Sections>
+              {extra[section]}
+            </Panel>
+          ),
+        )}
       </SecretNamesUnder>
     </DraftPage>
-  );
-}
-
-/** The two columns of panels, their key column their own widest key: the page-wide one leaves a half-width panel no room. */
-function Sections({ children }: { children: ReactNode }) {
-  const box = useRef<HTMLDivElement>(null);
-  useKeyColumn(box);
-  return (
-    <div className="tracker-sections" ref={box}>
-      {children}
-    </div>
   );
 }
 
@@ -206,7 +192,8 @@ export function NewSite({ picked, onPick }: { picked?: string; onPick: (adapter:
   const schema = useLoad("config_schema", () => call<ConfigSchemaOutput>("config_schema", {}), false);
   const draft = useDraft();
   const adapters = listed.status === "ready" ? listed.value.adapters : [];
-  const { access } = useItemAccess({ kind: "tracker", id: picked ?? "", input: trackerInputs(adapters, adapters.find((adapter) => adapter.id === picked)) });
+  const adapter = adapters.find((adapter) => adapter.id === picked);
+  const { access, item } = useItemAccess({ kind: "tracker", id: picked ?? "", base: BASE, input: trackerInputs(adapters, adapter) });
   const failed = [listed, configured, schema].find((load) => load.status === "failed");
   if (failed?.status === "failed") return <ErrorBox error={failed.error} />;
   if (listed.status !== "ready" || configured.status !== "ready" || schema.status !== "ready") return <Loading />;
@@ -215,32 +202,32 @@ export function NewSite({ picked, onPick }: { picked?: string; onPick: (adapter:
     draft.setItem("tracker", next.id, newTracker(next), undefined);
     onPick(next.id);
   };
+  const fields = schema.value.fields.tracker ?? [];
   return (
     <>
       <SitePick adapters={offeredAdapters(listed.value.adapters, configured.value.kinds[0]?.items ?? [])} picked={picked} onPick={pick} />
-      {picked && sectionFields(schema.value.fields.tracker ?? [], "site").map((field) => <FieldEditor key={field.key} field={field} access={access} />)}
+      {picked && [...sectionFields(fields, "site"), ...signInFields(fields, adapter?.access ?? [], item)].map((field) => <FieldEditor key={field.key} field={field} access={access} />)}
     </>
   );
 }
 
 /**
- * `site.access` with its Adapter's names fixed, as text: the Adapter reads only those. `adapter` as a pick of every
- * Adapter, a used one too, on its own row as every other fact on the page sits on its key's row (#1810).
+ * `adapter` as a pick of every Adapter, a used one too, on its own row as every other fact on the page sits on its
+ * key's row (#1810), and a sign-in value the picked Adapter does not name with a bin.
  */
 const trackerInputs =
   (adapters: ListedAdapter[], picked: ListedAdapter | undefined): Access["input"] =>
   (props) => {
     const { field } = props;
-    if (field.key === "site.access") return picked && field.item ? <AccessRows {...props} item={field.item} names={picked.access} /> : undefined;
-    if (field.key !== "adapter") return undefined;
-    return <AdapterPick adapters={adapters} picked={picked} {...props} />;
+    if (field.key === "adapter") return <AdapterPick adapters={adapters} picked={picked} {...props} />;
+    return field.shape === "secret" && picked && !picked.access.includes(field.key) ? <UnreadSignIn {...props} /> : undefined;
   };
 
 function AdapterPick({ adapters, picked, value, disabled, describedBy, onChange }: InputProps & { adapters: ListedAdapter[]; picked?: ListedAdapter }) {
   const id = typeof value === "string" ? value : "";
   return (
     <span className="adapter-pick">
-      <select aria-label="adapter" aria-describedby={describedBy} value={id} disabled={disabled} onChange={(event) => onChange(event.target.value)}>
+      <select aria-label="tracker.adapter" aria-describedby={describedBy} value={id} disabled={disabled} onChange={(event) => onChange(event.target.value)}>
         {!picked && <option value={id}>{id}</option>}
         {adapters.map((adapter) => (
           <option key={adapter.id} value={adapter.id}>
@@ -258,29 +245,14 @@ function AdapterPick({ adapters, picked, value, disabled, describedBy, onChange 
   );
 }
 
-/** One line per name: the name, its Secret field, and × for a name the Adapter does not give. */
-function AccessRows({ field, item, names, value, disabled, errors, onChange }: InputProps & { item: Field; names: string[] }) {
-  const map = value !== null && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
-  const shown = [...names, ...Object.keys(map).filter((name) => !names.includes(name))];
+/** A key the Adapter does not name, and its bin. */
+function UnreadSignIn(props: InputProps) {
+  const { field, disabled, onChange } = props;
   return (
-    <div className="access-rows" role="group" aria-label={field.key}>
-      {shown.map((name) => {
-        const key = `${field.key}.${name}`;
-        const error = errors.errorOf(key);
-        return (
-          <div key={name} className="access-row">
-            <code>{name}</code>
-            <span className="access-value">
-              <Input field={item} value={map[name]} disabled={disabled} label={key} errors={errors} onChange={(v) => onChange({ ...map, [name]: v })} />
-              {!names.includes(name) && (
-                <BinButton remove label={`Remove ${key}`} disabled={disabled} onClick={() => onChange(Object.fromEntries(Object.entries(map).filter(([k]) => k !== name)))} />
-              )}
-              {error && <FieldError>{error}</FieldError>}
-            </span>
-          </div>
-        );
-      })}
-    </div>
+    <>
+      <Input {...props} label={field.key} />
+      <BinButton remove label={`Remove ${BASE}.${field.key}`} disabled={disabled} onClick={() => onChange(undefined)} />
+    </>
   );
 }
 
@@ -298,19 +270,15 @@ function RuleRows({ field, access, tags, empty }: { field: Field; access: Access
   const errors = [...(error ? [error] : []), ...access.errorsUnder(field.key).map((under) => under.message)];
   const write = (next: PlacementRule[]) => access.write(field.key, next.length > 0 ? next : undefined);
   return (
-    <Rules id={field.key} field={field} rules={rules} tags={tags} errors={errors} changed={!same(rules, rulesOf(read.original))} empty={empty} onChange={write} />
+    <Rules id={field.key} field={field} name={`${BASE}.${field.key}`} rules={rules} tags={tags} errors={errors} changed={!same(rules, rulesOf(read.original))} empty={empty} onChange={write} />
   );
 }
 
 function Panel({ section, help, children }: { section: Section; help?: ReactNode; children: ReactNode }) {
   return (
-    <div className="panel tracker-section" data-section={section}>
-      <h2>
-        {TITLES[section]}
-        {help}
-      </h2>
+    <SettingsGroup title={<>{TITLES[section]}{help}</>} className="one-column" data-section={section}>
       {children}
-    </div>
+    </SettingsGroup>
   );
 }
 
@@ -336,7 +304,6 @@ function Seeding({ field, access }: { field: Field; access: Access }) {
           key={key}
           field={needed(f)}
           access={own}
-          label={f.key}
           check={{ on: checked(seeding, key), onChange: (on) => access.write("seeding", withChecked(seeding, key, on)) }}
         />
       )
@@ -345,11 +312,11 @@ function Seeding({ field, access }: { field: Field; access: Access }) {
   const error = access.errorOf("seeding");
   return (
     <>
-      {managedField && <FieldEditor field={managedField} access={own} label={managedField.key} />}
+      {managedField && <FieldEditor field={managedField} access={own} />}
       {managed(seeding) && CONDITIONS.map(shown)}
       {managed(seeding) && removeWhen && CONDITIONS.every((key) => checked(seeding, key)) && (
         // The schema leaves the default out, as the file does: `any` is never written.
-        <FieldEditor field={{ ...removeWhen, default: "any" }} access={own} label={removeWhen.key} />
+        <FieldEditor field={{ ...removeWhen, default: "any" }} access={own} />
       )}
       {error && <FieldError>{error}</FieldError>}
     </>

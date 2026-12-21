@@ -513,8 +513,8 @@ function LibraryItem() {
  * How a Config item's fields read and write it in the nearest Draft. `item` is as edited; `errors` what the last save
  * refused of it. `seed`: a built-in it would replace.
  */
-export function useItemAccess(props: { kind: string; id: string; file?: Item; seed?: Seed; input?: Access["input"] }) {
-  const { kind, id, file, seed, input } = props;
+export function useItemAccess(props: { kind: string; id: string; file?: Item; seed?: Seed; input?: Access["input"]; base?: string }) {
+  const { kind, id, file, seed, input, base } = props;
   const draft = useDraft();
   const drafted = draft.items[`${kind}/${id}`];
   // Not on disk: a built-in it would replace, or a new one with nothing to go back to.
@@ -523,6 +523,7 @@ export function useItemAccess(props: { kind: string; id: string; file?: Item; se
   const errors = draft.errors.filter((error) => error.kind === kind && error.id === id);
   const replace = (next: unknown) => draft.setItem(kind, id, next, file || seed ? original : undefined);
   const access: Access = {
+    base: base && `${base}.`,
     // A new item has nothing to differ from: none of its fields reads as changed.
     read: (key) => ({ value: at(item, key), original: at(original === undefined ? item : original, key) }),
     write: (key, value) => replace(withAt(item, key, value)),
@@ -546,14 +547,14 @@ export function MediaPathPromise() {
   );
 }
 
-/** What refused a Config item, on disk or in the last save, that no field of `fields` shows beside it. */
-export function ItemErrors({ file, errors, fields, elsewhere = [] }: { file?: Item; errors: SaveFieldError[]; fields: Field[]; elsewhere?: string[] }) {
+/** What refused a Config item, on disk or in the last save, that no field of `fields` shows beside it. `base` as `Access.base`. */
+export function ItemErrors({ file, errors, fields, elsewhere = [], base = "" }: { file?: Item; errors: SaveFieldError[]; fields: Field[]; elsewhere?: string[]; base?: string }) {
   const placed = (error: { field: string }) =>
     elsewhere.includes(error.field) || fields.some((field) => error.field === field.key || error.field.startsWith(`${field.key}.`));
   return (
     <>
       {[...(file?.errors ?? []), ...errors].filter((error) => !placed(error)).map((error, index) => (
-        <FieldError key={index} field={error.field}>
+        <FieldError key={index} field={error.field && `${base}${error.field}`}>
           {error.message}
         </FieldError>
       ))}
@@ -572,7 +573,7 @@ function ItemFields(props: { kind: string; id: string; fields: Field[]; file?: I
         <SecretNamesUnder value={`${kind}.${id}.`}>
           <HintScope value={`${kind}.`}>
             {fields.map((field) => (
-              <FieldEditor key={field.key} field={field} access={access} label={props.base && `${props.base}.${field.key}`} />
+              <FieldEditor key={field.key} field={field} access={access} />
             ))}
           </HintScope>
         </SecretNamesUnder>
@@ -1752,6 +1753,8 @@ function MediaPathFields(props: Parameters<typeof MediaPathDialog>[0] & { latest
 export function Rules(props: {
   id: string;
   field: Field;
+  /** The key as the page shows it. */
+  name?: string;
   rules: PlacementRule[];
   tags: string[];
   errors: string[];
@@ -1762,7 +1765,7 @@ export function Rules(props: {
   rowError?: (index: number) => string | undefined;
   onChange: (rules: PlacementRule[]) => void;
 }) {
-  const { id, field, rules, onChange } = props;
+  const { id, field, name = field.key, rules, onChange } = props;
   // Each row's own key, so a row removed above another leaves its typed Tags in place.
   const next = useRef(0);
   const [keys, setKeys] = useState<number[]>([]);
@@ -1773,8 +1776,8 @@ export function Rules(props: {
   const set = (index: number, rule: PlacementRule) => onChange(rules.map((other, at) => (at === index ? rule : other)));
   return (
     <div className={`field${props.changed ? " changed" : ""}${props.errors.length > 0 ? " invalid" : ""}`} data-key={field.key}>
-      <FieldKey name={field.key}>
-        <HelpMark field={field} name={field.key} />
+      <FieldKey name={name}>
+        <HelpMark field={field} name={name} />
       </FieldKey>
       <div className="field-value rules">
         {rules.length === 0 && props.empty && <span className="muted">{props.empty}</span>}

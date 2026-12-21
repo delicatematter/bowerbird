@@ -333,9 +333,10 @@ A pull request that changes a behavior edits its statement here. Under each stat
 - **3.26** A tracker's state reads the same word on Settings > Trackers and on its page. A feed poll that signs in, or has its key answered, changes the word on a list already open.
   - Waits on #456: a local run, by hand
   - Code: `useTrackerList` (`ui/src/tracker-names.tsx`), `StateWord` (`ui/src/pages/Trackers.tsx`)
-- **3.27** A tracker's access names are its Adapter's. Each shows as text on one line with its secret field. Only a name the Adapter does not use has a remove button.
+- **3.27** A tracker's sign-in values are keys of the tracker, such as `tracker.api_key` or `tracker.username`. Its Adapter names them. Each has its own row with its secret field. Only one the Adapter does not name has a remove button. An Adapter cannot name one a tracker already has, such as `rate_limit`. Every row on a tracker's page shows its key after `tracker.`.
+  - Tests: `a_key_the_schema_leaves_open_reads_as_its_other_field` (`crates/bowerbird-settings/src/field.rs`); `the_header_calls_for_its_functions` (`crates/bowerbird-indexers/src/adapter.rs`); `ui/scripts/tracker-add.test.ts`
   - Waits on #456: a local run, by hand
-  - Code: `accessRows`, `AccessRows` (`ui/src/pages/TrackerPage.tsx`)
+  - Code: `signInFields` (`ui/src/tracker-add.ts`), `UnreadSignIn` (`ui/src/pages/TrackerPage.tsx`), `field_of` (`bowerbird-settings/src/field.rs`), `OWN_KEYS` (`bowerbird-indexers/src/tracker.rs`)
 - **3.28** A tracker whose file is in Config but does not load keeps its session. Once the file is fixed, the tracker reads Signed in with no new sign-in.
   - Tests: `a_tracker_file_that_fails_to_load_keeps_its_session` (`crates/bowerbird-indexers/tests/site_session.rs`); `ids_on_disk_counts_a_file_that_fails_to_load`
   - Code: `follow_config`, `TrackersOnDisk` (`bowerbird-indexers/src/indexers.rs`), `Config::ids_on_disk` (`bowerbird-settings/src/config/items.rs`)

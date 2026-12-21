@@ -1,5 +1,5 @@
 // Type-only imports, so `node --test` runs its test without a bundler.
-import type { ListedAdapter } from "./types";
+import type { Field, ListedAdapter } from "./types";
 
 /** `at(item, "adapter")` from tree.ts, copied: node cannot resolve its extensionless runtime import. */
 const adapterOf = (item: unknown) =>
@@ -11,28 +11,36 @@ export function offeredAdapters(adapters: ListedAdapter[], items: { id: string; 
   return adapters.filter((adapter) => adapter.name && !taken.has(adapter.id));
 }
 
-/** A named Adapter as a new Tracker: its address, and each Access name's Secret to fill in. */
+/** A Tracker's keys that are no sign-in value. */
+const OWN_KEYS = ["site", "adapter", "rate_limit", "seeding", "searching"];
+
+const signIn = (item: unknown): Record<string, unknown> =>
+  item !== null && typeof item === "object" ? Object.fromEntries(Object.entries(item).filter(([key]) => !OWN_KEYS.includes(key))) : {};
+
+/** The Field of each sign-in value: those the Adapter names, then any `item` still holds that it does not. */
+export function signInFields(fields: Field[], names: string[], item: unknown): Field[] {
+  const each = fields.find((field) => field.key === "*");
+  const unread = Object.keys(signIn(item)).filter((key) => !names.includes(key));
+  return each ? [...names, ...unread].map((key) => ({ ...each, key, required: names.includes(key) })) : [];
+}
+
+/** A named Adapter as a new Tracker: its address, and each sign-in value to fill in. */
 export function newTracker(adapter: ListedAdapter): unknown {
-  return {
-    adapter: adapter.id,
-    site: { url: adapter.url, access: Object.fromEntries(adapter.access.map((name) => [name, ""])) },
-  };
+  return { adapter: adapter.id, site: { url: adapter.url }, ...Object.fromEntries(adapter.access.map((name) => [name, ""])) };
 }
 
 /**
- * A saved Tracker switched to `adapter`: its Access names, each keeping the Secret it names now and a new one left
- * to fill in. A name the new Adapter does not read goes. A name the draft dropped takes its Secret from `saved`, so
+ * A saved Tracker switched to `adapter`: its sign-in values, each keeping the Secret it names now and a new one left
+ * to fill in. One the new Adapter does not read goes. One the draft dropped takes its Secret from `saved`, so
  * switching back restores it.
  */
 export function switchedAdapter(item: unknown, adapter: ListedAdapter, saved?: unknown): unknown {
-  const tracker = asTracker(item);
-  const access = tracker.site?.access ?? {};
-  const kept = asTracker(saved).site?.access ?? {};
+  const held = signIn(item);
+  const kept = signIn(saved);
+  const own = Object.entries(item as object).filter(([key]) => !(key in held));
   return {
-    ...tracker,
+    ...Object.fromEntries(own),
     adapter: adapter.id,
-    site: { ...tracker.site, access: Object.fromEntries(adapter.access.map((name) => [name, access[name] ?? kept[name] ?? ""])) },
+    ...Object.fromEntries(adapter.access.map((name) => [name, held[name] ?? kept[name] ?? ""])),
   };
 }
-
-const asTracker = (item: unknown) => (item !== null && typeof item === "object" ? (item as { site?: { access?: Record<string, unknown> } }) : {});

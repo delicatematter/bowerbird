@@ -149,7 +149,7 @@ A Tracker names its Secrets under `tracker.<its id>.`. Any other name is refused
 
 <!-- example: settings_save secrets -->
 ```json
-{"secrets": {"tracker.example.access.api_key": "made-up-key"}}
+{"secrets": {"tracker.example.api_key": "made-up-key"}}
 ```
 
 ## 5. Test live, one page
@@ -163,10 +163,8 @@ A Tracker names its Secrets under `tracker.<its id>.`. Any other name is refused
   "adapter": ADAPTER,
   "tracker": {
     "adapter": "example",
-    "site": {
-      "url": "https://tracker.example/",
-      "access": {"api_key": "tracker.example.access.api_key"}
-    }
+    "site": {"url": "https://tracker.example/"},
+    "api_key": "tracker.example.api_key"
   },
   "feed": true
 }
@@ -191,10 +189,8 @@ Save the Adapter and the Tracker that uses it in one `settings_save`. Both apply
   {"kind": "adapter", "id": "example", "item": ADAPTER},
   {"kind": "tracker", "id": "example", "item": {
     "adapter": "example",
-    "site": {
-      "url": "https://tracker.example/",
-      "access": {"api_key": "tracker.example.access.api_key"}
-    }
+    "site": {"url": "https://tracker.example/"},
+    "api_key": "tracker.example.api_key"
   }}
 ]}
 ```

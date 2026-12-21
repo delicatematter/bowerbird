@@ -381,16 +381,15 @@ mod tests {
     /// A Tracker on a closed port: nothing here reaches a site. A restart charges calls
     /// ahead, so a fast limit keeps the start's Feed read from waiting.
     async fn add_tracker(registry: &Registry, id: &str) {
-        let secret = |field: &str| format!("tracker.{id}.access.{field}");
+        let secret = |field: &str| format!("tracker.{id}.{field}");
         let saved = call(
             registry,
             "settings_save",
             json!({
                 "config": [{"kind": "tracker", "id": id, "item": {
                     "adapter": "tracker_three",
-                    "site": {"url": "http://127.0.0.1:9/", "access": {
-                        "username": secret("username"), "password": secret("password"),
-                    }},
+                    "site": {"url": "http://127.0.0.1:9/"},
+                    "username": secret("username"), "password": secret("password"),
                     "rate_limit": {"calls": "600/m", "burst": 5},
                 }}],
                 "secrets": {secret("username"): "x", secret("password"): "x"},

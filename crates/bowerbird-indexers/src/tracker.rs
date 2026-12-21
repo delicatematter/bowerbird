@@ -6,14 +6,19 @@ use bowerbird_http::RateLimit;
 use bowerbird_secrets::SecretName;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use serde_json::json;
 
 use bowerbird_core::{PlacementRule, SeedingRule};
 
 /// A Tracker, defined in `config/trackers/<id>.yaml`. Each key sits under the section its
-/// page shows it in (#1805).
+/// page shows it in (#1805), but the sign-in values, which its Adapter names.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-#[schemars(extend("x-order" = ["site", "adapter", "rate_limit", "seeding", "searching"]))]
+#[schemars(extend("x-order" = OWN_KEYS))]
+#[schemars(extend("additionalProperties" = json!({
+    "$ref": "#/$defs/SecretName",
+    "description": "The keys or passwords this site needs.\n\nEach under the name its Adapter \
+        gives it, like `api_key`. Each is kept as a Secret, and the Adapter never sees its value.",
+})))]
 pub struct Tracker {
     /// The site and how to reach it.
     pub site: Site,
@@ -35,11 +40,17 @@ pub struct Tracker {
     /// What it is searched for, and how.
     #[serde(default)]
     pub searching: Searching,
+    /// Every other key: the Secret of each value the Adapter's `access_names` lists.
+    #[serde(flatten)]
+    pub access: BTreeMap<String, SecretName>,
 }
+
+/// The keys no Adapter may name a sign-in value.
+pub(crate) const OWN_KEYS: [&str; 5] = ["site", "adapter", "rate_limit", "seeding", "searching"];
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-#[schemars(extend("x-order" = ["on", "url", "proxy", "access"]))]
+#[schemars(extend("x-order" = ["on", "url", "proxy"]))]
 pub struct Site {
     /// Use this site.
     ///
@@ -58,12 +69,6 @@ pub struct Site {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(example = "http://127.0.0.1:3128")]
     pub proxy: Option<String>,
-    /// The keys or passwords this site needs.
-    ///
-    /// Each under the name its Adapter gives it, like `api_key`. Each is kept as a Secret, and the
-    /// Adapter never sees its value.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub access: BTreeMap<String, SecretName>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -166,7 +171,7 @@ impl ConfigKind for Tracker {
     fn validate(&self) -> Vec<ValidationError> {
         let mut errors = Vec::new();
         let site = &self.site;
-        errors.extend(url_field::check("site.url", &site.url, Some("site.access")));
+        errors.extend(url_field::check("site.url", &site.url, Some("api_key")));
         if let Some(proxy) = &site.proxy {
             errors.extend(url_field::check_proxy("site.proxy", proxy));
         }
@@ -185,11 +190,9 @@ impl ConfigKind for Tracker {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
     use bowerbird_core::Tag;
     use bowerbird_core::id::TitleId;
-    use serde_json::json;
-
-    use super::*;
 
     fn tracker(rules: serde_json::Value) -> Tracker {
         let mut body =

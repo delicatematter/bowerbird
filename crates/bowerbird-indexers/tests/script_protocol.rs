@@ -285,13 +285,14 @@ impl Run {
             ("challenged", "other", &form),
             ("tokened", "token", &form),
         ] {
-            let indexer: Tracker = serde_json::from_value(json!({
+            let mut item = json!({
                 "adapter": adapter,
-                "site": {"url": url, "access": access},
+                "site": {"url": url},
                 "searching": {"result_pages_per_search": 2},
                 "rate_limit": rate_limit.clone(),
-            }))
-            .unwrap();
+            });
+            (item.as_object_mut().unwrap()).extend(access.as_object().unwrap().clone());
+            let indexer: Tracker = serde_json::from_value(item).unwrap();
             indexers.insert(IndexerId::new(id), indexer);
         }
         let http = HttpClient::new().unwrap();
@@ -1592,7 +1593,7 @@ async fn an_unsaved_indexer_names_only_secrets_under_its_own_id() {
     let keyed = |secret: &str| {
         json!({
             "indexer_id": "draft",
-            "tracker": unsaved(&run, json!({ "site": { "access": { "api_key": secret } } })),
+            "tracker": unsaved(&run, json!({ "api_key": secret })),
             "adapter": adapter(KEYED),
             "feed": true,
         })
@@ -1601,7 +1602,7 @@ async fn an_unsaved_indexer_names_only_secrets_under_its_own_id() {
     assert_eq!(
         refused["errors"],
         json!([{
-            "field": "tracker.site.access.api_key",
+            "field": "tracker.api_key",
             "message": "Secret key is not this item's: name one under tracker.draft.",
         }])
     );

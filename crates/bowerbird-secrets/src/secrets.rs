@@ -700,7 +700,7 @@ mod tests {
     fn a_read_for_use_keeps_its_time_and_user_and_a_listing_keeps_nothing() {
         let at = folders();
         let secrets = Secrets::open_at(&at.key, &at.secrets, || 1_000).unwrap();
-        let key = name("tracker.two.access.api_key");
+        let key = name("tracker.two.api_key");
         secrets.set_blocking(&key, &value("v")).unwrap();
 
         assert_eq!(secrets.names(), std::slice::from_ref(&key));

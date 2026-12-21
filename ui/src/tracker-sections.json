@@ -1,4 +1,1 @@
-[
-  ["site", "rate_limit"],
-  ["seeding", "searching"]
-]
+["site", "rate_limit", "seeding", "searching"]

@@ -82,7 +82,7 @@ impl Run {
         ]);
         let tracker: Tracker = serde_json::from_value(json!({
             "adapter": "keyed",
-            "site": {"url": url, "access": {"api_key": "key"}},
+            "site": {"url": url}, "api_key": "key",
             "rate_limit": {"calls": "6000/m", "burst": 100},
         }))
         .unwrap();

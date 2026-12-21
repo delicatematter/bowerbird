@@ -59,7 +59,7 @@ pub fn open_trackers(
         let mut item = json!({
             "adapter": adapter, "searching": {"result_pages_per_search": 1},
             "rate_limit": {"calls": "6000/m", "burst": 100},
-            "site": {"access": {"username": "username", "password": "password"}},
+            "site": {}, "username": "username", "password": "password",
         });
         let site = item["site"].as_object_mut().unwrap();
         site.extend(fields.as_object().unwrap().clone());

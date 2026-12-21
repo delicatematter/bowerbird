@@ -1042,8 +1042,13 @@ impl<K: ConfigKind> AnyKind for TypedKind<K> {
         let values = self.drop_secret_values(id, &mut item.clone());
         if !values.is_empty() {
             let message = format!("not a Secret's name under {}.{id}.", K::KEY);
-            return (values.into_iter())
+            // With every other value its field refuses: each refused value is hidden.
+            let others = (item_errors(&self.fields, item).into_iter())
+                .filter(|error| !values.contains(&error.field))
+                .collect::<Vec<_>>();
+            return (values.iter())
                 .map(|field| ValidationError::new(field, message.clone()))
+                .chain(others)
                 .collect();
         }
         let unset: BTreeSet<String> = self

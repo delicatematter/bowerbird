@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use crate::script::{ScriptFunction, ScriptHost};
+use crate::tracker::OWN_KEYS;
 use bowerbird_core::id::{AdapterId, ConfigItemId};
 use bowerbird_core::{ConfigKind, Kind, KindReceiver, SaveItems, ValidationError, url_field};
 use bowerbird_http::RateLimit;
@@ -198,6 +199,11 @@ impl ConfigKind for Adapter {
                 errors.push(ValidationError::new(
                     field,
                     "lowercase letters, digits and _, e.g. api_key",
+                ));
+            } else if field.starts_with("access.") && OWN_KEYS.contains(&name.as_str()) {
+                errors.push(ValidationError::new(
+                    field,
+                    format!("a Tracker has its own `{name}`: use another name"),
                 ));
             }
         }
@@ -509,7 +515,7 @@ mod tests {
             url: None,
             rate_limit: None,
             hosts: vec!["https://x".to_owned()],
-            access: vec!["Api-Key".to_owned()],
+            access: vec!["Api-Key".to_owned(), "rate_limit".to_owned()],
             link_access: Vec::new(),
             plain_params: Vec::new(),
             search: vec![Kind::Film],
@@ -531,6 +537,7 @@ mod tests {
             [
                 "hosts.0: a host name alone, e.g. api.tracker.example: no scheme, port, path or wildcard",
                 "access.0: lowercase letters, digits and _, e.g. api_key",
+                "access.1: a Tracker has its own `rate_limit`: use another name",
                 "session_cookie: a cookie's name, e.g. session",
                 "source: feed_request takes exactly one parameter",
                 "source: define fn search_request(input): the header calls for it",

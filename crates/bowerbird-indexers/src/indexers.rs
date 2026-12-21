@@ -186,7 +186,7 @@ impl Indexers {
         let Some(adapter) = self.adapters.get(&indexer.adapter) else {
             return StandingDetail::None;
         };
-        let Some(values) = (indexer.site.access.iter())
+        let Some(values) = (indexer.access.iter())
             .map(|(access, name)| Some((access.clone(), self.secrets.peek(name)?)))
             .collect::<Option<BTreeMap<String, Plaintext>>>()
         else {
@@ -243,8 +243,8 @@ impl Indexers {
             errors.extend(foreign_secrets(
                 Tracker::KEY,
                 &config_id,
-                (item.site.access.iter())
-                    .map(|(access, name)| (format!("tracker.site.access.{access}"), name.as_str())),
+                (item.access.iter())
+                    .map(|(access, name)| (format!("tracker.{access}"), name.as_str())),
             ));
             if saved.is_none()
                 && let Some(other) = (self.items().keys())
@@ -273,9 +273,9 @@ impl Indexers {
                     .with_hint("give adapter, an unsaved one, or name one adapter_list shows")
             })?,
         };
-        for name in adapter.missing_access(|name| item.site.access.contains_key(name)) {
+        for name in adapter.missing_access(|name| item.access.contains_key(name)) {
             errors.push(ValidationError::new(
-                format!("tracker.site.access.{name}"),
+                format!("tracker.{name}"),
                 "the Adapter needs it: name a Secret",
             ));
         }
@@ -298,7 +298,6 @@ impl Indexers {
         adapter: Adapter,
     ) -> Result<AdapterIndexer, OperationError> {
         let values = indexer
-            .site
             .access
             .iter()
             .map(|(access, name)| Ok((access.clone(), self.secret(id, name)?)))
@@ -426,8 +425,8 @@ mod tests {
                 on: true,
                 url: "https://tracker-one.example/".to_owned(),
                 proxy: None,
-                access: BTreeMap::new(),
             },
+            access: BTreeMap::new(),
             adapter: AdapterId::new("tracker_one"),
             rate_limit: None,
             seeding: None,
@@ -501,8 +500,8 @@ mod tests {
                     on: true,
                     url: "https://tracker-one.example/".to_owned(),
                     proxy: None,
-                    access: BTreeMap::new(),
                 },
+                access: BTreeMap::new(),
                 adapter: AdapterId::new("tracker_one"),
                 rate_limit,
                 seeding: None,
@@ -555,8 +554,8 @@ mod tests {
                 on: true,
                 url: "https://tracker-one.example/".to_owned(),
                 proxy: None,
-                access: BTreeMap::new(),
             },
+            access: BTreeMap::new(),
             adapter: AdapterId::new("tracker_one"),
             rate_limit: None,
             seeding: None,

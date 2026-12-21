@@ -19,10 +19,9 @@ fn start(dir: &Path) -> crate::App {
 
 /// An Indexer on the built-in `tracker_three` Adapter, and the Secrets it names, to save with it.
 fn tracker_three() -> (Value, Value) {
-    let access =
-        json!({"username": "tracker.ok.access.username", "password": "tracker.ok.access.password"});
-    let indexer = json!({"kind": "tracker", "id": "ok", "item": {"adapter": "tracker_three", "site": {"url": "http://127.0.0.1:1/", "access": access}}});
-    let secrets = json!({"tracker.ok.access.username": "x", "tracker.ok.access.password": "x"});
+    let access = json!({"username": "tracker.ok.username", "password": "tracker.ok.password"});
+    let indexer = json!({"kind": "tracker", "id": "ok", "item": {"adapter": "tracker_three", "site": {"url": "http://127.0.0.1:1/"}, "username": access["username"], "password": access["password"]}});
+    let secrets = json!({"tracker.ok.username": "x", "tracker.ok.password": "x"});
     (indexer, secrets)
 }
 
@@ -293,8 +292,8 @@ async fn an_empty_tracker_field_is_refused_as_required() {
             "required",
         ),
         (
-            json!({"adapter": "tracker_three", "site": {"url": "https://tracker.example/", "access": {"username": ""}}}),
-            "site.access.username",
+            json!({"adapter": "tracker_three", "site": {"url": "https://tracker.example/"}, "username": ""}),
+            "username",
             "required",
         ),
     ] {
@@ -841,14 +840,14 @@ async fn a_secret_value_typed_as_its_name_is_refused_unechoed() {
     let app = start(dir.path());
     let indexer = json!({"kind": "tracker", "id": "one", "item": {
         "adapter": "tracker_one",
-        "site": {"url": "http://127.0.0.1:1/", "access": {"api_key": VALUE}},
+        "site": {"url": "http://127.0.0.1:1/"}, "api_key": VALUE,
     }});
     let typed = json!({"config": [indexer], "values": {"tmdb.api_key": VALUE}});
     let answer = call(&app, "settings_save", typed).await;
     let fields: Vec<&str> = (answer["errors"].as_array().expect("errors").iter())
         .filter_map(|error| error["field"].as_str())
         .collect();
-    assert_eq!(fields, ["tmdb.api_key", "site.access.api_key"], "{answer}");
+    assert_eq!(fields, ["tmdb.api_key", "api_key"], "{answer}");
     assert!(!answer.to_string().contains(VALUE), "echoed: {answer}");
     let listed = call(&app, "config_list", json!({"kind": "tracker"})).await;
     assert_eq!(listed["kinds"][0]["items"], json!([]), "{listed}");
@@ -864,14 +863,14 @@ async fn a_secret_saved_later_is_in_force_at_once_and_never_echoed() {
         dir.path(),
         "trackers",
         "one",
-        "adapter: tracker_one\nsite:\n  url: http://127.0.0.1:1/\n  access:\n    api_key: tracker.one.access.api_key\n",
+        "adapter: tracker_one\nsite:\n  url: http://127.0.0.1:1/\napi_key: tracker.one.api_key\n",
     );
     let app = start(dir.path());
     let listed = call(&app, "config_list", json!({"kind": "tracker"})).await;
     let errors = &listed["kinds"][0]["items"][0]["errors"];
     assert!(errors.to_string().contains("is not set"), "{listed}");
 
-    let secrets = json!({"tracker.one.access.api_key": VALUE});
+    let secrets = json!({"tracker.one.api_key": VALUE});
     let answer = call(&app, "settings_save", json!({ "secrets": secrets })).await;
     assert_eq!(answer["errors"], json!([]), "{answer}");
     let listed = call(&app, "config_list", json!({"kind": "tracker"})).await;
@@ -897,7 +896,7 @@ async fn an_indexer_without_its_secret_is_off_and_with_it_ready() {
         dir.path(),
         "trackers",
         "ok",
-        "adapter: tracker_three\nsite:\n  url: http://127.0.0.1:1/\n  access:\n    username: tracker.ok.access.username\n    password: tracker.ok.access.password\n",
+        "adapter: tracker_three\nsite:\n  url: http://127.0.0.1:1/\nusername: tracker.ok.username\npassword: tracker.ok.password\n",
     );
     let app = start(dir.path());
     let (_, secrets) = tracker_three();
@@ -995,11 +994,11 @@ async fn a_secret_in_use_is_refused_and_an_unused_one_removed() {
         json!([{"kind": null, "id": null, "field": "auth.session_signing_key", "message": "auth.session_signing_key is Bowerbird's own Secret: it is never set"}]),
         "{answer}"
     );
-    let (kind, message, hint) = refused("tracker.ok.access.password").await;
+    let (kind, message, hint) = refused("tracker.ok.password").await;
     assert_eq!(kind, bowerbird_core::ErrorKind::Conflict);
     assert_eq!(
         message,
-        "Secret tracker.ok.access.password is used by tracker ok site.access.password"
+        "Secret tracker.ok.password is used by tracker ok password"
     );
     assert_eq!(
         hint.as_deref(),
@@ -1018,8 +1017,8 @@ async fn a_secret_in_use_is_refused_and_an_unused_one_removed() {
         names,
         [
             "auth.session_signing_key",
-            "tracker.ok.access.password",
-            "tracker.ok.access.username",
+            "tracker.ok.password",
+            "tracker.ok.username",
         ]
     );
 }
@@ -1300,10 +1299,7 @@ async fn an_adapter_and_its_tracker_save_in_one_call() {
     }
 
     let (answer, _) = saved(json!([indexer, adapter(&needs_key)])).await;
-    assert_eq!(
-        answer["errors"][0]["field"], "site.access.api_key",
-        "{answer}"
-    );
+    assert_eq!(answer["errors"][0]["field"], "api_key", "{answer}");
 
     let mut broken = plain.clone();
     broken["source"] = json!("");
@@ -1357,7 +1353,7 @@ async fn an_adapter_change_is_checked_against_its_saved_trackers() {
     let save = json!({"config": [changed]});
     assert_eq!(
         errors_after("example", save).await,
-        ["tracker mine site.access.api_key"]
+        ["tracker mine api_key"]
     );
 
     for config in [
@@ -1371,10 +1367,10 @@ async fn an_adapter_change_is_checked_against_its_saved_trackers() {
         );
     }
     let mut keyed = using("example");
-    keyed["site"]["access"] = json!({"api_key": "tracker.mine.access.api_key"});
+    keyed["api_key"] = json!("tracker.mine.api_key");
     let save = json!({
         "config": [changed, indexer(keyed)],
-        "secrets": {"tracker.mine.access.api_key": "x"},
+        "secrets": {"tracker.mine.api_key": "x"},
     });
     assert_eq!(errors_after("example", save).await, none);
 }
@@ -1764,8 +1760,8 @@ async fn adapter_list_names_the_trackers_that_use_each() {
     off["id"] = json!("off");
     off["item"]["site"]["on"] = json!(false);
     for name in ["username", "password"] {
-        let secret = format!("tracker.off.access.{name}");
-        off["item"]["site"]["access"][name] = json!(secret);
+        let secret = format!("tracker.off.{name}");
+        off["item"][name] = json!(secret);
         secrets[secret] = json!("x");
     }
     let answer = call(
@@ -2995,27 +2991,19 @@ async fn a_new_tracker_takes_the_secrets_set_under_its_own_names() {
     let dir = tempfile::tempdir().expect("temp dir");
     sealed_before(
         dir.path(),
-        &[
-            ("tracker.x.site.access.username", "u"),
-            ("tracker.x.site.access.password", "p"),
-        ],
+        &[("tracker.x.username", "u"), ("tracker.x.password", "p")],
     );
     let app = start(dir.path());
     let tracker = json!({"kind": "tracker", "id": "x", "item": {
         "adapter": "tracker_three",
-        "site": {"url": "http://127.0.0.1:1/", "access": {"username": "", "password": null}},
+        "site": {"url": "http://127.0.0.1:1/"}, "username": "", "password": null,
     }});
     let answer = call(&app, "settings_save", json!({"config": [tracker]})).await;
     assert_eq!(answer["errors"], json!([]), "{answer}");
     let listed = call(&app, "config_list", json!({"kind": "tracker"})).await;
-    assert_eq!(
-        listed["kinds"][0]["items"][0]["item"]["site"]["access"],
-        json!({
-            "username": "tracker.x.site.access.username",
-            "password": "tracker.x.site.access.password",
-        }),
-        "{listed}"
-    );
+    let item = &listed["kinds"][0]["items"][0]["item"];
+    assert_eq!(item["username"], "tracker.x.username", "{listed}");
+    assert_eq!(item["password"], "tracker.x.password", "{listed}");
     let trackers = call(&app, "tracker_list", json!({})).await;
     assert_eq!(trackers["trackers"][0]["id"], "x", "{trackers}");
     assert_eq!(trackers["trackers"][0]["standing"], "none", "{trackers}");

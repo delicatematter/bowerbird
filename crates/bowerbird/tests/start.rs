@@ -180,21 +180,21 @@ fn the_secret_command_sets_lists_and_removes() {
             .unwrap();
         child.wait_with_output().unwrap()
     };
-    let set = secret(&["set", "tracker.x.access.api_key"], "from a pipe\n");
+    let set = secret(&["set", "tracker.x.api_key"], "from a pipe\n");
     assert!(set.status.success(), "{set:?}");
     let listed = secret(&["ls"], "");
     assert_eq!(
         String::from_utf8(listed.stdout).unwrap(),
-        "auth.session_signing_key\ntracker.x.access.api_key\n"
+        "auth.session_signing_key\ntracker.x.api_key\n"
     );
     let secrets =
         bowerbird_secrets::Secrets::open(&folders.path("key"), &folders.path("secrets")).unwrap();
-    let name = bowerbird_secrets::SecretName::try_new("tracker.x.access.api_key").unwrap();
+    let name = bowerbird_secrets::SecretName::try_new("tracker.x.api_key").unwrap();
     assert!(secrets.peek(&name).unwrap().expose() == "from a pipe");
 
     let empty = secret(&["set", "y"], "\n");
     assert!(!empty.status.success(), "an empty value was set");
-    let removed = secret(&["rm", "tracker.x.access.api_key"], "");
+    let removed = secret(&["rm", "tracker.x.api_key"], "");
     assert!(removed.status.success(), "{removed:?}");
     assert!(!secrets.is_set(&name));
     assert!(folders.start().served, "the key still opens the rest");

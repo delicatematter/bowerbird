@@ -10,8 +10,7 @@ import { same } from "../draft";
 import { DraftProvider, FieldEditor, FieldError, HelpMark, useDraft, type Access } from "../fields";
 import { FormPage, Refusals } from "../form";
 import { HintScope } from "../help";
-import { useKeyColumn } from "../key-column";
-import { PageHead } from "../page-head";
+import { ListHead, PageHead, SettingsGroup } from "../page-head";
 import { isSet } from "../rate-limit";
 import { RateLimitRows } from "../rate-limit-rows";
 import { at } from "../tree";
@@ -190,23 +189,25 @@ function AdapterForm({ id: address, from, saved }: { id: string; from?: string; 
           ))}
         </p>
       )}
-      <div className="adapter-sections">
-        <Header>
           {(Object.keys(SECTIONS) as Section[]).map((section) => (
-            <div key={section} className="panel adapter-section" data-section={section}>
-              <h2>
-                {SECTIONS[section].title}
-                {section === "rate_limit" && sectionFields(fields, section).map((field) => <HelpMark key={field.key} field={field} name={field.key} />)}
-              </h2>
+            <SettingsGroup
+              key={section}
+              title={
+                <>
+                  {SECTIONS[section].title}
+                  {section === "rate_limit" && sectionFields(fields, section).map((field) => <HelpMark key={field.key} field={field} name={field.key} />)}
+                </>
+              }
+              className="one-column"
+              data-section={section}
+            >
               {sectionFields(fields, section).map((field) =>
                 section === "rate_limit" ? <RateLimitRows key={field.key} field={field} access={access} inForce={isSet(at(own.original, "rate_limit")) ? undefined : adapter.rate_limit} /> : <FieldEditor key={field.key} field={field} access={access} />,
               )}
-            </div>
+            </SettingsGroup>
           ))}
-        </Header>
-        <div className="adapter-body">
-          <div className="panel adapter-section" data-section="source">
-            <h2>Source</h2>
+          <div data-section="source">
+            <ListHead title="Source" />
             <SourceEditor
               text={sourceText}
               problems={result}
@@ -217,8 +218,6 @@ function AdapterForm({ id: address, from, saved }: { id: string; from?: string; 
           </div>
           <Fixtures adapter={source} editable={!adding && !builtIn} fixtures={fixtures} result={result} refused={adding ? [] : refused} />
           {!adding && <RecentAnswers adapter={id} editable={!builtIn} trackers={recentTrackers(listed.value.adapters, adapter)} fixtures={fixtures} />}
-        </div>
-      </div>
     </>
   );
   if (builtIn) {
@@ -270,17 +269,6 @@ function freeId(wanted: string, taken: Set<string>): string {
 function recentTrackers(adapters: { id: string; used_by: string[] }[], adapter: { used_by: string[]; based_on?: { id: string } | null }): string[] {
   const built = adapter.based_on ? (adapters.find((a) => a.id === adapter.based_on?.id)?.used_by ?? []) : [];
   return [...new Set([...adapter.used_by, ...built])];
-}
-
-/** The header's panels, their key column their own widest key, as a Tracker's: the page-wide one pushes a value out of a half-width panel. */
-function Header({ children }: { children: ReactNode }) {
-  const box = useRef<HTMLDivElement>(null);
-  useKeyColumn(box);
-  return (
-    <div className="adapter-header" ref={box}>
-      {children}
-    </div>
-  );
 }
 
 /** Rhai in a monospace textarea; the gutter numbers each line and marks those a problem names. */
@@ -335,8 +323,8 @@ function Fixtures(props: { adapter: AdapterId; editable: boolean; fixtures: Load
   if (fixtures.status === "failed") return <ErrorBox error={fixtures.error} />;
   const rows = fixtures.status === "ready" ? fixtures.value.fixtures : [];
   return (
-    <div className="panel adapter-section" data-section="fixtures">
-      <h2>Fixtures</h2>
+    <div data-section="fixtures">
+      <ListHead title="Fixtures" />
       {rows.length > 0 && (
         <table className="stack adapter-fixtures">
           <thead>
@@ -415,8 +403,8 @@ function RecentAnswers(props: { adapter: AdapterId; editable: boolean; trackers:
   const taken = [...(props.fixtures.status === "ready" ? props.fixtures.value.fixtures.map((f) => f.name) : []), ...claimed];
   const claim = (name: string) => setClaimed((names) => [...names, name]);
   return (
-    <div className="panel adapter-section" data-section="recent">
-      <h2>Recent answers</h2>
+    <div data-section="recent">
+      <ListHead title="Recent answers" />
       {props.trackers.length > 0 && (
         <table className="stack adapter-recent">
           <thead>

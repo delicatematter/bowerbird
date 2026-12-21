@@ -153,10 +153,9 @@ async fn a_value_in_a_config_items_secret_field_is_never_answered_or_logged() {
         let id = format!("i{}", value.len());
         let item = json!({
             "adapter": "tracker_three",
-            "site": {
-                "url": "http://127.0.0.1:1/",
-                "access": {"username": format!("tracker.{id}.access.username"), "password": typed(value)},
-            },
+            "site": {"url": "http://127.0.0.1:1/"},
+            "username": format!("tracker.{id}.username"),
+            "password": typed(value),
         });
         std::fs::write(indexers.join(format!("{id}.yaml")), item.to_string()).expect("item");
     }
@@ -177,10 +176,7 @@ async fn a_value_in_a_config_items_secret_field_is_never_answered_or_logged() {
         .filter_map(|error| error["field"].as_str())
         .collect();
     assert_eq!(
-        fields
-            .iter()
-            .filter(|f| **f == "site.access.password")
-            .count(),
+        fields.iter().filter(|f| **f == "password").count(),
         3,
         "{listed}"
     );

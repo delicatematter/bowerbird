@@ -122,16 +122,17 @@ mod tests {
             "retention:\n  events_days: 30\n  jobs: 9d\n",
         )
         .expect("settings.yaml");
-        let old = "adapter: tracker_three\nurl: https://tracker.example/\nfeed: false\n\
+        let old = "adapter: tracker_three\non: true\nfeed: false\nsite:\n  access:\n    username: old\n\
                    searching:\n  preferred_for:\n  - kind: show\n\
                    seeding:\n  managed: true\n  ratio: 2\n  when: all\n";
         std::fs::write(trackers.join("old.yaml"), old).expect("a Tracker");
         let expected = [
             "settings.yaml: retention.events_days",
             "trackers/old.yaml: feed",
+            "trackers/old.yaml: on",
             "trackers/old.yaml: searching.preferred_for",
             "trackers/old.yaml: seeding.when",
-            "trackers/old.yaml: url",
+            "trackers/old.yaml: site.access",
         ];
 
         for _ in 0..2 {
@@ -145,15 +146,13 @@ mod tests {
         app.unknown_keys.clone().start().await;
         let tracker = json!({"kind": "tracker", "id": "old", "item": {
             "adapter": "tracker_three",
-            "site": {"url": "https://tracker.example/", "access": {
-                "username": "tracker.old.access.username",
-                "password": "tracker.old.access.password",
-            }},
+            "site": {"url": "https://tracker.example/"},
+            "username": "tracker.old.username",
+            "password": "tracker.old.password",
             "searching": {"check_new_releases": false},
             "seeding": {"managed": true, "ratio": 2, "remove_when": "all"},
         }});
-        let secrets =
-            json!({"tracker.old.access.username": "x", "tracker.old.access.password": "x"});
+        let secrets = json!({"tracker.old.username": "x", "tracker.old.password": "x"});
         let values = json!({"retention.events": "30d"});
         let input = json!({"config": [tracker], "values": values, "secrets": secrets});
         let answer = save(&app, input).await;

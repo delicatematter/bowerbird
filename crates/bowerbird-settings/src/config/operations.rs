@@ -226,7 +226,7 @@ pub struct SettingsSaveInput {
     #[serde(default)]
     pub config: Vec<Change>,
     /// Secrets to set, by name: lower case letters, digits, `.`, `_` and `-`, e.g.
-    /// `tracker.one.access.api_key`. Trailing line endings are dropped; never shown again.
+    /// `tracker.one.api_key`. Trailing line endings are dropped; never shown again.
     /// Bowerbird's own Secrets are never set.
     #[serde(default)]
     #[schemars(extend("writeOnly" = true))]

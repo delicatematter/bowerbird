@@ -163,7 +163,7 @@ export function useLeaveGuard(held: boolean): ReactNode {
 /** Scrolls to the first refused field and focuses its input: in the open dialog, as the page behind is inert. */
 function stopAt() {
   const where = document.querySelector("[role=dialog]") ?? document;
-  const field = where.querySelector(".field-error")?.closest(".field, .field-group, .map-row, .access-value, tr, .list-row");
+  const field = where.querySelector(".field-error")?.closest(".field, .field-group, .map-row, tr, .list-row");
   if (!field) return;
   field.scrollIntoView?.({ block: "center" });
   field.querySelector<HTMLElement>("input, select, textarea")?.focus({ preventScroll: true });
@@ -420,6 +420,8 @@ export function DraftProvider({ children, onSaved }: { children: ReactNode; onSa
 
 /** How an editor reads and writes values by a Field's key, and what it shows beside one. */
 export type Access = {
+  /** What a page shows before each key: a Tracker's `api_key` as `tracker.api_key`. */
+  base?: string;
   read: (key: string) => { value: unknown; original: unknown };
   /** `undefined` drops the key, so it follows its default. */
   write: (key: string, value: unknown) => void;
@@ -475,7 +477,7 @@ export function FieldEditor(props: { field: Field; access: Access; label?: strin
   const [shown, leave] = useShown();
   const tip = useContext(HintScope) + field.key;
   if (access.shows && !access.shows(field)) return null;
-  const name = label ?? field.key;
+  const name = label ?? `${access.base ?? ""}${field.key}`;
   const described = (props.reason ?? tipText(tip)) ? about : undefined;
   const read = access.read(field.key);
   // A key left out, or a choice set to null, holds its default: the input shows that, not unset.

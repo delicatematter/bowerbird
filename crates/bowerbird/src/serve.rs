@@ -1001,10 +1001,10 @@ pub(crate) mod tests {
             fn parse(response) { #{ listings: [] } }\n";
         let adapter =
             json!({"name": "Made Up", "url": "https://tracker.example/", "source": source});
-        let tracker = json!({"adapter": "tracker_three", "site": {"url": "https://tracker.example/", "access": {
-            "username": "tracker.made-up.access.username",
-            "password": "tracker.made-up.access.password",
-        }}});
+        let tracker = json!({"adapter": "tracker_three", "site": {"url": "https://tracker.example/"},
+            "username": "tracker.made-up.username",
+            "password": "tracker.made-up.password",
+        });
         let jellyfin =
             json!({"url": "http://jellyfin.test:8096", "api_key": "jellyfin_sink.made-up.api_key"});
         let plex = json!({"url": "http://plex.test:32400", "token": "plex_server.made-up.token"});
@@ -1077,17 +1077,10 @@ pub(crate) mod tests {
                 KindCase {
                     edit: with(&tracker, "searching", json!({"result_pages_per_search": 5})),
                     // The password typed where the Secret's name goes.
-                    mistake: with(
-                        &tracker,
-                        "site",
-                        json!({"url": "https://tracker.example/", "access": {
-                            "username": "tracker.made-up.access.username",
-                            "password": TYPED,
-                        }}),
-                    ),
+                    mistake: with(&tracker, "password", json!(TYPED)),
                     item: tracker,
-                    secrets: json!({"tracker.made-up.access.username": "x", "tracker.made-up.access.password": "x"}),
-                    field: "site.access.password",
+                    secrets: json!({"tracker.made-up.username": "x", "tracker.made-up.password": "x"}),
+                    field: "password",
                     typed: TYPED.to_owned(),
                 },
             ),

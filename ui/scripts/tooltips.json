@@ -130,6 +130,7 @@
   "settings: tvdb.api_key": "Your TheTVDB API key, from your TheTVDB account.",
   "settings: tvdb.pin": "Your TheTVDB subscriber PIN, if your key needs one.",
   "settings: wants.ask_after": "How long without a find before asking if you still want it.",
+  "tracker: *": "The keys or passwords this site needs.",
   "tracker: adapter": "The Adapter that talks to this site.",
   "tracker: rate_limit": "How often to call this site.",
   "tracker: rate_limit.burst": "How many calls may go at once after a quiet spell.",
@@ -149,7 +150,6 @@
   "tracker: seeding.remove_when": "Remove when any condition is met, or only when all are.",
   "tracker: seeding.seed_time": "Removed once it has seeded this long.",
   "tracker: site": "The site and how to reach it.",
-  "tracker: site.access": "The keys or passwords this site needs.",
   "tracker: site.on": "Use this site.",
   "tracker: site.proxy": "An HTTP proxy every call to this site goes through.",
   "tracker: site.url": "The site's address."

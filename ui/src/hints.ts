@@ -95,7 +95,6 @@ export const HINTS: Record<string, string> = {
   "tracker.seeding.remove_when": "Remove when any condition is met, or only when all are.",
   "tracker.seeding.seed_time": "Removes a download once it has seeded this long.",
   "seeding.unmanaged": "qBittorrent's own limits decide when downloads are removed.",
-  "tracker.site.access": "The keys or passwords this site needs.",
   "tracker.site.proxy": "Sends every call to this site through this HTTP proxy.",
   "tracker.searching.search_for.tags": "Searches only for films and shows with all these Tags.",
 

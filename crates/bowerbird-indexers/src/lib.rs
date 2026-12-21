@@ -91,11 +91,11 @@ pub fn validate_indexer(
             return vec![ValidationError::new("adapter", "no such Adapter")];
         };
         adapter
-            .missing_access(|name| indexer.site.access.contains_key(name))
+            .missing_access(|name| indexer.access.contains_key(name))
             .into_iter()
             .map(|name| {
                 ValidationError::new(
-                    format!("site.access.{name}"),
+                    name,
                     format!("the Adapter {adapter_id} needs it: name a Secret"),
                 )
             })

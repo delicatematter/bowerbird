@@ -236,7 +236,8 @@ fn shadow_ids(dir: &Path) {
 /// The hand edits an operator makes at the deploy that renames a Tracker script to an
 /// Adapter (#1812, which has no migration): a Tracker's `script:` is `adapter:`, and
 /// `config/tracker_scripts/` is `config/adapters/`. A Tracker still in `config/indexers/`
-/// (#1217 moves it at the start) takes the same edit.
+/// (#1217 moves it at the start) takes the same edit. So does the move of each `site.access`
+/// entry to a key of the Tracker.
 fn hand_edited(dir: &Path) {
     let config = dir.join("state/config");
     for folder in ["indexers", "trackers"] {
@@ -252,6 +253,10 @@ fn hand_edited(dir: &Path) {
                     None => line.to_owned(),
                 })
                 .collect();
+            let (entries, mut edited): (Vec<String>, Vec<String>) = (edited.into_iter())
+                .filter(|line| line != "  access:")
+                .partition(|line| line.starts_with("    "));
+            edited.extend(entries.iter().map(|line| line.trim_start().to_owned()));
             std::fs::write(&path, edited.join("\n") + "\n").unwrap();
         }
     }
@@ -1454,7 +1459,8 @@ fn config_items(config: &Value, kind: &str) -> Vec<(String, Value)> {
 }
 
 /// #1812: a store with the names before the Adapter rename starts and refuses each Tracker
-/// by the key it lacks, with a Warning naming the key it no longer reads.
+/// by its `script`, which no Secret is named after, with a Warning for each other key it no
+/// longer reads.
 #[tokio::test]
 async fn a_store_with_tracker_script_names_refuses_its_trackers_by_key() {
     let dir = tracker_script_copy();
@@ -1471,7 +1477,7 @@ async fn a_store_with_tracker_script_names_refuses_its_trackers_by_key() {
             .iter()
             .map(|e| &e["field"])
             .collect();
-        assert_eq!(fields, ["adapter"], "{id}: {errors}");
+        assert_eq!(fields, ["script", "adapter"], "{id}: {errors}");
     }
     let warnings = bowerbird.call("warning_list", json!({})).await;
     let mut dropped: Vec<&str> = (warnings["items"].as_array().unwrap().iter())
@@ -1483,9 +1489,9 @@ async fn a_store_with_tracker_script_names_refuses_its_trackers_by_key() {
         dropped,
         [
             "settings.yaml: downloads.give_up_after_minutes",
-            "trackers/one.yaml: script",
             "trackers/one.yaml: searching.feed",
-            "trackers/example.yaml: script",
+            "trackers/one.yaml: site.access",
+            "trackers/example.yaml: site.access",
         ]
     );
 }

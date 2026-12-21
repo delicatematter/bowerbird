@@ -234,9 +234,7 @@ th,
 .organizer-row.organizer-head,
 .compare-heads,
 .media-column-head,
-.import-step legend,
-.tracker-section > h2,
-.adapter-section > h2 {
+.import-step legend {
   font-family: var(--display);
   font-size: var(--type-base);
   letter-spacing: -0.01em;
@@ -357,7 +355,6 @@ textarea,
 .grip,
 .field-key code,
 .field-group legend code,
-.access-row > code,
 .compare-release code,
 .source-gutter,
 .source-editor textarea,
@@ -4100,7 +4097,7 @@ td .download {
 
 .settings-form > :not(.field),
 .config-item > :not(.field),
-.field:has(.map-input, .access-rows, .list-input.has-rows, .table-scroll, textarea, .item-editor) {
+.field:has(.map-input, .list-input.has-rows, .table-scroll, textarea, .item-editor) {
   grid-column: 1 / -1;
 }
 
@@ -4185,11 +4182,11 @@ tr.changed {
   background: var(--red);
 }
 
-.field:has(.map-input, .access-rows, .list-input.has-rows, .table-scroll, textarea, .item-editor) {
+.field:has(.map-input, .list-input.has-rows, .table-scroll, textarea, .item-editor) {
   align-items: start;
 }
 
-.field:has(.map-input, .access-rows, .list-input.has-rows, .table-scroll, textarea, .item-editor) .field-key {
+.field:has(.map-input, .list-input.has-rows, .table-scroll, textarea, .item-editor) .field-key {
   padding-top: var(--space-5);
 }
 
@@ -4359,6 +4356,15 @@ select {
   flex: none;
 }
 
+/* The bin after a sign-in value stays on its line. */
+.field-value:has(> .secret + button) {
+  flex-wrap: nowrap;
+}
+
+.field-value > .secret + button {
+  flex: none;
+}
+
 .facts dd > select {
   width: min(16rem, 100%);
 }
@@ -4419,7 +4425,7 @@ select {
 .map-row {
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-start;
+  align-items: center;
   gap: var(--space-4);
   width: 100%;
 }
@@ -5582,49 +5588,6 @@ tr:hover > td.row-actions > .confirm {
   gap: var(--space-4);
 }
 
-.tracker-sections {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0 var(--space-7);
-  align-items: start;
-}
-
-/* Names in one column, each Secret field filling the rest of its line at any width. */
-.access-rows {
-  display: grid;
-  grid-template-columns: max-content minmax(0, 1fr);
-  align-items: center;
-  gap: var(--space-3) var(--space-6);
-  width: 100%;
-}
-
-.access-row {
-  display: contents;
-}
-
-.access-row > code {
-  color: var(--dim);
-  font-weight: 500;
-  line-height: normal;
-}
-
-.access-value {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-4);
-  min-width: 0;
-}
-
-.access-value .secret {
-  flex: 1;
-  min-width: 0;
-}
-
-.access-value .secret input {
-  min-width: 0;
-}
-
 .tracker-test {
   display: inline-flex;
   align-items: center;
@@ -5635,54 +5598,28 @@ tr:hover > td.row-actions > .confirm {
   padding: var(--space-4) 0;
 }
 
+/* One line: the pick gives way before Open and who saved it do. */
 .adapter-pick {
   display: inline-flex;
-  flex-wrap: wrap;
   gap: var(--space-4);
   align-items: center;
   min-width: 0;
 }
 
 .adapter-pick select {
-  max-width: 100%;
+  flex: 0 1 auto;
+  min-width: 6rem;
+}
+
+.adapter-pick .button,
+.adapter-saved {
+  flex: none;
 }
 
 .tracker-remove {
   display: flex;
   justify-content: flex-end;
   margin-top: var(--space-4);
-}
-
-/* One column, Seeding after Site (#1217). */
-@media (max-width: 64rem) {
-  .tracker-sections {
-    display: flex;
-    flex-direction: column;
-  }
-
-  .tracker-column {
-    display: contents;
-  }
-
-  .tracker-section {
-    width: 100%;
-  }
-
-  .tracker-section[data-section="site"] {
-    order: 1;
-  }
-
-  .tracker-section[data-section="seeding"] {
-    order: 2;
-  }
-
-  .tracker-section[data-section="rate_limit"] {
-    order: 3;
-  }
-
-  .tracker-section[data-section="searching"] {
-    order: 4;
-  }
 }
 
 .compare .page-head {
@@ -6040,24 +5977,7 @@ tr:hover > td.row-actions > .confirm {
   padding-left: var(--space-8);
 }
 
-/* ---- The Adapter page (#1821): the header's panels in one column, Source and its fixtures in the other. */
-.adapter-sections {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0 var(--space-7);
-  align-items: start;
-}
-
-/* The address on a line of its own, whole: beside its key it is cut. */
-.adapter-section .field[data-key="url"] {
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--space-2);
-}
-
-.adapter-section .field[data-key="url"] .field-value > input[type="text"] {
-  max-width: none;
-}
-
+/* ---- The Adapter page (#1821) */
 .adapter-actions {
   display: inline-flex;
   flex-wrap: wrap;
@@ -6123,12 +6043,6 @@ tr:hover > td.row-actions > .confirm {
   margin: var(--space-4) 0 0;
   padding: 0;
   list-style: none;
-}
-
-@media (max-width: 64rem) {
-  .adapter-sections {
-    grid-template-columns: minmax(0, 1fr);
-  }
 }
 
 /* ---- Organizer (#2660, #2695, #2758): the Library in Organize mode; only the list scrolls. */

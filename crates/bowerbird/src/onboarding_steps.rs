@@ -221,16 +221,15 @@ async fn onboarding_says_whether_a_tracker_is_set() {
     let state = call(registry, "onboarding_get", json!({})).await;
     assert_eq!(state["trackers"], 0, "{state}");
 
-    let access =
-        json!({"username": "tracker.ok.access.username", "password": "tracker.ok.access.password"});
+    let access = json!({"username": "tracker.ok.username", "password": "tracker.ok.password"});
     let saved = call(
         registry,
         "settings_save",
         json!({
             "config": [{"kind": "tracker", "id": "ok", "item": {
-                "adapter": "tracker_three", "site": {"url": "http://127.0.0.1:9/", "access": access},
+                "adapter": "tracker_three", "site": {"url": "http://127.0.0.1:9/"}, "username": access["username"], "password": access["password"],
             }}],
-            "secrets": {"tracker.ok.access.username": "x", "tracker.ok.access.password": "x"},
+            "secrets": {"tracker.ok.username": "x", "tracker.ok.password": "x"},
         }),
     )
     .await;

@@ -53,7 +53,8 @@ fn paragraphs(text: &str) -> String {
 #[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
 pub struct Field {
     /// The YAML key, dotted from the section (`tmdb.rate_limit.burst`) or the
-    /// item (`rate_limit.burst`). Empty for a List's or Map's `item`.
+    /// item (`rate_limit.burst`). Empty for a List's or Map's `item`. A last `*` stands for every
+    /// key no other field names, such as a Tracker's `api_key`: its Adapter names them.
     pub key: String,
     /// The field's doc comment. Its first paragraph is the form's tooltip, one short line;
     /// any later paragraphs, a blank line apart, are detail for agents.
@@ -268,7 +269,7 @@ fn drop_in_group(
         return;
     };
     map.retain(|name, value| {
-        let Some(field) = fields.iter().find(|field| field.key == join(own, name)) else {
+        let Some(field) = field_of(fields, own, name, value) else {
             dropped.push(join(key, name));
             return false;
         };
@@ -410,12 +411,19 @@ pub(crate) fn own_in_group(fields: &[Field], own: &str, key: &str, group: &mut V
         let at = join(key, name);
         match map.get_mut(name) {
             Some(value) => field.take_own(&at, value, names),
-            None if field.shape == Shape::Secret => {
+            None if field.shape == Shape::Secret && name != OTHER => {
                 if let Some(secret) = names.name(&at, field) {
                     map.insert(name.to_owned(), Value::String(secret));
                 }
             }
             None => {}
+        }
+    }
+    if let Some(other) = fields.iter().find(|field| field.key == join(own, OTHER)) {
+        for (name, value) in map.iter_mut() {
+            if !fields.iter().any(|field| field.key == join(own, name)) {
+                other.take_own(&join(key, name), value, names);
+            }
         }
     }
 }
@@ -454,11 +462,23 @@ fn values_in_group(
         return;
     };
     map.retain(|name, value| {
-        fields
-            .iter()
-            .find(|field| field.key == join(own, name))
+        field_of(fields, own, name, value)
             .is_none_or(|field| !field.drop_value(&join(key, name), value, is_name, dropped))
     });
+}
+
+/// The last segment of the Field for keys a group takes beside its named ones, from the
+/// schema's `additionalProperties`: a Tracker's `api_key`, which its Adapter names.
+const OTHER: &str = "*";
+
+/// The Field `name` holds its value under. A switch, a list or a group is never a value of
+/// [`OTHER`]'s: an older build's key, so it is unknown.
+fn field_of<'a>(fields: &'a [Field], own: &str, name: &str, value: &Value) -> Option<&'a Field> {
+    let at = |name: &str| fields.iter().find(|field| field.key == join(own, name));
+    at(name).filter(|_| name != OTHER).or_else(|| {
+        let one = value.is_null() || value.is_string() || value.is_number();
+        at(OTHER).filter(|_| one)
+    })
 }
 
 fn join(at: &str, name: &str) -> String {
@@ -496,6 +516,12 @@ fn check_group(
             Some(value) => child.check(&at, value, out),
             None if child.required => out.push(ValidationError::new(at, "required")),
             None => {}
+        }
+    }
+    for (name, value) in map {
+        let named = fields.iter().any(|field| field.key == join(own, name));
+        if !named && let Some(other) = field_of(fields, own, name, value) {
+            other.check(&join(key, name), value, out);
         }
     }
 }
@@ -581,6 +607,22 @@ impl Walker<'_> {
                 }
                 field
             })
+            .chain(
+                schema
+                    .get("additionalProperties")
+                    .filter(|a| a.is_object())
+                    .map(|other| {
+                        let key = if prefix.is_empty() {
+                            OTHER.to_owned()
+                        } else {
+                            format!("{prefix}.{OTHER}")
+                        };
+                        let mut field = self.field(other, key, None, depth + 1);
+                        field.description =
+                            (other.get("description").and_then(Value::as_str)).map(paragraphs);
+                        field
+                    }),
+            )
             .collect()
     }
 
@@ -934,6 +976,53 @@ mod tests {
         assert_eq!(
             errors(json!({"tolerance": "10%", "levels": [{"resolution": "any", "min": "2GB/h"}]})),
             []
+        );
+    }
+
+    #[test]
+    fn a_key_the_schema_leaves_open_reads_as_its_other_field() {
+        let schema = json!({
+            "properties": {"adapter": {"type": "string"}, "on": {"type": "boolean"}},
+            "additionalProperties": {"$ref": "#/$defs/SecretName", "description": "A sign-in\nvalue."}
+        });
+        let definitions = json!({"SecretName": {"type": "string"}});
+        let fields = fields_of(&schema, definitions.as_object().unwrap(), "", None);
+        let other = fields.last().unwrap();
+        assert_eq!((other.key.as_str(), other.shape), ("*", Shape::Secret));
+        assert_eq!(other.description.as_deref(), Some("A sign-in value."));
+
+        let refused: Vec<String> = (item_errors(&fields, &json!({"adapter": "a", "api_key": 7})))
+            .into_iter()
+            .map(|e| e.field)
+            .collect();
+        assert_eq!(refused, ["api_key"], "under the key it was given");
+
+        let mut item = json!({
+            "adapter": "a", "api_key": "tracker.a.api_key", "password": "typed here",
+            "username": "", "url": {"old": 1}, "feed": true
+        });
+        let mut dropped = drop_unknown(&fields, "", &mut item);
+        dropped.sort();
+        assert_eq!(
+            dropped,
+            ["feed", "url"],
+            "a group and a switch are no Secret's name"
+        );
+
+        let named = |name: &str| name.starts_with("tracker.a.");
+        assert_eq!(
+            drop_secret_values(&fields, "", &mut item, &named),
+            ["password", "username"]
+        );
+
+        item["username"] = json!("");
+        take_own_secrets(&fields, "", &mut item, "tracker.a.", &|_| true);
+        assert_eq!(
+            item,
+            json!({
+                "adapter": "a", "api_key": "tracker.a.api_key", "username": "tracker.a.username"
+            }),
+            "a key left empty takes its own Secret; none is made up"
         );
     }
 }
