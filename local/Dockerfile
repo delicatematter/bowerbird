@@ -6,7 +6,6 @@ WORKDIR /src/ui
 COPY ui/package.json ui/pnpm-lock.yaml ./
 RUN npm install -g --silent "$(node -p "require('./package.json').packageManager")" \
     && pnpm install --frozen-lockfile
-COPY assets /src/assets
 COPY ui ./
 COPY crates/bowerbird-files/src/process/track_kind_words.json /src/crates/bowerbird-files/src/process/track_kind_words.json
 RUN pnpm build
