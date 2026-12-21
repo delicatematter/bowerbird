@@ -13,6 +13,7 @@ use std::process::{Child, Command};
 use std::sync::{Arc, Mutex};
 
 use bowerbird_core::{Kind, Numbering, Title};
+use bowerbird_upstream::metadata_types::date;
 use reqwest::StatusCode;
 use serde_json::{Value, json};
 
@@ -707,6 +708,9 @@ async fn the_first_start_gives_each_title_one_want_or_none() {
         .unwrap();
     assert_eq!(follow, 0, "every Title's follow is gone");
 
+    // A due run the first process had not begun is owed to the second, which logs its
+    // `schedule_ran`.
+    schedules_settled(&bowerbird).await;
     drop(bowerbird);
     let events: i64 = store
         .query_row("SELECT count(*) FROM event", [], |row| row.get(0))
@@ -1132,6 +1136,29 @@ async fn after_a_round(bowerbird: &Bowerbird) {
         }
     }
     panic!("no worker round in 30 s");
+}
+
+/// Waits until no Schedule is running or due.
+async fn schedules_settled(bowerbird: &Bowerbird) {
+    let mut every = tokio::time::interval(std::time::Duration::from_millis(100));
+    for _ in 0..300 {
+        every.tick().await;
+        let listed = bowerbird.call("schedule_list", json!({})).await;
+        let now = date::now_seconds();
+        let settled = listed["schedules"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|schedule| {
+                let next = schedule["next_run_at"].as_str().and_then(date::seconds);
+                schedule["running_since"].is_null()
+                    && (schedule["on"] != true || next.is_none_or(|at| at > now))
+            });
+        if settled {
+            return;
+        }
+    }
+    panic!("a Schedule still running or due after 30 s");
 }
 
 /// Each `release_shadowed` as (Release, the pick it replaces), and each running Job as
