@@ -39,7 +39,7 @@ const PASSWORD = "password";
 
 /**
  * A row the page's Save sends by `user_set`, as it sends a setting (#2944); `data-own`, not `data-key`: it is no setting.
- * `name` is key-shaped so the group reads as one form with its keys.
+ * `name` is a plain word: it is no key.
  */
 function OwnRow(props: { id: string; name: string; changed: boolean; refusal?: string; children: ReactNode }) {
   const draft = useDraft();
@@ -82,7 +82,7 @@ function Username({ user, onChanged }: { user: User; onChanged: () => void }) {
           },
     );
   return (
-    <OwnRow id={USERNAME} name="account.username" changed={edit !== undefined} refusal={problem}>
+    <OwnRow id={USERNAME} name="Username" changed={edit !== undefined} refusal={problem}>
       <input id={USERNAME} type="text" className="text-short" autoComplete="username" value={name} onChange={(e) => type(e.target.value)} />
     </OwnRow>
   );
@@ -114,7 +114,7 @@ function Password({ user, onChanged }: { user: User; onChanged: () => void }) {
           },
     );
   return (
-    <OwnRow id={PASSWORD} name="account.password" changed={typed !== ""} refusal={problem}>
+    <OwnRow id={PASSWORD} name="Password" changed={typed !== ""} refusal={problem}>
       <span className="secret">
         <SecretBox label="Password" stored={user.password} typed={typed} onType={type} />
       </span>
@@ -378,7 +378,7 @@ function Tokens() {
   );
 }
 
-/** The MCP row of a `dl.fields`: the DNS name and `/mcp`, read-only with Copy, as `auth.oidc.redirect_url` is. */
+/** The MCP row of a `dl.fields`: the DNS name and `/mcp`, read-only with Copy, as the Redirect URL row is. */
 export function McpAddress({ address }: { address: string | null }) {
   return (
     <>

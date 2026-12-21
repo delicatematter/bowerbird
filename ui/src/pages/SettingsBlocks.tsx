@@ -258,8 +258,8 @@ function RedirectUrl({ publicUrl }: { publicUrl: unknown }) {
   const address = typeof publicUrl === "string" && publicUrl !== "" ? `${publicUrl.replace(/\/+$/, "")}/sign-in` : undefined;
   return (
     <div className="field">
-      <FieldKey name="auth.oidc.redirect_url" />
-      <div className="field-value">{address ? <PinnedText name="auth.oidc.redirect_url" text={address} copy /> : <span className="muted">Unset</span>}</div>
+      <FieldKey name="Redirect URL" />
+      <div className="field-value">{address ? <PinnedText name="Redirect URL" text={address} copy /> : <span className="muted">Unset</span>}</div>
     </div>
   );
 }
@@ -433,15 +433,15 @@ export function MetadataSources() {
   return (
     <SettingsGroup title="Sources">
       <div className={`field${changed ? " changed" : ""}`} data-key="metadata.films">
-        {/* One switch over two keys, named as one: two stacked keys read as two settings. */}
-        <FieldKey name="metadata.relay">
-          <Help tip="metadata.relay" about="metadata.relay" />
+        {/* One switch over two keys: a plain name says what it picks: two stacked keys read as two settings. */}
+        <FieldKey name="Relay">
+          <Help tip="metadata.relay" about="Relay" />
           {changed && <span className="visually-hidden"> changed</span>}
         </FieldKey>
         <div className="field-value">
           <Switch
             on={on}
-            label="metadata.relay"
+            label="Relay"
             onChange={(next) => {
               access.write("metadata.films", next ? "relay" : "tmdb");
               access.write("metadata.shows", next ? "relay" : "tvdb");
@@ -826,7 +826,7 @@ function ItemForm(props: Parameters<typeof ConfigItemForm>[0]) {
     <>
       {adding && (
         <div className={`field${problem ? " invalid" : ""}`} data-key="id" onBlur={leave}>
-          <FieldKey name="id" htmlFor={`${kind}-new-name`}>
+          <FieldKey name="Name" htmlFor={`${kind}-new-name`}>
             <RequiredMark when />
           </FieldKey>
           <div className="field-value">
