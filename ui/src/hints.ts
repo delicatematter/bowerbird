@@ -205,7 +205,10 @@ export const HINTS: Record<string, string> = {
   "organizer.locked": "Bowerbird keeps these files and never replaces them.",
   "organizer.remove": "Removes the Title, and its files stay on disk.",
   "organizer.delete": "Removes the Title and deletes its files.",
-  "organizer.target": "Size per hour, against the Level's target.",
+  "organizer.target": "The size the Level's target gives this running time.",
+  "copies.score": "What this file ranks by against a Release. Higher wins.",
+  "copies.keep": "The other file is deleted, or ignored if deleting is off.",
+  "organizer.size": "The size on disk, and how far it is from the target.",
 
   // Column heads
   "column.best": "The best Release found so far.",

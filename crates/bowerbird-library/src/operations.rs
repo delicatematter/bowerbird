@@ -11,13 +11,15 @@ use bowerbird_wants::want;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use crate::doctor::FactsOf;
 use crate::gauges::Statting;
 use crate::library_config::LibraryConfig;
-use crate::library_scan::{LibraryScan, LibraryUnmatched, no_library};
+use crate::library_scan::{LibraryScan, no_library};
 use crate::media_path_choice::{ByRules, MediaPathChoice};
 use crate::media_path_storage::MediaPathList;
 use crate::unmatched::{LibraryAdopt, LibraryIgnore};
 
+#[allow(clippy::too_many_arguments, reason = "what `app` built, passed once")]
 pub fn register(
     registry: &mut Registry,
     store: &Store,
@@ -26,6 +28,7 @@ pub fn register(
     scan: &LibraryScan,
     statting: &Statting,
     remove_refused_of: &bowerbird_core::RemoveRefusedOf<MediaPathId>,
+    facts_of: &FactsOf,
 ) -> Result<(), RegistryError> {
     registry
         .register(MediaPathList {
@@ -35,9 +38,7 @@ pub fn register(
             remove_refused_of: remove_refused_of.clone(),
             scanning: scan.scanning(),
         })?
-        .register(LibraryUnmatched {
-            store: store.clone(),
-        })?
+        .register(scan.unmatched(facts_of))?
         .register(LibraryAdopt {
             store: store.clone(),
             bus: bus.clone(),

@@ -337,6 +337,42 @@ pub fn clear_copied(
     }))
 }
 
+/// Whether a video the Library does not hold, one a person dropped with `file.keep`, may be
+/// deleted: a regular file inside its Media path, and the file of no live row.
+pub fn clear_unrecorded(
+    connection: &Connection,
+    guard: &Guard,
+    media_path_id: &MediaPathId,
+    path: &LibraryPath,
+) -> Result<Clearance, StoreError> {
+    let located = match locate(guard, media_path_id, path) {
+        Ok(located) => located,
+        Err(reason) => return Ok(Clearance::Refused(reason)),
+    };
+    let metadata = match fs::symlink_metadata(&located.path) {
+        Ok(metadata) => metadata,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Clearance::Keep),
+        Err(error) => return Ok(Clearance::Refused(format!("{path}: {error}"))),
+    };
+    if let Some(reason) = not_a_file(path, &metadata) {
+        return Ok(Clearance::Refused(reason));
+    }
+    let identity = Identity::from(&metadata);
+    if let Some((_, holder)) = same_file(connection, &guard.library, path, identity, &[])?
+        .into_iter()
+        .next()
+    {
+        return Ok(Clearance::Refused(format!(
+            "{path} is the file of {holder}"
+        )));
+    }
+    Ok(Clearance::Delete(Cleared {
+        path: located.path,
+        media_path: located.media_path,
+        identity,
+    }))
+}
+
 /// Removes the folder `folder` of a Media path once a move emptied it: `remove_dir`, which fails
 /// while anything is left in it. A symlink is never removed.
 pub fn remove_emptied_folder(

@@ -121,6 +121,21 @@ pub enum Event {
         /// Files the Guard refused to delete, each with why; they stay on disk.
         kept: Vec<String>,
     },
+    /// One of two files for one film or episode kept, the others taken out of the Library
+    /// (#3078).
+    FileKept {
+        /// The Caller, as `Caller` displays.
+        by: String,
+        /// The kept file's Title.
+        title: Title,
+        media_path_id: MediaPathId,
+        /// The kept file, relative to its Media path.
+        path: String,
+        /// The files taken out, relative to their Media paths.
+        dropped: Vec<String>,
+        /// They were deleted from disk; otherwise they stay and are ignored.
+        files_deleted: bool,
+    },
     /// Moved to another Media path by Move to (#2128).
     TitleMoved {
         /// The Caller, as `Caller` displays.
@@ -522,6 +537,7 @@ impl Event {
             Self::TagAdded { .. } => "tag_added",
             Self::TagRemoved { .. } => "tag_removed",
             Self::TitleRemoved { .. } => "title_removed",
+            Self::FileKept { .. } => "file_kept",
             Self::TitleMoved { .. } => "title_moved",
             Self::WarningRaised { .. } => "warning_raised",
             Self::WarningAnswered { .. } => "warning_answered",
@@ -587,6 +603,7 @@ impl Event {
             | Self::OnboardingSkipped { by }
             | Self::WantCanceled { by, .. }
             | Self::TitleRemoved { by, .. }
+            | Self::FileKept { by, .. }
             | Self::TitleMoved { by, .. }
             | Self::ShowsRefreshed { by, .. }
             | Self::WarningAnswered { by, .. } => Some(by),

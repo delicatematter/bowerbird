@@ -72,6 +72,7 @@ pub fn register(
                 engine.inner.settings.clone(),
             ),
             profiles: engine.inner.plugins.profiles.clone(),
+            facts_of: engine.facts_of(),
         })?
         .register(TitleGet {
             store: store.clone(),
@@ -1155,6 +1156,7 @@ pub struct TitleList {
     served: Served,
     judging: JudgedThrough,
     profiles: Profiles,
+    facts_of: doctor::FactsOf,
 }
 
 impl Operation for TitleList {
@@ -1203,6 +1205,7 @@ impl Operation for TitleList {
         let served = self.served.clone();
         let judging = Arc::clone(&self.judging);
         let profiles = self.profiles.clone();
+        let facts_of = self.facts_of.clone();
         let order: Vec<MediaPathId> = library
             .iter()
             .flat_map(|library| library.media_path_ids().cloned())
@@ -1268,7 +1271,7 @@ impl Operation for TitleList {
                         (title.id.clone(), (title.kind, parts.running))
                     })
                     .collect();
-                let mut findings = doctor::findings(connection, &held_ids, &listed)?;
+                let mut findings = doctor::findings(connection, &held_ids, &listed, &facts_of)?;
                 let wanting = page.wanting_better;
                 let mut placed = page.placed;
                 let titles = (page.titles.into_iter())
@@ -2573,6 +2576,7 @@ mod tests {
             },
             judging,
             profiles,
+            facts_of: Arc::new(|_, _, _| Ok(None)),
         };
         let context = || CallContext {
             caller: Caller::User(bowerbird_core::id::UserId::generate()),
@@ -2730,6 +2734,7 @@ mod tests {
             },
             judging,
             profiles,
+            facts_of: Arc::new(|_, _, _| Ok(None)),
         };
         let context = || CallContext {
             caller: Caller::User(bowerbird_core::id::UserId::generate()),
@@ -2901,6 +2906,7 @@ mod tests {
             },
             judging,
             profiles,
+            facts_of: Arc::new(|_, _, _| Ok(None)),
         };
         let context = || CallContext {
             caller: Caller::User(bowerbird_core::id::UserId::generate()),
@@ -3137,6 +3143,7 @@ mod tests {
             },
             judging,
             profiles,
+            facts_of: Arc::new(|_, _, _| Ok(None)),
         };
         let context = || CallContext {
             caller: Caller::User(bowerbird_core::id::UserId::generate()),
@@ -3300,6 +3307,7 @@ mod tests {
                 },
                 judging,
                 profiles,
+                facts_of: Arc::new(|_, _, _| Ok(None)),
             };
             let seen = Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
             let sink = Arc::clone(&seen);

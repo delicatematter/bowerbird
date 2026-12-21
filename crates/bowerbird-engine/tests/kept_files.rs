@@ -452,6 +452,7 @@ impl Harness {
             self.engine.library_scan(),
             &Default::default(),
             &bowerbird_wants::testing::no_remove_refused(),
+            &self.engine.facts_of(),
         )
         .unwrap();
         let path = self.world.path("films").join(FILM);

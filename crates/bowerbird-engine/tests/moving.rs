@@ -100,6 +100,7 @@ fn registry(world: &World, engine: &Engine) -> Registry {
         engine.library_scan(),
         &Statting::default(),
         &bowerbird_wants::testing::no_remove_refused(),
+        &engine.facts_of(),
     )
     .unwrap();
     registry

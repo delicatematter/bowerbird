@@ -311,7 +311,7 @@ impl rusqlite::types::FromSql for ConfigItemId {
 entity_id! {
     /// A Want's id, `want_` and 17 letters or digits.
     WantId = "want",
-    /// A Title's id, `title_` and 17 letters or digits.
+    /// `title_` and 17 letters or digits.
     TitleId = "title",
     /// A Part's id (one film, or one episode), `part_` and 17 letters or digits.
     PartId = "part",

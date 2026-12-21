@@ -1831,6 +1831,24 @@ impl Engine {
         }
     }
 
+    /// [`held_facts`] under the settings and Trackers of each call: how `file.keep`'s two
+    /// files are shown.
+    pub fn facts_of(&self) -> bowerbird_library::doctor::FactsOf {
+        let profiles = self.inner.plugins.profiles.clone();
+        let settings = self.inner.settings.clone();
+        let order_of = crate::decide::tracker_order_of(Arc::clone(&self.inner.plugins.indexers));
+        Arc::new(move |connection, part_id, file| {
+            let languages = settings.get().languages.clone();
+            held_facts(
+                connection,
+                &profiles,
+                (&languages, &order_of),
+                part_id,
+                file,
+            )
+        })
+    }
+
     /// [`Engine::match_due`] for the Want reads, which the store area registers.
     pub fn match_at_of(&self) -> want::MatchAtOf {
         let engine = self.clone();
@@ -7761,6 +7779,97 @@ impl Engine {
             applied: !plan,
             change,
         })
+    }
+
+    /// `file.keep` (#3078), with [`bowerbird_library::doctor::keep`]'s rules. Dropped files are
+    /// deleted while `storage.delete_files_of_removed_titles` is on, so it is refused in Shadow then, as
+    /// a removal is. A plan checks and changes nothing. Returns the kept file's Title.
+    pub async fn keep_file(
+        &self,
+        kept: bowerbird_library::doctor::FileAt,
+        dropped: Vec<bowerbird_library::doctor::FileAt>,
+        commit: want::Commit,
+        by: String,
+    ) -> Result<TitleId, OperationError> {
+        let delete = self.inner.storage.get().delete_files_of_removed_titles;
+        if delete && self.inner.mode.is_shadow() {
+            return Err(
+                OperationError::new(ErrorKind::Conflict, "Shadow deletes no files")
+                    .with_hint("turn storage.delete_files_of_removed_titles off, then keep again"),
+            );
+        }
+        let library_config = self.inner.library_config.clone();
+        let plan = commit == want::Commit::Plan;
+        let (title_id, logged) = (self.inner.store)
+            .call(move |c| {
+                let transaction = c.transaction()?;
+                let Some(library) = library_config.library() else {
+                    return Ok(Err("no Library in config".to_owned()));
+                };
+                let guard = delete
+                    .then(|| {
+                        Guard::new(&transaction, library.clone(), library_config.own_folders())
+                    })
+                    .transpose()?;
+                let kept_at = kept.clone();
+                let done = match bowerbird_library::doctor::keep(
+                    &transaction,
+                    &library,
+                    guard.as_ref(),
+                    &kept,
+                    &dropped,
+                    &by,
+                )? {
+                    Ok(done) => done,
+                    Err(refused) => return Ok(Err(refused)),
+                };
+                let Some(title_id) = done.title_id.clone() else {
+                    return Ok(Err("neither file is in the Library".to_owned()));
+                };
+                if plan {
+                    return Ok(Ok((title_id, Vec::new())));
+                }
+                let mut logged = done.logged;
+                let event = Event::FileKept {
+                    by: by.clone(),
+                    title: want::title(&transaction, &title_id)?,
+                    media_path_id: kept_at.media_path_id,
+                    path: kept_at.path.as_str().to_owned(),
+                    dropped: dropped
+                        .iter()
+                        .map(|at| at.path.as_str().to_owned())
+                        .collect(),
+                    files_deleted: delete,
+                };
+                logged.push(bowerbird_core::store::event_log::append(
+                    &transaction,
+                    &event,
+                )?);
+                for removed in &done.removed {
+                    let event = Event::TitleRemoved {
+                        by: by.clone(),
+                        title: want::title(&transaction, removed)?,
+                        files_deleted: delete,
+                        files: Vec::new(),
+                        kept: Vec::new(),
+                    };
+                    logged.push(bowerbird_core::store::event_log::append(
+                        &transaction,
+                        &event,
+                    )?);
+                }
+                transaction.commit()?;
+                for file in &done.cleared {
+                    delete_cleared(file);
+                }
+                Ok(Ok((title_id, logged)))
+            })
+            .await?
+            .map_err(|refused| OperationError::new(ErrorKind::Conflict, refused))?;
+        for event in logged {
+            self.inner.bus.publish(event);
+        }
+        Ok(title_id)
     }
 
     /// #1221: a tidy script may have moved the Title's files since the last scan. When a live

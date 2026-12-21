@@ -13,7 +13,9 @@ import { useSettings } from "./SettingsBlocks";
 import {
   applyWords,
   changesOf,
+  duplicateOf,
   fileMarked,
+  keepMarked,
   filesOf,
   footerOf,
   lockMarked,
@@ -22,6 +24,7 @@ import {
   planOf,
   queued,
   removeMarked,
+  targetBytes,
   targetSide,
   tidied,
   titlesOf,
@@ -30,9 +33,10 @@ import {
   type Pair,
   type Plan,
 } from "../organizer";
+import { FileCopies } from "../file-copies";
 import { liveFindings } from "../library-filter";
-import type { AddedChange, LibraryScanOutput, ListedTitle, MediaFileId, OperationError, Task, TaskAdded, TaskAddOutput, TaskListOutput, TitleId, TitleTasks } from "../types";
-import { HDR_SHORT, RUNNING_LABEL, TASK_WORDS, countOf, dotJoined, errorWords, findingWords, removalFilesWords, rateLabel, sizeLabel, watchedLabel, nameAndYear, withoutYear, shownError } from "../words";
+import type { AddedChange, FileAt, Finding, LibraryScanOutput, ListedTitle, MediaFileId, OperationError, Task, TaskAdded, TaskAddOutput, TaskListOutput, TitleId, TitleTasks } from "../types";
+import { HDR_SHORT, RUNNING_LABEL, TASK_WORDS, changeWords, countOf, dotJoined, errorWords, findingWords, removalFilesWords, rateLabel, sizeLabel, watchedLabel, nameAndYear, withoutYear, shownError } from "../words";
 
 const KEYS = [
   ["↑ ↓", "Move"],
@@ -74,8 +78,8 @@ function columnsOf(profiles: string[], mediaPaths: string[], watching: boolean):
     { key: "locked", width: "72px", min: 72 },
     { key: "resolution", width: "84px", min: 84 },
     { key: "hdr", width: "104px", min: 104 },
-    { key: "size", width: "80px", min: 80 },
     { key: "target", width: "80px", min: 80 },
+    { key: "size", width: "148px", min: 148 },
     ...(watching ? [{ key: "watched" as const, width: "148px", min: 148 }] : []),
     { key: "remove", width: "72px", min: 72 },
   ];
@@ -194,13 +198,19 @@ const NONE_RUNNING: Task[] = [];
 
 type RowWord = { word: string; why: string | null };
 
-/** A Title's Tasks of the run as its row says them: Failed when any failed, else done of all, one Task by its state; none once all are done. */
+/**
+ * A Title's Tasks of the run as its row says them, named by the next one: Failed when any failed, else `Move 1 / 3`,
+ * one Task by its state, `Unlock queued`; none once all are done.
+ */
 function taskSaid(counts: TitleTasks, running: Task[]): RowWord | undefined {
   if (counts.failed > 0) return { word: TASK_WORDS.failed, why: shownError(counts.reason) ?? null };
   if (counts.done >= counts.tasks) return undefined;
-  if (counts.tasks > 1) return { word: `${counts.done} / ${counts.tasks}`, why: null };
+  const what = counts.next ? changeWords(counts.next) : undefined;
+  const done = `${counts.done} / ${counts.tasks}`;
+  if (counts.tasks > 1) return { word: what ? `${what} ${done}` : done, why: null };
   const runs = running.some((task) => "title_id" in task.change && task.change.title_id === counts.title_id);
-  return { word: TASK_WORDS[runs ? "running" : "queued"], why: null };
+  const state = TASK_WORDS[runs ? "running" : "queued"];
+  return { word: what ? `${what} ${state.toLowerCase()}` : state, why: null };
 }
 
 function Board(props: {
@@ -251,7 +261,14 @@ function Board(props: {
   const band = useRef<HTMLDivElement>(null);
   const bandHeight = useBandHeight(band, [...profileIds, ...pathIds]);
   const openAt = opened === undefined ? -1 : shown.findIndex((row) => row.title.id === opened);
-  const openHeight = openAt < 0 ? 0 : filesOf(shown[openAt]).length * FILE_LINE + OPEN_PAD;
+  // A duplicate's table has the base table's rows, so the open row takes the height it draws.
+  const [drawn, setDrawn] = useState<{ id: TitleId; height: number }>();
+  const openHeight =
+    openAt < 0
+      ? 0
+      : drawn && drawn.id === opened
+        ? drawn.height
+        : filesOf(shown[openAt]).reduce((sum, file) => sum + linesOf(file.findings) * FILE_LINE, 0) + OPEN_PAD;
   const topOf = (index: number) => index * ROW + (openAt >= 0 && index > openAt ? openHeight : 0);
   const [first, last] = useShownRows(box, shown.length);
   useEffect(() => box.current?.focus({ preventScroll: true }), []);
@@ -463,7 +480,10 @@ function Board(props: {
                     top={topOf(index) + ROW}
                     height={openHeight}
                     marks={mark.files ?? {}}
+                    keeps={mark.keeps ?? {}}
                     onMark={(file, to) => setMarks(fileMarked(marks, row, file, to))}
+                    onKeep={(file, kept) => setMarks(keepMarked(marks, row, file, kept))}
+                    onDrawn={(height) => setDrawn({ id: row.title.id, height })}
                   />
                 ),
               ];
@@ -607,7 +627,7 @@ function Cell(props: {
             {title.year != null && <span className="organizer-dim"> {title.year}</span>}
           </span>
           <FindingWord row={row} open={open} />
-          {fileMarkWords(mark.files).map((word) => (
+          {fileMarkWords(mark).map((word) => (
             <span key={word} className="organizer-planned">
               {word}
             </span>
@@ -668,16 +688,27 @@ function Cell(props: {
       return <div className={`organizer-dim${group}`}>{row.held ? (row.resolution ?? "?") : ""}</div>;
     case "hdr":
       return <div className="organizer-dim">{row.hdr ? HDR_SHORT[row.hdr] : ""}</div>;
-    case "size":
-      return <div className="organizer-right organizer-dim">{row.bytes > 0 ? sizeLabel(row.bytes) : ""}</div>;
     case "target": {
+      const bytes = targetBytes(row);
+      return (
+        <div className="organizer-right organizer-dim" title={row.target ? rateLabel(row.target) : undefined}>
+          {bytes === undefined ? "" : sizeLabel(bytes)}
+        </div>
+      );
+    }
+    case "size": {
       const off = offTarget(row);
-      if (off === undefined) return <div />;
       const side = targetSide(row, tolerance);
       return (
-        <div className={`organizer-right ${side === "on" ? "organizer-dim" : "off-target"}`} title={[rateLabel(row.per_hour ?? 0), rateLabel(row.target ?? 0)].join(" / ")}>
-          {off > 0 ? "+" : off < 0 ? "−" : ""}
-          {Math.abs(off)}%
+        <div className="organizer-right organizer-dim" title={row.per_hour ? rateLabel(row.per_hour) : undefined}>
+          {row.bytes > 0 ? sizeLabel(row.bytes) : ""}
+          {off !== undefined && (
+            <span className={side === "on" ? undefined : "off-target"}>
+              {" "}
+              {off > 0 ? "+" : off < 0 ? "−" : "±"}
+              {Math.abs(off)}%
+            </span>
+          )}
         </div>
       );
     }
@@ -784,6 +815,10 @@ function ApplyList({ plan, deleting, onClose, onQueued }: { plan: Plan; deleting
           head={`Ignore · ${plan.ignores.length}`}
           lines={plan.ignores.map(({ row, file, ignored }, i) => [row, `${ignored ? "Ignore" : "Unignore"} · ${findingWords(file)}`, planned?.ignores[i]?.refused])}
         />
+        <Group
+          head={`Keep · ${plan.keeps.length}`}
+          lines={plan.keeps.map(({ row, keep }, i) => [row, `${fileName(keep)} · ${deleting ? "deletes" : "ignores"} the other`, planned?.keeps[i]?.refused])}
+        />
       </div>
       {shown && <ErrorBox error={shown} />}
       <div className="apply-actions">
@@ -804,7 +839,15 @@ function ApplyList({ plan, deleting, onClose, onQueued }: { plan: Plan; deleting
   );
 }
 
-type Planned = { profiles: TaskAdded[]; locks: TaskAdded[]; moves: TaskAdded[]; removals: TaskAdded[]; replaces: TaskAdded[]; ignores: TaskAdded[] };
+type Planned = {
+  profiles: TaskAdded[];
+  locks: TaskAdded[];
+  moves: TaskAdded[];
+  removals: TaskAdded[];
+  replaces: TaskAdded[];
+  ignores: TaskAdded[];
+  keeps: TaskAdded[];
+};
 
 /**
  * `task_add`'s plan of every change, which says each change's searches, whether a removal deletes files and
@@ -819,6 +862,7 @@ function usePlanned(plan: Plan): { planned?: Planned; failed?: OperationError } 
   const moves = plan.moves.length;
   const removals = plan.removals.length;
   const replaces = plan.replaces.length;
+  const ignores = plan.ignores.length;
   useEffect(() => {
     const asked = JSON.parse(changes) as AddedChange[];
     if (asked.length === 0) return;
@@ -826,15 +870,16 @@ function usePlanned(plan: Plan): { planned?: Planned; failed?: OperationError } 
     call<TaskAddOutput>("task_add", { changes: asked, plan: true }).then(
       (answer) => {
         if (!current) return;
-        const ends = [profiles, locks, moves, removals, replaces].reduce<number[]>((at, count) => [...at, (at.at(-1) ?? 0) + count], []);
-        const [p, l, m, r, f] = ends;
+        const ends = [profiles, locks, moves, removals, replaces, ignores].reduce<number[]>((at, count) => [...at, (at.at(-1) ?? 0) + count], []);
+        const [p, l, m, r, f, g] = ends;
         setPlanned({
           profiles: answer.items.slice(0, p),
           locks: answer.items.slice(p, l),
           moves: answer.items.slice(l, m),
           removals: answer.items.slice(m, r),
           replaces: answer.items.slice(r, f),
-          ignores: answer.items.slice(f),
+          ignores: answer.items.slice(f, g),
+          keeps: answer.items.slice(g),
         });
       },
       (error: unknown) => current && setFailed(toOperationError(error)),
@@ -842,7 +887,7 @@ function usePlanned(plan: Plan): { planned?: Planned; failed?: OperationError } 
     return () => {
       current = false;
     };
-  }, [changes, profiles, locks, moves, removals, replaces]);
+  }, [changes, profiles, locks, moves, removals, replaces, ignores]);
   return { planned, failed };
 }
 
@@ -868,12 +913,21 @@ function Group({ head, lines }: { head: string; lines: [ListedTitle, string, (st
 }
 
 
-const FILE_MARK_WORDS: Record<FileMark, string> = { replace: "Replace", ignore: "Ignore", unignore: "Unignore" };
+const FILE_MARK_WORDS: Record<FileMark | "keep", string> = { replace: "Replace", ignore: "Ignore", unignore: "Unignore", keep: "Keep" };
 
-/** The planned words of a row's file marks, each once: `Replace`, `Ignore`. */
-function fileMarkWords(files: Record<MediaFileId, FileMark> | undefined): string[] {
-  return [...new Set(Object.values(files ?? {}))].map((to) => FILE_MARK_WORDS[to]);
+/** The planned words of a row's file marks, each once: `Replace`, `Ignore`, `Keep`. */
+function fileMarkWords(mark: Marks[string]): string[] {
+  const words = [...new Set(Object.values(mark.files ?? {}))].map((to) => FILE_MARK_WORDS[to]);
+  return Object.keys(mark.keeps ?? {}).length > 0 ? [...words, FILE_MARK_WORDS.keep] : words;
 }
+
+const fileName = (at: FileAt) => at.path.slice(at.path.lastIndexOf("/") + 1);
+
+/** A file's lines when open: a duplicate's head and one per file, else one. */
+const linesOf = (findings: Finding[]) => {
+  const duplicate = duplicateOf(findings);
+  return duplicate ? 1 + (duplicate.files?.length ?? 0) : 1;
+};
 
 /** The Title cell's finding: the first that counts and how many more, or Ignored once all are; it opens the row's files. */
 function FindingWord({ row, open }: { row: ListedTitle; open: boolean }) {
@@ -887,12 +941,41 @@ function FindingWord({ row, open }: { row: ListedTitle; open: boolean }) {
   );
 }
 
-/** An open row's held files, each with its findings, Replace and Ignore, or Ignored and Unignore. */
-function Opened(props: { row: ListedTitle; top: number; height: number; marks: Record<MediaFileId, FileMark>; onMark: (file: MediaFileId, to: FileMark) => void }) {
-  const { row, top, height, marks, onMark } = props;
+/**
+ * An open row's held files, each with its findings, Replace and Ignore, or Ignored and Unignore. A duplicate lists both
+ * files with Keep this instead.
+ */
+function Opened(props: {
+  row: ListedTitle;
+  top: number;
+  height: number;
+  marks: Record<MediaFileId, FileMark>;
+  keeps: Record<MediaFileId, FileAt>;
+  onMark: (file: MediaFileId, to: FileMark) => void;
+  onKeep: (file: MediaFileId, kept: FileAt) => void;
+  onDrawn: (height: number) => void;
+}) {
+  const { row, top, height, marks, keeps, onMark, onKeep, onDrawn } = props;
+  const lines = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const at = lines.current;
+    if (!at || !filesOf(row).some(({ findings }) => duplicateOf(findings))) return;
+    const observer = new ResizeObserver(() => onDrawn(Math.ceil(at.offsetHeight) + OPEN_PAD));
+    observer.observe(at);
+    return () => observer.disconnect();
+  }, [row]);
   return (
     <div className="organizer-files" style={{ top, height }} role="group" aria-label={`${row.title.name} files`}>
+      <div ref={lines}>
       {filesOf(row).map(({ id, findings }) => {
+        const duplicate = duplicateOf(findings);
+        if (duplicate) {
+          return (
+            <div key={id} className="organizer-file organizer-copies" data-file={id}>
+              <FileCopies files={duplicate.files ?? []} kept={keeps[id]} onKeep={(file) => onKeep(id, { media_path_id: file.media_path_id, path: file.path })} />
+            </div>
+          );
+        }
         const ignored = findings.some((finding) => finding.ignored);
         const marked = marks[id];
         const action = (to: FileMark, word: string) => (
@@ -920,6 +1003,7 @@ function Opened(props: { row: ListedTitle; top: number; height: number; marks: R
           </div>
         );
       })}
+      </div>
     </div>
   );
 }

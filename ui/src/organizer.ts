@@ -1,17 +1,41 @@
 // The Organizer's rules (#2660, #2758): marks, the plan Apply sends and the footer's sums. Marks live in the Library
 // page until Apply, which hands the whole plan to `task_add`.
-import type { Finding, ListedTitle, MediaFileId, MediaPathId, ProfileId, AddedChange, TitleId } from "./types";
+import { keepChange, sameAt } from "./file-copies";
+import type { FileAt, Finding, ListedTitle, MediaFileId, MediaPathId, ProfileId, AddedChange, TitleId } from "./types";
 import { countOf } from "./words";
 
 /** What Library Doctor's expansion marks a held file for (#2928). */
 export type FileMark = "replace" | "ignore" | "unignore";
 
-/** What a row is marked for; an empty mark is no mark. `locked` is the Locked the row is to have. `files`: by media file. */
-export type Mark = { profile?: ProfileId; mediaPath?: MediaPathId; locked?: boolean; remove?: true; files?: Record<MediaFileId, FileMark> };
+/**
+ * What a row is marked for; an empty mark is no mark. `locked` is the Locked the row is to have. `files`: by media file.
+ * `keeps`: by a duplicate's media file, which of its files is kept (#3078).
+ */
+export type Mark = {
+  profile?: ProfileId;
+  mediaPath?: MediaPathId;
+  locked?: boolean;
+  remove?: true;
+  files?: Record<MediaFileId, FileMark>;
+  keeps?: Record<MediaFileId, FileAt>;
+};
 export type Marks = Record<TitleId, Mark>;
 
 const noFiles = (mark: Mark) => !mark.files || Object.keys(mark.files).length === 0;
-const empty = (mark: Mark) => !mark.profile && !mark.mediaPath && mark.locked === undefined && !mark.remove && noFiles(mark);
+const noKeeps = (mark: Mark) => !mark.keeps || Object.keys(mark.keeps).length === 0;
+const empty = (mark: Mark) => !mark.profile && !mark.mediaPath && mark.locked === undefined && !mark.remove && noFiles(mark) && noKeeps(mark);
+
+/** A file's `duplicate` finding, with both files; none on a file that has no other. */
+export const duplicateOf = (findings: Finding[]) => findings.find((finding) => finding.kind === "duplicate" && (finding.files?.length ?? 0) > 1);
+
+/** A click on a duplicate's Keep this: marks `kept` as the file to keep, or clears the mark it already is. */
+export function keepMarked(marks: Marks, row: ListedTitle, file: MediaFileId, kept: FileAt): Marks {
+  const mark: Mark = { ...marks[row.title.id], keeps: { ...marks[row.title.id]?.keeps } };
+  if (mark.keeps && sameAt(mark.keeps[file], kept)) delete mark.keeps[file];
+  else if (mark.keeps) mark.keeps[file] = kept;
+  if (noKeeps(mark)) delete mark.keeps;
+  return put(marks, row.title.id, mark);
+}
 
 /** Each held file's findings, in the server's order, by media file. */
 export function filesOf(row: ListedTitle): { id: MediaFileId; findings: Finding[] }[] {
@@ -95,7 +119,11 @@ export function tidied(marks: Marks, byId: Map<TitleId, ListedTitle>): Marks {
     const files = row && mark.files ? doneFilesDropped(row, mark.files) : undefined;
     if (files) kept.files = files;
     else delete kept.files;
-    const filesChanged = JSON.stringify(kept.files ?? {}) !== JSON.stringify(mark.files ?? {});
+    const keeps = row && mark.keeps ? goneKeepsDropped(row, mark.keeps) : undefined;
+    if (keeps) kept.keeps = keeps;
+    else delete kept.keeps;
+    const filesChanged =
+      JSON.stringify(kept.files ?? {}) !== JSON.stringify(mark.files ?? {}) || JSON.stringify(kept.keeps ?? {}) !== JSON.stringify(mark.keeps ?? {});
     if (!row || filesChanged || kept.profile !== mark.profile || kept.mediaPath !== mark.mediaPath || kept.locked !== mark.locked) next = put(next, id, kept);
   }
   return next;
@@ -113,6 +141,16 @@ function doneFilesDropped(row: ListedTitle, files: Record<MediaFileId, FileMark>
   return Object.keys(kept).length > 0 ? kept : undefined;
 }
 
+/** A Keep this mark whose duplicate the re-read row no longer lists: one of the files went. */
+function goneKeepsDropped(row: ListedTitle, keeps: Record<MediaFileId, FileAt>): Record<MediaFileId, FileAt> | undefined {
+  const kept: Record<MediaFileId, FileAt> = {};
+  for (const [id, at] of Object.entries(keeps)) {
+    const duplicate = duplicateOf(row.findings.filter((finding) => finding.media_file_id === id));
+    if (duplicate?.files?.some((file) => sameAt(at, file))) kept[id] = at;
+  }
+  return Object.keys(kept).length > 0 ? kept : undefined;
+}
+
 /** The marks left once `task_add` answered `items` for `changes`, each change's Title in `titles`: only the refused ones stay. */
 export function queued(marks: Marks, changes: AddedChange[], titles: TitleId[], items: { refused: string | null }[]): Marks {
   let next = marks;
@@ -124,12 +162,17 @@ export function queued(marks: Marks, changes: AddedChange[], titles: TitleId[], 
     else if (change.kind === "title.set_locked") delete mark.locked;
     else if (change.kind === "file.move") delete mark.mediaPath;
     else if (change.kind === "file.replace" || change.kind === "file.ignore") delete mark.files?.[change.media_file_id];
+    else if (change.kind === "file.keep") mark.keeps = keepsWithout(mark.keeps, change.keep);
     else delete mark.remove;
     if (noFiles(mark)) delete mark.files;
+    if (noKeeps(mark)) delete mark.keeps;
     next = put(next, id, change.kind === "title.remove" ? {} : mark);
   });
   return next;
 }
+
+const keepsWithout = (keeps: Record<MediaFileId, FileAt> | undefined, at: FileAt) =>
+  Object.fromEntries(Object.entries(keeps ?? {}).filter(([, kept]) => !sameAt(kept, at)));
 
 /** What Apply would do, each group in the list's order. A removal makes the row's other marks moot. */
 export type Plan = {
@@ -140,10 +183,12 @@ export type Plan = {
   /** Library Doctor's file marks: Replace, and Ignore or Unignore. */
   replaces: { row: ListedTitle; file: Finding }[];
   ignores: { row: ListedTitle; file: Finding; ignored: boolean }[];
+  /** Keep this on a duplicate: the finding with both files, and the one kept. */
+  keeps: { row: ListedTitle; file: Finding; keep: FileAt }[];
 };
 
 export function planOf(marks: Marks, rows: ListedTitle[]): Plan {
-  const plan: Plan = { profiles: [], locks: [], moves: [], removals: [], replaces: [], ignores: [] };
+  const plan: Plan = { profiles: [], locks: [], moves: [], removals: [], replaces: [], ignores: [], keeps: [] };
   for (const row of rows) {
     const mark = marks[row.title.id];
     if (!mark) continue;
@@ -158,6 +203,9 @@ export function planOf(marks: Marks, rows: ListedTitle[]): Plan {
       const to = mark.files?.[id];
       if (to === "replace") plan.replaces.push({ row, file: findings[0] });
       else if (to) plan.ignores.push({ row, file: findings[0], ignored: to === "ignore" });
+      const keep = mark.keeps?.[id];
+      const duplicate = duplicateOf(findings);
+      if (keep && duplicate) plan.keeps.push({ row, file: duplicate, keep });
     }
   }
   return plan;
@@ -172,6 +220,7 @@ export function changesOf(plan: Plan): AddedChange[] {
     ...plan.removals.map((row): AddedChange => ({ kind: "title.remove", title_id: row.title.id })),
     ...plan.replaces.map(({ file }): AddedChange => ({ kind: "file.replace", media_file_id: file.media_file_id })),
     ...plan.ignores.map(({ file, ignored }): AddedChange => ({ kind: "file.ignore", media_file_id: file.media_file_id, ignored })),
+    ...plan.keeps.map(({ file, keep }): AddedChange => keepChange(file.files ?? [], keep)),
   ];
 }
 
@@ -184,6 +233,7 @@ export function titlesOf(plan: Plan): TitleId[] {
     ...plan.removals.map((row) => row.title.id),
     ...plan.replaces.map(({ row }) => row.title.id),
     ...plan.ignores.map(({ row }) => row.title.id),
+    ...plan.keeps.map(({ row }) => row.title.id),
   ];
 }
 
@@ -202,6 +252,7 @@ export function applyWords(plan: Plan): string {
     plan.replaces.length > 0 && countOf(plan.replaces.length, "replace"),
     ignores > 0 && countOf(ignores, "ignore"),
     unignores > 0 && countOf(unignores, "unignore"),
+    plan.keeps.length > 0 && countOf(plan.keeps.length, "keep"),
   ]
     .filter(Boolean)
     .join(" · ");
@@ -211,6 +262,12 @@ export function applyWords(plan: Plan): string {
 export function offTarget(row: ListedTitle): number | undefined {
   if (row.per_hour == null || !row.target) return undefined;
   return Math.round(((row.per_hour - row.target) / row.target) * 100);
+}
+
+/** The size its Level's target is for its running time; undefined where `offTarget` is. */
+export function targetBytes(row: ListedTitle): number | undefined {
+  if (offTarget(row) === undefined || !row.per_hour || !row.target) return undefined;
+  return (row.bytes * row.target) / row.per_hour;
 }
 
 /** Over, under or on its target, `tolerance` percent either way counting as on. */
@@ -233,7 +290,7 @@ export type Footer = {
   profiles: { id: ProfileId; titles: Pair }[];
   used: { id: MediaPathId; bytes: Pair }[];
   /** Library Doctor's file marks by what they ask. */
-  files: { replace: number; ignore: number; unignore: number };
+  files: { replace: number; ignore: number; unignore: number; keep: number };
 };
 
 export function footerOf(rows: ListedTitle[], marks: Marks, profiles: ProfileId[], mediaPaths: MediaPathId[], deleting: boolean): Footer {
@@ -257,8 +314,11 @@ export function footerOf(rows: ListedTitle[], marks: Marks, profiles: ProfileId[
     if (moved) moved.after += row.bytes;
   }
   const changed = <T extends { now: number; after: number }>(sums: Map<string, T>) => [...sums].filter(([, sum]) => sum.now !== sum.after);
-  const files = { replace: 0, ignore: 0, unignore: 0 };
-  for (const mark of Object.values(marks)) for (const to of Object.values(mark.files ?? {})) files[to] += 1;
+  const files = { replace: 0, ignore: 0, unignore: 0, keep: 0 };
+  for (const mark of Object.values(marks)) {
+    for (const to of Object.values(mark.files ?? {})) files[to] += 1;
+    files.keep += Object.keys(mark.keeps ?? {}).length;
+  }
   return {
     profiles: changed(titles).map(([id, pair]) => ({ id, titles: pair })),
     used: changed(bytes).map(([id, pair]) => ({ id, bytes: pair })),

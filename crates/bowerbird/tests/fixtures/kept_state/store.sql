@@ -531,4 +531,5 @@ CREATE TABLE replace_asked (
     media_file_id TEXT PRIMARY KEY
 ) STRICT;
 INSERT INTO replace_asked VALUES('media_file_0VdiXxKILCbPcajs4');
+INSERT INTO event VALUES('event_0VeRK9mT3qZ1xYbLc',110,'2026-12-21T12:30:00Z','file_kept','{"name":"file_kept","by":"user_0VdiXxBmOlyfS6ISf","title":{"id":"title_0VdiXxKILCbPcajs5","kind":"film","name":"Paper Lanterns","year":2016,"ids":{"tmdb_id":517573,"imdb_id":"tt5569122","tvdb_id":null},"poster":"https://image.tmdb.org/t/p/w342/madeUpPosterPath00000000000.jpg","profile_id":null,"never_upgrade":false,"removed":false,"needs_pick":false,"tags":["2010s","documentary","english","film"],"namesakes":{"place":1,"of":1},"genre":"Documentary"},"media_path_id":"standup","path":"Paper Lanterns (2016)/Paper Lanterns (2016).mkv","dropped":["Paper Lanterns (2016)/Paper Lanterns (2016) DVD.mkv"],"files_deleted":true}');
 COMMIT;

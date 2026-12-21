@@ -238,6 +238,8 @@ pub struct TitleTasks {
     pub failed: u32,
     /// The last failed one's reason.
     pub reason: Option<String>,
+    /// The change of its first Task not ended, so a row names what waits: `Unlock`.
+    pub next: Option<TaskChange>,
 }
 
 /// The kinds that have a handler, as a JSON array for SQL's `json_each`. Every read of Tasks
@@ -1184,7 +1186,7 @@ fn list(
             "SELECT title_id, tasks, done, failed, reason FROM task_title_counts WHERE run = ?1
              AND tasks > 0 ORDER BY title_id",
         )?;
-        statement
+        let mut titles: Vec<TitleTasks> = statement
             .query_map([&run], |row| {
                 Ok(TitleTasks {
                     title_id: row.get(0)?,
@@ -1192,9 +1194,25 @@ fn list(
                     done: count(row.get(2)?),
                     failed: count(row.get(3)?),
                     reason: row.get(4)?,
+                    next: None,
                 })
             })?
-            .collect::<Result<_, _>>()?
+            .collect::<Result<_, _>>()?;
+        let mut next = connection.prepare(&format!(
+            "SELECT id, body FROM task WHERE run = ?1 AND json_extract(body, '$.change.title_id') = ?2
+                 AND json_extract(body, '$.state') IN ('queued', 'running') AND {}
+             ORDER BY id LIMIT 1",
+            handled(3)
+        ))?;
+        for title in titles
+            .iter_mut()
+            .filter(|title| title.done + title.failed < title.tasks)
+        {
+            let asked = params![run.as_str(), title.title_id.as_str(), kinds.handled];
+            let found = decoded(next.query_map(asked, pair)?)?;
+            title.next = found.into_iter().next().map(|task| task.change);
+        }
+        titles
     } else {
         Vec::new()
     };
@@ -1233,7 +1251,7 @@ impl Operation for TaskAdd {
     const NAME: &'static str = "task_add";
     const DESCRIPTION: &'static str = "Queue changes to Titles as Tasks, run in order: \
         title.set_profile or title.set_locked (as title_set), file.move (title_move; a Task per file), \
-        title.remove (title_remove), file.replace or file.ignore. Each is planned now and refused as its operation would \
+        title.remove (title_remove), file.replace, file.ignore or file.keep. Each is planned now and refused as its operation would \
         refuse it.";
     type Input = TaskAddInput;
     type Output = TaskAddOutput;

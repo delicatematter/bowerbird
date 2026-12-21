@@ -6,13 +6,16 @@ import { heldRunningSeconds } from "./rematch";
 import { type LiveMessage } from "./live";
 import { MoreOnScroll, ScrollBox, usePagedList } from "./paged-list";
 import { useFocusBack } from "./panel";
+import { FileCopies, keepChange } from "./file-copies";
 import { Candidates } from "./pick";
 import { Link, navigate, useLocation } from "./router";
 import type {
   Kind,
   LibraryAdoptOutput,
   LibraryUnmatchedOutput,
+  FileAt,
   MatchAttempt,
+  TaskAddOutput,
   MatchAttemptListOutput,
   TitleGetOutput,
   TitleMetadata,
@@ -29,7 +32,6 @@ const KINDS: Kind[] = ["film", "show"];
 const IDENTIFIABLE: Unmatchable[] = [
   "no_title",
   "no_year",
-  "extra_video",
   "no_episode",
   "no_show_folder",
   "auto_adopt_off",
@@ -39,7 +41,7 @@ const IDENTIFIABLE: Unmatchable[] = [
 const PICKS_PAGE = 20;
 
 const unmatchedChanged = (change: LiveMessage) =>
-  change.kind === "event" && ["library_scanned", "library_adopted", "library_ignored", "library_unignored"].includes(change.event.name);
+  change.kind === "event" && ["library_scanned", "library_adopted", "library_ignored", "library_unignored", "file_kept"].includes(change.event.name);
 
 const FILES_PAGE = 50;
 
@@ -432,7 +434,44 @@ export function AttemptPick({ attempt, head }: { attempt: MatchAttempt; head: Re
 }
 
 /** One file or folder the scan left alone, and what a person can say about it. */
-function FileRow({ mediaPathId, file, showMediaPath }: { mediaPathId: string; file: MediaPathUnmatched; showMediaPath?: boolean }) {
+function FileRow(props: { mediaPathId: string; file: MediaPathUnmatched; showMediaPath?: boolean }) {
+  return props.file.reason === "extra_video" ? <DuplicateRow {...props} /> : <OtherRow {...props} />;
+}
+
+/** A video beside a film's or episode's file: both files, and Keep this queues the one kept as a Task (#3078). */
+function DuplicateRow({ mediaPathId, file, showMediaPath }: { mediaPathId: string; file: MediaPathUnmatched; showMediaPath?: boolean }) {
+  const [open, setOpen] = useState(false);
+  const [kept, setKept] = useState<FileAt>();
+  const keep = useAction();
+  const files = file.files ?? [];
+  const choose = (at: FileAt) => {
+    setKept(at);
+    keep.run(async () => {
+      const answer = await call<TaskAddOutput>("task_add", { changes: [keepChange(files, at)] });
+      const refused = answer.items[0]?.refused;
+      if (refused) throw new Error(refused);
+    });
+  };
+  return (
+    <li className="disk-file">
+      <div className="disk-file-head">
+        <span>
+          <code>{file.path}</code>
+          <span className="cell-note">
+            {showMediaPath && `${mediaPathId} · `}
+            <button type="button" className="link" aria-expanded={open} disabled={files.length < 2} onClick={() => setOpen(!open)}>
+              {UNMATCHABLE_SHORT[file.reason]}
+            </button>
+          </span>
+        </span>
+      </div>
+      {open && <FileCopies files={files} kept={kept} onKeep={(chosen) => choose({ media_path_id: chosen.media_path_id, path: chosen.path })} disabled={keep.pending || (!!kept && !keep.error)} />}
+      {keep.error && <ErrorBox error={keep.error} />}
+    </li>
+  );
+}
+
+function OtherRow({ mediaPathId, file, showMediaPath }: { mediaPathId: string; file: MediaPathUnmatched; showMediaPath?: boolean }) {
   const [identifying, setIdentifying] = useState(false);
   const ignore = useAction();
   const identifiable = IDENTIFIABLE.includes(file.reason);

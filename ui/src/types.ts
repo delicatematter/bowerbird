@@ -295,6 +295,10 @@ export type AddedChange = {
   ignored: boolean;
   kind: "file.ignore";
   media_file_id: string;
+} | {
+  drop: FileAt[];
+  keep: FileAt;
+  kind: "file.keep";
 };
 
 /** A file the scan recorded as a media file. */
@@ -1167,6 +1171,12 @@ export type Field = {
   shape: Shape;
 };
 
+/** A file by where it is: one the Library holds or a video beside it. */
+export type FileAt = {
+  media_path_id: MediaPathId;
+  path: LibraryPath;
+};
+
 /**
  * A downloaded video refused after download, held against the file it would replace
  * (#2923): both sides' facts and the row that decided.
@@ -1176,6 +1186,22 @@ export type FileComparison = {
   /** Absent when nothing is held. */
   held: FileFacts | null;
   new: FileFacts;
+};
+
+/** One of two files for one film or episode, with what `file.keep` weighs it by (#3078). */
+export type FileCopy = {
+  bytes: number;
+  /** None without a Profile to read it under. */
+  hdr: HdrSeen | null;
+  /** The language it is heard in, as a comparison reads it. */
+  language: Language | null;
+  media_path_id: MediaPathId;
+  path: LibraryPath;
+  resolution: Resolution | null;
+  /** Its Score under its Title's Profile, as a held file ranks against a Release. */
+  score: number | null;
+  /** The Title it is a file of; none for a video the Library does not hold. */
+  title_id: TitleId | null;
 };
 
 /** One row of a [`FileComparison`]. */
@@ -1206,6 +1232,8 @@ export type FilmSource = "tmdb" | "relay";
 
 /** One finding on one held file. */
 export type Finding = {
+  /** `duplicate`: this file, then the other Title's files for the same film or episode. */
+  files?: FileCopy[];
   /** `short` and `long`: the minutes the file runs. */
   found_minutes: number | null;
   /** A person set the file's findings aside; it no longer counts. */
@@ -2092,6 +2120,19 @@ export type LoggedEvent = {
 } | {
   /** The Caller, as `Caller` displays. */
   by: string;
+  /** The files taken out, relative to their Media paths. */
+  dropped: string[];
+  /** They were deleted from disk; otherwise they stay and are ignored. */
+  files_deleted: boolean;
+  media_path_id: MediaPathId;
+  name: "file_kept";
+  /** The kept file, relative to its Media path. */
+  path: string;
+  /** The kept file's Title. */
+  title: Title;
+} | {
+  /** The Caller, as `Caller` displays. */
+  by: string;
   /** Copied to another file system, then the old files deleted; else one rename. */
   copied: boolean;
   files: number;
@@ -2589,6 +2630,11 @@ export type MediaPathTitles = {
 
 /** An `Unmatched` with its Media path, as library_unmatched lists it. */
 export type MediaPathUnmatched = {
+  /**
+   * For an `extra_video`: the held file, then this one, to keep one of with `file.keep`.
+   * Read when listed, never stored.
+   */
+  files?: FileCopy[];
   media_path_id: MediaPathId;
   path: LibraryPath;
   reason: Unmatchable;
@@ -4027,6 +4073,10 @@ export type TaskChange = {
   kind: "file.ignore";
   media_file_id: string;
 } | {
+  drop: FileAt[];
+  keep: FileAt;
+  kind: "file.keep";
+} | {
   kind: "title.refresh";
   title_id: TitleId;
 } | {
@@ -4243,7 +4293,7 @@ export type TitleFile = {
   width?: number | null;
 };
 
-/** A Title's id, `title_` and 17 letters or digits. */
+/** `title_` and 17 letters or digits. */
 export type TitleId = string;
 
 /** What a metadata source knows about a Title. */
@@ -4375,6 +4425,8 @@ export type TitleTag = {
 export type TitleTasks = {
   done: number;
   failed: number;
+  /** The change of its first Task not ended, so a row names what waits: `Unlock`. */
+  next: TaskChange | null;
   /** The last failed one's reason. */
   reason: string | null;
   tasks: number;
@@ -6190,9 +6242,9 @@ export type CacheClearInput = {
 export type CacheStatsInput = Record<string, never>;
 
 export type CompareListInput = {
-  /** At most this many, 1 to 500. Default 100. */
+  /** 1 to 500, default 100. */
   limit?: number;
-  /** Skip this many. A page's `next_offset` reads the next. */
+  /** Skip this many; see `next_offset`. */
   offset?: number;
   /** Only rows with this outcome. */
   outcome?: CompareOutcome | null;
@@ -6218,9 +6270,9 @@ export type DownloadCancelInput = {
 };
 
 export type DownloadListInput = {
-  /** At most this many, 1 to 500. Default 100. */
+  /** 1 to 500, default 100. */
   limit?: number;
-  /** Skip this many. A page's `next_offset` reads the next. */
+  /** Skip this many; see `next_offset`. */
   offset?: number;
 };
 
@@ -6235,11 +6287,11 @@ export type EventListInput = {
    * unlike `offset`, Events logged meanwhile do not shift it.
    */
   before?: EventId | null;
-  /** At most this many, 1 to 500. Default 100. */
+  /** 1 to 500, default 100. */
   limit?: number;
   /** Only Events with one of these names, e.g. `["want_added"]`; empty for every name. */
   names?: string[];
-  /** Skip this many. A page's `next_offset` reads the next. */
+  /** Skip this many; see `next_offset`. */
   offset?: number;
   /** Oldest first, from the oldest Event kept: where a reader of every Event starts. */
   oldest_first?: boolean;
@@ -6331,9 +6383,9 @@ export type JobGetInput = {
 };
 
 export type JobListInput = {
-  /** At most this many, 1 to 500. Default 100. */
+  /** 1 to 500, default 100. */
   limit?: number;
-  /** Skip this many. A page's `next_offset` reads the next. */
+  /** Skip this many; see `next_offset`. */
   offset?: number;
   /** Only Jobs in this state. */
   state?: JobState | null;
@@ -6385,11 +6437,11 @@ export type LibraryScanInput = {
 };
 
 export type LibraryUnmatchedInput = {
-  /** At most this many, 1 to 500. Default 100. */
+  /** 1 to 500, default 100. */
   limit?: number;
   /** Only this Media path's. */
   media_path_id?: MediaPathId | null;
-  /** Skip this many. A page's `next_offset` reads the next. */
+  /** Skip this many; see `next_offset`. */
   offset?: number;
   /** Only these reasons. Default: every reason that waits on a person, so not `removed`. */
   reasons?: Unmatchable[];
@@ -6398,7 +6450,7 @@ export type LibraryUnmatchedInput = {
 };
 
 export type MatchAttemptListInput = {
-  /** At most this many, 1 to 500. Default 100. */
+  /** 1 to 500, default 100. */
   limit?: number;
   /** Only Titles a scan adopted whose name fits several Titles. */
   needs_pick?: boolean;
@@ -6407,7 +6459,7 @@ export type MatchAttemptListInput = {
    * it failed to answer for: the worker asks again about those soon.
    */
   not_found?: boolean;
-  /** Skip this many. A page's `next_offset` reads the next. */
+  /** Skip this many; see `next_offset`. */
   offset?: number;
   /** Only this Title's attempt, if it has one. */
   title_id?: TitleId | null;
@@ -6655,9 +6707,9 @@ export type TaskCancelInput = {
 };
 
 export type TaskListInput = {
-  /** At most this many, 1 to 500. Default 100. */
+  /** 1 to 500, default 100. */
   limit?: number;
-  /** Skip this many. A page's `next_offset` reads the next. */
+  /** Skip this many; see `next_offset`. */
   offset?: number;
   /** Also each Title's counts. */
   titles?: boolean;
@@ -6694,7 +6746,7 @@ export type TitleListInput = {
   held?: boolean | null;
   /** Only Titles of these Kinds, `film` or `show`. Default: both. */
   kinds?: Kind[];
-  /** At most this many, 1 to 500. Default 100. */
+  /** 1 to 500, default 100. */
   limit?: number;
   /** true: only Locked Titles. */
   locked?: boolean;
@@ -6716,7 +6768,7 @@ export type TitleListInput = {
   min_year?: number | null;
   /** Only Titles whose name contains this, case and punctuation aside. */
   name?: string | null;
-  /** Skip this many. A page's `next_offset` reads the next. */
+  /** Skip this many; see `next_offset`. */
   offset?: number;
   /** Only Titles upgraded with this Profile. */
   profile_id?: ProfileId | null;
@@ -6920,11 +6972,11 @@ export type WantGetInput = {
 };
 
 export type WantListInput = {
-  /** At most this many, 1 to 500. Default 100. */
+  /** 1 to 500, default 100. */
   limit?: number;
   /** Only Wants whose Title's name contains this, case and punctuation aside. */
   name?: string | null;
-  /** Skip this many. A page's `next_offset` reads the next. */
+  /** Skip this many; see `next_offset`. */
   offset?: number;
   /** Orders the whole list before paging; ties go by `state`. */
   sort?: WantSort;
@@ -7008,11 +7060,11 @@ export type WarningGetInput = {
 export type WarningListInput = {
   /** true: only dismissed ones; false: only those not dismissed. Default: both. */
   dismissed?: boolean | null;
-  /** At most this many, 1 to 500. Default 100. */
+  /** 1 to 500, default 100. */
   limit?: number;
   /** Newest first instead of oldest first. */
   newest_first?: boolean;
-  /** Skip this many. A page's `next_offset` reads the next. */
+  /** Skip this many; see `next_offset`. */
   offset?: number;
   /** Only those about this Want or its Title. */
   want_id?: WantId | null;

@@ -106,6 +106,8 @@ pub struct Adoption {
     pub known: u32,
     /// New files left alone: `add_files_found_on_disk` is off, or their Title was removed.
     pub unmatched: Vec<Unmatched>,
+    /// Each `extra_video` by the Parts already holding its film or episode.
+    pub held_parts: HashMap<LibraryPath, Vec<PartId>>,
     /// Titles `profile_for_files_found_on_disk` gave their Want.
     pub wanted: Vec<TitleId>,
 }
@@ -170,9 +172,9 @@ pub fn adopt(
         let joined = file.pieces.is_some();
         let rest = file.pieces.unwrap_or_default();
         if holds(connection, media_path_id, &part_id, &file.path, gone)? {
-            adoption.leave(file.path, Unmatchable::ExtraVideo);
+            adoption.leave_extra(file.path, vec![part_id.clone()]);
             for piece in rest {
-                adoption.leave(piece.path, Unmatchable::ExtraVideo);
+                adoption.leave_extra(piece.path, vec![part_id.clone()]);
             }
             continue;
         }
@@ -270,15 +272,18 @@ pub fn adopt(
             };
             // A multi-episode file still holds the episodes that have no file.
             let mut part_ids = Vec::with_capacity(episode.parts.len());
+            let mut held = Vec::new();
             for numbering in &episode.parts {
                 let part_id = show_parts.part(connection, numbering)?;
-                if !holds(connection, media_path_id, &part_id, &episode.path, gone)? {
+                if holds(connection, media_path_id, &part_id, &episode.path, gone)? {
+                    held.push(part_id);
+                } else {
                     part_ids.push(part_id);
                 }
             }
             title = Some((title_id.clone(), title_name.clone(), show_parts));
             if part_ids.is_empty() {
-                adoption.leave(episode.path, Unmatchable::ExtraVideo);
+                adoption.leave_extra(episode.path, held);
                 continue;
             }
             for part_id in part_ids {
@@ -464,6 +469,11 @@ impl Adoption {
         self.unmatched.push(Unmatched { path, reason });
     }
 
+    fn leave_extra(&mut self, path: LibraryPath, held_by: Vec<PartId>) {
+        self.held_parts.insert(path.clone(), held_by);
+        self.leave(path, Unmatchable::ExtraVideo);
+    }
+
     /// Records a known multi-episode file for each of its episodes whose own file went and
     /// that holds nothing now (#1569). Not where a person said which episodes it is, nor for
     /// an episode that never lost a file: Radarr or Sonarr may have said the file is not
@@ -562,7 +572,10 @@ impl Adoption {
             });
         }
         if !found.is_empty() && !revived {
-            self.leave(path.clone(), Unmatchable::ExtraVideo);
+            let parts = found.iter().map(|(id, body, ..)| {
+                decode::<MediaFile>("media_file", id, body).map(|file| file.part_id)
+            });
+            self.leave_extra(path.clone(), parts.collect::<Result<_, _>>()?);
         }
         Ok(!found.is_empty())
     }
@@ -1149,7 +1162,7 @@ pub fn relink(
 }
 
 /// The live rows of the file at `path`, oldest id first.
-fn live_rows_at(
+pub fn live_rows_at(
     connection: &Connection,
     media_path_id: &MediaPathId,
     path: &LibraryPath,
@@ -1338,67 +1351,74 @@ pub fn fill_read(
         (media_path_id.as_str(), path.as_str()),
     )? {
         let before = file.clone();
-        match found {
-            Err(failure)
-                if matches!(failure.why, Unchecked::CannotOpen | Unchecked::Unreadable) =>
-            {
-                if file.read_failed {
-                    file.unchecked = Some(failure.why);
-                    file.declared_bytes = None;
-                }
-                file.read_failed = true;
-                file.headers_read = None;
-            }
-            found => {
-                let color = match found {
-                    Ok(Some(container)) => container.color,
-                    Ok(None) => None,
-                    Err(failure) => failure.color,
-                };
-                file.read_failed = false;
-                file.headers_read = Some(HeadersRead {
-                    version: bowerbird_core::build::identity().to_owned(),
-                    modified,
-                    color_stated: Some(color.is_some()),
-                });
-                if let Some(color) = color
-                    && !file.verified()
-                {
-                    file.quality.hdr = color.over(file.quality.hdr);
-                    // Its headers stated a color, so they, not a source, give its HDR.
-                    file.quality.hdr_from = None;
-                }
-                match found {
-                    Ok(Some(container)) => {
-                        file.tracks = Some(container.tracks.clone());
-                        let read = Header::from(container);
-                        let header = &mut file.header;
-                        header.running_seconds = read.running_seconds.or(header.running_seconds);
-                        header.width = read.width.or(header.width);
-                        header.height = read.height.or(header.height);
-                        file.unchecked = None;
-                        file.declared_bytes = None;
-                    }
-                    Ok(None) => {
-                        if matches!(
-                            file.unchecked,
-                            Some(Unchecked::CannotOpen | Unchecked::Unreadable)
-                        ) {
-                            file.unchecked = None;
-                        }
-                    }
-                    Err(failure) => {
-                        file.unchecked = Some(failure.why);
-                        file.declared_bytes = failure.declared_bytes;
-                    }
-                }
-            }
-        }
+        take_read(&mut file, found, modified);
         if file != before {
             write(connection, &file)?;
         }
     }
     Ok(())
+}
+
+/// [`fill_read`]'s change to one file.
+fn take_read(
+    file: &mut MediaFile,
+    found: &Result<Option<Container>, ReadFailure>,
+    modified: Option<u64>,
+) {
+    match found {
+        Err(failure) if matches!(failure.why, Unchecked::CannotOpen | Unchecked::Unreadable) => {
+            if file.read_failed {
+                file.unchecked = Some(failure.why);
+                file.declared_bytes = None;
+            }
+            file.read_failed = true;
+            file.headers_read = None;
+        }
+        found => {
+            let color = match found {
+                Ok(Some(container)) => container.color,
+                Ok(None) => None,
+                Err(failure) => failure.color,
+            };
+            file.read_failed = false;
+            file.headers_read = Some(HeadersRead {
+                version: bowerbird_core::build::identity().to_owned(),
+                modified,
+                color_stated: Some(color.is_some()),
+            });
+            if let Some(color) = color
+                && !file.verified()
+            {
+                file.quality.hdr = color.over(file.quality.hdr);
+                // Its headers stated a color, so they, not a source, give its HDR.
+                file.quality.hdr_from = None;
+            }
+            match found {
+                Ok(Some(container)) => {
+                    file.tracks = Some(container.tracks.clone());
+                    let read = Header::from(container);
+                    let header = &mut file.header;
+                    header.running_seconds = read.running_seconds.or(header.running_seconds);
+                    header.width = read.width.or(header.width);
+                    header.height = read.height.or(header.height);
+                    file.unchecked = None;
+                    file.declared_bytes = None;
+                }
+                Ok(None) => {
+                    if matches!(
+                        file.unchecked,
+                        Some(Unchecked::CannotOpen | Unchecked::Unreadable)
+                    ) {
+                        file.unchecked = None;
+                    }
+                }
+                Err(failure) => {
+                    file.unchecked = Some(failure.why);
+                    file.declared_bytes = failure.declared_bytes;
+                }
+            }
+        }
+    }
 }
 
 /// Marks the files at `paths` gone and returns each Part they held, with its path. Part
@@ -1885,6 +1905,41 @@ fn record_with(
     };
     write(connection, &recorded)?;
     Ok(recorded.id)
+}
+
+/// `file` as [`record`] would store it once a scan read its headers, but not stored: what a
+/// video beside a held file is weighed as (#3078).
+pub fn unrecorded(file: &NewMediaFile, read: &Result<Option<Container>, ReadFailure>) -> MediaFile {
+    let mut unrecorded = MediaFile {
+        id: MediaFileId::generate(),
+        part_id: file.part_id.clone(),
+        media_path_id: file.media_path_id.clone(),
+        path: file.path.clone(),
+        bytes: file.bytes,
+        quality: file.quality.as_file(file.unchecked),
+        revision: file.revision,
+        unchecked: file.unchecked,
+        added_at: date::timestamp(date::now_seconds()),
+        replaced_by: None,
+        gone_at: None,
+        piece: None,
+        header: Header::default(),
+        tracks: None,
+        headers_read: None,
+        read_failed: false,
+        judged_bytes: None,
+        declared_bytes: None,
+        not_found: false,
+        by_hand: false,
+        release_name: None,
+        indexer_id: None,
+        info_hash: None,
+        info_url: None,
+        grabbed_at: None,
+        category_language: None,
+    };
+    take_read(&mut unrecorded, read, None);
+    unrecorded
 }
 
 /// The one write of a media file; its columns are copies from `file`.

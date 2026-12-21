@@ -33,6 +33,7 @@ pub(crate) static HANDLERS: &[&dyn TaskHandler] = &[
     &TitleRemove,
     &FileReplace,
     &FileIgnore,
+    &FileKeep,
     &TitleRefreshTask,
     &TitleSearchTask,
     &MediaPathScanTask,
@@ -606,6 +607,75 @@ impl TaskHandler for FileIgnore {
                 .await
                 .map_err(|error| error.to_string())?;
             Ok(None)
+        })
+    }
+}
+
+/// Library Doctor's Keep this (#3078): one of two files for one film or episode stays, the
+/// others leave the Library ([`Engine::keep_file`]).
+pub(crate) struct FileKeep;
+
+// As `FileReplaceChange`: the plan stores the kept file's Title.
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct FileKeepChange {
+    #[serde(default)]
+    #[schemars(skip)]
+    #[allow(
+        dead_code,
+        reason = "stored by the plan for the queue's Title counts; read hands it back"
+    )]
+    title_id: Option<TitleId>,
+    keep: doctor::FileAt,
+    drop: Vec<doctor::FileAt>,
+}
+
+impl TaskHandler for FileKeep {
+    fn kind(&self) -> &'static str {
+        "file.keep"
+    }
+
+    fn files(&self) -> bool {
+        true
+    }
+
+    fn schema(&self, generator: &mut SchemaGenerator) -> Schema {
+        tagged::<FileKeepChange>(generator, self.kind())
+    }
+
+    fn plan<'a>(
+        &'a self,
+        engine: &'a Engine,
+        change: &'a TaskChange,
+        by: &'a str,
+    ) -> BoxFuture<'a, Result<Vec<TaskRecord>, OperationError>> {
+        Box::pin(async move {
+            let keeping: FileKeepChange = read(change).map_err(invalid)?;
+            let title_id = engine
+                .keep_file(keeping.keep, keeping.drop, Commit::Plan, by.to_owned())
+                .await?;
+            let change = TaskChange {
+                title_id: Some(title_id),
+                ..change.clone()
+            };
+            let mut task = TaskRecord::new(change, by);
+            task.deletes_files = Some(engine.inner.storage.get().delete_files_of_removed_titles);
+            Ok(vec![task])
+        })
+    }
+
+    /// One transaction: no quit rule.
+    fn run<'a>(
+        &'a self,
+        engine: &'a Engine,
+        task: &'a TaskRecord,
+    ) -> BoxFuture<'a, Result<Option<String>, String>> {
+        Box::pin(async move {
+            let keeping: FileKeepChange = read(&task.change)?;
+            (engine.keep_file(keeping.keep, keeping.drop, Commit::Apply, task.by.clone()))
+                .await
+                .map(|_| None)
+                .map_err(|error| error.message)
         })
     }
 }

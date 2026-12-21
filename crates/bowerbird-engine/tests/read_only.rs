@@ -417,6 +417,7 @@ async fn a_want_whose_media_path_turned_read_only_reads_read_only_until_it_can_w
         engine.library_scan(),
         &Default::default(),
         &bowerbird_wants::testing::no_remove_refused(),
+        &engine.facts_of(),
     )
     .unwrap();
     bowerbird_engine::register(&mut registry, &engine, &world.store).unwrap();

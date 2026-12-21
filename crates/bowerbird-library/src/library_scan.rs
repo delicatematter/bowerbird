@@ -24,6 +24,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::absent::{self, Absent};
+use crate::doctor::{self, FactsOf, FileAt, FileCopy};
 use crate::file_longer;
 use crate::files_name::{self, FilesName};
 use crate::film_matcher::{
@@ -205,6 +206,16 @@ impl LibraryScan {
     /// What `media_path_list` reads; every clone of this scan shares it.
     pub(crate) fn scanning(&self) -> Scanning {
         self.scanning.clone()
+    }
+
+    /// `library_unmatched`, reading extra videos with this scan's reader.
+    pub(crate) fn unmatched(&self, facts_of: &FactsOf) -> LibraryUnmatched {
+        LibraryUnmatched {
+            store: self.store.clone(),
+            library_config: self.library_config.clone(),
+            reader: Arc::clone(&self.reader),
+            facts_of: Arc::clone(facts_of),
+        }
     }
 
     /// The Media paths a scan of `media_path_id`, or of all, walks, in order.
@@ -1010,6 +1021,15 @@ pub struct MediaPathUnmatched {
     /// For a `removed` file, the Title it was kept from. Read when listed, never stored.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title_id: Option<TitleId>,
+    /// For an `extra_video`, the Parts already holding its film or episode, as its scan
+    /// found them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[schemars(skip)]
+    pub held_parts: Vec<PartId>,
+    /// For an `extra_video`: the held file, then this one, to keep one of with `file.keep`.
+    /// Read when listed, never stored.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<FileCopy>,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -1030,6 +1050,9 @@ pub struct LibraryUnmatchedOutput {
 
 pub struct LibraryUnmatched {
     pub(crate) store: Store,
+    pub(crate) library_config: LibraryConfig,
+    pub(crate) reader: Arc<dyn ContainerReader>,
+    pub(crate) facts_of: FactsOf,
 }
 
 impl Operation for LibraryUnmatched {
@@ -1047,10 +1070,77 @@ impl Operation for LibraryUnmatched {
         _: CallContext,
         input: LibraryUnmatchedInput,
     ) -> Result<LibraryUnmatchedOutput, OperationError> {
-        Ok(self
-            .store
+        let mut output = (self.store)
             .call(move |connection| unmatched_page(connection, &input))
-            .await?)
+            .await?;
+        self.weigh_extras(&mut output.page.items).await?;
+        Ok(output)
+    }
+}
+
+impl LibraryUnmatched {
+    /// Over no Library: lists what the store holds, weighing no file.
+    #[cfg(test)]
+    pub(crate) fn bare(store: &Store) -> Self {
+        let (_, receiver) = tokio::sync::watch::channel(Arc::new(BTreeMap::new()));
+        Self {
+            store: store.clone(),
+            library_config: LibraryConfig::new(receiver),
+            reader: Arc::new(tests::Pictures::default()),
+            facts_of: Arc::new(|_, _, _| Ok(None)),
+        }
+    }
+
+    /// Each `extra_video`'s held files and itself, read off disk now: no scan keeps its headers.
+    async fn weigh_extras(&self, items: &mut [MediaPathUnmatched]) -> Result<(), StoreError> {
+        let library = self.library_config.library();
+        for item in items.iter_mut() {
+            // Stored for this read, not served.
+            let held_parts = std::mem::take(&mut item.held_parts);
+            let Some(part_id) = held_parts.first().cloned() else {
+                continue;
+            };
+            if item.reason != Unmatchable::ExtraVideo {
+                continue;
+            }
+            let Some(media_path) =
+                (library.as_ref()).and_then(|library| library.media_path(&item.media_path_id))
+            else {
+                continue;
+            };
+            let read = recognize::read(self.reader.as_ref(), &media_path.path, &item.path).await;
+            let bytes =
+                fs::metadata(media_path.path.join(item.path.as_str())).map_or(0, |m| m.len());
+            let facts_of = self.facts_of.clone();
+            let at = FileAt {
+                media_path_id: item.media_path_id.clone(),
+                path: item.path.clone(),
+            };
+            item.files = (self.store)
+                .call(move |connection| {
+                    let mut files = Vec::new();
+                    let mut seen = HashSet::new();
+                    for part_id in &held_parts {
+                        let title_id = Some(want::part(connection, part_id)?.title_id);
+                        for held in media_file::live(connection, part_id)? {
+                            if seen.insert((held.media_path_id.clone(), held.path.clone())) {
+                                files.push(FileCopy::of(
+                                    connection,
+                                    &facts_of,
+                                    &held,
+                                    title_id.clone(),
+                                )?);
+                            }
+                        }
+                    }
+                    let video = doctor::beside_file(connection, &part_id, &at, bytes)?;
+                    let video = media_file::unrecorded(&video, &read);
+                    files.push(FileCopy::of(connection, &facts_of, &video, None)?);
+                    Ok(files)
+                })
+                .await?;
+        }
+        Ok(())
     }
 }
 
@@ -1316,6 +1406,7 @@ fn record_scan(
         adoption.known_at(&transaction, media_path_id, path)?;
     }
     adoption.unmatched.extend(walked.unmatched);
+    let beside = walked.beside;
     // A film moved into a subfolder of its own is held below a folder the walk saw empty.
     let live = media_file::live_paths(&transaction, media_path_id)?;
     adoption.unmatched.retain(|u| {
@@ -1353,6 +1444,14 @@ fn record_scan(
         [media_path_id.as_str()],
     )?;
     for skipped in &adoption.unmatched {
+        let held_parts = match (
+            adoption.held_parts.get(&skipped.path),
+            beside.get(&skipped.path),
+        ) {
+            (Some(parts), _) => parts.clone(),
+            (None, Some(file)) => media_file::live_at(&transaction, media_path_id, file)?,
+            (None, None) => Vec::new(),
+        };
         write_unmatched(
             &transaction,
             &MediaPathUnmatched {
@@ -1360,6 +1459,8 @@ fn record_scan(
                 path: skipped.path.clone(),
                 reason: skipped.reason,
                 title_id: None,
+                held_parts,
+                files: Vec::new(),
             },
         )?;
     }
@@ -1755,6 +1856,8 @@ struct Walked {
     films: Vec<FoundFilm>,
     shows: Vec<FoundShow>,
     unmatched: Vec<Unmatched>,
+    /// Each `extra_video` by the file of this walk it lost to.
+    beside: HashMap<LibraryPath, LibraryPath>,
     /// Films whose names give no title or year, for `LibraryScan::recognize`.
     unplaced: Vec<Unplaced>,
     /// Unplaced films already recorded, counted as known without being read again.
@@ -2126,6 +2229,7 @@ impl Walked {
                         path: path.clone(),
                         reason: Unmatchable::ExtraVideo,
                     });
+                    self.beside.insert(path.clone(), set.path(film));
                     unjoined.push(path);
                 }
             }
@@ -2258,11 +2362,16 @@ fn film_folder(media_path: &Path, name: &str, entries: Vec<Entry>, walked: &mut 
         None => (None, vec![0]),
     };
     let mut pieces = Vec::with_capacity(set.len());
+    // The largest: the film, or a piece of it.
+    let film = (videos.first()).map(|entry| format!("{name}/{}", entry.name.to_string_lossy()));
     for (index, entry) in videos.into_iter().enumerate() {
         match set.iter().position(|&i| i == index) {
             Some(at) => pieces.push((at, entry)),
             None => {
                 let path = format!("{name}/{}", entry.name.to_string_lossy());
+                if let Some(film) = &film {
+                    (walked.beside).insert(LibraryPath::new(path.clone()), LibraryPath::new(film));
+                }
                 walked.unmatched(path, Unmatchable::ExtraVideo);
             }
         }
@@ -2519,18 +2628,23 @@ fn show_folder(media_path: &Path, name: &str, inside: Vec<Entry>, walked: &mut W
     let numbering = show_numbering(&files);
     // Largest first: of two files for one episode, the larger is the episode.
     files.sort_by_key(|file| std::cmp::Reverse(file.bytes));
-    let mut taken = HashSet::new();
+    let mut taken = HashMap::new();
     let mut episodes = Vec::new();
     for file in files {
         match episode_matcher::identify(numbering, file.season, &file.parsed) {
             Ok(mut parts) => {
                 // A multi-episode file still holds the episodes no larger file took.
-                parts.retain(|part| !taken.contains(part));
+                let first = parts.first().and_then(|part| taken.get(part)).cloned();
+                parts.retain(|part| !taken.contains_key(part));
                 if parts.is_empty() {
+                    if let Some(larger) = first {
+                        (walked.beside).insert(LibraryPath::new(file.path.clone()), larger);
+                    }
                     walked.unmatched(file.path, Unmatchable::ExtraVideo);
                     continue;
                 }
-                taken.extend(parts.iter().cloned());
+                let path = LibraryPath::new(file.path.clone());
+                taken.extend(parts.iter().map(|part| (part.clone(), path.clone())));
                 episodes.push(FoundEpisode {
                     path: LibraryPath::new(file.path),
                     bytes: file.bytes,
@@ -3397,9 +3511,7 @@ mod tests {
                 reasons,
                 ..Default::default()
             };
-            let operation = LibraryUnmatched {
-                store: store.clone(),
-            };
+            let operation = LibraryUnmatched::bare(&store);
             async move {
                 let context = CallContext {
                     caller: Caller::User(bowerbird_core::id::UserId::generate()),
@@ -4201,7 +4313,7 @@ mod tests {
     /// Pictures by file name, why others were not read (`cannot_open` when unlisted), and the
     /// name of every file opened.
     #[derive(Clone, Default)]
-    struct Pictures {
+    pub(crate) struct Pictures {
         sizes: BTreeMap<&'static str, (u32, u32)>,
         failures: BTreeMap<&'static str, Unchecked>,
         opened: Arc<Mutex<Vec<String>>>,
@@ -6445,12 +6557,10 @@ mod tests {
             )
             .await
             .unwrap();
-        let listed = LibraryUnmatched {
-            store: store.clone(),
-        }
-        .call(context(), LibraryUnmatchedInput::default())
-        .await
-        .unwrap();
+        let listed = LibraryUnmatched::bare(&store)
+            .call(context(), LibraryUnmatchedInput::default())
+            .await
+            .unwrap();
         assert_eq!(listed.media_paths.get(&media), None);
 
         let again = scanner.scan(LibraryScanInput::default()).await.unwrap();
@@ -6620,17 +6730,15 @@ mod tests {
             })
         };
         let listed = || async {
-            LibraryUnmatched {
-                store: store.clone(),
-            }
-            .call(
-                CallContext {
-                    caller: Caller::User(bowerbird_core::id::UserId::generate()),
-                },
-                LibraryUnmatchedInput::default(),
-            )
-            .await
-            .unwrap()
+            LibraryUnmatched::bare(&store)
+                .call(
+                    CallContext {
+                        caller: Caller::User(bowerbird_core::id::UserId::generate()),
+                    },
+                    LibraryUnmatchedInput::default(),
+                )
+                .await
+                .unwrap()
         };
 
         let first = call("Heimvideos", false).await.unwrap();
@@ -7416,12 +7524,10 @@ mod tests {
             ignore.call(context(), input)
         };
         let listed = || async {
-            let listed = LibraryUnmatched {
-                store: store.clone(),
-            }
-            .call(context(), LibraryUnmatchedInput::default())
-            .await
-            .unwrap();
+            let listed = LibraryUnmatched::bare(&store)
+                .call(context(), LibraryUnmatchedInput::default())
+                .await
+                .unwrap();
             let paths: Vec<_> = listed
                 .page
                 .items
@@ -7488,12 +7594,10 @@ mod tests {
             ignore.call(context(), input)
         };
         let listed = || async {
-            let listed = LibraryUnmatched {
-                store: store.clone(),
-            }
-            .call(context(), LibraryUnmatchedInput::default())
-            .await
-            .unwrap();
+            let listed = LibraryUnmatched::bare(&store)
+                .call(context(), LibraryUnmatchedInput::default())
+                .await
+                .unwrap();
             let paths: Vec<_> = listed
                 .page
                 .items
@@ -7595,12 +7699,10 @@ mod tests {
         assert_eq!((again.adopted, again.known), (0, 2), "{again:?}");
         assert_eq!(again.unmatched, 0, "{again:?}");
 
-        let listed = LibraryUnmatched {
-            store: store.clone(),
-        }
-        .call(context(), LibraryUnmatchedInput::default())
-        .await
-        .unwrap();
+        let listed = LibraryUnmatched::bare(&store)
+            .call(context(), LibraryUnmatchedInput::default())
+            .await
+            .unwrap();
         assert_eq!(listed.page.total, 0, "{listed:?}");
         assert_eq!(
             listed.ignored,

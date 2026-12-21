@@ -69,7 +69,12 @@ struct Library {
 impl Library {
     /// A Tracker finding `releases`, a 1080p Profile `hd`.
     fn new(releases: Vec<Release>) -> Self {
-        let world = World::new();
+        Self::deleting(releases, true)
+    }
+
+    /// As [`Self::new`], with `storage.delete_files_of_removed_titles` as given.
+    fn deleting(releases: Vec<Release>, delete_files: bool) -> Self {
+        let mut world = World::new();
         let profiles = common::profiles(json!({"hd": {
             "levels": [{ "resolution": "1080p" }],
             "choose_after": "0s",
@@ -81,12 +86,55 @@ impl Library {
             placer: Arc::new(FilePlacer),
             ..world.plugins()
         };
+        world.storage.delete_files_of_removed_titles = delete_files;
         let engine = world.engine(world.settings(), plugins);
         Self {
             world,
             engine,
             profiles,
         }
+    }
+
+    fn on_disk(&self, relative: &str) -> bool {
+        self.world.path("films").join(relative).exists()
+    }
+
+    /// The Title's live files, by path.
+    async fn held(&self, title_id: &TitleId) -> Vec<Value> {
+        let got = self
+            .call("title_get", json!({ "title_id": title_id }))
+            .await;
+        (got["media_files"].as_array().unwrap().iter())
+            .map(|file| file["path"].clone())
+            .collect()
+    }
+
+    /// `library_unmatched`'s `extra_video` rows: path, and each file's path and Title.
+    async fn extras(&self) -> Vec<Value> {
+        let listed = (self.call("library_unmatched", json!({ "reasons": ["extra_video"] }))).await;
+        (listed["items"].as_array().unwrap().iter())
+            .map(|item| {
+                let files: Vec<Value> = (item["files"].as_array().into_iter().flatten())
+                    .map(|file| {
+                        json!([
+                            file["path"],
+                            file["title_id"].is_string(),
+                            file["resolution"]
+                        ])
+                    })
+                    .collect();
+                json!([item["path"], files])
+            })
+            .collect()
+    }
+
+    /// The paths waiting in the Unmatched tab and those set aside.
+    async fn unmatched(&self) -> (Vec<Value>, Value) {
+        let listed = self.call("library_unmatched", json!({})).await;
+        let waiting = (listed["items"].as_array().unwrap().iter())
+            .map(|item| item["path"].clone())
+            .collect();
+        (waiting, listed["ignored"]["films"].clone())
     }
 
     /// A held film listed `listed` minutes, its one file `video` at `relative`.
@@ -122,10 +170,19 @@ impl Library {
         let context = CallContext {
             caller: Caller::User(UserId::generate()),
         };
-        (self.world.registry_with(&self.profiles, &self.engine))
-            .call(context, operation, input)
-            .await
-            .unwrap()
+        let mut registry = self.world.registry_with(&self.profiles, &self.engine);
+        bowerbird_library::register(
+            &mut registry,
+            &self.world.store,
+            &self.world.bus,
+            &self.world.library_config,
+            self.engine.library_scan(),
+            &Default::default(),
+            &bowerbird_wants::testing::no_remove_refused(),
+            &self.engine.facts_of(),
+        )
+        .unwrap();
+        registry.call(context, operation, input).await.unwrap()
     }
 
     /// The Title's findings as `title_list` serves them: kind, minutes found and listed, the
@@ -428,4 +485,152 @@ async fn replace_on_a_locked_title_places_only_a_file_that_passes_the_checks() {
         .await;
     assert_eq!(got["title"]["locked"], true, "still Locked");
     assert_eq!(library.findings(&title_id).await, Vec::<Value>::new());
+}
+
+const TIDE: &str = "Tide and Timber (2003)/Tide and Timber (2003).mkv";
+const TIDE_DVD: &str = "Tide and Timber (2003)/Tide and Timber (2003) DVD.mkv";
+
+/// Tide and Timber held, and a second, smaller video in its folder: the Unmatched tab
+/// lists the second beside the held one.
+async fn tide_and_timber(library: &Library) -> TitleId {
+    let mut larger = mkv(131 * MINUTE);
+    larger.extend(vec![0; 4096]);
+    let title_id = library
+        .film("Tide and Timber", 2003, 131, TIDE, larger)
+        .await;
+    library.write(TIDE_DVD, mkv(131 * MINUTE));
+    library.scan().await;
+    assert_eq!(
+        library.extras().await,
+        [json!([
+            TIDE_DVD,
+            [[TIDE, true, "1080p"], [TIDE_DVD, false, "480p"]]
+        ])],
+        "the second video, beside the held file"
+    );
+    title_id
+}
+
+fn keep(kept: &str, dropped: &str) -> Value {
+    json!([{
+        "kind": "file.keep",
+        "keep": { "media_path_id": "films", "path": kept },
+        "drop": [{ "media_path_id": "films", "path": dropped }],
+    }])
+}
+
+/// #3078: Keep this on the held file of a film with a second video. With deleting on, the
+/// second is deleted; with it off, it stays on disk, ignored, and no scan lists it again.
+///
+/// Mutation: `keep`'s `guard::clear_unrecorded` arm keeping the file: it stays on disk with
+/// deleting on.
+#[tokio::test(start_paused = true)]
+async fn keeping_the_held_film_drops_the_second_video() {
+    for deleting in [true, false] {
+        let library = Library::deleting(Vec::new(), deleting);
+        let title_id = tide_and_timber(&library).await;
+        library.apply(keep(TIDE, TIDE_DVD)).await;
+        library.scan().await;
+        assert_eq!(
+            library.held(&title_id).await,
+            [json!(TIDE)],
+            "{deleting}"
+        );
+        assert_eq!(library.on_disk(TIDE_DVD), !deleting, "{deleting}");
+        let ignored = if deleting {
+            json!(null)
+        } else {
+            json!([TIDE_DVD])
+        };
+        assert_eq!(
+            library.unmatched().await,
+            (Vec::new(), ignored),
+            "{deleting}"
+        );
+    }
+}
+
+/// #3078: Keep this on the second video makes it the film's file. The held file is deleted
+/// with deleting on; with it off, it stays on disk and no scan takes it in again.
+///
+/// Mutation: `keep` recording nothing for a kept video the Library did not hold: the film
+/// holds no file.
+#[tokio::test(start_paused = true)]
+async fn keeping_the_second_video_makes_it_the_films_file() {
+    for deleting in [true, false] {
+        let library = Library::deleting(Vec::new(), deleting);
+        let title_id = tide_and_timber(&library).await;
+        library.apply(keep(TIDE_DVD, TIDE)).await;
+        library.scan().await;
+        assert_eq!(
+            library.held(&title_id).await,
+            [json!(TIDE_DVD)],
+            "{deleting}"
+        );
+        assert_eq!(library.on_disk(TIDE), !deleting, "{deleting}");
+        let ignored = if deleting {
+            json!(null)
+        } else {
+            json!([TIDE])
+        };
+        assert_eq!(
+            library.unmatched().await,
+            (Vec::new(), ignored),
+            "{deleting}"
+        );
+    }
+}
+
+/// #3078: a duplicate kept apart by a `not_merged` lists both files. Keep this on one side
+/// takes the other Title's file out, deleted or ignored as the setting says; that Title,
+/// left with no file, is removed, and the Warning closes.
+///
+/// Mutation: `keep` skipping the removal of a Title left with no file: the other Title is
+/// still listed.
+#[tokio::test(start_paused = true)]
+async fn keeping_one_side_of_a_not_merged_pair_removes_the_other() {
+    const ONE: &str = "Evergreen Nora Quill (2017)/Evergreen Nora Quill (2017).mkv";
+    const OTHER: &str = "Nora Quill - Evergreen (2017)/Nora Quill - Evergreen (2017).mkv";
+    for deleting in [true, false] {
+        let library = Library::deleting(Vec::new(), deleting);
+        let one = (library.film("Evergreen Nora Quill", 2017, 70, ONE, mkv(70 * MINUTE))).await;
+        let other =
+            (library.film("Nora Quill: Evergreen", 2017, 70, OTHER, mkv(70 * MINUTE))).await;
+        library.scan().await;
+        let (a, b) = (one.clone(), other.clone());
+        (library.world.store)
+            .call(move |c| warning::not_merged(c, &a, &b, "both hold files", "not merged".into()))
+            .await
+            .unwrap();
+        let listed = library.call("title_list", json!({ "held": true })).await;
+        let row = (listed["items"].as_array().unwrap().iter())
+            .find(|row| row["title"]["id"] == json!(one))
+            .unwrap();
+        let files: Vec<Value> = (row["findings"][0]["files"].as_array().unwrap().iter())
+            .map(|file| json!([file["path"], file["title_id"], file["resolution"]]))
+            .collect();
+        assert_eq!(
+            files,
+            [json!([ONE, one, "1080p"]), json!([OTHER, other, "1080p"])],
+            "both files"
+        );
+        library.apply(keep(ONE, OTHER)).await;
+        library.scan().await;
+        assert_eq!(
+            library.findings(&one).await,
+            Vec::<Value>::new(),
+            "{deleting}"
+        );
+        assert_eq!(library.held(&one).await, [json!(ONE)], "{deleting}");
+        let got = library
+            .call("title_get", json!({ "title_id": other }))
+            .await;
+        assert_eq!(got["title"]["removed"], json!(true), "{deleting}");
+        assert_eq!(library.on_disk(OTHER), !deleting, "{deleting}");
+        let open = (library.world.store)
+            .call(|c| warning::not_merged_pairs(c))
+            .await
+            .unwrap();
+        assert_eq!(open, Vec::new(), "{deleting}");
+    }
 }

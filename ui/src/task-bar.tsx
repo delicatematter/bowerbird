@@ -5,34 +5,11 @@ import { Bar, toOperationError, useLoad, When } from "./common";
 import { Help } from "./help";
 import { MoreOnScroll, usePagedList } from "./paged-list";
 import type { LiveMessage } from "./live";
-import type { Task, TaskChange, TaskListOutput } from "./types";
-import { SEARCHING, TASK_WORDS, shownError } from "./words";
+import type { Task, TaskListOutput } from "./types";
+import { SEARCHING, TASK_WORDS, changeWords, shownError } from "./words";
 
 const tasksChanged = (change: LiveMessage) => change.kind === "nudge" && change.nudge.name === "task";
 
-
-function changeWords(change: TaskChange): string {
-  switch (change.kind) {
-    case "title.set_profile":
-      return `Profile ${change.profile_id}`;
-    case "title.set_locked":
-      return change.locked ? "Lock" : "Unlock";
-    case "file.move":
-      return `Move to ${change.media_path_id}`;
-    case "title.remove":
-      return "Remove";
-    case "file.replace":
-      return "Replace";
-    case "file.ignore":
-      return change.ignored ? "Ignore" : "Unignore";
-    case "title.refresh":
-      return "Refresh";
-    case "title.search":
-      return "Search";
-    case "media_path.scan":
-      return "Scan";
-  }
-}
 
 export function TaskBar() {
   const run = useLoad("task_list:bar", () => call<TaskListOutput>("task_list", { limit: 1 }), tasksChanged);

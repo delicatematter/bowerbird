@@ -385,6 +385,7 @@ fn app(
         engine.library_scan(),
         &statting,
         &media_path_remove_refused_of(config.clone(), library_config.clone()),
+        &engine.facts_of(),
     )?;
     let jellyfin_sinks = config.kind::<bowerbird::events::JellyfinSink>()?;
     let plex_servers = config.kind::<bowerbird::events::PlexServer>()?;

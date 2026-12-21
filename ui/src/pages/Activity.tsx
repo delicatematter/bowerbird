@@ -335,6 +335,7 @@ export const EVENTS: Record<EventName, Described> = {
   library_adopted: { label: "Adopted", group: "library" },
   library_ignored: { label: "Ignored", group: "library" },
   library_unignored: { label: "Unignored", group: "library" },
+  file_kept: { label: "Kept", group: "library" },
   feed_gap: { label: "Feed gap", group: "trackers" },
   sign_in_hold_cleared: { label: "Sign-in hold cleared", group: "trackers" },
   sink_failing: { label: "Sink failing", group: "settings" },
@@ -415,6 +416,7 @@ function foldTitle(event: LoggedEvent): Title | undefined {
   switch (event.name) {
     case "title_changed":
     case "title_removed":
+    case "file_kept":
       return event.title;
     case "want_added":
     case "want_matched":
@@ -799,6 +801,13 @@ function describe(event: LoggedEvent, who: Who) {
       return (
         <>
           {who(event.by)} ignored <code>{event.path}</code> in <b>{event.media_path_id}</b>
+        </>
+      );
+    case "file_kept":
+      return (
+        <>
+          {who(event.by)} kept <code>{event.path}</code> for <TitleName title={event.title} />
+          {event.files_deleted ? ", other deleted" : ", other ignored"}
         </>
       );
     case "library_unignored":

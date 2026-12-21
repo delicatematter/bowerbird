@@ -1319,6 +1319,24 @@ pub fn close_not_merged_of(
     ids.iter().map(|id| close(connection, id)).collect()
 }
 
+/// Closes the open `not_merged` of `one` and `other`, raised about either.
+pub fn close_not_merged_between(
+    connection: &Connection,
+    one: &TitleId,
+    other: &TitleId,
+) -> Result<Vec<LoggedEvent>, StoreError> {
+    let mut logged = Vec::new();
+    for (about, named) in [(one, other), (other, one)] {
+        let subject = Subject::Title(about.clone());
+        for id in open_ids(connection, &subject, WarningKind::NotMerged)? {
+            if read(connection, &id)?.title_ids.contains(named) {
+                logged.push(close(connection, &id)?);
+            }
+        }
+    }
+    Ok(logged)
+}
+
 /// The Indexers with an open `indexer_failing` (a closed Warning is deleted).
 pub fn failing_indexers(connection: &Connection) -> Result<Vec<IndexerId>, StoreError> {
     indexers_warned(connection, WarningKind::IndexerFailing)

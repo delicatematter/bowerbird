@@ -3,16 +3,23 @@
 //! judgment of its own.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::sync::Arc;
 
 use bowerbird_core::id::{MediaFileId, MediaPathId, PartId, TitleId};
+use bowerbird_core::plugin::Parser;
 use bowerbird_core::store::StoreError;
-use bowerbird_core::{Incomplete, LibraryPath, text_enum};
+use bowerbird_core::{
+    Facts, HdrSeen, Incomplete, Language, Library, LibraryPath, LoggedEvent, PartState, Resolution,
+    text_enum,
+};
+use bowerbird_rules::parser::{FilmParser, ShowParser};
 use bowerbird_wants::{want, warning};
 use rusqlite::Connection;
 use schemars::JsonSchema;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
-use crate::media_file::{self, MediaFile};
+use crate::guard::{self, Clearance, Cleared, Guard};
+use crate::media_file::{self, MediaFile, NewMediaFile};
 
 text_enum! {
     /// What is wrong with a held file.
@@ -25,8 +32,8 @@ text_enum! {
         Unreadable = "unreadable",
         /// No audio track, or only commentary (5.43's rule on a held file).
         NoAudio = "no_audio",
-        /// Another Title holds one of its Title's ids and the two could not merge: an open
-        /// `not_merged` names them.
+        /// Another Title holds one of its Title's ids and a file for the same film or
+        /// episode, and the two could not merge: an open `not_merged` names them.
         Duplicate = "duplicate",
     }
 }
@@ -47,16 +54,69 @@ pub struct Finding {
     pub reason: Option<String>,
     /// `duplicate`: the other Title's name and year.
     pub other: Option<String>,
+    /// `duplicate`: this file, then the other Title's files for the same film or episode.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<FileCopy>,
     /// A person set the file's findings aside; it no longer counts.
     pub ignored: bool,
 }
 
+/// One of two files for one film or episode, with what `file.keep` weighs it by (#3078).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct FileCopy {
+    pub media_path_id: MediaPathId,
+    pub path: LibraryPath,
+    /// The Title it is a file of; none for a video the Library does not hold.
+    pub title_id: Option<TitleId>,
+    pub bytes: u64,
+    pub resolution: Option<Resolution>,
+    /// None without a Profile to read it under.
+    pub hdr: Option<HdrSeen>,
+    /// The language it is heard in, as a comparison reads it.
+    pub language: Option<Language>,
+    /// Its Score under its Title's Profile, as a held file ranks against a Release.
+    pub score: Option<i64>,
+}
+
+/// How the Part's Title's Profile reads `file` as a held file: the engine's `held_facts`.
+/// None without a Profile.
+pub type FactsOf = Arc<
+    dyn Fn(&Connection, &PartId, &MediaFile) -> Result<Option<Facts>, StoreError> + Send + Sync,
+>;
+
+impl FileCopy {
+    pub fn of(
+        connection: &Connection,
+        facts_of: &FactsOf,
+        file: &MediaFile,
+        title_id: Option<TitleId>,
+    ) -> Result<Self, StoreError> {
+        let facts = facts_of(connection, &file.part_id, file)?;
+        Ok(Self {
+            media_path_id: file.media_path_id.clone(),
+            path: file.path.clone(),
+            title_id,
+            bytes: file.bytes,
+            resolution: (facts.as_ref())
+                .and_then(|facts| facts.resolution)
+                .or(file.quality.resolution),
+            hdr: facts.as_ref().map(|facts| facts.hdr),
+            language: facts.as_ref().map(|facts| facts.language),
+            score: facts.and_then(|facts| facts.score).map(|score| score.total),
+        })
+    }
+}
+
 /// Each Title's findings, its files in path order. A file that will not open is left out: as
 /// 8.1 says, that is most often a mount, not a broken file.
+/// A not-merged other Title: its name and its live files by Spot.
+type Other = (String, Vec<(Spot, MediaFile)>);
+
 pub fn findings(
     connection: &Connection,
     title_ids: &[&TitleId],
     listed: &media_file::Listed,
+    facts_of: &FactsOf,
 ) -> Result<HashMap<TitleId, Vec<Finding>>, StoreError> {
     let files = media_file::found_of_titles(connection, title_ids)?;
     let title_of = titles_of_parts(connection, &files)?;
@@ -69,7 +129,7 @@ pub fn findings(
     }
     let ignored = ignored_of(connection, &files)?;
     let mut found: Vec<(TitleId, Finding)> = Vec::new();
-    let mut add = |file: &MediaFile, kind, minutes: Option<(u32, u32)>, reason, other| {
+    let mut add = |file: &MediaFile, kind, minutes: Option<(u32, u32)>, reason, other, files| {
         let Some(title_id) = title_of.get(&file.part_id) else {
             return;
         };
@@ -88,6 +148,7 @@ pub fn findings(
                 listed_minutes: minutes.map(|(_, listed)| listed),
                 reason,
                 other,
+                files,
                 ignored: ignored.contains(&(&file.media_path_id, &file.path)),
             },
         ));
@@ -117,36 +178,52 @@ pub fn findings(
                     Some((minutes(found.as_secs()), listed_minutes)),
                     None,
                     None,
+                    Vec::new(),
                 ),
                 Incomplete::CannotOpen => {}
-                why => add(file, FindingKind::Unreadable, None, Some(why.words()), None),
+                why => add(
+                    file,
+                    FindingKind::Unreadable,
+                    None,
+                    Some(why.words()),
+                    None,
+                    Vec::new(),
+                ),
             }
         }
         for judged in longer {
             if let Some(file) = row(&judged.path) {
                 let found = minutes(judged.why.found.as_secs());
                 let minutes = Some((found, judged.why.listed_minutes));
-                add(file, FindingKind::Long, minutes, None, None);
+                add(file, FindingKind::Long, minutes, None, None, Vec::new());
             }
         }
     }
     for file in first.values() {
         if let Some(why) = file.tracks.as_ref().and_then(|tracks| tracks.no_audio()) {
-            add(file, FindingKind::NoAudio, None, Some(why), None);
+            add(
+                file,
+                FindingKind::NoAudio,
+                None,
+                Some(why),
+                None,
+                Vec::new(),
+            );
         }
     }
     let asked: HashSet<&TitleId> = title_ids.iter().copied().collect();
-    let mut others: HashMap<&TitleId, Vec<String>> = HashMap::new();
+    let mut others: HashMap<&TitleId, Vec<Other>> = HashMap::new();
     let pairs = warning::not_merged_pairs(connection)?;
     for (one, other) in &pairs {
         for (this, that) in [(one, other), (other, one)] {
             if asked.contains(this) {
-                let that = want::title(connection, that)?;
-                let named = match that.year {
-                    Some(year) => format!("{} {year}", that.name),
-                    None => that.name,
+                let title = want::title(connection, that)?;
+                let named = match title.year {
+                    Some(year) => format!("{} {year}", title.name),
+                    None => title.name,
                 };
-                others.entry(this).or_default().push(named);
+                let held = spotted(connection, media_file::live_of_title(connection, that)?)?;
+                others.entry(this).or_default().push((named, held));
             }
         }
     }
@@ -154,13 +231,35 @@ pub fn findings(
         let Some(title_id) = title_of.get(&file.part_id) else {
             continue;
         };
-        for other in others.get(title_id).into_iter().flatten() {
+        let Some(others) = others.get(title_id) else {
+            continue;
+        };
+        let spot = Spot::of(&want::part(connection, &file.part_id)?);
+        for (named, held) in others {
+            let same: Vec<&MediaFile> = (held.iter())
+                .filter(|(at, _)| *at == spot)
+                .map(|(_, held)| held)
+                .collect();
+            if same.is_empty() {
+                continue;
+            }
+            let mut files = vec![FileCopy::of(
+                connection,
+                facts_of,
+                file,
+                Some(title_id.clone()),
+            )?];
+            for held in same {
+                let owner = want::part(connection, &held.part_id)?.title_id;
+                files.push(FileCopy::of(connection, facts_of, held, Some(owner))?);
+            }
             add(
                 file,
                 FindingKind::Duplicate,
                 None,
                 None,
-                Some(other.clone()),
+                Some(named.clone()),
+                files,
             );
         }
     }
@@ -178,6 +277,32 @@ pub fn findings(
         });
     }
     Ok(by_title)
+}
+
+/// Where a Part sits: a film's one Part, or an episode by season and number. Two Titles'
+/// Parts at one spot are the same film or episode.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Spot(Option<u32>, Option<u32>);
+
+impl Spot {
+    fn of(part: &bowerbird_core::Part) -> Self {
+        Self(part.season, part.number)
+    }
+}
+
+/// Each file's first row, by path, with its Part's spot.
+fn spotted(
+    connection: &Connection,
+    files: Vec<MediaFile>,
+) -> Result<Vec<(Spot, MediaFile)>, StoreError> {
+    let mut seen = HashSet::new();
+    let mut spotted = Vec::new();
+    for file in files {
+        if seen.insert((file.media_path_id.clone(), file.path.clone())) {
+            spotted.push((Spot::of(&want::part(connection, &file.part_id)?), file));
+        }
+    }
+    Ok(spotted)
 }
 
 fn minutes(seconds: u64) -> u32 {
@@ -278,4 +403,182 @@ pub(crate) fn replace_asked_of_part(
         [part_id],
         |row| row.get(0),
     )?)
+}
+
+/// A file by where it is: one the Library holds or a video beside it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct FileAt {
+    pub media_path_id: MediaPathId,
+    pub path: LibraryPath,
+}
+
+/// What [`keep`] did, for its caller to finish once the transaction commits.
+#[derive(Debug, Default)]
+pub struct Kept {
+    /// The kept file's Title.
+    pub title_id: Option<TitleId>,
+    /// Files to delete with [`guard::delete`].
+    pub cleared: Vec<Cleared>,
+    /// The Titles a drop left with no file, removed.
+    pub removed: Vec<TitleId>,
+    pub logged: Vec<LoggedEvent>,
+}
+
+/// `file.keep` (#3078): `kept` becomes the file of its film or episode and each of `dropped`
+/// leaves the Library. With a `guard`, `storage.delete_files_of_removed_titles` is on and a dropped file
+/// is deleted; without, it is marked gone and its path ignored, so no scan takes it in again.
+/// A video the Library did not hold, kept, is recorded for the dropped files' Parts. A Part
+/// of another Title that loses its file is skipped, so nothing searches for it; a Title left
+/// with no file is removed, and the `not_merged` of the two closes. `Err` names a refusal;
+/// nothing changes then.
+pub fn keep(
+    connection: &Connection,
+    library: &Library,
+    guard: Option<&Guard>,
+    kept: &FileAt,
+    dropped: &[FileAt],
+    by: &str,
+) -> Result<Result<Kept, String>, StoreError> {
+    if dropped.is_empty() || dropped.contains(kept) {
+        return Ok(Err("drops no other file".to_owned()));
+    }
+    let kept_rows = media_file::live_rows_at(connection, &kept.media_path_id, &kept.path)?;
+    let mut dropped_rows = Vec::new();
+    let mut unrecorded = Vec::new();
+    for at in dropped {
+        let rows = media_file::live_rows_at(connection, &at.media_path_id, &at.path)?;
+        if rows.is_empty() {
+            unrecorded.push(at);
+        }
+        dropped_rows.extend(rows);
+    }
+    let Some(first) = kept_rows.first().or(dropped_rows.first()) else {
+        return Ok(Err("neither file is in the Library".to_owned()));
+    };
+    let title_id = want::part(connection, &first.part_id)?.title_id;
+    let spot = Spot::of(&want::part(connection, &first.part_id)?);
+    for row in &dropped_rows {
+        if Spot::of(&want::part(connection, &row.part_id)?) != spot {
+            return Ok(Err(format!("{} is not the same film or episode", row.path)));
+        }
+    }
+    let mut done = Kept {
+        title_id: Some(title_id.clone()),
+        ..Kept::default()
+    };
+    if let Some(guard) = guard {
+        let going: Vec<MediaFileId> = dropped_rows.iter().map(|row| row.id.clone()).collect();
+        for row in &dropped_rows {
+            match guard::clear(connection, guard, &row.id, &row.part_id, &going)? {
+                Clearance::Delete(cleared) => done.cleared.push(cleared),
+                Clearance::Keep => {}
+                Clearance::Refused(reason) => return Ok(Err(reason)),
+            }
+        }
+        for at in &unrecorded {
+            match guard::clear_unrecorded(connection, guard, &at.media_path_id, &at.path)? {
+                Clearance::Delete(cleared) => done.cleared.push(cleared),
+                Clearance::Keep => {}
+                Clearance::Refused(reason) => return Ok(Err(reason)),
+            }
+            connection.execute(
+                "DELETE FROM library_unmatched WHERE media_path_id = ?1 AND path = ?2",
+                (at.media_path_id.as_str(), at.path.as_str()),
+            )?;
+        }
+    } else {
+        for at in dropped {
+            connection.execute(
+                "INSERT OR IGNORE INTO library_ignored (media_path_id, path) VALUES (?1, ?2)",
+                (at.media_path_id.as_str(), at.path.as_str()),
+            )?;
+        }
+    }
+    for row in &dropped_rows {
+        media_file::mark_gone(
+            connection,
+            &row.media_path_id,
+            std::slice::from_ref(&row.path),
+        )?;
+    }
+    if kept_rows.is_empty() {
+        let mut parts: Vec<&PartId> = dropped_rows.iter().map(|row| &row.part_id).collect();
+        parts.dedup();
+        for part_id in parts {
+            media_file::record(connection, &beside(connection, library, part_id, kept)?)?;
+        }
+        connection.execute(
+            "DELETE FROM library_unmatched WHERE media_path_id = ?1 AND path = ?2",
+            (kept.media_path_id.as_str(), kept.path.as_str()),
+        )?;
+    }
+    let mut losers: Vec<TitleId> = Vec::new();
+    for row in &dropped_rows {
+        let part = want::part(connection, &row.part_id)?;
+        if part.title_id == title_id {
+            continue;
+        }
+        want::set_part_state(connection, &part.id, PartState::Skipped)?;
+        if !losers.contains(&part.title_id) {
+            losers.push(part.title_id);
+        }
+    }
+    for loser in losers {
+        done.logged.extend(warning::close_not_merged_between(
+            connection, &title_id, &loser,
+        )?);
+        if media_file::live_of_title(connection, &loser)?.is_empty() {
+            done.logged
+                .extend(want::remove_title(connection, &loser, by)?.1);
+            done.removed.push(loser);
+        }
+    }
+    Ok(Ok(done))
+}
+
+/// The kept video as a new file of `part_id`: its size off disk, its quality from its name.
+/// Its headers are read by the next scan, as an adopted file's are.
+fn beside(
+    connection: &Connection,
+    library: &Library,
+    part_id: &PartId,
+    kept: &FileAt,
+) -> Result<NewMediaFile, StoreError> {
+    let bytes = (library.media_path(&kept.media_path_id))
+        .and_then(|media_path| std::fs::metadata(media_path.path.join(kept.path.as_str())).ok())
+        .map_or(0, |metadata| metadata.len());
+    beside_file(connection, part_id, kept, bytes)
+}
+
+/// A video beside `part_id`'s file as that Part's, its quality from its name.
+pub(crate) fn beside_file(
+    connection: &Connection,
+    part_id: &PartId,
+    at: &FileAt,
+    bytes: u64,
+) -> Result<NewMediaFile, StoreError> {
+    let part = want::part(connection, part_id)?;
+    let name = at
+        .path
+        .as_str()
+        .rsplit('/')
+        .next()
+        .unwrap_or(at.path.as_str());
+    let parsed = if part.season.is_some() {
+        ShowParser.parse_file(name)
+    } else {
+        FilmParser.parse_file(name)
+    };
+    Ok(NewMediaFile {
+        quality: parsed.quality,
+        revision: parsed.revision,
+        unchecked: media_file::unchecked_on_disk(&at.path),
+        ..NewMediaFile::new(
+            part_id.clone(),
+            at.media_path_id.clone(),
+            at.path.clone(),
+            bytes,
+        )
+    })
 }

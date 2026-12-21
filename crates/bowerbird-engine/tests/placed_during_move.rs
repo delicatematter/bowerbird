@@ -67,6 +67,7 @@ async fn a_download_finished_while_a_move_is_queued_is_placed_where_the_title_mo
         engine.library_scan(),
         &Statting::default(),
         &bowerbird_wants::testing::no_remove_refused(),
+        &engine.facts_of(),
     )
     .unwrap();
     let call = async |name: &str, input| {

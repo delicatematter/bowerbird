@@ -334,6 +334,8 @@ fn library_registry(world: &World) -> Registry {
         ),
         &Default::default(),
         &bowerbird_wants::testing::no_remove_refused(),
+        &(std::sync::Arc::new(|_: &_, _: &_, _: &_| Ok(None))
+            as bowerbird_library::doctor::FactsOf),
     )
     .unwrap();
     registry

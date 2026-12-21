@@ -10,6 +10,7 @@ import { ColumnTable } from "../columns";
 import { Comparisons } from "../comparison";
 import { Bar, Empty, ErrorBox, KindTag, Loading, Spinner, StatePill, Tags } from "../common";
 import { FieldError, UnitInput } from "../fields";
+import { FileCopies, atOf } from "../file-copies";
 import { GoActiveDialog } from "../go-active";
 import { Help } from "../help";
 import { ResetIconButton } from "../icons";
@@ -20,7 +21,7 @@ import { ReleaseTable, type ReleaseRowView } from "../release-table";
 import { Segment, Segmented } from "../segmented";
 import { Switch } from "../switch";
 import { TitleCard } from "../title-card";
-import type { Comparison, LevelSummary, PlannedChoice, ShadowPlanOutput, TitleSummary } from "../types";
+import type { Comparison, FileAt, FileCopy, LevelSummary, PlannedChoice, ShadowPlanOutput, TitleSummary } from "../types";
 import { GB as GB_UNIT, HOURS } from "../units";
 import { sizeLabel } from "../words";
 import sample from "./sample.json";
@@ -36,6 +37,16 @@ const TABLE_ROWS: { name: string; look?: string; seeders: number; bytes: number 
 ];
 
 const TONES = ["primary", "info", "accent", "attention", "error", "success", "result", "pending", "bad"] as const;
+
+const COPIES: FileCopy[] = [
+  { media_path_id: "movies", path: "Quiet Orchard (1931)/Quiet Orchard (1931) 1080p BluRay.mkv", title_id: "title_1", bytes: 11_700_000_000, resolution: "1080p", hdr: "sdr", language: "english", score: 540 },
+  { media_path_id: "movies", path: "Quiet Orchard (1931)/Quiet Orchard (1931).mkv", title_id: null, bytes: 4_300_000_000, resolution: "720p", hdr: "sdr", language: "english", score: 120 },
+];
+
+function KeepSample() {
+  const [kept, setKept] = useState<FileAt>();
+  return <FileCopies files={COPIES} kept={kept} onKeep={(file) => setKept(atOf(file))} />;
+}
 
 function Part({ name, from, children }: { name: string; from: string; children: ReactNode }) {
   return (
@@ -343,6 +354,9 @@ export function Components() {
               { key: "storage", head: "Storage change", figures: ["+44GB"] },
             ]}
           />
+        </Part>
+        <Part name="FileCopies" from="file-copies.tsx">
+          <KeepSample />
         </Part>
       </Section>
 

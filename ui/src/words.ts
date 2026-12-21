@@ -1,5 +1,6 @@
 // What a person reads: film, show, season, episode, never Title or Part.
 import type {
+  TaskChange,
   Finding,
   Audio,
   AudioTrack,
@@ -577,6 +578,32 @@ export const TASK_WORDS: Record<TaskState, string> = {
   canceled: "Canceled",
 };
 
+/** A Task's change in a word or two: `Unlock`, `Move to films`. */
+export function changeWords(change: TaskChange): string {
+  switch (change.kind) {
+    case "title.set_profile":
+      return `Profile ${change.profile_id}`;
+    case "title.set_locked":
+      return change.locked ? "Lock" : "Unlock";
+    case "file.move":
+      return `Move to ${change.media_path_id}`;
+    case "title.remove":
+      return "Remove";
+    case "file.replace":
+      return "Replace";
+    case "file.ignore":
+      return change.ignored ? "Ignore" : "Unignore";
+    case "file.keep":
+      return "Keep";
+    case "title.refresh":
+      return "Refresh";
+    case "title.search":
+      return "Search";
+    case "media_path.scan":
+      return "Scan";
+  }
+}
+
 export const hdrLabel = (hdr: Hdr | null | undefined) => (hdr ? HDR_WORDS[hdr] : undefined);
 
 /** A comparison's rows, in the order its table shows them. */
@@ -829,7 +856,11 @@ export function spanLabel(span: Span): string {
  * A Library Doctor finding as its constant and values: `short · 16 / 147 min`, `no_audio · no audio track`. The two
  * minutes share one unit so they read as a ratio, which `durationLabel` would split into hours.
  */
+/** Organize's duplicate and Unmatched's extra video: one case, one wording (#3078). */
+export const DUPLICATE_FILE = "Found duplicate file";
+
 export function findingWords(finding: Finding): string {
+  if (finding.kind === "duplicate") return DUPLICATE_FILE;
   const value =
     finding.found_minutes != null && finding.listed_minutes != null
       ? `${finding.found_minutes} / ${finding.listed_minutes} ${timeWord("m")}`
@@ -1198,7 +1229,7 @@ export const UNMATCHABLE_SHORT: Record<Unmatchable, string> = {
   no_video: "No video",
   titles_below: "Titles below",
   disc_folder: "Disc folder",
-  extra_video: "Second video",
+  extra_video: DUPLICATE_FILE,
   no_episode: "No episode number",
   no_show_folder: "Outside a show folder",
   not_utf8: "Name not UTF-8",

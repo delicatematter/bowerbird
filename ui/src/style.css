@@ -6323,6 +6323,26 @@ button.link.organizer-planned,
   color: var(--attention);
 }
 
+/* A duplicate's two files: the table sets the open row's height (Organizer.tsx measures it). */
+.organizer-file.organizer-copies {
+  height: auto;
+}
+
+/* Two files for one film or episode (file-copies.tsx): a long path ends in an ellipsis. */
+table.file-copies td {
+  white-space: nowrap;
+}
+
+table.file-copies .file-copies-path {
+  max-width: 560px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+table.file-copies button.link[aria-pressed="true"] {
+  color: var(--pending);
+}
+
 .organizer-row > .organizer-kind {
   display: flex;
   align-items: center;
@@ -6430,6 +6450,7 @@ button.link.organizer-planned,
 
 .off-target {
   color: var(--attention);
+  font-weight: 600;
 }
 
 .task-word {
