@@ -18,7 +18,7 @@ use bowerbird_core::plugin::{
 use bowerbird_core::{
     ErrorKind, OperationError, Part, PartState, Release, RemoveWhen, SeedingRule, Span, date,
 };
-use bowerbird_engine::{DownloadSettings, Engine, EngineSettings, Plugins, SeedingRules};
+use bowerbird_engine::{DownloadSettings, Engine, Plugins, SeedingRules, StorageSettings};
 use bowerbird_settings::Live;
 use bowerbird_wants::WantSettings;
 use bowerbird_wants::want;
@@ -108,13 +108,14 @@ async fn fetching(world: &World, setup: Setup) -> (Engine, WantId) {
         seeding_rules: setup.rules,
         ..default
     };
-    let settings = EngineSettings {
+    let storage = StorageSettings {
         take_files_it_cannot_check: setup.take_files_it_cannot_check,
-        ..world.settings()
+        ..world.storage.clone()
     };
     let engine = Engine::new(
-        Live::fixed(settings),
+        Live::fixed(world.settings()),
         Live::fixed(Default::default()),
+        Live::fixed(storage),
         Live::fixed(setup.downloads),
         Live::fixed(WantSettings::default()),
         Live::fixed(world.indexer_settings.clone()),
@@ -572,11 +573,7 @@ async fn refused_then_twin(
         }),
         ..world.plugins()
     };
-    let settings = EngineSettings {
-        take_files_it_cannot_check: true,
-        ..world.settings()
-    };
-    let engine = world.engine(settings, plugins);
+    let engine = world.engine(world.settings(), plugins);
     let (want, _) = world
         .matched_film("Heron", 2020, "up", PartState::Missing, None)
         .await;
@@ -840,6 +837,7 @@ async fn picked(world: &World) -> (Engine, WantId, i64) {
     let engine = Engine::new(
         Live::fixed(world.settings()),
         Live::fixed(Default::default()),
+        Live::fixed(world.storage.clone()),
         Live::fixed(downloads),
         Live::fixed(WantSettings::default()),
         Live::fixed(world.indexer_settings.clone()),

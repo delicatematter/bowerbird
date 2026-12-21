@@ -148,7 +148,7 @@ fn unmet(profile: &CompiledProfile, quality: &Quality, measured: Measured) -> Op
     ))
 }
 
-/// A video whose container is not read, once `engine.take_files_it_cannot_check` allows it: its size
+/// A video whose container is not read, once `storage.take_files_it_cannot_check` allows it: its size
 /// must still meet a Level of the Profile. `Err` is why the Release is refused.
 pub(crate) fn size_only(
     why: Unchecked,

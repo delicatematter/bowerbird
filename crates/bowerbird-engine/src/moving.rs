@@ -1270,6 +1270,7 @@ pub(crate) mod testing {
         let engine = Engine::new(
             Live::fixed(EngineSettings::default()),
             Live::fixed(Default::default()),
+            Live::fixed(Default::default()),
             Live::fixed(DownloadSettings::default()),
             Live::fixed(bowerbird_wants::WantSettings::default()),
             Live::fixed(TrackerSettings::default()),

@@ -17,9 +17,7 @@ use bowerbird_core::Release;
 use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::id::IndexerId;
 use bowerbird_core::plugin::{ClientDownloadId, DownloadFile, IndexerProtocol};
-use bowerbird_engine::{
-    Engine, EngineSettings, Indexers, Job, MatchingSettings, Plugins, StepResult,
-};
+use bowerbird_engine::{Engine, Indexers, Job, MatchingSettings, Plugins, StepResult};
 use bowerbird_files::placer::FilePlacer;
 use common::{World, release_from};
 
@@ -49,7 +47,7 @@ fn scene(found: Vec<Release>) -> Scene {
 }
 
 fn scene_matching(found: Vec<Release>, matching: MatchingSettings) -> Scene {
-    let world = World::with_media_paths(|dir| vec![("media", dir.join("media"))]);
+    let mut world = World::with_media_paths(|dir| vec![("media", dir.join("media"))]);
     let indexers: Arc<Indexers> = Arc::new(move || {
         let indexer: Arc<dyn IndexerProtocol> = FakeFeed::finding(found.clone());
         BTreeMap::from([(IndexerId::new("fake"), indexer)])
@@ -65,10 +63,8 @@ fn scene_matching(found: Vec<Release>, matching: MatchingSettings) -> Scene {
         placer: Arc::new(FilePlacer),
         ..world.plugins()
     };
-    let settings = EngineSettings {
-        take_files_it_cannot_check: false,
-        ..world.settings()
-    };
+    world.storage.take_files_it_cannot_check = false;
+    let settings = world.settings();
     let library_config = world.library_config.clone();
     let engine = world.engine_matching(world.mode, settings, plugins, library_config, matching);
     Scene { world, engine }

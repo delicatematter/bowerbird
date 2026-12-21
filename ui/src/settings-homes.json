@@ -1,6 +1,6 @@
 {
   "storage": {
-    "settings": ["engine.delete_files_of_removed_titles", "engine.take_files_it_cannot_check"],
+    "settings": ["storage.delete_files_of_removed_titles", "storage.take_files_it_cannot_check"],
     "config": ["library"]
   },
   "tuner": {

@@ -14,7 +14,7 @@ use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::id::{IndexerId, PartId, WantId};
 use bowerbird_core::plugin::{ClientDownloadId, DownloadFile, IndexerProtocol};
 use bowerbird_core::{PartState, Release};
-use bowerbird_engine::{Engine, EngineSettings, Indexers, Plugins, StepResult};
+use bowerbird_engine::{Engine, Indexers, Plugins, StepResult};
 use bowerbird_files::placer::FilePlacer;
 use common::{World, release_from};
 
@@ -39,7 +39,7 @@ struct Hunt {
 }
 
 fn hunt(found: Vec<Release>) -> Hunt {
-    let world = World::with_media_paths(|dir| vec![("media", dir.join("media"))]);
+    let mut world = World::with_media_paths(|dir| vec![("media", dir.join("media"))]);
     let indexers: Arc<Indexers> = Arc::new(move || {
         let indexer: Arc<dyn IndexerProtocol> = FakeFeed::finding(found.clone());
         BTreeMap::from([(IndexerId::new("fake"), indexer)])
@@ -55,11 +55,8 @@ fn hunt(found: Vec<Release>) -> Hunt {
         placer: Arc::new(FilePlacer),
         ..world.plugins()
     };
-    let settings = EngineSettings {
-        take_files_it_cannot_check: false,
-        ..world.settings()
-    };
-    let engine = world.engine(settings, plugins);
+    world.storage.take_files_it_cannot_check = false;
+    let engine = world.engine(world.settings(), plugins);
     Hunt { world, engine }
 }
 

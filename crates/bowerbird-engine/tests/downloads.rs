@@ -61,6 +61,7 @@ async fn downloading(
     let engine = Engine::new(
         Live::fixed(world.settings()),
         Live::fixed(Default::default()),
+        Live::fixed(world.storage.clone()),
         Live::fixed(DownloadSettings::default()),
         Live::fixed(WantSettings::default()),
         Live::fixed(world.indexer_settings.clone()),
@@ -570,6 +571,7 @@ async fn with_nothing_in_fetch_an_open_page_asks_nothing() {
     let engine = Engine::new(
         Live::fixed(world.settings()),
         Live::fixed(Default::default()),
+        Live::fixed(world.storage.clone()),
         Live::fixed(DownloadSettings::default()),
         Live::fixed(WantSettings::default()),
         Live::fixed(world.indexer_settings.clone()),

@@ -79,14 +79,14 @@ No settings key held a size or a share. A Profile written with an old key is rew
 | Library `adopted_profile` | `profile_for_files_found_on_disk` |
 | Library `adopted_follow` | `get_new_episodes_of_shows_found_on_disk` |
 | Library `max_gone` | `ask_before_dropping_more_than` |
-| `engine.delete_removed_files` | `engine.delete_files_of_removed_titles` |
-| `engine.place_unchecked` | `engine.take_files_it_cannot_check` |
+| `engine.delete_removed_files` | `storage.delete_files_of_removed_titles` |
+| `engine.place_unchecked` | `storage.take_files_it_cannot_check` |
 | Tracker `searching.feed` | `searching.check_new_releases` |
 | Tracker `searching.max_pages` | `searching.result_pages_per_search` |
 | Tracker `searching.used_for` | `searching.search_for` |
 | Tracker `searching.priority` | removed |
 
-An older key on disk is left out as unknown, and its Warning names it; its value is set again by hand. Activity's change lines keep the key they recorded. A scan refusal keeps `max_gone`, its stored name.
+The two file switches left `engine` for their own `storage` section, shown on Settings > Storage. An older key on disk is left out as unknown, and its Warning names it; its value is set again by hand. Activity's change lines keep the key they recorded. A scan refusal keeps `max_gone`, its stored name.
 **Over:** a rename at start, as #1217 did.
 **Because:** setting them again once costs less than a rewrite step kept forever.
 

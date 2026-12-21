@@ -14,7 +14,7 @@ use bowerbird_core::fake::{FakeFeed, FakeMetadataSource};
 use bowerbird_core::id::UserId;
 use bowerbird_core::plugin::{IndexerProtocol, MetadataSource};
 use bowerbird_core::{CallContext, Caller, Language, PartState, Release, RuledOut, Tag, TagOrigin};
-use bowerbird_engine::{EngineSettings, Plugins};
+use bowerbird_engine::Plugins;
 use bowerbird_rules::{LANGUAGES, NAME_RULES};
 use bowerbird_wants::{tag, want};
 use common::{Uncached, World};
@@ -108,11 +108,11 @@ fn same_pill(pill: Option<&str>, verdict: &Verdict) -> bool {
 /// fails on the plain name. The pick list's pill not naming the language, or without
 /// `audio`, fails on `ITA`. Its `reason` left null fails on `ITA`. The pill naming only the
 /// first language held fails on `ITA.GER`. The Check judging untold only an empty
-/// `languages` fails on `MULTi`. `release_explain` reading `engine.take_files_it_cannot_check` the other way
+/// `languages` fails on `MULTi`. `release_explain` reading `storage.take_files_it_cannot_check` the other way
 /// fails on the disc name.
 #[tokio::test]
 async fn every_reader_gives_one_verdict_and_reason() {
-    let world = World::new();
+    let mut world = World::new();
     let tracker = FakeFeed::finding(NAMES.into_iter().map(listed).collect());
     let metadata = Arc::new(Uncached::new(Arc::new(FakeMetadataSource::default())));
     let profiles = common::profiles(json!({"hd": {
@@ -126,11 +126,8 @@ async fn every_reader_gives_one_verdict_and_reason() {
         ..world.plugins()
     };
     // A disc image is ruled out only while this is off.
-    let settings = EngineSettings {
-        take_files_it_cannot_check: false,
-        ..world.settings()
-    };
-    let engine = world.engine(settings, plugins);
+    world.storage.take_files_it_cannot_check = false;
+    let engine = world.engine(world.settings(), plugins);
     let (want, part_id) = world
         .matched_film("Glass Orchard", 2019, "hd", PartState::Missing, Some(120))
         .await;

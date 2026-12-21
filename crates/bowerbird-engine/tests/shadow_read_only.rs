@@ -186,13 +186,12 @@ async fn in_shadow_a_want_on_a_read_only_media_path_is_added() {
 /// A held Title on the read-only Media path, with `delete_files_of_removed_titles` as given, or its
 /// default.
 async fn remove_held(delete: Option<bool>) -> (World, Result<Value, OperationError>) {
-    let world = read_only_shadow().await;
+    let mut world = read_only_shadow().await;
     let feed = FakeFeed::new(false);
-    let mut settings = world.settings();
     if let Some(delete) = delete {
-        settings.delete_files_of_removed_titles = delete;
+        world.storage.delete_files_of_removed_titles = delete;
     }
-    let engine = engine(&world, &feed, settings);
+    let engine = engine(&world, &feed, world.settings());
     let registry = world.registry_with(&hd(), &engine);
     let (want, part) = world
         .matched_film("Paper Lanterns", 2025, "hd", PartState::Available, None)

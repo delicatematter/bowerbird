@@ -67,6 +67,7 @@ impl World {
                 bowerbird_engine::decide_of(
                     store.clone(),
                     engine_settings.clone(),
+                    bowerbird_settings::Live::fixed(Default::default()),
                     bowerbird_settings::Live::fixed(bowerbird_engine::MatchingSettings::default()),
                     std::sync::Arc::new(std::collections::BTreeMap::new),
                     profiles.clone(),
@@ -77,6 +78,7 @@ impl World {
             ),
             (
                 engine_settings,
+                bowerbird_settings::Live::fixed(Default::default()),
                 bowerbird_settings::Live::fixed(bowerbird_engine::MatchingSettings::default()),
             ),
         )

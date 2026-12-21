@@ -21,7 +21,7 @@ use bowerbird_core::PartState;
 use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::id::{JellyfinSinkId, TitleId};
 use bowerbird_core::plugin::{ClientDownloadId, DownloadFile};
-use bowerbird_engine::{Engine, EngineSettings, Plugins};
+use bowerbird_engine::{Engine, Plugins};
 use bowerbird_files::placer::FilePlacer;
 use bowerbird_http::HttpClient;
 use bowerbird_wants::want::Commit;
@@ -63,7 +63,7 @@ struct Told {
 /// A film Want and a sink telling Jellyfin at `url`, which sees the `films` Media path as
 /// `/media/films`.
 async fn told(url: &str) -> Told {
-    let world = World::new();
+    let mut world = World::new();
     let plugins = Plugins {
         indexers: common::indexers(vec![(
             "fake",
@@ -79,11 +79,8 @@ async fn told(url: &str) -> Told {
         placer: Arc::new(FilePlacer),
         ..world.plugins()
     };
-    let settings = EngineSettings {
-        delete_files_of_removed_titles: true,
-        ..world.settings()
-    };
-    let engine = world.engine(settings, plugins);
+    world.storage.delete_files_of_removed_titles = true;
+    let engine = world.engine(world.settings(), plugins);
     let (secrets_dir, secrets) =
         bowerbird_secrets::testing::secrets_with(&[("jellyfin.home", "any-key")]);
     let sinks: BTreeMap<JellyfinSinkId, JellyfinSink> = serde_json::from_value(json!({"home": {

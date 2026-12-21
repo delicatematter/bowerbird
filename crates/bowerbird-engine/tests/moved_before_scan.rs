@@ -21,7 +21,7 @@ use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::id::{IndexerId, MediaPathId, TitleId};
 use bowerbird_core::plugin::{ClientDownloadId, DownloadFile, IndexerProtocol};
 use bowerbird_core::{PartState, Release, WarningKind};
-use bowerbird_engine::{Engine, EngineSettings, Indexers, JobState, Plugins};
+use bowerbird_engine::{Engine, Indexers, JobState, Plugins};
 use bowerbird_files::placer::FilePlacer;
 use bowerbird_library::{LibraryConfig, MediaPathScan, OwnFolders};
 use bowerbird_wants::want::{self, Commit};
@@ -103,11 +103,8 @@ impl Lib {
             placer: Arc::new(FilePlacer),
             ..world.plugins()
         };
-        let settings = EngineSettings {
-            delete_files_of_removed_titles: true,
-            ..world.settings()
-        };
-        let engine = world.engine(settings, plugins);
+        world.storage.delete_files_of_removed_titles = true;
+        let engine = world.engine(world.settings(), plugins);
         let missing = PartState::Missing;
         let (arrow, _) = world
             .matched_film("Arrow Lake", 2019, "up", missing, None)

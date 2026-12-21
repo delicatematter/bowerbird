@@ -63,6 +63,7 @@ use crate::plugins::Plugins;
 use crate::refusal::{self, NewRefusal, Refused};
 use crate::seeding;
 use crate::stall::{self, Watch};
+use crate::storage_settings::StorageSettings;
 use crate::tracker_settings::TrackerSettings;
 use crate::transfer::{self, Transfer};
 use crate::verify;
@@ -124,6 +125,7 @@ pub struct Changed {
 pub(crate) struct Inner {
     pub(crate) settings: Live<EngineSettings>,
     pub(crate) matching: Live<MatchingSettings>,
+    pub(crate) storage: Live<StorageSettings>,
     pub(crate) downloads: Live<DownloadSettings>,
     wants: Live<WantSettings>,
     pub(crate) indexer_settings: Live<TrackerSettings>,
@@ -658,6 +660,7 @@ impl Engine {
     pub fn new(
         settings: Live<EngineSettings>,
         matching: Live<MatchingSettings>,
+        storage: Live<StorageSettings>,
         downloads: Live<DownloadSettings>,
         wants: Live<WantSettings>,
         indexer_settings: Live<TrackerSettings>,
@@ -703,6 +706,7 @@ impl Engine {
                 queuing: std::sync::Mutex::default(),
                 settings,
                 matching,
+                storage,
                 downloads,
                 wants,
                 store,
@@ -3245,9 +3249,9 @@ impl Engine {
         self.inner.settings.get().languages.clone()
     }
 
-    /// `engine.take_files_it_cannot_check`: placement and the Rule chain read this one switch.
+    /// `storage.take_files_it_cannot_check`: placement and the Rule chain read this one switch.
     pub(crate) fn take_files_it_cannot_check(&self) -> bool {
-        self.inner.settings.get().take_files_it_cannot_check
+        self.inner.storage.get().take_files_it_cannot_check
     }
 
     /// The `matching` switches `title_match` reads.
@@ -3255,10 +3259,11 @@ impl Engine {
         self.inner.matching.get().names()
     }
 
-    /// The `engine` settings the Rule chain reads, for `release_explain` and the Check.
+    /// The settings the Rule chain reads, for `release_explain` and the Check.
     pub fn chain_settings_of(&self) -> bowerbird_rules::ChainSettingsOf {
         crate::engine_settings::chain_settings_of(
             self.inner.settings.clone(),
+            self.inner.storage.clone(),
             self.inner.matching.clone(),
         )
     }
@@ -7617,11 +7622,12 @@ impl Engine {
         shown_deletes: Option<bool>,
     ) -> Result<TitleRemoval, OperationError> {
         let plan = commit == want::Commit::Plan;
-        let delete = self.inner.settings.get().delete_files_of_removed_titles;
+        let delete = self.inner.storage.get().delete_files_of_removed_titles;
         if delete && self.inner.mode.is_shadow() {
             return Err(
-                OperationError::new(ErrorKind::Conflict, "Shadow deletes no files")
-                    .with_hint("turn engine.delete_files_of_removed_titles off, then remove again"),
+                OperationError::new(ErrorKind::Conflict, "Shadow deletes no files").with_hint(
+                    "turn storage.delete_files_of_removed_titles off, then remove again",
+                ),
             );
         }
         if !plan && shown_deletes.is_some_and(|shown| shown != delete) {

@@ -90,7 +90,7 @@ async fn a_saved_off_keeps_a_removed_titles_files() {
     let (engine, saving) = world.saving_engine(world.plugins());
     let (want, video) = held_dune(&world).await;
 
-    saving.save("engine.delete_files_of_removed_titles", json!(false));
+    saving.save("storage.delete_files_of_removed_titles", json!(false));
     let removed = engine
         .remove_title(want.title.id, Commit::Apply, "local".into(), None)
         .await
@@ -110,7 +110,7 @@ async fn take_files_it_cannot_check_applies_to_the_next_release() {
     let missing = PartState::Missing;
     let (want, _) = world.matched_film("Dune", 2021, "hd", missing, None).await;
 
-    saving.save("engine.take_files_it_cannot_check", json!(true));
+    saving.save("storage.take_files_it_cannot_check", json!(true));
     engine.search(want.id).await.unwrap();
     engine.tick().await.unwrap();
     let iso = world.path("downloads/Dune/dune.iso");

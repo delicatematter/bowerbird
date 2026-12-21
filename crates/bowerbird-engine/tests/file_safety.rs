@@ -24,9 +24,7 @@ use bowerbird_core::plugin::{
     Placed, PlacementMethod, Placer, ReadFailure, Retire, SourcePath, StorageProbe,
 };
 use bowerbird_core::{Mode, OperationError, PartState, Release, WarningKind};
-use bowerbird_engine::{
-    Engine, EngineSettings, Indexers, Job, JobState, Plugins, StepOutcome, StepResult,
-};
+use bowerbird_engine::{Engine, Indexers, Job, JobState, Plugins, StepOutcome, StepResult};
 use bowerbird_files::placer::{FilePlacer, PlacementError};
 use bowerbird_files::process::Unpack;
 use bowerbird_library::{LibraryScanOutput, OwnFolders};
@@ -109,10 +107,8 @@ fn lib_reading(
         container_reader: reader,
         ..world.plugins()
     };
-    let settings = EngineSettings {
-        delete_files_of_removed_titles: delete_removed,
-        ..world.settings()
-    };
+    world.storage.delete_files_of_removed_titles = delete_removed;
+    let settings = world.settings();
     let engine = world.engine(settings, plugins);
     Lib {
         world,
@@ -970,7 +966,7 @@ async fn an_apply_refuses_when_deleting_changed_since_its_plan() {
         ..lib.world.plugins()
     });
     saving.save(
-        "engine.delete_files_of_removed_titles",
+        "storage.delete_files_of_removed_titles",
         serde_json::json!(false),
     );
     let (title, part) = lib.film("Copper Harbor", 2019).await;
@@ -981,7 +977,7 @@ async fn an_apply_refuses_when_deleting_changed_since_its_plan() {
     assert_eq!((plan.files, plan.deletes_files), (1, false));
 
     saving.save(
-        "engine.delete_files_of_removed_titles",
+        "storage.delete_files_of_removed_titles",
         serde_json::json!(true),
     );
     let refused = remove(Commit::Apply, Some(plan.deletes_files))

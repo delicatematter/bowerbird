@@ -126,7 +126,7 @@ fn harness_reading(
     container_reader: Arc<dyn ContainerReader>,
     take_files_it_cannot_check: bool,
 ) -> Harness {
-    let world = World::new();
+    let mut world = World::new();
     let processor = Arc::new(FakeProcessor::default());
     let base = world.plugins();
     let plugins = Plugins {
@@ -136,10 +136,8 @@ fn harness_reading(
         container_reader,
         ..base
     };
-    let settings = EngineSettings {
-        take_files_it_cannot_check,
-        ..world.settings()
-    };
+    world.storage.take_files_it_cannot_check = take_files_it_cannot_check;
+    let settings = world.settings();
     let engine = world.engine(
         settings.clone(),
         Plugins {
@@ -431,18 +429,16 @@ async fn removing_a_failing_indexer_closes_its_warning() {
 
 #[tokio::test]
 async fn a_restart_resumes_a_download() {
-    let h = harness(true);
+    let mut h = harness(true);
     let want_id = h.matched_want().await;
     h.engine.search(want_id.clone()).await.unwrap();
     h.engine.tick().await.unwrap();
     assert_eq!(h.part_state(want_id.clone()).await, PartState::Downloading);
 
     // A new engine over the same store and client, as after a restart.
+    h.world.storage.take_files_it_cannot_check = true;
     let restarted = h.engine_with(
-        EngineSettings {
-            take_files_it_cannot_check: true,
-            ..h.settings.clone()
-        },
+        h.settings.clone(),
         Plugins {
             indexers: no_indexers(),
             processor: Some(h.processor.clone()),
@@ -487,17 +483,15 @@ async fn a_part_leaving_the_scope_stops_its_download() {
 
 #[tokio::test]
 async fn a_failed_processor_needs_help() {
-    let h = harness(false);
+    let mut h = harness(false);
     let want_id = h.matched_want().await;
     let failing = Arc::new(FakeProcessor::failing(OperationError::new(
         ErrorKind::Internal,
         "corrupt archive",
     )));
+    h.world.storage.take_files_it_cannot_check = true;
     let engine = h.engine_with(
-        EngineSettings {
-            take_files_it_cannot_check: true,
-            ..h.settings.clone()
-        },
+        h.settings.clone(),
         Plugins {
             indexers: indexers(vec![release("Dune.2021.1080p.WEB-DL")]),
             processor: Some(failing),
@@ -528,14 +522,12 @@ async fn a_failed_processor_needs_help() {
 /// only a Refusal, so the Job and its Want read the same word.
 #[tokio::test]
 async fn a_job_whose_placing_failed_reads_needs_help() {
-    let h = harness(false);
+    let mut h = harness(false);
     let want_id = h.matched_want().await;
     // A Media path not on disk: the Guard places nothing in it.
+    h.world.storage.take_files_it_cannot_check = true;
     let engine = h.world.engine_in(
-        EngineSettings {
-            take_files_it_cannot_check: true,
-            ..h.settings.clone()
-        },
+        h.settings.clone(),
         Plugins {
             indexers: indexers(vec![release("Dune.2021.1080p.WEB-DL")]),
             ..h.plugins.clone()
@@ -863,7 +855,7 @@ async fn a_pending_want_says_when_its_match_is_due() {
 /// Job's `job_list` row names what it took and the file it replaced (#775).
 #[tokio::test]
 async fn upgrades_climb_the_levels_to_the_target_and_retire_the_old_file() {
-    let h = harness(false);
+    let mut h = harness(false);
     // An episode of a running show, two hours long: its Want stays open, so it chases the
     // target as well as the Levels.
     let want = h
@@ -902,11 +894,9 @@ async fn upgrades_climb_the_levels_to_the_target_and_retire_the_old_file() {
         let indexer: Arc<dyn IndexerProtocol> = FakeFeed::finding(releases);
         BTreeMap::from([(IndexerId::new("fake"), indexer)])
     });
+    h.world.storage.take_files_it_cannot_check = true;
     let engine = h.world.engine_in(
-        EngineSettings {
-            take_files_it_cannot_check: true,
-            ..h.settings.clone()
-        },
+        h.settings.clone(),
         Plugins {
             indexers,
             ..h.plugins.clone()
@@ -2249,7 +2239,7 @@ async fn one_feed_pass_with_two_episodes_starts_a_job_for_each() {
 /// over the singles, and places one file per episode.
 #[tokio::test]
 async fn a_season_pack_goes_from_want_to_three_placed_files() {
-    let h = harness(false);
+    let mut h = harness(false);
     let indexer = FakeFeed::finding(vec![
         release("Severance.S01E01.1080p.WEB-DL-GROUP"),
         release("Severance.S01.720p.WEB-DL-GROUP"),
@@ -2257,10 +2247,10 @@ async fn a_season_pack_goes_from_want_to_three_placed_files() {
     ]);
     let protocol: Arc<dyn IndexerProtocol> = indexer.clone();
     let all = BTreeMap::from([(IndexerId::new("fake"), protocol)]);
+    h.world.storage.take_files_it_cannot_check = true;
     let engine = h.world.engine_in(
         EngineSettings {
             start_spacing_seconds: 1,
-            take_files_it_cannot_check: true,
             ..h.settings.clone()
         },
         Plugins {
@@ -2606,7 +2596,7 @@ async fn an_unread_container_is_placed_only_when_the_setting_allows() {
 /// and a `videos_beside` Warning names it.
 #[tokio::test]
 async fn an_upgrade_beside_a_second_film_leaves_it_and_warns() {
-    let h = harness(false);
+    let mut h = harness(false);
     let want_id = h.matched_want().await;
     let title_id = h.title_of(want_id.clone()).await;
     let library = h.path("films");
@@ -2634,11 +2624,9 @@ async fn an_upgrade_beside_a_second_film_leaves_it_and_warns() {
         })
         .await
         .unwrap();
+    h.world.storage.take_files_it_cannot_check = true;
     let engine = h.world.engine_in(
-        EngineSettings {
-            take_files_it_cannot_check: true,
-            ..h.settings.clone()
-        },
+        h.settings.clone(),
         Plugins {
             indexers: indexers(vec![sized("Dune.2021.1080p.WEB-DL-GROUP", 6 * GB)]),
             ..h.plugins.clone()

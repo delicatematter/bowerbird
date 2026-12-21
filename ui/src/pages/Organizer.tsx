@@ -99,7 +99,7 @@ const HEADS: Record<Column["key"], string> = {
   remove: "Remove",
 };
 
-/** The removal column's word: Delete while a removal deletes its files (`engine.delete_files_of_removed_titles`). */
+/** The removal column's word: Delete while a removal deletes its files (`storage.delete_files_of_removed_titles`). */
 const removeWord = (deleting: boolean) => (deleting ? "Delete" : "Remove");
 
 
@@ -184,10 +184,10 @@ export function Organizer(props: {
   );
 }
 
-/** Whether `engine.delete_files_of_removed_titles` is on in a `settings_get` answer. */
+/** Whether `storage.delete_files_of_removed_titles` is on in a `settings_get` answer. */
 function deletesFiles(settings: { values: Record<string, unknown> }): boolean {
-  const engine = settings.values.engine as { delete_files_of_removed_titles?: unknown } | undefined;
-  return engine?.delete_files_of_removed_titles === true;
+  const storage = settings.values.storage as { delete_files_of_removed_titles?: unknown } | undefined;
+  return storage?.delete_files_of_removed_titles === true;
 }
 
 const NONE_RUNNING: Task[] = [];

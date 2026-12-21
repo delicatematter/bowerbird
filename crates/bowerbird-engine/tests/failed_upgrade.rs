@@ -24,9 +24,7 @@ use bowerbird_core::plugin::{
 };
 use bowerbird_core::want::{FileNumbering, PartNumber};
 use bowerbird_core::{ExternalIds, Kind, OperationError, PartState, Release, Scope};
-use bowerbird_engine::{
-    DownloadSettings, Engine, EngineSettings, Indexers, Job, JobState, Plugins, StepResult,
-};
+use bowerbird_engine::{DownloadSettings, Engine, Indexers, Job, JobState, Plugins, StepResult};
 use bowerbird_files::placer::{FilePlacer, PlacementError};
 use bowerbird_library::OwnFolders;
 use bowerbird_settings::Live;
@@ -176,10 +174,8 @@ async fn lib(holder: Holder, failure: Failure) -> Lib {
         }),
         ..world.plugins()
     };
-    let settings = EngineSettings {
-        take_files_it_cannot_check: false,
-        ..world.settings()
-    };
+    world.storage.take_files_it_cannot_check = false;
+    let settings = world.settings();
     // The stall check reads the real clock, so the stall case waits out a short limit.
     let downloads = DownloadSettings {
         replace_not_started_after: "1s".parse().unwrap(),
@@ -188,6 +184,7 @@ async fn lib(holder: Holder, failure: Failure) -> Lib {
     let engine = Engine::new(
         Live::fixed(settings),
         Live::fixed(Default::default()),
+        Live::fixed(world.storage.clone()),
         Live::fixed(downloads),
         Live::fixed(WantSettings::default()),
         Live::fixed(world.indexer_settings.clone()),

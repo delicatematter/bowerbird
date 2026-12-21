@@ -255,7 +255,7 @@ pub(crate) fn reject_3d(candidate: &Candidate<'_>) -> Decision {
     }
 }
 
-/// Placement refuses a disc image while `engine.take_files_it_cannot_check` is off, so Decide does not
+/// Placement refuses a disc image while `storage.take_files_it_cannot_check` is off, so Decide does not
 /// fetch one (5.4). A pick may not take it either.
 pub(crate) fn reject_disc(candidate: &Candidate<'_>) -> Decision {
     let disc = candidate.parsed.quality.modifier == Some(Modifier::Disc);
@@ -564,7 +564,7 @@ mod tests {
         assert_eq!(verdict("languages", &film, &german).0, Verdict::Reject);
     }
 
-    /// #2887: a disc image is refused while `engine.take_files_it_cannot_check` is off, and passes
+    /// #2887: a disc image is refused while `storage.take_files_it_cannot_check` is off, and passes
     /// once it is on. A codec word reads as an encode.
     /// Mutation: `reject_disc` reads no setting: every disc is refused with it on.
     #[test]

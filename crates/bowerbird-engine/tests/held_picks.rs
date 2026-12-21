@@ -23,7 +23,7 @@ use bowerbird_core::{
     CallContext, Caller, ErrorKind, ExternalIds, Kind, LibraryPath, OperationError, PartState,
     Registry,
 };
-use bowerbird_engine::{Engine, EngineSettings, Plugins};
+use bowerbird_engine::{Engine, Plugins};
 use bowerbird_library::OwnFolders;
 use bowerbird_library::media_file::{self, NewMediaFile};
 use bowerbird_rules::Profiles;
@@ -86,11 +86,8 @@ async fn lib(wanted: bool) -> Lib {
         placer: Arc::new(bowerbird_files::placer::FilePlacer),
         ..world.plugins()
     };
-    let settings = EngineSettings {
-        take_files_it_cannot_check: false,
-        ..world.settings()
-    };
-    let engine = world.engine(settings, plugins);
+    world.storage.take_files_it_cannot_check = false;
+    let engine = world.engine(world.settings(), plugins);
     let (title, part) = if wanted {
         let (want, part) = world
             .matched_film("Larkspur", 2020, "up", PartState::Available, None)

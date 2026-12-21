@@ -24,7 +24,7 @@ use bowerbird_core::plugin::{
     ClientDownloadId, DownloadFile, IndexerProtocol, Processed, Processor,
 };
 use bowerbird_core::{OperationError, PartState};
-use bowerbird_engine::{Engine, EngineSettings, Job, JobState, Plugins, Stage};
+use bowerbird_engine::{Engine, Job, JobState, Plugins, Stage};
 use bowerbird_files::placer::FilePlacer;
 use bowerbird_files::process::{HeaderReader, Unpack};
 use bowerbird_library::OwnFolders;
@@ -97,11 +97,8 @@ fn films() -> Films {
         placer: Arc::new(FilePlacer),
         ..world.plugins()
     };
-    let settings = EngineSettings {
-        take_files_it_cannot_check: false,
-        ..world.settings()
-    };
-    let engine = world.engine(settings, plugins);
+    world.storage.take_files_it_cannot_check = false;
+    let engine = world.engine(world.settings(), plugins);
     Films { world, engine }
 }
 

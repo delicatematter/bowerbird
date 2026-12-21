@@ -2130,7 +2130,7 @@ export type LoggedEvent = {
   by: string;
   /** The files deleted, absolute; empty when none were. */
   files: string[];
-  /** Its files were deleted from disk, as `engine.delete_files_of_removed_titles` permits. */
+  /** Its files were deleted from disk, as `storage.delete_files_of_removed_titles` permits. */
   files_deleted: boolean;
   /** Files the Guard refused to delete, each with why; they stay on disk. */
   kept: string[];
@@ -5833,7 +5833,7 @@ export type TitleRemoveOutput = {
    */
   change: string | null;
   /**
-   * Whether removing deletes those files: unless `engine.delete_files_of_removed_titles` is off.
+   * Whether removing deletes those files: unless `storage.delete_files_of_removed_titles` is off.
    * Otherwise they stay on disk.
    */
   deletes_files: boolean;

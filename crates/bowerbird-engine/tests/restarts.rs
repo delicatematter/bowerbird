@@ -277,10 +277,8 @@ fn show() -> Show {
         }),
         seeding_rules: Arc::new(|_| bowerbird_core::SeedingRule::UNMANAGED),
     };
-    let settings = EngineSettings {
-        take_files_it_cannot_check: false,
-        ..world.settings()
-    };
+    world.storage.take_files_it_cannot_check = false;
+    let settings = world.settings();
     Show {
         world,
         crash,

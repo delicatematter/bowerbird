@@ -23,7 +23,7 @@ use bowerbird_core::plugin::{
     ReleaseDates, Retire, SourcePath, StorageProbe, TitleMetadata,
 };
 use bowerbird_core::{ExternalIds, Kind, OperationError, Release, Scope, Selection};
-use bowerbird_engine::{Engine, EngineSettings, Plugins};
+use bowerbird_engine::{Engine, Plugins};
 use bowerbird_files::placer::FilePlacer;
 use bowerbird_library::OwnFolders;
 use bowerbird_wants::want::{self, NewWant};
@@ -217,10 +217,8 @@ impl Show {
             ..world.plugins()
         };
         // Every video is read: nothing is placed on its size alone.
-        let settings = EngineSettings {
-            take_files_it_cannot_check: false,
-            ..world.settings()
-        };
+        world.storage.take_files_it_cannot_check = false;
+        let settings = world.settings();
         let engine = world.engine(settings, plugins);
         let input = NewWant {
             kind: Kind::Show,

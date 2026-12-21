@@ -38,7 +38,7 @@ text_enum! {
         /// Its video has no audio track, or only commentary (#2915).
         NoAudio = "no_audio",
         /// Its video's container is not read (a disc image, WMV, …) and
-        /// `engine.take_files_it_cannot_check` is off.
+        /// `storage.take_files_it_cannot_check` is off.
         Unchecked = "unchecked",
         /// The fetched torrent file's info hash is not the one its Indexer listed.
         WrongTorrent = "wrong_torrent",

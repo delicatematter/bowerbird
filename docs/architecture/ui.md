@@ -358,7 +358,7 @@ A list of things (Compare connections, Jellyfin servers, users) is rows with not
 
 ### Removing states its consequence from a plan
 **Chose:** `title_remove` with `plan: true` returns the file count and whether removing deletes them; the page asks with those words.
-**Over:** the UI reading `engine.delete_files_of_removed_titles` through `settings_get`.
+**Over:** the UI reading `storage.delete_files_of_removed_titles` through `settings_get`.
 **Because:** the operation that acts says what it will do, so an agent gets the same answer and the UI does not mirror what a setting means.
 **Revisit if:** removing gains choices per call (delete or keep), when the plan becomes a question.
 

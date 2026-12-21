@@ -31,7 +31,7 @@ use bowerbird_core::{
 };
 use bowerbird_engine::{
     DownloadClientNow, DownloadSettings, Engine, EngineSettings, Indexers, Job, MatchingSettings,
-    Plugins, StepResult, TrackerSettings,
+    Plugins, StepResult, StorageSettings, TrackerSettings,
 };
 use bowerbird_files::placer::FilePlacer;
 use bowerbird_library::media_file::{self, NewMediaFile};
@@ -53,6 +53,8 @@ pub struct World {
     pub placer: Arc<FakePlacer>,
     pub library_config: LibraryConfig,
     pub indexer_settings: TrackerSettings,
+    /// Unchecked videos placed.
+    pub storage: StorageSettings,
     /// What every Engine and registry of this World runs in.
     pub mode: Mode,
 }
@@ -86,6 +88,10 @@ impl World {
             placer: Arc::new(FakePlacer::default()),
             library_config,
             indexer_settings: TrackerSettings::default(),
+            storage: StorageSettings {
+                take_files_it_cannot_check: true,
+                ..StorageSettings::default()
+            },
             mode: Mode::default(),
         }
     }
@@ -125,11 +131,10 @@ impl World {
         open.into_iter().filter(|open| open.kind == kind).collect()
     }
 
-    /// Every due Want and Part in one `pace`, unchecked videos placed.
+    /// Every due Want and Part in one `pace`.
     pub fn settings(&self) -> EngineSettings {
         EngineSettings {
             start_spacing_seconds: 1,
-            take_files_it_cannot_check: true,
             ..EngineSettings::default()
         }
     }
@@ -187,6 +192,7 @@ impl World {
         Engine::new(
             Live::fixed(settings),
             Live::fixed(matching),
+            Live::fixed(self.storage.clone()),
             Live::fixed(DownloadSettings::default()),
             Live::fixed(WantSettings::default()),
             Live::fixed(self.indexer_settings.clone()),
@@ -217,6 +223,7 @@ impl World {
         let plugins = plugins(&engine_settings);
         let engine = Engine::new(
             engine_settings,
+            settings.section().unwrap(),
             settings.section().unwrap(),
             settings.section().unwrap(),
             settings.section().unwrap(),

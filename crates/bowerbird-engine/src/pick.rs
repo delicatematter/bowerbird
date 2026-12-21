@@ -822,12 +822,14 @@ pub(crate) fn stored(
 pub fn decide_of(
     store: Store,
     settings: Live<EngineSettings>,
+    storage: Live<crate::StorageSettings>,
     matching: Live<MatchingSettings>,
     indexers: Arc<Indexers>,
     profiles: Profiles,
 ) -> DecideOf {
     Arc::new(move |title_id, profile_id, offered| {
         let (store, settings) = (store.clone(), settings.get());
+        let take_files_it_cannot_check = storage.get().take_files_it_cannot_check;
         let names = matching.get().names();
         let (indexers, profiles) = (Arc::clone(&indexers), profiles.clone());
         Box::pin(async move {
@@ -837,7 +839,7 @@ pub fn decide_of(
             let at = DecideSettings {
                 languages: Languages::new(&settings.languages, &subject.title),
                 when_done: settings.when_done(),
-                take_files_it_cannot_check: settings.take_files_it_cannot_check,
+                take_files_it_cannot_check,
                 names,
             };
             // Parses and judges every Release: CPU work.
@@ -900,6 +902,7 @@ impl Engine {
         decide_of(
             self.inner.store.clone(),
             self.inner.settings.clone(),
+            self.inner.storage.clone(),
             self.inner.matching.clone(),
             Arc::clone(&self.inner.plugins.indexers),
             self.inner.plugins.profiles.clone(),

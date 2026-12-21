@@ -359,11 +359,7 @@ async fn fifty_missing_episodes_in_twelve_seasons_are_a_search_a_season_a_minute
         all
     });
     // The default spacing, not the World's one a second.
-    let settings = EngineSettings {
-        take_files_it_cannot_check: true,
-        ..EngineSettings::default()
-    };
-    let engine = world.engine(settings, plugins(&world, indexers));
+    let engine = world.engine(EngineSettings::default(), plugins(&world, indexers));
     let episodes: Vec<(u32, u32, &str)> = (1..=12u32)
         .flat_map(|season| {
             let count = if season <= 2 { 5 } else { 4 };

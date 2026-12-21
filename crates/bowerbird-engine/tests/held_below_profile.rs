@@ -16,7 +16,7 @@ use std::sync::Arc;
 use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::id::{PartId, TitleId, UserId};
 use bowerbird_core::{CallContext, Caller, PartState, Registry};
-use bowerbird_engine::{Engine, EngineSettings, Plugins};
+use bowerbird_engine::{Engine, Plugins};
 use bowerbird_rules::Profiles;
 use bowerbird_wants::want;
 use common::{World, now};
@@ -47,18 +47,15 @@ struct Harness {
 impl Harness {
     /// The film under `wide`, held as a 480p file, its Want done.
     async fn done_at_480p() -> Self {
-        let world = World::new();
+        let mut world = World::new();
         let tracker = FakeFeed::new(true);
         let plugins = Plugins {
             indexers: common::indexers(vec![("tracker", tracker.clone())]),
             profiles: profiles(),
             ..world.plugins()
         };
-        let settings = EngineSettings {
-            delete_files_of_removed_titles: false,
-            ..world.settings()
-        };
-        let engine = world.engine(settings, plugins);
+        world.storage.delete_files_of_removed_titles = false;
+        let engine = world.engine(world.settings(), plugins);
         let registry = world.registry_with(&profiles(), &engine);
         let (want, part_id) = world
             .matched_film(NAME, YEAR, "wide", PartState::Missing, Some(90))

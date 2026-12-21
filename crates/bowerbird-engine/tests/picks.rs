@@ -1000,7 +1000,7 @@ const OBSESSION_DISC: &str = "Obsession 2025 COMPLETE UHD BLURAY-SURCODE";
 const OBSESSION_UNTOUCHED: &str = "Obsession 2025 COMPLETE BLURAY-UNTOUCHED";
 const DISC_REFUSED: &str = "disc image, not placed";
 
-/// A two-hour film under `4k-bluray`, out, with `engine.take_files_it_cannot_check` as given, its one
+/// A two-hour film under `4k-bluray`, out, with `storage.take_files_it_cannot_check` as given, its one
 /// Tracker finding each name at its GB/h.
 struct Discs {
     world: World,
@@ -1014,7 +1014,7 @@ impl Discs {
         (name, year): (&str, u16),
         found: &[(&str, f64)],
     ) -> Self {
-        let world = World::new();
+        let mut world = World::new();
         let found = (found.iter())
             .map(|(name, per_hour)| Release {
                 bytes: Some((per_hour * 2.0 * 1e9) as u64),
@@ -1027,10 +1027,8 @@ impl Discs {
             profiles: bluray(),
             ..world.plugins()
         };
-        let settings = bowerbird_engine::EngineSettings {
-            take_files_it_cannot_check,
-            ..world.settings()
-        };
+        world.storage.take_files_it_cannot_check = take_files_it_cannot_check;
+        let settings = world.settings();
         let engine = world.engine(settings, plugins);
         let (want, part_id) = world
             .matched_film(name, year, "4k-bluray", PartState::Missing, Some(120))
@@ -1090,7 +1088,7 @@ fn judged<'a>(steps: &'a [Value], name: &str) -> &'a Value {
 }
 
 /// #2887, BEHAVIORS.md 4.1 and 5.4: placement refuses a disc image while
-/// `engine.take_files_it_cannot_check` is off, so Decide never fetches one, whatever its resolution.
+/// `storage.take_files_it_cannot_check` is off, so Decide never fetches one, whatever its resolution.
 /// Mutation: `reject_disc` accepts every Release: the Odyssey disc is fetched.
 /// Mutation: Decide reads the Level before `rejects_at_any_size`: the 1080p discs read
 /// "unknown resolution".
@@ -1122,7 +1120,7 @@ async fn a_disc_image_is_never_chosen_while_take_files_it_cannot_check_is_off() 
     }
 }
 
-/// #2887: with `engine.take_files_it_cannot_check` on, a disc image is judged by its size like any
+/// #2887: with `storage.take_files_it_cannot_check` on, a disc image is judged by its size like any
 /// Release, and the nearer target wins.
 /// Mutation: `reject_disc` ignores the setting: the disc is ruled out.
 #[tokio::test(start_paused = true)]

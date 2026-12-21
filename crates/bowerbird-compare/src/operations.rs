@@ -26,14 +26,18 @@ pub fn register(
     // What judges a Release: the Profiles, and Decide's reading of a stored Title.
     (profiles, decide_of, order_of): (&Profiles, DecideOf, TrackerOrderOf),
     // What the Rule chain reads.
-    (engine_settings, matching): (Live<EngineSettings>, Live<MatchingSettings>),
+    (engine_settings, storage, matching): (
+        Live<EngineSettings>,
+        Live<bowerbird_engine::StorageSettings>,
+        Live<MatchingSettings>,
+    ),
 ) -> Result<(), RegistryError> {
     registry.register(CompareList {
         settings: settings.clone(),
         store: store.clone(),
         explain: ReleaseExplain::new(
             profiles.clone(),
-            bowerbird_engine::chain_settings_of(engine_settings.clone(), matching),
+            bowerbird_engine::chain_settings_of(engine_settings.clone(), storage, matching),
             bowerbird_wants::want::title_of(store.clone()),
             decide_of,
         ),
@@ -164,6 +168,7 @@ mod tests {
         let decide_of = bowerbird_engine::decide_of(
             store.clone(),
             engine_settings.clone(),
+            Live::fixed(Default::default()),
             Live::fixed(MatchingSettings::default()),
             Arc::new(std::collections::BTreeMap::new),
             profiles.clone(),
@@ -179,7 +184,11 @@ mod tests {
                 decide_of,
                 bowerbird_engine::tracker_order_of(Arc::new(std::collections::BTreeMap::new)),
             ),
-            (engine_settings, Live::fixed(MatchingSettings::default())),
+            (
+                engine_settings,
+                Live::fixed(Default::default()),
+                Live::fixed(MatchingSettings::default()),
+            ),
         )
         .expect("registers");
         registry

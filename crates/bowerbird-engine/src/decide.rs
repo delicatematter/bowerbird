@@ -169,7 +169,7 @@ impl Offered<'_> {
 pub(crate) struct Wanted<'a> {
     pub title: &'a Title,
     pub languages: &'a Languages,
-    /// `engine.take_files_it_cannot_check`, which placement also reads.
+    /// `storage.take_files_it_cannot_check`, which placement also reads.
     pub take_files_it_cannot_check: bool,
     pub names: NameChecks,
     pub job_parts: &'a [PartId],

@@ -193,7 +193,7 @@ async fn a_refused_value_says_what_its_field_takes() {
     let answer = call(
         &app,
         "settings_save",
-        json!({"values": {"wants.ask_after": -5, "retention.jobs": "5", "engine.take_files_it_cannot_check": "yes"}, "config": [library]}),
+        json!({"values": {"wants.ask_after": -5, "retention.jobs": "5", "storage.take_files_it_cannot_check": "yes"}, "config": [library]}),
     )
     .await;
     let refused: Vec<(&str, &str)> = answer["errors"]
@@ -210,8 +210,8 @@ async fn a_refused_value_says_what_its_field_takes() {
     assert_eq!(
         refused,
         [
-            ("engine.take_files_it_cannot_check", "on or off"),
             ("retention.jobs", bowerbird_core::Span::EXPECTS),
+            ("storage.take_files_it_cannot_check", "on or off"),
             ("wants.ask_after", bowerbird_core::Span::EXPECTS),
             (
                 "media_paths.movies.storage.filesystem",
@@ -2602,8 +2602,8 @@ async fn a_live_key_saved_restarts_nothing() {
             "qbittorrent.path_mappings",
             json!([{"client": "/downloads", "local": "/data"}]),
         ),
-        ("engine.delete_files_of_removed_titles", json!(false)),
-        ("engine.take_files_it_cannot_check", json!(true)),
+        ("storage.delete_files_of_removed_titles", json!(false)),
+        ("storage.take_files_it_cannot_check", json!(true)),
         ("engine.languages", json!(["original", "hungarian"])),
         ("engine.points.on_target", json!(900)),
         ("engine.points.full_season", json!(800)),

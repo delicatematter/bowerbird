@@ -114,7 +114,7 @@ pub enum Event {
         /// The Caller, as `Caller` displays.
         by: String,
         title: Title,
-        /// Its files were deleted from disk, as `engine.delete_files_of_removed_titles` permits.
+        /// Its files were deleted from disk, as `storage.delete_files_of_removed_titles` permits.
         files_deleted: bool,
         /// The files deleted, absolute; empty when none were.
         files: Vec<PathBuf>,

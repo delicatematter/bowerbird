@@ -186,6 +186,7 @@ fn app(
     let retention = Retention::new(store.clone(), bus.clone(), settings.section()?);
     let engine_settings = settings.section::<bowerbird_engine::EngineSettings>()?;
     let matching = settings.section::<bowerbird_engine::MatchingSettings>()?;
+    let storage_settings = settings.section::<bowerbird_engine::StorageSettings>()?;
     let own_folders = own_folders.with("the Config folder", config_dir.clone());
     if bowerbird_settings::config::rewrite_before_load::<bowerbird_core::Library>(
         &config_dir,
@@ -279,6 +280,7 @@ fn app(
     let decide_of = bowerbird_engine::decide_of(
         store.clone(),
         engine_settings.clone(),
+        storage_settings.clone(),
         matching.clone(),
         Arc::clone(&indexers),
         profiles.clone(),
@@ -286,7 +288,11 @@ fn app(
     bowerbird_rules::register(
         &mut registry,
         &profiles,
-        bowerbird_engine::chain_settings_of(engine_settings.clone(), matching.clone()),
+        bowerbird_engine::chain_settings_of(
+            engine_settings.clone(),
+            storage_settings.clone(),
+            matching.clone(),
+        ),
         bowerbird_wants::want::title_of(store.clone()),
         decide_of.clone(),
     )?;
@@ -301,7 +307,11 @@ fn app(
             decide_of,
             bowerbird_engine::tracker_order_of(Arc::clone(&indexers)),
         ),
-        (engine_settings.clone(), matching.clone()),
+        (
+            engine_settings.clone(),
+            storage_settings.clone(),
+            matching.clone(),
+        ),
     )?;
     let download_settings = settings.section::<bowerbird_engine::DownloadSettings>()?;
     let statting = bowerbird_library::gauges::Statting::default();
@@ -309,6 +319,7 @@ fn app(
     let engine = Engine::new(
         engine_settings,
         matching.clone(),
+        storage_settings,
         download_settings,
         wants,
         indexer_settings,

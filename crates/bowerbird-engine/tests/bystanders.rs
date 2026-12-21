@@ -22,7 +22,7 @@ use bowerbird_core::id::{IndexerId, MediaPathId, PartId, ProfileId, TitleId};
 use bowerbird_core::plugin::{ClientDownloadId, DownloadFile, IndexerProtocol};
 use bowerbird_core::want::{FileNumbering, PartNumber};
 use bowerbird_core::{ExternalIds, Kind, PartState, Release, Scope};
-use bowerbird_engine::{Engine, EngineSettings, Indexers, JobState, Plugins};
+use bowerbird_engine::{Engine, Indexers, JobState, Plugins, StorageSettings};
 use bowerbird_files::placer::FilePlacer;
 use bowerbird_library::{LibraryConfig, LibraryScanOutput, OwnFolders, Unmatchable};
 use bowerbird_wants::want::{self, Commit, NewWant};
@@ -200,12 +200,8 @@ impl Lib {
             placer: Arc::new(FilePlacer),
             ..world.plugins()
         };
-        let settings = EngineSettings {
-            take_files_it_cannot_check: false,
-            delete_files_of_removed_titles: true,
-            ..world.settings()
-        };
-        let engine = world.engine(settings, plugins);
+        world.storage = StorageSettings::default();
+        let engine = world.engine(world.settings(), plugins);
         for (path, bytes) in LAID_OUT {
             let path = world.path("media").join(path);
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();

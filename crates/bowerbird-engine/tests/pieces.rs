@@ -16,7 +16,7 @@ use bowerbird_core::plugin::{
     Placer, Retire, SourcePath, StorageProbe,
 };
 use bowerbird_core::{OperationError, PartState, WantState};
-use bowerbird_engine::{Engine, EngineSettings, Indexers, JobState, Plugins, StepResult};
+use bowerbird_engine::{Engine, Indexers, JobState, Plugins, StepResult};
 use bowerbird_files::placer::{FilePlacer, PlacementError};
 use bowerbird_wants::want;
 use common::{World, release_from};
@@ -46,7 +46,7 @@ fn hunt_for(release: &'static str) -> Hunt {
 }
 
 fn hunt_placing(release: &'static str, placer: impl FnOnce(&World) -> Arc<dyn Placer>) -> Hunt {
-    let world = World::with_media_paths(|dir| vec![("media", dir.join("media"))]);
+    let mut world = World::with_media_paths(|dir| vec![("media", dir.join("media"))]);
     let indexers: Arc<Indexers> = Arc::new(move || {
         let indexer: Arc<dyn IndexerProtocol> =
             FakeFeed::finding(vec![release_from("fake", release)]);
@@ -63,11 +63,8 @@ fn hunt_placing(release: &'static str, placer: impl FnOnce(&World) -> Arc<dyn Pl
         placer: placer(&world),
         ..world.plugins()
     };
-    let settings = EngineSettings {
-        take_files_it_cannot_check: false,
-        ..world.settings()
-    };
-    let engine = world.engine(settings, plugins);
+    world.storage.take_files_it_cannot_check = false;
+    let engine = world.engine(world.settings(), plugins);
     Hunt {
         world,
         engine,

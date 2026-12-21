@@ -96,7 +96,7 @@
 **Revisit if:** the project wants a Profile to take 3D.
 
 ### A disc image is refused at Decide while placement would refuse it
-**Chose:** the Rule `reject_disc` refuses a name the parser reads as `Modifier::Disc` while `engine.take_files_it_cannot_check` is off. It reads that switch through `Candidate::take_files_it_cannot_check`, and runs before the Level, so a disc of unknown resolution says why. A pick may not overrule it.
+**Chose:** the Rule `reject_disc` refuses a name the parser reads as `Modifier::Disc` while `storage.take_files_it_cannot_check` is off. It reads that switch through `Candidate::take_files_it_cannot_check`, and runs before the Level, so a disc of unknown resolution says why. A pick may not overrule it.
 **Over:** refusing only at placement; a second setting for Decide.
 **Because:** a 2160p disc scored near the top of `4k-bluray`, was fetched, then refused after the download (#2887). Two switches could disagree. The Rule reads the name and placement reads the files, so a disc whose name the parser misses (a BD25 name with x264 in it) is still fetched and then refused at placement.
 **Revisit if:** placement learns to read a disc image.

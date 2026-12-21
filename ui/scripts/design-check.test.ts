@@ -6,7 +6,6 @@ import { test } from "node:test";
 /** Rule 42: each top-level name homed on two pages, with the reason a person using them would give. */
 const SPLITS: Record<string, string> = {
   auth: "The DNS name and Let's Encrypt (auth.public_url, auth.lets_encrypt) are the server's address, so they sit under Advanced (#2681).",
-  engine: "engine names no thing on a page: Storage holds what happens to files, the Tuner how Releases rank.",
 };
 
 function splitNames(homes: Record<string, { settings: string[] }>): Record<string, string[]> {
