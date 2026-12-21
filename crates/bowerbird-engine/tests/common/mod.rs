@@ -179,21 +179,9 @@ impl World {
         plugins: Plugins,
         library_config: LibraryConfig,
     ) -> Engine {
-        self.engine_matching(mode, settings, plugins, library_config, Default::default())
-    }
-
-    /// [`World::engine_as`] with the `matching` section `matching`.
-    pub fn engine_matching(
-        &self,
-        mode: Mode,
-        settings: EngineSettings,
-        plugins: Plugins,
-        library_config: LibraryConfig,
-        matching: MatchingSettings,
-    ) -> Engine {
         Engine::new(
             Live::fixed(settings),
-            Live::fixed(matching),
+            Live::fixed(MatchingSettings::default()),
             Live::fixed(self.storage.clone()),
             Live::fixed(DownloadSettings::default()),
             Live::fixed(WantSettings::default()),

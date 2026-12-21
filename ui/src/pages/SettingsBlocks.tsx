@@ -43,6 +43,8 @@ import type {
   MediaPathCheckOutput,
 } from "../types";
 import {
+  ALWAYS_MATCHED,
+  ALWAYS_ON,
   CERTIFICATE_WORDS,
   COVERED_LABEL,
   DONE_LABEL,
@@ -57,7 +59,6 @@ import {
   OIDC_WORD,
   PASSWORD_ENABLED,
   PLACEMENT_METHOD_LABEL,
-  PRIMARY_MATCHING,
   WARNING_KIND_LABEL,
   ordinal,
   configItemWords,
@@ -286,7 +287,7 @@ function DnsNameRow() {
   return field ? <FieldEditor field={field} access={settingsAccess(loaded.value, draft, "advanced")} /> : null;
 }
 
-/** Advanced's Matching: primary matching, always on, then each `matching` safety net as a setting row (#2917). */
+/** Advanced's Matching: the checks that are always on, then each `matching` safety net as a setting row (#2917). */
 export function Matching() {
   const loaded = useSettings();
   const draft = useDraft();
@@ -297,14 +298,11 @@ export function Matching() {
   const access = settingsAccess(loaded.value, draft, "advanced");
   return (
     <SettingsGroup title="Matching" data-section="matching">
-      <div className="field">
-        <FieldKey plain name={PRIMARY_MATCHING}>
-          <Help tip="matching.primary" about={PRIMARY_MATCHING} />
-        </FieldKey>
-        <div className="field-value">
-          <Switch on disabled label={PRIMARY_MATCHING} onChange={() => {}} />
-        </div>
-      </div>
+      {ALWAYS_MATCHED.map(({ name, tip }) => (
+        <PlainRow key={tip} name={name} tip={tip}>
+          {ALWAYS_ON}
+        </PlainRow>
+      ))}
       {section.fields.map((field) => (
         <FieldEditor key={field.key} field={field} access={access} />
       ))}

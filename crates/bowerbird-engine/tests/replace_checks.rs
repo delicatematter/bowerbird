@@ -1,6 +1,6 @@
 //! #2915: a downloaded file is checked for length and audio before it is placed. A 95-minute film can pass by its name for a held 60-minute special and replace it. `matching.refuse_replacement_of_other_length`
-//! refuses a file far from both the held file and the listed time; `matching.refuse_video_without_audio` refuses a
-//! video with no audio or only commentary. A refused Release leaves the held file as it was,
+//! refuses a file far from both the held file and the listed time; a video with no
+//! audio or only commentary is always refused. A refused Release leaves the held file as it was,
 //! and the next Release is taken. #2917: each `matching` switch saved off turns its check
 //! off. Videos are Matroska heads read by `HeaderReader`.
 #![allow(
@@ -442,21 +442,6 @@ async fn a_film_with_a_film_track_and_a_commentary_track_is_placed() {
     assert_eq!(ran.live, library.placed());
 }
 
-/// With `matching.refuse_video_without_audio` off the check does not run.
-///
-/// Mutation: `matching.refuse_video_without_audio` not read: it is refused.
-#[tokio::test(start_paused = true)]
-async fn a_file_with_only_a_commentary_track_is_placed_with_audio_off() {
-    let library = missing().await;
-    library
-        .saving
-        .save("matching.refuse_video_without_audio", json!(false));
-    library.search().await;
-    let ran = library.deliver(0, video(3_453, &[commentary()])).await;
-    assert_eq!(ran.refused, []);
-    assert_eq!(ran.live, library.placed());
-}
-
 /// A pick is placed anyway (4.8).
 ///
 /// Mutation: the check run without a Profile: the pick is refused.
@@ -516,31 +501,6 @@ async fn one_disc_of_a_film_is_placed_with_refuse_one_disc_of_a_set_off() {
         .await;
     assert_eq!(ran.refused, []);
     assert_eq!(ran.live, library.placed());
-}
-
-/// #2917: a Release named as the film's extras is never sent; with `matching.refuse_extras` off it
-/// is.
-///
-/// Mutation: `matching.refuse_extras` not read by Decide: nothing is sent with it off.
-#[tokio::test(start_paused = true)]
-async fn a_release_named_as_extras_is_taken_with_refuse_extras_off() {
-    const EXTRAS: Film = (
-        "Nora Quill: Paper Harbor",
-        2018,
-        "Nora Quill - Paper Harbor (2018)",
-        "Nora.Quill.Paper.Harbor.2018.EXTRAS",
-    );
-    let library = film(EXTRAS, Some(57), None).await;
-    library.search().await;
-    tick(&library.engine).await;
-    assert_eq!(library.ran().await.added, Vec::<String>::new());
-
-    let library = film(EXTRAS, Some(57), None).await;
-    library.saving.save("matching.refuse_extras", json!(false));
-    library.search().await;
-    tick(&library.engine).await;
-    let wrong = "Nora.Quill.Paper.Harbor.2018.EXTRAS.2160p.WEB-DL.H.265-WRONG";
-    assert_eq!(library.ran().await.added, [wrong]);
 }
 
 impl Library {

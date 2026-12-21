@@ -232,6 +232,36 @@ async fn a_season_packs_size_per_hour_in_a_step_is_over_every_episode_it_holds()
     assert_eq!(step["detail"]["per_hour"], "1GB/h", "{step:#}");
 }
 
+/// BEHAVIORS 4.53: a special with an episode number is an episode, not extras, even one whose
+/// own name says so. The season's extras stay refused beside it.
+///
+/// Mutation: the show parser reading `extras` from a name with an episode number: the
+/// special named Behind the Scenes is refused.
+#[tokio::test(start_paused = true)]
+async fn a_wanted_special_with_an_episode_number_is_not_extras() {
+    const PACK: &str = "Fernhollow.S00.EXTRAS.1080p.WEB-DL.AAC2.0.H.264-GRP";
+    for special in [
+        "Fernhollow.S00E01.1080p.WEB-DL.AAC2.0.H.264-GRP",
+        "Fernhollow.S00E01.Behind.the.Scenes.1080p.WEB-DL.AAC2.0.H.264-GRP",
+    ] {
+        let mut title = show("Fernhollow");
+        title.parts.push(PartMetadata {
+            season: Some(0),
+            ..title.parts[0].clone()
+        });
+        let input = json!({
+            "kind": "show", "name": "Fernhollow", "year": 2021, "ids": {"tmdb_id": SHOW},
+            "profile_id": "hd",
+            "scope": {"selection": {"parts": [{"season": 0, "number": 1}]}, "future": false},
+        });
+        let h = Harness::searched(title, input, vec![sized(PACK, GB), sized(special, GB)]).await;
+        assert_eq!(h.taken(), [special]);
+        for step in h.judged(PACK).await {
+            assert_eq!(step["reason"], EXTRAS_REFUSED, "{step:#}");
+        }
+    }
+}
+
 const DUNE_EXTRAS: &str = "Dune.Part.One.2021.EXTRAS.1080p.Bluray.REMUX.DD2.0.AVC.HuNSUB-MiNER";
 const DUNE: &str = "Dune.Part.One.2021.1080p.WEB-DL.DDP5.1.H.264-GRP";
 

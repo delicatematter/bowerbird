@@ -7094,10 +7094,7 @@ impl Engine {
             }
             .map(|why| (RefusalCause::NoVideo, why.to_owned()));
             let named = in_pieces.or_else(|| {
-                let names = names
-                    .iter()
-                    .filter(|_| matching.refuse_file_of_another_episode);
-                names.into_iter().find_map(|name| {
+                names.iter().find_map(|name| {
                     bowerbird_library::names_another(title, &parts, &release.name, name, &read_as)
                         .map(|another| (RefusalCause::WrongVideo, another))
                 })
@@ -7234,8 +7231,7 @@ impl Engine {
             let mut no_better = false;
             let checked = checked.and_then(|(reason, quality, measured)| {
                 // A pick comes with no Profile: it is taken in any language (4.8).
-                let language = profile.filter(|_| matching.refuse_wrong_audio_language);
-                if let Some(why) = language.and_then(|_| wrong_language(&languages, &read)) {
+                if let Some(why) = profile.and_then(|_| wrong_language(&languages, &read)) {
                     return Err((RefusalCause::WrongLanguage, why, None));
                 }
                 let short = profile.and_then(|profile| {
@@ -8802,9 +8798,8 @@ impl Asking<'_> {
         }
         let mut releases = first;
         for (label, asked) in self.queries.iter().chain(season) {
-            let names = engine.name_checks();
             let (title, held, parts) = (self.title, self.held, self.parts);
-            if any_held(title, held, parts, self.episode_orders, &releases, names).await {
+            if any_held(title, held, parts, self.episode_orders, &releases).await {
                 break;
             }
             let asked_terms = indexer.search_terms(asked).await;
@@ -8854,7 +8849,6 @@ async fn any_held(
     parts: &[Part],
     orders: &[EpisodeOrder],
     releases: &[Release],
-    checks: NameChecks,
 ) -> bool {
     let parser = bowerbird_rules::parser::for_kind(title.kind);
     let job_parts: Vec<PartId> = held.iter().map(|part| part.id.clone()).collect();
@@ -8883,7 +8877,6 @@ async fn any_held(
                 &holders,
                 &uncounted,
                 &left_out,
-                checks,
             )
             .is_ok()
         })
@@ -9115,7 +9108,8 @@ fn falls_short(
     })
 }
 
-/// The `matching` checks (#2915) on a read video that would be placed: why it is refused.
+/// The audio and running time checks (#2915) on a read video that would be placed: why it is
+/// refused.
 /// Any piece with no audio refuses the whole video.
 fn matching_refusal(
     matching: &MatchingSettings,
@@ -9123,11 +9117,9 @@ fn matching_refusal(
     held: Option<Duration>,
     listed: Option<Duration>,
 ) -> Option<(RefusalCause, String)> {
-    if matching.refuse_video_without_audio {
-        let silent = (read.iter()).find_map(|container| verify::no_audio(&container.tracks));
-        if let Some(why) = silent {
-            return Some((RefusalCause::NoAudio, why));
-        }
+    let silent = (read.iter()).find_map(|container| verify::no_audio(&container.tracks));
+    if let Some(why) = silent {
+        return Some((RefusalCause::NoAudio, why));
     }
     if !matching.refuse_replacement_of_other_length {
         return None;

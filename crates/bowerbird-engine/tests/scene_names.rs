@@ -17,7 +17,7 @@ use bowerbird_core::Release;
 use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::id::IndexerId;
 use bowerbird_core::plugin::{ClientDownloadId, DownloadFile, IndexerProtocol};
-use bowerbird_engine::{Engine, Indexers, Job, MatchingSettings, Plugins, StepResult};
+use bowerbird_engine::{Engine, Indexers, Job, Plugins, StepResult};
 use bowerbird_files::placer::FilePlacer;
 use common::{World, release_from};
 
@@ -43,10 +43,6 @@ struct Scene {
 }
 
 fn scene(found: Vec<Release>) -> Scene {
-    scene_matching(found, MatchingSettings::default())
-}
-
-fn scene_matching(found: Vec<Release>, matching: MatchingSettings) -> Scene {
     let mut world = World::with_media_paths(|dir| vec![("media", dir.join("media"))]);
     let indexers: Arc<Indexers> = Arc::new(move || {
         let indexer: Arc<dyn IndexerProtocol> = FakeFeed::finding(found.clone());
@@ -65,7 +61,7 @@ fn scene_matching(found: Vec<Release>, matching: MatchingSettings) -> Scene {
     world.storage.take_files_it_cannot_check = false;
     let settings = world.settings();
     let library_config = world.library_config.clone();
-    let engine = world.engine_matching(world.mode, settings, plugins, library_config, matching);
+    let engine = world.engine_as(world.mode, settings, plugins, library_config);
     Scene { world, engine }
 }
 
@@ -240,35 +236,6 @@ async fn a_scene_pack_holding_another_shows_episode_is_refused() {
             "{stray}: {steps:#?}"
         );
     }
-}
-
-/// #2917: with `matching.refuse_file_of_another_episode` off a video's name is not read, and the pack is placed.
-///
-/// Mutation: `matching.refuse_file_of_another_episode` not read: nothing is placed.
-#[tokio::test]
-async fn another_shows_episode_in_a_pack_is_placed_with_refuse_file_of_another_episode_off() {
-    let name = "Lantern.Field.S01.1080p.BluRay.x264-KESTREL";
-    let off = MatchingSettings {
-        refuse_file_of_another_episode: false,
-        ..MatchingSettings::default()
-    };
-    let s = scene_matching(vec![release_from("fake", name)], off);
-    let want = s
-        .world
-        .matched_show("Lantern Field", 2022, "hd", &[(1, 1), (1, 2), (1, 3)], None)
-        .await;
-    let jobs = s.engine.search(want.id.clone()).await.unwrap();
-    s.engine.tick().await.unwrap();
-    let files = s.pack(
-        name,
-        &[
-            (1, "kestrel-lf.s01e01.1080p"),
-            (2, "Loud.Meadow.S01E02.1080p"),
-            (3, "kestrel-lf.s01e03.1080p"),
-        ],
-    );
-    let (placed, steps) = s.finish(files, &jobs[0]).await;
-    assert_eq!(placed.len(), 3, "{steps:#?}");
 }
 
 /// A film's video named by the group with the film's name short is placed: a film's video

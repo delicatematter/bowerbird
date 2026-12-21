@@ -32,8 +32,6 @@ pub struct NameChecks {
     /// `matching.refuse_unrelated_name`: a Release whose id agrees is still refused when its name
     /// is none of the Title's.
     pub refuse_unrelated_name: bool,
-    /// `matching.refuse_extras`: a Release named as extras holds no episode and is not the film.
-    pub refuse_extras: bool,
 }
 
 impl Default for NameChecks {
@@ -41,7 +39,6 @@ impl Default for NameChecks {
         Self {
             skip_names_in_other_languages: true,
             refuse_unrelated_name: true,
-            refuse_extras: true,
         }
     }
 }

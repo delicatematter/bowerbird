@@ -43,15 +43,15 @@
 **Revisit if:** right videos are refused because a muxer left out the Matroska `Language` element (read as English, 8.36) on a track in another language.
 
 ### A replacement far from both the held file and the listed time is another work
-**Chose:** under `matching.refuse_replacement_of_other_length`, a video is refused as `other_length` when it runs more than 40% off the held file of the same Parts, the longer over the shorter, and also more than 40% off their listed time; with no listed time the held file decides. Under `matching.refuse_video_without_audio`, one with no audio track or only commentary tracks is refused as `no_audio`. Both run after the quality check, skip a pick, and refuse the Release as `wrong_language` does (#2915).
+**Chose:** under `matching.refuse_replacement_of_other_length`, a video is refused as `other_length` when it runs more than 40% off the held file of the same Parts, the longer over the shorter, and also more than 40% off their listed time; with no listed time the held file decides. One with no audio track or only commentary tracks is refused as `no_audio`. Both run after the quality check, skip a pick, and refuse the Release as `wrong_language` does (#2915).
 **Over:** the held file alone, which locks in a broken held file (a short file held for a long film); the listed time alone, which refuses an extended cut (251 minutes held for 139 listed); keeping the replaced file for recovery, which costs disk.
 **Because:** an upgrade can replace a special with a much longer film, 59% apart. Extended cuts run up to about 35% over (Kingdom of Heaven's Director's Cut 35%). In our tests, both rules gave every case right and refused no held file. Headers that list no video track stated no tracks, so they decide nothing about audio.
 **Revisit if:** a right replacement is refused as `other_length`, or a wrong film within 40% of the held one is placed.
 
 ### Which checks get a `matching` switch
-**Chose:** a switch for each check that refuses a Release or file as the wrong work: the name checks, extras, a video named as another episode, one disc, a film under half its listed time, audio, audio language, replacement length (#2917). `matching.refuse_film_under_half_length` off keeps the 20-minute sample floor. Primary matching, samples, unreadable archives and a download with no video have none.
+**Chose:** a switch for the name checks, one disc, a film under half its listed time and replacement length (#2917). `matching.refuse_film_under_half_length` off keeps the 20-minute sample floor. Primary matching, extras, a video named as another episode, audio, audio language, samples, unreadable archives and a download with no video have none.
 **Over:** a switch for every refusal after download.
-**Because:** a product decision. Samples and extra files pick which file of a download is the film; with that off the largest video still wins, so a switch changes nothing worth having. A download with no readable video has nothing to place either way. There is no executable check: only videos are placed, so an executable is never taken.
+**Because:** a product decision. Nobody wants another episode, a silent film, a language they did not ask for, or extras in its place. Samples and extra files pick which file of a download is the film; with that off the largest video still wins, so a switch changes nothing worth having. A download with no readable video has nothing to place either way. There is no executable check: only videos are placed, so an executable is never taken.
 **Revisit if:** the project asks to switch off one of those.
 
 ### A container Bowerbird does not read is refused by default

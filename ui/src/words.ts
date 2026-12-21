@@ -205,8 +205,15 @@ export const RUN_CAUSE_LABEL: Record<RunCause, string> = {
   lets_encrypt_on: "Let's Encrypt on",
 };
 
-/** Settings > Advanced > Matching's first row: what always decides, with no switch (#2917). */
-export const PRIMARY_MATCHING = "Primary matching";
+/** Settings > Advanced > Matching's first rows: the checks with no setting (#2917), each with its hint's id. */
+export const ALWAYS_MATCHED = [
+  { name: "Primary matching", tip: "matching.primary" },
+  { name: "Refuse extras", tip: "matching.extras" },
+  { name: "Refuse another episode", tip: "matching.another_episode" },
+  { name: "Refuse video without audio", tip: "matching.no_audio" },
+  { name: "Refuse wrong audio language", tip: "matching.wrong_audio_language" },
+];
+export const ALWAYS_ON = "Always on";
 
 /** Let's Encrypt's state at its switch. */
 export const CERTIFICATE_WORDS: Record<CertificateWord, string> = {

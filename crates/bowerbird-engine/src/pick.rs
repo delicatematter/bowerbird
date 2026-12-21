@@ -629,7 +629,6 @@ fn pick_parts(
     judged: &Judged,
     asked: &[PartId],
     job_parts: &[PartId],
-    names: NameChecks,
 ) -> Result<Vec<PartId>, String> {
     let parsed =
         bowerbird_rules::parser::for_kind(subject.title.kind).parse_release(&judged.release);
@@ -645,7 +644,6 @@ fn pick_parts(
         &subject.inputs.holders,
         &subject.inputs.uncounted,
         &subject.inputs.left_out,
-        names,
     )
     .map_err(|(_, reason)| reason)?
     .held
@@ -671,19 +669,13 @@ fn any_pickable(
     let (judged, _) = judge(subject, profile, &by, asked, &job_parts, releases);
     judged
         .iter()
-        .any(|one| pickable(one, subject, asked, &job_parts, by.read.names))
+        .any(|one| pickable(one, subject, asked, &job_parts))
 }
 
 /// Whether a pick for `asked` may take `one`: it brings one of `job_parts` and nothing rules
 /// it out.
-fn pickable(
-    one: &Judged,
-    subject: &Subject,
-    asked: &[PartId],
-    job_parts: &[PartId],
-    names: NameChecks,
-) -> bool {
-    pick_parts(subject, one, asked, job_parts, names)
+fn pickable(one: &Judged, subject: &Subject, asked: &[PartId], job_parts: &[PartId]) -> bool {
+    pick_parts(subject, one, asked, job_parts)
         .is_ok_and(|parts| not_pickable(one, subject, &parts).is_none())
 }
 
@@ -759,7 +751,7 @@ fn chosen(
     }
     let mut why_not = None;
     for one in judged {
-        let parts = pick_parts(subject, &one, asked, &job_parts, by.read.names);
+        let parts = pick_parts(subject, &one, asked, &job_parts);
         let held = parts.as_deref().unwrap_or_default();
         match (not_pickable(&one, subject, held), parts) {
             (Some(why), _) => {
@@ -1065,7 +1057,7 @@ impl Engine {
                         && other.release.indexer_id == one.release.indexer_id
                 })
                 .unwrap_or(one);
-            let parts = pick_parts(&subject, verdict, &asked, &job_parts, by.read.names);
+            let parts = pick_parts(&subject, verdict, &asked, &job_parts);
             let pickable = parts
                 .as_ref()
                 .is_ok_and(|parts| not_pickable(verdict, &subject, parts).is_none());
