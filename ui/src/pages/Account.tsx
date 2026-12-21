@@ -23,14 +23,10 @@ export function Account({ user, onChanged }: { user: User; onChanged: () => void
   return (
     <section>
       <PageHead title="Sign-in and Tokens" summary={user.email} />
-      <div className="panel settings-form">
-        <h2>Account</h2>
-        <Username user={user} onChanged={onChanged} />
-      </div>
       {methods.status === "loading" && <Loading />}
       {methods.status === "failed" && <ErrorBox error={methods.error} />}
       {methods.status === "ready" && (
-        <SignInMethods signIn={methods.value} password={(on) => on && <Password user={user} onChanged={onChanged} />} />
+        <SignInMethods signIn={methods.value} account={<Username user={user} onChanged={onChanged} />} password={(on) => on && <Password user={user} onChanged={onChanged} />} />
       )}
       <Users user={user} />
       <Tokens />

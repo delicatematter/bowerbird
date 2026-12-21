@@ -13,7 +13,7 @@ import { Help } from "../help";
 import { onChange, type LiveMessage } from "../live";
 import { Modal } from "../modal";
 import { say } from "../notice";
-import { ListHead, PageHead } from "../page-head";
+import { ListHead, PageHead, SettingsGroup } from "../page-head";
 import { ReleaseTable } from "../release-table";
 import { Check, titleNamed, titleWords, useTitlesLookup } from "../profile-check";
 import { Switch } from "../switch";
@@ -287,8 +287,7 @@ function Scoring({ draft, saved, edit, refusalAt }: SectionProps) {
   const kinds = Object.keys(draft.engine.min_increase);
   return (
     <>
-      <h2 className="section-title">Scoring</h2>
-      <div className="panel settings-form tuner-scoring">
+      <SettingsGroup title="Scoring" className="tuner-scoring">
         {POINTS.map(([key, label]) => {
           const refused = refusalAt(`engine.points.${key}`);
           return (
@@ -306,7 +305,7 @@ function Scoring({ draft, saved, edit, refusalAt }: SectionProps) {
             </Row>
           );
         })}
-      </div>
+      </SettingsGroup>
     </>
   );
 }
@@ -374,8 +373,9 @@ function Languages({ draft, saved, fields, edit, refusalAt }: SectionProps & { f
   };
   return (
     <>
-      <h2 className="section-title">Languages</h2>
-      <div className="panel settings-form tuner-languages">{LANGUAGE_SETTINGS.map(setting)}</div>
+      <SettingsGroup title="Languages" className="tuner-languages">
+        {LANGUAGE_SETTINGS.map(setting)}
+      </SettingsGroup>
     </>
   );
 }

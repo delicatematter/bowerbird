@@ -6,9 +6,7 @@ import { call } from "../api";
 import { PageHead } from "../page-head";
 import { When, Empty, ErrorBox, ItemTrouble, Loading, SeedingWords, useAction, useLoad } from "../common";
 import { Confirm, useConfirm } from "../confirm";
-import { useSecretList } from "../fields";
 import { AddButton } from "../add-button";
-import { SecretsCell, itemSecrets } from "../secrets-column";
 import { Help } from "../help";
 import type { LiveMessage } from "../live";
 import { Link, navigate } from "../router";
@@ -59,7 +57,6 @@ export function Trackers() {
   const adapterList = useAdapterList();
   const configured = useConfigList("tracker");
   const feeds = useFeeds();
-  const secrets = useSecretList();
   const head = (count?: ReactNode) => (
     <PageHead title="Trackers" summary={count} actions={<AddButton thing="Tracker" onClick={() => navigate(trackerPage())} />} />
   );
@@ -93,7 +90,6 @@ export function Trackers() {
           <thead>
             <tr>
               <th>Name</th>
-              <th>Secrets</th>
               <th>State</th>
               <th>Adapter</th>
               <Th tip="column.seeding">Seeding</Th>
@@ -103,7 +99,7 @@ export function Trackers() {
           </thead>
           <tbody>
             {saved.map((file) => (
-              <TrackerRow key={file.id} file={file} secrets={itemSecrets(secrets, "tracker", file.id)} listed={listedOf(file.id)} feed={feedOf(file.id)} adapters={adapters} names={names} />
+              <TrackerRow key={file.id} file={file} listed={listedOf(file.id)} feed={feedOf(file.id)} adapters={adapters} names={names} />
             ))}
           </tbody>
         </table>
@@ -112,7 +108,7 @@ export function Trackers() {
   );
 }
 
-function TrackerRow(props: { file: Item; secrets: string[]; listed?: ListedTracker; feed?: Feed; adapters: ListedAdapter[]; names: Names }) {
+function TrackerRow(props: { file: Item; listed?: ListedTracker; feed?: Feed; adapters: ListedAdapter[]; names: Names }) {
   const { file, listed, feed, adapters, names } = props;
   const to = trackerPage(file.id);
   const adapterId = at(file.item, "adapter");
@@ -125,7 +121,6 @@ function TrackerRow(props: { file: Item; secrets: string[]; listed?: ListedTrack
           <Named id={file.id} name={names.tracker(file.id)} />
         </Link>
       </td>
-      <SecretsCell names={props.secrets} />
       <td data-label="State">
         <StateWord listed={listed} feed={feed} on={switchedOn(file.item)} held />
         <ItemTrouble file={file} />

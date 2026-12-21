@@ -6,9 +6,15 @@ import { Confirm, useConfirm } from "../confirm";
 import { useSecretList } from "../fields";
 import { SECRET_MASK } from "../secret-box";
 import { Link } from "../router";
+import { ListHead } from "../page-head";
 import type { SecretUse } from "../types";
 import { useNames } from "../tracker-names";
-import { choiceWords, configItemWords, DOWNLOAD_CLIENT_NAME, METADATA_SOURCE_LABEL } from "../words";
+import {
+  choiceWords,
+  configItemWords,
+  DOWNLOAD_CLIENT_NAME,
+  METADATA_SOURCE_LABEL,
+} from "../words";
 import { kindHome } from "./SettingsBlocks";
 
 /** A part of Bowerbird that reads a Secret, by `SecretUse.by`. */
@@ -39,49 +45,55 @@ export function Secrets() {
   const { secrets } = list.value;
   return (
     <>
-      <h2 className="section-title">Secrets</h2>
-      <div className="panel">
-        {action.error && <ErrorBox error={action.error} />}
-        {secrets.length === 0 ? (
-          <Empty title="No Secrets" />
-        ) : (
-          <div className="table-scroll">
-            <table>
-              <thead>
-                <tr>
-                  <th>Name</th>
-                  <th>Value</th>
-                  <th>Last used</th>
-                  <th>By</th>
-                  <th />
+      <ListHead title="Secrets" />
+      {action.error && <ErrorBox error={action.error} />}
+      {secrets.length === 0 ? (
+        <Empty title="No Secrets" />
+      ) : (
+        <div className="table-scroll">
+          <table className="list">
+            <thead>
+              <tr>
+                <th>Name</th>
+                <th>Value</th>
+                <th>Last used</th>
+                <th>By</th>
+                <th />
+              </tr>
+            </thead>
+            <tbody>
+              {secrets.map((secret) => (
+                <tr key={secret.name}>
+                  <td>
+                    <code>{secret.name}</code>
+                  </td>
+                  <td>
+                    {secret.set && <span className="muted">{SECRET_MASK}</span>}
+                  </td>
+                  <td>{secret.last_use && <When at={secret.last_use.at} />}</td>
+                  <td>{secret.last_use && <By use={secret.last_use} />}</td>
+                  <td>
+                    {secret.set && secret.used_by.length === 0 && (
+                      <RemoveSecret name={secret.name} action={action} />
+                    )}
+                  </td>
                 </tr>
-              </thead>
-              <tbody>
-                {secrets.map((secret) => (
-                  <tr key={secret.name}>
-                    <td>
-                      <code>{secret.name}</code>
-                    </td>
-                    <td>
-                      {secret.set && <span className="muted">{SECRET_MASK}</span>}
-                    </td>
-                    <td>{secret.last_use && <When at={secret.last_use.at} />}</td>
-                    <td>{secret.last_use && <By use={secret.last_use} />}</td>
-                    <td>
-                      {secret.set && secret.used_by.length === 0 && <RemoveSecret name={secret.name} action={action} />}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
     </>
   );
 }
 
-function RemoveSecret({ name, action }: { name: string; action: ReturnType<typeof useAction> }) {
+function RemoveSecret({
+  name,
+  action,
+}: {
+  name: string;
+  action: ReturnType<typeof useAction>;
+}) {
   const confirm = useConfirm();
   if (confirm.asking) {
     return (
@@ -89,12 +101,18 @@ function RemoveSecret({ name, action }: { name: string; action: ReturnType<typeo
         as="span"
         action="Remove"
         busy={action.pending}
-        onConfirm={() => action.run(() => call("secret_remove", { name }), confirm.done)}
+        onConfirm={() =>
+          action.run(() => call("secret_remove", { name }), confirm.done)
+        }
         onBack={confirm.back}
       />
     );
   }
   return (
-    <BinButton opener={confirm.opener} label={`Remove ${name}`} onClick={() => confirm.ask(true)} />
+    <BinButton
+      opener={confirm.opener}
+      label={`Remove ${name}`}
+      onClick={() => confirm.ask(true)}
+    />
   );
 }

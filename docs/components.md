@@ -18,7 +18,7 @@ Paths are under `ui/src/`.
 |---|---|---|---|
 | Page head | A page's h1, its summary value, actions at the right, tabs below | `PageHead` from `page-head.tsx` | `--space-4` `--space-6` `--space-7` |
 | List head | A list's h2 with its `Add` at the right | `ListHead` from `page-head.tsx` | `--type-s` `--mono` `--control-s` |
-| Section | A group of settings under an h2 | `.panel` class | `--panel` `--raised` `--line-faint` `--radius` `--type-l` |
+| Settings group | A group of settings: h2 above, rows in one panel | `SettingsGroup` from `page-head.tsx` | `--panel` `--raised` `--line-faint` `--radius` `--type-l` |
 | Banner | What keeps Bowerbird from working, on every page | `Banner` from `banner.tsx`; `HardErrors` from `hard-errors.tsx` draws it in `App` | `--red-ground` `--red` `--red-dim` `--red-text` |
 | Toast | The word after an action is done | `say`, `sayDone`, `sayChanged` from `notice.tsx` | `--sunken` `--ink` `--radius` `--type-m` |
 
@@ -71,7 +71,7 @@ Paths are under `ui/src/`.
 |---|---|---|---|
 | Fixed-column table | A list of things; columns keep their widths | `ColumnTable`, `Columns` from `columns.tsx` | `--row` `--row-alt` `--row-hover` `--selected` |
 | Table look | Any table | `table.list` (things) or `table.data` (facts); `stack` stacks on narrow screens | `--panel` `--line-faint` `--radius`; rows as above |
-| Connection columns | Name, Secrets, Address, State | `ColumnTable` with `CONNECTION_COLUMNS` from `columns.tsx`; `SecretsCell`, `AddressCell` from `secrets-column.tsx` | `--row` `--row-alt` |
+| Connection columns | Name, Address, State; a Secret shows only under Advanced | `ColumnTable` with `CONNECTION_COLUMNS` from `columns.tsx`; `AddressCell` from `address-cell.tsx` | `--row` `--row-alt` |
 | Release table | Releases to choose from; held and taken by look | `ReleaseTable` from `release-table.tsx` | `--selected` `--recommended` `--faint` `--red-text` `--red-dim` |
 | Held against chosen | A decision's reason line over its table, open: only the facts that differ, never the Tracker; a show's episodes averaged to one per season (`bySeason`, `comparison-season.ts`) | `Comparisons`, `FileCompared`, `HeldFacts` from `comparison.tsx` | `.comparison-table`: `--raised` `--ink` header, `--line-strong` rule after the fact column and between the sides, `--dim` cells, the deciding row `--ink` |
 | Toolbar | Search box, sort, `Filters` | `FilterBar`, `Choice`, `TextFilter`, `FilterChips`, `usePagedList`, `MoreOnScroll` from `paged-list.tsx` | `--control-s` `--type-s` `--selected` |

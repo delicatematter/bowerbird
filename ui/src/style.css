@@ -133,7 +133,7 @@
   --layer-skip: 70;
 
   --gutter: clamp(16px, 3.6vw, 72px);
-  --max: 1920px;
+  --max: 1600px;
 
   color-scheme: dark;
   background: var(--black);

@@ -10,7 +10,7 @@ import { Bar, Empty, ErrorBox, KindTag, Loading, Spinner, StatePill, Tags } from
 import { FieldError, UnitInput } from "../fields";
 import { Help } from "../help";
 import { ResetIconButton } from "../icons";
-import { PageHead } from "../page-head";
+import { PageHead, SettingsGroup } from "../page-head";
 import { Choice, FilterBar, FilterChips, TextFilter } from "../paged-list";
 import { ReleaseTable, type ReleaseRowView } from "../release-table";
 import { Segment, Segmented } from "../segmented";
@@ -257,6 +257,27 @@ export function Components() {
         </Part>
         <Part name="ReleaseTable" from="release-table.tsx">
           <ReleaseTable rows={RELEASES} quality={false} score={true} />
+        </Part>
+      </Section>
+
+      <Section title="Settings">
+        <Part name="SettingsGroup" from="page-head.tsx">
+          <SettingsGroup title="Account">
+            <div className="field">
+              <label className="field-key" htmlFor="sample-username">
+                Username
+              </label>
+              <div className="field-value">
+                <input id="sample-username" defaultValue="keeper" />
+              </div>
+            </div>
+            <div className="field">
+              <span className="field-key">Sign-in</span>
+              <div className="field-value">
+                <Switch on={on} label="Sign-in" onChange={setOn} />
+              </div>
+            </div>
+          </SettingsGroup>
         </Part>
       </Section>
 

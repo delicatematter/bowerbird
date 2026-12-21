@@ -4,8 +4,8 @@ Every page follows these rules. Each names what implements it. `design-check` (`
 
 1. A page has one h1, its name, with the page's actions at its right.
    `PageHead` (ui/src/page-head.tsx).
-2. Every setting sits in a section under an h2.
-   A `.panel` headed by an h2; `ListHead` (page-head.tsx) for a list.
+2. Every setting sits in a group: its h2 above, its rows in one panel, as Connections draws it. Related settings share a group (a Username and its Password). A product decision.
+   `SettingsGroup` (page-head.tsx); `ListHead` for a list.
 3. No section collapses, not even one that holds a single setting.
    Not checked.
 4. Settings holds settings and never links to Onboarding or another one-time setup.
@@ -22,7 +22,7 @@ Every page follows these rules. Each names what implements it. `design-check` (`
 9. The page surface holds no explanatory text.
    `copy-check` (ui/scripts/copy-check.mjs).
 10. A list of things (connections, Media paths, rules) is the shared table: lists share their columns, columns never change over time, the add control reads `Add`, and the delete control is the gray bin that turns red on a click.
-    `ColumnTable` (ui/src/columns.tsx); one connection table: `CONNECTION_COLUMNS` (columns.tsx), `SecretsCell` and `AddressCell` (ui/src/secrets-column.tsx) under Name, Secrets, Address, State; `AddButton` (ui/src/add-button.tsx); `BinButton` (ui/src/bin.tsx).
+    `ColumnTable` (ui/src/columns.tsx); one connection table: `CONNECTION_COLUMNS` (columns.tsx), `AddressCell` (ui/src/address-cell.tsx) under Name, Address, State; `AddButton` (ui/src/add-button.tsx); `BinButton` (ui/src/bin.tsx).
 11. A state is one capitalized word in plain text.
     `.pill`, `StatePill` (ui/src/common.tsx); the words in ui/src/words.ts.
 12. Only a thing that can be clicked has a border, a fill or a pill shape.
@@ -41,8 +41,8 @@ Every page follows these rules. Each names what implements it. `design-check` (`
     ui/src/pages/Organizer.tsx, ui/src/pages/Tuner.tsx.
 19. A password, key or token is the one Secret field: empty when nothing is stored, a fixed row of dots when something is. A click into the dots empties the field. Saving the dots untouched keeps what is stored. Beside it stand no `Set` word, no Set, Replace or Remove button, no note about its format and no dialog. A product decision.
     `SecretBox` (ui/src/secret-box.tsx), `SecretInput` (fields.tsx).
-20. A user name and a password are two plain fields in their rows (`qbittorrent.username`, `qbittorrent.password`). A list shows an entry's Secrets in one `Secrets` column, by key name (`sonarr.api_key`).
-    Two fields: `qbittorrent.username` and `qbittorrent.password`; the `Secrets` column: `SecretsCell` (ui/src/secrets-column.tsx).
+20. A user name and a password are two plain fields in their rows (`qbittorrent.username`, `qbittorrent.password`). Secrets are listed only under Advanced; no other list has a Secrets column. A product decision.
+    Two fields: `qbittorrent.username` and `qbittorrent.password`; the Secrets list: ui/src/pages/Secrets.tsx.
 21. A feature that can be off (Password sign-in, OIDC, Let's Encrypt) is a section of its own with its on/off switch first. It has no Remove button. Its other fields are not shown while it is off. A product decision.
     None yet (#2944).
 22. One thing looks and reads the same on every page: one field for a Secret, one word for a state, one control that adds, one that deletes. A page names its settings by key or in words, never both. A product decision.
@@ -111,6 +111,8 @@ Every page follows these rules. Each names what implements it. `design-check` (`
     Checked: `design-check` fails on a raw color, a font size, a radius or a layer outside style.css's theme block, and on a `style={{` that sets a color or a literal size. The header drawings (ui/src/drawings.css) keep their own colors.
 54. Text takes one type style and one tone from [Styles](#styles). A rule sets neither a face, size nor tracking of its own. A product decision.
     The Styles block of style.css; `pnpm library` draws each. Checked: `design-check` fails on a face, size or tracking outside the Styles block, on a weight other than 400, 500 or 600, and on a text color that is not a tone.
+55. Every page shares one column, `--max` wide and centered in the window: the header, the progress strip, the banner, and the page under them. No page sets its own width; inside the column every box shares its edges. A product decision.
+    `--max` (style.css) on `.site-header`, `.task-bar` and `main`.
 
 ## Tokens
 
@@ -141,6 +143,7 @@ Read this before touching ui/. Every value is in the theme block (`:root`) of ui
 | Radius | `--radius-s` `--radius` `--radius-round` | 4px 8px 999px |
 | Row height | `--row-height` `--row-height-dense` `--row-height-tight` | 44 40 26 px (dense: the Organizer) |
 | Control height | `--control` `--control-s` `--control-xs` | 40 32 24 px |
+| Page column | `--max` | 1600px |
 | Layers | `--layer-under` `--layer-raised` `--layer-header` `--layer-popover` `--layer-dialog` `--layer-tooltip` `--layer-skip` | -1 1 2 40 50 60 70 |
 
 ## Styles

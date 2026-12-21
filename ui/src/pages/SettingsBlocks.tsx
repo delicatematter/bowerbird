@@ -11,12 +11,12 @@ import { FolderState, folderOf, overlapOf, useFolderCheck } from "../folder-chec
 import { RULE_KINDS, defaultKey, kindsWord, movedPast, put, tagSuggestions, tagsOf, type RuleKind } from "../placement-rules";
 import { useLocation } from "../router";
 import { refusalWords as scanRefusalWords } from "../scan";
-import { AddressCell, SecretsCell, itemSecrets } from "../secrets-column";
+import { AddressCell } from "../address-cell";
 import { DraftProvider, FieldEditor, Input, NotSetUp, PinnedText, useSecretList, FieldError, FieldKey, HelpMark, type InForce, RequiredMark, SecretNamesUnder, errorLookup, useDraft, useShown, type Access } from "../fields";
 import { defaults, same } from "../draft";
 import { AddButton } from "../add-button";
 import { DraftDialog, DraftPage } from "../form";
-import { ListHead } from "../page-head";
+import { ListHead, SettingsGroup } from "../page-head";
 import { ExplainPanel } from "../explain-placement";
 import { useFocusBack } from "../panel";
 import { Switch } from "../switch";
@@ -145,13 +145,12 @@ function Values({ page, only, title }: { page: SettingsPage; only?: string[]; ti
   const access = settingsAccess(loaded.value, draft, page);
   if (only) {
     return (
-      <div className="panel settings-form">
-        {title && <h2>{title}</h2>}
+      <SettingsGroup title={title}>
         {only.flatMap((key) => {
           const field = fieldAt(fields, key);
           return field ? [<FieldEditor key={key} field={field} access={access} />] : [];
         })}
-      </div>
+      </SettingsGroup>
     );
   }
   const sections = fields.filter(
@@ -160,23 +159,11 @@ function Values({ page, only, title }: { page: SettingsPage; only?: string[]; ti
   return (
     <>
       {sections.map((section) => (
-        <div key={section.key} className="panel settings-form" data-section={section.key}>
-          <SectionHead title={groupWords(section.key)} />
+        <SettingsGroup key={section.key} title={groupWords(section.key)} data-section={section.key}>
           {section.fields.map((field) => (APART.includes(field.key) ? null : <FieldEditor key={field.key} field={field} access={access} />))}
-        </div>
+        </SettingsGroup>
       ))}
     </>
-  );
-}
-
-/** A section's head: a plain h2, always open. */
-function SectionHead({ title }: { title: string }) {
-  return (
-    <div className="panel-head">
-      <h2>
-        <span className="group-name">{title}</span>
-      </h2>
-    </div>
   );
 }
 
@@ -207,7 +194,7 @@ const oidcOn = (oidc: unknown) => oidc != null && typeof oidc === "object" && (o
  * `?` saying why: password sign-in turns off only from a Session OIDC made while OIDC is on, OIDC only from a password
  * Session, and on only with the DNS name (#2694). Off, OIDC keeps its fields for turning on again.
  */
-export function SignInMethods({ signIn, password }: { signIn: SessionState; password: (on: boolean) => ReactNode }) {
+export function SignInMethods({ signIn, account, password }: { signIn: SessionState; account: ReactNode; password: (on: boolean) => ReactNode }) {
   const loaded = useSettings();
   const draft = useDraft();
   useLanding(loaded.status === "ready");
@@ -238,22 +225,25 @@ export function SignInMethods({ signIn, password }: { signIn: SessionState; pass
   };
   return (
     <>
-      <div className="panel settings-form">
-        <h2>Password</h2>
+      <SettingsGroup title="Account">
+        {account}
         <Locked field={passwordField} access={access} lock={passwordLock} />
         {password(passwordOn)}
-      </div>
-      <div className="panel settings-form">
-        <h2>
-          OIDC {on && <NotSetUp field={group} access={access} />}
-        </h2>
+      </SettingsGroup>
+      <SettingsGroup
+        title={
+          <>
+            OIDC {on && <NotSetUp field={group} access={access} />}
+          </>
+        }
+      >
         <Locked field={oidcField} access={oidcAccess} lock={oidcLock} />
         {on &&
           group.fields
             .filter((field) => field.key !== OIDC_ENABLED)
             .map((field) => <FieldEditor key={field.key} field={field} access={access} above={group} />)}
         {on && <RedirectUrl publicUrl={access.read("auth.public_url").value} />}
-      </div>
+      </SettingsGroup>
     </>
   );
 }
@@ -278,11 +268,10 @@ function RedirectUrl({ publicUrl }: { publicUrl: unknown }) {
 /** The DNS name section: `auth.public_url`, then `auth.lets_encrypt` that needs it. */
 export function DnsName() {
   return (
-    <div className="panel settings-form">
-      <SectionHead title="DNS name" />
+    <SettingsGroup title="DNS name">
       <DnsNameRow />
       <LetsEncrypt />
-    </div>
+    </SettingsGroup>
   );
 }
 
@@ -443,8 +432,7 @@ export function MetadataSources() {
     return field ? <FieldEditor key={key} field={{ ...field, ...more }} access={access} /> : null;
   };
   return (
-    <div className="panel settings-form">
-      <SectionHead title="Sources" />
+    <SettingsGroup title="Sources">
       <div className={`field${changed ? " changed" : ""}`} data-key="metadata.films">
         {/* One switch over two keys: a plain name says what it picks; two stacked keys read as two settings. */}
         <span className="field-key">
@@ -476,7 +464,7 @@ export function MetadataSources() {
           {show("tvdb.pin")}
         </>
       )}
-    </div>
+    </SettingsGroup>
   );
 }
 
@@ -540,11 +528,10 @@ function LibraryItem() {
   if (!file && !draft.items[`${kind}/${LIBRARY}`]) return null;
   const changed = draft.items[`${kind}/${LIBRARY}`] !== undefined;
   return (
-    <div className={`panel settings-form config-item${changed ? " changed" : ""}`} data-item={`${kind}/${LIBRARY}`} data-section={LIBRARY}>
-      <SectionHead title={groupWords(LIBRARY)} />
+    <SettingsGroup title={groupWords(LIBRARY)} className={`config-item${changed ? " changed" : ""}`} data-item={`${kind}/${LIBRARY}`} data-section={LIBRARY}>
       {/* #1919: the keys are stored bare; the page shows them under their base, as every other key. */}
       <ItemFields kind={kind} id={LIBRARY} fields={schema.value.fields[kind] ?? []} file={file} base={LIBRARY} />
-    </div>
+    </SettingsGroup>
   );
 }
 
@@ -678,14 +665,12 @@ const answersOf = (tested: Tested): Record<string, Reached | null> => ("sinks" i
 function TestedRows(props: { kind: string; items: Item[]; onEdit: (id: string) => void }) {
   const { kind } = props;
   const { answer, testing, failed, test } = useReachTest<Tested>(TESTS[kind]);
-  const secrets = useSecretList();
   return (
     <>
       <ColumnTable columns={CONNECTION_COLUMNS} className="list stack config-rows">
         <thead>
           <tr>
             <th>Name</th>
-            <th>Secrets</th>
             <th>Address</th>
             <th>State</th>
             <th />
@@ -698,7 +683,6 @@ function TestedRows(props: { kind: string; items: Item[]; onEdit: (id: string) =
               kind={kind}
               file={file}
               onEdit={() => props.onEdit(file.id)}
-              secrets={itemSecrets(secrets, kind, file.id)}
               address={addressOf(file)}
               state={<ReachedState reached={answer && answersOf(answer)[file.id]} testing={testing} />}
               test={<TestButton label={`Test ${file.id}`} ask={askRow(test, (tested) => answersOf(tested)[file.id])} />}
@@ -717,7 +701,7 @@ function addressOf(file: Item): string {
   return typeof url === "string" ? url : "";
 }
 
-function ConfigRow(props: { kind: string; file: Item; onEdit: () => void; secrets?: string[]; address?: string; state?: ReactNode; test?: ReactNode }) {
+function ConfigRow(props: { kind: string; file: Item; onEdit: () => void; address?: string; state?: ReactNode; test?: ReactNode }) {
   const { kind, file } = props;
   const id = file.id;
   return (
@@ -726,7 +710,6 @@ function ConfigRow(props: { kind: string; file: Item; onEdit: () => void; secret
         {id}
         <ItemTrouble file={file} />
       </td>
-      {props.secrets && <SecretsCell names={props.secrets} />}
       {props.address !== undefined && <AddressCell url={props.address} />}
       {props.state !== undefined && (
         <td className="nowrap" data-label="State">

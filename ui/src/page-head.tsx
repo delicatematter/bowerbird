@@ -25,3 +25,21 @@ export function ListHead(props: { title?: ReactNode; add?: ReactNode }) {
     </div>
   );
 }
+
+/** A settings group: its head above, its rows in one panel, as Connections and the Tuner draw them. */
+export function SettingsGroup({
+  title,
+  add,
+  className,
+  children,
+  ...box
+}: { title: ReactNode; add?: ReactNode; className?: string; children: ReactNode } & { [data: `data-${string}`]: string | undefined }) {
+  return (
+    <>
+      <ListHead title={title} add={add} />
+      <div className={className ? `panel settings-form ${className}` : "panel settings-form"} {...box}>
+        {children}
+      </div>
+    </>
+  );
+}
